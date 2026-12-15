@@ -71,11 +71,9 @@ internal static class ChatHistoryProjection
             }
         }
 
-        // What followed a Continue is the rest of the reply it continues, interrupted only if its last part was.
+        // What followed a Continue is its turn's, cut off only where the turn last was.
         var continues = Continued(messages);
-        var rest = continues
-            .GroupBy(x => x.Value, x => x.Key, _byReference)
-            .ToDictionary(g => g.Key, g => g.ToList(), _byReference);
+        var cutOff = Continuation.CutOff(messages);
 
         var steps = TranscriptSteps.Of(messages, $"{chatId}:{threadId}", workers);
 
@@ -93,8 +91,7 @@ internal static class ChatHistoryProjection
                 EntryId: names[m],
                 ToolsCalled: tools.GetValueOrDefault(m),
                 Model: m.Role == ChatRole.User ? null : m.GetModel(),
-                IsInterrupted: m.IsInterrupted() && !rest.ContainsKey(m)
-                               && !(continues.TryGetValue(m, out var root) && !ReferenceEquals(rest[root][^1], m)),
+                IsInterrupted: cutOff.Contains(m),
                 ContinuesPrevious: continues.ContainsKey(m),
                 Steps: steps.GetValueOrDefault(m)?.Before,
                 StepsAfter: steps.GetValueOrDefault(m)?.After))
@@ -103,7 +100,9 @@ internal static class ChatHistoryProjection
         return WithVersions(conversation, readable, projected);
     }
 
-    // Bubbles, so a reply after a Continue is no extra unread.
+    // Bubbles, so a reply after a Continue is no extra unread. Counted of what one write appended as
+    // of a whole line (the topic's count is kept by adding), so it asks nothing of what came before:
+    // a Continue's answer to a message nothing had answered is not counted either.
     public static int Shown(IReadOnlyList<ChatMessage> messages)
     {
         var readable = Readable(messages).ToHashSet(_byReference);
@@ -129,19 +128,27 @@ internal static class ChatHistoryProjection
             ' ',
             messages.Select(TextOf).Where(t => !string.IsNullOrWhiteSpace(t)));
 
-    // Each reply after a Continue, to the first reply of its chain.
+    // Each reply that is the rest of the words before a Continue, to the first reply of its chain. Words
+    // are carried on only where the Continue came right after them: after the results of calls that
+    // followed them they were whole, and what the Continue says answers those results.
     private static Dictionary<ChatMessage, ChatMessage> Continued(IReadOnlyList<ChatMessage> messages)
     {
         var continued = new Dictionary<ChatMessage, ChatMessage>(ReferenceEqualityComparer.Instance);
         ChatMessage? reply = null;
         var continuing = false;
+        var endsOnWords = false;
         foreach (var message in messages)
         {
             if (message.Role == ChatRole.User)
             {
-                continuing = message.IsContinuation() && reply is not null;
+                continuing = message.IsContinuation() && reply is not null && endsOnWords;
                 reply = continuing ? reply : null;
                 continue;
+            }
+
+            if (message.Role == ChatRole.Tool)
+            {
+                endsOnWords = false;
             }
 
             if (message.Role != ChatRole.Assistant || string.IsNullOrWhiteSpace(TextOf(message)))
@@ -162,6 +169,7 @@ internal static class ChatHistoryProjection
             }
 
             reply = message;
+            endsOnWords = true;
         }
 
         return continued;

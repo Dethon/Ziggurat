@@ -178,6 +178,28 @@ public sealed class SendMessageEffectTests : IDisposable
         sent.ShouldBe(0);
     }
 
+    // The same for a turn cut off while it worked: what it ends on is a call's message, not the words.
+    [Fact]
+    public void RetryLastMessage_AfterAFailedContinueOfATurnCutOffAtItsCalls_ContinuesAgain()
+    {
+        _dispatcher.Dispatch(new MessagesLoaded("topic-1",
+        [
+            new ChatMessageModel { Role = "user", Content = "look it up" },
+            new ChatMessageModel { Role = "assistant", Content = "Let me look.", EntryId = "a1", IsInterrupted = true },
+            new ChatMessageModel { Role = "assistant", Tools = [new ToolCallStep { CallId = "c1", Name = "lookup" }] },
+            new ChatMessageModel { Role = "assistant", Content = "refused", IsError = true }
+        ]));
+        ContinueReply? continued = null;
+        var sent = 0;
+        using var a = _dispatcher.RegisterHandler<ContinueReply>(x => continued = x);
+        using var b = _dispatcher.RegisterHandler<SendMessage>(_ => sent++);
+
+        _dispatcher.Dispatch(new RetryLastMessage("topic-1"));
+
+        continued.ShouldBe(new ContinueReply("topic-1"));
+        sent.ShouldBe(0);
+    }
+
     // Two messages steered into one reply that failed: Retry sends the last of them again, in its place, and
     // leaves the first drawn above it, as the agent keeps the turn it retries, both messages then one answer.
     [Fact]

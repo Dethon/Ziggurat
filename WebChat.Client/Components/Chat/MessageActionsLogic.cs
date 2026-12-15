@@ -57,10 +57,27 @@ public static class MessageActionsLogic
     [
         .. RewritesOf(message, context),
         MessageActionKind.Fork,
-        .. context is { IsLast: true, MayContinue: true } && message is { Role: "assistant", IsInterrupted: true, IsError: false }
+        .. context is { IsLast: true, MayContinue: true } && IsCutOff(message)
             ? [MessageActionKind.Continue]
             : Array.Empty<MessageActionKind>()
     ];
+
+    // Whether the conversation these rows draw (TurnLayout.Rows) ends on a turn that was cut off,
+    // which Continue carries on: from its row's menu, by its word in the composer, and as the Retry
+    // of a Continue that failed.
+    public static bool EndsCutOff(IReadOnlyList<ChatMessageModel> rows) => End(rows) is var end and >= 0 && IsCutOff(rows[end]);
+
+    // The row the conversation ends on, or -1: past a stopped reroll's "No reply" line, which is no
+    // turn of its own, and past what a stopped turn drew and did not keep (a call that never
+    // finished), which stays on the page until the conversation is read again.
+    public static int End(IReadOnlyList<ChatMessageModel> rows) =>
+        rows.Count - 1 - rows.Reverse().TakeWhile(row => row.NoReply || row is { Role: "assistant", EntryId: null, IsError: false, IsInterrupted: false }).Count();
+
+    // The history's word for where a turn was cut off (ChatHistoryMessage.IsInterrupted): the reply,
+    // or the person's own message when nothing of the turn was kept. Never a turn a service began,
+    // which is nobody's to carry on from here.
+    private static bool IsCutOff(ChatMessageModel row) =>
+        row is { IsInterrupted: true, IsError: false, NoReply: false } && ServiceNotice.Of(row) is null;
 
     // What running the message at an index again may do again: every tool a reply from there on called.
     public static IReadOnlyList<string> ToolsFrom(IReadOnlyList<ChatMessageModel> messages, int index) =>

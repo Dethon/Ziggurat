@@ -42,6 +42,34 @@ public sealed class OpenTopicEffectTests : IDisposable
         await TestChat.Eventually(() => !_memory.Remembered.ContainsKey("default"));
     }
 
+    // "+" is how a new chat is asked for: reloaded after it, the window opened the conversation
+    // the person had just left.
+    [Fact]
+    public async Task ANewConversationAskedFor_ForgetsTheOneRemembered()
+    {
+        _dispatcher.Dispatch(new SelectTopic("topic-2"));
+        await TestChat.Eventually(() => _memory.Remembered.GetValueOrDefault("default") == "topic-2");
+
+        _dispatcher.Dispatch(new CreateNewTopic());
+
+        await TestChat.Eventually(() => !_memory.Remembered.ContainsKey("default"));
+    }
+
+    // Asked for before the hub's first list, it is the last thing the person asked: the list
+    // arriving takes them neither to the conversation an address names nor to the one remembered.
+    [Fact]
+    public async Task ANewConversationOpenBeforeTheFirstList_IsNotLeftForAnother()
+    {
+        _launch.Topic = new LaunchTopic("agent-1", "topic-1");
+        _dispatcher.Dispatch(new CreateNewTopic());
+
+        _dispatcher.Dispatch(new TopicsLoaded([Topic("topic-1"), Topic("topic-2")]));
+        await Tests.Eventually.Settle();
+
+        _topics.State.SelectedTopicId.ShouldBeNull();
+        _topics.State.NewConversationOpen.ShouldBeTrue();
+    }
+
     [Fact]
     public async Task TheFirstTopicsLoaded_ReopenTheConversationThisWindowHadOpen()
     {

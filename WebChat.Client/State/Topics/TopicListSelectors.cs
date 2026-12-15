@@ -10,5 +10,7 @@ public static class TopicListSelectors
             ? null
             : !string.IsNullOrWhiteSpace(state.SearchQuery) ? "Nothing found"
             : state.ShowingArchived ? "Nothing archived"
+            // A new conversation's own row is in the list then.
+            : state.NewConversationOpen ? null
             : "No conversations yet";
 }

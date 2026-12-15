@@ -201,7 +201,9 @@ public static class TurnLayout
             rows.Add(anchor with
             {
                 Content = answer?.Activity.Text ?? "",
-                IsInterrupted = answer?.Interrupted ?? anchor.IsInterrupted,
+                // With no answer the mark is wherever the reply was cut: on words a call followed, or on
+                // the last result it got, neither of which need be the message the row is named by.
+                IsInterrupted = answer?.Interrupted ?? _messages.Any(m => m.IsInterrupted),
                 Reasoning = null,
                 Tools = null,
                 Steps = null,

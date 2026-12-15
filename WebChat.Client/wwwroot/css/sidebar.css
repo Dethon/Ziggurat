@@ -120,7 +120,10 @@
     opacity: 0.7;
 }
 
-.topic-item {
+/* .topic-placeholder is the new conversation's row (TopicList): drawn as the open conversation's,
+   which it is until its first message. */
+.topic-item,
+.topic-placeholder {
     display: flex;
     align-items: center;
     padding: 0.875rem 1rem;
@@ -136,13 +139,15 @@
     background-color: var(--bg-tertiary);
 }
 
-.topic-item.selected {
+.topic-item.selected,
+.topic-placeholder {
     background-color: var(--accent-subtle);
     border-color: var(--accent);
     box-shadow: 0 0 0 1px var(--accent-light);
 }
 
-.topic-item.selected .topic-name {
+.topic-item.selected .topic-name,
+.topic-placeholder .topic-name {
     color: var(--accent);
     font-weight: 600;
 }

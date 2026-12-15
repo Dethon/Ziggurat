@@ -83,6 +83,19 @@
                 // happened to hold.
                 var rows = _topics.Where(t => t.AgentId == _selectedAgentId).ToList();
             }
+            @if (_newConversationOpen)
+            {
+                @* The conversation asked for and not begun, in the open one's place at the head of the
+                   list: it has no row of its own until its first message (TopicsState.NewConversationOpen),
+                   and is no .topic-item, having nothing to open, archive or delete. *@
+                <div class="topic-placeholder" data-testid="new-conversation-row" aria-current="true"
+                     @onclick="() => _detent = Detent.Peek">
+                    <div class="topic-content">
+                        <div class="topic-name">@TopicsState.NewConversationName</div>
+                        <div class="topic-preview">Nothing written yet</div>
+                    </div>
+                </div>
+            }
             @if (rows.Count == 0)
             {
                 @* No caption while the list's answer is on the wire: an empty list while
@@ -187,6 +200,7 @@
 
     private IReadOnlyList<StoredTopic> _topics = [];
     private string? _selectedTopicId;
+    private bool _newConversationOpen;
     private IReadOnlyList<AgentCatalogEntry> _agents = [];
     private string? _selectedAgentId;
     private IReadOnlySet<string> _streamingTopics = new HashSet<string>();
@@ -212,6 +226,7 @@
     {
         Subscribe(TopicsStore.StateObservable, s => s.Topics, t => _topics = t);
         Subscribe(TopicsStore.StateObservable, s => s.SelectedTopicId, id => _selectedTopicId = id);
+        Subscribe(TopicsStore.StateObservable, s => s.NewConversationOpen, open => _newConversationOpen = open);
         Subscribe(TopicsStore.StateObservable, s => s.Agents, a => _agents = a);
         Subscribe(TopicsStore.StateObservable, s => s.SelectedAgentId, id => _selectedAgentId = id);
         Subscribe(TopicsStore.StateObservable, s => s.ShowingArchived, on => _showingArchived = on);
@@ -300,7 +315,12 @@
         _detent = Detent.Peek;
     }
 
-    private void HandleNewTopic() => Dispatcher.Dispatch(new CreateNewTopic());
+    // The sheet is put away as it is for a conversation picked from it: the new one is behind it.
+    private void HandleNewTopic()
+    {
+        Dispatcher.Dispatch(new CreateNewTopic());
+        _detent = Detent.Peek;
+    }
 
     private void ToggleArchived() => Dispatcher.Dispatch(new ShowArchivedTopics(!_showingArchived));
 

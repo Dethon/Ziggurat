@@ -84,6 +84,30 @@ public class RedisChatMessageStoreStoppedTests
         _stored[0].Text.ShouldBe("hola");
     }
 
+    // Stopped while it worked, before a word of its answer: the rounds that finished are kept, and the
+    // last of what was kept says the turn was cut, or nothing would say it can be carried on.
+    [Fact]
+    public async Task AStopBetweenToolCalls_BeforeAnyWord_MarksTheLastResultKept()
+    {
+        await StopOnceTheToolAnsweredAsync(new FunctionCallContent("c1", "lookup"));
+
+        _stored.Select(m => (m.Role.Value, m.IsInterrupted())).ShouldBe(
+            [("user", false), ("assistant", false), ("tool", true)]);
+        Continuation.CanCarryOn(_stored).ShouldBeTrue();
+    }
+
+    // Its words came before the calls it finished: the mark stays on the words, which is where a page
+    // shows a reply was stopped.
+    [Fact]
+    public async Task AStopBetweenToolCalls_AfterItsWords_MarksTheWords()
+    {
+        await StopOnceTheToolAnsweredAsync(new TextContent("Let me look. "), new FunctionCallContent("c1", "lookup"));
+
+        _stored.Select(m => (m.Role.Value, m.IsInterrupted())).ShouldBe(
+            [("user", false), ("assistant", true), ("tool", false)]);
+        Continuation.CanCarryOn(_stored).ShouldBeTrue();
+    }
+
     // A provider may refuse a call whose reasoning was taken from it, so the reasoning beside a kept call
     // stays.
     [Fact]
@@ -311,6 +335,35 @@ public class RedisChatMessageStoreStoppedTests
         }
     }
 
+    // Stopped while the model is quiet after its tool answered: the round that finished is all there is.
+    // The tool is a real one the agent's own loop calls, so the stop lands in the request that follows
+    // its answer, as a person's does.
+    private async Task StopOnceTheToolAnsweredAsync(params AIContent[] firstRound)
+    {
+        using var cts = new CancellationTokenSource();
+        var client = new QuietAfterItsTool(firstRound);
+        var history = new RedisChatMessageStore(_store.Object);
+        var agent = client.AsAIAgent(new ChatClientAgentOptions
+        {
+            ChatHistoryProvider = history,
+            ChatOptions = new ChatOptions { Tools = [AIFunctionFactory.Create(() => "found", "lookup")] }
+        });
+        var session = await agent.CreateSessionAsync();
+        session.StateBag.SetValue(RedisChatMessageStore.StateKey, Key);
+        history.BeginCollecting(session);
+        _ = client.Quiet.ContinueWith(_ => cts.Cancel(), TaskScheduler.Default);
+        try
+        {
+            await foreach (var update in agent.RunStreamingAsync([new ChatMessage(ChatRole.User, "hola")], session, cancellationToken: cts.Token))
+            {
+                history.Collect(session, update);
+            }
+        }
+        catch (Exception) when (cts.IsCancellationRequested)
+        {
+        }
+    }
+
     private async Task<(RedisChatMessageStore History, AgentSession Session)> SessionAsync(string key)
     {
         var history = new RedisChatMessageStore(_store.Object);
@@ -355,6 +408,37 @@ public class RedisChatMessageStoreStoppedTests
             throw cancellationToken.IsCancellationRequested
                 ? new IOException("The response ended prematurely.")
                 : new InvalidOperationException("never stopped");
+        }
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+        public void Dispose()
+        {
+        }
+    }
+
+    // Says its first round, then, asked again with its tool's answer, says nothing until it is stopped.
+    private sealed class QuietAfterItsTool(IReadOnlyList<AIContent> firstRound) : IChatClient
+    {
+        private readonly TaskCompletionSource _quiet = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Quiet => _quiet.Task;
+
+        public Task<ChatResponse> GetResponseAsync(
+            IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+            IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+            [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            if (messages.Any(m => m.Contents.Any(c => c is FunctionResultContent)))
+            {
+                _quiet.TrySetResult();
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+            }
+
+            yield return new ChatResponseUpdate(ChatRole.Assistant, [.. firstRound]) { MessageId = "m1" };
         }
 
         public object? GetService(Type serviceType, object? serviceKey = null) => null;

@@ -260,6 +260,25 @@ public sealed class TurnLayoutTests
         Describe(rows[1]).ShouldBe(["c1:Done"]);
     }
 
+    // Stopped while it worked, after it had spoken: the reply has no answer, and the mark is on the
+    // words it said before its calls, wherever the row is anchored.
+    [Fact]
+    public void AReplyCutOffAfterItsWordsAndCalls_IsACutOffRow()
+    {
+        var rows = TurnLayout.Rows(
+        [
+            User("look it up"),
+            Says("Let me look.", "m1") with { EntryId = "a1", IsInterrupted = true, Tools = [Call("c1")] },
+            Calls(Answer("c1")),
+            Calls(Call("c2")) with { MessageId = "m2", EntryId = "a2" },
+            Calls(Answer("c2"))
+        ]);
+
+        rows.Count.ShouldBe(2);
+        (rows[1].Content, rows[1].IsInterrupted).ShouldBe(("", true));
+        MessageActionsLogic.EndsCutOff(rows).ShouldBeTrue();
+    }
+
     [Fact]
     public void AReplysVersions_AreOnItsRow_FromItsFirstMessage()
     {

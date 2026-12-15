@@ -3,6 +3,7 @@ using System.Text.Json;
 using Domain.Channels;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
+using Domain.Monitor;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
@@ -11,8 +12,6 @@ namespace Infrastructure.Clients.Channels;
 
 public sealed partial class McpChannelConnection
 {
-    private const string CancelCommandContent = "/cancel";
-
     private static readonly TimeSpan _minBackoff = TimeSpan.FromSeconds(1);
 
     // Shared with the liveness contract: ChannelInbox's freshness window is a fully held poll plus one of
@@ -262,7 +261,7 @@ public sealed partial class McpChannelConnection
         var message = new ChannelMessage
         {
             ConversationId = notification.ConversationId,
-            Content = CancelCommandContent,
+            Content = ChatCommandWords.Cancel,
             Sender = ChannelProtocol.SystemSender,
             ChannelId = ChannelId,
             AgentId = notification.AgentId,

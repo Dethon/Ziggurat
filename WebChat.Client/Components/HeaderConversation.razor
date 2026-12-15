@@ -53,6 +53,18 @@
         </div>
     </div>
 }
+else if (_newConversationOpen)
+{
+    @* Asked for and not begun: named as the open conversation is, with the pick it will be begun on. *@
+    <div class="header-conversation">
+        <span class="header-conversation-name">@TopicsState.NewConversationName</span>
+        <div class="header-conversation-meta">
+            <div class="header-conversation-config">
+                <AgentConfigMenu NamesDefault="true" />
+            </div>
+        </div>
+    </div>
+}
 else
 {
     @* No conversation open: the pick a new one will be begun on. *@
@@ -64,6 +76,7 @@ else
 @code {
     private StoredTopic? _selected;
     private string? _selectedTopicId;
+    private bool _newConversationOpen;
     private IReadOnlySet<string> _streamingTopics = new HashSet<string>();
     private string? _signedInUserId;
 
@@ -78,6 +91,7 @@ else
     {
         Subscribe(TopicsStore.StateObservable, s => s.Find(s.SelectedTopicId), t => _selected = t);
         Subscribe(TopicsStore.StateObservable, s => s.SelectedTopicId, id => _selectedTopicId = id);
+        Subscribe(TopicsStore.StateObservable, s => s.NewConversationOpen, open => _newConversationOpen = open);
         Subscribe(StreamingStore.StateObservable, s => s.StreamingTopics, ids => _streamingTopics = ids);
         Subscribe(UserIdentityStore.StateObservable, s => s.SignedIn?.UserId, id => _signedInUserId = id);
     }

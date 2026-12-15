@@ -245,7 +245,7 @@
         MessageActionsLogic.For(message, new MessageActionContext(
             _isStreaming, _topic?.MayRewrite(_currentUserId) == true,
             IsLastReply: index == _messages.Count - 1 && AnswersAPerson(index),
-            IsLast: index == _messages.Count - 1,
+            IsLast: index == MessageActionsLogic.End(_messages),
             MayContinue: _topic?.MayContinue(_currentUserId) == true));
 
     // The reply at an index answers a person's own message, which a reroll may send again: not a turn a

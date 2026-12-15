@@ -22,6 +22,7 @@ public sealed class OpenTopicEffect : IDisposable
     private readonly IOpenTopicMemory _memory;
     private readonly ILaunchLink _launch;
     private readonly IDisposable _selected;
+    private readonly IDisposable _newAsked;
     private readonly IDisposable _loaded;
     private int _reopened;
 
@@ -37,6 +38,9 @@ public sealed class OpenTopicEffect : IDisposable
         _memory = memory;
         _selected = dispatcher.RegisterHandler<SelectTopic>(action =>
             _memory.RememberAsync(_space.State.CurrentSlug, action.TopicId).AsTask().LogFaults(logger, nameof(SelectTopic)));
+        // A new conversation asked for is nothing to come back to until its first message opens it.
+        _newAsked = dispatcher.RegisterHandler<CreateNewTopic>(_ =>
+            _memory.RememberAsync(_space.State.CurrentSlug, null).AsTask().LogFaults(logger, nameof(CreateNewTopic)));
         _loaded = dispatcher.RegisterHandler<TopicsLoaded>(action =>
             ReopenAsync(action).LogFaults(logger, nameof(TopicsLoaded)));
     }
@@ -61,7 +65,9 @@ public sealed class OpenTopicEffect : IDisposable
             return;
         }
 
+        // A new conversation asked for before this list is the last thing the person asked.
         if (_topics.State.SelectedTopicId is not null
+            || _topics.State.NewConversationOpen
             || (asked?.TopicId ?? await _memory.RecallAsync(_space.State.CurrentSlug)) is not { } topicId
             || loaded.Topics.All(t => t.TopicId != topicId))
         {
@@ -74,6 +80,7 @@ public sealed class OpenTopicEffect : IDisposable
     public void Dispose()
     {
         _selected.Dispose();
+        _newAsked.Dispose();
         _loaded.Dispose();
     }
 }

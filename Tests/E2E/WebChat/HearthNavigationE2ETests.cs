@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 using Shouldly;
 using Tests.E2E.Fixtures;
@@ -10,11 +11,12 @@ namespace Tests.E2E.WebChat;
 [Trait("Category", "E2E")]
 public sealed class HearthNavigationE2ETests(WebChatE2EFixture fixture) : HearthE2EBase
 {
-    // One page, since each boots the whole app: what its header and drawer show before a conversation and
-    // with one, the agent menu closed by a tap outside it, the sheet opened by its handle, and last, the
+    // One page, since each boots the whole app: what its header and drawer show before a conversation, with
+    // a new one asked for and with one begun, the agent menu closed by a tap outside it, the sheet opened by
+    // its handle and put away by "+", and last, the
     // window widened to a desktop's, the rail with the connection status back in the header.
     [SkippableFact]
-    public async Task MobileViewport_ShowsTitleAndStatus_ClosesTheAgentMenuOutsideIt_AndExpandsOnHandleTap_AndADesktopShowsTheRail()
+    public async Task MobileViewport_ShowsTitleAndStatus_ClosesTheAgentMenuOutsideIt_OpensANewConversationOnPlus_ExpandsOnHandleTap_AndADesktopShowsTheRail()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
@@ -33,7 +35,13 @@ public sealed class HearthNavigationE2ETests(WebChatE2EFixture fixture) : Hearth
         await Assertions.Expect(page.Locator(".hearth-peek .status-dot")).ToBeVisibleAsync();
         await Assertions.Expect(page.Locator(".header .connection-status")).ToBeHiddenAsync();
 
+        // Which presses "+": a new conversation is open there and then, with its row in the list and
+        // its name in the top bar before a word is written.
         await WebChatE2ETests.SelectAgentAsync(page);
+        var newRow = page.Locator("[data-testid=new-conversation-row]");
+        var headerName = page.Locator(".header .header-conversation-name");
+        await Assertions.Expect(newRow).ToHaveCountAsync(1);
+        await Assertions.Expect(headerName).ToHaveTextAsync("New conversation");
 
         // A pending approval leaked by a sibling test can be replayed onto this fresh page at any
         // moment, and .approval-modal-overlay covers the whole viewport: a plain click then spends
@@ -65,9 +73,36 @@ public sealed class HearthNavigationE2ETests(WebChatE2EFixture fixture) : Hearth
         // Once a conversation exists, its name and time show in the top bar.
         await WebChatE2ETests.SendAsync(chatInput);
 
-        await Assertions.Expect(page.Locator(".header .header-conversation-name"))
-            .Not.ToBeEmptyAsync(new LocatorAssertionsToBeEmptyOptions { Timeout = 30_000 });
+        // Its own row has taken the new conversation's place.
+        await Assertions.Expect(headerName)
+            .ToContainTextAsync("Header title E2E check", new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
         await Assertions.Expect(page.Locator(".header .header-conversation-time")).ToBeVisibleAsync();
+        await Assertions.Expect(newRow).ToHaveCountAsync(0);
+
+        // "+" pressed in the open sheet puts the sheet away, as picking a conversation from it does:
+        // the new one is behind it.
+        var sheet = page.Locator(".hearth");
+        await TapHearthHandleAsync(page);
+        await Assertions.Expect(sheet).ToHaveClassAsync(new Regex("detent-half"));
+        await WebChatE2ETests.ClickThroughApprovalsAsync(page, page.Locator(".hearth-new:visible").First);
+        await Assertions.Expect(sheet).ToHaveClassAsync(new Regex("detent-peek"));
+        await Assertions.Expect(newRow).ToHaveCountAsync(1);
+        await Assertions.Expect(headerName).ToHaveTextAsync("New conversation");
+        await Assertions.Expect(page.Locator(".message-content")).ToHaveCountAsync(0);
+
+        // Nothing was written in it, so nothing of it stays once another conversation is opened. Any
+        // row of that name will do: an earlier run's is another conversation as much as this one's.
+        await TapHearthHandleAsync(page);
+        await Assertions.Expect(sheet).ToHaveClassAsync(new Regex("detent-half"));
+        await Assertions.Expect(newRow).ToBeVisibleAsync();
+        // A row moves up the list as its reply lands, out from under a click aimed at it.
+        await Assertions.Expect(page.Locator(".topic-item.is-streaming"))
+            .ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
+        await WebChatE2ETests.ClickThroughApprovalsAsync(
+            page, page.Locator(".topic-item", new PageLocatorOptions { HasText = "Header title E2E check" }).First);
+        await Assertions.Expect(newRow).ToHaveCountAsync(0);
+        await Assertions.Expect(headerName).ToContainTextAsync("Header title E2E check");
+        await Assertions.Expect(sheet).ToHaveClassAsync(new Regex("detent-peek"));
 
         // Tapping the handle cycles to half/full and reveals the search field.
         await TapHearthHandleAsync(page);

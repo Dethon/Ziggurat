@@ -20,6 +20,14 @@ public sealed record TopicsState
     // its history is the device's copy. The first list the hub answers opens it properly (OpenTopicEffect).
     public bool SelectionRestored { get; init; }
 
+    // A conversation asked for and not begun: nothing of it exists until its first message or file,
+    // which is what starts and saves one (SendMessageEffect, ComposerTopic), so it is no topic, only
+    // the open place the list and the header show one in. Opening another conversation, or another
+    // agent, leaves nothing behind.
+    public bool NewConversationOpen { get; init; }
+
+    public const string NewConversationName = "New conversation";
+
     public IReadOnlyList<AgentCatalogEntry> Agents { get; init; } = [];
     public string? SelectedAgentId { get; init; }
     // Which list is being read, the ordinary one or the archive. Where a topic is archived by its age
