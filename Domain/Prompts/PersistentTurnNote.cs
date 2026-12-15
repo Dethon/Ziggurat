@@ -14,9 +14,10 @@ namespace Domain.Prompts;
 // `persistent_mode` section: once, replaced or retired by a later message, never repeated). Beside
 // each turn the note moved with every follow-up and every steer, so the request no longer began with
 // what the provider had cached and the whole turn before was sent to it again as new: the longer the
-// turn worked, the more a single word after it cost. Here nothing already sent moves. Each note
-// stands where a turn's own message says the mode changed, and that message is the conversation's
-// for good.
+// turn worked, the more a single word after it cost. Here each note stands where a turn's own
+// message says the mode changed, and stays there for as long as that message is read. A message a
+// summary has come to stand for is no longer read (CompactedConversation), nor one the window cut:
+// the next message of the mode is then the first that says so, and is told the rules ahead of itself.
 //
 // A turn's message is one the agent kept its model on (McpAgent), with the effort beside it where
 // that goes by name. The caller says which of them were worked persistently: that is an effort and a

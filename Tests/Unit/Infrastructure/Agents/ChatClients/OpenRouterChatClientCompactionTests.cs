@@ -173,6 +173,30 @@ public class OpenRouterChatClientCompactionTests
             [CompactionPrompt.Summarised(_summary), "Done.", "thanks"]);
     }
 
+    // Once its turn is over a summary stands for that turn's message too, and the mode's rules went
+    // ahead of that message: the next message of the mode is told them again, ahead of itself, and
+    // from there they stay.
+    [Fact]
+    public async Task AFollowUpToASummarisedTurn_IsToldTheModesRulesAgain_AheadOfItself()
+    {
+        await _kept.KeepAsync(_conversation, ConversationCompaction.AfterCall("c1", _summary), default);
+        var wire = new Wire(Said("ok"), Said("ok"));
+        List<ChatMessage> messages = [.. AWorkedTurn(), new(ChatRole.Assistant, "Done."), Persistently("now the walk cycle")];
+        var client = Client(wire, compactAt: null);
+
+        await client.GetStreamingResponseAsync(messages, Persistent()).ToListAsync();
+        await client.GetStreamingResponseAsync(
+            [.. messages, new(ChatRole.Assistant, "Walking."), Persistently("slower")], Persistent()).ToListAsync();
+
+        var read = Texts(wire.Bodies[0]);
+        read.Count.ShouldBe(4);
+        read[0].ShouldBe(CompactionPrompt.Summarised(_summary));
+        read[1].ShouldBe("Done.");
+        read[2].ShouldStartWith(PersistentTurnNote.Lead);
+        read[3].ShouldBe("now the walk cycle");
+        Texts(wire.Bodies[1]).ShouldBe([.. read, "Walking.", "slower"]);
+    }
+
     // A summary ends where a round of tools did, which is what finds its place again in the stored
     // conversation: a turn's first request has no such place yet, and waits for its first round.
     [Fact]
