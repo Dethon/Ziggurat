@@ -485,6 +485,23 @@ public sealed class TopicPagingEffectTests : IDisposable
         _topicsStore.State.Topics.Select(t => t.TopicId).ShouldBe(["topic-0"]);
     }
 
+    // A page left in the background and looked at again asks nothing by itself while its connection held,
+    // and what it shows of the list is then as old as the last thing told to it: the top is read again,
+    // which is also what says which conversations were read elsewhere meanwhile (ShownNotificationsEffect).
+    [Fact]
+    public async Task ThePageSeenAgain_ReadsTheTopOfTheListAgain()
+    {
+        SeedTopics(2);
+        _dispatcher.Dispatch(new SelectAgent("agent-1"));
+        await LoadFirstPageAsync();
+        _topicService.SeedTopic(Seeded(1) with { Name = "Renamed elsewhere" });
+
+        _dispatcher.Dispatch(new global::WebChat.Client.State.Visits.PageVisible());
+
+        await Eventually.Until(
+            () => _topicsStore.State.Find("topic-1")?.Name == "Renamed elsewhere", "the row's new copy to be held");
+    }
+
     private void SeedTopics(int count)
     {
         foreach (var i in Enumerable.Range(0, count))

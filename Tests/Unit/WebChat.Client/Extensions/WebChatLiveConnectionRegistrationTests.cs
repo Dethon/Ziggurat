@@ -77,6 +77,7 @@ public sealed class WebChatLiveConnectionRegistrationTests
         services.AddScoped<ILaunchLink, LaunchLink>();
         services.AddScoped<ILastVisitStorage, LastVisitStorage>();
         services.AddScoped<IPageReload, PageReload>();
+        services.AddScoped<IShownNotifications, ShownNotifications>();
         services.AddScoped<IAccountService, AccountService>();
 
         services.AddScoped<IHubEventDispatcher, HubEventDispatcher>();

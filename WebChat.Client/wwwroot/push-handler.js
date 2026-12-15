@@ -41,11 +41,13 @@ self.addEventListener('push', event => {
                     c => c.visibilityState === 'visible' && spacePage(new URL(c.url).pathname) === spacePage(notificationUrl)
                 );
                 if (isOnSpace) return;
-                // One notification per conversation: a later reply in it replaces the earlier one.
+                // One notification per conversation: a later reply in it replaces the earlier one. Whether
+                // it tells of a finished reply is kept for the page, which takes a reply's away once its
+                // conversation is read and leaves an ask's (pushNotifications.closeFor).
                 const options = {
                     body: data.body,
                     icon: '/icon.svg',
-                    data: { url: openUrl }
+                    data: { url: openUrl, reply: data.reply === true }
                 };
                 if (data.topicId) {
                     options.tag = `topic:${data.topicId}`;

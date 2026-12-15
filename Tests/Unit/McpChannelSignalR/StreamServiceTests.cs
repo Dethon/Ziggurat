@@ -155,7 +155,7 @@ public class StreamServiceTests : IDisposable
         await Eventually.Until(() => _pushNotification.Invocations.Count > 0, "the push to go out");
         _pushNotification.Verify(p => p.SendToPersonAsync(
             new Account("home", "fran"), "myspace",
-            new PushNotice("Apartment search", "The agent has finished responding", "/myspace", new PushTopic("agent1", "topic1")),
+            new PushNotice("Apartment search", "The agent has finished responding", "/myspace", new PushTopic("agent1", "topic1"), Reply: true),
             It.IsAny<CancellationToken>()), Times.Once);
         _pushNotification.Verify(p => p.SendToSpaceAsync(
             It.IsAny<string>(), It.IsAny<string>(), It.IsAny<PushNotice>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -192,7 +192,7 @@ public class StreamServiceTests : IDisposable
         _pushNotification.Verify(p => p.SendToSpaceAsync(
             "home",
             "myspace",
-            new PushNotice("New response", "The agent has finished responding", "/myspace", new PushTopic("agent1", "topic1")),
+            new PushNotice("New response", "The agent has finished responding", "/myspace", new PushTopic("agent1", "topic1"), Reply: true),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -216,7 +216,7 @@ public class StreamServiceTests : IDisposable
         await Eventually.Until(() => _pushNotification.Invocations.Count > 0, "the push to go out");
         _pushNotification.Verify(p => p.SendToSpaceAsync(
             "home", "myspace",
-            new PushNotice("Apartment search", "Two flats fit your budget.", "/myspace", new PushTopic("agent1", "topic1")),
+            new PushNotice("Apartment search", "Two flats fit your budget.", "/myspace", new PushTopic("agent1", "topic1"), Reply: true),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 

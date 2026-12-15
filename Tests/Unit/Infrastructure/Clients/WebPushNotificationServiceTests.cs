@@ -47,6 +47,22 @@ public sealed class WebPushNotificationServiceTests
         _reached.ShouldBe(["https://push.example/fran-phone", "https://push.example/fran-laptop"]);
     }
 
+    // The phone takes a finished reply's notification away once its conversation is read anywhere, and
+    // leaves an ask's waiting for its answer: the push says which it is.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task APush_SaysWhetherItTellsOfAFinishedReply(bool reply)
+    {
+        var notice = new PushNotice("Plum jam", "Two jars set", "/default", new PushTopic("jonas", "topic 7"), reply);
+
+        await _sut.SendToPersonAsync(new Account("home", "laura"), "default", notice);
+
+        var payload = JsonDocument.Parse(_payloads.ShouldHaveSingleItem()).RootElement;
+        payload.GetProperty("topicId").GetString().ShouldBe("topic 7");
+        payload.GetProperty("reply").GetBoolean().ShouldBe(reply);
+    }
+
     [Fact]
     public async Task ASpacesPush_ReachesEveryoneInIt()
     {

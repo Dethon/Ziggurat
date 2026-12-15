@@ -60,6 +60,7 @@ builder.Services.AddScoped<IMessagePipeline, MessagePipeline>();
 
 builder.Services.AddScoped<PushNotificationService>();
 builder.Services.AddScoped<IPushSubscriptionService>(sp => sp.GetRequiredService<PushNotificationService>());
+builder.Services.AddScoped<IShownNotifications, ShownNotifications>();
 
 var app = builder.Build();
 
@@ -82,6 +83,7 @@ _ = app.Services.GetRequiredService<WaitingQuestionsEffect>();
 _ = app.Services.GetRequiredService<RingingAlertsEffect>();
 _ = app.Services.GetRequiredService<QueueEffect>();
 _ = app.Services.GetRequiredService<ReturnedMessagesEffect>();
+_ = app.Services.GetRequiredService<ShownNotificationsEffect>();
 _ = app.Services.GetRequiredService<AgentSelectionEffect>();
 _ = app.Services.GetRequiredService<AccessChangedEffect>();
 _ = app.Services.GetRequiredService<UserIdentityEffect>();
