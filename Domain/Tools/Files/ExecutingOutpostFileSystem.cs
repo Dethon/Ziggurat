@@ -14,7 +14,7 @@ public sealed class ExecutingOutpostFileSystem(
     string filesystemName,
     IFileSystemClient client,
     string workingDirectory,
-    string[] allowedExtensions,
+    string[]? allowedExtensions,
     bool jailed,
     ICommandRunner runner)
     : OutpostFileSystem(filesystemName, client, workingDirectory, allowedExtensions, jailed)

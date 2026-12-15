@@ -5,7 +5,7 @@ using Domain.Tools.FileSystem;
 
 namespace Domain.Tools.Text;
 
-public class TextSearchTool(string vaultPath, string[] allowedExtensions)
+public class TextSearchTool(string vaultPath, string[]? allowedExtensions)
     : TextToolBase(vaultPath, allowedExtensions)
 {
     protected const string Description = """
@@ -85,7 +85,10 @@ public class TextSearchTool(string vaultPath, string[] allowedExtensions)
             return new FsResult<FsSearchResult>.Err(resolveError);
         }
 
-        var matches = MatchesIn(fullPath, scan, scan.MaxResults, cancellationToken);
+        if (MatchesIn(fullPath, scan, scan.MaxResults, cancellationToken) is not { } matches)
+        {
+            return FsError.Invalid<FsSearchResult>(TextFile.NotText(filePath));
+        }
 
         return Build(filePath, regex, scan, filesSearched: 1, matches.Count == 0
             ? []
@@ -152,16 +155,18 @@ public class TextSearchTool(string vaultPath, string[] allowedExtensions)
             new Coverage(entriesScanned, budgetReached));
     }
 
-    // Null for an entry this search never opens — a directory, a disallowed extension, a name the
-    // file pattern excludes — which is what keeps it out of the files-read count and its budget.
+    // Null for an entry this search never opens — a directory, a name the mount does not take, a
+    // name the file pattern excludes — which is what keeps it out of the files-read count and its
+    // budget. A file opened and found to hold no text was opened all the same: it is among the files
+    // read, with no match, or a tree of binaries would be opened to its last one.
     private IReadOnlyList<FsSearchMatch>? SearchEntry(
         DiskWalk.Entry entry, string root, string? filePattern,
         Func<string, bool> matchesPattern, Scan scan, int remaining, CancellationToken cancellationToken) =>
         entry.IsDirectory
-        || !IsAllowedExtension(entry.Path)
+        || !Admits(entry.Path)
         || !matchesPattern(PatternCandidate(root, entry.Path, filePattern))
             ? null
-            : MatchesIn(entry.Path, scan, remaining, cancellationToken);
+            : MatchesIn(entry.Path, scan, remaining, cancellationToken) ?? [];
 
     private static FsResult<FsSearchResult> Build(
         string path, bool regex, Scan scan, int filesSearched,
@@ -202,9 +207,6 @@ public class TextSearchTool(string vaultPath, string[] allowedExtensions)
             ? Path.GetRelativePath(root, file).Replace('\\', '/')
             : Path.GetFileName(file);
 
-    private bool IsAllowedExtension(string filePath) =>
-        AllowedExtensions.Contains(Path.GetExtension(filePath).ToLowerInvariant());
-
     // A match under construction: everything it reports is known when its line is read, bar the
     // context that follows it, which the next few lines fill in.
     private sealed record Pending(int Line, string Text, string? Section, IReadOnlyList<string> Before)
@@ -221,7 +223,8 @@ public class TextSearchTool(string vaultPath, string[] allowedExtensions)
     // the read is guarded: a match timeout must reach the caller as its own envelope, and a
     // cancellation as the abort it is — the walk checks between entries, but this loop is the only
     // place a cancelled caller stops streaming a file that dwarfs the tree around it.
-    private static IReadOnlyList<FsSearchMatch> MatchesIn(
+    // Null where the file holds no text.
+    private static IReadOnlyList<FsSearchMatch>? MatchesIn(
         string filePath, Scan scan, int maxMatches, CancellationToken cancellationToken)
     {
         var matches = new List<FsSearchMatch>();
@@ -237,8 +240,14 @@ public class TextSearchTool(string vaultPath, string[] allowedExtensions)
 
         try
         {
+            using var reader = TextFile.Open(filePath);
+            if (reader is null)
+            {
+                return null;
+            }
+
             var line = 0;
-            foreach (var text in File.ReadLines(filePath))
+            while (reader.ReadLine() is { } text)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 line++;

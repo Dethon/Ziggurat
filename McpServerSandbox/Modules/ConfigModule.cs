@@ -45,9 +45,6 @@ public static class ConfigModule
                 + "for limits.",
                 sp.GetRequiredService<IFileSystemClient>(),
                 new LibraryPathConfig(settings.ContainerRoot),
-                // The one list, in Domain, so the sandbox and any other disk root over a real
-                // machine agree on what is text.
-                TextFileExtensions.Default,
                 sp.GetRequiredService<ICommandRunner>(),
                 settings.Directories))
             .AddToolServer(settings, ToolResponse.Create)

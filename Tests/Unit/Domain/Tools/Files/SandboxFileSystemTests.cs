@@ -39,7 +39,7 @@ public class SandboxFileSystemTests
     public void ADirectoryNotUnderTheRoot_FailsAtConstruction(string home, string workspace, string workspaces)
     {
         Should.Throw<ArgumentException>(() => new SandboxFileSystem("sandbox", "a sandbox", Mock.Of<IFileSystemClient>(),
-            new LibraryPathConfig("/srv/jail"), [".py"], Mock.Of<ICommandRunner>(),
+            new LibraryPathConfig("/srv/jail"), Mock.Of<ICommandRunner>(),
             new SandboxDirectories(home, workspace, workspaces, "/srv/jail/tmp", "/srv/jail/tmps")));
     }
 
@@ -81,7 +81,7 @@ public class SandboxFileSystemTests
 
     private static SandboxFileSystem Sandbox(string containerRoot, ICommandRunner? runner = null) =>
         new("sandbox", "a sandbox", Mock.Of<IFileSystemClient>(),
-            new LibraryPathConfig(containerRoot), [".py"], runner ?? Mock.Of<ICommandRunner>(),
+            new LibraryPathConfig(containerRoot), runner ?? Mock.Of<ICommandRunner>(),
             new SandboxDirectories(
                 Path.Combine(containerRoot, "home/sandbox_user"), Path.Combine(containerRoot, "workspace"),
                 Path.Combine(containerRoot, "workspaces"), Path.Combine(containerRoot, "tmp"),

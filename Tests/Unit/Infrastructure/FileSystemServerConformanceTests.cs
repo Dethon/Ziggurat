@@ -348,7 +348,7 @@ public class FileSystemServerConformanceTests
                 new LibraryPathConfig("/vault"), [".md"]),
             ["sandbox"] = new SandboxFileSystem(
                 "sandbox", "A sandbox container.", Mock.Of<IFileSystemClient>(),
-                new LibraryPathConfig("/sandbox"), [".py"], Mock.Of<ICommandRunner>(),
+                new LibraryPathConfig("/sandbox"), Mock.Of<ICommandRunner>(),
                 new SandboxDirectories(
                     "/sandbox/home/sandbox_user", "/sandbox/workspace", "/sandbox/workspaces", "/sandbox/tmp", "/sandbox/tmps")),
             ["outpost"] = new OutpostFileSystem(

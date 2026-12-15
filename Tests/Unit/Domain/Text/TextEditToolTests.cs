@@ -153,6 +153,49 @@ public class TextEditToolTests : IDisposable
         result["edits"]![1]!["occurrencesReplaced"]!.GetValue<int>().ShouldBe(2);
     }
 
+    // An edit rewrites the whole file from the text it decoded, so binary anywhere in it would be written
+    // back damaged: the whole of it is looked at, not its first bytes as a read does.
+    [Fact]
+    public void Run_AFileHoldingBinaryPastItsFirstBytes_IsRefused_AndLeftAsItWas()
+    {
+        var filePath = Path.Combine(_testDir, "mostly.txt");
+        byte[] bytes = [.. Enumerable.Repeat((byte)'a', 40_000), .. "World"u8, 0, 0xFF, 0xFE, .. "tail"u8];
+        File.WriteAllBytes(filePath, bytes);
+
+        _tool.TestRun(filePath, [new TextEdit("World", "Universe")])
+            .ShouldBeError(ToolError.Codes.InvalidArgument)["message"]!.GetValue<string>()
+            .ShouldContain("not text");
+
+        File.ReadAllBytes(filePath).ShouldBe(bytes);
+    }
+
+    // The one text tool that holds a file whole, twice over while it writes it.
+    [Fact]
+    public void Run_AFileTooLargeToHoldWhole_IsRefused_AndLeftAsItWas()
+    {
+        var filePath = CreateTestFile("huge.txt", "Hello World");
+        using (var file = File.OpenWrite(filePath))
+        {
+            file.SetLength(TextEditTool.MaxEditBytes + 1);
+        }
+
+        _tool.TestRun(filePath, [new TextEdit("World", "Universe")])
+            .ShouldBeError(ToolError.Codes.InvalidArgument)["message"]!.GetValue<string>()
+            .ShouldContain("too large");
+
+        new FileInfo(filePath).Length.ShouldBe(TextEditTool.MaxEditBytes + 1);
+    }
+
+    [Fact]
+    public void Run_OnAMountWithNoList_EditsAnyNameThatHoldsText()
+    {
+        var filePath = CreateTestFile("icon.svg", "<svg>World</svg>");
+
+        new TestableTextEditTool(_testDir, null).TestRun(filePath, [new TextEdit("World", "Universe")]);
+
+        File.ReadAllText(filePath).ShouldBe("<svg>Universe</svg>");
+    }
+
     private string CreateTestFile(string name, string content)
     {
         var path = Path.Combine(_testDir, name);
@@ -160,7 +203,7 @@ public class TextEditToolTests : IDisposable
         return path;
     }
 
-    private class TestableTextEditTool(string vaultPath, string[] allowedExtensions)
+    private class TestableTextEditTool(string vaultPath, string[]? allowedExtensions)
         : TextEditTool(vaultPath, allowedExtensions)
     {
         public JsonNode TestRun(string filePath, IReadOnlyList<TextEdit> edits)

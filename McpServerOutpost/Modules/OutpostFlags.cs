@@ -92,14 +92,13 @@ public static class OutpostFlags
         return [.. args.Select(arg => _booleanFlags.Contains(arg, StringComparer.Ordinal) ? arg + "=true" : arg)];
     }
 
-    // One machine's list, replacing the shared default wholesale rather than adding to it: a
-    // computer full of unusual source files is a different answer to "what is text here", not the
-    // usual answer plus a few.
-    public static string[] AllowedExtensions(this OutpostSettings settings)
+    // One machine's own choice of the names it gives up as text. Without it the machine takes any
+    // name, and what a file holds says whether it is text.
+    public static string[]? AllowedExtensions(this OutpostSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
         return string.IsNullOrWhiteSpace(settings.Ext)
-            ? TextFileExtensions.Default
+            ? null
             : [.. settings.Ext.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
     }
 

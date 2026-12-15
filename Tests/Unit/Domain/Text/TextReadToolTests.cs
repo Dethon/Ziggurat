@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Domain.Tools;
 using Domain.Tools.Text;
 using Shouldly;
 
@@ -101,6 +102,42 @@ public class TextReadToolTests : IDisposable
         result["suggestion"]!.ToString().ShouldNotContain("offset");
     }
 
+    // What is text is told by what the file holds. A list of names is one mount owner's choice on top (a
+    // vault, an outpost started with --ext), and a mount with none reads any name.
+    [Theory]
+    [InlineData("icon.svg")]
+    [InlineData("Makefile")]
+    [InlineData("notes.unheard-of")]
+    public void Run_OnAMountWithNoList_ReadsAnyNameThatHoldsText(string name)
+    {
+        var filePath = CreateTestFile(name, "Line A\nLine B");
+
+        new TestableTextReadTool(_testDir, null).TestRun(filePath)["content"]!.ToString().ShouldBe("1: Line A\n2: Line B");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Run_AFileHoldingBinary_IsRefusedAsNotText_WhateverItsName(bool listed)
+    {
+        var filePath = Path.Combine(_testDir, "picture.md");
+        File.WriteAllBytes(filePath, [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D, .. "IHDR"u8]);
+
+        new TestableTextReadTool(_testDir, listed ? [".md"] : null).TestRun(filePath)
+            .ShouldBeError(ToolError.Codes.InvalidArgument)["message"]!.GetValue<string>()
+            .ShouldContain("not text");
+    }
+
+    // UTF-16 is zero bytes through and through, and a Windows outpost's redirected output is kept in it.
+    [Fact]
+    public void Run_TextKeptInUtf16_IsRead_ThoughItIsFullOfZeroBytes()
+    {
+        var filePath = Path.Combine(_testDir, "output.txt");
+        File.WriteAllText(filePath, "Line A\nLine B", System.Text.Encoding.Unicode);
+
+        _tool.TestRun(filePath)["content"]!.ToString().ShouldBe("1: Line A\n2: Line B");
+    }
+
     private string CreateTestFile(string name, string content)
     {
         var path = Path.Combine(_testDir, name);
@@ -108,7 +145,7 @@ public class TextReadToolTests : IDisposable
         return path;
     }
 
-    private class TestableTextReadTool(string vaultPath, string[] allowedExtensions)
+    private class TestableTextReadTool(string vaultPath, string[]? allowedExtensions)
         : TextReadTool(vaultPath, allowedExtensions)
     {
         public JsonNode TestRun(string filePath, int? offset = null, int? limit = null)

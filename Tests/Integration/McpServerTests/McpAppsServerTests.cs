@@ -119,6 +119,43 @@ public class McpAppsServerTests
         server.StoredDirectories(AppsServer.Her).ShouldBeEmpty();
     }
 
+    // An app holds what it is built from and what was copied into it, a font or a wasm among them. What is
+    // text there is told by what a file holds: any name that holds text is read, searched and edited, and
+    // one that does not is none of those, and an edit leaves it byte for byte.
+    [Fact]
+    public async Task AFileOfAnApp_IsTextByWhatItHolds_NotByItsName()
+    {
+        await using var server = await AppsServer.StartAsync();
+        await server.AppAsync(AppsServer.Her, "glucose");
+        await server.CreateAsync(AppsServer.Her, "/glucose/rules.unheard-of", "needle in words");
+        byte[] wasm = [0, 97, 115, 109, 1, 0, 0, 0, .. "needle in bytes"u8];
+        await server.CallAsync("fs_blob_write", new Dictionary<string, object?>
+        {
+            ["path"] = "/glucose/engine.js", ["contentBase64"] = Convert.ToBase64String(wasm),
+            ["offset"] = 0, ["overwrite"] = false, ["createDirectories"] = true
+        }, AppsServer.TurnOf(AppsServer.Her));
+        var her = AppsServer.TurnOf(AppsServer.Her);
+
+        (await server.ReadAsync(AppsServer.Her, "/glucose/rules.unheard-of")).ShouldContain("needle in words");
+        var read = await server.CallAsync("fs_read", new Dictionary<string, object?> { ["path"] = "/glucose/engine.js" }, her);
+        var found = await server.CallAsync("fs_search", new Dictionary<string, object?>
+        {
+            ["query"] = "needle", ["regex"] = false, ["directoryPath"] = "/glucose", ["maxResults"] = 50, ["contextLines"] = 0,
+            ["outputMode"] = "Content"
+        }, her);
+        var edited = await server.CallAsync("fs_edit", new Dictionary<string, object?>
+        {
+            ["path"] = "/glucose/engine.js", ["edits"] = new[] { new { oldString = "needle", newString = "thread" } }
+        }, her);
+
+        read["message"]!.GetValue<string>().ShouldContain("not text", Case.Sensitive, read.ToJsonString());
+        found["results"]!.AsArray().Select(r => r!["file"]!.GetValue<string>()).ShouldBe(["/glucose/rules.unheard-of"], found.ToJsonString());
+        edited["message"]!.GetValue<string>().ShouldContain("not text", Case.Sensitive, edited.ToJsonString());
+        Convert.FromBase64String((await server.CallAsync("fs_blob_read",
+                new Dictionary<string, object?> { ["path"] = "/glucose/engine.js", ["offset"] = 0, ["length"] = 1024 }, her))
+            ["contentBase64"]!.GetValue<string>()).ShouldBe(wasm);
+    }
+
     [Fact]
     public async Task WritesUnderNodeModules_AreRefused_TextAndBinaryAlike()
     {

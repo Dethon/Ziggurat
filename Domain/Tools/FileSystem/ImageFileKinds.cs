@@ -4,8 +4,9 @@ namespace Domain.Tools.FileSystem;
 // types AttachmentKinds already classifies as images, so a picture read off a mount and a picture
 // somebody attached are the same kind of thing to everything downstream.
 //
-// No magic-byte sniffing: a file named .md is read as text even if it happens to start with a PNG
-// header, because naming it is how the model asked for a text read.
+// No magic-byte sniffing: a file named .md is asked for as text even if it happens to start with a
+// PNG header, because naming it is how the model asked for a text read — which then says it holds
+// none (TextFile).
 public static class ImageFileKinds
 {
     public static string? MediaTypeFor(string path) =>

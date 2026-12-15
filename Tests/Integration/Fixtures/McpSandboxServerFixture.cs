@@ -77,7 +77,6 @@ public class McpSandboxServerFixture : IAsyncLifetime
                     "Linux sandbox container.",
                     sp.GetRequiredService<IFileSystemClient>(),
                     new LibraryPathConfig(settings.ContainerRoot),
-                    TextFileExtensions.Default,
                     sp.GetRequiredService<ICommandRunner>(),
                     settings.Directories))
                 .AddToolServer(settings, ToolResponse.Create)

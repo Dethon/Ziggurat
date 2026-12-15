@@ -3,7 +3,7 @@ using Domain.DTOs.FileSystem;
 
 namespace Domain.Tools.Text;
 
-public class TextEditTool(string vaultPath, string[] allowedExtensions)
+public class TextEditTool(string vaultPath, string[]? allowedExtensions)
     : TextToolBase(vaultPath, allowedExtensions)
 {
     protected const string Description = """
@@ -29,6 +29,9 @@ public class TextEditTool(string vaultPath, string[] allowedExtensions)
     // An edit naming no replacement, refused before the file is read by every judge of one (a mocked edit too).
     public const string NoEditsMessage = "edits must contain at least one entry.";
 
+    // The one text tool that holds a file whole, and more than once while it writes it back.
+    public const long MaxEditBytes = 16 * 1024 * 1024;
+
     public FsResult<FsEditResult> Run(string filePath, IReadOnlyList<TextEdit> edits)
     {
         if (edits is null || edits.Count == 0)
@@ -41,7 +44,12 @@ public class TextEditTool(string vaultPath, string[] allowedExtensions)
             return new FsResult<FsEditResult>.Err(resolveError);
         }
 
-        if (!Apply(File.ReadAllText(fullPath), edits).TryGetValue(out var applied, out var applyError))
+        if (!TextFile.Whole(fullPath, filePath).TryGetValue(out var text, out var notText))
+        {
+            return new FsResult<FsEditResult>.Err(notText);
+        }
+
+        if (!Apply(text, edits).TryGetValue(out var applied, out var applyError))
         {
             return new FsResult<FsEditResult>.Err(applyError);
         }
