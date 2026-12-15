@@ -5,7 +5,6 @@ using WebChat.Client.Models;
 using WebChat.Client.State.Messages;
 using WebChat.Client.State.Question;
 using WebChat.Client.State.Topics;
-using WebChat.Client.State.Visits;
 
 namespace Tests.Unit.WebChat.Client.Services;
 
@@ -40,7 +39,7 @@ public sealed partial class StreamingServiceTests
         var topic = CreateTopic();
         _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
         _dispatcher.Dispatch(new SelectTopic(topic.TopicId));
-        _dispatcher.Dispatch(new PageHidden());
+        _pageVisibility.Hidden = true;
         var settled = 0;
         using var refreshed = _dispatcher.RegisterHandler<RefreshTopicList>(_ => Interlocked.Increment(ref settled));
         _messagingService.EnqueueMessages(

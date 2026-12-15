@@ -24,7 +24,7 @@ public sealed class TopicSelectionEffect : IDisposable
     private readonly IMessagePipeline _pipeline;
     private readonly ILastVisitStorage _lastVisit;
     private readonly IChatLiveConnection _liveConnection;
-    private readonly PageVisibility _pageVisibility;
+    private readonly IPageVisibility _pageVisibility;
     private readonly ILogger<TopicSelectionEffect> _logger;
     private readonly IDisposable _registrations;
 
@@ -38,7 +38,7 @@ public sealed class TopicSelectionEffect : IDisposable
         IMessagePipeline pipeline,
         ILastVisitStorage lastVisit,
         IChatLiveConnection liveConnection,
-        PageVisibility pageVisibility,
+        IPageVisibility pageVisibility,
         ConnectionStore connectionStore,
         ILogger<TopicSelectionEffect> logger)
     {
@@ -164,10 +164,13 @@ public sealed class TopicSelectionEffect : IDisposable
     }
 
     // Opened where nobody is looking (a tab restored behind another), it is not read yet.
-    private Task MarkTopicAsReadAsync(StoredTopic topic) =>
-        _pageVisibility.IsVisible
-            ? TopicReadState.MarkReadAsync(topic, _dispatcher, _topicService)
-            : Task.CompletedTask;
+    private async Task MarkTopicAsReadAsync(StoredTopic topic)
+    {
+        if (!await _pageVisibility.IsHiddenAsync())
+        {
+            await TopicReadState.MarkReadAsync(topic, _dispatcher, _topicService);
+        }
+    }
 
     public void Dispose()
     {

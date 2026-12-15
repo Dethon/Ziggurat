@@ -33,6 +33,7 @@ public sealed class TopicSelectionEffectTests : IDisposable
     private readonly FakeLastVisitStorage _lastVisit = new();
     private readonly FakeChatLiveConnection _liveConnection = new();
     private readonly ConnectionStore _connectionStore;
+    private readonly FakePageVisibility _pageVisibility = new();
     private readonly TopicSelectionEffect _effect;
 
     public TopicSelectionEffectTests()
@@ -59,7 +60,7 @@ public sealed class TopicSelectionEffectTests : IDisposable
             pipeline,
             _lastVisit,
             _liveConnection,
-            new PageVisibility(_dispatcher),
+            _pageVisibility,
             _connectionStore,
             _logger);
     }
@@ -120,14 +121,12 @@ public sealed class TopicSelectionEffectTests : IDisposable
     // A conversation opened where nobody is looking (a tab restored behind another, a phone's app behind
     // another) was read at the hub all the same, which cleared its badge on the person's other devices
     // and now takes its notification from them too. It is read when the page is looked at.
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task AConversationOpenedOnAPageNobodyLooksAt_IsReadOnceThePageIsLookedAt(bool openedHidden)
+    [Fact]
+    public async Task AConversationOpenedOnAPageNobodyLooksAt_IsReadOnceThePageIsLookedAt()
     {
         GivenTopic("topic-1", held: 3, read: 1);
         _topicService.SetHistory(10, 20, TestChat.HistoryMessage("m-1", "hello"));
-        _dispatcher.Dispatch<IAction>(openedHidden ? new PageOpenedHidden() : new PageHidden());
+        _pageVisibility.Hidden = true;
         _dispatcher.Dispatch(new SelectTopic("topic-1"));
 
         await _effect.HandleSelectTopicAsync("topic-1");
@@ -135,6 +134,7 @@ public sealed class TopicSelectionEffectTests : IDisposable
         _topicService.MarkedReadTopicIds.ShouldBeEmpty();
         _topicsStore.State.Topics.Single().UnreadCount.ShouldBe(2);
 
+        _pageVisibility.Hidden = false;
         _dispatcher.Dispatch(new PageVisible());
 
         await Eventually.Until(() => _topicService.MarkedReadTopicIds.Count > 0, "the conversation on screen to be read");
@@ -152,10 +152,7 @@ public sealed class TopicSelectionEffectTests : IDisposable
         GivenTopic("topic-1", held: 3, read: 1);
         _dispatcher.Dispatch(new SelectTopic("topic-1"));
         await Eventually.Until(() => _topicService.MarkedReadTopicIds.Count == 1, "the conversation opened to be read");
-        if (!lookedAt)
-        {
-            _dispatcher.Dispatch(new PageHidden());
-        }
+        _pageVisibility.Hidden = !lookedAt;
 
         _dispatcher.Dispatch(new ConnectionConnected());
         _dispatcher.Dispatch(new ConnectionReconnecting());

@@ -14,7 +14,6 @@ using WebChat.Client.State.Question;
 using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Toast;
 using WebChat.Client.State.Topics;
-using WebChat.Client.State.Visits;
 
 namespace WebChat.Client.Services.Streaming;
 
@@ -28,7 +27,7 @@ public sealed class StreamingService(
     ComposerStore composerStore,
     TopicStreams topicStreams,
     IMessagePipeline pipeline,
-    PageVisibility pageVisibility) : IStreamingService
+    IPageVisibility pageVisibility) : IStreamingService
 {
     // Serialises deciding whether to open a stream and opening it. TopicStreams answers who
     // holds a topic, but that answer is only atomic on its own; the send has a round trip
@@ -657,7 +656,7 @@ public sealed class StreamingService(
     // seen again (TopicSelectionEffect).
     private async Task MarkReadIfViewedAsync(StoredTopic topic)
     {
-        if (topicsStore.State.SelectedTopicId != topic.TopicId || !pageVisibility.IsVisible)
+        if (topicsStore.State.SelectedTopicId != topic.TopicId || await pageVisibility.IsHiddenAsync())
         {
             return;
         }

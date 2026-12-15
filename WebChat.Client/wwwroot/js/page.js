@@ -50,8 +50,11 @@ if (window.matchMedia) {
 window.visibilityHelper = {
     _dotnetRef: null,
 
-    // Answers whether the page starts where nobody is looking: one opened behind another tab hears of no
-    // change until it is come to.
+    // Whether the page is where nobody is looking, for what only a page looked at does (IPageVisibility).
+    isHidden: function () {
+        return document.visibilityState === 'hidden';
+    },
+
     register: function (dotnetRef) {
         this._dotnetRef = dotnetRef;
         // pageshow also fires on a bfcache restore, which is how an Android PWA often resumes (with no
@@ -60,7 +63,6 @@ window.visibilityHelper = {
         window.addEventListener('pageshow', this._onResume);
         window.addEventListener('online', this._onResume);
         document.addEventListener('visibilitychange', this._onLeave);
-        return document.visibilityState === 'hidden';
     },
 
     _onLeave: function () {

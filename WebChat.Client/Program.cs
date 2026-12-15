@@ -46,6 +46,7 @@ builder.Services.AddScoped<IOpenTopicMemory, OpenTopicMemory>();
 builder.Services.AddScoped<ILaunchLink, LaunchLink>();
 builder.Services.AddScoped<ILastVisitStorage, LastVisitStorage>();
 builder.Services.AddScoped<IPageReload, PageReload>();
+builder.Services.AddScoped<IPageVisibility, PageVisibility>();
 builder.Services.AddScoped<IAccountService, AccountService>();
 
 builder.Services.AddWebChatStores();
