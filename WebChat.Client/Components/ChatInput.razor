@@ -1,9 +1,11 @@
 @inherits StoreSubscriberComponent
+@using WebChat.Client.Components.Chat
 
 @inject IJSRuntime Js
 @inject IDispatcher Dispatcher
 @inject TopicsStore TopicsStore
 @inject StreamingStore StreamingStore
+@inject MessagesStore MessagesStore
 @inject ComposerStore ComposerStore
 @inject UserIdentityStore UserIdentityStore
 @inject DictationEffect Dictation
@@ -50,6 +52,9 @@
         {
             UpdateStreamingStatus();
         });
+
+        // What Continue's word is offered by (CanContinue) is read off the conversation as it is drawn.
+        Subscribe(MessagesStore.StateObservable, state => state.MessagesByTopic, _ => StateHasChanged());
 
         Subscribe(ComposerStore.StateObservable, state => state.AttachmentsByTopic, _ => UpdateAttachments());
 
@@ -197,10 +202,19 @@
         }
 
         var message = _inputText;
+
+        // Continue's word is the page's own act, never a message: files beside it make it one.
+        var carriesOn = ReadyCount == 0 && ComposerCommands.CarriesOn(message, CanContinue);
         _inputText = "";
 
         // Reset textarea height after clearing text
         await Js.InvokeVoidAsync("chatInput.reset", _textareaRef);
+
+        if (carriesOn && _topicId is not null)
+        {
+            Dispatcher.Dispatch(new ContinueReply(_topicId));
+            return;
+        }
 
         Dispatcher.Dispatch(new SendMessage(_topicId, message));
     }
@@ -223,7 +237,13 @@
     private CommandMenu Commands =>
         _disabled || _inputText == _commandsPutAwayFor
             ? CommandMenu.Closed
-            : CommandMenu.For(_inputText, _commandHighlight);
+            : CommandMenu.For(_inputText, _commandHighlight, CanContinue);
+
+    // Whether the open conversation ends on a turn that was cut off, which Continue's word carries
+    // on as the row's own menu does (MessageActionsLogic). Asked only of what could be a command.
+    private bool CanContinue =>
+        _topicId is not null && !_isStreaming && _inputText.AsSpan().TrimStart() is ['/', ..]
+        && MessageActionsLogic.EndsCutOff(TurnLayout.Rows(MessagesStore.State.MessagesByTopic.GetValueOrDefault(_topicId, [])));
 
     // What the page's keydown listener reads off the field (js/input.js): the keys that are the
     // menu's must not also move the caret, leave the field or add a line, and only the browser's own

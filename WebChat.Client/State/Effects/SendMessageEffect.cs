@@ -412,7 +412,7 @@ public sealed class SendMessageEffect : IDisposable
 
         // What failed was a Continue, carrying on the cut-off reply the conversation now ends on: it is
         // retried as one, since sending the question again would answer it twice.
-        if (messages.LastOrDefault() is { Role: "assistant", IsInterrupted: true })
+        if (Components.Chat.MessageActionsLogic.EndsCutOff(Components.Chat.TurnLayout.Rows(messages)))
         {
             _dispatcher.Dispatch(new ContinueReply(action.TopicId));
             return;

@@ -91,6 +91,13 @@ public static partial class FakeModelReplies
                 return Says(AnswerTo(items, items[lastCall]) is { } answer ? $"You answered: {answer}" : "Nobody answered.");
             }
 
+            // A question demanded for after the tool is asked once the tool answered: a turn of two
+            // steps whose second waits on its person.
+            if (AsksAfterItsTool().IsMatch(instruction) && Asking(request, instruction) is { } later)
+            {
+                return later;
+            }
+
             var steered = WordsIn(items.Skip(lastCall + 1));
             var clips = all.Skip(all.IndexOf(items[lastCall]) + 1).Where(IsReadClips)
                 .SelectMany(item => (item["content"] as JsonArray)?.OfType<JsonObject>() ?? [])
@@ -119,13 +126,9 @@ public static partial class FakeModelReplies
             }.ToJsonString());
         }
 
-        if (DemandsAsk().Match(instruction) is { Success: true } ask && ToolNamed(request, AskPersonTool.Callable) is { } askPerson)
+        if (!AsksAfterItsTool().IsMatch(instruction) && Asking(request, instruction) is { } asksNow)
         {
-            return new ToolCall(askPerson, new JsonObject
-            {
-                ["question"] = ask.Groups["question"].Value,
-                ["choices"] = new JsonArray([.. Quoted().Matches(ask.Groups["choices"].Value).Select(m => JsonValue.Create(m.Groups["text"].Value))])
-            }.ToJsonString());
+            return asksNow;
         }
 
         if (DemandsRead().Match(instruction) is { Success: true } read && ToolNamed(request, read.Groups["tool"].Value) is { } fileTool)
@@ -162,6 +165,16 @@ public static partial class FakeModelReplies
     ];
 
     private static string? Name(JsonObject item) => item["name"]?.GetValue<string>();
+
+    // The call that asks the person what the instruction demands they be asked, where they can be.
+    private static ToolCall? Asking(JsonObject request, string instruction) =>
+        DemandsAsk().Match(instruction) is { Success: true } ask && ToolNamed(request, AskPersonTool.Callable) is { } askPerson
+            ? new ToolCall(askPerson, new JsonObject
+            {
+                ["question"] = ask.Groups["question"].Value,
+                ["choices"] = new JsonArray([.. Quoted().Matches(ask.Groups["choices"].Value).Select(m => JsonValue.Create(m.Groups["text"].Value))])
+            }.ToJsonString())
+            : null;
 
     // What the ask tool answered its call with: the person's words, or none when nobody answered.
     private static string? AnswerTo(IEnumerable<JsonObject> items, JsonObject call)
@@ -303,6 +316,9 @@ public static partial class FakeModelReplies
     // "You MUST ask the person 'Which jam?' offering 'Plum', 'Fig'": the question, and the choices if any.
     [GeneratedRegex(@"MUST ask the person '(?<question>[^']+)'(?:\s+offering (?<choices>'[^.]*'))?", RegexOptions.IgnoreCase)]
     private static partial Regex DemandsAsk();
+
+    [GeneratedRegex(@"\bafter the tool is called you MUST ask the person\b", RegexOptions.IgnoreCase)]
+    private static partial Regex AsksAfterItsTool();
 
     [GeneratedRegex(@"'(?<text>[^']+)'")]
     private static partial Regex Quoted();

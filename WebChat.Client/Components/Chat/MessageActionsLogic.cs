@@ -57,10 +57,17 @@ public static class MessageActionsLogic
     [
         .. RewritesOf(message, context),
         MessageActionKind.Fork,
-        .. context is { IsLast: true, MayContinue: true } && message is { Role: "assistant", IsInterrupted: true, IsError: false }
+        .. context is { IsLast: true, MayContinue: true } && IsCutOff(message)
             ? [MessageActionKind.Continue]
             : Array.Empty<MessageActionKind>()
     ];
+
+    // Whether the conversation these rows draw (TurnLayout.Rows) ends on a turn that was cut off,
+    // which Continue carries on: from its row's menu, by its word in the composer, and as the Retry
+    // of a Continue that failed.
+    public static bool EndsCutOff(IReadOnlyList<ChatMessageModel> rows) => rows is [.., var last] && IsCutOff(last);
+
+    private static bool IsCutOff(ChatMessageModel row) => row is { Role: "assistant", IsInterrupted: true, IsError: false };
 
     // What running the message at an index again may do again: every tool a reply from there on called.
     public static IReadOnlyList<string> ToolsFrom(IReadOnlyList<ChatMessageModel> messages, int index) =>

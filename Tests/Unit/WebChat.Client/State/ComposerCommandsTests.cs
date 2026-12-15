@@ -9,16 +9,41 @@ public class ComposerCommandsTests
     // Stop and a conversation's delete are this page's /cancel and /clear: offered as words too, each
     // would be a second way to do what a control already does.
     [Fact]
-    public void Offered_IsCompactAlone()
+    public void Offered_IsCompactAlone_WhereNothingWasCutOff()
     {
-        ComposerCommands.Offered.Select(c => c.Word).ShouldBe([ChatCommandWords.Compact]);
+        ComposerCommands.Offered(canContinue: false).Select(c => c.Word).ShouldBe([ChatCommandWords.Compact]);
     }
 
-    // A word offered here and not taken there would be sent to the model as a message.
+    // Continue by name, only while there is a cut-off turn for it to carry on.
     [Fact]
-    public void Offered_EveryWordIsACommandTheAgentTakes()
+    public void Offered_WhereTheLastTurnWasCutOff_IsContinueToo()
     {
-        ComposerCommands.Offered.ShouldAllBe(c => ChatCommandParser.Parse(c.Word) != null);
+        ComposerCommands.Offered(canContinue: true).Select(c => c.Word).ShouldBe([ChatCommandWords.Compact, "/continue"]);
+        ComposerCommands.Matching("/con", canContinue: true).Select(c => c.Word).ShouldBe(["/continue"]);
+        ComposerCommands.Matching("/con", canContinue: false).ShouldBeEmpty();
+    }
+
+    // A word offered here is the agent's command or the page's own act: anything else would be sent
+    // to the model as a message.
+    [Fact]
+    public void Offered_EveryWordIsACommandTheAgentTakes_OrThePagesOwn()
+    {
+        ComposerCommands.Offered(canContinue: true)
+            .ShouldAllBe(c => ChatCommandParser.Parse(c.Word) != null || ComposerCommands.CarriesOn(c.Word, canContinue: true));
+    }
+
+    // Continue's word is the page's to act on, never a message — while it is offered. With nothing
+    // to carry on it is words like any other.
+    [Theory]
+    [InlineData("/continue", true, true)]
+    [InlineData(" /Continue\n", true, true)]
+    [InlineData("/continue", false, false)]
+    [InlineData("/continue now", true, false)]
+    [InlineData("/compact", true, false)]
+    [InlineData(null, true, false)]
+    public void CarriesOn_IsContinuesWordWhileItIsOffered(string? text, bool canContinue, bool carriesOn)
+    {
+        ComposerCommands.CarriesOn(text, canContinue).ShouldBe(carriesOn);
     }
 
     [Theory]
