@@ -35,9 +35,6 @@ public sealed partial class AppsFileSystem(
     // Never the agent's to write, so a later release can serve them without colliding with a file.
     private static readonly string[] _reserved = [.. AppActions.Actions, ErrorsOutput, ChecksOutput];
 
-    private static readonly string[] _textFiles =
-        [.. TextFileExtensions.Default, ".svg", ".webmanifest", ".map", ".vue", ".svelte", ".astro", ".jsonc", ".mdx"];
-
     private Account? _author;
     private string? _agentId;
     private ICallHousehold? _household;

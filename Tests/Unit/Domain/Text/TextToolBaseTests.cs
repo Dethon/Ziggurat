@@ -77,6 +77,28 @@ public class TextToolBaseTests : IDisposable
         error.Message.ShouldContain("not allowed");
     }
 
+    // No list and an empty one are opposites: a vault whose setting came through empty takes nothing,
+    // where a mount that was given no list takes any name.
+    [Fact]
+    public void ResolveExistingFile_AnEmptyList_AdmitsNothing()
+    {
+        CreateTestFile("note.md", "content");
+
+        new TestableTextTool(_testDir, []).TestResolveExistingFile("note.md").TryGetValue(out _, out var error).ShouldBeFalse();
+
+        error!.Message.ShouldContain("not allowed");
+    }
+
+    [Fact]
+    public void ResolveExistingFile_NoList_AdmitsAnyName()
+    {
+        var path = CreateTestFile("test.exe", "content");
+
+        new TestableTextTool(_testDir, null).TestResolveExistingFile("test.exe").TryGetValue(out var resolved, out _).ShouldBeTrue();
+
+        resolved.ShouldBe(path);
+    }
+
     private ToolErrorResult ErrorFor(string filePath)
     {
         _tool.TestResolveExistingFile(filePath).TryGetValue(out _, out var error).ShouldBeFalse();
@@ -90,7 +112,7 @@ public class TextToolBaseTests : IDisposable
         return path;
     }
 
-    private class TestableTextTool(string vaultPath, string[] allowedExtensions)
+    private class TestableTextTool(string vaultPath, string[]? allowedExtensions)
         : TextToolBase(vaultPath, allowedExtensions)
     {
         public FsResult<string> TestResolveExistingFile(string filePath) => ResolveExistingFile(filePath);

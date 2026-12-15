@@ -1,6 +1,9 @@
 using System.Runtime.CompilerServices;
 using Domain.Contracts;
+using Domain.Conversations;
+using Domain.DTOs;
 using Domain.Extensions;
+using Domain.Prompts;
 using Infrastructure.Agents.ChatClients;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
@@ -189,6 +192,48 @@ public class RedisChatMessageStoreStoppedTests
         next.Seen.Select(m => m.Text).ShouldBe(["hola", "Once upon ", "sigue"]);
     }
 
+    // A turn worked persistently ends by its person's stop, and its conversation's summary ends on one of
+    // its rounds (CompactedConversation): the turn after must still find that round, or it reads the
+    // whole conversation again exactly where a summary matters most.
+    [Fact]
+    public async Task TheNextTurn_StillFindsTheRoundASummaryEndedOn()
+    {
+        await StopAfterAsync(
+            new Scripted(
+                [new FunctionCallContent("c1", "lookup")], [new FunctionResultContent("c1", "found")], [new TextContent("never")]),
+            updatesRead: 2);
+        var next = new Scripted([new TextContent("ok")]);
+
+        await RunAsync(next, "sigue");
+
+        var read = CompactedConversation.AsRead(next.Seen, ConversationCompaction.AfterCall("c1", "what was done"));
+        read[0].Text.ShouldBe(CompactionPrompt.Summarised("what was done"));
+        read[^1].Text.ShouldBe("sigue");
+        read.Select(m => m.Text).ShouldNotContain("hola");
+        read.SelectMany(m => m.Contents).OfType<FunctionResultContent>().ShouldBeEmpty();
+    }
+
+    // /compact's summary ends with its own turn, found again by the name the conversation group gave the
+    // ask before it was kept: the turn after must read neither the ask nor what the host answered it.
+    [Fact]
+    public async Task TheNextTurn_FindsTheTurnASummaryEndedWith_ByTheNameItWasKeptUnder()
+    {
+        var (history, session) = await SessionAsync(Key);
+        await RunAsync(history, session, new Scripted([new TextContent("Once upon a time")]), "hola");
+        var ask = new ChatMessage(ChatRole.User, "/compact");
+        ask.MarkCompaction();
+        ask.SetEntryId("ask-1");
+        var agent = new Scripted([new TextContent("Conversation summarised.")])
+            .AsAIAgent(new ChatClientAgentOptions { ChatHistoryProvider = history });
+        await agent.RunStreamingAsync([ask], session).ToListAsync();
+        var next = new Scripted([new TextContent("ok")]);
+
+        await RunAsync(history, session, next, "sigue");
+
+        CompactedConversation.AsRead(next.Seen, ConversationCompaction.OfTurn("ask-1", "what was done")).Select(m => m.Text)
+            .ShouldBe([CompactionPrompt.Summarised("what was done"), "sigue"]);
+    }
+
     // A reply that ran out of room to say more is cut off as surely as a stopped one, and is marked so.
     [Fact]
     public async Task AReplyEndedByTheOutputLimit_IsMarkedInterrupted()
@@ -336,7 +381,10 @@ public class RedisChatMessageStoreStoppedTests
             foreach (var batch in batches)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                yield return new ChatResponseUpdate(ChatRole.Assistant, [.. batch]) { MessageId = "m1" };
+                // A round's results come as the tool's own message, as the function-invoking client streams them.
+                yield return batch.All(c => c is FunctionResultContent)
+                    ? new ChatResponseUpdate(ChatRole.Tool, [.. batch]) { MessageId = "t1" }
+                    : new ChatResponseUpdate(ChatRole.Assistant, [.. batch]) { MessageId = "m1" };
                 await Task.Yield();
             }
         }

@@ -1,6 +1,7 @@
 using System.ClientModel.Primitives;
 using System.Text.Json.Nodes;
 using Domain.DTOs.Channel;
+using Domain.Prompts;
 using Microsoft.Extensions.AI;
 using OpenAI.Responses;
 
@@ -21,17 +22,58 @@ namespace Infrastructure.Agents.ChatClients;
 // cached prompt holds (99% reused over four tool rounds, as with every item kept).
 //
 // A ChatGPT plan refuses that shape (no clock among its tools) and takes an effort it calls `disabled`,
-// as Codex sends it, for a model it lists `persistent` for.
+// as Codex sends it, for a model it lists `persistent` for. Nothing there keeps a deadline or tells
+// the time, so the host does, as Codex's does on a plan: both as the developer's, the deadline ahead
+// of the turn's note (PersistentTurnNote) and the time as the last item of every request. The
+// deadline is a day from the start of the half day the request falls in: each request of twelve
+// hours restates the same one, which keeps the prompt cached before it, and it moves on by itself, so
+// it binds no more than OpenRouter's does. The time is said on the sent body alone: nothing stores
+// it, and the next request says its own in the same place.
 internal static class PersistentReasoning
 {
     private const string Deadline = "24h";
     private const string OnAPlan = "disabled";
+    private static readonly TimeSpan _budget = TimeSpan.FromHours(24);
+    private static readonly TimeSpan _renewedEvery = TimeSpan.FromHours(12);
 
     private static readonly string[] _ofAnAnswer = ["reasoning_deadline", "current_time_reminder", "clock_call", "clock_call_output"];
 
     private static bool AskedBy(JsonObject body) => EffortOf(body) == AgentConfigPatch.PersistentEffort;
 
     public static string OnPlan(string effort) => effort == AgentConfigPatch.PersistentEffort ? OnAPlan : effort;
+
+    // A plan's input for a request at this effort: as it is unless the effort is persistent.
+    public static IReadOnlyList<JsonNode> OnPlan(string effort, IReadOnlyList<JsonNode> input, DateTimeOffset now)
+    {
+        if (effort != AgentConfigPatch.PersistentEffort)
+        {
+            return input;
+        }
+
+        var halfDay = new DateTimeOffset(now.UtcTicks - now.UtcTicks % _renewedEvery.Ticks, TimeSpan.Zero);
+        var note = input.ToList().FindLastIndex(IsTheTurnsNote);
+        return
+        [
+            .. input.Take(Math.Max(note, 0)),
+            .. note < 0 ? Array.Empty<JsonNode>() : [Developers(PersistentPrompt.Budget(halfDay + _budget))],
+            .. input.Skip(Math.Max(note, 0)),
+            Developers(PersistentPrompt.Time(now))
+        ];
+    }
+
+    private static bool IsTheTurnsNote(JsonNode item) =>
+        item is JsonObject message && Said(message["role"]) == "user"
+        && message["content"] is JsonArray { Count: > 0 } parts && parts[0] is JsonObject first
+        && Said(first["text"])?.StartsWith(PersistentTurnNote.Lead, StringComparison.Ordinal) == true;
+
+    private static JsonObject Developers(string text) => new()
+    {
+        ["type"] = "message",
+        ["role"] = "developer",
+        ["content"] = new JsonArray(new JsonObject { ["type"] = "input_text", ["text"] = text })
+    };
+
+    private static string? Said(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 
     // Whether this is one of the items a persistent answer alone carries, which the adapter hands on as
     // a content of no kind, holding the item.
@@ -71,8 +113,5 @@ internal static class PersistentReasoning
 
     private static IEnumerable<JsonNode?> Items(JsonNode? array) => (array as JsonArray ?? []).Select(item => item?.DeepClone());
 
-    private static string? EffortOf(JsonObject body) =>
-        body["reasoning"] is JsonObject reasoning && reasoning["effort"] is JsonValue value && value.TryGetValue<string>(out var effort)
-            ? effort
-            : null;
+    private static string? EffortOf(JsonObject body) => body["reasoning"] is JsonObject reasoning ? Said(reasoning["effort"]) : null;
 }

@@ -31,8 +31,8 @@ public record OutpostSettings : IMcpHostSettings
     public int MaxTimeoutSeconds { get; init; } = 1800;
     public int OutputCapBytes { get; init; } = 65536;
 
-    // Comma-separated, replacing the shared list wholesale for this machine — a computer full of
-    // unusual source files is still readable. Absent leaves the shared list alone.
+    // Comma-separated: the only names this machine gives up as text. Absent, it takes any name whose
+    // file holds text.
     public string? Ext { get; init; }
 
     // The deployment this machine joins: its main address (`https://assistants.<domain>`), whose

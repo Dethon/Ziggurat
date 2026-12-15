@@ -64,6 +64,17 @@ public class TextCreateToolTests : IDisposable
         message.ShouldContain("edit tool");
     }
 
+    [Theory]
+    [InlineData("icon.svg")]
+    [InlineData("Makefile")]
+    [InlineData("notes.unheard-of")]
+    public void Run_OnAMountWithNoList_CreatesAnyName(string name)
+    {
+        new TestableTextCreateTool(_testDir, null).TestRun(name, "content")["status"]!.ToString().ShouldBe("created");
+
+        File.ReadAllText(Path.Combine(_testDir, name)).ShouldBe("content");
+    }
+
     [Fact]
     public void Run_DisallowedExtension_ReturnsAnErrorEnvelope()
     {
@@ -99,7 +110,7 @@ public class TextCreateToolTests : IDisposable
         File.ReadAllText(Path.Combine(_testDir, "existing.md")).ShouldBe("New content");
     }
 
-    private class TestableTextCreateTool(string vaultPath, string[] allowedExtensions)
+    private class TestableTextCreateTool(string vaultPath, string[]? allowedExtensions)
         : TextCreateTool(vaultPath, allowedExtensions)
     {
         public JsonNode TestRun(

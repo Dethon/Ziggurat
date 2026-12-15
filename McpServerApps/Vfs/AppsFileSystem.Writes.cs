@@ -101,7 +101,12 @@ public sealed partial class AppsFileSystem
                     return Invalid<FsEditResult>("edits must contain at least one entry.");
                 }
 
-                if (!TextEditTool.Apply(await File.ReadAllTextAsync(entry.Full, ct), edits).TryGetValue(out var applied, out var error))
+                if (!TextFile.Whole(entry.Full, path).TryGetValue(out var text, out var notText))
+                {
+                    return new FsResult<FsEditResult>.Err(notText);
+                }
+
+                if (!TextEditTool.Apply(text, edits).TryGetValue(out var applied, out var error))
                 {
                     return new FsResult<FsEditResult>.Err(error);
                 }

@@ -8,14 +8,14 @@ using Domain.Tools.Text;
 namespace Domain.Tools.Files;
 
 // A disk root whose files are text the agent may author: it adds create, edit and text search on
-// top of the plain disk operations. Allowed extensions are what make those three possible, so a
-// root without them stays a DiskFileSystem and advertises neither.
+// top of the plain disk operations. What is text there is told by what a file holds (TextFile); the
+// extensions are its owner's own choice of names on top, and a root given none takes any name.
 public class TextDiskFileSystem(
     string filesystemName,
     string mountDescription,
     IFileSystemClient client,
     LibraryPathConfig root,
-    string[] allowedExtensions) : DiskFileSystem(filesystemName, mountDescription, client, root)
+    string[]? allowedExtensions) : DiskFileSystem(filesystemName, mountDescription, client, root)
 {
     private readonly TextReadTool _read = new(root.BaseLibraryPath, allowedExtensions);
     private readonly TextCreateTool _create = new(root.BaseLibraryPath, allowedExtensions);
@@ -29,9 +29,9 @@ public class TextDiskFileSystem(
 
     public override string DescribeCreate =>
         "Creates a new text or markdown file. Use this to create new notes, documentation, or "
-        + "configuration files. The file must not already exist unless overwrite is set, and it "
-        + "must have an allowed extension. Parent directories are created when createDirectories "
-        + "is true (default).";
+        + "configuration files. The file must not already exist unless overwrite is set"
+        + (allowedExtensions is null ? "" : ", and it must have an allowed extension")
+        + ". Parent directories are created when createDirectories is true (default).";
 
     public override string DescribeEdit =>
         "Edits a text file by applying a non-empty list of edits in order, atomically. Each edit "
@@ -62,7 +62,7 @@ public class TextDiskFileSystem(
     public override Task<FsResult<FsEditResult>> EditAsync(string path, IReadOnlyList<TextEdit> edits, CancellationToken ct) =>
         Task.FromResult(_edit.Run(path, edits));
 
-    // The allowed extensions gate only what the agent authors as text. The inherited blob writes
+    // A mount's extensions gate only what the agent authors as text. The inherited blob writes
     // stay ungated on purpose: they are the transfer path — cross-mount copy and move stream
     // through them, and a disk root must take whatever file arrives, whatever its extension.
     public override Task<FsResult<FsSearchResult>> SearchAsync(string query, bool regex, string? path,

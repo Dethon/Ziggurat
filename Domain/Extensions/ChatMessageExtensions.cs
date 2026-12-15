@@ -33,6 +33,7 @@ public static class ChatMessageExtensions
     private const string InterruptedKey = "Interrupted";
     private const string ContinuationKey = "Continuation";
     private const string SpokenKey = "Spoken";
+    private const string CompactionKey = "Compaction";
 
     extension(ChatMessage message)
     {
@@ -101,6 +102,24 @@ public static class ChatMessageExtensions
         {
             message.AdditionalProperties ??= [];
             message.AdditionalProperties[SpokenKey] = true;
+        }
+
+        // The person's ask for their conversation's summary (/compact): a turn to its channel like any
+        // other, answered by the host with the summary's doing and never by the model, which is asked
+        // for the summary alone (ConversationGroup marks it, the chat client reads it off the turn's
+        // own message).
+        public bool IsCompaction() =>
+            message.AdditionalProperties?.GetValueOrDefault(CompactionKey) switch
+            {
+                true => true,
+                JsonElement { ValueKind: JsonValueKind.True } => true,
+                _ => false
+            };
+
+        public void MarkCompaction()
+        {
+            message.AdditionalProperties ??= [];
+            message.AdditionalProperties[CompactionKey] = true;
         }
 
         // The message's own name in its conversation, given as it is stored: how a page addresses one

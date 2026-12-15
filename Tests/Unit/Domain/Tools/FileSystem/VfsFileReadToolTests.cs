@@ -3,6 +3,8 @@ using System.Text.Json.Nodes;
 using Domain.Contracts;
 using Domain.DTOs.FileSystem;
 using Domain.Tools;
+using Domain.Tools.Config;
+using Domain.Tools.Files;
 using Domain.Tools.FileSystem;
 using Moq;
 using Shouldly;
@@ -60,6 +62,33 @@ public class VfsFileReadToolTests
         result["content"].ShouldBeNull();
         result["totalLines"].ShouldBeNull();
         result["truncated"].ShouldBeNull();
+    }
+
+    // A disk that takes any name tells text by what a file holds, and a picture holds none. It is never
+    // asked: the picture is told by its name before the mount's text read is, and shown from its bytes.
+    [Fact]
+    public async Task APictureOnADiskThatTakesAnyName_IsShown_AndNeverReadAsText()
+    {
+        var root = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), $"read-picture-{Guid.NewGuid()}")).FullName;
+        try
+        {
+            byte[] png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D, .. "IHDR"u8];
+            File.WriteAllBytes(Path.Combine(root, "shot.png"), png);
+            var disk = new TextDiskFileSystem(
+                "sandbox", "A disk.", Mock.Of<IFileSystemClient>(), new LibraryPathConfig(root), allowedExtensions: null);
+            _registry.Setup(r => r.Resolve("/sandbox/shot.png")).Returns(Resolved(disk, "shot.png"));
+            var store = new RecordingReadImageStore();
+
+            var result = await new VfsFileReadTool(_registry.Object, Support(store)).RunAsync("/sandbox/shot.png");
+
+            result!["mediaType"]!.GetValue<string>().ShouldBe("image/png", result.ToJsonString());
+            result["shown"]!.GetValue<bool>().ShouldBeTrue(result.ToJsonString());
+            store.Written.ShouldHaveSingleItem().Image.Bytes.ShouldBe(png);
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
     }
 
     [Theory]

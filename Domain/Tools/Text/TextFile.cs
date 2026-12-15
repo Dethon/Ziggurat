@@ -1,0 +1,95 @@
+using System.Buffers;
+using Domain.DTOs.FileSystem;
+
+namespace Domain.Tools.Text;
+
+// What tells a text file from any other is what it holds, never its name: a zero byte, which no text
+// in an encoding these tools decode has. A list of names said it before, and every kind missing from
+// it was text the agent could neither write nor read back (a study's icon.svg, kept as icon.xml).
+//
+// A list is still a mount owner's own choice of names (a vault's setting, an outpost's --ext), and it
+// is asked before this is. No list and an empty one are opposites: none takes any name, an empty one
+// takes nothing.
+public static class TextFile
+{
+    // As far as git looks before it calls a file binary.
+    private const int SniffedBytes = 8_000;
+
+    public static bool Admits(string[]? onlyExtensions, string path) =>
+        onlyExtensions is null || onlyExtensions.Contains(Path.GetExtension(path).ToLowerInvariant());
+
+    public static string NotText(string path) => $"'{path}' is not text: it holds binary content.";
+
+    public static bool HoldsBinary(ReadOnlySpan<byte> bytes) => !StartsWide(bytes) && bytes.Contains((byte)0);
+
+    // A file opened to be read as text from its start, or null where its first bytes say it is none.
+    //
+    // Something that cannot be read from its start again is no file of text either, and is never
+    // read at all: a mount rooted at a container's root walks /dev, where a terminal waits for a key.
+    // (/dev/zero seeks, and its zeros say what it is.) A named pipe nobody writes to is not helped:
+    // it waits in the open itself, and nothing managed tells one from a file beforehand.
+    public static StreamReader? Open(string fullPath)
+    {
+        var stream = File.OpenRead(fullPath);
+        var head = ArrayPool<byte>.Shared.Rent(SniffedBytes);
+        try
+        {
+            if (!stream.CanSeek || HoldsBinary(head.AsSpan(0, stream.ReadAtLeast(head.AsSpan(0, SniffedBytes), SniffedBytes, throwOnEndOfStream: false))))
+            {
+                stream.Dispose();
+                return null;
+            }
+
+            stream.Position = 0;
+            return new StreamReader(stream);
+        }
+        catch
+        {
+            stream.Dispose();
+            throw;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(head);
+        }
+    }
+
+    public static bool HoldsText(string fullPath)
+    {
+        try
+        {
+            using var reader = Open(fullPath);
+            return reader is not null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    // The whole of a file as text, for the one thing that writes it back from that text. So all of it
+    // is looked at, not its start: binary anywhere in it would be written back damaged. And it has a
+    // most, being held whole more than once while it is rewritten.
+    public static FsResult<string> Whole(string fullPath, string path)
+    {
+        if (new FileInfo(fullPath).Length > TextEditTool.MaxEditBytes)
+        {
+            return FsError.Invalid<string>(
+                $"'{path}' is too large to edit as text: the most is {TextEditTool.MaxEditBytes / (1024 * 1024)} MB.");
+        }
+
+        var bytes = File.ReadAllBytes(fullPath);
+        if (HoldsBinary(bytes))
+        {
+            return FsError.Invalid<string>(NotText(path));
+        }
+
+        using var reader = new StreamReader(new MemoryStream(bytes));
+        return new FsResult<string>.Ok(reader.ReadToEnd());
+    }
+
+    // UTF-16 and UTF-32 are zero bytes through and through (a Windows machine's redirected output is
+    // kept in the first), and the mark they open with is how the reader knows to decode them.
+    private static bool StartsWide(ReadOnlySpan<byte> bytes) =>
+        bytes.StartsWith<byte>([0xFF, 0xFE]) || bytes.StartsWith<byte>([0xFE, 0xFF]) || bytes.StartsWith<byte>([0, 0, 0xFE, 0xFF]);
+}

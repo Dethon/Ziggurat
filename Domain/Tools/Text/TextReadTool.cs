@@ -2,7 +2,7 @@ using Domain.DTOs.FileSystem;
 
 namespace Domain.Tools.Text;
 
-public class TextReadTool(string vaultPath, string[] allowedExtensions)
+public class TextReadTool(string vaultPath, string[]? allowedExtensions)
     : TextToolBase(vaultPath, allowedExtensions)
 {
     protected const string Description = """
@@ -29,14 +29,30 @@ public class TextReadTool(string vaultPath, string[] allowedExtensions)
             return new FsResult<FsReadResult>.Err(error);
         }
 
-        var allLines = File.ReadAllLines(fullPath);
-        var startIndex = Math.Clamp((offset ?? 1) - 1, 0, allLines.Length);
+        using var reader = TextFile.Open(fullPath);
+        if (reader is null)
+        {
+            return FsError.Invalid<FsReadResult>(TextFile.NotText(filePath));
+        }
 
-        var window = allLines
-            .Skip(startIndex)
-            .Take(Math.Min(limit ?? MaxReturnLines, MaxReturnLines))
-            .Select((line, i) => $"{startIndex + i + 1}: {line}")
-            .ToArray();
+        // One pass that keeps only the lines it returns: a file here is as large as a log, and counting
+        // its lines is no reason to hold them.
+        var from = Math.Max((offset ?? 1) - 1, 0);
+        var most = Math.Min(limit ?? MaxReturnLines, MaxReturnLines);
+        var kept = new List<string>();
+        var totalLines = 0;
+        while (reader.ReadLine() is { } line)
+        {
+            if (totalLines >= from && kept.Count < most)
+            {
+                kept.Add(line);
+            }
+
+            totalLines++;
+        }
+
+        var startIndex = Math.Min(from, totalLines);
+        var window = kept.Select((line, i) => $"{startIndex + i + 1}: {line}").ToArray();
         var fitting = LinesWithin(window, MaxReturnCharacters);
 
         // A first line too long on its own is cut rather than left out, or no offset would get past it.
@@ -44,12 +60,12 @@ public class TextReadTool(string vaultPath, string[] allowedExtensions)
         var returned = cutLine ? 1 : fitting;
         var content = cutLine ? window[0][..MaxReturnCharacters] : string.Join("\n", window.Take(fitting));
         var next = startIndex + returned;
-        var more = next < allLines.Length;
+        var more = next < totalLines;
 
         var suggestions = new[]
         {
             cutLine
-                ? $"Line {next} is {allLines[startIndex].Length} characters long and was cut. Search the file for what you need of it."
+                ? $"Line {next} is {kept[0].Length} characters long and was cut. Search the file for what you need of it."
                 : null,
             more ? $"File has more content. Use offset={next + 1} to continue reading." : null
         }.OfType<string>().ToList();
@@ -58,7 +74,7 @@ public class TextReadTool(string vaultPath, string[] allowedExtensions)
         {
             FilePath = fullPath,
             Content = content,
-            TotalLines = allLines.Length,
+            TotalLines = totalLines,
             Truncated = cutLine || more,
             Suggestion = suggestions.Count > 0 ? string.Join(" ", suggestions) : null
         });

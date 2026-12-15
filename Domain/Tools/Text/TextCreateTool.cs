@@ -3,7 +3,7 @@ using Domain.Tools.Files;
 
 namespace Domain.Tools.Text;
 
-public class TextCreateTool(string vaultPath, string[] allowedExtensions)
+public class TextCreateTool(string vaultPath, string[]? allowedExtensions)
 {
     private readonly PathJail _jail = new(vaultPath);
 
@@ -11,7 +11,7 @@ public class TextCreateTool(string vaultPath, string[] allowedExtensions)
                                          Creates a new text or markdown file in the vault.
 
                                          Use this to create new notes, documentation, or configuration files.
-                                         The file must not already exist and must have an allowed extension.
+                                         The file must not already exist.
 
                                          Parameters:
                                          - filePath: Path for the new file (relative to vault or absolute)
@@ -30,11 +30,10 @@ public class TextCreateTool(string vaultPath, string[] allowedExtensions)
             return FsError.Invalid<FsCreateResult>(_jail.DeniedMessage);
         }
 
-        var ext = Path.GetExtension(fullPath).ToLowerInvariant();
-        if (!allowedExtensions.Contains(ext))
+        if (!TextFile.Admits(allowedExtensions, fullPath))
         {
             return FsError.Invalid<FsCreateResult>(
-                $"File extension '{ext}' not allowed. Allowed: {string.Join(", ", allowedExtensions)}");
+                $"File extension '{Path.GetExtension(fullPath).ToLowerInvariant()}' not allowed. Allowed: {string.Join(", ", allowedExtensions!)}");
         }
 
         if (!overwrite && File.Exists(fullPath))

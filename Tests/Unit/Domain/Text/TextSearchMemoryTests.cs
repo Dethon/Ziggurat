@@ -68,17 +68,17 @@ public class TextSearchMemoryTests : IDisposable
 
     // Apparent size without the write cost: the body is a hole, and only the newline ending each
     // line is written. What the search reads is the full length either way.
+    // Filled with a letter, not left as the holes a set length makes: zero bytes are what tell the search
+    // a file holds no text, and it would pass this one over.
     private void WriteHugeFile(string name, int lineLength, int lineCount, string lastLine)
     {
         using var stream = new FileStream(Path.Combine(_testDir, name), FileMode.Create, FileAccess.Write);
-        stream.SetLength((long)lineLength * lineCount);
-        foreach (var line in Enumerable.Range(1, lineCount))
+        byte[] line = [.. Enumerable.Repeat((byte)'a', lineLength - 1), (byte)'\n'];
+        foreach (var _ in Enumerable.Range(1, lineCount - 1))
         {
-            stream.Position = (long)lineLength * line - 1;
-            stream.WriteByte((byte)'\n');
+            stream.Write(line);
         }
 
-        stream.Position = (long)lineLength * (lineCount - 1);
         stream.Write(System.Text.Encoding.UTF8.GetBytes(lastLine));
     }
 

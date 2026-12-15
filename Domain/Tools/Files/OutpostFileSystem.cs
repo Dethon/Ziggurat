@@ -22,7 +22,7 @@ public class OutpostFileSystem(
     string filesystemName,
     IFileSystemClient client,
     string workingDirectory,
-    string[] allowedExtensions,
+    string[]? allowedExtensions,
     bool jailed = false)
     : TextDiskFileSystem(
         filesystemName,

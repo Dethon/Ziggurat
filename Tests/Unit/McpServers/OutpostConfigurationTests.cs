@@ -77,15 +77,15 @@ public class OutpostConfigurationTests
     }
 
     [Fact]
-    public void WithNoExtensionOverride_TheMachineReadsTheSharedTextList()
+    public void WithNoExtensionList_TheMachineTakesAnyNameThatHoldsText()
     {
-        Bind(_minimal).AllowedExtensions().ShouldBe(TextFileExtensions.Default);
+        Bind(_minimal).AllowedExtensions().ShouldBeNull();
     }
 
-    // Wholesale, not additive: a machine full of unusual source files is a different answer to
-    // "what is text here", not the usual answer plus a few.
+    // The owner's own narrowing of what their machine gives up as text: only these names, and of them
+    // only the files that hold text.
     [Fact]
-    public void AnExtensionOverride_ReplacesTheSharedListEntirely()
+    public void AnExtensionList_IsTheOnlyNamesTheMachineTakes()
     {
         Bind([.. _minimal, "--ext", ".zig, .odin"]).AllowedExtensions().ShouldBe([".zig", ".odin"]);
     }

@@ -54,7 +54,9 @@ internal sealed partial class ConversationGroup
         List<(ChatMessage Message, MemoryExtraction? Extraction)> built = [];
         foreach (var message in messages)
         {
-            built.Add(await BuildUserMessageAsync(message.Message, turn, state, preload: ReferenceEquals(message, messages[^1])));
+            built.Add(messages.Count == 1 && ChatCommandParser.Parse(message.Message.Content) is ChatCommand.Compact
+                ? (SummaryAsk(message.Message, turn), null)
+                : await BuildUserMessageAsync(message.Message, turn, state, preload: ReferenceEquals(message, messages[^1])));
         }
 
         // From here a warmup failure is this turn's, so the abandoned-warmup observer must not report it again.
@@ -156,6 +158,22 @@ internal sealed partial class ConversationGroup
         userMessage.SetConversationContext(
             DeliveryTargetResolver.BuildConversationContext(message, targets) with { Identity = identity });
         return userMessage;
+    }
+
+    // /compact, alone in its turn: the host answers it with the conversation's summary, so it is nobody's
+    // request. No skill is judged for it and no memory recalled or extracted. Named here rather than as
+    // it is kept, since its summary ends with this turn and is written before the turn is kept
+    // (ConversationCompaction.ThroughTurnId). Beside other steers it is their company, and words.
+    private static ChatMessage SummaryAsk(ChannelMessage message, Turn turn)
+    {
+        var ask = PersonsMessage(message, turn.Targets, turn.Identity, turn.ChannelHouseholdId);
+        ask.MarkCompaction();
+        if (ask.GetEntryId() is null)
+        {
+            ask.SetEntryId(Guid.NewGuid().ToString("N"));
+        }
+
+        return ask;
     }
 
     private async Task<(ChatMessage Message, MemoryExtraction? Extraction)> BuildUserMessageAsync(

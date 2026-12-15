@@ -9,6 +9,7 @@ using Domain.DTOs.Channel;
 using Domain.DTOs.Household;
 using Domain.Exceptions;
 using Domain.Monitor;
+using Domain.Prompts;
 using Infrastructure.Agents.ChatClients;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
@@ -128,8 +129,71 @@ public sealed class ChatGptPlanBillingTests
         _wire.Hosts.ShouldBe(["openai.test"]);
         body["reasoning"]!.ToJsonString().ShouldBe("""{"effort":"disabled","summary":"concise"}""");
         body.ContainsKey("tools").ShouldBeFalse();
-        body["input"]!.AsArray().Select(i => i!["type"]?.GetValue<string>()).ShouldBe(["message"]);
+        body["input"]!.AsArray().Select(i => i!["type"]?.GetValue<string>()).ShouldBe(["message", "message", "message", "message"]);
     }
+
+    // The plan keeps no deadline and no clock of its own (it refuses both), so the host says them, as
+    // Codex's does there: the deadline ahead of the turn's note, the time as the last thing read, both
+    // as the developer's. The deadline is the end of the day's half after next, so every request of
+    // twelve hours states the same one and the prompt cached before it holds.
+    [Fact]
+    public async Task APersistentTurn_OnAPlan_IsToldItsDeadlineAheadOfTheTurn_AndTheTimeLast()
+    {
+        var client = Client(efforts: ["persistent"], ownEfforts: ["persistent"]);
+        List<ChatMessage> messages = [new(ChatRole.User, "hello"), new(ChatRole.Assistant, "Hello!"), new(ChatRole.User, "take your time")];
+
+        await client.GetStreamingResponseAsync(messages, Persistent()).ToListAsync();
+        _clock.Advance(TimeSpan.FromHours(3));
+        await client.GetStreamingResponseAsync(messages, Persistent()).ToListAsync();
+
+        var first = Said(_wire.Sent[0].Body);
+        first.Select(m => m.Role).ShouldBe(["user", "assistant", "developer", "user", "user", "developer"]);
+        first[2].Text.ShouldEndWith("The task deadline is 2026-12-14 12:00:00 UTC.");
+        first[3].Text.ShouldStartWith(PersistentTurnNote.Lead);
+        first[4].Text.ShouldBe("take your time");
+        first[5].Text.ShouldBe("<current_time_reminder>It is 2026-12-13 12:00:00 UTC.</current_time_reminder>");
+
+        var later = Said(_wire.Sent[1].Body);
+        later.Take(5).ShouldBe(first.Take(5));
+        later[5].Text.ShouldBe("<current_time_reminder>It is 2026-12-13 15:00:00 UTC.</current_time_reminder>");
+    }
+
+    // It never binds: a turn still running half a day on is given the next.
+    [Fact]
+    public async Task ThePlansDeadline_MovesOnEveryTwelveHours()
+    {
+        var client = Client(efforts: ["persistent"], ownEfforts: ["persistent"]);
+        _clock.Advance(TimeSpan.FromHours(13));
+
+        await client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "take your time")], Persistent()).ToListAsync();
+
+        Said(_wire.Sent[0].Body)[0].Text.ShouldEndWith("The task deadline is 2026-12-15 00:00:00 UTC.");
+    }
+
+    // OpenAI's own API keeps the deadline and the clock itself, so a call OpenRouter takes says neither
+    // a second time; a turn at a fixed effort has none to be told.
+    [Fact]
+    public async Task TheDeadlineAndTheTime_AreThePlansAlone()
+    {
+        await SayAsync(Client(efforts: ["persistent"], ownEfforts: ["persistent"]));
+        _wire.OpenAi = _ => Refused(HttpStatusCode.TooManyRequests, LimitReached);
+        await Client(efforts: ["persistent"], ownEfforts: ["persistent"], connection: "connection-2")
+            .GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")], Persistent()).ToListAsync();
+
+        _wire.Hosts.ShouldBe(["openai.test", "openai.test", "openrouter.test"]);
+        _wire.Sent[0].Body.ToJsonString().ShouldNotContain("current_time_reminder");
+        _wire.Sent[0].Body.ToJsonString().ShouldNotContain("task deadline");
+        _wire.Sent[2].Body.ToJsonString().ShouldNotContain("current_time_reminder");
+        _wire.Sent[2].Body.ToJsonString().ShouldNotContain("task deadline");
+        _wire.Sent[2].Body.ToJsonString().ShouldContain("PERSISTENT MODE");
+    }
+
+    private static List<(string Role, string Text)> Said(JsonObject body) =>
+    [
+        .. body["input"]!.AsArray()
+            .Where(i => i!["type"]?.GetValue<string>() == "message")
+            .Select(i => (i!["role"]!.GetValue<string>(), i["content"]![0]!["text"]!.GetValue<string>()))
+    ];
 
     [Fact]
     public async Task PersistentReasoning_OnAPlanThatDoesNotListIt_IsAskedAsTheMostItTakes()

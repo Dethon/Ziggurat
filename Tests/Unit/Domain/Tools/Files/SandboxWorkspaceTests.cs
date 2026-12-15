@@ -42,7 +42,7 @@ public sealed class SandboxWorkspaceTests : IDisposable
             })
             .ReturnsAsync(FsError.NotFound<FsExecResult>("nothing ran"));
         _sandbox = new SandboxFileSystem("sandbox", "a sandbox", new HomedClient(In("home")),
-            new LibraryPathConfig(_root), [".md"], runner.Object, places);
+            new LibraryPathConfig(_root), runner.Object, places);
     }
 
     public void Dispose() => Directory.Delete(_root, true);

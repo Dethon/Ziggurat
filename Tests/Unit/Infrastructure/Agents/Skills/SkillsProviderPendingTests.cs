@@ -92,6 +92,23 @@ public class SkillsProviderPendingTests
         asked.ShouldNotBeNull().Caller.AgentId.ShouldBe("jonas-worker");
     }
 
+    // /compact is the host's to answer: no model acts on it, so no skill could help it. It carries no
+    // pending result (the group starts none for it), and that absence had the judge asked here, as for a
+    // worker's request: one paid judgment per ask, and a skill loaded for the word had it scored high
+    // (prod, 2026-12-15: "home-assistant" at 0.34 for "/compact").
+    [Fact]
+    public async Task ASummaryAsk_IsNeverJudged()
+    {
+        var preloader = new Mock<ISkillPreloader>(MockBehavior.Strict);
+        var request = new ChatMessage(ChatRole.User, "/compact");
+        request.MarkCompaction();
+
+        var context = await Provide(preloader.Object, request);
+
+        Inserted(context, request).ShouldBeEmpty();
+        preloader.VerifyNoOtherCalls();
+    }
+
     [Fact]
     public async Task APendingResultWithNoSkill_InsertsNothing()
     {

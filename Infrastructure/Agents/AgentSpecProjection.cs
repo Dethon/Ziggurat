@@ -70,6 +70,7 @@ internal static class AgentSpecProjection
             PromptSections = ResolveSections(definition.Id, definition.PromptSections),
             Language = definition.Language,
             KeepsHistory = true,
+            OwnConversation = agentKey,
             PatchableModels = patchableModels,
             LemonadeHostAddress = lemonadeHostAddress
         };

@@ -3,7 +3,11 @@ namespace Domain.Monitor;
 public enum ChatCommand
 {
     Cancel,
-    Clear
+    Clear,
+
+    // Answered, unlike the other two: a turn the host answers with the conversation's summary
+    // (ConversationGroup.Turn), queued behind whatever is running rather than dispatched at once.
+    Compact
 }
 
 public static class ChatCommandParser
@@ -14,6 +18,7 @@ public static class ChatCommandParser
         {
             "/clear" => ChatCommand.Clear,
             "/cancel" => ChatCommand.Cancel,
+            "/compact" => ChatCommand.Compact,
             _ => null
         };
     }

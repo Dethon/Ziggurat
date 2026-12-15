@@ -52,7 +52,7 @@ internal sealed class ChatGptPlanHandler(
         PlanAnswer answer;
         try
         {
-            answer = await AskAsync(connection => ChatGptPlanWire.AsPlan(body, model, connection, sessionId), cancellationToken);
+            answer = await AskAsync(connection => ChatGptPlanWire.AsPlan(body, model, connection, sessionId, Sessions.Now), cancellationToken);
         }
         catch (Exception ex) when (payment.OpenRouterPays && !cancellationToken.IsCancellationRequested
                                    && ex is HttpRequestException or SocketException or IOException or OperationCanceledException)

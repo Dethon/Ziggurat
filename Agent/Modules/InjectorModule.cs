@@ -48,6 +48,7 @@ public static class InjectorModule
                 ApiUrl = settings.OpenRouter.ApiUrl,
                 ApiKey = settings.OpenRouter.ApiKey,
                 MaxContextTokens = settings.OpenRouter.MaxContextTokens,
+                PersistentCompactAtTokens = settings.OpenRouter.PersistentCompactAtTokens,
                 ProviderRouting = settings.OpenRouter.ProviderRouting,
                 PatchableModelIds = settings.PatchableModels.Select(m => m.Id).ToList(),
                 ModelEfforts = settings.PatchableModels.Where(m => m.Efforts is { Count: > 0 })
@@ -409,10 +410,13 @@ public static class InjectorModule
             return services
                 .AddSingleton(TimeProvider.System)
                 .AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(config.ConnectionString))
-                .AddSingleton<IThreadStateStore>(sp => new RedisThreadStateStore(
+                .AddSingleton(sp => new RedisThreadStateStore(
                     sp.GetRequiredService<IConnectionMultiplexer>(),
                     retention,
                     sp.GetRequiredService<TimeProvider>()))
+                .AddSingleton<IThreadStateStore>(sp => sp.GetRequiredService<RedisThreadStateStore>())
+                // A conversation's summary is one of the keys its history owns, so the one store keeps both.
+                .AddSingleton<IConversationCompactions>(sp => sp.GetRequiredService<RedisThreadStateStore>())
                 // The topics the agent mints itself: a voice conversation's (TopicMintingApi), and a
                 // fire's that only an attach-only channel delivers, which nothing else anchors.
                 .AddSingleton<IConversationFactory>(sp => new ConversationFactory(

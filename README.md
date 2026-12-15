@@ -233,7 +233,8 @@ register a person's own agents.
   are discovered rather than configured. Small typed decisions use **Jev** (TypeSafe): skill preload,
   memory judgments, dismissing a page's overlays, and screening a sandbox command before it runs.
 - **Chat commands:** `/cancel` stops the running turn and keeps the history. `/clear` clears the
-  conversation.
+  conversation. `/compact` has the model summarise the conversation so far; later turns read the
+  summary in its place, and nothing stored is deleted.
 
 ## Channels
 

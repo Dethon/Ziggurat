@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Domain.DTOs;
+using Domain.Tools;
 using Domain.Tools.Text;
 using Shouldly;
 
@@ -84,6 +85,43 @@ public class TextSearchToolTests : IDisposable
 
         match["text"]!.ToString().ShouldContain("needle");
         match.ToJsonString().Length.ShouldBeLessThan(700);
+    }
+
+    [Fact]
+    public void Run_OnAMountWithNoList_SearchesEveryNameThatHoldsText()
+    {
+        CreateTestFile("doc.md", "Find this");
+        CreateTestFile("script.ps1", "Find this too");
+        CreateTestFile("Makefile", "Find: this");
+
+        var result = new TestableTextSearchTool(_testDir, null).TestRun("Find");
+
+        result["filesWithMatches"]!.GetValue<int>().ShouldBe(3);
+    }
+
+    // A file opened and found to be no text was still opened: it counts among the files read, which is
+    // what the read budget bounds, and gives no match however its bytes read as characters.
+    [Fact]
+    public void Run_AFileHoldingBinary_IsPassedOver_AndCountsAsRead()
+    {
+        CreateTestFile("doc.md", "Find this");
+        File.WriteAllBytes(Path.Combine(_testDir, "blob.dat"), [0, 1, 2, 0, .. "Find this too"u8]);
+
+        var result = new TestableTextSearchTool(_testDir, null).TestRun("Find");
+
+        result["filesWithMatches"]!.GetValue<int>().ShouldBe(1);
+        result["results"]![0]!["file"]!.GetValue<string>().ShouldEndWith("doc.md");
+        result["filesSearched"]!.GetValue<int>().ShouldBe(2);
+    }
+
+    [Fact]
+    public void Run_OneFileHoldingBinary_IsRefusedAsNotText()
+    {
+        File.WriteAllBytes(Path.Combine(_testDir, "blob.md"), [0, 1, 2, 0, .. "Find this too"u8]);
+
+        _tool.TestRun("Find", filePath: "blob.md")
+            .ShouldBeError(ToolError.Codes.InvalidArgument)["message"]!.GetValue<string>()
+            .ShouldContain("not text");
     }
 
     [Fact]
@@ -353,7 +391,7 @@ public class TextSearchToolTests : IDisposable
 
     private class TestableTextSearchTool(
         string vaultPath,
-        string[] allowedExtensions,
+        string[]? allowedExtensions,
         int? scanBudget = null,
         int? readBudget = null)
         : TextSearchTool(vaultPath, allowedExtensions)

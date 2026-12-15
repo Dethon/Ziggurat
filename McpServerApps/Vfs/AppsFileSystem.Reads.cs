@@ -73,7 +73,7 @@ public sealed partial class AppsFileSystem
         {
             AppNode.Action { Name: var action } => ExecutableOnly<FsReadResult>(path, action),
             AppNode.Entry { Full: var full, Base: var root } when File.Exists(full) =>
-                new TextReadTool(root, _textFiles).Run(full, offset, limit)
+                new TextReadTool(root, allowedExtensions: null).Run(full, offset, limit)
                     .Map(read => read with { FilePath = path }),
             AppNode.Root or AppNode.AppDirectory => Invalid<FsReadResult>($"'{path}' is a directory: glob it to list it."),
             AppNode.Entry { Full: var full } when Directory.Exists(full) => Invalid<FsReadResult>($"'{path}' is a directory: glob it to list it."),
@@ -101,7 +101,7 @@ public sealed partial class AppsFileSystem
             .SelectMany(app => Listing(app).Where(c => !c.IsDirectory).Select(c => (App: app, c.Path, c.Full)))
             .Where(f => scope.Length == 0 || f.Path == scope || f.Path.StartsWith(scope + "/", StringComparison.Ordinal))
             .Where(f => !AppActions.Actions.Contains(Path.GetFileName(f.Path)) || f.Path.Count(c => c == '/') > 1)
-            .Where(f => _textFiles.Contains(Path.GetExtension(f.Path).ToLowerInvariant()) && admits(Path.GetFileName(f.Path)))
+            .Where(f => admits(Path.GetFileName(f.Path)) && TextFile.HoldsText(f.Full))
             .OrderBy(f => f.Path, StringComparer.Ordinal)
             .ToList();
 

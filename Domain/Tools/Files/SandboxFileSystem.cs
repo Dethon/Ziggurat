@@ -14,10 +14,9 @@ public class SandboxFileSystem(
     string mountDescription,
     IFileSystemClient client,
     LibraryPathConfig root,
-    string[] allowedExtensions,
     ICommandRunner runner,
     SandboxDirectories directories)
-    : TextDiskFileSystem(filesystemName, mountDescription, client, root, allowedExtensions)
+    : TextDiskFileSystem(filesystemName, mountDescription, client, root, allowedExtensions: null)
 {
     // The volumes are the writable, persistent places in the container; everything else is root-owned
     // or reset with it. Each arrives as the container path the server is configured with and is

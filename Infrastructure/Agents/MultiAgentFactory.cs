@@ -151,7 +151,8 @@ public sealed class MultiAgentFactory(
             // stamp in the host's zone beside a prompt in the household's gives the model two clocks.
             turnZone: TimeZones.Named(spec.TimeZone),
             lemonade: spec.Lemonade,
-            plan: spec.Plan);
+            plan: spec.Plan,
+            conversation: spec.OwnConversation);
 
         // Composed from the spec this build is already running against, so the parent's values
         // reach the projection with no second source of truth for any of them.
@@ -340,7 +341,7 @@ public sealed class MultiAgentFactory(
         string? sessionId = null, ProviderRouting? providerRouting = null,
         HttpMessageHandler? transportHandler = null, HttpMessageHandler? lemonadeTransportHandler = null,
         ModelKey? key = null, string? keyHousehold = null, TimeZoneInfo? turnZone = null, LemonadeHost? lemonade = null,
-        ChatGptPlan? plan = null)
+        ChatGptPlan? plan = null, AgentKey? conversation = null)
     {
         var effectivePublisher = publisher ?? metricsPublisher;
         var effectiveContext = maxContextTokens ?? openRouterConfig.MaxContextTokens;
@@ -378,7 +379,11 @@ public sealed class MultiAgentFactory(
             modelAcceptsAudio: m => AcceptsAudio(m, key),
             contextWindowFor: m => PlanWindow(m, effectiveContext, payment),
             chatGptPlan: payment,
-            modelOwnEfforts: m => openRouterConfig.ModelEfforts?.GetValueOrDefault(m) ?? []);
+            modelOwnEfforts: m => openRouterConfig.ModelEfforts?.GetValueOrDefault(m) ?? [],
+            summaries: conversation is { } own && serviceProvider?.GetService<IConversationCompactions>() is { } kept
+                ? new ConversationSummaries(kept, own, openRouterConfig.PersistentCompactAtTokens)
+                : null,
+            logger: loggerFactory?.CreateLogger<OpenRouterChatClient>());
 
         // A household's own key that OpenRouter refuses is the owner's to fix, so their keys page is
         // told; the deployment's key is the operator's, and the box has a key of its own.
@@ -420,6 +425,9 @@ public record OpenRouterConfig
     public required string ApiUrl { get; init; }
     public required string ApiKey { get; init; }
     public int? MaxContextTokens { get; init; }
+
+    // The size at which a persistent turn's conversation is summarised (OpenRouterChatClient), or none.
+    public int? PersistentCompactAtTokens { get; init; }
     public ProviderRouting? ProviderRouting { get; init; }
     public IReadOnlyList<string>? PatchableModelIds { get; init; }
 

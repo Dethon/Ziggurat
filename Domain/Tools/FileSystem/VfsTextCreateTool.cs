@@ -37,6 +37,12 @@ public class VfsTextCreateTool(IVirtualFileSystemRegistry registry)
             return unresolved.ToNode();
         }
 
+        if (ReadAs(filePath) is { } kind)
+        {
+            return FsError.Invalid<FsCreateResult>(
+                $"'{filePath}' is the name of {kind}, which {VfsFileReadTool.Name} never reads as text: write the text under another name.").ToNode();
+        }
+
         var result = await resolution.Backend.CreateAsync(
             resolution.RelativePath, content, overwrite, createDirectories, cancellationToken);
 
@@ -54,6 +60,15 @@ public class VfsTextCreateTool(IVirtualFileSystemRegistry registry)
 
         return created.ToNode();
     }
+
+    // The read tells these kinds by their names and never asks the mount for their text, so text
+    // written under one could not be read back.
+    private static string? ReadAs(string path) =>
+        ImageFileKinds.MediaTypeFor(path) is not null ? "a picture"
+        : VideoFileKinds.MediaTypeFor(path) is not null ? "a video"
+        : AudioFileKinds.MediaTypeFor(path) is not null ? "a recording"
+        : DocumentFileKinds.MediaTypeFor(path) is not null ? "a PDF"
+        : null;
 
     private static string Written(string callerPath, FileSystemResolution resolution, string backendPath)
     {

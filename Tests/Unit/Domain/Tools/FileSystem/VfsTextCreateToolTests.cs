@@ -2,6 +2,7 @@ using System.Text.Json;
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.FileSystem;
+using Domain.Tools;
 using Domain.Tools.FileSystem;
 using Microsoft.Extensions.AI;
 using Moq;
@@ -100,6 +101,34 @@ public class VfsTextCreateToolTests
         properties.GetProperty("content").GetProperty("type").GetString().ShouldBe("string");
         properties.TryGetProperty("arguments", out _).ShouldBeFalse();
         properties.TryGetProperty("cancellationToken", out _).ShouldBeFalse();
+    }
+
+    // file_read tells a picture, a recording and a PDF by their names and never asks the mount for
+    // their text, so text written under one of those names could not be read back: it is refused here,
+    // on every mount, before the mount is asked.
+    [Theory]
+    [InlineData("/sandbox/shot.PNG", "picture")]
+    [InlineData("/sandbox/clip.mp4", "video")]
+    [InlineData("/sandbox/voice.mp3", "recording")]
+    [InlineData("/sandbox/paper.pdf", "PDF")]
+    public async Task ANameTheReadTakesForSomethingOtherThanText_IsNotWrittenAsText(string path, string kind)
+    {
+        var (registry, backend) = Wire();
+
+        var node = await new VfsTextCreateTool(registry.Object).RunAsync(path, "words");
+
+        node["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.InvalidArgument);
+        node["message"]!.GetValue<string>().ShouldContain(kind);
+        backend.Verify(b => b.CreateAsync(
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task APictureDrawnInText_IsWrittenAsText()
+    {
+        var (registry, backend) = Wire();
+
+        (await new VfsTextCreateTool(registry.Object).RunAsync("/sandbox/icon.svg", "<svg/>"))["status"]!.GetValue<string>().ShouldBe("created");
     }
 
     private static FsResult<FileSystemResolution> Resolved(
