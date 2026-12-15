@@ -64,6 +64,10 @@ public sealed class OpenRouterChatClient : IChatClient
     // line or two read in place of hours of work is worse than the window's cut.
     private const int LeastSummaryChars = 400;
 
+    // Fewer tokens of conversation than this and a summary saves nothing, and an honest one would be
+    // shorter than LeastSummaryChars: the person who asks for it (/compact) is told so, and no request made.
+    private const int LeastTokensToSummarise = 1_000;
+
     // The size the conversation must pass before it is asked for a summary again: after one that did
     // not come, and after one that left it over its size all the same.
     private int _summaryWaits;
@@ -235,12 +239,18 @@ public sealed class OpenRouterChatClient : IChatClient
         var account = asking?.GetAccountId();
         var agent = asking?.GetAgentId();
         var turn = new TurnLabels(asking?.GetConversationContext()?.Origin.ChannelId, asking?.GetAppTurn()?.AppId);
-        var persistent = AsksPersistent(options, effectiveModel);
+
+        // The person asked for their conversation's summary themselves (/compact): the host answers
+        // that turn, below, and what is read is everything before the ask, as a summary would be asked
+        // of it. Never worked persistently: nothing here is the model's to work on.
+        var asksSummary = asking?.IsCompaction() == true;
+        IReadOnlyList<ChatMessage> read = asksSummary ? decorated[..decorated.LastIndexOf(asking!)] : decorated;
+        var persistent = !asksSummary && AsksPersistent(options, effectiveModel);
 
         // A conversation that was summarised is read through its summary by every turn after, before
         // anything is put back into it: what the summary covers is fetched for nobody.
         var compaction = _summaries is null ? null : await _summaries.Kept.FindAsync(_summaries.Conversation, ct);
-        var transformedMessages = await hydrated(CompactedConversation.AsRead(decorated, compaction));
+        var transformedMessages = await hydrated(CompactedConversation.AsRead(read, compaction));
 
         var density = _tokenDensity.GetValueOrDefault(effectiveModel, TokenDensity.AsEstimated);
         IReadOnlyList<ChatMessage> withNotes(IReadOnlyList<ChatMessage> kept)
@@ -253,6 +263,59 @@ public sealed class OpenRouterChatClient : IChatClient
             transformedMessages, maxContextTokens,
             out var droppedCount, out var tokensBefore, out var tokensAfter,
             out var overflowDetected, fixedOverheadTokens: fixedOverhead, density: density);
+
+        if (asksSummary)
+        {
+            string told;
+            if (_summaries is null || asking!.GetEntryId() is not { } askedAs)
+            {
+                told = CompactionAnswers.NowhereToKeepIt;
+            }
+            else if (CompactedConversation.NotYetSummarised(read, compaction) == 0)
+            {
+                told = CompactionAnswers.NothingYet;
+            }
+            else if (transformedMessages.Sum(MessageTruncator.EstimateMessageTokens) < LeastTokensToSummarise)
+            {
+                told = CompactionAnswers.TooShort;
+            }
+            else
+            {
+                var (summary, lacking) = await SummaryAsync(
+                    MediaInputParts.AsSent(withNotes(truncated)), options, effectiveModel, usage => PublishUsage(usage, sender, account, agent, effectiveModel, turn), ct);
+                if (summary is null)
+                {
+                    _logger?.LogWarning(
+                        "Conversation {Conversation} was not summarised when asked to be: {Why}", _summaries.Conversation, lacking);
+                    told = CompactionAnswers.NotSummarised(lacking!);
+                }
+                else
+                {
+                    // It ends with this turn, the ask and this answer to it: no later turn reads either.
+                    var kept = ConversationCompaction.OfTurn(askedAs, summary);
+                    await _summaries.Kept.KeepAsync(_summaries.Conversation, kept, ct);
+                    MessageTruncator.Truncate(
+                        CompactedConversation.AsRead(decorated, kept), null,
+                        out _, out var summarised, out _, out _, fixedOverheadTokens: fixedOverhead, density: new TokenDensity(density.Latest, []));
+                    _summaryWaits = 0;
+                    PublishTruncation(sender, account, effectiveModel, read.Count, tokensBefore, summarised, maxContextTokens);
+                    _logger?.LogInformation(
+                        "Conversation {Conversation} was summarised when asked to be: {Before} tokens read as {After}",
+                        _summaries.Conversation, tokensBefore, summarised);
+                    told = CompactionAnswers.Summarised(tokensBefore, summarised);
+                }
+            }
+
+            var answer = new ChatResponseUpdate(ChatRole.Assistant, told)
+            {
+                MessageId = Guid.NewGuid().ToString("N"),
+                ModelId = effectiveModel,
+                FinishReason = ChatFinishReason.Stop
+            };
+            answer.SetTimestamp(_timeProvider.GetUtcNow());
+            yield return answer;
+            yield break;
+        }
 
         // A persistent turn grown past its size is asked for its summary before anything is cut, and
         // carries on from that. Only where the conversation ends on a round of tools, which is what
@@ -273,7 +336,7 @@ public sealed class OpenRouterChatClient : IChatClient
             }
             else
             {
-                compaction = new ConversationCompaction(end, summary);
+                compaction = ConversationCompaction.AfterCall(end, summary);
                 await _summaries.Kept.KeepAsync(_summaries.Conversation, compaction, ct);
                 var whole = tokensBefore;
                 transformedMessages = await hydrated(CompactedConversation.AsRead(decorated, compaction));

@@ -293,6 +293,56 @@ public class ChatMonitorSkillPreloadTests
         agent.ReceivedMessages.ShouldBeEmpty();
     }
 
+    // /compact is answered by the host, with the conversation's summary: a turn like any other to its
+    // channel, queued, drawn, kept and ended, so it is run, but nobody's request. No skill is judged for
+    // it and no memory recalled or extracted. It is named as it goes, which is what its summary ends on
+    // (ConversationCompaction).
+    [Fact]
+    public async Task ASummaryAsk_IsRunAsATurn_Marked_Named_AndNeitherJudgedNorRecalled()
+    {
+        var agent = MonitorTestMocks.CreateAgent();
+        agent.Skills = [_home];
+        var judge = new DelayingJudge(new ArmedClock(), TimeSpan.Zero, Sure(_home.Name));
+        var recall = new ExtractingRecallHook();
+        var channel = MonitorTestMocks.CreateChannel(messages: MonitorTestMocks.CreateChannelMessage(content: "/Compact"));
+
+        await Monitor(agent, channel, recall, new SkillPreloader(judge, _settings, TimeProvider.System)).Monitor(CancellationToken.None);
+
+        agent.ReceivedMessages.TryDequeue(out var turn).ShouldBeTrue();
+        var asked = turn!.ShouldHaveSingleItem();
+        asked.IsCompaction().ShouldBeTrue();
+        asked.GetEntryId().ShouldNotBeNullOrEmpty();
+        asked.GetMemoryContext().ShouldBeNull();
+        judge.Asked.ShouldBeEmpty();
+        recall.Extracted.ShouldBeEmpty();
+    }
+
+    // Said beside other words in one turn it is those words' company, and the model's to read.
+    [Fact]
+    public async Task ASummaryAsk_ThatWentInWithOtherSteers_IsWordsLikeTheirs()
+    {
+        var agent = MonitorTestMocks.CreateAgent();
+        var channel = new FakeChannelConnection
+        {
+            ChannelId = "test-channel",
+            Receipts = reply => reply.IsComplete && reply.TurnKey is not ("steer-1" or "steer-2")
+                ? ReplyReceipt.None with { SteeredTogether = ["steer-1", "steer-2"] }
+                : ReplyReceipt.None
+        };
+        var message = MonitorTestMocks.CreateChannelMessage();
+        channel.WriteMessage(message with { Content = "enciende la luz" });
+        channel.WriteMessage(message with { Content = "la del salón", Steer = true, TurnKey = "steer-1" });
+        channel.WriteMessage(message with { Content = "/compact", Steer = true, TurnKey = "steer-2" });
+        channel.Complete();
+
+        await Monitor(agent, channel, recall: null, new SkillPreloader(new DelayingJudge(new ArmedClock(), TimeSpan.Zero, Sure(_home.Name)), _settings, TimeProvider.System))
+            .Monitor(CancellationToken.None);
+
+        agent.ReceivedMessages.TryDequeue(out _).ShouldBeTrue();
+        agent.ReceivedMessages.TryDequeue(out var together).ShouldBeTrue();
+        together!.ShouldAllBe(m => !m.IsCompaction());
+    }
+
     // Steers that go in together are one turn of several messages: each is recalled for and extracted from
     // as it would have been alone, and the judge is asked once, for the last, which the skills provider
     // takes the pending answer from.

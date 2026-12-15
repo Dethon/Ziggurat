@@ -51,6 +51,35 @@ public class ChatMonitorSteeringTests
         ]);
     }
 
+    // /compact steered into a running turn is a steer like any other: the turn ends once its calls have
+    // their results, and does not resume. What runs next is the summary ask, which the host answers, with
+    // everything the cut turn did among what is summarised.
+    [Fact]
+    public async Task ASummaryAskSteeredIntoARunningTurn_EndsItAfterTheCallsResult_AndIsTheAskThatRunsNext()
+    {
+        var lookUp = LocalTool.Held("look_up", "42");
+        var model = new ScriptedModel([lookUp.Call("call-1")], [new TextContent("Conversation summarised.")]);
+        await using var run = new ToolLoopRun(model, [lookUp]);
+
+        run.Send("look it up");
+        await lookUp.Started;
+        run.Send("/compact", steer: true);
+        await run.AdmittedSoFarAsync();
+        lookUp.Finish();
+        await run.FinishAsync();
+
+        run.StoredLine().ShouldBe([
+            "user: look it up",
+            "assistant: call look_up#call-1",
+            "tool: result call-1 = 42",
+            "user: /compact",
+            "assistant: Conversation summarised."
+        ]);
+        var ask = model.Requests[1].Last(m => m.Role == ChatRole.User);
+        ask.IsCompaction().ShouldBeTrue();
+        run.Line().Single(m => m.Text == "/compact").GetEntryId().ShouldBe(ask.GetEntryId());
+    }
+
     // The calls of one message run together, so the steer lands while some are done and some are not:
     // the turn still ends only once every one of them has its result, or the next request is refused.
     [Fact]

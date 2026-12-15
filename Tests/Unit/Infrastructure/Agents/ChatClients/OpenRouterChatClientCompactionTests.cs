@@ -5,6 +5,7 @@ using Domain.Agents;
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
+using Domain.Extensions;
 using Domain.Prompts;
 using Infrastructure.Agents.ChatClients;
 using Infrastructure.Agents.Mcp;
@@ -50,7 +51,7 @@ public class OpenRouterChatClientCompactionTests
         read[2].ShouldBe("make the animation as good as you can");
 
         (await _kept.FindAsync(_conversation, default)).ShouldBe(
-            new ConversationCompaction("c1", _summary));
+            ConversationCompaction.AfterCall("c1", _summary));
         messages.Count.ShouldBe(5);
     }
 
@@ -163,7 +164,7 @@ public class OpenRouterChatClientCompactionTests
         whole.Bodies.ShouldHaveSingleItem();
         Kinds(whole.Bodies[0]).ShouldContain("function_call_output");
 
-        await _kept.KeepAsync(_conversation, new ConversationCompaction("c1", _summary), default);
+        await _kept.KeepAsync(_conversation, ConversationCompaction.AfterCall("c1", _summary), default);
         var summarised = new Wire(Said("ok"));
         await Client(summarised).GetStreamingResponseAsync(
             [.. AWorkedTurn(), new(ChatRole.Assistant, "Done."), new(ChatRole.User, "thanks")], AtAFixedEffort()).ToListAsync();
@@ -190,7 +191,7 @@ public class OpenRouterChatClientCompactionTests
     [Fact]
     public async Task AClientHandedNoConversation_NeitherReadsNorWritesASummary()
     {
-        await _kept.KeepAsync(_conversation, new ConversationCompaction("c1", _summary), default);
+        await _kept.KeepAsync(_conversation, ConversationCompaction.AfterCall("c1", _summary), default);
         var wire = new Wire(Said("ok"));
         var client = new OpenRouterChatClient(
             "http://openrouter.test/api/v1", "or-key", Astra, transportHandler: wire, modelOwnEfforts: _ => [AgentConfigPatch.PersistentEffort]);
@@ -205,7 +206,7 @@ public class OpenRouterChatClientCompactionTests
     [Fact]
     public async Task AConversationThatLostTheRoundItsSummaryEndedOn_IsReadWhole()
     {
-        await _kept.KeepAsync(_conversation, new ConversationCompaction("c-gone", "SUMMARY: of another line."), default);
+        await _kept.KeepAsync(_conversation, ConversationCompaction.AfterCall("c-gone", "SUMMARY: of another line."), default);
         var wire = new Wire(Said("ok"));
 
         await Client(wire, compactAt: null).GetStreamingResponseAsync(AWorkedTurn(), Persistent()).ToListAsync();
@@ -214,13 +215,127 @@ public class OpenRouterChatClientCompactionTests
         wire.Bodies[0].ToJsonString().ShouldNotContain("of another line");
     }
 
+    // /compact: the person asks for the summary themselves, of a conversation at rest. Any model, any
+    // effort and no size: the turn is answered by the host, with what the summary did, and the model is
+    // asked for the summary alone, of everything before the ask. The summary ends with that turn, so no
+    // later turn reads the ask or its answer.
+    [Fact]
+    public async Task ASummaryAsk_SummarisesWhatCameBeforeIt_SaysSo_AndTheNextTurnReadsTheSummaryAlone()
+    {
+        var wire = new Wire(Said(_summary), Said("ok"));
+        var client = Client(wire, compactAt: null);
+        var messages = AConversationAskedForItsSummary();
+
+        var answer = Answer(await client.GetStreamingResponseAsync(messages, AtAFixedEffort()).ToListAsync());
+
+        var asked = wire.Bodies.ShouldHaveSingleItem();
+        asked["tool_choice"]!.GetValue<string>().ShouldBe("none");
+        Kinds(asked).ShouldContain("function_call_output");
+        Texts(asked)[^1].ShouldBe(CompactionPrompt.Ask);
+        Texts(asked).ShouldNotContain("/compact");
+        answer.ShouldStartWith("Conversation summarised");
+        (await _kept.FindAsync(_conversation, default)).ShouldBe(ConversationCompaction.OfTurn("ask-1", _summary));
+
+        await client.GetStreamingResponseAsync(
+            [.. messages, new(ChatRole.Assistant, answer), new(ChatRole.User, "now the walk cycle")], AtAFixedEffort()).ToListAsync();
+
+        Texts(wire.Bodies[1]).ShouldBe([CompactionPrompt.Summarised(_summary), "now the walk cycle"]);
+    }
+
+    // The rules of persistent mode are for a turn the model works: the summary is asked without them,
+    // whatever effort the picker stood on.
+    [Fact]
+    public async Task ASummaryAsk_AtThePersistentEffort_IsAskedWithoutTheModesRules()
+    {
+        var wire = new Wire(Said(_summary));
+
+        await Client(wire).GetStreamingResponseAsync(AConversationAskedForItsSummary(), Persistent()).ToListAsync();
+
+        Texts(wire.Bodies.ShouldHaveSingleItem()).ShouldNotContain(text => text.StartsWith(PersistentTurnNote.Lead));
+    }
+
+    // Answered without a request, which would be paid for and say nothing: no conversation yet, nothing
+    // said since the last summary, a conversation too short for a summary to save anything, and a client
+    // that keeps no summary (a worker's, a harness's).
+    [Theory]
+    [InlineData("nothing before it", "Nothing to summarise")]
+    [InlineData("nothing since the last", "Nothing to summarise")]
+    [InlineData("a few words", "too short")]
+    [InlineData("nowhere to keep it", "cannot be summarised")]
+    public async Task ASummaryAsk_WithNothingToDo_IsAnsweredWithoutARequest(string when, string told)
+    {
+        var wire = new Wire(Said(_summary));
+        var messages = when switch
+        {
+            "nothing before it" => [ASummaryAsk("ask-1")],
+            "a few words" => [new(ChatRole.User, "hello"), new(ChatRole.Assistant, "Hello!"), ASummaryAsk("ask-1")],
+            "nothing since the last" => [.. AConversationAskedForItsSummary(), new(ChatRole.Assistant, "Conversation summarised."), ASummaryAsk("ask-2")],
+            _ => AConversationAskedForItsSummary()
+        };
+        if (when == "nothing since the last")
+        {
+            await _kept.KeepAsync(_conversation, ConversationCompaction.OfTurn("ask-1", _summary), default);
+        }
+
+        var client = when == "nowhere to keep it"
+            ? new OpenRouterChatClient("http://openrouter.test/api/v1", "or-key", Astra, transportHandler: wire)
+            : Client(wire, compactAt: null);
+
+        var answer = Answer(await client.GetStreamingResponseAsync(messages, AtAFixedEffort()).ToListAsync());
+
+        wire.Bodies.ShouldBeEmpty();
+        answer.ShouldContain(told);
+    }
+
+    [Fact]
+    public async Task ASummaryAsk_WhoseSummaryDidNotCome_SaysWhy_AndKeepsNone()
+    {
+        var wire = new Wire(null, Said("ok"));
+
+        var answer = Answer(
+            await Client(wire, compactAt: null).GetStreamingResponseAsync(AConversationAskedForItsSummary(), AtAFixedEffort()).ToListAsync());
+
+        wire.Bodies.ShouldHaveSingleItem();
+        answer.ShouldStartWith("The conversation was not summarised");
+        (await _kept.FindAsync(_conversation, default)).ShouldBeNull();
+    }
+
+    // The message a summary ended with was edited away, or its turn never kept: the conversation is read
+    // whole, as with a round that is gone.
+    [Fact]
+    public async Task AConversationThatLostTheTurnItsSummaryEndedWith_IsReadWhole()
+    {
+        await _kept.KeepAsync(_conversation, ConversationCompaction.OfTurn("ask-gone", "SUMMARY: of another line."), default);
+        var wire = new Wire(Said("ok"));
+
+        await Client(wire, compactAt: null).GetStreamingResponseAsync(AWorkedTurn(), AtAFixedEffort()).ToListAsync();
+
+        Kinds(wire.Bodies.ShouldHaveSingleItem()).ShouldContain("function_call_output");
+        wire.Bodies[0].ToJsonString().ShouldNotContain("of another line");
+    }
+
+    private static List<ChatMessage> AConversationAskedForItsSummary() =>
+        [.. AWorkedTurn(), new(ChatRole.Assistant, "Done."), ASummaryAsk("ask-1")];
+
+    // As the conversation group hands it over: marked, and named before it is kept.
+    private static ChatMessage ASummaryAsk(string entryId)
+    {
+        var ask = new ChatMessage(ChatRole.User, "/compact");
+        ask.MarkCompaction();
+        ask.SetEntryId(entryId);
+        return ask;
+    }
+
+    private static string Answer(IEnumerable<ChatResponseUpdate> updates) =>
+        string.Concat(updates.SelectMany(u => u.Contents).OfType<TextContent>().Select(t => t.Text));
+
     private static List<ChatMessage> AWorkedTurn() =>
     [
         new(ChatRole.User, "hello"),
         new(ChatRole.Assistant, "Hello!"),
         new(ChatRole.User, "make the animation as good as you can"),
         new(ChatRole.Assistant, [new FunctionCallContent("c1", "look")]),
-        new(ChatRole.Tool, [new FunctionResultContent("c1", new string('x', 4_000))])
+        new(ChatRole.Tool, [new FunctionResultContent("c1", new string('x', 8_000))])
     ];
 
     private OpenRouterChatClient Client(HttpMessageHandler wire, int? compactAt = 500, int? maxRetries = null) =>

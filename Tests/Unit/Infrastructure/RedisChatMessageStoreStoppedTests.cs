@@ -206,11 +206,32 @@ public class RedisChatMessageStoreStoppedTests
 
         await RunAsync(next, "sigue");
 
-        var read = CompactedConversation.AsRead(next.Seen, new ConversationCompaction("c1", "what was done"));
+        var read = CompactedConversation.AsRead(next.Seen, ConversationCompaction.AfterCall("c1", "what was done"));
         read[0].Text.ShouldBe(CompactionPrompt.Summarised("what was done"));
         read[^1].Text.ShouldBe("sigue");
         read.Select(m => m.Text).ShouldNotContain("hola");
         read.SelectMany(m => m.Contents).OfType<FunctionResultContent>().ShouldBeEmpty();
+    }
+
+    // /compact's summary ends with its own turn, found again by the name the conversation group gave the
+    // ask before it was kept: the turn after must read neither the ask nor what the host answered it.
+    [Fact]
+    public async Task TheNextTurn_FindsTheTurnASummaryEndedWith_ByTheNameItWasKeptUnder()
+    {
+        var (history, session) = await SessionAsync(Key);
+        await RunAsync(history, session, new Scripted([new TextContent("Once upon a time")]), "hola");
+        var ask = new ChatMessage(ChatRole.User, "/compact");
+        ask.MarkCompaction();
+        ask.SetEntryId("ask-1");
+        var agent = new Scripted([new TextContent("Conversation summarised.")])
+            .AsAIAgent(new ChatClientAgentOptions { ChatHistoryProvider = history });
+        await agent.RunStreamingAsync([ask], session).ToListAsync();
+        var next = new Scripted([new TextContent("ok")]);
+
+        await RunAsync(history, session, next, "sigue");
+
+        CompactedConversation.AsRead(next.Seen, ConversationCompaction.OfTurn("ask-1", "what was done")).Select(m => m.Text)
+            .ShouldBe([CompactionPrompt.Summarised("what was done"), "sigue"]);
     }
 
     // A reply that ran out of room to say more is cut off as surely as a stopped one, and is marked so.

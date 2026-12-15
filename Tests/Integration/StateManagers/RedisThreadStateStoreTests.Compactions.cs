@@ -17,11 +17,11 @@ public partial class RedisThreadStateStoreTests
         var key = new AgentKey($"9100:{Random.Shared.Next()}", "agent-compacted");
 
         (await store.FindAsync(key, default)).ShouldBeNull();
-        await store.KeepAsync(key, new ConversationCompaction("call-1", "first summary"), default);
-        await store.KeepAsync(key, new ConversationCompaction("call-9", "second summary,\nof the first and what came since"), default);
+        await store.KeepAsync(key, ConversationCompaction.AfterCall("call-1", "first summary"), default);
+        await store.KeepAsync(key, ConversationCompaction.OfTurn("entry-9", "second summary,\nof the first and what came since"), default);
 
         (await store.FindAsync(key, default)).ShouldBe(
-            new ConversationCompaction("call-9", "second summary,\nof the first and what came since"));
+            ConversationCompaction.OfTurn("entry-9", "second summary,\nof the first and what came since"));
     }
 
     [Fact]
@@ -29,7 +29,7 @@ public partial class RedisThreadStateStoreTests
     {
         var store = NewStore();
         var thread = Random.Shared.Next();
-        await store.KeepAsync(new AgentKey($"9100:{thread}", "agent-compacted"), new ConversationCompaction("call-1", "summary"), default);
+        await store.KeepAsync(new AgentKey($"9100:{thread}", "agent-compacted"), ConversationCompaction.AfterCall("call-1", "summary"), default);
 
         (await store.FindAsync(new AgentKey($"9100:{thread}", "another-agent"), default)).ShouldBeNull();
         (await store.FindAsync(new AgentKey($"9101:{thread}", "agent-compacted"), default)).ShouldBeNull();
@@ -41,7 +41,7 @@ public partial class RedisThreadStateStoreTests
         var store = NewStore(purgeHorizon: TimeSpan.FromMinutes(10));
         var key = new AgentKey($"9100:{Random.Shared.Next()}", "agent-compacted");
 
-        await store.KeepAsync(key, new ConversationCompaction("call-1", "summary"), default);
+        await store.KeepAsync(key, ConversationCompaction.AfterCall("call-1", "summary"), default);
 
         var left = await redisFixture.Connection.GetDatabase().KeyTimeToLiveAsync(RedisThreadStateStore.CompactionKey(key.ToString()));
         left.ShouldNotBeNull();
@@ -58,7 +58,7 @@ public partial class RedisThreadStateStoreTests
         foreach (var key in new[] { deleted, cleared })
         {
             await store.AppendMessagesAsync(key.ToString(), [new ChatMessage(ChatRole.User, "hello")]);
-            await store.KeepAsync(key, new ConversationCompaction("call-1", "summary"), default);
+            await store.KeepAsync(key, ConversationCompaction.AfterCall("call-1", "summary"), default);
         }
 
         await store.DeleteAsync(deleted);

@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json.Nodes;
 using Domain.Agents;
 using Domain.Contracts;
+using Domain.Conversations;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Metrics;
@@ -44,6 +45,42 @@ public sealed class HostRoutingChatClientTests
         body["model"]!.GetValue<string>().ShouldBe("Qwen3.8-27B-GGUF-UD-Q4_K_XL");
         body["reasoning"]!["effort"]!.GetValue<string>().ShouldBe("high");
         body["tools"]!.AsArray().ShouldContain(t => t!["name"]!.GetValue<string>() == "ping");
+        openRouter.CapturedBody.ShouldBeNull();
+    }
+
+    // The box's client neither reads a conversation through a summary nor keeps one, so a summary asked
+    // on its model is told so and no host is sent "/compact" as words to answer.
+    [Fact]
+    public async Task ASummaryAsk_OnALemonadeModel_IsToldItCannot_AndReachesNoHost()
+    {
+        var openRouter = new CapturingSseHandler();
+        var lemonade = new CapturingSseHandler();
+        await using var agent = Agent(Routing(openRouter, lemonade));
+        var ask = Patched(LemonadeModel);
+        ask.MarkCompaction();
+
+        var updates = await agent.RunStreamingAsync([ask]).ToListAsync();
+
+        string.Concat(updates.Select(u => u.Text)).ShouldBe(CompactionAnswers.NotOnThisModel);
+        lemonade.CapturedBody.ShouldBeNull();
+        openRouter.CapturedBody.ShouldBeNull();
+    }
+
+    // Through the agent's whole pipeline the ask is still the turn's own message when the hosted client
+    // reads it: the host answers, and the model is not sent "/compact" to answer. This agent keeps no
+    // summaries, which is what it says.
+    [Fact]
+    public async Task ASummaryAsk_OnAHostedModel_IsAnsweredByTheHost_AndReachesNoHost()
+    {
+        var openRouter = new CapturingSseHandler();
+        await using var agent = Agent(Routing(openRouter, new CapturingSseHandler()));
+        var ask = new ChatMessage(ChatRole.User, "/compact");
+        ask.MarkCompaction();
+        ask.SetEntryId("ask-1");
+
+        var updates = await agent.RunStreamingAsync([ask]).ToListAsync();
+
+        string.Concat(updates.Select(u => u.Text)).ShouldBe(CompactionAnswers.NowhereToKeepIt);
         openRouter.CapturedBody.ShouldBeNull();
     }
 
