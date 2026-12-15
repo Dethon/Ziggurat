@@ -71,6 +71,65 @@ RUN apt-get update \
         wget \
  && rm -rf /var/lib/apt/lists/*
 
+# Pictures and models, which no command can apt-install either. ImageMagick's SVG reading is
+# librsvg's command and its HEIC and AVIF reading are libheif's plugins: without them `convert` lists
+# all three formats and writes nothing. Then the encoders and shrinkers a picture for the web goes
+# through, libvips for the picture too large to hold whole, potrace for a bitmap back to a vector,
+# Graphviz for a drawn graph. For models, Blender — run with no display as `blender -b`; its Python is
+# the system's, so it imports the numpy pinned below, and there is no wheel of it for a command to
+# install — beside assimp, which converts between the formats, and gltfpack, which packs a glTF.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+        librsvg2-bin \
+        libheif-plugin-libde265 \
+        libheif-plugin-dav1d \
+        webp \
+        pngquant \
+        optipng \
+        gifsicle \
+        jpegoptim \
+        libvips-tools \
+        potrace \
+        graphviz \
+        blender \
+        assimp-utils \
+        gltfpack \
+ && rm -rf /var/lib/apt/lists/*
+
+# What a program a command downloads loads at run time. A browser is a download into the home
+# (`npx playwright install chromium`), but the shared libraries it names are the system's, and with
+# one missing it does not start: every library Playwright's Chromium needs, the full build and the
+# headless shell, named here even where another package already brings it, so that dropping that
+# package cannot take a browser with it. The colour emoji font is what a page draws them with. EGL is
+# what Blender's engines other than Cycles open, and abort without.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+        libglib2.0-0t64 \
+        libnspr4 \
+        libnss3 \
+        libatk1.0-0t64 \
+        libatk-bridge2.0-0t64 \
+        libatspi2.0-0t64 \
+        libdbus-1-3 \
+        libcups2t64 \
+        libexpat1 \
+        libxcb1 \
+        libxkbcommon0 \
+        libasound2t64 \
+        libgbm1 \
+        libx11-6 \
+        libxext6 \
+        libxcomposite1 \
+        libxdamage1 \
+        libxfixes3 \
+        libxrandr2 \
+        libcairo2 \
+        libpango-1.0-0 \
+        libudev1 \
+        libegl1 \
+        fonts-noto-color-emoji \
+ && rm -rf /var/lib/apt/lists/*
+
 # Her log at /sugary is Parquet, and a command analyses it with Polars or DuckDB without installing
 # anything. DuckDB — the Python package and the CLI — is pinned to the version the Sugary server
 # queries with (DuckDB.NET.Data.Full in McpServerSugary.csproj), so a statement means the same to the
