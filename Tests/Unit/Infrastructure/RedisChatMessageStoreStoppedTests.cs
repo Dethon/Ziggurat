@@ -232,8 +232,8 @@ public class RedisChatMessageStoreStoppedTests
 
         var read = CompactedConversation.AsRead(next.Seen, ConversationCompaction.AfterCall("c1", "what was done"));
         read[0].Text.ShouldBe(CompactionPrompt.Summarised("what was done"));
+        read[1].Text.ShouldBe("hola");
         read[^1].Text.ShouldBe("sigue");
-        read.Select(m => m.Text).ShouldNotContain("hola");
         read.SelectMany(m => m.Contents).OfType<FunctionResultContent>().ShouldBeEmpty();
     }
 

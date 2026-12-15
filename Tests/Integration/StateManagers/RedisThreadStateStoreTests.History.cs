@@ -25,6 +25,25 @@ public partial class RedisThreadStateStoreTests
         history.Select(h => h.EntryId).ShouldBe(["entry-1", HistoryEntries.IdAt(stored, 1)]);
     }
 
+    // Where persistent mode began and ended is read off what the agent kept on each turn's message
+    // (PersistentTurnNote): lost in the store, the mode's rules would be said to no later request.
+    [Fact]
+    public async Task ATurnsMessage_ReadsBackWithTheModelAndTheEffortNameItsAgentKeptOnIt()
+    {
+        var store = NewStore();
+        var asked = new ChatMessage(ChatRole.User, "make the animation as good as you can");
+        asked.SetModel("openai/gpt-6.3-astra");
+        asked.SetExactEffort(AgentConfigPatch.PersistentEffort);
+        var key = HistoryKey("agent-effort", 905);
+        await store.AppendMessagesAsync(key, [asked, new ChatMessage(ChatRole.Assistant, "Rendering.")]);
+
+        var read = (await store.GetMessagesAsync(key))![0];
+
+        read.ShouldNotBeSameAs(asked);
+        read.GetModel().ShouldBe("openai/gpt-6.3-astra");
+        read.GetExactEffort().ShouldBe(AgentConfigPatch.PersistentEffort);
+    }
+
     // The rejection is the tool's result and the model says nothing more: read back as text alone, a
     // reload showed the question with no answer under it.
     [Fact]

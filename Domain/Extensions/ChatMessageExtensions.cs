@@ -30,6 +30,7 @@ public static class ChatMessageExtensions
     private const string FailedTurnKey = "FailedTurn";
     private const string EntryIdKey = "EntryId";
     private const string ModelKey = "Model";
+    private const string ExactEffortKey = "ExactEffort";
     private const string InterruptedKey = "Interrupted";
     private const string ContinuationKey = "Continuation";
     private const string SpokenKey = "Spoken";
@@ -139,8 +140,8 @@ public static class ChatMessageExtensions
             message.AdditionalProperties[EntryIdKey] = entryId;
         }
 
-        // The model the turn ran on, as the agent resolved it: on the person's message as the turn
-        // starts, and on every reply message it kept.
+        // The model the turn ran on, as the agent resolved it: on each of the turn's own messages as
+        // it starts, and on every reply message it kept.
         public string? GetModel() =>
             message.AdditionalProperties?.GetValueOrDefault(ModelKey) switch
             {
@@ -159,6 +160,30 @@ public static class ChatMessageExtensions
 
             message.AdditionalProperties ??= [];
             message.AdditionalProperties[ModelKey] = model;
+        }
+
+        // The effort the turn was asked at, where that goes by a name of its own (minimal, max,
+        // persistent), as the agent resolved it and beside the model: what a later request reads to
+        // tell which turns were worked persistently (PersistentTurnNote). A turn at an effort the
+        // library names keeps none.
+        public string? GetExactEffort() =>
+            message.AdditionalProperties?.GetValueOrDefault(ExactEffortKey) switch
+            {
+                string s => s,
+                JsonElement { ValueKind: JsonValueKind.String } je => je.GetString(),
+                _ => null
+            };
+
+        public void SetExactEffort(string? effort)
+        {
+            if (effort is null)
+            {
+                message.AdditionalProperties?.Remove(ExactEffortKey);
+                return;
+            }
+
+            message.AdditionalProperties ??= [];
+            message.AdditionalProperties[ExactEffortKey] = effort;
         }
 
         // The call that handed a worker this message, on the worker's own line: what the worker did for

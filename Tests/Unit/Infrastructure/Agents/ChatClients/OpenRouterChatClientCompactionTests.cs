@@ -160,17 +160,41 @@ public class OpenRouterChatClientCompactionTests
     public async Task ATurnAtAFixedEffort_IsNotSummarised_ButReadsTheSummaryItsConversationHas()
     {
         var whole = new Wire(Said("ok"));
-        await Client(whole).GetStreamingResponseAsync(AWorkedTurn(), AtAFixedEffort()).ToListAsync();
+        await Client(whole).GetStreamingResponseAsync(AWorkedTurn(persistently: false), AtAFixedEffort()).ToListAsync();
         whole.Bodies.ShouldHaveSingleItem();
         Kinds(whole.Bodies[0]).ShouldContain("function_call_output");
 
         await _kept.KeepAsync(_conversation, ConversationCompaction.AfterCall("c1", _summary), default);
         var summarised = new Wire(Said("ok"));
         await Client(summarised).GetStreamingResponseAsync(
-            [.. AWorkedTurn(), new(ChatRole.Assistant, "Done."), new(ChatRole.User, "thanks")], AtAFixedEffort()).ToListAsync();
+            [.. AWorkedTurn(persistently: false), new(ChatRole.Assistant, "Done."), new(ChatRole.User, "thanks")], AtAFixedEffort()).ToListAsync();
 
         Texts(summarised.Bodies.ShouldHaveSingleItem()).ShouldBe(
-            [CompactionPrompt.Summarised(_summary), "Done.", "thanks"]);
+            [CompactionPrompt.Summarised(_summary), "make the animation as good as you can", "Done.", "thanks"]);
+    }
+
+    // A turn summarised midway is the long one, and the next message is the one that must not pay for
+    // it again: the summary goes on being read with that turn's own message after it, the mode's rules
+    // ahead of that, so the request begins with the turn's last one item for item. Codex's own
+    // summaries keep the person's messages and the mode's instructions the same way (2026-12-15). Left
+    // to stand for the message too once the turn was over, the summary was followed by something else
+    // and everything after it was sent as new.
+    [Fact]
+    public async Task AFollowUpToATurnSummarisedMidway_IsSentThatTurnAsItWasLastSent()
+    {
+        var wire = new Wire(Said(_summary), Said("ok"), Said("ok"));
+        var client = Client(wire);
+        var messages = AWorkedTurn();
+        await client.GetStreamingResponseAsync(messages, Persistent()).ToListAsync();
+
+        await client.GetStreamingResponseAsync(
+            [.. messages, new(ChatRole.Assistant, "Done."), Persistently("now the walk cycle")], Persistent()).ToListAsync();
+
+        var last = wire.Bodies[1]["input"]!.AsArray().Select(i => i!.ToJsonString()).ToList();
+        var next = wire.Bodies[2]["input"]!.AsArray().Select(i => i!.ToJsonString()).ToList();
+        Texts(wire.Bodies[1]).Count.ShouldBe(3);
+        Texts(wire.Bodies[2]).ShouldBe([.. Texts(wire.Bodies[1]), "Done.", "now the walk cycle"]);
+        next.Take(last.Count - 1).ShouldBe(last.Take(last.Count - 1));
     }
 
     // A summary ends where a round of tools did, which is what finds its place again in the stored
@@ -181,7 +205,7 @@ public class OpenRouterChatClientCompactionTests
         var wire = new Wire(Said("ok"));
 
         await Client(wire).GetStreamingResponseAsync(
-            [.. AWorkedTurn(), new(ChatRole.Assistant, "Done."), new(ChatRole.User, "now the walk cycle")], Persistent()).ToListAsync();
+            [.. AWorkedTurn(), new(ChatRole.Assistant, "Done."), Persistently("now the walk cycle")], Persistent()).ToListAsync();
 
         wire.Bodies.ShouldHaveSingleItem();
     }
@@ -242,16 +266,20 @@ public class OpenRouterChatClientCompactionTests
         Texts(wire.Bodies[1]).ShouldBe([CompactionPrompt.Summarised(_summary), "now the walk cycle"]);
     }
 
-    // The rules of persistent mode are for a turn the model works: the summary is asked without them,
-    // whatever effort the picker stood on.
-    [Fact]
-    public async Task ASummaryAsk_AtThePersistentEffort_IsAskedWithoutTheModesRules()
+    // The rules of persistent mode are for a turn the model works: the ask for a summary brings none,
+    // whatever effort the picker stood on. A conversation that was worked in the mode is summarised as
+    // it was sent, its rules where the mode began, so what was cached of it is read again.
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    public async Task ASummaryAsk_AtThePersistentEffort_BringsNoneOfTheModesRules(bool workedPersistently, int timesSaid)
     {
         var wire = new Wire(Said(_summary));
+        List<ChatMessage> messages = [.. AWorkedTurn(workedPersistently), new(ChatRole.Assistant, "Done."), ASummaryAsk("ask-1")];
 
-        await Client(wire).GetStreamingResponseAsync(AConversationAskedForItsSummary(), Persistent()).ToListAsync();
+        await Client(wire).GetStreamingResponseAsync(messages, Persistent()).ToListAsync();
 
-        Texts(wire.Bodies.ShouldHaveSingleItem()).ShouldNotContain(text => text.StartsWith(PersistentTurnNote.Lead));
+        Texts(wire.Bodies.ShouldHaveSingleItem()).Count(text => text.StartsWith(PersistentTurnNote.Lead)).ShouldBe(timesSaid);
     }
 
     // Answered without a request, which would be paid for and say nothing: no conversation yet, nothing
@@ -329,11 +357,21 @@ public class OpenRouterChatClientCompactionTests
     private static string Answer(IEnumerable<ChatResponseUpdate> updates) =>
         string.Concat(updates.SelectMany(u => u.Contents).OfType<TextContent>().Select(t => t.Text));
 
-    private static List<ChatMessage> AWorkedTurn() =>
+    // A turn's message as the agent keeps it where the turn is asked at this effort: with its name,
+    // beside the model.
+    private static ChatMessage Persistently(string text)
+    {
+        var message = new ChatMessage(ChatRole.User, text);
+        message.SetModel(Astra);
+        message.SetExactEffort(AgentConfigPatch.PersistentEffort);
+        return message;
+    }
+
+    private static List<ChatMessage> AWorkedTurn(bool persistently = true) =>
     [
         new(ChatRole.User, "hello"),
         new(ChatRole.Assistant, "Hello!"),
-        new(ChatRole.User, "make the animation as good as you can"),
+        persistently ? Persistently("make the animation as good as you can") : new(ChatRole.User, "make the animation as good as you can"),
         new(ChatRole.Assistant, [new FunctionCallContent("c1", "look")]),
         new(ChatRole.Tool, [new FunctionResultContent("c1", new string('x', 8_000))])
     ];

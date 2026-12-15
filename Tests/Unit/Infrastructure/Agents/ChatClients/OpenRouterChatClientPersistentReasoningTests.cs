@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
 using Domain.DTOs.Channel;
+using Domain.Extensions;
 using Domain.Prompts;
 using Infrastructure.Agents.ChatClients;
 using Microsoft.Extensions.AI;
@@ -92,7 +93,7 @@ public class OpenRouterChatClientPersistentReasoningTests
     [Fact]
     public async Task APersistentTurn_AsksForADeadlineAndTheClock_AndNoFixedEffort()
     {
-        var body = await SentAsync([new(ChatRole.User, "take your time")], Persistent());
+        var body = await SentAsync([Asked("take your time")], Persistent());
 
         var reasoning = body["reasoning"]!.AsObject();
         reasoning["experimental"]!["persistent"]!["deadline"]!.GetValue<string>().ShouldBe("24h");
@@ -109,10 +110,10 @@ public class OpenRouterChatClientPersistentReasoningTests
     {
         List<ChatMessage> messages =
         [
-            new(ChatRole.User, "hello"), new(ChatRole.Assistant, "Hello!"), new(ChatRole.User, "now take your time")
+            Asked("hello", effort: null), new(ChatRole.Assistant, "Hello!"), Asked("now take your time")
         ];
 
-        var first = await SentAsync([new(ChatRole.User, "take your time")], Persistent());
+        var first = await SentAsync([Asked("take your time")], Persistent());
         var later = await SentAsync(messages, Persistent());
 
         Kinds(first["input"]).ShouldBe(["reasoning_deadline", "message", "message", "configuration_update"]);
@@ -128,7 +129,7 @@ public class OpenRouterChatClientPersistentReasoningTests
     [Fact]
     public async Task APersistentAnswer_IsKeptWithoutItsTimingItems_AndItsNextRoundIsSentWithoutThem()
     {
-        List<ChatMessage> messages = [new(ChatRole.User, "what time is it? then look")];
+        List<ChatMessage> messages = [Asked("what time is it? then look")];
         var updates = await Client(new ScriptedSseHandler(ATimedWordThenACall))
             .GetStreamingResponseAsync(messages, Persistent()).ToListAsync();
         var answer = updates.ToChatResponse();
@@ -146,36 +147,73 @@ public class OpenRouterChatClientPersistentReasoningTests
             body.ToJsonString());
     }
 
-    // What the mode asks of a turn is no part of OpenAI's shape: a model works a persistent turn as it
-    // would any other unless it is told what the person picked (PersistentTurnNote). Told beside the
-    // turn's own message, on every request of the turn, and never to a turn at a fixed effort or a model
-    // that does not take the mode, which the two tests below hold by what their requests carry.
-    [Fact]
-    public async Task APersistentTurn_ReadsTheModeRulesAheadOfItsMessage()
+    // A turn's message as the agent keeps it: with the model that worked it and, asked for by name,
+    // the effort.
+    private static ChatMessage Asked(string text, string? effort = AgentConfigPatch.PersistentEffort, string model = Astra)
     {
-        List<ChatMessage> messages =
-        [
-            new(ChatRole.User, "hello"), new(ChatRole.Assistant, "Hello!"), new(ChatRole.User, "now take your time")
-        ];
+        var message = new ChatMessage(ChatRole.User, text);
+        message.SetModel(model);
+        message.SetExactEffort(effort);
+        return message;
+    }
 
-        var body = await SentAsync(messages, Persistent());
-
-        var said = body["input"]!.AsArray()
+    private static List<(string Role, string Text)> Said(JsonObject body) =>
+    [
+        .. body["input"]!.AsArray()
             .Where(i => i!["type"]?.GetValue<string>() == "message")
-            .Select(i => (Role: i!["role"]!.GetValue<string>(), Text: i["content"]![0]!["text"]!.GetValue<string>()))
-            .ToList();
+            .Select(i => (i!["role"]!.GetValue<string>(), i["content"]![0]!["text"]!.GetValue<string>()))
+    ];
+
+    // What the mode asks of a turn is no part of OpenAI's shape: a model works a persistent turn as it
+    // would any other unless it is told what the person picked (PersistentTurnNote). Told where the
+    // mode began, by what the agent kept on each turn's message, and never of a turn at a fixed effort
+    // or a model that does not take the mode, which the tests below hold by what their requests carry.
+    [Fact]
+    public async Task WhereTheModeBegins_ItsRulesAreReadAheadOfThatMessage()
+    {
+        List<ChatMessage> messages = [Asked("hello", effort: null), new(ChatRole.Assistant, "Hello!"), Asked("now take your time")];
+
+        var said = Said(await SentAsync(messages, Persistent()));
+
         said.Select(m => m.Role).ShouldBe(["user", "assistant", "user", "user"]);
         said[2].Text.ShouldStartWith(PersistentTurnNote.Lead);
         said[2].Text.ShouldContain(PersistentPrompt.Instructions);
         said[3].Text.ShouldBe("now take your time");
     }
 
+    // The request of a follow-up, or of a steer, begins with the one before it byte for byte, so what
+    // OpenAI cached of the turn before is read from there: the rules stay where the mode began.
+    [Fact]
+    public async Task AFollowUpInTheMode_IsSentTheTurnBeforeAsItWas()
+    {
+        List<ChatMessage> messages = [Asked("hello", effort: null), new(ChatRole.Assistant, "Hello!"), Asked("now take your time")];
+
+        var first = Said(await SentAsync(messages, Persistent()));
+        var next = Said(await SentAsync([.. messages, new(ChatRole.Assistant, "Done."), Asked("the legs are too short")], Persistent()));
+
+        next.Count.ShouldBe(first.Count + 2);
+        next.Take(first.Count).ShouldBe(first);
+    }
+
+    [Fact]
+    public async Task ATurnAtAFixedEffort_AfterTheMode_IsToldTheModeIsOver()
+    {
+        var options = Persistent();
+        options.AdditionalProperties = null;
+
+        var said = Said(await SentAsync([Asked("take your time"), new(ChatRole.Assistant, "Done."), Asked("quick", effort: "max")], options));
+
+        said.Select(m => m.Role).ShouldBe(["user", "user", "assistant", "user", "user"]);
+        said[0].Text.ShouldStartWith(PersistentTurnNote.Lead);
+        said[3].Text.ShouldBe(PersistentTurnNote.Ended);
+    }
+
     // Only a model said to take it is asked for it: any other is refused the request by OpenRouter for
-    // an effort it does not know, so it is asked for the most it does.
+    // an effort it does not know, so it is asked for the most it does, and that is no mode to tell it of.
     [Fact]
     public async Task AModelThatDoesNotTakePersistentReasoning_IsAskedForMax()
     {
-        var body = await SentAsync([new(ChatRole.User, "take your time")], Persistent("z-ai/glm-5.3"));
+        var body = await SentAsync([Asked("take your time", model: "z-ai/glm-5.3")], Persistent("z-ai/glm-5.3"));
 
         body["reasoning"]!["effort"]!.GetValue<string>().ShouldBe("max");
         body["reasoning"]!.AsObject().ContainsKey("experimental").ShouldBeFalse();

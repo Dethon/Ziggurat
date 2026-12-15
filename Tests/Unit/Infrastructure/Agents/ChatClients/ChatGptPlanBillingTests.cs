@@ -8,6 +8,7 @@ using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Household;
 using Domain.Exceptions;
+using Domain.Extensions;
 using Domain.Monitor;
 using Domain.Prompts;
 using Infrastructure.Agents.ChatClients;
@@ -123,7 +124,7 @@ public sealed class ChatGptPlanBillingTests
     public async Task PersistentReasoning_IsAskedOfThePlanThatListsIt_AsOpenAiCallsItThere()
     {
         await Client(efforts: ["low", "max", "persistent"], ownEfforts: ["persistent"])
-            .GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")], Persistent()).ToListAsync();
+            .GetStreamingResponseAsync([Persistently("hi")], Persistent()).ToListAsync();
 
         var body = _wire.Sent.ShouldHaveSingleItem().Body;
         _wire.Hosts.ShouldBe(["openai.test"]);
@@ -133,41 +134,31 @@ public sealed class ChatGptPlanBillingTests
     }
 
     // The plan keeps no deadline and no clock of its own (it refuses both), so the host says them, as
-    // Codex's does there: the deadline ahead of the turn's note, the time as the last thing read, both
-    // as the developer's. The deadline is the end of the day's half after next, so every request of
-    // twelve hours states the same one and the prompt cached before it holds.
+    // the developer's and in Codex's words, last: after everything the conversation holds, where a
+    // deadline that moves on and a time that is never the same leave what the plan cached of it alone.
+    // Ahead of the turn's message the deadline changed in place when it moved on, and everything
+    // after it was sent again as new.
     [Fact]
-    public async Task APersistentTurn_OnAPlan_IsToldItsDeadlineAheadOfTheTurn_AndTheTimeLast()
+    public async Task APersistentTurn_OnAPlan_IsToldItsDeadlineAndTheTimeLast()
     {
         var client = Client(efforts: ["persistent"], ownEfforts: ["persistent"]);
-        List<ChatMessage> messages = [new(ChatRole.User, "hello"), new(ChatRole.Assistant, "Hello!"), new(ChatRole.User, "take your time")];
+        List<ChatMessage> messages = [new(ChatRole.User, "hello"), new(ChatRole.Assistant, "Hello!"), Persistently("take your time")];
 
         await client.GetStreamingResponseAsync(messages, Persistent()).ToListAsync();
-        _clock.Advance(TimeSpan.FromHours(3));
+        _clock.Advance(TimeSpan.FromHours(13));
         await client.GetStreamingResponseAsync(messages, Persistent()).ToListAsync();
 
         var first = Said(_wire.Sent[0].Body);
-        first.Select(m => m.Role).ShouldBe(["user", "assistant", "developer", "user", "user", "developer"]);
-        first[2].Text.ShouldEndWith("The task deadline is 2026-12-14 12:00:00 UTC.");
-        first[3].Text.ShouldStartWith(PersistentTurnNote.Lead);
-        first[4].Text.ShouldBe("take your time");
+        first.Select(m => m.Role).ShouldBe(["user", "assistant", "user", "user", "developer", "developer"]);
+        first[3].Text.ShouldBe("take your time");
+        first[4].Text.ShouldEndWith("The task deadline is 2026-12-14 12:00:00 UTC.");
         first[5].Text.ShouldBe("<current_time_reminder>It is 2026-12-13 12:00:00 UTC.</current_time_reminder>");
 
+        // It never binds: a turn still running half a day on is given the next, and nothing before it moved.
         var later = Said(_wire.Sent[1].Body);
-        later.Take(5).ShouldBe(first.Take(5));
-        later[5].Text.ShouldBe("<current_time_reminder>It is 2026-12-13 15:00:00 UTC.</current_time_reminder>");
-    }
-
-    // It never binds: a turn still running half a day on is given the next.
-    [Fact]
-    public async Task ThePlansDeadline_MovesOnEveryTwelveHours()
-    {
-        var client = Client(efforts: ["persistent"], ownEfforts: ["persistent"]);
-        _clock.Advance(TimeSpan.FromHours(13));
-
-        await client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "take your time")], Persistent()).ToListAsync();
-
-        Said(_wire.Sent[0].Body)[0].Text.ShouldEndWith("The task deadline is 2026-12-15 00:00:00 UTC.");
+        later.Take(4).ShouldBe(first.Take(4));
+        later[4].Text.ShouldEndWith("The task deadline is 2026-12-15 00:00:00 UTC.");
+        later[5].Text.ShouldBe("<current_time_reminder>It is 2026-12-14 01:00:00 UTC.</current_time_reminder>");
     }
 
     // OpenAI's own API keeps the deadline and the clock itself, so a call OpenRouter takes says neither
@@ -178,7 +169,7 @@ public sealed class ChatGptPlanBillingTests
         await SayAsync(Client(efforts: ["persistent"], ownEfforts: ["persistent"]));
         _wire.OpenAi = _ => Refused(HttpStatusCode.TooManyRequests, LimitReached);
         await Client(efforts: ["persistent"], ownEfforts: ["persistent"], connection: "connection-2")
-            .GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")], Persistent()).ToListAsync();
+            .GetStreamingResponseAsync([Persistently("hi")], Persistent()).ToListAsync();
 
         _wire.Hosts.ShouldBe(["openai.test", "openai.test", "openrouter.test"]);
         _wire.Sent[0].Body.ToJsonString().ShouldNotContain("current_time_reminder");
@@ -199,7 +190,7 @@ public sealed class ChatGptPlanBillingTests
     public async Task PersistentReasoning_OnAPlanThatDoesNotListIt_IsAskedAsTheMostItTakes()
     {
         await Client(efforts: ["low", "medium", "max"], ownEfforts: ["persistent"])
-            .GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")], Persistent()).ToListAsync();
+            .GetStreamingResponseAsync([Persistently("hi")], Persistent()).ToListAsync();
 
         _wire.Sent.ShouldHaveSingleItem().Body["reasoning"]!["effort"]!.GetValue<string>().ShouldBe("max");
     }
@@ -211,12 +202,22 @@ public sealed class ChatGptPlanBillingTests
         _wire.OpenAi = _ => Refused(HttpStatusCode.TooManyRequests, LimitReached);
 
         await Client(efforts: ["persistent"], ownEfforts: ["persistent"])
-            .GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")], Persistent()).ToListAsync();
+            .GetStreamingResponseAsync([Persistently("hi")], Persistent()).ToListAsync();
 
         _wire.Hosts.ShouldBe(["openai.test", "openrouter.test"]);
         var reasoning = _wire.Sent[^1].Body["reasoning"]!.AsObject();
         reasoning["experimental"]!["persistent"]!["deadline"]!.GetValue<string>().ShouldBe("24h");
         reasoning.ContainsKey("effort").ShouldBeFalse();
+    }
+
+    // A turn's message as the agent keeps it where the turn is asked at this effort: with its name,
+    // beside the model.
+    private static ChatMessage Persistently(string text)
+    {
+        var message = new ChatMessage(ChatRole.User, text);
+        message.SetModel(Luna);
+        message.SetExactEffort(AgentConfigPatch.PersistentEffort);
+        return message;
     }
 
     private static ChatOptions Persistent() => new()

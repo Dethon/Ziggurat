@@ -293,8 +293,15 @@ public sealed class McpAgent : DisposableAgent
         var effectiveModel = turnConfig.ModelOverride ?? _model;
 
         // The model this turn runs on, as resolved: the history store keeps it on every reply message,
-        // so a reroll on another model is told apart from the reply beside it.
-        messageList.LastOrDefault(m => m.Role == ChatRole.User)?.SetModel(effectiveModel);
+        // so a reroll on another model is told apart from the reply beside it. On each of the turn's
+        // own messages (steers that went in together are several), with the effort beside it where
+        // that goes by name: what a later request reads to tell where persistent mode began and
+        // ended (PersistentTurnNote).
+        foreach (var asked in messageList.Where(m => m.Role == ChatRole.User))
+        {
+            asked.SetModel(effectiveModel);
+            asked.SetExactEffort(turnConfig.Effort?.OpenRouterName);
+        }
         var source = RunCoreStreamingInnerAsync(messageList, thread, options, turnConfig, ct);
 
         using var total = _metricsPublisher.MeasureLatency(

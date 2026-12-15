@@ -31,14 +31,18 @@ public static class CompactedConversation
             return messages;
         }
 
-        // A summary written while a turn was at work keeps that turn's message in view: the turn goes on.
-        // One that ends with a turn stands for that turn too.
-        var turn = compaction!.AfterCallId is null ? -1 : messages.ToList().FindLastIndex(Transcript.StartsPersonsTurn);
+        // A summary written while a turn was at work keeps that turn's message in view, and goes on
+        // keeping it once the turn is over: the turn's last request read the summary, that message and
+        // what came after, and the next message's request must begin the same way or the provider is
+        // sent all of it again as new, which is the long turn's whole tail. One that ends with a turn
+        // stands for that turn too.
+        var covered = messages.Take(end + 1).ToList();
+        var turn = compaction!.AfterCallId is null ? -1 : covered.FindLastIndex(Transcript.StartsPersonsTurn);
         return
         [
-            .. messages.Take(end + 1).Where(m => m.Role == ChatRole.System),
+            .. covered.Where(m => m.Role == ChatRole.System),
             new ChatMessage(ChatRole.User, CompactionPrompt.Summarised(compaction.Summary)),
-            .. turn >= 0 && turn <= end ? [messages[turn]] : Array.Empty<ChatMessage>(),
+            .. turn >= 0 ? [covered[turn]] : Array.Empty<ChatMessage>(),
             .. messages.Skip(end + 1)
         ];
     }
