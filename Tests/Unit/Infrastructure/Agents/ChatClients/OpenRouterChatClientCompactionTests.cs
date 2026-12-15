@@ -160,41 +160,41 @@ public class OpenRouterChatClientCompactionTests
     public async Task ATurnAtAFixedEffort_IsNotSummarised_ButReadsTheSummaryItsConversationHas()
     {
         var whole = new Wire(Said("ok"));
-        await Client(whole).GetStreamingResponseAsync(AWorkedTurn(), AtAFixedEffort()).ToListAsync();
+        await Client(whole).GetStreamingResponseAsync(AWorkedTurn(persistently: false), AtAFixedEffort()).ToListAsync();
         whole.Bodies.ShouldHaveSingleItem();
         Kinds(whole.Bodies[0]).ShouldContain("function_call_output");
 
         await _kept.KeepAsync(_conversation, ConversationCompaction.AfterCall("c1", _summary), default);
         var summarised = new Wire(Said("ok"));
         await Client(summarised).GetStreamingResponseAsync(
-            [.. AWorkedTurn(), new(ChatRole.Assistant, "Done."), new(ChatRole.User, "thanks")], AtAFixedEffort()).ToListAsync();
+            [.. AWorkedTurn(persistently: false), new(ChatRole.Assistant, "Done."), new(ChatRole.User, "thanks")], AtAFixedEffort()).ToListAsync();
 
         Texts(summarised.Bodies.ShouldHaveSingleItem()).ShouldBe(
-            [CompactionPrompt.Summarised(_summary), "Done.", "thanks"]);
+            [CompactionPrompt.Summarised(_summary), "make the animation as good as you can", "Done.", "thanks"]);
     }
 
-    // Once its turn is over a summary stands for that turn's message too, and the mode's rules went
-    // ahead of that message: the next message of the mode is told them again, ahead of itself, and
-    // from there they stay.
+    // A turn summarised midway is the long one, and the next message is the one that must not pay for
+    // it again: the summary goes on being read with that turn's own message after it, the mode's rules
+    // ahead of that, so the request begins with the turn's last one item for item. Codex's own
+    // summaries keep the person's messages and the mode's instructions the same way (2026-12-15). Left
+    // to stand for the message too once the turn was over, the summary was followed by something else
+    // and everything after it was sent as new.
     [Fact]
-    public async Task AFollowUpToASummarisedTurn_IsToldTheModesRulesAgain_AheadOfItself()
+    public async Task AFollowUpToATurnSummarisedMidway_IsSentThatTurnAsItWasLastSent()
     {
-        await _kept.KeepAsync(_conversation, ConversationCompaction.AfterCall("c1", _summary), default);
-        var wire = new Wire(Said("ok"), Said("ok"));
-        List<ChatMessage> messages = [.. AWorkedTurn(), new(ChatRole.Assistant, "Done."), Persistently("now the walk cycle")];
-        var client = Client(wire, compactAt: null);
-
+        var wire = new Wire(Said(_summary), Said("ok"), Said("ok"));
+        var client = Client(wire);
+        var messages = AWorkedTurn();
         await client.GetStreamingResponseAsync(messages, Persistent()).ToListAsync();
-        await client.GetStreamingResponseAsync(
-            [.. messages, new(ChatRole.Assistant, "Walking."), Persistently("slower")], Persistent()).ToListAsync();
 
-        var read = Texts(wire.Bodies[0]);
-        read.Count.ShouldBe(4);
-        read[0].ShouldBe(CompactionPrompt.Summarised(_summary));
-        read[1].ShouldBe("Done.");
-        read[2].ShouldStartWith(PersistentTurnNote.Lead);
-        read[3].ShouldBe("now the walk cycle");
-        Texts(wire.Bodies[1]).ShouldBe([.. read, "Walking.", "slower"]);
+        await client.GetStreamingResponseAsync(
+            [.. messages, new(ChatRole.Assistant, "Done."), Persistently("now the walk cycle")], Persistent()).ToListAsync();
+
+        var last = wire.Bodies[1]["input"]!.AsArray().Select(i => i!.ToJsonString()).ToList();
+        var next = wire.Bodies[2]["input"]!.AsArray().Select(i => i!.ToJsonString()).ToList();
+        Texts(wire.Bodies[1]).Count.ShouldBe(3);
+        Texts(wire.Bodies[2]).ShouldBe([.. Texts(wire.Bodies[1]), "Done.", "now the walk cycle"]);
+        next.Take(last.Count - 1).ShouldBe(last.Take(last.Count - 1));
     }
 
     // A summary ends where a round of tools did, which is what finds its place again in the stored
