@@ -72,8 +72,8 @@ public class AskPersonE2ETests(WebChatE2EFixture fixture)
         }
     }
 
-    // A turn stopped while it worked said no word to be cut off: its calls are kept, the question's
-    // answered by the stop. Continue is offered on its row and by name in the composer, adds nobody's
+    // A turn stopped while it worked said no word to be cut off: the calls that finished are kept.
+    // Continue is offered on its row and by name in the composer, adds nobody's
     // message, and sends the conversation as it stood: no tool is run again, and the model goes on from
     // the last answer it got.
     private static async Task AssertATurnStoppedAtItsQuestionIsCarriedOnAsync(IPage page, string tag)
@@ -112,12 +112,23 @@ public class AskPersonE2ETests(WebChatE2EFixture fixture)
         await Assertions.Expect(field).ToHaveValueAsync("/continue");
         await WebChatE2ETests.SendAsync(field);
 
-        // The stop was the question's answer, nobody's; told nothing more, the model goes on from that.
-        // Told to continue a reply, it would have said something else.
-        await Assertions.Expect(page.Locator(".chat-message.assistant .message-content").Last)
-            .ToHaveTextAsync("Nobody answered.", new LocatorAssertionsToHaveTextOptions { Timeout = 90_000 });
+        // The stop ends the question at the hub as nobody's answer and cancels the turn at the agent,
+        // in no order: the turn kept the question answered by nobody, or kept nothing of it. Carried on
+        // with no word of anybody's, the model goes on from the last answer it has either way: it says
+        // nobody answered, or asks again. Told to continue a reply, it would have done neither.
+        var said = page.Locator(".chat-message.assistant .message-content").Last;
+        await Assertions.Expect(asked.Or(said).First).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 90_000 });
+        if (await asked.IsVisibleAsync())
+        {
+            await ClickThroughApprovalsAsync(page, card.Locator("[data-testid=question-card-choice]", new LocatorLocatorOptions { HasText = "Yes" }));
+            await Assertions.Expect(said).ToHaveTextAsync($"You answered: Yes {tag}", new LocatorAssertionsToHaveTextOptions { Timeout = 90_000 });
+        }
+        else
+        {
+            await Assertions.Expect(said).ToHaveTextAsync("Nobody answered.");
+        }
+
         await IdleAsync(page);
-        await Assertions.Expect(page.Locator(".approval-modal")).ToHaveCountAsync(0);
         await Assertions.Expect(card).ToHaveCountAsync(0);
 
         await Assertions.Expect(page.Locator(".chat-message.user")).ToHaveCountAsync(1);

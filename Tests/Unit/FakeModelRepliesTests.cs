@@ -120,20 +120,20 @@ public class FakeModelRepliesTests
     public void AQuestionDemandedForAfterATool_IsAskedOnceTheToolAnswered()
     {
         const string demand = "You MUST call a tool right now. Use your glob tool. After the tool is called you MUST ask the person 'Go on?' offering 'Yes', 'No'.";
-        JsonObject Both(params JsonObject[] items)
+        JsonObject withBoth(params JsonObject[] items)
         {
             var request = Request(items);
             request["tools"]!.AsArray().Add(new JsonObject { ["type"] = "function", ["name"] = AskPersonTool.Callable });
             return request;
         }
 
-        For(Both(User(demand))).Output.ShouldBeOfType<ToolCall>().Name.ShouldBe("domain__glob");
+        For(withBoth(User(demand))).Output.ShouldBeOfType<ToolCall>().Name.ShouldBe("domain__glob");
 
-        var asked = For(Both(User(demand), Call(), Output())).Output.ShouldBeOfType<ToolCall>();
+        var asked = For(withBoth(User(demand), Call(), Output())).Output.ShouldBeOfType<ToolCall>();
         asked.Name.ShouldBe(AskPersonTool.Callable);
         JsonNode.Parse(asked.Arguments)!.ToJsonString().ShouldBe("""{"question":"Go on?","choices":["Yes","No"]}""");
 
-        Said(For(Both(User(demand), Call(), Output(), AskCall(), AskOutput("""{"answered":true,"answer":"Yes"}"""))))
+        Said(For(withBoth(User(demand), Call(), Output(), AskCall(), AskOutput("""{"answered":true,"answer":"Yes"}"""))))
             .ShouldBe("You answered: Yes");
     }
 
