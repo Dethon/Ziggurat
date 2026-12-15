@@ -42,6 +42,10 @@ public record PageHidden : IAction;
 // The page is being looked at again: a tab come back to, or a phone's app brought to the front.
 public record PageVisible : IAction;
 
+// The page was opened where nobody is looking (a tab opened behind another). Not PageHidden: nothing of
+// a visit has been drawn yet for the device to keep.
+public record PageOpenedHidden : IAction;
+
 // The last visit drawn before the hub has answered anything. One action the stores reduce themselves,
 // not the actions a live load dispatches: those have handlers that call the hub, write the person's
 // picks and say when the hub cannot be reached, none of which a page reading its own storage has done.

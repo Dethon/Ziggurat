@@ -18,6 +18,7 @@ using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Toast;
 using WebChat.Client.State.Topics;
 using WebChat.Client.State.UserIdentity;
+using WebChat.Client.State.Visits;
 using WebChat.Client.State.VoiceMode;
 
 namespace WebChat.Client.Extensions;
@@ -105,6 +106,7 @@ public static class ServiceCollectionExtensions
             // overlap by design. No hub method catch-up calls requires the client to have
             // registered first: only SendMessage, EnqueueMessage and the push verbs do, and
             // those are user actions, not catch-up.
+            services.AddScoped<PageVisibility>();
             services.AddScoped<SessionRecoveryEffect>();
             services.AddScoped<ReconnectionEffect>();
             services.AddScoped<SendMessageEffect>();

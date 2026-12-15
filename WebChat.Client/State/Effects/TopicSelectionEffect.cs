@@ -1,8 +1,10 @@
+using System.Reactive.Disposables;
 using Domain.DTOs.WebChat;
 using Microsoft.AspNetCore.SignalR;
 using WebChat.Client.Contracts;
 using WebChat.Client.Extensions;
 using WebChat.Client.Models;
+using WebChat.Client.State.Connection;
 using WebChat.Client.State.Messages;
 using WebChat.Client.State.Pipeline;
 using WebChat.Client.State.Toast;
@@ -22,8 +24,9 @@ public sealed class TopicSelectionEffect : IDisposable
     private readonly IMessagePipeline _pipeline;
     private readonly ILastVisitStorage _lastVisit;
     private readonly IChatLiveConnection _liveConnection;
+    private readonly PageVisibility _pageVisibility;
     private readonly ILogger<TopicSelectionEffect> _logger;
-    private readonly IDisposable _selectTopicRegistration;
+    private readonly IDisposable _registrations;
 
     public TopicSelectionEffect(
         Dispatcher dispatcher,
@@ -35,6 +38,8 @@ public sealed class TopicSelectionEffect : IDisposable
         IMessagePipeline pipeline,
         ILastVisitStorage lastVisit,
         IChatLiveConnection liveConnection,
+        PageVisibility pageVisibility,
+        ConnectionStore connectionStore,
         ILogger<TopicSelectionEffect> logger)
     {
         _dispatcher = dispatcher;
@@ -46,15 +51,31 @@ public sealed class TopicSelectionEffect : IDisposable
         _pipeline = pipeline;
         _lastVisit = lastVisit;
         _liveConnection = liveConnection;
+        _pageVisibility = pageVisibility;
         _logger = logger;
 
-        _selectTopicRegistration = dispatcher.RegisterHandler<SelectTopic>(action =>
-        {
-            if (action.TopicId is not null)
+        // A conversation is read by a page that is looked at. One on screen that nobody was looking at is
+        // read as the page is seen again, and one a phone woke on, which opens nothing, as its connection
+        // comes back: the hub was told nothing while the page was away.
+        _registrations = new CompositeDisposable(
+            dispatcher.RegisterHandler<SelectTopic>(action =>
             {
-                HandleSelectTopicAsync(action.TopicId).LogFaults(_logger, nameof(SelectTopic));
-            }
-        });
+                if (action.TopicId is not null)
+                {
+                    HandleSelectTopicAsync(action.TopicId).LogFaults(_logger, nameof(SelectTopic));
+                }
+            }),
+            dispatcher.RegisterHandler<PageVisible>(_ => ReadTheConversationOnScreen(nameof(PageVisible))),
+            connectionStore.BecameLiveAgain.Subscribe(
+                _ => ReadTheConversationOnScreen(nameof(ConnectionStore.BecameLiveAgain))));
+    }
+
+    private void ReadTheConversationOnScreen(string because)
+    {
+        if (_topicsStore.State.SelectedTopicId is { } onScreen && _topicsStore.State.Find(onScreen) is { } topic)
+        {
+            MarkTopicAsReadAsync(topic).LogFaults(_logger, because);
+        }
     }
 
     public async Task HandleSelectTopicAsync(string topicId)
@@ -142,11 +163,14 @@ public sealed class TopicSelectionEffect : IDisposable
         _dispatcher.Dispatch(new ConversationRestored(topicId, kept.Messages));
     }
 
+    // Opened where nobody is looking (a tab restored behind another), it is not read yet.
     private Task MarkTopicAsReadAsync(StoredTopic topic) =>
-        TopicReadState.MarkReadAsync(topic, _dispatcher, _topicService);
+        _pageVisibility.IsVisible
+            ? TopicReadState.MarkReadAsync(topic, _dispatcher, _topicService)
+            : Task.CompletedTask;
 
     public void Dispose()
     {
-        _selectTopicRegistration.Dispose();
+        _registrations.Dispose();
     }
 }

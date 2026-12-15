@@ -14,6 +14,7 @@ using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Toast;
 using WebChat.Client.State.Topics;
 using WebChat.Client.State.UserIdentity;
+using WebChat.Client.State.Visits;
 
 namespace Tests.Unit.WebChat.Client.Services;
 
@@ -55,7 +56,8 @@ public sealed partial class StreamingServiceTests : IDisposable
             _agentSettingsStore,
             new ComposerStore(_dispatcher),
             _topicStreams,
-            new MessagePipeline(_dispatcher, _messagesStore, _topicStreams, NullLogger<MessagePipeline>.Instance));
+            new MessagePipeline(_dispatcher, _messagesStore, _topicStreams, NullLogger<MessagePipeline>.Instance),
+            new PageVisibility(_dispatcher));
     }
 
     public void Dispose()

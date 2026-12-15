@@ -138,7 +138,10 @@
             _isDarkTheme = theme == "dark";
 
             _selfRef = DotNetObjectReference.Create(this);
-            await Js.InvokeVoidAsync("visibilityHelper.register", _selfRef);
+            if (await Js.InvokeAsync<bool>("visibilityHelper.register", _selfRef))
+            {
+                Dispatcher.Dispatch(new WebChat.Client.State.Visits.PageOpenedHidden());
+            }
 
             StateHasChanged();
         }

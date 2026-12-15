@@ -14,6 +14,7 @@ using WebChat.Client.State.Question;
 using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Toast;
 using WebChat.Client.State.Topics;
+using WebChat.Client.State.Visits;
 
 namespace WebChat.Client.Services.Streaming;
 
@@ -26,7 +27,8 @@ public sealed class StreamingService(
     AgentSettingsStore agentSettingsStore,
     ComposerStore composerStore,
     TopicStreams topicStreams,
-    IMessagePipeline pipeline) : IStreamingService
+    IMessagePipeline pipeline,
+    PageVisibility pageVisibility) : IStreamingService
 {
     // Serialises deciding whether to open a stream and opening it. TopicStreams answers who
     // holds a topic, but that answer is only atomic on its own; the send has a round trip
@@ -650,9 +652,12 @@ public sealed class StreamingService(
         }
     }
 
+    // On screen is not looked at: on a page behind another app the reply is unread, and reading it there
+    // took its badge and its notification from the person's other devices. The page reads it as it is
+    // seen again (TopicSelectionEffect).
     private async Task MarkReadIfViewedAsync(StoredTopic topic)
     {
-        if (topicsStore.State.SelectedTopicId != topic.TopicId)
+        if (topicsStore.State.SelectedTopicId != topic.TopicId || !pageVisibility.IsVisible)
         {
             return;
         }

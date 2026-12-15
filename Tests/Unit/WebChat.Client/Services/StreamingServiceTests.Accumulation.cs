@@ -5,6 +5,7 @@ using WebChat.Client.Models;
 using WebChat.Client.State.Messages;
 using WebChat.Client.State.Question;
 using WebChat.Client.State.Topics;
+using WebChat.Client.State.Visits;
 
 namespace Tests.Unit.WebChat.Client.Services;
 
@@ -29,6 +30,31 @@ public sealed partial class StreamingServiceTests
         await Eventually.Until(() => _topicService.MarkedReadTopicIds.Count > 0, "the kept reply marked read");
         _topicService.MarkedReadTopicIds.ShouldBe([topic.TopicId]);
         _topicService.SavedTopics.ShouldBeEmpty();
+    }
+
+    // The conversation is open, on a page behind another app: the reply that ends there has been seen by
+    // nobody, and read at the hub it lost its badge and its notification on the person's other devices.
+    [Fact]
+    public async Task SendMessageAsync_OnComplete_OnAPageNobodyIsLookingAt_LeavesItUnread()
+    {
+        var topic = CreateTopic();
+        _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
+        _dispatcher.Dispatch(new SelectTopic(topic.TopicId));
+        _dispatcher.Dispatch(new PageHidden());
+        var settled = 0;
+        using var refreshed = _dispatcher.RegisterHandler<RefreshTopicList>(_ => Interlocked.Increment(ref settled));
+        _messagingService.EnqueueMessages(
+            new ChatStreamMessage { Content = "Done", MessageId = "m1" },
+            new ChatStreamMessage { IsComplete = true, MessageId = "m1" });
+        _topicService.SetHistory(topic.ChatId, topic.ThreadId,
+            new ChatHistoryMessage(null, "user", "test", null, null, EntryId: "e1"),
+            new ChatHistoryMessage("m1", "assistant", "Done", null, null, EntryId: "e2"));
+
+        await SendAndDrainAsync(topic);
+
+        // The list is asked for again once the read has been decided.
+        await Eventually.Until(() => Volatile.Read(ref settled) > 0, "the reply's end to settle");
+        _topicService.MarkedReadTopicIds.ShouldBeEmpty();
     }
 
     [Fact]
