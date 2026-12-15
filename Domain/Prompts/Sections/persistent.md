@@ -1,5 +1,5 @@
 ---
-# What a turn asked to be worked persistently is told (GPT 6.3 Astra's effort, PersistentReasoning).
+# What a conversation asked to be worked persistently is told (GPT 6.3 Astra's effort, PersistentReasoning).
 # The effort alone changes nothing a person can see: on a ChatGPT plan it is a wire switch, and the
 # persistence people know from Codex is its harness, which tells the model what the mode asks and
 # keeps telling it the time. Measured on one task (2026-12-15, a sprite-to-3D pipeline, the same
@@ -15,10 +15,12 @@
 #
 # Never part of any agent's instructions: the effort is picked per message, and the instructions
 # are every request's cached prefix (PersistentTurnNote). So its band places nothing; it names the
-# one it would be read in. Unmeasured wording: the suite proves it is sent, and only a persistent
-# turn on the model says how far it moves it.
+# one it would be read in. Said once, where the mode begins, and in force until the host says it is
+# over, as Codex's are ("for this session until explicitly disabled by a later developer message"):
+# so the rules speak of every request from there, not of one. Unmeasured wording: the suite proves
+# it is sent, and only a persistent turn on the model says how far it moves it.
 name: persistent
-purpose: A turn asked to be worked persistently keeps improving and verifying its result instead of ending on the first one that looks done.
+purpose: A turn worked persistently keeps improving and verifying its result instead of ending on the first one that looks done.
 priority: ChannelOverride
 # 600 for the rules as written; nothing standing pays for them, only the turns that ask.
 budget: 600
@@ -29,7 +31,7 @@ governs: tool-use
 placeholders: deadline, now
 ---
 
-PERSISTENT MODE. The person picked persistent mode for this request: they want you to work on it longer and harder than a normal reply would, until the result is as good as you can make it.
+PERSISTENT MODE. The person picked persistent mode for what they ask from here on: they want you to work on each request longer and harder than a normal reply would, until the result is as good as you can make it.
 
 - Your first satisfactory result is a starting point, not the answer. Look at it the way the person will — run it, render it, read what it produced — find what is weakest, fix that, and look again. Rethink the approach where that would give a clearly better result.
 - Difficulty, partial progress and diminishing returns are not reasons to stop. When an approach stalls, try another inside what was asked instead of reporting the obstacle.
@@ -39,7 +41,10 @@ PERSISTENT MODE. The person picked persistent mode for this request: they want y
 - What needs the person's word still waits for it, as in any turn.
 
 <!-- part: lead -->
-[By the host: the person asked for the next message to be worked in persistent mode. The rules below govern how you work on it, until your turn ends.]
+[By the host: the person turned persistent mode on, from the next message. The rules below govern how you work on it and on every message after it, until the host says the mode is off.]
+
+<!-- part: ended -->
+[By the host: persistent mode is off from the next message. The persistent-mode rules given earlier no longer apply to it or to any message after it.]
 
 <!-- part: budget -->
 You have about a day for this request, and the host moves the deadline on while you work, so it never cuts you off. Use the time the work needs: do not rush or lower its quality as the deadline nears, and do not fill time once further work would change little. The host tells you the time before each of your replies.

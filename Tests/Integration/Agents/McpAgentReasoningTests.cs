@@ -194,6 +194,36 @@ public class McpAgentReasoningTestsConfigPatch
         warnings.ShouldBeEmpty();
     }
 
+    // The name stays on the turn's own messages too, beside the model: what any later request reads to
+    // tell where persistent mode began and ended (PersistentTurnNote). On every message of the turn,
+    // since steers that went in together are one turn of several.
+    [Fact]
+    public async Task RunStreaming_ATurnAskedAtAnEffortByName_KeepsThatNameAndItsModelOnEachOfItsMessages()
+    {
+        var (agent, _, _) = CreateAgent();
+        await using var _ = agent;
+        List<ChatMessage> steers = [new(ChatRole.User, "the legs are too short"), new(ChatRole.User, "and the tail is missing")];
+        steers.ForEach(m => m.SetConfigPatch(new AgentConfigPatch { ReasoningEffort = AgentConfigPatch.PersistentEffort }));
+
+        await agent.RunStreamingAsync(steers).ToListAsync();
+
+        steers.Select(m => m.GetExactEffort()).ShouldBe([AgentConfigPatch.PersistentEffort, AgentConfigPatch.PersistentEffort]);
+        steers.Select(m => m.GetModel()).ShouldBe([ConfiguredModel, ConfiguredModel]);
+    }
+
+    [Fact]
+    public async Task RunStreaming_ATurnAtAnEffortTheLibraryNames_KeepsNoNameOnItsMessage()
+    {
+        var (agent, _, _) = CreateAgent(reasoningEffort: "high");
+        await using var _ = agent;
+        var asked = new ChatMessage(ChatRole.User, "hi");
+
+        await agent.RunStreamingAsync([asked]).ToListAsync();
+
+        asked.GetExactEffort().ShouldBeNull();
+        asked.GetModel().ShouldBe(ConfiguredModel);
+    }
+
     [Fact]
     public async Task RunStreaming_WithReasoningEffortNone_AsksForNoSummary()
     {

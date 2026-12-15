@@ -8,6 +8,7 @@ using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Household;
 using Domain.Exceptions;
+using Domain.Extensions;
 using Domain.Monitor;
 using Domain.Prompts;
 using Infrastructure.Agents.ChatClients;
@@ -123,7 +124,7 @@ public sealed class ChatGptPlanBillingTests
     public async Task PersistentReasoning_IsAskedOfThePlanThatListsIt_AsOpenAiCallsItThere()
     {
         await Client(efforts: ["low", "max", "persistent"], ownEfforts: ["persistent"])
-            .GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")], Persistent()).ToListAsync();
+            .GetStreamingResponseAsync([Persistently("hi")], Persistent()).ToListAsync();
 
         var body = _wire.Sent.ShouldHaveSingleItem().Body;
         _wire.Hosts.ShouldBe(["openai.test"]);
@@ -141,7 +142,7 @@ public sealed class ChatGptPlanBillingTests
     public async Task APersistentTurn_OnAPlan_IsToldItsDeadlineAndTheTimeLast()
     {
         var client = Client(efforts: ["persistent"], ownEfforts: ["persistent"]);
-        List<ChatMessage> messages = [new(ChatRole.User, "hello"), new(ChatRole.Assistant, "Hello!"), new(ChatRole.User, "take your time")];
+        List<ChatMessage> messages = [new(ChatRole.User, "hello"), new(ChatRole.Assistant, "Hello!"), Persistently("take your time")];
 
         await client.GetStreamingResponseAsync(messages, Persistent()).ToListAsync();
         _clock.Advance(TimeSpan.FromHours(13));
@@ -168,7 +169,7 @@ public sealed class ChatGptPlanBillingTests
         await SayAsync(Client(efforts: ["persistent"], ownEfforts: ["persistent"]));
         _wire.OpenAi = _ => Refused(HttpStatusCode.TooManyRequests, LimitReached);
         await Client(efforts: ["persistent"], ownEfforts: ["persistent"], connection: "connection-2")
-            .GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")], Persistent()).ToListAsync();
+            .GetStreamingResponseAsync([Persistently("hi")], Persistent()).ToListAsync();
 
         _wire.Hosts.ShouldBe(["openai.test", "openai.test", "openrouter.test"]);
         _wire.Sent[0].Body.ToJsonString().ShouldNotContain("current_time_reminder");
@@ -189,7 +190,7 @@ public sealed class ChatGptPlanBillingTests
     public async Task PersistentReasoning_OnAPlanThatDoesNotListIt_IsAskedAsTheMostItTakes()
     {
         await Client(efforts: ["low", "medium", "max"], ownEfforts: ["persistent"])
-            .GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")], Persistent()).ToListAsync();
+            .GetStreamingResponseAsync([Persistently("hi")], Persistent()).ToListAsync();
 
         _wire.Sent.ShouldHaveSingleItem().Body["reasoning"]!["effort"]!.GetValue<string>().ShouldBe("max");
     }
@@ -201,12 +202,22 @@ public sealed class ChatGptPlanBillingTests
         _wire.OpenAi = _ => Refused(HttpStatusCode.TooManyRequests, LimitReached);
 
         await Client(efforts: ["persistent"], ownEfforts: ["persistent"])
-            .GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")], Persistent()).ToListAsync();
+            .GetStreamingResponseAsync([Persistently("hi")], Persistent()).ToListAsync();
 
         _wire.Hosts.ShouldBe(["openai.test", "openrouter.test"]);
         var reasoning = _wire.Sent[^1].Body["reasoning"]!.AsObject();
         reasoning["experimental"]!["persistent"]!["deadline"]!.GetValue<string>().ShouldBe("24h");
         reasoning.ContainsKey("effort").ShouldBeFalse();
+    }
+
+    // A turn's message as the agent keeps it where the turn is asked at this effort: with its name,
+    // beside the model.
+    private static ChatMessage Persistently(string text)
+    {
+        var message = new ChatMessage(ChatRole.User, text);
+        message.SetModel(Luna);
+        message.SetExactEffort(AgentConfigPatch.PersistentEffort);
+        return message;
     }
 
     private static ChatOptions Persistent() => new()
