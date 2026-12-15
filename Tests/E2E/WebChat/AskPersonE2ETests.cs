@@ -14,8 +14,9 @@ public class AskPersonE2ETests(WebChatE2EFixture fixture)
 {
     // Answered by a choice, then in a second conversation in words of the person's own though choices
     // were offered; in between, a page loaded again while the question waits still draws its card. In a
-    // third the turn is stopped while its question waits, after a tool that finished: cut off before a
-    // word, it is carried on by Continue's name in the composer.
+    // third the turn is stopped while its question waits, after a tool that finished, and in a fourth
+    // while its first call waits to be allowed: cut off before a word, each is carried on by Continue's
+    // name in the composer.
     [SkippableFact]
     public async Task AQuestionTheModelAsks_IsACardAnsweredByAChoiceOrInWords_TheTurnGoesOnWithTheAnswer_AndStoppedAtItsQuestionItIsCarriedOn()
     {
@@ -65,6 +66,7 @@ public class AskPersonE2ETests(WebChatE2EFixture fixture)
             await IdleAsync(page);
 
             await AssertATurnStoppedAtItsQuestionIsCarriedOnAsync(page, tag);
+            await AssertATurnStoppedAtItsFirstCallIsCarriedOnAsync(page, tag);
         }
         finally
         {
@@ -134,6 +136,53 @@ public class AskPersonE2ETests(WebChatE2EFixture fixture)
         await Assertions.Expect(page.Locator(".chat-message.user")).ToHaveCountAsync(1);
         await Assertions.Expect(page.Locator("#app .messages-area")).Not.ToContainTextAsync("/continue");
         await Assertions.Expect(page.Locator(".chat-message.assistant")).ToHaveCountAsync(1);
+    }
+
+    // Stopped while its first call waits to be allowed, the turn kept no call that finished: it is cut
+    // off at the person's own message, or at the call the stop answered for nobody (the stop's two
+    // halves race, as at a question). Either way Continue's word is offered, adds nobody's message, and
+    // the turn goes on to its question and the answer.
+    private static async Task AssertATurnStoppedAtItsFirstCallIsCarriedOnAsync(IPage page, string tag)
+    {
+        var card = page.Locator("[data-testid=question-card]");
+        var asked = card.Locator("[data-testid=question-card-text]");
+        var modal = page.Locator(".approval-modal");
+        await ClickThroughApprovalsAsync(page, page.Locator("button[aria-label='New chat']:visible").First);
+        await HoldOnAnApprovalAsync(
+            page,
+            $"Larder {tag}: IMPORTANT: You MUST call a tool right now. Use your file search/glob tool to find all files with pattern **/*. "
+            + $"After the tool is called you MUST ask the person 'Stock up {tag}?' offering 'Yes {tag}', 'No {tag}'.");
+
+        // Dispatched: the approval's overlay is over the button, and answering it is not the stop.
+        await page.Locator("[data-testid=composer-cancel]").DispatchEventAsync("click");
+        await IdleAsync(page);
+        await Assertions.Expect(modal).ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
+
+        // Offered once the page has read the stored turn.
+        var field = page.Locator("textarea.chat-input");
+        var options = page.Locator("[data-testid=command-menu] [role=option]");
+        await field.FillAsync("/con");
+        await Assertions.Expect(options).ToContainTextAsync("/continue", new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
+        await field.PressAsync("Enter");
+        await Assertions.Expect(field).ToHaveValueAsync("/continue");
+        await WebChatE2ETests.SendAsync(field);
+
+        // Answered afresh the model calls its tool, which asks to be allowed again; carried on from the
+        // call nobody allowed, it goes straight to its question.
+        await Assertions.Expect(modal.Or(asked).First).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 90_000 });
+        if (await modal.IsVisibleAsync())
+        {
+            await page.Locator(".btn-approve").ClickAsync();
+        }
+
+        await Assertions.Expect(asked).ToHaveTextAsync($"Stock up {tag}?", new LocatorAssertionsToHaveTextOptions { Timeout = 90_000 });
+        await ClickThroughApprovalsAsync(page, card.Locator("[data-testid=question-card-choice]", new LocatorLocatorOptions { HasText = "Yes" }));
+        await Assertions.Expect(page.Locator(".chat-message.assistant .message-content").Last)
+            .ToHaveTextAsync($"You answered: Yes {tag}", new LocatorAssertionsToHaveTextOptions { Timeout = 90_000 });
+        await IdleAsync(page);
+
+        await Assertions.Expect(page.Locator(".chat-message.user")).ToHaveCountAsync(1);
+        await Assertions.Expect(page.Locator("#app .messages-area")).Not.ToContainTextAsync("/continue");
     }
 
     // A question waits for somebody who went to another conversation: that topic's row is marked for

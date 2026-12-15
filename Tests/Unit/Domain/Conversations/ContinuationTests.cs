@@ -25,11 +25,31 @@ public class ContinuationTests
         Continuation.CanCarryOn([Person("look it up"), Calls("c1"), Interrupted(Result("c1"))]).ShouldBeTrue();
     }
 
-    // Stopped before anything was kept, nothing was begun to carry on: the message is answered again.
+    // Stopped before anything of it was kept — as its first call ran, or before the model said a
+    // thing — the conversation ends on the person's own message: carried on, it is answered.
     [Fact]
-    public void CanCarryOn_NotAPersonsMessageNothingAnswered()
+    public void CanCarryOn_APersonsMessageNothingAnswered()
     {
-        Continuation.CanCarryOn([Person("first"), Interrupted(Says("ok")), Person("second")]).ShouldBeFalse();
+        Continuation.CanCarryOn([Person("first"), Says("ok"), Person("second")]).ShouldBeTrue();
+        Continuation.CanCarryOn([Person("first"), Says("ok"), Person("second"), Ask()]).ShouldBeTrue();
+    }
+
+    // A summary asked for is the host's to give, not a message for a model to answer.
+    [Fact]
+    public void CanCarryOn_NotASummaryAskedForAndNotGiven()
+    {
+        var ask = Person("/compact");
+        ask.MarkCompaction();
+
+        Continuation.CanCarryOn([Person("first"), Says("ok"), ask]).ShouldBeFalse();
+    }
+
+    // A reply that ended on its calls' results without the mark was not stopped: a call turned
+    // down ends a turn so, and a steer cuts one so.
+    [Fact]
+    public void CanCarryOn_NotATurnThatEndedOnItsResultsUnmarked()
+    {
+        Continuation.CanCarryOn([Person("look it up"), Calls("c1"), Result("c1")]).ShouldBeFalse();
     }
 
     [Fact]
@@ -111,6 +131,17 @@ public class ContinuationTests
                 Person("look"), Calls("c1"), result,
                 Person("again"), carriedOn, Ask(), Says(" look.")
             ]).ShouldBe([rest, result], ignoreOrder: true);
+    }
+
+    // A message nothing answered is where its turn was cut off only while the conversation ends on
+    // it: followed by another message, the two went in together or the next was answered.
+    [Fact]
+    public void CutOff_NamesAnUnansweredMessage_OnlyWhereTheConversationEndsOnIt()
+    {
+        var (first, second) = (Person("first"), Person("second"));
+
+        Continuation.CutOff([first, second]).ShouldBe([second]);
+        Continuation.CutOff([first, second, Says("both")]).ShouldBeEmpty();
     }
 
     [Fact]

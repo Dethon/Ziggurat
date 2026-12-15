@@ -44,7 +44,8 @@ public record ChatHistoryMessage(
     // The model a reply was written by, as its turn resolved it; none on a person's message.
     string? Model = null,
 
-    // A reply cut off before it ended (stopped, or out of room), which Continue picks up.
+    // Where the turn was cut off (stopped, or out of room), which Continue picks up: its reply, or the
+    // person's own message when nothing of the turn was kept (Continuation.CutOff).
     bool IsInterrupted = false,
 
     // The rest of the reply before it, after a Continue: drawn in that reply's bubble.

@@ -14,30 +14,55 @@ public static class Continuation
         "Continue your previous reply exactly where it stopped. Do not repeat anything you already said, "
         + "and do not acknowledge this instruction.";
 
-    // Whether the conversation's last turn was cut off, so a Continue has something to carry on. A
-    // failed turn is not: its Retry answers it again in its place.
+    // Whether the conversation's last turn was cut off, so a Continue has something to carry on.
     public static bool CanCarryOn(IReadOnlyList<ChatMessage> line) =>
-        line.ToList().FindLastIndex(Transcript.StartsPersonsTurn) is var asked and >= 0
-        && !line[asked].IsFailedTurn()
-        && CutOffAt(line.Skip(asked + 1)) is not null;
+        Turns(line) is [.., var last] && CutOffAt(last, endsTheLine: true) is not null;
 
     // The message each turn of the line was cut off at, for the turns that were: found by reference.
-    public static IReadOnlySet<ChatMessage> CutOff(IReadOnlyList<ChatMessage> line) =>
-        line.Index()
-            .Where(x => x.Index == 0 || Transcript.StartsPersonsTurn(x.Item))
-            .Select(x => CutOffAt(line.Skip(Transcript.StartsPersonsTurn(x.Item) ? x.Index + 1 : 0)))
+    public static IReadOnlySet<ChatMessage> CutOff(IReadOnlyList<ChatMessage> line)
+    {
+        var turns = Turns(line);
+        return turns
+            .Select((turn, at) => CutOffAt(turn, endsTheLine: at == turns.Count - 1))
             .OfType<ChatMessage>()
             .ToHashSet<ChatMessage>(ReferenceEqualityComparer.Instance);
+    }
+
+    // Asked: the message that began the turn, none for what a line holds before its first. Kept: what
+    // the turn said and did. A Continue's ask is no part of that, nor is one that failed and what the
+    // person was told of it.
+    private sealed record Turn(ChatMessage? Asked, IReadOnlyList<ChatMessage> Kept);
+
+    private static IReadOnlyList<Turn> Turns(IReadOnlyList<ChatMessage> line) =>
+    [
+        .. line.Index()
+            .Where(x => x.Index == 0 || Transcript.StartsPersonsTurn(x.Item))
+            .Select(x => Transcript.StartsPersonsTurn(x.Item)
+                ? new Turn(x.Item, KeptFrom(line, x.Index + 1))
+                : new Turn(null, KeptFrom(line, 0)))
+    ];
+
+    private static IReadOnlyList<ChatMessage> KeptFrom(IReadOnlyList<ChatMessage> line, int from) =>
+    [
+        .. line.Skip(from)
+            .TakeWhile(m => !Transcript.StartsPersonsTurn(m))
+            .Where(m => !m.IsContinuation() && !m.IsFailedTurn())
+    ];
 
     // A turn stands as the last thing in it that says: a mark that it was cut (on a stopped turn's
     // last words, or on the last result it got when it had said none), or words that ended a reply.
-    // What a Continue went on to say is its turn's, and a Continue that failed said nothing.
-    private static ChatMessage? CutOffAt(IEnumerable<ChatMessage> turn) =>
-        turn.TakeWhile(m => !Transcript.StartsPersonsTurn(m))
-            .LastOrDefault(m => !m.IsContinuation() && !m.IsFailedTurn() && (m.IsInterrupted() || EndsAReply(m)))
-            is { } last && last.IsInterrupted()
-            ? last
-            : null;
+    // One that kept nothing — stopped as its first call ran, or before the model said a thing — was
+    // cut off at the message it never answered, while the line ends there: followed by another
+    // message, the two went in together or the next was answered. A failed turn has its Retry, and a
+    // summary asked for (/compact) is the host's to give.
+    private static ChatMessage? CutOffAt(Turn turn, bool endsTheLine) =>
+        turn.Kept.Count == 0
+            ? endsTheLine && turn.Asked is { } unanswered && !unanswered.IsFailedTurn() && !unanswered.IsCompaction()
+                ? unanswered
+                : null
+            : turn.Kept.LastOrDefault(m => m.IsInterrupted() || EndsAReply(m)) is { } last && last.IsInterrupted()
+                ? last
+                : null;
 
     // The conversation as a model reads it. Continue's ask is words for it only after the reply's own
     // cut-off words: no model can be handed its own message to finish (Claude refuses a request that

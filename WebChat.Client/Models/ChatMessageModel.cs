@@ -49,7 +49,7 @@ public record ChatMessageModel
     // The model a reply was written by (ChatHistoryMessage.Model).
     public string? Model { get; init; }
 
-    // A reply cut off before it ended (ChatHistoryMessage.IsInterrupted).
+    // Where the turn was cut off (ChatHistoryMessage.IsInterrupted).
     public bool IsInterrupted { get; init; }
 
     // The rest of the reply before it, after a Continue (ChatHistoryMessage.ContinuesPrevious).

@@ -55,6 +55,19 @@ public class ChatHistoryProjectionContinuedTests
         shown.Select(h => (h.Content, h.IsInterrupted)).ShouldBe([("tell me", false), ("Once upon", false), ("", true)]);
     }
 
+    // Stopped before anything of it was kept, the turn is cut off at the person's own message, which
+    // is where the page says so and offers to carry it on.
+    [Fact]
+    public void AMessageNothingAnswered_IsWhereItsTurnWasCutOff()
+    {
+        Project(Person("first"), Says("ok"), Person("second"))
+            .Select(h => (h.Content, h.IsInterrupted)).ShouldBe([("first", false), ("ok", false), ("second", true)]);
+
+        Project(Person("first"), Says("ok"), Person("second"), Ask(), Says("answered"))
+            .Select(h => (h.Content, h.IsInterrupted, h.ContinuesPrevious))
+            .ShouldBe([("first", false, false), ("ok", false, false), ("second", false, false), ("answered", false, false)]);
+    }
+
     private static IReadOnlyList<ChatHistoryMessage> Project(params ChatMessage[] line) =>
         ChatHistoryProjection.Project(
             new ConversationHistory(line, new Dictionary<string, SlotVersions>()), chatId: 7, threadId: 42);

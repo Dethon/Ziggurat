@@ -91,6 +91,46 @@ public class MessageActionsLogicTests
                 new MessageActionContext(false, MayRewrite: false, IsLast: true, MayContinue: true))
             .ShouldContain(MessageActionKind.Continue);
 
+    // Stopped before anything of its turn was kept, the person's own message is where it was cut off.
+    [Fact]
+    public void AMessageNothingAnswered_OffersContinue_AndEndsTheConversationCutOff()
+    {
+        var unanswered = _stored with { IsInterrupted = true };
+
+        MessageActionsLogic.For(unanswered, new MessageActionContext(false, MayRewrite: true, IsLast: true, MayContinue: true))
+            .ShouldContain(MessageActionKind.Continue);
+        MessageActionsLogic.EndsCutOff([_stored, _reply, unanswered]).ShouldBeTrue();
+        MessageActionsLogic.EndsCutOff([_stored, _reply]).ShouldBeFalse();
+    }
+
+    // A reroll that was stopped leaves its "No reply" line under the message: the conversation still
+    // ends on the turn that was cut off.
+    [Fact]
+    public void ANoReplyLineUnderACutOffMessage_StillEndsTheConversationCutOff() =>
+        MessageActionsLogic.EndsCutOff(
+                [_stored with { IsInterrupted = true }, new ChatMessageModel { Role = "assistant", NoReply = true }])
+            .ShouldBeTrue();
+
+    // A call a stopped turn was making is drawn until the conversation is read again, and kept
+    // nowhere: under the message it never answered, the conversation still ends on that message.
+    [Fact]
+    public void WhatAStoppedTurnDrewAndDidNotKeep_IsNotWhereTheConversationEnds()
+    {
+        var unanswered = _stored with { IsInterrupted = true };
+        var drawn = new ChatMessageModel { Role = "assistant", Activity = [new ActivityStep(ActivityKind.Tool)] };
+
+        MessageActionsLogic.EndsCutOff([unanswered, drawn]).ShouldBeTrue();
+        MessageActionsLogic.End([unanswered, drawn]).ShouldBe(0);
+
+        // A message just sent is where it ends now, kept or not yet.
+        MessageActionsLogic.EndsCutOff([unanswered, drawn, _stored with { EntryId = null }]).ShouldBeFalse();
+    }
+
+    // A turn a service started is nobody's to carry on from here.
+    [Fact]
+    public void AServicesMessageNothingAnswered_OffersNoContinue() =>
+        MessageActionsLogic.EndsCutOff([_stored with { IsInterrupted = true, ResponseFormat = "meal-estimate" }]).ShouldBeFalse();
+
     [Fact]
     public void AReplyThatEnded_OffersNoContinue() =>
         MessageActionsLogic.For(_reply, new MessageActionContext(false, true, IsLastReply: true, IsLast: true, MayContinue: true))

@@ -100,7 +100,9 @@ internal static class ChatHistoryProjection
         return WithVersions(conversation, readable, projected);
     }
 
-    // Bubbles, so a reply after a Continue is no extra unread.
+    // Bubbles, so a reply after a Continue is no extra unread. Counted of what one write appended as
+    // of a whole line (the topic's count is kept by adding), so it asks nothing of what came before:
+    // a Continue's answer to a message nothing had answered is not counted either.
     public static int Shown(IReadOnlyList<ChatMessage> messages)
     {
         var readable = Readable(messages).ToHashSet(_byReference);
