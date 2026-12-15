@@ -262,9 +262,9 @@ public class RedisThreadStateStoreRewriteTests(TopicSearchFixture redis) : IClas
 
     // A reply the person stopped between its tool calls, kept as the stop keeps one (the calls that got
     // their results, nothing of the call it was making), ends the line on those results without a word:
-    // it is drawn as a reply naming the tools it ran, not marked interrupted, so no Continue is offered.
+    // it is drawn as a reply naming the tools it ran, cut off, so Continue is offered to carry it on.
     [Fact]
-    public async Task GetHistoryAsync_AReplyStoppedBetweenItsToolCalls_IsDrawnNamingTheToolsItRan()
+    public async Task GetHistoryAsync_AReplyStoppedBetweenItsToolCalls_IsDrawnNamingTheToolsItRan_CutOff()
     {
         var store = NewStore();
         await store.SaveTopicAsync(new TopicMetadata(
@@ -304,7 +304,7 @@ public class RedisThreadStateStoreRewriteTests(TopicSearchFixture redis) : IClas
 
         shown.Select(h => (h.Role, h.Content)).ShouldBe([("user", "look it up"), ("assistant", "")]);
         shown[1].ToolsCalled.ShouldBe(["web_search"]);
-        shown[1].IsInterrupted.ShouldBeFalse();
+        shown[1].IsInterrupted.ShouldBeTrue();
         (await store.GetMessagesAsync(Key))!.SelectMany(m => m.Contents).OfType<FunctionCallContent>()
             .Select(c => c.CallId).ShouldBe(["c1"]);
         (await store.GetTopicAsync("home", _agentId, _chatId, "t"))!.MessageCount.ShouldBe(2);

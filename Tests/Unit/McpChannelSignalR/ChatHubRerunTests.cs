@@ -116,6 +116,25 @@ public sealed class ChatHubRerunTests : IDisposable
         emitted.Content.ShouldBe(Continuation.Instruction);
     }
 
+    // A turn stopped while it worked said no words to be cut off; the last result it got says it was.
+    [Fact]
+    public async Task SendContinue_CarriesOnATurnStoppedBetweenItsToolCalls()
+    {
+        var result = new ChatMessage(ChatRole.Tool, [new FunctionResultContent("c1", "found")]);
+        result.MarkInterrupted();
+        _store.Setup(s => s.GetMessagesAsync(new AgentKey("7:42", "jack").ToString()))
+            .ReturnsAsync(
+            [
+                new ChatMessage(ChatRole.User, "look it up"),
+                new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("c1", "lookup")]),
+                result
+            ]);
+
+        var emitted = await EmittedAsync(ct => _hub.SendContinue(TopicId, null, null, ct));
+
+        emitted.Continuation.ShouldBeTrue();
+    }
+
     [Fact]
     public async Task SendContinue_AReplyThatEnded_IsRefused()
     {

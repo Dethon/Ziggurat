@@ -422,9 +422,11 @@ public sealed class RedisChatMessageStore(
             .LastOrDefault(reason => reason is not null) == ChatFinishReason.Length;
     }
 
-    // What a stopped reply had said: its text and every tool call that got its result, the last text
-    // marked interrupted. Reasoning goes unless it led to a call that is kept, and a call with no answer
-    // goes too, since no model can continue from it.
+    // What a stopped reply had said: its text and every tool call that got its result. Reasoning goes
+    // unless it led to a call that is kept, and a call with no answer goes too, since no model can
+    // continue from it. Its last text is marked interrupted, where the page says the reply was stopped;
+    // stopped while it worked, before a word, the last result it got is, or nothing would say the turn
+    // can be carried on (Continuation).
     private IReadOnlyList<ChatMessage> Said(AgentSession session)
     {
         if (!_streamed.TryGetValue(session, out var updates) || updates.Count == 0)
@@ -449,7 +451,8 @@ public sealed class RedisChatMessageStore(
             .Where(m => m.Contents.Count > 0 && (m.Role != ChatRole.Assistant || m.Contents.Any(c => c is not TextContent t || t.Text.Length > 0)))
             .ToList();
 
-        kept.LastOrDefault(m => m.Role == ChatRole.Assistant && !string.IsNullOrEmpty(m.Text))?.MarkInterrupted();
+        (kept.LastOrDefault(m => m.Role == ChatRole.Assistant && !string.IsNullOrEmpty(m.Text)) ?? kept.LastOrDefault())
+            ?.MarkInterrupted();
         return kept;
     }
 

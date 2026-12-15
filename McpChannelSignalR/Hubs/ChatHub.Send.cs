@@ -124,7 +124,7 @@ public sealed partial class ChatHub
         CancellationToken cancellationToken) =>
         SendTurn(topicId, message, correlationId, configPatch, null, rerunOf: null, cancellationToken, spoken: true);
 
-    // Carries on a cut-off reply (stopped, or out of room) on a hidden ask (Continuation).
+    // Carries on a cut-off turn (stopped, or out of room) on a hidden ask (Continuation).
     public async IAsyncEnumerable<ChatStreamMessage> SendContinue(
         string topicId,
         string? correlationId,
@@ -134,10 +134,7 @@ public sealed partial class ChatHub
         if (await SessionToContinueAsync(topicId) is { } session)
         {
             var messages = await threadStore.GetMessagesAsync(new AgentKey(session.Identity.ConversationId, session.AgentId).ToString()) ?? [];
-            // Past any Continue's ask (a continuation stopped before it said anything).
-            var lastReply = messages.Reverse().TakeWhile(m => !Transcript.StartsPersonsTurn(m))
-                .FirstOrDefault(m => m.Role == ChatRole.Assistant && !string.IsNullOrEmpty(m.Text));
-            if (lastReply?.IsInterrupted() != true)
+            if (!Continuation.CanCarryOn(messages))
             {
                 throw new HubException(TopicRefusals.NothingToContinue);
             }
