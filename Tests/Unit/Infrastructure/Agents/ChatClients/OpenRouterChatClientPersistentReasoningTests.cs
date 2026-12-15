@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
 using Domain.DTOs.Channel;
+using Domain.Prompts;
 using Infrastructure.Agents.ChatClients;
 using Microsoft.Extensions.AI;
 using Shouldly;
@@ -114,8 +115,8 @@ public class OpenRouterChatClientPersistentReasoningTests
         var first = await SentAsync([new(ChatRole.User, "take your time")], Persistent());
         var later = await SentAsync(messages, Persistent());
 
-        Kinds(first["input"]).ShouldBe(["reasoning_deadline", "message", "configuration_update"]);
-        Kinds(later["input"]).ShouldBe(["reasoning_deadline", "message", "message", "message", "configuration_update"]);
+        Kinds(first["input"]).ShouldBe(["reasoning_deadline", "message", "message", "configuration_update"]);
+        Kinds(later["input"]).ShouldBe(["reasoning_deadline", "message", "message", "message", "message", "configuration_update"]);
         later["input"]![0]!.ToJsonString().ShouldBe(first["input"]![0]!.ToJsonString());
         later["input"]!.AsArray()[^1]!["reasoning"]!["experimental"]!["persistent"]!["deadline"]!.GetValue<string>().ShouldBe("24h");
     }
@@ -141,8 +142,32 @@ public class OpenRouterChatClientPersistentReasoningTests
         var body = await SentAsync(messages, Persistent());
 
         Kinds(body["input"]).ShouldBe(
-            ["reasoning_deadline", "message", "message", "reasoning", "function_call", "function_call_output", "configuration_update"],
+            ["reasoning_deadline", "message", "message", "message", "reasoning", "function_call", "function_call_output", "configuration_update"],
             body.ToJsonString());
+    }
+
+    // What the mode asks of a turn is no part of OpenAI's shape: a model works a persistent turn as it
+    // would any other unless it is told what the person picked (PersistentTurnNote). Told beside the
+    // turn's own message, on every request of the turn, and never to a turn at a fixed effort or a model
+    // that does not take the mode, which the two tests below hold by what their requests carry.
+    [Fact]
+    public async Task APersistentTurn_ReadsTheModeRulesAheadOfItsMessage()
+    {
+        List<ChatMessage> messages =
+        [
+            new(ChatRole.User, "hello"), new(ChatRole.Assistant, "Hello!"), new(ChatRole.User, "now take your time")
+        ];
+
+        var body = await SentAsync(messages, Persistent());
+
+        var said = body["input"]!.AsArray()
+            .Where(i => i!["type"]?.GetValue<string>() == "message")
+            .Select(i => (Role: i!["role"]!.GetValue<string>(), Text: i["content"]![0]!["text"]!.GetValue<string>()))
+            .ToList();
+        said.Select(m => m.Role).ShouldBe(["user", "assistant", "user", "user"]);
+        said[2].Text.ShouldStartWith(PersistentTurnNote.Lead);
+        said[2].Text.ShouldContain(PersistentPrompt.Instructions);
+        said[3].Text.ShouldBe("now take your time");
     }
 
     // Only a model said to take it is asked for it: any other is refused the request by OpenRouter for

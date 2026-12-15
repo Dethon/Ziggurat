@@ -227,9 +227,17 @@ public sealed class OpenRouterChatClient : IChatClient
         // Last, on what is left to send: a preload is recorded as a pair and sent as a note, and
         // everything above — who is speaking, what is pinned, what a group weighs — is asked of
         // the record, where the last user-role message is still the person's.
-        // A turn spoken in WebChat's voice mode reads the voice rules beside it, placed before the
-        // preload note is so that note still lands ahead of the whole request.
-        var noted = SkillPreloadNote.AsSent(SpokenTurnNote.AsSent(truncated, options?.Instructions));
+        // A turn spoken in WebChat's voice mode reads the voice rules beside it, and one worked
+        // persistently what that asks of it, both placed before the preload note is so that note
+        // still lands ahead of the whole request.
+        var persistent = AsksPersistent(options, effectiveModel);
+        IReadOnlyList<ChatMessage> withNotes(IReadOnlyList<ChatMessage> kept)
+        {
+            var spoken = SpokenTurnNote.AsSent(kept, options?.Instructions);
+            return SkillPreloadNote.AsSent(persistent ? PersistentTurnNote.AsSent(spoken) : spoken);
+        }
+
+        var noted = withNotes(truncated);
         var sent = MediaInputParts.AsSent(noted);
 
         void recalibrate(long counted)
@@ -257,7 +265,7 @@ public sealed class OpenRouterChatClient : IChatClient
 
             droppedCount = droppedNow;
             PublishTruncation(sender, account, effectiveModel, droppedCount, tokensBefore, tokensAfter, window);
-            noted = SkillPreloadNote.AsSent(SpokenTurnNote.AsSent(truncated, options?.Instructions));
+            noted = withNotes(truncated);
             sent = MediaInputParts.AsSent(noted);
             return _client.GetStreamingResponseAsync(sent, WithExactReasoningEffort(WithVerbatimStrictSchema(options), effectiveModel), ct);
         }
@@ -427,6 +435,13 @@ public sealed class OpenRouterChatClient : IChatClient
         };
         return verbatim;
     }
+
+    // Whether the turn is worked persistently: asked for by that name, of a model that takes it. A
+    // model that does not is asked for the most it does (below), and that is no mode to tell it of.
+    private bool AsksPersistent(ChatOptions? options, string model) =>
+        options?.AdditionalProperties?.TryGetValue(ExactReasoningEffortKey, out var value) == true
+        && value is AgentConfigPatch.PersistentEffort
+        && _modelOwnEfforts(model).Contains(AgentConfigPatch.PersistentEffort);
 
     // OpenRouter takes two efforts Microsoft.Extensions.AI has no member for, minimal and max
     // (ReasoningLevel). One goes out by its own name through the raw options, which the adapter only

@@ -128,7 +128,7 @@ public sealed class ChatGptPlanBillingTests
         _wire.Hosts.ShouldBe(["openai.test"]);
         body["reasoning"]!.ToJsonString().ShouldBe("""{"effort":"disabled","summary":"concise"}""");
         body.ContainsKey("tools").ShouldBeFalse();
-        body["input"]!.AsArray().Select(i => i!["type"]?.GetValue<string>()).ShouldBe(["message"]);
+        body["input"]!.AsArray().Select(i => i!["type"]?.GetValue<string>()).ShouldBe(["message", "message"]);
     }
 
     [Fact]
