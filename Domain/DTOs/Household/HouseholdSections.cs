@@ -474,7 +474,8 @@ public sealed record AppStorageSection
     // By the app's id, never its slug, so a rename keeps the app's limit.
     public IReadOnlyDictionary<string, int> Apps { get; init; } = new Dictionary<string, int>();
 
-    // The bytes an app's repository may hold: its own limit, else the deployment's.
+    // The bytes an app's repository may hold: its own limit, else the deployment's. Held to the ceiling here too,
+    // so no answer the apps server is given lets an app past it.
     public long BytesOf(string appId, long deployment) =>
-        Apps.TryGetValue(appId, out var own) ? own * 1024L * 1024 : deployment;
+        Apps.TryGetValue(appId, out var own) ? Math.Clamp(own, 0, MaxMebibytes) * 1024L * 1024 : deployment;
 }

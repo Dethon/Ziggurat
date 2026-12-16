@@ -399,8 +399,20 @@ public class McpAppsServerTests
 
         kept["status"]!.GetValue<string>().ShouldBe("created");
         past["message"]!.GetValue<string>().ShouldContain("bytes per repository is 1048576");
-        past["hint"]!.GetValue<string>().ShouldContain("an owner");
+        past["hint"]!.GetValue<string>().ShouldContain("once the app is published, ask an owner");
         other["message"]!.GetValue<string>().ShouldContain("bytes per repository is 65536");
+    }
+
+    [Fact]
+    public async Task AnAppsOwnStorageLimit_MayBeLowerThanTheDeployments()
+    {
+        await using var server = await AppsServer.StartAsync();
+        var glucose = Id(await server.AppAsync(AppsServer.Her, "glucose"));
+        server.Storage.Set(AppsServer.Her.TenantId, new AppStorageSection { Apps = new Dictionary<string, int> { [glucose] = 0 } });
+
+        var refused = await server.CreateAsync(AppsServer.Her, "/glucose/small.js", "export {};");
+
+        refused["message"]!.GetValue<string>().ShouldContain("bytes per repository is 0");
     }
 
     // The deployment's limit stands in while the household's limits cannot be read, so editing never stops on

@@ -48,4 +48,9 @@ public class HouseholdAppStorageProblemsTests
         section.BytesOf("a1b2c3", deployment: 500).ShouldBe(2048L * 1024 * 1024);
         section.BytesOf("d4e5f6", deployment: 500).ShouldBe(500);
     }
+
+    [Fact]
+    public void ALimitPastTheCeiling_MeetsTheCeiling() =>
+        new AppStorageSection { Apps = new Dictionary<string, int> { ["a1b2c3"] = AppStorageSection.MaxMebibytes * 2 } }
+            .BytesOf("a1b2c3", deployment: 500).ShouldBe(AppStorageSection.MaxMebibytes * 1024L * 1024);
 }

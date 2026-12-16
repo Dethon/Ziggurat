@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Domain.Contracts;
 using Domain.DTOs.Channel;
 using Domain.DTOs.FileSystem;
@@ -39,6 +40,7 @@ public sealed partial class AppsFileSystem(
     private string? _agentId;
     private ICallHousehold? _household;
     private string? _callToken;
+    private ConcurrentDictionary<string, long> _limits = new(StringComparer.Ordinal);
 
     private readonly AppActions _actions = new(store, checks, models, appsDomain, maxScriptBytes);
 
@@ -49,6 +51,7 @@ public sealed partial class AppsFileSystem(
         view._agentId = caller.Conversation?.AgentId;
         view._household = caller.Household;
         view._callToken = caller.CallToken;
+        view._limits = new ConcurrentDictionary<string, long>(StringComparer.Ordinal);
         return view;
     }
 
