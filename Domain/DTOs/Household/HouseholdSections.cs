@@ -22,6 +22,7 @@ public static partial class HouseholdSections
     public const string Features = "features";
     public const string Spaces = "spaces";
     public const string AppAsks = "app-asks";
+    public const string AppStorage = "app-storage";
 
     public static readonly SectionSchema<HouseholdSettings> SettingsSchema = new(
         Settings, [SectionSteps.Unversioned], SettingsProblems);
@@ -42,8 +43,11 @@ public static partial class HouseholdSections
     public static readonly SectionSchema<AppAsksSection> AppAsksSchema = new(
         AppAsks, [SectionSteps.Unversioned], AppAsksProblems);
 
+    public static readonly SectionSchema<AppStorageSection> AppStorageSchema = new(
+        AppStorage, [SectionSteps.Unversioned], AppStorageProblems);
+
     public static IReadOnlyList<SectionSchema> All { get; } =
-        [SettingsSchema, AgentsSchema, KeysSchema, FeaturesSchema, SpacesSchema, AppAsksSchema];
+        [SettingsSchema, AgentsSchema, KeysSchema, FeaturesSchema, SpacesSchema, AppAsksSchema, AppStorageSchema];
 
     public static SectionSchema? Named(string name) => All.FirstOrDefault(s => s.Name == name);
 
@@ -261,6 +265,15 @@ public static partial class HouseholdSections
                 : null)
             .OfType<string>());
 
+    // An owner reads these on the apps page, beside the limits they name.
+    private static IEnumerable<string> AppStorageProblems(AppStorageSection section) =>
+        section.Apps
+            .Select(app => !BuiltAppId.IsValid(app.Key) ? $"'{app.Key}' is no built app's id, so it has no storage limit."
+                : app.Value is < 0 or > AppStorageSection.MaxMebibytes
+                    ? $"The app {app.Key}'s storage limit must be 0–{AppStorageSection.MaxMebibytes:N0} MiB."
+                    : null)
+            .OfType<string>();
+
     [GeneratedRegex("^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$", RegexOptions.CultureInvariant)]
     private static partial Regex LanguageTag();
 }
@@ -446,4 +459,22 @@ public sealed record AppAsksSection
     // The limit an app's asks meet: its own cap, else the household's, else the deployment's.
     public int LimitOf(string appId, int deployment) =>
         Apps.TryGetValue(appId, out var own) ? own : DailyCap ?? deployment;
+}
+
+// How much each of the household's built apps may keep — its working tree and its history — set by its owners
+// for an app of its own, in MiB. What it leaves unset is the deployment's (the apps server's
+// Quotas:BytesPerRepository). The storage is the deployment's shared disk, so the ceiling is this section's,
+// and the operator's set-household-config is held to it too.
+[PublicAPI]
+public sealed record AppStorageSection
+{
+    // 5 GiB: with the deployment's apps per household (20) a household keeps at most 100 GiB.
+    public const int MaxMebibytes = 5 * 1024;
+
+    // By the app's id, never its slug, so a rename keeps the app's limit.
+    public IReadOnlyDictionary<string, int> Apps { get; init; } = new Dictionary<string, int>();
+
+    // The bytes an app's repository may hold: its own limit, else the deployment's.
+    public long BytesOf(string appId, long deployment) =>
+        Apps.TryGetValue(appId, out var own) ? own * 1024L * 1024 : deployment;
 }
