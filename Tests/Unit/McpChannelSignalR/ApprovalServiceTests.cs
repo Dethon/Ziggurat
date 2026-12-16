@@ -290,6 +290,40 @@ public class ApprovalServiceTests : IDisposable
         _sut.GetPendingApprovalForTopic("100:200").ShouldBeNull();
     }
 
+    // Stopped with its agent told, the prompt is only taken down: the agent's cancel ends the call, so
+    // the turn is kept as stopped. Answered here as turned down, the answer raced that cancel, and a
+    // turn it reached first ended on a call the person never turned down, with nothing to carry on.
+    [Fact]
+    public async Task CallOffForTopicAsync_TakesThePromptOffEveryBrowser_AndLeavesItsCallToItsTurnsCancel()
+    {
+        _sessionService.StartSession("topic1", "agent1", 100, 200);
+        _streamService.GetOrCreateStream("topic1", "prompt", "user1", CancellationToken.None);
+        using var turn = new CancellationTokenSource();
+        IReadOnlyList<ToolApprovalRequest> requests =
+            [new ToolApprovalRequest("msg-1", "tool", new Dictionary<string, object?>())];
+        var approvalTask = _sut.RequestApprovalAsync(
+            new RequestApprovalParams { ConversationId = "100:200", Mode = ApprovalMode.Request, Requests = requests },
+            ct: turn.Token);
+        var pending = _sut.GetPendingApprovalForTopic("topic1").ShouldNotBeNull();
+
+        await _sut.CallOffForTopicAsync("topic1");
+
+        _sut.GetPendingApprovalForTopic("topic1").ShouldBeNull();
+        await _sut.RespondToApprovalAsync(pending.ApprovalId, "approved");
+        await Eventually.Settle();
+        approvalTask.IsCompleted.ShouldBeFalse();
+
+        await turn.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => approvalTask);
+        _hubSender.Verify(
+            sender => sender.SendAsync(
+                "OnApprovalResolved",
+                new ApprovalResolvedNotification("topic1", pending.ApprovalId),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
     // A cancelled turn ends the prompt it raised, so the browsers showing it are told the same way
     // an answer tells them. Without the push the modal stays up over a stream that is already gone,
     // and the only way out of it is answering for a tool call nobody is waiting on any more.

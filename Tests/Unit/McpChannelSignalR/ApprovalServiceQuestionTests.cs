@@ -202,6 +202,35 @@ public class ApprovalServiceQuestionTests : IDisposable
             Times.Once);
     }
 
+    // Stopped with its agent told, the question is only taken down: nobody's answer raced the cancel,
+    // and a turn it reached first went on to say nobody answered, a finished reply with nothing to
+    // carry on.
+    [Fact]
+    public async Task CallOffForTopicAsync_TakesItsQuestionsOffEveryPage_AndLeavesTheirCallsToTheTurnsCancel()
+    {
+        _sessionService.StartSession("topic1", "agent1", 100, 200);
+        _streamService.GetOrCreateStream("topic1", "prompt", "fran", CancellationToken.None);
+        using var turn = new CancellationTokenSource();
+        var asking = Question();
+        var asked = _sut.AskQuestionAsync(asking, _fran, turn.Token);
+
+        await _sut.CallOffForTopicAsync("topic1");
+
+        _sut.IsQuestionPending(asking.QuestionId).ShouldBeFalse();
+        (await _sut.AnswerQuestionAsync(asking.QuestionId, "Fig")).ShouldBeFalse();
+        await Eventually.Settle();
+        asked.IsCompleted.ShouldBeFalse();
+
+        await turn.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => asked);
+        _hubSender.Verify(sender => sender.SendAsync(
+                "OnQuestionResolved",
+                new QuestionResolvedNotification("topic1", asking.QuestionId, null),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
     [Fact]
     public async Task CancelPendingForTopicAsync_LeavesAnotherTopicsQuestionWaiting()
     {
