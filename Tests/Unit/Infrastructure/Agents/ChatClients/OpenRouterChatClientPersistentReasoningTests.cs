@@ -122,6 +122,20 @@ public class OpenRouterChatClientPersistentReasoningTests
         later["input"]!.AsArray()[^1]!["reasoning"]!["experimental"]!["persistent"]!["deadline"]!.GetValue<string>().ShouldBe("24h");
     }
 
+    // The deadline stays first, as probed: the instructions are the first thing said after it.
+    [Fact]
+    public async Task APersistentRequestsInstructions_AreSaidAfterItsDeadline_AheadOfTheConversation()
+    {
+        var options = Persistent();
+        options.Instructions = "You are Jonas.";
+
+        var body = await SentAsync([Asked("take your time")], options);
+
+        body.ContainsKey("instructions").ShouldBeFalse();
+        Kinds(body["input"]).ShouldBe(["reasoning_deadline", "message", "message", "message", "configuration_update"]);
+        Said(body)[0].ShouldBe(("developer", "You are Jonas."));
+    }
+
     // The items OpenAI adds to a persistent answer — its deadline, the time, its looks at the clock —
     // are none the adapter knows, and it hands each on to be sent back as it came. The client keeps the
     // words, the reasoning and the call and none of those: nothing stores them, and a later request at

@@ -167,11 +167,11 @@ public sealed class FakeOpenRouter : IAsyncDisposable
     public sealed record Request(string Path, string Authorization, JsonObject Body)
     {
         // The system prompt the turn went out with: the Responses wire's instructions, or a system
-        // item at the head of its input.
+        // message at the head of its input, behind the tools where those are an item of it too.
         public string? SystemPrompt =>
             Body["instructions"]?.GetValue<string>()
             ?? Body["input"]?.AsArray()
-                .FirstOrDefault(item => item?["role"]?.GetValue<string>() is "system" or "developer")?["content"] switch
+                .FirstOrDefault(item => item?["role"]?.GetValue<string>() is "system" or "developer" && item["content"] is not null)?["content"] switch
             {
                 JsonValue text => text.GetValue<string>(),
                 JsonArray parts => string.Concat(parts.Select(p => p?["text"]?.GetValue<string>())),

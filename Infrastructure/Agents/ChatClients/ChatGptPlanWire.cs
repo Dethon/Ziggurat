@@ -56,6 +56,8 @@ internal static partial class ChatGptPlanWire
             plan.Remove(field);
         }
 
+        // By OpenRouter's id for the model, which the plan's name then takes the place of.
+        LeadingInstructions.Apply(plan);
         plan["model"] = model.Name;
         plan["store"] = false;
         plan["stream"] = true;
@@ -73,7 +75,7 @@ internal static partial class ChatGptPlanWire
             plan["reasoning"]!["effort"] = PersistentReasoning.OnPlan(effort);
         }
 
-        var items = Input(body).Select(item => AsPlanItem(item, connection)).OfType<JsonNode>().ToList();
+        var items = Input(plan).Select(item => AsPlanItem(item, connection)).OfType<JsonNode>().ToList();
         var input = effort is null ? items : PersistentReasoning.OnPlan(effort, items, now).ToList();
         // Function tools are refused at the top level; here they are the first thing the model is told.
         if (plan["tools"] is JsonArray { Count: > 0 } tools)
