@@ -27,6 +27,7 @@ public sealed class ChatGptPlanBillingTests
 {
     private const string Household = "0123456789abcdef0123456789abcdef";
     private const string Luna = "openai/gpt-6-luna";
+    private const string Astra = "openai/gpt-6.3-astra";
     private const string LimitReached = "subscription_sharing_usage_limit_exceeded";
 
     private readonly Wire _wire = new();
@@ -91,6 +92,27 @@ public sealed class ChatGptPlanBillingTests
         input[0]["tools"]!.AsArray().ShouldHaveSingleItem()!["name"]!.GetValue<string>().ShouldBe("look");
         input.Select(i => i["role"]?.GetValue<string>()).ShouldNotContain("system");
         body.ToJsonString().ShouldContain("You are Jonas.");
+    }
+
+    // OpenAI reads `instructions` after the conversation on a model from GPT-6.2 on, and caches none of
+    // them; said as the developer's, ahead of it, they are cached with the tools before them.
+    [Fact]
+    public async Task ThePlansInstructions_AreSaidAheadOfTheConversation_ToAModelThatReadsTheFieldAfterIt()
+    {
+        var options = new ChatOptions { Instructions = "You are Jonas.", Tools = [AIFunctionFactory.Create(() => "x", "look", "Looks.")] };
+
+        await Client(Astra).GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")], options).ToListAsync();
+        await Client().GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")], options).ToListAsync();
+
+        _wire.Hosts.ShouldBe(["openai.test", "openai.test"]);
+        var astra = _wire.Sent[0].Body;
+        astra.ContainsKey("instructions").ShouldBeFalse();
+        astra["input"]![0]!["type"]!.GetValue<string>().ShouldBe("additional_tools");
+        Said(astra).ShouldBe([("developer", "You are Jonas."), ("user", "hi")]);
+
+        var luna = _wire.Sent[1].Body;
+        luna["instructions"]!.GetValue<string>().ShouldBe("You are Jonas.");
+        Said(luna).ShouldBe([("user", "hi")]);
     }
 
     // What keeps a conversation's calls with the prompt OpenAI cached of it. Without the header 1% to 12%
@@ -493,7 +515,7 @@ public sealed class ChatGptPlanBillingTests
         new("https://openrouter.test/api/v1", key ? "or-key" : "", model, sessionId: sessionId, transportHandler: _wire,
             modelOwnEfforts: _ => ownEfforts ?? [],
             chatGptPlan: new ChatGptPlanPayment(
-                Household, new ChatGptPlan(connection, [new("gpt-6-luna", Efforts: efforts)]), _sessions, OpenRouterPays: key));
+                Household, new ChatGptPlan(connection, [new("gpt-6-luna", Efforts: efforts), new("gpt-6.3-astra", Efforts: efforts)]), _sessions, OpenRouterPays: key));
 
     private static async Task<string> SayAsync(IChatClient client, string words = "hi") =>
         string.Concat((await client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, words)]).ToListAsync()).Select(u => u.Text));

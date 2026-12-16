@@ -58,6 +58,60 @@ public class OpenRouterHttpHelpersTests
         obj.ContainsKey("cache_control").ShouldBeFalse();
     }
 
+    // OpenAI puts `instructions` after the input on its models from GPT-6.2 on and bills them uncached
+    // on every request: an agent's 10,006 tokens of them, on each call of a loop (2026-12-16). As the
+    // first message they are cached like the rest.
+    [Theory]
+    [InlineData("openai/gpt-6.2-sol")]
+    [InlineData("openai/gpt-6.3-astra")]
+    [InlineData("openai/gpt-6.10-astra")]
+    [InlineData("openai/gpt-7")]
+    [InlineData("~openai/gpt-7-latest")]
+    public async Task PrepareRequestBody_AModelThatReadsInstructionsLast_IsSentThemAsItsFirstMessage(string model)
+    {
+        var obj = await PreparedAsync(InstructedBody(model));
+
+        obj.ContainsKey("instructions").ShouldBeFalse();
+        obj["input"]!.ToJsonString().ShouldBe(
+            """[{"type":"message","role":"developer","content":[{"type":"input_text","text":"You are Jonas."}]},{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}]""");
+    }
+
+    // Every other model caches the field, and a developer's message is not a thing every host takes.
+    [Theory]
+    [InlineData("openai/gpt-6-luna")]
+    [InlineData("openai/gpt-6.1-sol")]
+    [InlineData("openai/gpt-5.6")]
+    [InlineData("openai/gpt-4o")]
+    [InlineData("openai/gpt-oss-120b")]
+    [InlineData("z-ai/glm-5.3")]
+    [InlineData("someone/gpt-7")]
+    public async Task PrepareRequestBody_AnyOtherModel_KeepsItsInstructionsWhereTheyWere(string model)
+    {
+        var body = InstructedBody(model);
+
+        var obj = await PreparedAsync(body);
+
+        obj["instructions"]!.GetValue<string>().ShouldBe("You are Jonas.");
+        obj["input"]!.ToJsonString().ShouldBe(JsonNode.Parse(body)!["input"]!.ToJsonString());
+    }
+
+    [Theory]
+    [InlineData("""{"model":"openai/gpt-6.3-astra","input":[]}""")]
+    [InlineData("""{"model":"openai/gpt-6.3-astra","instructions":"","input":[]}""")]
+    [InlineData("""{"model":"openai/gpt-6.3-astra","instructions":null,"input":[]}""")]
+    public async Task PrepareRequestBody_WithNothingToInstruct_SaysNothing(string body) =>
+        (await PreparedAsync(body))["input"]!.AsArray().ShouldBeEmpty();
+
+    private static string InstructedBody(string model) =>
+        $$"""{"model":"{{model}}","instructions":"You are Jonas.","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}]}""";
+
+    private static async Task<JsonObject> PreparedAsync(string body)
+    {
+        var request = CreateRequest(body);
+        await OpenRouterHttpHelpers.PrepareRequestBodyAsync(request, null, null, CancellationToken.None);
+        return JsonNode.Parse(await request.Content!.ReadAsStringAsync())!.AsObject();
+    }
+
     [Fact]
     public async Task PrepareRequestBody_WithEmptySessionId_OmitsSessionId()
     {

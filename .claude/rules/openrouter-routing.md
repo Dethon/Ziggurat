@@ -23,6 +23,7 @@ paths:
 - A subagent names no model or routing; it takes the parent's.
 - A strict `json_schema` adds `require_parameters: true` (ADR 0044); a Lemonade body has no `provider` node.
 - **`cache_control` is stamped for `anthropic/` ids only**: sent to others it left GLM's and Mistral's second request uncached more often.
+- **OpenAI's models from GPT-6.2 on read `instructions` after the input and never cache them**: `LeadingInstructions` sends those as the first `developer` message, on OpenRouter and a plan alike (after a plan's tools and a persistent request's deadline). Every other model keeps the field.
 - A shared routing session has our own window because OpenRouter releases one only after 60 idle minutes.
 - A 429 is waited out (`Retry-After` verbatim); `maxRetries: 0` disables that too. A mid-stream 429 is retried by nothing.
 

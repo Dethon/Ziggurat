@@ -30,6 +30,7 @@ internal static class OpenRouterHttpHelpers
         // Reasoning a ChatGPT plan sealed, in a thread whose household is billed here now.
         ChatGptPlanWire.Unmark(obj);
 
+        LeadingInstructions.Apply(obj);
         PersistentReasoning.AsOpenRouter(obj);
 
         // Pin the conversation to one provider so its prompt cache stays warm. Without this,
