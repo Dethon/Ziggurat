@@ -7,6 +7,7 @@ using WebChat.Client.Contracts;
 using WebChat.Client.Models;
 using WebChat.Client.Services.Streaming;
 using WebChat.Client.State;
+using WebChat.Client.State.Connection;
 using WebChat.Client.State.Effects;
 using WebChat.Client.State.Messages;
 using WebChat.Client.State.Pipeline;
@@ -31,6 +32,8 @@ public sealed class TopicSelectionEffectTests : IDisposable
     private readonly ToastStore _toastStore;
     private readonly FakeLastVisitStorage _lastVisit = new();
     private readonly FakeChatLiveConnection _liveConnection = new();
+    private readonly ConnectionStore _connectionStore;
+    private readonly FakePageVisibility _pageVisibility = new();
     private readonly TopicSelectionEffect _effect;
 
     public TopicSelectionEffectTests()
@@ -39,6 +42,7 @@ public sealed class TopicSelectionEffectTests : IDisposable
         _messagesStore = new MessagesStore(_dispatcher);
         _streamingStore = new StreamingStore(_dispatcher);
         _toastStore = new ToastStore(_dispatcher);
+        _connectionStore = new ConnectionStore(_dispatcher);
         _topicService = new FakeTopicService(_calls);
         _sessionService = new FakeChatSessionService(_calls);
 
@@ -56,6 +60,8 @@ public sealed class TopicSelectionEffectTests : IDisposable
             pipeline,
             _lastVisit,
             _liveConnection,
+            _pageVisibility,
+            _connectionStore,
             _logger);
     }
 
@@ -110,6 +116,67 @@ public sealed class TopicSelectionEffectTests : IDisposable
 
         _topicService.MarkedReadTopicIds.ShouldBe(["topic-1"]);
         _topicsStore.State.Topics.Single().UnreadCount.ShouldBe(0);
+    }
+
+    // A conversation opened where nobody is looking (a tab restored behind another, a phone's app behind
+    // another) was read at the hub all the same, which cleared its badge on the person's other devices
+    // and now takes its notification from them too. It is read when the page is looked at.
+    [Fact]
+    public async Task AConversationOpenedOnAPageNobodyLooksAt_IsReadOnceThePageIsLookedAt()
+    {
+        GivenTopic("topic-1", held: 3, read: 1);
+        _topicService.SetHistory(10, 20, TestChat.HistoryMessage("m-1", "hello"));
+        _pageVisibility.Hidden = true;
+        _dispatcher.Dispatch(new SelectTopic("topic-1"));
+
+        await _effect.HandleSelectTopicAsync("topic-1");
+
+        _topicService.MarkedReadTopicIds.ShouldBeEmpty();
+        _topicsStore.State.Topics.Single().UnreadCount.ShouldBe(2);
+
+        _pageVisibility.Hidden = false;
+        _dispatcher.Dispatch(new PageVisible());
+
+        await Eventually.Until(() => _topicService.MarkedReadTopicIds.Count > 0, "the conversation on screen to be read");
+        _topicService.MarkedReadTopicIds.ShouldBe(["topic-1"]);
+        _topicsStore.State.Topics.Single().UnreadCount.ShouldBe(0);
+    }
+
+    // A phone woken on a conversation draws what was said while it slept, and opens nothing: the hub is
+    // told it was read as the connection comes back, or the person's other devices go on counting it.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BecomingLiveAgain_ReadsTheConversationOnScreen_OnlyOnAPageLookedAt(bool lookedAt)
+    {
+        GivenTopic("topic-1", held: 3, read: 1);
+        _dispatcher.Dispatch(new SelectTopic("topic-1"));
+        await Eventually.Until(() => _topicService.MarkedReadTopicIds.Count == 1, "the conversation opened to be read");
+        _pageVisibility.Hidden = !lookedAt;
+
+        _dispatcher.Dispatch(new ConnectionConnected());
+        _dispatcher.Dispatch(new ConnectionReconnecting());
+        _dispatcher.Dispatch(new ConnectionReconnected());
+
+        if (lookedAt)
+        {
+            await Eventually.Until(() => _topicService.MarkedReadTopicIds.Count == 2, "the conversation on screen to be read again");
+            return;
+        }
+
+        await Eventually.Settle();
+        _topicService.MarkedReadTopicIds.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ThePageLookedAtAgain_ShowingNoConversation_ReadsNothing()
+    {
+        GivenTopic("topic-1", held: 3, read: 1);
+
+        _dispatcher.Dispatch(new PageVisible());
+
+        await Eventually.Settle();
+        _topicService.MarkedReadTopicIds.ShouldBeEmpty();
     }
 
     // Tapping a conversation is the user's own action, so a session that could not be started
@@ -275,5 +342,6 @@ public sealed class TopicSelectionEffectTests : IDisposable
         _messagesStore.Dispose();
         _streamingStore.Dispose();
         _toastStore.Dispose();
+        _connectionStore.Dispose();
     }
 }

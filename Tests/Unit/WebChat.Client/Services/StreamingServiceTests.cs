@@ -34,6 +34,7 @@ public sealed partial class StreamingServiceTests : IDisposable
     private readonly AgentSettingsStore _agentSettingsStore;
     private readonly FakeTopicService _topicService = new();
     private readonly TopicStreams _topicStreams;
+    private readonly FakePageVisibility _pageVisibility = new();
     private readonly StreamingService _service;
 
     public StreamingServiceTests()
@@ -55,7 +56,8 @@ public sealed partial class StreamingServiceTests : IDisposable
             _agentSettingsStore,
             new ComposerStore(_dispatcher),
             _topicStreams,
-            new MessagePipeline(_dispatcher, _messagesStore, _topicStreams, NullLogger<MessagePipeline>.Instance));
+            new MessagePipeline(_dispatcher, _messagesStore, _topicStreams, NullLogger<MessagePipeline>.Instance),
+            _pageVisibility);
     }
 
     public void Dispose()

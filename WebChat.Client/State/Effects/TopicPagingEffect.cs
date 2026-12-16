@@ -4,6 +4,7 @@ using WebChat.Client.Extensions;
 using WebChat.Client.Models;
 using WebChat.Client.State.Space;
 using WebChat.Client.State.Topics;
+using WebChat.Client.State.Visits;
 
 namespace WebChat.Client.State.Effects;
 
@@ -23,6 +24,7 @@ public sealed class TopicPagingEffect : IDisposable
     private readonly IDisposable _filterRegistration;
     private readonly IDisposable _searchRegistration;
     private readonly IDisposable _refreshRegistration;
+    private readonly IDisposable _seenAgainRegistration;
     private ITimer? _searchDebounce;
     private static readonly TimeSpan _searchDebounceDelay = TimeSpan.FromMilliseconds(250);
     private int _fetching;
@@ -76,6 +78,11 @@ public sealed class TopicPagingEffect : IDisposable
         });
         _refreshRegistration = dispatcher.RegisterHandler<RefreshTopicList>(
             _ => RefreshTopAsync().LogFaults(_logger, nameof(RefreshTopicList)));
+        // A page looked at again whose connection held through its time away is told nothing by that, and
+        // what it holds is as old as the last thing it heard: it asks. One whose connection did not hold
+        // is answered nothing here, and catches up as it becomes live (ReconnectionEffect).
+        _seenAgainRegistration = dispatcher.RegisterHandler<PageVisible>(
+            _ => RefreshTopAsync().LogFaults(_logger, nameof(PageVisible)));
         _removedRegistration = dispatcher.RegisterHandler<TopicRemoved>(
             action => _removedAt[action.TopicId] = ++_removals);
         _updatedRegistration = dispatcher.RegisterHandler<UpdateTopic>(action =>
@@ -237,6 +244,7 @@ public sealed class TopicPagingEffect : IDisposable
         _filterRegistration.Dispose();
         _searchRegistration.Dispose();
         _refreshRegistration.Dispose();
+        _seenAgainRegistration.Dispose();
         _removedRegistration.Dispose();
         _updatedRegistration.Dispose();
         _searchDebounce?.Dispose();

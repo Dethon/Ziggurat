@@ -41,6 +41,28 @@ public sealed class QuestionOfADeadAgentTests
         await waiting.Ended.Task.WaitAsync(TimeSpan.FromSeconds(10));
     }
 
+    // A stopped turn cancels its own call and keeps its connection: the channel hears that too, and it
+    // is all that ends a call the stop took off the page without answering (ChatHub.CancelTopic).
+    [Fact]
+    public async Task ATurnStoppedAtItsCall_EndsTheCallThatWaitsOnItsPerson_WithItsConnectionKept()
+    {
+        var waiting = new Waiting();
+        await using var server = await InMemoryMcpServer.StartAsync(services => services
+            .AddSingleton(waiting)
+            .AddMcpServer().WithHttpTransport().WithTools<WaitingTool>());
+        await using var client = await McpClient.CreateAsync(new HttpClientTransport(
+            new HttpClientTransportOptions { Endpoint = new Uri(server.Endpoint) }));
+        using var turn = new CancellationTokenSource();
+        var call = client.CallToolAsync(ChannelProtocol.AskQuestionTool, cancellationToken: turn.Token).AsTask();
+        await waiting.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        await turn.CancelAsync();
+
+        await waiting.Ended.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await Should.ThrowAsync<OperationCanceledException>(() => call);
+        (await client.ListToolsAsync()).ShouldHaveSingleItem();
+    }
+
     private sealed class Waiting
     {
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

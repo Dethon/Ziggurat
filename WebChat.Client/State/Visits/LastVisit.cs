@@ -39,6 +39,9 @@ public sealed record KeptConversation(int Version, string TopicId, IReadOnlyList
 // The page was hidden: on a phone, the last moment it is promised before it may be gone.
 public record PageHidden : IAction;
 
+// The page is being looked at again: a tab come back to, or a phone's app brought to the front.
+public record PageVisible : IAction;
+
 // The last visit drawn before the hub has answered anything. One action the stores reduce themselves,
 // not the actions a live load dispatches: those have handlers that call the hub, write the person's
 // picks and say when the hub cannot be reached, none of which a page reading its own storage has done.

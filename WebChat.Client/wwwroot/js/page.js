@@ -50,6 +50,11 @@ if (window.matchMedia) {
 window.visibilityHelper = {
     _dotnetRef: null,
 
+    // Whether the page is where nobody is looking, for what only a page looked at does (IPageVisibility).
+    isHidden: function () {
+        return document.visibilityState === 'hidden';
+    },
+
     register: function (dotnetRef) {
         this._dotnetRef = dotnetRef;
         // pageshow also fires on a bfcache restore, which is how an Android PWA often resumes (with no

@@ -181,6 +181,7 @@ public sealed class ScriptedChatClient : IAsyncDisposable
         services.AddScoped<ILaunchLink, LaunchLink>();
         services.AddScoped<ILastVisitStorage>(_ => LastVisit);
         services.AddScoped<IPageReload>(_ => new FakePageReload());
+        services.AddScoped<IPageVisibility>(_ => new FakePageVisibility());
         services.AddScoped<IAccountService>(_ => Accounts);
         services.AddScoped<IPushSubscriptionService>(_ => new FakePushSubscriptionService());
         services.AddScoped<IAttachmentUploader>(_ => Uploader);

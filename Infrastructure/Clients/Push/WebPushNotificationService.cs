@@ -37,7 +37,8 @@ public sealed class WebPushNotificationService(
             url = notice.Url,
             spaceSlug,
             agentId = notice.Topic?.AgentId,
-            topicId = notice.Topic?.TopicId
+            topicId = notice.Topic?.TopicId,
+            reply = notice.Reply
         });
 
         foreach (var (userId, subscription) in subscriptions)

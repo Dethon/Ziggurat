@@ -32,7 +32,8 @@ internal sealed class ReplyPush(
         try
         {
             var notice = new PushNotice(
-                topicName ?? "New response", said ?? NoExcerpt, $"/{spaceSlug}", new PushTopic(session.AgentId, topicId));
+                topicName ?? "New response", said ?? NoExcerpt, $"/{spaceSlug}", new PushTopic(session.AgentId, topicId),
+                Reply: true);
             var topic = await threadStore.GetTopicByChatIdAndThreadIdAsync(
                 session.AgentId, session.ChatId, session.ThreadId);
 

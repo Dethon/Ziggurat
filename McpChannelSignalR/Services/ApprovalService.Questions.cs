@@ -99,7 +99,7 @@ public sealed partial class ApprovalService
     public IReadOnlyList<QuestionAskedMessage> PendingQuestionsForTopic(string topicId) =>
         [.. QuestionsOf(topicId).Select(kv => kv.Value.Asked)];
 
-    private async Task EndQuestionsOfTopicAsync(string topicId)
+    private async Task EndQuestionsOfTopicAsync(string topicId, bool answered)
     {
         foreach (var (questionId, _) in QuestionsOf(topicId))
         {
@@ -109,7 +109,10 @@ public sealed partial class ApprovalService
             }
 
             await NotifyQuestionResolvedAsync(context);
-            context.TrySetAnswer(null);
+            if (answered)
+            {
+                context.TrySetAnswer(null);
+            }
         }
     }
 

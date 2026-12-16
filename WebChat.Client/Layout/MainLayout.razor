@@ -147,6 +147,7 @@
     [JSInvokable]
     public async Task OnPageVisible()
     {
+        Dispatcher.Dispatch(new WebChat.Client.State.Visits.PageVisible());
         await LiveConnection.ReconnectIfNeededAsync();
     }
 

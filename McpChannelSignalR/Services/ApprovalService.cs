@@ -294,11 +294,19 @@ public sealed partial class ApprovalService(
             : new ToolApprovalRequestMessage(pending.Key, pending.Value.Requests, pending.Value.Asker?.UserId);
     }
 
-    // The topic is over — cancelled or deleted — so every prompt it raised is over with it. The
-    // waiting tool call is told no, and the browsers showing the prompt are told the same way an
-    // answer tells them: left up, the modal asks about a turn that no longer exists. The model's own
-    // questions go with them, answered by nobody.
-    public async Task CancelPendingForTopicAsync(string topicId)
+    // The topic is over — deleted, or stopped with no agent to tell — so every prompt it raised is
+    // over with it. The waiting tool call is told no, and the browsers showing the prompt are told the
+    // same way an answer tells them: left up, the modal asks about a turn that no longer exists. The
+    // model's own questions go with them, answered by nobody.
+    public Task CancelPendingForTopicAsync(string topicId) => EndForTopicAsync(topicId, answered: true);
+
+    // Stopped, and its agent told: the prompts come down and nothing is answered. The agent's cancel
+    // ends the turn and its waiting calls with it, so the turn is kept as stopped whenever that cancel
+    // arrives. An answer given here raced it: reaching the agent first, it ended the turn on a call the
+    // person never turned down, or sent the model on to say nobody answered, with nothing to carry on.
+    public Task CallOffForTopicAsync(string topicId) => EndForTopicAsync(topicId, answered: false);
+
+    private async Task EndForTopicAsync(string topicId, bool answered)
     {
         var expiredApprovals = _pendingApprovals
             .Where(kv => !kv.Value.Offered && kv.Value.TopicId == topicId)
@@ -314,9 +322,12 @@ public sealed partial class ApprovalService(
 
             await NotifyResolvedAsync(context, approvalId, answeredElsewhere: false);
 
-            context.TrySetResult(ToolApprovalResult.Rejected);
+            if (answered)
+            {
+                context.TrySetResult(ToolApprovalResult.Rejected);
+            }
         }
 
-        await EndQuestionsOfTopicAsync(topicId);
+        await EndQuestionsOfTopicAsync(topicId, answered);
     }
 }

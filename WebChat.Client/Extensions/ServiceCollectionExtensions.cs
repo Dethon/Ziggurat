@@ -135,6 +135,7 @@ public static class ServiceCollectionExtensions
             services.AddScoped<RingingAlertsEffect>();
             services.AddScoped<QueueEffect>();
             services.AddScoped<ReturnedMessagesEffect>();
+            services.AddScoped<ShownNotificationsEffect>();
 
             return services;
         }

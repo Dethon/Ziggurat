@@ -175,7 +175,7 @@ public sealed partial class StreamingServiceTests
         _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
         var pipeline = new MessagePipeline(_dispatcher, _messagesStore, _topicStreams, NullLogger<MessagePipeline>.Instance);
         var service = new StreamingService(_messagingService, _dispatcher, _topicService, _topicsStore, _messagesStore,
-            _agentSettingsStore, new ComposerStore(_dispatcher), _topicStreams, pipeline);
+            _agentSettingsStore, new ComposerStore(_dispatcher), _topicStreams, pipeline, _pageVisibility);
         var mine = pipeline.SubmitUserMessage(topic.TopicId, "hola", "ana");
         _messagingService.EnqueueMessages(
             new ChatStreamMessage { Content = "hola", UserMessage = new UserMessageInfo("ana", DateTimeOffset.UtcNow, "Ana", mine) },

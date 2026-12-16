@@ -197,13 +197,14 @@ public sealed partial class ChatHub
 
         // Starting the next queued one instead would race the agent's teardown, which drops whatever
         // arrives behind a cancel.
+        var agentTold = false;
         var returned = await streamService.StopAsync(topicId, async handedBack =>
         {
             logger.LogDebug("Stopping topic {TopicId} of conversation {ConversationId}: {Count} handed back",
                 topicId, session?.Identity.ConversationId ?? "(no session: the agent is not told)", handedBack.Count);
             if (session is not null)
             {
-                await notificationEmitter.EmitCancelAsync(new ChannelCancelNotification
+                agentTold = await notificationEmitter.EmitCancelAsync(new ChannelCancelNotification
                 {
                     ConversationId = session.Identity.ConversationId,
                     AgentId = session.AgentId,
@@ -218,7 +219,10 @@ public sealed partial class ChatHub
             await queueNews.TellReturnedOrLogAsync(returned.Select(m => (m.Sender, m.Message.CorrelationId)));
         }
 
-        // Left pending, it holds the tool call open and the modal on screen over an ended stream.
-        await approvalService.CancelPendingForTopicAsync(topicId);
+        // Left pending, it holds the tool call open and the modal on screen over an ended stream. An
+        // agent that took the cancel ends the call itself; only with none to tell is it answered here.
+        await (agentTold
+            ? approvalService.CallOffForTopicAsync(topicId)
+            : approvalService.CancelPendingForTopicAsync(topicId));
     }
 }
