@@ -147,6 +147,14 @@ public sealed class AdminService(HttpClient httpClient) : IAdminService
         SendAsync(new HttpRequestMessage(HttpMethod.Put, AdminProtocol.AppAsks) { Content = JsonContent.Create(AdminEdit.Of(caps, loaded)) },
             SavedAsync<AdminAppAsks>);
 
+    public Task<AdminAnswer<AdminAppStorage>> GetAppStorageAsync() =>
+        SendAsync(new HttpRequestMessage(HttpMethod.Get, AdminProtocol.AppStorage), async content =>
+            new AdminAnswer<AdminAppStorage>.Answered((await content.ReadFromJsonAsync<AdminAppStorage>())!));
+
+    public Task<AdminAnswer<AdminAppStorage>> SaveAppStorageAsync(AppStorageSection limits, AppStorageSection? loaded = null) =>
+        SendAsync(new HttpRequestMessage(HttpMethod.Put, AdminProtocol.AppStorage) { Content = JsonContent.Create(AdminEdit.Of(limits, loaded)) },
+            SavedAsync<AdminAppStorage>);
+
     public Task<AdminAnswer<AdminServers>> GetServersAsync() =>
         SendAsync(new HttpRequestMessage(HttpMethod.Get, AdminProtocol.Servers), async content =>
             new AdminAnswer<AdminServers>.Answered((await content.ReadFromJsonAsync<AdminServers>())!));

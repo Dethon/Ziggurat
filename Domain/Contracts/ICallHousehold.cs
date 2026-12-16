@@ -36,6 +36,9 @@ public interface ICallHousehold
     // The household's daily caps on its built apps' asks: the apps server reads the limit an app's ask meets.
     Task<AppAsksSection> AppAsksAsync(CancellationToken ct);
 
+    // The household's apps' own storage limits: the apps server reads the limit an app's writes meet.
+    Task<AppStorageSection> AppStorageAsync(CancellationToken ct);
+
     // Whether its `apps` feature is on: the apps server's alone to ask.
     Task<AppsFeature> AppsFeatureAsync(CancellationToken ct);
 }

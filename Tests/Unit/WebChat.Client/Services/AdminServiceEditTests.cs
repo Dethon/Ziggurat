@@ -59,6 +59,22 @@ public class AdminServiceEditTests
     }
 
     [Fact]
+    public async Task SavingTheAppStorage_SendsTheLimitsAndWhatThePageLoaded()
+    {
+        var handler = new Recording(HttpStatusCode.OK, """{"value":{"limits":{"apps":{"a1b2c3":2048}}}}""");
+        var loaded = new AppStorageSection { Apps = new Dictionary<string, int> { ["a1b2c3"] = 1024 } };
+
+        var answer = await Service(handler).SaveAppStorageAsync(
+            new AppStorageSection { Apps = new Dictionary<string, int> { ["a1b2c3"] = 2048 } }, loaded);
+
+        handler.Request!.RequestUri!.AbsolutePath.ShouldBe(AdminProtocol.AppStorage);
+        var body = JsonNode.Parse(handler.Sent!)!;
+        ((int)body["apps"]!["a1b2c3"]!).ShouldBe(2048);
+        ((int)body[AdminEdit.Loaded]!["apps"]!["a1b2c3"]!).ShouldBe(1024);
+        answer.ShouldBeOfType<AdminAnswer<AdminAppStorage>.Answered>().Value.Limits.Apps["a1b2c3"].ShouldBe(2048);
+    }
+
+    [Fact]
     public async Task SavingSettingsAndFeatures_SendWhatThePageLoaded()
     {
         var settings = new Recording(HttpStatusCode.OK, """{"value":{"name":"Casa","timeZone":"Europe/Madrid"}}""");

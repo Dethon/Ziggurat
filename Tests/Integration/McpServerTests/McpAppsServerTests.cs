@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Domain.DTOs.Channel;
+using Domain.DTOs.Household;
 using Domain.Tools;
 using Shouldly;
 using Tests.Integration.Fixtures;
@@ -381,6 +382,57 @@ public class McpAppsServerTests
 
         refused["message"]!.GetValue<string>().ShouldContain("bytes per repository is 65536");
         (await server.GlobAsync(AppsServer.Her, "glucose/big.js")).ShouldBeEmpty();
+    }
+
+    // An owner's limit of the app's own replaces the deployment's for that app alone, above it or below.
+    [Fact]
+    public async Task AnAppsOwnStorageLimit_ReplacesTheDeployments_ForThatAppAlone()
+    {
+        await using var server = await AppsServer.StartAsync(s => s with { Quotas = s.Quotas with { BytesPerRepository = 64 * 1024 } });
+        var glucose = Id(await server.AppAsync(AppsServer.Her, "glucose"));
+        await server.AppAsync(AppsServer.Her, "carbs", "Carbs");
+        server.Storage.Set(AppsServer.Her.TenantId, new AppStorageSection { Apps = new Dictionary<string, int> { [glucose] = 1 } });
+
+        var kept = await server.CreateAsync(AppsServer.Her, "/glucose/big.js", new string('x', 100 * 1024));
+        var past = await server.CreateAsync(AppsServer.Her, "/glucose/bigger.js", new string('x', 1024 * 1024));
+        var other = await server.CreateAsync(AppsServer.Her, "/carbs/big.js", new string('x', 100 * 1024));
+
+        kept["status"]!.GetValue<string>().ShouldBe("created");
+        past["message"]!.GetValue<string>().ShouldContain("bytes per repository is 1048576");
+        past["hint"]!.GetValue<string>().ShouldContain("once the app is published, ask an owner");
+        other["message"]!.GetValue<string>().ShouldContain("bytes per repository is 65536");
+    }
+
+    [Fact]
+    public async Task AnAppsOwnStorageLimit_MayBeLowerThanTheDeployments()
+    {
+        await using var server = await AppsServer.StartAsync();
+        var glucose = Id(await server.AppAsync(AppsServer.Her, "glucose"));
+        server.Storage.Set(AppsServer.Her.TenantId, new AppStorageSection { Apps = new Dictionary<string, int> { [glucose] = 0 } });
+
+        var refused = await server.CreateAsync(AppsServer.Her, "/glucose/small.js", "export {};");
+
+        refused["message"]!.GetValue<string>().ShouldContain("bytes per repository is 0");
+    }
+
+    // The deployment's limit stands in while the household's limits cannot be read, so editing never stops on
+    // an outage; an app kept past it waits for them again.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UnreadableStorageLimits_MeetTheDeployments(bool refused)
+    {
+        await using var server = await AppsServer.StartAsync(s => s with { Quotas = s.Quotas with { BytesPerRepository = 64 * 1024 } });
+        var glucose = Id(await server.AppAsync(AppsServer.Her, "glucose"));
+        server.Storage.Set(AppsServer.Her.TenantId, new AppStorageSection { Apps = new Dictionary<string, int> { [glucose] = 1 } });
+        server.Storage.Down = !refused;
+        server.Storage.Refuses = refused;
+
+        var small = await server.CreateAsync(AppsServer.Her, "/glucose/small.js", "export {};");
+        var big = await server.CreateAsync(AppsServer.Her, "/glucose/big.js", new string('x', 100 * 1024));
+
+        small["status"]!.GetValue<string>().ShouldBe("created");
+        big["message"]!.GetValue<string>().ShouldContain("bytes per repository is 65536");
     }
 
     private static string Id(string note) => Regex.Match(note, @"\(id ([a-z0-9]{6})\)").Groups[1].Value;

@@ -78,6 +78,8 @@ public static class ServiceCollectionExtensions
             services.AddScoped<HouseholdSpacesEffect>();
             services.AddScoped<HouseholdAppAsksStore>();
             services.AddScoped<HouseholdAppAsksEffect>();
+            services.AddScoped<HouseholdAppStorageStore>();
+            services.AddScoped<HouseholdAppStorageEffect>();
             services.AddScoped<HouseholdServersStore>();
             services.AddScoped<HouseholdServersEffect>();
             services.AddScoped<HouseholdUsageStore>();

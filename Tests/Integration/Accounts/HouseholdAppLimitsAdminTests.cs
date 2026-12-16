@@ -21,11 +21,11 @@ using Tests.Integration.Fixtures;
 
 namespace Tests.Integration.Accounts;
 
-// The household's daily caps on its apps' asks through the admin API (seam 4, the owner admin): an owner sets
-// the household's default and a cap of an app's own, for one of the household's published apps alone, saved
-// through the app asks section's own save. The apps server's side is the app asks view it reads on a viewer's
-// `apps` assertion, which hears the save.
-public sealed class HouseholdAppAsksAdminTests(RedisFixture redis) : IClassFixture<RedisFixture>
+// The household's limits on its apps through the admin API (seam 4, the owner admin): the daily caps on their
+// asks (the household's default and a cap of an app's own) and an app's own storage limit, for one of the
+// household's published apps alone, each saved through its section's own save. The apps server's side is the
+// view it reads on a viewer's `apps` assertion or a call's token, which hears the save.
+public sealed class HouseholdAppLimitsAdminTests(RedisFixture redis) : IClassFixture<RedisFixture>
 {
     private const string AppsCredential = "apps-credential";
 
@@ -191,6 +191,58 @@ public sealed class HouseholdAppAsksAdminTests(RedisFixture redis) : IClassFixtu
         (await CapsAsync(admin)).Caps.Apps[carbs].ShouldBe(8);
     }
 
+    // An app's own storage limit, set as its daily cap is, reaches the apps server's reader on the save's
+    // announcement; the change log names the app, never the limit.
+    [Fact]
+    public async Task AnOwner_SetsAnAppsOwnStorageLimit_WhichTheAppsServerHears()
+    {
+        await using var apps = await AppsAsync();
+        await using var server = await StartAsync(apps);
+        var (household, ana) = await AppsHouseholdAsync(server);
+        var id = await PublishedAsync(apps, new Account(household, ana), "glucose");
+        await using var reader = AppsReader(server);
+        var proof = HouseholdProof.OfAssertion(server.Service<global::Accounts.Signing.Assertions>().OfGuest(household, AppChannels.Apps));
+        (await reader.AppStorageAsync(household, proof, CancellationToken.None)).Apps.ShouldBeEmpty();
+        var admin = server.Admin(await server.MintSessionAsync(ana));
+        var loaded = await StorageAsync(admin);
+
+        var saved = await admin.PutAsync(AdminProtocol.AppStorage,
+            AdminEdit.Of(new AppStorageSection { Apps = new Dictionary<string, int> { [id] = 2048 } }, loaded.Limits));
+
+        saved.StatusCode.ShouldBe(HttpStatusCode.OK, await saved.Content.ReadAsStringAsync());
+        var answer = (await saved.Content.ReadFromJsonAsync<AdminSaved<AdminAppStorage>>())!;
+        answer.Value.Limits.Apps.ShouldBe(new Dictionary<string, int> { [id] = 2048 });
+        answer.Value.Apps.ShouldNotBeNull().ShouldHaveSingleItem().Id.ShouldBe(id);
+        loaded.Apps.ShouldNotBeNull().Select(a => a.Id).ShouldBe([id]);
+        await Eventually.Until(async () => (await reader.AppStorageAsync(household, proof, CancellationToken.None)).Apps.ContainsKey(id),
+            "the announced save to reach the apps server's reader");
+        (await ChangesAsync(admin)).Select(c => c.Summary).ShouldBe([$"Set app {id}'s storage limit"]);
+    }
+
+    // Past the section's ceiling, or for an app the household has not published, nothing is saved.
+    [Fact]
+    public async Task AStorageLimitPastTheCeilingOrForAnUnpublishedApp_IsRefused()
+    {
+        await using var apps = await AppsAsync();
+        await using var server = await StartAsync(apps);
+        var (household, ana) = await AppsHouseholdAsync(server);
+        var published = await PublishedAsync(apps, new Account(household, ana), "glucose");
+        var draft = AppsServer.IdIn(await apps.AppAsync(new Account(household, ana), "draft"));
+        var admin = server.Admin(await server.MintSessionAsync(ana));
+
+        var past = await admin.PutAsync(AdminProtocol.AppStorage,
+            new AppStorageSection { Apps = new Dictionary<string, int> { [published] = AppStorageSection.MaxMebibytes + 1 } });
+        var unpublished = await admin.PutAsync(AdminProtocol.AppStorage,
+            new AppStorageSection { Apps = new Dictionary<string, int> { [draft] = 1024 } });
+
+        past.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await past.Content.ReadFromJsonAsync<AdminRefusal>())!.Problems.ShouldHaveSingleItem().ShouldContain($"app {published}'s storage limit");
+        unpublished.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await unpublished.Content.ReadFromJsonAsync<AdminRefusal>())!.Problems.ShouldHaveSingleItem().ShouldContain($"App {draft}");
+        (await StorageAsync(admin)).Limits.Apps.ShouldBeEmpty();
+        (await ChangesAsync(admin)).ShouldBeEmpty();
+    }
+
     // The apps server, verifying this service's assertions on a clock that agrees with it.
     private static Task<AppsServer> AppsAsync() =>
         AppsServer.StartAsync(services: s => s.Replace(ServiceDescriptor.Singleton<TimeProvider>(new FakeTimeProvider(AccountsServer.StartedAt))));
@@ -237,6 +289,9 @@ public sealed class HouseholdAppAsksAdminTests(RedisFixture redis) : IClassFixtu
 
     private static async Task<AdminAppAsks> CapsAsync(AccountsServer.AdminClient admin) =>
         (await (await admin.GetAsync(AdminProtocol.AppAsks)).Content.ReadFromJsonAsync<AdminAppAsks>())!;
+
+    private static async Task<AdminAppStorage> StorageAsync(AccountsServer.AdminClient admin) =>
+        (await (await admin.GetAsync(AdminProtocol.AppStorage)).Content.ReadFromJsonAsync<AdminAppStorage>())!;
 
     private static async Task<IReadOnlyList<AdminChangeEntry>> ChangesAsync(AccountsServer.AdminClient admin) =>
         (await (await admin.GetAsync(AdminProtocol.HouseholdChanges)).Content.ReadFromJsonAsync<List<AdminChangeEntry>>())!;

@@ -58,6 +58,8 @@ public static class HouseholdConfiguration
             SectionAsync(store, household, HouseholdSections.SpacesSchema, ct));
         MapShared(routes, HouseholdConfigProtocol.AppAsksView, (store, household, ct) =>
             SectionAsync(store, household, HouseholdSections.AppAsksSchema, ct));
+        MapShared(routes, HouseholdConfigProtocol.AppStorageView, (store, household, ct) =>
+            SectionAsync(store, household, HouseholdSections.AppStorageSchema, ct));
         MapShared(routes, HouseholdConfigProtocol.AppsFeatureView, async (store, household, ct) =>
             new AppsFeature((await SectionAsync(store, household, HouseholdSections.FeaturesSchema, ct)).Apps));
         MapShared(routes, HouseholdConfigProtocol.IdealistaView, async (store, household, ct) =>

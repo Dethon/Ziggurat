@@ -14,7 +14,8 @@ namespace Tests;
 // by id; with none every household holds a placeholder, for a stack whose Brave is a fake. `spaces` each
 // household's spaces section, asked each time so a test can share or unshare an app (the one default
 // space by default), or throw for an accounts service that cannot answer. `appAsks` each household's daily
-// caps on its apps' asks, asked each time likewise (none set by default). `appsFeature` whether each
+// caps on its apps' asks, and `appStorage` its apps' own storage limits, asked each time likewise (none set by
+// default). `appsFeature` whether each
 // household's apps feature is on, asked each time likewise (on by default). `paying` what every household
 // pays for its models with, asked each time likewise (unsaid by default, which offers every model).
 internal sealed class EveryHouseholdIn(
@@ -24,6 +25,7 @@ internal sealed class EveryHouseholdIn(
     IReadOnlyDictionary<string, BraveSearchKey>? braveKeys = null,
     Func<string, SpacesSection>? spaces = null,
     Func<string, AppAsksSection>? appAsks = null,
+    Func<string, AppStorageSection>? appStorage = null,
     Func<string, AppsFeature>? appsFeature = null,
     Func<bool>? agentNamesDown = null,
     Func<HouseholdPaying?>? paying = null) : IHouseholdConfiguration
@@ -48,6 +50,9 @@ internal sealed class EveryHouseholdIn(
 
     public Task<AppAsksSection> AppAsksAsync(string householdId, HouseholdProof proof, CancellationToken ct) =>
         Task.FromResult(appAsks?.Invoke(householdId) ?? new AppAsksSection());
+
+    public Task<AppStorageSection> AppStorageAsync(string householdId, HouseholdProof proof, CancellationToken ct) =>
+        Task.FromResult(appStorage?.Invoke(householdId) ?? new AppStorageSection());
 
     public Task<AppsFeature> AppsFeatureAsync(string householdId, HouseholdProof proof, CancellationToken ct) =>
         Task.FromResult(appsFeature?.Invoke(householdId) ?? new AppsFeature(true));

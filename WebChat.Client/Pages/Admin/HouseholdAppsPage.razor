@@ -6,12 +6,14 @@
 @using WebChat.Client.Components.Admin
 @using WebChat.Client.State.Admin
 @inject HouseholdAppAsksStore Store
+@inject HouseholdAppStorageStore StorageStore
 @inject IDispatcher Dispatcher
 
 <PageTitle>Household apps</PageTitle>
 
 <section class="admin-section" aria-labelledby="admin-apps-heading">
     <h1 id="admin-apps-heading">Apps</h1>
+    <h2>Asks</h2>
     <p class="admin-lede">
         An app the household's agents built may ask its assistant for an answer, and each ask is a turn of the
         assistant paid from the household's credit. Each app may ask so many times a day, counted for the whole
@@ -50,7 +52,7 @@
             {
                 <article class="admin-agent" aria-label="@app.Name">
                     <header class="admin-agent-header">
-                        <h2>@app.Name</h2>
+                        <h3>@app.Name</h3>
                         <span class="admin-agent-meta">
                             @if (app.Listed)
                             {
@@ -65,13 +67,13 @@
                     <label class="admin-field">
                         <span class="admin-field-label">Asks per day, this app, whole household</span>
                         <input type="number" name="appCap" min="0" max="@AppAsksSection.MaxDailyCap" step="1" inputmode="numeric"
-                               @bind="app.Cap" placeholder="The household's limit" disabled="@(!app.Listed)" />
+                               @bind="app.Limit" placeholder="The household's limit" disabled="@(!app.Listed)" />
                         <span class="admin-field-hint">Empty: the limit for every app, above.</span>
                     </label>
-                    @if (!app.Listed && app.Cap is not null)
+                    @if (!app.Listed && app.Limit is not null)
                     {
                         <div class="admin-actions">
-                            <button type="button" class="admin-secondary" @onclick="() => app.Cap = null">Remove its limit</button>
+                            <button type="button" class="admin-secondary" @onclick="() => app.Limit = null">Remove its limit</button>
                         </div>
                     }
                 </article>
@@ -88,9 +90,74 @@
     }
 </section>
 
+<section class="admin-section" aria-labelledby="admin-apps-storage-heading">
+    <h2 id="admin-apps-storage-heading">Storage</h2>
+    <p class="admin-lede">
+        Each app keeps its files and their history on this deployment's disk, up to the limit whoever runs it set.
+        Give one app a limit of its own here, up to @AppStorageSection.MaxMebibytes.ToString("N0") MiB; an app past
+        its limit tells the agent building it, which can tidy up or ask you for more.
+    </p>
+
+    @if (_storage.Notice is { } storageNotice)
+    {
+        <AdminNoticeView Notice="storageNotice" />
+    }
+
+    @if (_storage.AppStorage is { } stored)
+    {
+        <form class="admin-form" @onsubmit="SaveStorage" aria-label="The household's app storage limits">
+            @if (stored.Apps is null)
+            {
+                <p class="admin-status">@AdminSpaces.AppsUnavailableMessage Limits already set are shown by app id; they can be removed, not changed.</p>
+            }
+            else if (stored.Apps.Count == 0)
+            {
+                <p class="admin-status">The household has no published apps yet.</p>
+            }
+
+            @foreach (var app in _storageDrafts.Apps)
+            {
+                <article class="admin-agent" aria-label="@app.Name">
+                    <header class="admin-agent-header">
+                        <h3>@app.Name</h3>
+                        @if (!app.Listed)
+                        {
+                            <span class="admin-agent-meta">
+                                <span class="admin-agent-default">not among the household's published apps just now</span>
+                            </span>
+                        }
+                    </header>
+                    <label class="admin-field">
+                        <span class="admin-field-label">Storage for this app, MiB</span>
+                        <input type="number" name="appStorage" min="0" max="@AppStorageSection.MaxMebibytes" step="1" inputmode="numeric"
+                               @bind="app.Limit" placeholder="The deployment's limit" disabled="@(!app.Listed)" />
+                        <span class="admin-field-hint">Its files and their history together. Empty: the deployment's limit.</span>
+                    </label>
+                    @if (!app.Listed && app.Limit is not null)
+                    {
+                        <div class="admin-actions">
+                            <button type="button" class="admin-secondary" @onclick="() => app.Limit = null">Remove its limit</button>
+                        </div>
+                    }
+                </article>
+            }
+
+            <div class="admin-actions">
+                <button type="submit" class="admin-save" disabled="@_storage.Saving">@(_storage.Saving ? "Saving" : "Save storage limits")</button>
+            </div>
+        </form>
+    }
+    else if (_storage.Notice is null)
+    {
+        <p class="admin-status">Loading the household's apps</p>
+    }
+</section>
+
 @code {
     private HouseholdAppAsksState _state = HouseholdAppAsksState.Initial;
     private AppCapDrafts _drafts = AppCapDrafts.Of(new AdminAppAsks(new AppAsksSection(), []));
+    private HouseholdAppStorageState _storage = HouseholdAppStorageState.Initial;
+    private AppStorageDrafts _storageDrafts = AppStorageDrafts.Of(new AdminAppStorage(new AppStorageSection(), []));
 
     protected override void OnInitialized()
     {
@@ -104,8 +171,20 @@
                 _drafts = AppCapDrafts.Of(appAsks);
             }
         });
+        Subscribe(StorageStore.StateObservable, state => state, state => _storage = state);
+        Subscribe(StorageStore.StateObservable, state => state.AppStorage, appStorage =>
+        {
+            if (appStorage is not null)
+            {
+                _storageDrafts = AppStorageDrafts.Of(appStorage);
+            }
+        });
         Dispatcher.Dispatch(new LoadHouseholdAppAsks());
+        Dispatcher.Dispatch(new LoadHouseholdAppStorage());
     }
 
     private void Save() => Dispatcher.Dispatch(new SaveHouseholdAppAsks(_drafts.ToSection(), _state.AppAsks?.Caps));
+
+    private void SaveStorage() =>
+        Dispatcher.Dispatch(new SaveHouseholdAppStorage(_storageDrafts.ToSection(), _storage.AppStorage?.Limits));
 }

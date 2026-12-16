@@ -8,12 +8,12 @@ using Tests.E2E.Fixtures;
 
 namespace Tests.E2E.WebChat;
 
-// The household's limits on its apps' asks in the admin area (seam 2): an owner sets the household's limit
+// The household's limits on its apps in the admin area (seam 2), the daily caps on their asks and their storage: an owner sets the household's limit
 // and finds it saved after a reload, in the stack's second household (a limit of the home's is read by every
 // app turn of it), put back as found; and sets a published app's own limit and removes one kept for an app no
 // longer listed, against an answer routed in place of the admin API's, since the stack's households publish
 // no apps. What a limit does to an ask is the origin's seam (AppAskCapsOverTheWireTests); the merge, bounds
-// and apps of the household the admin API's (HouseholdAppAsksAdminTests).
+// and apps of the household the admin API's (HouseholdAppLimitsAdminTests).
 [Collection(WebChatE2ECollections.Hearth)]
 [Trait("Category", "E2E")]
 public class HouseholdAppsE2ETests(WebChatE2EFixture fixture)
@@ -102,6 +102,59 @@ public class HouseholdAppsE2ETests(WebChatE2EFixture fixture)
         Caps(body).ShouldBe([("a1b2c3", 0), ("d4e5f6", 5)]);
         ((int)body["dailyCap"]!).ShouldBe(50);
         Caps(body[AdminEdit.Loaded]!).ShouldBe([("d4e5f6", 5), ("g7h8i9", 2)]);
+    }
+
+    // The storage limits are their own form: a published app's limit set, one kept for an app no longer listed
+    // removed, against an answer routed in place of the admin API's.
+    [SkippableFact]
+    public async Task AnOwner_SetsAnAppsOwnStorageLimit_AndRemovesOneKeptForAnAppNoLongerListed()
+    {
+        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
+
+        var (_, session) = await fixture.PersonElsewhereAsync($"Owner {Guid.NewGuid().ToString("N")[..6]}", "owner");
+        var page = await fixture.CreatePageSignedInAsync(session);
+        var answer = new AdminAppStorage(
+            new AppStorageSection { Apps = new Dictionary<string, int> { ["d4e5f6"] = 2048, ["g7h8i9"] = 100 } },
+        [
+            new AdminCappedApp("a1b2c3", "Glucose today", "#e9601f", "Ana", "https://glucose-a1b2c3.apps.test/"),
+            new AdminCappedApp("d4e5f6", "Carbs", "#2a9d8f", "", "https://carbs-d4e5f6.apps.test/")
+        ]);
+        var sent = new TaskCompletionSource<JsonNode>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await page.RouteAsync(url => new Uri(url).AbsolutePath == AdminProtocol.AppStorage, async route =>
+        {
+            if (route.Request.Method == "PUT")
+            {
+                sent.TrySetResult(JsonNode.Parse(route.Request.PostData!)!);
+            }
+
+            await route.FulfillAsync(new RouteFulfillOptions
+            {
+                Status = 200,
+                ContentType = "application/json",
+                Body = route.Request.Method == "PUT"
+                    ? JsonSerializer.Serialize(new AdminSaved<AdminAppStorage>(answer, null), _json)
+                    : JsonSerializer.Serialize(answer, _json)
+            });
+        });
+
+        await page.GotoAsync(fixture.DefaultSpaceUrl + "admin/apps");
+        var storage = page.GetByRole(AriaRole.Form, new PageGetByRoleOptions { Name = "The household's app storage limits" });
+        var glucose = storage.GetByRole(AriaRole.Article, new LocatorGetByRoleOptions { Name = "Glucose today" });
+        await Assertions.Expect(glucose).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 60_000 });
+        var carbs = storage.GetByRole(AriaRole.Article, new LocatorGetByRoleOptions { Name = "Carbs" });
+        var gone = storage.GetByRole(AriaRole.Article, new LocatorGetByRoleOptions { Name = "g7h8i9" });
+        await Assertions.Expect(carbs.GetByRole(AriaRole.Spinbutton)).ToHaveValueAsync("2048");
+        await Assertions.Expect(gone.GetByRole(AriaRole.Spinbutton)).ToBeDisabledAsync();
+
+        await glucose.GetByRole(AriaRole.Spinbutton).FillAsync("4096");
+        await Assertions.Expect(glucose.GetByRole(AriaRole.Spinbutton)).ToHaveValueAsync("4096");
+        await gone.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Remove its limit" }).ClickAsync();
+        await Assertions.Expect(gone.GetByRole(AriaRole.Spinbutton)).ToHaveValueAsync("");
+        await storage.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Save storage limits" }).ClickAsync();
+
+        var body = await sent.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        Caps(body).ShouldBe([("a1b2c3", 4096), ("d4e5f6", 2048)]);
+        Caps(body[AdminEdit.Loaded]!).ShouldBe([("d4e5f6", 2048), ("g7h8i9", 100)]);
     }
 
     private static IReadOnlyList<(string, int)> Caps(JsonNode section) =>

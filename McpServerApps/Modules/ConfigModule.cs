@@ -77,8 +77,9 @@ public static class ConfigModule
             .AddSingleton<IAgentCatalog>(sp => sp.GetRequiredService<MutableAgentCatalog>())
             .AddSingleton<IMutableAgentCatalog>(sp => sp.GetRequiredService<MutableAgentCatalog>())
             .AddSingleton<AskModels>()
+            .AddSingleton<StorageLimits>()
             .AddSingleton(sp => new AppsFileSystem(
-                sp.GetRequiredService<BuiltAppStore>(), sp.GetRequiredService<AppChecks>(),
+                sp.GetRequiredService<BuiltAppStore>(), sp.GetRequiredService<StorageLimits>(), sp.GetRequiredService<AppChecks>(),
                 sp.GetRequiredService<AskModels>(), settings.AppsDomain, settings.Background.MaxScriptBytes))
             // The calling household's agent names, asked with this server's own credential on the
             // call's token: only the household's own agents build apps. A save is heard on Redis when

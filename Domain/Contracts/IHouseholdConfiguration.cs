@@ -33,6 +33,10 @@ public interface IHouseholdConfiguration
     // The household's daily caps on its built apps' asks: the apps server's alone.
     Task<AppAsksSection> AppAsksAsync(string householdId, HouseholdProof proof, CancellationToken ct);
 
+    // The household's apps' own storage limits: the apps server's alone. A reader that is not its has none.
+    Task<AppStorageSection> AppStorageAsync(string householdId, HouseholdProof proof, CancellationToken ct) =>
+        Task.FromResult(new AppStorageSection());
+
     // Whether its `apps` feature is on: the apps server's alone to ask.
     Task<AppsFeature> AppsFeatureAsync(string householdId, HouseholdProof proof, CancellationToken ct);
 
