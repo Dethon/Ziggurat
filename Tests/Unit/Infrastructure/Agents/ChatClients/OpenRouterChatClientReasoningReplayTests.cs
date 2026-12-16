@@ -16,7 +16,7 @@ namespace Tests.Unit.Infrastructure.Agents.ChatClients;
 // summary, and a call with no reasoning in front of it.
 public class OpenRouterChatClientReasoningReplayTests
 {
-    private const string Muse = "meta/muse-ember-1.1:free";
+    private const string Muse = "meta/muse-ember-1.1";
 
     private const string ReasonedCall =
         """
