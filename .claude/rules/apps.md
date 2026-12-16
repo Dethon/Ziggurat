@@ -79,6 +79,11 @@ Specs: `.scratch/app-spaces/`, `app-asks/`, `app-writes/`, `app-notifications/` 
 - **The daily cap**: per app, published and preview one count, counted once nothing else refuses and given back if nobody listened. **Never lifted**: an unreadable `app-asks` view refuses the ask.
 - **`reply`, `failure` and `mockedWrites` ride only on the preview's answers** (published viewers may be any member).
 
+## Storage
+
+- **An owner's limit of an app's own replaces the deployment's, up to the section's 5 GiB** (`AppStorageSection.MaxMebibytes`): the disk is the deployment's, so the ceiling binds the operator's command too.
+- **Unreadable meets the deployment's limit, never refuses** (user's decision, 2026-12-16): editing goes on through an accounts outage, unlike an ask's cap.
+
 ## Notifications
 
 - **An app never says where a push goes; it goes to the viewer who asked, on their own WebChat devices** (user's decision, 2026-11-30): a subscription the app's code handed over could be its author's.

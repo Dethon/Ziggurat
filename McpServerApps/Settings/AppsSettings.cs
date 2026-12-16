@@ -86,7 +86,8 @@ public record AppListeners
 }
 
 // What one household may spend of the deployment's shared storage. A refusal names the limit and
-// its value, so the agent tells the person rather than retrying.
+// its value, so the agent tells the person rather than retrying. An owner may give an app a byte limit of its
+// own in place of BytesPerRepository (AppStorageSection, StorageLimits).
 public record AppQuotas
 {
     public int AppsPerHousehold { get; init; } = 20;

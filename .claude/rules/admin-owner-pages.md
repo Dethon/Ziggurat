@@ -12,6 +12,8 @@ paths:
   - "WebChat.Client/State/Admin/HouseholdAppAsksStore.cs"
   - "WebChat.Client/State/Admin/AppCapDrafts.cs"
   - "WebChat.Client/State/Effects/HouseholdAppAsksEffect.cs"
+  - "WebChat.Client/State/Admin/HouseholdAppStorageStore.cs"
+  - "WebChat.Client/State/Effects/HouseholdAppStorageEffect.cs"
   - "Tests/Integration/Accounts/HouseholdAppLimitsAdminTests.cs"
   - "Tests/E2E/WebChat/HouseholdAppsE2ETests.cs"
   - "Accounts/Admin/HouseholdServersAdmin.cs"
@@ -94,7 +96,8 @@ Routes and merging: `admin.md`. **A recorded summary names ids and changed field
 
 ## Apps
 
-- Caps are checked only when a save sets or changes them, so a deleted app's cap blocks no other save. Bounds are the section's rules, so the operator is held to them too. Counting: `apps.md`, "The daily cap".
+- Caps and storage limits are checked only when a save sets or changes them, so a deleted app's limit blocks no other save. Bounds are the section's rules, so the operator is held to them too. Counting: `apps.md`, "The daily cap"; storage: `apps.md`, "Storage".
+- **An app's own storage limit is set for a published app alone** (user's decision, 2026-12-16), so an app at its limit mid-build is published before an owner raises it.
 
 ## Own servers
 
