@@ -126,7 +126,7 @@ public sealed partial class AppsFileSystem
                 }
 
                 var bytes = files.Sum(f => new FileInfo(f.Source).Length);
-                if (OverQuota<FsCopyResult>(to.App, bytes, 0) is { } quota)
+                if (await OverQuotaAsync<FsCopyResult>(to.App, bytes, 0, ct) is { } quota)
                 {
                     return quota;
                 }

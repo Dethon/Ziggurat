@@ -77,6 +77,9 @@ public sealed class HouseholdConfigurationClient(
     public Task<AppAsksSection> AppAsksAsync(string householdId, HouseholdProof proof, CancellationToken ct) =>
         SectionAsync<AppAsksSection>(HouseholdConfigProtocol.AppAsksView, householdId, proof, ct);
 
+    public Task<AppStorageSection> AppStorageAsync(string householdId, HouseholdProof proof, CancellationToken ct) =>
+        SectionAsync<AppStorageSection>(HouseholdConfigProtocol.AppStorageView, householdId, proof, ct);
+
     public Task<AppsFeature> AppsFeatureAsync(string householdId, HouseholdProof proof, CancellationToken ct) =>
         SectionAsync<AppsFeature>(HouseholdConfigProtocol.AppsFeatureView, householdId, proof, ct);
 

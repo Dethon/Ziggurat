@@ -149,6 +149,27 @@ public partial class HouseholdConfigurationTests
         theHubs.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
 
+    // An app's storage limit is its household's word; the agent's writes come on a call's token.
+    [Fact]
+    public async Task TheAppsServer_ReadsTheHouseholdsAppStorage_OnTheCallTokenAndItsOwnAssertion()
+    {
+        await using var server = await StartAsync();
+        var (household, person) = await server.SeedHouseholdAsync("Casa", "Ana");
+        await SetAsync(server, household, HouseholdSections.AppStorage, """{ "apps": { "a1b2c3": 2048 } }""");
+        var assertions = server.Service<Assertions>();
+
+        var onTheApp = await AskAsync<HouseholdConfigAnswer<AppStorageSection>>(server, Apps, HouseholdConfigProtocol.AppStorageView,
+            new HouseholdConfigQuery(Assertion: assertions.OfGuest(household, AppChannels.Apps)));
+        var onTheCall = await AskAsync<HouseholdConfigAnswer<AppStorageSection>>(server, Apps, HouseholdConfigProtocol.AppStorageView,
+            new HouseholdConfigQuery(CallToken: CallToken("mcp-apps", household, person)));
+        var theHubs = await PostAsync(server, SignalR, HouseholdConfigProtocol.AppStorageView,
+            new HouseholdConfigQuery(Assertion: assertions.OfGuest(household, "signalr")));
+
+        onTheApp.Section.Apps.ShouldBe(new Dictionary<string, int> { ["a1b2c3"] = 2048 });
+        onTheCall.Section.BytesOf("a1b2c3", 500).ShouldBe(2048L * 1024 * 1024);
+        theHubs.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+    }
+
     // A built app notifies nobody while its household's apps feature is off, read on the assertion of the
     // person it is about to tell; off for a household that saved none.
     [Fact]

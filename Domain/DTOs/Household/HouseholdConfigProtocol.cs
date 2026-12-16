@@ -33,6 +33,9 @@ public static class HouseholdConfigProtocol
     // the household's daily caps on its apps' asks.
     public const string AppAsksView = "app-asks";
 
+    // The apps server's, on the same proofs: each of the household's apps' own storage limit.
+    public const string AppStorageView = "app-storage";
+
     // The apps server's, on the same proofs: whether the household's `apps` feature is on, and nothing else of
     // its features. What an agent does is told by the agent; a built app's notifications ask no agent.
     public const string AppsFeatureView = "apps-feature";

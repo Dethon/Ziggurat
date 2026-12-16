@@ -58,14 +58,16 @@ public sealed class AppsServer : IAsyncDisposable
     private readonly List<McpChannelConnection> _agents = [];
 
     private AppsServer(
-        WebApplication app, McpClient client, AppsSettings settings, StandInSpaces spaces, StandInAppAsks appAsks,
-        StandInAppsFeature feature, StandInAgentNames agentNames)
+        WebApplication app, McpClient client, AppsSettings settings, StandInSpaces spaces,
+        StandInSection<AppAsksSection> appAsks, StandInSection<AppStorageSection> storage, StandInAppsFeature feature,
+        StandInAgentNames agentNames)
     {
         _app = app;
         _client = client;
         Settings = settings;
         Spaces = spaces;
         AskCaps = appAsks;
+        Storage = storage;
         Feature = feature;
         AgentNames = agentNames;
     }
@@ -76,7 +78,11 @@ public sealed class AppsServer : IAsyncDisposable
 
     // The households' daily caps on their apps' asks as the accounts service's app asks view would answer
     // them: none set until a test sets them, or makes them unreadable.
-    public StandInAppAsks AskCaps { get; }
+    public StandInSection<AppAsksSection> AskCaps { get; }
+
+    // The households' own storage limits on their apps as the accounts service's app storage view would
+    // answer them: none set until a test sets them, or makes them unreadable.
+    public StandInSection<AppStorageSection> Storage { get; }
 
     // Whether the households' apps feature is on as the accounts service's view would answer it: on until a
     // test says otherwise, or makes it unreadable.
@@ -123,7 +129,8 @@ public sealed class AppsServer : IAsyncDisposable
     {
         var directory = Path.Combine(Path.GetTempPath(), "apps-tests", Guid.NewGuid().ToString("N"));
         var spaces = new StandInSpaces();
-        var appAsks = new StandInAppAsks();
+        var appAsks = new StandInSection<AppAsksSection>();
+        var storage = new StandInSection<AppStorageSection>();
         var feature = new StandInAppsFeature();
         var agentNames = new StandInAgentNames();
         Directory.CreateDirectory(directory);
@@ -148,7 +155,7 @@ public sealed class AppsServer : IAsyncDisposable
             builder.Services.ConfigureApps(settings);
             builder.Services.Replace(ServiceDescriptor.Singleton<IHouseholdConfiguration>(
                 new EveryHouseholdIn(TimeZoneInfo.Utc, HouseholdAgents, spaces: spaces.Read, appAsks: appAsks.Read,
-                    appsFeature: feature.Read, agentNamesDown: () => agentNames.Down, paying: () => agentNames.Paying)));
+                    appStorage: storage.Read, appsFeature: feature.Read, agentNamesDown: () => agentNames.Down, paying: () => agentNames.Paying)));
             // The accounts service's test key, which a test's own accounts service signs with too.
             builder.Services.Replace(ServiceDescriptor.Singleton(sp => TestAssertions.Verifier(sp.GetRequiredService<TimeProvider>())));
             // One driver for every server of the run, as one serves every check of a server: a driver apiece was
@@ -160,7 +167,7 @@ public sealed class AppsServer : IAsyncDisposable
             var app = await TestPort.StartedAsync(built);
             await EgressListeningAsync(app);
             var client = await McpClient.CreateAsync(McpTestSecret.Transport($"http://localhost:{settings.Listeners.Mcp}/mcp"));
-            return new AppsServer(app, client, settings, spaces, appAsks, feature, agentNames);
+            return new AppsServer(app, client, settings, spaces, appAsks, storage, feature, agentNames);
         }
         catch
         {
@@ -633,12 +640,12 @@ public sealed class StandInAppsFeature
         : new AppsFeature(On);
 }
 
-// Each household's app asks section, none set until a test sets one; Down makes every read fail as an
-// accounts service that cannot be asked does, Refuses as one that will not answer this server does, TimesOut
-// as the reader giving up on one too slow.
-public sealed class StandInAppAsks
+// Each household's section of one kind (its app asks, its app storage), none set until a test sets one; Down
+// makes every read fail as an accounts service that cannot be asked does, Refuses as one that will not answer
+// this server does, TimesOut as the reader giving up on one too slow.
+public sealed class StandInSection<T> where T : class, new()
 {
-    private readonly ConcurrentDictionary<string, AppAsksSection> _saved = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, T> _saved = new(StringComparer.Ordinal);
 
     public volatile bool Down;
 
@@ -647,11 +654,11 @@ public sealed class StandInAppAsks
     // Every read runs out of time, as the reader's HttpClient times out: a cancellation nobody asked for.
     public volatile bool TimesOut;
 
-    public void Set(string householdId, AppAsksSection section) => _saved[householdId] = section;
+    public void Set(string householdId, T section) => _saved[householdId] = section;
 
-    public AppAsksSection Read(string householdId) =>
+    public T Read(string householdId) =>
         Down ? throw new HttpRequestException("the accounts service is down")
         : Refuses ? throw new HouseholdConfigRefusedException(new HouseholdConfigRefused(HouseholdConfigRefusal.Unproven, "a stand-in refusal"))
         : TimesOut ? throw new TaskCanceledException("the accounts service took too long", new TimeoutException())
-        : _saved.GetValueOrDefault(householdId) ?? new AppAsksSection();
+        : _saved.GetValueOrDefault(householdId) ?? new T();
 }
