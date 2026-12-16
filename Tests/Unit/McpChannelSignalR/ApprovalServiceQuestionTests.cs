@@ -175,8 +175,9 @@ public class ApprovalServiceQuestionTests : IDisposable
             Times.Once);
     }
 
-    // Stop and delete end the topic's questions with nobody's answer. A deleted topic's session ends
-    // before its questions do, so they are found by the topic they were last under.
+    // Delete, and a stop with no agent to tell, end the topic's questions with nobody's answer. A
+    // deleted topic's session ends before its questions do, so they are found by the topic they were
+    // last under.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
