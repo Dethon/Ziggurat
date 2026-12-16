@@ -13,7 +13,7 @@ namespace Tests.E2E.WebChat;
 // app turn of it), put back as found; and sets a published app's own limit and removes one kept for an app no
 // longer listed, against an answer routed in place of the admin API's, since the stack's households publish
 // no apps. What a limit does to an ask is the origin's seam (AppAskCapsOverTheWireTests); the merge, bounds
-// and apps of the household the admin API's (HouseholdAppAsksAdminTests).
+// and apps of the household the admin API's (HouseholdAppLimitsAdminTests).
 [Collection(WebChatE2ECollections.Hearth)]
 [Trait("Category", "E2E")]
 public class HouseholdAppsE2ETests(WebChatE2EFixture fixture)

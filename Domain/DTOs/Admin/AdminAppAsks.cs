@@ -9,6 +9,11 @@ namespace Domain.DTOs.Admin;
 [PublicAPI]
 public sealed record AdminAppAsks(AppAsksSection Caps, IReadOnlyList<AdminCappedApp>? Apps = null);
 
+// Each of the household's built apps' own storage limit as its owners edit it, beside the household's published
+// apps a limit may be set for, as AdminAppAsks lists them. A save sends the app storage section whole.
+[PublicAPI]
+public sealed record AdminAppStorage(AppStorageSection Limits, IReadOnlyList<AdminCappedApp>? Apps = null);
+
 // One of the household's published apps, as the apps page shows it: its author by their name now.
 [PublicAPI]
 public sealed record AdminCappedApp(string Id, string Name, string AccentColor, string AuthorName, string Url);

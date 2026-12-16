@@ -33,7 +33,7 @@ public static class AdminApi
         HouseholdMembersAdmin.Map(household);
         HouseholdFeaturesAdmin.Map(household);
         HouseholdSpacesAdmin.Map(household);
-        HouseholdAppAsksAdmin.Map(household);
+        HouseholdAppLimitsAdmin.Map(household);
         HouseholdServersAdmin.Map(household);
         HouseholdUsageAdmin.Map(household);
         AdminLog.Map(household, deployment);
