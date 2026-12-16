@@ -84,7 +84,9 @@ public sealed class ShownNotificationsEffectTests : IDisposable
     }
 
     // The top of the list read again comes a row at a time, as does the hub's word that another device
-    // read one: every row the hub hands over says how far its conversation was read.
+    // read one: every row the hub hands over says how far its conversation was read. Which is asked
+    // about first is nobody's promise: off the browser's one thread a row can arrive after the pass
+    // before it took its list, and the two passes then run side by side.
     [Fact]
     public async Task RowsHandedOverOneByOne_TakeTheRepliesOfThoseRead()
     {
@@ -93,7 +95,7 @@ public sealed class ShownNotificationsEffectTests : IDisposable
         _dispatcher.Dispatch(new UpdateTopic(Topic("ahead", held: 2, read: 5)));
 
         await Eventually.Until(() => Replies().Count == 2, "the read conversations' replies to be taken");
-        Replies().ShouldBe(["read", "ahead"]);
+        Replies().ShouldBe(["read", "ahead"], ignoreOrder: true);
     }
 
     // A list emptied for a switch of agent or space, or one holding nothing read, says nothing was read.

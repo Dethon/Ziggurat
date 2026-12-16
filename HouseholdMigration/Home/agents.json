@@ -8,8 +8,16 @@
         "id": "jack",
         "name": "Jack",
         "description": "Download assistant (library/torrent search and downloads).",
-        "model": "openai/gpt-6-luna",
-        "reasoningEffort": "low",
+        "model": "deepseek/deepseek-v4.1-flash-1214",
+        "providerRouting": {
+          "ignore": [
+            "relace",
+            "morph",
+            "open-inference",
+            "tenstorrent"
+          ]
+        },
+        "reasoningEffort": "medium",
         "mcpServerEndpoints": [
           "library",
           "websearch"
