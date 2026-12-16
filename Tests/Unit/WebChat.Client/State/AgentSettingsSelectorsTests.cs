@@ -191,7 +191,7 @@ public class AgentSettingsSelectorsTests
             new("z-ai/glm-5.3", "GLM 5.3"),
             new("google/gemini-4-neon", "Gemini 4 Neon"),
             new("z-ai/glm-5.3-flash", "GLM 5.3 Flash"),
-            new("meta/muse-ember-1.1:free", "Muse Ember 1.1")
+            new("meta/muse-ember-1.1", "Muse Ember 1.1")
         ];
 
         var groups = AgentSettingsSelectors.ModelGroups(models);

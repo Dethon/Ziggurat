@@ -16,7 +16,7 @@ namespace Tests.Unit.Infrastructure.Agents.ChatClients;
 // kept as issued or put back by this rule; Google's called either way and takes the mark.
 public class OpenRouterChatClientCommentaryReplayTests
 {
-    private const string Muse = "meta/muse-ember-1.1:free";
+    private const string Muse = "meta/muse-ember-1.1";
 
     private const string AWordThenACall =
         """
