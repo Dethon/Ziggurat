@@ -106,7 +106,8 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
         var tag = Guid.NewGuid().ToString("N")[..4];
 
         // A conversation, left for a new one. The other device opens it by its address: the stack's page
-        // of the list is one row, and another case's shared conversation can be the row above this one.
+        // of the list is one row, so a list read again speaks of the newest conversation the person may
+        // see and of no other.
         await WebChatE2ETests.SelectAgentAsync(page);
         await QueueE2E.SendAsync(page, $"Jam {tag}: answer in one short sentence.");
         await WebChatConversationE2ETests.WaitForTurnKeptAsync(page, QueueE2E.UserMessage(page, $"Jam {tag}"));
@@ -119,45 +120,48 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
         await WebChatE2ETests.ClickThroughApprovalsAsync(page, page.Locator(".hearth-new:visible"));
         await Assertions.Expect(QueueE2E.UserMessage(page, $"Jam {tag}"))
             .ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
-        string[] kept = ["topic:topic 7"], both = [$"topic:{read}", "topic:topic 7"];
-
-        await app.DeliverAsync(Told("topic 7", reply: true));
+        // What each pass took is read off the pass, never off the tray. Listed by the case after each
+        // step, the tray once came back without the notification no pass had named (one loaded run in
+        // three; why was not shown), as the case above found of a tray asked sooner and again.
+        await app.DeliverAsync(Told(Unheld, reply: true));
         await app.DeliverAsync(Told(read, reply: true));
         var seen = await app.ClosesAsync();
         await app.OpenElsewhereAsync(address);
-        await app.ClosedAsync(seen, read, repliesOnly: true);
-        (await app.ShownTagsAsync()).ShouldBe(kept);
+        await app.ClosedAsync(seen, read, repliesOnly: true, took: true);
 
+        // Passed over, and still there for the opening to take.
         await app.DeliverAsync(Told(read, reply: false));
         seen = await app.ClosesAsync();
         await app.OpenElsewhereAsync(address);
-        await app.ClosedAsync(seen, read, repliesOnly: true);
-        (await app.ShownTagsAsync()).ShouldBe(both, ignoreOrder: true);
-
+        await app.ClosedAsync(seen, read, repliesOnly: true, took: false);
         seen = await app.ClosesAsync();
         await QueueE2E.OpenTopicPastTheOverlayAsync(page, $"Jam {tag}");
-        await app.ClosedAsync(seen, read, repliesOnly: false);
-        (await app.ShownTagsAsync()).ShouldBe(kept);
+        await app.ClosedAsync(seen, read, repliesOnly: false, took: true);
 
         // A phone woken on the conversation it slept on: nothing is opened, and the page is seen again.
         await app.DeliverAsync(Told(read, reply: false));
         seen = await app.ClosesAsync();
         await app.SeenAgainAsync();
-        await app.ClosedAsync(seen, read, repliesOnly: false);
-        (await app.ShownTagsAsync()).ShouldBe(kept);
+        await app.ClosedAsync(seen, read, repliesOnly: false, took: true);
 
-        // An ask's, which no list read meanwhile takes: only the page's being looked at decides here.
-        await app.DeliverAsync(Told(read, reply: false));
-        (await page.EvaluateAsync<int>(
+        // The one no pass named, which is there to the end: asked for from a page nobody is looking at it
+        // stays, and it goes the moment the page is looked at. Asked of the page itself, since the app
+        // never asks for a conversation it holds nothing of.
+        await app.ClosesAsync();
+        var hiddenThenSeen = await page.EvaluateAsync<int[]>(
             """
             async topic => {
               Object.defineProperty(document, 'visibilityState', { get: () => 'hidden', configurable: true });
-              try { return await window.pushNotifications.closeFor([topic], false); }
+              let hidden;
+              try { hidden = await window.pushNotifications.closeFor([topic], false); }
               finally { delete document.visibilityState; }
+              return [hidden, await window.pushNotifications.closeFor([topic], false)];
             }
-            """, read)).ShouldBe(0);
-        (await app.ShownTagsAsync()).ShouldBe(both, ignoreOrder: true);
+            """, Unheld);
+        hiddenThenSeen.ShouldBe([0, 1], await app.TraceAsync());
     }
+
+    private const string Unheld = "topic 7";
 
     // Addressed to a space the page is not on, or the worker stays quiet as it should.
     private static string Told(string topicId, bool reply) =>
@@ -234,11 +238,21 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
             await context.GrantPermissionsAsync(["notifications"]);
 
             // The page says nothing as it takes a notification away, so each pass of its taking is written
-            // down as it starts and as it ends, and a case waits for the pass its own step caused. Wrapped as
-            // the page's script defines it: the runtime keeps the function it first found under a name.
+            // down as it starts and as it ends, with how many it took, and a case waits for the pass its own
+            // step caused. Wrapped as the page's script defines it: the runtime keeps the function it first
+            // found under a name. Each listing of the tray is written down too, for a failure to be read by.
             await context.AddInitScriptAsync(
                 """
                 window.closePasses = [];
+                window.listings = [];
+                const list = ServiceWorkerRegistration.prototype.getNotifications;
+                ServiceWorkerRegistration.prototype.getNotifications = async function (...args) {
+                  const at = window.listings.push({ asked: performance.now() | 0 }) - 1;
+                  const shown = await list.apply(this, args);
+                  window.listings[at].tags = shown.map(n => n.tag.slice(6, 12) + (n.data?.reply ? 'R' : 'A'));
+                  window.listings[at].answered = performance.now() | 0;
+                  return shown;
+                };
                 let notifications;
                 Object.defineProperty(window, 'pushNotifications', {
                   configurable: true,
@@ -246,9 +260,9 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
                   set: defined => {
                     const real = defined.closeFor.bind(defined);
                     defined.closeFor = async (topicIds, repliesOnly) => {
-                      const pass = { topicIds, repliesOnly, done: false };
+                      const pass = { topicIds, repliesOnly, done: false, started: performance.now() | 0 };
                       window.closePasses.push(pass);
-                      try { return await real(topicIds, repliesOnly); } finally { pass.done = true; }
+                      try { return pass.closed = await real(topicIds, repliesOnly); } finally { pass.done = true; pass.ended = performance.now() | 0; }
                     };
                     notifications = defined;
                   }
@@ -329,9 +343,6 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
             return [.. JsonDocument.Parse(json).RootElement.EnumerateArray()];
         }
 
-        public async Task<IReadOnlyList<string>> ShownTagsAsync() =>
-            [.. (await ShownAsync()).Select(n => n.GetProperty("tag").GetString()!)];
-
         // What a tab come back to, or a phone's app brought to the front, tells the page.
         public Task SeenAgainAsync() => Page.EvaluateAsync("() => { window.dispatchEvent(new Event('pageshow')); }");
 
@@ -343,27 +354,36 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
             return await Page.EvaluateAsync<int>("() => window.closePasses.length");
         }
 
-        // A pass that never comes says which did: the page took for other conversations, or not at all.
-        public async Task ClosedAsync(int seen, string topicId, bool repliesOnly)
+        // A pass counted from seen on, over this conversation, that took its notification or passed it
+        // over. One that never comes says what the page did instead.
+        public async Task ClosedAsync(int seen, string topicId, bool repliesOnly, bool took)
         {
             try
             {
                 await Page.WaitForFunctionAsync(
                     """
-                    ([seen, topicId, repliesOnly]) => window.closePasses.slice(seen)
-                        .some(p => p.done && p.repliesOnly === repliesOnly && p.topicIds.includes(topicId))
+                    ([seen, topicId, repliesOnly, took]) => window.closePasses.slice(seen).some(p =>
+                        p.done && p.repliesOnly === repliesOnly && p.topicIds.includes(topicId) && (p.closed > 0) === took)
                     """,
-                    new object[] { seen, topicId, repliesOnly },
+                    new object[] { seen, topicId, repliesOnly, took },
                     new PageWaitForFunctionOptions { Timeout = 120_000 });
             }
             catch (TimeoutException ex)
             {
-                var passes = await Page.EvaluateAsync<string>("() => JSON.stringify(window.closePasses)");
-                var rows = await Page.Locator(".topic-item").EvaluateAllAsync<string[]>(
-                    "rows => rows.map(r => `${r.className}: ${r.querySelector('.topic-name')?.innerText}`)");
                 throw new TimeoutException(
-                    $"No pass took {(repliesOnly ? "the reply" : "whatever was shown")} of {topicId} after the first {seen}: {passes}\n--- the rows listed ---\n{string.Join("\n", rows)}", ex);
+                    $"No pass {(took ? "took" : "passed over")} {(repliesOnly ? "the reply" : "whatever was shown")} of {topicId} after the first {seen}.\n{await TraceAsync()}", ex);
             }
+        }
+
+        // Every pass and every listing of the tray the page asked for, with the page's clock, and its rows.
+        public async Task<string> TraceAsync()
+        {
+            var passes = await Page.EvaluateAsync<string>("() => JSON.stringify(window.closePasses)");
+            var listings = await Page.EvaluateAsync<string>("() => JSON.stringify(window.listings)");
+            var now = await Page.EvaluateAsync<int>("() => performance.now() | 0");
+            var rows = await Page.Locator(".topic-item").EvaluateAllAsync<string[]>(
+                "rows => rows.map(r => `${r.className}: ${r.querySelector('.topic-name')?.innerText}`)");
+            return $"--- passes ---\n{passes}\n--- listings ---\n{listings}\n--- at {now} ms, the rows listed ---\n{string.Join("\n", rows)}";
         }
 
         public async ValueTask DisposeAsync()
