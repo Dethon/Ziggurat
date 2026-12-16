@@ -78,6 +78,11 @@ public interface IAdminService
 
     Task<AdminAnswer<AdminAppAsks>> SaveAppAsksAsync(AppAsksSection caps, AppAsksSection? loaded = null);
 
+    // Each of the household's apps' own storage limit, beside its published apps one may be set for; saved whole.
+    Task<AdminAnswer<AdminAppStorage>> GetAppStorageAsync();
+
+    Task<AdminAnswer<AdminAppStorage>> SaveAppStorageAsync(AppStorageSection limits, AppStorageSection? loaded = null);
+
     // The household's own servers; a minted credential is in its answer alone, never read back.
     Task<AdminAnswer<AdminServers>> GetServersAsync();
 

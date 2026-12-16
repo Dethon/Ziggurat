@@ -8,7 +8,7 @@ namespace Tests.Unit.WebChat.Client.State.Admin;
 // The apps page shows a cap for each of the household's published apps, and after them any cap kept for an
 // app no longer listed, by its id, so it can be removed; a save sends only the caps set, so an app whose cap
 // was cleared falls back to the household's, and a page changing nothing sends what it loaded.
-public sealed class AppCapDraftsTests
+public sealed class AppLimitDraftsTests
 {
     private static readonly AdminCappedApp _glucose = new("a1b2c3", "Glucose today", "#e9601f", "Ana", "https://glucose-a1b2c3.apps.test/");
     private static readonly AdminCappedApp _carbs = new("d4e5f6", "Carbs", "#2a9d8f", "Bea", "https://carbs-d4e5f6.apps.test/");
@@ -24,7 +24,7 @@ public sealed class AppCapDraftsTests
         var drafts = AppCapDrafts.Of(new AdminAppAsks(_caps, [_glucose, _carbs]));
 
         drafts.Household.ShouldBe(50);
-        drafts.Apps.Select(a => (a.Id, a.Name, a.Cap, a.Listed)).ShouldBe(
+        drafts.Apps.Select(a => (a.Id, a.Name, a.Limit, a.Listed)).ShouldBe(
         [
             ("a1b2c3", "Glucose today", (int?)null, true),
             ("d4e5f6", "Carbs", 5, true),
@@ -42,8 +42,8 @@ public sealed class AppCapDraftsTests
         var drafts = AppCapDrafts.Of(new AdminAppAsks(_caps, [_glucose, _carbs]));
 
         drafts.Household = null;
-        drafts.Apps[0].Cap = 0;
-        drafts.Apps[2].Cap = null;
+        drafts.Apps[0].Limit = 0;
+        drafts.Apps[2].Limit = null;
 
         var sent = drafts.ToSection();
         sent.DailyCap.ShouldBeNull();
@@ -54,6 +54,20 @@ public sealed class AppCapDraftsTests
     [Fact]
     public void NoListing_ShowsEveryCapKeptByItsId() =>
         AppCapDrafts.Of(new AdminAppAsks(_caps)).Apps.Select(a => (a.Id, a.Listed)).ShouldBe([("d4e5f6", false), ("g7h8i9", false)]);
+
+    // The storage limits are listed the same way, with no household default: a limit cleared is left out.
+    [Fact]
+    public void StorageLimits_AreListedAsCapsAre_AndOnlyThoseSetAreSent()
+    {
+        var drafts = AppStorageDrafts.Of(new AdminAppStorage(
+            new AppStorageSection { Apps = new Dictionary<string, int> { ["d4e5f6"] = 2048, ["g7h8i9"] = 100 } }, [_glucose, _carbs]));
+
+        drafts.Apps.Select(a => (a.Id, a.Limit, a.Listed)).ShouldBe(
+            [("a1b2c3", (int?)null, true), ("d4e5f6", 2048, true), ("g7h8i9", 100, false)]);
+        drafts.Apps[0].Limit = 1024;
+        drafts.Apps[2].Limit = null;
+        drafts.ToSection().Apps.ShouldBe(new Dictionary<string, int> { ["a1b2c3"] = 1024, ["d4e5f6"] = 2048 }, ignoreOrder: true);
+    }
 
     private sealed class SectionComparer : IEqualityComparer<AppAsksSection>
     {
