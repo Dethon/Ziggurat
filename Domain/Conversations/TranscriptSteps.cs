@@ -20,9 +20,12 @@ public static class TranscriptSteps
     // The conversation names the copies a chat keeps of the pictures a call showed the model (ToolImages);
     // read without one, a call names none. A call that ran a worker is drawn with what the worker did for it
     // (WorkerSteps.ByCall, of the runs the conversation keeps); handed none, every call is drawn bare.
+    // A call the conversation was summarised after says so (ConversationCompaction.Marks), as it did
+    // while its turn streamed; a mark whose call the line no longer holds is nobody's.
     public static IReadOnlyDictionary<ChatMessage, Placed> Of(
         IReadOnlyList<ChatMessage> line, string? conversationId = null,
-        IReadOnlyDictionary<string, IReadOnlyList<WorkerStep>>? workers = null)
+        IReadOnlyDictionary<string, IReadOnlyList<WorkerStep>>? workers = null,
+        IReadOnlyDictionary<string, CompactionMark>? compacted = null)
     {
         var shown = Transcript.Shown(line).ToHashSet(_byReference);
         var answers = line.SelectMany(m => m.Contents.OfType<FunctionResultContent>())
@@ -62,9 +65,8 @@ public static class TranscriptSteps
                 .Select(call => answers.TryGetValue(call.CallId, out var answer)
                     ? ToolSteps.Call(call).Merge(answer)
                     : ToolSteps.Call(call))
-                .Select(step => new TurnStep(Tool: workers?.GetValueOrDefault(step.CallId) is { Count: > 0 } did
-                    ? step with { Steps = did }
-                    : step))
+                .Select(step => workers?.GetValueOrDefault(step.CallId) is { Count: > 0 } did ? step with { Steps = did } : step)
+                .Select(step => new TurnStep(Tool: step with { Compacted = compacted?.GetValueOrDefault(step.CallId) }))
                 .ToList();
 
             if (shown.Contains(message))

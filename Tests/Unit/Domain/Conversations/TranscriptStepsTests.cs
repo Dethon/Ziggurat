@@ -133,4 +133,22 @@ public class TranscriptStepsTests
         TranscriptSteps.Of([User("show me"), Assistant(Call("c1", "file_read")), Tool("c1", envelope), answer])[answer]
             .Before!.Single().Tool!.Images.ShouldBeNull();
     }
+
+    // Where the conversation was summarised while a turn was at work is said on the call the summary's
+    // round is shown to end on, as it was while the turn streamed.
+    [Fact]
+    public void ACallTheConversationWasSummarisedAfter_SaysSo()
+    {
+        var answer = Assistant(new TextContent("done"));
+        List<ChatMessage> line =
+        [
+            User("go"), Assistant(Call("c1")), Tool("c1", "a.txt"), Assistant(Call("c2")), Tool("c2", "b.txt"), answer
+        ];
+
+        var steps = TranscriptSteps.Of(
+            line, compacted: new Dictionary<string, CompactionMark> { ["c1"] = new(900, 120), ["gone"] = new(500, 90) });
+
+        steps[answer].Before!.Select(s => s.Tool!.Compacted).ShouldBe([new CompactionMark(900, 120), null]);
+        steps[answer].Before![0].Tool!.Outcome.ShouldBe(ToolCallOutcome.Done);
+    }
 }

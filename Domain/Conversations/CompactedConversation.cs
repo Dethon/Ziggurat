@@ -21,6 +21,13 @@ public static class CompactedConversation
             ? last.Contents.OfType<FunctionResultContent>().LastOrDefault()?.CallId
             : null;
 
+    // The call a reader finds that round by: the last the model made in it, which is the last drawn
+    // (TurnLayout), where the result the round closed on may be any of its calls'. The call itself
+    // where the line does not hold the message that made it.
+    public static string LastCallOfRound(IReadOnlyList<ChatMessage> messages, string callId) =>
+        messages.LastOrDefault(m => m.Contents.OfType<FunctionCallContent>().Any(c => c.CallId == callId))
+            ?.Contents.OfType<FunctionCallContent>().Last().CallId ?? callId;
+
     // The conversation itself where it has no summary, or no longer holds what its summary ended on:
     // edited away, forked or rerolled, what the summary describes is another line.
     public static IReadOnlyList<ChatMessage> AsRead(IReadOnlyList<ChatMessage> messages, ConversationCompaction? compaction)

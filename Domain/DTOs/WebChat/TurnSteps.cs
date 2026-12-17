@@ -45,10 +45,18 @@ public sealed record ToolCallStep
     // (WorkerStep.Upsert), so a page from before, which reads none, draws the call as it always did.
     public IReadOnlyList<WorkerStep>? Steps { get; init; }
 
+    // The conversation was summarised once the round this call was the last of had answered, and the
+    // turn carried on from the summary; none on any other call. It arrives under the call's id as the
+    // summary is begun and again as it is written, so a page from before, which reads none, draws the
+    // call as it always did.
+    public CompactionMark? Compacted { get; init; }
+
     public bool HasAnswered => Outcome is not null;
 
-    // How far the call had got: one for the call, one more once it answered, and what its worker did.
-    public int Progress => (HasAnswered ? 2 : 1) + (Steps?.Sum(s => s.Tool?.Progress ?? 1) ?? 0);
+    // How far the call had got: one for the call, one more once it answered, what its worker did, and
+    // how far a summary written after it had.
+    public int Progress =>
+        (HasAnswered ? 2 : 1) + (Steps?.Sum(s => s.Tool?.Progress ?? 1) ?? 0) + (Compacted?.Progress ?? 0);
 
     // The later step's fields over this one's: an answer keeps its call's name and arguments.
     public ToolCallStep Merge(ToolCallStep later) => this with
@@ -59,7 +67,8 @@ public sealed record ToolCallStep
         Outcome = later.Outcome ?? Outcome,
         Images = later.Images ?? Images,
         Shown = later.Shown ?? Shown,
-        Steps = later.Steps is null ? Steps : WorkerStep.Upsert(Steps, later.Steps)
+        Steps = later.Steps is null ? Steps : WorkerStep.Upsert(Steps, later.Steps),
+        Compacted = later.Compacted ?? Compacted
     };
 
     // A step folded into a list by its call: the call it answers updated in place, or appended. Doing it
@@ -73,6 +82,20 @@ public sealed record ToolCallStep
 
     public static IReadOnlyList<ToolCallStep> Upsert(IReadOnlyList<ToolCallStep>? steps, IEnumerable<ToolCallStep> more) =>
         more.Aggregate(steps ?? [], Upsert);
+}
+
+// A conversation summarised while a turn was at work (ConversationCompaction.AfterCallId), as a reader is
+// told of it: about how many tokens it read as before, and after once the summary is written. Said
+// three times at most, each state the whole of what is known: begun (no TokensAfter), written, or
+// withdrawn where the summary did not come and the conversation goes on whole.
+public sealed record CompactionMark(int TokensBefore, int? TokensAfter = null, bool Withdrawn = false)
+{
+    public bool IsWritten => TokensAfter is not null && !Withdrawn;
+
+    public bool InProgress => TokensAfter is null && !Withdrawn;
+
+    // One once begun, one more once it is settled either way.
+    public int Progress => InProgress ? 1 : 2;
 }
 
 // One thing a worker did inside the call that ran it: some reasoning, or a tool call with its answer.
