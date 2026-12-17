@@ -13,10 +13,11 @@ public sealed record CheckViewport(int Width, int Height)
 // One file of the app's `checks/`.
 public sealed record CheckAssertion(string File, string Source);
 
+// Parallel: how many assertions run at once, each in a page of its own; null runs them in order in the viewport's page.
 // CallToken: the asking call's, which the page reads and asks with. Household: the one it proved, for the asks' cap.
 public sealed record CheckRequest(
     IReadOnlyList<CheckViewport> Viewports, string Path, AppManifest Manifest, IReadOnlyList<CheckAssertion> Assertions,
-    string CallToken, ICallHousehold Household, string? Settings = null);
+    string CallToken, ICallHousehold Household, string? Settings = null, int? Parallel = null);
 
 public abstract record CheckOutcome
 {

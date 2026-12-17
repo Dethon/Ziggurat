@@ -248,7 +248,7 @@ public sealed class AppChecksLimitsTests(PlaywrightBrowserServer browserServer) 
         var report = await ReportAsync(server, "glucose");
         report["deadlineHit"]!.GetValue<bool>().ShouldBeTrue();
         report["viewports"]!.AsArray().ShouldAllBe(v => v!["assertions"]!.AsArray().Count == 0);
-        report["viewports"]![0]!["running"]!.ToJsonString().ShouldBe("""{"file":"checks/reads.js","took":"00:02:00"}""");
+        report["viewports"]![0]!["running"]!.ToJsonString().ShouldBe("""[{"file":"checks/reads.js","took":"00:02:00"}]""");
     }
 
     // Where a check's assertions took long, its answer names the slowest, so the agent makes those quicker rather

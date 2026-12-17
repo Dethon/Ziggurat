@@ -10,14 +10,29 @@ namespace McpServerApps.Checks;
 
 public sealed partial class AppChecks
 {
-    // Captured only while the page is still the preview: the route sees a navigation's first request alone, so an
-    // origin the app may reach can redirect the browser anywhere.
-    private async Task ViewAsync(
-        IBrowser browser, ViewportRun seen, string url, string session, IReadOnlySet<string> reachable,
-        IReadOnlyList<CheckAssertion> assertions, string run, CancellationToken stopped)
+    // Where a check's pages open: the address asked, and the origins they may reach.
+    private sealed record Preview(string Url, IReadOnlySet<string> Reachable)
+    {
+        public string Origin => OriginOf(Url);
+    }
+
+    private sealed record OpenPage(IBrowserContext Context, IPage Page, ICDPSession Cdp, string Origin) : IAsyncDisposable
+    {
+        // The route sees a navigation's first request alone, so an origin the app may reach can redirect it anywhere.
+        public bool OnPreview => Shows(Page, Origin);
+
+        public ValueTask DisposeAsync() => Context.DisposeAsync();
+    }
+
+    private static bool Shows(IPage page, string origin) => string.Equals(OriginOf(page.Url), origin, StringComparison.OrdinalIgnoreCase);
+
+    // The preview in a fresh context, storage empty, loaded and settled; what it does is kept on `seen`.
+    private async Task<OpenPage> OpenAsync(
+        IBrowser browser, ViewportRun seen, Preview preview, string session, CancellationToken stopped)
     {
         var viewport = seen.Viewport;
-        await using var context = await browser.NewContextAsync(new BrowserNewContextOptions
+        var (url, reachable) = preview;
+        var context = await browser.NewContextAsync(new BrowserNewContextOptions
         {
             ViewportSize = new ViewportSize { Width = viewport.Width, Height = viewport.Height },
             DeviceScaleFactor = 1,
@@ -32,10 +47,10 @@ public sealed partial class AppChecks
                 seen.Violations.Enqueue(violation);
             }
         });
-        var preview = OriginOf(url);
+        var origin = preview.Origin;
         await context.AddInitScriptAsync(ViolationListener);
         var page = await context.NewPageAsync();
-        bool onPreview() => string.Equals(OriginOf(page.Url), preview, StringComparison.OrdinalIgnoreCase);
+        bool onPreview() => Shows(page, origin);
         page.Console += (_, message) =>
         {
             if (onPreview())
@@ -57,16 +72,16 @@ public sealed partial class AppChecks
         page.Response += (_, response) =>
         {
             // A POST alone: a navigation there is answered with the app's own index, which is no write.
-            if (response.Request.Method == HttpMethods.Post && IsRecorded(response.Url, preview))
+            if (response.Request.Method == HttpMethods.Post && IsRecorded(response.Url, origin))
             {
                 seen.Answers.Enqueue(WrittenAsync(response, seen));
             }
-            else if (response.Status == StatusCodes.Status422UnprocessableEntity && IsOn(response.Url, preview, $"{AppCalls.OriginPath}/"))
+            else if (response.Status == StatusCodes.Status422UnprocessableEntity && IsOn(response.Url, origin, $"{AppCalls.OriginPath}/"))
             {
                 seen.EnvelopeUrls.Enqueue(response.Url);
                 seen.Refusals.Enqueue(RefusedAsync(response));
             }
-            else if (response.Status >= 400 && IsOn(response.Url, preview, AppAsks.OriginPath))
+            else if (response.Status >= 400 && IsOn(response.Url, origin, AppAsks.OriginPath))
             {
                 seen.FailedAsks.Enqueue(FailedAskAsync(response, seen));
             }
@@ -82,7 +97,7 @@ public sealed partial class AppChecks
         cdp.Event("Network.requestWillBeSent").OnEvent += (_, sent) =>
         {
             if (sent?.GetProperty("request") is { } request && request.GetProperty("method").GetString() == HttpMethods.Post
-                && request.GetProperty("url").GetString() is { } at && IsRecorded(at, preview))
+                && request.GetProperty("url").GetString() is { } at && IsRecorded(at, origin))
             {
                 seen.Sent(sent.Value.GetProperty("requestId").GetString()!);
             }
@@ -134,12 +149,23 @@ public sealed partial class AppChecks
             seen.Settled = false;
         }
 
+        return new OpenPage(context, page, cdp, origin);
+    }
+
+    // Captured only while the page is still the preview.
+    private async Task ViewAsync(
+        IBrowser browser, ViewportRun seen, Preview preview, string session, IReadOnlyList<CheckAssertion> assertions, string run,
+        CancellationToken stopped)
+    {
+        var viewport = seen.Viewport;
+        await using var opened = await OpenAsync(browser, seen, preview, session, stopped);
+        var page = opened.Page;
         var shot = Path.Combine(run, viewport.Screenshot);
-        if (onPreview())
+        if (opened.OnPreview)
         {
             await Captures.TakeAsync(() => page.ScreenshotAsync(new PageScreenshotOptions { Path = shot, Timeout = 0 }), stopped);
             var accessibility = await page.Locator("body").AriaSnapshotAsync(new LocatorAriaSnapshotOptions { Timeout = 0 });
-            if (onPreview())
+            if (opened.OnPreview)
             {
                 seen.Screenshot = viewport.Screenshot;
                 seen.Accessibility = accessibility;
@@ -150,27 +176,17 @@ public sealed partial class AppChecks
             }
         }
 
-        foreach (var assertion in assertions.TakeWhile(_ => onPreview()))
+        foreach (var assertion in assertions.TakeWhile(_ => opened.OnPreview))
         {
-            var asserting = clock.GetTimestamp();
-            try
-            {
-                var outcome = await AssertAsync(cdp, seen, assertion, stopped) with { Took = clock.GetElapsedTime(asserting) };
-                seen.Assertions.Add(onPreview() ? outcome : outcome with { Passed = false, Message = LeftThePreview });
-            }
-            catch (Exception) when (stopped.IsCancellationRequested)
-            {
-                seen.Running = new CutAssertion(assertion.File, clock.GetElapsedTime(asserting));
-                throw;
-            }
+            await AssertAsync(opened, seen, assertion, stopped);
         }
 
-        if (seen.Assertions.Count > 0 && onPreview())
+        if (seen.Assertions.Count > 0 && opened.OnPreview)
         {
             await Captures.TakeAsync(
                 () => page.ScreenshotAsync(new PageScreenshotOptions { Path = Path.Combine(run, viewport.ScreenshotAfter), Timeout = 0 }),
                 stopped);
-            if (onPreview())
+            if (opened.OnPreview)
             {
                 seen.ScreenshotAfter = viewport.ScreenshotAfter;
             }
@@ -180,7 +196,12 @@ public sealed partial class AppChecks
             }
         }
 
-        if (!onPreview())
+        await FinishAsync(opened, seen);
+    }
+
+    private static async Task FinishAsync(OpenPage opened, ViewportRun seen)
+    {
+        if (!opened.OnPreview)
         {
             seen.Error = $"{LeftThePreview}; nothing it showed after that is kept";
         }

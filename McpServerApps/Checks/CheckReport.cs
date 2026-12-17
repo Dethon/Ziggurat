@@ -17,6 +17,9 @@ public sealed record CheckReport
     public required DateTimeOffset FinishedAt { get; init; }
     public required TimeSpan Deadline { get; init; }
 
+    // How many assertions ran at once, each in a page of its own; none where they shared the viewport's page.
+    public int? Parallel { get; init; }
+
     // An unfinished viewport has only what it saw by then.
     public required bool DeadlineHit { get; init; }
 
@@ -36,7 +39,7 @@ public sealed record ViewportReport
     public required int Height { get; init; }
     public string? Screenshot { get; init; }
 
-    // None where no assertion ran.
+    // None where no assertion ran, or each ran in a page of its own.
     public string? ScreenshotAfter { get; init; }
 
     // Whether the network went quiet within Checks:Settle before the page was shown.
@@ -61,8 +64,8 @@ public sealed record ViewportReport
     public string? Accessibility { get; init; }
     public required IReadOnlyList<AssertionOutcome> Assertions { get; init; }
 
-    // The assertion the deadline cut, which has no outcome.
-    public CutAssertion? Running { get; init; }
+    // The assertions the deadline cut, which have no outcome: more than one only in a parallel check.
+    public IReadOnlyList<CutAssertion> Running { get; init; } = [];
 }
 
 public sealed record ConsoleEntry(string Type, string Text, string? Location);

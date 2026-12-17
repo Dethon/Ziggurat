@@ -560,6 +560,10 @@ public class AppsSkillTests
         Section("Checking").ShouldContain($"share the check's {ShippedSettings().Checks.Deadline.TotalMinutes:0} minutes");
     }
 
+    [Fact]
+    public void AParallelChecksMost_IsTheShippedOne() =>
+        Section("Checking").ShouldContain($"`--parallel N`, up to {ShippedSettings().Checks.MaxParallel}, ");
+
     private static readonly string _appActionsSource = File.ReadAllText(
         Path.Combine(TestHelpers.FindSolutionRoot(), "McpServerApps", "Vfs", "AppActions.cs"));
 
