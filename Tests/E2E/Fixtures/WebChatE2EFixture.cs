@@ -41,6 +41,8 @@ public class WebChatE2EFixture : E2EFixtureBase
     public Task PutVaultFileAsync(string vaultPath, byte[] bytes) => Stack.PutVaultFileAsync(vaultPath, bytes);
 
     public Task<IReadOnlyList<string>> AgentLogAsync() => Stack.AgentLogAsync();
+
+    public IReadOnlyList<Tests.Integration.Fixtures.FakeOpenRouter.Request> ModelRequests => Stack.ModelRequests;
     public Task<IReadOnlyList<string>> ChannelLogAsync() => Stack.ChannelLogAsync();
 
     // Scoped to this collection's space, so a test says what the transcriber answers without

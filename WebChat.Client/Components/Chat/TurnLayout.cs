@@ -15,6 +15,13 @@ public enum ActivityKind
 // carrying on (interim words), or a tool call with its answer.
 public sealed record ActivityStep(ActivityKind Kind, string? Text = null, ToolCallStep? Tool = null);
 
+// A stretch of what a reply did, drawn as a group of its own: the whole of it, or one side of a place
+// its conversation was summarised while it was at work (EndedBy, the mark its last call carries, drawn
+// as a line under the group; none on the last stretch, which the reply's answer follows). Key is what
+// the group is remembered open by; Live and Answered are the group's own (TurnActivity).
+public sealed record ActivitySegment(
+    IReadOnlyList<ActivityStep> Steps, CompactionMark? EndedBy, string Key, bool Live, bool Answered);
+
 // How the page draws a conversation's replies: everything a reply did between the person's message and
 // its answer — reasoning, interim words, every tool call — is one group of activity, and the answer is
 // its own bubble. A render-only projection of the stored messages, which stay one per provider message
@@ -59,6 +66,45 @@ public static class TurnLayout
 
         run.FlushInto(rows, inProgress: replyInProgress);
         return rows;
+    }
+
+    // A reply's activity as the groups it is drawn as: split after each call the conversation was
+    // summarised after (ToolCallStep.Compacted), so the summary is a line between what was done before
+    // it and what has been done since, and never something to find inside a folded group. A summary
+    // still being written splits a reply that is still at work, and nothing once the reply is over (a
+    // stop cut it off); one taken back splits nothing. The first group keeps the reply's own key, so one
+    // left open stays open when a summary is begun under it.
+    //
+    // What was done before a summary is over, and was cut short by nothing: only the last group is the
+    // reply's to be live in or cut off in. A reply at work past a written summary has that group before
+    // it has done anything in it, as a reply has one before its first word; one still waiting on the
+    // summary has the line alone, which is its sign of progress. A reply that ended with nothing done
+    // since its summary was cut off in the group before it, which says so.
+    public static IReadOnlyList<ActivitySegment> Segments(
+        IReadOnlyList<ActivityStep> activity, string key, bool live, bool answered = false)
+    {
+        List<ActivitySegment> before = [];
+        List<ActivityStep> steps = [];
+        var segmentKey = key;
+        foreach (var step in activity)
+        {
+            steps.Add(step);
+            if (step.Tool is { Compacted: { Withdrawn: false } mark } call && (mark.IsWritten || live))
+            {
+                before.Add(new ActivitySegment([.. steps], mark, segmentKey, Live: false, Answered: true));
+                steps = [];
+                segmentKey = $"{key}/after/{call.CallId}";
+            }
+        }
+
+        if (steps.Count > 0 || before is [.., { EndedBy.IsWritten: true }] && live)
+        {
+            return [.. before, new ActivitySegment(steps, null, segmentKey, live, answered)];
+        }
+
+        return before is [.. var earlier, var last] && !live
+            ? [.. earlier, last with { Answered = answered }]
+            : before;
     }
 
     // The key a reply's group is remembered by while it streams and once it is kept: its first message's
@@ -183,8 +229,10 @@ public static class TurnLayout
 
             // Answers whose calls never came go before the reply's closing words, never after them.
             var closing = _steps is [.., { Activity.Kind: ActivityKind.Words }] ? 1 : 0;
+            // A mark alone is no answer: its call is another reply's (a turn carried on from that round).
             _steps.InsertRange(_steps.Count - closing,
-                _early.Values.Select(answer => new Step(new ActivityStep(ActivityKind.Tool, Tool: answer), null, false)));
+                _early.Values.Where(answer => answer is not { Compacted: not null, HasAnswered: false })
+                    .Select(answer => new Step(new ActivityStep(ActivityKind.Tool, Tool: answer), null, false)));
             _early.Clear();
 
             var answer = _steps is [.., { Activity.Kind: ActivityKind.Words } last]

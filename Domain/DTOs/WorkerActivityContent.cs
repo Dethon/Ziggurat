@@ -7,8 +7,7 @@ namespace Domain.DTOs;
 // a page folds onto that call's own (ToolCallStep.Steps). Never the parent's content — its history keeps
 // none, since the model would read a worker's calls as its own — and a channel that shows no tool calls
 // is sent none.
-public sealed class WorkerActivityContent(string callId, IReadOnlyList<WorkerStep> steps) : AIContent
+public sealed class WorkerActivityContent(string callId, IReadOnlyList<WorkerStep> steps) : BesideReplyContent(callId)
 {
-    public string CallId { get; } = callId;
     public IReadOnlyList<WorkerStep> Steps { get; } = steps;
 }

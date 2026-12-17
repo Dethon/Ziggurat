@@ -181,6 +181,33 @@ public sealed partial class StreamingServiceTests
         calls.Select(c => (c.CallId, c.Name is not null, c.HasAnswered)).ShouldBe([("c1", true, true), ("c2", true, true), ("c3", true, true)]);
     }
 
+    // The conversation summarised between two rounds is said as a mark on the round's last call, under the
+    // answers id the stream last wrote: as the summary begins and again once it is written. The reply is
+    // one row still, drawn as the work before the summary and the work since.
+    [Fact]
+    public async Task SendMessageAsync_AConversationSummarisedBetweenTwoRounds_SplitsTheRepliesActivityThere()
+    {
+        var topic = CreateTopic();
+        _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
+        _messagingService.EnqueueMessages(
+            new ChatStreamMessage { Tools = [TestTools.Call("c1")], MessageId = "gen-1" },
+            new ChatStreamMessage { Tools = [TestTools.Answer("c1")], MessageId = "tools" },
+            new ChatStreamMessage { Tools = [new ToolCallStep { CallId = "c1", Compacted = new CompactionMark(900) }], MessageId = "tools" },
+            new ChatStreamMessage { Tools = [new ToolCallStep { CallId = "c1", Compacted = new CompactionMark(900, 120) }], MessageId = "tools" },
+            new ChatStreamMessage { Tools = [TestTools.Call("c2")], MessageId = "gen-2" },
+            new ChatStreamMessage { Tools = [TestTools.Answer("c2")], MessageId = "tools" },
+            new ChatStreamMessage { Content = "Done", MessageId = "gen-3" },
+            new ChatStreamMessage { IsComplete = true, MessageId = "gen-3" });
+
+        await SendAndDrainAsync(topic);
+
+        var reply = global::WebChat.Client.Components.Chat.TurnLayout.Rows(MessagesFor(topic.TopicId)).Single(r => r.Role == "assistant");
+        var segments = global::WebChat.Client.Components.Chat.TurnLayout.Segments(reply.Activity!, "k", live: false, answered: true);
+        segments.Select(s => (string.Join(",", s.Steps.Select(a => a.Tool!.CallId)), s.EndedBy)).ShouldBe(
+            [("c1", new CompactionMark(900, 120)), ("c2", null)]);
+        segments.SelectMany(s => s.Steps).ShouldAllBe(a => a.Tool!.Name != null && a.Tool.HasAnswered);
+    }
+
     // A long reply steered mid-way, as a model that talks while it works writes it: reasoning under one id
     // and words with a call under the next, every round's answers under the turn's one answers id, the steer
     // written where the reply was cut, and the steered turn's answers under an id of its own. Each side of

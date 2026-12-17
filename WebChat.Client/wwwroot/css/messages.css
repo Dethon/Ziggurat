@@ -86,7 +86,8 @@
    again, every message faded in as the painted screen left. The duration and not the animation: taken
    off and put back, the animation would run again on every message. */
 .messages-viewport[data-already-shown] .chat-message,
-.messages-viewport[data-already-shown] .turn-activity {
+.messages-viewport[data-already-shown] .turn-activity,
+.messages-viewport[data-already-shown] .compaction-divider {
     animation-duration: 0s;
 }
 

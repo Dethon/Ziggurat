@@ -1,4 +1,5 @@
 using Domain.DTOs;
+using Domain.DTOs.WebChat;
 using Domain.Extensions;
 using Domain.Prompts;
 using Microsoft.Extensions.AI;
@@ -20,6 +21,22 @@ public static class CompactedConversation
         messages.LastOrDefault() is { } last && last.Role == ChatRole.Tool
             ? last.Contents.OfType<FunctionResultContent>().LastOrDefault()?.CallId
             : null;
+
+    // The call a reader finds that round by: the last the model made in it, which is the last drawn
+    // (TurnLayout), where the result the round closed on may be any of its calls'. The call itself
+    // where the line does not hold the message that made it.
+    public static string LastCallOfRound(IReadOnlyList<ChatMessage> messages, string callId) =>
+        messages.LastOrDefault(m => m.Contents.OfType<FunctionCallContent>().Any(c => c.CallId == callId))
+            ?.Contents.OfType<FunctionCallContent>().Last().CallId ?? callId;
+
+    // What a new summary keeps of where the ones before it were written: the places the conversation
+    // still holds. One edited or rerolled away is dropped with its call.
+    public static IReadOnlyDictionary<string, CompactionMark>? MarksKept(
+        IReadOnlyList<ChatMessage> messages, ConversationCompaction? compaction)
+    {
+        var calls = messages.SelectMany(m => m.Contents.OfType<FunctionCallContent>()).Select(c => c.CallId).ToHashSet();
+        return compaction?.Marks?.Where(mark => calls.Contains(mark.Key)).ToDictionary() is { Count: > 0 } kept ? kept : null;
+    }
 
     // The conversation itself where it has no summary, or no longer holds what its summary ended on:
     // edited away, forked or rerolled, what the summary describes is another line.

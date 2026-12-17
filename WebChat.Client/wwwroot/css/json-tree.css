@@ -180,13 +180,15 @@
 }
 
 @media (max-width: 900px) {
-    .turn-activity {
+    .turn-activity,
+    .compaction-divider {
         width: 85%;
     }
 }
 
 @media (max-width: 480px) {
-    .turn-activity {
+    .turn-activity,
+    .compaction-divider {
         width: 100%;
     }
 

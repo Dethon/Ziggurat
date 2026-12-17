@@ -14,7 +14,8 @@ internal static class ChatHistoryProjection
     // conversation.
     public static IReadOnlyList<ChatHistoryMessage> Project(
         ConversationHistory conversation, long chatId, long threadId,
-        IReadOnlyDictionary<string, IReadOnlyList<WorkerStep>>? workers = null)
+        IReadOnlyDictionary<string, IReadOnlyList<WorkerStep>>? workers = null,
+        IReadOnlyDictionary<string, CompactionMark>? compacted = null)
     {
         var messages = conversation.Messages;
 
@@ -75,7 +76,7 @@ internal static class ChatHistoryProjection
         var continues = Continued(messages);
         var cutOff = Continuation.CutOff(messages);
 
-        var steps = TranscriptSteps.Of(messages, $"{chatId}:{threadId}", workers);
+        var steps = TranscriptSteps.Of(messages, $"{chatId}:{threadId}", workers, compacted);
 
         var projected = readable
             .Select(m => new ChatHistoryMessage(

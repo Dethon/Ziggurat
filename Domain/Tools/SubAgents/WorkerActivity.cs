@@ -12,16 +12,13 @@ public sealed class WorkerActivity(string callId, Action<AgentResponseUpdate>? s
 {
     public const string ContextKey = "WorkerActivity";
 
-    // On a turn's ChatOptions: where that turn's reply takes what its workers say.
-    public const string OptionsKey = "WorkerActivityFeed";
-
     public string CallId { get; } = callId;
 
     public static WorkerActivity? Of(AIFunctionArguments? arguments) =>
         arguments?.Context?.TryGetValue(ContextKey, out var activity) == true ? activity as WorkerActivity : null;
 
     public static WorkerActivity For(string callId, ChatOptions? options) =>
-        new(callId, options?.AdditionalProperties?.GetValueOrDefault(OptionsKey) as Action<AgentResponseUpdate>);
+        new(callId, BesideReplyContent.FeedOf(options));
 
     public void Say(IReadOnlyList<WorkerStep> steps)
     {

@@ -308,6 +308,10 @@ internal class ReplyDispatcher(ILogger logger, IReadImageStore? readImages = nul
                 WorkerActivityContent worker
                     => new MappedChunk(
                         Wire(new ToolCallStep { CallId = worker.CallId, Steps = worker.Steps }), ReplyContentType.ToolCall, false),
+                // That the conversation was summarised after a round, as a mark on the call it ended with.
+                ConversationCompactedContent compacted
+                    => new MappedChunk(
+                        Wire(new ToolCallStep { CallId = compacted.CallId, Compacted = compacted.Mark }), ReplyContentType.ToolCall, false),
                 ErrorContent error
                     => new MappedChunk(error.Message, ReplyContentType.Error, false),
                 StreamCompleteContent

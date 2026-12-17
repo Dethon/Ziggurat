@@ -200,7 +200,12 @@ internal sealed partial class WebChatStack
         // Replaces the image's appsettings.json, whose channels and MCP endpoints do not exist here.
         var e2EAppSettings = Encoding.UTF8.GetBytes($$"""
             {
-              "openRouter": { "apiUrl": "{{_model.ApiUrlOn("host.docker.internal")}}", "apiKey": "{{DeploymentModelKey}}" },
+              // A persistent turn here is summarised after its first round of tools, as the deployment's is
+              // after hours of them (TurnActivitySummarisedE2ETests).
+              "openRouter": {
+                "apiUrl": "{{_model.ApiUrlOn("host.docker.internal")}}", "apiKey": "{{DeploymentModelKey}}",
+                "persistentCompactAtTokens": 4000
+              },
               "typeSafe": { "apiUrl": "{{_model.RootOn("host.docker.internal")}}" },
               "redis": { "connectionString": "redis:6379" },
               // Without these the model/effort menu never renders, so nothing in the suite ever

@@ -12,9 +12,9 @@ public static class FakeResponsesWire
 {
     private const string Model = "fake-model";
 
-    private static readonly JsonObject _usage = new()
+    private static JsonObject Usage(Reply reply) => new()
     {
-        ["input_tokens"] = 1, ["output_tokens"] = 1, ["total_tokens"] = 2, ["cost"] = 0
+        ["input_tokens"] = reply.InputTokens, ["output_tokens"] = 1, ["total_tokens"] = reply.InputTokens + 1, ["cost"] = 0
     };
 
     public static string Stream(Reply reply) => string.Concat(Events(reply).Select(e => e.Sse));
@@ -149,7 +149,7 @@ public static class FakeResponsesWire
     private static JsonObject Response(Reply reply, string status, JsonArray output) => new()
     {
         ["id"] = $"resp_{reply.Id}", ["object"] = "response", ["status"] = status, ["store"] = false, ["model"] = Model,
-        ["output"] = output, ["usage"] = status == "completed" ? _usage.DeepClone() : null
+        ["output"] = output, ["usage"] = status == "completed" ? Usage(reply) : null
     };
 
     private static JsonObject ReasoningItem(Reply reply, string reasoning) => new()

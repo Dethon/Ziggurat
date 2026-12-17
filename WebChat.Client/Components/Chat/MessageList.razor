@@ -402,14 +402,16 @@
                 {
                     var live = IsLive(index);
                     var answered = !string.IsNullOrEmpty(message.Content);
-                    if (activity.Count > 0)
+                    // One group, or one for each side of a place the conversation was summarised while
+                    // the reply was at work, with the line that says so under each but the last.
+                    foreach (var segment in TurnLayout.Segments(activity, TurnLayout.KeyOf(message, index), live, answered))
                     {
-                        <TurnActivity
-                                      Steps="@activity"
-                                      Live="@live"
-                                      Answered="@answered"
-                                      GroupKey="@TurnLayout.KeyOf(message, index)"
-                                      Expansion="@_expansion" />
+                        <TurnActivity Steps="@segment.Steps" Live="@segment.Live" Answered="@segment.Answered"
+                                      GroupKey="@segment.Key" Expansion="@_expansion" />
+                        if (segment.EndedBy is { } summarised)
+                        {
+                            <CompactionDivider Mark="@summarised" />
+                        }
                     }
 
                     if (!answered && message.Attachments is not { Count: > 0 })

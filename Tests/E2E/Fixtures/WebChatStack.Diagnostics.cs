@@ -10,6 +10,9 @@ internal sealed partial class WebChatStack
 
     public Task<IReadOnlyList<string>> ChannelLogAsync() => LogOfAsync(_mcpChannelSignalR);
 
+    // Every request the stack's model was sent, in the order it was: what a turn asked of it is here alone.
+    public IReadOnlyList<Tests.Integration.Fixtures.FakeOpenRouter.Request> ModelRequests => _model?.Requests ?? [];
+
     private static async Task<IReadOnlyList<string>> LogOfAsync(IContainer? container)
     {
         if (container is null)
