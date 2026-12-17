@@ -713,6 +713,22 @@ public sealed class MultiAgentFactoryHouseholdTests : IAsyncLifetime
         _model.Requests.ShouldBeEmpty();
     }
 
+    // OpenAI takes far more on a plan than the window it lists for the model (791,745 tokens where it
+    // listed 272,000, 2026-12-13), so nobody's conversation is cut to that: it lost its oldest messages,
+    // and the prompt cached of them, to a limit that was never there.
+    [Fact]
+    public async Task AHomeWithAPlanAndNoKey_IsSentItsConversationWhole_PastTheWindowThePlanLists()
+    {
+        _deploymentKey = "";
+        var listed = _plan with { Models = [new ChatGptPlanModel("gpt-6-luna", ContextWindow: 2_000)] };
+        _households.Add(Home, isHome: true, Settings(), Jonas("openai/gpt-6-luna"), key: null, plan: listed);
+
+        await AskAsync(
+            "jonas", Home, messages: [new(ChatRole.User, "the first ask " + new string('x', 40_000)), new(ChatRole.Assistant, "Done."), new(ChatRole.User, "hello")]);
+
+        _openAi.Requests.ShouldHaveSingleItem().Body.ToJsonString().ShouldContain("the first ask");
+    }
+
     [Fact]
     public async Task AHomeWithAPlanAndNoKey_IsToldWhenThePlanReachesItsLimit()
     {
@@ -747,12 +763,13 @@ public sealed class MultiAgentFactoryHouseholdTests : IAsyncLifetime
 
     private static readonly ChatGptPlan _plan = new("connection-1", [new("gpt-6-luna"), new("gpt-6-sol")]);
 
-    private async Task AskAsync(string agentId, string household, IToolApprovalHandler? approvals = null)
+    private async Task AskAsync(
+        string agentId, string household, IToolApprovalHandler? approvals = null, ChatMessage[]? messages = null)
     {
         await using var agent = await Factory().CreateAsync(
             new AgentKey("conv-1", agentId), "fran", agentId, approvals ?? Mock.Of<IToolApprovalHandler>(), tenantId: household);
 
-        await agent.RunStreamingAsync([new ChatMessage(ChatRole.User, "hello")]).ToListAsync();
+        await agent.RunStreamingAsync(messages ?? [new ChatMessage(ChatRole.User, "hello")]).ToListAsync();
     }
 
     private static AgentsSection Jonas(string model = "m", string[]? features = null) => new()

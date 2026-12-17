@@ -26,8 +26,9 @@ public sealed record ChatGptPlan(string Connection, IReadOnlyList<ChatGptPlanMod
     public override int GetHashCode() => HashCode.Combine(Connection, Models.Count);
 }
 
-// One model by OpenAI's own name, with how much it holds on the plan (less than OpenRouter sells of it)
-// and the reasoning efforts it takes there, each null where OpenAI did not say.
+// One model by OpenAI's own name, with the window OpenAI lists for it on the plan and the reasoning
+// efforts it takes there, each null where OpenAI did not say. The window is kept as listed (it is part
+// of the stored sign-in, read strictly) and nothing is cut to it: OpenAI takes far more.
 [PublicAPI]
 public sealed record ChatGptPlanModel(string Name, int? ContextWindow = null, IReadOnlyList<string>? Efforts = null)
 {

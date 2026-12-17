@@ -319,13 +319,6 @@ public sealed class MultiAgentFactory(
             (null, var discovered) => discovered
         };
 
-    // A plan's model holds less than OpenRouter's. Where a request too long for the plan goes to
-    // OpenRouter it is cut to the agent's window alone; where nothing else answers, to the plan's.
-    private static int? PlanWindow(string model, int? agentWindow, ChatGptPlanPayment? payment) =>
-        payment is { OpenRouterPays: false } && payment.Plan.ModelOf(model)?.ContextWindow is { } window
-            ? Math.Min(agentWindow ?? window, window)
-            : agentWindow;
-
     private static LemonadeModel? LemonadeModelOf(string model, LemonadeHost? lemonade) =>
         (lemonade?.Models.Current ?? []).FirstOrDefault(m =>
             string.Equals(LemonadeModelId.Namespaced(m.Id), model, StringComparison.OrdinalIgnoreCase));
@@ -377,7 +370,6 @@ public sealed class MultiAgentFactory(
             turnZone: turnZone,
             modelAcceptsDocuments: m => Accepts(m, AttachmentKind.Document, lemonade),
             modelAcceptsAudio: m => AcceptsAudio(m, key),
-            contextWindowFor: m => PlanWindow(m, effectiveContext, payment),
             chatGptPlan: payment,
             modelOwnEfforts: m => openRouterConfig.ModelEfforts?.GetValueOrDefault(m) ?? [],
             summaries: conversation is { } own && serviceProvider?.GetService<IConversationCompactions>() is { } kept
