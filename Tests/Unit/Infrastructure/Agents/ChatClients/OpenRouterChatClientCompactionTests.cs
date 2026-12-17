@@ -5,10 +5,12 @@ using Domain.Agents;
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
+using Domain.DTOs.WebChat;
 using Domain.Extensions;
 using Domain.Prompts;
 using Infrastructure.Agents.ChatClients;
 using Infrastructure.Agents.Mcp;
+using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using Shouldly;
 
@@ -50,9 +52,98 @@ public class OpenRouterChatClientCompactionTests
         read[1].ShouldStartWith(PersistentTurnNote.Lead);
         read[2].ShouldBe("make the animation as good as you can");
 
-        (await _kept.FindAsync(_conversation, default)).ShouldBe(
-            ConversationCompaction.AfterCall("c1", _summary));
+        (await _kept.FindAsync(_conversation, default)).ShouldNotBeNull().ShouldSatisfyAllConditions(
+            kept => kept.Summary.ShouldBe(_summary),
+            kept => kept.AfterCallId.ShouldBe("c1"),
+            kept => kept.ThroughTurnId.ShouldBeNull());
         messages.Count.ShouldBe(5);
+    }
+
+    // The request that will read the summary waits while it is written, and whoever reads the reply is
+    // told so as it begins and again once it is written, on the call the round ended with: the page's
+    // reply would otherwise stand still for as long as the summary takes, and never say it was read
+    // through one. What was said is kept with the summary, for a conversation read again later.
+    [Fact]
+    public async Task ASummaryWrittenMidTurn_IsSaidBesideTheReply_AsItBeginsAndOnceWritten_AndKeptWithIt()
+    {
+        var said = new List<AgentResponseUpdate>();
+        var messages = AWorkedTurn();
+
+        var updates = await Client(new Wire(Said(_summary), Said("ok")))
+            .GetStreamingResponseAsync(messages, Persistent(said.Add)).ToListAsync();
+
+        var marks = said.Select(u => u.Contents.ShouldHaveSingleItem().ShouldBeOfType<ConversationCompactedContent>()).ToList();
+        marks.Select(m => m.CallId).ShouldBe(["c1", "c1"]);
+        marks[0].Mark.InProgress.ShouldBeTrue();
+        marks[1].Mark.IsWritten.ShouldBeTrue();
+        marks[1].Mark.TokensBefore.ShouldBe(marks[0].Mark.TokensBefore);
+        marks[1].Mark.TokensAfter!.Value.ShouldBeLessThan(marks[1].Mark.TokensBefore);
+        updates.SelectMany(u => u.Contents).OfType<ConversationCompactedContent>().ShouldBeEmpty();
+        (await _kept.FindAsync(_conversation, default))!.Marks.ShouldNotBeNull().ShouldHaveSingleItem()
+            .ShouldBe(new KeyValuePair<string, CompactionMark>("c1", marks[1].Mark));
+    }
+
+    // A round of several calls is shown to end on the last the model made, whichever answered last.
+    [Fact]
+    public async Task ASummaryAfterARoundOfSeveralCalls_IsSaidOnTheLastTheModelMade()
+    {
+        var said = new List<AgentResponseUpdate>();
+        List<ChatMessage> messages =
+        [
+            Persistently("make the animation as good as you can"),
+            new(ChatRole.Assistant, [new FunctionCallContent("c1", "look"), new FunctionCallContent("c2", "look")]),
+            new(ChatRole.Tool, [new FunctionResultContent("c2", new string('x', 8_000)), new FunctionResultContent("c1", "seen")])
+        ];
+
+        await Client(new Wire(Said(_summary), Said("ok"))).GetStreamingResponseAsync(messages, Persistent(said.Add)).ToListAsync();
+
+        said.SelectMany(u => u.Contents).OfType<ConversationCompactedContent>().Select(c => c.CallId).ShouldBe(["c2", "c2"]);
+        (await _kept.FindAsync(_conversation, default))!.ShouldSatisfyAllConditions(
+            kept => kept.AfterCallId.ShouldBe("c1"),
+            kept => kept.Marks.ShouldNotBeNull().Keys.ShouldBe(["c2"]));
+    }
+
+    [Fact]
+    public async Task ASummaryThatDidNotCome_IsTakenBack_AndNothingIsKeptOfIt()
+    {
+        var said = new List<AgentResponseUpdate>();
+
+        await Client(new Wire(Said("Rendered once; carrying on."), Said("ok")))
+            .GetStreamingResponseAsync(AWorkedTurn(), Persistent(said.Add)).ToListAsync();
+
+        var marks = said.SelectMany(u => u.Contents).OfType<ConversationCompactedContent>().Select(c => c.Mark).ToList();
+        marks.Count.ShouldBe(2);
+        marks[0].InProgress.ShouldBeTrue();
+        marks[1].Withdrawn.ShouldBeTrue();
+        (await _kept.FindAsync(_conversation, default)).ShouldBeNull();
+    }
+
+    // The store keeps the latest summary alone, and a long turn is summarised more than once: each
+    // later one carries on where the ones before it were written, for as long as the conversation holds
+    // their calls. One whose call was edited or rerolled away is dropped with it.
+    [Fact]
+    public async Task ALaterSummary_KeepsWhereTheEarlierOnesWereWritten_WhileTheConversationHoldsTheirCalls()
+    {
+        await _kept.KeepAsync(
+            _conversation,
+            ConversationCompaction.AfterCall("gone", "of a line since rerolled") with
+            {
+                Marks = new Dictionary<string, CompactionMark> { ["gone"] = new(700, 90) }
+            },
+            default);
+        var wire = new Wire(Said(_summary), Said("ok"), Said(_summary + " And thicker."), Said("ok"));
+        var client = Client(wire);
+        var messages = AWorkedTurn();
+        await client.GetStreamingResponseAsync(messages, Persistent()).ToListAsync();
+
+        messages.Add(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("c2", "look")]));
+        messages.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent("c2", new string('y', 8_000))]));
+        await client.GetStreamingResponseAsync(messages, Persistent()).ToListAsync();
+
+        wire.Bodies.Count.ShouldBe(4);
+        (await _kept.FindAsync(_conversation, default))!.ShouldSatisfyAllConditions(
+            kept => kept.AfterCallId.ShouldBe("c2"),
+            kept => kept.Marks.ShouldNotBeNull().Keys.Order().ShouldBe(["c1", "c2"]));
     }
 
     // What the provider cached of the summarised conversation holds until the next summary: every
@@ -381,10 +472,15 @@ public class OpenRouterChatClientCompactionTests
             modelOwnEfforts: _ => [AgentConfigPatch.PersistentEffort],
             summaries: new ConversationSummaries(_kept, _conversation, compactAt));
 
-    private static ChatOptions Persistent()
+    private static ChatOptions Persistent(Action<AgentResponseUpdate>? saidBeside = null)
     {
         var options = AtAFixedEffort();
         options.AdditionalProperties![OpenRouterChatClient.ExactReasoningEffortKey] = AgentConfigPatch.PersistentEffort;
+        if (saidBeside is not null)
+        {
+            options.AdditionalProperties[BesideReplyContent.OptionsKey] = saidBeside;
+        }
+
         return options;
     }
 

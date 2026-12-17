@@ -281,9 +281,11 @@ public sealed partial class RedisThreadStateStore(
 
     public async Task<IReadOnlyList<ChatHistoryMessage>> GetHistoryAsync(string agentId, long chatId, long threadId)
     {
-        var history = new AgentKey($"{chatId}:{threadId}", agentId).ToString();
+        var key = new AgentKey($"{chatId}:{threadId}", agentId);
+        var history = key.ToString();
         return ChatHistoryProjection.Project(
-            await GetConversationAsync(history), chatId, threadId, await WorkersOfAsync(history));
+            await GetConversationAsync(history), chatId, threadId, await WorkersOfAsync(history),
+            (await FindAsync(key, CancellationToken.None))?.Marks);
     }
 
     private static RedisValue[] Serialize(IReadOnlyList<ChatMessage> messages) =>

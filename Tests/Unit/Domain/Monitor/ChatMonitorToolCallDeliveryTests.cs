@@ -186,6 +186,37 @@ public class ChatMonitorToolCallDeliveryTests
         telegram.SentReplies.Select(r => r.ContentType).ShouldBe([ReplyContentType.Text, ReplyContentType.StreamComplete]);
     }
 
+    // That the conversation was summarised mid-turn is sent as a step of the call its round ended on,
+    // in the kind a channel that shows calls already reads: a mark alone, which a page folds onto the call.
+    [Fact]
+    public async Task ThatTheConversationWasSummarised_IsSentAsAStepOfItsCall_AndOnlyWhereCallsAreShown()
+    {
+        var webchat = Channel("signalr", showsToolCalls: true);
+        var telegram = Channel("telegram", showsToolCalls: false);
+        AgentResponseUpdate[] updates =
+        [
+            new() { MessageId = "m1", Contents = [new FunctionCallContent("c1", "look", new Dictionary<string, object?>())] },
+            new() { MessageId = "m1", Contents = [new ConversationCompactedContent("c1", new CompactionMark(900))] },
+            new() { MessageId = "m1", Contents = [new ConversationCompactedContent("c1", new CompactionMark(900, 120))] },
+            new() { MessageId = "m2", Contents = [new TextContent("Found it.")] }
+        ];
+
+        await RunAsync(webchat, updates);
+        await RunAsync(telegram, updates);
+
+        webchat.SentReplies.Select(r => r.ContentType).ShouldBe(
+        [
+            ReplyContentType.ToolCall, ReplyContentType.ToolCall, ReplyContentType.ToolCall, ReplyContentType.Text,
+            ReplyContentType.StreamComplete
+        ]);
+        var begun = Step(webchat.SentReplies[1]);
+        (begun.CallId, begun.Name, begun.Outcome).ShouldBe(("c1", null, null));
+        begun.Compacted.ShouldBe(new CompactionMark(900));
+        Step(webchat.SentReplies[2]).Compacted.ShouldBe(new CompactionMark(900, 120));
+        webchat.SentReplies[2].MessageId.ShouldBe("m1");
+        telegram.SentReplies.Select(r => r.ContentType).ShouldBe([ReplyContentType.Text, ReplyContentType.StreamComplete]);
+    }
+
     // A picture a tool showed the model is copied to the chat, which keeps it beside the conversation, and
     // the answer names that copy, so the page can show what the model saw.
     [Fact]

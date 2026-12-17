@@ -11,12 +11,14 @@ using Domain.Conversations;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Metrics;
+using Domain.DTOs.WebChat;
 using Domain.Exceptions;
 using Domain.Extensions;
 using Domain.Prompts;
 using Domain.Skills;
 using Infrastructure.Agents.Mcp;
 using Infrastructure.Metrics;
+using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using OpenAI.Responses;
@@ -293,7 +295,10 @@ public sealed class OpenRouterChatClient : IChatClient
                 else
                 {
                     // It ends with this turn, the ask and this answer to it: no later turn reads either.
-                    var kept = ConversationCompaction.OfTurn(askedAs, summary);
+                    var kept = ConversationCompaction.OfTurn(askedAs, summary) with
+                    {
+                        Marks = CompactedConversation.MarksKept(decorated, compaction)
+                    };
                     await _summaries.Kept.KeepAsync(_summaries.Conversation, kept, ct);
                     MessageTruncator.Truncate(
                         CompactedConversation.AsRead(decorated, kept), null,
@@ -325,6 +330,12 @@ public sealed class OpenRouterChatClient : IChatClient
             && tokensBefore > Math.Max(size, _summaryWaits)
             && CompactedConversation.EndOf(decorated) is { } end && end != compaction?.AfterCallId)
         {
+            // The reply stands still for as long as the summary takes: whoever reads it is told one is
+            // being written, and then that it was, or that it did not come (ConversationCompactedContent).
+            var shownOn = CompactedConversation.LastCallOfRound(decorated, end);
+            void say(CompactionMark mark) => BesideReplyContent.FeedOf(options)?.Invoke(
+                new AgentResponseUpdate { Contents = [new ConversationCompactedContent(shownOn, mark)] });
+            say(new CompactionMark(tokensBefore));
             var (summary, lacking) = await SummaryAsync(
                 MediaInputParts.AsSent(withNotes(truncated)), options, effectiveModel, usage => PublishUsage(usage, sender, account, agent, effectiveModel, turn), ct);
             if (summary is null)
@@ -334,12 +345,18 @@ public sealed class OpenRouterChatClient : IChatClient
                 _summaryWaits = tokensBefore + size / SummaryRetryFraction;
                 _logger?.LogWarning(
                     "Conversation {Conversation} was not summarised at {Tokens} tokens: {Why}", _summaries.Conversation, tokensBefore, lacking);
+                say(new CompactionMark(tokensBefore, Withdrawn: true));
             }
             else
             {
-                compaction = ConversationCompaction.AfterCall(end, summary);
-                await _summaries.Kept.KeepAsync(_summaries.Conversation, compaction, ct);
                 var whole = tokensBefore;
+                // Kept at once, with where the ones before it were written: it is paid for, whatever
+                // becomes of the request that reads it.
+                compaction = ConversationCompaction.AfterCall(end, summary) with
+                {
+                    Marks = CompactedConversation.MarksKept(decorated, compaction)
+                };
+                await _summaries.Kept.KeepAsync(_summaries.Conversation, compaction, ct);
                 transformedMessages = await hydrated(CompactedConversation.AsRead(decorated, compaction));
                 // Counted for the messages by their place, which a summary moves.
                 density = new TokenDensity(density.Latest, []);
@@ -351,6 +368,18 @@ public sealed class OpenRouterChatClient : IChatClient
                 // Half the size again from where the summary left it: nothing where that is small, and
                 // where what no summary covers is itself over the size, not a summary a round.
                 _summaryWaits = tokensBefore + size / 2;
+
+                // And again with its own place, once it is known what it reads as: what a reader is told.
+                var written = new CompactionMark(whole, tokensBefore);
+                compaction = compaction with
+                {
+                    Marks = new Dictionary<string, CompactionMark>(compaction.Marks ?? new Dictionary<string, CompactionMark>())
+                    {
+                        [shownOn] = written
+                    }
+                };
+                await _summaries.Kept.KeepAsync(_summaries.Conversation, compaction, ct);
+                say(written);
                 PublishTruncation(sender, account, effectiveModel, decorated.Count - transformedMessages.Count, whole, tokensBefore, size);
                 _logger?.LogInformation(
                     "Conversation {Conversation} was summarised: {Before} tokens read as {After}", _summaries.Conversation, whole, tokensBefore);

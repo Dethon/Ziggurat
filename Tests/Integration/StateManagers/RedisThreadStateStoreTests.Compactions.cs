@@ -1,5 +1,6 @@
 using Domain.Agents;
 using Domain.DTOs;
+using Domain.DTOs.WebChat;
 using Infrastructure.StateManagers;
 using Microsoft.Extensions.AI;
 using Shouldly;
@@ -22,6 +23,37 @@ public partial class RedisThreadStateStoreTests
 
         (await store.FindAsync(key, default)).ShouldBe(
             ConversationCompaction.OfTurn("entry-9", "second summary,\nof the first and what came since"));
+    }
+
+    // A reader of the conversation is shown where it was summarised while a turn was at work, on the
+    // call each summary's round ended with, as the turn's page was while it streamed.
+    [Fact]
+    public async Task GetHistoryAsync_ACallTheConversationWasSummarisedAfter_SaysSo()
+    {
+        var store = NewStore();
+        var chatId = 9100L + Random.Shared.Next(1, 1_000_000);
+        var key = new AgentKey($"{chatId}:0", "agent-compacted");
+        await store.AppendMessagesAsync(key.ToString(),
+        [
+            new ChatMessage(ChatRole.User, "make it good"),
+            new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("c1", "look", new Dictionary<string, object?>())]),
+            new ChatMessage(ChatRole.Tool, [new FunctionResultContent("c1", "thin")]),
+            new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("c2", "look", new Dictionary<string, object?>())]),
+            new ChatMessage(ChatRole.Tool, [new FunctionResultContent("c2", "thicker")]),
+            new ChatMessage(ChatRole.Assistant, "Done.")
+        ]);
+        await store.KeepAsync(
+            key,
+            ConversationCompaction.AfterCall("c1", "one look done") with
+            {
+                Marks = new Dictionary<string, CompactionMark> { ["c1"] = new(212_000, 31_000) }
+            },
+            default);
+
+        var history = await store.GetHistoryAsync("agent-compacted", chatId, 0);
+
+        history[^1].Steps.ShouldNotBeNull().Select(s => s.Tool!.Compacted)
+            .ShouldBe([new CompactionMark(212_000, 31_000), null]);
     }
 
     [Fact]
