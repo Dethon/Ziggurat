@@ -60,6 +60,9 @@ public sealed record ViewportReport
     public required IReadOnlyList<AppNotificationEntry> Notifications { get; init; }
     public string? Accessibility { get; init; }
     public required IReadOnlyList<AssertionOutcome> Assertions { get; init; }
+
+    // The assertion the deadline cut, which has no outcome.
+    public CutAssertion? Running { get; init; }
 }
 
 public sealed record ConsoleEntry(string Type, string Text, string? Location);
@@ -78,4 +81,9 @@ public sealed record FailedAsk(
 
 public sealed record PolicyViolation(string Directive, string? BlockedUri, string? SourceFile, int? Line, string? Sample);
 
-public sealed record AssertionOutcome(string File, bool Passed, string Message);
+public sealed record AssertionOutcome(string File, bool Passed, string Message)
+{
+    public TimeSpan Took { get; init; }
+}
+
+public sealed record CutAssertion(string File, TimeSpan Took);

@@ -49,6 +49,7 @@ public sealed partial class AppChecks
         // Addresses answered with the tools' envelope.
         public ConcurrentQueue<string> EnvelopeUrls { get; } = new();
         public List<AssertionOutcome> Assertions { get; } = [];
+        public CutAssertion? Running { get; set; }
         public string? Screenshot { get; set; }
         public string? ScreenshotAfter { get; set; }
         public string? Accessibility { get; set; }
@@ -87,7 +88,8 @@ public sealed partial class AppChecks
                 AskWrites = listed.AskWrites,
                 Notifications = listed.Notifications,
                 Accessibility = Accessibility,
-                Assertions = [.. Assertions]
+                Assertions = [.. Assertions],
+                Running = Running
             };
         }
     }

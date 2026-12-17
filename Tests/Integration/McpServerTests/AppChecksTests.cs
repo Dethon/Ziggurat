@@ -179,6 +179,7 @@ public sealed class AppChecksTests : AppChecksBase
         stdout.ShouldContain("failed: checks/title.js: the title is \"Glucose\"");
         stdout.ShouldContain("failed: checks/typo.js: ");
         stdout.ShouldNotContain("2 meals listed");
+        stdout.ShouldNotContain("the slowest");
 
         // The screenshot before the assertions shows the page as it loads; an assertion that drives it
         // somewhere (a story read to its end) is seen too, in a second one taken after them.

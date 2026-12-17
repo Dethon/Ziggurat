@@ -358,7 +358,8 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, AskModels 
             var details = CheckDetails(v, new Uri(report.Origin).Host);
             var same = details.Count == 0 ? null : detailed.FirstOrDefault(d => d.Lines.SequenceEqual(details)).Viewport;
             detailed.Add((v.Name, details));
-            return same is not null ? [counts, $"  the same as {same}"] : (IEnumerable<string>)[counts, .. details];
+            IEnumerable<string> seen = same is not null ? [$"  the same as {same}"] : details;
+            return seen.Prepend(counts).Concat(Slowest(v));
         }).ToList();
         var waited = report.StartedAt - report.AskedAt;
         var waitedFor = waited >= TimeSpan.FromSeconds(1) ? $"waited {waited.TotalSeconds:0} s for another check to finish; " : "";
@@ -427,11 +428,27 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, AskModels 
             yield return "- the home-screen icon was not drawn";
         }
 
-        yield return "  to fit: check one --viewport at a time, or make the slow assertions quicker";
+        yield return "  to fit: check one --viewport at a time, some of the files with --only, or make the slowest assertions quicker";
     }
 
     private static string Unrun(ViewportReport viewport, int assertions) =>
-        viewport.Screenshot is null ? "before its screenshot" : $"{viewport.Assertions.Count} of {assertions} assertions ran";
+        viewport.Screenshot is null ? "before its screenshot"
+            : $"{viewport.Assertions.Count} of {assertions} assertions ran"
+              + (viewport.Running is { } cut ? $", {cut.File} still running after {CheckScriptRun.Seconds(cut.Took)}" : "");
+
+    private const int SlowestNamed = 5;
+    private static readonly TimeSpan _longAssertions = TimeSpan.FromSeconds(30);
+
+    // Which assertions to make quicker, where a viewport's took long together.
+    private static IEnumerable<string> Slowest(ViewportReport viewport)
+    {
+        var took = viewport.Assertions.Aggregate(TimeSpan.Zero, (sum, a) => sum + a.Took);
+        if (took >= _longAssertions)
+        {
+            var slowest = viewport.Assertions.OrderByDescending(a => a.Took).Take(SlowestNamed);
+            yield return $"  assertions took {took.TotalSeconds:0} s, the slowest: {string.Join(", ", slowest.Select(a => $"{a.File} {CheckScriptRun.Seconds(a.Took)}"))}";
+        }
+    }
 
     private static string Spoken(TimeSpan span) =>
         span < TimeSpan.FromMinutes(1) || span.Seconds != 0 ? $"{span.TotalSeconds:0} s" : $"{span.TotalMinutes:0} min";

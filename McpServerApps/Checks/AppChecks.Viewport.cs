@@ -152,8 +152,17 @@ public sealed partial class AppChecks
 
         foreach (var assertion in assertions.TakeWhile(_ => onPreview()))
         {
-            var outcome = await AssertAsync(cdp, seen, assertion, stopped);
-            seen.Assertions.Add(onPreview() ? outcome : outcome with { Passed = false, Message = LeftThePreview });
+            var asserting = clock.GetTimestamp();
+            try
+            {
+                var outcome = await AssertAsync(cdp, seen, assertion, stopped) with { Took = clock.GetElapsedTime(asserting) };
+                seen.Assertions.Add(onPreview() ? outcome : outcome with { Passed = false, Message = LeftThePreview });
+            }
+            catch (Exception) when (stopped.IsCancellationRequested)
+            {
+                seen.Running = new CutAssertion(assertion.File, clock.GetElapsedTime(asserting));
+                throw;
+            }
         }
 
         if (seen.Assertions.Count > 0 && onPreview())
