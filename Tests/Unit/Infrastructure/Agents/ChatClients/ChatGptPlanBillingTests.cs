@@ -4,6 +4,8 @@ using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
 using Domain.Agents;
+using Domain.Contracts;
+using Domain.Conversations;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Household;
@@ -15,6 +17,7 @@ using Infrastructure.Agents.ChatClients;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
+using Moq;
 using Shouldly;
 using Tests.Unit.WebChat.Client.Fixtures;
 
@@ -32,6 +35,7 @@ public sealed class ChatGptPlanBillingTests
 
     private readonly Wire _wire = new();
     private readonly Tokens _tokens = new();
+    private readonly Kept _kept = new();
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 12, 13, 12, 0, 0, TimeSpan.Zero));
     private readonly RecordingLogger<ChatGptPlanSessions> _log = new();
     private readonly ChatGptPlanSessions _sessions;
@@ -405,6 +409,60 @@ public sealed class ChatGptPlanBillingTests
         _wire.Hosts[^1].ShouldBe("openrouter.test");
     }
 
+    // A summary is read by nobody until it is whole, so one the plan's limit cut off is asked for again,
+    // and the plan stands aside by then. The person's /compact read "the model answered in 0 characters"
+    // where the limit came in the stream after it had begun to answer (2026-12-17).
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ASummaryThePlansLimitCutOff_IsAskedOfOpenRouter(bool longEnoughToBeOne, bool asAnErrorEvent)
+    {
+        _wire.OpenAi = _ => Sse(
+            Opened + Delta(longEnoughToBeOne ? "HALF " + new string('h', 500) : "")
+            + (asAnErrorEvent ? ErrorEvent(LimitReached) : FailedEvent(LimitReached)));
+        _wire.OpenRouter = _ => Sse(Opened + Delta(_summary) + Completed());
+
+        (await SayAsync(Summarising(), ASummaryAsk())).ShouldStartWith("Conversation summarised");
+
+        _wire.Hosts.ShouldBe(["openai.test", "openrouter.test"]);
+        _kept.Compaction.ShouldNotBeNull().Summary.ShouldBe(_summary);
+    }
+
+    // Nobody left to pay: the person's own ask for a summary is the turn, so it fails as any turn does
+    // and is said in the words an owner can act on, the client around this one's where OpenRouter refused.
+    [Fact]
+    public async Task ASummaryNobodyWouldPayFor_IsTheTurnsRefusal()
+    {
+        _wire.OpenAi = _ => Sse(Opened + Delta("") + FailedEvent(LimitReached));
+        _wire.OpenRouter = _ => Refused(HttpStatusCode.PaymentRequired, null);
+        var withKey = new RefusedKeyReportingChatClient(Summarising(), Household, Mock.Of<IHouseholdKeyReports>());
+
+        (await Should.ThrowAsync<TurnRefusedException>(() => SayAsync(withKey, ASummaryAsk()))).Message.ShouldBe(RefusalAnswers.OutOfCredit);
+        _wire.Hosts.ShouldBe(["openai.test", "openrouter.test"]);
+
+        _clock.Advance(TimeSpan.FromMinutes(6));
+        (await Should.ThrowAsync<TurnRefusedException>(() => SayAsync(Summarising(key: false), ASummaryAsk()))).Message
+            .ShouldBe(RefusalAnswers.PlanLimitReached);
+        _kept.Compaction.ShouldBeNull();
+    }
+
+    // Any other failure told in the stream is said as the provider said it, once asking again did not help.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASummaryThatFailedInTheStream_SaysWhatTheProviderSaid(bool asAnErrorEvent)
+    {
+        const string why = "The server had an error.";
+        _wire.OpenAi = _ => Sse(Opened + Delta("") + (asAnErrorEvent ? ErrorEvent("server_error", why) : FailedEvent("server_error", why)));
+
+        (await SayAsync(Summarising(), ASummaryAsk())).ShouldBe(CompactionAnswers.NotSummarised(why));
+
+        _wire.Hosts.ShouldBe(["openai.test", "openai.test"]);
+        _kept.Compaction.ShouldBeNull();
+    }
+
     // Moving pictures and sound are no input of a plan's, so they go through OpenRouter.
     [Fact]
     public async Task AVideoToSee_IsAskedOfOpenRouter()
@@ -509,16 +567,33 @@ public sealed class ChatGptPlanBillingTests
         return messages;
     }
 
+    private static readonly string _summary = "SUMMARY: one render done. " + new string('s', 400);
+
+    private OpenRouterChatClient Summarising(bool key = true) =>
+        Client(key: key, summaries: new ConversationSummaries(_kept, new AgentKey("7:1", "jonas"), null));
+
+    private static ChatMessage[] ASummaryAsk()
+    {
+        var ask = new ChatMessage(ChatRole.User, "/compact");
+        ask.MarkCompaction();
+        ask.SetEntryId("ask-1");
+        return [new(ChatRole.User, new string('x', 8_000)), new(ChatRole.Assistant, "Done."), ask];
+    }
+
     private OpenRouterChatClient Client(
         string model = Luna, bool key = true, string? sessionId = null, IReadOnlyList<string>? efforts = null,
-        string connection = "connection-1", IReadOnlyList<string>? ownEfforts = null) =>
+        string connection = "connection-1", IReadOnlyList<string>? ownEfforts = null, ConversationSummaries? summaries = null) =>
         new("https://openrouter.test/api/v1", key ? "or-key" : "", model, sessionId: sessionId, transportHandler: _wire,
             modelOwnEfforts: _ => ownEfforts ?? [],
+            summaries: summaries,
             chatGptPlan: new ChatGptPlanPayment(
                 Household, new ChatGptPlan(connection, [new("gpt-6-luna", Efforts: efforts), new("gpt-6.3-astra", Efforts: efforts)]), _sessions, OpenRouterPays: key));
 
-    private static async Task<string> SayAsync(IChatClient client, string words = "hi") =>
-        string.Concat((await client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, words)]).ToListAsync()).Select(u => u.Text));
+    private static Task<string> SayAsync(IChatClient client, string words = "hi") =>
+        SayAsync(client, [new ChatMessage(ChatRole.User, words)]);
+
+    private static async Task<string> SayAsync(IChatClient client, ChatMessage[] messages) =>
+        string.Concat((await client.GetStreamingResponseAsync(messages).ToListAsync()).Select(u => u.Text));
 
     private const string Opened =
         "data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_1\",\"object\":\"response\",\"status\":\"in_progress\"}}\n\n";
@@ -531,9 +606,12 @@ public sealed class ChatGptPlanBillingTests
         "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"object\":\"response\",\"created_at\":1788300608,\"status\":\"completed\",\"model\":\"gpt-6-luna\",\"output\":"
         + output + ",\"usage\":{\"input_tokens\":3,\"output_tokens\":2,\"total_tokens\":5}}}\n\n";
 
-    private static string FailedEvent(string code) =>
+    private static string FailedEvent(string code, string message = "no") =>
         "data: {\"type\":\"response.failed\",\"response\":{\"id\":\"resp_1\",\"object\":\"response\",\"created_at\":1788300608,\"status\":\"failed\",\"model\":\"gpt-6-luna\",\"output\":[],\"error\":{\"code\":\""
-        + code + "\",\"message\":\"no\"}}}\n\n";
+        + code + "\",\"message\":\"" + message + "\"}}}\n\n";
+
+    private static string ErrorEvent(string code, string message = "no") =>
+        $"data: {{\"type\":\"error\",\"code\":\"{code}\",\"message\":\"{message}\",\"param\":null,\"sequence_number\":3}}\n\n";
 
     private static string ReasonedCall(string seal)
     {
@@ -582,6 +660,19 @@ public sealed class ChatGptPlanBillingTests
                 (await JsonNode.ParseAsync(body, cancellationToken: cancellationToken))!.AsObject());
             Sent.Add(sent);
             return request.RequestUri.Host == "openai.test" ? OpenAi(sent) : OpenRouter(sent);
+        }
+    }
+
+    private sealed class Kept : IConversationCompactions
+    {
+        public ConversationCompaction? Compaction { get; private set; }
+
+        public Task<ConversationCompaction?> FindAsync(AgentKey conversation, CancellationToken ct) => Task.FromResult(Compaction);
+
+        public Task KeepAsync(AgentKey conversation, ConversationCompaction compaction, CancellationToken ct)
+        {
+            Compaction = compaction;
+            return Task.CompletedTask;
         }
     }
 

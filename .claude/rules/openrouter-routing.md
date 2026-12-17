@@ -31,7 +31,7 @@ paths:
 
 - **The plan pays first for the models OpenAI lists for it; OpenRouter takes over** at its limit, refused, out of reach, or for sound and video (user's decision, 2026-12-13). With no key to fall back on, the person is told (`RefusalAnswers.PlanLimitReached`/`PlanRefused`), never retried.
 - **`ModelAccess` is the one judgment of what a household can pay for**: the picker, the patch whitelist and what runs in an unpayable model's place all ask it, so none offers what another refuses.
-- **Nothing that began to answer is asked twice**: a limit told in the stream before any output goes to OpenRouter; after, it is the turn's failure and only the next call goes elsewhere.
+- **Nothing that began to answer is asked twice**: a limit told in the stream before any output goes to OpenRouter; after, it is the turn's failure and only the next call goes elsewhere. A conversation's summary is the exception, shown to nobody until whole: broken off, it is asked for once more, and what came of it is dropped.
 - **Sealed reasoning opens only for the account it was sealed for**: the plan's is marked with its sign-in on the way in, and each side is sent its own alone. A marked seal must never reach OpenRouter.
 - OpenAI takes fewer fields on a plan than on a key, and function tools only as an `additional_tools` input item: `ChatGptPlanWire` is the one place that knows.
 - **The context window OpenAI lists for a plan is not where it refuses**: Luna and Astra, listed at 272,000, each took 791,745 input tokens (one account, 2026-12-13). A conversation is trimmed to the listed one only where no OpenRouter key could take a refused call.

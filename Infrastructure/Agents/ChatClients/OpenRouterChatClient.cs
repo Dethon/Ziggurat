@@ -52,7 +52,7 @@ public sealed class OpenRouterChatClient : IChatClient
     private readonly long _maxPictureBytesPerRequest;
     private readonly long _maxReadClipBytesPerRequest;
     private readonly int _maxReadDocumentPagesPerRequest;
-    private readonly bool _asksAgainAfterEmptyReply;
+    private readonly bool _asksAgain;
     private readonly Func<string, IReadOnlyList<string>> _modelOwnEfforts;
     private readonly ConversationSummaries? _summaries;
     private readonly ILogger? _logger;
@@ -121,7 +121,7 @@ public sealed class OpenRouterChatClient : IChatClient
         _maxPictureBytesPerRequest = maxPictureBytesPerRequest;
         _maxReadClipBytesPerRequest = maxReadClipBytesPerRequest;
         _maxReadDocumentPagesPerRequest = maxReadDocumentPagesPerRequest;
-        _asksAgainAfterEmptyReply = maxRetries != 0;
+        _asksAgain = maxRetries != 0;
         _httpClient = CreateHttpClient(
             _costQueue, _cachedTokenQueue, _routeSink, sessionId, providerRouting, transportHandler, chatGptPlan);
         if (answerWithin is { } wait)
@@ -171,7 +171,7 @@ public sealed class OpenRouterChatClient : IChatClient
         _maxPictureBytesPerRequest = maxPictureBytesPerRequest;
         _maxReadClipBytesPerRequest = maxReadClipBytesPerRequest;
         _maxReadDocumentPagesPerRequest = maxReadDocumentPagesPerRequest;
-        _asksAgainAfterEmptyReply = maxRetries != 0;
+        _asksAgain = maxRetries != 0;
         _client = innerClient;
     }
 
@@ -285,7 +285,7 @@ public sealed class OpenRouterChatClient : IChatClient
             else
             {
                 var (summary, lacking) = await SummaryAsync(
-                    MediaInputParts.AsSent(withNotes(truncated)), options, effectiveModel, usage => PublishUsage(usage, sender, account, agent, effectiveModel, turn), ct);
+                    MediaInputParts.AsSent(withNotes(truncated)), options, effectiveModel, personAsked: true, usage => PublishUsage(usage, sender, account, agent, effectiveModel, turn), ct);
                 if (summary is null)
                 {
                     _logger?.LogWarning(
@@ -337,7 +337,7 @@ public sealed class OpenRouterChatClient : IChatClient
                 new AgentResponseUpdate { Contents = [new ConversationCompactedContent(shownOn, mark)] });
             say(new CompactionMark(tokensBefore));
             var (summary, lacking) = await SummaryAsync(
-                MediaInputParts.AsSent(withNotes(truncated)), options, effectiveModel, usage => PublishUsage(usage, sender, account, agent, effectiveModel, turn), ct);
+                MediaInputParts.AsSent(withNotes(truncated)), options, effectiveModel, personAsked: false, usage => PublishUsage(usage, sender, account, agent, effectiveModel, turn), ct);
             if (summary is null)
             {
                 // The conversation goes whole, and is asked again only once it has grown some more, or
@@ -474,7 +474,7 @@ public sealed class OpenRouterChatClient : IChatClient
 
             // Asked of what was sent before the clips moved: a read video's clip follows the tool
             // results as a user-role message, and nobody said it.
-            var asksAgain = _asksAgainAfterEmptyReply && noted.LastOrDefault()?.Role == ChatRole.Tool;
+            var asksAgain = _asksAgain && noted.LastOrDefault()?.Role == ChatRole.Tool;
             if (answered || !asksAgain || ask > 0 || (finish is not null && finish != ChatFinishReason.Stop))
             {
                 yield break;
@@ -598,36 +598,64 @@ public sealed class OpenRouterChatClient : IChatClient
 
     // The conversation's own summary, asked of the model that holds it: the request as it would have
     // gone, so the prompt cached of it is read rather than paid for again, with the ask as its last
-    // message and no call allowed. A summary is a saving, and the turn is never failed for the lack of
-    // one: refused, unreachable, timed out, empty or too short to be one, it is said why and the
-    // conversation goes as it would have. Only the turn's own stop ends it here.
+    // message and no call allowed. It says why where none came, or none that is one: refused,
+    // unreachable, timed out, broken off, empty or too short.
+    //
+    // A failure told in the stream is asked about once more, whatever had been said before it: nobody
+    // was shown any of it, and a ChatGPT plan that reached its limit there stands aside for OpenRouter
+    // from the next call on (ChatGptPlanHandler). What was written up to the failure is never a summary.
+    //
+    // Unasked for, a summary is a saving: the turn is never failed for the lack of one, and only its own
+    // stop ends it here. Where the person asked (/compact) it is the turn, and an account that cannot
+    // pay for it fails that as it would any other, in the words an owner can act on.
     private async Task<(string? Summary, string? Lacking)> SummaryAsync(
-        IReadOnlyList<ChatMessage> sent, ChatOptions? options, string model, Action<UsageContent?> billed, CancellationToken ct)
+        IReadOnlyList<ChatMessage> sent, ChatOptions? options, string model, bool personAsked, Action<UsageContent?> billed, CancellationToken ct)
     {
         var asked = options?.Clone() ?? new ChatOptions();
         asked.ToolMode = ChatToolMode.None;
         asked.ResponseFormat = null;
         try
         {
-            var updates = await _client
-                .GetStreamingResponseAsync([.. sent, new ChatMessage(ChatRole.User, CompactionPrompt.Ask)], WithExactReasoningEffort(asked, model), ct)
-                .ToListAsync(ct);
-            billed(updates.SelectMany(u => u.Contents).OfType<UsageContent>().LastOrDefault());
-            var summary = string.Concat(updates.SelectMany(u => u.Contents).OfType<TextContent>().Select(t => t.Text)).Trim();
-            return summary.Length >= LeastSummaryChars
-                ? (summary, null)
-                : (null, $"the model answered in {summary.Length} characters");
+            for (var ask = 0; ; ask++)
+            {
+                var updates = await _client
+                    .GetStreamingResponseAsync([.. sent, new ChatMessage(ChatRole.User, CompactionPrompt.Ask)], WithExactReasoningEffort(asked, model), ct)
+                    .ToListAsync(ct);
+                billed(updates.SelectMany(u => u.Contents).OfType<UsageContent>().LastOrDefault());
+                if (updates.Select(FailureTold).LastOrDefault(told => told is not null) is { } failure)
+                {
+                    if (_asksAgain && ask == 0)
+                    {
+                        continue;
+                    }
+
+                    return (null, failure);
+                }
+
+                var summary = string.Concat(updates.SelectMany(u => u.Contents).OfType<TextContent>().Select(t => t.Text)).Trim();
+                return summary.Length >= LeastSummaryChars
+                    ? (summary, null)
+                    : (null, $"the model answered in {summary.Length} characters");
+            }
         }
         // The provider's read timeout is a cancellation nobody asked for, and a failure the pipeline
         // tried again comes as all of its tries together.
         catch (Exception ex) when (
             !ct.IsCancellationRequested
+            && !(personAsked && ex is TurnRefusedException or ClientResultException { Status: 401 or 402 })
             && ex is ClientResultException or HttpRequestException or SocketException or HttpIOException
-                or OperationCanceledException or AggregateException)
+                or OperationCanceledException or AggregateException or TurnRefusedException)
         {
             return (null, ex.Message);
         }
     }
+
+    // What a stream said went wrong, under a 200: an `error` event is the adapter's error content, and a
+    // `response.failed` it hands on with no content at all.
+    private static string? FailureTold(ChatResponseUpdate update) =>
+        update.Contents.OfType<ErrorContent>().LastOrDefault() is { } error ? error.Message
+        : update.RawRepresentation is StreamingResponseFailedUpdate failed ? failed.Response?.Error?.Message ?? "the provider failed to answer"
+        : null;
 
     // Whether the turn is worked persistently: asked for by that name, of a model that takes it. A
     // model that does not is asked for the most it does (below), and that is no mode to tell it of.
