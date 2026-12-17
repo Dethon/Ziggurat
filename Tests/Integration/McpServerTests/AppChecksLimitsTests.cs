@@ -242,12 +242,37 @@ public sealed class AppChecksLimitsTests(PlaywrightBrowserServer browserServer) 
         ran["stdout"]!.GetValue<string>().ShouldContain("stopped at its deadline of 2 min");
         // What the deadline left undone, so the agent knows what to cut rather than guessing.
         ran["stdout"]!.GetValue<string>().ShouldContain("390x844: 0 console errors");
-        ran["stdout"]!.GetValue<string>().ShouldContain("(cut short at the deadline: 0 of 1 assertions ran)");
+        ran["stdout"]!.GetValue<string>().ShouldContain("(cut short at the deadline: 0 of 1 assertions ran, checks/reads.js still running after 120 s)");
         ran["stdout"]!.GetValue<string>().ShouldContain("- never opened: 1280x800");
         ran["stdout"]!.GetValue<string>().ShouldContain("- the home-screen icon was not drawn");
         var report = await ReportAsync(server, "glucose");
         report["deadlineHit"]!.GetValue<bool>().ShouldBeTrue();
         report["viewports"]!.AsArray().ShouldAllBe(v => v!["assertions"]!.AsArray().Count == 0);
+        report["viewports"]![0]!["running"]!.ToJsonString().ShouldBe("""[{"file":"checks/reads.js","took":"00:02:00"}]""");
+    }
+
+    // Where a check's assertions took long, its answer names the slowest, so the agent makes those quicker rather
+    // than guessing which; the report has every one's time. On the checks' clock, which only the test moves.
+    [Fact]
+    public async Task ACheckWhoseAssertionsTookLong_NamesTheSlowest_AndReportsEachOnesTime()
+    {
+        var clock = new SteppedWallClock();
+        await using var agent = await HeldAgent.StartAsync();
+        await using var server = await StartAsync(s => s with { AgentUrl = agent.Address }, HeldChecksOn(clock));
+        await HoldingAppAsync(server, AppsServer.Her);
+        await server.CreateAsync(AppsServer.Her, "/glucose/checks/title.js", "return document.title;");
+
+        var running = server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600");
+        await Eventually.Until(() => agent.Held == 1, "the check's slow assertion is waiting");
+        clock.Advance(TimeSpan.FromSeconds(42));
+        agent.Release();
+        var ran = await running;
+
+        ran["exitCode"]!.GetValue<int>().ShouldBe(0, ran.ToJsonString());
+        ran["stdout"]!.GetValue<string>().ShouldContain("\n  assertions took 42 s, the slowest: checks/reads.js 42 s, checks/title.js 0 s\n");
+        (await ReportAsync(server, "glucose"))["viewports"]![0]!["assertions"]!.AsArray()
+            .Select(a => (a!["file"]!.GetValue<string>(), a["took"]!.GetValue<string>()))
+            .ShouldBe([("checks/reads.js", "00:00:42"), ("checks/title.js", "00:00:00")]);
     }
 
     // In the deployment the browser runs in a container of its own, on a Playwright browser server that

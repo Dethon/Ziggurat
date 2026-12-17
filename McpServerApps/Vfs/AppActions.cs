@@ -38,9 +38,10 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, AskModels 
         $"Run an app's action in its directory: ./{Publish} commits the working tree and serves it, answering "
         + "the app's link (refused while a served page loads outside code without an exact version and integrity hash); "
         + $"./{History} [--limit N] lists its commits, the served one marked; ./{Rollback} <rev> "
-        + $"serves an earlier commit without rewriting history; ./{Check} [--viewport WxH]... [--path /route] [--only <file>.js]... opens "
+        + $"serves an earlier commit without rewriting history; ./{Check} [--viewport WxH]... [--path /route] [--only <file>.js]... [--parallel N] opens "
         + "the preview in a headless browser as the person (a phone and a desktop unless named), runs each "
-        + $"{AssertionsDirectory}/*.js in the page (an async function body: returning passes, throwing fails) and "
+        + $"{AssertionsDirectory}/*.js in the page (an async function body: returning passes, throwing fails; with --parallel, N at once, each in "
+        + "a fresh page of its own) and "
         + $"writes one PNG per viewport (another, -after, once its assertions ran) and report.json (console, failed requests, policy violations, an "
         + $"accessibility snapshot, assertions) to {AppsFileSystem.ChecksOutput}/latest/. Not a shell — anything else returns exit 127.";
 
@@ -231,11 +232,12 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, AskModels 
     // token, which the agent believes for that person's reads while the check runs.
     private async Task<FsResult<FsExecResult>> CheckAsync(BuiltApp app, string cwd, IReadOnlyList<string> args, Caller caller, CancellationToken ct)
     {
-        if (CheckArguments(args) is not var (viewports, route, only))
+        if (CheckArguments(args, checks.MaxParallel) is not var (viewports, route, only, parallel))
         {
             return Exec(cwd, "",
-                $"usage: ./{Check} [--viewport WxH]... [--path /route] [--only <file>.js]... — at most {MaxViewports} viewports, each side "
-                + $"{MinViewportSide} to {MaxViewportSide}; the route starts with /; --only names files in {AssertionsDirectory}/.", 2);
+                $"usage: ./{Check} [--viewport WxH]... [--path /route] [--only <file>.js]... [--parallel N] — at most {MaxViewports} viewports, each side "
+                + $"{MinViewportSide} to {MaxViewportSide}; the route starts with /; --only names files in {AssertionsDirectory}/; "
+                + $"--parallel is 1 to {checks.MaxParallel}.", 2);
         }
 
         if (caller.CallToken is not { } callToken || caller.Household is not { } household)
@@ -276,7 +278,7 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, AskModels 
         }
 
         var outcome = await checks.RunAsync(
-            app, new CheckRequest(viewports, route, manifest, assertions, callToken, household, settings), ct);
+            app, new CheckRequest(viewports, route, manifest, assertions, callToken, household, settings, parallel), ct);
         return outcome switch
         {
             CheckOutcome.Refused { Limit: var limit, Value: var value } => AppsFileSystem.Quota<FsExecResult>(limit, value,
@@ -290,10 +292,12 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, AskModels 
         };
     }
 
-    // `--viewport WxH` (repeatable), `--path /route` and `--only <file>` (repeatable: a file of checks/,
-    // with or without the directory), or null for anything else.
-    private static (IReadOnlyList<CheckViewport> Viewports, string Path, IReadOnlyList<string> Only)? CheckArguments(IReadOnlyList<string> args)
+    // `--viewport WxH` (repeatable), `--path /route`, `--only <file>` (repeatable: a file of checks/,
+    // with or without the directory) and `--parallel N`, or null for anything else.
+    private static (IReadOnlyList<CheckViewport> Viewports, string Path, IReadOnlyList<string> Only, int? Parallel)? CheckArguments(
+        IReadOnlyList<string> args, int maxParallel)
     {
+        int? parallel = null;
         var viewports = new List<CheckViewport>();
         var only = new List<string>();
         var route = "/";
@@ -318,6 +322,9 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, AskModels 
                 case ("--only", var file) when AssertionName(file) is { } name:
                     only.Add(name);
                     break;
+                case ("--parallel", var many) when int.TryParse(many, out var atOnce) && atOnce >= 1 && atOnce <= maxParallel:
+                    parallel = atOnce;
+                    break;
                 default:
                     return null;
             }
@@ -325,7 +332,7 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, AskModels 
 
         return viewports.Count > MaxViewports
             ? null
-            : (viewports.Count == 0 ? AppChecks.DefaultViewports : viewports.Distinct().ToList(), route, only.Distinct().ToList());
+            : (viewports.Count == 0 ? AppChecks.DefaultViewports : viewports.Distinct().ToList(), route, only.Distinct().ToList(), parallel);
     }
 
     // An assertion file's name in checks/, however the agent spelled it: `relato.js`, `checks/relato.js`,
@@ -358,7 +365,8 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, AskModels 
             var details = CheckDetails(v, new Uri(report.Origin).Host);
             var same = details.Count == 0 ? null : detailed.FirstOrDefault(d => d.Lines.SequenceEqual(details)).Viewport;
             detailed.Add((v.Name, details));
-            return same is not null ? [counts, $"  the same as {same}"] : (IEnumerable<string>)[counts, .. details];
+            IEnumerable<string> seen = same is not null ? [$"  the same as {same}"] : details;
+            return seen.Prepend(counts).Concat(Slowest(v));
         }).ToList();
         var waited = report.StartedAt - report.AskedAt;
         var waitedFor = waited >= TimeSpan.FromSeconds(1) ? $"waited {waited.TotalSeconds:0} s for another check to finish; " : "";
@@ -366,7 +374,7 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, AskModels 
         lines.AddRange(report.Background is { } script ? ScriptSummary(script) : []);
         var cut = report.DeadlineHit ? lines.Concat(Cut(report)).ToList() : lines;
         return $"checked the preview of {app.Slug} at {report.Path}: {waitedFor}{stopped}\n{string.Join("\n", cut)}\n"
-               + $"screenshots (each viewport's -after.png once its assertions ran), the home-screen icon as it installs ({string.Join(", ", AppChecks.IconSizes.Select(AppChecks.IconFile))}) and "
+               + $"screenshots{(report.Parallel is null ? " (each viewport's -after.png once its assertions ran)" : "")}, the home-screen icon as it installs ({string.Join(", ", AppChecks.IconSizes.Select(AppChecks.IconFile))}) and "
                + $"{AppChecks.ReportFile} are in /{app.Slug}/{AppsFileSystem.ChecksOutput}/{AppChecks.LatestDirectory}/ (file_read shows a picture)\n";
     }
 
@@ -427,11 +435,27 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, AskModels 
             yield return "- the home-screen icon was not drawn";
         }
 
-        yield return "  to fit: check one --viewport at a time, or make the slow assertions quicker";
+        yield return "  to fit: check one --viewport at a time, some of the files with --only, several at once with --parallel, or make the slowest assertions quicker";
     }
 
     private static string Unrun(ViewportReport viewport, int assertions) =>
-        viewport.Screenshot is null ? "before its screenshot" : $"{viewport.Assertions.Count} of {assertions} assertions ran";
+        viewport.Screenshot is null ? "before its screenshot"
+            : $"{viewport.Assertions.Count} of {assertions} assertions ran"
+              + string.Concat(viewport.Running.Select(cut => $", {cut.File} still running after {CheckScriptRun.Seconds(cut.Took)}"));
+
+    private const int SlowestNamed = 5;
+    private static readonly TimeSpan _longAssertions = TimeSpan.FromSeconds(30);
+
+    // Which assertions to make quicker, where a viewport's took long together.
+    private static IEnumerable<string> Slowest(ViewportReport viewport)
+    {
+        var took = viewport.Assertions.Aggregate(TimeSpan.Zero, (sum, a) => sum + a.Took);
+        if (took >= _longAssertions)
+        {
+            var slowest = viewport.Assertions.OrderByDescending(a => a.Took).Take(SlowestNamed);
+            yield return $"  assertions took {took.TotalSeconds:0} s, the slowest: {string.Join(", ", slowest.Select(a => $"{a.File} {CheckScriptRun.Seconds(a.Took)}"))}";
+        }
+    }
 
     private static string Spoken(TimeSpan span) =>
         span < TimeSpan.FromMinutes(1) || span.Seconds != 0 ? $"{span.TotalSeconds:0} s" : $"{span.TotalMinutes:0} min";

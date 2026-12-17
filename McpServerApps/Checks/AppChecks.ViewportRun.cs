@@ -49,6 +49,10 @@ public sealed partial class AppChecks
         // Addresses answered with the tools' envelope.
         public ConcurrentQueue<string> EnvelopeUrls { get; } = new();
         public List<AssertionOutcome> Assertions { get; } = [];
+        public CutAssertion? Running { get; set; }
+
+        // A parallel check's assertions, a page each, in the files' order: null where one never opened.
+        public ViewportRun?[] Apart { get; set; } = [];
         public string? Screenshot { get; set; }
         public string? ScreenshotAfter { get; set; }
         public string? Accessibility { get; set; }
@@ -62,7 +66,10 @@ public sealed partial class AppChecks
             entry is { Type: "error", Location: { } at }
             && EnvelopeUrls.Any(url => at.StartsWith(url + ":", StringComparison.Ordinal));
 
-        public ViewportReport Report()
+        public ViewportReport Report() =>
+            Apart.Length == 0 ? Own() : Together(Own(), [.. Apart.Select(page => page?.Own())]);
+
+        private ViewportReport Own()
         {
             var listed = written.Listed(MaxEntries);
             return new ViewportReport
@@ -87,7 +94,8 @@ public sealed partial class AppChecks
                 AskWrites = listed.AskWrites,
                 Notifications = listed.Notifications,
                 Accessibility = Accessibility,
-                Assertions = [.. Assertions]
+                Assertions = [.. Assertions],
+                Running = Running is { } cut ? [cut] : []
             };
         }
     }

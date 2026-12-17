@@ -551,6 +551,19 @@ public class AppsSkillTests
             .ShouldBeSubsetOf(JsonNames(typeof(FailedAsk)));
     }
 
+    // What the report says of an assertion's time, by its own names.
+    [Fact]
+    public void AnAssertionsTime_IsNamedAsTheReportWritesIt()
+    {
+        Section("Checking").ShouldContain("(`took` in the report)");
+        JsonNames(typeof(AssertionOutcome)).ShouldContain("took");
+        Section("Checking").ShouldContain($"share the check's {ShippedSettings().Checks.Deadline.TotalMinutes:0} minutes");
+    }
+
+    [Fact]
+    public void AParallelChecksMost_IsTheShippedOne() =>
+        Section("Checking").ShouldContain($"`--parallel N`, up to {ShippedSettings().Checks.MaxParallel}, ");
+
     private static readonly string _appActionsSource = File.ReadAllText(
         Path.Combine(TestHelpers.FindSolutionRoot(), "McpServerApps", "Vfs", "AppActions.cs"));
 

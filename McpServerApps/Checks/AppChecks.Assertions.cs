@@ -8,10 +8,31 @@ public sealed partial class AppChecks
     // `apps.writes` in an assertion.
     public const string WritesMember = "writes";
 
+    // One assertion on the page, timed; none runs on a page that left the preview.
+    private async Task AssertAsync(OpenPage opened, ViewportRun seen, CheckAssertion assertion, CancellationToken stopped)
+    {
+        var began = clock.GetTimestamp();
+        try
+        {
+            var outcome = opened.OnPreview ? await OutcomeAsync(opened.Cdp, seen, assertion, stopped) : null;
+            if (outcome is null || !opened.OnPreview)
+            {
+                outcome = new AssertionOutcome(assertion.File, false, LeftThePreview);
+            }
+
+            seen.Assertions.Add(outcome with { Took = clock.GetElapsedTime(began) });
+        }
+        catch (Exception) when (stopped.IsCancellationRequested)
+        {
+            seen.Running = new CutAssertion(assertion.File, clock.GetElapsedTime(began));
+            throw;
+        }
+    }
+
     // An async function body: it passes when it returns (the value is its message), fails with what it throws, and
     // has no outcome when the deadline cuts it. Held by its handle alone, never a name the page could replace,
     // define first or shadow.
-    private static async Task<AssertionOutcome> AssertAsync(ICDPSession cdp, ViewportRun seen, CheckAssertion assertion, CancellationToken stopped)
+    private static async Task<AssertionOutcome> OutcomeAsync(ICDPSession cdp, ViewportRun seen, CheckAssertion assertion, CancellationToken stopped)
     {
         try
         {

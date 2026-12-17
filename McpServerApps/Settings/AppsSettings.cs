@@ -257,6 +257,12 @@ public record AppCheckSettings
     public int PerHousehold { get; init; } = 3;
     public int Total { get; init; } = 6;
 
+    // The most assertions one check runs at once (`--parallel`), each in a page of its own, and the most such pages
+    // on this server over every check: each computes as hard as its app does, and the voice and chat services share
+    // the machine's processors.
+    public int MaxParallel { get; init; } = 4;
+    public int ParallelPages { get; init; } = 8;
+
     public CheckBrowserSettings Browser { get; init; } = new();
 }
 

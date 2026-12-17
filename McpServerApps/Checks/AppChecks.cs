@@ -19,6 +19,7 @@ namespace McpServerApps.Checks;
 //   AppChecks.ViewportRun.cs what one viewport saw
 //   AppChecks.Answers.cs     reading the page's answered requests (writes, refused reads, failed asks)
 //   AppChecks.Assertions.cs  the app's assertion files, run in the page
+//   AppChecks.Parallel.cs    or each in a page of its own, several at once
 //   CheckSlots.cs            the concurrency limits
 //   CheckRuns.cs             each check's own folder, swept and published
 public sealed partial class AppChecks(
@@ -99,9 +100,11 @@ public sealed partial class AppChecks(
         using var lease = _runs.Begin(checks);
         var run = lease.Path;
         var writes = new CheckWrites(request.Settings);
-        var session = sessions.OpenCheck(
-            app.Author, new AppOrigin(app.Id, Preview: true), request.CallToken, request.Household, deadlineAt, writes);
-        var reachable = new HashSet<string>([address, .. settings.Cdns, .. request.Manifest.Connect], StringComparer.OrdinalIgnoreCase);
+        string openSession(CheckWrites kept) => sessions.OpenCheck(
+            app.Author, new AppOrigin(app.Id, Preview: true), request.CallToken, request.Household, deadlineAt, kept);
+        var session = openSession(writes);
+        var preview = new Preview(address + request.Path,
+            new HashSet<string>([address, .. settings.Cdns, .. request.Manifest.Connect], StringComparer.OrdinalIgnoreCase));
         using var deadline = new CancellationTokenSource(Remaining(asked), clock);
         using var stopped = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
         // Beside the viewports, not after: each may take most of the check.
@@ -117,7 +120,15 @@ public sealed partial class AppChecks(
             {
                 var seen = new ViewportRun(viewport, writes.Begin());
                 viewports.Add(seen);
-                await ViewAsync(browser, seen, address + request.Path, session, reachable, request.Assertions, run, stopped.Token);
+                if (request.Parallel is null)
+                {
+                    await ViewAsync(browser, seen, preview, session, request.Assertions, run, stopped.Token);
+                    continue;
+                }
+
+                seen.Apart = new ViewportRun?[request.Assertions.Count];
+                await ViewAsync(browser, seen, preview, session, [], run, stopped.Token);
+                await AssertApartAsync(browser, seen, preview, request, openSession, stopped.Token);
             }
 
             await ShowIconAsync(browser, AppIcon.Svg(request.Manifest, IconDrawing(app, request.Manifest)), run, stopped.Token);
@@ -161,6 +172,7 @@ public sealed partial class AppChecks(
             StartedAt = started,
             FinishedAt = Now(asked),
             Deadline = limits.Deadline,
+            Parallel = request.Parallel,
             DeadlineHit = deadline.IsCancellationRequested,
             Unopened = [.. request.Viewports.Skip(viewports.Count).Select(v => v.Name)],
             IconShown = iconShown,
