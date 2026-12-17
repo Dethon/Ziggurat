@@ -1,4 +1,4 @@
-# apps — description 130 / 130 tokens, body 4991 / 4995 tokens, served by mcp-apps
+# apps — description 130 / 130 tokens, body 5143 / 5150 tokens, served by mcp-apps
 
 ================================================================================================
 
@@ -136,7 +136,7 @@ Keep the project in the sandbox's shared home (`apps/<slug>`), not your workspac
 - A write's entry: `operation`, `path` (a move's source), `destination`, a run's `args` and `exitCode`, then `mocked` or a refusal's `errorCode` and `message`; the output prints a `mocked write:` or `refused write:` line each. An ask's in `askWrites`: `status`, `text` and its `writes`.
 - A failed ask's entry: `status`, `text`, `errorCode`, `message`, `hint`, and on the preview `reply` (a reply that was no JSON) or `failure` (the assistant's own words, such as a provider refusing the schema or model).
 
-Assertions are `checks/*.js` in the app, each the body of an async function run in the page: returning passes (the value is the message), throwing fails. Each viewport is a fresh browser, storage empty; its assertions run in order in one page, so one's state is the next's, and a reload ends the one running.
+Assertions are `checks/*.js` in the app, each the body of an async function run in the page: returning passes (the value is the message), throwing fails. Each viewport is a fresh browser, storage empty; its assertions run in order in one page, so one's state is the next's, and a reload ends the one running. Each sets the state it depends on and puts back what it changes: one leaving another mode on has every later file test that mode, and still pass.
 
 ```js
 const meals = document.querySelectorAll('#meals li');
@@ -145,6 +145,8 @@ return `${meals.length} meals`;
 ```
 
 A check's writes are judged and answered as real (a missing action exits 127) but made nowhere, `mocked: true`, so later reads and writes see the household unchanged (no file it created): an assertion's `await apps.writes()` is this viewport's `{ writes, askWrites, notifications }` so far. Its notifications reach nobody: each viewport starts with them off, `enable` turns them on, and each `notifications` entry is an `operation` (`enable`, `disable`, `notify`), a notify's fields, then `mocked` or an `errorCode`.
+
+All viewports share the check's 5 minutes, and each runs every assertion. While working, run the files a change touches with `--only` at one `--viewport`; run them all once, before publishing. In a long suite only files about layout need a second viewport. The output names the slowest where they took long (`took` in the report): quicken those without testing less, setting the app's clock rather than waiting in real time and computing once what samples share.
 
 Exit 1: an assertion failed or the check did not finish; past the household's limit it waits. Run it bare: piped, the sandbox's timeout applies.
 
