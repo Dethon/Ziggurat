@@ -38,6 +38,27 @@ public class CheckBrowserTests
         options.ChromiumSandbox.ShouldBe(true);
     }
 
+    // Where the browser has the GPU's render node, WebGL is drawn on it, through Mesa's EGL; a 2D canvas stays
+    // on the CPU, where reading its pixels back is three times quicker.
+    [Fact]
+    public void ABrowserGivenTheGpu_DrawsWebGlOnIt_AndKeepsA2DCanvasOnTheCpu()
+    {
+        var settings = new AppsSettings
+        {
+            AppsDomain = "apps.test",
+            Checks = new AppCheckSettings { Browser = new CheckBrowserSettings { Gpu = true } },
+            Listeners = new AppListeners { Pages = 6019 }
+        };
+
+        CheckBrowser.Options(settings, Preview).Args!.ShouldBe([
+            "--host-resolver-rules=MAP *.apps.test 127.0.0.1:6019",
+            $"--unsafely-treat-insecure-origin-as-secure={Preview}",
+            "--enable-gpu",
+            "--use-angle=gl-egl",
+            "--disable-accelerated-2d-canvas"
+        ]);
+    }
+
     // In the deployment the browser's network has no way out but the apps server's egress proxy, which
     // refuses the LAN and the host: everything goes through it but the app origins, which the MAP rule sends
     // to the pages listener — loopback included, which Chromium would otherwise send direct.

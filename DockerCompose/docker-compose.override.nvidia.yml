@@ -19,3 +19,11 @@ services:
             - driver: nvidia
               count: all
               capabilities: [ gpu ]
+  # The check browser has no Vulkan or DRI device here either, so its WebGL stays on the CPU: the GPU flags
+  # would leave a page none at all.
+  apps-browser:
+    devices: !reset []
+    group_add: !reset []
+  mcp-apps:
+    environment:
+      CHECKS__BROWSER__GPU: "false"

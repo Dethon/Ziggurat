@@ -365,6 +365,9 @@ services:
       CHECKS__BROWSER__ENDPOINT: ws://apps-browser:10080/
       CHECKS__BROWSER__PAGES: mcp-apps:8081
       CHECKS__BROWSER__PROXY: mcp-apps:8082
+      # apps-browser has the host's render node, so WebGL is drawn on the GPU. An override that takes the
+      # node away turns this off: without it the flags leave a page no WebGL at all.
+      CHECKS__BROWSER__GPU: "true"
       # Where an app's background script runs (apps-runner below), dialled on the network the two share alone:
       # one connection a run, carrying the script and what its calls are answered with, and nothing that
       # opens anything. Without it no script runs.
@@ -394,7 +397,9 @@ services:
   # The browser a built app's check runs in (McpServerApps/Checks, DockerCompose/apps-browser): a
   # Playwright browser server launching one Chromium per check with what mcp-apps sends. The agent's code
   # runs in its pages, so it holds nothing: no secret, no volume, no setting, no capability, and a
-  # read-only filesystem with scratch space in memory. It is on one internal network, shared with mcp-apps
+  # read-only filesystem with scratch space in memory. Of the host's devices it has the GPU's render node
+  # alone, for a check's WebGL: a page reaches the driver through Chromium's GPU process, as any website does
+  # in a desktop browser. The node is shared with Lemonade's speech and embeddings. It is on one internal network, shared with mcp-apps
   # alone, with no way out of the host: not the LAN, the host's published ports nor the internet. Its one
   # way out is mcp-apps's egress proxy (Checks/CheckEgress), which reaches public addresses alone, judged
   # after resolving, every redirect's hop included; never Redis, the agent or the accounts service. Chromium's own sandbox runs inside it, on
@@ -422,6 +427,11 @@ services:
     security_opt:
       - no-new-privileges:true
       - seccomp=${REPOSITORY_PATH}/DockerCompose/seccomp/ziggurat-apps-browser.json
+    # The render group alone (RENDER_GID, as Lemonade's): the card's node stays closed to it.
+    devices:
+      - /dev/dri:/dev/dri
+    group_add:
+      - "${RENDER_GID:-993}"
     networks:
       - apps-browser
 

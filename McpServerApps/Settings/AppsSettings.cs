@@ -284,4 +284,9 @@ public record CheckBrowserSettings
     // `host:port`: in the deployment its only way out, since its network has none. Empty runs no proxy and
     // sends the browser through none (a host run, most tests).
     public string Proxy { get; init; } = "";
+
+    // Whether that browser draws WebGL on its machine's GPU (Checks/CheckBrowser). True only where it has a
+    // render node it can use: without one the flags leave a page no WebGL at all, never the software
+    // fallback. The deployment's apps-browser has the host's, unless an override takes it away.
+    public bool Gpu { get; init; }
 }
