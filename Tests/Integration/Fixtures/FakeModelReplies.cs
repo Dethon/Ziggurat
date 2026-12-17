@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Domain.Conversations;
+using Domain.Prompts;
 using Domain.Tools.Ask;
 
 namespace Tests.Integration.Fixtures;
@@ -16,6 +17,9 @@ namespace Tests.Integration.Fixtures;
 public static partial class FakeModelReplies
 {
     public const string ShortReply = "OK, noted.";
+
+    public static readonly string Summary =
+        "SUMMARY. " + string.Concat(Enumerable.Repeat("The person asked for the files, one search ran, and what it found was read. ", 6));
 
     // Long enough that a test has the time to stop it, short enough that one nothing stops ends.
     public const int StoryChunks = 300;
@@ -43,7 +47,8 @@ public static partial class FakeModelReplies
     // tool call or several.
     // Its own ids, as a provider's are: the agent and the chat key a streamed message by its id, so two
     // replies in one conversation must never share one.
-    public sealed record Reply(string? Reasoning, Output Output)
+    // InputTokens: what the request is counted as in the reply's usage.
+    public sealed record Reply(string? Reasoning, Output Output, int InputTokens = 1)
     {
         public string Id { get; } = Guid.NewGuid().ToString("N");
     }
@@ -51,8 +56,24 @@ public static partial class FakeModelReplies
     public static Reply For(JsonObject request)
     {
         var reasoning = AsksForReasoning(request) ? "Thinking about it step by step." : null;
-        return new Reply(reasoning, OutputFor(request));
+        return new Reply(reasoning, OutputFor(request), InputTokensOf(request));
     }
+
+    // One token, whatever was sent: the agent corrects its own estimate by the count, so every
+    // conversation here weighs next to nothing and none is ever cut. A turn worked persistently is
+    // summarised by what its conversation weighs, so its requests are counted as they weigh: a token
+    // for every four characters of what was sent, as the agent estimates it.
+    private static int InputTokensOf(JsonObject request) =>
+        request["reasoning"]?["experimental"]?["persistent"] is not null
+            ? Items(request).Sum(item => TextOf(item).Length + (item["arguments"]?.ToString().Length ?? 0) + OutputOf(item).Length) / 4
+            : 1;
+
+    private static string OutputOf(JsonObject item) => item["output"] switch
+    {
+        null => "",
+        JsonValue value when value.TryGetValue<string>(out var text) => text,
+        var other => other.ToJsonString()
+    };
 
     private static Output OutputFor(JsonObject request)
     {
@@ -70,6 +91,13 @@ public static partial class FakeModelReplies
         if (lastUser < 0)
         {
             return Says(ShortReply);
+        }
+
+        // A turn asked for its conversation's summary (a persistent turn grown past its size, /compact):
+        // one long enough to be kept, that asks for nothing itself when it is read back.
+        if (TextOf(items[lastUser]).Trim() == CompactionPrompt.Ask.Trim())
+        {
+            return Says(Summary);
         }
 
         // A Continue carries on whatever the message before it asked for.

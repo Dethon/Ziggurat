@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Domain.Conversations;
+using Domain.Prompts;
 using Domain.Tools.Ask;
 using Shouldly;
 using Tests.Integration.Fixtures;
@@ -45,6 +46,36 @@ public class FakeModelRepliesTests
     [InlineData("Edited 1a2b: answer only YES. Do not call any tools.", "YES")]
     public void AWordAskedFor_IsTheReply(string message, string word) =>
         Said(For(Request(User(message)))).ShouldBe(word);
+
+    // A turn asked for its conversation's summary (CompactionPrompt.Ask, after a round of tools) answers
+    // with one long enough to be kept, and the conversation read through it afterwards, which no longer
+    // holds the round, is asked for its tool again: a second round, held on its approval like the first.
+    [Fact]
+    public void AConversationAskedForItsSummary_IsGivenOneLongEnoughToKeep_AndCarriesOnFromItWithItsDemand()
+    {
+        var summary = Said(For(Request(User(GlobDemand), Call(), Output(), User(CompactionPrompt.Ask))));
+
+        summary.Length.ShouldBeGreaterThanOrEqualTo(400);
+        For(Request(User(CompactionPrompt.Summarised(summary)), User(GlobDemand))).Output.ShouldBeOfType<ToolCall>();
+        Said(For(Request(User(CompactionPrompt.Summarised(summary)), User(GlobDemand), Call(), Output()))).ShouldBe("Done");
+    }
+
+    // Every other request is counted as one token, which the agent's own estimate is then corrected by
+    // down to nothing; a turn worked persistently is summarised by what its conversation weighs, so its
+    // requests are counted as they weigh.
+    [Fact]
+    public void ARequestWorkedPersistently_IsCountedAsItWeighs_AndAnyOtherAsOneToken()
+    {
+        var words = new string('x', 8_000);
+        var persistent = Request(User(words));
+        persistent["reasoning"] = new JsonObject
+        {
+            ["experimental"] = new JsonObject { ["persistent"] = new JsonObject { ["deadline"] = "24h" } }
+        };
+
+        For(Request(User(words))).InputTokens.ShouldBe(1);
+        For(persistent).InputTokens.ShouldBeInRange(2_000, 2_100);
+    }
 
     [Fact]
     public void StepsSentTogether_AreAnsweredTogether() =>
