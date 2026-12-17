@@ -72,8 +72,10 @@ description-budget: 130
 # 5150 since a suite grew to its check's whole 5 minutes: an agent ran all of it twice after every change, an hour of
 # checks in an afternoon, and one file that left another mode on had half of the suite test that mode alone, passing
 # (measured 5,143 on 2026-12-17). 5210 since a check runs files several at once
-# (measured 5,196 on 2026-12-17).
-body-budget: 5210
+# (measured 5,196 on 2026-12-17). 5230 since a
+# game's test hook drew a whole 3D model for every position an assertion read, and its suite could not fit
+# (measured 5,216 on 2026-12-17).
+body-budget: 5230
 served-by: mcp-apps
 claims:
 # The trigger claim: a request of this kind loads the skill (AppScenarios).
@@ -219,7 +221,7 @@ return `${meals.length} meals`;
 
 A check's writes are judged and answered as real (a missing action exits 127) but made nowhere, `mocked: true`, so later reads and writes see the household unchanged (no file it created): an assertion's `await apps.writes()` is this viewport's `{ writes, askWrites, notifications }` so far. Its notifications reach nobody: each viewport starts with them off, `enable` turns them on, and each `notifications` entry is an `operation` (`enable`, `disable`, `notify`), a notify's fields, then `mocked` or an `errorCode`.
 
-All viewports share the check's 5 minutes, and each runs every assertion. While working, run the files a change touches with `--only` at one `--viewport`; run them all once, before publishing. In a long suite only files about layout need a second viewport. `--parallel N`, up to 4, runs N files at once, each in a fresh page: for files that need nothing an earlier one left. It takes no `-after.png`, and a page that asks on load asks once per file. The output names the slowest where they took long (`took` in the report): quicken those without testing less, setting the app's clock rather than waiting in real time and computing once what samples share.
+All viewports share the check's 5 minutes, and each runs every assertion. While working, run the files a change touches with `--only` at one `--viewport`; run them all once, before publishing. In a long suite only files about layout need a second viewport. `--parallel N`, up to 4, runs N files at once, each in a fresh page: for files that need nothing an earlier one left. It takes no `-after.png`, and a page that asks on load asks once per file. The output names the slowest where they took long (`took` in the report): quicken those without testing less: set the app's clock rather than wait in real time, compute once what samples share, and have a test hook compute only what is read (a position without drawing what stands there).
 
 Exit 1: an assertion failed or the check did not finish; past the household's limit it waits. Run it bare: piped, the sandbox's timeout applies.
 
