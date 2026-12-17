@@ -114,10 +114,10 @@ public class BesideReplyTests
     }
 
     // A summary is written between two rounds, with every call of the last one answered: it is said
-    // under the message that made the call it names, which a page folds it onto, and is no more the
-    // reply's own than a worker's steps are.
+    // under the message the reply last wrote, the one that holds those answers and that a page is still
+    // writing, and is no more the reply's own than a worker's steps are.
     [Fact]
-    public async Task ThatTheConversationWasSummarised_IsSaidUnderTheMessageThatMadeItsCall()
+    public async Task ThatTheConversationWasSummarised_IsSaidUnderTheLastMessageTheReplyWrote()
     {
         var beside = new BesideReply();
 
@@ -132,7 +132,7 @@ public class BesideReplyTests
 
         var read = await beside.Read(reply, CancellationToken.None).ToListAsync();
 
-        read.Select(u => u.MessageId).ShouldBe(["m1", "t1", "m1", "m2"]);
+        read.Select(u => u.MessageId).ShouldBe(["m1", "t1", "t1", "m2"]);
         BesideReply.IsBeside(read[2]).ShouldBeTrue();
         read.Count(BesideReply.IsBeside).ShouldBe(1);
     }

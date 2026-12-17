@@ -357,4 +357,116 @@ public sealed class TurnLayoutTests
         Describe(rows[1]).ShouldBe(["c9:Done"]);
         rows[1].Content.ShouldBe("done");
     }
+
+    private static ToolCallStep Marked(string id, CompactionMark mark) => new() { CallId = id, Compacted = mark };
+
+    private static IReadOnlyList<string> Describe(IReadOnlyList<ActivitySegment> segments) =>
+    [
+        .. segments.Select(s =>
+            $"{s.Key}[{string.Join(",", s.Steps.Select(a => a.Tool?.CallId ?? a.Kind.ToString()))}]"
+            + (s.EndedBy is { } mark ? $"→{mark.TokensBefore}:{mark.TokensAfter?.ToString() ?? "…"}" : ""))
+    ];
+
+    // A conversation summarised while its reply was at work splits what the reply did in two where the
+    // summary was written: a group for the work before it, closed, and the work since in a group of its own.
+    [Fact]
+    public void AReplyItsConversationWasSummarisedUnder_IsSplitAfterTheCallItWasSummarisedAfter()
+    {
+        var rows = TurnLayout.Rows(
+        [
+            User("go"),
+            Calls(Call("c1")) with { MessageId = "gen-1" },
+            Calls(Answer("c1"), Marked("c1", new CompactionMark(900, 120))) with { MessageId = "tools" },
+            Calls(Call("c2")) with { MessageId = "gen-2" },
+            Calls(Answer("c2"), Marked("c2", new CompactionMark(800, 110))) with { MessageId = "tools" },
+            Calls(Call("c3")) with { MessageId = "gen-3" },
+            Says("Done", "gen-4")
+        ]);
+
+        var reply = rows.Where(r => r.Role == "assistant").ShouldHaveSingleItem();
+        reply.Content.ShouldBe("Done");
+        Describe(TurnLayout.Segments(reply.Activity!, "gen-1", live: false)).ShouldBe(
+            ["gen-1[c1]→900:120", "gen-1/after/c1[c2]→800:110", "gen-1/after/c2[c3]"]);
+    }
+
+    // The summary is being written, and nothing has been done since: the group before it is closed
+    // already, and what comes after it has nothing in it yet.
+    [Fact]
+    public void ASummaryBeingWritten_SplitsALiveReply_WithNothingAfterItYet()
+    {
+        var rows = TurnLayout.Rows(
+            [User("go"), Calls(Call("c1")), Calls(Answer("c1"), Marked("c1", new CompactionMark(900)))], replyInProgress: true);
+
+        var segments = TurnLayout.Segments(rows[^1].Activity!, "k", live: true);
+
+        Describe(segments).ShouldBe(["k[c1]→900:…", "k/after/c1[]"]);
+        TurnLayout.IsBeingSummarised(segments).ShouldBeTrue();
+    }
+
+    // A summary that did not come, and one a stop cut off before it was written, split nothing.
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void ASummaryThatWasNotWritten_SplitsNothing(bool withdrawn, bool live)
+    {
+        var rows = TurnLayout.Rows(
+        [
+            User("go"), Calls(Call("c1")),
+            Calls(Answer("c1"), Marked("c1", new CompactionMark(900)), Marked("c1", new CompactionMark(900, Withdrawn: withdrawn))),
+            Calls(Call("c2"))
+        ], replyInProgress: live);
+
+        var segments = TurnLayout.Segments(rows[^1].Activity!, "k", live);
+
+        Describe(segments).ShouldBe(["k[c1,c2]"]);
+        TurnLayout.IsBeingSummarised(segments).ShouldBeFalse();
+    }
+
+    // What streamed and what the history hands back of the same turn are drawn the same: the mark is on
+    // the same call either way (TranscriptSteps), so the split a page drew is still there once it reloads.
+    [Fact]
+    public void TheSameTurn_StreamedAndReadBack_IsSplitTheSame()
+    {
+        var mark = new CompactionMark(900, 120);
+        var streamed = TurnLayout.Rows(
+        [
+            User("go"),
+            Calls(Call("c1"), Call("c2")) with { MessageId = "gen-1", Reasoning = "plan" },
+            Calls(Answer("c1"), Answer("c2"), Marked("c2", mark)) with { MessageId = "tools" },
+            Calls(Call("c3")) with { MessageId = "gen-2" },
+            Calls(Answer("c3")) with { MessageId = "tools" },
+            Says("Done", "gen-3")
+        ]);
+        var readBack = TurnLayout.Rows(
+        [
+            User("go"),
+            Says("Done", "gen-1") with
+            {
+                EntryId = "e2",
+                Steps =
+                [
+                    new TurnStep(Reasoning: "plan"),
+                    new TurnStep(Tool: Call("c1").Merge(Answer("c1"))),
+                    new TurnStep(Tool: Call("c2").Merge(Answer("c2")) with { Compacted = mark }),
+                    new TurnStep(Tool: Call("c3").Merge(Answer("c3")))
+                ]
+            }
+        ]);
+
+        var live = Describe(TurnLayout.Segments(streamed[^1].Activity!, TurnLayout.KeyOf(streamed[^1], 1), live: false));
+        live.ShouldBe(["gen-1[Reasoning,c1,c2]→900:120", "gen-1/after/c2[c3]"]);
+        Describe(TurnLayout.Segments(readBack[^1].Activity!, TurnLayout.KeyOf(readBack[^1], 1), live: false)).ShouldBe(live);
+    }
+
+    // A mark for a call this reply's row does not hold (a turn carried on from another's round) is no
+    // call to draw: it would be a card with no name.
+    [Fact]
+    public void AMarkWhoseCallTheReplyDoesNotHold_IsNotDrawn()
+    {
+        var rows = TurnLayout.Rows(
+            [User("go"), Calls(Marked("elsewhere", new CompactionMark(900, 120))) with { MessageId = "tools" }, Calls(Call("c1"))],
+            replyInProgress: true);
+
+        Describe(rows[^1]).ShouldBe(["c1:running"]);
+    }
 }

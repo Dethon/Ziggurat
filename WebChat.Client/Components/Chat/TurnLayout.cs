@@ -15,6 +15,11 @@ public enum ActivityKind
 // carrying on (interim words), or a tool call with its answer.
 public sealed record ActivityStep(ActivityKind Kind, string? Text = null, ToolCallStep? Tool = null);
 
+// A stretch of what a reply did, drawn as a group of its own: the whole of it, or one side of a place
+// its conversation was summarised while it was at work (EndedBy, the mark its last call carries; none on
+// the last stretch, which the reply's answer follows). Key is what the group is remembered open by.
+public sealed record ActivitySegment(IReadOnlyList<ActivityStep> Steps, CompactionMark? EndedBy, string Key);
+
 // How the page draws a conversation's replies: everything a reply did between the person's message and
 // its answer — reasoning, interim words, every tool call — is one group of activity, and the answer is
 // its own bubble. A render-only projection of the stored messages, which stay one per provider message
@@ -60,6 +65,36 @@ public static class TurnLayout
         run.FlushInto(rows, inProgress: replyInProgress);
         return rows;
     }
+
+    // A reply's activity in the stretches it is drawn as: split after each call the conversation was
+    // summarised after (ToolCallStep.Compacted), so the summary is a line between what was done before
+    // it and what has been done since, and never something to find inside a folded group. A summary
+    // still being written splits a reply that is still at work, and nothing once the reply is over (a
+    // stop cut it off); one taken back splits nothing. The first stretch keeps the reply's own key, so a
+    // group left open stays open when a summary is begun under it.
+    public static IReadOnlyList<ActivitySegment> Segments(IReadOnlyList<ActivityStep> activity, string key, bool live)
+    {
+        List<ActivitySegment> segments = [];
+        List<ActivityStep> steps = [];
+        var segmentKey = key;
+        foreach (var step in activity)
+        {
+            steps.Add(step);
+            if (step.Tool is { Compacted: { Withdrawn: false } mark } call && (mark.IsWritten || live))
+            {
+                segments.Add(new ActivitySegment([.. steps], mark, segmentKey));
+                steps = [];
+                segmentKey = $"{key}/after/{call.CallId}";
+            }
+        }
+
+        return [.. segments, new ActivitySegment(steps, null, segmentKey)];
+    }
+
+    // The reply is waiting on its conversation's summary: the line that says so is all there is to show
+    // of it until the summary is written.
+    public static bool IsBeingSummarised(IReadOnlyList<ActivitySegment> segments) =>
+        segments is [.., { EndedBy.InProgress: true }, { Steps.Count: 0 }];
 
     // The key a reply's group is remembered by while it streams and once it is kept: its first message's
     // provider id, which the stream and the kept bubble share.
@@ -183,8 +218,10 @@ public static class TurnLayout
 
             // Answers whose calls never came go before the reply's closing words, never after them.
             var closing = _steps is [.., { Activity.Kind: ActivityKind.Words }] ? 1 : 0;
+            // A mark alone is no answer: its call is another reply's (a turn carried on from that round).
             _steps.InsertRange(_steps.Count - closing,
-                _early.Values.Select(answer => new Step(new ActivityStep(ActivityKind.Tool, Tool: answer), null, false)));
+                _early.Values.Where(answer => answer is not { Compacted: not null, HasAnswered: false })
+                    .Select(answer => new Step(new ActivityStep(ActivityKind.Tool, Tool: answer), null, false)));
             _early.Clear();
 
             var answer = _steps is [.., { Activity.Kind: ActivityKind.Words } last]

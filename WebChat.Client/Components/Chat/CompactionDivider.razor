@@ -1,0 +1,26 @@
+@* Where a reply's conversation was summarised while the reply was at work (CompactionMark): a line
+   between the group of what it did before and the group of what it has done since (TurnLayout.Segments),
+   so it is seen without opening either. While the summary is being written the line is the reply's sign
+   of progress, and there is no group under it yet. *@
+
+<div class="@(Mark.InProgress ? "compaction-divider in-progress" : "compaction-divider")" role="note" title="@CompactionDisplay.Told(Mark)">
+    <span class="compaction-rule" aria-hidden="true"></span>
+    <span class="compaction-label">
+        @if (Mark.InProgress)
+        {
+            <span class="activity-spinner small" aria-hidden="true"></span>
+            <span class="compaction-title">Summarising the conversation…</span>
+        }
+        else
+        {
+            <Icon Glyph="Icons.Fold" Size="14" />
+            <span class="compaction-title">Conversation summarised</span>
+            <span class="compaction-tokens">@CompactionDisplay.Tokens(Mark)</span>
+        }
+    </span>
+    <span class="compaction-rule" aria-hidden="true"></span>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Domain.DTOs.WebChat.CompactionMark Mark { get; set; } = default!;
+}

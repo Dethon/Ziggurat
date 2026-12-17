@@ -53,6 +53,52 @@
     margin-top: -0.625rem;
 }
 
+/* Where a reply's conversation was summarised while it was at work (CompactionDivider): a line as
+   wide as the groups it stands between, which are one reply's and sit closer than two replies do. */
+.compaction-divider {
+    align-self: flex-start;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    width: 75%;
+    min-width: 0;
+    margin: -0.5rem 0;
+    padding: 0 0.25rem;
+    color: var(--text-muted);
+    font-size: 0.75rem;
+    animation: messageSlide 0.3s ease-out;
+}
+
+.compaction-rule {
+    flex: 1 1 0;
+    min-width: 0.75rem;
+    border-top: 1px dashed var(--border-color);
+}
+
+.compaction-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+    white-space: nowrap;
+}
+
+.compaction-label svg {
+    flex: 0 0 auto;
+    color: var(--accent);
+}
+
+.compaction-title {
+    font-weight: 600;
+    color: var(--text-secondary);
+}
+
+.compaction-tokens {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-variant-numeric: tabular-nums;
+}
+
 .activity-header {
     display: flex;
     align-items: center;

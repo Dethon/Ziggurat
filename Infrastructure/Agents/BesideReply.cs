@@ -37,11 +37,12 @@ internal sealed class BesideReply
         Task<bool>? next = null;
         try
         {
-            // A page folds what is said of a call under the message that made the call. Of a call this
-            // reply did not make (a turn carried on from another's round) it goes under the last message
-            // the reply wrote, and is not said where it has written none: under no message a page would
-            // begin one of its own for it.
+            // A page folds what is said of a call that is still out under the message that made the call,
+            // which it is still writing. Of one that answered, or that this reply did not make (a turn
+            // carried on from another's round), it goes under the last message the reply wrote, and is
+            // not said where it has written none: under no message a page would begin one of its own.
             Dictionary<string, string?> messageOf = [];
+            HashSet<string> answered = [];
             string? lastWritten = null;
             Task<bool>? heard = null;
             next = updates.MoveNextAsync().AsTask();
@@ -55,7 +56,7 @@ internal sealed class BesideReply
                 while (_said.Reader.TryRead(out var said))
                 {
                     said.MessageId = said.Contents.OfType<BesideReplyContent>()
-                        .Select(c => messageOf.GetValueOrDefault(c.CallId))
+                        .Select(c => answered.Contains(c.CallId) ? null : messageOf.GetValueOrDefault(c.CallId))
                         .FirstOrDefault() ?? lastWritten;
                     if (said.MessageId is not null)
                     {
@@ -80,6 +81,7 @@ internal sealed class BesideReply
                     messageOf[call.CallId] = update.MessageId;
                 }
 
+                answered.UnionWith(update.Contents.OfType<FunctionResultContent>().Select(r => r.CallId));
                 lastWritten = update.MessageId ?? lastWritten;
 
                 yield return update;

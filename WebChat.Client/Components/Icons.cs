@@ -232,6 +232,10 @@ public static class Icons
     public static readonly IconGlyph Lightbulb = Stroked(
         """<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5" /><path d="M9 18h6" /><path d="M10 22h4" />""");
 
+    // What came before, folded to a line: the conversation summarised (CompactionDivider).
+    public static readonly IconGlyph Fold = Stroked(
+        """<path d="M12 2v6" /><path d="m15 5-3 3-3-3" /><path d="M12 22v-6" /><path d="m15 19-3-3-3 3" /><path d="M4 12h2" /><path d="M9 12h2" /><path d="M13 12h2" /><path d="M18 12h2" />""");
+
     public static readonly IconGlyph Note = Stroked(
         """<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />""");
 
