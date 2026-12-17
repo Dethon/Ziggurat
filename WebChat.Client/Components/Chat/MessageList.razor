@@ -403,28 +403,15 @@
                     var live = IsLive(index);
                     var answered = !string.IsNullOrEmpty(message.Content);
                     // One group, or one for each side of a place the conversation was summarised while
-                    // the reply was at work, with the line that says so between them. What was done before
-                    // a summary is over and was cut short by nothing.
-                    var segments = TurnLayout.Segments(activity, TurnLayout.KeyOf(message, index), live);
-                    foreach (var before in segments.SkipLast(1))
+                    // the reply was at work, with the line that says so under each but the last.
+                    foreach (var segment in TurnLayout.Segments(activity, TurnLayout.KeyOf(message, index), live, answered))
                     {
-                        <TurnActivity Steps="@before.Steps" Live="false" Answered="true"
-                                      GroupKey="@before.Key" Expansion="@_expansion" />
-                        <CompactionDivider Mark="@(before.EndedBy!)" />
-                    }
-
-                    // A reply at work past a summary has a group there before it has done anything in
-                    // it, as a reply has before its first word; one still waiting on the summary has the
-                    // line alone.
-                    var since = segments[^1];
-                    if (since.Steps.Count > 0 || (live && segments.Count > 1 && !TurnLayout.IsBeingSummarised(segments)))
-                    {
-                        <TurnActivity
-                                      Steps="@since.Steps"
-                                      Live="@live"
-                                      Answered="@answered"
-                                      GroupKey="@since.Key"
-                                      Expansion="@_expansion" />
+                        <TurnActivity Steps="@segment.Steps" Live="@segment.Live" Answered="@segment.Answered"
+                                      GroupKey="@segment.Key" Expansion="@_expansion" />
+                        if (segment.EndedBy is { } summarised)
+                        {
+                            <CompactionDivider Mark="@summarised" />
+                        }
                     }
 
                     if (!answered && message.Attachments is not { Count: > 0 })

@@ -34,6 +34,15 @@ public class CompactionMarkTests
             .ShouldSatisfyAllConditions(m => m.InProgress.ShouldBeFalse(), m => m.IsWritten.ShouldBeFalse());
     }
 
+    // A resume hands a page steps it already drew, in the order the stream kept them.
+    [Fact]
+    public void AMarkHandedAgainInAnEarlierState_ChangesNothing()
+    {
+        var written = Call("c1").Merge(Marked("c1", new CompactionMark(900, 120)));
+
+        written.Merge(Marked("c1", new CompactionMark(900))).Compacted.ShouldBe(new CompactionMark(900, 120));
+    }
+
     // A step that says nothing of a mark (a call's answer handed again on a resume) takes none away.
     [Fact]
     public void AStepWithNoMark_LeavesTheOneItsCallHas()

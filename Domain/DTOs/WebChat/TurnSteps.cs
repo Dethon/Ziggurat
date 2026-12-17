@@ -58,7 +58,9 @@ public sealed record ToolCallStep
     public int Progress =>
         (HasAnswered ? 2 : 1) + (Steps?.Sum(s => s.Tool?.Progress ?? 1) ?? 0) + (Compacted?.Progress ?? 0);
 
-    // The later step's fields over this one's: an answer keeps its call's name and arguments.
+    // The later step's fields over this one's: an answer keeps its call's name and arguments. A mark is
+    // never taken back to an earlier state: a page handed "begun" again (a resume) after "written" keeps
+    // what it drew.
     public ToolCallStep Merge(ToolCallStep later) => this with
     {
         Name = later.Name ?? Name,
@@ -68,7 +70,7 @@ public sealed record ToolCallStep
         Images = later.Images ?? Images,
         Shown = later.Shown ?? Shown,
         Steps = later.Steps is null ? Steps : WorkerStep.Upsert(Steps, later.Steps),
-        Compacted = later.Compacted ?? Compacted
+        Compacted = later.Compacted is { } mark && mark.Progress >= (Compacted?.Progress ?? 0) ? mark : Compacted
     };
 
     // A step folded into a list by its call: the call it answers updated in place, or appended. Doing it

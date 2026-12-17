@@ -364,6 +364,7 @@ public sealed class TurnLayoutTests
     [
         .. segments.Select(s =>
             $"{s.Key}[{string.Join(",", s.Steps.Select(a => a.Tool?.CallId ?? a.Kind.ToString()))}]"
+            + (s.Live ? "live" : "") + (s.Answered ? "" : "?")
             + (s.EndedBy is { } mark ? $"→{mark.TokensBefore}:{mark.TokensAfter?.ToString() ?? "…"}" : ""))
     ];
 
@@ -385,22 +386,41 @@ public sealed class TurnLayoutTests
 
         var reply = rows.Where(r => r.Role == "assistant").ShouldHaveSingleItem();
         reply.Content.ShouldBe("Done");
-        Describe(TurnLayout.Segments(reply.Activity!, "gen-1", live: false)).ShouldBe(
+        Describe(TurnLayout.Segments(reply.Activity!, "gen-1", live: false, answered: true)).ShouldBe(
             ["gen-1[c1]→900:120", "gen-1/after/c1[c2]→800:110", "gen-1/after/c2[c3]"]);
     }
 
     // The summary is being written, and nothing has been done since: the group before it is closed
-    // already, and what comes after it has nothing in it yet.
+    // already, and the line that says so is the reply's sign of progress, with no group under it yet.
     [Fact]
-    public void ASummaryBeingWritten_SplitsALiveReply_WithNothingAfterItYet()
+    public void ASummaryBeingWritten_SplitsALiveReply_WithNoGroupAfterItYet()
     {
         var rows = TurnLayout.Rows(
             [User("go"), Calls(Call("c1")), Calls(Answer("c1"), Marked("c1", new CompactionMark(900)))], replyInProgress: true);
 
-        var segments = TurnLayout.Segments(rows[^1].Activity!, "k", live: true);
+        Describe(TurnLayout.Segments(rows[^1].Activity!, "k", live: true)).ShouldBe(["k[c1]→900:…"]);
+    }
 
-        Describe(segments).ShouldBe(["k[c1]→900:…", "k/after/c1[]"]);
-        TurnLayout.IsBeingSummarised(segments).ShouldBeTrue();
+    // Written, with the reply carrying on from it: there is a group for what comes next before
+    // anything is done in it, as a reply has one before its first word.
+    [Fact]
+    public void AReplyAtWorkPastAWrittenSummary_HasAGroupThere_BeforeItDoesAnythingInIt()
+    {
+        var rows = TurnLayout.Rows(
+            [User("go"), Calls(Call("c1")), Calls(Answer("c1"), Marked("c1", new CompactionMark(900, 120)))], replyInProgress: true);
+
+        Describe(TurnLayout.Segments(rows[^1].Activity!, "k", live: true)).ShouldBe(["k[c1]→900:120", "k/after/c1[]live?"]);
+    }
+
+    // Stopped with nothing done since the summary: the reply was cut off in the group before it,
+    // which is the one that says so.
+    [Fact]
+    public void AReplyThatEndedRightAfterItsSummary_WasCutOffInTheGroupBeforeIt()
+    {
+        var rows = TurnLayout.Rows(
+            [User("go"), Calls(Call("c1")), Calls(Answer("c1"), Marked("c1", new CompactionMark(900, 120)))]);
+
+        Describe(TurnLayout.Segments(rows[^1].Activity!, "k", live: false, answered: false)).ShouldBe(["k[c1]?→900:120"]);
     }
 
     // A summary that did not come, and one a stop cut off before it was written, split nothing.
@@ -416,10 +436,7 @@ public sealed class TurnLayoutTests
             Calls(Call("c2"))
         ], replyInProgress: live);
 
-        var segments = TurnLayout.Segments(rows[^1].Activity!, "k", live);
-
-        Describe(segments).ShouldBe(["k[c1,c2]"]);
-        TurnLayout.IsBeingSummarised(segments).ShouldBeFalse();
+        Describe(TurnLayout.Segments(rows[^1].Activity!, "k", live, answered: !live)).ShouldBe([live ? "k[c1,c2]live?" : "k[c1,c2]"]);
     }
 
     // What streamed and what the history hands back of the same turn are drawn the same: the mark is on
@@ -453,9 +470,9 @@ public sealed class TurnLayoutTests
             }
         ]);
 
-        var live = Describe(TurnLayout.Segments(streamed[^1].Activity!, TurnLayout.KeyOf(streamed[^1], 1), live: false));
+        var live = Describe(TurnLayout.Segments(streamed[^1].Activity!, TurnLayout.KeyOf(streamed[^1], 1), live: false, answered: true));
         live.ShouldBe(["gen-1[Reasoning,c1,c2]→900:120", "gen-1/after/c2[c3]"]);
-        Describe(TurnLayout.Segments(readBack[^1].Activity!, TurnLayout.KeyOf(readBack[^1], 1), live: false)).ShouldBe(live);
+        Describe(TurnLayout.Segments(readBack[^1].Activity!, TurnLayout.KeyOf(readBack[^1], 1), live: false, answered: true)).ShouldBe(live);
     }
 
     // A mark for a call this reply's row does not hold (a turn carried on from another's round) is no

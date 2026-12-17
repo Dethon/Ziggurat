@@ -202,7 +202,7 @@ public sealed partial class StreamingServiceTests
         await SendAndDrainAsync(topic);
 
         var reply = global::WebChat.Client.Components.Chat.TurnLayout.Rows(MessagesFor(topic.TopicId)).Single(r => r.Role == "assistant");
-        var segments = global::WebChat.Client.Components.Chat.TurnLayout.Segments(reply.Activity!, "k", live: false);
+        var segments = global::WebChat.Client.Components.Chat.TurnLayout.Segments(reply.Activity!, "k", live: false, answered: true);
         segments.Select(s => (string.Join(",", s.Steps.Select(a => a.Tool!.CallId)), s.EndedBy)).ShouldBe(
             [("c1", new CompactionMark(900, 120)), ("c2", null)]);
         segments.SelectMany(s => s.Steps).ShouldAllBe(a => a.Tool!.Name != null && a.Tool.HasAnswered);
