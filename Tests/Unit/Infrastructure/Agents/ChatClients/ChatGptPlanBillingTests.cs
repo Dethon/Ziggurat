@@ -570,7 +570,7 @@ public sealed class ChatGptPlanBillingTests
     private static readonly string _summary = "SUMMARY: one render done. " + new string('s', 400);
 
     private OpenRouterChatClient Summarising(bool key = true) =>
-        Client(key: key, summaries: new ConversationSummaries(_kept, new AgentKey("7:1", "jonas"), null));
+        Client(key: key, summaries: new ConversationSummaries(_kept, new AgentKey("7:1", "jonas"), _ => null));
 
     private static ChatMessage[] ASummaryAsk()
     {

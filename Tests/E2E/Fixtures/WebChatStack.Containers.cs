@@ -200,20 +200,21 @@ internal sealed partial class WebChatStack
         // Replaces the image's appsettings.json, whose channels and MCP endpoints do not exist here.
         var e2EAppSettings = Encoding.UTF8.GetBytes($$"""
             {
-              // A persistent turn here is summarised after its first round of tools, as the deployment's is
-              // after hours of them (TurnActivitySummarisedE2ETests).
-              "openRouter": {
-                "apiUrl": "{{_model.ApiUrlOn("host.docker.internal")}}", "apiKey": "{{DeploymentModelKey}}",
-                "persistentCompactAtTokens": 4000
-              },
+              "openRouter": { "apiUrl": "{{_model.ApiUrlOn("host.docker.internal")}}", "apiKey": "{{DeploymentModelKey}}" },
               "typeSafe": { "apiUrl": "{{_model.RootOn("host.docker.internal")}}" },
               "redis": { "connectionString": "redis:6379" },
               // Without these the model/effort menu never renders, so nothing in the suite ever
               // exercised the control the drawer's gesture bugs live next to.
               "patchableModels": [
                 { "id": "~deepseek/deepseek-v4-flash-latest:nitro", "name": "DeepSeek V4 Flash" },
-                // An effort of its own, as the deployment's Astra has, for the menu that offers it.
-                { "id": "google/gemini-3.1-flash-lite", "name": "Gemini 3.1 Flash Lite", "efforts": [ "persistent" ] }
+                // An effort of its own, as the deployment's Astra has, for the menu that offers it. And
+                // summarised after a first round of tools, as a deployment's model is after hours of them
+                // (TurnActivitySummarisedE2ETests): this one alone, or any turn that listed a full vault
+                // would lose its round to a summary.
+                {
+                  "id": "google/gemini-3.1-flash-lite", "name": "Gemini 3.1 Flash Lite", "efforts": [ "persistent" ],
+                  "compactAtTokens": 4000
+                }
               ],
               // The one worker an agent with `subagents` can run: it thinks, and reaches the vault.
               "subAgents": [

@@ -248,10 +248,9 @@ public sealed class OpenRouterChatClient : IChatClient
 
         // The person asked for their conversation's summary themselves (/compact): the host answers
         // that turn, below, and what is read is everything before the ask, as a summary would be asked
-        // of it. Never worked persistently: nothing here is the model's to work on.
+        // of it.
         var asksSummary = asking?.IsCompaction() == true;
         IReadOnlyList<ChatMessage> read = asksSummary ? decorated[..decorated.LastIndexOf(asking!)] : decorated;
-        var persistent = !asksSummary && AsksPersistent(options, effectiveModel);
 
         // A conversation that was summarised is read through its summary by every turn after, before
         // anything is put back into it: what the summary covers is fetched for nobody.
@@ -323,10 +322,11 @@ public sealed class OpenRouterChatClient : IChatClient
             yield break;
         }
 
-        // A persistent turn grown past its size is asked for its summary before anything is cut, and
-        // carries on from that. Only where the conversation ends on a round of tools, which is what
-        // finds the summary's place again (ConversationCompaction), and never twice for the same round.
-        if (persistent && _summaries is { PersistentAtTokens: { } size }
+        // A turn whose conversation grew past its model's size is asked for its summary before anything
+        // is cut, and carries on from that, at any effort. Only where the conversation ends on a round of
+        // tools, which is what finds the summary's place again (ConversationCompaction), and never twice
+        // for the same round.
+        if (_summaries?.AtTokens(effectiveModel) is { } size
             && tokensBefore > Math.Max(size, _summaryWaits)
             && CompactedConversation.EndOf(decorated) is { } end && end != compaction?.AfterCallId)
         {
@@ -657,14 +657,9 @@ public sealed class OpenRouterChatClient : IChatClient
         : update.RawRepresentation is StreamingResponseFailedUpdate failed ? failed.Response?.Error?.Message ?? "the provider failed to answer"
         : null;
 
-    // Whether the turn is worked persistently: asked for by that name, of a model that takes it. A
-    // model that does not is asked for the most it does (below), and that is no mode to tell it of.
-    private bool AsksPersistent(ChatOptions? options, string model) =>
-        options?.AdditionalProperties?.TryGetValue(ExactReasoningEffortKey, out var value) == true
-        && IsPersistent(value as string, model);
-
-    // The same asked of a turn the conversation holds, by what the agent kept on its message: the
-    // effort it resolved, which is the name this turn's options carry, and the model it ran on.
+    // Whether a turn the conversation holds was worked persistently, by what the agent kept on its
+    // message: the effort it resolved, by the name the turn's options carried, and the model it ran on.
+    // A model that takes no such effort was asked for the most it does, and that is no mode to tell it of.
     private bool WasWorkedPersistently(ChatMessage asked) => asked.GetModel() is { } model && IsPersistent(asked.GetExactEffort(), model);
 
     private bool IsPersistent(string? effort, string model) =>

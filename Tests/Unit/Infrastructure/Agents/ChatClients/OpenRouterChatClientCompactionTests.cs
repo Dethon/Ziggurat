@@ -16,11 +16,11 @@ using Shouldly;
 
 namespace Tests.Unit.Infrastructure.Agents.ChatClients;
 
-// A persistent turn runs for hours, and every request of it sends the conversation again. Past the
-// model's window the oldest rounds were cut, a few more on each request, so the model lost its early
-// work with no word of it and the prompt cached before the cut was thrown away every time. Grown past a
-// size well under the window, the turn is asked once for its own summary instead, and reads that, the
-// person's message and what came after, until it has grown that much again.
+// A long turn sends its whole conversation again with every request. Past the model's window the oldest
+// rounds were cut, a few more on each request, so the model lost its early work with no word of it and
+// the prompt cached before the cut was thrown away every time. Grown past a size well under the window,
+// the turn is asked once for its own summary instead, at whatever effort it is worked, and reads that,
+// the person's message and what came after, until it has grown that much again.
 public class OpenRouterChatClientCompactionTests
 {
     private const string Astra = "openai/gpt-6.3-astra";
@@ -245,19 +245,53 @@ public class OpenRouterChatClientCompactionTests
         wire.Bodies.ShouldHaveSingleItem();
     }
 
-    // The size is persistent mode's: any other turn is cut at its model's window, as it ever was. It
-    // still reads the summary its conversation has, or the turn after a long one would send it all again.
+    // The size is every turn's, whatever effort it is worked at. It was persistent mode's alone, and a
+    // conversation worked at a fixed effort went on past it to 328,000 tokens, sent whole on every
+    // request and billed whole, uncached, when its payer changed (2026-12-17).
     [Fact]
-    public async Task ATurnAtAFixedEffort_IsNotSummarised_ButReadsTheSummaryItsConversationHas()
+    public async Task ATurnAtAFixedEffort_IsSummarisedAtTheSameSize_AndCarriesOnFromIt()
+    {
+        var wire = new Wire(Said(_summary), Said("ok"));
+
+        await Client(wire).GetStreamingResponseAsync(AWorkedTurn(persistently: false), AtAFixedEffort()).ToListAsync();
+
+        wire.Bodies.Count.ShouldBe(2);
+        wire.Bodies[0]["tool_choice"]!.GetValue<string>().ShouldBe("none");
+        wire.Bodies[0]["reasoning"]!.ToJsonString().ShouldBe(wire.Bodies[1]["reasoning"]!.ToJsonString());
+        Texts(wire.Bodies[0])[^1].ShouldBe(CompactionPrompt.Ask);
+        Texts(wire.Bodies[1]).ShouldBe([CompactionPrompt.Summarised(_summary), "make the animation as good as you can"]);
+        (await _kept.FindAsync(_conversation, default))!.AfterCallId.ShouldBe("c1");
+    }
+
+    // The size is the model's a request goes to: a conversation moved to a model with a smaller one is
+    // summarised on it, and not before.
+    [Fact]
+    public async Task AConversation_IsSummarisedAtTheSizeOfTheModelItIsOn()
+    {
+        var wire = new Wire(Said("ok"), Said(_summary), Said("ok"));
+        var client = ClientSizedBy(model => model == Astra ? 500 : 50_000, wire);
+        var elsewhere = AtAFixedEffort();
+        elsewhere.ModelId = "z-ai/glm-5.3";
+
+        await client.GetStreamingResponseAsync(AWorkedTurn(persistently: false), elsewhere).ToListAsync();
+        wire.Bodies.Count.ShouldBe(1);
+        (await _kept.FindAsync(_conversation, default)).ShouldBeNull();
+
+        await client.GetStreamingResponseAsync(AWorkedTurn(persistently: false), AtAFixedEffort()).ToListAsync();
+        wire.Bodies.Count.ShouldBe(3);
+        (await _kept.FindAsync(_conversation, default)).ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task ATurnUnderTheSize_IsNotSummarised_ButReadsTheSummaryItsConversationHas()
     {
         var whole = new Wire(Said("ok"));
-        await Client(whole).GetStreamingResponseAsync(AWorkedTurn(persistently: false), AtAFixedEffort()).ToListAsync();
-        whole.Bodies.ShouldHaveSingleItem();
-        Kinds(whole.Bodies[0]).ShouldContain("function_call_output");
+        await Client(whole, compactAt: 50_000).GetStreamingResponseAsync(AWorkedTurn(persistently: false), AtAFixedEffort()).ToListAsync();
+        Kinds(whole.Bodies.ShouldHaveSingleItem()).ShouldContain("function_call_output");
 
         await _kept.KeepAsync(_conversation, ConversationCompaction.AfterCall("c1", _summary), default);
         var summarised = new Wire(Said("ok"));
-        await Client(summarised).GetStreamingResponseAsync(
+        await Client(summarised, compactAt: 50_000).GetStreamingResponseAsync(
             [.. AWorkedTurn(persistently: false), new(ChatRole.Assistant, "Done."), new(ChatRole.User, "thanks")], AtAFixedEffort()).ToListAsync();
 
         Texts(summarised.Bodies.ShouldHaveSingleItem()).ShouldBe(
@@ -468,6 +502,9 @@ public class OpenRouterChatClientCompactionTests
     ];
 
     private OpenRouterChatClient Client(HttpMessageHandler wire, int? compactAt = 500, int? maxRetries = null) =>
+        ClientSizedBy(_ => compactAt, wire, maxRetries);
+
+    private OpenRouterChatClient ClientSizedBy(Func<string, int?> compactAt, HttpMessageHandler wire, int? maxRetries = null) =>
         new("http://openrouter.test/api/v1", "or-key", Astra, transportHandler: wire, maxRetries: maxRetries,
             modelOwnEfforts: _ => [AgentConfigPatch.PersistentEffort],
             summaries: new ConversationSummaries(_kept, _conversation, compactAt));

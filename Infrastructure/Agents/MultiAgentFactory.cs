@@ -381,7 +381,7 @@ public sealed class MultiAgentFactory(
             chatGptPlan: payment,
             modelOwnEfforts: m => openRouterConfig.ModelEfforts?.GetValueOrDefault(m) ?? [],
             summaries: conversation is { } own && serviceProvider?.GetService<IConversationCompactions>() is { } kept
-                ? new ConversationSummaries(kept, own, openRouterConfig.PersistentCompactAtTokens)
+                ? new ConversationSummaries(kept, own, openRouterConfig.CompactAtTokensFor)
                 : null,
             logger: loggerFactory?.CreateLogger<OpenRouterChatClient>());
 
@@ -426,8 +426,13 @@ public record OpenRouterConfig
     public required string ApiKey { get; init; }
     public int? MaxContextTokens { get; init; }
 
-    // The size at which a persistent turn's conversation is summarised (OpenRouterChatClient), or none.
-    public int? PersistentCompactAtTokens { get; init; }
+    // The size at which a turn's conversation is summarised (OpenRouterChatClient), or none, and the
+    // models summarised at another of their own (PatchableModel.CompactAtTokens), by id.
+    public int? CompactAtTokens { get; init; }
+    public IReadOnlyDictionary<string, int>? ModelCompactAtTokens { get; init; }
+    public int? CompactAtTokensFor(string model) =>
+        ModelCompactAtTokens is { } own && own.TryGetValue(model, out var size) ? size : CompactAtTokens;
+
     public ProviderRouting? ProviderRouting { get; init; }
     public IReadOnlyList<string>? PatchableModelIds { get; init; }
 

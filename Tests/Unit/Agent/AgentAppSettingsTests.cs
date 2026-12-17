@@ -465,6 +465,22 @@ public class AgentAppSettingsTests
         settings.DocumentReading.MaxPages.ShouldBeLessThanOrEqualTo(settings.Attachments.MaxReadDocumentPagesPerRequest);
     }
 
+    // The size each model's conversations are summarised at, read as the clients read it. Unset, or
+    // written under a name nothing reads, a long conversation is sent whole on every request. Astra's is
+    // its own; Grok's window is the common size itself (500,000 at OpenRouter, 2026-12-17), so at that
+    // size the request that asks for the summary would be refused.
+    [Fact]
+    public void EveryModelOffered_IsSummarisedAtTheCommonSize_ButAstraAndGrok()
+    {
+        var settings = BoundConfig().Get<AgentSettings>()!;
+        var config = InjectorModule.ModelConfigOf(settings);
+
+        config.CompactAtTokensFor("a/model-nobody-configured").ShouldBe(500_000);
+        settings.PatchableModels.Select(m => (m.Id, Size: config.CompactAtTokensFor(m.Id))).Where(m => m.Size != 500_000)
+            .ShouldBe([("openai/gpt-6.3-astra", 250_000), ("x-ai/grok-4.7", 400_000)]);
+        config.MaxContextTokens!.Value.ShouldBeGreaterThan(500_000);
+    }
+
     private static readonly string[] _sectionsReadElsewhere = ["Logging", "AllowedHosts", "Kestrel", "Memory"];
 
     private static SubAgentDefinition[] BoundSubAgents() =>
