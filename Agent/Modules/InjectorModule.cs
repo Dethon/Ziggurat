@@ -35,6 +35,28 @@ namespace Agent.Modules;
 
 public static class InjectorModule
 {
+    // What the settings say of calling a model, as the clients are built with it.
+    public static OpenRouterConfig ModelConfigOf(AgentSettings settings) =>
+        new()
+        {
+            ApiUrl = settings.OpenRouter.ApiUrl,
+            ApiKey = settings.OpenRouter.ApiKey,
+            MaxContextTokens = settings.OpenRouter.MaxContextTokens,
+            CompactAtTokens = settings.OpenRouter.CompactAtTokens,
+            ProviderRouting = settings.OpenRouter.ProviderRouting,
+            PatchableModelIds = settings.PatchableModels.Select(m => m.Id).ToList(),
+            ModelEfforts = settings.PatchableModels.Where(m => m.Efforts is { Count: > 0 })
+                .ToDictionary(m => m.Id, m => m.Efforts!, StringComparer.OrdinalIgnoreCase),
+            ModelCompactAtTokens = settings.PatchableModels.Where(m => m.CompactAtTokens is not null)
+                .ToDictionary(m => m.Id, m => m.CompactAtTokens!.Value, StringComparer.OrdinalIgnoreCase),
+            MaxPicturesPerRequest = settings.Attachments.MaxPicturesPerRequest,
+            MaxPictureBytesPerRequest = settings.Attachments.MaxPictureBytesPerRequest,
+            MaxReadClipBytesPerRequest = settings.Attachments.MaxReadClipBytesPerRequest,
+            MaxReadDocumentPagesPerRequest = settings.Attachments.MaxReadDocumentPagesPerRequest,
+            MaxInlineImageBytes = settings.ReadImages.MaxInlineBytes,
+            LemonadeAnswerTimeout = settings.LemonadeChat.AnswerTimeout
+        };
+
     extension(IServiceCollection services)
     {
         public IServiceCollection AddAgent(AgentSettings settings)
@@ -43,23 +65,7 @@ public static class InjectorModule
             // NullReferenceException wherever it is first used.
             RequiredSettings.Checked(settings);
 
-            var llmConfig = new OpenRouterConfig
-            {
-                ApiUrl = settings.OpenRouter.ApiUrl,
-                ApiKey = settings.OpenRouter.ApiKey,
-                MaxContextTokens = settings.OpenRouter.MaxContextTokens,
-                PersistentCompactAtTokens = settings.OpenRouter.PersistentCompactAtTokens,
-                ProviderRouting = settings.OpenRouter.ProviderRouting,
-                PatchableModelIds = settings.PatchableModels.Select(m => m.Id).ToList(),
-                ModelEfforts = settings.PatchableModels.Where(m => m.Efforts is { Count: > 0 })
-                    .ToDictionary(m => m.Id, m => m.Efforts!, StringComparer.OrdinalIgnoreCase),
-                MaxPicturesPerRequest = settings.Attachments.MaxPicturesPerRequest,
-                MaxPictureBytesPerRequest = settings.Attachments.MaxPictureBytesPerRequest,
-                MaxReadClipBytesPerRequest = settings.Attachments.MaxReadClipBytesPerRequest,
-                MaxReadDocumentPagesPerRequest = settings.Attachments.MaxReadDocumentPagesPerRequest,
-                MaxInlineImageBytes = settings.ReadImages.MaxInlineBytes,
-                LemonadeAnswerTimeout = settings.LemonadeChat.AnswerTimeout
-            };
+            var llmConfig = ModelConfigOf(settings);
 
             // The agents are each household's (HouseholdAgents): what the deployment itself names is its
             // worker profiles, its shared servers and its channels, each checked here before anything is

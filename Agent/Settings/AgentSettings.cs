@@ -148,10 +148,10 @@ public record OpenRouterConfiguration
     public required string ApiKey { get; [UsedImplicitly] init; }
     public int? MaxContextTokens { get; [UsedImplicitly] init; }
 
-    // The size, in the model's tokens, at which a turn worked persistently is asked for its
-    // conversation's summary and carries on from that. Unset, such a turn is cut at its window like
-    // any other.
-    public int? PersistentCompactAtTokens { get; [UsedImplicitly] init; }
+    // The size, in the model's tokens, at which a turn at work is asked for its conversation's summary
+    // and carries on from that, whatever its effort; a model with a size of its own
+    // (PatchableModels) goes by that. Unset, only /compact writes one and a turn is cut at its window.
+    public int? CompactAtTokens { get; [UsedImplicitly] init; }
     public ProviderRouting? ProviderRouting { get; [UsedImplicitly] init; }
 }
 

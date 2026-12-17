@@ -93,7 +93,7 @@ public static partial class FakeModelReplies
             return Says(ShortReply);
         }
 
-        // A turn asked for its conversation's summary (a persistent turn grown past its size, /compact):
+        // A turn asked for its conversation's summary (a turn grown past its size, /compact):
         // one long enough to be kept, that asks for nothing itself when it is read back.
         if (TextOf(items[lastUser]).Trim() == CompactionPrompt.Ask.Trim())
         {
