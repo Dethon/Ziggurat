@@ -39,7 +39,8 @@ public class CheckBrowserTests
     }
 
     // Where the browser has the GPU's render node, WebGL is drawn on it, through Mesa's EGL; a 2D canvas stays
-    // on the CPU, where reading its pixels back is three times quicker.
+    // on the CPU, where reading its pixels back is three times quicker. Past the blocklist a node it cannot
+    // open falls back to Mesa's software renderer, where without it a page had no WebGL at all.
     [Fact]
     public void ABrowserGivenTheGpu_DrawsWebGlOnIt_AndKeepsA2DCanvasOnTheCpu()
     {
@@ -55,6 +56,7 @@ public class CheckBrowserTests
             $"--unsafely-treat-insecure-origin-as-secure={Preview}",
             "--enable-gpu",
             "--use-angle=gl-egl",
+            "--ignore-gpu-blocklist",
             "--disable-accelerated-2d-canvas"
         ]);
     }

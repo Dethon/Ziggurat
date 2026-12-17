@@ -19,8 +19,8 @@ services:
             - driver: nvidia
               count: all
               capabilities: [ gpu ]
-  # The check browser has no Vulkan or DRI device here either, so its WebGL stays on the CPU: the GPU flags
-  # would leave a page none at all.
+  # The check browser has no Vulkan or DRI device here either, so its WebGL stays on SwiftShader, with no
+  # node for the GPU flags to find.
   apps-browser:
     devices: !reset []
     group_add: !reset []

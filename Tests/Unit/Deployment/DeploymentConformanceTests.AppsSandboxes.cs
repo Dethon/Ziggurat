@@ -134,9 +134,8 @@ public partial class DeploymentConformanceTests
             "the apps server dials the internet for the browser");
     }
 
-    // The flags that put WebGL on the GPU leave a page no WebGL at all where the browser has no render node
-    // it can use, never the software fallback; so the apps server sends them where the browser has the node,
-    // and every override that takes the node away turns them off. Chromium reaches the GPU through Mesa's
+    // The flags that put WebGL on the GPU are sent where the browser has the render node, and every override
+    // that takes the node away turns them off: on a host's own Chromium (WSL's) they left a page no WebGL. Chromium reaches the GPU through Mesa's
     // EGL, which bookworm's Mesa has for no GPU newer than it (the deployment's Radeon 890M is).
     [Theory]
     [InlineData("docker-compose.override.no-dri.yml")]

@@ -286,7 +286,8 @@ public record CheckBrowserSettings
     public string Proxy { get; init; } = "";
 
     // Whether that browser draws WebGL on its machine's GPU (Checks/CheckBrowser). True only where it has a
-    // render node it can use: without one the flags leave a page no WebGL at all, never the software
-    // fallback. The deployment's apps-browser has the host's, unless an override takes it away.
+    // render node: in a container without one the flags fall back to Mesa's software renderer, but on a
+    // host's own Chromium (WSL's) they left a page no WebGL at all. The deployment's apps-browser has the
+    // host's node, unless an override takes it away.
     public bool Gpu { get; init; }
 }

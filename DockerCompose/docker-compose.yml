@@ -366,7 +366,7 @@ services:
       CHECKS__BROWSER__PAGES: mcp-apps:8081
       CHECKS__BROWSER__PROXY: mcp-apps:8082
       # apps-browser has the host's render node, so WebGL is drawn on the GPU. An override that takes the
-      # node away turns this off: without it the flags leave a page no WebGL at all.
+      # node away turns this off, and a page's WebGL stays on SwiftShader.
       CHECKS__BROWSER__GPU: "true"
       # Where an app's background script runs (apps-runner below), dialled on the network the two share alone:
       # one connection a run, carrying the script and what its calls are answered with, and nothing that
