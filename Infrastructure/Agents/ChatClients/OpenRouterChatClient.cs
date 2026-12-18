@@ -284,10 +284,14 @@ public sealed class OpenRouterChatClient : IChatClient
                 return null;
             }
 
+            // Past the size by this turn's own messages (a long paste, a file) rather than by the turns
+            // before, a summary would stand for next to nothing: those must weigh half of what is sent.
             var before = MessageTruncator.Truncate(
                 await hydrated(CompactedConversation.AsRead(decorated[..from], compaction)), maxContextTokens,
-                out _, out _, out _, out _, fixedOverheadTokens: fixedOverhead, density: density);
-            return new UnaskedSummary(before, summary => ConversationCompaction.OfTurn(through, summary), null);
+                out _, out var weighed, out _, out _, fixedOverheadTokens: fixedOverhead, density: density);
+            return weighed * 2 < tokensBefore
+                ? null
+                : new UnaskedSummary(before, summary => ConversationCompaction.OfTurn(through, summary), null);
         }
 
         if (asksSummary)

@@ -19,8 +19,10 @@ namespace Tests.Unit.Infrastructure.Agents.ChatClients;
 // A long turn sends its whole conversation again with every request. Past the model's window the oldest
 // rounds were cut, a few more on each request, so the model lost its early work with no word of it and
 // the prompt cached before the cut was thrown away every time. Grown past a size well under the window,
-// the turn is asked once for its own summary instead, at whatever effort it is worked, and reads that,
-// the person's message and what came after, until it has grown that much again.
+// the turn is asked once for its own summary instead, at whatever effort it is worked, and reads the
+// person's latest messages before it word for word, that, the turn's message and what came after,
+// until it has grown that much again. A turn's first request past the size is sent after the summary
+// of the turns before it.
 public class OpenRouterChatClientCompactionTests
 {
     private const string Astra = "openai/gpt-6.3-astra";
@@ -380,6 +382,39 @@ public class OpenRouterChatClientCompactionTests
 
         wire.Bodies.ShouldHaveSingleItem();
         (await _kept.FindAsync(_conversation, default)).ShouldBeNull();
+    }
+
+    // Past the size by this turn's own message (a long paste, a file) rather than by the turns before
+    // it, a summary would stand for next to nothing and still be paid for: the turns before must weigh
+    // at least half of what is sent.
+    [Fact]
+    public async Task ATurnsFirstRequest_PastTheSizeByItsOwnMessage_IsNotSummarised()
+    {
+        var wire = new Wire(Said("ok"));
+
+        await Client(wire).GetStreamingResponseAsync(
+            [.. AWorkedTurn(persistently: false), new(ChatRole.Assistant, "Done."), new(ChatRole.User, new string('w', 12_000))],
+            AtAFixedEffort()).ToListAsync();
+
+        wire.Bodies.ShouldHaveSingleItem();
+    }
+
+    // The mode's rules are said ahead of the message it began with: once a summary stands for that one,
+    // its copy among the person's words is the host's, and the rules are said again ahead of the turn's
+    // own message.
+    [Fact]
+    public async Task ATurnsFirstRequest_SummarisedBeforeIt_AtThePersistentEffort_IsToldTheModesRulesAgain()
+    {
+        var wire = new Wire(Said(_summary), Said("ok"));
+
+        await Client(wire).GetStreamingResponseAsync(
+            [.. AWorkedTurn(), new(ChatRole.Assistant, "Done."), Persistently("now the walk cycle")], Persistent()).ToListAsync();
+
+        Kinds(wire.Bodies[1]).ShouldBe(["reasoning_deadline", "message", "message", "message", "message", "message", "configuration_update"]);
+        var read = Texts(wire.Bodies[1]);
+        read[..3].ShouldBe(["hello", "make the animation as good as you can", CompactionPrompt.SummarisedAfterWords(_summary)]);
+        read[3].ShouldStartWith(PersistentTurnNote.Lead);
+        read[4].ShouldBe("now the walk cycle");
     }
 
     // Unasked for, it is a saving like the summary a turn at work is asked for: one that did not come

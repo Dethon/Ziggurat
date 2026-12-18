@@ -258,6 +258,23 @@ public class RedisChatMessageStoreStoppedTests
             .ShouldBe(["hola", CompactionPrompt.SummarisedAfterWords("what was done"), "sigue"]);
     }
 
+    // A summary written before a turn's first request ends with the turn before, by the name its message
+    // was kept under: the store names every message it keeps, so the next turn finds that one.
+    [Fact]
+    public async Task TheNextTurn_FindsTheTurnBeforeIt_ByTheNameTheStoreKeptItsMessageUnder()
+    {
+        var (history, session) = await SessionAsync(Key);
+        await RunAsync(history, session, new Scripted([new TextContent("Once upon a time")]), "hola");
+        var next = new Scripted([new TextContent("ok")]);
+
+        await RunAsync(history, session, next, "sigue");
+
+        var (through, from) = CompactedConversation.BeforeTurn(next.Seen).ShouldNotBeNull();
+        from.ShouldBe(next.Seen.Count - 1);
+        CompactedConversation.AsRead(next.Seen, ConversationCompaction.OfTurn(through, "what was done")).Select(m => m.Text)
+            .ShouldBe(["hola", CompactionPrompt.SummarisedAfterWords("what was done"), "sigue"]);
+    }
+
     // A reply that ran out of room to say more is cut off as surely as a stopped one, and is marked so.
     [Fact]
     public async Task AReplyEndedByTheOutputLimit_IsMarkedInterrupted()
