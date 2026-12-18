@@ -266,6 +266,30 @@ public sealed class OpenRouterChatClient : IChatClient
             out var droppedCount, out var tokensBefore, out var tokensAfter,
             out var overflowDetected, fixedOverheadTokens: fixedOverhead, density: density);
 
+        // What a summary written now, unasked, would be asked of and end on, and the call a reader is
+        // shown it on; null where none is due.
+        async Task<UnaskedSummary?> UnaskedSummaryAsync()
+        {
+            if (CompactedConversation.EndOf(decorated) is { } end)
+            {
+                return end == compaction?.AfterCallId
+                    ? null
+                    : new UnaskedSummary(truncated, summary => ConversationCompaction.AfterCall(end, summary),
+                        CompactedConversation.LastCallOfRound(decorated, end));
+            }
+
+            if (CompactedConversation.BeforeTurn(decorated) is not var (through, from)
+                || CompactedConversation.NotYetSummarised(decorated[..from], compaction) == 0)
+            {
+                return null;
+            }
+
+            var before = MessageTruncator.Truncate(
+                await hydrated(CompactedConversation.AsRead(decorated[..from], compaction)), maxContextTokens,
+                out _, out _, out _, out _, fixedOverheadTokens: fixedOverhead, density: density);
+            return new UnaskedSummary(before, summary => ConversationCompaction.OfTurn(through, summary), null);
+        }
+
         if (asksSummary)
         {
             string told;
@@ -322,22 +346,31 @@ public sealed class OpenRouterChatClient : IChatClient
             yield break;
         }
 
-        // A turn whose conversation grew past its model's size is asked for its summary before anything
-        // is cut, and carries on from that, at any effort. Only where the conversation ends on a round of
-        // tools, which is what finds the summary's place again (ConversationCompaction), and never twice
-        // for the same round.
+        // A conversation grown past its model's size is asked for its summary before anything is cut, and
+        // carries on from that, at any effort. Where the summary ends is what finds it again
+        // (ConversationCompaction), and no end is summarised twice: a turn at work ends it on the round
+        // of tools it just finished, and a turn's first request (a conversation that grew there between
+        // turns, by talk with no tools or a turn that passed the size in one request) with the turn
+        // before, as Codex summarises before a turn. That one holds nothing of this turn, which has no
+        // call yet to show it on.
         if (_summaries?.AtTokens(effectiveModel) is { } size
             && tokensBefore > Math.Max(size, _summaryWaits)
-            && CompactedConversation.EndOf(decorated) is { } end && end != compaction?.AfterCallId)
+            && await UnaskedSummaryAsync() is { } due)
         {
             // The reply stands still for as long as the summary takes: whoever reads it is told one is
             // being written, and then that it was, or that it did not come (ConversationCompactedContent).
-            var shownOn = CompactedConversation.LastCallOfRound(decorated, end);
-            void say(CompactionMark mark) => BesideReplyContent.FeedOf(options)?.Invoke(
-                new AgentResponseUpdate { Contents = [new ConversationCompactedContent(shownOn, mark)] });
+            void say(CompactionMark mark)
+            {
+                if (due.ShownOn is { } shownOn)
+                {
+                    BesideReplyContent.FeedOf(options)?.Invoke(
+                        new AgentResponseUpdate { Contents = [new ConversationCompactedContent(shownOn, mark)] });
+                }
+            }
+
             say(new CompactionMark(tokensBefore));
             var (summary, lacking) = await SummaryAsync(
-                MediaInputParts.AsSent(withNotes(truncated)), options, effectiveModel, personAsked: false, usage => PublishUsage(usage, sender, account, agent, effectiveModel, turn), ct);
+                MediaInputParts.AsSent(withNotes(due.Asked)), options, effectiveModel, personAsked: false, usage => PublishUsage(usage, sender, account, agent, effectiveModel, turn), ct);
             if (summary is null)
             {
                 // The conversation goes whole, and is asked again only once it has grown some more, or
@@ -352,7 +385,7 @@ public sealed class OpenRouterChatClient : IChatClient
                 var whole = tokensBefore;
                 // Kept at once, with where the ones before it were written: it is paid for, whatever
                 // becomes of the request that reads it.
-                compaction = ConversationCompaction.AfterCall(end, summary) with
+                compaction = due.EndingWith(summary) with
                 {
                     Marks = CompactedConversation.MarksKept(decorated, compaction)
                 };
@@ -371,14 +404,18 @@ public sealed class OpenRouterChatClient : IChatClient
 
                 // And again with its own place, once it is known what it reads as: what a reader is told.
                 var written = new CompactionMark(whole, tokensBefore);
-                compaction = compaction with
+                if (due.ShownOn is { } shownOn)
                 {
-                    Marks = new Dictionary<string, CompactionMark>(compaction.Marks ?? new Dictionary<string, CompactionMark>())
+                    compaction = compaction with
                     {
-                        [shownOn] = written
-                    }
-                };
-                await _summaries.Kept.KeepAsync(_summaries.Conversation, compaction, ct);
+                        Marks = new Dictionary<string, CompactionMark>(compaction.Marks ?? new Dictionary<string, CompactionMark>())
+                        {
+                            [shownOn] = written
+                        }
+                    };
+                    await _summaries.Kept.KeepAsync(_summaries.Conversation, compaction, ct);
+                }
+
                 say(written);
                 PublishTruncation(sender, account, effectiveModel, decorated.Count - transformedMessages.Count, whole, tokensBefore, size);
                 _logger?.LogInformation(
@@ -595,6 +632,11 @@ public sealed class OpenRouterChatClient : IChatClient
         };
         return verbatim;
     }
+
+    // A summary due unasked: the request it is asked of, where it ends, and the call a reader is shown
+    // it on, if any.
+    private sealed record UnaskedSummary(
+        IReadOnlyList<ChatMessage> Asked, Func<string, ConversationCompaction> EndingWith, string? ShownOn);
 
     // The conversation's own summary, asked of the model that holds it: the request as it would have
     // gone, so the prompt cached of it is read rather than paid for again, with the ask as its last

@@ -27,6 +27,19 @@ public static class CompactedConversation
             ? last.Contents.OfType<FunctionResultContent>().LastOrDefault()?.CallId
             : null;
 
+    // Where a summary written before a turn's first request would end: with the turn before, by the
+    // name its message was kept under, and where this turn begins, at the first of the person's
+    // messages the conversation ends on (steers waiting at a turn's end, a message stopped before its
+    // answer). Null where it ends on anything else, no turn came before, or that turn's message has no
+    // name yet.
+    public static (string ThroughTurnId, int TurnFrom)? BeforeTurn(IReadOnlyList<ChatMessage> messages)
+    {
+        var from = messages.Count - messages.Reverse().TakeWhile(Transcript.StartsPersonsTurn).Count();
+        return from < messages.Count && messages.Take(from).LastOrDefault(Transcript.StartsPersonsTurn)?.GetEntryId() is { } name
+            ? (name, from)
+            : null;
+    }
+
     // The call a reader finds that round by: the last the model made in it, which is the last drawn
     // (TurnLayout), where the result the round closed on may be any of its calls'. The call itself
     // where the line does not hold the message that made it.
