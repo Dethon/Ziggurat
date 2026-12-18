@@ -19,8 +19,10 @@ namespace Tests.Unit.Infrastructure.Agents.ChatClients;
 // A long turn sends its whole conversation again with every request. Past the model's window the oldest
 // rounds were cut, a few more on each request, so the model lost its early work with no word of it and
 // the prompt cached before the cut was thrown away every time. Grown past a size well under the window,
-// the turn is asked once for its own summary instead, at whatever effort it is worked, and reads that,
-// the person's message and what came after, until it has grown that much again.
+// the turn is asked once for its own summary instead, at whatever effort it is worked, and reads the
+// person's latest messages before it word for word, that, the turn's message and what came after,
+// until it has grown that much again. A turn's first request past the size is sent after the summary
+// of the turns before it.
 public class OpenRouterChatClientCompactionTests
 {
     private const string Astra = "openai/gpt-6.3-astra";
@@ -46,11 +48,12 @@ public class OpenRouterChatClientCompactionTests
         Texts(asked)[^1].ShouldBe(CompactionPrompt.Ask);
 
         var carriedOn = wire.Bodies[1];
-        Kinds(carriedOn).ShouldBe(["reasoning_deadline", "message", "message", "message", "configuration_update"], carriedOn.ToJsonString());
+        Kinds(carriedOn).ShouldBe(["reasoning_deadline", "message", "message", "message", "message", "configuration_update"], carriedOn.ToJsonString());
         var read = Texts(carriedOn);
-        read[0].ShouldBe(CompactionPrompt.Summarised(_summary));
-        read[1].ShouldStartWith(PersistentTurnNote.Lead);
-        read[2].ShouldBe("make the animation as good as you can");
+        read[0].ShouldBe("hello");
+        read[1].ShouldBe(CompactionPrompt.SummarisedAfterWords(_summary));
+        read[2].ShouldStartWith(PersistentTurnNote.Lead);
+        read[3].ShouldBe("make the animation as good as you can");
 
         (await _kept.FindAsync(_conversation, default)).ShouldNotBeNull().ShouldSatisfyAllConditions(
             kept => kept.Summary.ShouldBe(_summary),
@@ -163,8 +166,8 @@ public class OpenRouterChatClientCompactionTests
         var before = first.Bodies[1]["input"]!.AsArray();
         var after = next.Bodies.ShouldHaveSingleItem()["input"]!.AsArray();
         Kinds(next.Bodies[0]).ShouldBe(
-            ["reasoning_deadline", "message", "message", "message", "function_call", "function_call_output", "configuration_update"]);
-        after.Take(4).Select(i => i!.ToJsonString()).ShouldBe(before.Take(4).Select(i => i!.ToJsonString()));
+            ["reasoning_deadline", "message", "message", "message", "message", "function_call", "function_call_output", "configuration_update"]);
+        after.Take(5).Select(i => i!.ToJsonString()).ShouldBe(before.Take(5).Select(i => i!.ToJsonString()));
         Calls(next.Bodies[0], "function_call_output").ShouldBe(Calls(next.Bodies[0], "function_call"));
     }
 
@@ -259,7 +262,7 @@ public class OpenRouterChatClientCompactionTests
         wire.Bodies[0]["tool_choice"]!.GetValue<string>().ShouldBe("none");
         wire.Bodies[0]["reasoning"]!.ToJsonString().ShouldBe(wire.Bodies[1]["reasoning"]!.ToJsonString());
         Texts(wire.Bodies[0])[^1].ShouldBe(CompactionPrompt.Ask);
-        Texts(wire.Bodies[1]).ShouldBe([CompactionPrompt.Summarised(_summary), "make the animation as good as you can"]);
+        Texts(wire.Bodies[1]).ShouldBe(["hello", CompactionPrompt.SummarisedAfterWords(_summary), "make the animation as good as you can"]);
         (await _kept.FindAsync(_conversation, default))!.AfterCallId.ShouldBe("c1");
     }
 
@@ -295,7 +298,7 @@ public class OpenRouterChatClientCompactionTests
             [.. AWorkedTurn(persistently: false), new(ChatRole.Assistant, "Done."), new(ChatRole.User, "thanks")], AtAFixedEffort()).ToListAsync();
 
         Texts(summarised.Bodies.ShouldHaveSingleItem()).ShouldBe(
-            [CompactionPrompt.Summarised(_summary), "make the animation as good as you can", "Done.", "thanks"]);
+            ["hello", CompactionPrompt.SummarisedAfterWords(_summary), "make the animation as good as you can", "Done.", "thanks"]);
     }
 
     // A turn summarised midway is the long one, and the next message is the one that must not pay for
@@ -317,22 +320,120 @@ public class OpenRouterChatClientCompactionTests
 
         var last = wire.Bodies[1]["input"]!.AsArray().Select(i => i!.ToJsonString()).ToList();
         var next = wire.Bodies[2]["input"]!.AsArray().Select(i => i!.ToJsonString()).ToList();
-        Texts(wire.Bodies[1]).Count.ShouldBe(3);
+        Texts(wire.Bodies[1]).Count.ShouldBe(4);
         Texts(wire.Bodies[2]).ShouldBe([.. Texts(wire.Bodies[1]), "Done.", "now the walk cycle"]);
         next.Take(last.Count - 1).ShouldBe(last.Take(last.Count - 1));
     }
 
-    // A summary ends where a round of tools did, which is what finds its place again in the stored
-    // conversation: a turn's first request has no such place yet, and waits for its first round.
+    // A conversation that grew past the size between turns (talk with no tools, a turn that passed it
+    // in one request) was never summarised, only cut at the window. A turn's first request past the
+    // size is asked for the summary of every turn before it, as Codex summarises before a turn, and its
+    // own message is read after that: the summary ends with the turn before, by the name that turn's
+    // message was kept under, and holds nothing of this one.
     [Fact]
-    public async Task ATurnsFirstRequest_IsNotSummarised()
+    public async Task ATurnsFirstRequest_PastTheSize_IsSentAfterTheSummaryOfTheTurnsBefore()
+    {
+        var wire = new Wire(Said(_summary), Said("ok"));
+
+        await Client(wire).GetStreamingResponseAsync(
+            [.. AWorkedTurn(persistently: false), new(ChatRole.Assistant, "Done."), new(ChatRole.User, "now the walk cycle")],
+            AtAFixedEffort()).ToListAsync();
+
+        wire.Bodies.Count.ShouldBe(2);
+        Texts(wire.Bodies[0])[^1].ShouldBe(CompactionPrompt.Ask);
+        Texts(wire.Bodies[0]).ShouldNotContain("now the walk cycle");
+        Kinds(wire.Bodies[0]).ShouldContain("function_call_output");
+        Texts(wire.Bodies[1]).ShouldBe(
+            ["hello", "make the animation as good as you can", CompactionPrompt.SummarisedAfterWords(_summary), "now the walk cycle"]);
+        (await _kept.FindAsync(_conversation, default)).ShouldBe(ConversationCompaction.OfTurn("turn-1", _summary));
+    }
+
+    // Messages that open a turn together (steers waiting at a turn's end, a message stopped before its
+    // answer) are all this turn's: the summary stands for none of them, and each is read after it.
+    [Fact]
+    public async Task ATurnBegunByMoreThanOneMessage_IsSummarisedUpToTheFirstOfThem()
+    {
+        var wire = new Wire(Said(_summary), Said("ok"));
+
+        await Client(wire).GetStreamingResponseAsync(
+            [.. AWorkedTurn(persistently: false), new(ChatRole.Assistant, "Done."), new(ChatRole.User, "now the walk"), new(ChatRole.User, "cycle")],
+            AtAFixedEffort()).ToListAsync();
+
+        Texts(wire.Bodies[0]).ShouldNotContain("now the walk");
+        Texts(wire.Bodies[1]).ShouldBe(
+            ["hello", "make the animation as good as you can", CompactionPrompt.SummarisedAfterWords(_summary), "now the walk", "cycle"]);
+        (await _kept.FindAsync(_conversation, default))!.ThroughTurnId.ShouldBe("turn-1");
+    }
+
+    // The summary ends where a name finds it again: a conversation's first turn has no turn before it,
+    // and a turn before it whose message was not kept under a name yet is nowhere to end one. Both are
+    // sent whole and cut at the window, as before.
+    [Theory]
+    [InlineData("the first turn")]
+    [InlineData("a turn before with no name")]
+    public async Task ATurnsFirstRequest_WithNoNamedTurnBefore_IsNotSummarised(string when)
+    {
+        var wire = new Wire(Said("ok"));
+        List<ChatMessage> messages = when == "the first turn"
+            ? [new(ChatRole.User, new string('x', 8_000))]
+            : [.. AWorkedTurn(persistently: false, named: false), new(ChatRole.Assistant, "Done."), new(ChatRole.User, "now the walk cycle")];
+
+        await Client(wire).GetStreamingResponseAsync(messages, AtAFixedEffort()).ToListAsync();
+
+        wire.Bodies.ShouldHaveSingleItem();
+        (await _kept.FindAsync(_conversation, default)).ShouldBeNull();
+    }
+
+    // Past the size by this turn's own message (a long paste, a file) rather than by the turns before
+    // it, a summary would stand for next to nothing and still be paid for: the turns before must weigh
+    // at least half of what is sent.
+    [Fact]
+    public async Task ATurnsFirstRequest_PastTheSizeByItsOwnMessage_IsNotSummarised()
     {
         var wire = new Wire(Said("ok"));
 
         await Client(wire).GetStreamingResponseAsync(
-            [.. AWorkedTurn(), new(ChatRole.Assistant, "Done."), Persistently("now the walk cycle")], Persistent()).ToListAsync();
+            [.. AWorkedTurn(persistently: false), new(ChatRole.Assistant, "Done."), new(ChatRole.User, new string('w', 12_000))],
+            AtAFixedEffort()).ToListAsync();
 
         wire.Bodies.ShouldHaveSingleItem();
+    }
+
+    // The mode's rules are said ahead of the message it began with: once a summary stands for that one,
+    // its copy among the person's words is the host's, and the rules are said again ahead of the turn's
+    // own message.
+    [Fact]
+    public async Task ATurnsFirstRequest_SummarisedBeforeIt_AtThePersistentEffort_IsToldTheModesRulesAgain()
+    {
+        var wire = new Wire(Said(_summary), Said("ok"));
+
+        await Client(wire).GetStreamingResponseAsync(
+            [.. AWorkedTurn(), new(ChatRole.Assistant, "Done."), Persistently("now the walk cycle")], Persistent()).ToListAsync();
+
+        Kinds(wire.Bodies[1]).ShouldBe(["reasoning_deadline", "message", "message", "message", "message", "message", "configuration_update"]);
+        var read = Texts(wire.Bodies[1]);
+        read[..3].ShouldBe(["hello", "make the animation as good as you can", CompactionPrompt.SummarisedAfterWords(_summary)]);
+        read[3].ShouldStartWith(PersistentTurnNote.Lead);
+        read[4].ShouldBe("now the walk cycle");
+    }
+
+    // Unasked for, it is a saving like the summary a turn at work is asked for: one that did not come
+    // costs the turn nothing, and the next request does not pay for another try at once.
+    [Fact]
+    public async Task ASummaryBeforeATurnThatDidNotCome_LeavesTheConversationWhole_AndIsNotAskedForAgainAtOnce()
+    {
+        var wire = new Wire(Said("Rendered once; carrying on."), Said("ok"));
+        var client = Client(wire);
+        List<ChatMessage> messages =
+            [.. AWorkedTurn(persistently: false), new(ChatRole.Assistant, "Done."), new(ChatRole.User, "now the walk cycle")];
+
+        await client.GetStreamingResponseAsync(messages, AtAFixedEffort()).ToListAsync();
+        await client.GetStreamingResponseAsync(messages, AtAFixedEffort()).ToListAsync();
+
+        wire.Bodies.Count.ShouldBe(3);
+        Kinds(wire.Bodies[1]).ShouldContain("function_call_output");
+        Texts(wire.Bodies[2]).ShouldNotContain(CompactionPrompt.Ask);
+        (await _kept.FindAsync(_conversation, default)).ShouldBeNull();
     }
 
     // A worker's requests carry its parent's conversation and are no part of its history: its client is
@@ -388,7 +489,8 @@ public class OpenRouterChatClientCompactionTests
         await client.GetStreamingResponseAsync(
             [.. messages, new(ChatRole.Assistant, answer), new(ChatRole.User, "now the walk cycle")], AtAFixedEffort()).ToListAsync();
 
-        Texts(wire.Bodies[1]).ShouldBe([CompactionPrompt.Summarised(_summary), "now the walk cycle"]);
+        Texts(wire.Bodies[1]).ShouldBe(
+            ["hello", "make the animation as good as you can", CompactionPrompt.SummarisedAfterWords(_summary), "now the walk cycle"]);
     }
 
     // The rules of persistent mode are for a turn the model works: the ask for a summary brings none,
@@ -492,14 +594,24 @@ public class OpenRouterChatClientCompactionTests
         return message;
     }
 
-    private static List<ChatMessage> AWorkedTurn(bool persistently = true) =>
-    [
-        new(ChatRole.User, "hello"),
-        new(ChatRole.Assistant, "Hello!"),
-        persistently ? Persistently("make the animation as good as you can") : new(ChatRole.User, "make the animation as good as you can"),
-        new(ChatRole.Assistant, [new FunctionCallContent("c1", "look")]),
-        new(ChatRole.Tool, [new FunctionResultContent("c1", new string('x', 8_000))])
-    ];
+    // Its message kept under a name, as the conversation group names one before it is kept.
+    private static List<ChatMessage> AWorkedTurn(bool persistently = true, bool named = true)
+    {
+        var asked = persistently ? Persistently("make the animation as good as you can") : new(ChatRole.User, "make the animation as good as you can");
+        if (named)
+        {
+            asked.SetEntryId("turn-1");
+        }
+
+        return
+        [
+            new(ChatRole.User, "hello"),
+            new(ChatRole.Assistant, "Hello!"),
+            asked,
+            new(ChatRole.Assistant, [new FunctionCallContent("c1", "look")]),
+            new(ChatRole.Tool, [new FunctionResultContent("c1", new string('x', 8_000))])
+        ];
+    }
 
     private OpenRouterChatClient Client(HttpMessageHandler wire, int? compactAt = 500, int? maxRetries = null) =>
         ClientSizedBy(_ => compactAt, wire, maxRetries);

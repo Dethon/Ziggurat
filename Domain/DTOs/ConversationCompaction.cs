@@ -7,7 +7,8 @@ namespace Domain.DTOs;
 //   AfterCallId    the round of tools that ended with this call's result: a summary written while a
 //                  turn was at work, whose own messages are not kept yet and have no names.
 //   ThroughTurnId  the turn begun by the message kept under this name, its answer included: a summary
-//                  the person asked for (/compact), which ends with that ask and what the host said to it.
+//                  the person asked for (/compact), which ends with that ask and what the host said to
+//                  it, or one written before a turn's first request, which ends with the turn before.
 // A call's id or a message's name rather than a count or a place: a conversation is edited, forked and
 // rerolled, and the stored one is not message for message what the turn that wrote the summary held.
 public sealed record ConversationCompaction(string Summary, string? AfterCallId = null, string? ThroughTurnId = null)
