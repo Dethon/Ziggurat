@@ -157,7 +157,8 @@ public sealed class SendMessageEffectTests : IDisposable
         _toastStore.State.Toasts.ShouldBeEmpty();
     }
 
-    // A Continue that failed is retried as Continue: sending the question again would answer it twice.
+    // A Continue that failed is retried as Continue: sending the question again would answer it twice. The
+    // same rows are a turn that failed after its first words (FailedTurnHistoryTests), retried the same way.
     [Fact]
     public void RetryLastMessage_AfterAFailedContinue_ContinuesAgain()
     {

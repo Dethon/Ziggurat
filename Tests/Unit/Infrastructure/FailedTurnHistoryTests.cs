@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using Domain.Contracts;
+using Domain.Conversations;
 using Domain.Exceptions;
 using Domain.Extensions;
 using Infrastructure.Agents.ChatClients;
@@ -90,7 +91,109 @@ public class FailedTurnHistoryTests
             [("Hola", true), (Refusal, true), ("Otra cosa", false), ("answer", false)]);
     }
 
-    private async Task RunAsync(IChatClient client, string text)
+    // A turn that fails after it already said or did something keeps that as a stopped turn does: as said,
+    // read by the model, marked where it was cut off. Only what the person was told of the failure is failed.
+    [Fact]
+    public async Task AFailureAfterWords_KeepsTheWords_MarkedInterrupted_AndTheErrorAfterThem()
+    {
+        await RunCollectingAsync(new FailsAfter([new TextContent("Once upon ")]), "Hola");
+
+        _stored.Select(m => (m.Role.Value, m.Text, m.IsInterrupted(), m.IsFailedTurn())).ShouldBe(
+        [
+            ("user", "Hola", false, false),
+            ("assistant", "Once upon ", true, false),
+            ("assistant", "An error occurred: the provider fell over", false, true)
+        ]);
+        Continuation.CanCarryOn(_stored).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task AFailureAfterAToolRan_KeepsTheCallWithItsResult()
+    {
+        await RunCollectingAsync(new FailsOnceTheToolAnswered(), "Hola", AIFunctionFactory.Create(() => "found", "lookup"));
+
+        _stored.Select(m => (m.Role.Value, m.IsInterrupted(), m.IsFailedTurn())).ShouldBe(
+            [("user", false, false), ("assistant", false, false), ("tool", true, false), ("assistant", false, true)]);
+        Continuation.CanCarryOn(_stored).ShouldBeTrue();
+    }
+
+    // A call with no answer is no conversation a model can continue: with nothing else said, the turn failed
+    // whole, as one that failed before a word.
+    [Fact]
+    public async Task AFailureAfterACallWithNoAnswer_IsAFailedTurn()
+    {
+        await RunCollectingAsync(new FailsAfter([new FunctionCallContent("c1", "lookup")]), "Hola");
+
+        _stored.Select(m => (m.Role.Value, m.IsFailedTurn())).ShouldBe([("user", true), ("assistant", true)]);
+    }
+
+    [Fact]
+    public async Task TheNextTurn_ReadsWhatTheFailedTurnSaid_NotItsError()
+    {
+        await RunCollectingAsync(new FailsAfter([new TextContent("Once upon ")]), "Hola");
+        var next = new RecordingClient();
+
+        await RunAsync(next, "sigue");
+
+        next.Seen.Select(m => m.Text).ShouldBe(["Hola", "Once upon ", "sigue"]);
+    }
+
+    // The page retries such a turn as a Continue (it ends cut off), which takes the error's place: the
+    // conversation reads as one reply carried on, not one with a failure in its middle.
+    [Fact]
+    public async Task AContinueAfterIt_TakesTheErrorsPlace()
+    {
+        await RunCollectingAsync(new FailsAfter([new TextContent("Once upon ")]), "Hola");
+        var ask = new ChatMessage(ChatRole.User, Continuation.Instruction);
+        ask.MarkContinuation();
+
+        await RunAsync(new RecordingClient(), ask);
+
+        _dropped.ShouldBe([1]);
+        _stored.Select(m => (m.Text, m.IsFailedTurn())).ShouldBe(
+            [("Hola", false), ("Once upon ", false), (Continuation.Instruction, false), ("answer", false)]);
+    }
+
+    // Anything else sent after it leaves the error where it is, as after any failed turn.
+    [Fact]
+    public async Task AnotherMessageAfterIt_LeavesTheErrorWhereItIs()
+    {
+        await RunCollectingAsync(new FailsAfter([new TextContent("Once upon ")]), "Hola");
+
+        await RunAsync(new RecordingClient(), "otra cosa");
+
+        _dropped.ShouldBeEmpty();
+        _stored.Select(m => m.Text).ShouldBe(
+            ["Hola", "Once upon ", "An error occurred: the provider fell over", "otra cosa", "answer"]);
+    }
+
+    // As McpAgent runs a turn: what streams is handed to the history as it passes.
+    private async Task RunCollectingAsync(IChatClient client, string text, AITool? tool = null)
+    {
+        var history = new RedisChatMessageStore(_store.Object);
+        var agent = client.AsAIAgent(new ChatClientAgentOptions
+        {
+            ChatHistoryProvider = history,
+            ChatOptions = new ChatOptions { Tools = tool is null ? [] : [tool] }
+        });
+        var session = await agent.CreateSessionAsync();
+        session.StateBag.SetValue(RedisChatMessageStore.StateKey, Key);
+        history.BeginCollecting(session);
+        try
+        {
+            await foreach (var update in agent.RunStreamingAsync([new ChatMessage(ChatRole.User, text)], session))
+            {
+                history.Collect(session, update);
+            }
+        }
+        catch (InvalidOperationException)
+        {
+        }
+    }
+
+    private Task RunAsync(IChatClient client, string text) => RunAsync(client, new ChatMessage(ChatRole.User, text));
+
+    private async Task RunAsync(IChatClient client, ChatMessage message)
     {
         var history = new RedisChatMessageStore(_store.Object);
         var agent = client.AsAIAgent(new ChatClientAgentOptions { ChatHistoryProvider = history });
@@ -98,7 +201,7 @@ public class FailedTurnHistoryTests
         session.StateBag.SetValue(RedisChatMessageStore.StateKey, Key);
         try
         {
-            await foreach (var _ in agent.RunStreamingAsync([new ChatMessage(ChatRole.User, text)], session))
+            await foreach (var _ in agent.RunStreamingAsync([message], session))
             {
             }
         }
@@ -123,6 +226,61 @@ public class FailedTurnHistoryTests
 #pragma warning disable CS0162
             yield break;
 #pragma warning restore CS0162
+        }
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+        public void Dispose()
+        {
+        }
+    }
+
+    // Calls its tool, and, asked again with the tool's answer, fails. The tool is a real one the agent's own
+    // loop calls, as in a turn.
+    private sealed class FailsOnceTheToolAnswered : IChatClient
+    {
+        public Task<ChatResponse> GetResponseAsync(
+            IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+            IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+            [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            await Task.Yield();
+            if (messages.Any(m => m.Contents.Any(c => c is FunctionResultContent)))
+            {
+                throw new InvalidOperationException("the provider fell over");
+            }
+
+            yield return new ChatResponseUpdate(ChatRole.Assistant, [new FunctionCallContent("c1", "lookup")]) { MessageId = "m1" };
+        }
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+        public void Dispose()
+        {
+        }
+    }
+
+    // Streams each batch as one update, then fails as a provider falling over mid-reply does.
+    private sealed class FailsAfter(params IReadOnlyList<AIContent>[] batches) : IChatClient
+    {
+        public Task<ChatResponse> GetResponseAsync(
+            IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+            IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+            [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            foreach (var batch in batches)
+            {
+                yield return new ChatResponseUpdate(ChatRole.Assistant, [.. batch]) { MessageId = "m1" };
+                await Task.Yield();
+            }
+
+            throw new InvalidOperationException("the provider fell over");
         }
 
         public object? GetService(Type serviceType, object? serviceKey = null) => null;

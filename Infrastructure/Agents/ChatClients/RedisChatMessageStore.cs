@@ -148,9 +148,10 @@ public sealed class RedisChatMessageStore(
     }
 
     // A turn that failed is kept too — the person's message and what they were told — so the
-    // conversation they come back to shows both, rather than a message that was never there. A turn
-    // the person stopped is not a failure, and keeps nothing, as before. The base's filters still
-    // decide which of the request's messages are new.
+    // conversation they come back to shows both, rather than a message that was never there. One that
+    // failed after it said or did something keeps that as a stopped turn does, the error after it. A
+    // turn the person stopped is not a failure. The base's filters still decide which of the request's
+    // messages are new.
     protected override ValueTask InvokedCoreAsync(InvokedContext context, CancellationToken cancellationToken = default)
     {
         if (context.Session is not null && _turns.TryGetValue(context.Session, out var settled))
@@ -192,11 +193,14 @@ public sealed class RedisChatMessageStore(
             return base.InvokedCoreAsync(context, cancellationToken);
         }
 
+        // What it said and did before it failed stands, as a stopped turn's does: its tools ran, and the
+        // model carries on from them (Continue) rather than run them again. The error alone is failed.
         var told = new ChatMessage(ChatRole.Assistant, TurnFailure.Answer(failure));
         told.MarkFailedTurn();
+        IReadOnlyList<ChatMessage> said = context.Session is null ? [] : Said(context.Session);
 #pragma warning disable MAAI001 // the framework's own context, rebuilt with the answer the failure gave
         return base.InvokedCoreAsync(
-            new InvokedContext(context.Agent, context.Session, context.RequestMessages, [told]), cancellationToken);
+            new InvokedContext(context.Agent, context.Session, context.RequestMessages, [.. said, told]), cancellationToken);
 #pragma warning restore MAAI001
     }
 
@@ -229,7 +233,9 @@ public sealed class RedisChatMessageStore(
             message.SetModel(model);
         }
 
-        var failed = context.ResponseMessages?.Any(m => m.IsFailedTurn()) == true;
+        // Failed with nothing said: the person's messages are the failed turn's too. With something said
+        // they were answered as far as it got, and only the error is failed.
+        var failed = context.ResponseMessages?.ToList() is { Count: > 0 } responses && responses.All(m => m.IsFailedTurn());
         var rerun = _rerun.TryGetValue(context.Session, out var read) ? read : Rerun.None;
 
         // A name the line already holds elsewhere is not this message's, and a legacy one is nobody's: it
@@ -493,7 +499,8 @@ public sealed class RedisChatMessageStore(
     // The failed turn a conversation ends on: its messages, and what the person said in it. One turn alone —
     // what its person said and what they were told — however many failed before it: a different message
     // sent after a failed turn leaves that turn where it is, and if it fails too, its own failure is the turn
-    // a retry takes the place of.
+    // a retry takes the place of. A turn that failed after it said something leaves its error alone failed,
+    // which the Continue that carries the turn on takes the place of.
     private sealed record FailedTail(IReadOnlyList<ChatMessage> Messages)
     {
         public static FailedTail? Of(IReadOnlyList<ChatMessage> stored)
@@ -508,8 +515,13 @@ public sealed class RedisChatMessageStore(
         // as a page retries a turn of several by its last — retries it.
         public FailedRetry? RetriedBy(IEnumerable<ChatMessage> requests)
         {
-            var asked = SaidIn(requests);
             var said = Messages.Where(m => m.Role == ChatRole.User).ToList();
+            if (said.Count == 0)
+            {
+                return requests.Any() && requests.All(m => m.IsContinuation()) ? new FailedRetry(Messages.Count, [], []) : null;
+            }
+
+            var asked = SaidIn(requests);
             if (asked.Count == 0 || asked.Count > said.Count
                 || !said.TakeLast(asked.Count).Select(m => m.Text).SequenceEqual(asked))
             {
