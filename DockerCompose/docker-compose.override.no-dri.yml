@@ -1,8 +1,8 @@
 # Use on hosts WITHOUT a /dev/dri render node (e.g. NVIDIA-only WSL2).
 #
 # NVIDIA GPUs under WSL2 expose /dev/dxg + the NVIDIA Container Toolkit, never a
-# DRI render node, so Lemonade's `devices: - /dev/dri:/dev/dri` mapping in the
-# base compose file fails with:
+# DRI render node, so the `devices: - /dev/dri:/dev/dri` mapping of Lemonade and
+# apps-browser in the base compose file fails with:
 #   error gathering device information while adding custom device "/dev/dri"
 #
 # This override uses the Compose `!reset` merge tag (Compose 2.24.4+) to strip
@@ -20,3 +20,10 @@
 services:
   lemonade-embeddings:
     devices: !reset []
+  # A check's WebGL stays on SwiftShader, with no node for the GPU flags to find.
+  apps-browser:
+    devices: !reset []
+    group_add: !reset []
+  mcp-apps:
+    environment:
+      CHECKS__BROWSER__GPU: "false"

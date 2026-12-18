@@ -278,6 +278,9 @@ public sealed record ComposeService(
     // The host devices it is handed, each `host:container` as written.
     public IReadOnlyList<string> Devices { get; init; } = [];
 
+    // The host groups it is added to beyond its image's user's, as written.
+    public IReadOnlyList<string> GroupAdd { get; init; } = [];
+
     // What it may do beyond a container's defaults, and what it gives up of them, as written.
     public IReadOnlyList<string> CapAdd { get; init; } = [];
 
@@ -344,6 +347,7 @@ public sealed record ComposeService(
             : Child(node, "build") is not null ? "Dockerfile" : null,
         Image = Child(node, "image") is YamlScalarNode image ? image.Value : null,
         Devices = Sequence(node, "devices"),
+        GroupAdd = Sequence(node, "group_add"),
         CapAdd = Sequence(node, "cap_add"),
         CapDrop = Sequence(node, "cap_drop"),
         SecurityOpt = Sequence(node, "security_opt"),

@@ -8,13 +8,18 @@ FROM node:22-bookworm-slim
 # The connect handshake demands an exact client/server minor match, so this moves in lockstep with the
 # .NET projects' Microsoft.Playwright (DeploymentConformanceTests), as DockerCompose/camoufox does. Full
 # Chromium alone, with the libraries it needs: the headless shell ignores the flag that makes the
-# preview's plain-http origin a secure context, and nothing here runs Firefox or WebKit.
+# preview's plain-http origin a secure context, and nothing here runs Firefox or WebKit. Mesa's EGL from
+# backports draws WebGL on the host's GPU (Checks:Browser:Gpu): bookworm's Mesa knows no GPU newer than
+# itself, the deployment's Radeon 890M among them, and without EGL Chromium draws on the CPU.
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     NPM_CONFIG_FETCH_RETRIES=5 \
     NPM_CONFIG_UPDATE_NOTIFIER=false
 WORKDIR /app
 RUN npm install --omit=dev playwright-core@1.66.0 \
  && npx playwright-core install --with-deps --no-shell chromium \
+ && echo "deb http://deb.debian.org/debian bookworm-backports main" > /etc/apt/sources.list.d/backports.list \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends -t bookworm-backports libegl1 libegl-mesa0 libgl1-mesa-dri \
  && rm -rf /var/lib/apt/lists/* /root/.npm \
  && chmod -R a+rX /ms-playwright
 

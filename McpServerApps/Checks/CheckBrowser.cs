@@ -12,6 +12,10 @@ namespace McpServerApps.Checks;
 // - **Full Chromium in its new headless mode**: the headless shell ignores the secure-origin flag.
 // - **Chromium's own sandbox, always**: the agent's code runs in the page. Playwright's default is
 //   `--no-sandbox`, and a browser server drops a sandbox it is not asked for.
+// - **WebGL on the GPU where the browser has its render node** (Checks:Browser:Gpu), through Mesa's EGL:
+//   a scene SwiftShader drew in 1.5 s takes 30 ms on the deployment's. A 2D canvas stays on the CPU,
+//   where a page reading its pixels back is three times quicker. Past the blocklist, a node it cannot
+//   open (the wrong render group) leaves Mesa's software renderer: without that, no WebGL at all.
 // - **The apps domain resolves to this server's pages listener** (Checks:Browser:Pages, else this
 //   machine's loopback), never through public DNS; the page arrives by Host as any app origin's does.
 // - **Its way out is the egress proxy** (Checks:Browser:Proxy, CheckEgress) when there is one: in the
@@ -39,6 +43,9 @@ internal static class CheckBrowser
         string[] egress = browser.Proxy is ""
             ? []
             : [$"--proxy-server=http://{browser.Proxy}", $"--proxy-bypass-list=<-loopback>;*.{settings.AppsDomain}"];
+        string[] gpu = browser.Gpu
+            ? ["--enable-gpu", "--use-angle=gl-egl", "--ignore-gpu-blocklist", "--disable-accelerated-2d-canvas"]
+            : [];
         return new BrowserTypeLaunchOptions
         {
             Channel = "chromium",
@@ -49,7 +56,8 @@ internal static class CheckBrowser
             [
                 $"--host-resolver-rules=MAP *.{settings.AppsDomain} {pages}",
                 $"--unsafely-treat-insecure-origin-as-secure={address}",
-                .. egress
+                .. egress,
+                .. gpu
             ]
         };
     }

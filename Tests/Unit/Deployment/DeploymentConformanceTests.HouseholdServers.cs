@@ -115,18 +115,20 @@ public partial class DeploymentConformanceTests
         DeploymentFiles.Variables(DeploymentFiles.Directory).ShouldNotContain(variable);
     }
 
-    // The home's media and the host's devices are the household's; Lemonade's render node is for
-    // memory's embeddings on the GPU.
+    // The home's media and the host's devices are the household's; the render node is for memory's
+    // embeddings on the GPU (Lemonade) and a check's WebGL (apps-browser).
     [Fact]
-    public void TheDeployment_MountsNoMedia_AndHandsADeviceToLemonadeAlone()
+    public void TheDeployment_MountsNoMedia_AndHandsTheRenderNodeToLemonadeAndTheChecksBrowserAlone()
     {
         var services = DeploymentFiles.Compose().Services.Values;
 
         services.Where(s => s.Volumes.Any(v => v.Contains("${DATA_PATH", StringComparison.Ordinal)))
             .Select(s => s.Name)
             .ShouldBeEmpty();
-        services.Where(s => s.Devices.Count > 0).Select(s => s.Name).ShouldBe(["lemonade-embeddings"]);
-        DeploymentFiles.Compose("docker-compose.override.no-dri.yml").Services.Keys.ShouldBe(["lemonade-embeddings"]);
+        services.Where(s => s.Devices.Count > 0).Select(s => s.Name).ShouldBe(["lemonade-embeddings", "apps-browser"], ignoreOrder: true);
+        services.Where(s => s.Devices.Count > 0).ShouldAllBe(s => s.Devices.SequenceEqual(new[] { "/dev/dri:/dev/dri" }));
+        DeploymentFiles.Compose("docker-compose.override.no-dri.yml").Services.Keys
+            .ShouldBe(["lemonade-embeddings", "apps-browser", "mcp-apps"], ignoreOrder: true);
     }
 
     // The relay forwards /browse/* down the household's web search tunnel to its pages listener.

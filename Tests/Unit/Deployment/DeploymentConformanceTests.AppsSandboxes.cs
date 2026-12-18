@@ -92,9 +92,10 @@ public partial class DeploymentConformanceTests
     }
 
     // A check runs the agent's code in a browser, under Chromium's own sandbox: its syscall filter lets
-    // through the user namespaces that needs, never `unconfined`.
+    // through the user namespaces that needs, never `unconfined`. Of the host it has the GPU's render node
+    // alone, for WebGL: the render group, not the card's.
     [Fact]
-    public void TheChecksBrowser_HoldsNothing_AndSharesANetworkWithTheAppsServerAlone()
+    public void TheChecksBrowser_HoldsNothingButTheRenderNode_AndSharesANetworkWithTheAppsServerAlone()
     {
         var compose = DeploymentFiles.Compose();
         var browser = compose.Service("apps-browser");
@@ -103,7 +104,8 @@ public partial class DeploymentConformanceTests
         browser.EnvFiles.ShouldBeEmpty();
         browser.Volumes.ShouldBeEmpty();
         browser.Ports.ShouldBeEmpty();
-        browser.Devices.ShouldBeEmpty();
+        browser.Devices.ShouldBe(["/dev/dri:/dev/dri"]);
+        browser.GroupAdd.ShouldBe(["${RENDER_GID:-993}"]);
         browser.CapAdd.ShouldBeEmpty();
         browser.CapDrop.ShouldBe(["ALL"]);
         browser.Privileged.ShouldBeFalse();
@@ -130,6 +132,23 @@ public partial class DeploymentConformanceTests
         apps.GetValueOrDefault("CHECKS__BROWSER__PROXY").ShouldBe($"mcp-apps:{egress}");
         compose.Service("mcp-apps").Networks.ShouldContain(network => !compose.InternalNetworks.Contains(network),
             "the apps server dials the internet for the browser");
+    }
+
+    // The flags that put WebGL on the GPU are sent where the browser has the render node, and every override
+    // that takes the node away turns them off: on a host's own Chromium (WSL's) they left a page no WebGL. Chromium reaches the GPU through Mesa's
+    // EGL, which bookworm's Mesa has for no GPU newer than it (the deployment's Radeon 890M is).
+    [Theory]
+    [InlineData("docker-compose.override.no-dri.yml")]
+    [InlineData("docker-compose.override.nvidia.yml")]
+    public void TheChecksBrowser_DrawsWebGlOnTheGpu_WhereItHasTheRenderNodeAlone(string taking)
+    {
+        DeploymentFiles.Compose().Service("mcp-apps").Environment.GetValueOrDefault("CHECKS__BROWSER__GPU").ShouldBe("true");
+        BrowserDockerfile().ShouldMatch(@"-t bookworm-backports[^\n]*\blibegl-mesa0\b");
+
+        var without = DeploymentFiles.Compose(taking);
+        without.Services.Keys.ShouldContain("apps-browser");
+        without.Service("apps-browser").Devices.ShouldBeEmpty();
+        without.Service("mcp-apps").Environment.GetValueOrDefault("CHECKS__BROWSER__GPU").ShouldBe("false");
     }
 
     // 10080 is a port Chromium refuses to dial, so not even a renderer reaches the server.

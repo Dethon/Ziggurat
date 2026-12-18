@@ -284,4 +284,10 @@ public record CheckBrowserSettings
     // `host:port`: in the deployment its only way out, since its network has none. Empty runs no proxy and
     // sends the browser through none (a host run, most tests).
     public string Proxy { get; init; } = "";
+
+    // Whether that browser draws WebGL on its machine's GPU (Checks/CheckBrowser). True only where it has a
+    // render node: in a container without one the flags fall back to Mesa's software renderer, but on a
+    // host's own Chromium (WSL's) they left a page no WebGL at all. The deployment's apps-browser has the
+    // host's node, unless an override takes it away.
+    public bool Gpu { get; init; }
 }
