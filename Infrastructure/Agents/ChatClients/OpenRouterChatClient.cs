@@ -268,7 +268,7 @@ public sealed class OpenRouterChatClient : IChatClient
 
         // What a summary written now, unasked, would be asked of and end on, and the call a reader is
         // shown it on; null where none is due.
-        async Task<UnaskedSummary?> UnaskedSummaryAsync()
+        async Task<UnaskedSummary?> unaskedSummaryAsync()
         {
             if (CompactedConversation.EndOf(decorated) is { } end)
             {
@@ -355,7 +355,7 @@ public sealed class OpenRouterChatClient : IChatClient
         // call yet to show it on.
         if (_summaries?.AtTokens(effectiveModel) is { } size
             && tokensBefore > Math.Max(size, _summaryWaits)
-            && await UnaskedSummaryAsync() is { } due)
+            && await unaskedSummaryAsync() is { } due)
         {
             // The reply stands still for as long as the summary takes: whoever reads it is told one is
             // being written, and then that it was, or that it did not come (ConversationCompactedContent).
