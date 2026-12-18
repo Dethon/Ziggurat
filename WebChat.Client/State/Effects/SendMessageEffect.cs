@@ -410,8 +410,9 @@ public sealed class SendMessageEffect : IDisposable
 
         var messages = _messagesStore.State.MessagesByTopic.GetValueOrDefault(action.TopicId, []);
 
-        // What failed was a Continue, carrying on the cut-off reply the conversation now ends on: it is
-        // retried as one, since sending the question again would answer it twice.
+        // What failed was a Continue, or a turn that failed after it said or did something (kept as cut
+        // off): the conversation now ends on a cut-off reply, and it is carried on, since sending the
+        // question again would answer it twice and run its tools again.
         if (Components.Chat.MessageActionsLogic.EndsCutOff(Components.Chat.TurnLayout.Rows(messages)))
         {
             _dispatcher.Dispatch(new ContinueReply(action.TopicId));

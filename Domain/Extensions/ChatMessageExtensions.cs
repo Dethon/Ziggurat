@@ -40,7 +40,8 @@ public static class ChatMessageExtensions
     {
         // A message of a turn that failed: the person's words and what they were told instead of an
         // answer, kept so the conversation they come back to shows both (RedisChatMessageStore),
-        // and never read back by the model.
+        // and never read back by the model. A turn that failed after it said something was answered
+        // as far as it got, and only what the person was told is marked.
         public bool IsFailedTurn() =>
             message.AdditionalProperties?.GetValueOrDefault(FailedTurnKey) switch
             {

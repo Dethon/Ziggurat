@@ -64,7 +64,7 @@ public static class MessageActionsLogic
 
     // Whether the conversation these rows draw (TurnLayout.Rows) ends on a turn that was cut off,
     // which Continue carries on: from its row's menu, by its word in the composer, and as the Retry
-    // of a Continue that failed.
+    // of a Continue that failed or of a turn that failed after it said something.
     public static bool EndsCutOff(IReadOnlyList<ChatMessageModel> rows) => End(rows) is var end and >= 0 && IsCutOff(rows[end]);
 
     // The row the conversation ends on, or -1: past a stopped reroll's "No reply" line, which is no
