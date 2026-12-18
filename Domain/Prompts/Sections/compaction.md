@@ -10,6 +10,10 @@
 # whose compaction this follows: the request in the person's words, what is done and where it lives,
 # what failed, and the next step.
 #
+# What the summary is read after, word for word, is the person's own latest messages (Codex keeps
+# them the same way): the part that says so is picked where any were kept, and the plain one where
+# none were. A message too long for what is left of their budget is cut in the middle, at "cut".
+#
 # Unmeasured wording: the suite proves when it is asked and how the answer is read back.
 name: compaction
 purpose: A conversation too long to keep sending whole is summarised by its own model, which then reads the summary in place of what it covers.
@@ -32,3 +36,11 @@ Be specific and complete rather than short. Leave out pleasantries and whatever 
 [By the host: the conversation up to this point was too long to send whole. What follows is the summary you wrote of all of it, your work so far included. Carry on from it: do not redo what it says is done, and read a file again rather than trust a detail you are unsure of.]
 
 {{summary}}
+
+<!-- part: summarised-after-words -->
+[By the host: the conversation up to this point was too long to send whole. The person's messages just above are the latest they wrote in it, word for word: any older are left out, and the oldest kept may be cut short. What follows is the summary you wrote of all of it, your work so far included. Carry on from it: do not redo what it says is done, and read a file again rather than trust a detail you are unsure of.]
+
+{{summary}}
+
+<!-- part: cut -->
+[… the host cut the middle of this message …]

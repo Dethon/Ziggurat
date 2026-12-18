@@ -46,11 +46,12 @@ public class OpenRouterChatClientCompactionTests
         Texts(asked)[^1].ShouldBe(CompactionPrompt.Ask);
 
         var carriedOn = wire.Bodies[1];
-        Kinds(carriedOn).ShouldBe(["reasoning_deadline", "message", "message", "message", "configuration_update"], carriedOn.ToJsonString());
+        Kinds(carriedOn).ShouldBe(["reasoning_deadline", "message", "message", "message", "message", "configuration_update"], carriedOn.ToJsonString());
         var read = Texts(carriedOn);
-        read[0].ShouldBe(CompactionPrompt.Summarised(_summary));
-        read[1].ShouldStartWith(PersistentTurnNote.Lead);
-        read[2].ShouldBe("make the animation as good as you can");
+        read[0].ShouldBe("hello");
+        read[1].ShouldBe(CompactionPrompt.SummarisedAfterWords(_summary));
+        read[2].ShouldStartWith(PersistentTurnNote.Lead);
+        read[3].ShouldBe("make the animation as good as you can");
 
         (await _kept.FindAsync(_conversation, default)).ShouldNotBeNull().ShouldSatisfyAllConditions(
             kept => kept.Summary.ShouldBe(_summary),
@@ -163,8 +164,8 @@ public class OpenRouterChatClientCompactionTests
         var before = first.Bodies[1]["input"]!.AsArray();
         var after = next.Bodies.ShouldHaveSingleItem()["input"]!.AsArray();
         Kinds(next.Bodies[0]).ShouldBe(
-            ["reasoning_deadline", "message", "message", "message", "function_call", "function_call_output", "configuration_update"]);
-        after.Take(4).Select(i => i!.ToJsonString()).ShouldBe(before.Take(4).Select(i => i!.ToJsonString()));
+            ["reasoning_deadline", "message", "message", "message", "message", "function_call", "function_call_output", "configuration_update"]);
+        after.Take(5).Select(i => i!.ToJsonString()).ShouldBe(before.Take(5).Select(i => i!.ToJsonString()));
         Calls(next.Bodies[0], "function_call_output").ShouldBe(Calls(next.Bodies[0], "function_call"));
     }
 
@@ -259,7 +260,7 @@ public class OpenRouterChatClientCompactionTests
         wire.Bodies[0]["tool_choice"]!.GetValue<string>().ShouldBe("none");
         wire.Bodies[0]["reasoning"]!.ToJsonString().ShouldBe(wire.Bodies[1]["reasoning"]!.ToJsonString());
         Texts(wire.Bodies[0])[^1].ShouldBe(CompactionPrompt.Ask);
-        Texts(wire.Bodies[1]).ShouldBe([CompactionPrompt.Summarised(_summary), "make the animation as good as you can"]);
+        Texts(wire.Bodies[1]).ShouldBe(["hello", CompactionPrompt.SummarisedAfterWords(_summary), "make the animation as good as you can"]);
         (await _kept.FindAsync(_conversation, default))!.AfterCallId.ShouldBe("c1");
     }
 
@@ -295,7 +296,7 @@ public class OpenRouterChatClientCompactionTests
             [.. AWorkedTurn(persistently: false), new(ChatRole.Assistant, "Done."), new(ChatRole.User, "thanks")], AtAFixedEffort()).ToListAsync();
 
         Texts(summarised.Bodies.ShouldHaveSingleItem()).ShouldBe(
-            [CompactionPrompt.Summarised(_summary), "make the animation as good as you can", "Done.", "thanks"]);
+            ["hello", CompactionPrompt.SummarisedAfterWords(_summary), "make the animation as good as you can", "Done.", "thanks"]);
     }
 
     // A turn summarised midway is the long one, and the next message is the one that must not pay for
@@ -317,7 +318,7 @@ public class OpenRouterChatClientCompactionTests
 
         var last = wire.Bodies[1]["input"]!.AsArray().Select(i => i!.ToJsonString()).ToList();
         var next = wire.Bodies[2]["input"]!.AsArray().Select(i => i!.ToJsonString()).ToList();
-        Texts(wire.Bodies[1]).Count.ShouldBe(3);
+        Texts(wire.Bodies[1]).Count.ShouldBe(4);
         Texts(wire.Bodies[2]).ShouldBe([.. Texts(wire.Bodies[1]), "Done.", "now the walk cycle"]);
         next.Take(last.Count - 1).ShouldBe(last.Take(last.Count - 1));
     }
@@ -388,7 +389,8 @@ public class OpenRouterChatClientCompactionTests
         await client.GetStreamingResponseAsync(
             [.. messages, new(ChatRole.Assistant, answer), new(ChatRole.User, "now the walk cycle")], AtAFixedEffort()).ToListAsync();
 
-        Texts(wire.Bodies[1]).ShouldBe([CompactionPrompt.Summarised(_summary), "now the walk cycle"]);
+        Texts(wire.Bodies[1]).ShouldBe(
+            ["hello", "make the animation as good as you can", CompactionPrompt.SummarisedAfterWords(_summary), "now the walk cycle"]);
     }
 
     // The rules of persistent mode are for a turn the model works: the ask for a summary brings none,

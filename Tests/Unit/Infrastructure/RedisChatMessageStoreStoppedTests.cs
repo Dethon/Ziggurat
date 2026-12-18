@@ -255,7 +255,7 @@ public class RedisChatMessageStoreStoppedTests
         await RunAsync(history, session, next, "sigue");
 
         CompactedConversation.AsRead(next.Seen, ConversationCompaction.OfTurn("ask-1", "what was done")).Select(m => m.Text)
-            .ShouldBe([CompactionPrompt.Summarised("what was done"), "sigue"]);
+            .ShouldBe(["hola", CompactionPrompt.SummarisedAfterWords("what was done"), "sigue"]);
     }
 
     // A reply that ran out of room to say more is cut off as surely as a stopped one, and is marked so.

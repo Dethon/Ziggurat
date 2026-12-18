@@ -1,4 +1,8 @@
+using Domain.Agents;
 using Domain.Conversations;
+using Domain.DTOs;
+using Domain.Extensions;
+using Domain.Prompts;
 using Microsoft.Extensions.AI;
 using Shouldly;
 
@@ -32,4 +36,88 @@ public class CompactedConversationTests
     {
         CompactedConversation.LastCallOfRound([new(ChatRole.User, "go"), Results("c9")], "c9").ShouldBe("c9");
     }
+
+    // A summary paraphrases, and one written of the one before it paraphrases that: what the person
+    // asked for and every correction they made are read beside it in their own words, as Codex keeps
+    // them (2026-12-18). Theirs alone: neither Continue's hidden ask nor /compact is anybody's words,
+    // and the turn's own message, kept after the summary, is not said twice. A steer starts a turn, so
+    // the message it steered is among the words rather than lost to the summary.
+    [Fact]
+    public void ASummary_IsReadAfterThePersonsOwnMessages_WordForWord()
+    {
+        var carryOn = Person("carry on");
+        carryOn.MarkContinuation();
+        var compact = Person("/compact");
+        compact.MarkCompaction();
+        List<ChatMessage> line =
+        [
+            new(ChatRole.System, "rules"), Person("hola"), new(ChatRole.Assistant, "Hola!"), compact, new(ChatRole.Assistant, "Summarised."),
+            Person("make it blue"), Calls("c1"), Results("c1"), carryOn, Calls("c2"), Results("c2"), Person("no, green"), Calls("c3"), Results("c3")
+        ];
+
+        var read = CompactedConversation.AsRead(line, ConversationCompaction.AfterCall("c3", "what was done"));
+
+        read.Select(m => m.Text).ShouldBe(
+            ["rules", "hola", "make it blue", CompactionPrompt.SummarisedAfterWords("what was done"), "no, green"]);
+    }
+
+    // Copies of what was said and nothing else: the host's, as every note before the turn is, so nothing
+    // that reads a message's model or effort (PersistentTurnNote) takes one for the person's turn. The
+    // recall block a message is decorated with was the memory of its moment, and is left out; who said
+    // it and when is kept.
+    [Fact]
+    public void ThePersonsWords_AreTheHostsCopiesOfWhatWasSaid_WithoutTheRecallBlock()
+    {
+        var said = Person("make it blue");
+        said.SetModel("openai/gpt-6.3-astra");
+        said.SetSenderId("household");
+        said.SetMemoryContext(new MemoryContext([], new PersonalityProfile
+        {
+            UserId = "household", Summary = "Brief communicator", LastUpdated = new DateTimeOffset(2026, 1, 3, 0, 0, 0, TimeSpan.Zero)
+        }));
+        List<ChatMessage> line = [TurnDecoration.Apply(said, TimeZoneInfo.Utc), new(ChatRole.Assistant, "ok"), Person("go"), Calls("c1"), Results("c1")];
+
+        var kept = CompactedConversation.AsRead(line, ConversationCompaction.AfterCall("c1", "what was done"))[0];
+
+        kept.Text.ShouldBe("Message from household:\nmake it blue");
+        kept.AdditionalProperties.ShouldBeNull();
+    }
+
+    // The newest first, as many as their budget holds: the one that no longer fits whole is cut in the
+    // middle, where its start says what it was and its end usually what was asked, and any older is
+    // left to the summary. A single message past the budget is the newest, and cut the same way.
+    [Fact]
+    public void ThePersonsWords_AreKeptNewestFirst_UpToTheirBudget_TheOldestKeptCutInTheMiddle()
+    {
+        var share = CompactedConversation.PersonsWordsTokens * 4 * 3 / 5;
+        var oldest = new string('a', share);
+        var older = "b-start " + new string('b', share) + " b-end";
+        var newer = new string('c', share);
+        List<ChatMessage> line =
+        [
+            Person(oldest), new(ChatRole.Assistant, "ok"), Person(older), new(ChatRole.Assistant, "ok"), Person(newer), new(ChatRole.Assistant, "ok"),
+            Person("go"), Calls("c1"), Results("c1")
+        ];
+
+        var read = CompactedConversation.AsRead(line, ConversationCompaction.AfterCall("c1", "what was done"));
+
+        read.Select(m => m.Text).Skip(1).ShouldBe([newer, CompactionPrompt.SummarisedAfterWords("what was done"), "go"]);
+        read[0].Text.ShouldStartWith("b-start ");
+        read[0].Text.ShouldEndWith(" b-end");
+        read[0].Text.ShouldContain(CompactionPrompt.Cut);
+        (PromptTokens.Estimate(read[0].Text) + PromptTokens.Estimate(newer)).ShouldBeLessThanOrEqualTo(
+            CompactedConversation.PersonsWordsTokens + PromptTokens.Estimate(CompactionPrompt.Cut) + 2);
+    }
+
+    // Nothing of the person's before the summary's end: it reads as it always did.
+    [Fact]
+    public void ASummaryOfNoneOfThePersonsWords_IsReadAlone()
+    {
+        List<ChatMessage> line = [Person("make it blue"), Calls("c1"), Results("c1")];
+
+        CompactedConversation.AsRead(line, ConversationCompaction.AfterCall("c1", "what was done")).Select(m => m.Text)
+            .ShouldBe([CompactionPrompt.Summarised("what was done"), "make it blue"]);
+    }
+
+    private static ChatMessage Person(string text) => new(ChatRole.User, text);
 }

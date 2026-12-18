@@ -1,20 +1,25 @@
 using Domain.DTOs;
 using Domain.DTOs.WebChat;
 using Domain.Extensions;
+using Domain.Memory;
 using Domain.Prompts;
 using Microsoft.Extensions.AI;
 
 namespace Domain.Conversations;
 
-// A conversation as a model reads it once it has been summarised: the summary, the message the
-// person's turn began with if the summary covers it, and everything after the round the summary
-// ended on. A view of the copy that goes to the wire: the stored conversation is whole, and a reader
-// is shown all of it.
+// A conversation as a model reads it once it has been summarised: the person's own latest messages
+// it covers, word for word, the summary, the message the person's turn began with if the summary
+// covers it, and everything after the round the summary ended on. A view of the copy that goes to
+// the wire: the stored conversation is whole, and a reader is shown all of it.
 //
 // The summary is a user-role note, for the reason every host note is (SpokenTurnNote), and stands
 // ahead of the person's message, so that message is still where the turn begins for whatever asks.
 public static class CompactedConversation
 {
+    // How much of what the person said a summary is read after, newest first: Codex's own measure
+    // (2026-12-18), under a tenth of the smallest size a deployment's model is summarised at.
+    public const int PersonsWordsTokens = 20_000;
+
     // Where a summary written now would end: the call whose result closes the last round, or null
     // where the conversation ends on anything else, which no later read could find again.
     public static string? EndOf(IReadOnlyList<ChatMessage> messages) =>
@@ -55,10 +60,14 @@ public static class CompactedConversation
         // stands for that turn too.
         var covered = messages.Take(end + 1).ToList();
         var turn = compaction!.AfterCallId is null ? -1 : covered.FindLastIndex(Transcript.StartsPersonsTurn);
+        var words = PersonsWords(covered.Where((_, at) => at != turn));
         return
         [
             .. covered.Where(m => m.Role == ChatRole.System),
-            new ChatMessage(ChatRole.User, CompactionPrompt.Summarised(compaction.Summary)),
+            .. words,
+            new ChatMessage(ChatRole.User, words.Count > 0
+                ? CompactionPrompt.SummarisedAfterWords(compaction.Summary)
+                : CompactionPrompt.Summarised(compaction.Summary)),
             .. turn >= 0 ? [covered[turn]] : Array.Empty<ChatMessage>(),
             .. messages.Skip(end + 1)
         ];
@@ -68,6 +77,51 @@ public static class CompactedConversation
     // nothing has been said since it, or at all.
     public static int NotYetSummarised(IReadOnlyList<ChatMessage> messages, ConversationCompaction? compaction) =>
         messages.Skip(EndIn(messages, compaction) + 1).Count(m => m.Role != ChatRole.System);
+
+    // What the person said in the messages a summary covers, the latest that fit their budget, each a
+    // copy of its words alone: the host's, so nothing reads it for a turn's model or effort. Theirs
+    // alone, which neither Continue's hidden ask nor /compact is. Chosen of the covered messages only,
+    // so every request until the next summary begins with the same ones.
+    //
+    // A loop: each message's room is what the newer ones left, and the first that finds none ends it.
+    private static IReadOnlyList<ChatMessage> PersonsWords(IEnumerable<ChatMessage> covered)
+    {
+        var newestFirst = covered
+            .Where(m => Transcript.StartsPersonsTurn(m) && !m.IsCompaction())
+            .Select(Said)
+            .Where(said => said.Length > 0)
+            .Reverse();
+        var kept = new List<ChatMessage>();
+        var left = PersonsWordsTokens;
+        foreach (var said in newestFirst)
+        {
+            if (left <= 0)
+            {
+                break;
+            }
+
+            var whole = PromptTokens.Estimate(said);
+            kept.Insert(0, new ChatMessage(ChatRole.User, whole <= left ? said : CutToFit(said, left)));
+            left -= whole;
+        }
+
+        return kept;
+    }
+
+    // What a message says as it was sent, who said it and when included, but not the recall block it
+    // was decorated with: the memory of its moment, read again with every later message.
+    private static string Said(ChatMessage message)
+    {
+        var recall = message.GetMemoryContext() is { } memory ? RecallBlock.Render(memory) : null;
+        return string.Concat(message.Contents.OfType<TextContent>().Select(t => t.Text).Where(text => text != recall));
+    }
+
+    // Its start, which says what it was, and its end, which is usually what was asked.
+    private static string CutToFit(string said, int tokens)
+    {
+        var half = tokens * 4 / 2;
+        return $"{said[..half]}\n\n{CompactionPrompt.Cut}\n\n{said[^half..]}";
+    }
 
     // The last message the summary stands for, or -1 where the conversation does not hold its end.
     private static int EndIn(IReadOnlyList<ChatMessage> messages, ConversationCompaction? compaction)
