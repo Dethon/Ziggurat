@@ -201,6 +201,62 @@ public sealed class SendMessageEffectTests : IDisposable
         sent.ShouldBe(0);
     }
 
+    // Retried before the page read the history again after a turn that failed while it spoke: whether the
+    // words it drew were kept, cut off, decides between carrying the turn on and asking again, so the
+    // history is read first. Kept, the turn is carried on, and its tools do not run again.
+    [Fact]
+    public async Task RetryLastMessage_BeforeTheFailedTurnIsNamed_ContinuesWhatItKept()
+    {
+        LoadAFailureAfterWords();
+        _mockStreamingService.Setup(s => s.CatchUpWithHistoryAsync(It.IsAny<StoredTopic>()))
+            .Callback(() => _dispatcher.Dispatch(new EntryIdsLearned("topic-1",
+            [
+                new ChatHistoryMessage(null, "user", "a story", null, null, EntryId: "u1"),
+                new ChatHistoryMessage("m1", "assistant", "Once upon ", null, null, EntryId: "a1", IsInterrupted: true),
+                new ChatHistoryMessage(null, "assistant", "failed", null, null, IsError: true, EntryId: "e1")
+            ])))
+            .Returns(Task.CompletedTask);
+        var continued = new TaskCompletionSource<ContinueReply>();
+        var sent = 0;
+        using var a = _dispatcher.RegisterHandler<ContinueReply>(x => continued.TrySetResult(x));
+        using var b = _dispatcher.RegisterHandler<SendMessage>(_ => sent++);
+
+        _dispatcher.Dispatch(new RetryLastMessage("topic-1"));
+
+        (await continued.Task.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe(new ContinueReply("topic-1"));
+        sent.ShouldBe(0);
+    }
+
+    // Not kept (the history holds no such words), the turn failed whole, and its message is sent again.
+    [Fact]
+    public async Task RetryLastMessage_BeforeTheFailedTurnIsNamed_AsksAgainWhenNothingWasKept()
+    {
+        LoadAFailureAfterWords();
+        _mockStreamingService.Setup(s => s.CatchUpWithHistoryAsync(It.IsAny<StoredTopic>())).Returns(Task.CompletedTask);
+        var sent = new TaskCompletionSource<SendMessage>();
+        var continued = 0;
+        using var a = _dispatcher.RegisterHandler<ContinueReply>(_ => continued++);
+        using var b = _dispatcher.RegisterHandler<SendMessage>(x => sent.TrySetResult(x));
+
+        _dispatcher.Dispatch(new RetryLastMessage("topic-1"));
+
+        (await sent.Task.WaitAsync(TimeSpan.FromSeconds(5))).Message.ShouldBe("a story");
+        continued.ShouldBe(0);
+    }
+
+    private void LoadAFailureAfterWords()
+    {
+        var topic = new StoredTopic { TopicId = "topic-1", AgentId = "agent-1", ChatId = 1, ThreadId = 1, Name = "Test" };
+        _dispatcher.Dispatch(new TopicsLoaded([topic]));
+        _mockSessionService.Setup(s => s.CurrentTopic).Returns(topic);
+        _dispatcher.Dispatch(new MessagesLoaded("topic-1",
+        [
+            new ChatMessageModel { Role = "user", Content = "a story", EntryId = "u1" },
+            new ChatMessageModel { Role = "assistant", Content = "Once upon ", MessageId = "m1" },
+            new ChatMessageModel { Role = "assistant", Content = "failed", IsError = true }
+        ]));
+    }
+
     // Two messages steered into one reply that failed: Retry sends the last of them again, in its place, and
     // leaves the first drawn above it, as the agent keeps the turn it retries, both messages then one answer.
     [Fact]

@@ -73,6 +73,14 @@ public static class MessageActionsLogic
     public static int End(IReadOnlyList<ChatMessageModel> rows) =>
         rows.Count - 1 - rows.Reverse().TakeWhile(row => row.NoReply || row is { Role: "assistant", EntryId: null, IsError: false, IsInterrupted: false }).Count();
 
+    // Whether, past the errors drawn last, the conversation ends on what a reply drew that the history has
+    // not named yet: kept or not, cut off or not, the page cannot say until it reads the history again.
+    public static bool EndsUnnamed(IReadOnlyList<ChatMessageModel> rows)
+    {
+        var drawn = rows.Reverse().SkipWhile(row => row.IsError).Reverse().ToList();
+        return drawn.Skip(End(drawn) + 1).Any(row => !row.NoReply);
+    }
+
     // The history's word for where a turn was cut off (ChatHistoryMessage.IsInterrupted): the reply,
     // or the person's own message when nothing of the turn was kept. Never a turn a service began,
     // which is nobody's to carry on from here.

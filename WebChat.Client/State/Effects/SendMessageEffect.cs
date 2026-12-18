@@ -85,7 +85,8 @@ public sealed class SendMessageEffect : IDisposable
             HandleSendMessageAsync(action).LogFaults(_logger, nameof(SendMessage)));
         _cancelStreamingRegistration = dispatcher.RegisterHandler<CancelStreaming>(action =>
             HandleCancelStreamingAsync(action.TopicId).LogFaults(_logger, nameof(CancelStreaming)));
-        _retryLastMessageRegistration = dispatcher.RegisterHandler<RetryLastMessage>(HandleRetryLastMessage);
+        _retryLastMessageRegistration = dispatcher.RegisterHandler<RetryLastMessage>(action =>
+            HandleRetryLastMessageAsync(action).LogFaults(_logger, nameof(RetryLastMessage)));
 
         // Not taken back first, as the last message is: turns followed it, and the conversation keeps a
         // failed turn where it was once another follows, so the message goes again where a new one goes.
@@ -404,8 +405,16 @@ public sealed class SendMessageEffect : IDisposable
         await _streamingService.ContinueAsync(topic);
     }
 
-    private void HandleRetryLastMessage(RetryLastMessage action)
+    private async Task HandleRetryLastMessageAsync(RetryLastMessage action)
     {
+        // Retried before the page read the history again: the words the failed turn drew may be kept, cut
+        // off, or not kept at all, which decides between carrying it on and asking again.
+        var drawn = Components.Chat.TurnLayout.Rows(_messagesStore.State.MessagesByTopic.GetValueOrDefault(action.TopicId, []));
+        if (Components.Chat.MessageActionsLogic.EndsUnnamed(drawn) && _topicsStore.State.Find(action.TopicId) is { } topic)
+        {
+            await _streamingService.CatchUpWithHistoryAsync(topic);
+        }
+
         _dispatcher.Dispatch(new RemoveTrailingErrors(action.TopicId));
 
         var messages = _messagesStore.State.MessagesByTopic.GetValueOrDefault(action.TopicId, []);
