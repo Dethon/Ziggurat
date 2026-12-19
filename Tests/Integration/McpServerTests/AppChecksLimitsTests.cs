@@ -252,7 +252,8 @@ public sealed class AppChecksLimitsTests(PlaywrightBrowserServer browserServer) 
     }
 
     // Where a check's assertions took long, its answer names the slowest, so the agent makes those quicker rather
-    // than guessing which; the report has every one's time. On the checks' clock, which only the test moves.
+    // than guessing which, and says how much of its deadline the check took; the report has every one's time. On
+    // the checks' clock, which only the test moves.
     [Fact]
     public async Task ACheckWhoseAssertionsTookLong_NamesTheSlowest_AndReportsEachOnesTime()
     {
@@ -269,10 +270,34 @@ public sealed class AppChecksLimitsTests(PlaywrightBrowserServer browserServer) 
         var ran = await running;
 
         ran["exitCode"]!.GetValue<int>().ShouldBe(0, ran.ToJsonString());
+        ran["stdout"]!.GetValue<string>().ShouldStartWith("checked the preview of glucose at / in 42 s of its 2 min:");
         ran["stdout"]!.GetValue<string>().ShouldContain("\n  assertions took 42 s, the slowest: checks/reads.js 42 s, checks/title.js 0 s\n");
         (await ReportAsync(server, "glucose"))["viewports"]![0]!["assertions"]!.AsArray()
             .Select(a => (a!["file"]!.GetValue<string>(), a["took"]!.GetValue<string>()))
             .ShouldBe([("checks/reads.js", "00:00:42"), ("checks/title.js", "00:00:00")]);
+    }
+
+    // Files run at once add up to more than the check took: the answer says their time is together, beside what the
+    // check took of its deadline, so a suite past five minutes of assertions does not read as one past its deadline.
+    [Fact]
+    public async Task AParallelCheckWhoseAssertionsTookLong_SaysTheirTimeIsTogether()
+    {
+        var clock = new SteppedWallClock();
+        await using var agent = await HeldAgent.StartAsync();
+        await using var server = await StartAsync(s => s with { AgentUrl = agent.Address }, HeldChecksOn(clock));
+        await HoldingAppAsync(server, AppsServer.Her);
+        await server.CreateAsync(AppsServer.Her, "/glucose/checks/reads-again.js", "await apps.read('/sugary/README.md'); return 'read';");
+
+        var running = server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600 --parallel 2");
+        await Eventually.Until(() => agent.Held == 2, "both slow assertions are waiting at once");
+        clock.Advance(TimeSpan.FromSeconds(42));
+        agent.Release();
+        var ran = await running;
+
+        ran["exitCode"]!.GetValue<int>().ShouldBe(0, ran.ToJsonString());
+        ran["stdout"]!.GetValue<string>().ShouldStartWith("checked the preview of glucose at / in 42 s of its 2 min:");
+        ran["stdout"]!.GetValue<string>().ShouldContain(
+            "\n  assertions took 84 s together, up to 2 at a time, the slowest: checks/reads-again.js 42 s, checks/reads.js 42 s\n");
     }
 
     // In the deployment the browser runs in a container of its own, on a Playwright browser server that
