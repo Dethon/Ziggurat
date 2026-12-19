@@ -366,14 +366,16 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, AskModels 
             var same = details.Count == 0 ? null : detailed.FirstOrDefault(d => d.Lines.SequenceEqual(details)).Viewport;
             detailed.Add((v.Name, details));
             IEnumerable<string> seen = same is not null ? [$"  the same as {same}"] : details;
-            return seen.Prepend(counts).Concat(Slowest(v));
+            return seen.Prepend(counts).Concat(Slowest(v, report.Parallel));
         }).ToList();
         var waited = report.StartedAt - report.AskedAt;
         var waitedFor = waited >= TimeSpan.FromSeconds(1) ? $"waited {waited.TotalSeconds:0} s for another check to finish; " : "";
         var stopped = report.DeadlineHit ? $"stopped at its deadline of {Spoken(report.Deadline)}; " : "";
+        // From the ask, as the deadline counts: how near the check came to it.
+        var took = report.DeadlineHit ? "" : $" in {Spoken(report.FinishedAt - report.AskedAt)} of its {Spoken(report.Deadline)}";
         lines.AddRange(report.Background is { } script ? ScriptSummary(script) : []);
         var cut = report.DeadlineHit ? lines.Concat(Cut(report)).ToList() : lines;
-        return $"checked the preview of {app.Slug} at {report.Path}: {waitedFor}{stopped}\n{string.Join("\n", cut)}\n"
+        return $"checked the preview of {app.Slug} at {report.Path}{took}: {waitedFor}{stopped}\n{string.Join("\n", cut)}\n"
                + $"screenshots{(report.Parallel is null ? " (each viewport's -after.png once its assertions ran)" : "")}, the home-screen icon as it installs ({string.Join(", ", AppChecks.IconSizes.Select(AppChecks.IconFile))}) and "
                + $"{AppChecks.ReportFile} are in /{app.Slug}/{AppsFileSystem.ChecksOutput}/{AppChecks.LatestDirectory}/ (file_read shows a picture)\n";
     }
@@ -446,14 +448,17 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, AskModels 
     private const int SlowestNamed = 5;
     private static readonly TimeSpan _longAssertions = TimeSpan.FromSeconds(30);
 
-    // Which assertions to make quicker, where a viewport's took long together.
-    private static IEnumerable<string> Slowest(ViewportReport viewport)
+    // Which assertions to make quicker, where a viewport's took long together. Run at once (`--parallel`) their
+    // times add up past what the check took, which is said as such, not read as a check past its deadline.
+    private static IEnumerable<string> Slowest(ViewportReport viewport, int? parallel)
     {
         var took = viewport.Assertions.Aggregate(TimeSpan.Zero, (sum, a) => sum + a.Took);
         if (took >= _longAssertions)
         {
             var slowest = viewport.Assertions.OrderByDescending(a => a.Took).Take(SlowestNamed);
-            yield return $"  assertions took {took.TotalSeconds:0} s, the slowest: {string.Join(", ", slowest.Select(a => $"{a.File} {CheckScriptRun.Seconds(a.Took)}"))}";
+            var together = parallel is { } pages ? $" together, up to {pages} at a time" : "";
+            yield return $"  assertions took {took.TotalSeconds:0} s{together}, the slowest: "
+                         + string.Join(", ", slowest.Select(a => $"{a.File} {CheckScriptRun.Seconds(a.Took)}"));
         }
     }
 
