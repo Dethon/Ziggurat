@@ -28,6 +28,12 @@ What to keep in mind when reading a score:
   memory aids, and several records plainly disagree with the photo (a bowl of spaghetti recorded at
   750 g, about a cup of rice recorded at 314 g). Use `n5k` and `nvr` to judge accuracy: the
   scorecard's `byTruth` adds them up as `weighed`, apart from `snap` as `recorded`.
+- **Disputed records.** `disputed.json` names the `snap` records whose photo plainly contradicts the
+  recorded amount of a carb food, each with what the photo shows. They stay in the set and in
+  `overall`, so a score stays comparable with earlier ones, and `byTruth` scores them as `disputed`,
+  apart from the rest of `recorded`. A record is disputed for its photo alone, never because every
+  model missed it: a filling the photo hides, or a portion that looks small but could be what was
+  recorded, is the model's miss.
 - **Dropped rows.** NutritionVerse-Real labels a roast chicken as 64% carbohydrate and several of its
   dish records do not match their photos; those dishes were left out. SNAPMe meals with food left on
   the plate afterwards were left out too.

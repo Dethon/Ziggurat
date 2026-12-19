@@ -52,6 +52,30 @@ public class SugaryCasesTests
 
     private static string Dish(string path) => Path.GetFileNameWithoutExtension(path).Split('-')[1];
 
+    // A recorded truth the photo plainly contradicts is kept, marked with what the photo shows, so the
+    // scorecard can score it apart rather than silently dropping a meal from the standalone's set.
+    [Fact]
+    public void TheShippedDisputes_MarkSnapMealsByName_EachWithWhatThePhotoShows()
+    {
+        var disputed = SugaryCases.Shipped.Where(c => c.Disputed is not null).ToList();
+
+        disputed.Select(c => c.Name.Split(':')[0]).ShouldBe(["snap 7d8c86dc", "snap 0708b83b", "snap 19447547"], ignoreOrder: true);
+        disputed.ShouldAllBe(c => c.Set == "snap" && c.Disputed!.Length > 20);
+    }
+
+    [Fact]
+    public void ADisputeNamingNoCase_IsRefused()
+    {
+        var cases = SugaryCases.Parse("""[{ "name": "snap 1: toast", "set": "snap", "carbs": 30 }]""");
+
+        var refused = Should.Throw<InvalidDataException>(() => SugaryCases.Disputing(
+            cases, """[{ "name": "snap 2: tost", "reason": "the photo shows something else" }]"""));
+
+        refused.Message.ShouldContain("snap 2: tost");
+        SugaryCases.Disputing(cases, """[{ "name": "snap 1: toast", "reason": "two slices, not one" }]""")[0]
+            .Disputed.ShouldBe("two slices, not one");
+    }
+
     [Fact]
     public void ACase_IsReadFieldForField()
     {
