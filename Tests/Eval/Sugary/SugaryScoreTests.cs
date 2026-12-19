@@ -181,6 +181,40 @@ public class SugaryScoreTests
         rice["items"]![0]!["carbsPer100g"]!.GetValue<double>().ShouldBe(25);
     }
 
+    // Two sets weighed every food and the third is what the eater recorded, so accuracy is read off
+    // the weighed meals and the recorded ones are scored apart, as agreement with a person.
+    [Fact]
+    public void TheWeighedSets_AreScoredApartFromTheRecordedOne()
+    {
+        var weighedToo = SugaryReading.Of(
+            Case("nvr 4: rice", "nvr", carbs: 20, grams: 200), Reply((40, 100, 120, 25)), TimeSpan.Zero, Spend.Nothing, 1, 1);
+        // 60 g of toast at 40 per 100 g: 24 g against the 30 recorded, six under.
+        var toast = SugaryReading.Of(_toast, Reply((60, 60, 60, 40)), TimeSpan.Zero, Spend.Nothing, 1, 1);
+
+        var json = SugaryScore.Json([RiceRead(), PastaRead(), weighedToo, toast]);
+
+        json["byTruth"]!.AsObject().Select(truth => truth.Key).ShouldBe(["recorded", "weighed"]);
+        json["byTruth"]!["weighed"]!["meals"]!.GetValue<int>().ShouldBe(3);
+        json["byTruth"]!["weighed"]!["meanAbsoluteError"]!.GetValue<double>().ShouldBe(20.0 / 3, 1e-9);
+        json["byTruth"]!["recorded"]!["meals"]!.GetValue<int>().ShouldBe(1);
+        json["byTruth"]!["recorded"]!["bias"]!.GetValue<double>().ShouldBe(-6, 1e-9);
+    }
+
+    // A record its photo contradicts is neither accuracy nor fair agreement, so it is scored on its own.
+    [Fact]
+    public void ADisputedRecord_IsScoredApart_AndListedWithItsReason()
+    {
+        var toast = SugaryReading.Of(
+            _toast with { Disputed = "the photo shows one slice" }, Reply((60, 60, 60, 40)), TimeSpan.Zero, Spend.Nothing, 1, 1);
+
+        var json = SugaryScore.Json([RiceRead(), toast]);
+
+        json["byTruth"]!.AsObject().Select(truth => truth.Key).ShouldBe(["disputed", "weighed"]);
+        json["byTruth"]!["disputed"]!["meals"]!.GetValue<int>().ShouldBe(1);
+        json["meals"]![1]!["disputed"]!.GetValue<string>().ShouldBe("the photo shows one slice");
+        json["meals"]![0]!["disputed"].ShouldBeNull();
+    }
+
     [Fact]
     public void AFailedMeal_IsListedWithItsReason()
     {

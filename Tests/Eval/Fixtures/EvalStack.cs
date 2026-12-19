@@ -240,7 +240,7 @@ public sealed class EvalStack : IAsyncDisposable
             hosted[AppsHost] = Apps.Server.Endpoint;
         }
 
-        BuildAgentServices(shipped, recording, scenario, hosted);
+        BuildAgentServices(shipped, recording, scenario, hosted, await CapabilitiesAsync(shipped));
         Apps?.AnswerReadsFrom(_agentServices!);
     }
 
@@ -571,11 +571,27 @@ public sealed class EvalStack : IAsyncDisposable
             Signing = TestSigningKeys.Settings(TestSigningKeys.Agent)
         };
 
+    // What each model takes, read from the provider once per process. The deployment reads it in a
+    // hosted service, which a bare service provider never starts, and an unread catalogue takes every
+    // model to watch video: a clip would go as bytes to a model whose endpoints refuse it, where the
+    // deployment sends the clip's stills.
+    private static Task<OpenRouterModelCapabilities>? _capabilities;
+
+    private static Task<OpenRouterModelCapabilities> CapabilitiesAsync(TestAgentSettings shipped) =>
+        LazyInitializer.EnsureInitialized(ref _capabilities, async () =>
+        {
+            var capabilities = new OpenRouterModelCapabilities(
+                new HttpClient { BaseAddress = new Uri(shipped.OpenRouter.ApiUrl) },
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<OpenRouterModelCapabilities>.Instance);
+            await capabilities.RefreshAsync(CancellationToken.None);
+            return capabilities;
+        });
+
     // The agent itself, built by the real factory. Only the configured endpoint urls are rewritten,
     // to the servers this stack hosts.
     private void BuildAgentServices(
         TestAgentSettings shipped, Recording recording, Scenario scenario,
-        IReadOnlyDictionary<string, string> hosted)
+        IReadOnlyDictionary<string, string> hosted, OpenRouterModelCapabilities capabilities)
     {
         var settings = scenario.Workers == WorkerMode.None
             ? Alone(Rehosted(shipped, hosted), scenario.AgentId)
@@ -608,6 +624,9 @@ public sealed class EvalStack : IAsyncDisposable
         // After the agent's own source, so it wins the resolution: the channel's fetch, answered
         // from the scenario's files because nothing here dials the channel that would hold them.
         services.AddSingleton<IAttachmentSource>(Attachments);
+        // The process's read catalogue in place of the agent's unread one, which the catalogue
+        // interface resolves through.
+        services.Replace(ServiceDescriptor.Singleton(capabilities));
         // The scenario's instant, so the prompt's "today is" is the day the turn is stamped with.
         services.Replace(ServiceDescriptor.Singleton<TimeProvider>(new PinnedClock(Clock)));
 

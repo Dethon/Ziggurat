@@ -11,7 +11,8 @@ namespace Tests.Eval.Sugary;
 //   ZIGGURAT_EVAL=1 ZIGGURAT_EVAL_MODEL=<openrouter id> dotnet test --filter "Category=Eval&Tier=Sugary"
 //
 // The scorecard is filed as `.eval-output/scorecard-sugary-<model>.json`, beside the sugary
-// agent's scenarios run on the same model, so two models are two files.
+// agent's scenarios run on the same model, so two models are two files; a described pass
+// (ZIGGURAT_EVAL_SUGARY_DESCRIBED=1) as `scorecard-sugary-described-<model>.json`.
 [Trait("Category", "Eval")]
 [Trait("Tier", "Sugary")]
 public class SugaryBenchmarkEvalTests(EvalScorecard scorecard) : IClassFixture<EvalScorecard>
@@ -26,9 +27,10 @@ public class SugaryBenchmarkEvalTests(EvalScorecard scorecard) : IClassFixture<E
             EvalGate.IsArmed, EvalGate.ApiKey, Environment.GetEnvironmentVariable(EvalModel.Variable), missing);
         Skip.If(closed is not null, closed);
 
-        var pass = await SugaryBenchmark.RunAsync(SugaryCases.Shipped, photos);
+        var described = SugaryBenchmark.Described(Environment.GetEnvironmentVariable(SugaryBenchmark.DescribedVariable));
+        var pass = await SugaryBenchmark.RunAsync(SugaryCases.Shipped, photos, described);
 
-        scorecard.RecordBenchmark(pass.Readings);
+        scorecard.RecordBenchmark(pass.Readings, described);
         scorecard.Observe(pass.Route);
         scorecard.ObservePreload(pass.PreloadModel);
 

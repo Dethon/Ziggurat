@@ -15,10 +15,11 @@ public static class Scorecard
         IReadOnlyDictionary<string, string>? coverage = null,
         TimeProvider? clock = null,
         string? preloadModel = null,
-        JsonObject? benchmark = null)
+        JsonObject? benchmark = null,
+        string? variant = null)
     {
         Directory.CreateDirectory(directory);
-        var path = Path.Combine(directory, $"scorecard-{Filed(tier, route)}.json");
+        var path = Path.Combine(directory, $"scorecard-{Filed(tier, route, variant)}.json");
 
         var claimRows = Covered(
             Tallied(claims.Select(c => (c.Claim, c.Passes, c.Runs, c.Kinds, c.Loaders))), coverage);
@@ -127,9 +128,11 @@ public static class Scorecard
     // the second model's pass from overwriting the first's.
     public static bool IsPerModel(EvalTier tier) => tier is EvalTier.Research or EvalTier.Sugary;
 
-    private static string Filed(EvalTier tier, ServedRoute? route)
+    // A variant measures something else on the same tier (a described Sugary pass), so it is filed
+    // apart rather than overwriting the plain pass of the same model.
+    private static string Filed(EvalTier tier, ServedRoute? route, string? variant)
     {
-        var name = tier.ToString().ToLowerInvariant();
+        var name = variant is null ? tier.ToString().ToLowerInvariant() : $"{tier.ToString().ToLowerInvariant()}-{variant}";
         return IsPerModel(tier) && route?.Model is { Length: > 0 } model
             ? $"{name}-{string.Concat(model.Select(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' ? c : '-'))}"
             : name;

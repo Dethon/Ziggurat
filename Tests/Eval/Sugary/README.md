@@ -25,8 +25,15 @@ What to keep in mind when reading a score:
   values per ingredient, so their `carbs` is approximate by a few grams; `totalCarbs` keeps the
   published figure. `snap` records fibre itself.
 - **`snap` is agreement with a person, not accuracy.** Its portions were entered by the eater from
-  memory aids, and several records plainly disagree with the photo. Use `n5k` and `nvr` to judge
-  accuracy.
+  memory aids, and several records plainly disagree with the photo (a bowl of spaghetti recorded at
+  750 g, about a cup of rice recorded at 314 g). Use `n5k` and `nvr` to judge accuracy: the
+  scorecard's `byTruth` adds them up as `weighed`, apart from `snap` as `recorded`.
+- **Disputed records.** `disputed.json` names the `snap` records whose photo plainly contradicts the
+  recorded amount of a carb food, each with what the photo shows. They stay in the set and in
+  `overall`, so a score stays comparable with earlier ones, and `byTruth` scores them as `disputed`,
+  apart from the rest of `recorded`. A record is disputed for its photo alone, never because every
+  model missed it: a filling the photo hides, or a portion that looks small but could be what was
+  recorded, is the model's miss.
 - **Dropped rows.** NutritionVerse-Real labels a roast chicken as 64% carbohydrate and several of its
   dish records do not match their photos; those dishes were left out. SNAPMe meals with food left on
   the plate afterwards were left out too.
@@ -35,8 +42,11 @@ What to keep in mind when reading a score:
   benchmark's largest source of error.
 
 Each case also carries a `hint` (the few words a person might type, names only) and `truth` (every
-food with its weight). The tier sends neither: a case is a photo and nothing else, as the standalone
-figures below were measured.
+food with its weight). A pass sends neither: a case is a photo and nothing else, as the standalone
+figures below were measured. A described pass (`ZIGGURAT_EVAL_SUGARY_DESCRIBED=1`) sends the hint as
+the person's description, as she would type it beside the photo, and is filed apart as
+`scorecard-sugary-described-<model>.json`: a photo cannot show what is inside a sandwich, and her
+words can.
 
 ## The photos are not in git
 
@@ -102,13 +112,15 @@ channel sends an estimate (the standalone app's words for one photo, the `meal_e
 photo as an attachment) and its answer is read by the server's own parse and arithmetic. The
 scorecard is `.eval-output/scorecard-sugary-<model>.json`: its `benchmark` section has the mean
 absolute error, bias, how often the truth is inside the range, estimated against true weight, median
-seconds and cost per estimate, overall, per set, per input (photo or video) and per set and input,
+seconds and cost per estimate, overall, by truth (weighed or recorded), per set, per input (photo or
+video) and per set and input,
 then every meal with its items.
 
 | Variable | Effect |
 |---|---|
 | `ZIGGURAT_EVAL_MODEL` | The model to score (required) |
 | `ZIGGURAT_EVAL_SUGARY_PHOTOS` | How many of a meal's photos to send (default 1; the `nvr` meals have four) |
+| `ZIGGURAT_EVAL_SUGARY_DESCRIBED` | `1` sends each meal's hint as the person's description, filed apart |
 | `ZIGGURAT_EVAL_PROVIDER` | Pin the model to one provider |
 | `ZIGGURAT_EVAL_PARALLELISM` | How many meals are in flight at once |
 

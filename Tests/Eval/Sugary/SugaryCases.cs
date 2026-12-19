@@ -49,7 +49,19 @@ public sealed record SugaryCase
     // Every food with its weight, as the dataset recorded it.
     public string? Truth { get; init; }
 
+    // What the photo shows that its recorded truth contradicts (disputed.json), or null. The case is
+    // kept and scored apart, so the set stays the standalone's.
+    public string? Disputed { get; init; }
+
     public SugaryInput Input => Clip is null ? SugaryInput.Photo : SugaryInput.Video;
+
+    // Whether every food of the meal was weighed, so its score is accuracy; otherwise it is agreement
+    // with what the eater recorded.
+    public bool Weighed => SugaryCases.WeighedSets.Contains(Set);
+
+    // How the scorecard counts the meal's truth: weighed, recorded by the eater, or recorded and
+    // contradicted by its own photo.
+    public string TruthKind => Disputed is not null ? "disputed" : Weighed ? "weighed" : "recorded";
 }
 
 public static class SugaryCases
@@ -61,13 +73,17 @@ public static class SugaryCases
 
     public static string PhotoDirectory => Path.Combine(Directory, "photos");
 
-    // The photographed meals, then the filmed ones.
+    // The sets whose truth was weighed (README.md): `snap`'s is the eater's own food record, and
+    // several of its records plainly disagree with their photos.
+    public static IReadOnlySet<string> WeighedSets { get; } = new HashSet<string>(["n5k", "nvr"], StringComparer.Ordinal);
+
+    // The photographed meals, then the filmed ones, with the disputes marked on them by name.
     private static readonly Lazy<IReadOnlyList<SugaryCase>> _shipped =
-        new(() =>
+        new(() => Disputing(
         [
             .. Parse(File.ReadAllText(Path.Combine(Directory, "cases.json"))),
             .. Parse(File.ReadAllText(Path.Combine(Directory, "video-cases.json")))
-        ]);
+        ], File.ReadAllText(Path.Combine(Directory, "disputed.json"))));
 
     public static IReadOnlyList<SugaryCase> Shipped => _shipped.Value;
 
@@ -105,6 +121,24 @@ public static class SugaryCases
             })
         ];
     }
+
+    // Marks each case a dispute names with its reason. Refused whole when a dispute names no case: a
+    // renamed case would otherwise quietly return to the score it was taken out of.
+    public static IReadOnlyList<SugaryCase> Disputing(IReadOnlyList<SugaryCase> cases, string json)
+    {
+        var disputes = (JsonSerializer.Deserialize<List<Dispute>>(json, _json) ?? [])
+            .ToDictionary(dispute => dispute.Name, dispute => dispute.Reason, StringComparer.Ordinal);
+        var names = cases.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        var unknown = disputes.Keys.Where(name => !names.Contains(name)).ToList();
+        if (unknown.Count > 0)
+        {
+            throw new InvalidDataException("these disputes name no case: " + string.Join(", ", unknown));
+        }
+
+        return [.. cases.Select(c => disputes.TryGetValue(c.Name, out var reason) ? c with { Disputed = reason } : c)];
+    }
+
+    private sealed record Dispute(string Name, string Reason);
 
     private sealed record Row(
         string? Name, string? Set, IReadOnlyList<string>? Photos, string? Clip, IReadOnlyList<string>? Stills,
