@@ -50,6 +50,10 @@ public sealed record SugaryCase
     public string? Truth { get; init; }
 
     public SugaryInput Input => Clip is null ? SugaryInput.Photo : SugaryInput.Video;
+
+    // Whether every food of the meal was weighed, so its score is accuracy; otherwise it is agreement
+    // with what the eater recorded.
+    public bool Weighed => SugaryCases.WeighedSets.Contains(Set);
 }
 
 public static class SugaryCases
@@ -60,6 +64,10 @@ public static class SugaryCases
         Path.Combine(RepositoryRoot.Path, "Tests", "Eval", "Sugary");
 
     public static string PhotoDirectory => Path.Combine(Directory, "photos");
+
+    // The sets whose truth was weighed (README.md): `snap`'s is the eater's own food record, and
+    // several of its records plainly disagree with their photos.
+    public static IReadOnlySet<string> WeighedSets { get; } = new HashSet<string>(["n5k", "nvr"], StringComparer.Ordinal);
 
     // The photographed meals, then the filmed ones.
     private static readonly Lazy<IReadOnlyList<SugaryCase>> _shipped =

@@ -142,15 +142,18 @@ public sealed record SugarySummary(
     }
 }
 
-// The benchmark's part of a scorecard: the summary overall, per set, per input and per set and
-// input together, then every meal with what it was estimated at. Sets are kept apart because
-// they measure different things (`snap` is agreement with a person, not accuracy), and inputs
+// The benchmark's part of a scorecard: whether the meals were described, the summary overall, by
+// truth, per set, per input and per set and input together, then every meal with what it was
+// estimated at. Sets are kept apart because they measure different things (`snap` is agreement
+// with a person, not accuracy), which byTruth adds up as weighed against recorded, and inputs
 // because a gain from video lands on the meals it was filmed for.
 public static class SugaryScore
 {
-    public static JsonObject Json(IReadOnlyList<SugaryReading> readings) => new()
+    public static JsonObject Json(IReadOnlyList<SugaryReading> readings, bool described = false) => new()
     {
+        ["described"] = described,
         ["overall"] = SugarySummary.Of(readings).ToJson(),
+        ["byTruth"] = Grouped(readings, reading => reading.Case.Weighed ? "weighed" : "recorded", Summarised),
         ["bySet"] = Grouped(readings, reading => reading.Case.Set, Summarised),
         ["byInput"] = Grouped(readings, Input, Summarised),
         ["bySetAndInput"] = Grouped(readings, reading => reading.Case.Set,

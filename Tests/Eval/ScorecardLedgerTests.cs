@@ -95,6 +95,22 @@ public class ScorecardLedgerTests : IDisposable
                 .Concat(s.Guards.Select(guard => guard.Claim))).Distinct(), ignoreOrder: true);
 
         Read("scorecard-full.json").TryGetProperty("benchmark", out _).ShouldBeFalse();
+        card.GetProperty("benchmark").GetProperty("described").GetBoolean().ShouldBeFalse();
+    }
+
+    // A described pass measures something else than the photo alone, so it is filed apart and never
+    // overwrites the model's photo-only scorecard.
+    [Fact]
+    public void ADescribedSugaryPass_IsFiledApartFromThePhotoOnlyOne()
+    {
+        var meal = new Sugary.SugaryCase { Name = "n5k 1: rice", Set = "n5k", Photos = ["photos/n5k-1.jpg"], Carbs = 20, Grams = 200 };
+        _ledger.RecordBenchmark([Sugary.SugaryReading.Of(meal, null, TimeSpan.Zero, Spend.Nothing, 1, 1)], described: true);
+        _ledger.Observe(new ServedRoute("google/gemini-3.8-flash", "Google"));
+        _ledger.WriteAll(_output, Unresolved);
+
+        Read("scorecard-sugary-described-google-gemini-3.8-flash.json")
+            .GetProperty("benchmark").GetProperty("described").GetBoolean().ShouldBeTrue();
+        File.Exists(Path.Combine(_output, "scorecard-sugary-google-gemini-3.8-flash.json")).ShouldBeFalse();
     }
 
     [Fact]

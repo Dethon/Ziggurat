@@ -50,6 +50,29 @@ public class SugaryBenchmarkTests
         turn.Text.ShouldContain("The person's description:\ntwo pieces of roast chicken");
     }
 
+    // A described pass sends each meal with the few words a person might type beside the photo (its
+    // hint, names only), measuring the estimate as she uses it rather than from the picture alone.
+    [Fact]
+    public void ADescribedPass_SendsEachMealsHint_AsThePersonsDescription()
+    {
+        var hinted = _plate with { Hint = "a chicken leg and a chicken wing" };
+
+        SugaryBenchmark.ScenarioOf(hinted, 1, described: true).Turn.Text
+            .ShouldBe(MealTurn.Text(new MealInput(1, "a chicken leg and a chicken wing", null, "en")));
+        SugaryBenchmark.ScenarioOf(hinted, 1).Turn.Text
+            .ShouldBe(MealTurn.Text(new MealInput(1, null, null, "en")));
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("0", false)]
+    [InlineData("1", true)]
+    [InlineData("true", true)]
+    [InlineData("TRUE", true)]
+    public void ADescribedPass_IsOnlyWhenAskedFor(string? variable, bool expected) =>
+        SugaryBenchmark.Described(variable).ShouldBe(expected);
+
     // A filmed meal is sent as the Sugary channel sends one: the clip after her photos, naming its
     // stills, and the stills as pictures of the same turn, so the send can give a model that only
     // sees pictures the stills instead (ADR-0045).
@@ -225,7 +248,7 @@ public class SugaryBenchmarkRunTests
     [Fact]
     public async Task AMealWhoseRunThrows_IsAFailedMeal_AndTheOthersAreRead()
     {
-        var pass = await SugaryBenchmark.RunAsync(_meals, 1, scenario =>
+        var pass = await SugaryBenchmark.RunAsync(_meals, 1, execute: scenario =>
             scenario.Name.Contains("pasta")
                 ? throw new InvalidOperationException("refused at the send")
                 : Task.FromResult(new Recording

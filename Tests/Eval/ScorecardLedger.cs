@@ -18,16 +18,18 @@ public sealed class ScorecardLedger(IReadOnlyList<Scenario>? suite = null)
 
     private readonly Dictionary<EvalTier, TierState> _tiers = [];
     private readonly List<SugaryReading> _benchmark = [];
+    private bool _described;
     private readonly Lock _gate = new();
     private ServedRoute? _route;
 
     // The benchmark meals a Sugary pass estimated, filed beside that tier's scenarios.
-    public void RecordBenchmark(IReadOnlyList<SugaryReading> readings)
+    public void RecordBenchmark(IReadOnlyList<SugaryReading> readings, bool described = false)
     {
         lock (_gate)
         {
             StateOf(EvalTier.Sugary);
             _benchmark.AddRange(readings);
+            _described = described;
         }
     }
 
@@ -141,7 +143,8 @@ public sealed class ScorecardLedger(IReadOnlyList<Scenario>? suite = null)
                 Scorecard.Write(
                     directory, tier, _route, seeded, scenarios,
                     tier == EvalTier.Research ? null : Coverage(), preloadModel: _preloadModel,
-                    benchmark: tier == EvalTier.Sugary && _benchmark.Count > 0 ? SugaryScore.Json(_benchmark) : null);
+                    benchmark: tier == EvalTier.Sugary && _benchmark.Count > 0 ? SugaryScore.Json(_benchmark, _described) : null,
+                    variant: tier == EvalTier.Sugary && _described ? "described" : null);
             }
         }
     }

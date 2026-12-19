@@ -26,6 +26,14 @@ public static class SugaryBenchmark
     public static int PhotosPerCase(string? variable) =>
         int.TryParse(variable, out var photos) && photos > 0 ? photos : 1;
 
+    // Whether each meal goes with its hint as the person's description: the few words she would type
+    // beside the photo, which no public case carries as a description of its own. Off unless asked,
+    // since the standalone figures were measured on the photo alone; a described pass is filed apart.
+    public const string DescribedVariable = "ZIGGURAT_EVAL_SUGARY_DESCRIBED";
+
+    public static bool Described(string? variable) =>
+        variable?.Trim() is { } value && (value == "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase));
+
     // Why this run is not the tier, or null when it is. The tier compares models, so it is asked
     // for with one named: a pass on whatever the definition ships would file a scorecard nobody
     // chose to compare. And a meal whose photo is not on disk would be estimated from the sentence
@@ -51,9 +59,10 @@ public static class SugaryBenchmark
 
     // One meal as the scenario the harness runs. Only the turn is the meal's; the rest says what
     // a run of it is, since the benchmark reads its answer rather than checking a contract.
-    public static Scenario ScenarioOf(SugaryCase meal, int photosPerCase)
+    public static Scenario ScenarioOf(SugaryCase meal, int photosPerCase, bool described = false)
     {
         var photos = meal.Photos.Take(photosPerCase).ToList();
+        var description = meal.Description ?? (described ? meal.Hint : null);
         return new Scenario
         {
             Name = $"benchmark: {meal.Name}",
@@ -61,7 +70,7 @@ public static class SugaryBenchmark
             Turn = new EvalTurn
             {
                 // English, as the standalone benchmark asked: the truth is in grams, not words.
-                Text = MealTurn.Text(new MealInput(photos.Count, meal.Description, null, "en", Filmed: meal.Clip is not null)),
+                Text = MealTurn.Text(new MealInput(photos.Count, description, null, "en", Filmed: meal.Clip is not null)),
                 Sender = SugaryChannel.Sender,
                 Channel = Agent,
                 ResponseFormat = MealEstimateSchema.Format,
@@ -112,13 +121,14 @@ public static class SugaryBenchmark
     // order, so two passes list their meals the same way. A meal whose run throws is a failed meal
     // with the exception as its reason: one refusal must not lose the rest of a paid pass.
     public static async Task<SugaryPass> RunAsync(
-        IReadOnlyList<SugaryCase> cases, int photosPerCase, Func<Scenario, Task<Recording>>? execute = null)
+        IReadOnlyList<SugaryCase> cases, int photosPerCase, bool described = false,
+        Func<Scenario, Task<Recording>>? execute = null)
     {
         execute ??= EvalRun.ExecuteAsync;
         var recordings = new ConcurrentDictionary<int, Recording>();
         var readings = await Task.WhenAll(cases.Select(async (meal, index) =>
         {
-            var scenario = ScenarioOf(meal, photosPerCase);
+            var scenario = ScenarioOf(meal, photosPerCase, described);
             try
             {
                 var recording = await execute(scenario);
