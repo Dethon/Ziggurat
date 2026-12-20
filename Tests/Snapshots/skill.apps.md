@@ -1,4 +1,4 @@
-# apps — description 130 / 130 tokens, body 5216 / 5230 tokens, served by mcp-apps
+# apps — description 130 / 130 tokens, body 5356 / 5360 tokens, served by mcp-apps
 
 ================================================================================================
 
@@ -123,9 +123,14 @@ What the viewer picks (a level, hours) is `await apps.settings.get()`, as their 
 
 `./check` runs the tree's script twice beside the page, published or not: first from empty state, then from what that run saved, so one that tells on its first look, or again with no change, shows. What tells may run in neither, whatever the settings: have an assertion `enable` and send the same `apps.notify`, which is judged as a real one. Both act as you read here, notify nobody and keep nothing; a run that fails, runs out of its 5 seconds or cannot be run makes it exit 1, a refused call the script handles does not. It says how long each took: from 4 seconds it warns, so make that script faster, and one out of time names the calls it was waiting on. Its summary has each run's ending, error, refused calls and mocked notifications; `report.json`'s `background` adds the console.
 
-### An npm build (a household with a sandbox)
+### Tests and builds (a household with a sandbox)
 
-Keep the project in the sandbox's shared home (`apps/<slug>`), not your workspace, and install and build there: `node_modules` is refused under `/apps`. Copy the source and the build in by name, replacing the last copy, whose old bundles would publish too (`rm -rf /apps/<slug>/src /apps/<slug>/dist && cp -r package.json package-lock.json src dist /apps/<slug>/`), read `vfsChanges`, and set `"root": "dist"`. Publishing commits everything written, whatever a `.gitignore` says. Without a sandbox, write static files.
+The app's source lives in `/apps/<slug>`: edit it there. `node_modules` is refused under `/apps`, so two sandbox commands work in a copy of the app in the shared home (`apps/<slug>`), remade from the app each time:
+
+- `app-run <slug> <command>` runs the command there (`npm test`, `npm install <package>`) and copies what it changed back into the app.
+- `app-build <slug>` does so with `npm install && npm run build` (or the command after the slug) and brings back the build (`"root": "dist"` in app.json).
+
+The dependencies, the build and what the app's `.gitignore` names stay in the copy. Neither runs while a file you changed in the copy yourself is not what the app holds, which remaking would lose: it names each, to copy into the app or remove. Never bring a build back by hand: it would publish without its source. Keep what the app cannot hold (raw media) in the home outside the copy, and say in the app's `README.md` how it is built. Read `vfsChanges`. Publishing commits everything in the app, whatever a `.gitignore` says. Without a sandbox, write static files.
 
 ### Checking
 

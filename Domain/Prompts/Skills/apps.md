@@ -75,7 +75,12 @@ description-budget: 130
 # (measured 5,196 on 2026-12-17). 5230 since a
 # game's test hook drew a whole 3D model for every position an assertion read, and its suite could not fit
 # (measured 5,216 on 2026-12-17).
-body-budget: 5230
+# 5360 since an app with dependencies is tested and built in a sandbox copy by two commands the image ships
+# (app-run, app-build), its source in /apps alone: every app on prod is edited there, and the one copy an
+# agent kept beside an app as its source went 86 files stale in two days. What they do with what a command
+# changes, what stays in the copy and what stops a run are taught, or a fix made where a test ran reads as
+# a refusal to build (measured 5,356 on 2026-12-20).
+body-budget: 5360
 served-by: mcp-apps
 claims:
 # The trigger claim: a request of this kind loads the skill (AppScenarios).
@@ -198,9 +203,14 @@ What the viewer picks (a level, hours) is `await apps.settings.get()`, as their 
 
 `./check` runs the tree's script twice beside the page, published or not: first from empty state, then from what that run saved, so one that tells on its first look, or again with no change, shows. What tells may run in neither, whatever the settings: have an assertion `enable` and send the same `apps.notify`, which is judged as a real one. Both act as you read here, notify nobody and keep nothing; a run that fails, runs out of its 5 seconds or cannot be run makes it exit 1, a refused call the script handles does not. It says how long each took: from 4 seconds it warns, so make that script faster, and one out of time names the calls it was waiting on. Its summary has each run's ending, error, refused calls and mocked notifications; `report.json`'s `background` adds the console.
 
-### An npm build (a household with a sandbox)
+### Tests and builds (a household with a sandbox)
 
-Keep the project in the sandbox's shared home (`apps/<slug>`), not your workspace, and install and build there: `node_modules` is refused under `/apps`. Copy the source and the build in by name, replacing the last copy, whose old bundles would publish too (`rm -rf /apps/<slug>/src /apps/<slug>/dist && cp -r package.json package-lock.json src dist /apps/<slug>/`), read `vfsChanges`, and set `"root": "dist"`. Publishing commits everything written, whatever a `.gitignore` says. Without a sandbox, write static files.
+The app's source lives in `/apps/<slug>`: edit it there. `node_modules` is refused under `/apps`, so two sandbox commands work in a copy of the app in the shared home (`apps/<slug>`), remade from the app each time:
+
+- `app-run <slug> <command>` runs the command there (`npm test`, `npm install <package>`) and copies what it changed back into the app.
+- `app-build <slug>` does so with `npm install && npm run build` (or the command after the slug) and brings back the build (`"root": "dist"` in app.json).
+
+The dependencies, the build and what the app's `.gitignore` names stay in the copy. Neither runs while a file you changed in the copy yourself is not what the app holds, which remaking would lose: it names each, to copy into the app or remove. Never bring a build back by hand: it would publish without its source. Keep what the app cannot hold (raw media) in the home outside the copy, and say in the app's `README.md` how it is built. Read `vfsChanges`. Publishing commits everything in the app, whatever a `.gitignore` says. Without a sandbox, write static files.
 
 ### Checking
 

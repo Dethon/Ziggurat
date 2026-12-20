@@ -33,8 +33,9 @@ public sealed partial class AppsFileSystem(
     // The longest slug whose preview label (`<slug>-<id>-preview`) is still one DNS label.
     public const int SlugLength = 40;
 
-    // Never the agent's to write, so a later release can serve them without colliding with a file.
-    private static readonly string[] _reserved = [.. AppActions.Actions, ErrorsOutput, ChecksOutput];
+    // Never the agent's to write, so a later release can serve them without colliding with a file. A copy
+    // of an app leaves them out: the sandbox's app-build does (AppsSkillTests).
+    public static readonly IReadOnlyList<string> Reserved = [.. AppActions.Actions, ErrorsOutput, ChecksOutput];
 
     private Account? _author;
     private string? _agentId;

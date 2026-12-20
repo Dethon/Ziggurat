@@ -54,6 +54,7 @@ Specs: `.scratch/app-spaces/`, `app-asks/`, `app-writes/`, `app-notifications/` 
 
 - **A shared server, never in the tenant kit**; the `apps` feature is the operator's alone (`admin-operator.md`). Only the household's own agents (`agent-names`) create or change a manifest, never via the registered catalogue.
 - **The git directory is never inside the working tree** (a writable git dir runs code here); git runs only through `AppRepository`, with no system/global config, hooks or signing.
+- **An app's source lives only in `/apps`** (user's decision, 2026-12-20): the sandbox tests and builds in a copy remade from it (`sandbox.md`), which leaves out what an app's root lists that is the server's (`AppsFileSystem.Reserved`).
 - The mount lists the caller's own apps alone, shared or not. A deleted app's id stays taken, so nothing inherits its storage; deleting a shared app is refused, and unreadable spaces delete nothing.
 
 ## Serving

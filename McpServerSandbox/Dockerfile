@@ -238,6 +238,11 @@ RUN printf '%s\n' \
 # Keep the target in step with the sandbox filesystem's mount point; a test pins the two together.
 RUN ln -s / /sandbox
 
+# An app's tests and build, run where its dependencies can be: the apps mount refuses node_modules. One
+# script under two names; root's, so a command cannot change what the next run does.
+COPY --chmod=0755 ["McpServerSandbox/app-run", "/usr/local/bin/app-run"]
+RUN ln -s app-run /usr/local/bin/app-build
+
 WORKDIR /app
 
 FROM base-sdk:latest AS dependencies

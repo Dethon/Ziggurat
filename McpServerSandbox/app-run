@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# app-run <slug> <command...>     runs the command in the sandbox's copy of the app
+# app-build <slug> [command...]   the same with the app's build, and brings the build back
+#
+# An app's source is in /apps/<slug>, where it is edited and published from. The apps mount refuses
+# node_modules, so what needs the dependencies (a test, a build) runs in a copy in the home every
+# conversation shares. The copy is remade from the app first; right after that nothing else differs,
+# so what the command then changes is the app's source too and is copied back.
+#
+# Remaking deletes what the app lacks and overwrites what differs, so a file changed in the copy by
+# hand would be lost, and a build brought back by hand would be published from source the app does
+# not hold. The copy is a git repository of its own, committed whenever it and the app agree: what
+# changed since, and is not what the app holds, stops the run and is named. What git ignores there
+# (the dependencies, the build, the names in the app's .gitignore) is the copy's own and stays.
+set -euo pipefail
+
+name=${0##*/}
+
+usage() {
+    {
+        echo "usage: app-run <slug> <command...>     run the command in the sandbox's copy of the app"
+        echo "       app-build <slug> [command...]   build there (default: npm install && npm run build) and bring the build back"
+    } >&2
+    exit 2
+}
+
+[ $# -ge 1 ] && [[ $1 =~ ^[a-z0-9-]+$ ]] || usage
+slug=$1
+shift
+if [ $# -eq 0 ]; then
+    [ "$name" = app-build ] || usage
+    set -- bash -c 'npm install && npm run build'
+fi
+
+app=/apps/$slug
+copy=${SHARED_HOME:?$name: SHARED_HOME is not set}/apps/$slug
+
+[ -f "$app/app.json" ] || { echo "$name: there is no app at $app" >&2; exit 2; }
+root=$(jq -r '.root // "."' "$app/app.json")
+root=${root%/}
+[ -n "$root" ] || root=.
+if [ "$name" = app-build ] && [ "$root" = . ]; then
+    echo "$name: $app/app.json serves the app's own directory. Name what the build writes as its root (\"root\": \"dist\")." >&2
+    exit 2
+fi
+
+# The copy's own repository, whatever the conversation's git is configured to do.
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+git=(git -C "$copy" -c user.name="$name" -c user.email="$name@sandbox" -c init.defaultBranch=copy -c core.quotepath=false)
+
+# The copy and the app agree: what differs from here on changed in the copy.
+agreed() {
+    "${git[@]}" add --all . && "${git[@]}" commit --quiet --allow-empty --no-verify --message "$1"
+}
+
+# What changed in the copy since it last agreed with the app, as git status spells it: "XY path".
+changes() {
+    "${git[@]}" status --porcelain --untracked-files=all --no-renames -z
+}
+
+# A path as an rsync pattern that matches it alone.
+literal() {
+    sed -e 's/[][*?\\]/\\&/g' <<<"$1"
+}
+
+mkdir -p "$copy"
+[ -d "$copy/.git" ] || "${git[@]}" init --quiet
+{
+    echo node_modules/
+    [ "$root" = . ] || echo "/$root/"
+} >"$copy/.git/info/exclude"
+
+mine=()
+while IFS= read -r -d '' change; do
+    path=${change:3}
+    [ "${change:0:2}" = " D" ] || cmp -s "$copy/$path" "$app/$path" || mine+=("$path")
+done < <(changes)
+if [ ${#mine[@]} -gt 0 ]; then
+    {
+        echo "$name: nothing was run. These files changed in the copy ($copy) and are not what the app holds:"
+        printf '  %s\n' "${mine[@]}"
+        echo "The app's source lives in $app, and the copy is remade from it before each run."
+        echo "To keep a change, copy the file into the app:"
+        printf '  cd %q && cp --parents' "$copy"
+        printf ' %q' "${mine[@]}"
+        printf ' %q\n' "$app/"
+        echo "To drop it, remove the file from the copy. Then run this again."
+    } >&2
+    exit 3
+fi
+
+# Left out of the remaking: the copy's repository; what an app's root lists that is the server's (its
+# actions cannot be read, which fails a copy, and a check's pictures and the errors are no source);
+# and the copy's own, which git ignores.
+kept=(--exclude=/.git --exclude=/.checks --exclude=/errors --exclude=node_modules)
+[ "$root" = . ] || kept+=("--exclude=/$(literal "$root")")
+while IFS= read -r -d '' action; do
+    kept+=("--exclude=/$(literal "${action##*/}")")
+done < <(find "$app/" -mindepth 1 -maxdepth 1 -type f ! -perm -u=r -print0)
+while IFS= read -r -d '' own; do
+    kept+=("--exclude=/$(literal "${own%/}")")
+done < <("${git[@]}" ls-files --others --ignored --exclude-standard --directory -z)
+
+# By contents, never by date: the mount dates every file 1970.
+rsync -rc --delete "${kept[@]}" "$app/" "$copy/"
+agreed "remade from $app"
+
+status=0
+(cd "$copy" && "$@") || status=$?
+
+# What the command changed, copied back: a file it removed leaves the app too.
+# A file the mount refuses stays changed in the copy, where the next run names it.
+unkept() {
+    echo "$name: the app refused some of what the command changed (vfsChanges says why); it is still in the copy." >&2
+    exit 1
+}
+changed=()
+while IFS= read -r -d '' change; do
+    path=${change:3}
+    if [ "${change:0:2}" = " D" ]; then
+        rm -f "$app/$path" || unkept
+    else
+        changed+=("$path")
+    fi
+done < <(changes)
+if [ ${#changed[@]} -gt 0 ]; then
+    printf '%s\0' "${changed[@]}" | rsync -c --from0 --files-from=- "$copy/" "$app/" || unkept
+fi
+agreed "ran a command"
+
+if [ "$name" = app-build ]; then
+    if [ $status -ne 0 ]; then
+        echo "$name: the build failed, so no build was brought back to $app." >&2
+        exit "$status"
+    fi
+    [ -d "$copy/$root" ] || { echo "$name: the build left no $root/, which app.json names as its root." >&2; exit 1; }
+    # Only what the build changed is written, and a bundle it no longer names leaves the app.
+    rsync -rc --delete "$copy/$root/" "$app/$root/"
+    echo "$name: built $app/$root from the app's source, in $copy"
+fi
+exit "$status"

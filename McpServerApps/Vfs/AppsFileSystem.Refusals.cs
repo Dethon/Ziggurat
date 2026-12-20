@@ -88,7 +88,7 @@ public sealed partial class AppsFileSystem
         }
 
         var top = entry.Relative.Split('/')[0];
-        return _reserved.Contains(top)
+        return Reserved.Contains(top)
             ? Fail<T>(ToolError.Codes.PermissionDenied,
                 $"'{top}' at an app's root is the apps server's own, never a file of the app's.")
             : null;
