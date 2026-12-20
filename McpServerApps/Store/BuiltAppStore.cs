@@ -24,6 +24,10 @@ public sealed record BuiltApp
     // What the app serves; null until the first publish.
     public string? PublishedCommit { get; init; }
 
+    // Since when it serves that commit (BuiltAppStore.Serving); null for one last published before this was
+    // kept, whose commit's own time stands in.
+    public DateTimeOffset? ServedSince { get; init; }
+
     // The outside code each published commit's pages were found pinned with at its publish, by commit: all
     // the served policy lets them load from a CDN. A rollback moves only PublishedCommit, so each commit
     // keeps its own; a commit with none recorded loads no outside code.
@@ -148,6 +152,11 @@ public sealed class BuiltAppStore(AppsSettings settings, TimeProvider clock)
         await SaveAsync(app, ct);
         return app;
     }
+
+    // The app as it serves a commit: one it serves already has been served since it first was, so a publish
+    // that changed nothing still answers for what people met on it.
+    public BuiltApp Serving(BuiltApp app, string commit) =>
+        commit == app.PublishedCommit ? app : app with { PublishedCommit = commit, ServedSince = clock.GetUtcNow() };
 
     public async Task SaveAsync(BuiltApp app, CancellationToken ct)
     {

@@ -14,7 +14,8 @@ namespace McpServerApps.Vfs;
 // An app's action files, the closed catalog the apps mount runs in an app's directory (as /timers' and
 // /schedules' are): ./publish, ./history, ./rollback and ./check, each answered as a command's exit and
 // output, never a shell. The mount resolves the app and the action; what each does is here.
-public sealed class AppActions(BuiltAppStore store, AppChecks checks, AskModels models, string appsDomain, int maxScriptBytes)
+public sealed class AppActions(
+    BuiltAppStore store, AppChecks checks, AskModels models, AppErrorLog errors, string appsDomain, int maxScriptBytes)
 {
     public const string Publish = "publish";
     public const string History = "history";
@@ -130,21 +131,41 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, AskModels 
             var committed = await repository.CommitAllAsync($"Publish from a turn of {caller.AgentId ?? app.BuildingAgent}", ct);
             var head = (await repository.HeadAsync(ct))!;
             var commit = await repository.ResolveAsync(head, ct);
+            // Asked before the new version is served, of the one it replaces: once served, nothing was met on it yet.
+            var met = await MetAsync(app, head == app.PublishedCommit ? "the served version" : "the version this replaced", ct);
             // What passed is what the served policy loads, recorded with the commit so serving parses nothing.
-            await store.SaveAsync(app with
+            await store.SaveAsync(store.Serving(app, head) with
             {
-                PublishedCommit = head,
                 Pinned = new Dictionary<string, PinnedCode>(app.Pinned) { [head] = pinning.Pinned }
             }, ct);
             var link = BuiltAppId.Link(app.Slug, app.Id, appsDomain);
-            return (Exec(cwd, committed is null
+            return (Exec(cwd, (committed is null
                 ? $"nothing changed since {commit!.Short}; serving it at {link}\n"
-                : $"published {commit!.Short}; the app is served at {link}\n", "", 0), (AppManifest?)manifest);
+                : $"published {commit!.Short}; the app is served at {link}\n") + met, "", 0), (AppManifest?)manifest);
         }, ct);
 
         return served is not null && result is FsResult<FsExecResult>.Ok { Value: var answer }
             ? new FsResult<FsExecResult>.Ok(answer with { Stdout = answer.Stdout + await WaitingOnAnOwnerAsync(app, served, caller.Household, ct) })
             : result;
+    }
+
+    // What people met on the version being served since it was (AppErrorLog), said by a publish and a check
+    // unasked: three apps on prod had errors newer than their last publish that no turn had read (2026-12-20).
+    // Kinds and times alone: the words are the page's, read in the file, which says whose each is.
+    private async Task<string> MetAsync(BuiltApp app, string version, CancellationToken ct)
+    {
+        if (app.PublishedCommit is not { } served
+            || (app.ServedSince ?? (await store.Repository(app).ResolveAsync(served, ct))?.At) is not { } since
+            || await errors.PublishedSinceAsync(app, since, ct) is not { Entries: { Count: > 0 } met, MayBeMore: var more })
+        {
+            return "";
+        }
+
+        var kinds = met.GroupBy(entry => entry.Kind)
+            .OrderByDescending(kind => kind.Count()).ThenBy(kind => kind.Key, StringComparer.Ordinal)
+            .Select(kind => $"{kind.Count()} {kind.Key}");
+        return $"people met {(more ? "at least " : "")}{Count(met.Count, "runtime error")} on {version} ({string.Join(", ", kinds)}; "
+               + $"the newest at {met.Max(entry => entry.Time).UtcDateTime:yyyy-MM-dd HH:mm}Z): read /{app.Slug}/{AppsFileSystem.ErrorsOutput}\n";
     }
 
     // The icon the manifest names is what the published origin will install with: a file under the served
@@ -283,7 +304,7 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, AskModels 
         {
             CheckOutcome.Refused { Limit: var limit, Value: var value } => AppsFileSystem.Quota<FsExecResult>(limit, value,
                 "Other checks ran for the whole of this one's deadline, waiting for a slot; check again once they have finished."),
-            CheckOutcome.Ran { Report: var report } => Exec(cwd, CheckSummary(app, report, assertions.Length),
+            CheckOutcome.Ran { Report: var report } => Exec(cwd, CheckSummary(app, report, assertions.Length) + await MetAsync(app, "the served version", ct),
                 report.Error ?? "", report.DeadlineHit || report.Error is not null || report.Viewports.Any(v => v.Assertions.Any(a => !a.Passed))
                 || report.Background is { Passed: false }
                     ? 1
@@ -561,7 +582,7 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, AskModels 
                 return (Exec(cwd, "", $"no commit '{revision}' in this app: ./{History} lists them.", 1), null);
             }
 
-            var serving = app with { PublishedCommit = commit.Sha };
+            var serving = store.Serving(app, commit.Sha);
             await store.SaveAsync(serving, ct);
             return (Exec(cwd,
                 $"serving {commit.Short} ({commit.Subject}) at {BuiltAppId.Link(app.Slug, app.Id, appsDomain)}; "

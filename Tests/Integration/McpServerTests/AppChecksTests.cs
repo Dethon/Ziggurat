@@ -96,6 +96,29 @@ public sealed class AppChecksTests : AppChecksBase
         unknown["stderr"]!.GetValue<string>().ShouldContain("four.js is not in checks/: one.js, three.js, two.js");
     }
 
+    // A check is of the preview, and still says what people met on the version being served, so a turn
+    // changing an app learns of what broke since its last publish without being told to look.
+    [Fact]
+    public async Task ACheck_SaysWhatPeopleMetOnTheServedVersion_AndNothingOfAnAppNobodyReportedOn()
+    {
+        await using var server = await StartAsync();
+        var id = AppsServer.IdIn(await server.AppAsync(AppsServer.Her, "glucose"));
+        await server.CreateAsync(AppsServer.Her, "/glucose/index.html", "<!doctype html><title>Glucose</title><h1>Glucose</h1>");
+        await server.ExecAsync(AppsServer.Her, "/glucose", "./publish");
+        var quiet = await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600");
+        var host = server.Published("glucose", id);
+        using var reported = await server.ReportAsync(
+            host, """{"kind":"error","message":"TypeError: rows is undefined","route":"/"}""", server.SessionFor(AppsServer.Her, host));
+
+        var told = await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600");
+
+        reported.StatusCode.ShouldBe(System.Net.HttpStatusCode.NoContent);
+        quiet["stdout"]!.GetValue<string>().ShouldNotContain("runtime error");
+        told["exitCode"]!.GetValue<int>().ShouldBe(0, told.ToJsonString());
+        told["stdout"]!.GetValue<string>().ShouldContain("people met 1 runtime error on the served version (1 error; the newest at ");
+        told["stdout"]!.GetValue<string>().ShouldEndWith("Z): read /glucose/errors\n");
+    }
+
     // What a page gets wrong reaches the agent before the person: an error it logs or throws, a request
     // answered 404, and what its content policy refused, each with what it was about.
     [Fact]

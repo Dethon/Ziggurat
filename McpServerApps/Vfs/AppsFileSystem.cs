@@ -21,7 +21,7 @@ namespace McpServerApps.Vfs;
 //   AppsFileSystem.Nodes.cs     what a path is, and every path an app lists
 // CallHouseholdConformanceTests reads this file for the one place the call's token is taken.
 public sealed partial class AppsFileSystem(
-    BuiltAppStore store, StorageLimits limits, AppChecks checks, AskModels models, string appsDomain, int maxScriptBytes)
+    BuiltAppStore store, StorageLimits limits, AppChecks checks, AskModels models, AppErrorLog errors, string appsDomain, int maxScriptBytes)
     : FileSystemBackendBase
 {
     public const string Name = "apps";
@@ -43,7 +43,7 @@ public sealed partial class AppsFileSystem(
     private string? _callToken;
     private ConcurrentDictionary<string, long> _limits = new(StringComparer.Ordinal);
 
-    private readonly AppActions _actions = new(store, checks, models, appsDomain, maxScriptBytes);
+    private readonly AppActions _actions = new(store, checks, models, errors, appsDomain, maxScriptBytes);
 
     public override FileSystemBackendBase For(FileSystemCaller caller)
     {

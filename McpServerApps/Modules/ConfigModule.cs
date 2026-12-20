@@ -80,7 +80,7 @@ public static class ConfigModule
             .AddSingleton<StorageLimits>()
             .AddSingleton(sp => new AppsFileSystem(
                 sp.GetRequiredService<BuiltAppStore>(), sp.GetRequiredService<StorageLimits>(), sp.GetRequiredService<AppChecks>(),
-                sp.GetRequiredService<AskModels>(), settings.AppsDomain, settings.Background.MaxScriptBytes))
+                sp.GetRequiredService<AskModels>(), sp.GetRequiredService<AppErrorLog>(), settings.AppsDomain, settings.Background.MaxScriptBytes))
             // The calling household's agent names, asked with this server's own credential on the
             // call's token: only the household's own agents build apps. A save is heard on Redis when
             // the server has it; without, a renamed or added agent reaches it when its kept answer runs out.
