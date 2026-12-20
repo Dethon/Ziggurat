@@ -322,6 +322,27 @@ public class SandboxAppBuildE2ETests(SandboxE2EFixture fixture) : IAsyncLifetime
         File.Exists(Path.Combine(WorkTree(), "src", "lib", "util.js")).ShouldBeFalse();
     }
 
+    // What the app refuses of what a command changed is not counted as copied back: the run says so and
+    // ends 1, the file stays changed in the copy, and the next run names it instead of remaking over it.
+    // A name at an app's root that is the server's is one the mount refuses.
+    [SkippableFact]
+    public async Task AFileTheAppRefusesOfWhatACommandChanged_StaysInTheCopy_AndIsNamedAtTheNextRun()
+    {
+        Skip.IfNot(fixture.Available, "Docker is not available");
+        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+        await WriteTheProjectAsync();
+
+        var (refused, call) = await RunAsync("bash -c 'echo mine > errors'", cts.Token);
+        var (next, _) = await RunAsync("true", cts.Token);
+
+        ExitCode(refused).ShouldBe(1, refused.ToString());
+        refused.GetProperty("stderr").GetString()!.ShouldContain("app-run: the app refused some of what the command changed");
+        Changes(call).ShouldBe([($"/apps/{Slug}/errors", "create", "refused")], customMessage: Described(call));
+        ExitCode(next).ShouldBe(3, next.ToString());
+        next.GetProperty("stderr").GetString()!.ShouldContain("  errors\n");
+        File.ReadAllText(Path.Combine(Copy, "errors")).ShouldBe("mine\n");
+    }
+
     // A fix made by hand where the test ran: in the copy, which the next run would remake from the app,
     // losing it, and whose build brought back by hand would be published from source the app does not
     // hold. The run stops before it touches anything and names what changed in the copy; the command it
