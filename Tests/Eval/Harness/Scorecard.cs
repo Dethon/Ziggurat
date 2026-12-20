@@ -126,6 +126,18 @@ public static class Scorecard
     // Every tier's diff is across time but the research and Sugary tiers', which are across
     // models: one file per model served is what lets two passes sit side by side, and what keeps
     // the second model's pass from overwriting the first's.
+    // The middle value, or the mean of the middle two; null for nothing.
+    public static double? Median(IEnumerable<double> values)
+    {
+        var sorted = values.Order().ToList();
+        return sorted.Count switch
+        {
+            0 => null,
+            var n when n % 2 == 1 => sorted[n / 2],
+            var n => (sorted[(n / 2) - 1] + sorted[n / 2]) / 2
+        };
+    }
+
     public static bool IsPerModel(EvalTier tier) => tier is EvalTier.Research or EvalTier.Sugary;
 
     // A variant measures something else on the same tier (a described Sugary pass), so it is filed
@@ -155,6 +167,21 @@ public static class Scorecard
                     ["perRun"] = counted.Calls.Average(),
                     ["ceiling"] = counted.CallCeiling,
                     ["over"] = counted.Calls.Count(calls => calls > counted.CallCeiling)
+                };
+            }
+        }
+
+        // How long each run kept the person waiting, the median first: a voice turn that is right
+        // and slow is a different model from one that is right and quick.
+        foreach (var timed in outcomes.Where(outcome => outcome.Seconds.Count > 0))
+        {
+            if (rows[timed.Name] is JsonObject row)
+            {
+                row["seconds"] = new JsonObject
+                {
+                    ["median"] = Median(timed.Seconds),
+                    ["max"] = timed.Seconds.Max(),
+                    ["perRun"] = new JsonArray([.. timed.Seconds.Select(seconds => JsonValue.Create(seconds))])
                 };
             }
         }
@@ -522,6 +549,9 @@ public sealed record ScenarioOutcome(
     public IReadOnlyList<int> Calls { get; init; } = [];
 
     public int? CallCeiling { get; init; }
+
+    // Every run's wait in seconds, in run order: how long the person waited for the turn.
+    public IReadOnlyList<double> Seconds { get; init; } = [];
 
     // The scenario's group within a graded family, where the family has any: its score is
     // reported once per group as well as once for the pass.

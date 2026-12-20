@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json.Nodes;
 using Domain.Tools.HomeAssistant.Vfs;
+using Tests.Eval.Harness;
 using Tests.Integration.Fixtures;
 
 namespace Tests.Eval.Fixtures;
@@ -12,6 +13,7 @@ namespace Tests.Eval.Fixtures;
 // A home small enough to read in a dump: one calendar, one light, one air conditioner, one switch.
 // The entities exist to be told apart, not to be a plausible house — every extra entity is another
 // hundred tokens of index prompt for a model to be distracted by.
+// A scenario that needs more of a kind adds its own (Scenario.Devices) for its runs alone.
 public sealed class FakeHomeAssistant : HttpMessageHandler
 {
     public const string Token = "eval-token";
@@ -173,9 +175,15 @@ public sealed class FakeHomeAssistant : HttpMessageHandler
     // and deletes them: the REST side only ever lists.
     public FakeCalendarStore Calendar { get; } = new();
 
-    public FakeHomeAssistant()
+    // The scenario's own devices, beside the seed (Scenario.Devices).
+    public IReadOnlyList<HomeDevice> Devices { get; }
+
+    public FakeHomeAssistant(IReadOnlyList<HomeDevice>? devices = null)
     {
-        _entities = Seed().ToDictionary(e => e.EntityId);
+        Devices = devices ?? [];
+        _entities = Seed()
+            .Concat(Devices.Select(d => new HaEntity(d.EntityId, d.State, d.FriendlyName, d.Attributes)))
+            .ToDictionary(e => e.EntityId);
         Calendar.Seed(AlarmsEntityId, TrashAlarmSummary,
             "2026-08-17T21:30:00+02:00", "2026-08-17T21:31:00+02:00",
             """{"target":{"room":"kitchen"},"insistent":{"gapSeconds":30,"maxRepeats":5}}""",
@@ -579,16 +587,24 @@ public sealed class FakeHomeAssistant : HttpMessageHandler
     // The one template the catalog provider renders, answered with the areas this home has. It is
     // the only path into HA's area registry, so an empty answer would leave `/ha/areas` empty and
     // a room-named request with nowhere to land.
-    private string Areas() =>
-        new JsonObject
-        {
-            ["areas"] = new JsonArray(
-                Area(KitchenAreaSlug, "Cocina", KitchenLightEntityId, WashingMachineEntityId,
-                    KitchenSpeakerEntityId, KitchenTvEntityId, FridgeTemperatureEntityId, FreezerTemperatureEntityId),
-                Area("salon", "Salón", AirConditionerEntityId, SalonTemperatureEntityId, SalonHumidityEntityId,
-                    SalonBlindsEntityId, TvRemoteEntityId),
-                Area(StudyAreaSlug, "Estudio", VacuumEntityId))
-        }.ToJsonString();
+    // A scenario's devices join the area they name, or bring it.
+    private string Areas()
+    {
+        (string Id, string Name, string[] Entities)[] seeded =
+        [
+            (KitchenAreaSlug, "Cocina", [KitchenLightEntityId, WashingMachineEntityId,
+                KitchenSpeakerEntityId, KitchenTvEntityId, FridgeTemperatureEntityId, FreezerTemperatureEntityId]),
+            ("salon", "Salón", [AirConditionerEntityId, SalonTemperatureEntityId, SalonHumidityEntityId,
+                SalonBlindsEntityId, TvRemoteEntityId]),
+            (StudyAreaSlug, "Estudio", [VacuumEntityId])
+        ];
+        var areas = seeded
+            .Concat(Devices.Select(d => (Id: d.Area, Name: d.AreaName, Entities: Array.Empty<string>())))
+            .DistinctBy(area => area.Id)
+            .Select(area => Area(area.Id, area.Name,
+                [.. area.Entities, .. Devices.Where(d => d.Area == area.Id).Select(d => d.EntityId)]));
+        return new JsonObject { ["areas"] = new JsonArray([.. areas]) }.ToJsonString();
+    }
 
     // The websocket side of this home, wired the way the stack wires it: the same calendar store,
     // every mutation recorded beside the REST calls, and the entity registry naming the TV remote's
@@ -710,6 +726,9 @@ public sealed class FakeHomeAssistant : HttpMessageHandler
         }),
         new(TvRemoteEntityId, "unavailable", "TV Salón", new JsonObject { ["supported_features"] = 4 })
     ];
+
+    // A scenario device's directory under /ha/entities, composed as the mount composes it.
+    public static string DirectoryOf(HomeDevice device) => Directory(device.EntityId, device.FriendlyName);
 
     private static string Directory(string entityId, string friendlyName) =>
         $"/ha/entities/{HaCatalog.ClassOf(entityId)}/"

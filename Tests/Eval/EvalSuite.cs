@@ -165,6 +165,7 @@ public static class EvalSuite
                 Grades = grades,
                 Delegated = recording.Delegations.Count > 0,
                 Calls = ScenarioChecks.Calls(recording),
+                Seconds = recording.Elapsed.TotalSeconds,
                 Loader = ScenarioChecks.LoaderOf(scenario, recording),
                 PreloadOutcomes = recording.PreloadOutcomes,
                 Screens = recording.Screens

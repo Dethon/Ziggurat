@@ -409,6 +409,25 @@ public class ScorecardTests : IDisposable
         calls.GetProperty("byGroup").GetProperty("scale").GetDouble().ShouldBe(32, 0.001);
     }
 
+    // How long the person waited, beside whether the answer was right: two models that both pass
+    // are not the same model for a voice turn if one of them takes three times as long.
+    [Fact]
+    public void AScenarioThatRan_CarriesItsSecondsPerRun_AndOneThatDidNotCarriesNone()
+    {
+        Scorecard.Write(_output, EvalTier.Full, new ServedRoute("m", "p"), [new ClaimOutcome("c", 1, 1)],
+        [
+            new ScenarioOutcome("a voice turn", 3, 4) { Seconds = [4.0, 2.0, 9.0, 3.0] },
+            new ScenarioOutcome("not run", 0, 0)
+        ]);
+
+        var row = Read(Path.Combine(_output, "scorecard-full.json")).GetProperty("scenarios");
+        var seconds = row.GetProperty("a voice turn").GetProperty("seconds");
+        seconds.GetProperty("median").GetDouble().ShouldBe(3.5, 0.001);
+        seconds.GetProperty("max").GetDouble().ShouldBe(9, 0.001);
+        seconds.GetProperty("perRun").EnumerateArray().Select(s => s.GetDouble()).ShouldBe([4.0, 2.0, 9.0, 3.0]);
+        row.GetProperty("not run").TryGetProperty("seconds", out _).ShouldBeFalse();
+    }
+
     [Fact]
     public void APassWithNothingGraded_CarriesNoGrades()
     {

@@ -49,6 +49,16 @@ public class ScorecardLedgerTests : IDisposable
         spend.GetProperty("cacheShare").GetDouble().ShouldBe(0.75, 0.001);
     }
 
+    [Fact]
+    public void AResultsSeconds_RideItsScenarioRow()
+    {
+        _ledger.Record(EvalTier.Full, _first, new ScenarioResult(true, 2, 2, []) { Seconds = [3, 5] });
+        _ledger.WriteAll(_output, Unresolved);
+
+        Read("scorecard-full.json").GetProperty("scenarios").GetProperty(_first.Name)
+            .GetProperty("seconds").GetProperty("median").GetDouble().ShouldBe(4, 0.001);
+    }
+
     // A scorecard seeds what its tier could have run, so that what did not run shows at a null
     // rate. The research tier runs its own family and cites no claim; seeded with the whole
     // suite it declared ninety scenarios and every prompt claim, none of which it can exercise.
