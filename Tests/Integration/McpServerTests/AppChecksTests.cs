@@ -96,6 +96,50 @@ public sealed class AppChecksTests : AppChecksBase
         unknown["stderr"]!.GetValue<string>().ShouldContain("four.js is not in checks/: one.js, three.js, two.js");
     }
 
+    // A suite outgrows its check: 39 commands on prod ran to a check's whole deadline in nine days, and after
+    // each fix the agent named the files to run again by hand or ran them all (2026-12-20). --failed runs the
+    // files that have not passed as they are: one that failed, one written since, one edited since it passed,
+    // and each of them where the viewport is another. One that passed and is unchanged is not run again, and
+    // once they all have, no browser opens.
+    [Fact]
+    public async Task ACheckOfTheFailed_RunsTheFilesThatHaveNotPassedAsTheyAre_AndNothingOnceTheyAllHave()
+    {
+        await using var server = await StartAsync();
+        await server.AppAsync(AppsServer.Her, "glucose");
+        await server.CreateAsync(AppsServer.Her, "/glucose/index.html", "<!doctype html><title>Glucose</title><h1>Glucose</h1>");
+        await server.CreateAsync(AppsServer.Her, "/glucose/checks/one.js", "return 'one';");
+        await server.CreateAsync(AppsServer.Her, "/glucose/checks/two.js", "throw new Error('two');");
+        await server.CreateAsync(AppsServer.Her, "/glucose/checks/three.js", "return 'three';");
+        var whole = await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600");
+        await server.CreateAsync(AppsServer.Her, "/glucose/checks/two.js", "return 'two';", overwrite: true);
+        await server.CreateAsync(AppsServer.Her, "/glucose/checks/three.js", "return 'three, edited';", overwrite: true);
+        await server.CreateAsync(AppsServer.Her, "/glucose/checks/four.js", "return 'four';");
+
+        var failed = await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600 --failed");
+        var ran = await RanAsync(server);
+        var again = await server.ExecAsync(AppsServer.Her, "/glucose", "./check --failed --viewport 800x600");
+        var elsewhere = await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 640x480 --failed");
+        var ranElsewhere = await RanAsync(server);
+        var named = await server.ExecAsync(AppsServer.Her, "/glucose", "./check --failed --only one.js");
+
+        whole["exitCode"]!.GetValue<int>().ShouldBe(1, whole.ToJsonString());
+        failed["exitCode"]!.GetValue<int>().ShouldBe(0, failed.ToJsonString());
+        failed["stdout"]!.GetValue<string>().ShouldStartWith("ran the 3 of 4 files in checks/ that had not passed as they are now\n");
+        ran.ShouldBe(["checks/four.js", "checks/three.js", "checks/two.js"]);
+        again["exitCode"]!.GetValue<int>().ShouldBe(0, again.ToJsonString());
+        again["stdout"]!.GetValue<string>().ShouldBe(
+            "nothing ran: each of the 4 files in checks/ has passed as it is now, at / on 800x600; .checks/latest/ is the last check's still\n");
+        elsewhere["stdout"]!.GetValue<string>().ShouldStartWith("ran the 4 of 4 files in checks/ that had not passed as they are now\n");
+        ranElsewhere.Count.ShouldBe(4);
+        named["exitCode"]!.GetValue<int>().ShouldBe(2, named.ToJsonString());
+        named["stderr"]!.GetValue<string>().ShouldContain("[--only <file>.js]... | --failed");
+    }
+
+    private static async Task<IReadOnlyList<string>> RanAsync(AppsServer server) =>
+    [
+        .. (await ReportAsync(server, "glucose"))["viewports"]![0]!["assertions"]!.AsArray().Select(a => a!["file"]!.GetValue<string>())
+    ];
+
     // A check is of the preview, and still says what people met on the version being served, so a turn
     // changing an app learns of what broke since its last publish without being told to look.
     [Fact]

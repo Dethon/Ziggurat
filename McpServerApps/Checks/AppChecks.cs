@@ -22,6 +22,7 @@ namespace McpServerApps.Checks;
 //   AppChecks.Parallel.cs    or each in a page of its own, several at once
 //   CheckSlots.cs            the concurrency limits
 //   CheckRuns.cs             each check's own folder, swept and published
+//   CheckPasses.cs           which assertion files have passed as they are
 public sealed partial class AppChecks(
     AppsSettings settings, AppSessions sessions, BuiltAppStore store, BackgroundChecks background, CheckDriver driver,
     TimeProvider clock, ILogger<AppChecks> logger)
@@ -44,6 +45,7 @@ public sealed partial class AppChecks(
 
     private readonly CheckSlots _slots = new(settings, clock);
     private readonly CheckRuns _runs = new();
+    private readonly CheckPasses _passes = new(store);
 
     internal int Running => _slots.Running;
 
@@ -58,6 +60,11 @@ public sealed partial class AppChecks(
             : (null, AppViewerSettings.Takes(limit));
     }
 
+    // The request's assertions that have not passed as they are, at its route, on each of its viewports
+    // (CheckPasses): what `--failed` runs.
+    public Task<IReadOnlyList<CheckAssertion>> NotPassedAsync(BuiltApp app, CheckRequest request, CancellationToken ct) =>
+        _passes.NotPassedAsync(app, request, ct);
+
     // From the ask, a slot wait included: the call's token has the deadline's length left and no more.
     public async Task<CheckOutcome> RunAsync(BuiltApp app, CheckRequest request, CancellationToken ct)
     {
@@ -69,7 +76,9 @@ public sealed partial class AppChecks(
 
         try
         {
-            return new CheckOutcome.Ran(await CheckAsync(app, request, asked, ct));
+            var report = await CheckAsync(app, request, asked, ct);
+            await _passes.RecordAsync(app, request, report, CancellationToken.None);
+            return new CheckOutcome.Ran(report);
         }
         finally
         {

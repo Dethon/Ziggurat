@@ -42,7 +42,7 @@ public sealed class AppActions(
         + $"serves an earlier commit without rewriting history; ./{Check} [--viewport WxH]... [--path /route] [--only <file>.js]... [--parallel N] opens "
         + "the preview in a headless browser as the person (a phone and a desktop unless named), runs each "
         + $"{AssertionsDirectory}/*.js in the page (an async function body: returning passes, throwing fails; with --parallel, N at once, each in "
-        + "a fresh page of its own) and "
+        + "a fresh page of its own; with --failed in place of --only, those alone that have not passed as they are now) and "
         + $"writes one PNG per viewport (another, -after, once its assertions ran) and report.json (console, failed requests, policy violations, an "
         + $"accessibility snapshot, assertions) to {AppsFileSystem.ChecksOutput}/latest/. Not a shell — anything else returns exit 127.";
 
@@ -253,12 +253,12 @@ public sealed class AppActions(
     // token, which the agent believes for that person's reads while the check runs.
     private async Task<FsResult<FsExecResult>> CheckAsync(BuiltApp app, string cwd, IReadOnlyList<string> args, Caller caller, CancellationToken ct)
     {
-        if (CheckArguments(args, checks.MaxParallel) is not var (viewports, route, only, parallel))
+        if (CheckArguments(args, checks.MaxParallel) is not { Viewports: var viewports, Path: var route, Only: var only, Parallel: var parallel } asked)
         {
             return Exec(cwd, "",
-                $"usage: ./{Check} [--viewport WxH]... [--path /route] [--only <file>.js]... [--parallel N] — at most {MaxViewports} viewports, each side "
-                + $"{MinViewportSide} to {MaxViewportSide}; the route starts with /; --only names files in {AssertionsDirectory}/; "
-                + $"--parallel is 1 to {checks.MaxParallel}.", 2);
+                $"usage: ./{Check} [--viewport WxH]... [--path /route] [--only <file>.js]... | --failed [--parallel N] — at most {MaxViewports} viewports, each side "
+                + $"{MinViewportSide} to {MaxViewportSide}; the route starts with /; --only names files in {AssertionsDirectory}/, and "
+                + $"--failed runs in their place the files that have not passed as they are now; --parallel is 1 to {checks.MaxParallel}.", 2);
         }
 
         if (caller.CallToken is not { } callToken || caller.Household is not { } household)
@@ -298,13 +298,36 @@ public sealed class AppActions(
             return Exec(cwd, "", $"nothing checked: {SettingsFile} is nothing a page could have saved. {problem.Message}", 1);
         }
 
-        var outcome = await checks.RunAsync(
-            app, new CheckRequest(viewports, route, manifest, assertions, callToken, household, settings, parallel), ct);
+        var request = new CheckRequest(viewports, route, manifest, assertions, callToken, household, settings, parallel);
+        var ranOf = "";
+        if (asked.Failed)
+        {
+            var left = await checks.NotPassedAsync(app, request, ct);
+            if (assertions.Length == 0)
+            {
+                return Exec(cwd, "", $"--failed runs files of {AssertionsDirectory}/, and there are none.", 2);
+            }
+
+            if (left.Count == 0)
+            {
+                var files = assertions.Length == 1 ? "the one file" : $"each of the {assertions.Length} files";
+                return Exec(cwd,
+                    $"nothing ran: {files} in {AssertionsDirectory}/ has passed as it is now, at {route} on {string.Join(", ", viewports.Select(v => v.Name))}; "
+                    + $"{AppsFileSystem.ChecksOutput}/{AppChecks.LatestDirectory}/ is the last check's still\n" + await MetAsync(app, "the served version", ct),
+                    "", 0);
+            }
+
+            ranOf = $"ran the {left.Count} of {assertions.Length} files in {AssertionsDirectory}/ that had not passed as they are now\n";
+            request = request with { Assertions = left };
+        }
+
+        var outcome = await checks.RunAsync(app, request, ct);
         return outcome switch
         {
             CheckOutcome.Refused { Limit: var limit, Value: var value } => AppsFileSystem.Quota<FsExecResult>(limit, value,
                 "Other checks ran for the whole of this one's deadline, waiting for a slot; check again once they have finished."),
-            CheckOutcome.Ran { Report: var report } => Exec(cwd, CheckSummary(app, report, assertions.Length) + await MetAsync(app, "the served version", ct),
+            CheckOutcome.Ran { Report: var report } => Exec(cwd,
+                ranOf + CheckSummary(app, report, request.Assertions.Count) + await MetAsync(app, "the served version", ct),
                 report.Error ?? "", report.DeadlineHit || report.Error is not null || report.Viewports.Any(v => v.Assertions.Any(a => !a.Passed))
                 || report.Background is { Passed: false }
                     ? 1
@@ -313,17 +336,29 @@ public sealed class AppActions(
         };
     }
 
+    private sealed record CheckAsked(
+        IReadOnlyList<CheckViewport> Viewports, string Path, IReadOnlyList<string> Only, int? Parallel, bool Failed);
+
     // `--viewport WxH` (repeatable), `--path /route`, `--only <file>` (repeatable: a file of checks/,
-    // with or without the directory) and `--parallel N`, or null for anything else.
-    private static (IReadOnlyList<CheckViewport> Viewports, string Path, IReadOnlyList<string> Only, int? Parallel)? CheckArguments(
-        IReadOnlyList<string> args, int maxParallel)
+    // with or without the directory), `--failed` (alone of them a word with no value, and never beside
+    // `--only`: each says which files) and `--parallel N`, or null for anything else.
+    private static CheckAsked? CheckArguments(IReadOnlyList<string> args, int maxParallel)
     {
         int? parallel = null;
         var viewports = new List<CheckViewport>();
         var only = new List<string>();
         var route = "/";
-        for (var i = 0; i < args.Count; i += 2)
+        var failed = false;
+        var i = 0;
+        while (i < args.Count)
         {
+            if (args[i] == "--failed")
+            {
+                failed = true;
+                i++;
+                continue;
+            }
+
             if (i + 1 >= args.Count)
             {
                 return null;
@@ -349,11 +384,14 @@ public sealed class AppActions(
                 default:
                     return null;
             }
+
+            i += 2;
         }
 
-        return viewports.Count > MaxViewports
+        return viewports.Count > MaxViewports || (failed && only.Count > 0)
             ? null
-            : (viewports.Count == 0 ? AppChecks.DefaultViewports : viewports.Distinct().ToList(), route, only.Distinct().ToList(), parallel);
+            : new CheckAsked(
+                viewports.Count == 0 ? AppChecks.DefaultViewports : viewports.Distinct().ToList(), route, only.Distinct().ToList(), parallel, failed);
     }
 
     // An assertion file's name in checks/, however the agent spelled it: `relato.js`, `checks/relato.js`,
@@ -458,7 +496,7 @@ public sealed class AppActions(
             yield return "- the home-screen icon was not drawn";
         }
 
-        yield return "  to fit: check one --viewport at a time, some of the files with --only, several at once with --parallel, or make the slowest assertions quicker";
+        yield return "  to fit: run what is left with --failed, check one --viewport at a time, several files at once with --parallel, or make the slowest assertions quicker";
     }
 
     private static string Unrun(ViewportReport viewport, int assertions) =>
