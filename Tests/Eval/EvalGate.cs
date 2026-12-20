@@ -16,6 +16,16 @@ public static class EvalGate
     public static bool IsArmed =>
         Environment.GetEnvironmentVariable(Variable) is "1" or "true";
 
+    // Narrows a pass to the scenarios whose names carry a phrase: one question compared across
+    // models without paying for the rest of its family, which a test filter cannot pick out of a
+    // theory. The scenarios left out skip, and keep their null rows on the scorecard.
+    public const string OnlyVariable = "ZIGGURAT_EVAL_ONLY";
+
+    public static bool Selects(string name) => Selects(name, Environment.GetEnvironmentVariable(OnlyVariable));
+
+    public static bool Selects(string name, string? only) =>
+        string.IsNullOrWhiteSpace(only) || name.Contains(only.Trim(), StringComparison.OrdinalIgnoreCase);
+
     public static string Reason =>
         $"The behavioural eval is opt-in: set {Variable}=1 and filter on Category=Eval. " +
         "It drives a real model and costs money.";

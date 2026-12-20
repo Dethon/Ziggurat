@@ -92,6 +92,7 @@ public static class EvalSuite
     {
         Skip.IfNot(EvalGate.IsArmed, EvalGate.Reason);
         Skip.If(EvalGate.ApiKey is null, "openRouter:apiKey is not set in user secrets");
+        Skip.IfNot(EvalGate.Selects(name), $"{EvalGate.OnlyVariable} narrows this pass to other scenarios");
         Skip.If(name == EvalChanges.NothingSelected,
             $"the changed tier runs what a diff touched: set {EvalChanges.Variable}=<ref> (or 1 for master)");
         // The Sugary tier scores a model by name, its scenarios as much as its benchmark meals.
