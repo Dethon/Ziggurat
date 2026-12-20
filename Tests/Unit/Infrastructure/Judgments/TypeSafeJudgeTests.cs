@@ -20,7 +20,7 @@ public class TypeSafeJudgeTests
     {
         ApiUrl = "https://openrouter.test/api/",
         ApiKey = "or-key",
-        Model = "typesafe/jev-1.14-20261014"
+        Model = "typesafe/jev-1.16-20261216"
     };
 
     private const string Answered =
@@ -28,7 +28,7 @@ public class TypeSafeJudgeTests
         {
           "id": "gen-dec-1789826426-0nnqQUgqMzcRqozyBPDe",
           "provider": "TypeSafe",
-          "model": "typesafe/jev-1.14-20261014",
+          "model": "typesafe/jev-1.16-20261216",
           "answers": {
             "skill": { "type": "choice", "choice": "timers", "confidence": 0.93,
                        "probabilities": { "none": 0.02, "home": 0.05, "timers": 0.93 } },
@@ -74,7 +74,7 @@ public class TypeSafeJudgeTests
 
         var body = JsonNode.Parse(sent.Body)!.AsObject();
         body["state"]!["request"]!.GetValue<string>().ShouldBe("pon un temporizador de ocho minutos");
-        body["model"]!.GetValue<string>().ShouldBe("typesafe/jev-1.14-20261014");
+        body["model"]!.GetValue<string>().ShouldBe("typesafe/jev-1.16-20261216");
         var questions = body["questions"]!.AsObject();
         questions.Count.ShouldBe(3);
         questions["skill"]!["type"]!.GetValue<string>().ShouldBe("choice");
@@ -94,7 +94,7 @@ public class TypeSafeJudgeTests
         var outcome = await judge.JudgeAsync(AChoiceAndTwoNouls(), CancellationToken.None);
 
         var judgment = outcome.ShouldBeOfType<JudgmentOutcome.Answered>().Judgment;
-        judgment.Model.ShouldBe("typesafe/jev-1.14-20261014");
+        judgment.Model.ShouldBe("typesafe/jev-1.16-20261216");
         judgment.Usage.InputTokens.ShouldBe(372);
         judgment.Usage.OutputTokens.ShouldBe(59);
         judgment.Usage.Cost.ShouldBe(0.000015624m);
@@ -124,7 +124,7 @@ public class TypeSafeJudgeTests
 
         var usage = metrics.Published.OfType<TokenUsageEvent>().ShouldHaveSingleItem();
         usage.UserId.ShouldBe("acc-alice");
-        usage.Model.ShouldBe("typesafe/jev-1.14-20261014");
+        usage.Model.ShouldBe("typesafe/jev-1.16-20261216");
         usage.InputTokens.ShouldBe(372);
         usage.OutputTokens.ShouldBe(59);
         usage.Cost.ShouldBe(0.000015624m);
