@@ -69,6 +69,19 @@ public class AppsSkillTests
         named.ShouldAllBe(tool => _body.Contains(FileSystemToolFeature.Callable(tool)));
     }
 
+    // A conversation that returns to an app knows of it only what its files say, and two of eleven apps on
+    // prod carried notes, both unprompted (2026-12-20). The opening, read before any section, names the
+    // file: a trim made to pay for another sentence must not take it.
+    [Fact]
+    public void ItsOpening_NamesTheNotesAnAppKeeps_AndSaysToReadThemFirst()
+    {
+        var opening = _body[.._body.IndexOf("###", StringComparison.Ordinal)];
+
+        opening.ShouldContain("`README.md`");
+        opening.ShouldContain("Read it before changing an app");
+        Section(Builds).ShouldNotContain("README.md");
+    }
+
     // The flags an action takes, as the mount describes its exec.
     [Fact]
     public async Task EveryFlagItPasses_IsOneTheMountsActionsTake()

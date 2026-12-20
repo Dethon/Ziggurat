@@ -19,7 +19,7 @@
   countdown-timers         Skill                 126 / 130    body 712 / 900, served by mcp-timers
   sugary-log               Skill                 146 / 150    body 1094 / 1100, served by mcp-sugary
   glucose-watches          Skill                 127 / 130    body 1473 / 1600, served by mcp-sugary
-  apps                     Skill                 130 / 130    body 5421 / 5425, served by mcp-apps
+  apps                     Skill                 130 / 130    body 5473 / 5480, served by mcp-apps
   obsidian-vault           Skill                 107 / 120    body 1552 / 1800, served by mcp-vault
   sandbox                  Skill                 123 / 130    body 1651 / 1660, served by mcp-sandbox
   web-browsing             Skill                 121 / 130    body 2180 / 2200, served by mcp-websearch

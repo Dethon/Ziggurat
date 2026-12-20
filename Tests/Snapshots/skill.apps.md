@@ -1,4 +1,4 @@
-# apps — description 130 / 130 tokens, body 5421 / 5425 tokens, served by mcp-apps
+# apps — description 130 / 130 tokens, body 5473 / 5480 tokens, served by mcp-apps
 
 ================================================================================================
 
@@ -8,6 +8,8 @@ description: Built apps under `/apps` — a page or home-screen app showing the 
 ---
 
 A built app is static files in a git repository at `/apps/<slug>/`, served on an origin of its own. It reads and writes the household as **whoever is viewing it**, never as you.
+
+A later conversation knows an app only by its files. Keep a `README.md` at its top: what the app is for, how it is built and checked, what was decided and why (nothing about a person: a root that is the repository serves it). Read it before changing an app.
 
 ### Making one
 
@@ -130,7 +132,7 @@ The app's source lives in `/apps/<slug>`: edit it there. `node_modules` is refus
 - `app-run <slug> <command>` runs the command there (`npm test`, `npm install <package>`) and copies what it changed back into the app.
 - `app-build <slug>` does so with `npm install && npm run build` (or the command after the slug) and brings back the build (`"root": "dist"` in app.json).
 
-The dependencies, the build and what the app's `.gitignore` names stay in the copy. Neither runs while a file you changed in the copy yourself is not what the app holds, which remaking would lose: it names each, to copy into the app or remove. Never bring a build back by hand: it would publish without its source. Keep what the app cannot hold (raw media) in the home outside the copy, and say in the app's `README.md` how it is built. Read `vfsChanges`. Publishing commits everything in the app, whatever a `.gitignore` says. Without a sandbox, write static files.
+The dependencies, the build and what the app's `.gitignore` names stay in the copy. Neither runs while a file you changed in the copy yourself is not what the app holds, which remaking would lose: it names each, to copy into the app or remove. Never bring a build back by hand: it would publish without its source. Keep what the app cannot hold (raw media) in the home outside the copy. Read `vfsChanges`. Publishing commits everything in the app, whatever a `.gitignore` says. Without a sandbox, write static files.
 
 ### Checking
 
