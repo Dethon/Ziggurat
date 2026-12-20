@@ -84,6 +84,7 @@ public static class ScenarioRunner
             Grades = [.. taken.SelectMany(reading => reading.Grades)],
             DelegatedRuns = taken.Count(reading => reading.Delegated),
             Calls = [.. taken.Select(reading => reading.Calls)],
+            Seconds = [.. taken.Select(reading => reading.Seconds)],
             PreloadOutcomes = Summed(taken.Select(reading => reading.PreloadOutcomes)),
             Screens = ExecScreenTally.Sum(taken.Select(reading => reading.Screens))
         };
@@ -152,6 +153,9 @@ public sealed record RunReading(
 
     // What the run cost in calls, the agent's and its workers'.
     public int Calls { get; init; }
+
+    // How long the person waited for the turn, in seconds: the turn alone, not the stack standing up.
+    public double Seconds { get; init; }
 }
 
 public sealed record ScenarioResult(
@@ -199,4 +203,7 @@ public sealed record ScenarioResult(
 
     // One count per run taken, in run order.
     public IReadOnlyList<int> Calls { get; init; } = [];
+
+    // Every run's wait in seconds, in run order.
+    public IReadOnlyList<double> Seconds { get; init; } = [];
 }

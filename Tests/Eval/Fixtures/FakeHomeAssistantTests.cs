@@ -9,6 +9,7 @@ using Infrastructure.Clients.HomeAssistant;
 using Infrastructure.Clients.MusicAssistant;
 using McpServerHomeAssistant.Modules;
 using Shouldly;
+using Tests.Eval.Harness;
 using Tests.Integration.Fixtures;
 
 namespace Tests.Eval.Fixtures;
@@ -182,6 +183,31 @@ public class FakeHomeAssistantTests
         var snapshot = home.Snapshot();
         snapshot[FakeHomeAssistant.AirConditionerEntityId].ShouldBe("cool");
         snapshot[FakeHomeAssistant.AirConditionerEntityId + "#temperature"].ShouldBe("22");
+    }
+
+    // A scenario that needs more of a home than the seed adds its own devices: one in a room the
+    // home already has, one in a room it brings, and both read like any seeded device.
+    [Fact]
+    public async Task AScenariosDevices_JoinTheHome_InTheirRooms_AndReadTheirState()
+    {
+        var home = new FakeHomeAssistant(
+        [
+            new HomeDevice("climate.estudio", "off", "Aire Estudio", FakeHomeAssistant.StudyAreaSlug, "Estudio"),
+            new HomeDevice("climate.dormitorio", "heat", "Aire Dormitorio", "dormitorio", "Dormitorio",
+                new JsonObject { ["temperature"] = 21 })
+        ]);
+        var mount = Mount(home);
+
+        var areas = Paths(await mount.GlobAsync(Relative("/ha/areas"), "**", CancellationToken.None));
+        areas.ShouldContain(p => p.Contains("dormitorio") && p.Contains(HaCatalog.ObjectOf("climate.dormitorio") + "_("));
+        areas.ShouldContain(p => p.Contains(FakeHomeAssistant.StudyAreaSlug) && p.Contains(HaCatalog.ObjectOf("climate.estudio") + "_("));
+        areas.ShouldContain(p => p.Contains(HaCatalog.ObjectOf(FakeHomeAssistant.VacuumEntityId) + "_("));
+
+        var state = await mount.ReadAsync(
+            Relative(FakeHomeAssistant.DirectoryOf(home.Devices[1])) + "/state.json", offset: null, limit: null,
+            CancellationToken.None);
+        state.ShouldBeOfType<FsResult<FsReadResult>.Ok>().Value.Content.ShouldContain("\"heat\"");
+        home.Snapshot()["climate.estudio"].ShouldBe("off");
     }
 
     [Fact]

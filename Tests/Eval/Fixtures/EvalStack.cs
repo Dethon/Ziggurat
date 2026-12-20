@@ -76,7 +76,7 @@ public sealed class EvalStack : IAsyncDisposable
 
     // The home behind the Home Assistant server: what a scenario reads to ask whether the change
     // it wanted happened, and whether anything else moved.
-    public FakeHomeAssistant Home { get; } = new();
+    public FakeHomeAssistant Home { get; private init; } = new();
 
     // Home Assistant's websocket API, faked as its own server: the calendar's create and delete
     // are websocket commands, and a message handler cannot answer a socket upgrade. It shares the
@@ -160,6 +160,7 @@ public sealed class EvalStack : IAsyncDisposable
             VoiceHub = new FakeVoiceHub([.. scenario.Satellites ?? Roster]),
             Workers = new CannedSubAgents(scenario.WorkerAnswer),
             Memory = new EvalMemory(scenario.Remembered),
+            Home = new FakeHomeAssistant(scenario.Devices),
             Clock = new FakeTimeProvider(
                 scenario.Instant - scenario.Armed.Select(a => a.RunningFor).DefaultIfEmpty().Max())
         };

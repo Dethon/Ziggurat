@@ -48,6 +48,15 @@ public class ScenarioRunnerTests
     }
 
     [Fact]
+    public async Task EveryRunsSeconds_ReachTheResult_InRunOrder()
+    {
+        var result = await ScenarioRunner.RunAsync(new RunPolicy(1, 2) { Exhaustive = true }, index =>
+            Task.FromResult(new RunReading([], []) { Seconds = index == 0 ? 2.5 : 7 }));
+
+        result.Seconds.ShouldBe([2.5, 7]);
+    }
+
+    [Fact]
     public async Task EveryRunsGrades_ReachTheResult_WhetherTheRunPassedOrNot()
     {
         // A grade is a measurement of the answer, and a run that tripped a side check still gave

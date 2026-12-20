@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
@@ -113,6 +114,11 @@ public sealed record Scenario
     // The household's satellites, where the stack's two rooms are not the house the scenario is about.
     public IReadOnlyList<SatelliteDescriptor>? Satellites { get; init; }
 
+    // Devices the home has for this scenario alone, beside the seeded ones: a question about how many
+    // of something there are needs more than the one of each the seed keeps, and every other scenario
+    // keeps the small home it was measured on.
+    public IReadOnlyList<HomeDevice> Devices { get; init; } = [];
+
     // What the answer itself must look like. Declared only where the reply is part of the
     // contract: most scenarios are about which tool ran, and a limit invented to fill this in
     // would fail on wording rather than on behaviour.
@@ -167,6 +173,11 @@ public sealed record Scenario
 // One earlier exchange: what the user said and what the assistant answered, verbatim. It rides
 // the run as ordinary prior messages on the same channel as the turn, a few minutes apart.
 public sealed record HistoryExchange(string User, string Assistant);
+
+// One device a scenario adds to the home: its entity, state and name, and the area it stands in, by
+// the slug Home Assistant keeps and the name it shows. An area the home lacks is added with it.
+public sealed record HomeDevice(
+    string EntityId, string State, string FriendlyName, string Area, string AreaName, JsonObject? Attributes = null);
 
 // Everything a channel puts on a turn that the user did not type. The speaking-room rule is only
 // decidable from these, so a scenario that omitted them would be testing a turn no channel sends.

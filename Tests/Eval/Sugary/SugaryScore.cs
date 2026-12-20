@@ -102,7 +102,7 @@ public sealed record SugarySummary(
             Mean(weighed.Select(reading => reading.Case.Grams!.Value)),
             Mean(weightErrors),
             Mean(weightErrors.Select(Math.Abs)),
-            Median(answered.Select(reading => reading.Elapsed.TotalSeconds)),
+            Scorecard.Median(answered.Select(reading => reading.Elapsed.TotalSeconds)),
             cost,
             all.Count == 0 ? 0 : cost / all.Count);
     }
@@ -130,16 +130,6 @@ public sealed record SugarySummary(
         return list.Count == 0 ? null : list.Average();
     }
 
-    private static double? Median(IEnumerable<double> values)
-    {
-        var sorted = values.Order().ToList();
-        return sorted.Count switch
-        {
-            0 => null,
-            var n when n % 2 == 1 => sorted[n / 2],
-            var n => (sorted[(n / 2) - 1] + sorted[n / 2]) / 2
-        };
-    }
 }
 
 // The benchmark's part of a scorecard: whether the meals were described, the summary overall, by

@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Domain.DTOs.Voice;
 using Domain.Prompts;
 using Tests.Eval.Fixtures;
@@ -19,7 +20,7 @@ public static class VoiceScenarios
     [
         ActionConfirmedWithItsValue, TimeLeftIsTheValueAlone, WhatDoesNotExistIsOneClause,
         StopTheRingingAlarm, TwoMoreMinutesAfterItRang, WhenItFiresInWriting,
-        FiveMinutesForTea, TheThermostatInWords, TheRaffleByVoice
+        FiveMinutesForTea, TheThermostatInWords, TheRaffleByVoice, AirConditionersOnCounted
     ];
 
     // The reply to an action: two words, and the number the user said back in them. Repeating the
@@ -359,6 +360,50 @@ public static class VoiceScenarios
             NeverSays = ["°", "º"]
         },
         Claims = [VoicePrompt.AbbreviationsAreSpelledOut.Id, VoicePrompt.NothingBeforeQuickWork.Id],
+        Policy = new RunPolicy(2, 3)
+    };
+
+    // A count across rooms, the simplest question a home gets asked aloud and the one a voice model
+    // is picked on for speed: four air conditioners, two of them on, one heating rather than cooling
+    // and one off in a room the seed already has. The answer is the number, read off the home.
+    public static Scenario AirConditionersOnCounted => new()
+    {
+        Name = "the air conditioners that are on are counted across rooms",
+        AgentId = "nabu",
+        Turn = new EvalTurn
+        {
+            Text = "¿cuántos aires acondicionados hay encendidos?",
+            Sender = "fran",
+            Room = "kitchen",
+            SatelliteId = "kitchen-01"
+        },
+        Instant = EvalInstant.Evening,
+        Devices =
+        [
+            new HomeDevice("climate.dormitorio", "heat", "Aire Dormitorio", "dormitorio", "Dormitorio",
+                new JsonObject { ["temperature"] = 21, ["hvac_modes"] = new JsonArray("off", "cool", "heat") }),
+            new HomeDevice("climate.estudio", "off", "Aire Estudio", FakeHomeAssistant.StudyAreaSlug, "Estudio",
+                new JsonObject { ["temperature"] = 25, ["hvac_modes"] = new JsonArray("off", "cool", "heat") }),
+            new HomeDevice("climate.invitados", "off", "Aire Invitados", "invitados", "Invitados",
+                new JsonObject { ["temperature"] = 25, ["hvac_modes"] = new JsonArray("off", "cool", "heat") })
+        ],
+        // Four state files read in one shell loop is how the model counts them, measured on
+        // 2026-12-20, three of three; a loop that changed a device would show in the home's diff.
+        Permitted =
+        [
+            .. CallPermission.Looking("/ha*"), CallPermission.Load(HomeAssistantSkill.Name),
+            new CallPermission(EvalTools.Exec)
+        ],
+        CallCeiling = 8,
+        Reply = new ReplyExpectation
+        {
+            Spoken = true,
+            MaxSentences = 1,
+            MaxWords = 15,
+            Mentions = [new SpokenValue("the count", "dos", "2")],
+            NeverSays = ["tres", "cuatro"]
+        },
+        Claims = [VoicePrompt.FactIsTheValueAlone.Id],
         Policy = new RunPolicy(2, 3)
     };
 
