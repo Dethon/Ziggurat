@@ -20,8 +20,12 @@ public static class CommandEnvironment
     private const string Caches = "XDG_CACHE_HOME";
     private const string NpmCache = "npm_config_cache";
 
+    // ~ is the conversation's workspace, so the home every conversation shares is told by name: where a
+    // tool the image ships keeps what a later conversation must find (app-build's copy of an app).
+    public const string SharedHome = "SHARED_HOME";
+
     public static IReadOnlySet<string> Names { get; } =
-        new HashSet<string>(["HOME", Caches, NpmCache, .. _inherited], StringComparer.Ordinal);
+        new HashSet<string>(["HOME", SharedHome, Caches, NpmCache, .. _inherited], StringComparer.Ordinal);
 
     // `home` is the workspace as a command finds it; `shared` the home every conversation has.
     public static IReadOnlyDictionary<string, string> Minimal(string home, string shared, Func<string, string?> server)
@@ -31,6 +35,7 @@ public static class CommandEnvironment
             .Where(v => !string.IsNullOrEmpty(v.Value))
             .ToDictionary(v => v.Name, v => v.Value!, StringComparer.Ordinal);
         environment["HOME"] = home;
+        environment[SharedHome] = shared;
         environment[Caches] = $"{shared}/.cache";
         environment[NpmCache] = $"{shared}/.npm";
         environment.TryAdd("PATH", DefaultPath);
