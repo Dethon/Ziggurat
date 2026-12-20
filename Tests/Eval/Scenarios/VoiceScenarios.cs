@@ -387,7 +387,13 @@ public static class VoiceScenarios
             new HomeDevice("climate.invitados", "off", "Aire Invitados", "invitados", "Invitados",
                 new JsonObject { ["temperature"] = 25, ["hvac_modes"] = new JsonArray("off", "cool", "heat") })
         ],
-        Permitted = [.. CallPermission.Looking("/ha*"), CallPermission.Load(HomeAssistantSkill.Name)],
+        // Four state files read in one shell loop is how the model counts them, measured on
+        // 2026-12-20, three of three; a loop that changed a device would show in the home's diff.
+        Permitted =
+        [
+            .. CallPermission.Looking("/ha*"), CallPermission.Load(HomeAssistantSkill.Name),
+            new CallPermission(EvalTools.Exec)
+        ],
         CallCeiling = 8,
         Reply = new ReplyExpectation
         {
