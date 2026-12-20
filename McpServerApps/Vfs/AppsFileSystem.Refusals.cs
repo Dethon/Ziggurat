@@ -97,7 +97,8 @@ public sealed partial class AppsFileSystem
     private static FsResult<T> NodeModules<T>() where T : class =>
         Fail<T>(ToolError.Codes.PermissionDenied,
             "Writes under node_modules/ are refused: a dependency tree never enters an app's repository.",
-            "Build in the sandbox and copy only the build output (such as dist/) into the app, naming it as root in app.json.");
+            "The app's source stays here and its dependencies in the sandbox: there `app-build <slug>` builds a copy of the app "
+            + "and brings back only the build (such as dist/), which app.json names as its root. Without a sandbox, write static files.");
 
     private static bool IsUnder(string relative, string segment) =>
         relative.Split('/').Contains(segment, StringComparer.Ordinal);

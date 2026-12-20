@@ -5,6 +5,7 @@ using Domain.DTOs.Household;
 using Domain.Tools;
 using Shouldly;
 using Tests.Integration.Fixtures;
+using Tests.Unit.McpServerApps;
 
 namespace Tests.Integration.McpServerTests;
 
@@ -172,6 +173,10 @@ public class McpAppsServerTests
 
         text["message"]!.GetValue<string>().ShouldContain("node_modules");
         binary["message"]!.GetValue<string>().ShouldContain("node_modules");
+        // The way out is the build the skill teaches, by the sandbox command's own name: the source stays
+        // in the app, so no hint sends only a build here.
+        text["hint"]!.GetValue<string>().ShouldContain($"`{TaughtBuild.Build} <slug>`");
+        binary["hint"]!.GetValue<string>().ShouldContain($"`{TaughtBuild.Build} <slug>`");
         (await server.GlobAsync(AppsServer.Her, "**/node_modules/**")).ShouldBeEmpty();
     }
 
