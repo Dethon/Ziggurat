@@ -25,7 +25,9 @@ public sealed class JudgedApprovalReader(IJudge judge, ApprovalJudgmentSettings 
     // and Jev read a bare "adelante" or "hazlo" as not quite that — 0.83 to 0.89, under the sure
     // bar, so the answers the word list is blind to all went to the re-ask. Asking for permission
     // "to go ahead with it as asked" and naming the narrowed yes as the exception keeps those at
-    // 0.91 and above while "sí, pero la de la cocina no" stays under 0.1.
+    // 0.91 and above while "sí, pero la de la cocina no" stays under 0.1. The refusal question
+    // names the same exception from its side: jev-1.16 read "not to do it as asked" literally and
+    // heard that narrowed yes as a sure refusal (0.90–0.92, 2026-12-20), where 1.14 sat at 0.75.
     private const string Preamble =
         "`prompt` was spoken aloud asking for a yes or no about doing exactly what it names. " +
         "`answer` is the transcribed spoken reply. ";
@@ -35,7 +37,8 @@ public sealed class JudgedApprovalReader(IJudge judge, ApprovalJudgmentSettings 
         "A yes that changes or narrows what was asked is not permission.";
 
     public static readonly string DeclinedInstructions =
-        Preamble + "Did the person refuse it, or tell the assistant not to do it as asked?";
+        Preamble + "Did the person refuse it, or tell the assistant not to do it as asked? " +
+        "A yes that only narrows or changes what was asked is not a refusal.";
 
     public async Task<ApprovalReading> ReadAsync(string prompt, string answer, JudgmentCaller caller, CancellationToken ct)
     {
