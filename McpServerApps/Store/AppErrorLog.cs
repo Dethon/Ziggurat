@@ -21,6 +21,37 @@ public sealed class AppErrorLog(BuiltAppStore store, AppsSettings settings)
     };
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _apps = new(StringComparer.Ordinal);
 
+    // What people met on the published origin after a moment, newest first: a served version's own, which
+    // a publish and a check say unasked (AppActions). A line that is no entry counts for nothing. More may
+    // have been met where the file is full and its oldest entry is after that moment too: what it dropped
+    // to keep these was newer than the oldest it has.
+    public async Task<AppErrorsMet> PublishedSinceAsync(BuiltApp app, DateTimeOffset since, CancellationToken ct)
+    {
+        try
+        {
+            var kept = (await File.ReadAllLinesAsync(store.ErrorsFile(app), ct)).Select(Entry).OfType<AppErrorEntry>().ToList();
+            return new AppErrorsMet(
+                [.. kept.Where(entry => entry.Origin == AppErrorEntry.Published && entry.Time > since)],
+                kept is [.., var oldest] && kept.Count >= settings.Errors.Kept && oldest.Time > since);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return new AppErrorsMet([], false);
+        }
+    }
+
+    private static AppErrorEntry? Entry(string line)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<AppErrorEntry>(line, _json);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     public async Task RecordAsync(BuiltApp app, AppErrorEntry entry, CancellationToken ct)
     {
         var gate = _apps.GetOrAdd(app.Id, _ => new SemaphoreSlim(1, 1));
@@ -45,3 +76,6 @@ public sealed class AppErrorLog(BuiltAppStore store, AppsSettings settings)
         }
     }
 }
+
+// What people met on a served version: the kept entries of it, and whether the file dropped others.
+public sealed record AppErrorsMet(IReadOnlyList<AppErrorEntry> Entries, bool MayBeMore);

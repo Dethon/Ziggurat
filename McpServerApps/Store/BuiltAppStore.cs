@@ -24,6 +24,10 @@ public sealed record BuiltApp
     // What the app serves; null until the first publish.
     public string? PublishedCommit { get; init; }
 
+    // Since when it serves that commit (BuiltAppStore.Serving); null for one last published before this was
+    // kept, whose commit's own time stands in.
+    public DateTimeOffset? ServedSince { get; init; }
+
     // The outside code each published commit's pages were found pinned with at its publish, by commit: all
     // the served policy lets them load from a CDN. A rollback moves only PublishedCommit, so each commit
     // keeps its own; a commit with none recorded loads no outside code.
@@ -149,6 +153,11 @@ public sealed class BuiltAppStore(AppsSettings settings, TimeProvider clock)
         return app;
     }
 
+    // The app as it serves a commit: one it serves already has been served since it first was, so a publish
+    // that changed nothing still answers for what people met on it.
+    public BuiltApp Serving(BuiltApp app, string commit) =>
+        commit == app.PublishedCommit ? app : app with { PublishedCommit = commit, ServedSince = clock.GetUtcNow() };
+
     public async Task SaveAsync(BuiltApp app, CancellationToken ct)
     {
         var file = Path.Combine(AppDirectory(app), MetadataFile);
@@ -209,13 +218,20 @@ public sealed class BuiltAppStore(AppsSettings settings, TimeProvider clock)
     // What each person picked in it (ViewerSettings/ViewerSettingsStore). Shown to them alone.
     public string ViewerSettingsFile(BuiltApp app) => Path.Combine(AppDirectory(app), "settings");
 
+    // Which of its assertion files have passed as they are (Checks/CheckPasses). Shown nowhere: `./check
+    // --failed` is what reads it.
+    public string PassesFile(BuiltApp app) => Path.Combine(AppDirectory(app), "passes");
+
     // The repository as a whole: its working tree and its history. A check's output, the reported errors, the
-    // ask counts, who turned notifications on, the notifications sent, what its script remembers and what people
-    // picked are the server's, bounded by the server, and spend nothing of the app's.
+    // ask counts, who turned notifications on, the notifications sent, what its script remembers, what people
+    // picked and which assertions passed are the server's, bounded by the server, and spend nothing of the app's.
     public long SizeOf(BuiltApp app)
     {
         var checks = ChecksDirectory(app) + Path.DirectorySeparatorChar;
-        string[] servers = [ErrorsFile(app), AskCountsFile(app), ChoicesFile(app), NotifiedFile(app), StateFile(app), ViewerSettingsFile(app)];
+        string[] servers =
+        [
+            ErrorsFile(app), AskCountsFile(app), ChoicesFile(app), NotifiedFile(app), StateFile(app), ViewerSettingsFile(app), PassesFile(app)
+        ];
         return new DirectoryInfo(AppDirectory(app)).EnumerateFiles("*", SearchOption.AllDirectories)
             .Where(file => !file.FullName.StartsWith(checks, StringComparison.Ordinal)
                            && !servers.Any(kept => file.FullName.StartsWith(kept, StringComparison.Ordinal)))

@@ -14,7 +14,8 @@ namespace McpServerApps.Vfs;
 // An app's action files, the closed catalog the apps mount runs in an app's directory (as /timers' and
 // /schedules' are): ./publish, ./history, ./rollback and ./check, each answered as a command's exit and
 // output, never a shell. The mount resolves the app and the action; what each does is here.
-public sealed class AppActions(BuiltAppStore store, AppChecks checks, AskModels models, string appsDomain, int maxScriptBytes)
+public sealed class AppActions(
+    BuiltAppStore store, AppChecks checks, AskModels models, AppErrorLog errors, string appsDomain, int maxScriptBytes)
 {
     public const string Publish = "publish";
     public const string History = "history";
@@ -41,7 +42,8 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, AskModels 
         + $"serves an earlier commit without rewriting history; ./{Check} [--viewport WxH]... [--path /route] [--only <file>.js]... [--parallel N] opens "
         + "the preview in a headless browser as the person (a phone and a desktop unless named), runs each "
         + $"{AssertionsDirectory}/*.js in the page (an async function body: returning passes, throwing fails; with --parallel, N at once, each in "
-        + "a fresh page of its own) and "
+        + "a fresh page of its own; with --failed in place of --only, those alone that have not passed as they are now; with "
+        + $"{CheckRefusals.Flag} {string.Join('|', CheckRefusals.Kinds)}, every such call answered as a household that does not answer, and only --only's files) and "
         + $"writes one PNG per viewport (another, -after, once its assertions ran) and report.json (console, failed requests, policy violations, an "
         + $"accessibility snapshot, assertions) to {AppsFileSystem.ChecksOutput}/latest/. Not a shell — anything else returns exit 127.";
 
@@ -130,21 +132,41 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, AskModels 
             var committed = await repository.CommitAllAsync($"Publish from a turn of {caller.AgentId ?? app.BuildingAgent}", ct);
             var head = (await repository.HeadAsync(ct))!;
             var commit = await repository.ResolveAsync(head, ct);
+            // Asked before the new version is served, of the one it replaces: once served, nothing was met on it yet.
+            var met = await MetAsync(app, head == app.PublishedCommit ? "the served version" : "the version this replaced", ct);
             // What passed is what the served policy loads, recorded with the commit so serving parses nothing.
-            await store.SaveAsync(app with
+            await store.SaveAsync(store.Serving(app, head) with
             {
-                PublishedCommit = head,
                 Pinned = new Dictionary<string, PinnedCode>(app.Pinned) { [head] = pinning.Pinned }
             }, ct);
             var link = BuiltAppId.Link(app.Slug, app.Id, appsDomain);
-            return (Exec(cwd, committed is null
+            return (Exec(cwd, (committed is null
                 ? $"nothing changed since {commit!.Short}; serving it at {link}\n"
-                : $"published {commit!.Short}; the app is served at {link}\n", "", 0), (AppManifest?)manifest);
+                : $"published {commit!.Short}; the app is served at {link}\n") + met, "", 0), (AppManifest?)manifest);
         }, ct);
 
         return served is not null && result is FsResult<FsExecResult>.Ok { Value: var answer }
             ? new FsResult<FsExecResult>.Ok(answer with { Stdout = answer.Stdout + await WaitingOnAnOwnerAsync(app, served, caller.Household, ct) })
             : result;
+    }
+
+    // What people met on the version being served since it was (AppErrorLog), said by a publish and a check
+    // unasked: three apps on prod had errors newer than their last publish that no turn had read (2026-12-20).
+    // Kinds and times alone: the words are the page's, read in the file, which says whose each is.
+    private async Task<string> MetAsync(BuiltApp app, string version, CancellationToken ct)
+    {
+        if (app.PublishedCommit is not { } served
+            || (app.ServedSince ?? (await store.Repository(app).ResolveAsync(served, ct))?.At) is not { } since
+            || await errors.PublishedSinceAsync(app, since, ct) is not { Entries: { Count: > 0 } met, MayBeMore: var more })
+        {
+            return "";
+        }
+
+        var kinds = met.GroupBy(entry => entry.Kind)
+            .OrderByDescending(kind => kind.Count()).ThenBy(kind => kind.Key, StringComparer.Ordinal)
+            .Select(kind => $"{kind.Count()} {kind.Key}");
+        return $"people met {(more ? "at least " : "")}{Count(met.Count, "runtime error")} on {version} ({string.Join(", ", kinds)}; "
+               + $"the newest at {met.Max(entry => entry.Time).UtcDateTime:yyyy-MM-dd HH:mm}Z): read /{app.Slug}/{AppsFileSystem.ErrorsOutput}\n";
     }
 
     // The icon the manifest names is what the published origin will install with: a file under the served
@@ -232,12 +254,15 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, AskModels 
     // token, which the agent believes for that person's reads while the check runs.
     private async Task<FsResult<FsExecResult>> CheckAsync(BuiltApp app, string cwd, IReadOnlyList<string> args, Caller caller, CancellationToken ct)
     {
-        if (CheckArguments(args, checks.MaxParallel) is not var (viewports, route, only, parallel))
+        if (CheckArguments(args, checks.MaxParallel) is not { Viewports: var viewports, Path: var route, Only: var only, Parallel: var parallel } asked)
         {
             return Exec(cwd, "",
-                $"usage: ./{Check} [--viewport WxH]... [--path /route] [--only <file>.js]... [--parallel N] — at most {MaxViewports} viewports, each side "
-                + $"{MinViewportSide} to {MaxViewportSide}; the route starts with /; --only names files in {AssertionsDirectory}/; "
-                + $"--parallel is 1 to {checks.MaxParallel}.", 2);
+                $"usage: ./{Check} [--viewport WxH]... [--path /route] [--only <file>.js]... | --failed [--parallel N] "
+                + $"[{CheckRefusals.Flag} {string.Join('|', CheckRefusals.Kinds)}]... — at most {MaxViewports} viewports, each side "
+                + $"{MinViewportSide} to {MaxViewportSide}; the route starts with /; --only names files in {AssertionsDirectory}/, and "
+                + $"--failed runs in their place the files that have not passed as they are now; --parallel is 1 to {checks.MaxParallel}; "
+                + $"{CheckRefusals.Flag} answers every call of that kind as a household that does not answer, runs only the files --only names, "
+                + "and is never beside --failed.", 2);
         }
 
         if (caller.CallToken is not { } callToken || caller.Household is not { } household)
@@ -270,6 +295,11 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, AskModels 
 
             assertions = [.. assertions.Where(a => only.Contains(a.File[(AssertionsDirectory.Length + 1)..]))];
         }
+        else if (asked.Refuse.Count > 0)
+        {
+            // The suite asserts what a household's answers show: refused them, it would fail whole.
+            assertions = [];
+        }
 
         var (settings, problem) = await checks.SettingsAsync(app, SettingsFile, ct);
         if (problem is not null)
@@ -277,32 +307,89 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, AskModels 
             return Exec(cwd, "", $"nothing checked: {SettingsFile} is nothing a page could have saved. {problem.Message}", 1);
         }
 
-        var outcome = await checks.RunAsync(
-            app, new CheckRequest(viewports, route, manifest, assertions, callToken, household, settings, parallel), ct);
+        var request = new CheckRequest(viewports, route, manifest, assertions, callToken, household, settings, parallel)
+        {
+            Refuse = asked.Refuse
+        };
+        var ranOf = asked.Refuse.Count == 0
+            ? ""
+            : $"refused every {Listed(asked.Refuse)} (transient_dependency, as a household that does not answer): "
+              + "a page that copes says so and throws nothing\n";
+        if (asked.Failed)
+        {
+            if (assertions.Length == 0)
+            {
+                return Exec(cwd, "", $"--failed runs files of {AssertionsDirectory}/, and there are none.", 2);
+            }
+
+            var left = await checks.NotPassedAsync(app, request, ct);
+            if (left.Count == 0)
+            {
+                var files = assertions.Length == 1 ? "the one file" : $"each of the {assertions.Length} files";
+                return Exec(cwd,
+                    $"nothing ran: {files} in {AssertionsDirectory}/ has passed as it is now, at {route} on {string.Join(", ", viewports.Select(v => v.Name))}; "
+                    + $"{AppsFileSystem.ChecksOutput}/{AppChecks.LatestDirectory}/ is the last check's still\n" + await MetAsync(app, "the served version", ct),
+                    "", 0);
+            }
+
+            ranOf = $"ran the {left.Count} of {assertions.Length} files in {AssertionsDirectory}/ that had not passed as they are now\n";
+            request = request with { Assertions = left };
+        }
+
+        var outcome = await checks.RunAsync(app, request, ct);
         return outcome switch
         {
             CheckOutcome.Refused { Limit: var limit, Value: var value } => AppsFileSystem.Quota<FsExecResult>(limit, value,
                 "Other checks ran for the whole of this one's deadline, waiting for a slot; check again once they have finished."),
-            CheckOutcome.Ran { Report: var report } => Exec(cwd, CheckSummary(app, report, assertions.Length),
+            CheckOutcome.Ran { Report: var report } => Exec(cwd,
+                ranOf + CheckSummary(app, report, request.Assertions.Count) + LeftUncaught(report) + await MetAsync(app, "the served version", ct),
                 report.Error ?? "", report.DeadlineHit || report.Error is not null || report.Viewports.Any(v => v.Assertions.Any(a => !a.Passed))
-                || report.Background is { Passed: false }
+                || report.Background is { Passed: false } || LeftUncaught(report).Length > 0
                     ? 1
                     : 0),
             _ => throw new InvalidOperationException("A check runs or is refused.")
         };
     }
 
+    // What a check that refused its page's calls is for: an error or a rejection the page left unhandled is
+    // what a person would have met, so it fails the check, which a household that answers never does for it.
+    private static string LeftUncaught(CheckReport report) =>
+        report.Refused is null
+        || report.Viewports.Select(v => (v.Name, Left: v.Console.Count(c => c.Type == ConsoleEntry.Uncaught))).Where(v => v.Left > 0).ToList()
+            is not { Count: > 0 } left
+            ? ""
+            : $"the page left {Listed([.. left.Select(v => $"{Count(v.Left, "error")} uncaught at {v.Name}")])}: "
+              + "catch what a refused call throws and say it in the page\n";
+
+    private static string Listed(IReadOnlyList<string> words) =>
+        words.Count < 2 ? string.Concat(words) : $"{string.Join(", ", words.Take(words.Count - 1))} and {words[^1]}";
+
+    private sealed record CheckAsked(
+        IReadOnlyList<CheckViewport> Viewports, string Path, IReadOnlyList<string> Only, int? Parallel, bool Failed,
+        IReadOnlyList<string> Refuse);
+
     // `--viewport WxH` (repeatable), `--path /route`, `--only <file>` (repeatable: a file of checks/,
-    // with or without the directory) and `--parallel N`, or null for anything else.
-    private static (IReadOnlyList<CheckViewport> Viewports, string Path, IReadOnlyList<string> Only, int? Parallel)? CheckArguments(
-        IReadOnlyList<string> args, int maxParallel)
+    // with or without the directory), `--failed` (alone of them a word with no value, and never beside
+    // `--only`: each says which files), `--parallel N` and `--refuse <kind>` (repeatable, and never beside
+    // `--failed`: what passes refused is no pass), or null for anything else.
+    private static CheckAsked? CheckArguments(IReadOnlyList<string> args, int maxParallel)
     {
         int? parallel = null;
         var viewports = new List<CheckViewport>();
         var only = new List<string>();
+        var refuse = new List<string>();
         var route = "/";
-        for (var i = 0; i < args.Count; i += 2)
+        var failed = false;
+        var i = 0;
+        while (i < args.Count)
         {
+            if (args[i] == "--failed")
+            {
+                failed = true;
+                i++;
+                continue;
+            }
+
             if (i + 1 >= args.Count)
             {
                 return null;
@@ -325,14 +412,21 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, AskModels 
                 case ("--parallel", var many) when int.TryParse(many, out var atOnce) && atOnce >= 1 && atOnce <= maxParallel:
                     parallel = atOnce;
                     break;
+                case (CheckRefusals.Flag, var kind) when CheckRefusals.Kinds.Contains(kind, StringComparer.Ordinal):
+                    refuse.Add(kind);
+                    break;
                 default:
                     return null;
             }
+
+            i += 2;
         }
 
-        return viewports.Count > MaxViewports
+        return viewports.Count > MaxViewports || (failed && (only.Count > 0 || refuse.Count > 0))
             ? null
-            : (viewports.Count == 0 ? AppChecks.DefaultViewports : viewports.Distinct().ToList(), route, only.Distinct().ToList(), parallel);
+            : new CheckAsked(
+                viewports.Count == 0 ? AppChecks.DefaultViewports : viewports.Distinct().ToList(), route, only.Distinct().ToList(), parallel, failed,
+                refuse.Distinct().ToList());
     }
 
     // An assertion file's name in checks/, however the agent spelled it: `relato.js`, `checks/relato.js`,
@@ -352,7 +446,7 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, AskModels 
         var detailed = new List<(string Viewport, IReadOnlyList<string> Lines)>();
         var lines = report.Viewports.SelectMany(v =>
         {
-            var counts = $"- {v.Name}: {v.Console.Count(c => c.Type is "error" or "uncaught")} console errors, {v.FailedRequests.Count} failed requests, "
+            var counts = $"- {v.Name}: {v.Console.Count(c => c.Type is "error" or ConsoleEntry.Uncaught)} console errors, {v.FailedRequests.Count} failed requests, "
                          + $"{v.PolicyViolations.Count} policy violations, {v.RefusedReads.Count} refused reads, "
                          + $"{v.FailedAsks.Count} failed asks, {v.Writes.Count(w => w.ErrorCode is null)} mocked and "
                          + $"{v.Writes.Count(w => w.ErrorCode is not null)} refused writes, "
@@ -437,7 +531,7 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, AskModels 
             yield return "- the home-screen icon was not drawn";
         }
 
-        yield return "  to fit: check one --viewport at a time, some of the files with --only, several at once with --parallel, or make the slowest assertions quicker";
+        yield return "  to fit: run what is left with --failed, check one --viewport at a time, several files at once with --parallel, or make the slowest assertions quicker";
     }
 
     private static string Unrun(ViewportReport viewport, int assertions) =>
@@ -471,8 +565,8 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, AskModels 
     private static IReadOnlyList<string> CheckDetails(ViewportReport v, string preview)
     {
         var all = v.Assertions.Where(a => !a.Passed).Select(a => $"failed: {a.File}: {a.Message}")
-            .Concat(v.Console.Where(c => c.Type is "error" or "uncaught")
-                .Select(c => c.Type == "uncaught" ? $"uncaught: {c.Text}" : $"console error{Where(c.Location, preview)}: {c.Text}"))
+            .Concat(v.Console.Where(c => c.Type is "error" or ConsoleEntry.Uncaught)
+                .Select(c => c.Type == ConsoleEntry.Uncaught ? $"uncaught: {c.Text}" : $"console error{Where(c.Location, preview)}: {c.Text}"))
             .Concat(v.FailedRequests.Select(r => $"failed request: {r.Method} {r.Url}: {(r.Status is { } status ? status : r.Error)}"))
             .Concat(v.PolicyViolations.Select(p => $"policy violation: {p.Directive} {p.BlockedUri ?? p.SourceFile ?? "inline"}"))
             .Concat(v.RefusedReads.Select(r => $"refused read: {r.Operation} {r.Path}: {r.ErrorCode ?? "unknown"}"
@@ -561,7 +655,7 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, AskModels 
                 return (Exec(cwd, "", $"no commit '{revision}' in this app: ./{History} lists them.", 1), null);
             }
 
-            var serving = app with { PublishedCommit = commit.Sha };
+            var serving = store.Serving(app, commit.Sha);
             await store.SaveAsync(serving, ct);
             return (Exec(cwd,
                 $"serving {commit.Short} ({commit.Subject}) at {BuiltAppId.Link(app.Slug, app.Id, appsDomain)}; "

@@ -9,10 +9,14 @@ namespace McpServerApps.Serving;
 
 // One app session: who it is for, the one origin it opens — an app's published origin or its preview,
 // never both — what proves who reads through it, when that is next renewed, and when the session ends. A check's
-// session also keeps what its page wrote as this server forwarded it (Writes), for the check's report.
+// session also keeps what its page wrote as this server forwarded it (Writes), for the check's report, and
+// the kinds of call the check answers as a household that does not answer (Refused, CheckRefusals).
 public sealed record AppSession(
     Account Person, AppOrigin Origin, ViewerProof Proof, DateTimeOffset RenewAt, DateTimeOffset ExpiresAt,
-    CheckWrites? Writes = null);
+    CheckWrites? Writes = null, IReadOnlyList<string>? Refused = null)
+{
+    public bool Refuses(string kind) => Refused?.Contains(kind, StringComparer.Ordinal) == true;
+}
 
 // What the agent is handed with a read or an ask to believe who it is for: a signed-in viewer's `apps`
 // assertion, with the accounts session it was made from (so ending that ends this), or a check's call token,
@@ -48,10 +52,12 @@ public sealed class AppSessions(TimeProvider clock, AppsSettings settings)
             clock.GetUtcNow() + settings.Sessions.AssertionKept, expiresAt));
 
     // A check's session: its preview alone, read and asked as the person on the call token of the call that
-    // ran it, until its deadline, keeping what its page writes on the check's own record.
+    // ran it, until its deadline, keeping what its page writes on the check's own record and refusing the
+    // kinds of call the check was told to.
     public string OpenCheck(
-        Account person, AppOrigin origin, string callToken, ICallHousehold household, DateTimeOffset expiresAt, CheckWrites writes) =>
-        Open(new AppSession(person, origin, new ViewerProof.CheckCall(callToken, household), expiresAt, expiresAt, writes));
+        Account person, AppOrigin origin, string callToken, ICallHousehold household, DateTimeOffset expiresAt, CheckWrites writes,
+        IReadOnlyList<string>? refused = null) =>
+        Open(new AppSession(person, origin, new ViewerProof.CheckCall(callToken, household), expiresAt, expiresAt, writes, refused));
 
     private string Open(AppSession session)
     {

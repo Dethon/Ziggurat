@@ -38,7 +38,8 @@ public class CommandEnvironmentTests
     [Fact]
     // The home is the conversation's own workspace, and what a command downloads to reuse — pip's
     // and uv's wheels, a speech model, npm's tarballs — is kept in the home every conversation
-    // shares, so a household fetches it once.
+    // shares, so a household fetches it once. That home is told by name: ~ is the workspace, and a
+    // tool the image ships (app-build) keeps what later conversations must find there.
     public void Minimal_KeepsHomePathTimezoneAndLocale_AndKeepsDownloadsWhereConversationsShareThem()
     {
         var server = new Dictionary<string, string>
@@ -56,6 +57,7 @@ public class CommandEnvironmentTests
         environment.ShouldBe(new Dictionary<string, string>
         {
             ["HOME"] = "/workspace",
+            ["SHARED_HOME"] = "/home/sandbox_user",
             ["XDG_CACHE_HOME"] = "/home/sandbox_user/.cache",
             ["npm_config_cache"] = "/home/sandbox_user/.npm",
             ["PATH"] = "/home/sandbox_user/.local/bin:/usr/bin:/bin",

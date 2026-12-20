@@ -20,6 +20,9 @@ public sealed record CheckReport
     // How many assertions ran at once, each in a page of its own; none where they shared the viewport's page.
     public int? Parallel { get; init; }
 
+    // The kinds of call the check refused its page (--refuse); none where its household answered.
+    public IReadOnlyList<string>? Refused { get; init; }
+
     // An unfinished viewport has only what it saw by then.
     public required bool DeadlineHit { get; init; }
 
@@ -68,7 +71,11 @@ public sealed record ViewportReport
     public IReadOnlyList<CutAssertion> Running { get; init; } = [];
 }
 
-public sealed record ConsoleEntry(string Type, string Text, string? Location);
+// Type: the console's own (`error`, `log`…), or Uncaught for an error or a rejection the page left unhandled.
+public sealed record ConsoleEntry(string Type, string Text, string? Location)
+{
+    public const string Uncaught = "uncaught";
+}
 
 // A request that failed outright (Error) or was answered 400 or worse (Status), but for a refused read.
 public sealed record FailedRequest(string Method, string Url, int? Status, string? Error);

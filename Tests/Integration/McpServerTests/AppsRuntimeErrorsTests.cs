@@ -212,6 +212,66 @@ public sealed class AppsRuntimeErrorsTests : IAsyncLifetime
         envelope["retryable"]!.GetValue<bool>().ShouldBeFalse();
     }
 
+    // What people met reaches a turn that never asked for it (three apps on prod had errors newer than their
+    // last publish, read by nobody, 2026-12-20): a publish says how many arrived on the version it replaces,
+    // of which kinds, when the newest did and where they are. What came before that version was served,
+    // and what the preview's pages reported, are not that version's; one with nothing to say says nothing.
+    [Fact]
+    public async Task APublish_SaysWhatPeopleMetOnTheVersionItReplaces_NotWhatCameBeforeIt_NorWhatThePreviewReported()
+    {
+        var host = _apps.Published("glucose", _id);
+        var preview = _apps.Preview("glucose", _id);
+        await ReportedAsync(host, """{"kind":"error","message":"before","route":"/"}""");
+        await _apps.CreateAsync(AppsServer.Her, "/glucose/index.html", "<h1>Glucose, again</h1>", overwrite: true);
+        var first = await _apps.ExecAsync(AppsServer.Her, "/glucose", "./publish");
+        await ReportedAsync(host, Uncaught);
+        await ReportedAsync(host, """{"kind":"rejection","message":"m","route":"/"}""");
+        await ReportedAsync(host, Uncaught);
+        await ReportedAsync(preview, Uncaught);
+
+        var unchanged = await _apps.ExecAsync(AppsServer.Her, "/glucose", "./publish");
+        await _apps.CreateAsync(AppsServer.Her, "/glucose/index.html", "<h1>Glucose, fixed</h1>", overwrite: true);
+        var fixing = await _apps.ExecAsync(AppsServer.Her, "/glucose", "./publish");
+        var after = await _apps.ExecAsync(AppsServer.Her, "/glucose", "./publish");
+
+        var newest = DateTimeOffset.Parse((await EntriesAsync())[1]["time"]!.GetValue<string>()).UtcDateTime;
+        Stdout(first).ShouldContain("people met 1 runtime error on the version this replaced (1 error; ");
+        Stdout(unchanged).ShouldEndWith(
+            $"people met 3 runtime errors on the served version (2 error, 1 rejection; the newest at {newest:yyyy-MM-dd HH:mm}Z): read /glucose/errors\n");
+        Stdout(fixing).ShouldStartWith("published ");
+        Stdout(fixing).ShouldEndWith(
+            $"people met 3 runtime errors on the version this replaced (2 error, 1 rejection; the newest at {newest:yyyy-MM-dd HH:mm}Z): read /glucose/errors\n");
+        Stdout(after).ShouldNotContain("runtime error");
+    }
+
+    // The file keeps the newest Errors:Kept: full of what the served version met, it may have dropped more.
+    [Fact]
+    public async Task APublish_OfAnAppWhoseErrorsFilledTheirFile_SaysAtLeastThatMany()
+    {
+        await using var apps = await AppsServer.StartAsync(s => s with { Errors = s.Errors with { Kept = 3 } });
+        var host = apps.Published("glucose", AppsServer.IdIn(await apps.AppAsync(AppsServer.Her, "glucose")));
+        await apps.CreateAsync(AppsServer.Her, "/glucose/index.html", "<h1>Glucose</h1>");
+        await apps.ExecAsync(AppsServer.Her, "/glucose", "./publish");
+        foreach (var n in Enumerable.Range(1, 4))
+        {
+            using var reported = await apps.ReportAsync(
+                host, $$"""{"kind":"error","message":"error {{n}}","route":"/"}""", apps.SessionFor(AppsServer.Her, host));
+            reported.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        }
+
+        var published = await apps.ExecAsync(AppsServer.Her, "/glucose", "./publish");
+
+        Stdout(published).ShouldContain("people met at least 3 runtime errors on the served version (3 error; ");
+    }
+
+    private async Task ReportedAsync(string host, string body)
+    {
+        using var reported = await _apps.ReportAsync(host, body, _apps.SessionFor(AppsServer.Her, host));
+        reported.StatusCode.ShouldBe(HttpStatusCode.NoContent, await reported.Content.ReadAsStringAsync());
+    }
+
+    private static string Stdout(JsonNode exec) => exec["stdout"]!.GetValue<string>();
+
     // The newest Errors:Kept are kept, newest first; an older one drops as a newer arrives.
     [Fact]
     public async Task OnlyTheNewestKeptAreKept_NewestFirst()

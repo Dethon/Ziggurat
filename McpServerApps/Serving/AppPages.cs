@@ -254,6 +254,12 @@ public sealed class AppPages(
         var ct = context.RequestAborted;
         var (session, app, served) = (open.Session, open.App, open.Served);
         async Task<JsonObject?> keptAsync() => arrival is not null ? await ArgumentsAsync(context.Request, ct) : null;
+        var kind = AppCalls.Operations.IsWrite(operation) ? AppErrors.Kinds.Write : AppErrors.Kinds.Read;
+        if (session.Refuses(kind))
+        {
+            return (CheckRefusals.Answer(kind), await keptAsync());
+        }
+
         if (AppCalls.Operations.IsWrite(operation) && open.WritesWithheld is { } withheld)
         {
             return (OriginAnswer.Envelope(
@@ -305,7 +311,9 @@ public sealed class AppPages(
                 return;
             case Settled.Open { Session: var session, App: var app, Served: var served }:
                 await CallAnswerAsync(context, AppContentPolicy.For(served.Manifest, settings.Cdns),
-                    await asks.AskAsync(context.Request, app, session, served, ct));
+                    session.Refuses(AppErrors.Kinds.Ask)
+                        ? CheckRefusals.Answer(AppErrors.Kinds.Ask)
+                        : await asks.AskAsync(context.Request, app, session, served, ct));
                 return;
             default:
                 await NotFoundAsync(context);

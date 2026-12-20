@@ -21,7 +21,7 @@ namespace McpServerApps.Vfs;
 //   AppsFileSystem.Nodes.cs     what a path is, and every path an app lists
 // CallHouseholdConformanceTests reads this file for the one place the call's token is taken.
 public sealed partial class AppsFileSystem(
-    BuiltAppStore store, StorageLimits limits, AppChecks checks, AskModels models, string appsDomain, int maxScriptBytes)
+    BuiltAppStore store, StorageLimits limits, AppChecks checks, AskModels models, AppErrorLog errors, string appsDomain, int maxScriptBytes)
     : FileSystemBackendBase
 {
     public const string Name = "apps";
@@ -33,8 +33,9 @@ public sealed partial class AppsFileSystem(
     // The longest slug whose preview label (`<slug>-<id>-preview`) is still one DNS label.
     public const int SlugLength = 40;
 
-    // Never the agent's to write, so a later release can serve them without colliding with a file.
-    private static readonly string[] _reserved = [.. AppActions.Actions, ErrorsOutput, ChecksOutput];
+    // Never the agent's to write, so a later release can serve them without colliding with a file. A copy
+    // of an app leaves them out: the sandbox's app-build does (AppsSkillTests).
+    public static readonly IReadOnlyList<string> Reserved = [.. AppActions.Actions, ErrorsOutput, ChecksOutput];
 
     private Account? _author;
     private string? _agentId;
@@ -42,7 +43,7 @@ public sealed partial class AppsFileSystem(
     private string? _callToken;
     private ConcurrentDictionary<string, long> _limits = new(StringComparer.Ordinal);
 
-    private readonly AppActions _actions = new(store, checks, models, appsDomain, maxScriptBytes);
+    private readonly AppActions _actions = new(store, checks, models, errors, appsDomain, maxScriptBytes);
 
     public override FileSystemBackendBase For(FileSystemCaller caller)
     {

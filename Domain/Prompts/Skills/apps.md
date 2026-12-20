@@ -75,7 +75,21 @@ description-budget: 130
 # (measured 5,196 on 2026-12-17). 5230 since a
 # game's test hook drew a whole 3D model for every position an assertion read, and its suite could not fit
 # (measured 5,216 on 2026-12-17).
-body-budget: 5230
+# 5360 since an app with dependencies is tested and built in a sandbox copy by two commands the image ships
+# (app-run, app-build), its source in /apps alone: every app on prod is edited there, and the one copy an
+# agent kept beside an app as its source went 86 files stale in two days. What they do with what a command
+# changes, what stays in the copy and what stops a run are taught, or a fix made where a test ran reads as
+# a refusal to build (measured 5,356 on 2026-12-20).
+# 5425 since a check runs the files that have not passed as they are (--failed): 39 commands on prod ran to a
+# check's whole deadline in nine days, and after each fix an agent named the files to run again by hand or ran
+# them all; and that it knows nothing of what an edit broke, or one publishes on it alone (measured 5,421 on 2026-12-20).
+# 5480 since an app keeps notes a later conversation reads first: two of eleven apps on prod had any, both
+# unprompted, and the largest (388 files, 81 publishes) none (measured 5,473 on 2026-12-20).
+# 5570 since a check refuses its page's calls (--refuse): a check's household always answers, and most of what
+# eleven apps on prod reported was a refusal left unhandled or a null read where an answer was expected, first
+# seen on somebody's phone; with what runs under it and what fails it, or an agent runs a suite that fails
+# whole (measured 5,564 on 2026-12-20).
+body-budget: 5570
 served-by: mcp-apps
 claims:
 # The trigger claim: a request of this kind loads the skill (AppScenarios).
@@ -83,6 +97,8 @@ claims:
 ---
 
 A built app is static files in a git repository at `/apps/<slug>/`, served on an origin of its own. It reads and writes the household as **whoever is viewing it**, never as you.
+
+A later conversation knows an app only by its files. Keep a `README.md` at its top: what the app is for, how it is built and checked, what was decided and why (nothing about a person: a root that is the repository serves it). Read it before changing an app.
 
 ### Making one
 
@@ -198,13 +214,18 @@ What the viewer picks (a level, hours) is `await apps.settings.get()`, as their 
 
 `./check` runs the tree's script twice beside the page, published or not: first from empty state, then from what that run saved, so one that tells on its first look, or again with no change, shows. What tells may run in neither, whatever the settings: have an assertion `enable` and send the same `apps.notify`, which is judged as a real one. Both act as you read here, notify nobody and keep nothing; a run that fails, runs out of its 5 seconds or cannot be run makes it exit 1, a refused call the script handles does not. It says how long each took: from 4 seconds it warns, so make that script faster, and one out of time names the calls it was waiting on. Its summary has each run's ending, error, refused calls and mocked notifications; `report.json`'s `background` adds the console.
 
-### An npm build (a household with a sandbox)
+### Tests and builds (a household with a sandbox)
 
-Keep the project in the sandbox's shared home (`apps/<slug>`), not your workspace, and install and build there: `node_modules` is refused under `/apps`. Copy the source and the build in by name, replacing the last copy, whose old bundles would publish too (`rm -rf /apps/<slug>/src /apps/<slug>/dist && cp -r package.json package-lock.json src dist /apps/<slug>/`), read `vfsChanges`, and set `"root": "dist"`. Publishing commits everything written, whatever a `.gitignore` says. Without a sandbox, write static files.
+The app's source lives in `/apps/<slug>`: edit it there. `node_modules` is refused under `/apps`, so two sandbox commands work in a copy of the app in the shared home (`apps/<slug>`), remade from the app each time:
+
+- `app-run <slug> <command>` runs the command there (`npm test`, `npm install <package>`) and copies what it changed back into the app.
+- `app-build <slug>` does so with `npm install && npm run build` (or the command after the slug) and brings back the build (`"root": "dist"` in app.json).
+
+The dependencies, the build and what the app's `.gitignore` names stay in the copy. Neither runs while a file you changed in the copy yourself is not what the app holds, which remaking would lose: it names each, to copy into the app or remove. Never bring a build back by hand: it would publish without its source. Keep what the app cannot hold (raw media) in the home outside the copy. Read `vfsChanges`. Publishing commits everything in the app, whatever a `.gitignore` says. Without a sandbox, write static files.
 
 ### Checking
 
-`domain__filesystem__exec` `./check` in `/apps/<slug>` (`--viewport 390x844`, up to four; `--path /route`; `--only <file>.js`, repeatable, to run some of `checks/`; `--parallel N`) opens the preview, the working tree, in a browser as the person whose turn this is. Its output lists what went wrong; `/apps/<slug>/.checks/latest/` holds the rest:
+`domain__filesystem__exec` `./check` in `/apps/<slug>` (`--viewport 390x844`, up to four; `--path /route`; `--only <file>.js`, repeatable, to run some of `checks/`, or `--failed`; `--parallel N`) opens the preview, the working tree, in a browser as the person whose turn this is. Its output lists what went wrong; `/apps/<slug>/.checks/latest/` holds the rest:
 
 - `<W>x<H>.png` with `domain__filesystem__file_read`: what the page looks like, `<W>x<H>-after.png` where the assertions left it; `icon-512.png`, `icon-64.png` the installed icon.
 - `report.json`, per viewport: `console`, `failedRequests`, `policyViolations` (a fetch to an origin missing from connect shows here), `refusedReads` (reads refused this person, which the page shows as sentences), `failedAsks` (asks refused or failed), `writes`, `askWrites`, `notifications`, `accessibility` (the page's text and structure) and `assertions`.
@@ -221,7 +242,9 @@ return `${meals.length} meals`;
 
 A check's writes are judged and answered as real (a missing action exits 127) but made nowhere, `mocked: true`, so later reads and writes see the household unchanged (no file it created): an assertion's `await apps.writes()` is this viewport's `{ writes, askWrites, notifications }` so far. Its notifications reach nobody: each viewport starts with them off, `enable` turns them on, and each `notifications` entry is an `operation` (`enable`, `disable`, `notify`), a notify's fields, then `mocked` or an `errorCode`.
 
-All viewports share the check's 5 minutes, and each runs every assertion. While working, run the files a change touches with `--only` at one `--viewport`; run them all once, before publishing. In a long suite only files about layout need a second viewport. `--parallel N`, up to 4, runs N files at once, each in a fresh page: for files that need nothing an earlier one left. It takes no `-after.png`, and a page that asks on load asks once per file. The output names the slowest where they took long (`took` in the report): quicken those without testing less: set the app's clock rather than wait in real time, compute once what samples share, and have a test hook compute only what is read (a position without drawing what stands there).
+All viewports share the check's 5 minutes, and each runs every assertion. While working, run the files a change touches with `--only` at one `--viewport`. `--failed` runs the files that have not passed as they are now (failed, cut by the deadline, new or edited): after a fix, and again until none is left where a suite outlasts one check. It knows nothing of what an edit to the app broke: run them all once, bare, before publishing. In a long suite only files about layout need a second viewport. `--parallel N`, up to 4, runs N files at once, each in a fresh page: for files that need nothing an earlier one left. It takes no `-after.png`, and a page that asks on load asks once per file. The output names the slowest where they took long (`took` in the report): quicken those without testing less: set the app's clock rather than wait in real time, compute once what samples share, and have a test hook compute only what is read (a position without drawing what stands there).
+
+A check's household always answers. `./check --refuse read` (or `write`, `ask`, `notify`, `settings`; repeatable) answers every such call `transient_dependency` instead, nothing sent or counted, and runs only the files `--only` names. The page must say so in a sentence: an error it leaves uncaught is exit 1. Run it for each kind the app calls, before publishing.
 
 Exit 1: an assertion failed or the check did not finish; past the household's limit it waits. Run it bare: piped, the sandbox's timeout applies.
 

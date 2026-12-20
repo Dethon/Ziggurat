@@ -33,6 +33,8 @@ public class AppsSkillTests
 {
     private static readonly string _body = AppsSkill.Body;
 
+    private const string Builds = "Tests and builds (a household with a sandbox)";
+
     // The skill comes with the apps server, which the household's apps feature withholds: an agent that
     // dials it is offered the skill, one that does not never sees it, and the one shipped agent that
     // dials it still fits the ceiling with it advertised.
@@ -67,6 +69,30 @@ public class AppsSkillTests
         named.ShouldAllBe(tool => _body.Contains(FileSystemToolFeature.Callable(tool)));
     }
 
+    // A conversation that returns to an app knows of it only what its files say, and two of eleven apps on
+    // prod carried notes, both unprompted (2026-12-20). The opening, read before any section, names the
+    // file: a trim made to pay for another sentence must not take it.
+    [Fact]
+    public void ItsOpening_NamesTheNotesAnAppKeeps_AndSaysToReadThemFirst()
+    {
+        var opening = _body[.._body.IndexOf("###", StringComparison.Ordinal)];
+
+        opening.ShouldContain("`README.md`");
+        opening.ShouldContain("Read it before changing an app");
+        Section(Builds).ShouldNotContain("README.md");
+    }
+
+    // The kinds a check refuses its page are the server's list; a kind the skill invents is a usage error at
+    // the one check that would have shown what the page does without its household.
+    [Fact]
+    public void TheKindsACheckRefuses_AreEachTaught_AndNoOther()
+    {
+        var taught = Paragraph("A check's household always answers");
+
+        Ticked(taught).Where(word => Regex.IsMatch(word, "^[a-z]+$")).ShouldBe(CheckRefusals.Kinds.Skip(1));
+        taught.ShouldContain($"`./check {CheckRefusals.Flag} {CheckRefusals.Kinds[0]}`");
+    }
+
     // The flags an action takes, as the mount describes its exec.
     [Fact]
     public async Task EveryFlagItPasses_IsOneTheMountsActionsTake()
@@ -77,6 +103,35 @@ public class AppsSkillTests
         Regex.Matches(_body, @"--[a-z]+").Select(m => m.Value).Distinct()
             .Where(flag => !exec.Contains(flag + " ", StringComparison.Ordinal))
             .ShouldBeEmpty();
+    }
+
+    // The sandbox image ships one script under two names: the skill names both as the image does, says
+    // what a build runs by default in the script's own words, and names the root the manifest is taught
+    // to serve a build from.
+    [Fact]
+    public void TheSandboxCommandsItTeaches_AreTheScriptTheImageShips_ByNameAndDefaultBuild()
+    {
+        var section = Section(Builds);
+        var dockerfile = File.ReadAllText(Path.Combine(TestHelpers.FindSolutionRoot(), "McpServerSandbox", "Dockerfile"));
+
+        TaughtBuild.BuildOf("glucose").ShouldBe($"{TaughtBuild.Build} glucose");
+        TaughtBuild.RunIn("glucose", "npm test").ShouldBe($"{TaughtBuild.Run} glucose npm test");
+        dockerfile.ShouldContain($"""COPY --chmod=0755 ["McpServerSandbox/{TaughtBuild.Run}", "/usr/local/bin/{TaughtBuild.Run}"]""");
+        dockerfile.ShouldContain($"RUN ln -s {TaughtBuild.Run} /usr/local/bin/{TaughtBuild.Build}");
+        TaughtBuild.Script.ShouldContain(Ticked(section).Single(t => t.StartsWith("npm install &&", StringComparison.Ordinal)));
+        section.ShouldContain("`\"root\": \"dist\"`");
+    }
+
+    // The copy is remade from the app, whose root also lists what is the server's. An action cannot be
+    // read, so the script leaves out whatever it may not read; a check's pictures and the errors it
+    // can, so those it leaves out by the names the mount gives them.
+    [Fact]
+    public void TheCopy_LeavesOutWhatAnAppsRootListsThatIsTheServers()
+    {
+        var named = Regex.Matches(TaughtBuild.Script, @"--exclude=/(\.?[a-z]+)(?=[ )])").Select(m => m.Groups[1].Value);
+
+        named.Except([".git"]).ShouldBe(AppsFileSystem.Reserved.Except(AppActions.Actions), ignoreOrder: true);
+        TaughtBuild.Script.ShouldContain("! -perm -u=r");
     }
 
     // What a background script is taught, whose `apps` is its own (ScriptLibrary) and not the page's.

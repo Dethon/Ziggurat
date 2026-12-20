@@ -62,7 +62,7 @@ public sealed partial class AppChecks
         {
             if (onPreview())
             {
-                seen.Console.Enqueue(new ConsoleEntry("uncaught", error, null));
+                seen.Console.Enqueue(new ConsoleEntry(ConsoleEntry.Uncaught, error, null));
             }
         };
         page.RequestFailed += (_, failed) => seen.Failed.Enqueue(new FailedRequest(failed.Method, failed.Url, null,

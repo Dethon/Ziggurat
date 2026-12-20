@@ -17,7 +17,11 @@ public sealed record CheckAssertion(string File, string Source);
 // CallToken: the asking call's, which the page reads and asks with. Household: the one it proved, for the asks' cap.
 public sealed record CheckRequest(
     IReadOnlyList<CheckViewport> Viewports, string Path, AppManifest Manifest, IReadOnlyList<CheckAssertion> Assertions,
-    string CallToken, ICallHousehold Household, string? Settings = null, int? Parallel = null);
+    string CallToken, ICallHousehold Household, string? Settings = null, int? Parallel = null)
+{
+    // The kinds of call the page is answered as by a household that does not answer (CheckRefusals).
+    public IReadOnlyList<string> Refuse { get; init; } = [];
+}
 
 public abstract record CheckOutcome
 {
