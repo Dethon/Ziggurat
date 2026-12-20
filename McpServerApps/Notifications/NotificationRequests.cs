@@ -30,7 +30,7 @@ public sealed class NotificationRequests(
     {
         if (session is { Proof: ViewerProof.CheckCall, Writes: { } record })
         {
-            return await MockedAsync(operation, request, record, ct);
+            return await MockedAsync(operation, request, record, session.Refuses(AppErrors.Kinds.Notify), ct);
         }
 
         if (session.Proof is not ViewerProof.Assertion)
@@ -75,8 +75,15 @@ public sealed class NotificationRequests(
         };
     }
 
-    private async Task<OriginAnswer> MockedAsync(string operation, HttpRequest request, CheckWrites record, CancellationToken ct)
+    // refuses: the check answers each as a household that does not answer (CheckRefusals), listed as any refused one.
+    private async Task<OriginAnswer> MockedAsync(
+        string operation, HttpRequest request, CheckWrites record, bool refuses, CancellationToken ct)
     {
+        if (refuses && operation == AppNotifications.Operations.Status)
+        {
+            return CheckRefusals.Answer(AppErrors.Kinds.Notify);
+        }
+
         if (operation == AppNotifications.Operations.Status)
         {
             return await ReadAsync<Nothing>(request, ct) is null
@@ -85,7 +92,7 @@ public sealed class NotificationRequests(
         }
 
         using var arrival = record.ArriveChange();
-        var (answer, said) = await MockAsync(operation, request, arrival, ct);
+        var (answer, said) = refuses ? (CheckRefusals.Answer(AppErrors.Kinds.Notify), null) : await MockAsync(operation, request, arrival, ct);
         var refused = answer.Status >= 400 ? ToolErrorResult.FromEnvelope(JsonNode.Parse(answer.Body)) : null;
         arrival.Notified(new AppNotificationEntry
         {

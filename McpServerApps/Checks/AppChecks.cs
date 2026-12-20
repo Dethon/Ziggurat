@@ -77,7 +77,12 @@ public sealed partial class AppChecks(
         try
         {
             var report = await CheckAsync(app, request, asked, ct);
-            await _passes.RecordAsync(app, request, report, CancellationToken.None);
+            // A file that passed while the page's calls were refused has not passed as a suite runs it.
+            if (request.Refuse.Count == 0)
+            {
+                await _passes.RecordAsync(app, request, report, CancellationToken.None);
+            }
+
             return new CheckOutcome.Ran(report);
         }
         finally
@@ -110,7 +115,7 @@ public sealed partial class AppChecks(
         var run = lease.Path;
         var writes = new CheckWrites(request.Settings);
         string openSession(CheckWrites kept) => sessions.OpenCheck(
-            app.Author, new AppOrigin(app.Id, Preview: true), request.CallToken, request.Household, deadlineAt, kept);
+            app.Author, new AppOrigin(app.Id, Preview: true), request.CallToken, request.Household, deadlineAt, kept, request.Refuse);
         var session = openSession(writes);
         var preview = new Preview(address + request.Path,
             new HashSet<string>([address, .. settings.Cdns, .. request.Manifest.Connect], StringComparer.OrdinalIgnoreCase));
@@ -182,6 +187,7 @@ public sealed partial class AppChecks(
             FinishedAt = Now(asked),
             Deadline = limits.Deadline,
             Parallel = request.Parallel,
+            Refused = request.Refuse.Count == 0 ? null : request.Refuse,
             DeadlineHit = deadline.IsCancellationRequested,
             Unopened = [.. request.Viewports.Skip(viewports.Count).Select(v => v.Name)],
             IconShown = iconShown,

@@ -1,4 +1,4 @@
-# apps — description 130 / 130 tokens, body 5473 / 5480 tokens, served by mcp-apps
+# apps — description 130 / 130 tokens, body 5564 / 5570 tokens, served by mcp-apps
 
 ================================================================================================
 
@@ -154,6 +154,8 @@ return `${meals.length} meals`;
 A check's writes are judged and answered as real (a missing action exits 127) but made nowhere, `mocked: true`, so later reads and writes see the household unchanged (no file it created): an assertion's `await apps.writes()` is this viewport's `{ writes, askWrites, notifications }` so far. Its notifications reach nobody: each viewport starts with them off, `enable` turns them on, and each `notifications` entry is an `operation` (`enable`, `disable`, `notify`), a notify's fields, then `mocked` or an `errorCode`.
 
 All viewports share the check's 5 minutes, and each runs every assertion. While working, run the files a change touches with `--only` at one `--viewport`. `--failed` runs the files that have not passed as they are now (failed, cut by the deadline, new or edited): after a fix, and again until none is left where a suite outlasts one check. It knows nothing of what an edit to the app broke: run them all once, bare, before publishing. In a long suite only files about layout need a second viewport. `--parallel N`, up to 4, runs N files at once, each in a fresh page: for files that need nothing an earlier one left. It takes no `-after.png`, and a page that asks on load asks once per file. The output names the slowest where they took long (`took` in the report): quicken those without testing less: set the app's clock rather than wait in real time, compute once what samples share, and have a test hook compute only what is read (a position without drawing what stands there).
+
+A check's household always answers. `./check --refuse read` (or `write`, `ask`, `notify`, `settings`; repeatable) answers every such call `transient_dependency` instead, nothing sent or counted, and runs only the files `--only` names. The page must say so in a sentence: an error it leaves uncaught is exit 1. Run it for each kind the app calls, before publishing.
 
 Exit 1: an assertion failed or the check did not finish; past the household's limit it waits. Run it bare: piped, the sandbox's timeout applies.
 

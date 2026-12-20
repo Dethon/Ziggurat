@@ -82,6 +82,17 @@ public class AppsSkillTests
         Section(Builds).ShouldNotContain("README.md");
     }
 
+    // The kinds a check refuses its page are the server's list; a kind the skill invents is a usage error at
+    // the one check that would have shown what the page does without its household.
+    [Fact]
+    public void TheKindsACheckRefuses_AreEachTaught_AndNoOther()
+    {
+        var taught = Paragraph("A check's household always answers");
+
+        Ticked(taught).Where(word => Regex.IsMatch(word, "^[a-z]+$")).ShouldBe(CheckRefusals.Kinds.Skip(1));
+        taught.ShouldContain($"`./check {CheckRefusals.Flag} {CheckRefusals.Kinds[0]}`");
+    }
+
     // The flags an action takes, as the mount describes its exec.
     [Fact]
     public async Task EveryFlagItPasses_IsOneTheMountsActionsTake()

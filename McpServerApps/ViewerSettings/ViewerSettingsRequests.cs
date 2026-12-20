@@ -29,7 +29,9 @@ public sealed class ViewerSettingsRequests(ViewerSettingsStore store, AppsSettin
     {
         if (session is { Proof: ViewerProof.CheckCall, Writes: { } record })
         {
-            return await MockedAsync(operation, request, record, ct);
+            return session.Refuses(AppErrors.Kinds.Settings)
+                ? CheckRefusals.Answer(AppErrors.Kinds.Settings)
+                : await MockedAsync(operation, request, record, ct);
         }
 
         if (session.Proof is not ViewerProof.Assertion)
