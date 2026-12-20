@@ -317,12 +317,12 @@ public sealed class AppActions(
               + "a page that copes says so and throws nothing\n";
         if (asked.Failed)
         {
-            var left = await checks.NotPassedAsync(app, request, ct);
             if (assertions.Length == 0)
             {
                 return Exec(cwd, "", $"--failed runs files of {AssertionsDirectory}/, and there are none.", 2);
             }
 
+            var left = await checks.NotPassedAsync(app, request, ct);
             if (left.Count == 0)
             {
                 var files = assertions.Length == 1 ? "the one file" : $"each of the {assertions.Length} files";
