@@ -436,10 +436,10 @@ public class OpenRouterChatClientCompactionTests
         (await _kept.FindAsync(_conversation.ToString(), default)).ShouldBeNull();
     }
 
-    // A worker's requests carry its parent's conversation and are no part of its history: its client is
-    // handed no conversation (AgentSpec.OwnConversation), and reads and writes no summary.
+    // Requests kept nowhere (a worker's run where nothing keeps one) are no history's: their client is
+    // handed none (AgentSpec.OwnHistory), and reads and writes no summary.
     [Fact]
-    public async Task AClientHandedNoConversation_NeitherReadsNorWritesASummary()
+    public async Task AClientHandedNoHistory_NeitherReadsNorWritesASummary()
     {
         await _kept.KeepAsync(_conversation.ToString(), ConversationCompaction.AfterCall("c1", _summary), default);
         var wire = new Wire(Said("ok"));

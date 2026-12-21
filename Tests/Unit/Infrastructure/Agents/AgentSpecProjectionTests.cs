@@ -92,9 +92,12 @@ public sealed class AgentSpecProjectionTests
         // The figures are keyed by the agent's id, which a household's rename leaves alone, and shown
         // under the name it goes by.
         Row("metrics identity", s => (s.AgentId, s.MetricsAgentName), ("jack", "Jack"), ("worker", "Worker")),
+        // A worker spawned for no kept run, as this one is, keeps nothing: what one spawned for a run
+        // keeps is the test below the table.
         Row("keeps history", s => s.KeepsHistory, true, false),
         // The key the history is stored under, which its summary is kept beside. A worker carries its
-        // parent's conversation id and is no part of that history: it reads and writes no summary of it.
+        // parent's conversation id and is no part of that history: it reads and writes no summary of it,
+        // and where its run is kept nowhere, none at all.
         Row("own history", s => s.OwnHistory, new AgentKey("conv-1", "jack").ToString(), null),
         // A mount verdict answers "did the agent you registered with mount you", so a delegated
         // task's collision set is nobody's business at the machine.
@@ -128,6 +131,20 @@ public sealed class AgentSpecProjectionTests
     {
         read(AgentSpec()).ShouldBe(expectedForAgent);
         read(SubAgentSpec()).ShouldBe(expectedForSubAgent);
+    }
+
+    // A kept run is its worker's own history, under the run's key and never its parent's: what the
+    // worker's requests are read through the summary of, as its parent's are through its conversation's.
+    [Fact]
+    public void ForSubAgent_SpawnedForAKeptRun_KeepsItsHistoryUnderTheRunsKey()
+    {
+        var run = new WorkerRunKey(new AgentKey("conv-1", "jack"), "0a1b2c3d");
+
+        var worker = AgentSpecProjection.ForSubAgent(
+            _subAgentDefinition, Spawn() with { Run = run }, _openRouter, _patchable, lemonadeHostAddress: null, _credentials, null);
+
+        worker.KeepsHistory.ShouldBeTrue();
+        worker.OwnHistory.ShouldBe(run.ToString());
     }
 
     // Two flags rather than one, and the whole table is the argument for it: the parent is the

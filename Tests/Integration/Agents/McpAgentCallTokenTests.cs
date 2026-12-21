@@ -87,7 +87,7 @@ public class McpAgentCallTokenTests
         {
             SubAgents = [new SubAgentDefinition { Id = "worker", Name = "Worker", McpServerEndpoints = [] }]
         }).GetTools(new FeatureConfig(
-            SubAgentFactory: _ => worker,
+            SubAgentFactory: (_, _) => worker,
             ConversationContextProvider: () => ConversationContextMeta.Current)).Single();
         await using var parent = Agent(
             new ScriptedChatClient(

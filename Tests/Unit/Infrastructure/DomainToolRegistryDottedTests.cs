@@ -69,7 +69,7 @@ public class DomainToolRegistryDottedTests
             .Callback<FeatureConfig>(c => captured = c)
             .Returns([]);
 
-        Func<SubAgentDefinition, DisposableAgent> factory = _ => null!;
+        Func<SubAgentDefinition, WorkerRunKey?, DisposableAgent> factory = (_, _) => null!;
         var config = new FeatureConfig(SubAgentFactory: factory);
 
         _registry.GetToolsForFeatures(["filesystem.read"], config).ToList();

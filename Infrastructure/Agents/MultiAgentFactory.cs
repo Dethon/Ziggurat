@@ -171,12 +171,11 @@ public sealed class MultiAgentFactory(
             spec.Model, spec.ProviderRouting, spec.TenantId, spec.WithheldServers, spec.TimeZone, spec.Key,
             [.. spec.McpServerEndpoints.Select(e => e.Address)],
             spec.MaxToolRounds,
-            keepsRuns,
-            spec.Plan);
+            Plan: spec.Plan);
 
         var featureConfig = new FeatureConfig(
-            SubAgentFactory: def => spawner is null
-                ? CreateSubAgent(def, approvalHandler, spawn, spec.Lemonade)
+            SubAgentFactory: (def, run) => spawner is null
+                ? CreateSubAgent(def, approvalHandler, spawn with { Run = run }, spec.Lemonade)
                 : spawner.Spawn(def),
             UserId: spec.UserId,
             ConversationContextProvider: () => ConversationContextMeta.Current,

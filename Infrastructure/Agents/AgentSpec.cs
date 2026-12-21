@@ -87,8 +87,9 @@ public sealed record AgentSpec
     public required bool KeepsHistory { get; init; }
 
     // The key the history this agent's requests are is stored under: what a request is read through
-    // the summary of (ConversationSummaries). Null for a worker, whose requests are a run inside its
-    // parent's conversation and no part of that history.
+    // the summary of (ConversationSummaries). An agent's conversation, or the run a worker was spawned
+    // for (WorkerRunKey), which is no part of its parent's history and has a summary of its own. Null
+    // for a worker whose run nothing keeps.
     public string? OwnHistory { get; init; }
 
     // Asked per turn rather than copied here: part of the list is discovered while the agent

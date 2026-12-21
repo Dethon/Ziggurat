@@ -76,13 +76,12 @@ public class SubAgentRunTool(
             return NoSuchRun(profile, runId);
         }
 
-        var run = kept is null ? null : runId ?? WorkerRunKey.NewRunId();
+        WorkerRunKey? run = kept is { } parent ? new WorkerRunKey(parent, runId ?? WorkerRunKey.NewRunId()) : null;
         try
         {
-            await using var agent = featureConfig.SubAgentFactory(profile);
-            var session = kept is { } parent && run is not null
-                ? await agent.DeserializeSessionAsync(
-                    JsonSerializer.SerializeToElement(new WorkerRunKey(parent, run).ToString()), null, ct)
+            await using var agent = featureConfig.SubAgentFactory(profile, run);
+            var session = run is { } keptAs
+                ? await agent.DeserializeSessionAsync(JsonSerializer.SerializeToElement(keptAs.ToString()), null, ct)
                 : null;
             if (runId is not null && (session is null || (await agent.GetHistoryAsync(session, ct)).Count == 0))
             {
@@ -137,7 +136,7 @@ public class SubAgentRunTool(
                 ["status"] = "completed",
                 ["result"] = said.ToAgentResponse().Text
             };
-            return Named(result, run);
+            return Named(result, run?.RunId);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -148,7 +147,7 @@ public class SubAgentRunTool(
                     ToolError.Codes.Timeout,
                     $"Subagent '{profile.Id}' exceeded its maximum execution time of {profile.MaxExecutionSeconds}s",
                     run is null ? null : "Continue the run by its runId to have it carry on from where it stopped."),
-                run);
+                run?.RunId);
         }
         catch (Exception ex)
         {

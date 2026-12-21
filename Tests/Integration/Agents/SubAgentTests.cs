@@ -3,6 +3,7 @@ using Domain.Agents;
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.Extensions;
+using Domain.Prompts;
 using Domain.Tools;
 using Domain.Tools.SubAgents;
 using Infrastructure.Agents;
@@ -62,7 +63,7 @@ public class SubAgentTests(RedisFixture redisFixture)
 
         var approvalHandler = new AutoApproveHandler();
         var featureConfig = new FeatureConfig(
-            SubAgentFactory: def => factory.CreateSubAgent(
+            SubAgentFactory: (def, run) => factory.CreateSubAgent(
                 def, approvalHandler,
                 new SpawnContext("conv-1", "test-user", ["domain__subagents__*"], UsesOutposts: false, WorkerModel)));
 
@@ -118,9 +119,9 @@ public class SubAgentTests(RedisFixture redisFixture)
         var approvalHandler = new AutoApproveHandler();
         var parent = new AgentKey($"{Random.Shared.NextInt64(1, long.MaxValue)}:1", "parent");
         var featureConfig = new FeatureConfig(
-            SubAgentFactory: def => factory.CreateSubAgent(
+            SubAgentFactory: (def, run) => factory.CreateSubAgent(
                 def, approvalHandler,
-                new SpawnContext(parent.ConversationId, "test-user", [], UsesOutposts: false, WorkerModel, KeepsRuns: true)),
+                new SpawnContext(parent.ConversationId, "test-user", [], UsesOutposts: false, WorkerModel, Run: run)),
             RunsKeptUnder: parent);
 
         using var llmClient = FakeTurn.Client(_model);
@@ -190,9 +191,9 @@ public class SubAgentTests(RedisFixture redisFixture)
         var tool = new SubAgentRunTool(
             new SubAgentRegistryOptions { SubAgents = [subAgentDef] },
             new FeatureConfig(
-                SubAgentFactory: def => factory.CreateSubAgent(
+                SubAgentFactory: (def, run) => factory.CreateSubAgent(
                     def, approvalHandler,
-                    new SpawnContext(parent.ConversationId, "test-user", [], UsesOutposts: false, WorkerModel, KeepsRuns: true)),
+                    new SpawnContext(parent.ConversationId, "test-user", [], UsesOutposts: false, WorkerModel, Run: run)),
                 RunsKeptUnder: parent));
 
         // The fake model's story is far longer in the telling than the worker is given.
@@ -212,6 +213,68 @@ public class SubAgentTests(RedisFixture redisFixture)
         carriedOn["status"]!.GetValue<string>().ShouldBe("completed");
         _model.Requests[^1].Body.ToJsonString().ShouldContain(task);
     }
+
+    // A run is its worker's whole conversation and grows as its parent's does. Past the size the
+    // deployment summarises its model at, which is the one setting its parent's conversation goes by, the
+    // run is asked for its own summary and carried on from that: the task it was handed still word for
+    // word, the summary kept beside the run and no part of its parent's conversation.
+    [Fact]
+    public async Task ARunGrownPastTheSizeItsModelIsSummarisedAt_IsCarriedOnFromItsOwnSummary()
+    {
+        var subAgentDef = new SubAgentDefinition
+        {
+            Id = "finder", Name = "Finder", McpServerEndpoints = [], CustomInstructions = "You find things."
+        };
+        var stateStore = new RedisThreadStateStore(
+            redisFixture.Connection, new RetentionSettings { PurgeHorizon = TimeSpan.FromMinutes(5) }, TimeProvider.System);
+        await using var services = new ServiceCollection()
+            .AddSingleton<IThreadStateStore>(stateStore)
+            .AddSingleton<IConversationCompactions>(stateStore)
+            .BuildServiceProvider();
+        var factory = new MultiAgentFactory(
+            services, FixedHouseholdAgents.Provider(new CustomAgentRegistry()),
+            new OpenRouterConfig { ApiUrl = _model.ApiUrl, ApiKey = "sk-or-fake", CompactAtTokens = 1_000 },
+            new DomainToolRegistry([]), null);
+        var approvalHandler = new AutoApproveHandler();
+        var parent = new AgentKey($"{Random.Shared.NextInt64(1, long.MaxValue)}:1", "parent");
+        var tool = new SubAgentRunTool(
+            new SubAgentRegistryOptions { SubAgents = [subAgentDef] },
+            new FeatureConfig(
+                SubAgentFactory: (def, run) => factory.CreateSubAgent(
+                    def, approvalHandler,
+                    new SpawnContext(parent.ConversationId, "test-user", [], UsesOutposts: false, WorkerModel, Run: run)),
+                RunsKeptUnder: parent));
+        var searched = string.Concat(Enumerable.Repeat("The shelf was searched end to end. ", 300));
+        var summary = string.Concat(Enumerable.Repeat("SUMMARY: the red file is a.txt, on the shelf. ", 10)).Trim();
+
+        _model.Script(_ => FakeOpenRouter.Saying($"It is a.txt. {searched}"));
+        var started = await tool.RunAsync("finder", "Find the red file");
+        var run = new WorkerRunKey(parent, started["runId"].ShouldNotBeNull(started.ToJsonString()).GetValue<string>());
+        var before = _model.Requests.Count;
+
+        _model.Script(_ => FakeOpenRouter.Saying(summary), _ => FakeOpenRouter.Saying("b.txt"));
+        var carriedOn = await tool.RunAsync("finder", "And the blue one?", runId: run.RunId);
+
+        carriedOn["result"].ShouldNotBeNull(carriedOn.ToJsonString()).GetValue<string>().ShouldBe("b.txt");
+        var requests = _model.Requests.Skip(before).Select(r => Texts(r.Body).ToList()).ToList();
+        requests.Count.ShouldBe(2);
+        requests[0].ShouldContain(text => text.Contains(CompactionPrompt.Ask));
+        requests[1].ShouldContain(text => text.Contains(summary));
+        requests[1].ShouldContain(text => text.Contains("Find the red file"));
+        requests[1].ShouldContain(text => text.Contains("And the blue one?"));
+        requests[1].ShouldNotContain(text => text.Contains("The shelf was searched"));
+        (await stateStore.FindAsync(run.ToString(), default)).ShouldNotBeNull().Summary.ShouldBe(summary);
+        (await stateStore.FindAsync(parent.ToString(), default)).ShouldBeNull();
+    }
+
+    // Every string a request holds, whatever the wire it went out on nests it in.
+    private static IEnumerable<string> Texts(JsonNode? node) => node switch
+    {
+        JsonValue value when value.TryGetValue<string>(out var text) => [text],
+        JsonArray items => items.SelectMany(Texts),
+        JsonObject fields => fields.SelectMany(field => Texts(field.Value)),
+        _ => []
+    };
 
     [Fact]
     public async Task SubAgent_EphemeralState_NoRedisKeys()

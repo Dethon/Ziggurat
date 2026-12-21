@@ -43,7 +43,7 @@ public class ExecScreenRequestSourceTests
             {
                 SubAgents = [new SubAgentDefinition { Id = "worker", Name = "Worker", McpServerEndpoints = [] }]
             },
-            new FeatureConfig(SubAgentFactory: _ => worker, UserId: "fran", ConversationContextProvider: () => parent));
+            new FeatureConfig(SubAgentFactory: (_, _) => worker, UserId: "fran", ConversationContextProvider: () => parent));
 
         await tool.RunAsync("worker", "Descarga https://example.org/data.csv y cuenta sus filas.");
 

@@ -88,7 +88,7 @@ public sealed class SubAgentOutpostInheritanceTests
             new AgentKey("conv-1", "jack"), "fran", "jack", new Mock<IToolApprovalHandler>().Object, tenantId: Household);
 
         var spawn = captured.ShouldHaveSingleItem().SubAgentFactory.ShouldNotBeNull();
-        return await Task.FromResult(spawn(_worker));
+        return await Task.FromResult(spawn(_worker, null));
     }
 
     private sealed class CountingOutposts : IOutposts

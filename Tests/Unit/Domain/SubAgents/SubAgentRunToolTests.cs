@@ -21,7 +21,7 @@ public class SubAgentRunToolTests
     };
 
     private static FeatureConfig CreateConfig(
-        Func<SubAgentDefinition, DisposableAgent>? factory = null,
+        Func<SubAgentDefinition, WorkerRunKey?, DisposableAgent>? factory = null,
         string? userId = null,
         Func<ConversationContext?>? conversationContextProvider = null) =>
         new(SubAgentFactory: factory, UserId: userId,
@@ -63,7 +63,7 @@ public class SubAgentRunToolTests
     {
         var stubAgent = new StubDisposableAgent("Summary result");
         var factoryCalled = false;
-        var config = CreateConfig(factory: def =>
+        var config = CreateConfig(factory: (def, _) =>
         {
             def.ShouldBe(_testProfile);
             factoryCalled = true;
@@ -82,7 +82,7 @@ public class SubAgentRunToolTests
     [Fact]
     public async Task RunAsync_FactoryThrows_ReturnsError()
     {
-        var config = CreateConfig(factory: _ =>
+        var config = CreateConfig(factory: (_, _) =>
             throw new InvalidOperationException("factory error"));
 
         var tool = CreateTool(config, _testProfile);
@@ -98,7 +98,7 @@ public class SubAgentRunToolTests
     public async Task RunAsync_PropagatesUserIdAsSenderOnUserMessage()
     {
         var stubAgent = new StubDisposableAgent("Summary result");
-        var config = CreateConfig(factory: _ => stubAgent, userId: "user-42");
+        var config = CreateConfig(factory: (_, _) => stubAgent, userId: "user-42");
 
         var tool = CreateTool(config, _testProfile);
 
@@ -120,7 +120,7 @@ public class SubAgentRunToolTests
             "jack", "conv-7", "fran", new ReplyTarget("signalr", "conv-7"));
         var stubAgent = new StubDisposableAgent("Summary result");
         var config = CreateConfig(
-            factory: _ => stubAgent, userId: "fran", conversationContextProvider: () => parentContext);
+            factory: (_, _) => stubAgent, userId: "fran", conversationContextProvider: () => parentContext);
 
         var tool = CreateTool(config, _testProfile);
 
@@ -141,7 +141,7 @@ public class SubAgentRunToolTests
         var parentContext = new ConversationContext(
             "jack", "conv-7", "fran", new ReplyTarget("signalr", "conv-7"), ConfigPatchModel: "model-b");
         var stubAgent = new StubDisposableAgent("Summary result");
-        var config = CreateConfig(factory: _ => stubAgent, conversationContextProvider: () => parentContext);
+        var config = CreateConfig(factory: (_, _) => stubAgent, conversationContextProvider: () => parentContext);
 
         await CreateTool(config, _testProfile).RunAsync("summarizer", "summarize this");
 
@@ -155,7 +155,7 @@ public class SubAgentRunToolTests
         var parentContext = new ConversationContext(
             "jack", "conv-7", "fran", new ReplyTarget("signalr", "conv-7"));
         var stubAgent = new StubDisposableAgent("Summary result");
-        var config = CreateConfig(factory: _ => stubAgent, conversationContextProvider: () => parentContext);
+        var config = CreateConfig(factory: (_, _) => stubAgent, conversationContextProvider: () => parentContext);
 
         await CreateTool(config, _testProfile).RunAsync("summarizer", "summarize this");
 
@@ -174,7 +174,7 @@ public class SubAgentRunToolTests
             new ConversationContext("jack", "conv-2", "fran", new ReplyTarget("signalr", "conv-2"))
         ]);
         var stubAgent = new StubDisposableAgent("result");
-        var config = CreateConfig(factory: _ => stubAgent, conversationContextProvider: contexts.Dequeue);
+        var config = CreateConfig(factory: (_, _) => stubAgent, conversationContextProvider: contexts.Dequeue);
 
         var tool = CreateTool(config, _testProfile);
 
@@ -191,7 +191,7 @@ public class SubAgentRunToolTests
     public async Task RunAsync_ProfileLookup_IsCaseInsensitive()
     {
         var stubAgent = new StubDisposableAgent("result");
-        var config = CreateConfig(factory: _ => stubAgent);
+        var config = CreateConfig(factory: (_, _) => stubAgent);
 
         var tool = CreateTool(config, _testProfile);
 

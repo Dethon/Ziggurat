@@ -22,9 +22,18 @@ public class SubAgentRunsTests
 
     private readonly ScriptedWorker _worker = new();
 
+    // The run each worker was built for, as the tool named it to whatever builds one.
+    private readonly List<WorkerRunKey?> _builtFor = [];
+
     private SubAgentRunTool Tool(AgentKey? runsKeptUnder) => new(
         new SubAgentRegistryOptions { SubAgents = [_profile] },
-        new FeatureConfig(SubAgentFactory: _ => _worker, RunsKeptUnder: runsKeptUnder));
+        new FeatureConfig(SubAgentFactory: Build, RunsKeptUnder: runsKeptUnder));
+
+    private DisposableAgent Build(SubAgentDefinition profile, WorkerRunKey? run)
+    {
+        _builtFor.Add(run);
+        return _worker;
+    }
 
     private static AIFunctionArguments Called(string callId, List<AgentResponseUpdate>? heard = null) => new()
     {
@@ -67,6 +76,23 @@ public class SubAgentRunsTests
         _worker.Asked.ShouldHaveSingleItem().GetWorkerCallId().ShouldBe("call-1");
     }
 
+    // What builds a worker is told the run it is for, a new one and one carried on alike: the run is
+    // read through a summary of its own, kept beside it, which the worker's client must be able to find.
+    [Fact]
+    public async Task AWorker_IsBuiltForTheRunItIsKeptAs()
+    {
+        _worker.Says(new TextContent("done"));
+        var started = await Tool(_parent).RunAsync("researcher", "find it", arguments: Called("call-1"));
+        _worker.Kept = [new ChatMessage(ChatRole.User, "find it"), new ChatMessage(ChatRole.Assistant, "done")];
+
+        await Tool(_parent).RunAsync("researcher", "any more?", runId: "0a1b2c3d", arguments: Called("call-2"));
+
+        _builtFor.ShouldBe(
+        [
+            new WorkerRunKey(_parent, started["runId"]!.GetValue<string>()), new WorkerRunKey(_parent, "0a1b2c3d")
+        ]);
+    }
+
     [Fact]
     public async Task ARunNamedAgain_IsContinuedWhereItWasKept()
     {
@@ -102,6 +128,7 @@ public class SubAgentRunsTests
         first["status"]!.GetValue<string>().ShouldBe("completed");
         first.AsObject().ContainsKey("runId").ShouldBeFalse();
         _worker.OpenedUnder.ShouldBeNull();
+        _builtFor.ShouldBe([null]);
         again["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.ConversationExpired);
     }
 
@@ -111,7 +138,7 @@ public class SubAgentRunsTests
         _worker.Hangs = true;
         var tool = new SubAgentRunTool(
             new SubAgentRegistryOptions { SubAgents = [_profile with { MaxExecutionSeconds = 0 }] },
-            new FeatureConfig(SubAgentFactory: _ => _worker, RunsKeptUnder: _parent));
+            new FeatureConfig(SubAgentFactory: Build, RunsKeptUnder: _parent));
 
         var result = await tool.RunAsync("researcher", "find it", arguments: Called("call-1"));
 

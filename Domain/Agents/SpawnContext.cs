@@ -38,8 +38,9 @@ public sealed record SpawnContext(
     // The rounds of tool calls that household lets one turn run, which bound a worker's as its
     // parent's; null puts no bound.
     int? MaxToolRounds = null,
-    // Whether the worker's run is kept, under its parent's conversation (WorkerRunKey): so where the
-    // parent's own history is. A worker spawned where nothing keeps one runs once and leaves nothing.
-    bool KeepsRuns = false,
+    // Where this spawn's run is kept, under its parent's conversation: so where the parent's own
+    // history is, and what the run's own summary is kept beside. The one field that is the spawn's
+    // rather than the parent's. Null where nothing keeps a run: the worker runs once and leaves nothing.
+    WorkerRunKey? Run = null,
     // The ChatGPT plan that household pays its parent's calls with, before the key.
     ChatGptPlan? Plan = null);
