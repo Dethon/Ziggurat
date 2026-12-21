@@ -324,6 +324,9 @@
 }
 
 .step-label {
+    display: flex;
+    align-items: baseline;
+    gap: 0.6rem;
     margin-bottom: 0.15rem;
     color: var(--text-muted);
     font-size: 0.6875rem;
@@ -356,6 +359,13 @@
     font-size: 0.75rem;
     font-weight: 600;
     cursor: pointer;
+}
+
+/* Beside the label, over reasoning read whole: its own type, not the label's capitals. */
+.step-label .step-more {
+    margin-top: 0;
+    letter-spacing: normal;
+    text-transform: none;
 }
 
 .step-words {

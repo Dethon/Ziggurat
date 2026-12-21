@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 using Shouldly;
 using Tests.E2E.Fixtures;
@@ -58,11 +59,83 @@ public class ActivityFoldE2ETests(WebChatE2EFixture fixture)
             // What was under the group has not moved, and the group's line is where its foot was pressed.
             (await TopAsync(answer)).ShouldBe(answerWas, 1.5);
             (await BottomAsync(header)).ShouldBe(footWas, 3);
+            // The line pressed is gone: the group's own has the keyboard.
+            await Assertions.Expect(header).ToBeFocusedAsync();
         }
         finally
         {
             await DrainPendingApprovalsAsync(page);
         }
+    }
+
+    // Reasoning read whole folds from over its first word as from under its last: pressed from the top
+    // nothing above moves, pressed from the end what follows the reasoning stays where it was.
+    [SkippableFact]
+    public async Task ReasoningReadWhole_FoldsFromItsTopToo_AndFromItsEndLeavesWhatFollowsWhereItWas()
+    {
+        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
+        var tag = Guid.NewGuid().ToString("N")[..4];
+        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
+        await page.SetViewportSizeAsync(1280, 700);
+        await GotoWebChatAsync(page, fixture.WebChatUrl);
+        await SelectAgentAsync(page);
+        await PickEffortAsync(page, "high");
+
+        try
+        {
+            await HoldOnAnApprovalAsync(page, $"Thought {tag}: Think at length. {Demand(tag)}");
+            await page.Locator(".btn-approve").ClickAsync();
+            await IdleAsync(page);
+
+            var group = page.Locator(".turn-activity").Last;
+            await ClickThroughApprovalsAsync(page, group.Locator(":scope > .activity-header"));
+            var thought = group.Locator(":scope > .activity-steps > .activity-step.reasoning").First;
+            var words = thought.Locator(".reasoning-text");
+            var folds = thought.Locator(".step-more");
+            var next = group.Locator(":scope > .activity-steps > .activity-step.tool").First;
+            await Assertions.Expect(words).ToHaveClassAsync(new Regex(@"\bfolded\b"));
+            await Assertions.Expect(folds).ToHaveTextAsync(["Show more"]);
+
+            await ClickThroughApprovalsAsync(page, folds);
+            await Assertions.Expect(words).Not.ToHaveClassAsync(new Regex(@"\bfolded\b"));
+            await Assertions.Expect(folds).ToHaveTextAsync(["Show less", "Show less"]);
+            (await BottomAsync(folds.First)).ShouldBeLessThanOrEqualTo(await TopAsync(words));
+            (await TopAsync(folds.Last)).ShouldBeGreaterThanOrEqualTo(await BottomAsync(words));
+
+            var topWas = await TopAsync(thought);
+            await ClickThroughApprovalsAsync(page, folds.First);
+            await Assertions.Expect(words).ToHaveClassAsync(new Regex(@"\bfolded\b"));
+            await Assertions.Expect(folds).ToHaveTextAsync(["Show more"]);
+            await PaintedAsync(page);
+            (await TopAsync(thought)).ShouldBe(topWas, 1.5);
+            // The control pressed is gone: the one that opens the reasoning again has the keyboard.
+            await Assertions.Expect(folds).ToBeFocusedAsync();
+
+            await ClickThroughApprovalsAsync(page, folds);
+            await Assertions.Expect(folds).ToHaveCountAsync(2);
+            var (_, nextWas) = await AtTheEndOfTheScreenAsync(folds.Last, next);
+            await ClickThroughApprovalsAsync(page, folds.Last);
+            await Assertions.Expect(words).ToHaveClassAsync(new Regex(@"\bfolded\b"));
+            await PaintedAsync(page);
+            (await TopAsync(next)).ShouldBe(nextWas, 1.5);
+        }
+        finally
+        {
+            await DrainPendingApprovalsAsync(page);
+        }
+    }
+
+    // Reasoning is said only where an effort asks for it.
+    private static async Task PickEffortAsync(IPage page, string effort)
+    {
+        const string chip = ".header .agent-config-trigger";
+        await ClickThroughApprovalsAsync(page, page.Locator(chip));
+        await page.Locator(".header .agent-config-select").SelectOptionAsync(effort);
+        await Assertions.Expect(page.Locator(chip).Locator(".agent-config-summary"))
+            .ToContainTextAsync(effort, new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
+        await page.Locator(chip).ClickAsync();
+        await Assertions.Expect(page.Locator(".header .agent-config-menu"))
+            .ToBeHiddenAsync(new LocatorAssertionsToBeHiddenOptions { Timeout = 30_000 });
     }
 
     // The control brought to the screen's last line, as whoever read down to it has it, with where it and

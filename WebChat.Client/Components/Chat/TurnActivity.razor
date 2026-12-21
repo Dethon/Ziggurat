@@ -10,7 +10,7 @@
    where it was said); once the reply ends they are steps of the group like the rest. *@
 
 <section class="@SectionClass" aria-label="What the reply did">
-    <button type="button" class="activity-header" aria-expanded="@(Open ? "true" : "false")" @onclick="Toggle">
+    <button type="button" class="activity-header" aria-expanded="@(Open ? "true" : "false")" @onclick="Toggle" @ref="_header">
         <span class="activity-icon">
             @if (Live)
             {
@@ -69,7 +69,7 @@
                           GroupKey="@GroupKey" Expansion="@Expansion" />
         @* The way back from the far end of the list, for whoever read down to it: what is under the
            group stays where it is as the list above the press goes (chatScroll). *@
-        <button type="button" class="activity-fold" data-keeps-below=".turn-activity" @onclick="Toggle">
+        <button type="button" class="activity-fold" data-keeps-below=".turn-activity" @onclick="FoldFromEnd">
             <Icon Glyph="Icons.ChevronRight" Size="13" />
             <span>Collapse</span>
         </button>
@@ -115,6 +115,7 @@
 
     [Parameter, EditorRequired] public ActivityExpansion Expansion { get; set; } = default!;
 
+    private ElementReference _header;
     private ActivitySummary _summary = ActivitySummary.Of([], false, false);
     private IReadOnlyList<Domain.DTOs.Channel.AttachmentReference> _pictures = [];
     private IReadOnlyList<Domain.DTOs.Channel.AttachmentReference> _shown = [];
@@ -144,6 +145,13 @@
     private IReadOnlyList<ActivityStep> Listed => StepsListed == Steps.Count ? Steps : [.. Steps.Take(StepsListed)];
 
     private void Toggle() => Expansion.Toggle(GroupKey);
+
+    // The line pressed goes with the list: the group's own takes the keyboard, where the fold is undone.
+    private async Task FoldFromEnd()
+    {
+        Toggle();
+        await _header.FocusAsync(preventScroll: true);
+    }
 
     private string PicturesLabel => ShownMedia.Count(_pictures);
 

@@ -17,11 +17,21 @@
                 <li class="activity-step reasoning">
                     <span class="step-marker"><Icon Glyph="Icons.Lightbulb" Size="13" /></span>
                     <div class="step-body">
-                        <div class="step-label">Thinking</div>
+                        @* Read whole, it folds from either end: whoever read down to its last word does not
+                           scroll back for it, and neither does whoever only looked at its first. A fold
+                           pressed under it leaves what follows where it was (chatScroll). *@
+                        <div class="step-label">
+                            <span>Thinking</span>
+                            @if (long_ && whole)
+                            {
+                                <button type="button" class="step-more" @onclick="() => FoldFromTop(key)">Show less</button>
+                            }
+                        </div>
                         <div class="reasoning-text @(long_ && !whole ? "folded" : "")">@step.Text</div>
                         @if (long_)
                         {
-                            <button type="button" class="step-more" @onclick="() => Expansion.Toggle(key)">
+                            <button type="button" class="step-more" @ref="_folds[key]"
+                                    data-keeps-below="@(whole ? ".activity-step" : null)" @onclick="() => Expansion.Toggle(key)">
                                 @(whole ? "Show less" : "Show more")
                             </button>
                         }
@@ -98,6 +108,19 @@
     [Parameter, EditorRequired] public ActivityExpansion Expansion { get; set; } = default!;
 
     [Parameter] public string? Class { get; set; }
+
+    // The control under each long reasoning, which stays whether it is folded or whole.
+    private readonly Dictionary<string, ElementReference> _folds = [];
+
+    // The control pressed goes with the fold: the one under the reasoning takes the keyboard.
+    private async Task FoldFromTop(string key)
+    {
+        Expansion.Toggle(key);
+        if (_folds.TryGetValue(key, out var fold))
+        {
+            await fold.FocusAsync(preventScroll: true);
+        }
+    }
 
     private string StepKey(ActivityStep step, int index) =>
         step.Tool is { } tool ? $"{GroupKey}/call/{tool.CallId}" : $"{GroupKey}/step/{index}";
