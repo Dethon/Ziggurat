@@ -18,11 +18,11 @@ public class McpWebActionTool(IWebBrowser browser)
     [Description(Description)]
     public async Task<CallToolResult> Run(
         RequestContext<CallToolRequestParams> context,
-        [Description("Element ref from a snapshot or a diff; required for every action but back")]
+        [Description("Element ref from a snapshot or a diff. Omit for back, and for press, scroll and wait on the page itself")]
         string? @ref = null,
         [Description("Action to perform on the element")]
         WebActionType action = WebActionType.Click,
-        [Description("Value: text to type/fill, option text for select, key name for press (Enter/Tab/Escape/ArrowDown)")]
+        [Description("Value: text to type/fill, option text for select, key name for press (Enter/Tab/Escape/ArrowDown), down/up/top/bottom for scroll, words the page must say for wait")]
         string? value = null,
         [Description("Target ref for drag action (drag from ref to endRef)")]
         string? endRef = null,

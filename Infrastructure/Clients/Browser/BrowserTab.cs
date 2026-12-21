@@ -67,6 +67,7 @@ internal class BrowserTab(IPage page, string requestedUrl, IBrowserContext conte
         }
     }
 
+    // Guards what the page raised on its own between calls: its dialogs and its downloads.
     private readonly Lock _dialogGate = new();
     private readonly List<PageDialog> _dialogs = [];
     private bool _acceptDialogs;
@@ -121,6 +122,37 @@ internal class BrowserTab(IPage page, string requestedUrl, IBrowserContext conte
         {
             IReadOnlyList<PageDialog> taken = [.. _dialogs];
             _dialogs.Clear();
+            return taken;
+        }
+    }
+
+    private readonly List<PageDownload> _downloads = [];
+
+    // Told, then stopped: a file the page hands over would otherwise fill the browser's disk until its
+    // context closed, where nothing can read it.
+    internal async Task NoteAsync(IDownload download)
+    {
+        lock (_dialogGate)
+        {
+            _downloads.Add(new PageDownload(download.SuggestedFilename, download.Url));
+        }
+
+        try
+        {
+            await download.CancelAsync();
+        }
+        catch (PlaywrightException)
+        {
+            // Already over, or gone with its page.
+        }
+    }
+
+    internal IReadOnlyList<PageDownload> TakeDownloads()
+    {
+        lock (_dialogGate)
+        {
+            IReadOnlyList<PageDownload> taken = [.. _downloads];
+            _downloads.Clear();
             return taken;
         }
     }

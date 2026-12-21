@@ -243,7 +243,14 @@ public record SnapshotResult(
 public enum WebActionType
 {
     Click, Type, Fill, Select, Press, Clear,
-    Hover, Focus, Drag, Back
+    Hover, Focus, Drag, Back,
+
+    // On the page where no ref is given (Press too): a screen down or up, or to an end; with a ref, the
+    // element brought into view, and the pane it is in turned where a direction is given.
+    Scroll,
+
+    // Until the page says Value, or stops changing where none is given. The page only.
+    Wait
 }
 
 public record WebActionRequest(
@@ -257,20 +264,32 @@ public record WebActionRequest(
     // Yes to the confirm or prompt this action raises (a prompt is given Value). Unset, the page's question
     // is cancelled and told: nobody has read it yet.
     public bool AcceptDialog { get; init; }
+
+    // How long a Wait goes on for words that have not come.
+    public TimeSpan WaitLimit { get; init; } = DefaultWaitLimit;
+
+    public static readonly TimeSpan DefaultWaitLimit = TimeSpan.FromSeconds(15);
 }
 
-// A page's alert, confirm, prompt or beforeunload, by Playwright's name for it. Accepted is OK or Leave.
 // What a page an action led to says, from its top: its own part (main) where it names one.
 public record PageOpening(string? Title, string Text, bool Truncated)
 {
     public const int MaxLength = 1500;
 }
 
+// A file a page handed over rather than showing: the name it suggests, and the address it came from.
+public record PageDownload(string Filename, string Url);
+
+// A page's alert, confirm, prompt or beforeunload, by Playwright's name for it. Accepted is OK or Leave.
 public record PageDialog(string Type, string Message, bool Accepted);
 
 public enum WebActionStatus
 {
     Success, Error, ElementNotFound, SessionNotFound, Timeout,
+
+    // The call itself cannot be carried out as written: a key the keyboard does not have, a gesture that
+    // needs a ref and has none.
+    InvalidRequest,
 
     // The ref is the other namespace's — an i- ref names a picture, and only view_image looks at
     // those. Refused by name before any tab is touched, because routed to a page it could only
@@ -294,11 +313,17 @@ public record WebActionResult(
     // For the two stale-ref walls: the address whose refs these were.
     string? RefUrl = null)
 {
-    // What the page asked or said in a dialog since the last answer, and how each was answered.
     // Only where the action led to another page: in place, the diff says what changed.
     public PageOpening? PageText { get; init; }
 
+    // What the page asked or said in a dialog since the last answer, and how each was answered.
     public IReadOnlyList<PageDialog> Dialogs { get; init; } = [];
+
+    // Files the page handed over since the last answer. None is kept: this browser has nowhere to put one.
+    public IReadOnlyList<PageDownload> Downloads { get; init; } = [];
+
+    // What the gesture did that neither the tree nor the page's words show: where a scroll left the page.
+    public string? Note { get; init; }
 
     // What to do about this failure in particular, where the browser could tell; else the status's own advice.
     public string? Hint { get; init; }

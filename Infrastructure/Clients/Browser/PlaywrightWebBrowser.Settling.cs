@@ -104,6 +104,13 @@ public partial class PlaywrightWebBrowser
 
         try
         {
+            if (watch.EndedInAFile)
+            {
+                // The document said it was leaving and did not: unsaid, or every later call waits on it.
+                await page.EvaluateAsync("() => { document.__zigguratLeaving = false; }");
+                return false;
+            }
+
             if (!await page.EvaluateAsync<bool>("() => !!document.__zigguratLeaving"))
             {
                 return false;

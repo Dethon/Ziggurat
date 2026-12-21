@@ -42,6 +42,12 @@ paths:
 
 - **A page's question is never a yes nobody gave**: a `confirm` or `prompt` is cancelled and told, with its words, until the same action is repeated with `acceptDialog`; an `alert` and a `beforeunload` are accepted and told. Every dialog was once accepted unseen.
 
+## Gestures
+
+- **A gesture with no ref is done to the page** (`press`, `scroll`, `wait`), on the tab last touched, and answered like any other. A `wait` is for words the page must say, bounded by `WaitLimit`, and looks in every frame.
+- **A file the page hands over is told and stopped, never kept** (`PageDownload`): the browser has nowhere a tool can read one from. A download is its navigation's end (`EndedInAFile`): the request neither fails nor commits, and waiting for either cost a click on an export link three minutes.
+- **What the call got wrong is `InvalidRequest`** (a key the keyboard lacks, a direction that is none, a missing ref), never `Error`: that one is `internal_error`, which says try again.
+
 ## The action's diff
 
 - **The diff says what the tree cannot**: words that appeared in an element with no role go under `text appeared:` (by `innerText`, so only what is rendered), and a field the browser or the page refused carries `[invalid: why]` — by `aria-invalid` or `:user-invalid`, never by `validity` alone (every empty required field is invalid before anyone touched it).

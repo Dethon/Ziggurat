@@ -12,12 +12,17 @@ public partial class PlaywrightWebBrowser
     {
         try
         {
-            // Only the ref-less back falls to the tab last touched.
-            var outcome = request.Action == WebActionType.Back || string.IsNullOrEmpty(request.Ref)
-                ? await _sessions.OnCurrentTabAsync(
+            // Only what names no ref falls to the tab last touched: back, and a gesture on the page itself.
+            var outcome = request switch
+            {
+                { Action: WebActionType.Back } => await _sessions.OnCurrentTabAsync(
                     request.SessionId, StampPolicy.Restamp(RefNamespace.Element),
-                    ctx => ExecuteBackAsync(request, ctx), ct)
-                : await ExecuteElementActionAsync(request, ct);
+                    ctx => ExecuteBackAsync(request, ctx), ct),
+                { Ref: null or "" } => await _sessions.OnCurrentTabAsync(
+                    request.SessionId, StampPolicy.AugmentUnlessNavigated(RefNamespace.Element),
+                    ctx => ExecutePageGestureAsync(request, ctx, ct), ct),
+                _ => await ExecuteElementActionAsync(request, ct)
+            };
 
             return outcome switch
             {
@@ -116,12 +121,7 @@ public partial class PlaywrightWebBrowser
                     "snapshot was taken. Call web_snapshot to get current refs, then retry."), null);
             }
 
-            // preserveRefs: the locator depends on the data-ref attributes a capture would clear.
-            var captured = await _snapshotService.CaptureAsync(page, null, request.SessionId, preserveRefs: true);
-            var before = new PageBefore(
-                CountLines(captured.Snapshot.Split('\n').Select(StripRefs)),
-                CountLines(TextLines(await _snapshotService.VisibleTextAsync(page, target.Frame))),
-                target.Frame);
+            var before = await PageBeforeAsync(page, request.SessionId, target.Frame);
             var nearbyBefore = request.Action == WebActionType.Click
                 ? await GetNearbyHtmlAsync(target)
                 : null;
@@ -164,11 +164,27 @@ public partial class PlaywrightWebBrowser
                 case WebActionType.Focus:
                     await locator.FocusAsync(new() { Timeout = GestureTimeoutMs });
                     break;
+                case WebActionType.Scroll:
+                    await locator.ScrollIntoViewIfNeededAsync(new() { Timeout = GestureTimeoutMs });
+                    if (string.IsNullOrWhiteSpace(request.Value))
+                    {
+                        break;
+                    }
+
+                    if (WheelTurn(request.Value) is not { } turn)
+                    {
+                        return new ElementActOutcome(Unscrollable(request, page), null);
+                    }
+
+                    // The wheel turns whatever scrolls under the pointer, which is the pane the element is in.
+                    await locator.HoverAsync(new() { Timeout = GestureTimeoutMs });
+                    await page.Mouse.WheelAsync(0, turn * PaneWheelPx);
+                    break;
                 case WebActionType.Drag:
                     if (string.IsNullOrEmpty(request.EndRef))
                     {
                         return new ElementActOutcome(new WebActionResult(
-                            request.SessionId, WebActionStatus.Error,
+                            request.SessionId, WebActionStatus.InvalidRequest,
                             page.Url, false, null, "endRef is required for drag action."), null);
                     }
 
@@ -178,8 +194,9 @@ public partial class PlaywrightWebBrowser
                     break;
                 default:
                     return new ElementActOutcome(new WebActionResult(
-                        request.SessionId, WebActionStatus.Error,
-                        page.Url, false, null, $"Unhandled element action: {request.Action}"), null);
+                        request.SessionId, WebActionStatus.InvalidRequest,
+                        page.Url, false, null,
+                        $"{request.Action} is done to the page, not to an element: leave ref out."), null);
             }
 
             await SettleAfterGestureAsync(request, ctx, watch, nearbyBefore, target, ct);
@@ -222,19 +239,205 @@ public partial class PlaywrightWebBrowser
         var after = await CaptureNumberedAsync(request.SessionId, ctx, null);
 
         // A diff of a new page would repeat all of it as removed and added.
+        var onRef = !string.IsNullOrEmpty(request.Ref);
+        var gesture = (onRef, request.Value) switch
+        {
+            (true, _) => $"{request.Action} on {request.Ref}",
+            (false, { Length: > 0 } value) => $"{request.Action} {value} on the page",
+            _ => $"{request.Action} on the page"
+        };
         var snapshot = navigationOccurred
             ? after
             : BuildSnapshotDiff(
                 before, after, TextLines(await _snapshotService.VisibleTextAsync(page, before.ActedIn)),
-                request.Ref!, request.Action);
+                onRef ? request.Ref : null, gesture);
 
         return new WebActionResult(request.SessionId, WebActionStatus.Success,
             page.Url, navigationOccurred, snapshot, null)
         {
             AsPerson = IsAPersons(ctx),
             Dialogs = ctx.TakeDialogs(),
+            Downloads = ctx.TakeDownloads(),
             PageText = navigationOccurred ? await PageOpeningAsync(page) : null
         };
+    }
+
+    // preserveRefs: a locator depends on the data-ref attributes a capture would clear.
+    private async Task<PageBefore> PageBeforeAsync(IPage page, string sessionId, IFrame actedIn)
+    {
+        var captured = await _snapshotService.CaptureAsync(page, null, sessionId, preserveRefs: true);
+        return new PageBefore(
+            CountLines(captured.Snapshot.Split('\n').Select(StripRefs)),
+            CountLines(TextLines(await _snapshotService.VisibleTextAsync(page, actedIn))),
+            actedIn);
+    }
+
+    // A gesture on the page rather than on one thing in it: a key, a scroll, a wait. Answered like any other,
+    // by what it changed.
+    private async Task<WebActionResult> ExecutePageGestureAsync(
+        WebActionRequest request, TabWorkContext ctx, CancellationToken ct)
+    {
+        var page = ctx.Page;
+        if (request.Action is not (WebActionType.Press or WebActionType.Scroll or WebActionType.Wait))
+        {
+            return new WebActionResult(request.SessionId, WebActionStatus.InvalidRequest,
+                page.Url, false, null, $"ref is required for {request.Action} action.");
+        }
+
+        var before = await PageBeforeAsync(page, request.SessionId, page.MainFrame);
+        using var watch = new GestureWatch(page);
+        await MarkDocumentAsync(page);
+        if (request.AcceptDialog)
+        {
+            ctx.AcceptDialogs(null);
+        }
+
+        ctx.LeftByAction = true;
+        string? note = null;
+        switch (request.Action)
+        {
+            case WebActionType.Press:
+                try
+                {
+                    await page.Keyboard.PressAsync(request.Value ?? "Enter");
+                }
+                catch (PlaywrightException ex) when (ex.Message.Contains("Unknown key", StringComparison.OrdinalIgnoreCase))
+                {
+                    return new WebActionResult(request.SessionId, WebActionStatus.InvalidRequest,
+                        page.Url, false, null,
+                        $"'{request.Value}' is not a key. Keys are named as the keyboard names them: Enter, Escape, "
+                        + "Tab, ArrowDown, PageDown, a single character, or a chord such as Control+a.");
+                }
+
+                break;
+            case WebActionType.Scroll:
+                if (await ScrollPageAsync(page, request.Value) is not { } stands)
+                {
+                    return Unscrollable(request, page);
+                }
+
+                note = stands;
+                break;
+            case WebActionType.Wait when request.Value is { Length: > 0 } words:
+                if (!await SaysWithinAsync(page, words, request.WaitLimit, ct))
+                {
+                    return new WebActionResult(request.SessionId, WebActionStatus.Timeout,
+                        page.Url, false, null,
+                        $"The page has not said \"{words}\" in {request.WaitLimit.TotalSeconds:0} seconds.")
+                    {
+                        Hint = "Call web_snapshot to see what it says instead; the words may differ, or what "
+                               + "they wait on may not have happened.",
+                        Dialogs = ctx.TakeDialogs()
+                    };
+                }
+
+                break;
+            default:
+                await WaitForDomStabilityAsync(page, ct);
+                break;
+        }
+
+        await SettleAfterGestureAsync(
+            request, ctx, watch, null,
+            new AccessibilitySnapshotService.RefTarget(page.MainFrame, page.Locator("body"), "body"), ct);
+
+        return await AnswerFromActedTabAsync(request, ctx, before) with { Note = note };
+    }
+
+    private static WebActionResult Unscrollable(WebActionRequest request, IPage page) => new(
+        request.SessionId, WebActionStatus.InvalidRequest, page.Url, false, null,
+        $"'{request.Value}' is not a way to scroll: down, up, top or bottom.");
+
+    // A screen less a little, so the last lines of one are the first of the next.
+    private const double ScreenShare = 0.85;
+    private const int PaneWheelPx = 600;
+
+    private static int? WheelTurn(string? direction) => direction?.Trim().ToLowerInvariant() switch
+    {
+        null or "" or "down" => 1,
+        "up" => -1,
+        _ => null
+    };
+
+    // Where the page stands after the scroll, or null for a direction that is none. A page whose body does
+    // not scroll (an app that scrolls a pane of its own) is turned by the wheel, over its middle.
+    private const string ScrollPageScript =
+        """
+        ([direction, share]) => {
+            const root = document.scrollingElement || document.documentElement;
+            const before = root.scrollTop;
+            const screen = Math.round(innerHeight * share);
+            const top = { down: before + screen, up: before - screen, top: 0, bottom: root.scrollHeight }[direction];
+            if (top === undefined) return null;
+            root.scrollTo({ top, behavior: 'instant' });
+            return { moved: root.scrollTop !== before, at: Math.round(root.scrollTop),
+                     end: Math.max(0, root.scrollHeight - innerHeight), width: innerWidth, height: innerHeight };
+        }
+        """;
+
+    private static async Task<string?> ScrollPageAsync(IPage page, string? direction)
+    {
+        var asked = string.IsNullOrWhiteSpace(direction) ? "down" : direction.Trim().ToLowerInvariant();
+        var stands = await page.EvaluateAsync<JsonElement?>(ScrollPageScript, new object[] { asked, ScreenShare });
+        if (stands is not { ValueKind: JsonValueKind.Object } read)
+        {
+            return null;
+        }
+
+        var (at, end) = (read.GetProperty("at").GetInt32(), read.GetProperty("end").GetInt32());
+        if (!read.GetProperty("moved").GetBoolean() && end == 0 && WheelTurn(asked) is { } turn)
+        {
+            var (width, height) = (read.GetProperty("width").GetInt32(), read.GetProperty("height").GetInt32());
+            await page.Mouse.MoveAsync(width / 2f, height / 2f);
+            await page.Mouse.WheelAsync(0, (float)(turn * height * ScreenShare));
+            return "The page itself does not scroll; the wheel was turned over its middle.";
+        }
+
+        return (at, end) switch
+        {
+            (_, 0) => "The page is one screen: there is nothing to scroll to.",
+            ( <= 0, _) => $"Scrolled to the top of {end} px.",
+            _ when at >= end - 1 => $"Scrolled to the bottom ({end} px).",
+            _ => $"Scrolled to {at} of {end} px."
+        };
+    }
+
+    private static readonly TimeSpan _wordsPollInterval = TimeSpan.FromMilliseconds(300);
+
+    private const string SaysScript =
+        "(words) => !!document.body && document.body.innerText.toLowerCase().includes(words)";
+
+    // In any document of the page: a booking widget's "Confirmed" is in its frame.
+    private async Task<bool> SaysWithinAsync(IPage page, string words, TimeSpan limit, CancellationToken ct)
+    {
+        var sought = words.Trim().ToLowerInvariant();
+        var began = _sessions.Time.GetTimestamp();
+        while (true)
+        {
+            var said = await Task.WhenAll(page.Frames.Where(frame => !frame.IsDetached).Select(async frame =>
+            {
+                try
+                {
+                    return await frame.EvaluateAsync<bool>(SaysScript, sought);
+                }
+                catch (PlaywrightException ex) when (!IsConnectionClosed(ex))
+                {
+                    // Between two documents: asked again on the next round.
+                    return false;
+                }
+            }));
+            if (said.Any(yes => yes))
+            {
+                return true;
+            }
+
+            if (_sessions.Time.GetElapsedTime(began) >= limit)
+            {
+                return false;
+            }
+
+            await Task.Delay(_wordsPollInterval, _sessions.Time, ct);
+        }
     }
 
     // The page's own part where it names one that says anything: a site's menus come first in its body and
@@ -424,6 +627,7 @@ public partial class PlaywrightWebBrowser
         {
             AsPerson = IsAPersons(ctx),
             Dialogs = ctx.TakeDialogs(),
+            Downloads = ctx.TakeDownloads(),
             PageText = await PageOpeningAsync(ctx.Page)
         };
     }
@@ -431,12 +635,6 @@ public partial class PlaywrightWebBrowser
     private async Task<WebActionResult> ExecuteBackAsync(WebActionRequest request, TabWorkContext ctx)
     {
         var page = ctx.Page;
-        if (request.Action != WebActionType.Back)
-        {
-            return new WebActionResult(request.SessionId, WebActionStatus.Error,
-                page.Url, false, null, $"ref is required for {request.Action} action.");
-        }
-
         ctx.LeftByAction = true;
         await page.GoBackAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
 

@@ -137,14 +137,13 @@ public partial class PlaywrightWebBrowser
     private const int MaxTextLineLength = 300;
 
     private static string BuildSnapshotDiff(
-        PageBefore before, string afterSnapshot, IReadOnlyList<string> afterText, string actedRef,
-        WebActionType action)
+        PageBefore before, string afterSnapshot, IReadOnlyList<string> afterText, string? actedRef,
+        string gesture)
     {
         var afterLines = afterSnapshot.Split('\n');
         var afterCounts = CountLines(afterLines.Select(StripRefs));
 
-        var refTag = $"[ref={actedRef}]";
-        var actedLine = afterLines.FirstOrDefault(l => l.Contains(refTag));
+        var actedLine = actedRef is null ? null : afterLines.FirstOrDefault(l => l.Contains($"[ref={actedRef}]"));
 
         var removed = before.TreeLines
             .SelectMany(kv =>
@@ -158,7 +157,7 @@ public partial class PlaywrightWebBrowser
             .ToList();
 
         var sb = new System.Text.StringBuilder();
-        sb.AppendLine($"[{action} on {actedRef}]");
+        sb.AppendLine($"[{gesture}]");
         if (actedLine is not null)
         {
             sb.AppendLine($"[after: {actedLine.TrimStart()}]");

@@ -117,6 +117,7 @@ public partial class BrowserSessionManager
     private void HandlePageEvents(string sessionId, BrowserTab tab)
     {
         tab.Page.Dialog += async (_, dialog) => await tab.AnswerAsync(dialog);
+        tab.Page.Download += async (_, download) => await tab.NoteAsync(download);
 
         // Popups of popups join too, so nothing the site creates outlives the session unowned.
         tab.Page.Popup += async (_, popup) =>

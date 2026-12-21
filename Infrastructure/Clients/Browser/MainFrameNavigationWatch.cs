@@ -14,6 +14,7 @@ internal sealed class MainFrameNavigationWatch : IDisposable
     private readonly Lock _lock = new();
     private IRequest? _pending;
     private bool _expecting;
+    private bool _endedInAFile;
     private TaskCompletionSource _arrived = NewSignal();
 
     public MainFrameNavigationWatch(IPage page)
@@ -22,6 +23,20 @@ internal sealed class MainFrameNavigationWatch : IDisposable
         _page.Request += OnRequest;
         _page.RequestFailed += OnRequestFailed;
         _page.FrameNavigated += OnFrameNavigated;
+        _page.Download += OnDownload;
+    }
+
+    // The navigation in flight ended in a file handed over: no document follows it, and the one on screen,
+    // which said it was leaving, stays.
+    public bool EndedInAFile
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _endedInAFile;
+            }
+        }
     }
 
     public bool InFlight
@@ -76,6 +91,7 @@ internal sealed class MainFrameNavigationWatch : IDisposable
         _page.Request -= OnRequest;
         _page.RequestFailed -= OnRequestFailed;
         _page.FrameNavigated -= OnFrameNavigated;
+        _page.Download -= OnDownload;
     }
 
     private void OnRequest(object? sender, IRequest request)
@@ -92,7 +108,19 @@ internal sealed class MainFrameNavigationWatch : IDisposable
                 _arrived = NewSignal();
             }
 
+            _endedInAFile = false;
             _pending = request;
+        }
+    }
+
+    // A download is its navigation's end: the request neither fails nor commits, and waiting for either cost
+    // a click on an export link three minutes.
+    private void OnDownload(object? sender, IDownload download)
+    {
+        lock (_lock)
+        {
+            _endedInAFile = true;
+            Arrive();
         }
     }
 

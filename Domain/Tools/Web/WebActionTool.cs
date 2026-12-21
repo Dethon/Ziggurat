@@ -71,6 +71,7 @@ public class WebActionTool(IWebBrowser browser)
                     ToolError.Codes.InvalidArgument,
                     "Act on the element's e- ref; to look at the picture, call view_image with its i- ref.",
                     null),
+                WebActionStatus.InvalidRequest => (ToolError.Codes.InvalidArgument, null, null),
                 WebActionStatus.ElementNotFound => (
                     ToolError.Codes.ElementNotFound,
                     "Call web_snapshot to refresh element refs — the page or DOM may have changed.",
@@ -120,6 +121,23 @@ public class WebActionTool(IWebBrowser browser)
         if (result.Snapshot is not null)
         {
             response["snapshot"] = result.Snapshot;
+        }
+
+        if (result.Note is not null)
+        {
+            response["note"] = result.Note;
+        }
+
+        if (result.Downloads.Count > 0)
+        {
+            response["downloads"] = new JsonArray([.. result.Downloads.Select(download => (JsonNode)new JsonObject
+            {
+                ["filename"] = download.Filename,
+                ["url"] = download.Url
+            })]);
+            response["downloadHint"] =
+                "The page handed over a file rather than showing one. This browser keeps no files, so nothing was "
+                + "saved: say which file it is and where it comes from, or fetch that address with a tool that saves files.";
         }
 
         if (PageDialogs.ToJson(result.Dialogs) is { } dialogs)

@@ -174,6 +174,34 @@ public class WebActionToolTests
         next.ShouldContain("as it stands");
     }
 
+    [Fact]
+    public async Task ACallThatCannotBeCarriedOutAsWritten_IsTheCallersMistake()
+    {
+        var envelope = await RunAsync(new WebActionResult(
+            "s", WebActionStatus.InvalidRequest, "https://a.test/", false, null, "'Excape' is not a key."));
+
+        envelope["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.InvalidArgument);
+        envelope["retryable"]!.GetValue<bool>().ShouldBeFalse();
+        envelope["message"]!.GetValue<string>().ShouldBe("'Excape' is not a key.");
+    }
+
+    [Fact]
+    public async Task AFileThePageHandedOver_IsNamed_AndSaidNotToHaveBeenKept()
+    {
+        var envelope = await RunAsync(new WebActionResult(
+            "s", WebActionStatus.Success, "https://a.test/", false, "[Click on e-1]\n[no visible changes]", null)
+        {
+            Downloads = [new PageDownload("orders.csv", "https://a.test/export")],
+            Note = "Scrolled to 900 of 2000 px."
+        });
+
+        var file = envelope["downloads"]!.AsArray().ShouldHaveSingleItem()!;
+        file["filename"]!.GetValue<string>().ShouldBe("orders.csv");
+        file["url"]!.GetValue<string>().ShouldBe("https://a.test/export");
+        envelope["downloadHint"]!.GetValue<string>().ShouldContain("nothing was saved");
+        envelope["note"]!.GetValue<string>().ShouldBe("Scrolled to 900 of 2000 px.");
+    }
+
     // What stopped a gesture is the browser's to say, where it could: the advice is for that block.
     [Fact]
     public async Task ATimeout_CarriesTheAdviceForWhatBlockedIt()

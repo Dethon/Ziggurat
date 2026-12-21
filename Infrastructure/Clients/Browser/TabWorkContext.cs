@@ -105,6 +105,9 @@ public sealed class TabWorkContext
     // Every dialog since the last take, with its answer: told once, to the call that takes it.
     public IReadOnlyList<PageDialog> TakeDialogs() => _tab.TakeDialogs();
 
+    // Every file the page handed over since the last take.
+    public IReadOnlyList<PageDownload> TakeDownloads() => _tab.TakeDownloads();
+
     // Ends the moment a popup is offered to this tab, so only a quiet act pays the grace.
     public async Task<bool> WaitForPopupAsync(TimeSpan grace)
     {
