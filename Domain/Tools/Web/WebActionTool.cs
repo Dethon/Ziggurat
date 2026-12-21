@@ -26,8 +26,19 @@ public class WebActionTool(IWebBrowser browser)
         string? endRef,
         bool force,
         bool acceptDialog,
-        CancellationToken ct)
+        CancellationToken ct,
+        int? x = null,
+        int? y = null)
     {
+        // A place is both of its numbers, and is given in place of a ref, never beside one.
+        if ((x is null) != (y is null) || (x is not null && !string.IsNullOrEmpty(@ref)))
+        {
+            return new WebActionResult(
+                sessionId, WebActionStatus.InvalidRequest, null, false, null,
+                "A point is x and y together, in place of ref: act on an element by its ref, or on a place of "
+                + "the screenshot by its x and y.");
+        }
+
         // A ref's shape says which tool it was meant for, so the other namespace is turned away by
         // name here — the mirror of view_image refusing e-3 — rather than failing to be found.
         if (new[] { @ref, endRef }.Where(ImageRef.IsImageRef).ToList() is { Count: > 0 } foreign)
@@ -48,7 +59,8 @@ public class WebActionTool(IWebBrowser browser)
             EndRef: endRef,
             Force: force)
         {
-            AcceptDialog = acceptDialog
+            AcceptDialog = acceptDialog,
+            Point = x is { } px && y is { } py ? new PagePoint(px, py) : null
         };
 
         return await browser.ActionAsync(request, ct);

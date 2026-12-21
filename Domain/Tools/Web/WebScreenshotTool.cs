@@ -22,7 +22,8 @@ public class WebScreenshotTool(IWebBrowser browser)
         many the page has.
         """;
 
-    protected async Task<WebScreenshotToolResult> RunAsync(string sessionId, int? screen, CancellationToken ct)
+    protected async Task<WebScreenshotToolResult> RunAsync(
+        string sessionId, int? screen, bool marked, CancellationToken ct)
     {
         if (screen < 1)
         {
@@ -31,7 +32,7 @@ public class WebScreenshotTool(IWebBrowser browser)
                 "Screens are counted from 1 at the top of the page. Omit screen to see the page where it stands."));
         }
 
-        var result = await browser.ScreenshotAsync(new ScreenshotRequest(sessionId, screen), ct);
+        var result = await browser.ScreenshotAsync(new ScreenshotRequest(sessionId, screen) { Marked = marked }, ct);
 
         if (result is not { Status: ScreenshotStatus.Success, Bytes: { } bytes, MediaType: { } mediaType })
         {
@@ -59,8 +60,16 @@ public class WebScreenshotTool(IWebBrowser browser)
             ["url"] = result.Url,
             ["title"] = result.Title,
             ["screen"] = result.Screen,
-            ["screens"] = result.Screens
+            ["screens"] = result.Screens,
+            ["width"] = result.Width,
+            ["height"] = result.Height
         };
+        if (result.Marks is { } marks)
+        {
+            envelope["marks"] = marks > 0
+                ? $"{marks} elements are boxed and numbered: the box numbered 12 is ref e-12, for web_action."
+                : "Nothing is numbered: refs come from web_snapshot. Take one, then the marked screenshot again.";
+        }
 
         var image = new ViewedImage(
             "screenshot",

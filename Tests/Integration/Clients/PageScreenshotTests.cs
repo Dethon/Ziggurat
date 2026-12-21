@@ -76,6 +76,70 @@ public partial class PageScreenshotTests(IsolatedSessionBrowserFixture fixture)
         });
     }
 
+    // A picture and a snapshot were two accounts of one page with nothing joining them: which of the
+    // three "Add" buttons in the list is the one in the picture's second row. A marked picture
+    // carries each ref where its element is drawn.
+    [Trait("Category", "External")]
+    [SkippableFact]
+    public async Task AMarkedScreenshot_NumbersTheRefsOnScreen_AndLeavesNothingOnThePage()
+    {
+        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
+
+        const string markup =
+            """
+            <button>First</button> <button>Second</button>
+            <div style="height:3000px"></div>
+            <button>Below the screen</button>
+            """;
+        await WithPageAsync(markup, async sessionId =>
+        {
+            await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId));
+            var plain = await fixture.Browser.ScreenshotAsync(new ScreenshotRequest(sessionId));
+
+            var marked = await fixture.Browser.ScreenshotAsync(new ScreenshotRequest(sessionId) { Marked = true });
+
+            marked.Status.ShouldBe(ScreenshotStatus.Success, marked.ErrorMessage);
+            marked.Marks.ShouldBe(2);
+            (marked.Width, marked.Height).ShouldBe((1920, 1080));
+            marked.Bytes.ShouldNotBe(plain.Bytes);
+            plain.Marks.ShouldBeNull();
+
+            // What was drawn for the picture is gone with it: the next one is the page alone.
+            (await fixture.Browser.EvaluateOnSessionAsync<int>(
+                sessionId, "() => document.querySelectorAll('[data-ziggurat-marks]').length")).ShouldBe(0);
+            (await fixture.Browser.ScreenshotAsync(new ScreenshotRequest(sessionId))).Bytes.ShouldBe(plain.Bytes);
+        });
+    }
+
+    // A map or a drawing has nothing in it a snapshot lists: the only way to it is the place.
+    [Trait("Category", "External")]
+    [SkippableFact]
+    public async Task AClickAtAPoint_LandsThere_AndSaysWhatWasUnderIt()
+    {
+        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
+
+        const string markup =
+            """
+            <p id="said"></p>
+            <canvas id="map" width="400" height="300" style="position:absolute;left:100px;top:100px"
+                    onclick="document.getElementById('said').textContent = 'Pinned at ' + event.clientX + ',' + event.clientY"></canvas>
+            """;
+        await WithPageAsync(markup, async sessionId =>
+        {
+            var clicked = await fixture.Browser.ActionAsync(
+                new WebActionRequest(sessionId) { Point = new PagePoint(300, 250) });
+
+            clicked.Status.ShouldBe(WebActionStatus.Success, clicked.ErrorMessage);
+            clicked.Snapshot.ShouldNotBeNull().ShouldContain("Pinned at 300,250");
+            clicked.Note.ShouldNotBeNull().ShouldContain("canvas");
+
+            var outside = await fixture.Browser.ActionAsync(
+                new WebActionRequest(sessionId) { Point = new PagePoint(5000, 250) });
+            outside.Status.ShouldBe(WebActionStatus.InvalidRequest);
+            outside.ErrorMessage.ShouldNotBeNull().ShouldContain("1920");
+        });
+    }
+
     [Trait("Category", "External")]
     [SkippableFact]
     public async Task ASessionWithNoPage_IsNotFound()

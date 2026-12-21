@@ -21,6 +21,8 @@ public class McpWebScreenshotTool(IWebBrowser browser) : WebScreenshotTool(brows
         RequestContext<CallToolRequestParams> context,
         [Description("Which screen-high slice of the page to show, 1 for the top; omit to show what is on screen now")]
         int? screen = null,
+        [Description("Draw each ref a snapshot gave where its element is, by its number, to tell which element in the picture is which ref")]
+        bool marked = false,
         CancellationToken ct = default)
     {
         if (!context.TryScope(out var sessionId))
@@ -32,7 +34,7 @@ public class McpWebScreenshotTool(IWebBrowser browser) : WebScreenshotTool(brows
 
         // Whether the model can be shown it is the agent's question, as for view_image: hydration
         // answers a vision-less turn with a note.
-        var result = await RunAsync(sessionId, screen, ct);
+        var result = await RunAsync(sessionId, screen, marked, ct);
         return result.Image is null
             ? ToolResponse.Create(result.Envelope)
             : ToolResponse.Create(result.Envelope, [result.Image]);

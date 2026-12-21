@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Domain.Contracts;
 using Microsoft.Playwright;
 
@@ -100,26 +101,136 @@ public partial class PlaywrightWebBrowser
     private static async Task<ScreenshotResult> CaptureScreenAsync(ScreenshotRequest request, IPage page)
     {
         var position = await page.EvaluateAsync<int[]>(ScreenPositionScript, request.Screen);
-        var bytes = await page.ScreenshotAsync(new PageScreenshotOptions
+        int? marks = request.Marked ? await DrawMarksAsync(page) : null;
+        byte[] bytes;
+        try
         {
-            Type = ScreenshotType.Jpeg,
-            Quality = ScreenshotQuality,
-            Timeout = ScreenshotTimeoutMs
-        });
+            bytes = await page.ScreenshotAsync(new PageScreenshotOptions
+            {
+                Type = ScreenshotType.Jpeg,
+                Quality = ScreenshotQuality,
+                Timeout = ScreenshotTimeoutMs
+            });
+        }
+        finally
+        {
+            if (marks is not null)
+            {
+                await page.EvaluateAsync(EraseMarksScript);
+            }
+        }
 
         return new ScreenshotResult(
             request.SessionId, ScreenshotStatus.Success, BrowserSessionManager.SafeUrl(page),
             await page.TitleAsync(), "image/jpeg", bytes)
         {
             Screen = position[0],
-            Screens = position[1]
+            Screens = position[1],
+            Width = position[2],
+            Height = position[3],
+            Marks = marks
         };
+    }
+
+    private const string MarksAttribute = "data-ziggurat-marks";
+
+    // Each stamped element on screen in this document, in its own viewport's pixels. Nothing is stamped
+    // here: a picture numbers what a snapshot numbered.
+    private const string MarkRectsScript = $$"""
+        () => {
+            {{RefScripts.Deep}}
+            const marks = [];
+            eachDeep(el => {
+                const ref = el.getAttribute('data-ref');
+                if (!ref) return;
+                const box = el.getBoundingClientRect();
+                if (box.width < 1 || box.height < 1) return;
+                if (box.bottom <= 0 || box.right <= 0 || box.top >= innerHeight || box.left >= innerWidth) return;
+                const style = getComputedStyle(el);
+                if (style.visibility === 'hidden' || style.opacity === '0') return;
+                marks.push({ ref, x: box.left, y: box.top, w: box.width, h: box.height });
+            });
+            return marks;
+        }
+        """;
+
+    // Drawn in a closed shadow root over the page: the page's own styles and scripts neither reach the
+    // boxes nor find them, and nothing of the page is moved by them.
+    private const string DrawMarksScript = $$"""
+        (marks) => {
+            const host = document.createElement('div');
+            host.setAttribute('{{MarksAttribute}}', '');
+            host.style.cssText = 'position:fixed;inset:0;z-index:2147483647;pointer-events:none;';
+            const root = host.attachShadow({ mode: 'closed' });
+            for (const mark of marks) {
+                const box = document.createElement('div');
+                box.style.cssText = 'position:absolute;box-sizing:border-box;border:2px solid #d0006f;'
+                    + `left:${mark.x}px;top:${mark.y}px;width:${mark.w}px;height:${mark.h}px;`;
+                const tag = document.createElement('span');
+                tag.textContent = mark.ref.replace(/^e-/, '');
+                // Outside the box, above it or under it at the top of the screen: inside, the number covered
+                // the first letters of the element's own words.
+                tag.style.cssText = 'position:absolute;left:-2px;' + (mark.y >= 16 ? 'top:-16px;' : 'top:100%;')
+                    + 'font:bold 12px/14px sans-serif;color:#fff;background:#d0006f;padding:0 3px;white-space:nowrap;';
+                box.appendChild(tag);
+                root.appendChild(box);
+            }
+            document.documentElement.appendChild(host);
+            return new Promise(drawn => requestAnimationFrame(() => requestAnimationFrame(() => drawn(marks.length))));
+        }
+        """;
+
+    private const string EraseMarksScript =
+        $"() => document.querySelectorAll('[{MarksAttribute}]').forEach(host => host.remove())";
+
+    private sealed record MarkRect(string Ref, double X, double Y, double W, double H);
+
+    // A frame's elements are placed by where its frame is drawn, and cut to it: what a frame has scrolled
+    // out of its own box is not on screen.
+    private static async Task<int> DrawMarksAsync(IPage page)
+    {
+        var marks = new List<MarkRect>();
+        foreach (var frame in page.Frames.Where(frame => !frame.IsDetached))
+        {
+            try
+            {
+                var own = (await frame.EvaluateAsync<JsonElement>(MarkRectsScript)).EnumerateArray()
+                    .Select(mark => new MarkRect(
+                        mark.GetProperty("ref").GetString()!, mark.GetProperty("x").GetDouble(),
+                        mark.GetProperty("y").GetDouble(), mark.GetProperty("w").GetDouble(),
+                        mark.GetProperty("h").GetDouble()))
+                    .ToList();
+                if (ReferenceEquals(frame, page.MainFrame))
+                {
+                    marks.AddRange(own);
+                    continue;
+                }
+
+                if (own.Count == 0 || await (await frame.FrameElementAsync()).BoundingBoxAsync() is not { } at)
+                {
+                    continue;
+                }
+
+                marks.AddRange(own
+                    .Select(mark => mark with { X = mark.X + at.X, Y = mark.Y + at.Y })
+                    .Where(mark => mark.X < at.X + at.Width && mark.Y < at.Y + at.Height));
+            }
+            catch (PlaywrightException ex) when (!IsConnectionClosed(ex))
+            {
+                // A frame between two documents has nothing to mark.
+            }
+        }
+
+        // Spelled as the script reads them.
+        return await page.EvaluateAsync<int>(
+            DrawMarksScript,
+            marks.Select(mark => new { @ref = mark.Ref, x = mark.X, y = mark.Y, w = mark.W, h = mark.H }).ToList());
     }
 
     private const int ScreenshotQuality = 80;
     private const int ScreenshotTimeoutMs = 10_000;
 
-    // Answers [screen, screens] by the document's own scroll, so a page scrolling an inner pane is one screen.
+    // Answers [screen, screens, width, height] by the document's own scroll, so a page scrolling an inner pane is one screen.
     // Instant, or smooth scrolling is photographed mid-way.
     private const string ScreenPositionScript =
         """
@@ -146,7 +257,8 @@ public partial class PlaywrightWebBrowser
             // The last screen is usually a partial one, so the scroll can never reach its top:
             // a view at the bottom is the last screen, whatever the division says.
             const atBottom = window.scrollY + viewport >= height - 1;
-            return [atBottom ? screens : Math.min(screens, Math.round(window.scrollY / viewport) + 1), screens];
+            return [atBottom ? screens : Math.min(screens, Math.round(window.scrollY / viewport) + 1), screens,
+                    window.innerWidth, window.innerHeight];
         }
         """;
 }

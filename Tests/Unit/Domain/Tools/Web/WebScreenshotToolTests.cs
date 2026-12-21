@@ -116,6 +116,37 @@ public class WebScreenshotToolTests
         result.Envelope.ToJsonString().ShouldContain("Timeout 10000ms exceeded.");
     }
 
+    [Fact]
+    public async Task AMarkedScreenshot_SaysHowItsNumbersReadAsRefs_AndThePicturesSize()
+    {
+        Answers(new ScreenshotResult("s1", ScreenshotStatus.Success, "https://example.com", "x", "image/jpeg", _jpeg)
+        {
+            Screen = 1, Screens = 1, Marks = 7, Width = 1920, Height = 1080
+        });
+
+        var result = await new Testable(_browser.Object).Run("s1", null, marked: true);
+
+        _browser.Verify(b => b.ScreenshotAsync(
+            It.Is<ScreenshotRequest>(r => r.Marked), It.IsAny<CancellationToken>()));
+        result.Envelope["width"]!.GetValue<int>().ShouldBe(1920);
+        result.Envelope["height"]!.GetValue<int>().ShouldBe(1080);
+        result.Envelope["marks"]!.GetValue<string>().ShouldContain("e-12");
+    }
+
+    // Refs come from a snapshot: a picture cannot number what nothing has numbered.
+    [Fact]
+    public async Task AMarkedScreenshotOfAPageNothingHasNumbered_SaysToSnapshotFirst()
+    {
+        Answers(new ScreenshotResult("s1", ScreenshotStatus.Success, "https://example.com", "x", "image/jpeg", _jpeg)
+        {
+            Screen = 1, Screens = 1, Marks = 0, Width = 1920, Height = 1080
+        });
+
+        var result = await new Testable(_browser.Object).Run("s1", null, marked: true);
+
+        result.Envelope["marks"]!.GetValue<string>().ShouldContain("web_snapshot");
+    }
+
     private void Answers(ScreenshotResult result) =>
         _browser.Setup(b => b.ScreenshotAsync(It.IsAny<ScreenshotRequest>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(result);
@@ -125,7 +156,7 @@ public class WebScreenshotToolTests
 
     private sealed class Testable(IWebBrowser browser) : WebScreenshotTool(browser)
     {
-        public Task<WebScreenshotToolResult> Run(string sessionId, int? screen) =>
-            RunAsync(sessionId, screen, CancellationToken.None);
+        public Task<WebScreenshotToolResult> Run(string sessionId, int? screen, bool marked = false) =>
+            RunAsync(sessionId, screen, marked, CancellationToken.None);
     }
 }

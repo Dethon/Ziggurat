@@ -373,6 +373,27 @@ public class WebActionToolTests
             b => b.ActionAsync(It.IsAny<WebActionRequest>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    [Fact]
+    public async Task APoint_ReachesTheBrowserAsAClickThere_AndHalfAPointIsRefused()
+    {
+        WebActionRequest? asked = null;
+        _browser
+            .Setup(b => b.ActionAsync(It.IsAny<WebActionRequest>(), It.IsAny<CancellationToken>()))
+            .Callback<WebActionRequest, CancellationToken>((request, _) => asked = request)
+            .ReturnsAsync(new WebActionResult("s", WebActionStatus.Success, "https://a.test/", false, "[Click at 300,250]", null));
+        var tool = new TestableWebActionTool(_browser.Object);
+
+        await tool.RunAtAsync(300, 250);
+        asked.ShouldNotBeNull().Point.ShouldBe(new PagePoint(300, 250));
+        asked.Ref.ShouldBeNull();
+
+        var half = await tool.RunAtAsync(300, null);
+        half["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.InvalidArgument);
+
+        var both = await tool.RunAtAsync(300, 250, @ref: "e-1");
+        both["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.InvalidArgument);
+    }
+
     private sealed class TestableWebActionTool(IWebBrowser browser) : WebActionTool(browser)
     {
         public async Task<JsonNode> RunAsync(
@@ -381,6 +402,10 @@ public class WebActionToolTests
             string? endRef = null) =>
             ToJson(await ExecuteAsync("s", @ref, action, null, endRef, false, false,
                 CancellationToken.None));
+
+        public async Task<JsonNode> RunAtAsync(int? x, int? y, string? @ref = null) =>
+            ToJson(await ExecuteAsync("s", @ref, WebActionType.Click, null, null, false, false,
+                CancellationToken.None, x, y));
 
         public Task<JsonNode> RunStepsAsync(params WebActionStep[] steps) =>
             ExecuteStepsAsync("s", steps, CancellationToken.None);

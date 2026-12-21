@@ -19,7 +19,11 @@ public interface IWebBrowser
 // A picture of the current tab as a person would see it. Screen is which viewport-high slice of
 // the page to show, counted from 1 at the top; null shows the page where it is scrolled now, which
 // is where the last action left it.
-public record ScreenshotRequest(string SessionId, int? Screen = null);
+public record ScreenshotRequest(string SessionId, int? Screen = null)
+{
+    // Each ref on screen drawn where its element is, by its number.
+    public bool Marked { get; init; }
+}
 
 public enum ScreenshotStatus
 {
@@ -45,6 +49,14 @@ public record ScreenshotResult(
     public int Screen { get; init; }
 
     public int Screens { get; init; }
+
+    // The picture's size, which is the viewport's: a point of it is a point a click can be sent to.
+    public int Width { get; init; }
+
+    public int Height { get; init; }
+
+    // How many refs a marked picture carries; null where none were asked for.
+    public int? Marks { get; init; }
 }
 
 public record ImageFetchRequest(string SessionId, IReadOnlyList<string> Refs);
@@ -266,6 +278,10 @@ public record WebActionRequest(
     public bool AcceptDialog { get; init; }
 
     // How long a Wait goes on for words that have not come.
+    // A click or hover at a place on the screen rather than on an element: what a snapshot does not list
+    // (a map, a drawing) has no ref.
+    public PagePoint? Point { get; init; }
+
     public TimeSpan WaitLimit { get; init; } = DefaultWaitLimit;
 
     public static readonly TimeSpan DefaultWaitLimit = TimeSpan.FromSeconds(15);
@@ -276,6 +292,9 @@ public record PageOpening(string? Title, string Text, bool Truncated)
 {
     public const int MaxLength = 1500;
 }
+
+// A place in the viewport, in the pixels of its screenshot.
+public record PagePoint(int X, int Y);
 
 // A file a page handed over rather than showing: the name it suggests, and the address it came from.
 public record PageDownload(string Filename, string Url);
