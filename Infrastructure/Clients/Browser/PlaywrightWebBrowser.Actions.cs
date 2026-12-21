@@ -80,6 +80,11 @@ public partial class PlaywrightWebBrowser
             ct);
     }
 
+    // How long a gesture waits for its element to be ready (shown, enabled, still, uncovered). A cover that
+    // has not lifted by then is not a page still loading, and what blocks it is said rather than waited on:
+    // the context's 15 s was all dead wait before "Operation timed out."
+    private const float GestureTimeoutMs = 5_000;
+
     // A non-null ShortCircuit is a refusal decided before or during the act; null, the answer phase decides.
     private sealed record ElementActOutcome(WebActionResult? ShortCircuit, PageBefore? Before);
 
@@ -133,29 +138,29 @@ public partial class PlaywrightWebBrowser
             switch (request.Action)
             {
                 case WebActionType.Click:
-                    await locator.ClickAsync(new() { Force = request.Force });
+                    await locator.ClickAsync(new() { Force = request.Force, Timeout = GestureTimeoutMs });
                     break;
                 case WebActionType.Type:
-                    await locator.ClearAsync();
+                    await locator.ClearAsync(new() { Timeout = GestureTimeoutMs });
                     await locator.PressSequentiallyAsync(request.Value ?? "", new() { Delay = 50 });
                     break;
                 case WebActionType.Fill:
-                    await locator.FillAsync(request.Value ?? "");
+                    await locator.FillAsync(request.Value ?? "", new() { Timeout = GestureTimeoutMs });
                     break;
                 case WebActionType.Select:
-                    await locator.SelectOptionAsync(request.Value ?? "");
+                    await locator.SelectOptionAsync(request.Value ?? "", new() { Timeout = GestureTimeoutMs });
                     break;
                 case WebActionType.Press:
-                    await locator.PressAsync(request.Value ?? "Enter");
+                    await locator.PressAsync(request.Value ?? "Enter", new() { Timeout = GestureTimeoutMs });
                     break;
                 case WebActionType.Clear:
-                    await locator.ClearAsync();
+                    await locator.ClearAsync(new() { Timeout = GestureTimeoutMs });
                     break;
                 case WebActionType.Hover:
-                    await locator.HoverAsync();
+                    await locator.HoverAsync(new() { Timeout = GestureTimeoutMs });
                     break;
                 case WebActionType.Focus:
-                    await locator.FocusAsync();
+                    await locator.FocusAsync(new() { Timeout = GestureTimeoutMs });
                     break;
                 case WebActionType.Drag:
                     if (string.IsNullOrEmpty(request.EndRef))
@@ -165,7 +170,8 @@ public partial class PlaywrightWebBrowser
                             page.Url, false, null, "endRef is required for drag action."), null);
                     }
 
-                    await locator.DragToAsync(AccessibilitySnapshotService.ResolveRef(page, request.EndRef));
+                    await locator.DragToAsync(
+                        AccessibilitySnapshotService.ResolveRef(page, request.EndRef), new() { Timeout = GestureTimeoutMs });
                     break;
                 default:
                     return new ElementActOutcome(new WebActionResult(
@@ -184,9 +190,11 @@ public partial class PlaywrightWebBrowser
         }
         catch (TimeoutException)
         {
+            var block = await GestureBlock.DescribeAsync(page, request.Ref!);
             return new ElementActOutcome(new WebActionResult(
                 request.SessionId, WebActionStatus.Timeout,
-                page.Url, false, null, "Operation timed out."), null);
+                page.Url, false, null, block.Message)
+            { Hint = block.Hint, Dialogs = ctx.TakeDialogs() }, null);
         }
         catch (PlaywrightException ex)
         {

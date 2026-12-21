@@ -77,7 +77,7 @@ public class WebActionTool(IWebBrowser browser)
                     null),
                 WebActionStatus.Timeout => (
                     ToolError.Codes.Timeout,
-                    "Element may be obscured by an overlay. Retry once with force=true if you're certain the ref is correct.",
+                    result.Hint ?? "Call web_snapshot to see the page as it is now, then act again.",
                     null),
                 // A tab that navigated away from the ref's page is one step past it, and the way
                 // back to those refs is the browser's back — "browse it again" here sent a model

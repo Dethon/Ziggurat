@@ -142,6 +142,21 @@ public class WebActionToolTests
         next.ShouldContain("as it stands");
     }
 
+    // What stopped a gesture is the browser's to say, where it could: the advice is for that block.
+    [Fact]
+    public async Task ATimeout_CarriesTheAdviceForWhatBlockedIt()
+    {
+        var envelope = await RunAsync(new WebActionResult(
+            "s", WebActionStatus.Timeout, "https://a.test/", false, null, "Element e-1 is disabled.")
+        {
+            Hint = "Look at what the page still wants first."
+        });
+
+        envelope["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.Timeout);
+        envelope["message"]!.GetValue<string>().ShouldBe("Element e-1 is disabled.");
+        envelope["hint"]!.GetValue<string>().ShouldBe("Look at what the page still wants first.");
+    }
+
     // The page's question was cancelled because nobody had read it: the answer carries its words and
     // says how a yes is given, and that the yes is the person's to cover.
     [Fact]

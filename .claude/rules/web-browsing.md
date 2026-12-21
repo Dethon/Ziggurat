@@ -45,3 +45,4 @@ paths:
 ## The action's diff
 
 - **The diff says what the tree cannot**: words that appeared in an element with no role go under `text appeared:` (by `innerText`, so only what is rendered), and a field the browser or the page refused carries `[invalid: why]` — by `aria-invalid` or `:user-invalid`, never by `validity` alone (every empty required field is invalid before anyone touched it).
+- **A gesture that cannot land says what stopped it** (`GestureBlock`), asked of the page, never read out of Playwright's log: disabled, hidden, or covered by what (with the refs on the cover). `force` is offered only for a cover.

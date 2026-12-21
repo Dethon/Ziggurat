@@ -254,6 +254,9 @@ public record WebActionResult(
     // What the page asked or said in a dialog since the last answer, and how each was answered.
     public IReadOnlyList<PageDialog> Dialogs { get; init; } = [];
 
+    // What to do about this failure in particular, where the browser could tell; else the status's own advice.
+    public string? Hint { get; init; }
+
     // The tab acted on is a person's own: an action names only a ref, so nothing in the call says so.
     public bool AsPerson { get; init; }
 }
