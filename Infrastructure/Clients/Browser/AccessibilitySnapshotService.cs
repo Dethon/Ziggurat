@@ -19,8 +19,9 @@ public class AccessibilitySnapshotService
             const keptRefs = new Set();
             const startNumber = args?.startNumber ?? 1;
             const maskedPassword = '{{MaskedPassword}}';
+            {{RefScripts.Deep}}
             if (!preserveRefs && !augmentRefs) {
-                document.querySelectorAll('[data-ref]').forEach(el => el.removeAttribute('data-ref'));
+                eachDeep(el => el.removeAttribute('data-ref'));
             }
             let refCounter = 0;
             let listedRefs = 0;
@@ -64,9 +65,32 @@ public class AccessibilitySnapshotService
                 'grid','listbox','progressbar','meter','alert','status','region','rowgroup'
             ]);
 
+            // An id names an element of the same tree: a shadow root's ids are its own.
+            function byId(el, id) {
+                const root = el.getRootNode();
+                return root.getElementById ? root.getElementById(id) : document.getElementById(id);
+            }
+
+            // What a person sees inside el, in the order shown: a component's shadow tree stands in for its own
+            // children, which show only where one of its slots places them.
+            function shownChildren(el) {
+                if (el.tagName === 'SLOT') {
+                    const placed = el.assignedElements();
+                    return placed.length > 0 ? placed : Array.from(el.children);
+                }
+                return Array.from((el.shadowRoot || el).children);
+            }
+
+            // The element made editable, not what is inside it: a rich-text box is a div with no role of its own.
+            function isEditingHost(el) {
+                const editable = el.getAttribute('contenteditable');
+                return editable !== null && editable !== 'false' && el.isContentEditable;
+            }
+
             function getRole(el) {
                 const explicit = el.getAttribute('role');
                 if (explicit) return explicit;
+                if (isEditingHost(el)) return 'textbox';
                 const fn = implicitRoles[el.tagName];
                 return fn ? fn(el) : null;
             }
@@ -78,13 +102,13 @@ public class AccessibilitySnapshotService
                 const labelledBy = el.getAttribute('aria-labelledby');
                 if (labelledBy) {
                     const text = labelledBy.split(/\s+/)
-                        .map(id => document.getElementById(id)?.textContent?.trim())
+                        .map(id => byId(el, id)?.textContent?.trim())
                         .filter(Boolean).join(' ');
                     if (text) return text;
                 }
 
                 if (el.id) {
-                    const label = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+                    const label = el.getRootNode().querySelector(`label[for="${CSS.escape(el.id)}"]`);
                     if (label) return label.textContent.trim();
                 }
 
@@ -142,7 +166,7 @@ public class AccessibilitySnapshotService
                 let reason = '';
                 if (refused) {
                     const told = el.getAttribute('aria-errormessage');
-                    reason = (told && document.getElementById(told)?.textContent?.trim()) || '';
+                    reason = (told && byId(el, told)?.textContent?.trim()) || '';
                 }
                 if (!refused && typeof el.validationMessage === 'string') {
                     try { refused = el.matches(':user-invalid'); } catch (e) { refused = false; }
@@ -158,6 +182,10 @@ public class AccessibilitySnapshotService
                     return el.value ? maskedPassword : null;
                 }
                 if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') return el.value || null;
+                if (isEditingHost(el)) {
+                    const written = (el.innerText || '').replace(/\s+/g, ' ').trim();
+                    return written.length > 200 ? written.substring(0, 197) + '...' : written || null;
+                }
                 if (el.tagName === 'SELECT') {
                     const opt = el.options[el.selectedIndex];
                     return opt ? opt.text : null;
@@ -198,8 +226,10 @@ public class AccessibilitySnapshotService
                 if (!role || (!interactiveRoles.has(role) && !structuralRoles.has(role))) {
                     role = inferClickable(el) || role;
                 }
-                const children = Array.from(el.children)
-                    .map(c => buildTree(c)).filter(Boolean);
+                // What is written in an editable element is its value, not a tree of its own.
+                const children = isEditingHost(el)
+                    ? []
+                    : shownChildren(el).map(c => buildTree(c)).filter(Boolean);
 
                 if (!role && children.length === 1) return children[0];
                 if (!role && children.length === 0) return null;
@@ -261,32 +291,6 @@ public class AccessibilitySnapshotService
         }
         """;
 
-    private const string FindContainerScript = """
-        (selector) => {
-            const el = document.querySelector(selector);
-            if (!el) return null;
-            const tags = new Set(['FORM','SECTION','ARTICLE','MAIN','DIALOG','FIELDSET','NAV','ASIDE','HEADER','FOOTER']);
-            const roles = new Set(['dialog','form','region','listbox','menu','navigation','complementary','banner','contentinfo']);
-
-            function toSelector(node) {
-                if (node.id) return '#' + CSS.escape(node.id);
-                const idx = Array.from(node.parentElement?.children || [])
-                    .filter(c => c.tagName === node.tagName).indexOf(node);
-                return node.tagName.toLowerCase() + ':nth-of-type(' + (idx + 1) + ')';
-            }
-
-            let container = el.parentElement;
-            for (let i = 0; i < 8 && container && container !== document.body; i++) {
-                if (tags.has(container.tagName) ||
-                    roles.has(container.getAttribute('role'))) {
-                    return toSelector(container);
-                }
-                container = container.parentElement;
-            }
-            return null;
-        }
-        """;
-
     public async Task<SnapshotCaptureResult> CaptureAsync(
         IPage page, string? selectorScope, string sessionId, bool preserveRefs = false,
         int startNumber = 1, bool augmentRefs = false)
@@ -301,15 +305,6 @@ public class AccessibilitySnapshotService
         var stamped = result.GetProperty("stamped").GetInt32();
         int? matched = result.TryGetProperty("matched", out var m) ? m.GetInt32() : null;
         return new SnapshotCaptureResult(snapshot, refCount, stamped, matched);
-    }
-
-    public async Task<SnapshotCaptureResult> CaptureScopedAsync(
-        IPage page, string targetSelector, string sessionId)
-    {
-        var containerSelector = await page.EvaluateAsync<string?>(
-            FindContainerScript, targetSelector);
-
-        return await CaptureAsync(page, containerSelector, sessionId);
     }
 
     // What a person could read on the page, a line a block: innerText leaves out what is not rendered.

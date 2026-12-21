@@ -8,9 +8,25 @@ namespace Infrastructure.Clients.Browser;
 // overlays sent a model to force a click on a button that was only disabled.
 internal sealed record GestureBlock(string Message, string Hint)
 {
-    private const string ProbeScript = """
+    private const string ProbeScript = $$"""
         (selector) => {
-            const el = document.querySelector(selector);
+            {{RefScripts.Deep}}
+            // Through shadow roots, both ways: the point's innermost element, and whether one holds the other.
+            const at = (x, y) => {
+                let top = document.elementFromPoint(x, y);
+                while (top && top.shadowRoot) {
+                    const inner = top.shadowRoot.elementFromPoint(x, y);
+                    if (!inner || inner === top) break;
+                    top = inner;
+                }
+                return top;
+            };
+            const up = node => node.parentNode || node.host || null;
+            const holds = (outer, inner) => {
+                for (let node = inner; node; node = up(node)) if (node === outer) return true;
+                return false;
+            };
+            const el = findDeep(selector);
             if (!el) return { reason: 'gone' };
             if (el.disabled || el.getAttribute('aria-disabled') === 'true' || el.closest('fieldset[disabled]')) {
                 return { reason: 'disabled' };
@@ -20,11 +36,11 @@ internal sealed record GestureBlock(string Message, string Hint)
             if (box.width === 0 || box.height === 0 || style.visibility === 'hidden' || style.display === 'none') {
                 return { reason: 'hidden' };
             }
-            const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-            if (!top || top === el || el.contains(top) || top.contains(el)) return { reason: 'unknown' };
+            const top = at(box.left + box.width / 2, box.top + box.height / 2);
+            if (!top || holds(el, top) || holds(top, el)) return { reason: 'unknown' };
             // The cover itself, not the leaf of it under the pointer.
             let cover = top;
-            while (cover.parentElement && !cover.parentElement.contains(el)) cover = cover.parentElement;
+            while (cover.parentElement && !holds(cover.parentElement, el)) cover = cover.parentElement;
             const classes = typeof cover.className === 'string'
                 ? cover.className.trim().split(/\s+/).filter(Boolean).slice(0, 2) : [];
             const refs = [...cover.querySelectorAll('[data-ref]')].map(e => e.getAttribute('data-ref'));

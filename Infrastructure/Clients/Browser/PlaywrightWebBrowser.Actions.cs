@@ -343,11 +343,13 @@ public partial class PlaywrightWebBrowser
         }
     }
 
-    private static async Task<string> ReadNearbyHtmlAsync(IPage page, string targetSelector)
-    {
-        return await page.EvaluateAsync<string>("""
+    private static Task<string> ReadNearbyHtmlAsync(IPage page, string targetSelector) =>
+        page.EvaluateAsync<string>(NearbyHtmlScript, targetSelector);
+
+    private const string NearbyHtmlScript = $$"""
             (selector) => {
-                const el = document.querySelector(selector);
+                {{RefScripts.Deep}}
+                const el = findDeep(selector);
                 if (!el) return '';
                 const tags = ['FORM','SECTION','ARTICLE','MAIN','DIALOG','FIELDSET'];
                 const roles = ['dialog','form','region','listbox','menu'];
@@ -359,8 +361,7 @@ public partial class PlaywrightWebBrowser
                 }
                 return (container || el.parentElement || el).innerHTML.substring(0, 3000);
             }
-        """, targetSelector);
-    }
+        """;
 
     private async Task<WebActionResult> AnswerFromPopupAsync(string sessionId, TabWorkContext ctx)
     {
