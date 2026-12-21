@@ -11,11 +11,11 @@ namespace Infrastructure.Clients.Browser;
 //   PlaywrightWebBrowser.Navigate.cs     web_browse's entry, later windows, the error envelopes
 //   PlaywrightWebBrowser.BrowsePage.cs   loading one page: commit, captcha, gate, overlays, re-ask
 //   PlaywrightWebBrowser.Settling.cs     waiting for a page to stop changing or finish leaving
-//   PlaywrightWebBrowser.PageContent.cs  stamping images, stripping noise, JSON-LD
+//   PlaywrightWebBrowser.PageContent.cs  stamping images, marking frames and the read, JSON-LD
 //   PlaywrightWebBrowser.Gates.cs        DataDome captchas and Amazon's click-through gate
 //   PlaywrightWebBrowser.Snapshot.cs     web_snapshot, numbered captures, the action diff
-//   PlaywrightWebBrowser.Actions.cs      web_action: acting on a ref, back, popups
-//   PlaywrightWebBrowser.Images.cs       view_image fetches and web_screenshot
+//   PlaywrightWebBrowser.Actions.cs      web_action: acting on a ref, on the page or at a point, back, popups
+//   PlaywrightWebBrowser.Images.cs       view_image fetches, web_screenshot and its marks
 //   PlaywrightWebBrowser.Contexts.cs     the anonymous and per-person contexts, their state
 //   PlaywrightWebBrowser.Connection.cs   connecting, and reconnecting a dropped connection
 //   PlaywrightWebBrowser.EscapeHatch.cs  what tests arrange and read pages through

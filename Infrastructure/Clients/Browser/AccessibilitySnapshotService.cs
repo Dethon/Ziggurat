@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Domain.Contracts;
@@ -406,9 +407,17 @@ public partial class AccessibilitySnapshotService
     // A frame that does not answer is listed without its contents; the page it sits in is still read.
     private static readonly TimeSpan _frameDeadline = TimeSpan.FromSeconds(3);
 
+    // All of a capture's frames together: an action captures twice, and a page of frames that each take
+    // their three seconds would hold it most of a minute.
+    private static readonly TimeSpan _framesDeadline = TimeSpan.FromSeconds(6);
+
     private sealed class FrameBudget
     {
+        private readonly long _began = Stopwatch.GetTimestamp();
+
         public int Read { get; set; }
+
+        public bool Spent => Read >= MaxFrames || Stopwatch.GetElapsedTime(_began) >= _framesDeadline;
     }
 
     private async Task<SnapshotCaptureResult> CaptureFrameAsync(
@@ -435,7 +444,7 @@ public partial class AccessibilitySnapshotService
             }
 
             lines.Add(line[..slot.Index]);
-            if (depth >= MaxFrameDepth || budget.Read >= MaxFrames)
+            if (depth >= MaxFrameDepth || budget.Spent)
             {
                 continue;
             }

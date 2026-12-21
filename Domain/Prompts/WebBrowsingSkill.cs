@@ -29,6 +29,12 @@ public static class WebBrowsingSkill
     public static readonly PromptClaim RefsComeFromASnapshot =
         _document.Claim("web-browsing.refs-come-from-a-snapshot");
 
+    public static readonly PromptClaim AFormsFieldsGoInOneCall =
+        _document.Claim("web-browsing.a-forms-fields-go-in-one-call");
+
+    public static readonly PromptClaim APagesQuestionIsAcceptedOnlyWhenAskedFor =
+        _document.Claim("web-browsing.a-pages-question-is-accepted-only-when-asked-for");
+
     public static readonly PromptClaim ActionsChainFromTheDiff =
         _document.Claim("web-browsing.actions-chain-from-the-diff");
 

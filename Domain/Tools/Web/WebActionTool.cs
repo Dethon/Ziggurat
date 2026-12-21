@@ -13,9 +13,9 @@ public class WebActionTool(IWebBrowser browser)
     // conversation, web or not.
     protected const string Description =
         """
-        Acts on one element of the current page by its ref, or navigates back. Returns a diff of
-        what changed, with the refs the change added; an action that navigated returns the new
-        page's full snapshot instead.
+        Acts on an element of the current page by its ref, on the page itself (a key, a scroll, a
+        wait, back), or runs several `steps`. Returns a diff of what changed, with the refs the
+        change added; an action that navigated returns the new page's snapshot and opening text.
         """;
 
     protected async Task<WebActionResult> ExecuteAsync(

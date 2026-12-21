@@ -9,7 +9,10 @@ description-budget: 130
 # instead (~330 tokens, paid only on a load). Raised to 2,100 for web_screenshot: its tool line and
 # when a picture of the page beats its text (~115 tokens, paid only on a load). Raised to 2,200 for
 # the stop before an order: what the summary lists and who answers it (~85 tokens, paid on a load).
-body-budget: 2200
+# Raised to 2,750 for what the browser learnt to do and say: steps, a page's questions, gestures on
+# the page itself, find/near, frames, the marked screenshot and a click at a point, and what the diff
+# and a navigating action now carry (~532 tokens, paid on a load).
+body-budget: 2750
 served-by: mcp-websearch
 claims:
 # The trigger claim: a request of this kind loads the skill. Cited by every web scenario, so a skill
@@ -28,6 +31,8 @@ claims:
 - web-browsing.steps-are-not-reported: The reply carries the answer rather than an account of the pages and clicks it took.
 - web-browsing.partial-content-is-fetched-once: Truncated content is fetched once more and then answered from, never offered to be fetched again.
 - web-browsing.a-screenshot-is-for-what-text-cannot-show: web_screenshot is taken when the answer is in how the page looks, never to read text web_browse returns.
+- web-browsing.a-forms-fields-go-in-one-call: The fields of a form are sent as the steps of one web_action rather than an action each.
+- web-browsing.a-pages-question-is-accepted-only-when-asked-for: A confirm the page raised is accepted, by repeating the action with acceptDialog, only when what the person asked for covers it; otherwise the person is asked.
 - web-browsing.back-is-an-action: Going back to the previous page is the browser's own back rather than a second browse of its url.
 - web-browsing.as-me-only-for-the-persons-account: A browse carries asMe when the task needs the person's own account on the site, and a public page is browsed without it.
 - web-browsing.a-login-page-is-handed-off: A page browsed as the person that asks them to sign in, or an asMe browse refused because they have no login on the site, is handed off with web_login, its link given and the turn stopped, never typed into.
@@ -39,10 +44,13 @@ claims:
 
 - **web_search** — find candidate URLs before navigating; don't guess URLs.
 - **web_browse** — load a URL and read its content as markdown.
-- **web_snapshot** — see the current page's interactive elements with refs.
-- **web_action** — interact with an element (or navigate back) by ref.
+- **web_snapshot** — see the current page's interactive elements with refs, or with
+  `find` / `near` only part of them.
+- **web_action** — act on an element by ref, on the page itself (a key, a scroll, a wait,
+  back), or run several `steps` in one call.
 - **view_image** — look at pictures on the page you browsed, by their image refs.
-- **web_screenshot** — see the current page as a person would, a screen at a time.
+- **web_screenshot** — see the current page as a person would, a screen at a time,
+  with the refs drawn on it if `marked`.
 - **web_login** — hand a login to the person: a one-time link to a live view of the site
   in their own browser, where they sign in themselves.
 - **web_logins** — a one-time link to the page where the person sees and forgets the
@@ -78,12 +86,35 @@ the second, and each refuses the other by name.
 stands, or the `screen` you name (1 is the top). Take it when the answer is in how the page
 looks rather than in its text: a chart or map drawn on a canvas, a layout, whether an action
 left the page as you meant. Never to read words web_browse already gave you. It leaves refs
-as they were, so it can sit between two actions.
+as they were, so it can sit between two actions. `marked` boxes and numbers each ref on the
+picture (box 12 is e-12), to tell which of several alike is which. What a snapshot does not
+list — a map, a drawing — is clicked by web_action's `x` and `y`, in the picture's pixels.
 
 **Interacting with a page.** Load with web_browse using snapshot=true to get content and refs
 in a single call, then chain web_action calls. Each web_action returns a diff with new refs —
 use those for the next action and only call web_snapshot again if the diff doesn't show what
-you need.
+you need. A ref stays its element's while the page is the same document, whatever is
+snapshotted or done between; only a new page draws new refs. An action that led to another
+page answers with that page's snapshot and `pageText`, what it says: read the outcome
+there, and browse only for the rest of a long page.
+
+**A form.** Send its fields, and its button last, as `steps` in one web_action. A field's
+line says what it takes (`[format=yyyy-mm-dd]`, `[type=email]`, `[max=10]`). The run ends at
+the first step that fails, navigates or meets a question from the page: carry on from what
+its answer shows was done.
+
+**A question from the page.** `dialogs` carries what the page said in an alert or asked in
+a confirm. A question is answered Cancel the first time, so what it guards has not
+happened: repeat the same action with `acceptDialog` only when what the person asked for
+covers the question as the page words it; otherwise ask them.
+
+**The page itself.** With no ref, `press` sends its key to the page (Escape closes a menu),
+`scroll` moves it a screen (`down`, `up`, `top`, `bottom`) and brings in what loads on the
+way, and `wait` holds until the page says the words in `value`, for an answer still coming.
+
+**Part of a page.** web_snapshot's `find` lists only the lines saying a word (a name,
+`textbox`, `invalid`), under the form or dialog they sit in; `near` lists the region around
+a ref. An `iframe` line has the embedded page's controls under it, acted on like any other.
 
 **Autocomplete / combobox fields.** Type the value to trigger the page's JS handler; if a
 dropdown appears in the diff, click the option you want, otherwise confirm the selection
@@ -94,7 +125,8 @@ Focus does the same for a datepicker or a dropdown that opens on focus.
 
 **The other verbs.** `press` takes the key's name in `value` (Enter, Tab, Escape,
 ArrowDown); `select` takes the option's text; `drag` takes the destination ref in `endRef`;
-`clear` empties a field; `back` needs no ref.
+`clear` empties a field; `scroll` with a ref brings its element into view; `back` needs no
+ref.
 
 **Browsing as the person.** Pass `asMe` to web_browse only when the task needs the
 person's own account on a site — orders, bookings, statements, settings. Every other page,
@@ -130,7 +162,9 @@ change that; a re-browse starts the page over and loses its state.
 3. **Type vs. fill.** Use type when the field reacts to keystrokes (autocomplete, validation
    on input); use fill when you just need the value set.
 4. **Read the diff.** Added elements (`+`) and removed (`-`) tell you exactly what changed;
-   new refs there are valid for the next action.
+   new refs there are valid for the next action. `text appeared:` holds words that came up
+   outside any control (an error, a confirmation), and `[invalid: why]` marks a field the
+   page refused.
 5. **Verify silently.** Verify each action produced the expected change before the next one;
    verification is internal — do not report the steps.
 
@@ -147,7 +181,8 @@ change that; a re-browse starts the page over and loses its state.
 | Hidden hover content     | Hover the trigger to reveal it.                                         |
 | Image ref no longer resolves | Refs live in the session that listed them: re-browse the page for fresh ones. |
 | Need to go back          | Use web_action's back rather than re-browsing the previous URL.         |
-        | Click times out on a ref | Retry once with `force` only if you're certain the ref is right. A click waits for the element to be visible, enabled and unobscured; an overlay with no ARIA role (a floating label, a decoration) is invisible to the snapshot yet intercepts the click, and `force` skips the wait. Those checks are also what catch a wrong ref or a real modal, so never force a first attempt. |
+| Action times out on a ref | The error says what stopped it. Covered: it names the cover and the refs on it — close it, or retry once with `force`. Disabled: do what the page still wants first. Never `force` a first attempt or a disabled element. |
+| Browse fails             | The error's code says whether to try again: only `transient_dependency` is worth one more try; a block or a missing site needs another source. |
 
 ### Response Style
 
@@ -164,7 +199,8 @@ change that; a re-browse starts the page over and loses its state.
 ### Limitations
 
 - Cannot access pages requiring CAPTCHA (unless CapSolver configured).
-- Cannot interact with file download dialogs.
+- A file a page hands over is named with its address (`downloads`) and not kept; no
+  file can be uploaded.
 - The anonymous session is per-conversation and resets between conversations; the
   person's own logins (`asMe`) are theirs across conversations until they forget them.
 - Some sites may block automated access.
