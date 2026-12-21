@@ -63,6 +63,9 @@ public sealed class TabWorkContext
     // document. Null falls back to the address, the only sign an unmarked page gives.
     internal bool? DocumentReplaced { get; set; }
 
+    // The gesture started a navigation that had not answered when its wait ran out.
+    internal bool NavigationStalled { get; set; }
+
     internal bool NewDocument => DocumentReplaced ?? BrowserSessionManager.SafeUrl(_tab.Page) != UrlBefore;
 
     // Augment (keep existing refs, number only what appeared) rather than restamp. Latched on first read, so

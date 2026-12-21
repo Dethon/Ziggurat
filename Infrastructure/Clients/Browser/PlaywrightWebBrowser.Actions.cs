@@ -141,7 +141,16 @@ public partial class PlaywrightWebBrowser
             switch (request.Action)
             {
                 case WebActionType.Click:
-                    await locator.ClickAsync(new() { Force = request.Force, Timeout = GestureTimeoutMs });
+                    try
+                    {
+                        await locator.ClickAsync(new() { Force = request.Force, Timeout = GestureTimeoutMs });
+                    }
+                    catch (TimeoutException) when (watch.Navigation.InFlight)
+                    {
+                        // The click landed: it is the page it asked for that has not answered, which the
+                        // settle waits out. Told as a blocked element, the next move was a forced click.
+                    }
+
                     break;
                 case WebActionType.Type:
                     await locator.ClearAsync(new() { Timeout = GestureTimeoutMs });
@@ -235,6 +244,10 @@ public partial class PlaywrightWebBrowser
                 page.Url, false, null, ex.Message), null);
         }
     }
+
+    private const string StalledNavigationNote =
+        "The page this led to has not answered, so what is listed is the page as it still stands. The site may be "
+        + "slow or down: do not repeat the action; browse the address again later, or use another source.";
 
     private const int ChooserTimeoutMs = 5000;
 
@@ -346,6 +359,7 @@ public partial class PlaywrightWebBrowser
         return new WebActionResult(request.SessionId, WebActionStatus.Success,
             page.Url, navigationOccurred, snapshot, null)
         {
+            Note = ctx.NavigationStalled ? StalledNavigationNote : null,
             AsPerson = IsAPersons(ctx),
             Dialogs = ctx.TakeDialogs(),
             Downloads = await ctx.TakeDownloadsAsync(),
@@ -451,7 +465,8 @@ public partial class PlaywrightWebBrowser
             request, ctx, watch, null,
             new AccessibilitySnapshotService.RefTarget(page.MainFrame, page.Locator("body"), "body"), ct);
 
-        return await AnswerFromActedTabAsync(request, ctx, before) with { Note = note };
+        var answer = await AnswerFromActedTabAsync(request, ctx, before);
+        return note is null ? answer : answer with { Note = answer.Note is null ? note : $"{note} {answer.Note}" };
     }
 
     // What is drawn at the point, so a click that missed is seen to have: its ref where it has one, else
@@ -617,8 +632,9 @@ public partial class PlaywrightWebBrowser
     private const string DocumentMark = "__zigguratActedOn";
 
     // An expando dies with its document, which a form posting to its own address replaces under one url.
+    // What the page said of leaving before the gesture is not the gesture's doing, and is unsaid here.
     private static Task MarkDocumentAsync(IPage page) =>
-        page.EvaluateAsync($"() => {{ document.{DocumentMark} = true; }}");
+        page.EvaluateAsync($"() => {{ document.{DocumentMark} = true; document.__zigguratLeaving = false; }}");
 
     private static async Task<bool> IsNewDocumentAsync(IPage page)
     {
@@ -648,7 +664,14 @@ public partial class PlaywrightWebBrowser
              followed < MaxFollowedNavigations && await IsLeavingAsync(page, watch.Navigation);
              followed++)
         {
-            await watch.Navigation.WaitAsync(TimeSpan.FromMilliseconds(_navigationTimeoutMs), ct);
+            if (!await watch.Navigation.WaitAsync(TimeSpan.FromMilliseconds(_navigationTimeoutMs), ct))
+            {
+                // Never answered: the page left standing is read, and nothing waits for it a second time.
+                await UnsayLeavingAsync(page);
+                ctx.NavigationStalled = true;
+                break;
+            }
+
             await WaitForReadyStateAsync(page);
         }
 

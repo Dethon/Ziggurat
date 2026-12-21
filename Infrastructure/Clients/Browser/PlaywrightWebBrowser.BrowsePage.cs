@@ -179,7 +179,13 @@ public partial class PlaywrightWebBrowser
         // extract the check. Firefox can show it complete with nothing in flight, hence LeavingMark.
         for (var followed = 0; !navigationTimedOut && followed < MaxFollowedNavigations && await IsLeavingAsync(page, selfNavigation); followed++)
         {
-            await selfNavigation.WaitAsync(_selfNavigationDeadline, ct);
+            if (!await selfNavigation.WaitAsync(_selfNavigationDeadline, ct))
+            {
+                // Never answered: what is on screen is read, and nothing waits for it a second time.
+                await UnsayLeavingAsync(page);
+                break;
+            }
+
             await WaitForReadyStateAsync(page);
             await WaitForDomStabilityAsync(page, ct: ct);
         }

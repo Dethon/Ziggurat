@@ -52,21 +52,23 @@ internal sealed class MainFrameNavigationWatch : IDisposable
 
     // Answers once the navigation in flight commits or fails, or at the deadline: a follow-up the
     // server never answers is read as what is on screen rather than holding the browse to its cap.
-    public async Task WaitAsync(TimeSpan deadline, CancellationToken ct)
+    // False at the deadline: the flight is still on, and waiting for it again waits as long again.
+    public async Task<bool> WaitAsync(TimeSpan deadline, CancellationToken ct)
     {
         Task arrived;
         lock (_lock)
         {
             if (_pending is null && !_expecting)
             {
-                return;
+                return true;
             }
 
             arrived = _arrived.Task;
         }
 
-        await Task.WhenAny(arrived, Task.Delay(deadline, ct));
+        var first = await Task.WhenAny(arrived, Task.Delay(deadline, ct));
         ct.ThrowIfCancellationRequested();
+        return ReferenceEquals(first, arrived);
     }
 
     // The page says it is leaving (BrowserScripts.LeavingMark) before any request has been seen:
