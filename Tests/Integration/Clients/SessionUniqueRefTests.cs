@@ -151,6 +151,44 @@ public partial class SessionUniqueRefTests(IsolatedSessionBrowserFixture fixture
         }
     }
 
+    // "The first in the document keeps the number" gave a row copied above its original the original's
+    // ref: the one somebody was holding then pressed the copy.
+    [Trait("Category", "External")]
+    [SkippableFact]
+    public async Task ACopyPutBeforeItsOriginal_LeavesTheOriginalItsRef()
+    {
+        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
+
+        var sessionId = $"test-{Guid.NewGuid():N}";
+        try
+        {
+            await PrepareAsync(sessionId, """<button id="one" onclick="this.textContent='Original pressed'">Row</button>""");
+
+            var first = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId));
+            await fixture.Browser.EvaluateOnSessionAsync(sessionId,
+                """
+                () => {
+                    const original = document.getElementById('one');
+                    const copy = original.cloneNode(true);
+                    copy.id = 'two';
+                    copy.setAttribute('onclick', "this.textContent='Copy pressed'");
+                    original.before(copy);
+                }
+                """);
+            var second = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId));
+
+            RefNumbers(second.Snapshot!).Distinct().Count().ShouldBe(2);
+            var held = RefNumbers(first.Snapshot!).Single();
+            var acted = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, $"e-{held}"));
+            acted.Status.ShouldBe(WebActionStatus.Success, acted.ErrorMessage);
+            acted.Snapshot.ShouldNotBeNull().ShouldContain("Original pressed");
+        }
+        finally
+        {
+            await fixture.Browser.CloseSessionAsync(sessionId);
+        }
+    }
+
     [Trait("Category", "External")]
     [SkippableFact]
     public async Task ASecondImageStamping_NumbersItsRefsAboveTheFirst()

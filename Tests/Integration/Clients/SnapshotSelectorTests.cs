@@ -54,6 +54,30 @@ public class SnapshotSelectorTests(IsolatedSessionBrowserFixture fixture)
         }
     }
 
+    // Each match was walked on its own, so a control inside two of them was listed twice, the second time
+    // under a new number: the ref somebody held from an earlier snapshot was gone.
+    [SkippableFact]
+    public async Task ASelectorMatchingOneElementInsideAnother_ListsWhatIsInThemOnce_UnderTheRefItHad()
+    {
+        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
+
+        var sessionId = $"test-{Guid.NewGuid():N}";
+        try
+        {
+            await HermeticPage.PrepareAsync(fixture.Browser, sessionId, "<div><div><button>Pay</button></div></div>");
+            var whole = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId));
+
+            var scoped = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId, "div"));
+
+            scoped.SelectorMatches.ShouldBe(2);
+            scoped.Snapshot.ShouldBe(whole.Snapshot);
+        }
+        finally
+        {
+            await fixture.Browser.CloseSessionAsync(sessionId);
+        }
+    }
+
     [SkippableFact]
     public async Task AnUnscopedSnapshot_CountsNoMatches()
     {

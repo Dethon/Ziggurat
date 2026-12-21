@@ -6,7 +6,7 @@ using Microsoft.Playwright;
 
 namespace Infrastructure.Clients.Browser;
 
-public partial class AccessibilitySnapshotService
+public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null)
 {
     // What a filled password field reads as, in every snapshot and every action's diff. Fixed,
     // so it says nothing of the length either.
@@ -18,10 +18,13 @@ public partial class AccessibilitySnapshotService
             const preserveRefs = args?.preserveRefs === true;
             // Augment keeps every ref already stamped and numbers only elements without one.
             const augmentRefs = args?.augmentRefs === true;
-            // A page that copies a stamped node copies its stamp: the first in the document keeps the number.
-            const keptRefs = new Set();
             const startNumber = args?.startNumber ?? 1;
             const near = args?.near;
+            // No number past this many is drawn here: whoever runs the script may stop waiting for it, and
+            // must know the most it can have written by then.
+            const maxStamps = args?.maxStamps ?? null;
+            const slotToken = args?.slotToken ?? '';
+            let cut = false;
             const maskedPassword = '{{MaskedPassword}}';
             const MIN_FRAME_SIDE = 30;
             {{RefScripts.Deep}}
@@ -30,6 +33,18 @@ public partial class AccessibilitySnapshotService
             }
             let refCounter = 0;
             let listedRefs = 0;
+
+            // A page that copies a stamped node copies its stamp, but not what this script wrote on the node
+            // itself: the node it stamped keeps the number, and where none says so, the first in the document.
+            const owners = new Map();
+            if (preserveRefs || augmentRefs) {
+                eachDeep(el => {
+                    const ref = el.getAttribute('data-ref');
+                    if (!ref) return;
+                    const held = owners.get(ref);
+                    if (!held || (el.{{StampedProperty}} === ref && held.{{StampedProperty}} !== ref)) owners.set(ref, el);
+                });
+            }
 
             const implicitRoles = {
                 'A': (el) => el.hasAttribute('href') ? 'link' : null,
@@ -258,7 +273,7 @@ public partial class AccessibilitySnapshotService
                 const box = el.getBoundingClientRect();
                 if (box.width < MIN_FRAME_SIDE || box.height < MIN_FRAME_SIDE) return null;
                 const slot = frameSlots++;
-                el.setAttribute('{{FrameSlotAttribute}}', String(slot));
+                el.setAttribute('{{FrameSlotAttribute}}', slotToken + ':' + slot);
                 const name = el.getAttribute('title') || el.getAttribute('aria-label') || el.getAttribute('name');
                 return { frame: slot, name: name ? name.trim() : null };
             }
@@ -285,15 +300,19 @@ public partial class AccessibilitySnapshotService
                     let ref = null;
                     if ((interactiveRoles.has(role) || clickableStructural.has(role)) && isVisible(el)) {
                         const existing = el.getAttribute('data-ref');
-                        if ((preserveRefs || augmentRefs) && existing && !keptRefs.has(existing)) {
+                        if (existing && owners.get(existing) === el) {
                             ref = existing;
-                            keptRefs.add(existing);
+                        } else if (maxStamps !== null && refCounter >= maxStamps) {
+                            cut = true;
                         } else {
                             refCounter++;
                             ref = 'e-' + (startNumber + refCounter - 1);
-                            if (!preserveRefs) el.setAttribute('data-ref', ref);
+                            if (!preserveRefs) {
+                                el.setAttribute('data-ref', ref);
+                                el.{{StampedProperty}} = ref;
+                            }
                         }
-                        listedRefs++;
+                        if (ref) listedRefs++;
                     }
 
                     return { role, name: getName(el), state: getState(el),
@@ -320,12 +339,16 @@ public partial class AccessibilitySnapshotService
 
             const collapseRoles = new Set(['list','listitem']);
 
+            // A name or a value is the page's to write, and the listing is read by its lines: whatever is
+            // written in one stays on its own.
+            const oneLine = text => String(text).replace(/\s+/g, ' ').trim();
+
             function format(node, indent) {
                 if (!node) return '';
                 if (node.frame !== undefined) {
                     return '  '.repeat(indent) + '- iframe'
-                        + (node.name ? ' "' + node.name.replace(/"/g, '\\"') + '"' : '')
-                        + ' {{FrameSlotOpen}}' + node.frame + '{{FrameSlotClose}}';
+                        + (node.name ? ' "' + oneLine(node.name).replace(/"/g, '\\"') + '"' : '')
+                        + ' {{FrameSlotOpen}}' + slotToken + ':' + node.frame + '{{FrameSlotClose}}';
                 }
                 if (!node.role) {
                     return node.children.map(c => format(c, indent)).filter(Boolean).join('\n');
@@ -336,9 +359,9 @@ public partial class AccessibilitySnapshotService
                     return node.children.map(c => format(c, indent)).filter(Boolean).join('\n');
                 }
                 let line = '  '.repeat(indent) + '- ' + node.role;
-                if (node.name) line += ' "' + node.name.replace(/"/g, '\\"') + '"';
+                if (node.name) line += ' "' + oneLine(node.name).replace(/"/g, '\\"') + '"';
                 if (node.ref) line += ' [ref=' + node.ref + ']';
-                if (node.value) line += ': ' + node.value;
+                if (node.value) line += ': ' + oneLine(node.value);
                 for (const s of node.state) line += ' [' + s + ']';
                 const cl = node.children.map(c => format(c, indent + 1)).filter(Boolean);
                 return cl.length > 0 ? line + '\n' + cl.join('\n') : line;
@@ -348,22 +371,24 @@ public partial class AccessibilitySnapshotService
                 const el = findDeep(near);
                 if (!el) return { snapshot: '', refCount: 0, stamped: 0, nearMissing: true };
                 const tree = buildTree(regionAround(el));
-                return { snapshot: tree ? format(tree, 0) : '', refCount: listedRefs, stamped: refCounter };
+                return { snapshot: tree ? format(tree, 0) : '', refCount: listedRefs, stamped: refCounter, cut };
             }
             if (!selectorScope) {
                 const tree = buildTree(document.body);
-                return { snapshot: tree ? format(tree, 0) : '', refCount: listedRefs, stamped: refCounter };
+                return { snapshot: tree ? format(tree, 0) : '', refCount: listedRefs, stamped: refCounter, cut };
             }
-            let roots;
+            let matched;
             try {
-                roots = [...document.querySelectorAll(selectorScope)];
+                matched = [...document.querySelectorAll(selectorScope)];
             } catch {
                 // Written blind, and often in another tool's dialect (":has-text"): the caller's to mend.
                 return { snapshot: '', refCount: 0, stamped: 0, invalidSelector: true };
             }
-            if (roots.length === 0) return { snapshot: '', refCount: 0, stamped: 0, matched: 0 };
+            if (matched.length === 0) return { snapshot: '', refCount: 0, stamped: 0, matched: 0 };
+            // One inside another is listed in it already; listed again, its frames would be marked twice.
+            const roots = matched.filter(root => !matched.some(other => other !== root && other.contains(root)));
             const parts = roots.map(r => buildTree(r)).filter(Boolean).map(t => format(t, 0)).filter(Boolean);
-            return { snapshot: parts.join('\n'), refCount: listedRefs, stamped: refCounter, matched: roots.length };
+            return { snapshot: parts.join('\n'), refCount: listedRefs, stamped: refCounter, matched: matched.length, cut };
         }
         """;
 
@@ -405,7 +430,18 @@ public partial class AccessibilitySnapshotService
     private const int MaxFrameDepth = 3;
 
     // A frame that does not answer is listed without its contents; the page it sits in is still read.
-    private static readonly TimeSpan _frameDeadline = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan _defaultFrameDeadline = TimeSpan.FromSeconds(3);
+    private readonly TimeSpan _frameDeadline = frameDeadline ?? _defaultFrameDeadline;
+
+    // The most numbers one frame draws. A frame's script that was not waited for may still run, and write
+    // them, after the capture has gone on: its whole block is counted as drawn then, so no number it writes
+    // late is ever handed to another element.
+    internal const int MaxFrameRefs = 500;
+
+    private const string FrameCutNote = "- note: only this frame's first controls are numbered";
+
+    // Written on a node beside its stamp, where a copy of the node does not carry it.
+    private const string StampedProperty = "zigguratRef";
 
     // All of a capture's frames together: an action captures twice, and a page of frames that each take
     // their three seconds would hold it most of a minute.
@@ -414,6 +450,10 @@ public partial class AccessibilitySnapshotService
     private sealed class FrameBudget
     {
         private readonly long _began = Stopwatch.GetTimestamp();
+
+        // Names this capture's frame marks, on the page and in the listing: a mark an earlier capture left
+        // on the page is not this one's, and no page knows the token to write a mark of its own.
+        public string Token { get; } = Guid.NewGuid().ToString("N")[..12];
 
         public int Read { get; set; }
 
@@ -424,9 +464,33 @@ public partial class AccessibilitySnapshotService
         Document frame, Scope scope, bool preserveRefs, int startNumber, bool augmentRefs, int depth,
         FrameBudget budget)
     {
-        var result = await frame.EvaluateAsync(
+        // Only a frame is bounded, and only its script: what it stamped is counted once it has answered,
+        // and a script given up on is counted as its whole block.
+        var evaluating = frame.EvaluateAsync(
             SnapshotScript,
-            new { scope = scope.Selector, near = scope.Near, preserveRefs, augmentRefs, startNumber });
+            new
+            {
+                scope = scope.Selector,
+                near = scope.Near,
+                preserveRefs,
+                augmentRefs,
+                startNumber,
+                slotToken = budget.Token,
+                maxStamps = depth == 0 ? (int?)null : MaxFrameRefs
+            });
+        JsonElement result;
+        try
+        {
+            result = depth == 0 ? await evaluating : await evaluating.WaitAsync(_frameDeadline);
+        }
+        catch (TimeoutException)
+        {
+            // Given up on, not stopped: whatever it ends in is nobody's to hear.
+            _ = evaluating.ContinueWith(
+                left => left.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+            return new SnapshotCaptureResult("", 0, preserveRefs ? 0 : MaxFrameRefs, null);
+        }
+
         var refCount = result.GetProperty("refCount").GetInt32();
         var stamped = result.GetProperty("stamped").GetInt32();
         int? matched = result.TryGetProperty("matched", out var m) ? m.GetInt32() : null;
@@ -437,7 +501,7 @@ public partial class AccessibilitySnapshotService
         var lines = new List<string>();
         foreach (var line in (result.GetProperty("snapshot").GetString() ?? "").Split('\n'))
         {
-            if (FrameSlotPattern().Match(line) is not { Success: true } slot)
+            if (FrameSlotOf(line, budget.Token) is not { } slot)
             {
                 lines.Add(line);
                 continue;
@@ -451,16 +515,25 @@ public partial class AccessibilitySnapshotService
 
             budget.Read++;
             var inner = await CaptureChildAsync(
-                frame, slot.Groups[1].Value, preserveRefs, startNumber + stamped, augmentRefs, depth + 1, budget);
-            if (inner is null or { Snapshot: "" })
+                frame, slot.Number, preserveRefs, startNumber + stamped, augmentRefs, depth + 1, budget);
+            if (inner is null)
             {
                 continue;
             }
 
-            var indent = new string(' ', line.Length - line.TrimStart().Length + 2);
-            lines.AddRange(inner.Snapshot.Split('\n').Select(innerLine => indent + innerLine));
-            refCount += inner.RefCount;
+            // Counted whatever it lists: a frame given up on lists nothing and may yet write its block.
             stamped += inner.Stamped;
+            refCount += inner.RefCount;
+            if (inner.Snapshot.Length > 0)
+            {
+                var indent = new string(' ', line.Length - line.TrimStart().Length + 2);
+                lines.AddRange(inner.Snapshot.Split('\n').Select(innerLine => indent + innerLine));
+            }
+        }
+
+        if (result.TryGetProperty("cut", out var cut) && cut.ValueKind == JsonValueKind.True)
+        {
+            lines.Add(FrameCutNote);
         }
 
         return new SnapshotCaptureResult(string.Join('\n', lines), refCount, stamped, matched) { Refusal = refusal };
@@ -472,7 +545,7 @@ public partial class AccessibilitySnapshotService
     {
         try
         {
-            var element = await parent.Locate($"[{FrameSlotAttribute}='{slot}']")
+            var element = await parent.Locate($"[{FrameSlotAttribute}='{budget.Token}:{slot}']")
                 .ElementHandleAsync(new() { Timeout = (float)_frameDeadline.TotalMilliseconds });
             if (await element.ContentFrameAsync() is not { } child)
             {
@@ -480,9 +553,8 @@ public partial class AccessibilitySnapshotService
             }
 
             return await CaptureFrameAsync(
-                    new Document(child.EvaluateAsync<JsonElement>, selector => child.Locator(selector)),
-                    Scope.Whole, preserveRefs, startNumber, augmentRefs, depth, budget)
-                .WaitAsync(_frameDeadline);
+                new Document(child.EvaluateAsync<JsonElement>, selector => child.Locator(selector)),
+                Scope.Whole, preserveRefs, startNumber, augmentRefs, depth, budget);
         }
         catch (Exception ex) when (ex is TimeoutException
                                    || (ex is PlaywrightException && !BrowserSessionManager.IsConnectionClosed(ex)))
@@ -493,12 +565,22 @@ public partial class AccessibilitySnapshotService
 
     private const string FrameSlotAttribute = "data-frame-slot";
 
-    // Characters no page's name for a frame is likely to hold; the slot's line ends where they begin.
+    // Where a frame's line ends and its mark begins: the capture's own token, then the slot.
     private const string FrameSlotOpen = "\u27e6frame:";
     private const string FrameSlotClose = "\u27e7";
 
-    [GeneratedRegex(@" \u27e6frame:(\d+)\u27e7$")]
-    private static partial Regex FrameSlotPattern();
+    private static (int Index, string Number)? FrameSlotOf(string line, string token)
+    {
+        var open = $" {FrameSlotOpen}{token}:";
+        if (!line.EndsWith(FrameSlotClose, StringComparison.Ordinal)
+            || line.LastIndexOf(open, StringComparison.Ordinal) is not (>= 0 and var at))
+        {
+            return null;
+        }
+
+        var number = line[(at + open.Length)..^FrameSlotClose.Length];
+        return number.Length > 0 && number.All(char.IsAsciiDigit) ? (at, number) : null;
+    }
 
     // What a person could read on the page, a line a block: innerText leaves out what is not rendered.
     private const string VisibleTextScript = "() => document.body ? document.body.innerText : ''";
