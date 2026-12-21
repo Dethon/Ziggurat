@@ -89,6 +89,19 @@ public class PromptDocumentsTests
         AgentTemplates.Named("jack").ShouldBeNull();
     }
 
+    // The jonas template answers on the home's Jonas's model, at its effort and under its routing: the
+    // home's is the one measured and tuned, and a new household's first agent is to answer as it does.
+    [Fact]
+    public void TheJonasTemplate_RunsTheHomesJonasModel_AtItsEffortAndUnderItsRouting()
+    {
+        var home = HomeAgents.Definition("jonas");
+        var jonas = AgentTemplates.Named(AgentTemplates.Jonas).ShouldNotBeNull();
+
+        jonas.Model.ShouldBe(home.Model);
+        jonas.ReasoningEffort.ShouldBe(home.ReasoningEffort);
+        jonas.ProviderRouting.ShouldBeEquivalentTo(home.ProviderRouting);
+    }
+
     // The voice template is the home's Nabu without the home's tuning: its spoken rules and its routing
     // for a fast first word, every server the home's Nabu dials — Home Assistant included, a kit's own —
     // and the library beside them, since voice is one more channel and a command spoken to it reaches
