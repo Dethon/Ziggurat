@@ -99,7 +99,7 @@ public partial class PlaywrightWebBrowser
     // The page as it stood before a gesture, each line counted: its tree without refs, and its readable text.
     // ActedIn is the document the gesture's element is in, whose words the diff reads beside the page's own.
     internal sealed record PageBefore(
-        Dictionary<string, int> TreeLines, Dictionary<string, int> TextLines, IFrame ActedIn);
+        Dictionary<string, int> TreeLines, Dictionary<string, int> TextLines, IFrame ActedIn, string? FocusedRef);
 
     private static Dictionary<string, int> CountLines(IEnumerable<string> lines) =>
         lines.GroupBy(line => line).ToDictionary(group => group.Key, group => group.Count());
@@ -129,8 +129,20 @@ public partial class PlaywrightWebBrowser
         return surplus;
     }
 
-    internal static string StripRefs(string line)
-        => System.Text.RegularExpressions.Regex.Replace(line, @"\s*\[ref=e-\d+\]", "");
+    // A line as two captures are compared: without its ref, and without where the keyboard is, which every
+    // click moves and the answer says apart.
+    internal static string Compared(string line)
+        => System.Text.RegularExpressions.Regex.Replace(line, $@"\s*\[ref=e-\d+\]|{FocusedMark.Replace("[", @"\[")}$", "");
+
+    private const string FocusedMark = " [focused]";
+
+    private static string? FocusedLine(IEnumerable<string> lines) =>
+        lines.FirstOrDefault(line => line.EndsWith(FocusedMark, StringComparison.Ordinal));
+
+    private static string? RefIn(string? line) =>
+        System.Text.RegularExpressions.Regex.Match(line ?? "", @"\[ref=(e-\d+)\]") is { Success: true } match
+            ? match.Groups[1].Value
+            : null;
 
     // Words a page writes into an element with no role are in no tree line, so the diff says them itself.
     private const int MaxTextLines = 15;
@@ -141,7 +153,7 @@ public partial class PlaywrightWebBrowser
         string gesture)
     {
         var afterLines = afterSnapshot.Split('\n');
-        var afterCounts = CountLines(afterLines.Select(StripRefs));
+        var afterCounts = CountLines(afterLines.Select(Compared));
 
         var actedLine = actedRef is null ? null : afterLines.FirstOrDefault(l => l.Contains($"[ref={actedRef}]"));
 
@@ -149,7 +161,7 @@ public partial class PlaywrightWebBrowser
             .SelectMany(kv =>
                 Enumerable.Repeat(kv.Key, Math.Max(0, kv.Value - afterCounts.GetValueOrDefault(kv.Key))))
             .ToList();
-        var added = Surplus(afterLines, before.TreeLines, StripRefs);
+        var added = Surplus(afterLines, before.TreeLines, Compared);
 
         // What an added line already names is told there, with its ref.
         var appeared = Surplus(afterText, before.TextLines, line => line)
@@ -161,6 +173,13 @@ public partial class PlaywrightWebBrowser
         if (actedLine is not null)
         {
             sb.AppendLine($"[after: {actedLine.TrimStart()}]");
+        }
+
+        // Where the next key goes, when it is not what was acted on: a Tab, or a page that moves it on its own.
+        var focusedLine = FocusedLine(afterLines);
+        if (focusedLine is not null && focusedLine != actedLine && RefIn(focusedLine) != before.FocusedRef)
+        {
+            sb.AppendLine($"[focus on: {focusedLine.TrimStart()[..^FocusedMark.Length]}]");
         }
 
         if (removed.Count == 0 && added.Count == 0 && appeared.Count == 0)

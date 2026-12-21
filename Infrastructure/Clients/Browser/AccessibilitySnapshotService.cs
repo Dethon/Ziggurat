@@ -24,6 +24,9 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
             // must know the most it can have written by then.
             const maxStamps = args?.maxStamps ?? null;
             const slotToken = args?.slotToken ?? '';
+            // Whether the keyboard is in this document at all. A frame's own word on it is not asked: a frame
+            // left keeps the element it last had active, and only the document around it knows it was left.
+            const holdsFocus = args?.holdsFocus === true;
             let cut = false;
             const maskedPassword = '{{MaskedPassword}}';
             const MIN_FRAME_SIDE = 30;
@@ -45,6 +48,10 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
                     if (!held || (el.{{StampedProperty}} === ref && held.{{StampedProperty}} !== ref)) owners.set(ref, el);
                 });
             }
+
+            let focused = holdsFocus ? document.activeElement : null;
+            while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+            let focusedSlot = null;
 
             const implicitRoles = {
                 'A': (el) => el.hasAttribute('href') ? 'link' : null,
@@ -175,6 +182,7 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
                 if (refusal !== null) s.push(refusal ? 'invalid: ' + refusal : 'invalid');
                 const hm = el.tagName.match(/^H(\d)$/);
                 if (hm) s.push('level=' + hm[1]);
+                if (el === focused) s.push('focused');
                 return s;
             }
 
@@ -273,6 +281,7 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
                 const box = el.getBoundingClientRect();
                 if (box.width < MIN_FRAME_SIDE || box.height < MIN_FRAME_SIDE) return null;
                 const slot = frameSlots++;
+                if (el === focused) focusedSlot = slot;
                 el.setAttribute('{{FrameSlotAttribute}}', slotToken + ':' + slot);
                 const name = el.getAttribute('title') || el.getAttribute('aria-label') || el.getAttribute('name');
                 return { frame: slot, name: name ? name.trim() : null };
@@ -371,11 +380,11 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
                 const el = findDeep(near);
                 if (!el) return { snapshot: '', refCount: 0, stamped: 0, nearMissing: true };
                 const tree = buildTree(regionAround(el));
-                return { snapshot: tree ? format(tree, 0) : '', refCount: listedRefs, stamped: refCounter, cut };
+                return { snapshot: tree ? format(tree, 0) : '', refCount: listedRefs, stamped: refCounter, cut, focusedSlot };
             }
             if (!selectorScope) {
                 const tree = buildTree(document.body);
-                return { snapshot: tree ? format(tree, 0) : '', refCount: listedRefs, stamped: refCounter, cut };
+                return { snapshot: tree ? format(tree, 0) : '', refCount: listedRefs, stamped: refCounter, cut, focusedSlot };
             }
             let matched;
             try {
@@ -388,7 +397,7 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
             // One inside another is listed in it already; listed again, its frames would be marked twice.
             const roots = matched.filter(root => !matched.some(other => other !== root && other.contains(root)));
             const parts = roots.map(r => buildTree(r)).filter(Boolean).map(t => format(t, 0)).filter(Boolean);
-            return { snapshot: parts.join('\n'), refCount: listedRefs, stamped: refCounter, matched: matched.length, cut };
+            return { snapshot: parts.join('\n'), refCount: listedRefs, stamped: refCounter, matched: matched.length, cut, focusedSlot };
         }
         """;
 
@@ -403,7 +412,7 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
         if (near is null)
         {
             return await CaptureFrameAsync(
-                whole, new Scope(selectorScope, null), preserveRefs, startNumber, augmentRefs, depth: 0, budget);
+                whole, new Scope(selectorScope, null), holdsFocus: true, preserveRefs, startNumber, augmentRefs, depth: 0, budget);
         }
 
         // The region is in the document its ref is in, and is read there.
@@ -412,7 +421,23 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
             ? whole
             : new Document(target.Frame.EvaluateAsync<JsonElement>, selector => target.Frame.Locator(selector));
         return await CaptureFrameAsync(
-            holder, new Scope(null, target.Selector), preserveRefs, startNumber, augmentRefs, depth: 0, budget);
+            holder, new Scope(null, target.Selector), await HoldsFocusAsync(target.Frame),
+            preserveRefs, startNumber, augmentRefs, depth: 0, budget);
+    }
+
+    // Whether the keyboard is in this document, asked of each document around it.
+    private static async Task<bool> HoldsFocusAsync(IFrame frame)
+    {
+        for (var inner = frame; inner.ParentFrame is not null; inner = inner.ParentFrame)
+        {
+            var element = await inner.FrameElementAsync();
+            if (!await element.EvaluateAsync<bool>("el => el.getRootNode().activeElement === el"))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     // What of a document is read: all of it, what a selector names, or the region around one element.
@@ -461,7 +486,7 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
     }
 
     private async Task<SnapshotCaptureResult> CaptureFrameAsync(
-        Document frame, Scope scope, bool preserveRefs, int startNumber, bool augmentRefs, int depth,
+        Document frame, Scope scope, bool holdsFocus, bool preserveRefs, int startNumber, bool augmentRefs, int depth,
         FrameBudget budget)
     {
         // Only a frame is bounded, and only its script: what it stamped is counted once it has answered,
@@ -472,6 +497,7 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
             {
                 scope = scope.Selector,
                 near = scope.Near,
+                holdsFocus,
                 preserveRefs,
                 augmentRefs,
                 startNumber,
@@ -498,6 +524,10 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
             : result.TryGetProperty("nearMissing", out _) ? SnapshotRefusal.RefGone
             : (SnapshotRefusal?)null;
 
+        var focusedSlot = result.TryGetProperty("focusedSlot", out var held) && held.ValueKind == JsonValueKind.Number
+            ? held.GetRawText()
+            : null;
+
         var lines = new List<string>();
         foreach (var line in (result.GetProperty("snapshot").GetString() ?? "").Split('\n'))
         {
@@ -515,7 +545,7 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
 
             budget.Read++;
             var inner = await CaptureChildAsync(
-                frame, slot.Number, preserveRefs, startNumber + stamped, augmentRefs, depth + 1, budget);
+                frame, slot.Number, slot.Number == focusedSlot, preserveRefs, startNumber + stamped, augmentRefs, depth + 1, budget);
             if (inner is null)
             {
                 continue;
@@ -540,7 +570,7 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
     }
 
     private async Task<SnapshotCaptureResult?> CaptureChildAsync(
-        Document parent, string slot, bool preserveRefs, int startNumber, bool augmentRefs, int depth,
+        Document parent, string slot, bool holdsFocus, bool preserveRefs, int startNumber, bool augmentRefs, int depth,
         FrameBudget budget)
     {
         try
@@ -554,7 +584,7 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
 
             return await CaptureFrameAsync(
                 new Document(child.EvaluateAsync<JsonElement>, selector => child.Locator(selector)),
-                Scope.Whole, preserveRefs, startNumber, augmentRefs, depth, budget);
+                Scope.Whole, holdsFocus, preserveRefs, startNumber, augmentRefs, depth, budget);
         }
         catch (Exception ex) when (ex is TimeoutException
                                    || (ex is PlaywrightException && !BrowserSessionManager.IsConnectionClosed(ex)))

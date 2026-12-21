@@ -382,10 +382,12 @@ public partial class PlaywrightWebBrowser
     private async Task<PageBefore> PageBeforeAsync(IPage page, string sessionId, IFrame actedIn)
     {
         var captured = await _snapshotService.CaptureAsync(page, null, sessionId, preserveRefs: true);
+        var lines = captured.Snapshot.Split('\n');
         return new PageBefore(
-            CountLines(captured.Snapshot.Split('\n').Select(StripRefs)),
+            CountLines(lines.Select(Compared)),
             CountLines(TextLines(await _snapshotService.VisibleTextAsync(page, actedIn))),
-            actedIn);
+            actedIn,
+            RefIn(FocusedLine(lines)));
     }
 
     // A gesture on the page rather than on one thing in it: a key, a scroll, a wait. Answered like any other,

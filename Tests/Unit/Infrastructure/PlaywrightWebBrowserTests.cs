@@ -514,9 +514,11 @@ public class PlaywrightWebBrowserTests : IAsyncLifetime
     [InlineData("- button \"Buy\" [ref=e-3]", "- button \"Buy\"")]
     [InlineData("- link \"Docs\" [ref=e-127] [expanded]", "- link \"Docs\" [expanded]")]
     [InlineData("- heading \"No refs here\"", "- heading \"No refs here\"")]
-    public void StripRefs_RemovesTheDashedRefTag(string line, string expected)
+    // Every click moves the keyboard: compared with it, a click that did nothing changed two lines.
+    [InlineData("- textbox \"City\" [ref=e-2]: Madrid [required] [focused]", "- textbox \"City\": Madrid [required]")]
+    public void ComparedLine_LeavesOutTheRefAndWhereTheKeyboardIs(string line, string expected)
     {
-        PlaywrightWebBrowser.StripRefs(line).ShouldBe(expected);
+        PlaywrightWebBrowser.Compared(line).ShouldBe(expected);
     }
 
     // A DataDome loader must still be detected, but the probe used to be a bare "dd.js" substring
