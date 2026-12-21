@@ -1,0 +1,127 @@
+@using System.Globalization
+@using System.Reactive.Linq
+@using Microsoft.JSInterop
+@using WebChat.Client.Helpers
+@using WebChat.Client.State.Usage
+@inherits StoreSubscriberComponent
+@inject TopicsStore TopicsStore
+@inject UsageStore UsageStore
+@inject IJSRuntime Js
+
+@* How much of the open conversation its model is reading now, as a pill over the conversation's corner:
+   the count the last request measured, and a ring for how near that is to where the conversation is
+   summarised (or, with no such size, to what the model holds). A press opens what the conversation has
+   cost in all. Not drawn until a request of the conversation's own has been counted. *@
+@if (_usage is { } usage && ContextMeterDisplay.Pill(usage) is { } pill)
+{
+    var filled = ContextMeterDisplay.Filled(usage);
+    var share = filled is { } part ? (part * 100).ToString("0.#", CultureInfo.InvariantCulture) + "%" : null;
+    var near = filled >= NearlyFull ? "near" : "";
+    <div class="context-meter @(_open ? "open" : "")" @ref="_root">
+        <button type="button" class="context-meter-pill" @onclick="Toggle" @onclick:stopPropagation="true"
+                @onkeydown="OnKeyDown"
+                aria-haspopup="dialog" aria-expanded="@_open"
+                aria-label="@ContextMeterDisplay.Title(usage)" title="@(_open ? null : ContextMeterDisplay.Title(usage))">
+            @if (share is not null)
+            {
+                <span class="context-meter-ring @near" style="--filled: @share" aria-hidden="true"></span>
+            }
+            <span class="context-meter-count">@pill</span>
+            <span class="context-meter-unit">tokens</span>
+        </button>
+
+        @if (_open)
+        {
+            <div class="context-meter-panel" role="dialog" aria-label="Conversation usage" @onkeydown="OnKeyDown">
+                <div class="context-meter-context">
+                    <span class="context-meter-label">In context now</span>
+                    <span class="context-meter-figure">@ContextMeterDisplay.Whole(usage.ContextTokens)</span>
+                    @if (share is not null)
+                    {
+                        <span class="context-meter-bar @near" aria-hidden="true">
+                            <span style="width: @share"></span>
+                        </span>
+                    }
+                    @if (ContextMeterDisplay.Limit(usage) is { } limit)
+                    {
+                        <span class="context-meter-limit">
+                            @if (filled is not null)
+                            {
+                                <span>@ContextMeterDisplay.Percent(filled.Value)</span>
+                            }
+                            <span>@limit</span>
+                        </span>
+                    }
+                </div>
+                <dl class="context-meter-totals">
+                    <div>
+                        <dt>Input</dt>
+                        <dd data-figure="input">@ContextMeterDisplay.Whole(usage.InputTokens)</dd>
+                    </div>
+                    <div>
+                        <dt>Of it, cached</dt>
+                        <dd data-figure="cached">@ContextMeterDisplay.Whole(usage.CachedInputTokens)</dd>
+                    </div>
+                    <div>
+                        <dt>Output</dt>
+                        <dd data-figure="output">@ContextMeterDisplay.Whole(usage.OutputTokens)</dd>
+                    </div>
+                    <div class="context-meter-rate">
+                        <dt>Cache hit rate</dt>
+                        <dd data-figure="rate">@ContextMeterDisplay.Rate(usage)</dd>
+                    </div>
+                </dl>
+                <p class="context-meter-note">@ContextMeterDisplay.Counted(usage)</p>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    // From here the ring and the bar say so: the conversation is about to be summarised, or cut.
+    private const double NearlyFull = 0.8;
+
+    private ConversationUsage? _usage;
+    private bool _open;
+    private ElementReference _root;
+    private OutsidePressWatcher? _watcher;
+
+    private OutsidePressWatcher Watcher => _watcher ??= new OutsidePressWatcher(Js, () =>
+    {
+        _open = false;
+        StateHasChanged();
+    });
+
+    protected override void OnInitialized()
+    {
+        // Another conversation's panel is not this one's: it shuts as the conversation changes.
+        Subscribe(TopicsStore.StateObservable, s => s.SelectedTopicId, _ => _open = false);
+        Subscribe(
+            TopicsStore.StateObservable.CombineLatest(UsageStore.StateObservable, (topics, usage) =>
+                topics.SelectedTopicId is { } topicId ? usage.ByTopic.GetValueOrDefault(topicId) : null),
+            usage => usage,
+            usage =>
+            {
+                _usage = usage;
+                _open &= usage?.ContextTokens is not null;
+            });
+    }
+
+    private void Toggle() => _open = !_open;
+
+    private void OnKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+        {
+            _open = false;
+        }
+    }
+
+    protected override Task OnAfterRenderAsync(bool firstRender) => Watcher.SyncAsync(_open, _root);
+
+    public override void Dispose()
+    {
+        _watcher?.Dispose();
+        base.Dispose();
+    }
+}

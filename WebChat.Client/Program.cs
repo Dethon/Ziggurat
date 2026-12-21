@@ -11,6 +11,7 @@ using WebChat.Client.State.Effects;
 using WebChat.Client.State.Hub;
 using WebChat.Client.State.Pipeline;
 using WebChat.Client.State.Question;
+using WebChat.Client.State.Usage;
 
 var builder = WebAssemblyHostBuilder.CreateDefault(args);
 builder.RootComponents.Add<App>("#app");
@@ -68,6 +69,8 @@ var app = builder.Build();
 // Activate effects that need to run at startup
 // Made before any page is: a question asked while the person is on another page has no card to make it.
 _ = app.Services.GetRequiredService<QuestionStore>();
+// As the question's: a conversation's usage read while its pill is not drawn has nowhere else to be kept.
+_ = app.Services.GetRequiredService<UsageStore>();
 _ = app.Services.GetRequiredService<SessionRecoveryEffect>();
 _ = app.Services.GetRequiredService<ReconnectionEffect>();
 _ = app.Services.GetRequiredService<SendMessageEffect>();
@@ -83,6 +86,7 @@ _ = app.Services.GetRequiredService<OfferedApprovalsEffect>();
 _ = app.Services.GetRequiredService<WaitingQuestionsEffect>();
 _ = app.Services.GetRequiredService<RingingAlertsEffect>();
 _ = app.Services.GetRequiredService<QueueEffect>();
+_ = app.Services.GetRequiredService<ConversationUsageEffect>();
 _ = app.Services.GetRequiredService<ReturnedMessagesEffect>();
 _ = app.Services.GetRequiredService<ShownNotificationsEffect>();
 _ = app.Services.GetRequiredService<AgentSelectionEffect>();

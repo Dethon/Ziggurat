@@ -427,6 +427,9 @@ public sealed class FakeTopicService(CallRecorder? recorder = null) : ITopicServ
         return Task.FromResult(HubResult<Nothing>.Answered(default));
     }
 
+    public Task<HubResult<ConversationUsage>> GetConversationUsageAsync(string agentId, long chatId, long threadId) =>
+        Task.FromResult(HubResult<ConversationUsage>.Answered(null));
+
     public Task<HubResult<IReadOnlyList<ChatHistoryMessage>>> GetHistoryAsync(
         string agentId, long chatId, long threadId)
     {
