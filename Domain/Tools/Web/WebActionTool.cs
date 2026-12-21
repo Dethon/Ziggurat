@@ -89,7 +89,11 @@ public class WebActionTool(IWebBrowser browser)
                 sessionId, step.Ref, step.Action, step.Value, step.EndRef, force: false, acceptDialog: false, ct);
             if (result.Status is not WebActionStatus.Success)
             {
-                var error = ToJson(result);
+                var error = ToJson(result with
+                {
+                    Dialogs = [.. done.SelectMany(step => step.Dialogs), .. result.Dialogs],
+                    Downloads = [.. done.SelectMany(step => step.Downloads), .. result.Downloads]
+                });
                 error["failedStep"] = done.Count + 1;
                 error["stepsDone"] = done.Count;
                 error["stepsNotRun"] = steps.Count - done.Count - 1;
@@ -123,6 +127,7 @@ public class WebActionTool(IWebBrowser browser)
             var response = ToJson(done[^1] with
             {
                 Snapshot = Told(done),
+                Note = null,
                 Dialogs = [.. done.SelectMany(result => result.Dialogs)],
                 Downloads = [.. done.SelectMany(result => result.Downloads)]
             });
@@ -137,9 +142,12 @@ public class WebActionTool(IWebBrowser browser)
         }
     }
 
-    // Each step's own answer, in order: a diff says which gesture it is of in its first line.
+    // Each step's own answer, in order: a diff says which gesture it is of in its first line, and what the
+    // gesture did that the diff cannot show (where a scroll left the page) follows it.
     private static string Told(IEnumerable<WebActionResult> done) =>
-        string.Join("\n\n", done.Select(result => result.Snapshot).Where(told => !string.IsNullOrEmpty(told)));
+        string.Join("\n\n", done
+            .Select(result => string.Join('\n', new[] { result.Snapshot, result.Note }.Where(told => !string.IsNullOrEmpty(told))))
+            .Where(told => told.Length > 0));
 
     protected static JsonNode ToJson(WebActionResult result)
     {
@@ -158,10 +166,14 @@ public class WebActionTool(IWebBrowser browser)
                     ToolError.Codes.InvalidArgument,
                     "Act on the element's e- ref; to look at the picture, call view_image with its i- ref.",
                     null),
-                WebActionStatus.InvalidRequest => (ToolError.Codes.InvalidArgument, null, null),
+                WebActionStatus.InvalidRequest => (ToolError.Codes.InvalidArgument, result.Hint, null),
+                WebActionStatus.NotActionable => (
+                    ToolError.Codes.UnsupportedOperation,
+                    result.Hint ?? "Call web_snapshot to see the element's state and what the page wants first.",
+                    null),
                 WebActionStatus.ElementNotFound => (
                     ToolError.Codes.ElementNotFound,
-                    "Call web_snapshot to refresh element refs — the page or DOM may have changed.",
+                    result.Hint ?? "Call web_snapshot to refresh element refs — the page or DOM may have changed.",
                     null),
                 WebActionStatus.Timeout => (
                     ToolError.Codes.Timeout,
@@ -194,6 +206,18 @@ public class WebActionTool(IWebBrowser browser)
                 hint);
             error["sessionId"] = result.SessionId;
             error["url"] = result.Url;
+
+            // What the page asked or handed over while the action was failing is still to be told.
+            if (PageDialogs.ToJson(result.Dialogs) is { } asked)
+            {
+                error["dialogs"] = asked;
+            }
+
+            if (PageDownloads.ToJson(result.Downloads) is { } handedOver)
+            {
+                error["downloads"] = handedOver;
+            }
+
             return error;
         }
 

@@ -10,6 +10,9 @@ internal sealed class GestureWatch : IDisposable
     private readonly IPage _page;
     private readonly Lock _lock = new();
     private readonly HashSet<IRequest> _asked = [];
+
+    // Asked and already answered is still asked: what the answer draws is waited for.
+    private bool _everAsked;
     private TaskCompletionSource _answered = Settled();
 
     public GestureWatch(IPage page)
@@ -30,7 +33,7 @@ internal sealed class GestureWatch : IDisposable
         Task answered;
         lock (_lock)
         {
-            if (_asked.Count == 0)
+            if (!_everAsked)
             {
                 return false;
             }
@@ -74,6 +77,7 @@ internal sealed class GestureWatch : IDisposable
             }
 
             _asked.Add(request);
+            _everAsked = true;
         }
     }
 

@@ -26,7 +26,8 @@ public class DisabledClickTests(IsolatedSessionBrowserFixture fixture)
 
             var result = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, RefOf(snapshot, "Pay")));
 
-            result.Status.ShouldBe(WebActionStatus.Timeout);
+            // Not a timeout, which says try again: nothing changes until the page lets the button be used.
+            result.Status.ShouldBe(WebActionStatus.NotActionable);
             result.ErrorMessage.ShouldNotBeNull().ShouldContain("disabled");
             result.Hint.ShouldNotBeNull().ShouldNotContain("force");
         }

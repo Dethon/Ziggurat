@@ -38,6 +38,23 @@ public class HtmlProcessorStripNoiseTests
             .Where(content.Contains).ShouldBeEmpty();
     }
 
+    // Read short and without their tracking, in the copy: on the page itself they stay as the site wrote them.
+    [Theory]
+    [InlineData("https://shop.test/p?utm_source=x&id=2&ref=abc#top", "/p?id=2#top")]
+    [InlineData("https://www.shop.test/p?cid=9", "/p")]
+    [InlineData("item?ref=abc&id=2", "/coats/item?id=2")]
+    [InlineData("https://other.test/a?utm_campaign=x&q=coats", "https://other.test/a?q=coats")]
+    [InlineData("mailto:someone@shop.test?ref=abc", "mailto:someone@shop.test?ref=abc")]
+    [InlineData("#sizes", "/coats/winter#sizes")]
+    public void ALink_IsReadWithoutItsTracking_AndShortWhereItIsTheSitesOwn(string written, string read)
+    {
+        var document = new HtmlParser().ParseDocument($"""<a id="link" href="{written.Replace("&", "&amp;")}">Go</a>""");
+
+        HtmlProcessor.StripNoise(document, new Uri("https://shop.test/coats/winter"));
+
+        document.GetElementById("link")!.GetAttribute("href").ShouldBe(read);
+    }
+
     [Fact]
     public void APictureTooSmallToList_LosesItsAddress_AndAListedOneKeepsIt()
     {

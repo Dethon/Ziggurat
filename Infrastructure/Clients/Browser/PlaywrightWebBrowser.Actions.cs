@@ -163,7 +163,15 @@ public partial class PlaywrightWebBrowser
                     await locator.SelectOptionAsync(request.Value ?? "", new() { Timeout = GestureTimeoutMs });
                     break;
                 case WebActionType.Press:
-                    await locator.PressAsync(request.Value ?? "Enter", new() { Timeout = GestureTimeoutMs });
+                    try
+                    {
+                        await locator.PressAsync(request.Value ?? "Enter", new() { Timeout = GestureTimeoutMs });
+                    }
+                    catch (PlaywrightException ex) when (IsNotAKey(ex))
+                    {
+                        return new ElementActOutcome(NotAKey(request, page), null);
+                    }
+
                     break;
                 case WebActionType.Clear:
                     await locator.ClearAsync(new() { Timeout = GestureTimeoutMs });
@@ -183,7 +191,10 @@ public partial class PlaywrightWebBrowser
 
                     if (WheelTurn(request.Value) is not { } turn)
                     {
-                        return new ElementActOutcome(Unscrollable(request, page), null);
+                        return new ElementActOutcome(new WebActionResult(
+                            request.SessionId, WebActionStatus.InvalidRequest, page.Url, false, null,
+                            $"'{request.Value}' is not a way to scroll an element: with a ref, scroll takes down or up "
+                            + "(the pane the element is in), or no value to bring it into view. An end is the page's."), null);
                     }
 
                     // The wheel turns whatever scrolls under the pointer, which is the pane the element is in.
@@ -230,7 +241,7 @@ public partial class PlaywrightWebBrowser
             var block = await GestureBlock.DescribeAsync(
                 await AccessibilitySnapshotService.FindRefAsync(page, request.Ref!), request.Ref!);
             return new ElementActOutcome(new WebActionResult(
-                request.SessionId, WebActionStatus.Timeout,
+                request.SessionId, block.Status,
                 page.Url, false, null, block.Message)
             { Hint = block.Hint, Dialogs = ctx.TakeDialogs() }, null);
         }
@@ -425,12 +436,9 @@ public partial class PlaywrightWebBrowser
                 {
                     await page.Keyboard.PressAsync(request.Value ?? "Enter");
                 }
-                catch (PlaywrightException ex) when (ex.Message.Contains("Unknown key", StringComparison.OrdinalIgnoreCase))
+                catch (PlaywrightException ex) when (IsNotAKey(ex))
                 {
-                    return new WebActionResult(request.SessionId, WebActionStatus.InvalidRequest,
-                        page.Url, false, null,
-                        $"'{request.Value}' is not a key. Keys are named as the keyboard names them: Enter, Escape, "
-                        + "Tab, ArrowDown, PageDown, a single character, or a chord such as Control+a.");
+                    return NotAKey(request, page);
                 }
 
                 break;
@@ -490,6 +498,14 @@ public partial class PlaywrightWebBrowser
 
     private static Task<string?> UnderPointAsync(IPage page, PagePoint point) =>
         page.EvaluateAsync<string?>(UnderPointScript, new[] { point.X, point.Y });
+
+    private static bool IsNotAKey(PlaywrightException ex) =>
+        ex.Message.Contains("Unknown key", StringComparison.OrdinalIgnoreCase);
+
+    private static WebActionResult NotAKey(WebActionRequest request, IPage page) => new(
+        request.SessionId, WebActionStatus.InvalidRequest, page.Url, false, null,
+        $"'{request.Value}' is not a key. Keys are named as the keyboard names them: Enter, Escape, "
+        + "Tab, ArrowDown, PageDown, a single character, or a chord such as Control+a.");
 
     private static WebActionResult Unscrollable(WebActionRequest request, IPage page) => new(
         request.SessionId, WebActionStatus.InvalidRequest, page.Url, false, null,

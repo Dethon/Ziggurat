@@ -43,16 +43,16 @@ paths:
 
 ## Dialogs
 
-- **A page's question is never a yes nobody gave**: a `confirm` or `prompt` is cancelled and told, with its words, until the same action is repeated with `acceptDialog`; an `alert` and a `beforeunload` are accepted and told. Every dialog was once accepted unseen.
+- **A page's question is never a yes nobody gave**: a `confirm` or `prompt` is cancelled and told, with its words, until the same action is repeated with `acceptDialog`; an `alert` and a `beforeunload` are accepted and told. Every dialog was once accepted unseen. **A failed action tells them too**, and a failed step those of the steps before it: taken off the tab and left out of the error, a cancelled question was told to nobody. A tab keeps the last `MaxDialogsKept` between two calls.
 
 ## Gestures
 
 - **A gesture with no ref is done to the page** (`press`, `scroll`, `wait`), on the tab last touched, and answered like any other. A `wait` is for words the page must say, bounded by `WaitLimit`, and looks in every frame.
 - **A click at a point is for what has no ref** (a map, a drawing), and its answer says what was under it: a miss is seen as one. It runs on the tab last touched, so a popup it opens is adopted late, like any the page opens on its own.
-- **A gesture that cannot land says what stopped it** (`GestureBlock`), asked of the page, never read out of Playwright's log: disabled, hidden, or covered by what (with the refs on the cover). `force` is offered only for a cover.
+- **A gesture that cannot land says what stopped it** (`GestureBlock`), asked of the page, never read out of Playwright's log: disabled, hidden, or covered by what (with the refs on the cover). `force` is offered only for a cover. **Its status says whether trying again is worth anything**: a cover or a slow element is `Timeout`, one disabled or not shown `NotActionable`, one that left `ElementNotFound` — all three once went out as the retryable `timeout`.
 - **`steps` is the tool's loop over single actions, never a second way to act** (`ExecuteStepsAsync`): it ends where going on would act on a guess — a failed step, a navigation (the later refs belonged to the page left), a question answered Cancel — and never passes `force` or `acceptDialog`, which are for a retry somebody decided on.
 - A download is its navigation's end (`EndedInAFile`): the request neither fails nor commits, and waiting for either cost a click on an export link three minutes.
-- **What the call got wrong is `InvalidRequest`** (a key the keyboard lacks, a direction that is none, a missing ref), never `Error`: that one is `internal_error`, which says try again.
+- **What the call got wrong is `InvalidRequest`** (a key the keyboard lacks, a direction that is none, a missing ref), on an element as on the page, never `Error`: that one is `internal_error`, which says try again.
 
 ## Files (`/web`)
 
@@ -67,7 +67,7 @@ paths:
 
 ## Snapshot
 
-- **Reading a page never takes anything out of it**: a browse writes on the live document only image stamps and its read mark; styles, scripts, frames, drawings and small pictures' addresses come out of the parsed copy (`HtmlProcessor.StripNoise`). Taken out of the page, an icon-only link lost its ref and a hidden menu was listed.
+- **Reading a page never takes anything out of it**: a browse writes on the live document only image stamps and its read mark; styles, scripts, frames, drawings and small pictures' addresses come out of the parsed copy (`HtmlProcessor.StripNoise`), and a link is shortened and read without its tracking there. Taken out of the page, an icon-only link lost its ref, a hidden menu was listed, and a later click followed a link without the parameter the site had put on it.
 - **The tree is what a person sees**: an open shadow root stands in for its host's children, which show only where a slot places them; an element made editable is a textbox whose value is what is written in it. A script that goes from a ref to its element uses `RefScripts.Deep` (`document.querySelector` does not look into shadow roots; Playwright's locators do).
 - **A frame is listed where it shows, with its own document under it, in the page's one numbering** (at most 8 frames, 3 deep, 3 s each and 6 s in all; one under 30 px is nobody's to act in). A ref says nothing of its document: `FindRefAsync` looks in the page first, then each frame, and every script on the element runs in that frame. The read text only names a frame (`FrameMarkAttribute`).
 - **A frame's script is bounded, never its numbers taken back**: a frame draws at most `MaxFrameRefs`, and one given up on is counted as having drawn them all, since its script may still run and stamp. Only the script's own answer is waited for with a bound — a wait around a frame's whole subtree threw away the count of what had already been stamped, and the next frame drew the same numbers.

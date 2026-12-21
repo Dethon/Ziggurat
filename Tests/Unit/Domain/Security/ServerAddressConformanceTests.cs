@@ -22,6 +22,7 @@ public class ServerAddressConformanceTests
     private static readonly string[] _sites =
     [
         Path.Combine("Infrastructure", "Clients", "Browser") + Path.DirectorySeparatorChar,
+        Path.Combine("Infrastructure", "HtmlProcessing") + Path.DirectorySeparatorChar,
         Path.Combine("Infrastructure", "Clients", "Push") + Path.DirectorySeparatorChar,
         Path.Combine("Infrastructure", "Clients", "BraveSearchClient.cs"),
         Path.Combine("Domain", "Tools", "Web") + Path.DirectorySeparatorChar

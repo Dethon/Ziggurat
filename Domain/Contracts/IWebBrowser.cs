@@ -325,6 +325,10 @@ public enum WebActionStatus
     // needs a ref and has none.
     InvalidRequest,
 
+    // The element is there and the page does not let it be used as it stands: disabled, or not shown.
+    // Nothing changes by trying again.
+    NotActionable,
+
     // The ref is the other namespace's — an i- ref names a picture, and only view_image looks at
     // those. Refused by name before any tab is touched, because routed to a page it could only
     // fail as "element not found", which invites the wrong recovery.

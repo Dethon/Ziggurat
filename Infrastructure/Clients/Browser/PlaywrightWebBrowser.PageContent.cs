@@ -9,9 +9,9 @@ public partial class PlaywrightWebBrowser
 {
     // Writes on the live page only what a later call finds it by: each listed picture's ref and size, and the
     // mark of the document read. What makes clean markdown (no styles, scripts, frames or drawings, no address
-    // on a picture too small to list) is taken out of the parsed copy (HtmlProcessor.StripNoise): taken out of
-    // the page itself, every snapshot, action and screenshot after a browse ran on a page with its inline
-    // styles, its icons and its embedded widgets gone.
+    // on a picture too small to list, no tracking on a link) is done to the parsed copy (HtmlProcessor.StripNoise):
+    // done to the page itself, every snapshot, action and screenshot after a browse ran on a page with its inline
+    // styles, its icons and its embedded widgets gone, and a click followed a link the site had not written.
     private static async Task<int> MarkForReadingAsync(IPage page, int startImageNumber)
     {
         try
@@ -71,20 +71,6 @@ public partial class PlaywrightWebBrowser
                     // document only while it still holds the mark there (ReadNextWindowAsync).
                     document.documentElement.setAttribute('{{ReadMark}}', location.href);
 
-                    const currentHost = location.hostname;
-                    document.querySelectorAll('a[href]').forEach(a => {
-                        try {
-                            const url = new URL(a.href);
-                            ['utm_source','utm_medium','utm_campaign','utm_content','utm_term',
-                             'ats','atc','ata','ref','cid','frm','noc'].forEach(p => url.searchParams.delete(p));
-                            if (url.hostname === currentHost || url.hostname === 'www.' + currentHost) {
-                                a.setAttribute('href', url.pathname + url.search + url.hash);
-                            } else {
-                                a.setAttribute('href', url.toString());
-                            }
-                        } catch { /* skip malformed URLs */ }
-                    });
-
                     return stampedCount;
                 }
             """, startImageNumber);
@@ -95,6 +81,10 @@ public partial class PlaywrightWebBrowser
             return 0;
         }
     }
+
+    // The address the page's links are read against; null for one that has none yet.
+    private static Uri? AddressOf(IPage page) =>
+        Uri.TryCreate(page.Url, UriKind.Absolute, out var address) && address.Scheme is "http" or "https" ? address : null;
 
     internal static IReadOnlyList<StructuredData> ExtractStructuredData(string html)
     {

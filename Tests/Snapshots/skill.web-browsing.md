@@ -1,4 +1,4 @@
-# web-browsing — description 121 / 130 tokens, body 2783 / 2800 tokens, served by mcp-websearch
+# web-browsing — description 121 / 130 tokens, body 2784 / 2800 tokens, served by mcp-websearch
 
 ================================================================================================
 
@@ -154,7 +154,7 @@ change that; a re-browse starts the page over and loses its state.
 | Hidden hover content     | Hover the trigger to reveal it.                                         |
 | Image ref no longer resolves | Refs live in the session that listed them: re-browse the page for fresh ones. |
 | Need to go back          | Use web_action's back rather than re-browsing the previous URL.         |
-| Action times out on a ref | The error says what stopped it. Covered: it names the cover and the refs on it — close it, or retry once with `force`. Disabled: do what the page still wants first. Never `force` a first attempt or a disabled element. |
+| Action cannot land on a ref | The error says what stopped it. Covered: it names the cover and the refs on it — close it, or retry once with `force`. Disabled: do what the page still wants first. Never `force` a first attempt or a disabled element. |
 | Browse fails             | The error's code says whether to try again: only `transient_dependency` is worth one more try; a block or a missing site needs another source. |
 
 ### Response Style

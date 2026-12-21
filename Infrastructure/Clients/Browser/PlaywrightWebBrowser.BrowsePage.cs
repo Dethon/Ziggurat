@@ -202,7 +202,7 @@ public partial class PlaywrightWebBrowser
         await ctx.StampAsync(start => MarkForReadingAsync(page, start));
 
         html = await PageReads.ContentAsync(page, _sessions.Time);
-        var processed = await HtmlProcessor.ProcessAsync(request, html, ct);
+        var processed = await HtmlProcessor.ProcessAsync(request, html, ct, AddressOf(page));
 
         var status = navigationTimedOut || processed.IsPartial
             ? BrowseStatus.Partial

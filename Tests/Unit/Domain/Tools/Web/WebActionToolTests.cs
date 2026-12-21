@@ -282,6 +282,82 @@ public class WebActionToolTests
         envelope["dialogs"].ShouldBeNull();
     }
 
+    // A question the page asked while the action was failing was cancelled and then told to nobody.
+    [Fact]
+    public async Task AFailure_StillTellsWhatThePageAskedMeanwhile()
+    {
+        var envelope = await RunAsync(new WebActionResult(
+            "s", WebActionStatus.Timeout, "https://a.test/", false, null, "The page has not said \"Deleted\".")
+        {
+            Dialogs = [new PageDialog("confirm", "Delete everything?", Accepted: false)]
+        });
+
+        envelope["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.Timeout);
+        var asked = envelope["dialogs"]!.AsArray().ShouldHaveSingleItem()!;
+        asked["message"]!.GetValue<string>().ShouldBe("Delete everything?");
+        asked["answer"]!.GetValue<string>().ShouldBe("cancelled");
+    }
+
+    // A block says what kind it is: a disabled button is not a slow one, and trying again changes nothing.
+    [Theory]
+    [InlineData(WebActionStatus.NotActionable, "unsupported_operation")]
+    [InlineData(WebActionStatus.ElementNotFound, "element_not_found")]
+    public async Task AFailureThatSaysWhatToDo_IsAnsweredWithThatAdvice(WebActionStatus status, string code)
+    {
+        var envelope = await RunAsync(new WebActionResult("s", status, "https://a.test/", false, null, "Element e-1 is disabled.")
+        {
+            Hint = "Look at what the page still wants first."
+        });
+
+        envelope["errorCode"]!.GetValue<string>().ShouldBe(code);
+        envelope["retryable"]!.GetValue<bool>().ShouldBeFalse();
+        envelope["hint"]!.GetValue<string>().ShouldBe("Look at what the page still wants first.");
+    }
+
+    // What the steps before the failed one raised was dropped with their answers.
+    [Fact]
+    public async Task AStepThatFails_StillTellsWhatTheStepsBeforeItRaised()
+    {
+        _browser
+            .Setup(b => b.ActionAsync(It.IsAny<WebActionRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((WebActionRequest request, CancellationToken _) => request.Ref == "e-1"
+                ? new WebActionResult("s", WebActionStatus.Success, "https://a.test/", false, "[Click on e-1]", null)
+                {
+                    Dialogs = [new PageDialog("alert", "Saved", Accepted: true)],
+                    Downloads = [new PageDownload("a.csv", "https://a.test/a") { Path = "/web/a.csv" }],
+                    Note = "Scrolled to the top."
+                }
+                : new WebActionResult("s", WebActionStatus.Timeout, "https://a.test/", false, null, "Element e-2 is covered.")
+                {
+                    Dialogs = [new PageDialog("confirm", "Leave?", Accepted: false)]
+                });
+
+        var envelope = await new TestableWebActionTool(_browser.Object).RunStepsAsync(
+            new WebActionStep("e-1"), new WebActionStep("e-2"));
+
+        envelope["failedStep"]!.GetValue<int>().ShouldBe(2);
+        envelope["dialogs"]!.AsArray().Select(d => d!["message"]!.GetValue<string>()).ShouldBe(["Saved", "Leave?"]);
+        envelope["downloads"]!.AsArray().ShouldHaveSingleItem()!["path"]!.GetValue<string>().ShouldBe("/web/a.csv");
+        envelope["changesSoFar"]!.GetValue<string>().ShouldContain("Scrolled to the top.");
+    }
+
+    [Fact]
+    public async Task Steps_TellEveryStepsNote_NotOnlyTheLast()
+    {
+        _browser
+            .Setup(b => b.ActionAsync(It.IsAny<WebActionRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((WebActionRequest request, CancellationToken _) => new WebActionResult(
+                "s", WebActionStatus.Success, "https://a.test/", false, $"[{request.Action} on the page]", null)
+            {
+                Note = request.Action == WebActionType.Scroll ? "Scrolled to 900 of 2000 px." : null
+            });
+
+        var envelope = await new TestableWebActionTool(_browser.Object).RunStepsAsync(
+            new WebActionStep(null, WebActionType.Scroll, "down"), new WebActionStep(null, WebActionType.Press, "Escape"));
+
+        envelope["snapshot"]!.GetValue<string>().ShouldContain("Scrolled to 900 of 2000 px.");
+    }
+
     private async Task<JsonNode> RunAsync(WebActionResult result)
     {
         _browser

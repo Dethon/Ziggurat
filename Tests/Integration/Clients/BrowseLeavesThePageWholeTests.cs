@@ -26,7 +26,7 @@ public class BrowseLeavesThePageWholeTests(IsolatedSessionBrowserFixture fixture
         <img id="tiny" alt="tiny" width="16" height="16"
              src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==">
         <iframe title="widget" srcdoc="<p>Framed words</p>"></iframe>
-        <p>Plain words</p>
+        <p>Plain words <a id="invite" href="/invite?ref=abc&amp;utm_source=mail&amp;plan=2">Join us</a></p>
         </body></html>
         """;
 
@@ -57,10 +57,13 @@ public class BrowseLeavesThePageWholeTests(IsolatedSessionBrowserFixture fixture
                     document.querySelectorAll('svg').length,
                     document.querySelectorAll('iframe').length,
                     document.getElementById('tiny').hasAttribute('src'),
-                    getComputedStyle(document.querySelector('.menu')).display
+                    getComputedStyle(document.querySelector('.menu')).display,
+                    document.getElementById('invite').getAttribute('href')
                 ].join(' ')
                 """);
-            left.ShouldBe("1 1 1 true none");
+            // The link a later click follows is the page's own: read without its tracking, never rewritten.
+            left.ShouldBe("1 1 1 true none /invite?ref=abc&utm_source=mail&plan=2");
+            text.ShouldContain("(/invite?plan=2)");
 
             var snapshot = (await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId))).Snapshot.ShouldNotBeNull();
             snapshot.ShouldContain("link \"Cart\" [ref=");

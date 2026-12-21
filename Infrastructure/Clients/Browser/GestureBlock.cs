@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Domain.Contracts;
 using Microsoft.Playwright;
 
 namespace Infrastructure.Clients.Browser;
@@ -6,7 +7,9 @@ namespace Infrastructure.Clients.Browser;
 // Why a gesture that timed out could not land, asked of the page rather than read out of Playwright's log:
 // the element is disabled, has no box, or sits under another. "Operation timed out" with a guess about
 // overlays sent a model to force a click on a button that was only disabled.
-internal sealed record GestureBlock(string Message, string Hint)
+// Its status says whether trying again is worth anything: a cover may be closed or pass, a slow element may be
+// ready next time; a disabled or hidden one stays so until the page changes, and one that left is gone.
+internal sealed record GestureBlock(string Message, string Hint, WebActionStatus Status = WebActionStatus.Timeout)
 {
     private const string ProbeScript = $$"""
         (selector) => {
@@ -73,14 +76,17 @@ internal sealed record GestureBlock(string Message, string Hint)
         {
             "gone" => new GestureBlock(
                 $"Element {@ref} left the page while it was being acted on.",
-                "Call web_snapshot to see the page as it is now."),
+                "Call web_snapshot to see the page as it is now.",
+                WebActionStatus.ElementNotFound),
             "disabled" => new GestureBlock(
                 $"Element {@ref} is disabled, so the page does not let it be used yet.",
                 "Look at what the page still wants first (a required field, a box to tick); call web_snapshot "
-                + "to see its state."),
+                + "to see its state.",
+                WebActionStatus.NotActionable),
             "hidden" => new GestureBlock(
                 $"Element {@ref} is not shown on the page any more.",
-                "Call web_snapshot to see what replaced it; it may sit behind a menu or tab that has to be opened."),
+                "Call web_snapshot to see what replaced it; it may sit behind a menu or tab that has to be opened.",
+                WebActionStatus.NotActionable),
             "covered" => Covered(@ref, probe),
             _ => Unknown(@ref)
         };

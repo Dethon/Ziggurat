@@ -98,7 +98,7 @@ internal sealed class PageFiles(WebFileAreas? areas, TimeSpan downloadLimit)
         }
     }
 
-    private static async Task StopAsync(IDownload download)
+    internal static async Task StopAsync(IDownload download)
     {
         try
         {

@@ -18,6 +18,26 @@ public partial class TabProtocolTests
         return dialog;
     }
 
+    // A page that alerts on a timer between two calls: every one was kept, and told in the next envelope.
+    [Fact]
+    public async Task APageThatKeepsAsking_IsToldByItsLastDialogs()
+    {
+        var (ctx, pages) = TabPoolFakes.CreateContext();
+        await using var manager = new BrowserSessionManager();
+        await manager.BrowseAsync("s1", "https://a.test/", ctx.Object, _ => Task.FromResult(true));
+
+        var outcome = await manager.OnCurrentTabAsync("s1", StampPolicy.None, cx =>
+        {
+            Enumerable.Range(1, BrowserTab.MaxDialogsKept + 15).ToList()
+                .ForEach(n => pages[0].RaiseDialog(Dialog("alert", $"Tick {n}")));
+            return Task.FromResult(cx.TakeDialogs());
+        });
+
+        var told = outcome.ShouldBeOfType<TabOutcome<IReadOnlyList<PageDialog>>.Ran>().Result;
+        told.Count.ShouldBe(BrowserTab.MaxDialogsKept);
+        told[^1].Message.ShouldBe($"Tick {BrowserTab.MaxDialogsKept + 15}");
+    }
+
     [Theory]
     [InlineData("confirm")]
     [InlineData("prompt")]

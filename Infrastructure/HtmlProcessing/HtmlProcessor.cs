@@ -31,14 +31,14 @@ public record HtmlProcessingResult(
 public static partial class HtmlProcessor
 {
     public static async Task<HtmlProcessingResult> ProcessAsync(BrowseRequest request, string html,
-        CancellationToken ct)
+        CancellationToken ct, Uri? pageAddress = null)
     {
         // Parse the string directly. The html came from page.ContentAsync() and is already a
         // correctly-decoded Unicode string; round-tripping it through a byte stream (req.Content)
         // makes AngleSharp re-decode it per the document's <meta charset>, double-encoding accents
         // on pages that declare a legacy charset (e.g. aemet.es / ISO-8859-15).
         var document = new HtmlParser().ParseDocument(html);
-        StripNoise(document);
+        StripNoise(document, pageAddress);
 
         if (!string.IsNullOrEmpty(request.Selector))
         {
@@ -63,8 +63,23 @@ public static partial class HtmlProcessor
     // document is another read; the text says the frame is there, so its reader knows to look in it.
     public const string FrameMarkAttribute = "data-ziggurat-frame";
 
-    internal static void StripNoise(IDocument document)
+    // What follows a visitor around and says nothing of where a link leads.
+    private static readonly HashSet<string> _trackingParameters = new(StringComparer.Ordinal)
     {
+        "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term",
+        "ats", "atc", "ata", "ref", "cid", "frm", "noc"
+    };
+
+    internal static void StripNoise(IDocument document, Uri? pageAddress = null)
+    {
+        foreach (var link in document.QuerySelectorAll("a[href]"))
+        {
+            if (AsRead(link.GetAttribute("href")!, pageAddress) is { } read)
+            {
+                link.SetAttribute("href", read);
+            }
+        }
+
         foreach (var frame in document.QuerySelectorAll($"iframe[{FrameMarkAttribute}]").ToList())
         {
             var note = document.CreateElement("p");
@@ -89,6 +104,30 @@ public static partial class HtmlProcessor
                 img.RemoveAttribute(attribute);
             }
         }
+    }
+
+    // A link as the text gives it: without its tracking, and from the site's root where it is the site's own.
+    // Null for what is not a web address (mailto, javascript) or cannot be told to be one.
+    private static string? AsRead(string href, Uri? pageAddress)
+    {
+        if (!(pageAddress is null ? Uri.TryCreate(href, UriKind.Absolute, out var url) : Uri.TryCreate(pageAddress, href, out url))
+            || url.Scheme is not ("http" or "https"))
+        {
+            return null;
+        }
+
+        var pairs = url.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries);
+        var kept = pairs.Where(pair => !_trackingParameters.Contains(pair.Split('=')[0])).ToList();
+        var ownSite = pageAddress is not null
+                      && (url.Host == pageAddress.Host || url.Host == "www." + pageAddress.Host);
+        if (!ownSite && kept.Count == pairs.Length)
+        {
+            // Another site's link with nothing to take out is left as it was written.
+            return null;
+        }
+
+        var fromRoot = url.AbsolutePath + (kept.Count > 0 ? "?" + string.Join('&', kept) : "") + url.Fragment;
+        return ownSite ? fromRoot : url.GetLeftPart(UriPartial.Authority) + fromRoot;
     }
 
     private static HtmlProcessingResult ProcessWithSelector(BrowseRequest request, IDocument document)

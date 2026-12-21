@@ -57,7 +57,7 @@ public class PageGestureTests(IsolatedSessionBrowserFixture fixture)
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
-        await WithPageAsync(async (sessionId, _) =>
+        await WithPageAsync(async (sessionId, snapshot) =>
         {
             var pressed = await fixture.Browser.ActionAsync(
                 new WebActionRequest(sessionId, Action: WebActionType.Press, Value: "Escape"));
@@ -70,6 +70,12 @@ public class PageGestureTests(IsolatedSessionBrowserFixture fixture)
                 new WebActionRequest(sessionId, Action: WebActionType.Press, Value: "Excape"));
             unknown.Status.ShouldBe(WebActionStatus.InvalidRequest);
             unknown.ErrorMessage.ShouldNotBeNull().ShouldContain("Excape");
+
+            // On an element as on the page.
+            var onElement = await fixture.Browser.ActionAsync(
+                new WebActionRequest(sessionId, RefOf(snapshot, "Pay"), WebActionType.Press, "Return"));
+            onElement.Status.ShouldBe(WebActionStatus.InvalidRequest);
+            onElement.ErrorMessage.ShouldNotBeNull().ShouldContain("Return");
         });
     }
 
@@ -105,6 +111,12 @@ public class PageGestureTests(IsolatedSessionBrowserFixture fixture)
             var sideways = await fixture.Browser.ActionAsync(
                 new WebActionRequest(sessionId, Action: WebActionType.Scroll, Value: "sideways"));
             sideways.Status.ShouldBe(WebActionStatus.InvalidRequest);
+
+            // An end is the page's: the refusal of one on an element does not offer it back.
+            var paneEnd = await fixture.Browser.ActionAsync(
+                new WebActionRequest(sessionId, RefOf(snapshot, "In the pane"), WebActionType.Scroll, "bottom"));
+            paneEnd.Status.ShouldBe(WebActionStatus.InvalidRequest);
+            paneEnd.ErrorMessage.ShouldNotBeNull().ShouldContain("down or up");
         });
     }
 

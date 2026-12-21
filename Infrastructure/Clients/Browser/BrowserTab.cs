@@ -70,6 +70,9 @@ internal class BrowserTab(IPage page, string requestedUrl, IBrowserContext conte
     // Guards what the page raised on its own between calls: its dialogs and its downloads.
     private readonly Lock _dialogGate = new();
     private readonly List<PageDialog> _dialogs = [];
+
+    internal const int MaxDialogsKept = 20;
+    internal const int MaxDownloadsKept = 8;
     private bool _acceptDialogs;
     private string? _promptText;
 
@@ -103,6 +106,12 @@ internal class BrowserTab(IPage page, string requestedUrl, IBrowserContext conte
         {
             accept = dialog.Type is not (DialogType.Confirm or DialogType.Prompt) || _acceptDialogs;
             promptText = dialog.Type == DialogType.Prompt ? _promptText : null;
+            // The last ones: a page that alerts on a timer between two calls would fill the next answer.
+            if (_dialogs.Count == MaxDialogsKept)
+            {
+                _dialogs.RemoveAt(0);
+            }
+
             _dialogs.Add(new PageDialog(dialog.Type, dialog.Message, accept));
         }
 
@@ -129,13 +138,20 @@ internal class BrowserTab(IPage page, string requestedUrl, IBrowserContext conte
     private readonly List<Task<PageDownload>> _downloads = [];
     private TaskCompletionSource _downloadNoted = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    // A file the page is handing over, as it is being kept (PageFiles.KeepAsync, which never throws).
-    internal void Note(Task<PageDownload> download)
+    // A file the page is handing over, kept by `keep` (PageFiles.KeepAsync, which never throws). False past
+    // what one answer tells of: a page that hands files over in a loop is not kept up with.
+    internal bool Note(Func<Task<PageDownload>> keep)
     {
         lock (_dialogGate)
         {
-            _downloads.Add(download);
+            if (_downloads.Count >= MaxDownloadsKept)
+            {
+                return false;
+            }
+
+            _downloads.Add(keep());
             _downloadNoted.TrySetResult();
+            return true;
         }
     }
 

@@ -126,7 +126,7 @@ public partial class PlaywrightWebBrowser
     private static async Task<BrowseResult> ProcessAsItStandsAsync(
         BrowseRequest request, TabWorkContext ctx, string html, CancellationToken ct)
     {
-        var processed = await HtmlProcessor.ProcessAsync(request, html, ct);
+        var processed = await HtmlProcessor.ProcessAsync(request, html, ct, AddressOf(ctx.Page));
 
         return new BrowseResult(
             SessionId: request.SessionId,
