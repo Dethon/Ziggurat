@@ -17,6 +17,8 @@ window.chatScroll = {
     _current: null,
     _pillTimer: 0,
     _glide: null,  // A smooth scroll the page started: { target, sticky, timer }
+    _foldHandler: null,
+    _folding: null,  // A block being folded from its far end: { block, bottom, height, until }
 
     // Where a jump leaves its turn's first row: below the edge, so the question reads as a heading.
     _turnOffset: 24,
@@ -82,12 +84,27 @@ window.chatScroll = {
             element.addEventListener(type, this._interruptHandler, { passive: true });
         }
 
+        // A block folded from its far end (the foot of a reply's activity, the "Show less" under reasoning
+        // read whole) loses what is above the press: the view moves up by as much once it has, so what is
+        // under the block stays where it was and the folded block is under the pointer. Left alone, the
+        // reader is thrown to whatever came to stand there. The control names the block it folds
+        // (data-keeps-below); the block is measured before the page hears of the press.
+        this._foldHandler = event => {
+            const control = event.target.closest?.('[data-keeps-below]');
+            const block = control?.closest(control.dataset.keepsBelow);
+            if (!block) return;
+            const box = block.getBoundingClientRect();
+            self._folding = { block, bottom: box.bottom, height: box.height, until: performance.now() + 1000 };
+        };
+        element.addEventListener('click', this._foldHandler, true);
+
         // A row grows with no scroll and no render of the list: an image loading, a group opening, a
         // reply streaming into its bubble. Each row is watched, and rows come and go with the list. While
         // the end is followed it is followed here too, since no render will snap to it, and a glide to the
         // end still under way is overtaken: the end it set out for has moved. A glide to a turn has stopped
         // following, so it lands where it was sent.
         this._contentResize = new ResizeObserver(() => {
+            self._settleFold(element);
             if (self._stickyState && !self.isAtBottom(element, 1)) {
                 self._endGlide();
                 element.scrollTop = element.scrollHeight;
@@ -110,6 +127,22 @@ window.chatScroll = {
         this._contentMutation.observe(element, { childList: true });
 
         this.refresh();
+    },
+
+    // The block has folded: before the frame is painted, the view moves by as much as the block's end did.
+    // A resize of anything else meanwhile (a reply streaming under it) is not the fold.
+    _settleFold: function (element) {
+        const folding = this._folding;
+        if (!folding) return;
+        if (performance.now() > folding.until || !folding.block.isConnected) {
+            this._folding = null;
+            return;
+        }
+        const box = folding.block.getBoundingClientRect();
+        if (box.height === folding.height) return;
+        this._folding = null;
+        this._endGlide();
+        element.scrollTop += box.bottom - folding.bottom;
     },
 
     // Asked again when the frame comes: a jump made in between (TurnRailView) has stopped following, and
@@ -317,12 +350,17 @@ window.chatScroll = {
                 element.removeEventListener(type, this._interruptHandler);
             }
         }
+        if (element && this._foldHandler) {
+            element.removeEventListener('click', this._foldHandler, true);
+        }
         this._contentResize?.disconnect();
         this._contentMutation?.disconnect();
         this._contentResize = null;
         this._contentMutation = null;
         this._scrollHandler = null;
         this._interruptHandler = null;
+        this._foldHandler = null;
+        this._folding = null;
     },
 
     dispose: function () {

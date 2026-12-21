@@ -122,6 +122,7 @@
 }
 
 .activity-header:focus-visible,
+.activity-fold:focus-visible,
 .tool-call-header:focus-visible,
 .step-more:focus-visible,
 .tool-copy:focus-visible {
@@ -133,6 +134,38 @@
     border-bottom-left-radius: 0;
     border-bottom-right-radius: 0;
     border-bottom: 1px solid var(--border-light);
+}
+
+/* The group folded from its far end: a quiet last line of the list, its chevron pointing back up. */
+.activity-fold {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.3rem;
+    width: 100%;
+    padding: 0.3rem 0.8rem;
+    background: transparent;
+    border: 0;
+    border-top: 1px solid var(--border-light);
+    color: var(--text-muted);
+    font: inherit;
+    font-size: 0.75rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.activity-fold:last-child {
+    border-radius: 0 0 13px 13px;
+}
+
+.activity-fold:hover {
+    background: var(--accent-subtle);
+    color: var(--text-secondary);
+}
+
+.activity-fold svg {
+    transform: rotate(-90deg);
 }
 
 .activity-icon {

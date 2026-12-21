@@ -67,6 +67,12 @@
     {
         <ActivityStepList Steps="@Listed" Live="@Live" Pending="@(Live && _summary.Writing is null)"
                           GroupKey="@GroupKey" Expansion="@Expansion" />
+        @* The way back from the far end of the list, for whoever read down to it: what is under the
+           group stays where it is as the list above the press goes (chatScroll). *@
+        <button type="button" class="activity-fold" data-keeps-below=".turn-activity" @onclick="Toggle">
+            <Icon Glyph="Icons.ChevronRight" Size="13" />
+            <span>Collapse</span>
+        </button>
     }
 
     @if (!Open)
