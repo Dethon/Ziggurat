@@ -26,8 +26,6 @@ public class McpWebActionTool(IWebBrowser browser)
         string? value = null,
         [Description("Target ref for drag action (drag from ref to endRef)")]
         string? endRef = null,
-        [Description("Wait for page navigation after action (for clicks that load new pages)")]
-        bool waitForNavigation = false,
         [Description("Only on a retry of a click that returned Timeout: skips the visible/stable/enabled/unobscured checks and clicks the ref directly. Never on a first attempt.")]
         bool force = false,
         CancellationToken ct = default)
@@ -39,7 +37,7 @@ public class McpWebActionTool(IWebBrowser browser)
                 "Conversation context is missing from request _meta; cannot scope the browser session."));
         }
 
-        var result = await ExecuteAsync(sessionId, @ref, action, value, endRef, waitForNavigation, force, ct);
+        var result = await ExecuteAsync(sessionId, @ref, action, value, endRef, force, ct);
         return ToolResponse.Create(ToJson(result));
     }
 }

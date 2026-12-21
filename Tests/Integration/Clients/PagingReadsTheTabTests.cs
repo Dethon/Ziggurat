@@ -101,7 +101,7 @@ public class PagingReadsTheTabTests(IsolatedSessionBrowserFixture fixture)
             var snapshot = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId, "#elsewhere"));
             var linkRef = System.Text.RegularExpressions.Regex.Match(snapshot.Snapshot ?? "", @"\[ref=(e-\d+)\]").Groups[1].Value;
             linkRef.ShouldNotBeNullOrEmpty(snapshot.Snapshot);
-            var click = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, linkRef, WaitForNavigation: true));
+            var click = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, linkRef));
             click.Status.ShouldBe(WebActionStatus.Success, click.ErrorMessage);
 
             var second = await BrowseAsync(sessionId, url, offset: next, maxLength: 100_000);

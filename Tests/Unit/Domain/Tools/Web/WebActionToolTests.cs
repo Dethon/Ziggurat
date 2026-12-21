@@ -156,7 +156,7 @@ public class WebActionToolTests
             string? @ref = "e-1",
             WebActionType action = WebActionType.Click,
             string? endRef = null) =>
-            ToJson(await ExecuteAsync("s", @ref, action, null, endRef, false, false,
+            ToJson(await ExecuteAsync("s", @ref, action, null, endRef, false,
                 CancellationToken.None));
     }
 }

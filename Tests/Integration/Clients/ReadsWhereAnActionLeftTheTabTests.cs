@@ -77,7 +77,7 @@ public class ReadsWhereAnActionLeftTheTabTests(IsolatedSessionBrowserFixture fix
             await BrowseAsync(sessionId, placed.Url!);
 
             var click = await fixture.Browser.ActionAsync(
-                new WebActionRequest(sessionId, RefOf(placed.Snapshot, "Your orders"), WaitForNavigation: true));
+                new WebActionRequest(sessionId, RefOf(placed.Snapshot, "Your orders")));
 
             click.Status.ShouldBe(WebActionStatus.Success, click.ErrorMessage);
             click.Url.ShouldNotBeNull().ShouldEndWith("/orders");
@@ -256,7 +256,7 @@ public class ReadsWhereAnActionLeftTheTabTests(IsolatedSessionBrowserFixture fix
         await BrowseAsync(sessionId, $"{site.Host}/checkout", person);
         var snapshot = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId));
         var submit = await fixture.Browser.ActionAsync(
-            new WebActionRequest(sessionId, RefOf(snapshot.Snapshot, "Buy now"), WaitForNavigation: true));
+            new WebActionRequest(sessionId, RefOf(snapshot.Snapshot, "Buy now")));
         submit.Status.ShouldBe(WebActionStatus.Success, submit.ErrorMessage);
         submit.Url.ShouldNotBeNull().ShouldEndWith("/placed");
         return submit;

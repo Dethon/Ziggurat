@@ -118,13 +118,9 @@ public partial class PlaywrightWebBrowser
                 ? await GetNearbyHtmlAsync(page, targetSelector)
                 : null;
 
-            // Listening before the gesture (one begun after races the navigation), and for the commit alone: a late
-            // load event held a posted-and-redirected form's answer the whole 30 s.
-            var navigated = request.WaitForNavigation
-                ? page.WaitForURLAsync(url => url != ctx.UrlBefore,
-                    new() { Timeout = 30000, WaitUntil = WaitUntilState.Commit })
-                : null;
-            _ = navigated?.ContinueWith(static t => t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+            // Listening before the gesture: a watch begun after it races the navigation.
+            using var watch = new GestureWatch(page);
+            await MarkDocumentAsync(page);
 
             // Before the gesture: one that navigated and then timed out still left a page nobody has read.
             ctx.LeftByAction = true;
@@ -171,44 +167,7 @@ public partial class PlaywrightWebBrowser
                         page.Url, false, null, null, $"Unhandled element action: {request.Action}"), null);
             }
 
-            if (navigated is not null)
-            {
-                try
-                {
-                    await navigated;
-                }
-                catch (TimeoutException)
-                {
-                    await page.WaitForLoadStateAsync(LoadState.NetworkIdle,
-                        new() { Timeout = 15000 });
-                }
-
-                // The document's own word: after Back, Playwright sometimes missed a DOMContentLoaded on the commit.
-                try
-                {
-                    await page.WaitForFunctionAsync("() => document.readyState !== 'loading'", null,
-                        new() { Timeout = 15000, PollingInterval = 50 });
-                }
-                catch (TimeoutException)
-                {
-                    // A document still parsing after that is read as it stands.
-                }
-
-                // A confirmation the page's own script draws is read once it stops changing.
-                await WaitForDomStabilityAsync(page, ct);
-            }
-            else
-            {
-                await SmartWaitAsync(page, request, ct);
-
-                // A click that opened a popup looks, from its own page, like one that did nothing.
-                if (nearbyBefore is not null
-                    && page.Url == ctx.UrlBefore
-                    && await GetNearbyHtmlAsync(page, targetSelector) == nearbyBefore)
-                {
-                    await ctx.WaitForPopupAsync(_popupGrace);
-                }
-            }
+            await SettleAfterGestureAsync(request, ctx, watch, nearbyBefore, targetSelector, ct);
 
             return new ElementActOutcome(null, beforeLines);
         }
@@ -238,7 +197,9 @@ public partial class PlaywrightWebBrowser
         WebActionRequest request, TabWorkContext ctx, Dictionary<string, int> beforeLines)
     {
         var page = ctx.Page;
-        var navigationOccurred = page.Url != ctx.UrlBefore;
+        // A move within the page (a fragment) is the same page, and its diff says what the move showed.
+        var navigationOccurred = ctx.DocumentReplaced is true
+                                 || WithoutFragment(page.Url) != WithoutFragment(ctx.UrlBefore);
 
         var after = await CaptureNumberedAsync(request.SessionId, ctx, null);
 
@@ -252,7 +213,73 @@ public partial class PlaywrightWebBrowser
         { AsPerson = IsAPersons(ctx) };
     }
 
+    private static string WithoutFragment(string url) => url.Split('#', 2)[0];
+
     private bool IsAPersons(TabWorkContext ctx) => !ReferenceEquals(ctx.Context, _anonymous);
+
+    // For the answers a gesture's own requests are waiting on, past the watch on its element.
+    private static readonly TimeSpan _gestureRequestGrace = TimeSpan.FromSeconds(5);
+
+    private const string DocumentMark = "__zigguratActedOn";
+
+    // An expando dies with its document, which a form posting to its own address replaces under one url.
+    private static Task MarkDocumentAsync(IPage page) =>
+        page.EvaluateAsync($"() => {{ document.{DocumentMark} = true; }}");
+
+    private static async Task<bool> IsNewDocumentAsync(IPage page)
+    {
+        try
+        {
+            return !await page.EvaluateAsync<bool>($"() => document.{DocumentMark} === true");
+        }
+        catch (PlaywrightException ex) when (!IsConnectionClosed(ex))
+        {
+            // Between two documents: the one that follows is new.
+            return true;
+        }
+    }
+
+    // What the gesture set going is waited out: the page around its element, the requests its script made,
+    // the navigation either started, and the document that follows. A late load event is not (a posted and
+    // redirected form's answer once waited 30 s on one).
+    private async Task SettleAfterGestureAsync(
+        WebActionRequest request, TabWorkContext ctx, GestureWatch watch, string? nearbyBefore,
+        string targetSelector, CancellationToken ct)
+    {
+        var page = ctx.Page;
+        await SmartWaitAsync(page, request, ct);
+        var asked = await watch.RequestsAnsweredAsync(_gestureRequestGrace, _sessions.Time, ct);
+
+        for (var followed = 0;
+             followed < MaxFollowedNavigations && await IsLeavingAsync(page, watch.Navigation);
+             followed++)
+        {
+            await watch.Navigation.WaitAsync(TimeSpan.FromMilliseconds(_navigationTimeoutMs), ct);
+            await WaitForReadyStateAsync(page);
+        }
+
+        ctx.DocumentReplaced = await IsNewDocumentAsync(page);
+        if (ctx.DocumentReplaced is true || page.Url != ctx.UrlBefore)
+        {
+            await WaitForReadyStateAsync(page);
+
+            // A confirmation the page's own script draws is read once it stops changing.
+            await WaitForDomStabilityAsync(page, ct);
+            return;
+        }
+
+        if (asked)
+        {
+            // The answer just arrived; what it draws is read once drawn.
+            await WaitForDomStabilityAsync(page, ct);
+        }
+
+        // A click that opened a popup looks, from its own page, like one that did nothing.
+        if (nearbyBefore is not null && await GetNearbyHtmlAsync(page, targetSelector) == nearbyBefore)
+        {
+            await ctx.WaitForPopupAsync(_popupGrace);
+        }
+    }
 
     private async Task SmartWaitAsync(IPage page, WebActionRequest request, CancellationToken ct)
     {
@@ -288,7 +315,20 @@ public partial class PlaywrightWebBrowser
         }
     }
 
+    // Empty for a page between two documents, a change like any other.
     private static async Task<string> GetNearbyHtmlAsync(IPage page, string targetSelector)
+    {
+        try
+        {
+            return await ReadNearbyHtmlAsync(page, targetSelector);
+        }
+        catch (PlaywrightException ex) when (!IsConnectionClosed(ex))
+        {
+            return "";
+        }
+    }
+
+    private static async Task<string> ReadNearbyHtmlAsync(IPage page, string targetSelector)
     {
         return await page.EvaluateAsync<string>("""
             (selector) => {

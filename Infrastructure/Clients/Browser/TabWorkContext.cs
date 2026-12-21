@@ -57,10 +57,17 @@ public sealed class TabWorkContext
     // Whose cookies the tab carries, for life.
     internal IBrowserContext Context => _tab.Context;
 
+    // Whether another document stands where the work began, when the work could tell: a form posted to its
+    // own address replaces the document under one url, and a link within the page moves the url under one
+    // document. Null falls back to the address, the only sign an unmarked page gives.
+    internal bool? DocumentReplaced { get; set; }
+
+    internal bool NewDocument => DocumentReplaced ?? BrowserSessionManager.SafeUrl(_tab.Page) != UrlBefore;
+
     // Augment (keep existing refs, number only what appeared) rather than restamp. Latched on first read, so
-    // the capture and the lease's supersede flag answer "did the work navigate" the same way.
-    public bool AugmentRefs => _augment ??=
-        _stamping is StampPolicy.Augmenting && BrowserSessionManager.SafeUrl(_tab.Page) == UrlBefore;
+    // the capture and the lease's supersede flag answer "is this the document the refs were stamped on" the
+    // same way.
+    public bool AugmentRefs => _augment ??= _stamping is StampPolicy.Augmenting && !NewDocument;
 
     // The script answers how many refs it wrote; the count is committed after the work.
     public async Task StampAsync(Func<int, Task<int>> stamp)

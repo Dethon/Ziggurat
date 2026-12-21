@@ -24,7 +24,6 @@ public class WebActionTool(IWebBrowser browser)
         WebActionType action,
         string? value,
         string? endRef,
-        bool waitForNavigation,
         bool force,
         CancellationToken ct)
     {
@@ -46,7 +45,6 @@ public class WebActionTool(IWebBrowser browser)
             Action: action,
             Value: value,
             EndRef: endRef,
-            WaitForNavigation: waitForNavigation,
             Force: force);
 
         return await browser.ActionAsync(request, ct);

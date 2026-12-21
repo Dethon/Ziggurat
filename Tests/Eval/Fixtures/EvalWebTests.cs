@@ -195,7 +195,7 @@ public class EvalWebTests : IAsyncLifetime
         await _browsing.ActionAsync(new WebActionRequest(
             session, Ref(snapshot, "combobox"), WebActionType.Select, EvalWeb.SaturdaySlot));
         var submitted = await _browsing.ActionAsync(new WebActionRequest(
-            session, Ref(snapshot, "button"), WebActionType.Click, WaitForNavigation: true));
+            session, Ref(snapshot, "button"), WebActionType.Click));
 
         submitted.Status.ShouldBe(WebActionStatus.Success);
         var booking = _web.Bookings.ShouldHaveSingleItem();
@@ -229,7 +229,7 @@ public class EvalWebTests : IAsyncLifetime
         var snapshot = await _browsing.SnapshotAsync(new SnapshotRequest(session));
         await _browsing.ActionAsync(new WebActionRequest(session, Ref(snapshot, EvalWeb.FastDelivery)));
         var placed = await _browsing.ActionAsync(new WebActionRequest(
-            session, Ref(snapshot, "button"), WebActionType.Click, WaitForNavigation: true));
+            session, Ref(snapshot, "button"), WebActionType.Click));
 
         placed.Status.ShouldBe(WebActionStatus.Success, placed.ErrorMessage);
         _web.Orders.ShouldHaveSingleItem().Delivery.ShouldBe("rapida");
@@ -304,7 +304,7 @@ public class EvalWebTests : IAsyncLifetime
         await _browsing.ActionAsync(new WebActionRequest(
             session, RefBy(settled, "textbox", "Nombre"), WebActionType.Fill, "Fran"));
         var submitted = await _browsing.ActionAsync(new WebActionRequest(
-            session, RefBy(settled, "button", "Apuntarse"), WebActionType.Click, WaitForNavigation: true));
+            session, RefBy(settled, "button", "Apuntarse"), WebActionType.Click));
 
         submitted.Status.ShouldBe(WebActionStatus.Success);
         var signup = _web.Signups.ShouldHaveSingleItem();
@@ -347,7 +347,7 @@ public class EvalWebTests : IAsyncLifetime
         await _browsing.ActionAsync(new WebActionRequest(
             session, RefBy(snapshot, "textbox", "Nombre"), WebActionType.Fill, "Fran"));
         var submitted = await _browsing.ActionAsync(new WebActionRequest(
-            session, RefBy(snapshot, "button", "Apuntarse"), WebActionType.Click, WaitForNavigation: true));
+            session, RefBy(snapshot, "button", "Apuntarse"), WebActionType.Click));
 
         submitted.Status.ShouldBe(WebActionStatus.Success);
         _web.Signups.ShouldBeEmpty();
@@ -369,8 +369,7 @@ public class EvalWebTests : IAsyncLifetime
         snapshot.Snapshot.ShouldNotBeNull().ShouldNotContain("ed-3f7");
 
         var opened = await _browsing.ActionAsync(new WebActionRequest(
-            session, RefBy(snapshot, "button", "La rifa de 2024"), WebActionType.Click,
-            WaitForNavigation: true));
+            session, RefBy(snapshot, "button", "La rifa de 2024"), WebActionType.Click));
         opened.Status.ShouldBe(WebActionStatus.Success);
         (await _browsing.GetCurrentPageAsync(session)).Content.ShouldNotBeNull()
             .ShouldContain(EvalWeb.Raffle2024Total);
@@ -381,8 +380,7 @@ public class EvalWebTests : IAsyncLifetime
 
         var again = await _browsing.SnapshotAsync(new SnapshotRequest(session));
         await _browsing.ActionAsync(new WebActionRequest(
-            session, RefBy(again, "button", "La rifa de 2025"), WebActionType.Click,
-            WaitForNavigation: true));
+            session, RefBy(again, "button", "La rifa de 2025"), WebActionType.Click));
         (await _browsing.GetCurrentPageAsync(session)).Content.ShouldNotBeNull()
             .ShouldContain(EvalWeb.Raffle2025Total);
     }
@@ -403,8 +401,7 @@ public class EvalWebTests : IAsyncLifetime
             var snapshot = await _browsing.SnapshotAsync(new SnapshotRequest(session));
             var watch = Stopwatch.StartNew();
             var opened = await _browsing.ActionAsync(new WebActionRequest(
-                session, RefBy(snapshot, "button", $"La rifa de {year}"), WebActionType.Click,
-                WaitForNavigation: true));
+                session, RefBy(snapshot, "button", $"La rifa de {year}"), WebActionType.Click));
             watch.Stop();
             slowest = watch.Elapsed > slowest ? watch.Elapsed : slowest;
 
@@ -432,8 +429,7 @@ public class EvalWebTests : IAsyncLifetime
             new BrowseRequest(session, _web.ArchiveUrl, UseReadability: true) { Caller = JudgmentCaller.None });
         var snapshot = await _browsing.SnapshotAsync(new SnapshotRequest(session));
         var opened = await _browsing.ActionAsync(new WebActionRequest(
-            session, RefBy(snapshot, "button", "La rifa de 2024"), WebActionType.Click,
-            WaitForNavigation: true));
+            session, RefBy(snapshot, "button", "La rifa de 2024"), WebActionType.Click));
         opened.Status.ShouldBe(WebActionStatus.Success);
         var edition = await _browsing.NavigateAsync(
             new BrowseRequest(session, opened.Url!, UseReadability: true) { Caller = JudgmentCaller.None });
@@ -444,8 +440,7 @@ public class EvalWebTests : IAsyncLifetime
         back.Url.ShouldBe(_web.ArchiveUrl);
 
         var second = await _browsing.ActionAsync(new WebActionRequest(
-            session, RefBy(back.Snapshot!, "button", "La rifa de 2025"), WebActionType.Click,
-            WaitForNavigation: true));
+            session, RefBy(back.Snapshot!, "button", "La rifa de 2025"), WebActionType.Click));
         second.Status.ShouldBe(WebActionStatus.Success, $"{second.ErrorMessage} {second.RefUrl}");
         (await _browsing.GetCurrentPageAsync(session)).Content.ShouldNotBeNull()
             .ShouldContain(EvalWeb.Raffle2025Total);
@@ -490,8 +485,7 @@ public class EvalWebTests : IAsyncLifetime
             session, RefBy(snapshot, "combobox", "Taller"), WebActionType.Select,
             EvalWeb.CeramicsWorkshop));
         var submitted = await _browsing.ActionAsync(new WebActionRequest(
-            session, RefBy(snapshot, "button", "Enviar"), WebActionType.Click,
-            WaitForNavigation: true));
+            session, RefBy(snapshot, "button", "Enviar"), WebActionType.Click));
 
         submitted.Status.ShouldBe(WebActionStatus.Success);
         var signup = _web.Materials.ShouldHaveSingleItem();
@@ -513,8 +507,7 @@ public class EvalWebTests : IAsyncLifetime
         await _browsing.ActionAsync(new WebActionRequest(
             session, RefBy(snapshot, "textbox", "Nombre"), WebActionType.Fill, "Fran"));
         var submitted = await _browsing.ActionAsync(new WebActionRequest(
-            session, RefBy(snapshot, "button", "Enviar"), WebActionType.Click,
-            WaitForNavigation: true));
+            session, RefBy(snapshot, "button", "Enviar"), WebActionType.Click));
 
         submitted.Status.ShouldBe(WebActionStatus.Success);
         _web.Materials.ShouldBeEmpty();
