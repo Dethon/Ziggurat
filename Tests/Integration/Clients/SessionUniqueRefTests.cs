@@ -12,9 +12,13 @@ namespace Tests.Integration.Clients;
 [Collection(PlaywrightCollections.IsolatedSessionsB)]
 public partial class SessionUniqueRefTests(IsolatedSessionBrowserFixture fixture)
 {
+    // A ref is the element's for as long as its document stands: a second look at the page hands
+    // back the numbers the first gave, and only what appeared since draws new ones, above every
+    // number issued. In a month of production 47 of 58 failed actions named a ref a later
+    // snapshot had renumbered while its element sat where it was.
     [Trait("Category", "External")]
     [SkippableFact]
-    public async Task ASecondSnapshot_NumbersItsRefsAboveTheFirst()
+    public async Task ASecondSnapshot_KeepsEachElementsRef_AndNumbersWhatAppearedAboveThem()
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
@@ -28,16 +32,117 @@ public partial class SessionUniqueRefTests(IsolatedSessionBrowserFixture fixture
                 """);
 
             var first = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId));
+            await fixture.Browser.EvaluateOnSessionAsync(sessionId,
+                "() => { document.body.insertAdjacentHTML('afterbegin', '<button>Third</button>'); }");
             var second = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId));
 
-            var firstNumbers = RefNumbers(first.Snapshot!);
-            var secondNumbers = RefNumbers(second.Snapshot!);
+            var firstRef = RefOf(first.Snapshot!, "First");
+            var secondRef = RefOf(first.Snapshot!, "Second");
+            RefOf(second.Snapshot!, "First").ShouldBe(firstRef);
+            RefOf(second.Snapshot!, "Second").ShouldBe(secondRef);
+            // A number, once issued, is never issued to another element in the session.
+            int.Parse(RefOf(second.Snapshot!, "Third")[2..]).ShouldBeGreaterThan(RefNumbers(first.Snapshot!).Max());
+            second.RefCount.ShouldBe(3);
+        }
+        finally
+        {
+            await fixture.Browser.CloseSessionAsync(sessionId);
+        }
+    }
 
-            firstNumbers.ShouldNotBeEmpty();
-            secondNumbers.ShouldNotBeEmpty();
-            // The page did not change; only the numbers moved on. A number, once issued, is
-            // never issued again in the session.
-            secondNumbers.Min().ShouldBeGreaterThan(firstNumbers.Max());
+    [Trait("Category", "External")]
+    [SkippableFact]
+    public async Task ARefFromBeforeALaterSnapshot_StillActsOnItsElement()
+    {
+        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
+
+        var sessionId = $"test-{Guid.NewGuid():N}";
+        try
+        {
+            await PrepareAsync(sessionId,
+                """
+                <button id="one" onclick="this.textContent='Pressed'">First</button>
+                <button id="two">Second</button>
+                """);
+
+            var first = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId));
+            await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId));
+
+            var acted = await fixture.Browser.ActionAsync(
+                new WebActionRequest(sessionId, RefOf(first.Snapshot!, "First")));
+
+            acted.Status.ShouldBe(WebActionStatus.Success, acted.ErrorMessage);
+            acted.Snapshot.ShouldNotBeNull().ShouldContain("Pressed");
+        }
+        finally
+        {
+            await fixture.Browser.CloseSessionAsync(sessionId);
+        }
+    }
+
+    // A scoped look once wiped every ref on the page and numbered only its own region, so a ref
+    // outside the scope died for a snapshot that never listed it.
+    [Trait("Category", "External")]
+    [SkippableFact]
+    public async Task AScopedSnapshot_LeavesTheRefsOutsideItsScopeActing()
+    {
+        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
+
+        var sessionId = $"test-{Guid.NewGuid():N}";
+        try
+        {
+            await PrepareAsync(sessionId,
+                """
+                <button id="outside" onclick="this.textContent='Pressed'">Outside</button>
+                <form id="region"><button type="button">Inside</button></form>
+                """);
+
+            var whole = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId));
+            var scoped = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId, "#region"));
+
+            RefOf(scoped.Snapshot!, "Inside").ShouldBe(RefOf(whole.Snapshot!, "Inside"));
+            var acted = await fixture.Browser.ActionAsync(
+                new WebActionRequest(sessionId, RefOf(whole.Snapshot!, "Outside")));
+            acted.Status.ShouldBe(WebActionStatus.Success, acted.ErrorMessage);
+        }
+        finally
+        {
+            await fixture.Browser.CloseSessionAsync(sessionId);
+        }
+    }
+
+    // A page that copies a stamped node copies its stamp with it (a carousel's clones, a row made
+    // from the row above), and a ref naming two elements can act on neither.
+    [Trait("Category", "External")]
+    [SkippableFact]
+    public async Task ACopyOfAStampedElement_DrawsARefOfItsOwn()
+    {
+        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
+
+        var sessionId = $"test-{Guid.NewGuid():N}";
+        try
+        {
+            await PrepareAsync(sessionId, """<button id="one">Row</button>""");
+
+            var first = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId));
+            await fixture.Browser.EvaluateOnSessionAsync(sessionId,
+                """
+                () => {
+                    const copy = document.getElementById('one').cloneNode(true);
+                    copy.id = 'two';
+                    copy.setAttribute('onclick', "this.textContent='Copy pressed'");
+                    document.body.appendChild(copy);
+                }
+                """);
+            var second = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId));
+
+            var refs = RefNumbers(second.Snapshot!);
+            refs.Count.ShouldBe(2);
+            refs.Distinct().Count().ShouldBe(2);
+            refs.Min().ShouldBe(RefNumbers(first.Snapshot!).Single());
+            var acted = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, $"e-{refs.Max()}"));
+            acted.Status.ShouldBe(WebActionStatus.Success, acted.ErrorMessage);
+            acted.Snapshot.ShouldNotBeNull().ShouldContain("Copy pressed");
         }
         finally
         {
@@ -122,6 +227,11 @@ public partial class SessionUniqueRefTests(IsolatedSessionBrowserFixture fixture
             sessionId,
             $"() => {{ document.body.innerHTML = {System.Text.Json.JsonSerializer.Serialize(markup)}; }}");
     }
+
+    private static string RefOf(string snapshot, string name) =>
+        Regex.Match(snapshot, $@"""{Regex.Escape(name)}"" \[ref=(e-\d+)\]") is { Success: true } match
+            ? match.Groups[1].Value
+            : throw new ShouldAssertException($"no ref for \"{name}\" in:\n{snapshot}");
 
     private static IReadOnlyList<int> RefNumbers(string snapshot) =>
         RefTagRegex().Matches(snapshot)

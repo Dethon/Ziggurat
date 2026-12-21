@@ -10,13 +10,13 @@ public partial class PlaywrightWebBrowser
         try
         {
             // Only the page-less form falls to the tab last touched, which a parallel browse may have moved.
+            // A look at a page keeps the refs on it (web-browsing.md): only a new document draws all new ones.
             Task<SnapshotResult> capture(TabWorkContext ctx) => CaptureSnapshotAsync(request, ctx);
+            var stamping = StampPolicy.AugmentUnlessNavigated(RefNamespace.Element);
             var outcome = request.ForUrl is { } url
                 ? await _sessions.OnUrlAsync(
-                    request.SessionId, url, await ContextForAsync(request.Person),
-                    StampPolicy.Restamp(RefNamespace.Element), capture, ct)
-                : await _sessions.OnCurrentTabAsync(
-                    request.SessionId, StampPolicy.Restamp(RefNamespace.Element), capture, ct);
+                    request.SessionId, url, await ContextForAsync(request.Person), stamping, capture, ct)
+                : await _sessions.OnCurrentTabAsync(request.SessionId, stamping, capture, ct);
 
             return outcome switch
             {
@@ -54,7 +54,7 @@ public partial class PlaywrightWebBrowser
             captured = await _snapshotService.CaptureAsync(
                 ctx.Page, request.Selector, request.SessionId,
                 startNumber: start, augmentRefs: ctx.AugmentRefs);
-            return captured.RefCount;
+            return captured.Stamped;
         });
 
         return new SnapshotResult(
@@ -72,7 +72,7 @@ public partial class PlaywrightWebBrowser
             var result = await _snapshotService.CaptureAsync(
                 ctx.Page, selector, sessionId, startNumber: start, augmentRefs: ctx.AugmentRefs);
             snapshot = result.Snapshot;
-            return result.RefCount;
+            return result.Stamped;
         });
         return snapshot;
     }

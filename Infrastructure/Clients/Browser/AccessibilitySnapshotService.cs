@@ -15,12 +15,15 @@ public class AccessibilitySnapshotService
             const preserveRefs = args?.preserveRefs === true;
             // Augment keeps every ref already stamped and numbers only elements without one.
             const augmentRefs = args?.augmentRefs === true;
+            // A page that copies a stamped node copies its stamp: the first in the document keeps the number.
+            const keptRefs = new Set();
             const startNumber = args?.startNumber ?? 1;
             const maskedPassword = '{{MaskedPassword}}';
             if (!preserveRefs && !augmentRefs) {
                 document.querySelectorAll('[data-ref]').forEach(el => el.removeAttribute('data-ref'));
             }
             let refCounter = 0;
+            let listedRefs = 0;
 
             const implicitRoles = {
                 'A': (el) => el.hasAttribute('href') ? 'link' : null,
@@ -187,13 +190,15 @@ public class AccessibilitySnapshotService
                     let ref = null;
                     if ((interactiveRoles.has(role) || clickableStructural.has(role)) && isVisible(el)) {
                         const existing = el.getAttribute('data-ref');
-                        if ((preserveRefs || augmentRefs) && existing) {
+                        if ((preserveRefs || augmentRefs) && existing && !keptRefs.has(existing)) {
                             ref = existing;
+                            keptRefs.add(existing);
                         } else {
                             refCounter++;
                             ref = 'e-' + (startNumber + refCounter - 1);
                             if (!preserveRefs) el.setAttribute('data-ref', ref);
                         }
+                        listedRefs++;
                     }
 
                     return { role, name: getName(el), state: getState(el),
@@ -226,12 +231,12 @@ public class AccessibilitySnapshotService
 
             if (!selectorScope) {
                 const tree = buildTree(document.body);
-                return { snapshot: tree ? format(tree, 0) : '', refCount: refCounter };
+                return { snapshot: tree ? format(tree, 0) : '', refCount: listedRefs, stamped: refCounter };
             }
             const roots = [...document.querySelectorAll(selectorScope)];
-            if (roots.length === 0) return { snapshot: '', refCount: 0, matched: 0 };
+            if (roots.length === 0) return { snapshot: '', refCount: 0, stamped: 0, matched: 0 };
             const parts = roots.map(r => buildTree(r)).filter(Boolean).map(t => format(t, 0)).filter(Boolean);
-            return { snapshot: parts.join('\n'), refCount: refCounter, matched: roots.length };
+            return { snapshot: parts.join('\n'), refCount: listedRefs, stamped: refCounter, matched: roots.length };
         }
         """;
 
@@ -272,8 +277,9 @@ public class AccessibilitySnapshotService
         var result = await page.EvaluateAsync<JsonElement>(SnapshotScript, args);
         var snapshot = result.GetProperty("snapshot").GetString() ?? "";
         var refCount = result.GetProperty("refCount").GetInt32();
+        var stamped = result.GetProperty("stamped").GetInt32();
         int? matched = result.TryGetProperty("matched", out var m) ? m.GetInt32() : null;
-        return new SnapshotCaptureResult(snapshot, refCount, matched);
+        return new SnapshotCaptureResult(snapshot, refCount, stamped, matched);
     }
 
     public async Task<SnapshotCaptureResult> CaptureScopedAsync(
@@ -288,6 +294,7 @@ public class AccessibilitySnapshotService
     public static ILocator ResolveRef(IPage page, string @ref)
         => page.Locator($"[data-ref='{@ref}']");
 
+    // RefCount is every ref the snapshot lists, Stamped those this pass numbered: the lease commits the second.
     // Matched is how many elements the selector scope named; null when there was no scope.
-    public record SnapshotCaptureResult(string Snapshot, int RefCount, int? Matched = null);
+    public record SnapshotCaptureResult(string Snapshot, int RefCount, int Stamped, int? Matched = null);
 }
