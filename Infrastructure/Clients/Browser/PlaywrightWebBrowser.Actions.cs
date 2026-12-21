@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Domain.Contracts;
 using Microsoft.Playwright;
 
@@ -229,7 +230,46 @@ public partial class PlaywrightWebBrowser
 
         return new WebActionResult(request.SessionId, WebActionStatus.Success,
             page.Url, navigationOccurred, snapshot, null)
-        { AsPerson = IsAPersons(ctx), Dialogs = ctx.TakeDialogs() };
+        {
+            AsPerson = IsAPersons(ctx),
+            Dialogs = ctx.TakeDialogs(),
+            PageText = navigationOccurred ? await PageOpeningAsync(page) : null
+        };
+    }
+
+    // The page's own part where it names one that says anything: a site's menus come first in its body and
+    // would be all an opening held.
+    private const string PageOpeningScript =
+        """
+        () => {
+            const own = [...document.querySelectorAll('main, [role="main"]')]
+                .map(el => el.innerText.trim()).find(text => text.length > 0);
+            const text = own ?? (document.body ? document.body.innerText.trim() : '');
+            return { title: document.title, text: text.replace(/\n{3,}/g, '\n\n') };
+        }
+        """;
+
+    private static async Task<PageOpening?> PageOpeningAsync(IPage page)
+    {
+        try
+        {
+            var read = await page.EvaluateAsync<JsonElement>(PageOpeningScript);
+            var text = read.GetProperty("text").GetString() ?? "";
+            var title = read.GetProperty("title").GetString();
+            if (text.Length <= PageOpening.MaxLength)
+            {
+                return new PageOpening(title, text, false);
+            }
+
+            // Cut between words, where there is a gap to cut at.
+            var cut = text.LastIndexOfAny([' ', '\n'], PageOpening.MaxLength - 1);
+            return new PageOpening(title, text[..(cut > PageOpening.MaxLength / 2 ? cut : PageOpening.MaxLength)], true);
+        }
+        catch (PlaywrightException ex) when (!IsConnectionClosed(ex))
+        {
+            // On its way somewhere else again: the snapshot and the address still answer.
+            return null;
+        }
     }
 
     private static string WithoutFragment(string url) => url.Split('#', 2)[0];
@@ -381,7 +421,11 @@ public partial class PlaywrightWebBrowser
 
         return new WebActionResult(sessionId, WebActionStatus.Success,
             ctx.Page.Url, true, snapshot, null)
-        { AsPerson = IsAPersons(ctx), Dialogs = ctx.TakeDialogs() };
+        {
+            AsPerson = IsAPersons(ctx),
+            Dialogs = ctx.TakeDialogs(),
+            PageText = await PageOpeningAsync(ctx.Page)
+        };
     }
 
     private async Task<WebActionResult> ExecuteBackAsync(WebActionRequest request, TabWorkContext ctx)

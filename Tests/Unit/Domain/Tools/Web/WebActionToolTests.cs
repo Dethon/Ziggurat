@@ -127,6 +127,38 @@ public class WebActionToolTests
         envelope.AsObject().ContainsKey("asMe").ShouldBeFalse();
     }
 
+    // What the page says comes with the answer: a browse is only for the rest of a long page.
+    [Fact]
+    public async Task AnActionThatNavigated_CarriesWhatThePageSays_AndSendsNobodyToReadItAgain()
+    {
+        var envelope = await RunAsync(new WebActionResult(
+            "s", WebActionStatus.Success, "https://shop.test/placed", true, "- link", null)
+        {
+            PageText = new PageOpening("Order placed", "Your order 4471 arrives on Tuesday.", false)
+        });
+
+        envelope["title"]!.GetValue<string>().ShouldBe("Order placed");
+        envelope["pageText"]!.GetValue<string>().ShouldBe("Your order 4471 arrives on Tuesday.");
+        envelope["nextStep"]!.GetValue<string>().ShouldNotContain("web_browse");
+    }
+
+    [Fact]
+    public async Task AnActionThatNavigatedToALongPage_SaysABrowseReadsTheRest()
+    {
+        var envelope = await RunAsync(new WebActionResult(
+            "s", WebActionStatus.Success, "https://shop.test/terms", true, "- link", null)
+        {
+            PageText = new PageOpening(null, "Terms Clause. Clause.", true),
+            AsPerson = true
+        });
+
+        envelope.AsObject().ContainsKey("title").ShouldBeFalse();
+        var next = envelope["nextStep"]!.GetValue<string>();
+        next.ShouldContain("opening");
+        next.ShouldContain("web_browse");
+        next.ShouldContain("asMe");
+    }
+
     // On a person's tab that browse must name them: without asMe it is the anonymous context's, and
     // the shop's sign-in page there was once handed to the person as a login they did not need.
     [Fact]

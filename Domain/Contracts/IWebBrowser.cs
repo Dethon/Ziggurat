@@ -239,6 +239,12 @@ public record WebActionRequest(
 }
 
 // A page's alert, confirm, prompt or beforeunload, by Playwright's name for it. Accepted is OK or Leave.
+// What a page an action led to says, from its top: its own part (main) where it names one.
+public record PageOpening(string? Title, string Text, bool Truncated)
+{
+    public const int MaxLength = 1500;
+}
+
 public record PageDialog(string Type, string Message, bool Accepted);
 
 public enum WebActionStatus
@@ -268,6 +274,9 @@ public record WebActionResult(
     string? RefUrl = null)
 {
     // What the page asked or said in a dialog since the last answer, and how each was answered.
+    // Only where the action led to another page: in place, the diff says what changed.
+    public PageOpening? PageText { get; init; }
+
     public IReadOnlyList<PageDialog> Dialogs { get; init; } = [];
 
     // What to do about this failure in particular, where the browser could tell; else the status's own advice.

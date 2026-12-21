@@ -141,19 +141,39 @@ public class WebActionTool(IWebBrowser browser)
             response["asMe"] = true;
         }
 
-        // The browse it names reads the tab where the action left it. On a person's tab it must say
-        // whose: without asMe the same address is the anonymous context's page, and a shop's sign-in
-        // page there was handed to the person as a login to redo, after the order had gone through.
+        // What the page says comes with the answer; a browse is for the rest of a long one, and reads the tab
+        // where the action left it. On a person's tab it must say whose: without asMe the same address is the
+        // anonymous context's page, and a shop's sign-in page there was handed to the person as a login to
+        // redo, after the order had gone through.
         if (result.NavigationOccurred)
         {
             var browse = result.AsPerson
                 ? "call web_browse with this URL and asMe: it reads the page as it stands, and without asMe "
                   + "the browse is nobody's and shows a logged-out page"
                 : "call web_browse with this URL: it reads the page as it stands";
-            response["nextStep"] =
-                $"Navigated to {result.Url}. The snapshot above shows interactive refs only, not page text. " +
-                $"If you need to read the page's text, {browse}. " +
-                "If you only need to interact further, use the refs in the snapshot with web_action.";
+            if (result.PageText is { Title: { Length: > 0 } title })
+            {
+                response["title"] = title;
+            }
+
+            response["nextStep"] = result.PageText switch
+            {
+                { Truncated: false } text => Told(text,
+                    $"Navigated to {result.Url}. pageText is what the page says and the snapshot lists its controls: "
+                    + "act on it with the refs there."),
+                { } text => Told(text,
+                    $"Navigated to {result.Url}. pageText is only the page's opening and the snapshot lists its "
+                    + $"controls. For the rest of its text, {browse}."),
+                _ => $"Navigated to {result.Url}. The snapshot above shows interactive refs only, not page text. "
+                     + $"If you need to read the page's text, {browse}. "
+                     + "If you only need to interact further, use the refs in the snapshot with web_action."
+            };
+
+            string Told(PageOpening text, string next)
+            {
+                response["pageText"] = text.Text;
+                return next;
+            }
         }
 
         return response;

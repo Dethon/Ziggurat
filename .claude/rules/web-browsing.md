@@ -45,6 +45,7 @@ paths:
 ## The action's diff
 
 - **The diff says what the tree cannot**: words that appeared in an element with no role go under `text appeared:` (by `innerText`, so only what is rendered), and a field the browser or the page refused carries `[invalid: why]` — by `aria-invalid` or `:user-invalid`, never by `validity` alone (every empty required field is invalid before anyone touched it).
+- **Where an action led to another page, the answer opens with what that page says** (`PageOpening`, its `main` where it names one): its controls alone cost a second call to learn the order went through. A page gone back to has been read, and is not told again.
 - **A gesture that cannot land says what stopped it** (`GestureBlock`), asked of the page, never read out of Playwright's log: disabled, hidden, or covered by what (with the refs on the cover). `force` is offered only for a cover.
 
 ## Snapshot
