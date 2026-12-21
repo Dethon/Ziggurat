@@ -1,4 +1,5 @@
 using Domain.Contracts;
+using Microsoft.Playwright;
 
 namespace Infrastructure.Clients.Browser;
 
@@ -78,7 +79,9 @@ public partial class PlaywrightWebBrowser
     }
 
     // The page as it stood before a gesture, each line counted: its tree without refs, and its readable text.
-    internal sealed record PageBefore(Dictionary<string, int> TreeLines, Dictionary<string, int> TextLines);
+    // ActedIn is the document the gesture's element is in, whose words the diff reads beside the page's own.
+    internal sealed record PageBefore(
+        Dictionary<string, int> TreeLines, Dictionary<string, int> TextLines, IFrame ActedIn);
 
     private static Dictionary<string, int> CountLines(IEnumerable<string> lines) =>
         lines.GroupBy(line => line).ToDictionary(group => group.Key, group => group.Count());

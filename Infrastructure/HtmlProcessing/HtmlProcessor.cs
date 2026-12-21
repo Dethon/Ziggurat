@@ -59,8 +59,19 @@ public static partial class HtmlProcessor
     private static readonly string[] _bloatingImageAttributes =
         ["srcset", "data-src", "data-image", "data-mediabook", "data-path"];
 
+    // On a frame a person can see, written by the browse: what the page calls it and whose it is. Its own
+    // document is another read; the text says the frame is there, so its reader knows to look in it.
+    public const string FrameMarkAttribute = "data-ziggurat-frame";
+
     internal static void StripNoise(IDocument document)
     {
+        foreach (var frame in document.QuerySelectorAll($"iframe[{FrameMarkAttribute}]").ToList())
+        {
+            var note = document.CreateElement("p");
+            note.TextContent = $"[frame {frame.GetAttribute(FrameMarkAttribute)}: web_snapshot lists what is in it]";
+            frame.Replace(note);
+        }
+
         foreach (var noise in document.QuerySelectorAll("script, style, noscript, iframe, svg").ToList())
         {
             noise.Remove();

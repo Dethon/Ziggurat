@@ -94,7 +94,8 @@ public partial class PlaywrightWebBrowser
         var page = ctx.Page;
         try
         {
-            var locator = AccessibilitySnapshotService.ResolveRef(page, request.Ref!);
+            var target = await AccessibilitySnapshotService.FindRefAsync(page, request.Ref!);
+            var locator = target.Locator;
             try
             {
                 await locator.WaitForAsync(
@@ -118,10 +119,10 @@ public partial class PlaywrightWebBrowser
             var captured = await _snapshotService.CaptureAsync(page, null, request.SessionId, preserveRefs: true);
             var before = new PageBefore(
                 CountLines(captured.Snapshot.Split('\n').Select(StripRefs)),
-                CountLines(TextLines(await _snapshotService.VisibleTextAsync(page))));
-            var targetSelector = $"[data-ref='{request.Ref}']";
+                CountLines(TextLines(await _snapshotService.VisibleTextAsync(page, target.Frame))),
+                target.Frame);
             var nearbyBefore = request.Action == WebActionType.Click
-                ? await GetNearbyHtmlAsync(page, targetSelector)
+                ? await GetNearbyHtmlAsync(target)
                 : null;
 
             // Listening before the gesture: a watch begun after it races the navigation.
@@ -171,7 +172,8 @@ public partial class PlaywrightWebBrowser
                     }
 
                     await locator.DragToAsync(
-                        AccessibilitySnapshotService.ResolveRef(page, request.EndRef), new() { Timeout = GestureTimeoutMs });
+                        (await AccessibilitySnapshotService.FindRefAsync(page, request.EndRef)).Locator,
+                        new() { Timeout = GestureTimeoutMs });
                     break;
                 default:
                     return new ElementActOutcome(new WebActionResult(
@@ -179,7 +181,7 @@ public partial class PlaywrightWebBrowser
                         page.Url, false, null, $"Unhandled element action: {request.Action}"), null);
             }
 
-            await SettleAfterGestureAsync(request, ctx, watch, nearbyBefore, targetSelector, ct);
+            await SettleAfterGestureAsync(request, ctx, watch, nearbyBefore, target, ct);
 
             return new ElementActOutcome(null, before);
         }
@@ -190,7 +192,8 @@ public partial class PlaywrightWebBrowser
         }
         catch (TimeoutException)
         {
-            var block = await GestureBlock.DescribeAsync(page, request.Ref!);
+            var block = await GestureBlock.DescribeAsync(
+                await AccessibilitySnapshotService.FindRefAsync(page, request.Ref!), request.Ref!);
             return new ElementActOutcome(new WebActionResult(
                 request.SessionId, WebActionStatus.Timeout,
                 page.Url, false, null, block.Message)
@@ -221,7 +224,8 @@ public partial class PlaywrightWebBrowser
         var snapshot = navigationOccurred
             ? after
             : BuildSnapshotDiff(
-                before, after, TextLines(await _snapshotService.VisibleTextAsync(page)), request.Ref!, request.Action);
+                before, after, TextLines(await _snapshotService.VisibleTextAsync(page, before.ActedIn)),
+                request.Ref!, request.Action);
 
         return new WebActionResult(request.SessionId, WebActionStatus.Success,
             page.Url, navigationOccurred, snapshot, null)
@@ -259,10 +263,10 @@ public partial class PlaywrightWebBrowser
     // redirected form's answer once waited 30 s on one).
     private async Task SettleAfterGestureAsync(
         WebActionRequest request, TabWorkContext ctx, GestureWatch watch, string? nearbyBefore,
-        string targetSelector, CancellationToken ct)
+        AccessibilitySnapshotService.RefTarget target, CancellationToken ct)
     {
         var page = ctx.Page;
-        await SmartWaitAsync(page, request, ct);
+        await SmartWaitAsync(target, request, ct);
         var asked = await watch.RequestsAnsweredAsync(_gestureRequestGrace, _sessions.Time, ct);
 
         for (var followed = 0;
@@ -290,13 +294,14 @@ public partial class PlaywrightWebBrowser
         }
 
         // A click that opened a popup looks, from its own page, like one that did nothing.
-        if (nearbyBefore is not null && await GetNearbyHtmlAsync(page, targetSelector) == nearbyBefore)
+        if (nearbyBefore is not null && await GetNearbyHtmlAsync(target) == nearbyBefore)
         {
             await ctx.WaitForPopupAsync(_popupGrace);
         }
     }
 
-    private async Task SmartWaitAsync(IPage page, WebActionRequest request, CancellationToken ct)
+    private static async Task SmartWaitAsync(
+        AccessibilitySnapshotService.RefTarget target, WebActionRequest request, CancellationToken ct)
     {
         var (maxWaitMs, intervalMs) = request.Action switch
         {
@@ -313,14 +318,13 @@ public partial class PlaywrightWebBrowser
             return;
         }
 
-        var targetSelector = $"[data-ref='{request.Ref}']";
-        var previousHtml = await GetNearbyHtmlAsync(page, targetSelector);
+        var previousHtml = await GetNearbyHtmlAsync(target);
         var elapsed = 0;
         while (elapsed < maxWaitMs)
         {
             await Task.Delay(intervalMs, ct);
             elapsed += intervalMs;
-            var currentHtml = await GetNearbyHtmlAsync(page, targetSelector);
+            var currentHtml = await GetNearbyHtmlAsync(target);
             if (currentHtml == previousHtml)
             {
                 break;
@@ -331,20 +335,17 @@ public partial class PlaywrightWebBrowser
     }
 
     // Empty for a page between two documents, a change like any other.
-    private static async Task<string> GetNearbyHtmlAsync(IPage page, string targetSelector)
+    private static async Task<string> GetNearbyHtmlAsync(AccessibilitySnapshotService.RefTarget target)
     {
         try
         {
-            return await ReadNearbyHtmlAsync(page, targetSelector);
+            return await target.Frame.EvaluateAsync<string>(NearbyHtmlScript, target.Selector);
         }
         catch (PlaywrightException ex) when (!IsConnectionClosed(ex))
         {
             return "";
         }
     }
-
-    private static Task<string> ReadNearbyHtmlAsync(IPage page, string targetSelector) =>
-        page.EvaluateAsync<string>(NearbyHtmlScript, targetSelector);
 
     private const string NearbyHtmlScript = $$"""
             (selector) => {

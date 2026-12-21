@@ -48,6 +48,25 @@ public partial class PlaywrightWebBrowser
                         }
                     });
 
+                    // A frame a person can see is named for the text (HtmlProcessor.StripNoise): what the page
+                    // calls it, and the site whose document it shows.
+                    document.querySelectorAll('iframe').forEach(frame => {
+                        const box = frame.getBoundingClientRect();
+                        const style = getComputedStyle(frame);
+                        const shown = box.width >= 100 && box.height >= 50
+                            && style.visibility !== 'hidden' && style.display !== 'none';
+                        if (!shown) {
+                            frame.removeAttribute('{{HtmlProcessor.FrameMarkAttribute}}');
+                            return;
+                        }
+                        const name = (frame.getAttribute('title') || frame.getAttribute('aria-label')
+                            || frame.getAttribute('name') || '').trim().substring(0, 80);
+                        let host = '';
+                        try { host = new URL(frame.src, location.href).hostname; } catch { /* srcdoc, or no address */ }
+                        frame.setAttribute('{{HtmlProcessor.FrameMarkAttribute}}',
+                            [name && '"' + name + '"', host && 'from ' + host].filter(Boolean).join(' ') || 'unnamed');
+                    });
+
                     // The document a browse read, and at which address: a later window reads this
                     // document only while it still holds the mark there (ReadNextWindowAsync).
                     document.documentElement.setAttribute('{{ReadMark}}', location.href);

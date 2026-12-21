@@ -1,9 +1,10 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 
 namespace Infrastructure.Clients.Browser;
 
-public class AccessibilitySnapshotService
+public partial class AccessibilitySnapshotService
 {
     // What a filled password field reads as, in every snapshot and every action's diff. Fixed,
     // so it says nothing of the length either.
@@ -19,6 +20,7 @@ public class AccessibilitySnapshotService
             const keptRefs = new Set();
             const startNumber = args?.startNumber ?? 1;
             const maskedPassword = '{{MaskedPassword}}';
+            const MIN_FRAME_SIDE = 30;
             {{RefScripts.Deep}}
             if (!preserveRefs && !augmentRefs) {
                 eachDeep(el => el.removeAttribute('data-ref'));
@@ -244,8 +246,23 @@ public class AccessibilitySnapshotService
                 return 'button';
             }
 
+            // A frame is another document, which this script cannot read: it is marked with a slot, and whoever
+            // runs the script fills the slot with that document's own tree. One nobody can see (a tracker's
+            // pixel) is nobody's to act in.
+            let frameSlots = 0;
+
+            function frameNode(el) {
+                const box = el.getBoundingClientRect();
+                if (box.width < MIN_FRAME_SIDE || box.height < MIN_FRAME_SIDE) return null;
+                const slot = frameSlots++;
+                el.setAttribute('{{FrameSlotAttribute}}', String(slot));
+                const name = el.getAttribute('title') || el.getAttribute('aria-label') || el.getAttribute('name');
+                return { frame: slot, name: name ? name.trim() : null };
+            }
+
             function buildTree(el) {
                 if (isHidden(el)) return null;
+                if (el.tagName === 'IFRAME' || el.tagName === 'FRAME') return frameNode(el);
                 let role = getRole(el);
                 if (!role || (!interactiveRoles.has(role) && !structuralRoles.has(role))) {
                     role = inferClickable(el) || role;
@@ -287,6 +304,11 @@ public class AccessibilitySnapshotService
 
             function format(node, indent) {
                 if (!node) return '';
+                if (node.frame !== undefined) {
+                    return '  '.repeat(indent) + '- iframe'
+                        + (node.name ? ' "' + node.name.replace(/"/g, '\\"') + '"' : '')
+                        + ' {{FrameSlotOpen}}' + node.frame + '{{FrameSlotClose}}';
+                }
                 if (!node.role) {
                     return node.children.map(c => format(c, indent)).filter(Boolean).join('\n');
                 }
@@ -315,29 +337,163 @@ public class AccessibilitySnapshotService
         }
         """;
 
+    // The page's tree, each frame's own document listed under the frame that shows it: one numbering across
+    // all of them, since a ref says nothing of which document it is in.
     public async Task<SnapshotCaptureResult> CaptureAsync(
         IPage page, string? selectorScope, string sessionId, bool preserveRefs = false,
         int startNumber = 1, bool augmentRefs = false)
     {
-        var args = selectorScope is not null || preserveRefs || augmentRefs || startNumber != 1
-            ? new { scope = selectorScope, preserveRefs, augmentRefs, startNumber }
-            : null;
+        var budget = new FrameBudget();
+        return await CaptureFrameAsync(
+            new Document(page.EvaluateAsync<JsonElement>, selector => page.Locator(selector)),
+            selectorScope, preserveRefs, startNumber, augmentRefs, depth: 0, budget);
+    }
 
-        var result = await page.EvaluateAsync<JsonElement>(SnapshotScript, args);
-        var snapshot = result.GetProperty("snapshot").GetString() ?? "";
+    // One document of the page, its own or a frame's, by the two things a capture asks of it.
+    private sealed record Document(
+        Func<string, object?, Task<JsonElement>> EvaluateAsync, Func<string, ILocator> Locate);
+
+    // How many frames one capture reads, and how deep: a page of embeds is not read frame by frame for ever.
+    private const int MaxFrames = 8;
+    private const int MaxFrameDepth = 3;
+
+    // A frame that does not answer is listed without its contents; the page it sits in is still read.
+    private static readonly TimeSpan _frameDeadline = TimeSpan.FromSeconds(3);
+
+    private sealed class FrameBudget
+    {
+        public int Read { get; set; }
+    }
+
+    private async Task<SnapshotCaptureResult> CaptureFrameAsync(
+        Document frame, string? selectorScope, bool preserveRefs, int startNumber, bool augmentRefs, int depth,
+        FrameBudget budget)
+    {
+        var result = await frame.EvaluateAsync(
+            SnapshotScript, new { scope = selectorScope, preserveRefs, augmentRefs, startNumber });
         var refCount = result.GetProperty("refCount").GetInt32();
         var stamped = result.GetProperty("stamped").GetInt32();
         int? matched = result.TryGetProperty("matched", out var m) ? m.GetInt32() : null;
-        return new SnapshotCaptureResult(snapshot, refCount, stamped, matched);
+
+        var lines = new List<string>();
+        foreach (var line in (result.GetProperty("snapshot").GetString() ?? "").Split('\n'))
+        {
+            if (FrameSlotPattern().Match(line) is not { Success: true } slot)
+            {
+                lines.Add(line);
+                continue;
+            }
+
+            lines.Add(line[..slot.Index]);
+            if (depth >= MaxFrameDepth || budget.Read >= MaxFrames)
+            {
+                continue;
+            }
+
+            budget.Read++;
+            var inner = await CaptureChildAsync(
+                frame, slot.Groups[1].Value, preserveRefs, startNumber + stamped, augmentRefs, depth + 1, budget);
+            if (inner is null or { Snapshot: "" })
+            {
+                continue;
+            }
+
+            var indent = new string(' ', line.Length - line.TrimStart().Length + 2);
+            lines.AddRange(inner.Snapshot.Split('\n').Select(innerLine => indent + innerLine));
+            refCount += inner.RefCount;
+            stamped += inner.Stamped;
+        }
+
+        return new SnapshotCaptureResult(string.Join('\n', lines), refCount, stamped, matched);
     }
+
+    private async Task<SnapshotCaptureResult?> CaptureChildAsync(
+        Document parent, string slot, bool preserveRefs, int startNumber, bool augmentRefs, int depth,
+        FrameBudget budget)
+    {
+        try
+        {
+            var element = await parent.Locate($"[{FrameSlotAttribute}='{slot}']")
+                .ElementHandleAsync(new() { Timeout = (float)_frameDeadline.TotalMilliseconds });
+            if (await element.ContentFrameAsync() is not { } child)
+            {
+                return null;
+            }
+
+            return await CaptureFrameAsync(
+                    new Document(child.EvaluateAsync<JsonElement>, selector => child.Locator(selector)),
+                    null, preserveRefs, startNumber, augmentRefs, depth, budget)
+                .WaitAsync(_frameDeadline);
+        }
+        catch (Exception ex) when (ex is TimeoutException
+                                   || (ex is PlaywrightException && !BrowserSessionManager.IsConnectionClosed(ex)))
+        {
+            return null;
+        }
+    }
+
+    private const string FrameSlotAttribute = "data-frame-slot";
+
+    // Characters no page's name for a frame is likely to hold; the slot's line ends where they begin.
+    private const string FrameSlotOpen = "\u27e6frame:";
+    private const string FrameSlotClose = "\u27e7";
+
+    [GeneratedRegex(@" \u27e6frame:(\d+)\u27e7$")]
+    private static partial Regex FrameSlotPattern();
 
     // What a person could read on the page, a line a block: innerText leaves out what is not rendered.
     private const string VisibleTextScript = "() => document.body ? document.body.innerText : ''";
 
-    public async Task<string> VisibleTextAsync(IPage page) => await page.EvaluateAsync<string>(VisibleTextScript);
+    // The page's own words, and those of the frame acted in when it is another: every frame's would tell an
+    // advert's rotation as a change.
+    public async Task<string> VisibleTextAsync(IPage page, IFrame? actedIn = null)
+    {
+        var text = await page.EvaluateAsync<string>(VisibleTextScript);
+        if (actedIn is null || ReferenceEquals(actedIn, page.MainFrame))
+        {
+            return text;
+        }
 
-    public static ILocator ResolveRef(IPage page, string @ref)
-        => page.Locator($"[data-ref='{@ref}']");
+        try
+        {
+            return text + "\n" + await actedIn.EvaluateAsync<string>(VisibleTextScript);
+        }
+        catch (PlaywrightException ex) when (!BrowserSessionManager.IsConnectionClosed(ex))
+        {
+            return text;
+        }
+    }
+
+    // The element a ref names and the document it is in: the page's own first, then each frame's.
+    public static async Task<RefTarget> FindRefAsync(IPage page, string @ref)
+    {
+        var selector = $"[data-ref='{@ref}']";
+        var main = new RefTarget(page.MainFrame, page.Locator(selector), selector);
+        if (page.Frames.Count == 1 || await main.Locator.CountAsync() > 0)
+        {
+            return main;
+        }
+
+        foreach (var frame in page.Frames.Where(frame => !ReferenceEquals(frame, page.MainFrame) && !frame.IsDetached))
+        {
+            try
+            {
+                if (await frame.Locator(selector).CountAsync() > 0)
+                {
+                    return new RefTarget(frame, frame.Locator(selector), selector);
+                }
+            }
+            catch (PlaywrightException ex) when (!BrowserSessionManager.IsConnectionClosed(ex))
+            {
+                // A frame between two documents holds no ref.
+            }
+        }
+
+        // Nowhere: the page's own locator says so when it is waited on.
+        return main;
+    }
+
+    public sealed record RefTarget(IFrame Frame, ILocator Locator, string Selector);
 
     // RefCount is every ref the snapshot lists, Stamped those this pass numbered: the lease commits the second.
     // Matched is how many elements the selector scope named; null when there was no scope.

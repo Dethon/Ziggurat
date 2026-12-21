@@ -57,12 +57,12 @@ internal sealed record GestureBlock(string Message, string Hint)
     private const string ForceAdvice =
         "Retry once with force only if the cover is a decoration with nothing on it to press.";
 
-    public static async Task<GestureBlock> DescribeAsync(IPage page, string @ref)
+    public static async Task<GestureBlock> DescribeAsync(AccessibilitySnapshotService.RefTarget target, string @ref)
     {
         JsonElement probe;
         try
         {
-            probe = await page.EvaluateAsync<JsonElement>(ProbeScript, $"[data-ref='{@ref}']");
+            probe = await target.Frame.EvaluateAsync<JsonElement>(ProbeScript, target.Selector);
         }
         catch (Exception ex) when (ex is PlaywrightException or TimeoutException)
         {
