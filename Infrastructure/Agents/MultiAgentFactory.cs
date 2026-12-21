@@ -349,6 +349,11 @@ public sealed class MultiAgentFactory(
 
         var payment = ChatGptPlanPayment.Of(new ModelPayer(keyHousehold, key, plan), _plans, OpenRouterPays(key));
 
+        // A box's requests are its conversation's as OpenRouter's are.
+        var counted = history is { } paidBy && serviceProvider?.GetService<IConversationUsages>() is { } usages
+            ? ConversationCount.Of(usages, paidBy)
+            : null;
+
         IChatClient openRouter = new OpenRouterChatClient(
             openRouterConfig.ApiUrl,
             key?.Reveal() ?? openRouterConfig.ApiKey,
@@ -374,6 +379,7 @@ public sealed class MultiAgentFactory(
             summaries: history is { } own && serviceProvider?.GetService<IConversationCompactions>() is { } kept
                 ? new ConversationSummaries(kept, own, openRouterConfig.CompactAtTokensFor)
                 : null,
+            counted: counted,
             logger: loggerFactory?.CreateLogger<OpenRouterChatClient>());
 
         // A household's own key that OpenRouter refuses is the owner's to fix, so their keys page is
@@ -405,7 +411,8 @@ public sealed class MultiAgentFactory(
             modelAcceptsVideo: m => Accepts(m, AttachmentKind.Video, lemonade),
             turnZone: turnZone,
             modelAcceptsDocuments: m => Accepts(m, AttachmentKind.Document, lemonade),
-            answerWithin: openRouterConfig.LemonadeAnswerTimeout);
+            answerWithin: openRouterConfig.LemonadeAnswerTimeout,
+            counted: counted);
 
         return new HostRoutingChatClient(openRouter, onTheBox);
     }

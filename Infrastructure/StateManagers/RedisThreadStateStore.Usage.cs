@@ -35,21 +35,35 @@ public sealed partial class RedisThreadStateStore : IConversationUsages
 
         if (request.Context is { } context)
         {
-            // The sizes are the latest model's: one that has none takes the last one's away.
-            (string Field, int? Size)[] sizes = [(SummarisedAtField, context.SummarisedAt), (WindowField, context.Window)];
-            _ = counted.HashSetAsync(key,
-            [
-                new HashEntry(ContextField, context.Tokens),
-                .. sizes.Where(s => s.Size is not null).Select(s => new HashEntry(s.Field, s.Size!.Value))
-            ]);
-            if (sizes.Where(s => s.Size is null).Select(s => (RedisValue)s.Field).ToArray() is { Length: > 0 } gone)
-            {
-                _ = counted.HashDeleteAsync(key, gone);
-            }
+            ReadAs(counted, key, context);
         }
 
         _ = counted.KeyExpireAsync(key, _expiration);
         await counted.ExecuteAsync();
+    }
+
+    public async Task ReadsAsAsync(string history, ContextSize context, CancellationToken ct)
+    {
+        var key = UsageKey(history);
+        var written = _db.CreateTransaction();
+        ReadAs(written, key, context);
+        _ = written.KeyExpireAsync(key, _expiration);
+        await written.ExecuteAsync();
+    }
+
+    // The sizes are the latest model's: one that has none takes the last one's away.
+    private static void ReadAs(ITransaction written, string key, ContextSize context)
+    {
+        (string Field, int? Size)[] sizes = [(SummarisedAtField, context.SummarisedAt), (WindowField, context.Window)];
+        _ = written.HashSetAsync(key,
+        [
+            new HashEntry(ContextField, context.Tokens),
+            .. sizes.Where(s => s.Size is not null).Select(s => new HashEntry(s.Field, s.Size!.Value))
+        ]);
+        if (sizes.Where(s => s.Size is null).Select(s => (RedisValue)s.Field).ToArray() is { Length: > 0 } gone)
+        {
+            _ = written.HashDeleteAsync(key, gone);
+        }
     }
 
     public async Task<ConversationUsage?> GetUsageAsync(string agentId, long chatId, long threadId)

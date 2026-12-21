@@ -9,4 +9,8 @@ namespace Domain.Contracts;
 public interface IConversationUsages
 {
     Task CountAsync(string history, RequestUsage request, CancellationToken ct);
+
+    // What the conversation reads as from here, where no request of its own says so: its summary was
+    // written when its person asked for one, and no round follows that.
+    Task ReadsAsAsync(string history, ContextSize context, CancellationToken ct);
 }

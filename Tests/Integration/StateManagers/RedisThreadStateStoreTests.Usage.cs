@@ -51,6 +51,20 @@ public partial class RedisThreadStateStoreTests
         (await store.GetUsageAsync(Counted, 9200, thread)).ShouldBe(new ConversationUsage(1_070, 230, 410, 2, 1_200, 500_000));
     }
 
+    // A summary the person asked for leaves the conversation smaller with no request to say so.
+    [Fact]
+    public async Task AConversationSaidToReadAsLess_KeepsWhatItCost()
+    {
+        var store = NewStore();
+        var thread = Random.Shared.Next();
+        var key = new AgentKey($"9200:{thread}", Counted).ToString();
+        await store.CountAsync(key, new RequestUsage(9_000, 200, 400, new ContextSize(9_200, 500_000, null)), default);
+
+        await store.ReadsAsAsync(key, new ContextSize(700, 500_000, null), default);
+
+        (await store.GetUsageAsync(Counted, 9200, thread)).ShouldBe(new ConversationUsage(9_000, 200, 400, 1, 700, 500_000));
+    }
+
     // A model changed to one that is summarised nowhere, or whose window nobody knows: the size the
     // last model had is not this one's.
     [Fact]
