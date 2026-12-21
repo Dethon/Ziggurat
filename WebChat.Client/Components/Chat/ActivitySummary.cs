@@ -47,6 +47,7 @@ public sealed record ActivitySummary(
         null => "Working",
         { Kind: ActivityKind.Reasoning } => "Thinking",
         { Kind: ActivityKind.Words } => "Writing",
+        { Summarised.InProgress: true } => "Summarising",
         { Tool: { HasAnswered: false } tool } => $"Running {ToolDisplay.NameOf(tool.Name).Bare}",
         _ => "Working"
     };

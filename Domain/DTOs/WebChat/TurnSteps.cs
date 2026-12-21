@@ -48,7 +48,7 @@ public sealed record ToolCallStep
     // The conversation was summarised once the round this call was the last of had answered, and the
     // turn carried on from the summary; none on any other call. It arrives under the call's id as the
     // summary is begun and again as it is written, so a page from before, which reads none, draws the
-    // call as it always did.
+    // call as it always did. On a call a worker made (Steps), it is the worker's run that was.
     public CompactionMark? Compacted { get; init; }
 
     public bool HasAnswered => Outcome is not null;

@@ -16,7 +16,7 @@ public class WorkerStepsDisplayTests
     [Fact]
     public void AWorkersSteps_AreDrawnAsAReplysAre_InTheirOrder()
     {
-        var steps = ToolDisplay.WorkerSteps(Run(null, new WorkerStep(1, Tool: Glob(true)), new WorkerStep(0, Reasoning: "looking")));
+        var steps = ToolDisplay.WorkerSteps(Run(null, new WorkerStep(1, Tool: Glob(true)), new WorkerStep(0, Reasoning: "looking")), running: true);
 
         steps.Select(s => s.Kind).ShouldBe([ActivityKind.Reasoning, ActivityKind.Tool]);
         steps[0].Text.ShouldBe("looking");
@@ -26,7 +26,53 @@ public class WorkerStepsDisplayTests
     [Fact]
     public void ACallThatRanNoWorker_HasNone()
     {
-        ToolDisplay.WorkerSteps(Glob(true)).ShouldBeEmpty();
+        ToolDisplay.WorkerSteps(Glob(true), running: false).ShouldBeEmpty();
+    }
+
+    // A worker's steps are one list inside its call's card, with no groups for a line to stand between
+    // as a reply's summary does: where its run was summarised is a step of its own, after the call the
+    // summary's round ended with.
+    [Fact]
+    public void WhereTheRunWasSummarised_IsAStepAfterTheCallItsRoundEndedWith()
+    {
+        var mark = new CompactionMark(212_000, 31_000);
+
+        var steps = ToolDisplay.WorkerSteps(
+            Run(ToolCallOutcome.Done, new WorkerStep(0, Tool: Glob(true) with { Compacted = mark }), new WorkerStep(1, Reasoning: "carrying on")),
+            running: false);
+
+        steps.Select(s => s.Kind).ShouldBe([ActivityKind.Tool, ActivityKind.Summary, ActivityKind.Reasoning]);
+        steps[1].Summarised.ShouldBe(mark);
+    }
+
+    // As a reply's own (TurnLayout.Segments): a summary still being written is drawn while the worker is
+    // at it and gone once its call answered (the run was cut off), and one taken back is drawn nowhere.
+    [Theory]
+    [InlineData(false, true, true)]
+    [InlineData(false, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, false)]
+    public void ASummaryNotWritten_IsAStepOnlyWhileItIsBeingWritten(bool withdrawn, bool running, bool drawn)
+    {
+        var mark = new CompactionMark(212_000, Withdrawn: withdrawn);
+
+        var steps = ToolDisplay.WorkerSteps(
+            Run(running ? null : ToolCallOutcome.Done, new WorkerStep(0, Tool: Glob(true) with { Compacted = mark })), running);
+
+        steps.Any(s => s.Kind == ActivityKind.Summary).ShouldBe(drawn);
+    }
+
+    // Folded, the card of a worker whose run is being summarised says so: the summary can take a while,
+    // and nothing else the worker does is said meanwhile.
+    [Fact]
+    public void WhileItsRunIsBeingSummarised_AWorkerIsSaidToBeSummarising()
+    {
+        var call = Glob(true);
+
+        ToolDisplay.WorkerDoing(Run(null, new WorkerStep(0, Tool: call with { Compacted = new CompactionMark(212_000) })), live: true)
+            .ShouldBe("Summarising");
+        ToolDisplay.WorkerDoing(Run(null, new WorkerStep(0, Tool: call with { Compacted = new CompactionMark(212_000, 31_000) })), live: true)
+            .ShouldBe("Working");
     }
 
     // Folded, a running worker's card says what the worker is doing now.

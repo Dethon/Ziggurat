@@ -89,7 +89,7 @@
             {
                 <div class="tool-section">
                     <div class="tool-section-label">Steps</div>
-                    <ActivityStepList Class="worker-steps" Steps="@_workerSteps" Live="@Running" Pending="@Running"
+                    <ActivityStepList Class="worker-steps" Steps="@_workerSteps" Live="@Running" Pending="@(Running && !Summarising)"
                                       GroupKey="@ExpansionKey" Expansion="@Expansion" />
                 </div>
             }
@@ -181,6 +181,7 @@
     private IReadOnlyList<ToolDisplay.Field> _fields = [];
     private string? _arguments;
     private IReadOnlyList<WorkerStep>? _steps;
+    private bool _running;
     private IReadOnlyList<ActivityStep> _workerSteps = [];
     private bool _copied;
 
@@ -194,10 +195,13 @@
             _fields = ToolDisplay.Fields(Step.Arguments);
         }
 
-        if (!ReferenceEquals(_steps, Step.Steps))
+        // Again once the call answers, though its steps are the same: a summary still being written then
+        // was cut off with the run, and is a step no longer.
+        if (!ReferenceEquals(_steps, Step.Steps) || _running != Running)
         {
             _steps = Step.Steps;
-            _workerSteps = ToolDisplay.WorkerSteps(Step);
+            _running = Running;
+            _workerSteps = ToolDisplay.WorkerSteps(Step, Running);
         }
     }
 
@@ -205,6 +209,9 @@
 
     // The call is still out, so its worker is still at it.
     private bool Running => Live && !Step.HasAnswered;
+
+    // The step that says so is the sign of progress, in place of the list's own last line.
+    private bool Summarising => _workerSteps is [.., { Summarised.InProgress: true }];
 
     private void Toggle() => Expansion.Toggle(ExpansionKey);
 

@@ -250,12 +250,16 @@ public sealed partial class RedisThreadStateStore(
         await _db.KeyExpireAsync(RunsKey(to.ToString()), _expiration);
     }
 
-    // What each call that ran a worker had it do, read off the runs the conversation keeps.
+    // What each call that ran a worker had it do, read off the runs the conversation keeps, each with
+    // where its own summary says it was summarised.
     private async Task<IReadOnlyDictionary<string, IReadOnlyList<WorkerStep>>> WorkersOfAsync(string history)
     {
-        var runs = await Task.WhenAll((await RunsOfAsync(history)).Select(run => _db.ListRangeAsync(run)));
+        var runs = await Task.WhenAll((await RunsOfAsync(history)).Select(async run => (
+            Line: await _db.ListRangeAsync(run),
+            Marks: (await FindAsync(run.ToString(), CancellationToken.None))?.Marks)));
         return runs
-            .SelectMany(run => WorkerSteps.ByCall([.. run.Select(v => JsonSerializer.Deserialize<ChatMessage>(v.ToString())!)]))
+            .SelectMany(run => WorkerSteps.ByCall(
+                [.. run.Line.Select(v => JsonSerializer.Deserialize<ChatMessage>(v.ToString())!)], run.Marks))
             .GroupBy(part => part.Key)
             .ToDictionary(g => g.Key, g => g.Last().Value);
     }

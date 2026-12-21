@@ -1,4 +1,5 @@
 using Domain.Agents;
+using Domain.DTOs;
 using Domain.DTOs.WebChat;
 using Domain.Extensions;
 using Infrastructure.StateManagers;
@@ -54,6 +55,31 @@ public partial class RedisThreadStateStoreTests
         steps.Select(s => s.At).ShouldBe([0, 1]);
         steps[0].Reasoning.ShouldBe("looking around");
         steps[1].Tool.ShouldNotBeNull().Result.ShouldBe("a.txt");
+    }
+
+    // A run summarised while its worker was at work is drawn so on a reload, on the worker's call its
+    // summary keeps the mark of, as the page was told while it streamed.
+    [Fact]
+    public async Task GetHistoryAsync_ARunSummarisedWhileItsWorkerWasAtWork_SaysSoOnTheWorkersCall()
+    {
+        var store = NewStore();
+        var parent = Conversation("agent-runs", out var chatId);
+        var run = new WorkerRunKey(parent, "0a1b2c3d").ToString();
+        await store.AppendMessagesAsync(parent.ToString(), ATurnThatRan("call-1"));
+        await store.AppendMessagesAsync(run, ARun("call-1"));
+        await store.KeepAsync(
+            run,
+            ConversationCompaction.AfterCall("w1", "one look done") with
+            {
+                Marks = new Dictionary<string, CompactionMark> { ["w1"] = new(212_000, 31_000) }
+            },
+            default);
+
+        var history = await store.GetHistoryAsync("agent-runs", chatId, 0);
+
+        var call = history[^1].Steps.ShouldNotBeNull().ShouldHaveSingleItem().Tool.ShouldNotBeNull();
+        call.Compacted.ShouldBeNull();
+        call.Steps.ShouldNotBeNull().Select(s => s.Tool?.Compacted).ShouldBe([null, new CompactionMark(212_000, 31_000)]);
     }
 
     // A run continued is one line with a part for each call that added to it.

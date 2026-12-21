@@ -8,12 +8,18 @@ public enum ActivityKind
 {
     Reasoning,
     Words,
-    Tool
+    Tool,
+
+    // A worker's run summarised while it was at work (ToolDisplay.WorkerSteps). Never a reply's own
+    // step: its summary is a line between its groups (TurnLayout.Segments).
+    Summary
 }
 
 // One thing a reply did on its way to its answer, as the page draws it: reasoning, words it said before
-// carrying on (interim words), or a tool call with its answer.
-public sealed record ActivityStep(ActivityKind Kind, string? Text = null, ToolCallStep? Tool = null);
+// carrying on (interim words), or a tool call with its answer. Of a worker's, also where its run was
+// summarised (Summarised, the mark of an ActivityKind.Summary step).
+public sealed record ActivityStep(
+    ActivityKind Kind, string? Text = null, ToolCallStep? Tool = null, CompactionMark? Summarised = null);
 
 // A stretch of what a reply did, drawn as a group of its own: the whole of it, or one side of a place
 // its conversation was summarised while it was at work (EndedBy, the mark its last call carries, drawn

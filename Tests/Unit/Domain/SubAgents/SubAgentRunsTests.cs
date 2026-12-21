@@ -64,6 +64,28 @@ public class SubAgentRunsTests
         steps[1].Tool.ShouldNotBeNull().Result.ShouldBe("a.txt");
     }
 
+    // The worker's client says its run is being summarised beside the worker's own reply; the call that
+    // runs the worker says it on, as a mark on the worker's call, and none of it is the call's answer.
+    [Fact]
+    public async Task ARunSummarisedWhileTheWorkerIsAtWork_IsSaidUnderTheCallThatRanIt()
+    {
+        List<AgentResponseUpdate> heard = [];
+        _worker.Says(
+            new FunctionCallContent("w1", "glob", new Dictionary<string, object?>()),
+            new FunctionResultContent("w1", "a.txt"),
+            new ConversationCompactedContent("w1", new CompactionMark(212_000)),
+            new ConversationCompactedContent("w1", new CompactionMark(212_000, 31_000)),
+            new TextContent("found a.txt"));
+
+        var result = await Tool(_parent).RunAsync("researcher", "find it", arguments: Called("call-1", heard));
+
+        result["result"]!.GetValue<string>().ShouldBe("found a.txt");
+        var steps = WorkerStep.Upsert(null, heard.SelectMany(u => u.Contents).Cast<WorkerActivityContent>().SelectMany(c => c.Steps));
+        var call = steps.ShouldHaveSingleItem().Tool.ShouldNotBeNull();
+        call.Result.ShouldBe("a.txt");
+        call.Compacted.ShouldBe(new CompactionMark(212_000, 31_000));
+    }
+
     [Fact]
     public async Task AKeptRun_IsKeptUnderItsParentsConversation_AndNamedInTheAnswer()
     {
