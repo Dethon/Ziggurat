@@ -150,11 +150,35 @@ public class AccessibilitySnapshotService
                 if (el.getAttribute('aria-selected') === 'true' || el.selected) s.push('selected');
                 if (el.getAttribute('aria-pressed') === 'true') s.push('pressed');
                 if (el.hasAttribute('readonly') || el.getAttribute('aria-readonly') === 'true') s.push('readonly');
+                for (const fact of fieldFacts(el)) s.push(fact);
                 const refusal = invalidReason(el);
                 if (refusal !== null) s.push(refusal ? 'invalid: ' + refusal : 'invalid');
                 const hm = el.tagName.match(/^H(\d)$/);
                 if (hm) s.push('level=' + hm[1]);
                 return s;
+            }
+
+            // What a field will take, where its role does not say: a date box is a "textbox" that fills only in
+            // one format, and the bounds, length and pattern a value must meet are otherwise learnt by failing.
+            const valueFormats = { date: 'yyyy-mm-dd', time: 'hh:mm', 'datetime-local': 'yyyy-mm-ddThh:mm',
+                month: 'yyyy-mm', week: 'yyyy-Www' };
+            const namedTypes = new Set(['email','tel','url','number','file','color','range','password']);
+
+            function fieldFacts(el) {
+                const facts = [];
+                const type = el.tagName === 'INPUT' ? (el.getAttribute('type') || 'text').toLowerCase() : null;
+                if (type && valueFormats[type]) facts.push('format=' + valueFormats[type]);
+                else if (type && namedTypes.has(type)) facts.push('type=' + type);
+                if (type || el.tagName === 'TEXTAREA') {
+                    for (const bound of ['min','max','maxlength','pattern']) {
+                        const limit = el.getAttribute(bound);
+                        if (limit) facts.push(bound + '=' + (limit.length > 40 ? limit.substring(0, 37) + '...' : limit));
+                    }
+                }
+                if ((type === 'file' || el.tagName === 'SELECT') && el.multiple) facts.push('multiple');
+                const opens = el.getAttribute('aria-haspopup');
+                if (opens && opens !== 'false') facts.push('opens=' + (opens === 'true' ? 'menu' : opens));
+                return facts;
             }
 
             // Why a field stands refused, or null: the page's own word (aria-invalid, with the message it points
