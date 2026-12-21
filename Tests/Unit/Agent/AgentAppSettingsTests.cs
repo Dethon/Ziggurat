@@ -139,17 +139,20 @@ public class AgentAppSettingsTests
         models.ShouldAllBe(m => !m.Contains(":nitro") && !m.Contains(":floor"));
     }
 
-    // Relace serves jonas's model and garbles a photograph on the way in: pinned to it, a plate of
+    // Jonas answers on Mistral's model, which Mistral alone serves; the list is for DeepSeek, which
+    // jonas ran when each of these was found and a person may still pick for a conversation: an
+    // agent's routing covers every request, a picked model's too.
+    // Relace serves DeepSeek and garbles a photograph on the way in: pinned to it, a plate of
     // courgette and pizza came back as a blank page watermarked "diet", "diciembre", a tortilla —
     // seven of eight, where every other provider read it (2026-10-18). Balanced routing reached it
     // often enough that jonas file_read and cropped photos it had been sent, looking for a picture
     // it never got. Ignored rather than routed around with `sort`/`order`, so routing stays balanced.
-    // Morph serves both agents' models and loses a tool argument mid-flow: after the first
+    // Morph serves it too, nabu's model still, and loses a tool argument mid-flow: after the first
     // web_action of a form it answers the next ones with the element's ref moved to endRef or left
     // out (pinned to it, 3 of 12 second calls kept it; DeepInfra 12 of 12), so the browser refuses
     // and the model retries to its ceiling. Four web scenarios went 0/4 on it (2026-10-19). Ignored
     // the same way, by both agents: nabu's throughput sort would otherwise prefer it.
-    // Open-inference answers jonas's model in another model's voice ("Thinking Process: 1. Analyze
+    // Open-inference answers DeepSeek in another model's voice ("Thinking Process: 1. Analyze
     // the Request") and, deep in a long app build, takes the screenshots its own file_reads returned
     // for the person's: replaying a relatos round on it blamed the person 2 of 2, DeepInfra 0 of 2,
     // and every other provider wrote the model's own terse reasoning (2026-11-27).
