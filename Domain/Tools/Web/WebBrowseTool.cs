@@ -66,7 +66,25 @@ public class WebBrowseTool(IWebBrowser browser)
                 BrowseStatus.LoginsUnreadable => (
                     ToolError.Codes.UnsupportedOperation,
                     "Tell the person their saved logins cannot be opened on this server until the operator fixes the key; do not browse as them meanwhile."),
-                _ => (ToolError.Codes.InternalError, (string?)null)
+                _ => result.Failure switch
+                {
+                    BrowseFailure.Blocked => (
+                        ToolError.Codes.PermissionDenied,
+                        "Do not browse it again; find the same information on another site with web_search."),
+                    BrowseFailure.NoSuchSite => (
+                        ToolError.Codes.NotFound,
+                        "Check the address, or find the current one with web_search."),
+                    BrowseFailure.Unreachable => (
+                        ToolError.Codes.TransientDependency,
+                        "The same browse may work in a little while; another source will not wait."),
+                    BrowseFailure.Insecure => (
+                        ToolError.Codes.UnsupportedOperation,
+                        "Do not browse it again; use another source."),
+                    BrowseFailure.NotAPage => (
+                        ToolError.Codes.UnsupportedOperation,
+                        "Browse the page that links to the file and read what it says of it."),
+                    _ => (ToolError.Codes.InternalError, (string?)null)
+                }
             };
             var error = ToolError.Create(
                 code,

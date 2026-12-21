@@ -156,24 +156,23 @@ public class WebActionTool(IWebBrowser browser)
                 response["title"] = title;
             }
 
+            if (result.PageText is { } opening)
+            {
+                response["pageText"] = opening.Text;
+            }
+
             response["nextStep"] = result.PageText switch
             {
-                { Truncated: false } text => Told(text,
+                { Truncated: false } =>
                     $"Navigated to {result.Url}. pageText is what the page says and the snapshot lists its controls: "
-                    + "act on it with the refs there."),
-                { } text => Told(text,
+                    + "act on it with the refs there.",
+                { Truncated: true } =>
                     $"Navigated to {result.Url}. pageText is only the page's opening and the snapshot lists its "
-                    + $"controls. For the rest of its text, {browse}."),
+                    + $"controls. For the rest of its text, {browse}.",
                 _ => $"Navigated to {result.Url}. The snapshot above shows interactive refs only, not page text. "
                      + $"If you need to read the page's text, {browse}. "
                      + "If you only need to interact further, use the refs in the snapshot with web_action."
             };
-
-            string Told(PageOpening text, string next)
-            {
-                response["pageText"] = text.Text;
-                return next;
-            }
         }
 
         return response;

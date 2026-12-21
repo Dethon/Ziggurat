@@ -600,36 +600,50 @@ public class PlaywrightWebBrowserTests : IAsyncLifetime
     // a block from an outage, so it retried a URL that would never work. Each code means something
     // different and must keep its own advice.
     [Theory]
-    [InlineData("NS_ERROR_NET_ERROR_RESPONSE", "blocking automated")]
-    [InlineData("NS_ERROR_REDIRECT_LOOP", "redirect loop")]
-    [InlineData("NS_ERROR_UNKNOWN_HOST", "does not resolve")]
-    [InlineData("NS_ERROR_CONNECTION_REFUSED", "refused")]
-    [InlineData("NS_ERROR_NET_TIMEOUT", "did not respond")]
-    public void DescribeNavigationError_ExplainsGeckoNetworkCodes(string code, string expectedPhrase)
+    [InlineData("NS_ERROR_NET_ERROR_RESPONSE", "blocking automated", BrowseFailure.Blocked)]
+    [InlineData("NS_ERROR_REDIRECT_LOOP", "redirect loop", BrowseFailure.Blocked)]
+    [InlineData("NS_ERROR_UNKNOWN_HOST", "does not resolve", BrowseFailure.NoSuchSite)]
+    [InlineData("NS_ERROR_CONNECTION_REFUSED", "refused", BrowseFailure.Unreachable)]
+    [InlineData("NS_ERROR_NET_TIMEOUT", "did not respond", BrowseFailure.Unreachable)]
+    // The ten production browses that came back internal_error with a raw code and a call log.
+    [InlineData("NS_ERROR_NET_RESET", "dropped the connection", BrowseFailure.Unreachable)]
+    [InlineData("NS_ERROR_NET_INTERRUPT", "dropped the connection", BrowseFailure.Unreachable)]
+    [InlineData("NS_BINDING_ABORTED", "interrupted", BrowseFailure.Unreachable)]
+    [InlineData("NS_ERROR_ABORT", "interrupted", BrowseFailure.Unreachable)]
+    [InlineData("SEC_ERROR_UNKNOWN_ISSUER", "certificate", BrowseFailure.Insecure)]
+    [InlineData("SSL_ERROR_BAD_CERT_DOMAIN", "certificate", BrowseFailure.Insecure)]
+    [InlineData("MOZILLA_PKIX_ERROR_SELF_SIGNED_CERT", "certificate", BrowseFailure.Insecure)]
+    [InlineData("Download is starting", "file", BrowseFailure.NotAPage)]
+    public void DescribeNavigationError_ExplainsGeckoNetworkCodes(string code, string expectedPhrase, BrowseFailure kind)
     {
-        var message = PlaywrightWebBrowser.DescribeNavigationError(
+        var failure = PlaywrightWebBrowser.DescribeNavigationError(
             $"{code}\nCall log:\n  - navigating to \"https://example.com/x\"");
 
-        message.ShouldContain(expectedPhrase, Case.Insensitive);
-        message.ShouldNotContain("Call log");
+        failure.Message.ShouldContain(expectedPhrase, Case.Insensitive);
+        failure.Message.ShouldNotContain("Call log");
+        failure.Kind.ShouldBe(kind);
     }
 
     // A block must say plainly that retrying will not help, so the agent stops hammering it.
     [Fact]
     public void DescribeNavigationError_ForABlockedRequest_SaysRetryingWillNotHelp()
     {
-        var message = PlaywrightWebBrowser.DescribeNavigationError("NS_ERROR_NET_ERROR_RESPONSE");
+        var failure = PlaywrightWebBrowser.DescribeNavigationError("NS_ERROR_NET_ERROR_RESPONSE");
 
-        message.ShouldContain("web_search", Case.Insensitive);
+        failure.Message.ShouldContain("web_search", Case.Insensitive);
     }
 
     // Anything unrecognised must still reach the caller rather than being flattened into a
-    // generic string that hides what actually happened.
+    // generic string that hides what actually happened — but as its first line, not its call log.
     [Fact]
-    public void DescribeNavigationError_ForAnUnrecognisedError_KeepsTheOriginalMessage()
+    public void DescribeNavigationError_ForAnUnrecognisedError_KeepsWhatItSaid_WithoutTheCallLog()
     {
         const string raw = "Something entirely unexpected happened";
 
-        PlaywrightWebBrowser.DescribeNavigationError(raw).ShouldContain(raw);
+        var failure = PlaywrightWebBrowser.DescribeNavigationError($"{raw}\nCall log:\n  - navigating");
+
+        failure.Message.ShouldContain(raw);
+        failure.Message.ShouldNotContain("Call log");
+        failure.Kind.ShouldBeNull();
     }
 }

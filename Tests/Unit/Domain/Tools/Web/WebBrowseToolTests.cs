@@ -144,6 +144,32 @@ public class WebBrowseToolTests
         result.Envelope.AsObject().ContainsKey("note").ShouldBeFalse();
     }
 
+    // Every failed browse was internal_error, which the taxonomy calls retryable: a blocked site and a
+    // domain that does not exist were both worth trying again.
+    [Theory]
+    [InlineData(BrowseFailure.Blocked, "permission_denied", false)]
+    [InlineData(BrowseFailure.NoSuchSite, "not_found", false)]
+    [InlineData(BrowseFailure.Unreachable, "transient_dependency", true)]
+    [InlineData(BrowseFailure.Insecure, "unsupported_operation", false)]
+    [InlineData(BrowseFailure.NotAPage, "unsupported_operation", false)]
+    public async Task AFailedBrowse_IsTheCodeOfWhatWentWrong(BrowseFailure failure, string code, bool retryable)
+    {
+        SetUpNavigate(Result("https://a.test/") with
+        {
+            Status = BrowseStatus.Error,
+            ErrorMessage = "what happened",
+            Failure = failure
+        });
+
+        var result = await new TestableWebBrowseTool(_browser.Object).RunAsync();
+
+        result.Envelope["errorCode"]!.GetValue<string>().ShouldBe(code);
+        result.Envelope["retryable"]!.GetValue<bool>().ShouldBe(retryable);
+        result.Envelope["message"]!.GetValue<string>().ShouldBe("what happened");
+        // Its own way on, never the code's stock one ("ask the user to grant it" of a site that blocks robots).
+        result.Envelope["hint"]!.GetValue<string>().ShouldNotContain("grant");
+    }
+
     private void SetUpNavigate(BrowseResult result) =>
         _browser
             .Setup(b => b.NavigateAsync(It.IsAny<BrowseRequest>(), It.IsAny<CancellationToken>()))

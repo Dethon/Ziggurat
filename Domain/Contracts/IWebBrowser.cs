@@ -157,6 +157,8 @@ public record BrowseResult(
     // site's answer to nobody, and its sign-in page says nothing about that person's login.
     public bool SiteOpenAsPerson { get; init; }
 
+    public BrowseFailure? Failure { get; init; }
+
     // What the page asked or said in a dialog while it loaded, and how each was answered.
     public IReadOnlyList<PageDialog> Dialogs { get; init; } = [];
 }
@@ -166,6 +168,25 @@ public record WebPageMetadata(
     string? Author,
     DateOnly? DatePublished,
     string? SiteName);
+
+// What stopped a browse before there was a page, by what its caller should do next.
+public enum BrowseFailure
+{
+    // The site turned the browser away, and will again.
+    Blocked,
+
+    // No such domain.
+    NoSuchSite,
+
+    // Nothing answered, or the answer was cut off: the same browse may work later.
+    Unreachable,
+
+    // The browser will not open it: a certificate it does not trust.
+    Insecure,
+
+    // The address is a file the server hands over, not a page to read.
+    NotAPage
+}
 
 public enum BrowseStatus
 {

@@ -38,7 +38,8 @@ public partial class PlaywrightWebBrowser
         }
         catch (PlaywrightException ex)
         {
-            return CreateErrorResult(request.SessionId, request.Url, DescribeNavigationError(ex.Message));
+            var failure = DescribeNavigationError(ex.Message);
+            return CreateErrorResult(request.SessionId, request.Url, failure.Message) with { Failure = failure.Kind };
         }
         catch (TimeoutException)
         {
@@ -236,44 +237,51 @@ public partial class PlaywrightWebBrowser
         $"The page at {url} stopped responding, so its tab was closed. Browsing it again is likely "
         + "to hang the same way; prefer another source.";
 
+    internal sealed record NavigationFailure(string Message, BrowseFailure? Kind);
+
     // Each Gecko code says whether a retry is worth it; the raw call log made the agent re-browse dead URLs.
-    internal static string DescribeNavigationError(string playwrightMessage)
+    // Matched by what the code holds, in order: the first that fits is the answer.
+    private static readonly IReadOnlyList<(string[] Codes, NavigationFailure Failure)> _navigationFailures =
+    [
+        (["NS_ERROR_NET_ERROR_RESPONSE"], new(
+            "The site refused the request, which usually means it is blocking automated "
+            + "browsers. Retrying will not help; use web_search to find the same "
+            + "information on a site that allows it.", BrowseFailure.Blocked)),
+        (["NS_ERROR_REDIRECT_LOOP"], new(
+            "The site sent the browser round a redirect loop, which usually means it is "
+            + "blocking automated browsers or wants a cookie the session does not carry. "
+            + "Retrying will not help; try web_search for another source.", BrowseFailure.Blocked)),
+        (["NS_ERROR_UNKNOWN_HOST"], new(
+            "That domain does not resolve, so the address is wrong or the site no longer "
+            + "exists. Check the URL, or use web_search to find the current one.", BrowseFailure.NoSuchSite)),
+        (["NS_ERROR_CONNECTION_REFUSED"], new(
+            "The server refused the connection, so it is down or not serving this port. "
+            + "It may be worth trying again later.", BrowseFailure.Unreachable)),
+        (["NS_ERROR_NET_TIMEOUT"], new(
+            "The server did not respond in time. It may be slow or temporarily down; "
+            + "trying again later may work.", BrowseFailure.Unreachable)),
+        (["NS_ERROR_NET_RESET", "NS_ERROR_NET_INTERRUPT", "NS_ERROR_NET_PARTIAL_TRANSFER"], new(
+            "The server dropped the connection before the page arrived. It may be overloaded or "
+            + "turning the browser away; one more try is worth it.", BrowseFailure.Unreachable)),
+        (["NS_BINDING_ABORTED", "NS_ERROR_ABORT"], new(
+            "The page load was interrupted before it finished, usually by the site sending the browser "
+            + "somewhere else as it loaded. Browsing the address again usually works.", BrowseFailure.Unreachable)),
+        (["SEC_ERROR_", "SSL_ERROR_", "MOZILLA_PKIX_ERROR_"], new(
+            "The site's certificate is not one the browser trusts (expired, self-signed or issued for "
+            + "another name), so it will not open the page. Retrying will not help.", BrowseFailure.Insecure)),
+        (["Download is starting"], new(
+            "That address is a file the server hands over for download, not a page, and a browse reads "
+            + "pages.", BrowseFailure.NotAPage))
+    ];
+
+    internal static NavigationFailure DescribeNavigationError(string playwrightMessage)
     {
-        var code = playwrightMessage.Split('\n')[0].Trim();
-
-        if (code.Contains("NS_ERROR_NET_ERROR_RESPONSE", StringComparison.Ordinal))
-        {
-            return "The site refused the request, which usually means it is blocking automated "
-                   + "browsers. Retrying will not help; use web_search to find the same "
-                   + "information on a site that allows it.";
-        }
-
-        if (code.Contains("NS_ERROR_REDIRECT_LOOP", StringComparison.Ordinal))
-        {
-            return "The site sent the browser round a redirect loop, which usually means it is "
-                   + "blocking automated browsers or wants a cookie the session does not carry. "
-                   + "Retrying will not help; try web_search for another source.";
-        }
-
-        if (code.Contains("NS_ERROR_UNKNOWN_HOST", StringComparison.Ordinal))
-        {
-            return "That domain does not resolve, so the address is wrong or the site no longer "
-                   + "exists. Check the URL, or use web_search to find the current one.";
-        }
-
-        if (code.Contains("NS_ERROR_CONNECTION_REFUSED", StringComparison.Ordinal))
-        {
-            return "The server refused the connection, so it is down or not serving this port. "
-                   + "It may be worth trying again later.";
-        }
-
-        if (code.Contains("NS_ERROR_NET_TIMEOUT", StringComparison.Ordinal))
-        {
-            return "The server did not respond in time. It may be slow or temporarily down; "
-                   + "trying again later may work.";
-        }
-
-        return $"Browser error: {playwrightMessage}";
+        var said = playwrightMessage.Split('\n')[0].Trim();
+        return _navigationFailures
+                   .Where(known => known.Codes.Any(code => said.Contains(code, StringComparison.Ordinal)))
+                   .Select(known => known.Failure)
+                   .FirstOrDefault()
+               ?? new NavigationFailure($"Browser error: {said}", null);
     }
 
     private static bool ValidateUrl(string url)
