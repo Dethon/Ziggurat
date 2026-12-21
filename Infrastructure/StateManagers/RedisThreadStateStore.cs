@@ -220,7 +220,8 @@ public sealed partial class RedisThreadStateStore(
         var runs = await RunsOfAsync(history);
         await _db.KeyDeleteAsync(
         [
-            .. runs, .. runs.Select(run => (RedisKey)TurnInFlightKey(run.ToString())), RunsKey(history)
+            .. runs, .. runs.Select(run => (RedisKey)TurnInFlightKey(run.ToString())),
+            .. runs.Select(run => (RedisKey)CompactionKey(run.ToString())), RunsKey(history)
         ]);
     }
 
@@ -230,7 +231,8 @@ public sealed partial class RedisThreadStateStore(
             .Select(run => run.ToString())
             .Select(run => (From: run, To: run[..^from.ToString().Length] + to))
             .ToList();
-        // A loop: each copy is a read and then a write of what was read.
+        // A loop: each copy is a read and then a write of what was read. The run is copied whole, so the
+        // summary it is read through stands for the copy as it does for the run.
         foreach (var (source, copy) in copies)
         {
             if (await _db.ListRangeAsync(source) is { Length: > 0 } line)
@@ -238,6 +240,10 @@ public sealed partial class RedisThreadStateStore(
                 await _db.ListRightPushAsync(copy, line);
                 await _db.KeyExpireAsync(copy, _expiration);
                 await _db.SetAddAsync(RunsKey(to.ToString()), copy);
+                if (await _db.StringGetAsync(CompactionKey(source)) is { HasValue: true } summary)
+                {
+                    await _db.StringSetAsync(CompactionKey(copy), summary, _expiration);
+                }
             }
         }
 
@@ -281,11 +287,10 @@ public sealed partial class RedisThreadStateStore(
 
     public async Task<IReadOnlyList<ChatHistoryMessage>> GetHistoryAsync(string agentId, long chatId, long threadId)
     {
-        var key = new AgentKey($"{chatId}:{threadId}", agentId);
-        var history = key.ToString();
+        var history = new AgentKey($"{chatId}:{threadId}", agentId).ToString();
         return ChatHistoryProjection.Project(
             await GetConversationAsync(history), chatId, threadId, await WorkersOfAsync(history),
-            (await FindAsync(key, CancellationToken.None))?.Marks);
+            (await FindAsync(history, CancellationToken.None))?.Marks);
     }
 
     private static RedisValue[] Serialize(IReadOnlyList<ChatMessage> messages) =>

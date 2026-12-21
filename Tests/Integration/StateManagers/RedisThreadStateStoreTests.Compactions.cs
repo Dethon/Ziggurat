@@ -17,11 +17,11 @@ public partial class RedisThreadStateStoreTests
         var store = NewStore();
         var key = new AgentKey($"9100:{Random.Shared.Next()}", "agent-compacted");
 
-        (await store.FindAsync(key, default)).ShouldBeNull();
-        await store.KeepAsync(key, ConversationCompaction.AfterCall("call-1", "first summary"), default);
-        await store.KeepAsync(key, ConversationCompaction.OfTurn("entry-9", "second summary,\nof the first and what came since"), default);
+        (await store.FindAsync(key.ToString(), default)).ShouldBeNull();
+        await store.KeepAsync(key.ToString(), ConversationCompaction.AfterCall("call-1", "first summary"), default);
+        await store.KeepAsync(key.ToString(), ConversationCompaction.OfTurn("entry-9", "second summary,\nof the first and what came since"), default);
 
-        (await store.FindAsync(key, default)).ShouldBe(
+        (await store.FindAsync(key.ToString(), default)).ShouldBe(
             ConversationCompaction.OfTurn("entry-9", "second summary,\nof the first and what came since"));
     }
 
@@ -43,7 +43,7 @@ public partial class RedisThreadStateStoreTests
             new ChatMessage(ChatRole.Assistant, "Done.")
         ]);
         await store.KeepAsync(
-            key,
+            key.ToString(),
             ConversationCompaction.AfterCall("c1", "one look done") with
             {
                 Marks = new Dictionary<string, CompactionMark> { ["c1"] = new(212_000, 31_000) }
@@ -61,10 +61,10 @@ public partial class RedisThreadStateStoreTests
     {
         var store = NewStore();
         var thread = Random.Shared.Next();
-        await store.KeepAsync(new AgentKey($"9100:{thread}", "agent-compacted"), ConversationCompaction.AfterCall("call-1", "summary"), default);
+        await store.KeepAsync(new AgentKey($"9100:{thread}", "agent-compacted").ToString(), ConversationCompaction.AfterCall("call-1", "summary"), default);
 
-        (await store.FindAsync(new AgentKey($"9100:{thread}", "another-agent"), default)).ShouldBeNull();
-        (await store.FindAsync(new AgentKey($"9101:{thread}", "agent-compacted"), default)).ShouldBeNull();
+        (await store.FindAsync(new AgentKey($"9100:{thread}", "another-agent").ToString(), default)).ShouldBeNull();
+        (await store.FindAsync(new AgentKey($"9101:{thread}", "agent-compacted").ToString(), default)).ShouldBeNull();
     }
 
     [Fact]
@@ -73,7 +73,7 @@ public partial class RedisThreadStateStoreTests
         var store = NewStore(purgeHorizon: TimeSpan.FromMinutes(10));
         var key = new AgentKey($"9100:{Random.Shared.Next()}", "agent-compacted");
 
-        await store.KeepAsync(key, ConversationCompaction.AfterCall("call-1", "summary"), default);
+        await store.KeepAsync(key.ToString(), ConversationCompaction.AfterCall("call-1", "summary"), default);
 
         var left = await redisFixture.Connection.GetDatabase().KeyTimeToLiveAsync(RedisThreadStateStore.CompactionKey(key.ToString()));
         left.ShouldNotBeNull();
@@ -90,13 +90,60 @@ public partial class RedisThreadStateStoreTests
         foreach (var key in new[] { deleted, cleared })
         {
             await store.AppendMessagesAsync(key.ToString(), [new ChatMessage(ChatRole.User, "hello")]);
-            await store.KeepAsync(key, ConversationCompaction.AfterCall("call-1", "summary"), default);
+            await store.KeepAsync(key.ToString(), ConversationCompaction.AfterCall("call-1", "summary"), default);
         }
 
         await store.DeleteAsync(deleted);
         await store.ClearAsync(cleared);
 
-        (await store.FindAsync(deleted, default)).ShouldBeNull();
-        (await store.FindAsync(cleared, default)).ShouldBeNull();
+        (await store.FindAsync(deleted.ToString(), default)).ShouldBeNull();
+        (await store.FindAsync(cleared.ToString(), default)).ShouldBeNull();
+    }
+
+    // A worker's run is its conversation's, and so is the summary the run is read through.
+    [Fact]
+    public async Task ADeletedConversation_AndAClearedOne_KeepNoSummaryOfTheirRuns()
+    {
+        var store = NewStore();
+        var deleted = new WorkerRunKey(new AgentKey($"9100:{Random.Shared.Next()}", "agent-compacted"), "0a1b2c3d");
+        var cleared = new WorkerRunKey(new AgentKey($"9100:{Random.Shared.Next()}", "agent-compacted"), "0a1b2c3d");
+        foreach (var run in new[] { deleted, cleared })
+        {
+            await store.AppendMessagesAsync(run.Parent.ToString(), [new ChatMessage(ChatRole.User, "hello")]);
+            await store.AppendMessagesAsync(run.ToString(), [new ChatMessage(ChatRole.User, "find it")]);
+            await store.KeepAsync(run.ToString(), ConversationCompaction.AfterCall("call-1", "summary"), default);
+        }
+
+        await store.DeleteAsync(deleted.Parent);
+        await store.ClearAsync(cleared.Parent);
+
+        (await store.FindAsync(deleted.ToString(), default)).ShouldBeNull();
+        (await store.FindAsync(cleared.ToString(), default)).ShouldBeNull();
+    }
+
+    // A fork's copy of a run is that run whole, so what it was summarised to still stands for it: the
+    // fork's agent carries the run on from the summary rather than paying for it again.
+    [Fact]
+    public async Task AForksRun_IsReadThroughTheSummaryItsSourceWas()
+    {
+        var store = NewStore(purgeHorizon: TimeSpan.FromMinutes(10));
+        var source = new AgentKey($"9100:{Random.Shared.Next()}", "agent-compacted");
+        var fork = new AgentKey($"9100:{Random.Shared.Next()}", "agent-compacted");
+        var summarised = new WorkerRunKey(source, "0a1b2c3d");
+        var whole = new WorkerRunKey(source, "4e5f6a7b");
+        foreach (var run in new[] { summarised, whole })
+        {
+            await store.AppendMessagesAsync(run.ToString(), [new ChatMessage(ChatRole.User, "find it")]);
+        }
+
+        await store.KeepAsync(summarised.ToString(), ConversationCompaction.AfterCall("call-1", "summary"), default);
+
+        await store.CopyRunsAsync(source, fork);
+
+        var copy = new WorkerRunKey(fork, "0a1b2c3d").ToString();
+        (await store.FindAsync(copy, default)).ShouldBe(ConversationCompaction.AfterCall("call-1", "summary"));
+        (await store.FindAsync(new WorkerRunKey(fork, "4e5f6a7b").ToString(), default)).ShouldBeNull();
+        var left = await redisFixture.Connection.GetDatabase().KeyTimeToLiveAsync(RedisThreadStateStore.CompactionKey(copy));
+        left.ShouldNotBeNull().ShouldBeInRange(TimeSpan.FromMinutes(9), TimeSpan.FromMinutes(10));
     }
 }

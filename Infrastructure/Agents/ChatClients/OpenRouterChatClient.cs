@@ -254,7 +254,7 @@ public sealed class OpenRouterChatClient : IChatClient
 
         // A conversation that was summarised is read through its summary by every turn after, before
         // anything is put back into it: what the summary covers is fetched for nobody.
-        var compaction = _summaries is null ? null : await _summaries.Kept.FindAsync(_summaries.Conversation, ct);
+        var compaction = _summaries is null ? null : await _summaries.Kept.FindAsync(_summaries.History, ct);
         var transformedMessages = await hydrated(CompactedConversation.AsRead(read, compaction));
 
         var density = _tokenDensity.GetValueOrDefault(effectiveModel, TokenDensity.AsEstimated);
@@ -316,7 +316,7 @@ public sealed class OpenRouterChatClient : IChatClient
                 if (summary is null)
                 {
                     _logger?.LogWarning(
-                        "Conversation {Conversation} was not summarised when asked to be: {Why}", _summaries.Conversation, lacking);
+                        "Conversation {Conversation} was not summarised when asked to be: {Why}", _summaries.History, lacking);
                     told = CompactionAnswers.NotSummarised(lacking!);
                 }
                 else
@@ -326,7 +326,7 @@ public sealed class OpenRouterChatClient : IChatClient
                     {
                         Marks = CompactedConversation.MarksKept(decorated, compaction)
                     };
-                    await _summaries.Kept.KeepAsync(_summaries.Conversation, kept, ct);
+                    await _summaries.Kept.KeepAsync(_summaries.History, kept, ct);
                     MessageTruncator.Truncate(
                         CompactedConversation.AsRead(decorated, kept), null,
                         out _, out var summarised, out _, out _, fixedOverheadTokens: fixedOverhead, density: new TokenDensity(density.Latest, []));
@@ -334,7 +334,7 @@ public sealed class OpenRouterChatClient : IChatClient
                     PublishTruncation(sender, account, effectiveModel, read.Count, tokensBefore, summarised, maxContextTokens);
                     _logger?.LogInformation(
                         "Conversation {Conversation} was summarised when asked to be: {Before} tokens read as {After}",
-                        _summaries.Conversation, tokensBefore, summarised);
+                        _summaries.History, tokensBefore, summarised);
                     told = CompactionAnswers.Summarised(tokensBefore, summarised);
                 }
             }
@@ -381,7 +381,7 @@ public sealed class OpenRouterChatClient : IChatClient
                 // every request of the turn would pay for a second one.
                 _summaryWaits = tokensBefore + size / SummaryRetryFraction;
                 _logger?.LogWarning(
-                    "Conversation {Conversation} was not summarised at {Tokens} tokens: {Why}", _summaries.Conversation, tokensBefore, lacking);
+                    "Conversation {Conversation} was not summarised at {Tokens} tokens: {Why}", _summaries.History, tokensBefore, lacking);
                 say(new CompactionMark(tokensBefore, Withdrawn: true));
             }
             else
@@ -393,7 +393,7 @@ public sealed class OpenRouterChatClient : IChatClient
                 {
                     Marks = CompactedConversation.MarksKept(decorated, compaction)
                 };
-                await _summaries.Kept.KeepAsync(_summaries.Conversation, compaction, ct);
+                await _summaries.Kept.KeepAsync(_summaries.History, compaction, ct);
                 transformedMessages = await hydrated(CompactedConversation.AsRead(decorated, compaction));
                 // Counted for the messages by their place, which a summary moves.
                 density = new TokenDensity(density.Latest, []);
@@ -417,13 +417,13 @@ public sealed class OpenRouterChatClient : IChatClient
                             [shownOn] = written
                         }
                     };
-                    await _summaries.Kept.KeepAsync(_summaries.Conversation, compaction, ct);
+                    await _summaries.Kept.KeepAsync(_summaries.History, compaction, ct);
                 }
 
                 say(written);
                 PublishTruncation(sender, account, effectiveModel, decorated.Count - transformedMessages.Count, whole, tokensBefore, size);
                 _logger?.LogInformation(
-                    "Conversation {Conversation} was summarised: {Before} tokens read as {After}", _summaries.Conversation, whole, tokensBefore);
+                    "Conversation {Conversation} was summarised: {Before} tokens read as {After}", _summaries.History, whole, tokensBefore);
             }
         }
 

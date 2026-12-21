@@ -55,7 +55,7 @@ public class OpenRouterChatClientCompactionTests
         read[2].ShouldStartWith(PersistentTurnNote.Lead);
         read[3].ShouldBe("make the animation as good as you can");
 
-        (await _kept.FindAsync(_conversation, default)).ShouldNotBeNull().ShouldSatisfyAllConditions(
+        (await _kept.FindAsync(_conversation.ToString(), default)).ShouldNotBeNull().ShouldSatisfyAllConditions(
             kept => kept.Summary.ShouldBe(_summary),
             kept => kept.AfterCallId.ShouldBe("c1"),
             kept => kept.ThroughTurnId.ShouldBeNull());
@@ -82,7 +82,7 @@ public class OpenRouterChatClientCompactionTests
         marks[1].Mark.TokensBefore.ShouldBe(marks[0].Mark.TokensBefore);
         marks[1].Mark.TokensAfter!.Value.ShouldBeLessThan(marks[1].Mark.TokensBefore);
         updates.SelectMany(u => u.Contents).OfType<ConversationCompactedContent>().ShouldBeEmpty();
-        (await _kept.FindAsync(_conversation, default))!.Marks.ShouldNotBeNull().ShouldHaveSingleItem()
+        (await _kept.FindAsync(_conversation.ToString(), default))!.Marks.ShouldNotBeNull().ShouldHaveSingleItem()
             .ShouldBe(new KeyValuePair<string, CompactionMark>("c1", marks[1].Mark));
     }
 
@@ -101,7 +101,7 @@ public class OpenRouterChatClientCompactionTests
         await Client(new Wire(Said(_summary), Said("ok"))).GetStreamingResponseAsync(messages, Persistent(said.Add)).ToListAsync();
 
         said.SelectMany(u => u.Contents).OfType<ConversationCompactedContent>().Select(c => c.CallId).ShouldBe(["c2", "c2"]);
-        (await _kept.FindAsync(_conversation, default))!.ShouldSatisfyAllConditions(
+        (await _kept.FindAsync(_conversation.ToString(), default))!.ShouldSatisfyAllConditions(
             kept => kept.AfterCallId.ShouldBe("c1"),
             kept => kept.Marks.ShouldNotBeNull().Keys.ShouldBe(["c2"]));
     }
@@ -118,7 +118,7 @@ public class OpenRouterChatClientCompactionTests
         marks.Count.ShouldBe(2);
         marks[0].InProgress.ShouldBeTrue();
         marks[1].Withdrawn.ShouldBeTrue();
-        (await _kept.FindAsync(_conversation, default)).ShouldBeNull();
+        (await _kept.FindAsync(_conversation.ToString(), default)).ShouldBeNull();
     }
 
     // The store keeps the latest summary alone, and a long turn is summarised more than once: each
@@ -128,7 +128,7 @@ public class OpenRouterChatClientCompactionTests
     public async Task ALaterSummary_KeepsWhereTheEarlierOnesWereWritten_WhileTheConversationHoldsTheirCalls()
     {
         await _kept.KeepAsync(
-            _conversation,
+            _conversation.ToString(),
             ConversationCompaction.AfterCall("gone", "of a line since rerolled") with
             {
                 Marks = new Dictionary<string, CompactionMark> { ["gone"] = new(700, 90) }
@@ -144,7 +144,7 @@ public class OpenRouterChatClientCompactionTests
         await client.GetStreamingResponseAsync(messages, Persistent()).ToListAsync();
 
         wire.Bodies.Count.ShouldBe(4);
-        (await _kept.FindAsync(_conversation, default))!.ShouldSatisfyAllConditions(
+        (await _kept.FindAsync(_conversation.ToString(), default))!.ShouldSatisfyAllConditions(
             kept => kept.AfterCallId.ShouldBe("c2"),
             kept => kept.Marks.ShouldNotBeNull().Keys.Order().ShouldBe(["c1", "c2"]));
     }
@@ -188,7 +188,7 @@ public class OpenRouterChatClientCompactionTests
 
         wire.Bodies.Count.ShouldBe(3);
         Texts(wire.Bodies[2]).ShouldNotContain(CompactionPrompt.Ask);
-        (await _kept.FindAsync(_conversation, default))!.AfterCallId.ShouldBe("c1");
+        (await _kept.FindAsync(_conversation.ToString(), default))!.AfterCallId.ShouldBe("c1");
     }
 
     // Nothing is lost to a summary that did not come: the conversation goes whole, as it did, and the
@@ -211,7 +211,7 @@ public class OpenRouterChatClientCompactionTests
         Kinds(wire.Bodies[1]).ShouldContain("function_call_output");
         Kinds(wire.Bodies[2]).ShouldContain("function_call_output");
         Texts(wire.Bodies[2]).ShouldNotContain(CompactionPrompt.Ask);
-        (await _kept.FindAsync(_conversation, default)).ShouldBeNull();
+        (await _kept.FindAsync(_conversation.ToString(), default)).ShouldBeNull();
     }
 
     // The provider's own read timeout is a cancellation nobody asked for, and a host that could not be
@@ -263,7 +263,7 @@ public class OpenRouterChatClientCompactionTests
         wire.Bodies[0]["reasoning"]!.ToJsonString().ShouldBe(wire.Bodies[1]["reasoning"]!.ToJsonString());
         Texts(wire.Bodies[0])[^1].ShouldBe(CompactionPrompt.Ask);
         Texts(wire.Bodies[1]).ShouldBe(["hello", CompactionPrompt.SummarisedAfterWords(_summary), "make the animation as good as you can"]);
-        (await _kept.FindAsync(_conversation, default))!.AfterCallId.ShouldBe("c1");
+        (await _kept.FindAsync(_conversation.ToString(), default))!.AfterCallId.ShouldBe("c1");
     }
 
     // The size is the model's a request goes to: a conversation moved to a model with a smaller one is
@@ -278,11 +278,11 @@ public class OpenRouterChatClientCompactionTests
 
         await client.GetStreamingResponseAsync(AWorkedTurn(persistently: false), elsewhere).ToListAsync();
         wire.Bodies.Count.ShouldBe(1);
-        (await _kept.FindAsync(_conversation, default)).ShouldBeNull();
+        (await _kept.FindAsync(_conversation.ToString(), default)).ShouldBeNull();
 
         await client.GetStreamingResponseAsync(AWorkedTurn(persistently: false), AtAFixedEffort()).ToListAsync();
         wire.Bodies.Count.ShouldBe(3);
-        (await _kept.FindAsync(_conversation, default)).ShouldNotBeNull();
+        (await _kept.FindAsync(_conversation.ToString(), default)).ShouldNotBeNull();
     }
 
     [Fact]
@@ -292,7 +292,7 @@ public class OpenRouterChatClientCompactionTests
         await Client(whole, compactAt: 50_000).GetStreamingResponseAsync(AWorkedTurn(persistently: false), AtAFixedEffort()).ToListAsync();
         Kinds(whole.Bodies.ShouldHaveSingleItem()).ShouldContain("function_call_output");
 
-        await _kept.KeepAsync(_conversation, ConversationCompaction.AfterCall("c1", _summary), default);
+        await _kept.KeepAsync(_conversation.ToString(), ConversationCompaction.AfterCall("c1", _summary), default);
         var summarised = new Wire(Said("ok"));
         await Client(summarised, compactAt: 50_000).GetStreamingResponseAsync(
             [.. AWorkedTurn(persistently: false), new(ChatRole.Assistant, "Done."), new(ChatRole.User, "thanks")], AtAFixedEffort()).ToListAsync();
@@ -345,7 +345,7 @@ public class OpenRouterChatClientCompactionTests
         Kinds(wire.Bodies[0]).ShouldContain("function_call_output");
         Texts(wire.Bodies[1]).ShouldBe(
             ["hello", "make the animation as good as you can", CompactionPrompt.SummarisedAfterWords(_summary), "now the walk cycle"]);
-        (await _kept.FindAsync(_conversation, default)).ShouldBe(ConversationCompaction.OfTurn("turn-1", _summary));
+        (await _kept.FindAsync(_conversation.ToString(), default)).ShouldBe(ConversationCompaction.OfTurn("turn-1", _summary));
     }
 
     // Messages that open a turn together (steers waiting at a turn's end, a message stopped before its
@@ -362,7 +362,7 @@ public class OpenRouterChatClientCompactionTests
         Texts(wire.Bodies[0]).ShouldNotContain("now the walk");
         Texts(wire.Bodies[1]).ShouldBe(
             ["hello", "make the animation as good as you can", CompactionPrompt.SummarisedAfterWords(_summary), "now the walk", "cycle"]);
-        (await _kept.FindAsync(_conversation, default))!.ThroughTurnId.ShouldBe("turn-1");
+        (await _kept.FindAsync(_conversation.ToString(), default))!.ThroughTurnId.ShouldBe("turn-1");
     }
 
     // The summary ends where a name finds it again: a conversation's first turn has no turn before it,
@@ -381,7 +381,7 @@ public class OpenRouterChatClientCompactionTests
         await Client(wire).GetStreamingResponseAsync(messages, AtAFixedEffort()).ToListAsync();
 
         wire.Bodies.ShouldHaveSingleItem();
-        (await _kept.FindAsync(_conversation, default)).ShouldBeNull();
+        (await _kept.FindAsync(_conversation.ToString(), default)).ShouldBeNull();
     }
 
     // Past the size by this turn's own message (a long paste, a file) rather than by the turns before
@@ -433,7 +433,7 @@ public class OpenRouterChatClientCompactionTests
         wire.Bodies.Count.ShouldBe(3);
         Kinds(wire.Bodies[1]).ShouldContain("function_call_output");
         Texts(wire.Bodies[2]).ShouldNotContain(CompactionPrompt.Ask);
-        (await _kept.FindAsync(_conversation, default)).ShouldBeNull();
+        (await _kept.FindAsync(_conversation.ToString(), default)).ShouldBeNull();
     }
 
     // A worker's requests carry its parent's conversation and are no part of its history: its client is
@@ -441,7 +441,7 @@ public class OpenRouterChatClientCompactionTests
     [Fact]
     public async Task AClientHandedNoConversation_NeitherReadsNorWritesASummary()
     {
-        await _kept.KeepAsync(_conversation, ConversationCompaction.AfterCall("c1", _summary), default);
+        await _kept.KeepAsync(_conversation.ToString(), ConversationCompaction.AfterCall("c1", _summary), default);
         var wire = new Wire(Said("ok"));
         var client = new OpenRouterChatClient(
             "http://openrouter.test/api/v1", "or-key", Astra, transportHandler: wire, modelOwnEfforts: _ => [AgentConfigPatch.PersistentEffort]);
@@ -456,7 +456,7 @@ public class OpenRouterChatClientCompactionTests
     [Fact]
     public async Task AConversationThatLostTheRoundItsSummaryEndedOn_IsReadWhole()
     {
-        await _kept.KeepAsync(_conversation, ConversationCompaction.AfterCall("c-gone", "SUMMARY: of another line."), default);
+        await _kept.KeepAsync(_conversation.ToString(), ConversationCompaction.AfterCall("c-gone", "SUMMARY: of another line."), default);
         var wire = new Wire(Said("ok"));
 
         await Client(wire, compactAt: null).GetStreamingResponseAsync(AWorkedTurn(), Persistent()).ToListAsync();
@@ -484,7 +484,7 @@ public class OpenRouterChatClientCompactionTests
         Texts(asked)[^1].ShouldBe(CompactionPrompt.Ask);
         Texts(asked).ShouldNotContain("/compact");
         answer.ShouldStartWith("Conversation summarised");
-        (await _kept.FindAsync(_conversation, default)).ShouldBe(ConversationCompaction.OfTurn("ask-1", _summary));
+        (await _kept.FindAsync(_conversation.ToString(), default)).ShouldBe(ConversationCompaction.OfTurn("ask-1", _summary));
 
         await client.GetStreamingResponseAsync(
             [.. messages, new(ChatRole.Assistant, answer), new(ChatRole.User, "now the walk cycle")], AtAFixedEffort()).ToListAsync();
@@ -529,7 +529,7 @@ public class OpenRouterChatClientCompactionTests
         };
         if (when == "nothing since the last")
         {
-            await _kept.KeepAsync(_conversation, ConversationCompaction.OfTurn("ask-1", _summary), default);
+            await _kept.KeepAsync(_conversation.ToString(), ConversationCompaction.OfTurn("ask-1", _summary), default);
         }
 
         var client = when == "nowhere to keep it"
@@ -552,7 +552,7 @@ public class OpenRouterChatClientCompactionTests
 
         wire.Bodies.ShouldHaveSingleItem();
         answer.ShouldStartWith("The conversation was not summarised");
-        (await _kept.FindAsync(_conversation, default)).ShouldBeNull();
+        (await _kept.FindAsync(_conversation.ToString(), default)).ShouldBeNull();
     }
 
     // The message a summary ended with was edited away, or its turn never kept: the conversation is read
@@ -560,7 +560,7 @@ public class OpenRouterChatClientCompactionTests
     [Fact]
     public async Task AConversationThatLostTheTurnItsSummaryEndedWith_IsReadWhole()
     {
-        await _kept.KeepAsync(_conversation, ConversationCompaction.OfTurn("ask-gone", "SUMMARY: of another line."), default);
+        await _kept.KeepAsync(_conversation.ToString(), ConversationCompaction.OfTurn("ask-gone", "SUMMARY: of another line."), default);
         var wire = new Wire(Said("ok"));
 
         await Client(wire, compactAt: null).GetStreamingResponseAsync(AWorkedTurn(), AtAFixedEffort()).ToListAsync();
@@ -619,7 +619,7 @@ public class OpenRouterChatClientCompactionTests
     private OpenRouterChatClient ClientSizedBy(Func<string, int?> compactAt, HttpMessageHandler wire, int? maxRetries = null) =>
         new("http://openrouter.test/api/v1", "or-key", Astra, transportHandler: wire, maxRetries: maxRetries,
             modelOwnEfforts: _ => [AgentConfigPatch.PersistentEffort],
-            summaries: new ConversationSummaries(_kept, _conversation, compactAt));
+            summaries: new ConversationSummaries(_kept, _conversation.ToString(), compactAt));
 
     private static ChatOptions Persistent(Action<AgentResponseUpdate>? saidBeside = null)
     {
@@ -713,14 +713,14 @@ public class OpenRouterChatClientCompactionTests
 
     private sealed class Kept : IConversationCompactions
     {
-        private readonly Dictionary<AgentKey, ConversationCompaction> _byConversation = [];
+        private readonly Dictionary<string, ConversationCompaction> _byHistory = [];
 
-        public Task<ConversationCompaction?> FindAsync(AgentKey conversation, CancellationToken ct) =>
-            Task.FromResult(_byConversation.GetValueOrDefault(conversation));
+        public Task<ConversationCompaction?> FindAsync(string history, CancellationToken ct) =>
+            Task.FromResult(_byHistory.GetValueOrDefault(history));
 
-        public Task KeepAsync(AgentKey conversation, ConversationCompaction compaction, CancellationToken ct)
+        public Task KeepAsync(string history, ConversationCompaction compaction, CancellationToken ct)
         {
-            _byConversation[conversation] = compaction;
+            _byHistory[history] = compaction;
             return Task.CompletedTask;
         }
     }
