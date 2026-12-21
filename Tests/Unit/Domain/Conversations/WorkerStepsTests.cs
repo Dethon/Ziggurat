@@ -1,5 +1,7 @@
 using Domain.Conversations;
+using Domain.DTOs;
 using Domain.DTOs.WebChat;
+using Domain.Extensions;
 using Microsoft.Extensions.AI;
 using Shouldly;
 
@@ -74,5 +76,54 @@ public class WorkerStepsTests
         var call = steps[1].Tool.ShouldNotBeNull();
         call.Name.ShouldBe("glob");
         call.Result.ShouldBe("a.txt");
+    }
+
+    // A run summarised while its worker was at work is said where a reply's own summary is: on the last
+    // call of the round it ended with (ToolCallStep.Compacted), as it is begun and again as it is
+    // written, each at that call's place so a page folds them into the call it already drew.
+    [Fact]
+    public void ARunSummarisedAfterARound_IsSaidOnTheCallTheRoundEndedWith()
+    {
+        var reader = new WorkerSteps();
+        var round = reader.Read([Call("w1"), Call("w2"), new FunctionResultContent("w1", "a.txt"), new FunctionResultContent("w2", "b.txt")]);
+
+        var begun = reader.Read([new ConversationCompactedContent("w2", new CompactionMark(212_000))]);
+        var written = reader.Read([new ConversationCompactedContent("w2", new CompactionMark(212_000, 31_000))]);
+
+        begun.ShouldHaveSingleItem().At.ShouldBe(1);
+        begun[0].Tool.ShouldNotBeNull().Compacted.ShouldBe(new CompactionMark(212_000));
+        var drawn = WorkerStep.Upsert(null, [.. round, .. begun, .. written]);
+        drawn.Select(s => s.Tool!.Compacted).ShouldBe([null, new CompactionMark(212_000, 31_000)]);
+        drawn[1].Tool!.Result.ShouldBe("b.txt");
+    }
+
+    [Fact]
+    public void ASummarySaidOfACallTheWorkerNeverMade_IsNoStep()
+    {
+        var reader = new WorkerSteps();
+        reader.Read([Call("w1")]);
+
+        reader.Read([new ConversationCompactedContent("another", new CompactionMark(212_000))]).ShouldBeEmpty();
+    }
+
+    // A reload draws the run as it streamed: the marks its summary keeps, each on its call.
+    [Fact]
+    public void AKeptRun_SaysWhereItWasSummarised()
+    {
+        var task = new ChatMessage(ChatRole.User, "find the files");
+        task.SetWorkerCallId("call-1");
+        ChatMessage[] kept =
+        [
+            task,
+            new(ChatRole.Assistant, [Call("w1")]),
+            new(ChatRole.Tool, [new FunctionResultContent("w1", "a.txt")]),
+            new(ChatRole.Assistant, [Call("w2")]),
+            new(ChatRole.Tool, [new FunctionResultContent("w2", "b.txt")]),
+            new(ChatRole.Assistant, "a.txt and b.txt")
+        ];
+
+        var steps = WorkerSteps.ByCall(kept, new Dictionary<string, CompactionMark> { ["w1"] = new(212_000, 31_000) })["call-1"];
+
+        steps.Select(s => s.Tool!.Compacted).ShouldBe([new CompactionMark(212_000, 31_000), null]);
     }
 }

@@ -235,7 +235,7 @@ register a person's own agents.
 - **Chat commands:** `/cancel` stops the running turn and keeps the history. `/clear` clears the
   conversation. `/compact` has the model summarise the conversation so far; later turns read the
   summary in its place, after the person's own latest messages word for word, and nothing stored is
-  deleted. A conversation past its model's size is summarised unasked, during a turn or before one. WebChat's composer offers `/compact` by name
+  deleted. A conversation past its model's size is summarised unasked, during a turn or before one, and so is a subagent's run. WebChat's composer offers `/compact` by name
   once a message starts with `/`; its Stop button and a conversation's delete stand in for the other two.
   After a turn that was cut off (stopped, or out of room) it also offers `/continue`, WebChat's own:
   the turn is carried on from where it stopped, with no new message.

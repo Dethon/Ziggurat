@@ -124,18 +124,26 @@ public static class ToolDisplay
     }
 
     // Whether a call ran a command, which reads as a terminal rather than a tool.
-    // What the worker a call ran did, as a reply's own steps are drawn; none for any other call.
-    public static IReadOnlyList<ActivityStep> WorkerSteps(ToolCallStep step) =>
+    // What the worker a call ran did, as a reply's own steps are drawn; none for any other call. Where
+    // its run was summarised (ToolCallStep.Compacted on one of its calls) is a step after that call: its
+    // steps are one list, with no groups for a line to stand between. Drawn by a reply's own rule
+    // (TurnLayout.Segments): one still being written only while the call is out (running), one taken
+    // back never.
+    public static IReadOnlyList<ActivityStep> WorkerSteps(ToolCallStep step, bool running) =>
     [
-        .. (step.Steps ?? []).OrderBy(s => s.At).Select(s => s.Tool is { } tool
-            ? new ActivityStep(ActivityKind.Tool, Tool: tool)
-            : new ActivityStep(ActivityKind.Reasoning, s.Reasoning))
+        .. (step.Steps ?? []).OrderBy(s => s.At).SelectMany<WorkerStep, ActivityStep>(s => s.Tool switch
+        {
+            { Compacted: { Withdrawn: false } mark } tool when mark.IsWritten || running =>
+                [new ActivityStep(ActivityKind.Tool, Tool: tool), new ActivityStep(ActivityKind.Summary, Summarised: mark)],
+            { } tool => [new ActivityStep(ActivityKind.Tool, Tool: tool)],
+            _ => [new ActivityStep(ActivityKind.Reasoning, s.Reasoning)]
+        })
     ];
 
     // What a worker is doing now, said on its call's folded card while the call is out; nothing once
     // it answered or its reply is over.
     public static string? WorkerDoing(ToolCallStep step, bool live) =>
-        live && !step.HasAnswered && WorkerSteps(step) is { Count: > 0 } steps
+        live && !step.HasAnswered && WorkerSteps(step, running: true) is { Count: > 0 } steps
             ? ActivitySummary.Of(steps, live: true, answered: false).Title
             : null;
 

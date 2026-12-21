@@ -67,7 +67,7 @@ public sealed class OwnServerDialTests : IAsyncLifetime
             Id = "worker",
             Name = "Worker",
             McpServerEndpoints = ["vault"]
-        });
+        }, null);
         var session = await worker.CreateSessionAsync();
         await worker.WarmupSessionAsync(session);
 

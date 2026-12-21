@@ -221,7 +221,7 @@ internal sealed class ToolLoopRun : IAsyncDisposable
                     SubAgents = [new SubAgentDefinition { Id = Worker.Id, Name = Worker.Id, McpServerEndpoints = [] }]
                 })
                     .GetTools(new FeatureConfig(
-                        SubAgentFactory: definition => BuildWorker(definition, approvalHandler),
+                        SubAgentFactory: (definition, _) => BuildWorker(definition, approvalHandler),
                         ConversationContextProvider: () => ConversationContextMeta.Current))
                     .ToList();
             var loop = new ToolApprovalChatClient(

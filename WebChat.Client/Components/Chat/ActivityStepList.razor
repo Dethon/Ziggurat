@@ -2,7 +2,8 @@
 
 @* Steps in order, on a rail: reasoning, words said before carrying on, every tool call with its answer.
    A reply's own (TurnActivity), and those of the worker a call ran, drawn inside that call's card
-   (ToolCallView). What is open is the page's (ActivityExpansion), keyed under the group the list is in. *@
+   (ToolCallView), where its run being summarised is a step too. What is open is the page's
+   (ActivityExpansion), keyed under the group the list is in. *@
 
 <ol class="@("activity-steps" + (Class is null ? "" : " " + Class))">
     @foreach (var (step, index) in Steps.Select((s, i) => (s, i)))
@@ -31,6 +32,32 @@
                 <li class="activity-step words">
                     <span class="step-marker"><Icon Glyph="Icons.Note" Size="13" /></span>
                     <div class="step-body step-words">@((MarkupString)ChatMarkdown.ToHtml(step.Text))</div>
+                </li>
+                break;
+            case ActivityKind.Summary:
+                var mark = step.Summarised!;
+                <li class="activity-step summarised" role="note" title="@CompactionDisplay.Told(mark)">
+                    <span class="step-marker">
+                        @if (mark.InProgress)
+                        {
+                            <span class="activity-spinner small" aria-hidden="true"></span>
+                        }
+                        else
+                        {
+                            <Icon Glyph="Icons.Fold" Size="13" />
+                        }
+                    </span>
+                    <div class="step-body step-summarised">
+                        @if (mark.InProgress)
+                        {
+                            <span class="compaction-title">Summarising the run…</span>
+                        }
+                        else
+                        {
+                            <span class="compaction-title">Run summarised</span>
+                            <span class="compaction-tokens">@CompactionDisplay.Tokens(mark)</span>
+                        }
+                    </div>
                 </li>
                 break;
             default:

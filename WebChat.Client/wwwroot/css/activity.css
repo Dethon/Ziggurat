@@ -389,3 +389,20 @@
 .activity-step.pending .step-marker {
     background: transparent;
 }
+
+/* Where a worker's run was summarised while it was at work: a step of the worker's list, in the words
+   and weights of the line a reply's own summary is (CompactionDivider). */
+.activity-step.summarised .step-marker {
+    background: transparent;
+    color: var(--accent);
+}
+
+.step-summarised {
+    display: flex;
+    align-items: baseline;
+    gap: 0.4rem;
+    padding-top: 3px;
+    color: var(--text-muted);
+    font-size: 0.75rem;
+    white-space: nowrap;
+}

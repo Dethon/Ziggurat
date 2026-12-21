@@ -152,7 +152,7 @@ public sealed class MultiAgentFactory(
             turnZone: TimeZones.Named(spec.TimeZone),
             lemonade: spec.Lemonade,
             plan: spec.Plan,
-            conversation: spec.OwnConversation);
+            history: spec.OwnHistory);
 
         // Composed from the spec this build is already running against, so the parent's values
         // reach the projection with no second source of truth for any of them.
@@ -171,12 +171,11 @@ public sealed class MultiAgentFactory(
             spec.Model, spec.ProviderRouting, spec.TenantId, spec.WithheldServers, spec.TimeZone, spec.Key,
             [.. spec.McpServerEndpoints.Select(e => e.Address)],
             spec.MaxToolRounds,
-            keepsRuns,
-            spec.Plan);
+            Plan: spec.Plan);
 
         var featureConfig = new FeatureConfig(
-            SubAgentFactory: def => spawner is null
-                ? CreateSubAgent(def, approvalHandler, spawn, spec.Lemonade)
+            SubAgentFactory: (def, run) => spawner is null
+                ? CreateSubAgent(def, approvalHandler, spawn with { Run = run }, spec.Lemonade)
                 : spawner.Spawn(def),
             UserId: spec.UserId,
             ConversationContextProvider: () => ConversationContextMeta.Current,
@@ -334,7 +333,7 @@ public sealed class MultiAgentFactory(
         string? sessionId = null, ProviderRouting? providerRouting = null,
         HttpMessageHandler? transportHandler = null, HttpMessageHandler? lemonadeTransportHandler = null,
         ModelKey? key = null, string? keyHousehold = null, TimeZoneInfo? turnZone = null, LemonadeHost? lemonade = null,
-        ChatGptPlan? plan = null, AgentKey? conversation = null)
+        ChatGptPlan? plan = null, string? history = null)
     {
         var effectivePublisher = publisher ?? metricsPublisher;
         var effectiveContext = maxContextTokens ?? openRouterConfig.MaxContextTokens;
@@ -372,7 +371,7 @@ public sealed class MultiAgentFactory(
             modelAcceptsAudio: m => AcceptsAudio(m, key),
             chatGptPlan: payment,
             modelOwnEfforts: m => openRouterConfig.ModelEfforts?.GetValueOrDefault(m) ?? [],
-            summaries: conversation is { } own && serviceProvider?.GetService<IConversationCompactions>() is { } kept
+            summaries: history is { } own && serviceProvider?.GetService<IConversationCompactions>() is { } kept
                 ? new ConversationSummaries(kept, own, openRouterConfig.CompactAtTokensFor)
                 : null,
             logger: loggerFactory?.CreateLogger<OpenRouterChatClient>());

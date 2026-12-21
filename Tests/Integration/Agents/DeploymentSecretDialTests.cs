@@ -64,7 +64,7 @@ public sealed class DeploymentSecretDialTests : IAsyncLifetime
             Id = "worker",
             Name = "Worker",
             McpServerEndpoints = [_server.Endpoint]
-        });
+        }, null);
         var session = await worker.CreateSessionAsync();
         await worker.WarmupSessionAsync(session);
     }

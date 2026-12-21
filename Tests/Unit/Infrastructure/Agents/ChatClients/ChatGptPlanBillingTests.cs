@@ -570,7 +570,7 @@ public sealed class ChatGptPlanBillingTests
     private static readonly string _summary = "SUMMARY: one render done. " + new string('s', 400);
 
     private OpenRouterChatClient Summarising(bool key = true) =>
-        Client(key: key, summaries: new ConversationSummaries(_kept, new AgentKey("7:1", "jonas"), _ => null));
+        Client(key: key, summaries: new ConversationSummaries(_kept, new AgentKey("7:1", "jonas").ToString(), _ => null));
 
     private static ChatMessage[] ASummaryAsk()
     {
@@ -667,9 +667,9 @@ public sealed class ChatGptPlanBillingTests
     {
         public ConversationCompaction? Compaction { get; private set; }
 
-        public Task<ConversationCompaction?> FindAsync(AgentKey conversation, CancellationToken ct) => Task.FromResult(Compaction);
+        public Task<ConversationCompaction?> FindAsync(string history, CancellationToken ct) => Task.FromResult(Compaction);
 
-        public Task KeepAsync(AgentKey conversation, ConversationCompaction compaction, CancellationToken ct)
+        public Task KeepAsync(string history, ConversationCompaction compaction, CancellationToken ct)
         {
             Compaction = compaction;
             return Task.CompletedTask;

@@ -11,7 +11,8 @@ namespace Domain.DTOs;
 // invocation, so what it returns is the context of the very turn that spawned the subagent.
 public record FeatureConfig(
     IReadOnlySet<string>? EnabledTools = null,
-    Func<SubAgentDefinition, DisposableAgent>? SubAgentFactory = null,
+    // The worker of one run, and where that run is kept (WorkerRunKey): null where nothing keeps it.
+    Func<SubAgentDefinition, WorkerRunKey?, DisposableAgent>? SubAgentFactory = null,
     string? UserId = null,
     Func<ConversationContext?>? ConversationContextProvider = null,
     // The conversation its workers' runs are kept under (WorkerRunKey), so a run can be continued and a
