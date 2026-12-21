@@ -41,3 +41,7 @@ paths:
 ## Dialogs
 
 - **A page's question is never a yes nobody gave**: a `confirm` or `prompt` is cancelled and told, with its words, until the same action is repeated with `acceptDialog`; an `alert` and a `beforeunload` are accepted and told. Every dialog was once accepted unseen.
+
+## The action's diff
+
+- **The diff says what the tree cannot**: words that appeared in an element with no role go under `text appeared:` (by `innerText`, so only what is rendered), and a field the browser or the page refused carries `[invalid: why]` — by `aria-invalid` or `:user-invalid`, never by `validity` alone (every empty required field is invalid before anyone touched it).

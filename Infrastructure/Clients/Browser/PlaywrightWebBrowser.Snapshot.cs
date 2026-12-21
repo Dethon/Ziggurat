@@ -77,51 +77,64 @@ public partial class PlaywrightWebBrowser
         return snapshot;
     }
 
-    private static Dictionary<string, int> SnapshotLinesForDiff(string snapshot)
+    // The page as it stood before a gesture, each line counted: its tree without refs, and its readable text.
+    internal sealed record PageBefore(Dictionary<string, int> TreeLines, Dictionary<string, int> TextLines);
+
+    private static Dictionary<string, int> CountLines(IEnumerable<string> lines) =>
+        lines.GroupBy(line => line).ToDictionary(group => group.Key, group => group.Count());
+
+    private static IReadOnlyList<string> TextLines(string text) =>
+        [.. text.Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0)];
+
+    // Each line of `after` past the count `before` held of it, in the order the page gives them.
+    private static List<string> Surplus(
+        IEnumerable<string> after, IReadOnlyDictionary<string, int> before, Func<string, string> key)
     {
-        var counts = new Dictionary<string, int>();
-        foreach (var line in snapshot.Split('\n').Select(StripRefs))
+        var allowance = new Dictionary<string, int>(before);
+        var surplus = new List<string>();
+        foreach (var line in after)
         {
-            counts[line] = counts.GetValueOrDefault(line) + 1;
+            var k = key(line);
+            if (allowance.GetValueOrDefault(k) > 0)
+            {
+                allowance[k]--;
+            }
+            else
+            {
+                surplus.Add(line);
+            }
         }
-        return counts;
+
+        return surplus;
     }
 
     internal static string StripRefs(string line)
         => System.Text.RegularExpressions.Regex.Replace(line, @"\s*\[ref=e-\d+\]", "");
 
+    // Words a page writes into an element with no role are in no tree line, so the diff says them itself.
+    private const int MaxTextLines = 15;
+    private const int MaxTextLineLength = 300;
+
     private static string BuildSnapshotDiff(
-        Dictionary<string, int> beforeCounts, string afterSnapshot, string actedRef, WebActionType action)
+        PageBefore before, string afterSnapshot, IReadOnlyList<string> afterText, string actedRef,
+        WebActionType action)
     {
         var afterLines = afterSnapshot.Split('\n');
-        var afterCounts = new Dictionary<string, int>();
-        foreach (var line in afterLines.Select(StripRefs))
-        {
-            afterCounts[line] = afterCounts.GetValueOrDefault(line) + 1;
-        }
+        var afterCounts = CountLines(afterLines.Select(StripRefs));
 
         var refTag = $"[ref={actedRef}]";
         var actedLine = afterLines.FirstOrDefault(l => l.Contains(refTag));
 
-        var removed = beforeCounts
+        var removed = before.TreeLines
             .SelectMany(kv =>
                 Enumerable.Repeat(kv.Key, Math.Max(0, kv.Value - afterCounts.GetValueOrDefault(kv.Key))))
             .ToList();
+        var added = Surplus(afterLines, before.TreeLines, StripRefs);
 
-        // How many surplus occurrences of each line count as added.
-        var surplusBudget = afterCounts.ToDictionary(
-            kv => kv.Key,
-            kv => Math.Max(0, kv.Value - beforeCounts.GetValueOrDefault(kv.Key)));
-        var added = new List<string>();
-        foreach (var line in afterLines)
-        {
-            var stripped = StripRefs(line);
-            if (surplusBudget.GetValueOrDefault(stripped) > 0)
-            {
-                added.Add(line);
-                surplusBudget[stripped]--;
-            }
-        }
+        // What an added line already names is told there, with its ref.
+        var appeared = Surplus(afterText, before.TextLines, line => line)
+            .Where(text => !added.Any(line => line.Contains($"\"{text.Replace("\"", "\\\"")}\"")))
+            .ToList();
 
         var sb = new System.Text.StringBuilder();
         sb.AppendLine($"[{action} on {actedRef}]");
@@ -130,7 +143,7 @@ public partial class PlaywrightWebBrowser
             sb.AppendLine($"[after: {actedLine.TrimStart()}]");
         }
 
-        if (removed.Count == 0 && added.Count == 0)
+        if (removed.Count == 0 && added.Count == 0 && appeared.Count == 0)
         {
             sb.AppendLine("[no visible changes]");
             return sb.ToString().TrimEnd();
@@ -146,6 +159,21 @@ public partial class PlaywrightWebBrowser
         {
             sb.Append("+ ");
             sb.AppendLine(line);
+        }
+
+        if (appeared.Count > 0)
+        {
+            sb.AppendLine("text appeared:");
+            foreach (var text in appeared.Take(MaxTextLines))
+            {
+                sb.Append("> ");
+                sb.AppendLine(text.Length > MaxTextLineLength ? text[..MaxTextLineLength] + "..." : text);
+            }
+
+            if (appeared.Count > MaxTextLines)
+            {
+                sb.AppendLine($"(and {appeared.Count - MaxTextLines} more lines: web_browse reads the page)");
+            }
         }
 
         return sb.ToString().TrimEnd();

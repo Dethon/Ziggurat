@@ -106,7 +106,7 @@ public class AccessibilitySnapshotService
                 if (!role || (!interactiveRoles.has(role) && !structuralRoles.has(role))) {
                     role = inferClickable(el) || role;
                 }
-                if (['button','link','heading','tab','menuitem','option','cell','columnheader','listitem'].includes(role)) {
+                if (['button','link','heading','tab','menuitem','option','cell','columnheader','listitem','alert','status'].includes(role)) {
                     const text = el.textContent?.trim();
                     if (text && text.length <= 80) return text;
                     if (text) return text.substring(0, 77) + '...';
@@ -126,9 +126,30 @@ public class AccessibilitySnapshotService
                 if (el.getAttribute('aria-selected') === 'true' || el.selected) s.push('selected');
                 if (el.getAttribute('aria-pressed') === 'true') s.push('pressed');
                 if (el.hasAttribute('readonly') || el.getAttribute('aria-readonly') === 'true') s.push('readonly');
+                const refusal = invalidReason(el);
+                if (refusal !== null) s.push(refusal ? 'invalid: ' + refusal : 'invalid');
                 const hm = el.tagName.match(/^H(\d)$/);
                 if (hm) s.push('level=' + hm[1]);
                 return s;
+            }
+
+            // Why a field stands refused, or null: the page's own word (aria-invalid, with the message it points
+            // at), else the browser's once the person has tried the form. The browser says it in a bubble that
+            // is in no document, so a refused submit read as a click that did nothing. Not validity alone: every
+            // empty required field is invalid before anyone has touched it.
+            function invalidReason(el) {
+                let refused = el.getAttribute('aria-invalid') === 'true';
+                let reason = '';
+                if (refused) {
+                    const told = el.getAttribute('aria-errormessage');
+                    reason = (told && document.getElementById(told)?.textContent?.trim()) || '';
+                }
+                if (!refused && typeof el.validationMessage === 'string') {
+                    try { refused = el.matches(':user-invalid'); } catch (e) { refused = false; }
+                }
+                if (!refused) return null;
+                reason = (reason || el.validationMessage || '').replace(/\s+/g, ' ').trim();
+                return reason.length > 120 ? reason.substring(0, 117) + '...' : reason;
             }
 
             // A password reads only as filled, whoever typed it: the model, a handoff or the page itself.
@@ -290,6 +311,11 @@ public class AccessibilitySnapshotService
 
         return await CaptureAsync(page, containerSelector, sessionId);
     }
+
+    // What a person could read on the page, a line a block: innerText leaves out what is not rendered.
+    private const string VisibleTextScript = "() => document.body ? document.body.innerText : ''";
+
+    public async Task<string> VisibleTextAsync(IPage page) => await page.EvaluateAsync<string>(VisibleTextScript);
 
     public static ILocator ResolveRef(IPage page, string @ref)
         => page.Locator($"[data-ref='{@ref}']");

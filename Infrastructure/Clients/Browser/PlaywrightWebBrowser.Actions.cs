@@ -63,17 +63,17 @@ public partial class PlaywrightWebBrowser
     private async Task<TabOutcome<WebActionResult>> ExecuteElementActionAsync(
         WebActionRequest request, CancellationToken ct)
     {
-        Dictionary<string, int>? beforeLines = null;
+        PageBefore? before = null;
         return await _sessions.OnRefAsync(
             request.SessionId, request.Ref!,
             StampPolicy.AugmentUnlessNavigated(RefNamespace.Element),
             act: async ctx =>
             {
                 var acted = await ActOnElementAsync(request, ctx, ct);
-                beforeLines = acted.BeforeLines;
+                before = acted.Before;
                 return acted.ShortCircuit;
             },
-            answer: ctx => AnswerFromActedTabAsync(request, ctx, beforeLines!),
+            answer: ctx => AnswerFromActedTabAsync(request, ctx, before!),
             popup: new PopupAnswer<WebActionResult>(
                 StampPolicy.Restamp(RefNamespace.Element),
                 ctx => AnswerFromPopupAsync(request.SessionId, ctx)),
@@ -81,8 +81,7 @@ public partial class PlaywrightWebBrowser
     }
 
     // A non-null ShortCircuit is a refusal decided before or during the act; null, the answer phase decides.
-    private sealed record ElementActOutcome(
-        WebActionResult? ShortCircuit, Dictionary<string, int>? BeforeLines);
+    private sealed record ElementActOutcome(WebActionResult? ShortCircuit, PageBefore? Before);
 
     private async Task<ElementActOutcome> ActOnElementAsync(
         WebActionRequest request, TabWorkContext ctx, CancellationToken ct)
@@ -111,8 +110,10 @@ public partial class PlaywrightWebBrowser
             }
 
             // preserveRefs: the locator depends on the data-ref attributes a capture would clear.
-            var before = await _snapshotService.CaptureAsync(page, null, request.SessionId, preserveRefs: true);
-            var beforeLines = SnapshotLinesForDiff(before.Snapshot);
+            var captured = await _snapshotService.CaptureAsync(page, null, request.SessionId, preserveRefs: true);
+            var before = new PageBefore(
+                CountLines(captured.Snapshot.Split('\n').Select(StripRefs)),
+                CountLines(TextLines(await _snapshotService.VisibleTextAsync(page))));
             var targetSelector = $"[data-ref='{request.Ref}']";
             var nearbyBefore = request.Action == WebActionType.Click
                 ? await GetNearbyHtmlAsync(page, targetSelector)
@@ -174,7 +175,7 @@ public partial class PlaywrightWebBrowser
 
             await SettleAfterGestureAsync(request, ctx, watch, nearbyBefore, targetSelector, ct);
 
-            return new ElementActOutcome(null, beforeLines);
+            return new ElementActOutcome(null, before);
         }
         catch (Exception ex) when (BrowserSessionManager.IsConnectionClosed(ex))
         {
@@ -199,7 +200,7 @@ public partial class PlaywrightWebBrowser
     }
 
     private async Task<WebActionResult> AnswerFromActedTabAsync(
-        WebActionRequest request, TabWorkContext ctx, Dictionary<string, int> beforeLines)
+        WebActionRequest request, TabWorkContext ctx, PageBefore before)
     {
         var page = ctx.Page;
         // A move within the page (a fragment) is the same page, and its diff says what the move showed.
@@ -211,7 +212,8 @@ public partial class PlaywrightWebBrowser
         // A diff of a new page would repeat all of it as removed and added.
         var snapshot = navigationOccurred
             ? after
-            : BuildSnapshotDiff(beforeLines, after, request.Ref!, request.Action);
+            : BuildSnapshotDiff(
+                before, after, TextLines(await _snapshotService.VisibleTextAsync(page)), request.Ref!, request.Action);
 
         return new WebActionResult(request.SessionId, WebActionStatus.Success,
             page.Url, navigationOccurred, snapshot, null)
