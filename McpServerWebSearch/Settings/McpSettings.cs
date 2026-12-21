@@ -27,6 +27,9 @@ public record McpSettings : IMcpHostSettings
     public CamoufoxConfiguration? Camoufox { get; init; }
     public BrowsingConfiguration Browsing { get; init; } = new();
 
+    // The /web mount: where a page's download waits to be copied out, and a file for a page waits to be given.
+    public FilesConfiguration Files { get; init; } = new();
+
     // The login handoff's link and lifetimes.
     public HandoffConfiguration Handoff { get; init; } = new();
 
@@ -77,6 +80,21 @@ public record BrowsingConfiguration
 
     // The IANA timezone pages see: where the deployment's address is.
     public string TimeZone { get; init; } = PlaywrightWebBrowser.DefaultTimeZone;
+}
+
+public record FilesConfiguration
+{
+    // On the container's own disk: what waits here is on its way somewhere, and a new container starts empty.
+    public string Path { get; init; } = "/tmp/web-files";
+
+    // The most one conversation's files may take together; a download or a copy past it is refused.
+    public int MaxAreaMegabytes { get; init; } = 200;
+
+    // How long after its last write a conversation's files are kept.
+    public int KeepHours { get; init; } = 24;
+
+    // How long an action waits for a file the page is handing over before stopping it.
+    public int DownloadSeconds { get; init; } = 60;
 }
 
 public record HandoffConfiguration

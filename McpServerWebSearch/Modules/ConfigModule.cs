@@ -6,6 +6,7 @@ using Domain.Judgments;
 using Domain.Prompts;
 using Domain.Security.Sealing;
 using Domain.Tools.Web;
+using Domain.Tools.Web.Vfs;
 using Infrastructure.Clients;
 using Infrastructure.Clients.Accounts;
 using Infrastructure.Clients.Browser;
@@ -19,6 +20,7 @@ using Mcp.Hosting.Tunnel;
 using McpServerWebSearch.Handoff;
 using McpServerWebSearch.McpPrompts;
 using McpServerWebSearch.McpTools;
+using McpServerWebSearch.Services;
 using McpServerWebSearch.Settings;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -63,6 +65,14 @@ public static class ConfigModule
                 .AddSingleton<LoginsPages>()
                 .AddSingleton<ILoginsPages>(sp => sp.GetRequiredService<LoginsPages>())
                 .AddWebSearchClients(settings)
+                .AddSingleton(new WebFileAreas(settings.Files.Path, settings.Files.MaxAreaMegabytes * 1024L * 1024L))
+                .AddTransient<IFileSystemClient, LocalFileSystemClient>()
+                .AddSingleton<WebFilesFileSystem>()
+                .AddHostedService(sp => new WebFileSweep(
+                    sp.GetRequiredService<WebFileAreas>(),
+                    TimeSpan.FromHours(settings.Files.KeepHours),
+                    TimeProvider.System,
+                    sp.GetRequiredService<ILogger<WebFileSweep>>()))
                 // The calling household's Brave key, asked over this server's accounts back-call. The
                 // Redis it holds is the kit's, which no save is announced on, so a saved key reaches
                 // it when what it kept runs out.
@@ -76,6 +86,8 @@ public static class ConfigModule
                 .WithTools<McpWebScreenshotTool>()
                 .WithTools<McpWebLoginTool>()
                 .WithTools<McpWebLoginsTool>()
+                .AddFileSystemTools<WebFilesFileSystem>()
+                .AddFileSystemResource<WebFilesFileSystem>()
                 // A channel too, for the login wake: Done raises a turn in the conversation that
                 // asked. Buffered always, because the person pressing Done cannot be told to try
                 // again while the agent reconnects; the target is the id the agent's connection

@@ -14,6 +14,7 @@ using Domain.Tools.Scheduling.Vfs;
 using Domain.Tools.Sugary.Vfs;
 using Domain.Tools.Sugary.Watches;
 using Domain.Tools.Timers.Vfs;
+using Domain.Tools.Web.Vfs;
 using Infrastructure.Agents.Mcp;
 using Infrastructure.Utils;
 using McpServerApps.Settings;
@@ -52,7 +53,8 @@ public class FileSystemServerConformanceTests
         { "outpost", "outpost", typeof(OutpostFileSystem) },
         { "sugary", "sugary", typeof(SugaryFileSystem) },
         { "sugary-watches", "sugary", typeof(SugaryWatchFileSystem) },
-        { "apps", "apps", typeof(AppsFileSystem) }
+        { "apps", "apps", typeof(AppsFileSystem) },
+        { "web", "websearch", typeof(WebFilesFileSystem) }
     };
 
     // What each mount is expected to advertise, written out rather than derived. Everything else in
@@ -120,6 +122,12 @@ public class FileSystemServerConformanceTests
             [
                 "fs_read", "fs_info", "fs_glob", "fs_search", "fs_create", "fs_edit", "fs_move",
                 "fs_delete", "fs_copy", "fs_exec", "fs_blob_read", "fs_blob_write"
+            ],
+            // The browser's files: what a page handed over is read, moved about and copied out, and what
+            // a page is to be given arrives through the blob write. Nothing is authored here.
+            ["web"] =
+            [
+                "fs_read", "fs_info", "fs_glob", "fs_move", "fs_delete", "fs_copy", "fs_blob_read", "fs_blob_write"
             ]
         };
 
@@ -142,7 +150,8 @@ public class FileSystemServerConformanceTests
             ["outpost"] = "home/someone/project",
             ["sugary"] = null,
             ["sugary-watches"] = null,
-            ["apps"] = null
+            ["apps"] = null,
+            ["web"] = null
         };
 
     // Which mounts accept a person's attachments. The sandbox alone, and deliberately not by way of
@@ -165,7 +174,9 @@ public class FileSystemServerConformanceTests
             ["outpost"] = false,
             ["sugary"] = false,
             ["sugary-watches"] = false,
-            ["apps"] = false
+            ["apps"] = false,
+            // What a person sends lands in the sandbox; a file for a page is copied here when one asks.
+            ["web"] = false
         };
 
     // How far each mount's shell reaches, which is what the exec screen asks before a command runs
@@ -188,7 +199,8 @@ public class FileSystemServerConformanceTests
             ["sugary"] = null,
             ["sugary-watches"] = null,
             // Its exec runs a closed catalog of actions, never a shell.
-            ["apps"] = null
+            ["apps"] = null,
+            ["web"] = null
         };
 
     // How each mount's edit lays edits over its files, which a mocked edit is judged by: the disk's (each old text
@@ -208,7 +220,8 @@ public class FileSystemServerConformanceTests
             ["outpost"] = TextEditMatching.Unique,
             ["sugary"] = TextEditMatching.Unique,
             ["sugary-watches"] = TextEditMatching.First,
-            ["apps"] = TextEditMatching.Unique
+            ["apps"] = TextEditMatching.Unique,
+            ["web"] = TextEditMatching.Unique
         };
 
     // Where each mount is published, where that is not `/<name>`: an outpost is a separate machine
@@ -356,7 +369,8 @@ public class FileSystemServerConformanceTests
             ["sugary"] = new SugaryFileSystem(Mock.Of<ISugaryLog>(), TimeZoneInfo.Utc, Mock.Of<ITableEngine>(), new ReadSnapshots(TimeProvider.System)),
             ["sugary-watches"] = new SugaryWatchFileSystem(
                 Mock.Of<IGlucoseWatches>(), Mock.Of<IHouseholdVoices>(), TimeZoneInfo.Utc, TimeProvider.System),
-            ["apps"] = AppsMount()
+            ["apps"] = AppsMount(),
+            ["web"] = new WebFilesFileSystem(new WebFileAreas("/web-files", 1024), Mock.Of<IFileSystemClient>())
         };
 
     // As its own server registers it: its checks reach most of that server.
