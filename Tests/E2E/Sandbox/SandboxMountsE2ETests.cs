@@ -1,15 +1,25 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Domain.Channels;
 using Domain.DTOs;
+using Domain.DTOs.Channel;
 using Domain.DTOs.FileSystem;
 using Domain.DTOs.Sugary;
+using Domain.Security;
 using Domain.Tools.FileSystem.Bridge;
 using Domain.Tools.Sugary.Vfs;
+using Domain.Tools.Web.Vfs;
+using Infrastructure.Clients;
+using Infrastructure.Utils;
+using Mcp.Hosting;
 using McpServerSugary.Tables;
+using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using Shouldly;
 using Tests.E2E.Fixtures;
+using Tests.Integration.Fixtures;
+using Tests.Integration.McpServers;
 using Tests.Unit.Domain.Sugary;
 using Tests.Unit.Domain.Tools.FileSystem.Bridge;
 
@@ -152,6 +162,60 @@ public class SandboxMountsE2ETests(SandboxE2EFixture fixture)
         var result = await ExecAsync(client, "ls /timers; ls -d /timers/*/", call, cts.Token);
 
         Stdout(result).ShouldBe("eggs\ntea\n/timers/eggs/\n/timers/tea/\n", result.ToString());
+    }
+
+    // The browser's files, held the way a session holds them: the web server's own mount, discovered over the
+    // wire. A command reads what a page handed over and leaves there what a page is to be given, in the
+    // directory the browser acts on for the conversation the command serves, and sees nobody else's.
+    [SkippableFact]
+    public async Task TheBrowsersFiles_AreReadAndWrittenByACommand_AsItsOwnConversations()
+    {
+        Skip.IfNot(fixture.Available, "Docker is not available");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        await using var client = await fixture.ConnectAsync(cts.Token);
+        var root = Directory.CreateTempSubdirectory("web-files-").FullName;
+        try
+        {
+            var areas = new WebFileAreas(root, 1024 * 1024);
+            var mine = areas.For(ConversationScope.Build("jonas", "conv-1"));
+            byte[] report = [0x25, 0x50, 0x44, 0x46, 0x00, 0xFF, 0x0A];
+            await File.WriteAllBytesAsync(mine.PathFor("report.pdf"), report, cts.Token);
+            await File.WriteAllTextAsync(areas.For(ConversationScope.Build("jonas", "conv-2")).PathFor("theirs.txt"), "x", cts.Token);
+            await using var web = await InMemoryMcpServer.StartAsync(services =>
+            {
+                services.AddSingleton(new WebFilesFileSystem(areas, new LocalFileSystemClient()));
+                services.AddToolServer(new WebSettings("websearch"))
+                    .AddFileSystemTools<WebFilesFileSystem>()
+                    .AddFileSystemResource<WebFilesFileSystem>();
+            });
+            var registry = BridgeFixtures.Registry((Mounts().Vault, "/vault", null));
+            await Discovery.MountAsync(registry, web.Client);
+            var call = fixture.Bridge.Mint(registry, BridgeFixtures.Everything, null,
+                new ConversationContext("jonas", "conv-1", "fran", new ReplyTarget("telegram", "conv-1")));
+
+            var result = await ExecAsync(client,
+                "ls /web; od -An -v -tx1 /web/report.pdf | tr -d ' '; cp /vault/inbox.md /web/note.md; "
+                + "printf '\\x89PNG\\x00\\x01' > /web/shot.png; mkdir -p /web/out && cp /web/report.pdf /web/out/copy.pdf; "
+                + "mv /web/note.md /web/renamed.md; cat /web/renamed.md; rm /web/report.pdf; ls /web",
+                call, cts.Token);
+
+            Stdout(result).ShouldBe(
+                "report.pdf\n2550444600ff0a\nnothing to see\nout\nrenamed.md\nshot.png\n", result.ToString());
+            var left = Directory.EnumerateFiles(mine.Directory, "*", SearchOption.AllDirectories)
+                .ToDictionary(file => Path.GetRelativePath(mine.Directory, file), File.ReadAllBytes);
+            left.Keys.ShouldBe(["out/copy.pdf", "renamed.md", "shot.png"], ignoreOrder: true, result.ToString());
+            left["out/copy.pdf"].ShouldBe(report);
+            left["shot.png"].ShouldBe([0x89, 0x50, 0x4E, 0x47, 0x00, 0x01]);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private sealed record WebSettings(string Name) : IMcpHostSettings
+    {
+        public McpGateSettings Mcp => McpTestSecret.Gate;
     }
 
     // An outpost is somebody's own computer, and the sandbox's own disk is the shell's already.
