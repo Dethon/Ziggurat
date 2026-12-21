@@ -267,6 +267,112 @@ public class WebActionToolTests
         return await new TestableWebActionTool(_browser.Object).RunAsync();
     }
 
+    // A form of eight fields was eight calls, each a turn of the model: the fields go in one.
+    [Fact]
+    public async Task Steps_RunInOrder_AndAnswerWithWhatEachChanged()
+    {
+        var asked = new List<WebActionRequest>();
+        _browser
+            .Setup(b => b.ActionAsync(It.IsAny<WebActionRequest>(), It.IsAny<CancellationToken>()))
+            .Callback<WebActionRequest, CancellationToken>((request, _) => asked.Add(request))
+            .ReturnsAsync((WebActionRequest request, CancellationToken _) => new WebActionResult(
+                "s", WebActionStatus.Success, "https://a.test/form", false,
+                $"[{request.Action} on {request.Ref}]\n[no visible changes]", null));
+
+        var envelope = await new TestableWebActionTool(_browser.Object).RunStepsAsync(
+            new WebActionStep("e-1", WebActionType.Fill, "Ada"),
+            new WebActionStep("e-2", WebActionType.Fill, "Lovelace"),
+            new WebActionStep("e-3"));
+
+        asked.Select(request => (request.Ref, request.Action, request.Value)).ShouldBe(
+        [
+            ("e-1", WebActionType.Fill, "Ada"), ("e-2", WebActionType.Fill, "Lovelace"),
+            ("e-3", WebActionType.Click, null)
+        ]);
+        envelope["status"]!.GetValue<string>().ShouldBe("success");
+        envelope["stepsDone"]!.GetValue<int>().ShouldBe(3);
+        envelope.AsObject().ContainsKey("stepsNotRun").ShouldBeFalse();
+        var snapshot = envelope["snapshot"]!.GetValue<string>();
+        snapshot.IndexOf("[Fill on e-1]", StringComparison.Ordinal).ShouldBeGreaterThanOrEqualTo(0);
+        snapshot.IndexOf("[Click on e-3]", StringComparison.Ordinal)
+            .ShouldBeGreaterThan(snapshot.IndexOf("[Fill on e-2]", StringComparison.Ordinal));
+    }
+
+    // The refs of the steps that follow belonged to the page left.
+    [Fact]
+    public async Task AStepThatNavigates_EndsTheRun_AndSaysWhatWasNotDone()
+    {
+        _browser
+            .Setup(b => b.ActionAsync(It.IsAny<WebActionRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((WebActionRequest request, CancellationToken _) => request.Ref == "e-2"
+                ? new WebActionResult("s", WebActionStatus.Success, "https://a.test/next", true, "- heading \"Next\"", null)
+                : new WebActionResult("s", WebActionStatus.Success, "https://a.test/form", false, "[Fill on e-1]", null));
+
+        var envelope = await new TestableWebActionTool(_browser.Object).RunStepsAsync(
+            new WebActionStep("e-1", WebActionType.Fill, "Ada"), new WebActionStep("e-2"), new WebActionStep("e-3"));
+
+        envelope["stepsDone"]!.GetValue<int>().ShouldBe(2);
+        envelope["stepsNotRun"]!.GetValue<int>().ShouldBe(1);
+        envelope["stopped"]!.GetValue<string>().ShouldContain("navigated");
+        envelope["url"]!.GetValue<string>().ShouldBe("https://a.test/next");
+        envelope["navigationOccurred"]!.GetValue<bool>().ShouldBeTrue();
+        envelope["snapshot"]!.GetValue<string>().ShouldContain("- heading \"Next\"");
+        _browser.Verify(
+            b => b.ActionAsync(It.Is<WebActionRequest>(r => r.Ref == "e-3"), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    // What the question guards has not happened, and the steps after it assumed it had.
+    [Fact]
+    public async Task AStepWhoseQuestionWasCancelled_EndsTheRun()
+    {
+        _browser
+            .Setup(b => b.ActionAsync(It.IsAny<WebActionRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new WebActionResult("s", WebActionStatus.Success, "https://a.test/", false, "[Click on e-1]", null)
+            {
+                Dialogs = [new PageDialog("confirm", "Delete the draft?", false)]
+            });
+
+        var envelope = await new TestableWebActionTool(_browser.Object).RunStepsAsync(
+            new WebActionStep("e-1"), new WebActionStep("e-2"));
+
+        envelope["stepsDone"]!.GetValue<int>().ShouldBe(1);
+        envelope["stepsNotRun"]!.GetValue<int>().ShouldBe(1);
+        envelope["stopped"]!.GetValue<string>().ShouldContain("question");
+        envelope["dialogs"]!.AsArray().Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task AStepThatFails_IsTheAnswer_WithWhatWasDoneBeforeIt()
+    {
+        _browser
+            .Setup(b => b.ActionAsync(It.IsAny<WebActionRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((WebActionRequest request, CancellationToken _) => request.Ref == "e-2"
+                ? new WebActionResult("s", WebActionStatus.ElementNotFound, "https://a.test/", false, null, "Element e-2 is gone.")
+                : new WebActionResult("s", WebActionStatus.Success, "https://a.test/", false, "[Fill on e-1]", null));
+
+        var envelope = await new TestableWebActionTool(_browser.Object).RunStepsAsync(
+            new WebActionStep("e-1", WebActionType.Fill, "Ada"), new WebActionStep("e-2"), new WebActionStep("e-3"));
+
+        envelope["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.ElementNotFound);
+        envelope["failedStep"]!.GetValue<int>().ShouldBe(2);
+        envelope["stepsDone"]!.GetValue<int>().ShouldBe(1);
+        envelope["stepsNotRun"]!.GetValue<int>().ShouldBe(1);
+        envelope["changesSoFar"]!.GetValue<string>().ShouldContain("[Fill on e-1]");
+    }
+
+    [Fact]
+    public async Task MoreStepsThanOneCallTakes_AreRefusedBeforeAnyIsRun()
+    {
+        var steps = Enumerable.Range(1, WebActionTool.MaxSteps + 1).Select(i => new WebActionStep($"e-{i}")).ToArray();
+
+        var envelope = await new TestableWebActionTool(_browser.Object).RunStepsAsync(steps);
+
+        envelope["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.InvalidArgument);
+        _browser.Verify(
+            b => b.ActionAsync(It.IsAny<WebActionRequest>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     private sealed class TestableWebActionTool(IWebBrowser browser) : WebActionTool(browser)
     {
         public async Task<JsonNode> RunAsync(
@@ -275,5 +381,8 @@ public class WebActionToolTests
             string? endRef = null) =>
             ToJson(await ExecuteAsync("s", @ref, action, null, endRef, false, false,
                 CancellationToken.None));
+
+        public Task<JsonNode> RunStepsAsync(params WebActionStep[] steps) =>
+            ExecuteStepsAsync("s", steps, CancellationToken.None);
     }
 }

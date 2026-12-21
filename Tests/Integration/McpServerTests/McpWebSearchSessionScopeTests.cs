@@ -98,6 +98,31 @@ public class McpWebSearchSessionScopeTests : IAsyncLifetime
         _browser.ActionSessionIds.ShouldHaveSingleItem().ShouldBe("nabu:conv-c");
     }
 
+    // The steps cross the wire as the model writes them: objects, with the verb by its name.
+    [Fact]
+    public async Task WebAction_TakesSeveralStepsInOneCall()
+    {
+        await using var client = await CreateClientAsync();
+        var action = (await client.ListToolsAsync()).Single(t => t.Name == "web_action");
+
+        var result = await action.WithMeta(MetaFor("nabu", "conv-steps")).CallAsync(new Dictionary<string, object?>
+        {
+            ["steps"] = new object[]
+            {
+                new Dictionary<string, object?> { ["ref"] = "e-1", ["action"] = "fill", ["value"] = "Ada" },
+                new Dictionary<string, object?> { ["ref"] = "e-2" },
+                new Dictionary<string, object?> { ["action"] = "press", ["value"] = "Enter" }
+            }
+        });
+
+        result.IsError.ShouldNotBe(true);
+        Text(result).ShouldContain("\"stepsDone\":3");
+        _browser.Actions.Select(request => (request.Ref, request.Action, request.Value)).ShouldBe(
+        [
+            ("e-1", WebActionType.Fill, "Ada"), ("e-2", WebActionType.Click, null), (null, WebActionType.Press, "Enter")
+        ]);
+    }
+
     // The picture leaves as the protocol's image block behind its own envelope, on the
     // conversation's session: the bridge lifts it from there like any view_image picture.
     [Fact]
@@ -165,6 +190,7 @@ public class McpWebSearchSessionScopeTests : IAsyncLifetime
         public ConcurrentBag<string> BrowseSessionIds { get; } = [];
         public ConcurrentBag<string> SnapshotSessionIds { get; } = [];
         public ConcurrentBag<string> ActionSessionIds { get; } = [];
+        public ConcurrentQueue<WebActionRequest> Actions { get; } = [];
         public ConcurrentBag<ScreenshotRequest> ScreenshotRequests { get; } = [];
 
         public Task<BrowseResult> NavigateAsync(BrowseRequest request, CancellationToken ct = default)
@@ -189,6 +215,7 @@ public class McpWebSearchSessionScopeTests : IAsyncLifetime
         public Task<WebActionResult> ActionAsync(WebActionRequest request, CancellationToken ct = default)
         {
             ActionSessionIds.Add(request.SessionId);
+            Actions.Enqueue(request);
             return Task.FromResult(new WebActionResult(
                 request.SessionId, WebActionStatus.Success, "https://example.com", false, null, null));
         }

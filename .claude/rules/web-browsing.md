@@ -45,6 +45,7 @@ paths:
 ## Gestures
 
 - **A gesture with no ref is done to the page** (`press`, `scroll`, `wait`), on the tab last touched, and answered like any other. A `wait` is for words the page must say, bounded by `WaitLimit`, and looks in every frame.
+- **`steps` is the tool's loop over single actions, never a second way to act** (`ExecuteStepsAsync`): it ends where going on would act on a guess — a failed step, a navigation (the later refs belonged to the page left), a question answered Cancel — and never passes `force` or `acceptDialog`, which are for a retry somebody decided on.
 - **A file the page hands over is told and stopped, never kept** (`PageDownload`): the browser has nowhere a tool can read one from. A download is its navigation's end (`EndedInAFile`): the request neither fails nor commits, and waiting for either cost a click on an export link three minutes.
 - **What the call got wrong is `InvalidRequest`** (a key the keyboard lacks, a direction that is none, a missing ref), never `Error`: that one is `internal_error`, which says try again.
 

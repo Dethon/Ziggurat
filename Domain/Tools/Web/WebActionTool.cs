@@ -54,6 +54,81 @@ public class WebActionTool(IWebBrowser browser)
         return await browser.ActionAsync(request, ct);
     }
 
+    public const int MaxSteps = 12;
+
+    // Several actions in one call: a form's fields were a call each, and each call a turn of the model. The
+    // run ends where going on would act on a guess: a step that failed, one that led to another page (the
+    // refs after it belonged to the page left), one whose question the page was answered Cancel.
+    protected async Task<JsonNode> ExecuteStepsAsync(
+        string sessionId, IReadOnlyList<WebActionStep> steps, CancellationToken ct)
+    {
+        if (steps.Count > MaxSteps)
+        {
+            return ToolError.Create(
+                ToolError.Codes.InvalidArgument,
+                $"{steps.Count} steps are more than one call takes ({MaxSteps}).",
+                "Send them in two calls; the second sees what the first changed.");
+        }
+
+        var done = new List<WebActionResult>();
+        foreach (var step in steps)
+        {
+            var result = await ExecuteAsync(
+                sessionId, step.Ref, step.Action, step.Value, step.EndRef, force: false, acceptDialog: false, ct);
+            if (result.Status is not WebActionStatus.Success)
+            {
+                var error = ToJson(result);
+                error["failedStep"] = done.Count + 1;
+                error["stepsDone"] = done.Count;
+                error["stepsNotRun"] = steps.Count - done.Count - 1;
+                if (done.Count > 0)
+                {
+                    error["changesSoFar"] = Told(done);
+                }
+
+                return error;
+            }
+
+            done.Add(result);
+            var stopped = result switch
+            {
+                { NavigationOccurred: true } =>
+                    "The page navigated, and the refs of the steps after it belonged to the page it left.",
+                _ when result.Dialogs.Any(PageDialogs.IsACancelledQuestion) =>
+                    "The page asked a question and it was answered Cancel, so the steps after it were not run.",
+                _ => null
+            };
+            if (stopped is not null && done.Count < steps.Count)
+            {
+                return answer(stopped);
+            }
+        }
+
+        return answer(null);
+
+        JsonNode answer(string? stopped)
+        {
+            var response = ToJson(done[^1] with
+            {
+                Snapshot = Told(done),
+                Dialogs = [.. done.SelectMany(result => result.Dialogs)],
+                Downloads = [.. done.SelectMany(result => result.Downloads)]
+            });
+            response["stepsDone"] = done.Count;
+            if (stopped is not null)
+            {
+                response["stepsNotRun"] = steps.Count - done.Count;
+                response["stopped"] = stopped;
+            }
+
+            return response;
+        }
+    }
+
+    // Each step's own answer, in order: a diff says which gesture it is of in its first line.
+    private static string Told(IEnumerable<WebActionResult> done) =>
+        string.Join("\n\n", done.Select(result => result.Snapshot).Where(told => !string.IsNullOrEmpty(told)));
+
     protected static JsonNode ToJson(WebActionResult result)
     {
         if (result.Status is not WebActionStatus.Success)

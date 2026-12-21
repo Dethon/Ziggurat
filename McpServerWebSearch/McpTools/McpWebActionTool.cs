@@ -30,6 +30,8 @@ public class McpWebActionTool(IWebBrowser browser)
         bool force = false,
         [Description("Only on a repeat of an action whose answer said the page's question was cancelled: answers OK to the confirm or prompt the action raises (a prompt is given value).")]
         bool acceptDialog = false,
+        [Description("Several actions in one call, in order, each {ref, action, value}: a form's fields and its button. In place of ref/action/value. Ends at the first step that fails, navigates or meets a question from the page.")]
+        IReadOnlyList<WebActionStep>? steps = null,
         CancellationToken ct = default)
     {
         if (!context.TryScope(out var sessionId))
@@ -37,6 +39,11 @@ public class McpWebActionTool(IWebBrowser browser)
             return ToolResponse.Create(ToolError.Create(
                 ToolError.Codes.InvalidArgument,
                 "Conversation context is missing from request _meta; cannot scope the browser session."));
+        }
+
+        if (steps is { Count: > 0 })
+        {
+            return ToolResponse.Create(await ExecuteStepsAsync(sessionId, steps, ct));
         }
 
         var result = await ExecuteAsync(sessionId, @ref, action, value, endRef, force, acceptDialog, ct);
