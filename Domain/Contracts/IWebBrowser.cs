@@ -189,7 +189,21 @@ public record SnapshotRequest(
     string SessionId,
     string? Selector = null,
     string? ForUrl = null,
-    string? Person = null);
+    string? Person = null)
+{
+    // Only the lines that say this (a name, a role, a state), each under the regions it sits in.
+    public string? Find { get; init; }
+
+    // Only the region around this ref: the form, dialog, table row or list it is in.
+    public string? Near { get; init; }
+}
+
+// Why a snapshot was not taken, where the caller can mend the call.
+public enum SnapshotRefusal
+{
+    InvalidSelector,
+    RefGone
+}
 
 public record SnapshotResult(
     string SessionId,
@@ -201,6 +215,8 @@ public record SnapshotResult(
     // How many elements a scoped snapshot's selector named, null for the whole page: an empty
     // scoped snapshot is either a selector that named nothing or elements holding only text.
     public int? SelectorMatches { get; init; }
+
+    public SnapshotRefusal? Refusal { get; init; }
 }
 
 public enum WebActionType

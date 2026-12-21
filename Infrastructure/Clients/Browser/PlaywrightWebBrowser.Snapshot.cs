@@ -14,14 +14,24 @@ public partial class PlaywrightWebBrowser
             // A look at a page keeps the refs on it (web-browsing.md): only a new document draws all new ones.
             Task<SnapshotResult> capture(TabWorkContext ctx) => CaptureSnapshotAsync(request, ctx);
             var stamping = StampPolicy.AugmentUnlessNavigated(RefNamespace.Element);
-            var outcome = request.ForUrl is { } url
-                ? await _sessions.OnUrlAsync(
-                    request.SessionId, url, await ContextForAsync(request.Person), stamping, capture, ct)
-                : await _sessions.OnCurrentTabAsync(request.SessionId, stamping, capture, ct);
+            // A ref names its tab, as it does for an action.
+            var outcome = request switch
+            {
+                { Near: { } near } => await _sessions.OnRefAsync(request.SessionId, near, stamping, capture, ct),
+                { ForUrl: { } url } => await _sessions.OnUrlAsync(
+                    request.SessionId, url, await ContextForAsync(request.Person), stamping, capture, ct),
+                _ => await _sessions.OnCurrentTabAsync(request.SessionId, stamping, capture, ct)
+            };
 
             return outcome switch
             {
                 TabOutcome<SnapshotResult>.Ran ran => ran.Result,
+                TabOutcome<SnapshotResult>.Superseded superseded => new SnapshotResult(
+                    request.SessionId, superseded.CurrentUrl, null, 0,
+                    $"Ref {request.Near} belongs to a page this tab has left.")
+                {
+                    Refusal = SnapshotRefusal.RefGone
+                },
                 TabOutcome<SnapshotResult>.Closed closed => new SnapshotResult(
                     request.SessionId, null, null, 0,
                     $"That tab has been closed. Browse {closed.Url} again for fresh refs."),
@@ -54,12 +64,20 @@ public partial class PlaywrightWebBrowser
         {
             captured = await _snapshotService.CaptureAsync(
                 ctx.Page, request.Selector, request.SessionId,
-                startNumber: start, augmentRefs: ctx.AugmentRefs);
+                startNumber: start, augmentRefs: ctx.AugmentRefs, near: request.Near);
             return captured.Stamped;
         });
 
+        if (captured!.Refusal is { } refusal)
+        {
+            return new SnapshotResult(request.SessionId, ctx.Page.Url, null, 0, null) { Refusal = refusal };
+        }
+
+        // A find reads and numbers the whole page: the cut is of what is told, not of what is numbered.
+        var found = request.Find is { } sought ? SnapshotFind.Lines(captured.Snapshot, sought) : null;
         return new SnapshotResult(
-            request.SessionId, ctx.Page.Url, captured!.Snapshot, captured.RefCount, null)
+            request.SessionId, ctx.Page.Url, found ?? captured.Snapshot,
+            found is null ? captured.RefCount : SnapshotFind.RefCount(found), null)
         {
             SelectorMatches = captured.Matched
         };

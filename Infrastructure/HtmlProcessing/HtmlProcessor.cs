@@ -93,7 +93,19 @@ public static partial class HtmlProcessor
 
     private static HtmlProcessingResult ProcessWithSelector(BrowseRequest request, IDocument document)
     {
-        var elements = document.QuerySelectorAll(request.Selector!);
+        IHtmlCollection<IElement> elements;
+        try
+        {
+            elements = document.QuerySelectorAll(request.Selector!);
+        }
+        catch (DomException)
+        {
+            // Written blind, often in another tool's dialect (":has-text"): said, never thrown as the parser's stack.
+            return CreatePartialResult(document.Title, ExtractMetadata(document),
+                $"'{request.Selector}' is not a CSS selector. Read the page without one, or find the part you want "
+                + "with web_snapshot's `find`.");
+        }
+
         if (elements.Length == 0)
         {
             return CreatePartialResult(document.Title, ExtractMetadata(document),

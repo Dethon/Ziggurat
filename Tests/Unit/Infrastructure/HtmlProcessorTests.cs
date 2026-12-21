@@ -487,4 +487,19 @@ public class HtmlProcessorTests
         HtmlProcessor.ProcessMainOrBody(
             new BrowseRequest(SessionId: "test", Url: "https://shop.example/dp/X", UseReadability: true) { Caller = JudgmentCaller.None },
             new AngleSharp.Html.Parser.HtmlParser().ParseDocument(html));
+
+    [Fact]
+    public async Task ProcessAsync_ASelectorThatIsNotCss_SaysSo_RatherThanThrowTheParsersStack()
+    {
+        var request = new BrowseRequest("test", "https://example.com/", Selector: "table:has-text(\"Update\")")
+        {
+            Caller = JudgmentCaller.None
+        };
+
+        var result = await HtmlProcessor.ProcessAsync(
+            request, "<html><body><table><tr><td>Update</td></tr></table></body></html>", CancellationToken.None);
+
+        result.IsPartial.ShouldBeTrue();
+        result.ErrorMessage.ShouldNotBeNull().ShouldContain("is not a CSS selector");
+    }
 }

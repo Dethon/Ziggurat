@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Domain.Contracts;
 using Microsoft.Playwright;
 
 namespace Infrastructure.Clients.Browser;
@@ -19,6 +20,7 @@ public partial class AccessibilitySnapshotService
             // A page that copies a stamped node copies its stamp: the first in the document keeps the number.
             const keptRefs = new Set();
             const startNumber = args?.startNumber ?? 1;
+            const near = args?.near;
             const maskedPassword = '{{MaskedPassword}}';
             const MIN_FRAME_SIDE = 30;
             {{RefScripts.Deep}}
@@ -300,6 +302,21 @@ public partial class AccessibilitySnapshotService
                 return children.length > 0 ? { role: null, children } : null;
             }
 
+            // What a control belongs to, for a look at just that: the nearest thing around it a person would
+            // call one piece of the page. A shadow root's host is the way up out of it.
+            const regionRoles = new Set(['form','dialog','alertdialog','row','table','grid','list','listbox','menu',
+                'menubar','toolbar','tablist','tabpanel','group','radiogroup','tree','navigation','main','banner',
+                'contentinfo','complementary','region','search','article']);
+
+            function regionAround(el) {
+                const above = node => node.parentElement
+                    || (node.getRootNode() instanceof ShadowRoot ? node.getRootNode().host : null);
+                for (let node = above(el); node && node !== document.body; node = above(node)) {
+                    if (regionRoles.has(getRole(node))) return node;
+                }
+                return document.body;
+            }
+
             const collapseRoles = new Set(['list','listitem']);
 
             function format(node, indent) {
@@ -326,11 +343,23 @@ public partial class AccessibilitySnapshotService
                 return cl.length > 0 ? line + '\n' + cl.join('\n') : line;
             }
 
+            if (near) {
+                const el = findDeep(near);
+                if (!el) return { snapshot: '', refCount: 0, stamped: 0, nearMissing: true };
+                const tree = buildTree(regionAround(el));
+                return { snapshot: tree ? format(tree, 0) : '', refCount: listedRefs, stamped: refCounter };
+            }
             if (!selectorScope) {
                 const tree = buildTree(document.body);
                 return { snapshot: tree ? format(tree, 0) : '', refCount: listedRefs, stamped: refCounter };
             }
-            const roots = [...document.querySelectorAll(selectorScope)];
+            let roots;
+            try {
+                roots = [...document.querySelectorAll(selectorScope)];
+            } catch {
+                // Written blind, and often in another tool's dialect (":has-text"): the caller's to mend.
+                return { snapshot: '', refCount: 0, stamped: 0, invalidSelector: true };
+            }
             if (roots.length === 0) return { snapshot: '', refCount: 0, stamped: 0, matched: 0 };
             const parts = roots.map(r => buildTree(r)).filter(Boolean).map(t => format(t, 0)).filter(Boolean);
             return { snapshot: parts.join('\n'), refCount: listedRefs, stamped: refCounter, matched: roots.length };
@@ -341,12 +370,29 @@ public partial class AccessibilitySnapshotService
     // all of them, since a ref says nothing of which document it is in.
     public async Task<SnapshotCaptureResult> CaptureAsync(
         IPage page, string? selectorScope, string sessionId, bool preserveRefs = false,
-        int startNumber = 1, bool augmentRefs = false)
+        int startNumber = 1, bool augmentRefs = false, string? near = null)
     {
         var budget = new FrameBudget();
+        var whole = new Document(page.EvaluateAsync<JsonElement>, selector => page.Locator(selector));
+        if (near is null)
+        {
+            return await CaptureFrameAsync(
+                whole, new Scope(selectorScope, null), preserveRefs, startNumber, augmentRefs, depth: 0, budget);
+        }
+
+        // The region is in the document its ref is in, and is read there.
+        var target = await FindRefAsync(page, near);
+        var holder = ReferenceEquals(target.Frame, page.MainFrame)
+            ? whole
+            : new Document(target.Frame.EvaluateAsync<JsonElement>, selector => target.Frame.Locator(selector));
         return await CaptureFrameAsync(
-            new Document(page.EvaluateAsync<JsonElement>, selector => page.Locator(selector)),
-            selectorScope, preserveRefs, startNumber, augmentRefs, depth: 0, budget);
+            holder, new Scope(null, target.Selector), preserveRefs, startNumber, augmentRefs, depth: 0, budget);
+    }
+
+    // What of a document is read: all of it, what a selector names, or the region around one element.
+    private sealed record Scope(string? Selector, string? Near)
+    {
+        public static readonly Scope Whole = new(null, null);
     }
 
     // One document of the page, its own or a frame's, by the two things a capture asks of it.
@@ -366,14 +412,18 @@ public partial class AccessibilitySnapshotService
     }
 
     private async Task<SnapshotCaptureResult> CaptureFrameAsync(
-        Document frame, string? selectorScope, bool preserveRefs, int startNumber, bool augmentRefs, int depth,
+        Document frame, Scope scope, bool preserveRefs, int startNumber, bool augmentRefs, int depth,
         FrameBudget budget)
     {
         var result = await frame.EvaluateAsync(
-            SnapshotScript, new { scope = selectorScope, preserveRefs, augmentRefs, startNumber });
+            SnapshotScript,
+            new { scope = scope.Selector, near = scope.Near, preserveRefs, augmentRefs, startNumber });
         var refCount = result.GetProperty("refCount").GetInt32();
         var stamped = result.GetProperty("stamped").GetInt32();
         int? matched = result.TryGetProperty("matched", out var m) ? m.GetInt32() : null;
+        var refusal = result.TryGetProperty("invalidSelector", out _) ? SnapshotRefusal.InvalidSelector
+            : result.TryGetProperty("nearMissing", out _) ? SnapshotRefusal.RefGone
+            : (SnapshotRefusal?)null;
 
         var lines = new List<string>();
         foreach (var line in (result.GetProperty("snapshot").GetString() ?? "").Split('\n'))
@@ -404,7 +454,7 @@ public partial class AccessibilitySnapshotService
             stamped += inner.Stamped;
         }
 
-        return new SnapshotCaptureResult(string.Join('\n', lines), refCount, stamped, matched);
+        return new SnapshotCaptureResult(string.Join('\n', lines), refCount, stamped, matched) { Refusal = refusal };
     }
 
     private async Task<SnapshotCaptureResult?> CaptureChildAsync(
@@ -422,7 +472,7 @@ public partial class AccessibilitySnapshotService
 
             return await CaptureFrameAsync(
                     new Document(child.EvaluateAsync<JsonElement>, selector => child.Locator(selector)),
-                    null, preserveRefs, startNumber, augmentRefs, depth, budget)
+                    Scope.Whole, preserveRefs, startNumber, augmentRefs, depth, budget)
                 .WaitAsync(_frameDeadline);
         }
         catch (Exception ex) when (ex is TimeoutException
@@ -497,5 +547,8 @@ public partial class AccessibilitySnapshotService
 
     // RefCount is every ref the snapshot lists, Stamped those this pass numbered: the lease commits the second.
     // Matched is how many elements the selector scope named; null when there was no scope.
-    public record SnapshotCaptureResult(string Snapshot, int RefCount, int Stamped, int? Matched = null);
+    public record SnapshotCaptureResult(string Snapshot, int RefCount, int Stamped, int? Matched = null)
+    {
+        public SnapshotRefusal? Refusal { get; init; }
+    }
 }
