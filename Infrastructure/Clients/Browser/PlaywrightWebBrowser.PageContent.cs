@@ -4,20 +4,23 @@ using Microsoft.Playwright;
 
 namespace Infrastructure.Clients.Browser;
 
-// What a browse reads beside the text: images measured and stamped, noise stripped, JSON-LD.
+// What a browse reads beside the text: images measured and stamped, the document marked as read, JSON-LD.
 public partial class PlaywrightWebBrowser
 {
-    private static async Task<int> StripDomNoiseAsync(IPage page, int startImageNumber)
+    // Writes on the live page only what a later call finds it by: each listed picture's ref and size, and the
+    // mark of the document read. What makes clean markdown (no styles, scripts, frames or drawings, no address
+    // on a picture too small to list) is taken out of the parsed copy (HtmlProcessor.StripNoise): taken out of
+    // the page itself, every snapshot, action and screenshot after a browse ran on a page with its inline
+    // styles, its icons and its embedded widgets gone.
+    private static async Task<int> MarkForReadingAsync(IPage page, int startImageNumber)
     {
         try
         {
             return await page.EvaluateAsync<int>($$"""
                 (startNumber) => {
                     const MIN_IMAGE_SIDE = {{PageImageEntry.MinRenderedSide}};
-                    // Measured before anything below removes a node: with <style> gone, a CSS-sized image
-                    // measures at its intrinsic size (zero before its bytes arrive) and filters out as
-                    // furniture. Every box is read before any attribute is written: a write between reads
-                    // forces a reflow per image.
+                    // Every box is read before any attribute is written: a write between reads forces a
+                    // reflow per image.
                     const images = Array.from(document.querySelectorAll('img'));
                     const boxes = images.map(img => {
                         const rect = img.getBoundingClientRect();
@@ -43,23 +46,7 @@ public partial class PlaywrightWebBrowser
                         } else {
                             img.removeAttribute('data-img-ref');
                         }
-
-                        // A survivor keeps its src for the fetch to resolve its ref against; the rest only
-                        // bloat the markdown.
-                        if (!survives) {
-                            img.removeAttribute('src');
-                        }
-
-                        img.removeAttribute('srcset');
-                        img.removeAttribute('data-src');
-                        img.removeAttribute('data-image');
-                        img.removeAttribute('data-mediabook');
-                        img.removeAttribute('data-path');
                     });
-
-                    document.querySelectorAll('script, style, noscript').forEach(el => el.remove());
-                    document.querySelectorAll('iframe').forEach(el => el.remove());
-                    document.querySelectorAll('svg').forEach(el => el.remove());
 
                     // The document a browse read, and at which address: a later window reads this
                     // document only while it still holds the mark there (ReadNextWindowAsync).

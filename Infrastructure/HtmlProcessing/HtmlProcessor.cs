@@ -38,6 +38,7 @@ public static partial class HtmlProcessor
         // makes AngleSharp re-decode it per the document's <meta charset>, double-encoding accents
         // on pages that declare a legacy charset (e.g. aemet.es / ISO-8859-15).
         var document = new HtmlParser().ParseDocument(html);
+        StripNoise(document);
 
         if (!string.IsNullOrEmpty(request.Selector))
         {
@@ -46,10 +47,37 @@ public static partial class HtmlProcessor
 
         if (request.UseReadability)
         {
-            return await ProcessWithReadabilityAsync(request, html, document, ct);
+            return await ProcessWithReadabilityAsync(request, document.DocumentElement.OuterHtml, document, ct);
         }
 
         return ProcessFullBody(request, document);
+    }
+
+    // What is not the page's text, taken out of the copy being read and never out of the page (the browser
+    // goes on acting on that): styles, scripts, frames and drawings, and the address of a picture too small
+    // to be listed, which would only lengthen the markdown.
+    private static readonly string[] _bloatingImageAttributes =
+        ["srcset", "data-src", "data-image", "data-mediabook", "data-path"];
+
+    internal static void StripNoise(IDocument document)
+    {
+        foreach (var noise in document.QuerySelectorAll("script, style, noscript, iframe, svg").ToList())
+        {
+            noise.Remove();
+        }
+
+        foreach (var img in document.QuerySelectorAll("img"))
+        {
+            if (!img.HasAttribute(PageImageEntry.RefAttribute))
+            {
+                img.RemoveAttribute("src");
+            }
+
+            foreach (var attribute in _bloatingImageAttributes)
+            {
+                img.RemoveAttribute(attribute);
+            }
+        }
     }
 
     private static HtmlProcessingResult ProcessWithSelector(BrowseRequest request, IDocument document)

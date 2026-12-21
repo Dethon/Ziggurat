@@ -156,7 +156,6 @@ public partial class PlaywrightWebBrowser
 
         var dismissedModals = overlays.Select(o => o.Dismissed).OfType<ModalDismissed>().ToList();
 
-        // Before StripDomNoiseAsync removes the ld+json <script> tags.
         var structuredData = ExtractStructuredData(html);
 
         if (request.ScrollToLoad)
@@ -184,7 +183,7 @@ public partial class PlaywrightWebBrowser
         }
 
         // After the scroll and the stability wait, so lazy-loaded images are measured and stamped.
-        await ctx.StampAsync(start => StripDomNoiseAsync(page, start));
+        await ctx.StampAsync(start => MarkForReadingAsync(page, start));
 
         html = await PageReads.ContentAsync(page, _sessions.Time);
         var processed = await HtmlProcessor.ProcessAsync(request, html, ct);

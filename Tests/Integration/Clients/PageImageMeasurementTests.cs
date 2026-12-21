@@ -65,7 +65,7 @@ public class PageImageMeasurementTests(IsolatedSessionBrowserFixture fixture)
     }
 
     [SkippableFact]
-    public async Task ASurvivingImage_KeepsItsAddressAndAFilteredOneLosesIt()
+    public async Task EveryImage_KeepsItsAddressOnThePage_ListedOrNot()
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
@@ -78,10 +78,10 @@ public class PageImageMeasurementTests(IsolatedSessionBrowserFixture fixture)
             """,
             "shot", "pixel");
 
-        // A survivor keeps src so the fetch can resolve its ref against it; everything else is
-        // stripped exactly as before.
+        // On the page every picture keeps its address: the page goes on being acted on and looked at.
+        // The one too small to list loses it in the copy that is read (HtmlProcessorStripNoiseTests).
         measured["shot"].HasSrc.ShouldBeTrue();
-        measured["pixel"].HasSrc.ShouldBeFalse();
+        measured["pixel"].HasSrc.ShouldBeTrue();
     }
 
     [SkippableFact]

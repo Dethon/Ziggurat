@@ -49,4 +49,5 @@ paths:
 
 ## Snapshot
 
+- **Reading a page never takes anything out of it**: a browse writes on the live document only image stamps and its read mark; styles, scripts, frames, drawings and small pictures' addresses come out of the parsed copy (`HtmlProcessor.StripNoise`). Taken out of the page, an icon-only link lost its ref and a hidden menu was listed.
 - **The tree is what a person sees**: an open shadow root stands in for its host's children, which show only where a slot places them; an element made editable is a textbox whose value is what is written in it. A script that goes from a ref to its element uses `RefScripts.Deep` (`document.querySelector` does not look into shadow roots; Playwright's locators do).
