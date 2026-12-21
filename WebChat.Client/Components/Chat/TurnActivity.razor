@@ -10,7 +10,7 @@
    where it was said); once the reply ends they are steps of the group like the rest. *@
 
 <section class="@SectionClass" aria-label="What the reply did">
-    <button type="button" class="activity-header" aria-expanded="@(Open ? "true" : "false")" @onclick="Toggle">
+    <button type="button" class="activity-header" aria-expanded="@(Open ? "true" : "false")" @onclick="Toggle" @ref="_header">
         <span class="activity-icon">
             @if (Live)
             {
@@ -67,6 +67,7 @@
     {
         <ActivityStepList Steps="@Listed" Live="@Live" Pending="@(Live && _summary.Writing is null)"
                           GroupKey="@GroupKey" Expansion="@Expansion" />
+        <FoldFoot Block=".turn-activity" OnFold="FoldFromEnd" />
     }
 
     @if (!Open)
@@ -109,6 +110,7 @@
 
     [Parameter, EditorRequired] public ActivityExpansion Expansion { get; set; } = default!;
 
+    private ElementReference _header;
     private ActivitySummary _summary = ActivitySummary.Of([], false, false);
     private IReadOnlyList<Domain.DTOs.Channel.AttachmentReference> _pictures = [];
     private IReadOnlyList<Domain.DTOs.Channel.AttachmentReference> _shown = [];
@@ -138,6 +140,13 @@
     private IReadOnlyList<ActivityStep> Listed => StepsListed == Steps.Count ? Steps : [.. Steps.Take(StepsListed)];
 
     private void Toggle() => Expansion.Toggle(GroupKey);
+
+    // The foot goes with the list: the group's own line takes the keyboard, where the fold is undone.
+    private async Task FoldFromEnd()
+    {
+        Toggle();
+        await _header.FocusAsync(preventScroll: true);
+    }
 
     private string PicturesLabel => ShownMedia.Count(_pictures);
 

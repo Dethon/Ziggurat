@@ -106,6 +106,13 @@
     border-top: 1px solid var(--border-light);
 }
 
+/* The card's foot (FoldFoot): the card clips its own corners, and is a size smaller than the group. */
+.tool-call > .activity-fold {
+    padding: 0.2rem 0.65rem;
+    border-radius: 0;
+    font-size: 0.7rem;
+}
+
 .tool-section-label {
     display: flex;
     align-items: center;

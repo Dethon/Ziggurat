@@ -1,0 +1,16 @@
+@* The last line of an opened block (a reply's activity, a call's card): the way back for whoever read
+   down to it, where the block's own line is a scroll away. It names the block (Block, a selector for
+   the element around it) so the view moves up by what goes: what is under the block stays where it was
+   (chatScroll, data-keeps-below). Whoever draws it hands the keyboard to the block's own line as it
+   folds, since this one goes with the fold. *@
+
+<button type="button" class="activity-fold" data-keeps-below="@Block" @onclick="OnFold">
+    <Icon Glyph="Icons.ChevronRight" Size="13" />
+    <span>Collapse</span>
+</button>
+
+@code {
+    [Parameter, EditorRequired] public string Block { get; set; } = "";
+
+    [Parameter] public EventCallback OnFold { get; set; }
+}

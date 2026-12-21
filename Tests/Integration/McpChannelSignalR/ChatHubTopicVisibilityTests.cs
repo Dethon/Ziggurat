@@ -181,7 +181,7 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
 
     public static TheoryData<string> CallsByName =>
     [
-        "GetHistory", "MarkTopicRead", "SaveTopic", "DeleteTopic", "SetTopicShared", "SetTopicArchived", "SetTopicConfig",
+        "GetHistory", "GetConversationUsage", "MarkTopicRead", "SaveTopic", "DeleteTopic", "SetTopicShared", "SetTopicArchived", "SetTopicConfig",
         "CancelTopic", "SendMessage", "EnqueueMessage", "ResumeStream", "ResumeStreamFrom", "GetStreamState", "IsProcessing",
         "CreateUploadTicket", "GetPendingApprovalForTopic", "GetPendingQuestionsForTopic"
     ];
@@ -190,6 +190,8 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
     {
         "GetHistory" => connection.InvokeAsync<IReadOnlyList<ChatHistoryMessage>>(
             "GetHistory", topic.AgentId, topic.ChatId, topic.ThreadId),
+        "GetConversationUsage" => connection.InvokeAsync<ConversationUsage?>(
+            "GetConversationUsage", topic.AgentId, topic.ChatId, topic.ThreadId),
         "MarkTopicRead" => connection.InvokeAsync("MarkTopicRead", topic.AgentId, topic.ChatId, topic.TopicId),
         "SaveTopic" => connection.InvokeAsync("SaveTopic", topic with { Name = "Laura's now" }, false),
         "DeleteTopic" => connection.InvokeAsync("DeleteTopic", topic.AgentId, topic.TopicId, topic.ChatId, topic.ThreadId),
@@ -227,6 +229,28 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
             .ShouldBeFalse();
     }
 
+    // What a conversation has cost and what it reads as now is for whoever may read it: its owner, and
+    // the household once it is shared. One nothing was asked of yet has none.
+    [Fact]
+    public async Task AConversationsUsage_IsReadByWhoeverSeesIt()
+    {
+        var fran = await ConnectAsync(Fran);
+        var laura = await ConnectAsync(Laura);
+        var topic = await StartTopicAsync(fran, "Fran's plum jam");
+        var usage = () => fran.InvokeAsync<ConversationUsage?>("GetConversationUsage", topic.AgentId, topic.ChatId, topic.ThreadId);
+        (await usage()).ShouldBeNull();
+
+        await _store.CountAsync(
+            new AgentKey(new ConversationIdentity(topic.ChatId, topic.ThreadId).ConversationId, _agent).ToString(),
+            new RequestUsage(1_200, 80, 900, new ContextSize(1_280, 500_000, 1_000_000)), default);
+
+        var counted = new ConversationUsage(1_200, 80, 900, 1, 1_280, 500_000, 1_000_000);
+        (await usage()).ShouldBe(counted);
+        await fran.InvokeAsync("SetTopicShared", topic.AgentId, topic.ChatId, topic.TopicId, true);
+        (await laura.InvokeAsync<ConversationUsage?>("GetConversationUsage", topic.AgentId, topic.ChatId, topic.ThreadId))
+            .ShouldBe(counted);
+    }
+
     // A conversation no topic of this chat holds — another channel's, say — is nobody's to read by
     // naming it, and is not adopted by saving a topic over it.
     [Fact]
@@ -236,9 +260,11 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
         await _store.AppendMessagesAsync(
             new AgentKey("123:0", _agent).ToString(),
             [new ChatMessage(ChatRole.User, "a Telegram secret")]);
+        await _store.CountAsync(new AgentKey("123:0", _agent).ToString(), new RequestUsage(900, 40, 0, new ContextSize(940, null, null)), default);
         var takeover = new TopicMetadata("t-takeover", 123, 0, _agent, "mine now", DateTimeOffset.UtcNow, null);
 
         (await laura.InvokeAsync<IReadOnlyList<ChatHistoryMessage>>("GetHistory", _agent, 123L, 0L)).ShouldBeEmpty();
+        (await laura.InvokeAsync<ConversationUsage?>("GetConversationUsage", _agent, 123L, 0L)).ShouldBeNull();
         await Should.ThrowAsync<HubException>(() => laura.InvokeAsync("SaveTopic", takeover, true));
         (await laura.InvokeAsync<bool>("StartSession", _agent, "t-takeover", 123L, 0L, "x")).ShouldBeFalse();
         (await _store.GetTopicByChatIdAndThreadIdAsync(_agent, 123, 0)).ShouldBeNull();

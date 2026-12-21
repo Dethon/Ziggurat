@@ -43,6 +43,10 @@ public interface ITopicService
     Task<HubResult<Nothing>> MarkTopicReadAsync(string agentId, long chatId, string topicId);
     Task<HubResult<Nothing>> DeleteTopicAsync(string agentId, string topicId, long chatId, long threadId);
     Task<HubResult<IReadOnlyList<ChatHistoryMessage>>> GetHistoryAsync(string agentId, long chatId, long threadId);
+
+    // What the conversation's requests have cost and what it reads as now; none for one nothing was
+    // asked of yet.
+    Task<HubResult<ConversationUsage>> GetConversationUsageAsync(string agentId, long chatId, long threadId);
     Task<HubResult<Nothing>> JoinSpaceAsync(string spaceSlug);
 
     // Rewrites of a conversation (ChatHub.DeleteFrom and its siblings). lastSeen is the entry id of the

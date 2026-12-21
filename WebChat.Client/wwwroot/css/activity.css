@@ -122,6 +122,7 @@
 }
 
 .activity-header:focus-visible,
+.activity-fold:focus-visible,
 .tool-call-header:focus-visible,
 .step-more:focus-visible,
 .tool-copy:focus-visible {
@@ -133,6 +134,39 @@
     border-bottom-left-radius: 0;
     border-bottom-right-radius: 0;
     border-bottom: 1px solid var(--border-light);
+}
+
+/* A block folded from its far end (FoldFoot): a quiet last line of a reply's activity or of a call's
+   card, its chevron pointing back up. */
+.activity-fold {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.3rem;
+    width: 100%;
+    padding: 0.3rem 0.8rem;
+    background: transparent;
+    border: 0;
+    border-top: 1px solid var(--border-light);
+    color: var(--text-muted);
+    font: inherit;
+    font-size: 0.75rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.activity-fold:last-child {
+    border-radius: 0 0 13px 13px;
+}
+
+.activity-fold:hover {
+    background: var(--accent-subtle);
+    color: var(--text-secondary);
+}
+
+.activity-fold svg {
+    transform: rotate(-90deg);
 }
 
 .activity-icon {
@@ -291,6 +325,9 @@
 }
 
 .step-label {
+    display: flex;
+    align-items: baseline;
+    gap: 0.6rem;
     margin-bottom: 0.15rem;
     color: var(--text-muted);
     font-size: 0.6875rem;
@@ -323,6 +360,13 @@
     font-size: 0.75rem;
     font-weight: 600;
     cursor: pointer;
+}
+
+/* Beside the label, over reasoning read whole: its own type, not the label's capitals. */
+.step-label .step-more {
+    margin-top: 0;
+    letter-spacing: normal;
+    text-transform: none;
 }
 
 .step-words {

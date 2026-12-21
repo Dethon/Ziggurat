@@ -81,6 +81,7 @@ public sealed class LemonadeTurnFitTests
         usage.Cost.ShouldBe(0m);
         usage.InputTokens.ShouldBe(18);
         usage.OutputTokens.ShouldBe(2);
+        usage.CachedInputTokens.ShouldBe(0);
         usage.Sender.ShouldBe("alice");
     }
 

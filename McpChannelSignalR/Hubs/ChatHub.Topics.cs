@@ -180,6 +180,20 @@ public sealed partial class ChatHub
         return await threadStore.GetHistoryAsync(agentId, chatId, threadId);
     }
 
+    // What the conversation's requests have cost and what it reads as now, for whoever may read it; none
+    // for one nothing was asked of yet, or that no topic holds.
+    public async Task<ConversationUsage?> GetConversationUsage(string agentId, long chatId, long threadId)
+    {
+        var held = await threadStore.GetTopicByChatIdAndThreadIdAsync(agentId, chatId, threadId);
+        if (held is null)
+        {
+            return null;
+        }
+
+        RequireSees(held);
+        return await threadStore.GetUsageAsync(agentId, chatId, threadId);
+    }
+
     public async Task DeleteTopic(string agentId, string topicId, long chatId, long threadId)
     {
         // Another household's topic over the conversation is held to the same rule, which it fails.

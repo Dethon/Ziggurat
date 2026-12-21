@@ -48,7 +48,8 @@ public sealed class LemonadeChatClient : IChatClient
         Func<string, bool>? modelAcceptsDocuments = null,
         long maxReadClipBytesPerRequest = AttachmentHydration.DefaultMaxReadClipBytes,
         int maxReadDocumentPagesPerRequest = AttachmentHydration.DefaultMaxReadDocumentPages,
-        TimeSpan? answerWithin = null)
+        TimeSpan? answerWithin = null,
+        ConversationCount? counted = null)
     {
         _address = host.Address;
         var hasKey = !string.IsNullOrWhiteSpace(host.ApiKey);
@@ -83,7 +84,8 @@ public sealed class LemonadeChatClient : IChatClient
             modelAcceptsDocuments: modelAcceptsDocuments,
             // The box's chat completions take no audio part, so a read recording is named, not sent.
             modelAcceptsAudio: _ => false,
-            answerWithin: answerWithin ?? DefaultAnswerWithin);
+            answerWithin: answerWithin ?? DefaultAnswerWithin,
+            counted: counted);
     }
 
     public async Task<ChatResponse> GetResponseAsync(

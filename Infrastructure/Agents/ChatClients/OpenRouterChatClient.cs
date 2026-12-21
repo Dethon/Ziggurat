@@ -55,6 +55,7 @@ public sealed class OpenRouterChatClient : IChatClient
     private readonly bool _asksAgain;
     private readonly Func<string, IReadOnlyList<string>> _modelOwnEfforts;
     private readonly ConversationSummaries? _summaries;
+    private readonly ConversationCount? _counted;
     private readonly ILogger? _logger;
 
     // A twentieth of the size: how much more a conversation grows before a summary that did not come
@@ -101,11 +102,13 @@ public sealed class OpenRouterChatClient : IChatClient
         ChatGptPlanPayment? chatGptPlan = null,
         Func<string, IReadOnlyList<string>>? modelOwnEfforts = null,
         ConversationSummaries? summaries = null,
+        ConversationCount? counted = null,
         ILogger? logger = null)
     {
         _model = model;
         _modelOwnEfforts = modelOwnEfforts ?? (_ => []);
         _summaries = summaries;
+        _counted = counted;
         _logger = logger;
         _contextWindowFor = contextWindowFor ?? (_ => maxContextTokens);
         _metricsPublisher = metricsPublisher ?? NoOpMetricsPublisher.Instance;
@@ -242,6 +245,22 @@ public sealed class OpenRouterChatClient : IChatClient
         var agent = asking?.GetAgentId();
         var turn = new TurnLabels(asking?.GetConversationContext()?.Origin.ChannelId, asking?.GetAppTurn()?.AppId);
 
+        ContextSize readingAs(long tokens) => new((int)tokens, _summaries?.AtTokens(effectiveModel), maxContextTokens);
+
+        // Each request is billed as it answers, to the deployment's metrics and to the conversation that
+        // pays for it (ConversationCount). A round of the conversation's own turn says what it reads as
+        // from there: what the round read and what it answered, which the next one begins from.
+        async Task billAsync(UsageContent? usage, bool round)
+        {
+            if (PublishUsage(usage, sender, account, agent, effectiveModel, turn) is { } billed && _counted is { } counted)
+            {
+                await counted.Kept.CountAsync(
+                    counted.Conversation,
+                    round && counted.OwnRounds ? billed with { Context = readingAs(billed.InputTokens + billed.OutputTokens) } : billed,
+                    ct);
+            }
+        }
+
         // A Continue's hidden ask is its turn's message, read above for who carries the turn on; the
         // model is sent the conversation as it was cut off, and the ask only where it must be.
         List<ChatMessage> decorated = [.. Continuation.AsRead(line)];
@@ -312,7 +331,7 @@ public sealed class OpenRouterChatClient : IChatClient
             else
             {
                 var (summary, lacking) = await SummaryAsync(
-                    MediaInputParts.AsSent(withNotes(truncated)), options, effectiveModel, personAsked: true, usage => PublishUsage(usage, sender, account, agent, effectiveModel, turn), ct);
+                    MediaInputParts.AsSent(withNotes(truncated)), options, effectiveModel, personAsked: true, usage => billAsync(usage, round: false), ct);
                 if (summary is null)
                 {
                     _logger?.LogWarning(
@@ -331,6 +350,12 @@ public sealed class OpenRouterChatClient : IChatClient
                         CompactedConversation.AsRead(decorated, kept), null,
                         out _, out var summarised, out _, out _, fixedOverheadTokens: fixedOverhead, density: new TokenDensity(density.Latest, []));
                     _summaryWaits = 0;
+                    // No round follows to say how little the conversation reads as now.
+                    if (_counted is { OwnRounds: true } counted)
+                    {
+                        await counted.Kept.ReadsAsAsync(counted.Conversation, readingAs(summarised), ct);
+                    }
+
                     PublishTruncation(sender, account, effectiveModel, read.Count, tokensBefore, summarised, maxContextTokens);
                     _logger?.LogInformation(
                         "Conversation {Conversation} was summarised when asked to be: {Before} tokens read as {After}",
@@ -374,7 +399,7 @@ public sealed class OpenRouterChatClient : IChatClient
 
             say(new CompactionMark(tokensBefore));
             var (summary, lacking) = await SummaryAsync(
-                MediaInputParts.AsSent(withNotes(due.Asked)), options, effectiveModel, personAsked: false, usage => PublishUsage(usage, sender, account, agent, effectiveModel, turn), ct);
+                MediaInputParts.AsSent(withNotes(due.Asked)), options, effectiveModel, personAsked: false, usage => billAsync(usage, round: false), ct);
             if (summary is null)
             {
                 // The conversation goes whole, and is asked again only once it has grown some more, or
@@ -507,7 +532,7 @@ public sealed class OpenRouterChatClient : IChatClient
             }
 
             // Each ask was paid for, so each is billed.
-            PublishUsage(usage, sender, account, agent, effectiveModel, turn);
+            await billAsync(usage, round: true);
             if (usage?.Details?.InputTokenCount is { } counted)
             {
                 recalibrate(counted);
@@ -585,15 +610,17 @@ public sealed class OpenRouterChatClient : IChatClient
     // The channel a turn came on and the built app whose ask it was, which its usage is counted under.
     private sealed record TurnLabels(string? Channel, string? AppId);
 
-    private void PublishUsage(
+    // Told to the deployment's metrics, and handed back as the conversation counts it; nothing where the
+    // reply said no usage.
+    private RequestUsage? PublishUsage(
         UsageContent? usage, string? sender, string? account, string? agent, string model, TurnLabels turn)
     {
         if (usage?.Details is null)
         {
-            return;
+            return null;
         }
 
-        _metricsPublisher.Publish(new TokenUsageEvent
+        var billed = new TokenUsageEvent
         {
             Sender = sender ?? "unknown",
             UserId = account,
@@ -605,7 +632,9 @@ public sealed class OpenRouterChatClient : IChatClient
             OutputTokens = (int)(usage.Details.OutputTokenCount ?? 0),
             CachedInputTokens = DrainCachedTokenQueue() ?? ReadCachedInputTokens(usage.Details),
             Cost = DrainCostQueue() ?? 0m
-        });
+        };
+        _metricsPublisher.Publish(billed);
+        return new RequestUsage(billed.InputTokens, billed.OutputTokens, billed.CachedInputTokens);
     }
 
     // A strict schema goes out as it was written. The adapter would otherwise rewrite it into the
@@ -655,7 +684,7 @@ public sealed class OpenRouterChatClient : IChatClient
     // stop ends it here. Where the person asked (/compact) it is the turn, and an account that cannot
     // pay for it fails that as it would any other, in the words an owner can act on.
     private async Task<(string? Summary, string? Lacking)> SummaryAsync(
-        IReadOnlyList<ChatMessage> sent, ChatOptions? options, string model, bool personAsked, Action<UsageContent?> billed, CancellationToken ct)
+        IReadOnlyList<ChatMessage> sent, ChatOptions? options, string model, bool personAsked, Func<UsageContent?, Task> billed, CancellationToken ct)
     {
         var asked = options?.Clone() ?? new ChatOptions();
         asked.ToolMode = ChatToolMode.None;
@@ -667,7 +696,7 @@ public sealed class OpenRouterChatClient : IChatClient
                 var updates = await _client
                     .GetStreamingResponseAsync([.. sent, new ChatMessage(ChatRole.User, CompactionPrompt.Ask)], WithExactReasoningEffort(asked, model), ct)
                     .ToListAsync(ct);
-                billed(updates.SelectMany(u => u.Contents).OfType<UsageContent>().LastOrDefault());
+                await billed(updates.SelectMany(u => u.Contents).OfType<UsageContent>().LastOrDefault());
                 if (updates.Select(FailureTold).LastOrDefault(told => told is not null) is { } failure)
                 {
                     if (_asksAgain && ask == 0)
@@ -793,27 +822,17 @@ public sealed class OpenRouterChatClient : IChatClient
     // A host that is not OpenRouter drops it and gets the approximation (LemonadeChatClient).
     internal const string ExactReasoningEffortKey = "ziggurat.exactReasoningEffort";
 
-    // Matched on the key name rather than a fixed constant: the provider/SDK spelling of this
+    // The adapter's own property first: it is all a host whose stream is not tapped (a Lemonade box) has
+    // to go by. Then by key name rather than a fixed constant: the provider/SDK spelling of this
     // counter has moved between versions (prompt_tokens_details.cached_tokens ->
-    // InputTokenDetails.CachedTokenCount), and guessing wrong silently reports "no caching" for a
-    // model that is in fact caching most of its prompt.
-    private static long? ReadCachedInputTokens(UsageDetails details)
-    {
-        if (details.AdditionalCounts is null)
-        {
-            return null;
-        }
-
-        foreach (var (key, value) in details.AdditionalCounts)
-        {
-            if (key.Contains("cach", StringComparison.OrdinalIgnoreCase))
-            {
-                return value;
-            }
-        }
-
-        return null;
-    }
+    // InputTokenDetails.CachedTokenCount -> UsageDetails.CachedInputTokenCount), and guessing wrong
+    // silently reports "no caching" for a model that is in fact caching most of its prompt.
+    private static long? ReadCachedInputTokens(UsageDetails details) =>
+        details.CachedInputTokenCount
+        ?? details.AdditionalCounts?
+            .Where(count => count.Key.Contains("cach", StringComparison.OrdinalIgnoreCase))
+            .Select(count => (long?)count.Value)
+            .FirstOrDefault();
 
     public object? GetService(Type serviceType, object? key = null)
     {

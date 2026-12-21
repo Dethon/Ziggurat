@@ -11,7 +11,8 @@
 
 /* Messages Area */
 
-/* The scroller and what stands over it: the turn rail in its left gutter and the pill back to the end.
+/* The scroller and what stands over it: the turn rail in its left gutter, the pill back to the end and
+   the one that says how much the conversation reads as.
    The wrapper takes the column's free height; its bottom edge is the composer's top, so the pill needs
    no clearance of its own. */
 .messages-viewport {
@@ -26,8 +27,9 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    /* The wider left gutter is the turn rail's; a phone's 1rem fits its thin one. */
-    padding: 1.5rem 1.5rem 1.5rem 3rem;
+    /* The wider left gutter is the turn rail's; a phone's 1rem fits its thin one. The top is the
+       context meter's: a conversation's first message begins under the pill, not behind it. */
+    padding: 2.5rem 1.5rem 1.5rem 3rem;
     display: flex;
     flex-direction: column;
     gap: 1.25rem;
@@ -285,4 +287,170 @@
 
 .scroll-to-end:hover {
     background: var(--bg-tertiary);
+}
+
+/* Context Meter (ContextMeter) */
+
+/* How much of the conversation its model is reading, over the conversation's top corner and clear of
+   the scrollbar: the pill back to the end's glass, small enough to read past. Its panel drops from it. */
+.context-meter {
+    position: absolute;
+    top: 0.4rem;
+    right: 1.25rem;
+    z-index: 6;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+}
+
+.context-meter-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.3rem 0.7rem 0.3rem 0.45rem;
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--bg-secondary) 85%, transparent);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+    box-shadow: var(--shadow-sm);
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: 0.75rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    cursor: pointer;
+    transition: color var(--transition-fast), background var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.context-meter-pill:hover,
+.context-meter.open .context-meter-pill {
+    background: var(--bg-elevated);
+    box-shadow: var(--shadow-md);
+    color: var(--text-primary);
+}
+
+.context-meter-unit {
+    color: var(--text-muted);
+    font-weight: 400;
+}
+
+/* A ring filled clockwise from the top by how near the conversation is to its limit. */
+.context-meter-ring {
+    --ring: var(--accent);
+    flex: 0 0 auto;
+    width: 0.95rem;
+    height: 0.95rem;
+    border-radius: 50%;
+    background: conic-gradient(var(--ring) var(--filled), color-mix(in srgb, var(--text-muted) 30%, transparent) 0);
+    -webkit-mask: radial-gradient(circle, transparent 46%, #000 50%);
+    mask: radial-gradient(circle, transparent 46%, #000 50%);
+}
+
+.context-meter-ring.near,
+.context-meter-bar.near {
+    --ring: var(--warning);
+}
+
+.context-meter-panel {
+    margin-top: 0.5rem;
+    width: 17rem;
+    max-width: calc(100vw - 2rem);
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 0.9rem 1rem;
+    border: 1px solid var(--border-color);
+    border-radius: 16px;
+    background: var(--bg-elevated);
+    box-shadow: var(--shadow-lg);
+    color: var(--text-primary);
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
+    animation: comboDrop 0.14s ease-out;
+}
+
+.context-meter-context {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+}
+
+.context-meter-label,
+.context-meter-totals dt {
+    color: var(--text-muted);
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.context-meter-figure {
+    font-family: 'Fraunces', serif;
+    font-size: 1.6rem;
+    font-weight: 600;
+    line-height: 1.1;
+}
+
+.context-meter-bar {
+    --ring: var(--accent);
+    height: 6px;
+    margin-top: 0.15rem;
+    border-radius: 999px;
+    background: var(--bg-tertiary);
+    overflow: hidden;
+}
+
+.context-meter-bar > span {
+    display: block;
+    height: 100%;
+    min-width: 6px;
+    border-radius: inherit;
+    background: var(--ring);
+}
+
+.context-meter-limit {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.75rem;
+    color: var(--text-secondary);
+    font-size: 0.75rem;
+}
+
+.context-meter-totals {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.7rem 1rem;
+    margin: 0;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--border-light);
+}
+
+.context-meter-totals dd {
+    margin: 0.15rem 0 0;
+    font-size: 0.9375rem;
+    font-weight: 600;
+}
+
+.context-meter-note {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.7rem;
+    line-height: 1.4;
+}
+
+@media (max-width: 768px) {
+    .context-meter {
+        right: 0.75rem;
+    }
+
+    /* The count alone: a phone's conversation is too narrow to give a word to its unit. */
+    .context-meter-unit {
+        display: none;
+    }
+
+    .context-meter-pill {
+        padding-right: 0.6rem;
+    }
 }

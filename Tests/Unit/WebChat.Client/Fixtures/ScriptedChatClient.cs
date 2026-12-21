@@ -26,6 +26,7 @@ using WebChat.Client.State.Space;
 using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Toast;
 using WebChat.Client.State.Topics;
+using WebChat.Client.State.Usage;
 using WebChat.Client.State.UserIdentity;
 using WebChat.Client.State.VoiceMode;
 
@@ -70,6 +71,7 @@ public sealed class ScriptedChatClient : IAsyncDisposable
             typeof(AgentActivityEffect), typeof(AgentSettingsEffect), typeof(StreamResumeEffect),
             typeof(AttachmentEffect), typeof(DictationEffect), typeof(VoiceModeEffect), typeof(TopicRenameEffect),
             typeof(TopicShareEffect), typeof(TopicArchiveEffect), typeof(TopicConfigEffect), typeof(QueueEffect), typeof(ReturnedMessagesEffect),
+            typeof(UsageStore), typeof(ConversationUsageEffect),
             typeof(LastVisitEffect)
         }.ToList().ForEach(type => Services.GetRequiredService(type));
     }

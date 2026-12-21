@@ -421,8 +421,10 @@ public static class InjectorModule
                     retention,
                     sp.GetRequiredService<TimeProvider>()))
                 .AddSingleton<IThreadStateStore>(sp => sp.GetRequiredService<RedisThreadStateStore>())
-                // A conversation's summary is one of the keys its history owns, so the one store keeps both.
+                // A conversation's summary and what its requests cost are keys its history owns, so the one
+                // store keeps all three.
                 .AddSingleton<IConversationCompactions>(sp => sp.GetRequiredService<RedisThreadStateStore>())
+                .AddSingleton<IConversationUsages>(sp => sp.GetRequiredService<RedisThreadStateStore>())
                 // The topics the agent mints itself: a voice conversation's (TopicMintingApi), and a
                 // fire's that only an attach-only channel delivers, which nothing else anchors.
                 .AddSingleton<IConversationFactory>(sp => new ConversationFactory(

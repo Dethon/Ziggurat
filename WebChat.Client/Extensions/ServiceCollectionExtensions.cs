@@ -17,6 +17,7 @@ using WebChat.Client.State.Space;
 using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Toast;
 using WebChat.Client.State.Topics;
+using WebChat.Client.State.Usage;
 using WebChat.Client.State.UserIdentity;
 using WebChat.Client.State.VoiceMode;
 
@@ -48,6 +49,7 @@ public static class ServiceCollectionExtensions
             services.AddScoped<ComposerStore>();
             services.AddScoped<VoiceModeStore>();
             services.AddScoped<QueueStore>();
+            services.AddScoped<UsageStore>();
             services.AddScoped<ComposerTopic>();
 
             services.AddScoped<RenderCoordinator>();
@@ -136,6 +138,7 @@ public static class ServiceCollectionExtensions
             services.AddScoped<WaitingQuestionsEffect>();
             services.AddScoped<RingingAlertsEffect>();
             services.AddScoped<QueueEffect>();
+            services.AddScoped<ConversationUsageEffect>();
             services.AddScoped<ReturnedMessagesEffect>();
             services.AddScoped<ShownNotificationsEffect>();
 

@@ -79,11 +79,12 @@ public sealed class FakeHubConnection : IChatHubConnection
 
     public Task<bool> PingAsync(CancellationToken cancellationToken) => PingBehavior(cancellationToken);
 
-    public Task<HubResult<T>> InvokeAsync<T>(string methodName, params object?[] args)
+    // An answer scripted as a task is one still on its way: the call waits for it, as it would on the wire.
+    public async Task<HubResult<T>> InvokeAsync<T>(string methodName, params object?[] args)
     {
         Record(methodName, args);
-        var answer = _answers.TryGetValue(methodName, out var scripted) ? (T?)scripted(args) : default;
-        return Task.FromResult(HubResult<T>.Answered(answer));
+        var answer = _answers.TryGetValue(methodName, out var scripted) ? scripted(args) : default(T);
+        return HubResult<T>.Answered(answer is Task<T?> onItsWay ? await onItsWay : (T?)answer);
     }
 
     public Task<HubResult<Nothing>> InvokeAsync(string methodName, params object?[] args)

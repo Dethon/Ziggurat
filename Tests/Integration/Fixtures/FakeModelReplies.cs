@@ -13,13 +13,18 @@ namespace Tests.Integration.Fixtures;
 // queue whose order belongs to whichever test asked first. The rules read the words the suite's tests
 // already send — "reply with only the word X", "answer only OK", a demand to call the glob tool (after
 // words, when told what to say first) or to read a file with file_read or show the person one with file_show, or to ask the person a question (whose answer is then said back), a very long story — and
-// anything else gets one short sentence.
+// anything else gets one short sentence. Reasoning, where it is asked for, is a sentence too, and long
+// for whoever says to "think at length".
 public static partial class FakeModelReplies
 {
     public const string ShortReply = "OK, noted.";
 
     public static readonly string Summary =
         "SUMMARY. " + string.Concat(Enumerable.Repeat("The person asked for the files, one search ran, and what it found was read. ", 6));
+
+    // More than a page shows of reasoning before it is asked for whole, for whoever asks to "think at length".
+    public static readonly string LongReasoning =
+        string.Join(" ", Enumerable.Range(1, 40).Select(step => $"Step {step}: weighing what was asked against what is known so far."));
 
     // Long enough that a test has the time to stop it, short enough that one nothing stops ends.
     public const int StoryChunks = 300;
@@ -55,7 +60,9 @@ public static partial class FakeModelReplies
 
     public static Reply For(JsonObject request)
     {
-        var reasoning = AsksForReasoning(request) ? "Thinking about it step by step." : null;
+        var reasoning = !AsksForReasoning(request) ? null
+            : ThinksAtLength().IsMatch(LastAsked(request)) ? LongReasoning
+            : "Thinking about it step by step.";
         return new Reply(reasoning, OutputFor(request), InputTokensOf(request));
     }
 
@@ -232,6 +239,9 @@ public static partial class FakeModelReplies
         [.. Enumerable.Range(1, StoryChunks).Select(i => $"Chapter line {i} of the voyage went on. ")],
         StoryChunkDelay);
 
+    private static string LastAsked(JsonObject request) =>
+        Items(request).LastOrDefault(item => Role(item) == "user") is { } asked ? TextOf(asked) : "";
+
     private static bool AsksForReasoning(JsonObject request) =>
         request["reasoning"] is JsonObject reasoning
         && reasoning["effort"]?.GetValue<string>() is { } effort
@@ -326,6 +336,9 @@ public static partial class FakeModelReplies
     // "Reply with only the word X", "reply with the word X", "after it, the word X", "answer only X".
     [GeneratedRegex(@"(?:\bthe word|\banswer only)\s+(?<word>[A-Za-z0-9]+)", RegexOptions.IgnoreCase)]
     private static partial Regex WordAsked();
+
+    [GeneratedRegex(@"\bthink at length\b", RegexOptions.IgnoreCase)]
+    private static partial Regex ThinksAtLength();
 
     [GeneratedRegex(@"\bsay\s+'(?<word>[^']+)'", RegexOptions.IgnoreCase)]
     private static partial Regex SayQuoted();

@@ -209,6 +209,19 @@ public class FakeModelRepliesTests
         For(request).Reasoning.ShouldNotBeNullOrWhiteSpace();
     }
 
+    // Past what a page shows of reasoning before it is asked for whole.
+    [Fact]
+    public void ReasoningAskedForAtLength_IsLong()
+    {
+        var request = Request(User("Think at length. Compare 9.11 and 9.9."));
+        request["reasoning"] = new JsonObject { ["effort"] = "low", ["summary"] = "auto" };
+        var passing = Request(User("Compare 9.11 and 9.9."));
+        passing["reasoning"] = new JsonObject { ["effort"] = "low", ["summary"] = "auto" };
+
+        For(request).Reasoning.ShouldNotBeNull().Length.ShouldBeGreaterThan(2_000);
+        For(passing).Reasoning.ShouldNotBeNull().Length.ShouldBeLessThan(100);
+    }
+
     [Theory]
     [InlineData("none", "auto")]
     [InlineData("low", null)]
