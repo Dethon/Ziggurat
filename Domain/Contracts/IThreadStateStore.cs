@@ -106,6 +106,10 @@ public interface IThreadStateStore
     // implementation of the key scheme and not two kept in step by hand.
     Task<IReadOnlyList<ChatHistoryMessage>> GetHistoryAsync(string agentId, long chatId, long threadId);
 
+    // What the conversation's requests have cost and what it reads as now (IConversationUsages); null
+    // for one no request has been counted for.
+    Task<ConversationUsage?> GetUsageAsync(string agentId, long chatId, long threadId);
+
     Task<TopicMetadata?> GetTopicByChatIdAndThreadIdAsync(string agentId, long chatId, long threadId,
         CancellationToken ct = default);
 

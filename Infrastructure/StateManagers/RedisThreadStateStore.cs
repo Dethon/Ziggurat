@@ -39,7 +39,7 @@ public sealed partial class RedisThreadStateStore(
         // The mark first: the turn the deletion stopped is still winding down, and what it writes
         // on its way out (AppendMessagesAsync, MarkTurnInFlightAsync) must find it.
         await _db.StringSetAsync(DeletedKey(history), "1", _deletedFor);
-        await _db.KeyDeleteAsync([history, VersionsKey(history), ClearedKey(history), TurnInFlightKey(history), CompactionKey(history)]);
+        await _db.KeyDeleteAsync([history, VersionsKey(history), ClearedKey(history), TurnInFlightKey(history), CompactionKey(history), UsageKey(history)]);
         await DeleteRunsAsync(history);
     }
 
@@ -49,7 +49,7 @@ public sealed partial class RedisThreadStateStore(
     {
         var history = key.ToString();
         await _db.StringSetAsync(ClearedKey(history), "1", _expiration);
-        await _db.KeyDeleteAsync([history, VersionsKey(history), CompactionKey(history)]);
+        await _db.KeyDeleteAsync([history, VersionsKey(history), CompactionKey(history), UsageKey(history)]);
         await DeleteRunsAsync(history);
     }
 
