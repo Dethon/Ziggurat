@@ -67,12 +67,7 @@
     {
         <ActivityStepList Steps="@Listed" Live="@Live" Pending="@(Live && _summary.Writing is null)"
                           GroupKey="@GroupKey" Expansion="@Expansion" />
-        @* The way back from the far end of the list, for whoever read down to it: what is under the
-           group stays where it is as the list above the press goes (chatScroll). *@
-        <button type="button" class="activity-fold" data-keeps-below=".turn-activity" @onclick="FoldFromEnd">
-            <Icon Glyph="Icons.ChevronRight" Size="13" />
-            <span>Collapse</span>
-        </button>
+        <FoldFoot Block=".turn-activity" OnFold="FoldFromEnd" />
     }
 
     @if (!Open)
@@ -146,7 +141,7 @@
 
     private void Toggle() => Expansion.Toggle(GroupKey);
 
-    // The line pressed goes with the list: the group's own takes the keyboard, where the fold is undone.
+    // The foot goes with the list: the group's own line takes the keyboard, where the fold is undone.
     private async Task FoldFromEnd()
     {
         Toggle();

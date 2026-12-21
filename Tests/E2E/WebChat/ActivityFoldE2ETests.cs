@@ -7,9 +7,9 @@ using static Tests.E2E.WebChat.WebChatE2ETests;
 
 namespace Tests.E2E.WebChat;
 
-// What a reply did folded only from its line, and reasoning read whole only from under its last word:
-// whoever had read to the other end scrolled all the way back to fold it. Each folds from both ends
-// now, and a fold pressed from the far end leaves what is under it where it was, so the press does not
+// What a reply did and each call in it folded only from its line, and reasoning read whole only from
+// under its last word: whoever had read to the other end scrolled all the way back to fold it. Each
+// folds from both ends now, and a fold pressed from the far end leaves what is under it where it was, so the press does not
 // throw the reader somewhere else in the conversation.
 [Collection(WebChatE2ECollections.Approvals)]
 [Trait("Category", "E2E")]
@@ -24,7 +24,7 @@ public class ActivityFoldE2ETests(WebChatE2EFixture fixture)
         + $"After the tool is called say '{Tall(tag)}'";
 
     [SkippableFact]
-    public async Task AnOpenGroup_FoldsFromItsEndToo_AndWhatIsUnderItStaysWhereItWas()
+    public async Task AnOpenGroup_AndACallOpenInIt_FoldFromTheirEndsToo_AndWhatIsUnderEachStaysWhereItWas()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var tag = Guid.NewGuid().ToString("N")[..4];
@@ -49,6 +49,24 @@ public class ActivityFoldE2ETests(WebChatE2EFixture fixture)
             await Assertions.Expect(header).ToHaveAttributeAsync("aria-expanded", "true");
             await Assertions.Expect(foot).ToHaveTextAsync("Collapse");
             (await TopAsync(foot)).ShouldBeGreaterThan(await TopAsync(group.Locator(":scope > .activity-steps")));
+
+            // A call opened in the group is a block of its own, with an answer as long as it likes.
+            var call = group.Locator(":scope > .activity-steps > .activity-step > .step-body > .tool-call");
+            var callHeader = call.Locator(":scope > .tool-call-header");
+            var callFoot = call.Locator(":scope > .activity-fold");
+            await Assertions.Expect(callFoot).ToHaveCountAsync(0);
+            await ClickThroughApprovalsAsync(page, callHeader);
+            await Assertions.Expect(callFoot).ToHaveTextAsync("Collapse");
+            (await TopAsync(callFoot)).ShouldBeGreaterThanOrEqualTo(await BottomAsync(call.Locator(":scope > .tool-call-body")));
+
+            var (callFootWas, groupFootWas) = await AtTheEndOfTheScreenAsync(callFoot, foot);
+            await ClickThroughApprovalsAsync(page, callFoot);
+            await Assertions.Expect(callHeader).ToHaveAttributeAsync("aria-expanded", "false");
+            await Assertions.Expect(callFoot).ToHaveCountAsync(0);
+            await PaintedAsync(page);
+            (await TopAsync(foot)).ShouldBe(groupFootWas, 1.5);
+            (await BottomAsync(callHeader)).ShouldBe(callFootWas, 3);
+            await Assertions.Expect(callHeader).ToBeFocusedAsync();
 
             var (footWas, answerWas) = await AtTheEndOfTheScreenAsync(foot, answer);
             await ClickThroughApprovalsAsync(page, foot);

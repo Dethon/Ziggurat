@@ -136,7 +136,8 @@
     border-bottom: 1px solid var(--border-light);
 }
 
-/* The group folded from its far end: a quiet last line of the list, its chevron pointing back up. */
+/* A block folded from its far end (FoldFoot): a quiet last line of a reply's activity or of a call's
+   card, its chevron pointing back up. */
 .activity-fold {
     display: flex;
     align-items: center;

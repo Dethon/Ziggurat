@@ -6,7 +6,7 @@
    text: a call's arguments and answer are whatever a model wrote or a page said. *@
 
 <div class="@CardClass">
-    <button type="button" class="tool-call-header" aria-expanded="@(Open ? "true" : "false")" @onclick="Toggle">
+    <button type="button" class="tool-call-header" aria-expanded="@(Open ? "true" : "false")" @onclick="Toggle" @ref="_header">
         <span class="tool-call-name">@_name.Bare</span>
         @if (_name.Server is { } server)
         {
@@ -164,6 +164,7 @@
                 }
             </div>
         </div>
+        <FoldFoot Block=".tool-call" OnFold="FoldFromEnd" />
     }
 </div>
 
@@ -184,6 +185,7 @@
     private bool _running;
     private IReadOnlyList<ActivityStep> _workerSteps = [];
     private bool _copied;
+    private ElementReference _header;
 
     protected override void OnParametersSet()
     {
@@ -214,6 +216,13 @@
     private bool Summarising => _workerSteps is [.., { Summarised.InProgress: true }];
 
     private void Toggle() => Expansion.Toggle(ExpansionKey);
+
+    // The foot goes with the card's body: the card's own line takes the keyboard, where the fold is undone.
+    private async Task FoldFromEnd()
+    {
+        Toggle();
+        await _header.FocusAsync(preventScroll: true);
+    }
 
     private string CardClass => Step.Outcome switch
     {
