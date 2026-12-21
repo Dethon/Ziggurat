@@ -28,6 +28,10 @@ internal sealed class FakePage
     // arguments are passed because the payload is not an EventArgs.
     public void RaisePopup(FakePage popup) =>
         Mock.Raise(p => p.Popup += null, Mock.Object, popup.Mock.Object);
+
+    // As a page's alert or confirm does, through the handler the pool registered at admission.
+    public void RaiseDialog(Mock<IDialog> dialog) =>
+        Mock.Raise(p => p.Dialog += null, Mock.Object, dialog.Object);
 }
 
 internal static class TabPoolFakes

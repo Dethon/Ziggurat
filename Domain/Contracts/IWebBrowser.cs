@@ -156,6 +156,9 @@ public record BrowseResult(
     // An anonymous browse of a site this session also has open as a person: what it shows is the
     // site's answer to nobody, and its sign-in page says nothing about that person's login.
     public bool SiteOpenAsPerson { get; init; }
+
+    // What the page asked or said in a dialog while it loaded, and how each was answered.
+    public IReadOnlyList<PageDialog> Dialogs { get; init; } = [];
 }
 
 public record WebPageMetadata(
@@ -212,7 +215,15 @@ public record WebActionRequest(
     WebActionType Action = WebActionType.Click,
     string? Value = null,
     string? EndRef = null,
-    bool Force = false);
+    bool Force = false)
+{
+    // Yes to the confirm or prompt this action raises (a prompt is given Value). Unset, the page's question
+    // is cancelled and told: nobody has read it yet.
+    public bool AcceptDialog { get; init; }
+}
+
+// A page's alert, confirm, prompt or beforeunload, by Playwright's name for it. Accepted is OK or Leave.
+public record PageDialog(string Type, string Message, bool Accepted);
 
 public enum WebActionStatus
 {
@@ -236,11 +247,13 @@ public record WebActionResult(
     string? Url,
     bool NavigationOccurred,
     string? Snapshot,
-    string? DialogMessage,
     string? ErrorMessage,
     // For the two stale-ref walls: the address whose refs these were.
     string? RefUrl = null)
 {
+    // What the page asked or said in a dialog since the last answer, and how each was answered.
+    public IReadOnlyList<PageDialog> Dialogs { get; init; } = [];
+
     // The tab acted on is a person's own: an action names only a ref, so nothing in the call says so.
     public bool AsPerson { get; init; }
 }

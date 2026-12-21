@@ -17,7 +17,7 @@ public class WebActionToolTests
     public async Task ASupersededRef_SaysToSnapshotOrBrowseTheStillOpenPageAgain()
     {
         var envelope = await RunAsync(new WebActionResult(
-            "s", WebActionStatus.RefSuperseded, null, false, null, null, null,
+            "s", WebActionStatus.RefSuperseded, null, false, null, null,
             RefUrl: "https://shop.test/product"));
 
         envelope["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.ElementNotFound);
@@ -34,7 +34,7 @@ public class WebActionToolTests
     public async Task ASupersededRef_WhoseTabHasNavigatedOn_SaysToGoBack_NotToBrowseAgain()
     {
         var envelope = await RunAsync(new WebActionResult(
-            "s", WebActionStatus.RefSuperseded, "https://shop.test/product/42", false, null, null, null,
+            "s", WebActionStatus.RefSuperseded, "https://shop.test/product/42", false, null, null,
             RefUrl: "https://shop.test/product"));
 
         var message = envelope["message"]!.GetValue<string>();
@@ -49,7 +49,7 @@ public class WebActionToolTests
     public async Task ARefWhoseTabWasClosed_NamesTheUrlToBrowseAgain()
     {
         var envelope = await RunAsync(new WebActionResult(
-            "s", WebActionStatus.RefClosed, null, false, null, null, null,
+            "s", WebActionStatus.RefClosed, null, false, null, null,
             RefUrl: "https://old.test/article"));
 
         envelope["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.NotFound);
@@ -64,15 +64,15 @@ public class WebActionToolTests
         var refusals = new List<string>();
         foreach (var result in new[]
                  {
-                     new WebActionResult("s", WebActionStatus.SessionNotFound, null, false, null, null,
+                     new WebActionResult("s", WebActionStatus.SessionNotFound, null, false, null,
                          "Session not found. Use web_browse first."),
-                     new WebActionResult("s", WebActionStatus.ElementNotFound, null, false, null, null,
+                     new WebActionResult("s", WebActionStatus.ElementNotFound, null, false, null,
                          "Element e-3 is no longer on the page."),
-                     new WebActionResult("s", WebActionStatus.Timeout, null, false, null, null,
+                     new WebActionResult("s", WebActionStatus.Timeout, null, false, null,
                          "Operation timed out."),
-                     new WebActionResult("s", WebActionStatus.RefSuperseded, null, false, null, null,
+                     new WebActionResult("s", WebActionStatus.RefSuperseded, null, false, null,
                          null, RefUrl: "https://a.test/"),
-                     new WebActionResult("s", WebActionStatus.RefClosed, null, false, null, null,
+                     new WebActionResult("s", WebActionStatus.RefClosed, null, false, null,
                          null, RefUrl: "https://a.test/")
                  })
         {
@@ -118,7 +118,7 @@ public class WebActionToolTests
     public async Task AnActionThatNavigated_SaysABrowseOfTheAddressReadsThePageAsItStands()
     {
         var envelope = await RunAsync(new WebActionResult(
-            "s", WebActionStatus.Success, "https://shop.test/placed", true, "- link", null, null));
+            "s", WebActionStatus.Success, "https://shop.test/placed", true, "- link", null));
 
         var next = envelope["nextStep"]!.GetValue<string>();
         next.ShouldContain("web_browse");
@@ -133,13 +133,55 @@ public class WebActionToolTests
     public async Task AnActionThatNavigatedAPersonsTab_SaysTheBrowseCarriesAsMe_AndTheEnvelopeSaysWhoseTabItWas()
     {
         var envelope = await RunAsync(new WebActionResult(
-            "s", WebActionStatus.Success, "https://shop.test/placed", true, "- link", null, null)
+            "s", WebActionStatus.Success, "https://shop.test/placed", true, "- link", null)
         { AsPerson = true });
 
         envelope["asMe"]!.GetValue<bool>().ShouldBeTrue();
         var next = envelope["nextStep"]!.GetValue<string>();
         next.ShouldContain("asMe");
         next.ShouldContain("as it stands");
+    }
+
+    // The page's question was cancelled because nobody had read it: the answer carries its words and
+    // says how a yes is given, and that the yes is the person's to cover.
+    [Fact]
+    public async Task ACancelledQuestion_IsToldWithItsWords_AndHowToSayYes()
+    {
+        var envelope = await RunAsync(new WebActionResult("s", WebActionStatus.Success, "https://a.test/", false, "", null)
+        {
+            Dialogs = [new PageDialog("confirm", "Delete 3 files?", Accepted: false)]
+        });
+
+        var dialog = envelope["dialogs"]!.AsArray().Single()!;
+        dialog["type"]!.GetValue<string>().ShouldBe("confirm");
+        dialog["message"]!.GetValue<string>().ShouldBe("Delete 3 files?");
+        dialog["answer"]!.GetValue<string>().ShouldBe("cancelled");
+        envelope["dialogHint"]!.GetValue<string>().ShouldContain("acceptDialog");
+    }
+
+    [Fact]
+    public async Task ANoticeOrAnAcceptedQuestion_IsTold_WithoutAskingForAnything()
+    {
+        var envelope = await RunAsync(new WebActionResult("s", WebActionStatus.Success, "https://a.test/", false, "", null)
+        {
+            Dialogs =
+            [
+                new PageDialog("alert", "Saved.", Accepted: true),
+                new PageDialog("confirm", "Delete 3 files?", Accepted: true)
+            ]
+        });
+
+        envelope["dialogs"]!.AsArray().Select(d => d!["answer"]!.GetValue<string>())
+            .ShouldBe(["acknowledged", "accepted"]);
+        envelope["dialogHint"].ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task AnActionThatRaisedNoDialog_SaysNothingOfThem()
+    {
+        var envelope = await RunAsync(new WebActionResult("s", WebActionStatus.Success, "https://a.test/", false, "", null));
+
+        envelope["dialogs"].ShouldBeNull();
     }
 
     private async Task<JsonNode> RunAsync(WebActionResult result)
@@ -156,7 +198,7 @@ public class WebActionToolTests
             string? @ref = "e-1",
             WebActionType action = WebActionType.Click,
             string? endRef = null) =>
-            ToJson(await ExecuteAsync("s", @ref, action, null, endRef, false,
+            ToJson(await ExecuteAsync("s", @ref, action, null, endRef, false, false,
                 CancellationToken.None));
     }
 }

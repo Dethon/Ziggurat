@@ -28,6 +28,8 @@ public class McpWebActionTool(IWebBrowser browser)
         string? endRef = null,
         [Description("Only on a retry of a click that returned Timeout: skips the visible/stable/enabled/unobscured checks and clicks the ref directly. Never on a first attempt.")]
         bool force = false,
+        [Description("Only on a repeat of an action whose answer said the page's question was cancelled: answers OK to the confirm or prompt the action raises (a prompt is given value).")]
+        bool acceptDialog = false,
         CancellationToken ct = default)
     {
         if (!context.TryScope(out var sessionId))
@@ -37,7 +39,7 @@ public class McpWebActionTool(IWebBrowser browser)
                 "Conversation context is missing from request _meta; cannot scope the browser session."));
         }
 
-        var result = await ExecuteAsync(sessionId, @ref, action, value, endRef, force, ct);
+        var result = await ExecuteAsync(sessionId, @ref, action, value, endRef, force, acceptDialog, ct);
         return ToolResponse.Create(ToJson(result));
     }
 }

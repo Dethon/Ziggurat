@@ -25,6 +25,7 @@ public class WebActionTool(IWebBrowser browser)
         string? value,
         string? endRef,
         bool force,
+        bool acceptDialog,
         CancellationToken ct)
     {
         // A ref's shape says which tool it was meant for, so the other namespace is turned away by
@@ -32,7 +33,7 @@ public class WebActionTool(IWebBrowser browser)
         if (new[] { @ref, endRef }.Where(ImageRef.IsImageRef).ToList() is { Count: > 0 } foreign)
         {
             return new WebActionResult(
-                sessionId, WebActionStatus.NotAnElementRef, null, false, null, null,
+                sessionId, WebActionStatus.NotAnElementRef, null, false, null,
                 $"{string.Join(", ", foreign)} "
                 + $"{(foreign.Count == 1 ? "is not an element ref" : "are not element refs")}. "
                 + "Element refs look like e-1 and come from web_snapshot; "
@@ -45,7 +46,10 @@ public class WebActionTool(IWebBrowser browser)
             Action: action,
             Value: value,
             EndRef: endRef,
-            Force: force);
+            Force: force)
+        {
+            AcceptDialog = acceptDialog
+        };
 
         return await browser.ActionAsync(request, ct);
     }
@@ -118,9 +122,17 @@ public class WebActionTool(IWebBrowser browser)
             response["snapshot"] = result.Snapshot;
         }
 
-        if (result.DialogMessage is not null)
+        if (PageDialogs.ToJson(result.Dialogs) is { } dialogs)
         {
-            response["dialogMessage"] = result.DialogMessage;
+            response["dialogs"] = dialogs;
+        }
+
+        if (result.Dialogs.Any(PageDialogs.IsACancelledQuestion))
+        {
+            response["dialogHint"] =
+                "The page asked a question and it was answered Cancel, so what it guards has not happened. "
+                + "Repeat the same action with acceptDialog only if what the person asked for covers the "
+                + "question as the page words it; otherwise ask them.";
         }
 
         // So the transcript shows what was done as the person.

@@ -190,7 +190,7 @@ public class McpWebSearchSessionScopeTests : IAsyncLifetime
         {
             ActionSessionIds.Add(request.SessionId);
             return Task.FromResult(new WebActionResult(
-                request.SessionId, WebActionStatus.Success, "https://example.com", false, null, null, null));
+                request.SessionId, WebActionStatus.Success, "https://example.com", false, null, null));
         }
 
         public Task<ImageFetchResult> FetchImagesAsync(

@@ -181,6 +181,11 @@ public class WebBrowseTool(IWebBrowser browser)
             envelope["dismissedModals"] = modals;
         }
 
+        if (PageDialogs.ToJson(result.Dialogs) is { } dialogs)
+        {
+            envelope["dialogs"] = dialogs;
+        }
+
         if (!string.IsNullOrEmpty(result.ErrorMessage))
         {
             envelope["message"] = result.ErrorMessage;

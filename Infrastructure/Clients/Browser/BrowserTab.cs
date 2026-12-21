@@ -1,3 +1,4 @@
+using Domain.Contracts;
 using Microsoft.Playwright;
 
 namespace Infrastructure.Clients.Browser;
@@ -63,6 +64,64 @@ internal class BrowserTab(IPage page, string requestedUrl, IBrowserContext conte
             }
 
             return pending;
+        }
+    }
+
+    private readonly Lock _dialogGate = new();
+    private readonly List<PageDialog> _dialogs = [];
+    private bool _acceptDialogs;
+    private string? _promptText;
+
+    // The work holding the tab says yes to what its gesture makes the page ask; it lasts that work.
+    internal void AcceptDialogs(string? promptText)
+    {
+        lock (_dialogGate)
+        {
+            _acceptDialogs = true;
+            _promptText = promptText;
+        }
+    }
+
+    internal void StopAcceptingDialogs()
+    {
+        lock (_dialogGate)
+        {
+            _acceptDialogs = false;
+            _promptText = null;
+        }
+    }
+
+    // Answered at once: Playwright holds the page until a dialog is. A question (confirm, prompt) is a yes
+    // only when the work said so, since nobody has read it yet; an alert has one answer, and leaving is what
+    // the navigation behind a beforeunload meant.
+    internal async Task AnswerAsync(IDialog dialog)
+    {
+        bool accept;
+        string? promptText;
+        lock (_dialogGate)
+        {
+            accept = dialog.Type is not (DialogType.Confirm or DialogType.Prompt) || _acceptDialogs;
+            promptText = dialog.Type == DialogType.Prompt ? _promptText : null;
+            _dialogs.Add(new PageDialog(dialog.Type, dialog.Message, accept));
+        }
+
+        try
+        {
+            await (accept ? dialog.AcceptAsync(promptText) : dialog.DismissAsync());
+        }
+        catch (PlaywrightException)
+        {
+            // The page went with its dialog.
+        }
+    }
+
+    internal IReadOnlyList<PageDialog> TakeDialogs()
+    {
+        lock (_dialogGate)
+        {
+            IReadOnlyList<PageDialog> taken = [.. _dialogs];
+            _dialogs.Clear();
+            return taken;
         }
     }
 

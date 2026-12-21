@@ -4,6 +4,7 @@ using Domain.Judgments;
 using Microsoft.Playwright;
 using Shouldly;
 using Tests.Integration.Fixtures;
+using static Tests.Integration.Clients.SnapshotRefs;
 
 namespace Tests.Integration.Clients;
 
@@ -228,10 +229,6 @@ public partial class SessionUniqueRefTests(IsolatedSessionBrowserFixture fixture
             $"() => {{ document.body.innerHTML = {System.Text.Json.JsonSerializer.Serialize(markup)}; }}");
     }
 
-    private static string RefOf(string snapshot, string name) =>
-        Regex.Match(snapshot, $@"""{Regex.Escape(name)}"" \[ref=(e-\d+)\]") is { Success: true } match
-            ? match.Groups[1].Value
-            : throw new ShouldAssertException($"no ref for \"{name}\" in:\n{snapshot}");
 
     private static IReadOnlyList<int> RefNumbers(string snapshot) =>
         RefTagRegex().Matches(snapshot)

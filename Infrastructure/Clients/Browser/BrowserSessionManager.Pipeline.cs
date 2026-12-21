@@ -44,7 +44,7 @@ public partial class BrowserSessionManager
         }
         finally
         {
-            ctx.ReleaseLease();
+            ctx.End();
         }
     }
 

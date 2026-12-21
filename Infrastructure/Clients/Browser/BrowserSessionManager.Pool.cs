@@ -116,8 +116,7 @@ public partial class BrowserSessionManager
 
     private void HandlePageEvents(string sessionId, BrowserTab tab)
     {
-        // Playwright blocks the page until a dialog is handled.
-        tab.Page.Dialog += async (_, dialog) => await dialog.AcceptAsync();
+        tab.Page.Dialog += async (_, dialog) => await tab.AnswerAsync(dialog);
 
         // Popups of popups join too, so nothing the site creates outlives the session unowned.
         tab.Page.Popup += async (_, popup) =>

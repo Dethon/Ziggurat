@@ -1,3 +1,4 @@
+using Domain.Contracts;
 using Microsoft.Playwright;
 
 namespace Infrastructure.Clients.Browser;
@@ -98,6 +99,12 @@ public sealed class TabWorkContext
         _stampedCount = await stamp(lease.Start);
     }
 
+    // Yes to what this work's gesture makes the page ask, until the work ends.
+    public void AcceptDialogs(string? promptText) => _tab.AcceptDialogs(promptText);
+
+    // Every dialog since the last take, with its answer: told once, to the call that takes it.
+    public IReadOnlyList<PageDialog> TakeDialogs() => _tab.TakeDialogs();
+
     // Ends the moment a popup is offered to this tab, so only a quiet act pays the grace.
     public async Task<bool> WaitForPopupAsync(TimeSpan grace)
     {
@@ -124,8 +131,10 @@ public sealed class TabWorkContext
         _lease = null;
     }
 
-    internal void ReleaseLease()
+    // The work is over, however it went: its lease goes back, and its yes to the page's questions with it.
+    internal void End()
     {
+        _tab.StopAcceptingDialogs();
         lock (_leaseGate)
         {
             _lease?.Dispose();

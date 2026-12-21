@@ -217,7 +217,8 @@ public partial class PlaywrightWebBrowser
             ImageCount = processed.ImageCount,
             ImagesBeyondWindow = processed.ImagesBeyondWindow,
             NextOffset = processed.NextOffset,
-            HttpStatus = settledStatus
+            HttpStatus = settledStatus,
+            Dialogs = ctx.TakeDialogs()
         };
     }
 

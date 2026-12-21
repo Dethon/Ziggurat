@@ -37,3 +37,7 @@ paths:
 - **A page an action led to is read in place, never loaded again** (a posted form's answer is gone on a reload): `web_browse` of the address the action answered with reads the tab as it stands, once, in the context the browse names — a plain browse never reaches a person's tab, it is flagged instead (`SiteOpenAsPerson`).
 - A popup that arrives late is discarded by the next action on its opener; real-browser tests wait for the adoption rather than assert on the click.
 - **Every page read goes through `PageReads`**: `page.content()` and evaluate have no timeout of their own, and one hung page held a browse 35 minutes. `Browsing:WorkDeadlineMinutes` must stay above the slowest browse that ends on its own (two captcha solves already make 6 minutes).
+
+## Dialogs
+
+- **A page's question is never a yes nobody gave**: a `confirm` or `prompt` is cancelled and told, with its words, until the same action is repeated with `acceptDialog`; an `alert` and a `beforeunload` are accepted and told. Every dialog was once accepted unseen.

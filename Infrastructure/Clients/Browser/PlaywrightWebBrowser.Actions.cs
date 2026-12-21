@@ -23,27 +23,27 @@ public partial class PlaywrightWebBrowser
                 TabOutcome<WebActionResult>.Ran ran => ran.Result,
                 TabOutcome<WebActionResult>.Superseded superseded => new WebActionResult(
                     request.SessionId, WebActionStatus.RefSuperseded,
-                    superseded.CurrentUrl, false, null, null, null, RefUrl: superseded.Url),
+                    superseded.CurrentUrl, false, null, null, RefUrl: superseded.Url),
                 TabOutcome<WebActionResult>.Closed closed => new WebActionResult(
                     request.SessionId, WebActionStatus.RefClosed,
-                    null, false, null, null, null, RefUrl: closed.Url),
+                    null, false, null, null, RefUrl: closed.Url),
                 TabOutcome<WebActionResult>.Unresponsive hung => new WebActionResult(
                     request.SessionId, WebActionStatus.Error,
-                    hung.Url, false, null, null, UnresponsiveMessage(hung.Url)),
+                    hung.Url, false, null, UnresponsiveMessage(hung.Url)),
                 _ => new WebActionResult(request.SessionId, WebActionStatus.SessionNotFound,
-                    null, false, null, null, "Session not found. Use web_browse first.")
+                    null, false, null, "Session not found. Use web_browse first.")
             };
         }
         catch (PlaywrightException ex) when (IsConnectionClosed(ex))
         {
             _sessions.Remove(request.SessionId);
             return new WebActionResult(request.SessionId, WebActionStatus.SessionNotFound,
-                null, false, null, null, "Session lost (browser disconnected). Call web_browse to start again.");
+                null, false, null, "Session lost (browser disconnected). Call web_browse to start again.");
         }
         catch (TimeoutException)
         {
             return new WebActionResult(request.SessionId, WebActionStatus.Timeout,
-                null, false, null, null, "Operation timed out.");
+                null, false, null, "Operation timed out.");
         }
         catch (PlaywrightException ex)
         {
@@ -51,12 +51,12 @@ public partial class PlaywrightWebBrowser
                 ? WebActionStatus.ElementNotFound
                 : WebActionStatus.Error;
             return new WebActionResult(request.SessionId, status,
-                null, false, null, null, ex.Message);
+                null, false, null, ex.Message);
         }
         catch (Exception ex)
         {
             return new WebActionResult(request.SessionId, WebActionStatus.Error,
-                null, false, null, null, ex.Message);
+                null, false, null, ex.Message);
         }
     }
 
@@ -105,7 +105,7 @@ public partial class PlaywrightWebBrowser
                 // Stale, not slow: no extra waiting brings it back, so fail fast and name the recovery.
                 return new ElementActOutcome(new WebActionResult(
                     request.SessionId, WebActionStatus.ElementNotFound,
-                    page.Url, false, null, null,
+                    page.Url, false, null,
                     $"Element {request.Ref} is no longer on the page — the page has changed since the " +
                     "snapshot was taken. Call web_snapshot to get current refs, then retry."), null);
             }
@@ -121,6 +121,11 @@ public partial class PlaywrightWebBrowser
             // Listening before the gesture: a watch begun after it races the navigation.
             using var watch = new GestureWatch(page);
             await MarkDocumentAsync(page);
+
+            if (request.AcceptDialog)
+            {
+                ctx.AcceptDialogs(request.Value);
+            }
 
             // Before the gesture: one that navigated and then timed out still left a page nobody has read.
             ctx.LeftByAction = true;
@@ -156,7 +161,7 @@ public partial class PlaywrightWebBrowser
                     {
                         return new ElementActOutcome(new WebActionResult(
                             request.SessionId, WebActionStatus.Error,
-                            page.Url, false, null, null, "endRef is required for drag action."), null);
+                            page.Url, false, null, "endRef is required for drag action."), null);
                     }
 
                     await locator.DragToAsync(AccessibilitySnapshotService.ResolveRef(page, request.EndRef));
@@ -164,7 +169,7 @@ public partial class PlaywrightWebBrowser
                 default:
                     return new ElementActOutcome(new WebActionResult(
                         request.SessionId, WebActionStatus.Error,
-                        page.Url, false, null, null, $"Unhandled element action: {request.Action}"), null);
+                        page.Url, false, null, $"Unhandled element action: {request.Action}"), null);
             }
 
             await SettleAfterGestureAsync(request, ctx, watch, nearbyBefore, targetSelector, ct);
@@ -180,7 +185,7 @@ public partial class PlaywrightWebBrowser
         {
             return new ElementActOutcome(new WebActionResult(
                 request.SessionId, WebActionStatus.Timeout,
-                page.Url, false, null, null, "Operation timed out."), null);
+                page.Url, false, null, "Operation timed out."), null);
         }
         catch (PlaywrightException ex)
         {
@@ -189,7 +194,7 @@ public partial class PlaywrightWebBrowser
                 : WebActionStatus.Error;
             return new ElementActOutcome(new WebActionResult(
                 request.SessionId, status,
-                page.Url, false, null, null, ex.Message), null);
+                page.Url, false, null, ex.Message), null);
         }
     }
 
@@ -209,8 +214,8 @@ public partial class PlaywrightWebBrowser
             : BuildSnapshotDiff(beforeLines, after, request.Ref!, request.Action);
 
         return new WebActionResult(request.SessionId, WebActionStatus.Success,
-            page.Url, navigationOccurred, snapshot, null, null)
-        { AsPerson = IsAPersons(ctx) };
+            page.Url, navigationOccurred, snapshot, null)
+        { AsPerson = IsAPersons(ctx), Dialogs = ctx.TakeDialogs() };
     }
 
     private static string WithoutFragment(string url) => url.Split('#', 2)[0];
@@ -363,8 +368,8 @@ public partial class PlaywrightWebBrowser
         ctx.LeftByAction = true;
 
         return new WebActionResult(sessionId, WebActionStatus.Success,
-            ctx.Page.Url, true, snapshot, null, null)
-        { AsPerson = IsAPersons(ctx) };
+            ctx.Page.Url, true, snapshot, null)
+        { AsPerson = IsAPersons(ctx), Dialogs = ctx.TakeDialogs() };
     }
 
     private async Task<WebActionResult> ExecuteBackAsync(WebActionRequest request, TabWorkContext ctx)
@@ -373,7 +378,7 @@ public partial class PlaywrightWebBrowser
         if (request.Action != WebActionType.Back)
         {
             return new WebActionResult(request.SessionId, WebActionStatus.Error,
-                page.Url, false, null, null, $"ref is required for {request.Action} action.");
+                page.Url, false, null, $"ref is required for {request.Action} action.");
         }
 
         ctx.LeftByAction = true;
@@ -384,7 +389,7 @@ public partial class PlaywrightWebBrowser
         var snapshot = await CaptureNumberedAsync(request.SessionId, ctx, null);
 
         return new WebActionResult(request.SessionId, WebActionStatus.Success,
-            page.Url, page.Url != ctx.UrlBefore, snapshot, null, null)
-        { AsPerson = IsAPersons(ctx) };
+            page.Url, page.Url != ctx.UrlBefore, snapshot, null)
+        { AsPerson = IsAPersons(ctx), Dialogs = ctx.TakeDialogs() };
     }
 }
