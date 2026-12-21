@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Domain.Tools.Web.Vfs;
 using Microsoft.Playwright;
 
 namespace Infrastructure.Clients.Browser;
@@ -33,14 +34,20 @@ public partial class BrowserSessionManager : IAsyncDisposable
     private readonly int _tabCap;
     private readonly TimeSpan _workDeadline;
     private readonly ITimer? _pruneTimer;
+    private readonly PageFiles _files;
+
+    internal PageFiles Files => _files;
 
     public BrowserSessionManager(
         TimeProvider? timeProvider = null,
         TimeSpan? idleTimeout = null,
         TimeSpan? pruneInterval = null,
         int tabCap = DefaultTabCap,
-        TimeSpan? workDeadline = null)
+        TimeSpan? workDeadline = null,
+        WebFileAreas? files = null,
+        TimeSpan? downloadLimit = null)
     {
+        _files = new PageFiles(files, downloadLimit ?? PageFiles.DefaultDownloadLimit);
         _timeProvider = timeProvider ?? TimeProvider.System;
         _idleTimeout = idleTimeout ?? TimeSpan.FromMinutes(30);
         _tabCap = Math.Max(1, tabCap);

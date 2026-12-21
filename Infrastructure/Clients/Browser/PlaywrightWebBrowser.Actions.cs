@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Domain.Contracts;
+using Domain.Tools.Web.Vfs;
 using Microsoft.Playwright;
 
 namespace Infrastructure.Clients.Browser;
@@ -180,6 +181,13 @@ public partial class PlaywrightWebBrowser
                     await locator.HoverAsync(new() { Timeout = GestureTimeoutMs });
                     await page.Mouse.WheelAsync(0, turn * PaneWheelPx);
                     break;
+                case WebActionType.Upload:
+                    if (await GiveFilesAsync(request, page, target) is { } refusal)
+                    {
+                        return new ElementActOutcome(refusal, null);
+                    }
+
+                    break;
                 case WebActionType.Drag:
                     if (string.IsNullOrEmpty(request.EndRef))
                     {
@@ -228,6 +236,88 @@ public partial class PlaywrightWebBrowser
         }
     }
 
+    private const int ChooserTimeoutMs = 5000;
+
+    // Gives the element the files the call names. They are the conversation's own (/web) or the call is
+    // refused before the page is touched: what a page is given is what somebody copied there to give.
+    private async Task<WebActionResult?> GiveFilesAsync(
+        WebActionRequest request, IPage page, AccessibilitySnapshotService.RefTarget target)
+    {
+        if (_sessions.Files.AreaOf(request.SessionId) is not { } area)
+        {
+            return refused("This browser keeps no files, so it has none to give a page.");
+        }
+
+        var named = (request.Value ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (named.Length == 0)
+        {
+            return refused($"upload takes in value the path of a file in {WebFileAreas.MountPoint}, or several, one a line.");
+        }
+
+        var found = named.Select(spelled => (Spelled: spelled, OnDisk: area.Resolve(spelled))).ToList();
+        if (found.Where(file => file.OnDisk is null).Select(file => file.Spelled).ToList() is { Count: > 0 } missing)
+        {
+            return refused(
+                $"{string.Join(", ", missing)} {(missing.Count == 1 ? "is not a file" : "are not files")} in "
+                + $"{WebFileAreas.MountPoint}. A page is given only what is there: copy the file to "
+                + $"{WebFileAreas.MountPoint} first, then name it by its path there.");
+        }
+
+        var files = found.Select(file => file.OnDisk!).ToList();
+        // "field" for a file field that takes one, "fields" for one that takes several, else "".
+        var field = await target.Locator.EvaluateAsync<string>(
+            "el => el.matches('input[type=file]') ? (el.multiple ? 'fields' : 'field') : ''");
+        if (field.Length > 0)
+        {
+            if (files.Count > 1 && field == "field")
+            {
+                return takesOne();
+            }
+
+            await target.Locator.SetInputFilesAsync(files, new() { Timeout = GestureTimeoutMs });
+            return null;
+        }
+
+        // Most sites hide the field and show a button of their own: the chooser its click opens takes the files.
+        var asked = page.WaitForFileChooserAsync(new() { Timeout = ChooserTimeoutMs });
+        try
+        {
+            await target.Locator.ClickAsync(new() { Force = request.Force, Timeout = GestureTimeoutMs });
+        }
+        catch
+        {
+            // The click is what failed and what is told; the wait it leaves behind is not to go unobserved.
+            _ = asked.ContinueWith(
+                left => left.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+            throw;
+        }
+
+        IFileChooser chooser;
+        try
+        {
+            chooser = await asked;
+        }
+        catch (TimeoutException)
+        {
+            return refused(
+                $"{request.Ref} was clicked and asked for no file, so it is not where this page takes one. "
+                + "Call web_snapshot to see what the click did; a file field is listed with [type=file].");
+        }
+
+        if (files.Count > 1 && !chooser.IsMultiple)
+        {
+            return takesOne();
+        }
+
+        await chooser.SetFilesAsync(files);
+        return null;
+
+        WebActionResult refused(string why) => new(
+            request.SessionId, WebActionStatus.InvalidRequest, page.Url, false, null, why);
+
+        WebActionResult takesOne() => refused($"{request.Ref} takes one file, and {files.Count} were named.");
+    }
+
     private async Task<WebActionResult> AnswerFromActedTabAsync(
         WebActionRequest request, TabWorkContext ctx, PageBefore before)
     {
@@ -258,7 +348,7 @@ public partial class PlaywrightWebBrowser
         {
             AsPerson = IsAPersons(ctx),
             Dialogs = ctx.TakeDialogs(),
-            Downloads = ctx.TakeDownloads(),
+            Downloads = await ctx.TakeDownloadsAsync(),
             PageText = navigationOccurred ? await PageOpeningAsync(page) : null
         };
     }
@@ -669,7 +759,7 @@ public partial class PlaywrightWebBrowser
         {
             AsPerson = IsAPersons(ctx),
             Dialogs = ctx.TakeDialogs(),
-            Downloads = ctx.TakeDownloads(),
+            Downloads = await ctx.TakeDownloadsAsync(),
             PageText = await PageOpeningAsync(ctx.Page)
         };
     }

@@ -1,4 +1,5 @@
 using Domain.Contracts;
+using Domain.Tools.Web.Vfs;
 using Infrastructure.Metrics;
 using Infrastructure.StateManagers;
 using Microsoft.Playwright;
@@ -32,7 +33,9 @@ public partial class PlaywrightWebBrowser(
     TimeSpan? connectDeadline = null,
     TimeSpan? navigationDeadline = null,
     TimeProvider? clock = null,
-    string? timeZone = null)
+    string? timeZone = null,
+    WebFileAreas? files = null,
+    TimeSpan? downloadLimit = null)
     : IWebBrowser, IHandoffBrowser, IPersonContexts, IAsyncDisposable
 {
     private IPlaywright? _playwright;
@@ -49,7 +52,9 @@ public partial class PlaywrightWebBrowser(
         idleTimeout: idleTimeout ?? TimeSpan.FromMinutes(30),
         pruneInterval: TimeSpan.FromMinutes(5),
         tabCap: tabCap,
-        workDeadline: workDeadline);
+        workDeadline: workDeadline,
+        files: files,
+        downloadLimit: downloadLimit);
     private readonly ModalDismisser _modalDismisser = modalDismisser ?? new ModalDismisser();
     private readonly IMetricsPublisher _metricsPublisher = metricsPublisher ?? NoOpMetricsPublisher.Instance;
     private readonly AccessibilitySnapshotService _snapshotService = new();

@@ -1,4 +1,4 @@
-# web-browsing — description 121 / 130 tokens, body 2712 / 2750 tokens, served by mcp-websearch
+# web-browsing — description 121 / 130 tokens, body 2783 / 2800 tokens, served by mcp-websearch
 
 ================================================================================================
 
@@ -83,6 +83,12 @@ way, and `wait` holds until the page says the words in `value`, for an answer st
 `textbox`, `invalid`), under the form or dialog they sit in; `near` lists the region around
 a ref. An `iframe` line has the embedded page's controls under it, acted on like any other.
 
+**Files.** A file a page hands over, or that a browsed address turns out to be, is kept in
+`/web` and told in `downloads` by its `path`, or by `notKept` and why. Read it there, and
+copy it elsewhere to keep it: `/web` lasts a day. To give a page a file, copy it to `/web`
+first, then `upload` with its path in `value`, on the file field (`[type=file]`) or on the
+button that opens the chooser.
+
 **Autocomplete / combobox fields.** Type the value to trigger the page's JS handler; if a
 dropdown appears in the diff, click the option you want, otherwise confirm the selection
 with the appropriate key press.
@@ -166,8 +172,6 @@ change that; a re-browse starts the page over and loses its state.
 ### Limitations
 
 - Cannot access pages requiring CAPTCHA (unless CapSolver configured).
-- A file a page hands over is named with its address (`downloads`) and not kept; no
-  file can be uploaded.
 - The anonymous session is per-conversation and resets between conversations; the
   person's own logins (`asMe`) are theirs across conversations until they forget them.
 - Some sites may block automated access.

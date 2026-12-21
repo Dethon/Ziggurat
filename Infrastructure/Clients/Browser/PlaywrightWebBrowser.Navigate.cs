@@ -269,10 +269,15 @@ public partial class PlaywrightWebBrowser
         (["SEC_ERROR_", "SSL_ERROR_", "MOZILLA_PKIX_ERROR_"], new(
             "The site's certificate is not one the browser trusts (expired, self-signed or issued for "
             + "another name), so it will not open the page. Retrying will not help.", BrowseFailure.Insecure)),
-        (["Download is starting"], new(
+        ([DownloadStarting], new(
             "That address is a file the server hands over for download, not a page, and a browse reads "
             + "pages.", BrowseFailure.NotAPage))
     ];
+
+    private const string DownloadStarting = "Download is starting";
+
+    // The navigation's refusal and the download's own event are two messages, in no promised order.
+    private static readonly TimeSpan _downloadEventGrace = TimeSpan.FromSeconds(3);
 
     internal static NavigationFailure DescribeNavigationError(string playwrightMessage)
     {

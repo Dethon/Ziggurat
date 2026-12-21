@@ -26,6 +26,16 @@ public partial class PlaywrightWebBrowser
                 Timeout = _navigationTimeoutMs
             });
         }
+        catch (PlaywrightException ex) when (ex.Message.Contains(DownloadStarting, StringComparison.Ordinal))
+        {
+            // The address is a file, which the browser is keeping: the answer waits for it and says where.
+            var failure = DescribeNavigationError(ex.Message);
+            return CreateErrorResult(request.SessionId, request.Url, failure.Message) with
+            {
+                Failure = failure.Kind,
+                Downloads = await ctx.TakeDownloadsAsync(_downloadEventGrace)
+            };
+        }
         catch (PlaywrightException ex) when (ex.Message.Contains("Timeout", StringComparison.OrdinalIgnoreCase))
         {
             var currentUrl = page.Url;

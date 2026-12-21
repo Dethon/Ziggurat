@@ -82,7 +82,9 @@ public class WebBrowseTool(IWebBrowser browser)
                         "Do not browse it again; use another source."),
                     BrowseFailure.NotAPage => (
                         ToolError.Codes.UnsupportedOperation,
-                        "Browse the page that links to the file and read what it says of it."),
+                        result.Downloads.FirstOrDefault(download => download.Path is not null) is { } kept
+                            ? $"The file was kept at {kept.Path} for a day: read it there, or copy it to where it should stay."
+                            : "Browse the page that links to the file and read what it says of it."),
                     _ => (ToolError.Codes.InternalError, (string?)null)
                 }
             };
@@ -92,6 +94,11 @@ public class WebBrowseTool(IWebBrowser browser)
                 hint);
             error["sessionId"] = result.SessionId;
             error["url"] = result.Url;
+            if (PageDownloads.ToJson(result.Downloads) is { } downloads)
+            {
+                error["downloads"] = downloads;
+            }
+
             return new WebBrowseToolResult(error, null);
         }
 

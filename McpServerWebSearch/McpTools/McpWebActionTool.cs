@@ -22,7 +22,7 @@ public class McpWebActionTool(IWebBrowser browser)
         string? @ref = null,
         [Description("Action to perform on the element")]
         WebActionType action = WebActionType.Click,
-        [Description("Value: text to type/fill, option text for select, key name for press (Enter/Tab/Escape/ArrowDown), down/up/top/bottom for scroll, words the page must say for wait")]
+        [Description("Value: text to type/fill, option text for select, key name for press (Enter/Tab/Escape/ArrowDown), down/up/top/bottom for scroll, words the page must say for wait, the /web path of the file for upload")]
         string? value = null,
         [Description("Target ref for drag action (drag from ref to endRef)")]
         string? endRef = null,

@@ -171,6 +171,9 @@ public record BrowseResult(
 
     public BrowseFailure? Failure { get; init; }
 
+    // The file the address was, where it was one (NotAPage), kept or said not to be.
+    public IReadOnlyList<PageDownload> Downloads { get; init; } = [];
+
     // What the page asked or said in a dialog while it loaded, and how each was answered.
     public IReadOnlyList<PageDialog> Dialogs { get; init; } = [];
 }
@@ -262,7 +265,11 @@ public enum WebActionType
     Scroll,
 
     // Until the page says Value, or stops changing where none is given. The page only.
-    Wait
+    Wait,
+
+    // Value names files of the conversation's own (/web), one a line, given to a file field or to the
+    // chooser a click on the element opens.
+    Upload
 }
 
 public record WebActionRequest(
@@ -277,11 +284,11 @@ public record WebActionRequest(
     // is cancelled and told: nobody has read it yet.
     public bool AcceptDialog { get; init; }
 
-    // How long a Wait goes on for words that have not come.
     // A click or hover at a place on the screen rather than on an element: what a snapshot does not list
     // (a map, a drawing) has no ref.
     public PagePoint? Point { get; init; }
 
+    // How long a Wait goes on for words that have not come.
     public TimeSpan WaitLimit { get; init; } = DefaultWaitLimit;
 
     public static readonly TimeSpan DefaultWaitLimit = TimeSpan.FromSeconds(15);
@@ -296,8 +303,16 @@ public record PageOpening(string? Title, string Text, bool Truncated)
 // A place in the viewport, in the pixels of its screenshot.
 public record PagePoint(int X, int Y);
 
-// A file a page handed over rather than showing: the name it suggests, and the address it came from.
-public record PageDownload(string Filename, string Url);
+// A file a page handed over rather than showing: the name it suggests and the address it came from, then
+// where in the conversation's files it was kept (the mount's own path), or why it was not.
+public record PageDownload(string Filename, string Url)
+{
+    public string? Path { get; init; }
+
+    public long? Bytes { get; init; }
+
+    public string? NotKept { get; init; }
+}
 
 // A page's alert, confirm, prompt or beforeunload, by Playwright's name for it. Accepted is OK or Leave.
 public record PageDialog(string Type, string Message, bool Accepted);
@@ -338,7 +353,7 @@ public record WebActionResult(
     // What the page asked or said in a dialog since the last answer, and how each was answered.
     public IReadOnlyList<PageDialog> Dialogs { get; init; } = [];
 
-    // Files the page handed over since the last answer. None is kept: this browser has nowhere to put one.
+    // Files the page handed over since the last answer, each kept in the conversation's files or said not to be.
     public IReadOnlyList<PageDownload> Downloads { get; init; } = [];
 
     // What the gesture did that neither the tree nor the page's words show: where a scroll left the page.

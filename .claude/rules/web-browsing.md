@@ -4,6 +4,8 @@ paths:
   - "McpServerWebSearch/McpTools/**"
   - "McpServerWebSearch/Modules/**"
   - "McpServerWebSearch/Settings/**"
+  - "McpServerWebSearch/Services/**"
+  - "Domain/Tools/Web/Vfs/**"
   - "Domain/Tools/Web/Web*"
   - "Domain/Tools/Web/*Ref.cs"
   - "Domain/Tools/Web/Modal*"
@@ -48,8 +50,14 @@ paths:
 - **A click at a point is for what has no ref** (a map, a drawing), and its answer says what was under it: a miss is seen as one. It runs on the tab last touched, so a popup it opens is adopted late, like any the page opens on its own.
 - **A gesture that cannot land says what stopped it** (`GestureBlock`), asked of the page, never read out of Playwright's log: disabled, hidden, or covered by what (with the refs on the cover). `force` is offered only for a cover.
 - **`steps` is the tool's loop over single actions, never a second way to act** (`ExecuteStepsAsync`): it ends where going on would act on a guess — a failed step, a navigation (the later refs belonged to the page left), a question answered Cancel — and never passes `force` or `acceptDialog`, which are for a retry somebody decided on.
-- **A file the page hands over is told and stopped, never kept** (`PageDownload`): the browser has nowhere a tool can read one from. A download is its navigation's end (`EndedInAFile`): the request neither fails nor commits, and waiting for either cost a click on an export link three minutes.
+- A download is its navigation's end (`EndedInAFile`): the request neither fails nor commits, and waiting for either cost a click on an export link three minutes.
 - **What the call got wrong is `InvalidRequest`** (a key the keyboard lacks, a direction that is none, a missing ref), never `Error`: that one is `internal_error`, which says try again.
+
+## Files (`/web`)
+
+- **`/web` is a staging place, a directory per conversation**: the browser knows a conversation by its session id and the mount by its caller, and both must spell `ConversationScope.Build`, or a download lands where no file tool looks. Bounded per conversation (`Files:MaxAreaMegabytes`), swept `Files:KeepHours` after its last write, on the container's own disk. A call naming no conversation is refused, never served from a shared place.
+- **A file the page hands over is kept there or said not to be, and the answer waits for it** (`PageFiles.KeepAsync`, which never throws; `PageDownload.Path` or `NotKept`): bounded by the conversation's room and `Files:DownloadSeconds`, never written over one already there, and the browser's own copy is deleted either way. The page suggests only a file's name (`WebFileArea.PathFor`), never where it goes. An address a browse finds to be a file is kept the same way. A browser given no areas (most tests) tells and stops.
+- **A page is given only a file of the conversation's `/web`** (`upload`, `GiveFilesAsync`): the path resolves inside the area or the call is refused before the page is touched. Nothing else on the server's disk may ever resolve — it holds the sealed logins' key in its environment and every other conversation's files.
 
 ## The action's diff
 

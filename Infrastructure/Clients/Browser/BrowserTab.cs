@@ -126,35 +126,45 @@ internal class BrowserTab(IPage page, string requestedUrl, IBrowserContext conte
         }
     }
 
-    private readonly List<PageDownload> _downloads = [];
+    private readonly List<Task<PageDownload>> _downloads = [];
+    private TaskCompletionSource _downloadNoted = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    // Told, then stopped: a file the page hands over would otherwise fill the browser's disk until its
-    // context closed, where nothing can read it.
-    internal async Task NoteAsync(IDownload download)
+    // A file the page is handing over, as it is being kept (PageFiles.KeepAsync, which never throws).
+    internal void Note(Task<PageDownload> download)
     {
         lock (_dialogGate)
         {
-            _downloads.Add(new PageDownload(download.SuggestedFilename, download.Url));
-        }
-
-        try
-        {
-            await download.CancelAsync();
-        }
-        catch (PlaywrightException)
-        {
-            // Already over, or gone with its page.
+            _downloads.Add(download);
+            _downloadNoted.TrySetResult();
         }
     }
 
-    internal IReadOnlyList<PageDownload> TakeDownloads()
+    // Waits for each file to be kept or given up on: the answer that tells of a file says where it is.
+    internal async Task<IReadOnlyList<PageDownload>> TakeDownloadsAsync(TimeSpan expecting = default)
     {
+        if (expecting > TimeSpan.Zero)
+        {
+            Task noted;
+            lock (_dialogGate)
+            {
+                noted = _downloadNoted.Task;
+            }
+
+            await Task.WhenAny(noted, Task.Delay(expecting));
+        }
+
+        List<Task<PageDownload>> taken;
         lock (_dialogGate)
         {
-            IReadOnlyList<PageDownload> taken = [.. _downloads];
+            taken = [.. _downloads];
             _downloads.Clear();
-            return taken;
+            if (_downloadNoted.Task.IsCompleted)
+            {
+                _downloadNoted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
         }
+
+        return await Task.WhenAll(taken);
     }
 
     // Taken by BrowserSessionManager.LockTabAsync.

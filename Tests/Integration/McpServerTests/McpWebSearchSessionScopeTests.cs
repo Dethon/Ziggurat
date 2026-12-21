@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
+using Domain.Tools.Web.Vfs;
 using McpServerWebSearch.Modules;
 using McpServerWebSearch.Settings;
 using Microsoft.AspNetCore.Builder;
@@ -29,6 +30,7 @@ public class McpWebSearchSessionScopeTests : IAsyncLifetime
     private WebApplication _app = null!;
     private RecordingBrowser _browser = null!;
     private string _endpoint = null!;
+    private readonly string _files = Path.Combine(Path.GetTempPath(), $"web-files-{Guid.NewGuid():N}");
 
     public async Task InitializeAsync()
     {
@@ -44,7 +46,8 @@ public class McpWebSearchSessionScopeTests : IAsyncLifetime
                 // The host starts the heartbeat, which dials the metrics connection: unreachable but
                 // well-formed, so it hands back a disconnected multiplexer instead of failing start-up.
                 RedisConnectionString = McpServerRegistrations.UnreachableRedis,
-                Mcp = McpTestSecret.Gate
+                Mcp = McpTestSecret.Gate,
+                Files = new FilesConfiguration { Path = _files }
             });
             builder.Services.RemoveAll<IWebBrowser>();
             builder.Services.AddSingleton<IWebBrowser>(_browser);
@@ -61,6 +64,10 @@ public class McpWebSearchSessionScopeTests : IAsyncLifetime
     {
         await _app.StopAsync();
         await _app.DisposeAsync();
+        if (Directory.Exists(_files))
+        {
+            Directory.Delete(_files, recursive: true);
+        }
     }
 
     [Fact]
@@ -96,6 +103,38 @@ public class McpWebSearchSessionScopeTests : IAsyncLifetime
         _browser.BrowseSessionIds.ShouldHaveSingleItem().ShouldBe("nabu:conv-c");
         _browser.SnapshotSessionIds.ShouldHaveSingleItem().ShouldBe("nabu:conv-c");
         _browser.ActionSessionIds.ShouldHaveSingleItem().ShouldBe("nabu:conv-c");
+    }
+
+    // The browser knows a conversation by its session and the mount by its caller. Were the two to name
+    // different directories, a download would land where no file tool looks and an upload find nothing.
+    [Fact]
+    public async Task AFileWrittenToTheMount_IsInTheFilesOfTheSessionTheBrowserActsOn()
+    {
+        await using var client = await CreateClientAsync();
+        var tools = await client.ListToolsAsync();
+
+        var written = await tools.Single(t => t.Name == "fs_blob_write")
+            .WithMeta(MetaFor("nabu", "conv-files"))
+            .CallAsync(new Dictionary<string, object?>
+            {
+                ["path"] = "cv.txt",
+                ["contentBase64"] = Convert.ToBase64String("hello"u8)
+            });
+        written.IsError.ShouldNotBe(true, Text(written));
+        await tools.Single(t => t.Name == "web_action")
+            .WithMeta(MetaFor("nabu", "conv-files"))
+            .CallAsync(new Dictionary<string, object?> { ["ref"] = "e-1", ["action"] = "upload", ["value"] = "/web/cv.txt" });
+
+        var acted = _browser.Actions.ShouldHaveSingleItem();
+        acted.Action.ShouldBe(WebActionType.Upload);
+        var area = new WebFileAreas(_files, long.MaxValue).For(acted.SessionId);
+        File.ReadAllText(area.Resolve(acted.Value!).ShouldNotBeNull()).ShouldBe("hello");
+
+        // Another conversation's mount shows none of it.
+        var listed = await tools.Single(t => t.Name == "fs_glob")
+            .WithMeta(MetaFor("nabu", "conv-other"))
+            .CallAsync(new Dictionary<string, object?> { ["basePath"] = "/", ["pattern"] = "*" });
+        Text(listed).ShouldNotContain("cv.txt");
     }
 
     // The steps cross the wire as the model writes them: objects, with the verb by its name.

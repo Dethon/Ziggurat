@@ -11,8 +11,9 @@ description-budget: 130
 # the stop before an order: what the summary lists and who answers it (~85 tokens, paid on a load).
 # Raised to 2,750 for what the browser learnt to do and say: steps, a page's questions, gestures on
 # the page itself, find/near, frames, the marked screenshot and a click at a point, and what the diff
-# and a navigating action now carry (~532 tokens, paid on a load).
-body-budget: 2750
+# and a navigating action now carry (~532 tokens, paid on a load). Raised to 2,800 for files: where a
+# download is kept and how a page is given one (~71 tokens, paid on a load).
+body-budget: 2800
 served-by: mcp-websearch
 claims:
 # The trigger claim: a request of this kind loads the skill. Cited by every web scenario, so a skill
@@ -116,6 +117,12 @@ way, and `wait` holds until the page says the words in `value`, for an answer st
 `textbox`, `invalid`), under the form or dialog they sit in; `near` lists the region around
 a ref. An `iframe` line has the embedded page's controls under it, acted on like any other.
 
+**Files.** A file a page hands over, or that a browsed address turns out to be, is kept in
+`/web` and told in `downloads` by its `path`, or by `notKept` and why. Read it there, and
+copy it elsewhere to keep it: `/web` lasts a day. To give a page a file, copy it to `/web`
+first, then `upload` with its path in `value`, on the file field (`[type=file]`) or on the
+button that opens the chooser.
+
 **Autocomplete / combobox fields.** Type the value to trigger the page's JS handler; if a
 dropdown appears in the diff, click the option you want, otherwise confirm the selection
 with the appropriate key press.
@@ -199,8 +206,6 @@ change that; a re-browse starts the page over and loses its state.
 ### Limitations
 
 - Cannot access pages requiring CAPTCHA (unless CapSolver configured).
-- A file a page hands over is named with its address (`downloads`) and not kept; no
-  file can be uploaded.
 - The anonymous session is per-conversation and resets between conversations; the
   person's own logins (`asMe`) are theirs across conversations until they forget them.
 - Some sites may block automated access.

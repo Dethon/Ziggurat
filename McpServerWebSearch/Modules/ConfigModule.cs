@@ -146,7 +146,9 @@ public static class ConfigModule
                             : null,
                         sp.GetRequiredService<ILogger<ModalDismisser>>()),
                     metricsPublisher: sp.GetRequiredService<IMetricsPublisher>(),
-                    personStates: sp.GetRequiredService<IPersonStateStore>());
+                    personStates: sp.GetRequiredService<IPersonStateStore>(),
+                    files: sp.GetRequiredService<WebFileAreas>(),
+                    downloadLimit: TimeSpan.FromSeconds(settings.Files.DownloadSeconds));
             });
             // One browser: the tabs the agent browses and the tabs people log in on share its
             // contexts.

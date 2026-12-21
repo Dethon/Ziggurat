@@ -215,16 +215,14 @@ public class WebActionTool(IWebBrowser browser)
             response["note"] = result.Note;
         }
 
-        if (result.Downloads.Count > 0)
+        if (PageDownloads.ToJson(result.Downloads) is { } downloads)
         {
-            response["downloads"] = new JsonArray([.. result.Downloads.Select(download => (JsonNode)new JsonObject
-            {
-                ["filename"] = download.Filename,
-                ["url"] = download.Url
-            })]);
-            response["downloadHint"] =
-                "The page handed over a file rather than showing one. This browser keeps no files, so nothing was "
-                + "saved: say which file it is and where it comes from, or fetch that address with a tool that saves files.";
+            response["downloads"] = downloads;
+            response["downloadHint"] = result.Downloads.Any(download => download.Path is not null)
+                ? "The page handed over a file rather than showing one, kept at its `path` for a day: read it there, "
+                  + "or copy it to where it should stay."
+                : "The page handed over a file rather than showing one, and it was not kept: say which file it is and "
+                  + "where it comes from.";
         }
 
         if (PageDialogs.ToJson(result.Dialogs) is { } dialogs)

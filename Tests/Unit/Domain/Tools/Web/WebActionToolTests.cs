@@ -198,8 +198,31 @@ public class WebActionToolTests
         var file = envelope["downloads"]!.AsArray().ShouldHaveSingleItem()!;
         file["filename"]!.GetValue<string>().ShouldBe("orders.csv");
         file["url"]!.GetValue<string>().ShouldBe("https://a.test/export");
-        envelope["downloadHint"]!.GetValue<string>().ShouldContain("nothing was saved");
+        file.AsObject().ContainsKey("path").ShouldBeFalse();
+        envelope["downloadHint"]!.GetValue<string>().ShouldContain("was not kept");
         envelope["note"]!.GetValue<string>().ShouldBe("Scrolled to 900 of 2000 px.");
+    }
+
+    [Fact]
+    public async Task AFileThatWasKept_IsToldByItsPath_AndOneThatWasNotByWhy()
+    {
+        var envelope = await RunAsync(new WebActionResult(
+            "s", WebActionStatus.Success, "https://a.test/", false, "[Click on e-1]\n[no visible changes]", null)
+        {
+            Downloads =
+            [
+                new PageDownload("orders.csv", "https://a.test/export") { Path = "/web/orders.csv", Bytes = 15 },
+                new PageDownload("film.mkv", "https://a.test/film") { NotKept = "it would not fit" }
+            ]
+        });
+
+        var files = envelope["downloads"]!.AsArray();
+        files[0]!["path"]!.GetValue<string>().ShouldBe("/web/orders.csv");
+        files[0]!["bytes"]!.GetValue<long>().ShouldBe(15);
+        files[0]!.AsObject().ContainsKey("notKept").ShouldBeFalse();
+        files[1]!["notKept"]!.GetValue<string>().ShouldBe("it would not fit");
+        files[1]!.AsObject().ContainsKey("path").ShouldBeFalse();
+        envelope["downloadHint"]!.GetValue<string>().ShouldContain("`path`");
     }
 
     // What stopped a gesture is the browser's to say, where it could: the advice is for that block.

@@ -170,6 +170,25 @@ public class WebBrowseToolTests
         result.Envelope["hint"]!.GetValue<string>().ShouldNotContain("grant");
     }
 
+    // An address that is a file was a dead end: the browse now keeps the file, and its answer says where.
+    [Fact]
+    public async Task AnAddressThatIsAFile_IsAnsweredWithWhereTheFileWasKept()
+    {
+        SetUpNavigate(Result("https://a.test/report.pdf") with
+        {
+            Status = BrowseStatus.Error,
+            ErrorMessage = "That address is a file.",
+            Failure = BrowseFailure.NotAPage,
+            Downloads = [new PageDownload("report.pdf", "https://a.test/report.pdf") { Path = "/web/report.pdf", Bytes = 9 }]
+        });
+
+        var result = await new TestableWebBrowseTool(_browser.Object).RunAsync();
+
+        result.Envelope["errorCode"]!.GetValue<string>().ShouldBe("unsupported_operation");
+        result.Envelope["hint"]!.GetValue<string>().ShouldContain("/web/report.pdf");
+        result.Envelope["downloads"]!.AsArray().ShouldHaveSingleItem()!["path"]!.GetValue<string>().ShouldBe("/web/report.pdf");
+    }
+
     private void SetUpNavigate(BrowseResult result) =>
         _browser
             .Setup(b => b.NavigateAsync(It.IsAny<BrowseRequest>(), It.IsAny<CancellationToken>()))
