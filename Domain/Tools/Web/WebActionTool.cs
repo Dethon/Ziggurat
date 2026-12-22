@@ -310,6 +310,15 @@ public class WebActionTool(IWebBrowser browser)
                      + $"If you need to read the page's text, {browse}. "
                      + "If you only need to interact further, use the refs in the snapshot with web_action."
             };
+
+            // The gesture landed and what it led to did not: an error page reads like any other.
+            if (result.HttpStatus is >= 400 and var refused)
+            {
+                response["httpStatus"] = refused;
+                response["httpHint"] =
+                    $"The server answered {refused} for the page this led to, so what is told is its error page. "
+                    + "Whatever the action was to do may not have happened: check before repeating it.";
+            }
         }
 
         return response;

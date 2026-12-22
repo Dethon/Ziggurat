@@ -18,6 +18,7 @@ public class NavigatedActionTextTests(IsolatedSessionBrowserFixture fixture)
     private static Task ServeAsync(IRoute route) => route.FulfillAsync(new RouteFulfillOptions
     {
         ContentType = "text/html",
+        Status = new Uri(route.Request.Url).AbsolutePath == "/pay" ? 503 : 200,
         Body = new Uri(route.Request.Url).AbsolutePath switch
         {
             "/placed" =>
@@ -32,7 +33,7 @@ public class NavigatedActionTextTests(IsolatedSessionBrowserFixture fixture)
             _ =>
                 """
                 <!doctype html><html><body>
-                <a href="/placed">Place order</a> <a href="/long">Terms</a>
+                <a href="/placed">Place order</a> <a href="/long">Terms</a> <a href="/pay">Pay</a>
                 <button onclick="this.textContent='Added'">Add</button>
                 </body></html>
                 """
@@ -94,6 +95,34 @@ public class NavigatedActionTextTests(IsolatedSessionBrowserFixture fixture)
             text.Text.ShouldStartWith("Terms");
             text.Text.Length.ShouldBeLessThanOrEqualTo(PageOpening.MaxLength);
             text.Truncated.ShouldBeTrue();
+        }
+        finally
+        {
+            await fixture.Browser.CloseSessionAsync(sessionId);
+        }
+    }
+
+    // The server's refusal is a page like any other, and its words alone read as the page meant.
+    [Trait("Category", "External")]
+    [SkippableFact]
+    public async Task AnActionThatLedToAnErrorPage_SaysWhatTheServerAnswered()
+    {
+        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
+
+        await fixture.Browser.RouteOnContextAsync($"{Site}/**", ServeAsync);
+        var sessionId = $"test-{Guid.NewGuid():N}";
+        try
+        {
+            await fixture.Browser.NavigateAsync(
+                new BrowseRequest(sessionId, $"{Site}/cart") { Caller = JudgmentCaller.None });
+            var snapshot = (await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId))).Snapshot.ShouldNotBeNull();
+
+            var stayed = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, RefOf(snapshot, "Add")));
+            stayed.HttpStatus.ShouldBeNull();
+
+            var paid = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, RefOf(snapshot, "Pay")));
+            paid.Status.ShouldBe(WebActionStatus.Success, paid.ErrorMessage);
+            paid.HttpStatus.ShouldBe(503);
         }
         finally
         {

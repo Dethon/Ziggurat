@@ -311,6 +311,22 @@ public class WebActionToolTests
         envelope.AsObject().ContainsKey("snapshot").ShouldBeFalse();
     }
 
+    // A click that led to an error page is told as one: its words alone read as the page meant.
+    [Theory]
+    [InlineData(404, true)]
+    [InlineData(200, false)]
+    [InlineData(null, false)]
+    public async Task APageTheServerRefused_IsToldWithItsStatus(int? status, bool told)
+    {
+        var envelope = await RunAsync(new WebActionResult(
+            "s", WebActionStatus.Success, "https://shop.test/pay", true, "- heading \"Oops\"", null)
+        { HttpStatus = status });
+
+        envelope["status"]!.GetValue<string>().ShouldBe("success");
+        ((int?)envelope["httpStatus"]).ShouldBe(told ? status : null);
+        envelope.AsObject().ContainsKey("httpHint").ShouldBe(told);
+    }
+
     // A block says what kind it is: a disabled button is not a slow one, and trying again changes nothing.
     [Theory]
     [InlineData(WebActionStatus.NotActionable, "unsupported_operation")]

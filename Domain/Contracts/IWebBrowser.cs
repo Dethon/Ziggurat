@@ -354,6 +354,9 @@ public record WebActionResult(
     // Only where the action led to another page: in place, the diff says what changed.
     public PageOpening? PageText { get; init; }
 
+    // What the server answered for the page the action led to, when the browser could tell.
+    public int? HttpStatus { get; init; }
+
     // What the page asked or said in a dialog since the last answer, and how each was answered.
     public IReadOnlyList<PageDialog> Dialogs { get; init; } = [];
 

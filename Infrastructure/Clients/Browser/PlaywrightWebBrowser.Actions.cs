@@ -444,7 +444,9 @@ public partial class PlaywrightWebBrowser
             AsPerson = IsAPersons(ctx),
             Dialogs = ctx.TakeDialogs(),
             Downloads = await ctx.TakeDownloadsAsync(),
-            PageText = navigationOccurred ? await PageOpeningAsync(page) : null
+            PageText = navigationOccurred ? await PageOpeningAsync(page) : null,
+            // Of the document, so a move within one (pushState) has none of its own to tell.
+            HttpStatus = ctx.DocumentReplaced is true ? await SettledStatusAsync(page, null) : null
         };
     }
 
@@ -873,7 +875,8 @@ public partial class PlaywrightWebBrowser
             AsPerson = IsAPersons(ctx),
             Dialogs = ctx.TakeDialogs(),
             Downloads = await ctx.TakeDownloadsAsync(),
-            PageText = await PageOpeningAsync(ctx.Page)
+            PageText = await PageOpeningAsync(ctx.Page),
+            HttpStatus = await SettledStatusAsync(ctx.Page, null)
         };
     }
 
