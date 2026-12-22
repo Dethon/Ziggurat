@@ -9,7 +9,7 @@ public class KeptListTests
     [Fact]
     public async Task AnAppsDirectoryThatIsGone_IsNeverMadeAgain()
     {
-        var app = Path.Combine(Path.GetTempPath(), "apps-tests", Guid.NewGuid().ToString("N"));
+        var app = ServerDirectory.New("apps");
 
         (await KeptList.WriteAsync(Path.Combine(app, "state"), ["kept"], CancellationToken.None)).ShouldBeFalse();
         (await KeptList.ReadAsync<string>(Path.Combine(app, "state"), CancellationToken.None)).ShouldBeNull();

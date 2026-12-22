@@ -194,7 +194,7 @@ public class SugaryPeopleApiTests
     [Fact]
     public async Task ALogFromBeforePeople_IsKeptWhole_AndIsNobodysUntilItIsGiven()
     {
-        var directory = Path.Combine(Path.GetTempPath(), "sugary-tests", Guid.NewGuid().ToString("N"));
+        var directory = ServerDirectory.New("sugary");
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, "sugary.db");
         await using (var db = new SugaryDbContext(

@@ -63,7 +63,7 @@ public sealed partial class AccountsServer : IAsyncDisposable
         Action<IServiceCollection>? services = null)
     {
         var ownsDirectory = directory is null;
-        directory ??= Path.Combine(Path.GetTempPath(), "accounts-tests", Guid.NewGuid().ToString("N"));
+        directory ??= ServerDirectory.New("accounts");
         System.IO.Directory.CreateDirectory(directory);
         var clock = new FakeTimeProvider(StartedAt);
         AccountsSettings settings = null!;
@@ -125,7 +125,7 @@ public sealed partial class AccountsServer : IAsyncDisposable
 
     private static async Task<byte[]> MigrateTemplateAsync()
     {
-        var directory = Path.Combine(Path.GetTempPath(), "accounts-tests", "template-" + Guid.NewGuid().ToString("N"));
+        var directory = ServerDirectory.New("accounts");
         System.IO.Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, "accounts.db");
         try

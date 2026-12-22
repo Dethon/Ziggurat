@@ -63,7 +63,7 @@ public class AppsNotificationsStopTests : AppsNotificationsDriver
         (await SendAsync(server, host, his)).StatusCode.ShouldBe(HttpStatusCode.OK);
         Push.Sent.Count.ShouldBe(3);
 
-        var copy = Path.Combine(Path.GetTempPath(), "apps-tests", Guid.NewGuid().ToString("N"));
+        var copy = ServerDirectory.New("apps");
         CopyDirectory(server.Settings.StoragePath, copy);
         await using var restarted = await ClockedAsync(n => n with { PerViewerPerDay = 2 }, s => s with { StoragePath = copy }, publish: false);
         var afterwards = restarted.SessionFor(AppsServer.Her, host);

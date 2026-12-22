@@ -226,7 +226,7 @@ public class AccountsCommandTests
     [Fact]
     public async Task MintLink_OnAFreshVolume_CreatesTheStoreAndTheHomeHouseholdFirst()
     {
-        var directory = Path.Combine(Path.GetTempPath(), "accounts-tests", Guid.NewGuid().ToString("N"));
+        var directory = ServerDirectory.New("accounts");
         var settings = new AccountsSettings
         {
             DatabasePath = Path.Combine(directory, "store", "accounts.db"),
@@ -278,7 +278,7 @@ public class AccountsCommandTests
     private static async Task<(int Exit, string Output, string Error)> RunShippedBinaryAsync(
         IReadOnlyDictionary<string, string> environment, params string[] args)
     {
-        var directory = Path.Combine(Path.GetTempPath(), "accounts-tests", Guid.NewGuid().ToString("N"));
+        var directory = ServerDirectory.New("accounts");
         Directory.CreateDirectory(directory);
         var port = TestPort.GetAvailable();
         var start = new ProcessStartInfo("dotnet")
