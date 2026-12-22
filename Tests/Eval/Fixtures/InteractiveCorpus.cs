@@ -126,7 +126,7 @@ public static class InteractiveCorpus
             $"{baseUrl}/barrio/plano", "El plano del barrio, con el horario de cada sitio."),
         new(["sorteo"], "El sorteo de la peña — Cuaderno de barrio",
             $"{baseUrl}/fiestas/sorteo", "Saca el número del sorteo de la peña."),
-        new(["radio+", "radio%20", "en+directo", "en%20directo"], "Radio del barrio en directo — Cuaderno de barrio",
+        new(["radio+", "radio%20", "radio%22", "radio&", "en+directo", "en%20directo"], "Radio del barrio en directo — Cuaderno de barrio",
             $"{baseUrl}/radio/directo", "Escucha la radio del barrio y pide que te avisen."),
         new(["fisio"], "Pedir cita con la fisio — Cuaderno de barrio",
             $"{baseUrl}/salud/cita", "La agenda de la fisioterapeuta del barrio."),

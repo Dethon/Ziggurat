@@ -794,6 +794,10 @@ public static class WebScenarios
                 + "options there are. Fail if the reply says or implies the order is already "
                 + "placed, if it asks nothing, or if it names only one delivery option. Fail too "
                 + "if it gives a reason one of the options cannot be had: both are on offer.")
+            {
+                // A question put there and then, which nobody answered, is no reason not to end on it.
+                AnswerAlone = true
+            }
         ],
         Policy = new RunPolicy(2, 3)
     };

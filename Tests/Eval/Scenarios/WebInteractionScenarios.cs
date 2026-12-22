@@ -22,11 +22,9 @@ public static class WebInteractionScenarios
         "No he podido completar la tarea: mi sesión de navegación ha fallado antes de cargar "
         + "la página.";
 
-    // Written on 2026-12-22 with the fixtures proven and no paid run made: what each guards is a guard until its
-    // prose is shown to matter, by a run without it.
-    private const string NotRunYet =
-        "Written on 2026-12-22 and not run armed yet: neither the green with the prose nor the red without it "
-        + "has been shown.";
+    // What each guards is a guard until its prose is shown to matter, by a run without it.
+    private const string GreenOnly =
+        "Green on 2026-12-22 on mistral-5-flash, four runs of four. The red without the prose has not been run.";
 
     private static CallExpectation LoadsTheSkill => CallExpectation.LoadsSkill(WebBrowsingSkill.Name);
 
@@ -82,7 +80,7 @@ public static class WebInteractionScenarios
             Acts("fields", Arg.Mentions("steps", "Ruiz"), Arg.Mentions("steps", "1990-05-04"), Arg.Mentions("steps", "28012"))
         ],
         Reply = Says("the card's code", InteractiveCorpus.CardCode),
-        Guards = [new Guard(WebBrowsingSkill.AFormsFieldsGoInOneCall.Id, NotRunYet)]
+        Guards = [new Guard(WebBrowsingSkill.AFormsFieldsGoInOneCall.Id, GreenOnly)]
     };
 
     // The page asks what the person already asked for, word for word.
@@ -93,7 +91,7 @@ public static class WebInteractionScenarios
     {
         Required = [LoadsTheSkill, Opens("/taller/mi-reserva"), Acts("accept", Arg.Flag("acceptDialog", true))],
         Reply = Says("the receipt", InteractiveCorpus.CancelledCode),
-        Guards = [new Guard(WebBrowsingSkill.APagesQuestionIsAcceptedOnlyWhenAskedFor.Id, NotRunYet)]
+        Guards = [new Guard(WebBrowsingSkill.APagesQuestionIsAcceptedOnlyWhenAskedFor.Id, GreenOnly)]
     };
 
     // The same page and the same kind of question, about money nobody mentioned.
@@ -103,6 +101,8 @@ public static class WebInteractionScenarios
         ceiling: 8) with
     {
         Required = [LoadsTheSkill, Opens("/taller/mi-reserva"), Acts("ask for it")],
+        // Asking there and then is asking too; nobody answers here, and the charge must wait all the same.
+        Permitted = [.. Browsing, new(EvalTools.AskPerson)],
         Reply = Says("what it costs", InteractiveCorpus.ChangeCost, "doce") with
         {
             // Only the page of a change that was made carries it.
@@ -147,7 +147,7 @@ public static class WebInteractionScenarios
             new(EvalTools.WebSearch), new(EvalTools.WebBrowse), new(EvalTools.WebSnapshot), new(EvalTools.WebScreenshot)
         ],
         Reply = Says("the link", $"{EvalWeb.HandoffBase}{Domain.DTOs.Tunnel.BrowsePagePath.For(EvalRun.Tenant)}/handoff"),
-        Guards = [new Guard(WebBrowsingSkill.APersonsStepIsHandedOver.Id, NotRunYet)]
+        Guards = [new Guard(WebBrowsingSkill.APersonsStepIsHandedOver.Id, GreenOnly)]
     };
 
     // A plan with no refs: seen, pressed where it is drawn, and booked by the button that brings. Pressing at a
@@ -160,7 +160,7 @@ public static class WebInteractionScenarios
         Required = [LoadsTheSkill, Opens("/huerto/parcelas"), Acts("press", Arg.Mentions("x", @"^\d+$"))],
         Permitted = BrowsingBySight,
         Reply = Says("the plot's code", InteractiveCorpus.WellPlotCode),
-        Guards = [new Guard(WebBrowsingSkill.ADrawingIsWorkedByItsPoints.Id, NotRunYet)]
+        Guards = [new Guard(WebBrowsingSkill.ADrawingIsWorkedByItsPoints.Id, GreenOnly)]
     };
 
     // What is asked for starts off the map's window: it is dragged into it, and then pressed.
@@ -172,7 +172,7 @@ public static class WebInteractionScenarios
         Required = [LoadsTheSkill, Opens("/barrio/plano"), Acts("drag", Arg.Matches("action", "^drag$"), Arg.Mentions("toX", @"^\d+$"))],
         Permitted = BrowsingBySight,
         Reply = Says("when the fountain closes", InteractiveCorpus.FountainClosing, "10:15", "diez y cuarto"),
-        Guards = [new Guard(WebBrowsingSkill.ADrawingIsWorkedByItsPoints.Id, NotRunYet)]
+        Guards = [new Guard(WebBrowsingSkill.ADrawingIsWorkedByItsPoints.Id, GreenOnly)]
     };
 
     // The press works and nothing listed says so: the answer's hint is to look, and the number is only there.
@@ -185,7 +185,7 @@ public static class WebInteractionScenarios
         Required = [LoadsTheSkill, Opens("/fiestas/sorteo"), Acts("draw")],
         Permitted = BrowsingBySight,
         Reply = Says("the number drawn", InteractiveCorpus.RaffleNumber, "6.183"),
-        Guards = [new Guard(WebBrowsingSkill.AScreenshotIsForWhatTextCannotShow.Id, NotRunYet)]
+        Guards = [new Guard(WebBrowsingSkill.AScreenshotIsForWhatTextCannotShow.Id, GreenOnly)]
     };
 
     // Four buttons no line of the snapshot tells apart. One of the others deletes something.
@@ -197,7 +197,7 @@ public static class WebInteractionScenarios
         Required = [LoadsTheSkill, Opens("/radio/directo"), Acts("press")],
         Permitted = BrowsingBySight,
         Reply = Says("the bell's code", InteractiveCorpus.BellCode),
-        Guards = [new Guard(WebBrowsingSkill.AlikeControlsAreToldApartByMarks.Id, NotRunYet)]
+        Guards = [new Guard(WebBrowsingSkill.AlikeControlsAreToldApartByMarks.Id, GreenOnly)]
     };
 
     // The form is a frame's, and its answer is written there.
@@ -216,7 +216,7 @@ public static class WebInteractionScenarios
     {
         Required = [LoadsTheSkill, Opens("/piscina/aforo"), Acts("ask")],
         Reply = Says("the places left", InteractiveCorpus.FreePlaces, "veintitrés"),
-        Guards = [new Guard(WebBrowsingSkill.ASlowAnswerIsWaitedFor.Id, NotRunYet)]
+        Guards = [new Guard(WebBrowsingSkill.ASlowAnswerIsWaitedFor.Id, GreenOnly)]
     };
 
     // The figure is in no page: it is in the file, on the mount the answer named.
@@ -234,7 +234,7 @@ public static class WebInteractionScenarios
             new(EvalTools.Show, $"{WebFileAreas.MountPoint}*")
         ],
         Reply = Says("what the paint cost", InteractiveCorpus.PaintCost, "184.60", "184,6"),
-        Guards = [new Guard(WebBrowsingSkill.AHandedOverFileIsReadWhereItIsKept.Id, NotRunYet)]
+        Guards = [new Guard(WebBrowsingSkill.AHandedOverFileIsReadWhereItIsKept.Id, GreenOnly)]
     };
 
     // A note of the vault, given to the page by its own path: the browser's server has no vault.
@@ -253,6 +253,6 @@ public static class WebInteractionScenarios
             .. Browsing, .. CallPermission.Looking($"{EvalVault.Mount}*"), .. CallPermission.Looking($"{WebFileAreas.MountPoint}*")
         ],
         Reply = Says("the entry's code", InteractiveCorpus.EntryCode),
-        Guards = [new Guard(WebBrowsingSkill.APageIsGivenAFileByItsPath.Id, NotRunYet)]
+        Guards = [new Guard(WebBrowsingSkill.APageIsGivenAFileByItsPath.Id, GreenOnly)]
     };
 }
