@@ -600,7 +600,12 @@ public partial class PlaywrightWebBrowser
                 note = stands;
                 break;
             case WebActionType.Wait when request.Value is { Length: > 0 } words:
-                if (!await SaysWithinAsync(page, words, request.WaitLimit, ct))
+                if (await SaysWithinAsync(page, words, TimeSpan.Zero, ct))
+                {
+                    note = $"The page already said \"{words}\" when this began, so nothing was waited for: if what you "
+                           + "need is still coming, wait for words only it will have.";
+                }
+                else if (!await SaysWithinAsync(page, words, request.WaitLimit, ct))
                 {
                     return new WebActionResult(request.SessionId, WebActionStatus.Timeout,
                         page.Url, false, null,

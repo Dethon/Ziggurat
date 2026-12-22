@@ -39,6 +39,13 @@ public class PageWaitTests(IsolatedSessionBrowserFixture fixture)
             waited.Status.ShouldBe(WebActionStatus.Success, waited.ErrorMessage);
             waited.Snapshot.ShouldNotBeNull().ShouldContain("Payment confirmed");
             watch.Elapsed.ShouldBeLessThan(WebActionRequest.DefaultWaitLimit);
+            waited.Note.ShouldBeNull();
+
+            // Words already there are no wait: a button's own name answered for the result still coming.
+            var already = await fixture.Browser.ActionAsync(
+                new WebActionRequest(sessionId, Action: WebActionType.Wait, Value: "pay"));
+            already.Status.ShouldBe(WebActionStatus.Success, already.ErrorMessage);
+            already.Note.ShouldNotBeNull().ShouldContain("already");
 
             // Words that never come end the wait, said as that: the page is as the last answer left it.
             var never = await fixture.Browser.ActionAsync(
