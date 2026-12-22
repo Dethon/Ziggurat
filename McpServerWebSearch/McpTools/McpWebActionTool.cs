@@ -23,7 +23,7 @@ public class McpWebActionTool(IWebBrowser browser)
         string? @ref = null,
         [Description("Action to perform on the element")]
         WebActionType action = WebActionType.Click,
-        [Description("Value: text to type/fill, option text for select, key name for press (Enter/Tab/Escape/ArrowDown), down/up/top/bottom for scroll, words the page must say for wait, the path of the file for upload, on any mount (several, one a line)")]
+        [Description("Value: text to type/fill, option text for select, key name for press (Enter/Tab/Escape/ArrowDown), down/up/top/bottom for scroll, seconds for hold (a click kept down, default 3), words the page must say for wait, the path of the file for upload, on any mount (several, one a line)")]
         string? value = null,
         [Description("Target ref for drag action (drag from ref to endRef)")]
         string? endRef = null,
@@ -33,7 +33,7 @@ public class McpWebActionTool(IWebBrowser browser)
         bool acceptDialog = false,
         [Description("Several actions in one call, in order, each {ref, action, value}: a form's fields and its button. In place of ref/action/value. Ends at the first step that fails, navigates or meets a question from the page.")]
         IReadOnlyList<WebActionStep>? steps = null,
-        [Description("With y, in place of ref: click or hover at this point of the last screenshot, in its pixels, for what a snapshot does not list (a map, a drawing)")]
+        [Description("With y, in place of ref: click, hold or hover at this point of the last screenshot, in its pixels, for what a snapshot does not list (a map, a drawing)")]
         int? x = null,
         [Description("See x")]
         int? y = null,

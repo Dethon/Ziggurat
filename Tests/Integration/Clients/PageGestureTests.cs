@@ -22,6 +22,7 @@ public class PageGestureTests(IsolatedSessionBrowserFixture fixture)
         <style>#feed { height: 4000px } #pane { height: 200px; overflow: auto } #pane div { height: 1500px }</style>
         <p id="said"></p>
         <button>Pay</button>
+        <button id="press">Press and hold</button>
         <div id="pane"><button>In the pane</button><div></div></div>
         <a href="/export">Export orders</a>
         <div id="feed"></div>
@@ -33,6 +34,12 @@ public class PageGestureTests(IsolatedSessionBrowserFixture fixture)
               const b = document.createElement('button'); b.id = 'more'; b.textContent = 'Loaded item';
               document.body.appendChild(b);
             }
+          });
+          const press = document.getElementById('press');
+          let down = 0;
+          press.addEventListener('mousedown', () => { down = performance.now(); });
+          press.addEventListener('mouseup', () => {
+            said.textContent = performance.now() - down > 900 ? 'Held long enough' : 'Let go too soon';
           });
           document.getElementById('pane').addEventListener('scroll', e => {
             if (e.target.scrollTop > 100) said.textContent = 'Pane scrolled';
@@ -50,6 +57,39 @@ public class PageGestureTests(IsolatedSessionBrowserFixture fixture)
                 Body = "id,total\n1,20\n"
             })
             : route.FulfillAsync(new RouteFulfillOptions { ContentType = "text/html", Body = Page });
+
+    [Trait("Category", "External")]
+    [SkippableFact]
+    public async Task AClickKeptDown_LastsAsLongAsAsked_OnAnElementAndAtAPoint()
+    {
+        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
+
+        await WithPageAsync(async (sessionId, snapshot) =>
+        {
+            var @ref = RefOf(snapshot, "Press and hold");
+            (await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, @ref)))
+                .Snapshot.ShouldNotBeNull().ShouldContain("Let go too soon");
+
+            var held = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, @ref, WebActionType.Hold, "1"));
+            held.Status.ShouldBe(WebActionStatus.Success, held.ErrorMessage);
+            held.Snapshot.ShouldNotBeNull().ShouldContain("Held long enough");
+
+            await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, @ref));
+            var at = await fixture.Browser.EvaluateOnSessionAsync<int[]>(sessionId,
+                "() => { const r = document.getElementById('press').getBoundingClientRect(); return [Math.round(r.x + 5), Math.round(r.y + 5)]; }");
+            var atAPoint = await fixture.Browser.ActionAsync(
+                new WebActionRequest(sessionId, Action: WebActionType.Hold, Value: "1") { Point = new PagePoint(at[0], at[1]) });
+            atAPoint.Snapshot.ShouldNotBeNull().ShouldContain("Held long enough");
+
+            foreach (var never in new[] { "ages", "0", "31" })
+            {
+                var refused = await fixture.Browser.ActionAsync(
+                    new WebActionRequest(sessionId, @ref, WebActionType.Hold, never));
+                refused.Status.ShouldBe(WebActionStatus.InvalidRequest);
+                refused.ErrorMessage.ShouldNotBeNull().ShouldContain(never);
+            }
+        });
+    }
 
     [Trait("Category", "External")]
     [SkippableFact]

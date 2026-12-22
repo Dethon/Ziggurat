@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Domain.Contracts;
 using Domain.Tools.Web.Vfs;
@@ -177,7 +178,7 @@ public partial class PlaywrightWebBrowser
             }
 
             var before = await PageBeforeAsync(page, request.SessionId, target.Frame);
-            var nearbyBefore = request.Action == WebActionType.Click
+            var nearbyBefore = request.Action is WebActionType.Click or WebActionType.Hold
                 ? await GetNearbyHtmlAsync(target)
                 : null;
 
@@ -205,6 +206,14 @@ public partial class PlaywrightWebBrowser
                         // settle waits out. Told as a blocked element, the next move was a forced click.
                     }
 
+                    break;
+                case WebActionType.Hold:
+                    if (HoldMs(request.Value) is not { } heldMs)
+                    {
+                        return new ElementActOutcome(NotAHold(request, page), null);
+                    }
+
+                    await locator.ClickAsync(new() { Delay = heldMs, Timeout = GestureTimeoutMs + heldMs });
                     break;
                 case WebActionType.Type:
                     await locator.ClearAsync(new() { Timeout = GestureTimeoutMs });
@@ -470,11 +479,16 @@ public partial class PlaywrightWebBrowser
         WebActionRequest request, TabWorkContext ctx, CancellationToken ct)
     {
         var page = ctx.Page;
-        var atAPoint = request.Point is not null && request.Action is WebActionType.Click or WebActionType.Hover;
+        var atAPoint = request.Point is not null && request.Action is WebActionType.Click or WebActionType.Hover or WebActionType.Hold;
         if (!atAPoint && request.Action is not (WebActionType.Press or WebActionType.Scroll or WebActionType.Wait))
         {
             return new WebActionResult(request.SessionId, WebActionStatus.InvalidRequest,
                 page.Url, false, null, $"ref is required for {request.Action} action.");
+        }
+
+        if (request.Action == WebActionType.Hold && HoldMs(request.Value) is null)
+        {
+            return NotAHold(request, page);
         }
 
         var before = await PageBeforeAsync(page, request.SessionId, page.MainFrame);
@@ -489,7 +503,7 @@ public partial class PlaywrightWebBrowser
         string? note = null;
         switch (request.Action)
         {
-            case WebActionType.Click or WebActionType.Hover when request.Point is { } point:
+            case WebActionType.Click or WebActionType.Hover or WebActionType.Hold when request.Point is { } point:
                 if (await UnderPointAsync(page, point) is not { } under)
                 {
                     var size = page.ViewportSize;
@@ -501,9 +515,10 @@ public partial class PlaywrightWebBrowser
 
                 note = $"{request.Action} at {point.X},{point.Y}, which is on {under}.";
                 await page.Mouse.MoveAsync(point.X, point.Y);
-                if (request.Action == WebActionType.Click)
+                if (request.Action != WebActionType.Hover)
                 {
-                    await page.Mouse.ClickAsync(point.X, point.Y);
+                    await page.Mouse.ClickAsync(point.X, point.Y,
+                        new() { Delay = request.Action == WebActionType.Hold ? HoldMs(request.Value) : null });
                 }
 
                 break;
@@ -582,6 +597,19 @@ public partial class PlaywrightWebBrowser
         request.SessionId, WebActionStatus.InvalidRequest, page.Url, false, null,
         $"'{request.Value}' is not a key. Keys are named as the keyboard names them: Enter, Escape, "
         + "Tab, ArrowDown, PageDown, a single character, or a chord such as Control+a.");
+
+    private const double DefaultHoldSeconds = 3;
+    private const double MaxHoldSeconds = 30;
+
+    private static float? HoldMs(string? seconds) =>
+        string.IsNullOrWhiteSpace(seconds) ? (float)(DefaultHoldSeconds * 1000)
+        : double.TryParse(seconds, NumberStyles.Float, CultureInfo.InvariantCulture, out var held)
+          && held is > 0 and <= MaxHoldSeconds ? (float)(held * 1000)
+        : null;
+
+    private static WebActionResult NotAHold(WebActionRequest request, IPage page) => new(
+        request.SessionId, WebActionStatus.InvalidRequest, page.Url, false, null,
+        $"'{request.Value}' is not a time to hold: value is the seconds, up to {MaxHoldSeconds:0}.");
 
     private static WebActionResult Unscrollable(WebActionRequest request, IPage page) => new(
         request.SessionId, WebActionStatus.InvalidRequest, page.Url, false, null,
@@ -796,7 +824,7 @@ public partial class PlaywrightWebBrowser
         var (maxWaitMs, intervalMs) = request.Action switch
         {
             WebActionType.Type => (2000, 200),
-            WebActionType.Click => (2000, 200),
+            WebActionType.Click or WebActionType.Hold => (2000, 200),
             WebActionType.Focus => (2000, 200),
             WebActionType.Hover => (1000, 200),
             _ => (300, 300)

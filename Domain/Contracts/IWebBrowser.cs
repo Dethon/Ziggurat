@@ -264,6 +264,9 @@ public enum WebActionType
     // element brought into view, and the pane it is in turned where a direction is given.
     Scroll,
 
+    // A click whose button stays down for Value's seconds, on an element or at a point: a "press and hold".
+    Hold,
+
     // Until the page says Value, or stops changing where none is given. The page only.
     Wait,
 
