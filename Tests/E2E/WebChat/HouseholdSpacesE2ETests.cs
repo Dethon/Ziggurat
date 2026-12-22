@@ -48,7 +48,7 @@ public partial class HouseholdSpacesE2ETests(WebChatE2EFixture fixture)
 
             await ExpectSpaceAsync(page, slug, added, "#2a9d8f", "Vision Agent");
 
-            await ReturnToSpacesAsync(page);
+            await OpenSpacesAsync(page);
             space = page.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = added });
             await space.Locator("input[name=spaceName]").FillAsync(renamed);
             await space.Locator("input[name=accentColor]").FillAsync("#8338ec");
@@ -57,7 +57,7 @@ public partial class HouseholdSpacesE2ETests(WebChatE2EFixture fixture)
 
             await ExpectSpaceAsync(page, slug, renamed, "#8338ec", "Test Agent");
 
-            await ReturnToSpacesAsync(page);
+            await OpenSpacesAsync(page);
             space = page.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = renamed });
             await space.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Remove" }).ClickAsync();
             await Assertions.Expect(space).ToHaveCountAsync(0);
@@ -107,18 +107,6 @@ public partial class HouseholdSpacesE2ETests(WebChatE2EFixture fixture)
     private async Task OpenSpacesAsync(IPage page)
     {
         await page.GotoAsync(fixture.DefaultSpaceUrl + "admin/spaces");
-        await SpacesShownAsync(page);
-    }
-
-    // From the chat, in the app that is open: loading it again is a boot of the whole client.
-    private async Task ReturnToSpacesAsync(IPage page)
-    {
-        await page.EvaluateAsync("url => Blazor.navigateTo(url)", fixture.DefaultSpaceUrl + "admin/spaces");
-        await SpacesShownAsync(page);
-    }
-
-    private static async Task SpacesShownAsync(IPage page)
-    {
         await Assertions.Expect(page.GetByRole(AriaRole.Article).First)
             .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 60_000 });
     }

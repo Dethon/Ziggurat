@@ -129,7 +129,7 @@ public partial class HouseholdAdminE2ETests(WebChatE2EFixture fixture)
 
         (await page.GetByLabel("Household settings").CountAsync()).ShouldBe(0);
 
-        await page.EvaluateAsync("url => Blazor.navigateTo(url)", fixture.DefaultSpaceUrl + "admin/settings");
+        await page.GotoAsync(fixture.DefaultSpaceUrl + "admin/settings");
         await Assertions.Expect(page.GetByRole(AriaRole.Alert)).ToHaveTextAsync("Only the household's owners manage it.");
         (await page.Locator("input[name=name]").CountAsync()).ShouldBe(0);
         var asked = await page.APIRequest.GetAsync(new Uri(new Uri(fixture.WebChatUrl), AdminProtocol.Settings).ToString(),
