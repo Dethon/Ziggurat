@@ -11,5 +11,5 @@ internal static class BotWallAdvice
         ? $"The site's protection ({wall.Vendor}) turned this browser away, and will again: what is told is its refusal. "
           + "Do not retry or look for a way around it; use another source, or tell the person."
         : $"A check for programs ({wall.Vendor}) stands where the page should be, and it is a person's to answer. "
-          + "Do not solve it or browse the page again; use another source, or tell the person.";
+          + "Do not solve it or browse the page again: use another source, or hand the person the page with web_handoff.";
 }

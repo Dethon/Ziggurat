@@ -75,10 +75,14 @@ public partial class BrowserSessionManager
             // The opener's context: the browser opened the popup in its cookies, and a tab misfiled under
             // another context would be reused by that context's browses.
             var tab = Admit(
-                session, sessionId, popup, SafeUrl(popup), opener?.Context ?? popup.Context, adopted: true);
+                session, sessionId, popup, SafeUrl(popup), opener?.Context ?? popup.Context, adopted: true,
+                opener?.Lending);
 
             // Pending on its opener alone: held session-wide, a parallel action on another tab claimed it.
-            opener?.OfferPopup(tab);
+            if (tab.Lending is null)
+            {
+                opener?.OfferPopup(tab);
+            }
 
             return tab;
         }
@@ -104,12 +108,17 @@ public partial class BrowserSessionManager
 
     private BrowserTab Admit(
         BrowserSession session, string sessionId, IPage page, string url, IBrowserContext context,
-        bool adopted = false)
+        bool adopted = false, string? lending = null)
     {
-        var tab = new BrowserTab(page, url, context);
+        var tab = new BrowserTab(page, url, context) { Lending = lending };
         HandlePageEvents(sessionId, tab);
         session.AddTab(tab);
-        session.TouchCurrent(tab, adopted);
+        // A window the person's page opened is not where the agent's next call goes.
+        if (lending is null)
+        {
+            session.TouchCurrent(tab, adopted);
+        }
+
         session.LastAccessedAt = _timeProvider.GetUtcNow();
         return tab;
     }

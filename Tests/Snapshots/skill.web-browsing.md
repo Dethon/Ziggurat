@@ -1,4 +1,4 @@
-# web-browsing — description 121 / 130 tokens, body 2786 / 2800 tokens, served by mcp-websearch
+# web-browsing — description 121 / 130 tokens, body 2773 / 2800 tokens, served by mcp-websearch
 
 ================================================================================================
 
@@ -20,6 +20,7 @@ description: Any task on the web: searching for something, reading a page or its
   with the refs drawn on it if `marked`.
 - **web_login** — hand a login to the person: a one-time link to a live view of the site
   in their own browser, where they sign in themselves.
+- **web_handoff** — hand the person a page you have open, for a step that is theirs.
 - **web_logins** — a one-time link to the page where the person sees and forgets the
   sites you are logged into as them; give it when they ask what you can reach.
 
@@ -98,8 +99,8 @@ Focus does the same for a datepicker or a dropdown that opens on focus.
 
 **The other verbs.** `press` takes the key's name in `value` (Enter, Tab, Escape,
 ArrowDown); `select` takes the option's text; `drag` takes the destination ref in `endRef`;
-`clear` empties a field; `scroll` with a ref brings its element into view; `back` needs no
-ref.
+`hold` keeps the button down for `value` seconds;
+`clear` empties a field; `scroll` with a ref brings its element into view.
 
 **Browsing as the person.** Pass `asMe` to web_browse only when the task needs the
 person's own account on a site — orders, bookings, statements, settings. Every other page,
@@ -107,9 +108,14 @@ a search result included, is browsed without it. Act on an `asMe` page's refs as
 other — every web_action still names its ref.
 
 **A login page means hand off.** When `asMe` is refused for want of a login, or its page
-asks them to sign in, never type into it or ask for their password: call web_login with its url, give them the link (on voice it is already in
-their WebChat — say so), and stop. You are woken here when they
-press Done; carry on with `asMe` without asking whether they logged in.
+asks them to sign in, never type into it or ask for their password: call web_login with its
+url, give them the link (on voice it is already in their WebChat — say so), and stop. You are
+woken here when they press Done; carry on with `asMe` without asking whether they logged in.
+
+**A step that is theirs.** A captcha (`captcha_required`) no other source spares them, or card
+details: never solve it or ask for the number. Call web_handoff with the open page's url and
+what to do there, then as for a login. Woken, web_snapshot shows the page as they left it.
+`blocked` is no captcha: the site refused, so use another.
 
 **Before an order is placed.** A purchase stops at the last page before it — the one whose
 button orders or pays. Reply with what is in the order, the total, how it is paid and where
@@ -117,10 +123,10 @@ it goes, and each delivery option the page offers with its date and price, the s
 named; then one question. Place the order on their answer, choosing first the option they
 picked. A schedule's or a watch's turn has nobody to answer: it stops there and reports.
 
-**Nobody to hand it to.** On a schedule's or a watch's turn, web_login refuses, and so does
-`asMe` on a site with no login: stop, look no other way, and report that they must log in
-by asking you directly. A worker has no
-web_login: it reports the login page in its answer, and the parent hands it off.
+**Nobody to hand it to.** On a schedule's or a watch's turn, web_login and web_handoff refuse,
+and so does `asMe` on a site with no login: stop, look no other way, and report that they must
+log in by asking you directly. A worker has neither: it reports the login page in its answer,
+and the parent hands it off.
 
 **Multi-page navigation.** Click links/buttons normally. Going back is web_action's back
 action, never a second web_browse of a page you already visited — knowing its URL does not
@@ -146,14 +152,9 @@ change that; a re-browse starts the page over and loses its state.
 | Situation                | Strategy                                                                |
 |--------------------------|-------------------------------------------------------------------------|
 | Content truncated        | Page with `offset`, or narrow with `selector` / `useReadability`.        |
-| Can't find element       | Re-snapshot to see what's actually there.                               |
-| Autocomplete not opening | Type the full value, then confirm with a key press.                     |
-| Lazy-loaded content      | Re-browse with `scrollToLoad`.                                          |
-| Session expired          | Re-browse to start a fresh session.                                     |
+| Ref is gone              | Act on what `newOnThePage` lists in its place, if one is it.            |
 | Modal blocking content   | Usually auto-dismissed; otherwise find a close button via snapshot.     |
-| Hidden hover content     | Hover the trigger to reveal it.                                         |
 | Image ref no longer resolves | Refs live in the session that listed them: re-browse the page for fresh ones. |
-| Need to go back          | Use web_action's back rather than re-browsing the previous URL.         |
 | Action cannot land on a ref | The error says what stopped it. Covered: it names the cover and the refs on it — close it, or retry once with `force`. Disabled: do what the page still wants first. Never `force` a first attempt or a disabled element. |
 | Browse fails             | The error's code says whether to try again: only `transient_dependency` is worth one more try; a block or a missing site needs another source. |
 

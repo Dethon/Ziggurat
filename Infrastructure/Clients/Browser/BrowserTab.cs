@@ -20,6 +20,14 @@ internal class BrowserTab(IPage page, string requestedUrl, IBrowserContext conte
     // nobody has read. A browse that failed before reading leaves no such page, and its retry must load.
     internal bool LeftByAction { get; set; }
 
+    // A person had the page and it has not been read since: the mark of an earlier reading, which says that
+    // asking for it again means loading it, is of the page before they touched it.
+    internal bool GivenBack { get; set; }
+
+    // Named while the tab is in the person's hands (web_handoff): nothing the agent calls reaches it, and it is
+    // not evicted, until they give it back. A window it opens meanwhile is theirs under the same name.
+    internal string? Lending { get; set; }
+
     public long LastTouch { get; internal set; }
 
     // For a page the site opened, its place in the touch order when it was adopted.

@@ -92,9 +92,27 @@ public partial class PlaywrightWebBrowser(
     public Task<string> OpenHandoffAsync(string person, string url, CancellationToken ct = default) =>
         ExecuteWithReconnectAsync(() => HandoffTabs.OpenAsync(person, url, ct));
 
+    public async Task<HandedPage?> HandOverPageAsync(
+        string sessionId, string person, string url, CancellationToken ct = default)
+    {
+        if (_anonymous is not { } anonymous)
+        {
+            return null;
+        }
+
+        var own = await OpenContextOfAsync(person);
+        if (await _sessions.LendAsync(sessionId, url, own is null ? [anonymous] : [own, anonymous], ct) is not var (tab, lending))
+        {
+            return null;
+        }
+
+        var id = HandoffTabs.TakeOver(tab.Page, current => _sessions.TakeBack(sessionId, lending, current));
+        return new HandedPage(id, AsPerson: ReferenceEquals(tab.Context, own));
+    }
+
     public bool IsHandoffOpen(string handoffId) => HandoffTabs.IsOpen(handoffId);
 
-    public Task CloseHandoffAsync(string handoffId) => HandoffTabs.CloseAsync(handoffId);
+    public Task CloseHandoffAsync(string handoffId, bool finished = false) => HandoffTabs.CloseAsync(handoffId, finished);
 
     public Task<IAsyncDisposable> StreamHandoffAsync(
         string handoffId, Func<HandoffFrame, Task> onFrame, Func<IReadOnlyList<HandoffField>, Task>? onFields = null,

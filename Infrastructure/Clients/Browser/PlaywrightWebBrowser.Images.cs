@@ -45,6 +45,9 @@ public partial class PlaywrightWebBrowser
                     images.Add(new FetchedImage(imageRef, null, null,
                         ImageFetchStatus.RefClosed, Url: hung.Url));
                     break;
+                case TabOutcome<FetchedImage>.WithThePerson:
+                    images.Add(new FetchedImage(imageRef, null, null, ImageFetchStatus.WithThePerson));
+                    break;
                 default:
                     // No session, or no tab left to answer from.
                     return new ImageFetchResult(request.SessionId, [], SessionMissing: true);
@@ -83,6 +86,9 @@ public partial class PlaywrightWebBrowser
                 TabOutcome<ScreenshotResult>.Unresponsive hung => new ScreenshotResult(
                     request.SessionId, ScreenshotStatus.Error, Url: hung.Url,
                     ErrorMessage: UnresponsiveMessage(hung.Url)),
+                TabOutcome<ScreenshotResult>.WithThePerson theirs => new ScreenshotResult(
+                    request.SessionId, ScreenshotStatus.WithThePerson, Url: theirs.Url,
+                    ErrorMessage: WithThePersonMessage(theirs.Url)),
                 _ => new ScreenshotResult(request.SessionId, ScreenshotStatus.SessionNotFound)
             };
         }

@@ -35,6 +35,7 @@ public partial class BrowserSessionManager
             using (tabLock)
             {
                 acquisition.Tab.LeftByAction = false;
+                acquisition.Tab.GivenBack = false;
                 // The acquisition's own session, not a lookup: a Clear or prune while this browse queued is a
                 // quiet commit into a session nothing routes to, never a thrown key.
                 return await RunOnLockedTabAsync(

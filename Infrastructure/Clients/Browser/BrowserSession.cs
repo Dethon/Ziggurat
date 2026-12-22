@@ -102,6 +102,21 @@ public class BrowserSession(string sessionId, DateTimeOffset createdAt)
         }
     }
 
+    // False for a tab the pool no longer holds: one evicted while the lending waited for it is about to close.
+    internal bool TryLend(BrowserTab tab, string lending)
+    {
+        lock (_ranges)
+        {
+            if (tab.Lending is not null || !_tabs.Contains(tab))
+            {
+                return false;
+            }
+
+            tab.Lending = lending;
+            return true;
+        }
+    }
+
     internal void DropClosedTabs()
     {
         lock (_ranges)
@@ -123,12 +138,12 @@ public class BrowserSession(string sessionId, DateTimeOffset createdAt)
     {
         lock (_ranges)
         {
-            if (_tabs.Count < cap)
+            // A page in the person's hands is never closed under them: with every tab lent, the pool runs over.
+            if (_tabs.Count < cap || _tabs.Where(t => t.Lending is null).MinBy(t => t.LastTouch) is not { } evicted)
             {
                 return null;
             }
 
-            var evicted = _tabs.MinBy(t => t.LastTouch)!;
             _tabs.Remove(evicted);
             CloseRangesOf(evicted);
             return evicted;

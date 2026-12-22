@@ -57,5 +57,5 @@ A new transport is a new channel server and no agent change; `ChannelProtocol` i
   - Believed only from the deployment's `apps` URL endpoint (`AppTurns.IsAppsEndpoint`), never a household's server of that name nor a fire; that channel starts nothing else. Admitted on a person's `apps` assertion or a check's token, never both.
   - No topic, workers or memory; only the servers the ask declares.
   - **Nobody is asked about its calls**: a call that would be asked is refused as its tool result (three refusing rounds at most).
-  - **An ask leaves nothing a later turn acts on** (user's decision, 2026-11-26): a `StartsLaterTurns` call (a delegated write, `web_login`) is refused whatever the whitelist says, and `McpFileSystemBackend` refuses such a write however it arrives. `run_now` is not refused.
+  - **An ask leaves nothing a later turn acts on** (user's decision, 2026-11-26): a `StartsLaterTurns` call (a delegated write, `web_login`, `web_handoff`) is refused whatever the whitelist says, and `McpFileSystemBackend` refuses such a write however it arrives. `run_now` is not refused.
   - A check's ask writes nowhere (mocked writes ride `Data` chunks).

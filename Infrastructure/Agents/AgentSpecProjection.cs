@@ -182,7 +182,7 @@ internal static class AgentSpecProjection
             UsesOutposts = spawn.UsesOutposts && definition.UsesOutposts,
             // A worker that meets a login wall reports it to its parent, which can start the
             // handoff in the conversation the person is in; the logins page is the person's too.
-            WithheldTools = new HashSet<string> { WebLoginTool.Name, WebLoginsTool.Name },
+            WithheldTools = new HashSet<string> { WebLoginTool.Name, WebHandoffTool.Name, WebLoginsTool.Name },
             EnabledFeatures = enabledFeatures,
             // A worker has no person: its answer goes to its parent, whose reply is what hands a file over.
             FilesystemEnabledTools = ExtractFilesystemEnabledTools(enabledFeatures)

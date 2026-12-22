@@ -27,6 +27,16 @@ public static class BrowsePagePolicy
         (() => {
           const data = JSON.parse(document.getElementById('page-data').textContent);
           const token = data.token, pages = data.pages, minutes = data.minutes;
+          // A login of their own, or a page of the agent's handed to them for one thing.
+          const words = data.handedPage ? {
+            title: site => 'Over to you on ' + site,
+            done: ['Handed back', 'The agent is carrying on from the page as you left it.'],
+            over: 'The agent has this page back'
+          } : {
+            title: site => 'Log in to ' + site,
+            done: ['You are logged in', 'The agent is carrying on with what you asked.'],
+            over: 'This login has ended'
+          };
           const view = document.getElementById('view');
           const frame = document.getElementById('frame');
           const status = document.getElementById('status');
@@ -181,7 +191,7 @@ public static class BrowsePagePolicy
               more.textContent = 'You can close this page.'; card.append(more);
             }
           };
-          const ended = () => finish(['This login has ended', 'It ran out of time or the browser restarted. Ask again for a fresh link.'], false);
+          const ended = () => finish([words.over, 'It ran out of time or the browser restarted. Ask again for a fresh link.'], false);
 
           done.addEventListener('click', async () => {
             done.disabled = true;
@@ -196,8 +206,8 @@ public static class BrowsePagePolicy
               // Unreachable says nothing about the login: it stays open, and Done can be pressed again.
             }
             if (!answer) { done.disabled = false; say('The server could not be reached. Check the connection and press Done again.', true); return; }
-            if (answer.ok) finish(['You are logged in', 'The agent is carrying on with what you asked.'], true);
-            else finish(['This login has ended', 'Ask again for a fresh link.'], false);
+            if (answer.ok) finish(words.done, true);
+            else finish([words.over, 'Ask again for a fresh link.'], false);
           });
 
           const connect = () => {
@@ -242,9 +252,12 @@ public static class BrowsePagePolicy
 
           const show = login => {
             from = login.from || null;
-            document.getElementById('title').textContent = 'Log in to ' + login.site;
-            document.title = 'Log in to ' + login.site;
-            if (!login.canRemember) {
+            document.getElementById('title').textContent = words.title(login.site);
+            document.title = words.title(login.site);
+            if (data.handedPage) {
+              document.getElementById('task').textContent = login.task;
+              document.getElementById('shared-note').hidden = login.asPerson;
+            } else if (!login.canRemember) {
               const box = document.getElementById('remember');
               box.checked = false; box.disabled = true;
               document.getElementById('remember-note').hidden = false;
@@ -326,9 +339,9 @@ public static class BrowsePagePolicy
     public static readonly IReadOnlyList<string> ScriptHashes =
         [HashOf(HandoffScript), HashOf(LoginsScript), PreviousHandoffScript];
 
-    // The handoff script of the release before the live view was fitted to a phone (2026-11-14): kept
-    // for one release, so a kit a step behind still shows its live view. Drop it the release after.
-    private const string PreviousHandoffScript = "sha256-Y7hV3j9w/r+t8eAVnE61+NkOsrMA74Xxs0lftpTbRG4=";
+    // The handoff script of the release before a page could be handed over (2026-12-22): kept for one
+    // release, so a kit a step behind still shows its live view. Drop it the release after.
+    private const string PreviousHandoffScript = "sha256-mX18rer3ku/Ro9cYFnONL/sEwOP/PEiTaEttCHl7wUA=";
 
     // No script but the pinned ones, no plugin, no form, no frame, no base; pictures only from the live
     // view's blobs; requests only to this origin, which the pinned scripts keep under the household's

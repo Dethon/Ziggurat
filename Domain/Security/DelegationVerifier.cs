@@ -92,9 +92,9 @@ public sealed class DelegationVerifier(
                 // could not show the link put it in a new conversation of the person's chat client,
                 // which only their own sign-in opens. Either says the handoff's own words for its site.
                 && ((fire.ConversationId == login.ConversationId && SameTargets(fire.ReplyTo, [login.Origin])
-                     && fire.Content == LoginDelegation.DoneText(login.Site))
+                     && LoginDelegation.SaysDone(fire.Content, login.Site))
                     || (SameTargets(fire.ReplyTo, [new ReplyTarget(ChannelIds.SignalR, null)])
-                        && fire.Content == LoginDelegation.LinkText(login.Site))),
+                        && LoginDelegation.SaysLink(fire.Content, login.Site))),
             _ => false
         };
 

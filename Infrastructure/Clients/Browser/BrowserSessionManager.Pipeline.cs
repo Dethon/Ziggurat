@@ -14,6 +14,11 @@ public partial class BrowserSessionManager
         Func<TabWorkContext, Task<T>> work,
         CancellationToken ct)
     {
+        if (tab.Lending is not null)
+        {
+            return new TabOutcome<T>.WithThePerson(SafeUrl(tab.Page));
+        }
+
         var startedAt = Touch(session, tab);
         var ctx = new TabWorkContext(this, session, tab, stamping, SafeUrl(tab.Page), startedAt, ct);
         try

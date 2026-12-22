@@ -55,6 +55,12 @@ public sealed class TabWorkContext
         set => _tab.LeftByAction = value;
     }
 
+    internal bool GivenBack
+    {
+        get => _tab.GivenBack;
+        set => _tab.GivenBack = value;
+    }
+
     // Whose cookies the tab carries, for life.
     internal IBrowserContext Context => _tab.Context;
 

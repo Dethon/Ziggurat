@@ -19,6 +19,12 @@ public interface ILoginHandoffs
     // person's saved logins will not open.
     Task<string> BeginAsync(
         Account person, ConversationContext context, string url, bool inChatClient, string? delegation, CancellationToken ct);
+
+    // Puts the page the browse session has open at the url in the person's hands, as it stands, and answers its
+    // link as BeginAsync does. `what` is told them on the link's page. Null where the session has no such page.
+    Task<string?> HandOverAsync(
+        Account person, ConversationContext context, string sessionId, string url, string what, bool inChatClient,
+        string? delegation, CancellationToken ct);
 }
 
 public interface ILoginsPages

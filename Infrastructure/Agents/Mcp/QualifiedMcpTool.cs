@@ -38,9 +38,9 @@ internal sealed class QualifiedMcpTool(
     public override string Description => innerTool.Description;
     public override JsonElement JsonSchema => innerTool.JsonSchema;
 
-    // web_login leaves a login handoff whose wake is a later turn of the person, by its name, as the
+    // web_login and web_handoff leave a handoff whose wake is a later turn of the person, by their names, as the
     // signing transport delegates it.
-    private readonly StartsLaterTurns? _laterTurns = innerTool.Name == WebLoginTool.Name ? StartsLaterTurns.Always : null;
+    private readonly StartsLaterTurns? _laterTurns = LoginDelegation.IsLeftBy(innerTool.Name) ? StartsLaterTurns.Always : null;
 
     public override object? GetService(Type serviceType, object? serviceKey = null) =>
         serviceKey is not null ? base.GetService(serviceType, serviceKey)

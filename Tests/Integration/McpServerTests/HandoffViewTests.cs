@@ -178,6 +178,32 @@ public sealed class HandoffViewTests(RedisFixture redis) : IClassFixture<RedisFi
         await Assertions.Expect(page.GetByText("You can go back to Telegram now.")).ToBeVisibleAsync();
     }
 
+    // A page of the agent's says what is asked of the person, in the agent's words, which are only words here; that
+    // the page is not open as them, where it is not; and nothing of remembering a login.
+    [Fact]
+    public async Task APageHandedOver_SaysWhatIsAsked_AsTextAndNothingElse()
+    {
+        const string url = "https://shop.test/pay";
+        _browser.SessionPages[("jonas:conv-1", url)] = false;
+        var envelope = Envelope(await _server.CallAsync("web_handoff",
+            new Dictionary<string, object?> { ["url"] = url, ["what"] = "Pay with <b id=\"x\">your card</b>" }, FromChatClient(Fran)));
+        var link = envelope["link"]?.GetValue<string>() ?? throw new InvalidOperationException(envelope.ToJsonString());
+        var page = await PhoneAsync();
+        await page.GotoAsync(_server.PagesAddress + new Uri(link).AbsolutePath);
+
+        await Assertions.Expect(page.Locator("#title")).ToHaveTextAsync("Over to you on shop.test");
+        await Assertions.Expect(page.Locator("#task")).ToHaveTextAsync("Pay with <b id=\"x\">your card</b>");
+        (await page.Locator("#x").CountAsync()).ShouldBe(0);
+        await Assertions.Expect(page.Locator("#shared-note")).ToBeVisibleAsync();
+        (await page.Locator("#remember").CountAsync()).ShouldBe(0);
+        await Assertions.Expect(page.Locator("#status")).ToBeHiddenAsync();
+
+        await page.Locator("#done").ClickAsync();
+
+        await Assertions.Expect(page.GetByText("Handed back")).ToBeVisibleAsync();
+        _browser.GivenBack.ShouldHaveSingleItem().Finished.ShouldBeTrue();
+    }
+
     private IReadOnlyList<HandoffInput> Inputs => [.. _browser.Inputs];
 
     private async Task<string> LinkAsync(ConversationContext from)

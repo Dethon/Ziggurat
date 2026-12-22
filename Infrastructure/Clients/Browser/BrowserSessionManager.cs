@@ -134,7 +134,7 @@ public partial class BrowserSessionManager : IAsyncDisposable
     {
         var cutoff = _timeProvider.GetUtcNow() - _idleTimeout;
         var idleIds = _sessions
-            .Where(kv => kv.Value.LastAccessedAt < cutoff)
+            .Where(kv => kv.Value.LastAccessedAt < cutoff && !kv.Value.Tabs.Any(tab => tab.Lending is not null))
             .Select(kv => kv.Key);
 
         await Task.WhenAll(idleIds.Select(CloseAsync));

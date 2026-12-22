@@ -171,6 +171,7 @@ public class WebActionTool(IWebBrowser browser)
                     ToolError.Codes.InvalidArgument,
                     "Act on the element's e- ref; to look at the picture, call view_image with its i- ref.",
                     null),
+                WebActionStatus.WithThePerson => (ToolError.Codes.PermissionDenied, null, null),
                 WebActionStatus.InvalidRequest => (ToolError.Codes.InvalidArgument, result.Hint, null),
                 WebActionStatus.NotActionable => (
                     ToolError.Codes.UnsupportedOperation,

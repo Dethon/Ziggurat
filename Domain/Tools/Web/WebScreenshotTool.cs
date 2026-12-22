@@ -46,6 +46,8 @@ public class WebScreenshotTool(IWebBrowser browser)
                     ToolError.Codes.NotFound,
                     $"The page last in front, {result.Url}, has since been closed.",
                     $"Browse {result.Url} again, then take the screenshot."),
+                ScreenshotStatus.WithThePerson => ToolError.Create(
+                    ToolError.Codes.PermissionDenied, result.ErrorMessage ?? "The page is in the person's hands."),
                 _ => ToolError.Create(
                     ToolError.Codes.InternalError,
                     result.ErrorMessage ?? "The screenshot failed.")

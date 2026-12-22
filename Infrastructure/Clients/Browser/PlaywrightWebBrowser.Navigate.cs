@@ -85,6 +85,9 @@ public partial class PlaywrightWebBrowser
                 "The page's tab was closed while it was being read. Browse it again."),
             TabOutcome<BrowseResult>.Unresponsive hung => CreateErrorResult(request.SessionId, hung.Url,
                 UnresponsiveMessage(hung.Url)),
+            TabOutcome<BrowseResult>.WithThePerson theirs => CreateErrorResult(request.SessionId, theirs.Url,
+                WithThePersonMessage(theirs.Url)) with
+            { Failure = BrowseFailure.WithThePerson },
             TabOutcome<BrowseResult>.AcquireExhausted => CreateErrorResult(request.SessionId, request.Url,
                 "The session is replacing tabs faster than this browse can hold one. Try again."),
             _ => CreateErrorResult(request.SessionId, request.Url,
@@ -109,6 +112,9 @@ public partial class PlaywrightWebBrowser
                     $"That tab has been closed. Browse {closed.Url} again."),
                 TabOutcome<BrowseResult>.Unresponsive hung => CreateErrorResult(sessionId, hung.Url,
                     UnresponsiveMessage(hung.Url)),
+                TabOutcome<BrowseResult>.WithThePerson theirs => CreateErrorResult(sessionId, theirs.Url,
+                    WithThePersonMessage(theirs.Url)) with
+                { Failure = BrowseFailure.WithThePerson },
                 _ => new BrowseResult(sessionId, "", BrowseStatus.SessionNotFound,
                     null, null, 0, false, null, null, null, "No active browser session found")
             };
@@ -185,12 +191,13 @@ public partial class PlaywrightWebBrowser
                 }
 
                 var html = await PageReads.ContentAsync(ctx.Page, _sessions.Time);
-                if (ReadMarkOf(html) == ctx.Page.Url)
+                if (!ctx.GivenBack && ReadMarkOf(html) == ctx.Page.Url)
                 {
                     return null;
                 }
 
                 ctx.LeftByAction = false;
+                ctx.GivenBack = false;
                 return await ReadPageInPlaceAsync(request, ctx, ct);
             }, ct);
 
@@ -233,6 +240,10 @@ public partial class PlaywrightWebBrowser
             : null;
 
     // A page that hung once tends to hang again: its own script holds its thread.
+    private static string WithThePersonMessage(string url) =>
+        $"{url} is in the person's hands: they were given a link to it and have not pressed Done. Leave it to them; "
+        + "you are woken when they give it back.";
+
     private static string UnresponsiveMessage(string url) =>
         $"The page at {url} stopped responding, so its tab was closed. Browsing it again is likely "
         + "to hang the same way; prefer another source.";

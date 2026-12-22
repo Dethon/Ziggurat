@@ -90,6 +90,25 @@ public sealed partial class AppTurnAgentTests
             .ShouldBe(1, "the model was asked again after the person said no");
     }
 
+    // A page handed over wakes a later turn as a login does.
+    [Fact]
+    public async Task APageHandedOver_IsRefusedInAnAsk_AndDelegatedInThePersonsOwnTurn()
+    {
+        var call = FakeOpenRouter.CallingToolNamed("web_handoff", """{"url":"https://bank.example.com/pay","what":"Pay"}""");
+        _model.Script([call]);
+        await RunAsync(Jonas() with { McpServerEndpoints = [KitName] }, Chat());
+
+        _kitCalls.Ran.ShouldBe(["web_handoff"]);
+        _kitCalls.Delegations.ShouldHaveSingleItem().ShouldNotBeNull();
+        _kitCalls.Clear();
+
+        _model.Script([call, _ => FakeOpenRouter.Saying(Answered)]);
+        await RunAsync(Jonas() with { McpServerEndpoints = [KitName] }, Ask("Pay it", [KitName], "ask-a"));
+
+        _kitCalls.Ran.ShouldBeEmpty();
+        _model.Requests.Last().ToolOutputs.ShouldBe([ApprovalRejection.UnaskableResultFor($"mcp__{Kit}__web_handoff")]);
+    }
+
     // apps.md, "An ask leaves nothing a later turn acts on": refused with the ask's own words, nothing written
     // and nothing signed to act later as the viewer. On the person's own turn they run unasked, delegated to them.
     [Fact]
@@ -105,7 +124,7 @@ public sealed partial class AppTurnAgentTests
 
         ownChat.AskedApprovals.ShouldBeEmpty();
         _kitCalls.Ran.ShouldBe(["schedule", "web_login"]);
-        _kitCalls.Delegations.First().ShouldNotBeNull("the person's own schedule was not delegated to them");
+        _kitCalls.Delegations.ShouldAllBe(delegation => delegation != null, "what the person's own turn left was not delegated to them");
         DelegatedWrites.MayBeLeftBy(_kitCalls.Conversations.First()).ShouldBeTrue();
         _kitCalls.Clear();
 

@@ -62,6 +62,9 @@ public static class WebBrowsingSkill
     public static readonly PromptClaim ALoginPageIsHandedOff =
         _document.Claim("web-browsing.a-login-page-is-handed-off");
 
+    public static readonly PromptClaim APersonsStepIsHandedOver =
+        _document.Claim("web-browsing.a-persons-step-is-handed-over");
+
     public static readonly PromptClaim AFireReportsALoginWall =
         _document.Claim("web-browsing.a-fire-reports-a-login-wall");
 

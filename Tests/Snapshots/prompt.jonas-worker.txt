@@ -22,7 +22,7 @@
   apps                     Skill                 130 / 130    body 5564 / 5570, served by mcp-apps
   obsidian-vault           Skill                 107 / 120    body 1552 / 1800, served by mcp-vault
   sandbox                  Skill                 123 / 130    body 1651 / 1660, served by mcp-sandbox
-  web-browsing             Skill                 121 / 130    body 2786 / 2800, served by mcp-websearch
+  web-browsing             Skill                 121 / 130    body 2773 / 2800, served by mcp-websearch
   home-watches             Skill                 115 / 120    body 1749 / 2200, served by mcp-homeassistant
   home-assistant           Skill                 149 / 150    body 3567 / 3600, served by mcp-homeassistant
 

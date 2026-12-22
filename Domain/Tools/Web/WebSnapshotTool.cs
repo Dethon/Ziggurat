@@ -42,6 +42,8 @@ public class WebSnapshotTool(IWebBrowser browser)
                 ToolError.Codes.ElementNotFound,
                 result.ErrorMessage ?? $"Ref {near} is not on the page any more.",
                 hint: "Take the snapshot without `near` for the page as it is now."),
+            SnapshotRefusal.WithThePerson => ToolError.Create(
+                ToolError.Codes.PermissionDenied, result.ErrorMessage ?? "The page is in the person's hands."),
             _ => null
         };
         if (refused is not null)

@@ -6,7 +6,8 @@ using Microsoft.Playwright;
 namespace Infrastructure.Clients.Browser;
 
 // The handoff tabs of one browser: pages opened in a person's context that no browse session
-// admits, so nothing the agent calls can reach them. A handoff is its tab plus every popup it
+// admits, or a session's own page lent to the person (web_handoff), which refuses its session until it goes
+// back; either way nothing the agent calls can reach them. A handoff is its tab plus every popup it
 // opened (a Google sign-in window); the page on top is the newest one still open, and that is the
 // one the live view shows and types into.
 internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> contextFor)
@@ -95,12 +96,35 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
         return id;
     }
 
+    // A page a session has open, handed over as it stands. `giveBack` is told the page to go on from where the
+    // person finished with it, and null where they did not.
+    public string TakeOver(IPage page, Action<IPage?> giveBack)
+    {
+        var id = Guid.NewGuid().ToString("N");
+        _handoffs[id] = new Handoff(page, giveBack);
+        return id;
+    }
+
     public bool IsOpen(string id) => _handoffs.TryGetValue(id, out var handoff) && handoff.Top is not null;
 
-    public async Task CloseAsync(string id)
+    public async Task CloseAsync(string id, bool finished)
     {
         if (!_handoffs.TryRemove(id, out var handoff))
         {
+            return;
+        }
+
+        if (handoff.GiveBack is { } giveBack)
+        {
+            try
+            {
+                await handoff.LetGoAsync();
+            }
+            finally
+            {
+                giveBack(finished ? handoff.Top : null);
+            }
+
             return;
         }
 
@@ -199,8 +223,21 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
 
         private readonly SemaphoreSlim _views = new(1, 1);
         private HandoffStream? _view;
+        private bool _letGo;
 
-        public Handoff(IPage page) => Adopt(page);
+        // Undoes what following a page put on it: a lent one lives on after the handoff.
+        private readonly ConcurrentQueue<Action> _unfollow = new();
+        private readonly ViewportSize? _ownSize;
+
+        public Handoff(IPage page, Action<IPage?>? giveBack = null)
+        {
+            GiveBack = giveBack;
+            _ownSize = page.ViewportSize is { } own ? new ViewportSize { Width = own.Width, Height = own.Height } : null;
+            Adopt(page);
+        }
+
+        // Set where the page is a session's own, lent for this handoff.
+        public Action<IPage?>? GiveBack { get; }
 
         // Raised when the page on top may have changed — a popup arrived or a page closed — or the size
         // it is drawn at did.
@@ -216,6 +253,11 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
             await _views.WaitAsync();
             try
             {
+                if (_letGo)
+                {
+                    throw new InvalidOperationException("The page has been given back.");
+                }
+
                 if (_view is { } older)
                 {
                     await older.DisposeAsync();
@@ -227,6 +269,35 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
             finally
             {
                 _views.Release();
+            }
+        }
+
+        // The view ends first: not one more frame of a page that is the agent's again.
+        public async Task LetGoAsync()
+        {
+            await _views.WaitAsync();
+            try
+            {
+                _letGo = true;
+                if (_view is { } view)
+                {
+                    await view.DisposeAsync();
+                }
+            }
+            finally
+            {
+                _views.Release();
+            }
+
+            while (_unfollow.TryDequeue(out var undo))
+            {
+                undo();
+            }
+
+            if (Size is not null && _ownSize is { } own)
+            {
+                await Task.WhenAll(Pages.Where(p => !p.IsClosed)
+                    .Select(p => PageReads.ResizeAsync(p, own.Width, own.Height, TimeProvider.System)));
             }
         }
 
@@ -296,26 +367,41 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
 
             Record(page.Url);
             // Playwright holds the page until a dialog is answered, and the person never sees one
-            // through the screencast: it is dismissed, so nothing is agreed to on their behalf.
-            page.Dialog += async (_, dialog) => await dialog.DismissAsync();
+            // through the screencast: it is dismissed, so nothing is agreed to on their behalf. A lent
+            // page's are answered by its session, which tells the agent of them.
+            EventHandler<IDialog> onDialog = async (_, dialog) => await dialog.DismissAsync();
             // Every main-frame navigation request, redirect hops included — a single sign-on's
             // intermediate pages set cookies of their own, and an unticked login must leave
             // those out of every save too.
-            page.Request += (_, request) =>
+            EventHandler<IRequest> onRequest = (_, request) =>
             {
                 if (request.IsNavigationRequest && request.Frame.ParentFrame is null)
                 {
                     Record(request.Url);
                 }
             };
-            page.Popup += async (_, popup) =>
+            EventHandler<IPage> onPopup = async (_, popup) =>
             {
                 Adopt(popup);
                 // A sign-in window is drawn at the view's size like the tab that opened it.
                 await SizeAsync(popup);
                 TopChanged?.Invoke();
             };
-            page.Close += (_, _) => TopChanged?.Invoke();
+            EventHandler<IPage> onClose = (_, _) => TopChanged?.Invoke();
+            if (GiveBack is null)
+            {
+                page.Dialog += onDialog;
+            }
+
+            page.Request += onRequest;
+            page.Popup += onPopup;
+            page.Close += onClose;
+            _unfollow.Enqueue(() =>
+            {
+                page.Request -= onRequest;
+                page.Popup -= onPopup;
+                page.Close -= onClose;
+            });
         }
 
         private void Record(string url)

@@ -71,6 +71,7 @@ public class WebBrowseTool(IWebBrowser browser)
                     BrowseFailure.Blocked => (
                         ToolError.Codes.PermissionDenied,
                         "Do not browse it again; find the same information on another site with web_search."),
+                    BrowseFailure.WithThePerson => (ToolError.Codes.PermissionDenied, (string?)null),
                     BrowseFailure.NoSuchSite => (
                         ToolError.Codes.NotFound,
                         "Check the address, or find the current one with web_search."),

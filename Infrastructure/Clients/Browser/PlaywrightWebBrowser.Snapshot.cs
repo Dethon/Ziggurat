@@ -37,6 +37,11 @@ public partial class PlaywrightWebBrowser
                     $"That tab has been closed. Browse {closed.Url} again for fresh refs."),
                 TabOutcome<SnapshotResult>.Unresponsive hung => new SnapshotResult(
                     request.SessionId, null, null, 0, UnresponsiveMessage(hung.Url)),
+                TabOutcome<SnapshotResult>.WithThePerson theirs => new SnapshotResult(
+                    request.SessionId, theirs.Url, null, 0, WithThePersonMessage(theirs.Url))
+                {
+                    Refusal = SnapshotRefusal.WithThePerson
+                },
                 TabOutcome<SnapshotResult>.AddressedTabGone gone => new SnapshotResult(
                     request.SessionId, null, null, 0,
                     $"The page at {gone.Url} is no longer open in this session. Browse it again for fresh refs."),

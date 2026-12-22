@@ -9,6 +9,7 @@ paths:
   - "Domain/Tools/Web/Web*"
   - "Domain/Tools/Web/*Ref.cs"
   - "Domain/Tools/Web/Modal*"
+  - "Domain/Tools/Web/BotWallAdvice.cs"
   - "Domain/Tools/Web/ViewImageTool.cs"
   - "Domain/Tools/Web/BrowserFootprint.cs"
   - "Domain/Contracts/IWebBrowser.cs"
@@ -18,6 +19,7 @@ paths:
   - "Infrastructure/Clients/Browser/StampPolicy.cs"
   - "Infrastructure/Clients/Browser/PlaywrightWebBrowser*.cs"
   - "Infrastructure/Clients/Browser/MainFrame*"
+  - "Infrastructure/Clients/Browser/BotWalls.cs"
   - "Infrastructure/Clients/Browser/Modal*"
   - "Infrastructure/Clients/Browser/AccessibilitySnapshot*"
 ---

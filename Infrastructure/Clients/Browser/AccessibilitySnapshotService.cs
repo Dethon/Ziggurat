@@ -15,6 +15,9 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
     // What a filled field of a code reads as: a one-time code, or a card's security code.
     public const string MaskedCode = "(code hidden)";
 
+    // A person handed a payment page leaves their card on it.
+    public const string MaskedCard = "(card number hidden)";
+
     // The ref of an element not numbered yet, in a look that numbers nothing.
     internal const string Unnumbered = "e-0";
 
@@ -35,6 +38,7 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
             const holdsFocus = args?.holdsFocus === true;
             let cut = false;
             const maskedPassword = '{{MaskedPassword}}';
+            const maskedCard = '{{MaskedCard}}';
             const maskedCode = '{{MaskedCode}}';
             const MIN_FRAME_SIDE = 30;
             {{RefScripts.Deep}}
@@ -245,7 +249,7 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
             // A secret reads only as filled, whoever typed it: the model, a handoff or the page itself. By what
             // the field says it is for too: a password being shown is a text box, and a code always was one.
             const secretUses = { 'current-password': maskedPassword, 'new-password': maskedPassword,
-                'one-time-code': maskedCode, 'cc-csc': maskedCode };
+                'one-time-code': maskedCode, 'cc-csc': maskedCode, 'cc-number': maskedCard };
 
             function maskOf(el) {
                 if (el.tagName !== 'INPUT') return null;

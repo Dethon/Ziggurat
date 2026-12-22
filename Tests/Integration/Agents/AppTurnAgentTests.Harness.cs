@@ -146,7 +146,7 @@ public sealed partial class AppTurnAgentTests
         PromptSections = [VoicePrompt.Name],
         EnabledFeatures = ["filesystem", "subagents", "memory"],
         CustomInstructions = "ALWAYS-SIGN-AS-JONAS",
-        WhitelistPatterns = ["domain__filesystem*", "mcp__*__whoami", "mcp__*__browse", "mcp__*__web_login"]
+        WhitelistPatterns = ["domain__filesystem*", "mcp__*__whoami", "mcp__*__browse", "mcp__*__web_login", "mcp__*__web_handoff"]
     };
 
     private MultiAgentFactory Factory(

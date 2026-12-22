@@ -44,6 +44,11 @@ public static class ClaimExemptions
             + "a confirm is cancelled until the action is repeated with the flag (PageDialogTests). Whether "
             + "the model repeats it only when the request covers the question needs a fixture page whose "
             + "button raises a confirm, and two scenarios: one asked to do what it guards, one not."),
+        [WebBrowsingSkill.APersonsStepIsHandedOver.Id] = new(ExemptionKind.Unwritten,
+            "Written on 2026-12-22 with web_handoff. The server holds what is never done whatever is read: "
+            + "nothing reaches the page while the person has it (PageHandoffBrowserTests), and a turn nobody "
+            + "sent is refused. Whether the model hands a captcha over rather than giving up needs a fixture "
+            + "page that answers as a check, with no other source for what was asked."),
         [WebBrowsingPrompt.NoProbeCalls.Id] = new(ExemptionKind.Unfalsifiable,
             "Written on 2026-08-20 against an observed quirk: on Home Assistant voice turns the "
             + "model sometimes opens with a minimal canary against example.com — a web_search for "

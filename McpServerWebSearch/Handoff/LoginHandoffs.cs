@@ -10,8 +10,8 @@ using Microsoft.Extensions.Logging;
 
 namespace McpServerWebSearch.Handoff;
 
-// The live handoffs of this process. A handoff is a handoff tab in the person's context, the
-// conversation that asked for it, and the one-time link that opens its view. The link has to be
+// The live handoffs of this process. A handoff is a tab the person is given — one of their own to log in on, or
+// a page the agent had open (Page) — the conversation that asked for it, and the one-time link that opens its view. The link has to be
 // claimed within its lifetime; once claimed the view lives for its own, and either running out
 // closes the tab and leaves nothing behind. All of it is in memory, beside the tab it names: a
 // restart closes the tab, and a ticket that outlived one refuses rather than opening a blank view.
@@ -28,9 +28,13 @@ public sealed class LoginHandoffs(
 
     private readonly ConcurrentDictionary<string, LiveHandoff> _live = new();
 
+    // A page of a browse session's in the person's hands: what they were asked to do on it, and whether it is
+    // open in their own context.
+    public sealed record HandedOver(string SessionId, string What, bool AsPerson);
+
     public sealed class LiveHandoff(
-        string id, string person, ConversationContext context, string url, string token, HandoffLease lease,
-        string? delegation = null)
+        string id, string person, ConversationContext context, string url, string token, HandoffLease? lease,
+        string? delegation = null, HandedOver? page = null)
     {
         public string Id { get; } = id;
         public string Person { get; } = person;
@@ -45,9 +49,13 @@ public sealed class LoginHandoffs(
         public string Url { get; } = url;
         public string Token { get; } = token;
 
+        // Null for a login.
+        public HandedOver? Page { get; } = page;
+
         // The handoff's hold on the person's logins; every way out of the handoff settles it, and
-        // only the first settle counts.
-        internal HandoffLease Lease { get; } = lease;
+        // only the first settle counts. A page handed over has none: nothing is being logged in to, and a
+        // save keeps only the logins the person already has.
+        internal HandoffLease? Lease { get; } = lease;
         internal string? ViewKey { get; set; }
         internal ITimer? Expiry { get; set; }
     }
@@ -64,7 +72,6 @@ public sealed class LoginHandoffs(
         // login nobody has finished.
         var lease = await logins.BeginHandoffAsync(person, url, ct);
         string id;
-        string token;
         try
         {
             id = await browser.OpenHandoffAsync(person, url, ct);
@@ -75,19 +82,48 @@ public sealed class LoginHandoffs(
             throw;
         }
 
+        return await StartAsync(account, token => new LiveHandoff(id, person, context, url, token, lease, delegation),
+            id, lease, inChatClient);
+    }
+
+    public async Task<string?> HandOverAsync(
+        Account account, ConversationContext context, string sessionId, string url, string what, bool inChatClient,
+        string? delegation, CancellationToken ct)
+    {
+        // Asked again for the same page: the link they lost, or a view they left. The new one is theirs instead.
+        foreach (var earlier in _live.Values.Where(h => h.Page?.SessionId == sessionId && h.Url == url))
+        {
+            await ExpireAsync(earlier.Id);
+        }
+
+        if (await browser.HandOverPageAsync(sessionId, account.UserId, url, ct) is not var (id, asPerson))
+        {
+            return null;
+        }
+
+        return await StartAsync(account,
+            token => new LiveHandoff(id, account.UserId, context, url, token, lease: null, delegation,
+                new HandedOver(sessionId, what, asPerson)),
+            id, lease: null, inChatClient);
+    }
+
+    private async Task<string> StartAsync(
+        Account account, Func<string, LiveHandoff> make, string id, HandoffLease? lease, bool inChatClient)
+    {
+        string token;
         try
         {
             token = await links.MintAsync(new OneTimeLinks.Ticket(TicketKind, id), TicketLifetime);
         }
         catch
         {
-            // No link, no handoff: the tab nobody can reach goes with it.
-            await lease.AbandonAsync(browser.HandoffVisitedHosts(id), CancellationToken.None);
+            // No link, no handoff: the tab nobody can reach goes with it, or back.
+            await AbandonAsync(id, lease);
             await browser.CloseHandoffAsync(id);
             throw;
         }
 
-        var handoff = new LiveHandoff(id, person, context, url, token, lease, delegation);
+        var handoff = make(token);
         _live[id] = handoff;
         handoff.Expiry = time.CreateTimer(_ => _ = ExpireAsync(id), null, TicketLifetime, Timeout.InfiniteTimeSpan);
 
@@ -99,6 +135,12 @@ public sealed class LoginHandoffs(
 
         return link;
     }
+
+    private Task AbandonAsync(string id, HandoffLease? lease) =>
+        lease?.AbandonAsync(browser.HandoffVisitedHosts(id), CancellationToken.None) ?? Task.CompletedTask;
+
+    // Whether the link's page is one the agent had open, which reads otherwise than a login's.
+    public bool IsHandedPage(string token) => _live.Values.Any(h => h.Token == token && h.Page is not null);
 
     public Task<bool> IsLinkLiveAsync(string token) => links.IsLiveAsync(token);
 
@@ -128,7 +170,7 @@ public sealed class LoginHandoffs(
     public bool CanRemember => logins.CanRemember;
 
     // The person pressed Done: the login now lives in their context — remembered, or only until
-    // the browser restarts — the tab is closed, and the agent is woken where it was asked.
+    // the browser restarts — the tab is closed, or given back where it was the agent's, and the agent is woken where it was asked.
     public async Task<bool> CompleteAsync(LiveHandoff handoff, bool remember)
     {
         if (!_live.TryRemove(handoff.Id, out _))
@@ -141,7 +183,11 @@ public sealed class LoginHandoffs(
         // nothing to wake the agent about.
         if (!browser.IsHandoffOpen(handoff.Id))
         {
-            await handoff.Lease.AbandonAsync([]);
+            if (handoff.Lease is { } lost)
+            {
+                await lost.AbandonAsync([]);
+            }
+
             return false;
         }
 
@@ -153,7 +199,10 @@ public sealed class LoginHandoffs(
         var hosts = browser.HandoffVisitedHosts(handoff.Id);
         try
         {
-            await handoff.Lease.CompleteAsync(hosts, remember);
+            if (handoff.Lease is { } lease)
+            {
+                await lease.CompleteAsync(hosts, remember);
+            }
         }
         catch (Exception ex)
         {
@@ -161,13 +210,13 @@ public sealed class LoginHandoffs(
             logger.LogWarning(ex, "Saving the login {Person} handed off failed", handoff.Person);
         }
 
-        await browser.CloseHandoffAsync(handoff.Id);
+        await browser.CloseHandoffAsync(handoff.Id, finished: true);
 
         await wakes.EmitAsync(LoginWake.Compose(handoff, time.GetUtcNow()));
         return true;
     }
 
-    // Abandoned or out of time: the tab goes, the link goes, and nothing is emitted. Whatever the
+    // Abandoned or out of time: the tab goes (a handed page, back to its session), the link goes, and nothing is emitted. Whatever the
     // person half did there stays in their context only until the browser restarts — no save
     // carries a login nobody finished.
     private async Task ExpireAsync(string id)
@@ -180,7 +229,7 @@ public sealed class LoginHandoffs(
         handoff.Expiry?.Dispose();
         try
         {
-            await handoff.Lease.AbandonAsync(browser.HandoffVisitedHosts(id));
+            await AbandonAsync(id, handoff.Lease);
             await links.RevokeAsync(handoff.Token);
             await browser.CloseHandoffAsync(id);
         }

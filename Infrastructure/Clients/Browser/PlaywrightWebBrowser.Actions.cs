@@ -38,6 +38,9 @@ public partial class PlaywrightWebBrowser
                 TabOutcome<WebActionResult>.Unresponsive hung => new WebActionResult(
                     request.SessionId, WebActionStatus.Error,
                     hung.Url, false, null, UnresponsiveMessage(hung.Url)),
+                TabOutcome<WebActionResult>.WithThePerson theirs => new WebActionResult(
+                    request.SessionId, WebActionStatus.WithThePerson,
+                    theirs.Url, false, null, WithThePersonMessage(theirs.Url)),
                 _ => new WebActionResult(request.SessionId, WebActionStatus.SessionNotFound,
                     null, false, null, "Session not found. Use web_browse first.")
             };

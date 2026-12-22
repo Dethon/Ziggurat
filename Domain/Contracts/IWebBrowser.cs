@@ -32,6 +32,9 @@ public enum ScreenshotStatus
 
     // The current tab is gone under a live session. Url names the page to browse again.
     TabClosed,
+
+    // The page is in the person's hands (web_handoff), and nothing reaches it until they give it back.
+    WithThePerson,
     Error
 }
 
@@ -98,7 +101,10 @@ public enum ImageFetchStatus
     RefSuperseded,
 
     // The ref's tab is gone -- evicted at the cap. Url names the page to browse again.
-    RefClosed
+    RefClosed,
+
+    // The page is in the person's hands (web_handoff), and nothing reaches it until they give it back.
+    WithThePerson
 }
 
 // The two other walls are not states of a fetch, because neither reaches one: a dead session is
@@ -218,7 +224,10 @@ public enum BrowseFailure
     Insecure,
 
     // The address is a file the server hands over, not a page to read.
-    NotAPage
+    NotAPage,
+
+    // The page is in the person's hands (web_handoff), and nothing reaches it until they give it back.
+    WithThePerson
 }
 
 public enum BrowseStatus
@@ -256,7 +265,10 @@ public record SnapshotRequest(
 public enum SnapshotRefusal
 {
     InvalidSelector,
-    RefGone
+    RefGone,
+
+    // The page is in the person's hands (web_handoff), and nothing reaches it until they give it back.
+    WithThePerson
 }
 
 public record SnapshotResult(
@@ -359,7 +371,10 @@ public enum WebActionStatus
     RefSuperseded,
 
     // The ref's tab is gone -- evicted at the cap. RefUrl names the page to browse again.
-    RefClosed
+    RefClosed,
+
+    // The page is in the person's hands (web_handoff), and nothing reaches it until they give it back.
+    WithThePerson
 }
 
 public record WebActionResult(

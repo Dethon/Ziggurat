@@ -85,6 +85,7 @@ public static class ConfigModule
                 .WithTools<McpViewImageTool>()
                 .WithTools<McpWebScreenshotTool>()
                 .WithTools<McpWebLoginTool>()
+                .WithTools<McpWebHandoffTool>()
                 .WithTools<McpWebLoginsTool>()
                 .AddFileSystemTools<WebFilesFileSystem>()
                 .AddFileSystemResource<WebFilesFileSystem>()
