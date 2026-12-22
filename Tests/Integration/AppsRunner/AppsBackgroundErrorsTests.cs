@@ -153,7 +153,7 @@ public class AppsBackgroundErrorsTests(AppsRunnerContainer container, ITestOutpu
 
         var error = Errors(server, app).ShouldHaveSingleItem();
         error.AsObject().Select(field => field.Key).ShouldBe(
-            ["time", "kind", "name", "frames", "viewer", "origin", "background", "reduced"], ignoreOrder: true);
+            ["time", "kind", "name", "frames", "viewer", "origin", "servedSince", "background", "reduced"], ignoreOrder: true);
         error["name"]!.GetValue<string>().ShouldBe("TypeError");
         error["background"]!["ended"]!.GetValue<string>().ShouldBe("threw");
         error["viewer"]!.GetValue<string>().ShouldBe(AppsServer.Him.UserId);

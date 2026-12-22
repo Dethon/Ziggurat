@@ -334,6 +334,11 @@ public sealed record AppErrorEntry
     public const string Published = "published";
     public const string Preview = "preview";
 
+    // Since when the app had been serving the version it served as this arrived: which version it was met on, as
+    // no comparison of times says once the machine's clock was set back. Null for one kept before this was.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? ServedSince { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AppErrorRead? Read { get; init; }
 

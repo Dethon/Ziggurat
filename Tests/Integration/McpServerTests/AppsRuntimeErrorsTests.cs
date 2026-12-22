@@ -244,6 +244,31 @@ public sealed class AppsRuntimeErrorsTests : IAsyncLifetime
         Stdout(after).ShouldNotContain("runtime error");
     }
 
+    // A machine resynced sets its clock back a second or two, now and then: what was met on the served version
+    // then reads as older than it, and what was met on the one before as newer. Neither moves to the other.
+    [Fact]
+    public async Task AClockSetBack_MovesNoErrorFromTheVersionItWasMetOn()
+    {
+        var clock = new SteppedWallClock();
+        await using var apps = await AppsServer.StartAsync(
+            services: services => services.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock)));
+        var host = apps.Published("glucose", AppsServer.IdIn(await apps.AppAsync(AppsServer.Her, "glucose")));
+        await apps.CreateAsync(AppsServer.Her, "/glucose/index.html", "<h1>Glucose</h1>");
+        await apps.ExecAsync(AppsServer.Her, "/glucose", "./publish");
+        clock.StepWall(TimeSpan.FromSeconds(-3));
+        using var reported = await apps.ReportAsync(host, Uncaught, apps.SessionFor(AppsServer.Her, host));
+        reported.StatusCode.ShouldBe(HttpStatusCode.NoContent, await reported.Content.ReadAsStringAsync());
+
+        var served = await apps.ExecAsync(AppsServer.Her, "/glucose", "./publish");
+        await apps.CreateAsync(AppsServer.Her, "/glucose/index.html", "<h1>Glucose, fixed</h1>", overwrite: true);
+        clock.StepWall(TimeSpan.FromSeconds(-3));
+        await apps.ExecAsync(AppsServer.Her, "/glucose", "./publish");
+        var after = await apps.ExecAsync(AppsServer.Her, "/glucose", "./publish");
+
+        Stdout(served).ShouldContain("people met 1 runtime error on the served version (1 error; ");
+        Stdout(after).ShouldNotContain("runtime error");
+    }
+
     // The file keeps the newest Errors:Kept: full of what the served version met, it may have dropped more.
     [Fact]
     public async Task APublish_OfAnAppWhoseErrorsFilledTheirFile_SaysAtLeastThatMany()

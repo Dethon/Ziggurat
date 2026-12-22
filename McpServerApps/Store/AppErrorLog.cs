@@ -21,23 +21,26 @@ public sealed class AppErrorLog(BuiltAppStore store, AppsSettings settings)
     };
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _apps = new(StringComparer.Ordinal);
 
-    // What people met on the published origin after a moment, newest first: a served version's own, which
-    // a publish and a check say unasked (AppActions). A line that is no entry counts for nothing. More may
-    // have been met where the file is full and its oldest entry is after that moment too: what it dropped
-    // to keep these was newer than the oldest it has.
+    // What people met on the published origin on the version served since a moment, newest first, which a
+    // publish and a check say unasked (AppActions). A line that is no entry counts for nothing. More may have
+    // been met where the file is full and its oldest entry is that version's too: what it dropped to keep
+    // these was newer than the oldest it has.
     public async Task<AppErrorsMet> PublishedSinceAsync(BuiltApp app, DateTimeOffset since, CancellationToken ct)
     {
         try
         {
             var kept = (await File.ReadAllLinesAsync(store.ErrorsFile(app), ct)).Select(Entry).OfType<AppErrorEntry>().ToList();
             return new AppErrorsMet(
-                [.. kept.Where(entry => entry.Origin == AppErrorEntry.Published && entry.Time > since)],
-                kept is [.., var oldest] && kept.Count >= settings.Errors.Kept && oldest.Time > since);
+                [.. kept.Where(entry => entry.Origin == AppErrorEntry.Published && IsOfTheServed(entry))],
+                kept is [.., var oldest] && kept.Count >= settings.Errors.Kept && IsOfTheServed(oldest));
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
             return new AppErrorsMet([], false);
         }
+
+        bool IsOfTheServed(AppErrorEntry entry) =>
+            entry.ServedSince is { } metOn ? metOn == app.ServedSince : entry.Time > since;
     }
 
     private static AppErrorEntry? Entry(string line)
@@ -60,7 +63,7 @@ public sealed class AppErrorLog(BuiltAppStore store, AppsSettings settings)
         {
             var file = store.ErrorsFile(app);
             var kept = File.Exists(file) ? await File.ReadAllLinesAsync(file, ct) : [];
-            var lines = kept.Prepend(JsonSerializer.Serialize(entry, _json)).Take(settings.Errors.Kept);
+            var lines = kept.Prepend(JsonSerializer.Serialize(entry with { ServedSince = app.ServedSince }, _json)).Take(settings.Errors.Kept);
             var temp = file + ".tmp";
             await File.WriteAllLinesAsync(temp, lines, ct);
             File.Move(temp, file, overwrite: true);
