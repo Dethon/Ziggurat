@@ -84,7 +84,11 @@ public partial class PlaywrightWebBrowser
             request.SessionId, ctx.Page.Url, found ?? captured.Snapshot,
             found is null ? captured.RefCount : SnapshotFind.RefCount(found), null)
         {
-            SelectorMatches = captured.Matched
+            SelectorMatches = captured.Matched,
+            // A part of the page was asked for by somebody who knows what is in it.
+            Look = request is { Selector: null, Find: null, Near: null }
+                ? await PageLooks.OfAsync(ctx.Page, captured.Snapshot)
+                : null
         };
     }
 
@@ -172,6 +176,16 @@ public partial class PlaywrightWebBrowser
     private const int MaxTextLines = 15;
     private const int MaxTextLineLength = 300;
 
+    private const string NoVisibleChanges = "[no visible changes]";
+
+    // A gesture made to change something that changed nothing told. The keyboard gone to a field is what a click on
+    // one is for.
+    private static bool ShouldHaveChanged(WebActionType action, string diff, string afterSnapshot) =>
+        action is WebActionType.Click or WebActionType.Hold or WebActionType.Drag
+        && diff.EndsWith(NoVisibleChanges, StringComparison.Ordinal)
+        && !System.Text.RegularExpressions.Regex.IsMatch(
+            FocusedLine(afterSnapshot.Split('\n')) ?? "", @"^\s*- (textbox|searchbox|combobox|spinbutton)\b");
+
     private static string BuildSnapshotDiff(
         PageBefore before, string afterSnapshot, IReadOnlyList<string> afterText, string? actedRef,
         string gesture)
@@ -210,7 +224,7 @@ public partial class PlaywrightWebBrowser
 
         if (removed.Count == 0 && added.Count == 0 && appeared.Count == 0 && renumbered.Count == 0)
         {
-            sb.AppendLine("[no visible changes]");
+            sb.AppendLine(NoVisibleChanges);
             return sb.ToString().TrimEnd();
         }
 

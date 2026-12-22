@@ -138,6 +138,23 @@ public class WebSnapshotToolTests
         result.Envelope["message"]!.GetValue<string>().ShouldContain("e-9");
     }
 
+    [Theory]
+    [InlineData(PageLookReason.Drawn, "web_action")]
+    [InlineData(PageLookReason.Unnamed, "7 controls")]
+    public async Task RunAsync_APageBetterSeenThanListed_SaysWhy_AndAnyOtherSaysNothing(PageLookReason reason, string told)
+    {
+        var plain = new SnapshotResult("s1", "https://example.com", "- button [ref=e-1]", 1, null);
+        _browser.SetupSequence(b => b.SnapshotAsync(It.IsAny<SnapshotRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(plain with { Look = new PageLook(reason, 7) })
+            .ReturnsAsync(plain);
+
+        var hint = (await _tool.TestRun("s1", null, CancellationToken.None)).Envelope["lookHint"]!.GetValue<string>();
+        hint.ShouldContain("web_screenshot");
+        hint.ShouldContain(told);
+
+        (await _tool.TestRun("s1", null, CancellationToken.None)).Envelope.AsObject().ContainsKey("lookHint").ShouldBeFalse();
+    }
+
     private class TestableWebSnapshotTool(IWebBrowser browser) : WebSnapshotTool(browser)
     {
         public Task<WebSnapshotToolResult> TestRun(

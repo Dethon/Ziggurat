@@ -178,6 +178,8 @@ public class WebActionTool(IWebBrowser browser)
             return new WebActionToolResult(answer, null);
         }
 
+        // Said to somebody who has not looked.
+        answer.AsObject().Remove("lookHint");
         answer["screenshot"] = new JsonObject
         {
             ["screen"] = shot.Screen,
@@ -289,6 +291,11 @@ public class WebActionTool(IWebBrowser browser)
         if (result.Note is not null)
         {
             response["note"] = result.Note;
+        }
+
+        if (result.Look is { } look)
+        {
+            response["lookHint"] = PageLookAdvice.HintOf(look);
         }
 
         if (PageDownloads.ToJson(result.Downloads) is { } downloads)

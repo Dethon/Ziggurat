@@ -82,6 +82,10 @@ public class WebSnapshotTool(IWebBrowser browser)
             ["url"] = result.Url,
             ["refCount"] = result.RefCount
         };
+        if (result.Look is { } look)
+        {
+            envelope["lookHint"] = PageLookAdvice.HintOf(look);
+        }
 
         return new WebSnapshotToolResult(envelope, body);
     }

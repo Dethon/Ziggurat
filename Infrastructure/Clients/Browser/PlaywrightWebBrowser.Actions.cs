@@ -466,14 +466,25 @@ public partial class PlaywrightWebBrowser
             : BuildSnapshotDiff(
                 before, after, TextLines(await _snapshotService.VisibleTextAsync(page, before.ActedIn)),
                 onRef ? request.Ref : null, gesture);
+        var dialogs = ctx.TakeDialogs();
+        var downloads = await ctx.TakeDownloadsAsync();
+        var look = navigationOccurred switch
+        {
+            true => wall is null ? await PageLooks.OfAsync(page, after) : null,
+            false => dialogs.Count == 0 && downloads.Count == 0 && !ctx.NavigationStalled
+                     && ShouldHaveChanged(request.Action, snapshot, after)
+                ? new PageLook(PageLookReason.NothingChanged)
+                : null
+        };
 
         return new WebActionResult(request.SessionId, WebActionStatus.Success,
             page.Url, navigationOccurred, snapshot, null)
         {
             Note = ctx.NavigationStalled ? StalledNavigationNote : null,
+            Look = look,
             AsPerson = IsAPersons(ctx),
-            Dialogs = ctx.TakeDialogs(),
-            Downloads = await ctx.TakeDownloadsAsync(),
+            Dialogs = dialogs,
+            Downloads = downloads,
             PageText = navigationOccurred ? await PageOpeningAsync(page) : null,
             // Of the document, so a move within one (pushState) has none of its own to tell.
             HttpStatus = ctx.DocumentReplaced is true ? await SettledStatusAsync(page, null) : null,
@@ -967,6 +978,7 @@ public partial class PlaywrightWebBrowser
         return new WebActionResult(sessionId, WebActionStatus.Success,
             ctx.Page.Url, true, snapshot, null)
         {
+            Look = wall is null ? await PageLooks.OfAsync(ctx.Page, snapshot) : null,
             AsPerson = IsAPersons(ctx),
             Dialogs = ctx.TakeDialogs(),
             Downloads = await ctx.TakeDownloadsAsync(),

@@ -1,4 +1,4 @@
-# web-browsing — description 121 / 130 tokens, body 2773 / 2800 tokens, served by mcp-websearch
+# web-browsing — description 121 / 130 tokens, body 2793 / 2800 tokens, served by mcp-websearch
 
 ================================================================================================
 
@@ -52,11 +52,12 @@ the second, and each refuses the other by name.
 
 **Seeing the page itself.** web_screenshot shows the current page as a picture — where it
 stands, or the `screen` you name (1 is the top). Take it when the answer is in how the page
-looks rather than in its text: a chart or map drawn on a canvas, a layout, whether an action
-left the page as you meant. Never to read words web_browse already gave you. It leaves refs
-as they were, so it can sit between two actions. `marked` boxes and numbers each ref on the
-picture (box 12 is e-12), to tell which of several alike is which. What a snapshot does not
-list — a map, a drawing — is clicked by web_action's `x` and `y`, in the picture's pixels.
+looks rather than in its text: a chart or map drawn on a canvas, a layout, or where a
+`lookHint` says to. Never to read words web_browse already gave you. It leaves refs as they
+were. `marked` boxes and numbers each ref on the picture (box 12 is e-12), to tell which of
+several alike is which. What a snapshot does not list — a map, a drawing — is worked by
+web_action's `x` and `y` in the picture's pixels, `toX` and `toY` where a drag ends, and
+`screenshot` to get the next picture with the answer; the ref the answer names is the way back.
 
 **Interacting with a page.** Load with web_browse using snapshot=true to get content and refs
 in a single call, then chain web_action calls. Each web_action returns a diff with new refs —

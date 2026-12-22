@@ -283,6 +283,23 @@ public record SnapshotResult(
     public int? SelectorMatches { get; init; }
 
     public SnapshotRefusal? Refusal { get; init; }
+
+    public PageLook? Look { get; init; }
+}
+
+// Why the page is better seen than listed. Count is how many controls have no name.
+public record PageLook(PageLookReason Reason, int Count = 0);
+
+public enum PageLookReason
+{
+    // A gesture that should have changed something changed nothing a snapshot lists.
+    NothingChanged,
+
+    // Much of the screen is drawn: a map, a chart, a plan of seats.
+    Drawn,
+
+    // Controls told apart by nothing but how they look.
+    Unnamed
 }
 
 public enum WebActionType
@@ -407,6 +424,8 @@ public record WebActionResult(
 
     // What the gesture did that neither the tree nor the page's words show: where a scroll left the page.
     public string? Note { get; init; }
+
+    public PageLook? Look { get; init; }
 
     // What to do about this failure in particular, where the browser could tell; else the status's own advice.
     public string? Hint { get; init; }

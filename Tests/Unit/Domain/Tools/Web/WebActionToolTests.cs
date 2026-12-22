@@ -442,7 +442,8 @@ public class WebActionToolTests
     public async Task ThePictureAskedFor_ComesWithTheAnswer_OnceTheActionIsDone()
     {
         var order = new List<string>();
-        var answer = new WebActionResult("s", WebActionStatus.Success, "https://a.test/map", false, "[Click on e-1]", null);
+        var answer = new WebActionResult("s", WebActionStatus.Success, "https://a.test/map", false, "[Click on e-1]", null)
+        { Look = new PageLook(PageLookReason.NothingChanged) };
         _browser.Setup(b => b.ActionAsync(It.IsAny<WebActionRequest>(), It.IsAny<CancellationToken>()))
             .Callback(() => order.Add("act")).ReturnsAsync(() => answer);
         var shot = new ScreenshotResult("s", ScreenshotStatus.Success, "https://a.test/map", "Map", "image/jpeg", [1, 2])
@@ -455,6 +456,7 @@ public class WebActionToolTests
 
         order.ShouldBe(["act", "act", "look"]);
         seen.Envelope["snapshot"]!.GetValue<string>().ShouldContain("Click on e-1");
+        seen.Envelope.AsObject().ContainsKey("lookHint").ShouldBeFalse("it was told to look, with the picture beside it");
         // A point of it is a point of the next action.
         seen.Envelope["screenshot"]!["width"]!.GetValue<int>().ShouldBe(1920);
         PageImageResult.TryRead(seen.Image.ShouldNotBeNull().Envelope).ShouldNotBeNull().Screenshot.ShouldBe(true);
@@ -464,6 +466,7 @@ public class WebActionToolTests
         var blind = await tool.SeenAsync();
         blind.Image.ShouldBeNull();
         blind.Envelope["status"]!.GetValue<string>().ShouldBe("success");
+        blind.Envelope["lookHint"]!.GetValue<string>().ShouldContain("web_screenshot");
         blind.Envelope["screenshotError"]!.GetValue<string>().ShouldContain("took too long");
         order.Clear();
         answer = answer with { Status = WebActionStatus.Timeout, ErrorMessage = "covered" };

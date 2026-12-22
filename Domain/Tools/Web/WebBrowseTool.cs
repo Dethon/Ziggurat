@@ -234,6 +234,10 @@ public class WebBrowseTool(IWebBrowser browser)
             {
                 envelope["refCount"] = snapshotResult.RefCount;
                 snapshotBody = snapshotResult.Snapshot ?? string.Empty;
+                if (snapshotResult.Look is { } look)
+                {
+                    envelope["lookHint"] = PageLookAdvice.HintOf(look);
+                }
             }
             else
             {
