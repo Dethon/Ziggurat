@@ -43,6 +43,11 @@ paths:
 - A popup that arrives late is discarded by the next action on its opener; real-browser tests wait for the adoption rather than assert on the click.
 - **Every page read goes through `PageReads`**: `page.content()` and evaluate have no timeout of their own, and one hung page held a browse 35 minutes. `Browsing:WorkDeadlineMinutes` must stay above the slowest browse that ends on its own (two captcha solves already make 6 minutes).
 
+## Checks against programs (`BotWalls`)
+
+- **A check is told by its vendor's own marks, on a page that says little else**, never by words an article could use; the document alone is asked, since a page's globals are what a check watches. One its own script clears is waited out (`Patience`) and the page behind it read; still standing then, it is a person's. One that refused is never asked again. Told by a browse and by an action that led to one (`BotWallAdvice`).
+- **DataDome's script on a page that answered fine is not its captcha**: every page of a site it protects carries it.
+
 ## Dialogs
 
 - **A page's question is never a yes nobody gave**: a `confirm` or `prompt` is cancelled and told, with its words, until the same action is repeated with `acceptDialog`; an `alert` and a `beforeunload` are accepted and told. Every dialog was once accepted unseen. **A failed action tells them too**, and a failed step those of the steps before it: taken off the tab and left out of the error, a cancelled question was told to nobody. A tab keeps the last `MaxDialogsKept` between two calls.

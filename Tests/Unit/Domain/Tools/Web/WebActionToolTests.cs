@@ -327,6 +327,18 @@ public class WebActionToolTests
         envelope.AsObject().ContainsKey("httpHint").ShouldBe(told);
     }
 
+    [Fact]
+    public async Task AnActionThatLedToACheck_SaysWhose_InPlaceOfItsStatus()
+    {
+        var envelope = await RunAsync(new WebActionResult(
+            "s", WebActionStatus.Success, "https://shop.test/pay", true, "- heading \"Press & Hold\"", null)
+        { HttpStatus = 403, Wall = new BotWall("HUMAN", BotWallKind.Person) });
+
+        envelope["wall"]!.GetValue<string>().ShouldBe("captcha_required");
+        envelope["wallHint"]!.GetValue<string>().ShouldContain("HUMAN");
+        envelope.AsObject().ContainsKey("httpHint").ShouldBeFalse();
+    }
+
     // A block says what kind it is: a disabled button is not a slow one, and trying again changes nothing.
     [Theory]
     [InlineData(WebActionStatus.NotActionable, "unsupported_operation")]

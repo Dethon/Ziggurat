@@ -73,6 +73,22 @@ public class WebBrowseToolTests
         result.Envelope["httpStatus"]!.GetValue<int>().ShouldBe(503);
     }
 
+    // A check answers with a refusal's status too, and what to do about it is another thing.
+    [Theory]
+    [InlineData(BotWallKind.Person, "captcha_required", "person's to answer")]
+    [InlineData(BotWallKind.Refused, "blocked", "Do not retry")]
+    public async Task ACheckInThePagesPlace_IsReportedAsOne_WithWhatToDo(BotWallKind kind, string status, string advice)
+    {
+        SetUpNavigate(Result("https://a.test/") with { HttpStatus = 403, Wall = new BotWall("Cloudflare", kind) });
+
+        var result = await new TestableWebBrowseTool(_browser.Object).RunAsync();
+
+        result.Envelope["status"]!.GetValue<string>().ShouldBe(status);
+        var hint = result.Envelope["hint"]!.GetValue<string>();
+        hint.ShouldContain("Cloudflare");
+        hint.ShouldContain(advice);
+    }
+
     [Fact]
     public async Task APageThatLoaded_CarriesItsStatus_AndStaysASuccess()
     {

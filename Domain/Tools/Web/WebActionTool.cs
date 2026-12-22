@@ -312,7 +312,12 @@ public class WebActionTool(IWebBrowser browser)
             };
 
             // The gesture landed and what it led to did not: an error page reads like any other.
-            if (result.HttpStatus is >= 400 and var refused)
+            if (result.Wall is { } wall)
+            {
+                response["wall"] = BotWallAdvice.StatusOf(wall);
+                response["wallHint"] = BotWallAdvice.HintOf(wall);
+            }
+            else if (result.HttpStatus is >= 400 and var refused)
             {
                 response["httpStatus"] = refused;
                 response["httpHint"] =

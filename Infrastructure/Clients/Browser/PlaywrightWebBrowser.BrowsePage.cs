@@ -121,7 +121,8 @@ public partial class PlaywrightWebBrowser
         var page = ctx.Page;
         var html = await PageReads.ContentAsync(page, _sessions.Time);
         var captchaRetries = 0;
-        while (mayReload && ContainsCaptcha(html) && captchaRetries < MaxCaptchaRetries)
+        // Its challenge is always a refusal: a page that answered fine carries DataDome's script as any other's.
+        while (mayReload && response is not { Ok: true } && ContainsCaptcha(html) && captchaRetries < MaxCaptchaRetries)
         {
             var captchaResult = await TrySolveCaptchaAsync(page, request.Url, html, ct);
             if (!captchaResult.Solved)
@@ -138,7 +139,11 @@ public partial class PlaywrightWebBrowser
                     StructuredData: null,
                     DismissedModals: null,
                     ErrorMessage: captchaResult.Message
-                );
+                )
+                {
+                    Wall = (await BotWalls.SettleAsync(page, TimeSpan.Zero, _sessions.Time, ct)).Wall
+                           ?? new BotWall("DataDome", BotWallKind.Person)
+                };
             }
 
             // The reload's response replaces the challenge's 403, or the envelope reports an http error over
@@ -157,8 +162,18 @@ public partial class PlaywrightWebBrowser
             return await BrowsePageAsync(request, ctx, ct, mayAskAgain, mayPassGate: false);
         }
 
-        // One event per detected overlay, whatever became of it: the count is of walls, not of browses.
-        var overlays = await _modalDismisser.DismissAsync(page, request.Caller, ct);
+        var (wall, cleared) = await BotWalls.SettleAsync(page, BotWalls.Patience, _sessions.Time, ct);
+        if (cleared)
+        {
+            // The page behind the check, under the same address: what the check answered says nothing of it.
+            response = null;
+            await WaitForReadyStateAsync(page);
+            html = await PageReads.ContentAsync(page, _sessions.Time);
+        }
+
+        // One event per detected overlay, whatever became of it: the count is of walls, not of browses. A
+        // check's own controls are not an overlay's.
+        var overlays = wall is null ? await _modalDismisser.DismissAsync(page, request.Caller, ct) : [];
         foreach (var overlay in overlays)
         {
             _metricsPublisher.Publish(overlay.ToEvent());
@@ -198,6 +213,18 @@ public partial class PlaywrightWebBrowser
             return await BrowsePageAsync(request, ctx, ct, mayAskAgain: false, mayPassGate);
         }
 
+        // One the page's own script moved it to, after it was first looked at.
+        if (wall is null)
+        {
+            (wall, cleared) = await BotWalls.SettleAsync(page, BotWalls.Patience, _sessions.Time, ct);
+            if (cleared)
+            {
+                await WaitForReadyStateAsync(page);
+                await WaitForDomStabilityAsync(page, ct: ct);
+                settledStatus = await SettledStatusAsync(page, null);
+            }
+        }
+
         // After the scroll and the stability wait, so lazy-loaded images are measured and stamped.
         await ctx.StampAsync(start => MarkForReadingAsync(page, start));
 
@@ -233,6 +260,7 @@ public partial class PlaywrightWebBrowser
             ImagesBeyondWindow = processed.ImagesBeyondWindow,
             NextOffset = processed.NextOffset,
             HttpStatus = settledStatus,
+            Wall = wall,
             Dialogs = ctx.TakeDialogs()
         };
     }

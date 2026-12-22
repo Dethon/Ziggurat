@@ -109,6 +109,7 @@ public class WebBrowseTool(IWebBrowser browser)
         {
             ["status"] = result switch
             {
+                { Wall: { } wall } => BotWallAdvice.StatusOf(wall),
                 { HttpStatus: 404 } => "not_found",
                 { HttpStatus: >= 400 } => "http_error",
                 { Status: BrowseStatus.CaptchaRequired } => "captcha_required",
@@ -140,7 +141,11 @@ public class WebBrowseTool(IWebBrowser browser)
             envelope["httpStatus"] = httpStatus;
         }
 
-        if (result.HttpStatus is 404)
+        if (result.Wall is { } standing)
+        {
+            envelope["hint"] = BotWallAdvice.HintOf(standing);
+        }
+        else if (result.HttpStatus is 404)
         {
             envelope["hint"] = "The server has no page at this url. Do not try another spelling of "
                                + "it: take the link from a page you have read or from a search result.";

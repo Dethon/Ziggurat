@@ -169,6 +169,9 @@ public record BrowseResult(
     // site's answer to nobody, and its sign-in page says nothing about that person's login.
     public bool SiteOpenAsPerson { get; init; }
 
+    // A check against programs stands where the page should: what was read is the check.
+    public BotWall? Wall { get; init; }
+
     public BrowseFailure? Failure { get; init; }
 
     // The file the address was, where it was one (NotAPage), kept or said not to be.
@@ -183,6 +186,21 @@ public record WebPageMetadata(
     string? Author,
     DateOnly? DatePublished,
     string? SiteName);
+
+// What a site put where the page should be, to tell people from programs: whose it is, and what gets past it.
+public record BotWall(string Vendor, BotWallKind Kind);
+
+public enum BotWallKind
+{
+    // The browser's own script answers it. Never told: it is waited out, or turns out to want a person.
+    Clearing,
+
+    // A captcha, a box to tick: a person's to answer.
+    Person,
+
+    // The site turned the browser away, and will again.
+    Refused
+}
 
 // What stopped a browse before there was a page, by what its caller should do next.
 public enum BrowseFailure
@@ -359,6 +377,9 @@ public record WebActionResult(
 
     // What the server answered for the page the action led to, when the browser could tell.
     public int? HttpStatus { get; init; }
+
+    // A check against programs stands where the page the action led to should.
+    public BotWall? Wall { get; init; }
 
     // What the page asked or said in a dialog since the last answer, and how each was answered.
     public IReadOnlyList<PageDialog> Dialogs { get; init; } = [];

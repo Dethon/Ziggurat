@@ -428,6 +428,7 @@ public partial class PlaywrightWebBrowser
         // A move within the page (a fragment) is the same page, and its diff says what the move showed.
         var navigationOccurred = ctx.DocumentReplaced is true
                                  || WithoutFragment(page.Url) != WithoutFragment(ctx.UrlBefore);
+        var wall = ctx.DocumentReplaced is true ? await PastTheWallAsync(ctx) : null;
 
         var after = await CaptureNumberedAsync(request.SessionId, ctx, null);
 
@@ -455,8 +456,22 @@ public partial class PlaywrightWebBrowser
             Downloads = await ctx.TakeDownloadsAsync(),
             PageText = navigationOccurred ? await PageOpeningAsync(page) : null,
             // Of the document, so a move within one (pushState) has none of its own to tell.
-            HttpStatus = ctx.DocumentReplaced is true ? await SettledStatusAsync(page, null) : null
+            HttpStatus = ctx.DocumentReplaced is true ? await SettledStatusAsync(page, null) : null,
+            Wall = wall
         };
+    }
+
+    // The check standing in the page's place, once one that clears itself had its time.
+    private async Task<BotWall?> PastTheWallAsync(TabWorkContext ctx)
+    {
+        var (wall, cleared) = await BotWalls.SettleAsync(ctx.Page, BotWalls.Patience, _sessions.Time, CancellationToken.None);
+        if (cleared)
+        {
+            await WaitForReadyStateAsync(ctx.Page);
+            await WaitForDomStabilityAsync(ctx.Page);
+        }
+
+        return wall;
     }
 
     // preserveRefs: a locator depends on the data-ref attributes a capture would clear.
@@ -894,6 +909,7 @@ public partial class PlaywrightWebBrowser
             // A slow popup still answers with whatever has rendered; the snapshot says the rest.
         }
 
+        var wall = await PastTheWallAsync(ctx);
         var snapshot = await CaptureNumberedAsync(sessionId, ctx, null);
         ctx.LeftByAction = true;
 
@@ -904,7 +920,8 @@ public partial class PlaywrightWebBrowser
             Dialogs = ctx.TakeDialogs(),
             Downloads = await ctx.TakeDownloadsAsync(),
             PageText = await PageOpeningAsync(ctx.Page),
-            HttpStatus = await SettledStatusAsync(ctx.Page, null)
+            HttpStatus = await SettledStatusAsync(ctx.Page, null),
+            Wall = wall
         };
     }
 
