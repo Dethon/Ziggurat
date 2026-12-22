@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using Mcp.Hosting.Tunnel;
 using Shouldly;
+using Tests.Integration.Fixtures;
 
 namespace Tests.Integration.Tunnels;
 
@@ -114,12 +115,9 @@ public class ReadAheadTests
 
     private static async Task<(TcpClient Client, TcpClient Server)> ConnectedAsync()
     {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var client = new TcpClient { NoDelay = true };
-        var accepting = listener.AcceptTcpClientAsync();
-        await client.ConnectAsync(IPAddress.Loopback, ((IPEndPoint)listener.LocalEndpoint).Port);
-        return (client, await accepting);
+        var (client, server) = await LoopbackPair.ConnectAsync();
+        client.NoDelay = true;
+        return (client, server);
     }
 
     // Takes nothing until it is opened, and then everything at once.

@@ -27,19 +27,39 @@ public static class TestPort
     // run, and the admin phase's accounts tests took a full run past a thousand, so the band is
     // three thousand wide.
     private static readonly PortPool _pool =
-        new(Math.Max(1024, BandTop - 3000), BandTop, IsFree);
+        new(Math.Max(1024, BandTop - 3000), BandTop, PortClaims.Machine.TryClaim);
 
     private static int BandTop => Math.Min(EphemeralRangeStart, DockerEphemeralRangeStart);
 
-    // A port of the band. A server's are drawn inside StartWebAsync or StartAsync; a draw anywhere else binds
-    // nothing, and TestPortConformanceTests names each with its reason.
-    public static int GetAvailable() => _pool.Get();
+    // A port of the band that nothing listened on a moment ago, for what this process does not bind itself.
+    // A server's are drawn inside StartWebAsync or StartAsync; TestPortConformanceTests names each draw
+    // anywhere else with its reason.
+    public static int GetAvailable()
+    {
+        while (true)
+        {
+            var port = Unprobed();
+            if (IsFree(port))
+            {
+                return port;
+            }
+        }
+    }
 
-    // An in-process server on a port of the band, started on another when its port was taken between
-    // the probe and the bind. The claim and the probe keep test processes apart and nothing keeps out
-    // the rest of the machine: under WSL's mirrored networking Windows shares this port space, and an
-    // accounts test once died on "address already in use" at a port just found free. A port lost that
-    // way stays claimed, so this process does not offer it again.
+    // A port of the band claimed for this process across every test process on the machine (PortClaims): one
+    // another run holds is never ours to try. Whether anything else has it is not asked: a start finds out as
+    // it binds, and draws again.
+    //
+    // Under WSL's mirrored networking Windows is told of each port listened on, one at a time for the whole
+    // machine: 2 ms for a port asked for by number and 11 ms for one the kernel chose, and forty-eight tests
+    // starting servers stood in that line with half the cores idle. So nothing here is bound only to ask, and
+    // nothing a test starts for itself listens on port 0 (TestPortConformanceTests).
+    internal static int Unprobed() => _pool.Get();
+
+    // An in-process server on a port of the band, started on another when something had its port. The claim
+    // keeps test processes apart and nothing keeps out the rest of the machine: under WSL's mirrored
+    // networking Windows shares this port space, and an accounts test once died on "address already in use"
+    // at a port just found free. A port lost that way stays claimed, so this process does not offer it again.
     public static Task<(int Port, WebApplication App)> StartWebAsync(
         Func<int, WebApplication> build, Func<int>? next = null) =>
         StartWebAsync(port => Task.FromResult(build(port)), next);
@@ -58,7 +78,7 @@ public static class TestPort
     // already in use" is called again, and draws fresh ports.
     public static async Task<T> StartAsync<T>(Func<Func<int>, Task<T>> start, Func<int>? next = null)
     {
-        next ??= GetAvailable;
+        next ??= Unprobed;
         for (var attempt = 1; ; attempt++)
         {
             try
@@ -69,6 +89,32 @@ public static class TestPort
             {
             }
         }
+    }
+
+    // A listener of the test's own, started on a port of the band.
+    public static TcpListener Listen(IPAddress? on = null)
+    {
+        while (true)
+        {
+            var listener = new TcpListener(on ?? IPAddress.Loopback, Unprobed());
+            try
+            {
+                listener.Start();
+                return listener;
+            }
+            catch (SocketException e) when (IsAddressInUse(e))
+            {
+                listener.Dispose();
+            }
+        }
+    }
+
+    // Stopped, and its port given back.
+    public static void Stop(TcpListener listener)
+    {
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        Release(port);
     }
 
     // A built app started, or stopped and disposed before the failure is thrown, for a start handed to
@@ -95,33 +141,24 @@ public static class TestPort
                           || e is SocketException { SocketErrorCode: SocketError.AddressAlreadyInUse }
                           || IsAddressInUse(e.InnerException));
 
-    // For a fixture that has stopped whatever it bound; the number becomes issuable again, and the
-    // probe still has the last word when it is.
+    // For a fixture that has stopped whatever it bound; the number becomes issuable again. The claim goes
+    // first: a draw that found the number back in the pool and still claimed would burn it.
     public static void Release(int port)
     {
-        _pool.Release(port);
         PortClaims.Machine.Release(port);
+        _pool.Release(port);
     }
 
-    // Claimed for this process first, across every test process on the machine (PortClaims), then
-    // probed: a port another run holds is never ours to try, and one something else binds is let go.
     private static bool IsFree(int port)
     {
-        if (!PortClaims.Machine.TryClaim(port))
-        {
-            return false;
-        }
-
         try
         {
             using var listener = new TcpListener(IPAddress.Loopback, port);
             listener.Start();
-            listener.Stop();
             return true;
         }
         catch (SocketException)
         {
-            PortClaims.Machine.Release(port);
             return false;
         }
     }

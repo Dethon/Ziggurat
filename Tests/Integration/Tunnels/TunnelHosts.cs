@@ -215,13 +215,15 @@ internal sealed class RelayHost : IAsyncDisposable
 internal sealed class TunnelledServer : IAsyncDisposable
 {
     private readonly WebApplication _app;
+    private readonly int _mcpPort;
     private readonly IReadOnlyDictionary<string, int> _backCalls;
     private readonly IReadOnlyDictionary<string, int> _listeners;
     private int _disposed;
 
     private TunnelledServer(
-        WebApplication app, IReadOnlyDictionary<string, int> backCalls, IReadOnlyDictionary<string, int> listeners) =>
-        (_app, _backCalls, _listeners) = (app, backCalls, listeners);
+        WebApplication app, int mcpPort, IReadOnlyDictionary<string, int> backCalls,
+        IReadOnlyDictionary<string, int> listeners) =>
+        (_app, _mcpPort, _backCalls, _listeners) = (app, mcpPort, backCalls, listeners);
 
     // Whether the relay has admitted its tunnel as far as the server knows: its back-calls go out.
     public bool IsAdmitted => _app.Services.GetRequiredService<Mcp.Hosting.Tunnel.TunnelLink>().IsAdmitted;
@@ -255,6 +257,7 @@ internal sealed class TunnelledServer : IAsyncDisposable
         Action<IMcpServerBuilder>? mcp = null) =>
         TestPort.StartAsync(async draw =>
         {
+            var mcpPort = draw();
             var backCallPorts = (backCalls ?? []).ToDictionary(tag => tag, _ => draw());
             var listenerPorts = (listeners ?? []).ToDictionary(tag => tag, _ => draw());
             var builder = WebApplication.CreateBuilder();
@@ -271,7 +274,7 @@ internal sealed class TunnelledServer : IAsyncDisposable
 
             builder.WebHost.UseKestrel(options =>
             {
-                options.Listen(IPAddress.Loopback, 0);
+                options.Listen(IPAddress.Loopback, mcpPort);
                 foreach (var port in listenerPorts.Values)
                 {
                     options.Listen(IPAddress.Loopback, port);
@@ -304,7 +307,7 @@ internal sealed class TunnelledServer : IAsyncDisposable
             var app = builder.Build();
             app.MapMcp("/mcp");
             routes?.Invoke(app);
-            return new TunnelledServer(await TestPort.StartedAsync(app), backCallPorts, listenerPorts);
+            return new TunnelledServer(await TestPort.StartedAsync(app), mcpPort, backCallPorts, listenerPorts);
         });
 
     // Quick to come back, so a test waits on the reconnect rather than the schedule.
@@ -326,7 +329,7 @@ internal sealed class TunnelledServer : IAsyncDisposable
         {
             await _app.StopAsync();
             await _app.DisposeAsync();
-            _backCalls.Values.Concat(_listeners.Values).ToList().ForEach(TestPort.Release);
+            _backCalls.Values.Concat(_listeners.Values).Append(_mcpPort).ToList().ForEach(TestPort.Release);
         }
     }
 
@@ -415,8 +418,13 @@ internal sealed class HeldTools
 internal sealed class TunnelledChannelServer : IAsyncDisposable
 {
     private readonly WebApplication _app;
+    private readonly int _port;
 
-    private TunnelledChannelServer(WebApplication app) => _app = app;
+    private TunnelledChannelServer(WebApplication app, int port)
+    {
+        _app = app;
+        _port = port;
+    }
 
     private sealed record Settings(McpGateSettings Mcp) : IMcpHostSettings;
 
@@ -437,24 +445,28 @@ internal sealed class TunnelledChannelServer : IAsyncDisposable
     public static async Task<TunnelledChannelServer> StartAsync(
         string hub, string credential, string serverName, Action<IMcpServerBuilder>? mcp = null)
     {
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, 0));
-        builder.Services.AddSingleton<ReceivedReplies>();
-        var server = builder.Services
-            .AddToolServer(new Settings(new McpGateSettings { Tunnel = TunnelledServer.Quick(hub, credential, serverName) }))
-            .AddChannelServer(DeliveryPolicy.Broadcast)
-            .WithTools<ReplyTools>();
-        mcp?.Invoke(server);
-        var app = builder.Build();
-        app.MapMcp("/mcp");
-        await app.StartAsync();
-        return new TunnelledChannelServer(app);
+        var (port, app) = await TestPort.StartWebAsync(port =>
+        {
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
+            builder.Services.AddSingleton<ReceivedReplies>();
+            var server = builder.Services
+                .AddToolServer(new Settings(new McpGateSettings { Tunnel = TunnelledServer.Quick(hub, credential, serverName) }))
+                .AddChannelServer(DeliveryPolicy.Broadcast)
+                .WithTools<ReplyTools>();
+            mcp?.Invoke(server);
+            var built = builder.Build();
+            built.MapMcp("/mcp");
+            return built;
+        });
+        return new TunnelledChannelServer(app, port);
     }
 
     public async ValueTask DisposeAsync()
     {
         await _app.StopAsync();
         await _app.DisposeAsync();
+        TestPort.Release(_port);
     }
 
     internal sealed class ReceivedReplies
@@ -514,7 +526,7 @@ internal sealed class TunnelledChannelServer : IAsyncDisposable
 // for as long as it is open.
 internal sealed class EchoListener : IAsyncDisposable
 {
-    private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+    private readonly TcpListener _listener = TestPort.Listen();
     private readonly CancellationTokenSource _stopping = new();
     private readonly Task _accepting;
     private int _open;
@@ -522,11 +534,7 @@ internal sealed class EchoListener : IAsyncDisposable
     // How many connections it has open.
     public int Open => Volatile.Read(ref _open);
 
-    public EchoListener()
-    {
-        _listener.Start();
-        _accepting = AcceptAsync();
-    }
+    public EchoListener() => _accepting = AcceptAsync();
 
     public int Port => ((IPEndPoint)_listener.LocalEndpoint).Port;
 
@@ -552,7 +560,7 @@ internal sealed class EchoListener : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await _stopping.CancelAsync();
-        _listener.Stop();
+        TestPort.Stop(_listener);
         await _accepting;
         _stopping.Dispose();
     }

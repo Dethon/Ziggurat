@@ -23,8 +23,7 @@ internal sealed class CuttableLink : IAsyncDisposable
     public CuttableLink(int hub, IPAddress? on = null)
     {
         _hub = hub;
-        _listener = new TcpListener(on ?? IPAddress.Loopback, 0);
-        _listener.Start();
+        _listener = TestPort.Listen(on);
         _accepting = AcceptAsync();
     }
 
@@ -122,7 +121,7 @@ internal sealed class CuttableLink : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await _stopping.CancelAsync();
-        _listener.Stop();
+        TestPort.Stop(_listener);
         Cut();
         await _accepting;
         _stopping.Dispose();

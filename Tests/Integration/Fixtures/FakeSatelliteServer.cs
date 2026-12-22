@@ -23,8 +23,7 @@ public sealed class FakeSatelliteServer : IAsyncDisposable
 
     public FakeSatelliteServer()
     {
-        _listener = new TcpListener(IPAddress.Loopback, 0);
-        _listener.Start();
+        _listener = TestPort.Listen();
         Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
     }
 
@@ -102,7 +101,7 @@ public sealed class FakeSatelliteServer : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await _cts.CancelAsync();
-        _listener.Stop();
+        TestPort.Stop(_listener);
         if (_stream is not null)
         {
             await _stream.DisposeAsync();

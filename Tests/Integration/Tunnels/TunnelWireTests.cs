@@ -673,13 +673,9 @@ public class TunnelWireTests(RedisFixture redis) : IClassFixture<RedisFixture>, 
     // Two ends of one WebSocket, over loopback.
     private static async Task<(WebSocket Relay, WebSocket Server)> SocketsAsync()
     {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var server = new TcpClient();
-        var accepting = listener.AcceptTcpClientAsync();
-        await server.ConnectAsync(IPAddress.Loopback, ((IPEndPoint)listener.LocalEndpoint).Port);
+        var (server, relay) = await LoopbackPair.ConnectAsync();
         return (
-            WebSocket.CreateFromStream((await accepting).GetStream(), new WebSocketCreationOptions { IsServer = true }),
+            WebSocket.CreateFromStream(relay.GetStream(), new WebSocketCreationOptions { IsServer = true }),
             WebSocket.CreateFromStream(server.GetStream(), new WebSocketCreationOptions { IsServer = false }));
     }
 

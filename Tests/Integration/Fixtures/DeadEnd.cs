@@ -10,8 +10,7 @@ public static class DeadEnd
 {
     private static readonly Lazy<int> _port = new(() =>
     {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
+        var listener = TestPort.Listen();
         _ = Task.Run(async () =>
         {
             while (true)

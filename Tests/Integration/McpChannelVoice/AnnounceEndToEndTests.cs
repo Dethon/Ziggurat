@@ -26,8 +26,7 @@ public class AnnounceEndToEndTests
         var ct = cts.Token;
 
         // Fake satellite Wyoming server the hub will dial out to.
-        var satListener = new TcpListener(IPAddress.Loopback, 0);
-        satListener.Start();
+        var satListener = TestPort.Listen();
         var satPort = ((IPEndPoint)satListener.LocalEndpoint).Port;
 
         var audioEvents = new System.Collections.Concurrent.ConcurrentQueue<string>();
@@ -155,7 +154,7 @@ public class AnnounceEndToEndTests
 
         await app.StopAsync(CancellationToken.None);
         TestPort.Release(apiPort);
-        satListener.Stop();
+        TestPort.Stop(satListener);
         await cts.CancelAsync();
         try
         { await fakeSatellite; }

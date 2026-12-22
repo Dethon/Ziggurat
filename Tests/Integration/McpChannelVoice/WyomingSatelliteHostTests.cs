@@ -19,6 +19,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Shouldly;
+using Tests.Integration.Fixtures;
 using Tests.Unit.Mcp.Hosting;
 using Tests.Unit.McpChannelVoice;
 
@@ -58,8 +59,7 @@ public class WyomingSatelliteHostTests
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var ct = cts.Token;
 
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
+        var listener = TestPort.Listen();
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
 
         var sawRunSatellite = new TaskCompletionSource();
@@ -177,7 +177,7 @@ public class WyomingSatelliteHostTests
         transcriptText.ShouldBe(""); // legacy path re-arms with an (ignored) empty transcript
 
         await host.StopAsync(CancellationToken.None);
-        listener.Stop();
+        TestPort.Stop(listener);
         await cts.CancelAsync();
         try
         { await fakeSatellite; }

@@ -12,12 +12,11 @@ public sealed class ArrangedNetwork : IEgressNetwork, IAsyncDisposable
     private readonly ConcurrentDictionary<string, ConcurrentQueue<IPAddress[]>> _answers = new();
     private readonly ConcurrentDictionary<string, int> _asked = new();
     private readonly ConcurrentQueue<IPEndPoint> _dialled = new();
-    private readonly TcpListener _echo = new(IPAddress.Loopback, 0);
+    private readonly TcpListener _echo = TestPort.Listen();
     private readonly CancellationTokenSource _stop = new();
 
     public ArrangedNetwork()
     {
-        _echo.Start();
         _ = Task.Run(async () =>
         {
             while (!_stop.IsCancellationRequested)
@@ -58,7 +57,7 @@ public sealed class ArrangedNetwork : IEgressNetwork, IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await _stop.CancelAsync();
-        _echo.Stop();
+        TestPort.Stop(_echo);
         _stop.Dispose();
     }
 }

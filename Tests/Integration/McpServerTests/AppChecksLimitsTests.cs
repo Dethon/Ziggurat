@@ -108,8 +108,7 @@ public sealed class AppChecksLimitsTests(PlaywrightBrowserServer browserServer) 
     [InlineData("apps.localhost")]
     public async Task ACheckBehindTheEgressProxy_DialsNoPrivateAddress_EvenOneTheRouteAllows(string appsDomain)
     {
-        using var inside = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        inside.Start();
+        using var inside = TestPort.Listen();
         var dialled = 0;
         _ = Task.Run(async () =>
         {
