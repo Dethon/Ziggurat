@@ -72,7 +72,8 @@ public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
                         ContentType = "text/html",
                         Body = """
                             <!doctype html><html><body>
-                            <button onclick="fetch('/api').then(() => setTimeout(() => location.assign('/slow-done'), 150))">Pagar</button>
+                            <button onclick="fetch('/api').then(() => location.assign('/done'))">Pagar</button>
+                            <button onclick="fetch('/api').then(() => setTimeout(() => location.assign('/slow-done'), 150))">Reservar</button>
                             </body></html>
                             """
                     });
@@ -204,23 +205,25 @@ public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
         });
     }
 
-    // The page goes on a moment after its answer, as one does that shows its thanks first, or whose script a
-    // loaded machine runs late: asked at once whether it was leaving it said no, and the answer was the page
-    // it left.
+    // The page goes on as its answer comes, or a moment after, as one does that shows its thanks first, or
+    // whose script a loaded machine runs late: asked at once whether it was leaving that one said no, and the
+    // answer was the page it left.
     [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task AClickWhoseRequestSendsThePageOn_IsAnsweredFromWhereItArrived()
+    [SkippableTheory]
+    [InlineData("Pagar", "/done", "Recibido")]
+    [InlineData("Reservar", "/slow-done", "Recibido tarde")]
+    public async Task AClickWhoseRequestSendsThePageOn_IsAnsweredFromWhereItArrived(string button, string arrives, string says)
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
         await WithPageAsync("/asks-then-goes", async (sessionId, snapshot) =>
         {
-            var result = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, RefOf(snapshot, "Pagar")));
+            var result = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, RefOf(snapshot, button)));
 
             result.Status.ShouldBe(WebActionStatus.Success, result.ErrorMessage);
             result.NavigationOccurred.ShouldBeTrue();
-            result.Url.ShouldBe($"{Site}/slow-done");
-            result.Snapshot.ShouldNotBeNull().ShouldContain("Recibido tarde");
+            result.Url.ShouldBe($"{Site}{arrives}");
+            result.Snapshot.ShouldNotBeNull().ShouldContain(says);
         });
     }
 
