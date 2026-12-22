@@ -580,26 +580,7 @@ public sealed class VfsCall
     private ToolErrorResult? Gate(IReadOnlyList<string> paths, string toolName) =>
         paths.FirstOrDefault(path => !Served(path)) is { } unserved
             ? NotFoundError(unserved)
-            : Unasked(toolName);
-
-    // Through the mounts a caller may do only what the session's own tools could, unasked: a tool the
-    // agent was never given is refused too. Null where the tool would run.
-    private ToolErrorResult? Unasked(string toolName)
-    {
-        var callable = FileSystemToolFeature.Callable(toolName);
-        if (!(_offered?.Invoke(toolName) ?? true))
-        {
-            return ToolError.PermissionDenied(
-                $"{callable} is not one of this agent's tools, so it cannot run here either.",
-                "Do it with a tool the agent has, or not at all.");
-        }
-
-        return _permission.RunsUnasked(callable)
-            ? null
-            : ToolError.PermissionDenied(
-                $"{callable} would ask the person before it ran, so it cannot run here unasked.",
-                "Use the file tool itself, where the person can be asked, or whitelist it for the agent.");
-    }
+            : _permission.Refusal(toolName, _offered);
 
     private bool Served(string path) => IsRoot(path) || _served.ContainsKey(MountName(path));
 

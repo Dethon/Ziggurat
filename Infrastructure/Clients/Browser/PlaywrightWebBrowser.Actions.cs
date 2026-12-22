@@ -263,7 +263,8 @@ public partial class PlaywrightWebBrowser
     private const int ChooserTimeoutMs = 5000;
 
     // Gives the element the files the call names. They are the conversation's own (/web) or the call is
-    // refused before the page is touched: what a page is given is what somebody copied there to give.
+    // refused before the page is touched: a file of another mount is brought there by the agent as it sends
+    // the call (WebActionTool.UploadedFiles), so whatever is not there is no file of the session's.
     private async Task<WebActionResult?> GiveFilesAsync(
         WebActionRequest request, IPage page, AccessibilitySnapshotService.RefTarget target)
     {
@@ -275,7 +276,7 @@ public partial class PlaywrightWebBrowser
         var named = (request.Value ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (named.Length == 0)
         {
-            return refused($"upload takes in value the path of a file in {WebFileAreas.MountPoint}, or several, one a line.");
+            return refused("upload takes in value the path of a file, or several, one a line.");
         }
 
         var found = named.Select(spelled => (Spelled: spelled, OnDisk: area.Resolve(spelled))).ToList();
@@ -283,8 +284,8 @@ public partial class PlaywrightWebBrowser
         {
             return refused(
                 $"{string.Join(", ", missing)} {(missing.Count == 1 ? "is not a file" : "are not files")} in "
-                + $"{WebFileAreas.MountPoint}. A page is given only what is there: copy the file to "
-                + $"{WebFileAreas.MountPoint} first, then name it by its path there.");
+                + $"{WebFileAreas.MountPoint} or on another mount of this conversation. Name a file by its whole path, "
+                + "from its mount, as the file tools give it.");
         }
 
         var files = found.Select(file => file.OnDisk!).ToList();

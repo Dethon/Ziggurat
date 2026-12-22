@@ -15,6 +15,7 @@ public class McpWebActionTool(IWebBrowser browser)
 {
     [McpServerTool(Name = Name)]
     [McpMeta(FootprintTemplate.MetaKey, JsonValue = BrowserFootprint.Session)]
+    [McpMeta(FileArguments.MetaKey, JsonValue = UploadedFiles)]
     [Description(Description)]
     public async Task<CallToolResult> Run(
         RequestContext<CallToolRequestParams> context,
@@ -22,7 +23,7 @@ public class McpWebActionTool(IWebBrowser browser)
         string? @ref = null,
         [Description("Action to perform on the element")]
         WebActionType action = WebActionType.Click,
-        [Description("Value: text to type/fill, option text for select, key name for press (Enter/Tab/Escape/ArrowDown), down/up/top/bottom for scroll, words the page must say for wait, the /web path of the file for upload")]
+        [Description("Value: text to type/fill, option text for select, key name for press (Enter/Tab/Escape/ArrowDown), down/up/top/bottom for scroll, words the page must say for wait, the path of the file for upload, on any mount (several, one a line)")]
         string? value = null,
         [Description("Target ref for drag action (drag from ref to endRef)")]
         string? endRef = null,

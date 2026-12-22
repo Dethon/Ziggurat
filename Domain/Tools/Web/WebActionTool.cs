@@ -7,6 +7,11 @@ public class WebActionTool(IWebBrowser browser)
 {
     public const string Name = "web_action";
 
+    // Where a call names the files a page is to be given: this server has only its own (/web), and whoever calls
+    // it brings the rest there (FileArguments).
+    public const string UploadedFiles =
+        """{"mount":"/web","argument":"value","when":{"action":"upload"},"list":"steps"}""";
+
     // What the tool does and what comes back. The verbs are the `action` enum and `value` says
     // what each takes; when to type rather than fill, and when `force` is allowed, are the
     // web-browsing skill's — the essay on the flag lived here and cost every request of every

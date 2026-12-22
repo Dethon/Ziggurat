@@ -1,4 +1,4 @@
-# web-browsing — description 121 / 130 tokens, body 2784 / 2800 tokens, served by mcp-websearch
+# web-browsing — description 121 / 130 tokens, body 2786 / 2800 tokens, served by mcp-websearch
 
 ================================================================================================
 
@@ -75,7 +75,7 @@ a confirm. A question is answered Cancel the first time, so what it guards has n
 happened: repeat the same action with `acceptDialog` only when what the person asked for
 covers the question as the page words it; otherwise ask them.
 
-**The page itself.** With no ref, `press` sends its key to the page (Escape closes a menu),
+**The page itself.** With no ref, `press` sends its key to what is `[focused]` (Escape closes a menu),
 `scroll` moves it a screen (`down`, `up`, `top`, `bottom`) and brings in what loads on the
 way, and `wait` holds until the page says the words in `value`, for an answer still coming.
 
@@ -85,8 +85,8 @@ a ref. An `iframe` line has the embedded page's controls under it, acted on like
 
 **Files.** A file a page hands over, or that a browsed address turns out to be, is kept in
 `/web` and told in `downloads` by its `path`, or by `notKept` and why. Read it there, and
-copy it elsewhere to keep it: `/web` lasts a day. To give a page a file, copy it to `/web`
-first, then `upload` with its path in `value`, on the file field (`[type=file]`) or on the
+copy it elsewhere to keep it: `/web` lasts a day. To give a page a file, `upload` with its
+path in `value`, whichever mount it is on, on the file field (`[type=file]`) or on the
 button that opens the chooser.
 
 **Autocomplete / combobox fields.** Type the value to trigger the page's JS handler; if a

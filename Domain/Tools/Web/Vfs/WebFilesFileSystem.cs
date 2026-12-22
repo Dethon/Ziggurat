@@ -15,9 +15,8 @@ public sealed class WebFilesFileSystem(WebFileAreas areas, IFileSystemClient cli
     public const string Name = "web";
 
     public const string MountDescription =
-        "The browser's files for this conversation: a file a page hands over (a download) lands here, and "
-        + "a file a page is to be given (web_action `upload`) is copied here first. Kept a day and bounded "
-        + "in size: copy what should last to another mount.";
+        "The browser's files for this conversation: a file a page hands over (a download) lands here. Kept a "
+        + "day and bounded in size: copy what should last to another mount.";
 
     public static readonly ToolErrorResult NoConversation = ToolError.Result(
         ToolError.Codes.InvalidArgument,

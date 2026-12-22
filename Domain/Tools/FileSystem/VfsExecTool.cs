@@ -89,7 +89,7 @@ public class VfsExecTool(
             // translation glob entries and search hits use. The root comes back as the empty path,
             // which becomes the mount point with a trailing slash.
             return (await RunBridgedAsync(bridged, bridge, resolution.RelativePath, command, timeoutSeconds,
-                    Permission(arguments), ToolCaller.Of(arguments), cancellationToken))
+                    ToolPermission.Of(arguments), ToolCaller.Of(arguments), cancellationToken))
                 .Map(e => e with { Cwd = resolution.ToVirtualPath(e.Cwd) })
                 .Map(e => namedNoPath ? ToldWhereActionsRun(e, command) : e)
                 .ToNode();
@@ -122,7 +122,7 @@ public class VfsExecTool(
 
             // Relative to the sandbox's root, as every path its backend takes is.
             var cwd = $"{ServedMount.PathOf(resolution.MountPoint).TrimStart('/')}/{resolution.RelativePath.Trim('/')}".TrimEnd('/');
-            return (await RunBridgedAsync(sandbox, bridge, cwd, command, timeoutSeconds, Permission(arguments), ToolCaller.Of(arguments), cancellationToken))
+            return (await RunBridgedAsync(sandbox, bridge, cwd, command, timeoutSeconds, ToolPermission.Of(arguments), ToolCaller.Of(arguments), cancellationToken))
                 .Map(e => e with { Cwd = path })
                 .ToNode();
         }
@@ -222,9 +222,4 @@ public class VfsExecTool(
         && mount.Capabilities.Contains(Key)
             ? BareAction.Parse(command)
             : null;
-
-    private static ToolPermission Permission(AIFunctionArguments? arguments) =>
-        arguments?.Context?.TryGetValue(ToolPermission.ContextKey, out var view) == true && view is ToolPermission permission
-            ? permission
-            : ToolPermission.None;
 }
