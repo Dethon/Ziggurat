@@ -29,6 +29,8 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         // behind the chains below, they began at forty seconds.
         "TunnelTransferTests",
         "TunnelOneSidedDropTests",
+        // Pauses longer than a channel's health check is given, half a minute of them.
+        "TunnelledChannelPausedTests",
         "WebChatE2E.",
         // Every Camoufox collection — the shared chain, the timing pair and the isolated lanes —
         // waits on a browser container before its first test, and the class pinning a fingerprint
@@ -41,6 +43,8 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         // The apps runner's five lanes (AppsRunnerLanes), each a chain over a container of its own, since a
         // runner takes one script at a time: its memory gate, the deadlines it waits out, a Chromium a check.
         "AppsRunner",
+        // A Chromium per check, and checks held open to their limits and deadline: forty seconds and more a class.
+        "AppChecks",
         // The sandbox image again, a container per case, one of which waits out a command's own timeout.
         "SandboxOverTunnelE2ETests",
         // Longer chains before shorter ones: there are more of these than threads, and a chain of
@@ -63,12 +67,11 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         // The longest classes that start nothing but their own in-process servers: a class is
         // serialised, so its sum is its length.
         "McpWebBrowseAsMeTests",
-        // A Chromium per check, and checks held open to their limits and deadline: three classes.
-        "AppChecks",
         // Classes of fifty and more quick cases, each starting servers of its own: a case waits its turn for a
         // thread like any other, so behind the run's flood of short classes they spread to three times their
         // sum, and offered threads at sixty seconds they ended the run at ninety-seven.
         "AppsAsksTests",
+        "ChatHubTopicVisibilityTests",
         "TunnelResumeTrustTests",
         "TunnelWireTests",
         "TunnelRelayTests",
@@ -93,8 +96,6 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         "TunnelPausedStepsTests",
         // Calls given up while a tunnel is down, each with a server, a machine or a sandbox's port of its own.
         "TunnelWithdrawnTests",
-        // Pauses longer than a channel's health check is given.
-        "TunnelledChannelPausedTests",
         // Eighty-one hub cases, a quarter-second settle in most: twelve seconds in one class, and late
         // in discovery order, so it started at 65 s and was the run's last class to finish.
         "ChatHubQueueTests",
@@ -127,7 +128,6 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         "AppsViewerSettingsCheckTests",
         "ChannelReceiveContractTests",
         "TunnelResumeTests",
-        "ChatHubTopicVisibilityTests",
         "SugaryDoseApiTests",
         "WebLoginHandoffTests",
         "BashRunnerTests",
