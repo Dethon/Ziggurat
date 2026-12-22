@@ -72,7 +72,7 @@ public sealed class DuckDbTableEngine(TimeSpan? timeout = null) : ITableEngine
         try
         {
             await using (var connection = new DuckDBConnection(
-                             "DataSource=:memory:;threads=1;autoinstall_known_extensions=false;autoload_known_extensions=false"))
+                             "DataSource=:memory:;threads=1;async_threads=1;autoinstall_known_extensions=false;autoload_known_extensions=false"))
             {
                 await connection.OpenAsync(ct);
                 Load(connection, table);
@@ -90,10 +90,13 @@ public sealed class DuckDbTableEngine(TimeSpan? timeout = null) : ITableEngine
     }
 
     // A statement past its memory fails rather than spilling onto the server's disk: no file access
-    // already refuses the temporary directory, and its size is held at nothing as well.
+    // already refuses the temporary directory, and its size is held at nothing as well. async_threads is the
+    // pool that reads files over a network, none of which happens here: left alone it is four threads a core,
+    // started with every database opened.
     private const string ConnectionString =
         "DataSource=:memory:;enable_external_access=false;autoinstall_known_extensions=false;"
-        + "autoload_known_extensions=false;allow_community_extensions=false;threads=2;memory_limit=256MB;max_temp_directory_size=0B";
+        + "autoload_known_extensions=false;allow_community_extensions=false;threads=2;async_threads=1;"
+        + "memory_limit=256MB;max_temp_directory_size=0B";
 
     // The clock is the one setting that cannot be given at open, so it is set here and the
     // configuration locked straight after, before anything the model wrote is run.

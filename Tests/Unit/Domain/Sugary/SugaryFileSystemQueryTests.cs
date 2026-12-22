@@ -215,6 +215,16 @@ public class SugaryFileSystemQueryTests
         answer["message"]!.GetValue<string>().ShouldMatch("(?i)\\.tmp.*disabled by configuration|out of memory");
     }
 
+    // The engine has a second pool, for reading files over a network, and starts four threads a core for it
+    // with every database it opens: a hundred and more made and ended for each statement here.
+    [Fact]
+    public async Task AStatement_StartsAHandfulOfThreads_WhateverTheMachineHas()
+    {
+        var answer = await Query("select current_setting('threads')::int, current_setting('async_threads')::int");
+
+        Rows(answer).Single()!.AsArray().Select(n => n!.GetValue<int>()).ShouldBe([2, 1]);
+    }
+
     // A value the answer cannot be written in is the statement's problem, said once: not an internal
     // error a model would try again.
     [Fact]

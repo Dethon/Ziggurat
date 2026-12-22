@@ -493,7 +493,7 @@ public sealed class SugaryServer : IAsyncDisposable
         await File.WriteAllBytesAsync(file, bytes);
         try
         {
-            await using var connection = new DuckDB.NET.Data.DuckDBConnection("DataSource=:memory:");
+            await using var connection = new DuckDB.NET.Data.DuckDBConnection("DataSource=:memory:;threads=1;async_threads=1");
             await connection.OpenAsync();
             await using var command = connection.CreateCommand();
             command.CommandText = $"SET TimeZone = 'UTC'; select columns(*)::varchar from read_parquet('{file}')";
