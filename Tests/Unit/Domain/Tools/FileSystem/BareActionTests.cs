@@ -210,9 +210,10 @@ public class BareActionTests
         return sb.ToString();
     }
 
-    // Each line runs in a directory whose files a glob would match and whose `./x` prints argv, one
+    // Each line runs in a directory whose files a glob would match, with a `./x` that prints argv, one
     // line per command so a quote the parser thought closed and bash did not swallows the rest and
-    // shows up as a count that differs.
+    // shows up as a count that differs. `./x` is a function: bash has split the line by the time it looks the
+    // name up, and as a program each of the thousands of lines was a process.
     [SupportedOSPlatform("linux")]
     private static List<string[]> BashWords(IReadOnlyList<string> lines)
     {
@@ -224,12 +225,9 @@ public class BareActionTests
                 File.WriteAllText(Path.Combine(dir.FullName, file), "");
             }
 
-            var x = Path.Combine(dir.FullName, "x");
-            File.WriteAllText(x, "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\037' \"$a\"; done\nprintf '\\036'\n");
-            File.SetUnixFileMode(x, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-
+            const string x = "function ./x { local a; for a in \"$@\"; do printf '%s\\037' \"$a\"; done; printf '\\036'; }";
             var script = Path.Combine(dir.FullName, "lines.sh");
-            File.WriteAllText(script, string.Join('\n', lines) + "\n", new UTF8Encoding(false));
+            File.WriteAllText(script, string.Join('\n', lines.Prepend(x)) + "\n", new UTF8Encoding(false));
 
             var psi = new ProcessStartInfo("/bin/bash", [script])
             {
