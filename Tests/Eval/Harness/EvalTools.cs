@@ -36,6 +36,7 @@ public static class EvalTools
     public static readonly string WebAction = Served + WebActionTool.Name;
     public static readonly string WebScreenshot = Served + WebScreenshotTool.Name;
     public static readonly string WebLogin = Served + WebLoginTool.Name;
+    public static readonly string WebHandoff = Served + WebHandoffTool.Name;
 
     public static readonly string Create = Prefix + VfsTextCreateTool.Name;
     public static readonly string Read = Prefix + VfsFileReadTool.Name;

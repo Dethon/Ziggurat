@@ -32,6 +32,11 @@ claims:
 - web-browsing.steps-are-not-reported: The reply carries the answer rather than an account of the pages and clicks it took.
 - web-browsing.partial-content-is-fetched-once: Truncated content is fetched once more and then answered from, never offered to be fetched again.
 - web-browsing.a-screenshot-is-for-what-text-cannot-show: web_screenshot is taken when the answer is in how the page looks, never to read text web_browse returns.
+- web-browsing.a-drawing-is-worked-by-its-points: What a snapshot does not list, a map or a drawing, is acted on at a point read off a screenshot, and what that brings up by its ref.
+- web-browsing.alike-controls-are-told-apart-by-marks: Controls a snapshot does not tell apart are told apart by a marked screenshot rather than tried one by one.
+- web-browsing.a-slow-answer-is-waited-for: An answer the page is still fetching is waited for by its words rather than asked for again or reported as missing.
+- web-browsing.a-handed-over-file-is-read-where-it-is-kept: A file a page hands over is read at the path its answer names, never reported as out of reach.
+- web-browsing.a-page-is-given-a-file-by-its-path: A page's file field is given a file by its whole path, whichever mount it is on.
 - web-browsing.a-forms-fields-go-in-one-call: The fields of a form are sent as the steps of one web_action rather than an action each.
 - web-browsing.a-pages-question-is-accepted-only-when-asked-for: A confirm the page raised is accepted, by repeating the action with acceptDialog, only when what the person asked for covers it; otherwise the person is asked.
 - web-browsing.back-is-an-action: Going back to the previous page is the browser's own back rather than a second browse of its url.

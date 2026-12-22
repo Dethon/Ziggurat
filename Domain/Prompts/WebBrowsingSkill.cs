@@ -56,6 +56,21 @@ public static class WebBrowsingSkill
     public static readonly PromptClaim AScreenshotIsForWhatTextCannotShow =
         _document.Claim("web-browsing.a-screenshot-is-for-what-text-cannot-show");
 
+    public static readonly PromptClaim ADrawingIsWorkedByItsPoints =
+        _document.Claim("web-browsing.a-drawing-is-worked-by-its-points");
+
+    public static readonly PromptClaim AlikeControlsAreToldApartByMarks =
+        _document.Claim("web-browsing.alike-controls-are-told-apart-by-marks");
+
+    public static readonly PromptClaim ASlowAnswerIsWaitedFor =
+        _document.Claim("web-browsing.a-slow-answer-is-waited-for");
+
+    public static readonly PromptClaim AHandedOverFileIsReadWhereItIsKept =
+        _document.Claim("web-browsing.a-handed-over-file-is-read-where-it-is-kept");
+
+    public static readonly PromptClaim APageIsGivenAFileByItsPath =
+        _document.Claim("web-browsing.a-page-is-given-a-file-by-its-path");
+
     public static readonly PromptClaim AsMeOnlyForThePersonsAccount =
         _document.Claim("web-browsing.as-me-only-for-the-persons-account");
 

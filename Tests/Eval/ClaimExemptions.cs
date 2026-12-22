@@ -35,20 +35,6 @@ public static class ClaimExemptions
             + "scenario runs a real worker into a login wall yet — the canned workers of the two "
             + "login scenarios answer with that report, so the parent's half, handing the wall off, "
             + "is what they measure under a-login-page-is-handed-off."),
-        [WebBrowsingSkill.AFormsFieldsGoInOneCall.Id] = new(ExemptionKind.Unwritten,
-            "Written on 2026-12-21 with web_action's steps. The eval's form fixture can witness it as it "
-            + "stands (a scenario that fills it and counts the web_action calls); none has been written "
-            + "or run armed, so how often a model batches rather than sending a call a field is unmeasured."),
-        [WebBrowsingSkill.APagesQuestionIsAcceptedOnlyWhenAskedFor.Id] = new(ExemptionKind.Unwritten,
-            "Written on 2026-12-21 with acceptDialog. The server holds the first half whatever is read: "
-            + "a confirm is cancelled until the action is repeated with the flag (PageDialogTests). Whether "
-            + "the model repeats it only when the request covers the question needs a fixture page whose "
-            + "button raises a confirm, and two scenarios: one asked to do what it guards, one not."),
-        [WebBrowsingSkill.APersonsStepIsHandedOver.Id] = new(ExemptionKind.Unwritten,
-            "Written on 2026-12-22 with web_handoff. The server holds what is never done whatever is read: "
-            + "nothing reaches the page while the person has it (PageHandoffBrowserTests), and a turn nobody "
-            + "sent is refused. Whether the model hands a captcha over rather than giving up needs a fixture "
-            + "page that answers as a check, with no other source for what was asked."),
         [WebBrowsingPrompt.NoProbeCalls.Id] = new(ExemptionKind.Unfalsifiable,
             "Written on 2026-08-20 against an observed quirk: on Home Assistant voice turns the "
             + "model sometimes opens with a minimal canary against example.com — a web_search for "
