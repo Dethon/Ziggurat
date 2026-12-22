@@ -35,7 +35,10 @@ public class WebChatSignInE2ETests(WebChatE2EFixture fixture)
         // The worker a master deployment shipped, as far as this needs it: every navigation is its app.
         // Installed on a profile of its own, by a browser that routes its script to it.
         const string oldWorker = """
-                                 self.addEventListener('install', () => self.skipWaiting());
+                                 self.addEventListener('install', e => {
+                                   self.skipWaiting();
+                                   e.waitUntil(caches.open('offline-cache-master'));
+                                 });
                                  self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
                                  self.addEventListener('fetch', e => {
                                    if (e.request.mode === 'navigate')
@@ -71,6 +74,55 @@ public class WebChatSignInE2ETests(WebChatE2EFixture fixture)
         {
             Directory.Delete(profile, recursive: true);
         }
+    }
+
+    // Sending a page on is a reload to whoever is on it: pressed just before, "Sign in with a passkey" lost its
+    // prompt to the worker the front page had only begun to install. A browser's first worker replaces none,
+    // and one of today's kind left the accounts pages to their service, so neither has a page to send on. The
+    // worker's own script is run, with stand-ins for what a browser gives it.
+    [SkippableFact]
+    public async Task ANewWorker_SendsAnAccountsPageOn_OnlyWhereTheOneItReplacesAnsweredThem()
+    {
+        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
+        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
+        // Its own address, as a document: an accounts page's policy runs no script handed over as text.
+        await page.GotoAsync(new Uri(new Uri(fixture.WebChatUrl), "/service-worker.js").ToString());
+
+        var sentOn = await page.EvaluateAsync<int[]>(
+            """
+            async () => {
+              const script = await (await fetch(location.href)).text();
+              const kept = new Set();
+              const run = async version => {
+                const handlers = {}, sent = [];
+                const caches = {
+                  open: async name => { kept.add(name); return { addAll: async () => {} }; },
+                  keys: async () => [...kept], delete: async name => kept.delete(name)
+                };
+                const signIn = { url: `${location.origin}/accounts/sign-in`, navigate: async url => { sent.push(url); } };
+                const self = {
+                  importScripts: () => {}, assetsManifest: { version, assets: [] }, skipWaiting: () => {},
+                  addEventListener: (type, handler) => { handlers[type] = handler; },
+                  clients: { claim: async () => {}, matchAll: async () => [signIn] }
+                };
+                new Function('self', 'caches', 'setTimeout', script)(self, caches, done => queueMicrotask(done));
+                for (const type of ['install', 'activate']) {
+                  const waits = [];
+                  handlers[type]({ waitUntil: promise => waits.push(promise) });
+                  await Promise.all(waits);
+                }
+                // Every stand-in answers at once, so all of it is done by the browser's next turn.
+                await new Promise(done => setTimeout(done));
+                return sent.length;
+              };
+              const first = await run('one'), next = await run('two');
+              kept.clear();
+              kept.add('offline-cache-master');
+              return [first, next, await run('three')];
+            }
+            """);
+
+        sentOn.ShouldBe([0, 0, 1]);
     }
 
     // One browser through sign-in and out to the deployment's other pages, with the service worker an
