@@ -154,6 +154,7 @@ public abstract class E2EFixtureBase : IAsyncLifetime
         // The fake UI already answers the prompt; granting as well covers the permissions API,
         // which the page may consult before ever calling getUserMedia.
         await context.GrantPermissionsAsync(["microphone"]);
+        await context.AddInitScriptAsync(UnblurredScript);
         await StartTraceAsync(context);
 
         // Nothing routes its requests: the clients load nothing off their own host, and a catch-all route
@@ -163,6 +164,17 @@ public abstract class E2EFixtureBase : IAsyncLifetime
         // brings that back with it.
         return await context.NewPageAsync();
     }
+
+    // No page here has a GPU, and a blur over a page with anything moving on it is redrawn in software every
+    // frame: an approval held open over a running turn's spinner took a whole core until it was answered.
+    private const string UnblurredScript =
+        """
+        {
+            const sheet = new CSSStyleSheet();
+            sheet.replaceSync('* { backdrop-filter: none !important; }');
+            document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+        }
+        """;
 
     // A browser of its own on a profile kept in userDataDir, so what it installed — a service worker
     // above all — is still there when the profile is opened again. Nothing may route its requests: an
@@ -185,7 +197,11 @@ public abstract class E2EFixtureBase : IAsyncLifetime
               ?? Path.Combine(Path.GetTempPath(), "playwright-traces")
             : null;
 
-    private int _traceIndex;
+    // Counted over the whole run: the collections' fixtures are of one type, and each counting its own pages
+    // wrote its traces over the others'.
+    private static int _traceIndex;
+
+    private readonly Dictionary<IBrowserContext, string> _traceNames = [];
 
     private async Task StartTraceAsync(IBrowserContext context)
     {
@@ -194,24 +210,26 @@ public abstract class E2EFixtureBase : IAsyncLifetime
             return;
         }
 
+        var name = $"{GetType().Name}-{Interlocked.Increment(ref _traceIndex)}";
+        _traceNames[context] = name;
         await context.Tracing.StartAsync(new TracingStartOptions
         {
             Screenshots = true,
             Snapshots = true,
             Sources = false,
-            Title = $"{GetType().Name}-{Interlocked.Increment(ref _traceIndex)}"
+            Title = name
         });
     }
 
     private async Task SaveTraceAsync(IBrowserContext context)
     {
-        if (TraceDirectory is not { } directory)
+        if (TraceDirectory is not { } directory || !_traceNames.Remove(context, out var name))
         {
             return;
         }
 
         Directory.CreateDirectory(directory);
-        var path = Path.Combine(directory, $"{GetType().Name}-{_traceIndex}.zip");
+        var path = Path.Combine(directory, $"{name}.zip");
         await context.Tracing.StopAsync(new TracingStopOptions { Path = path });
     }
 

@@ -158,6 +158,9 @@ internal sealed partial class WebChatStack
             .WithEnvironment("REDIS__CONNECTIONSTRING", "redis:6379")
             .WithEnvironment("CALLERS__mcp-sugary", McpTestSecret.For("mcp-sugary"))
             .WithEnvironment("AGENTKEYSURL", AgentKeysUrl)
+            // The stack runs no Observability host, and its shipped name is one no resolver here knows: each
+            // read of a household's usage waited eight seconds for that answer. A closed port refuses at once.
+            .WithEnvironment("OBSERVABILITYURL", "http://127.0.0.1:1")
             .WithEnvironment("CALLERS__agent", AgentCredential)
             .WithEnvironment("CALLERS__mcp-apps", McpTestSecret.For("mcp-apps"))
             .WithEnvironment("APPSDOMAIN", AppsDomain)
