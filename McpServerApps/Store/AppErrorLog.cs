@@ -31,15 +31,15 @@ public sealed class AppErrorLog(BuiltAppStore store, AppsSettings settings)
         {
             var kept = (await File.ReadAllLinesAsync(store.ErrorsFile(app), ct)).Select(Entry).OfType<AppErrorEntry>().ToList();
             return new AppErrorsMet(
-                [.. kept.Where(entry => entry.Origin == AppErrorEntry.Published && IsOfTheServed(entry))],
-                kept is [.., var oldest] && kept.Count >= settings.Errors.Kept && IsOfTheServed(oldest));
+                [.. kept.Where(entry => entry.Origin == AppErrorEntry.Published && isOfTheServed(entry))],
+                kept is [.., var oldest] && kept.Count >= settings.Errors.Kept && isOfTheServed(oldest));
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
             return new AppErrorsMet([], false);
         }
 
-        bool IsOfTheServed(AppErrorEntry entry) =>
+        bool isOfTheServed(AppErrorEntry entry) =>
             entry.ServedSince is { } metOn ? metOn == app.ServedSince : entry.Time > since;
     }
 
