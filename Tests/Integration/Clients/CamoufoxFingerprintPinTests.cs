@@ -70,7 +70,7 @@ public class CamoufoxFingerprintPinTests
         // A browser launched in a container on a busy Docker takes what it takes: the cap bounds a start
         // that will never come, not one the machine is slow to give.
         using var startCts = new CancellationTokenSource(TimeSpan.FromMinutes(6));
-        await container.StartAsync(startCts.Token);
+        await container.StartPatientlyAsync(startCts.Token);
 
         await using var browser = new PlaywrightWebBrowser(
             wsEndpoint: $"ws://{container.Hostname}:{container.GetMappedPublicPort(9377)}/browser");
@@ -89,10 +89,11 @@ public class CamoufoxFingerprintPinTests
     {
         await using var probe = TestContainers.Container(Image, "camoufox-fingerprint")
             .WithVolumeMount(volume, "/data")
-            .WithEntrypoint("cat", "/data/fingerprint.json")
+            // Once, though a busy Docker has it started again: its whole log is what is read.
+            .WithEntrypoint("sh", "-c", "[ -e /tmp/told ] || cat /data/fingerprint.json; code=$?; touch /tmp/told; exit $code")
             .WithWaitStrategy(TestContainers.OneShot())
             .Build();
-        await probe.StartAsync();
+        await probe.StartPatientlyAsync();
         (await probe.GetExitCodeAsync()).ShouldBe(0, "the launch saved the device it drew");
         var (saved, _) = await probe.GetLogsAsync();
         saved.ShouldNotBeNullOrWhiteSpace();
@@ -106,7 +107,7 @@ public class CamoufoxFingerprintPinTests
             .WithEntrypoint("sh", "-c", "test -s /data/fingerprint.json")
             .WithWaitStrategy(TestContainers.OneShot())
             .Build();
-        await probe.StartAsync();
+        await probe.StartPatientlyAsync();
         return await probe.GetExitCodeAsync() == 0;
     }
 

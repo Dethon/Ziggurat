@@ -54,7 +54,7 @@ public class DashboardE2EFixture : E2EFixtureBase
             .WithPortBinding(6379, true)
             .WithWaitStrategy(Wait.ForUnixContainer().UntilExternalTcpPortIsAvailable(6379))
             .Build();
-        await _redis.StartAsync(ct);
+        await _redis.StartPatientlyAsync(ct);
 
         var observabilityImageName = E2EImages.Observability.ImageName;
         var keysPort = await StartAccountsKeysAsync(ct);
@@ -72,7 +72,7 @@ public class DashboardE2EFixture : E2EFixtureBase
                     .ForPort(8080)
                     .WithHeader(ForwardedAccount.AssertionHeader, _operatorAssertion)))
             .Build();
-        await _observability.StartAsync(ct);
+        await _observability.StartPatientlyAsync(ct);
 
         var host = _observability.Hostname;
         var port = _observability.GetMappedPublicPort(8080);

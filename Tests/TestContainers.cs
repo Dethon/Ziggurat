@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Configurations;
 using DotNet.Testcontainers.Containers;
@@ -97,6 +98,28 @@ internal static class TestContainers
     public static IWaitForContainerOS OneShot() =>
         Wait.ForUnixContainer().AddCustomWaitStrategy(new UntilExited(),
             strategy => strategy.WithMode(WaitStrategyMode.OneShot).WithTimeout(ContainerReadiness.Budget));
+
+    // Testcontainers gives Docker a fixed 15 s to answer its first look at a container it started, whatever the
+    // wait strategy allows. It says Starting once that look is answered, so a timeout before then is a busy Docker
+    // and is asked again: on one already up that is only the look, and a one-shot that has exited runs once more.
+    public static async Task StartPatientlyAsync(this IContainer container, CancellationToken ct = default)
+    {
+        var began = Stopwatch.GetTimestamp();
+        var answered = false;
+        container.Starting += (_, _) => answered = true;
+        while (true)
+        {
+            try
+            {
+                await container.StartAsync(ct);
+                return;
+            }
+            catch (TimeoutException) when (!answered && Stopwatch.GetElapsedTime(began) < ContainerReadiness.Budget)
+            {
+                Console.Error.WriteLine($"[containers] Docker had not answered for {container.Name} in 15 s; asked again.");
+            }
+        }
+    }
 
     // A container that is ready once it has said so, looked for in the whole of its log, however the clock
     // steps as it starts. For one started once: a container started again still holds what it said before.

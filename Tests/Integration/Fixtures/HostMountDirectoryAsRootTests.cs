@@ -45,6 +45,6 @@ public class HostMountDirectoryAsRootTests
             .WithBindMount(path, "/m")
             .WithWaitStrategy(TestContainers.OneShot())
             .Build();
-        await writer.StartAsync();
+        await writer.StartPatientlyAsync();
     }
 }

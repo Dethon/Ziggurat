@@ -44,6 +44,59 @@ public class TestContainersTests
         TestContainers.LabelArgs("any").ShouldContain($"{DotNet.Testcontainers.Containers.ResourceReaper.ResourceReaperSessionLabel}={session}");
     }
 
+    // Testcontainers allows Docker 15 s to answer its first look at a started container, whatever the wait
+    // strategy allows: a Docker busy building images took longer, and the fixture failed.
+    [Fact]
+    public async Task AStartDockerWasTooBusyToAnswerFor_IsAskedForAgain()
+    {
+        var container = new Mock<IContainer>();
+        var starts = 0;
+        container.Setup(c => c.StartAsync(It.IsAny<CancellationToken>()))
+            .Returns(() => ++starts < 3 ? Task.FromException(new TimeoutException()) : Task.CompletedTask);
+
+        await container.Object.StartPatientlyAsync();
+
+        starts.ShouldBe(3);
+    }
+
+    // Past that look, what ran out is the fixture's own wait: a broken container is said once, not waited for again.
+    [Fact]
+    public async Task AContainerThatStartedAndWasNeverReady_IsNotStartedAgain()
+    {
+        var container = new Mock<IContainer>();
+        container.Setup(c => c.StartAsync(It.IsAny<CancellationToken>()))
+            .Returns(() =>
+            {
+                container.Raise(c => c.Starting += null, EventArgs.Empty);
+                return Task.FromException(new TimeoutException());
+            });
+
+        await Should.ThrowAsync<TimeoutException>(() => container.Object.StartPatientlyAsync());
+
+        container.Verify(c => c.StartAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public void EveryFixture_StartsItsContainersThroughTheHelper()
+    {
+        var offenders = SuiteSources()
+            .Where(file => Regex.IsMatch(File.ReadAllText(file), @"\bIContainer\b|TestContainers\.Container\("))
+            .SelectMany(file =>
+            {
+                // A fixture hosts servers of its own beside its containers.
+                var hosted = Regex.Matches(File.ReadAllText(file), @"\bWebApplication\??\s+(\w+)")
+                    .Select(match => match.Groups[1].Value)
+                    .ToHashSet();
+                return File.ReadLines(file)
+                    .SelectMany((line, index) => Regex.Matches(line, @"\b(_?[a-z]\w*)\.StartAsync\(")
+                        .Where(started => !hosted.Contains(started.Groups[1].Value))
+                        .Select(_ => $"{Path.GetFileName(file)}:{index + 1}"));
+            })
+            .ToArray();
+
+        offenders.ShouldBeEmpty("Start a container with StartPatientlyAsync: StartAsync gives a busy Docker 15 s and no more.");
+    }
+
     [Fact]
     public void EveryFixture_AsksForItsContainersThroughTheHelper()
     {

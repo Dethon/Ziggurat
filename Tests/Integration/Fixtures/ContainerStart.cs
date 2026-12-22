@@ -15,7 +15,7 @@ internal static class ContainerStart
         using var limited = new CancellationTokenSource(limit);
         try
         {
-            await container.StartAsync(limited.Token);
+            await container.StartPatientlyAsync(limited.Token);
         }
         catch (Exception failure)
         {

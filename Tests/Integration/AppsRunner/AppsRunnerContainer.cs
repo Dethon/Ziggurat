@@ -87,7 +87,7 @@ public sealed class AppsRunnerContainer : IAsyncLifetime
                 request => request.ForPort(Port).ForPath("/health"),
                 wait => wait.WithTimeout(ContainerReadiness.Budget).WithInterval(ContainerReadiness.Interval)))
             .Build();
-        await _container.StartAsync();
+        await _container.StartPatientlyAsync();
     }
 
     // How many processes of the container the kernel has ended for memory, by its own count.

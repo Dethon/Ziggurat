@@ -199,7 +199,7 @@ public class AppsRunnerMemoryTests(AppsRunnerContainer runner, ITestOutputHelper
             .WithWaitStrategy(TestContainers.OneShot())
             .Build();
 
-        await container.StartAsync();
+        await container.StartPatientlyAsync();
 
         (await container.GetExitCodeAsync()).ShouldNotBe(0);
         (await container.GetLogsAsync()).Stderr.ShouldContain("could not be kept in memory");

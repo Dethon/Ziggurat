@@ -219,7 +219,7 @@ internal sealed class CamoufoxBackend
                 .Build();
 
             using var startCts = new CancellationTokenSource(TimeSpan.FromMinutes(2));
-            await _container.StartAsync(startCts.Token);
+            await _container.StartPatientlyAsync(startCts.Token);
 
             var host = _container.Hostname;
             var port = _container.GetMappedPublicPort(9377);
