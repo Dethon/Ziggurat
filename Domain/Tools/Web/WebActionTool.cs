@@ -3,6 +3,8 @@ using Domain.Contracts;
 
 namespace Domain.Tools.Web;
 
+public record WebActionToolResult(JsonNode Envelope, ViewedImage? Image);
+
 public class WebActionTool(IWebBrowser browser)
 {
     public const string Name = "web_action";
@@ -158,6 +160,32 @@ public class WebActionTool(IWebBrowser browser)
 
             return response;
         }
+    }
+
+    // The screen as the action left it, beside its answer: on a map or a drawing the diff says nothing, and every
+    // step was a second call to see. A failed action has none, and a failed picture takes nothing from the answer.
+    protected async Task<WebActionToolResult> WithScreenshotAsync(string sessionId, JsonNode answer, CancellationToken ct)
+    {
+        if (answer["status"]?.GetValue<string>() != "success")
+        {
+            return new WebActionToolResult(answer, null);
+        }
+
+        var shot = await browser.ScreenshotAsync(new ScreenshotRequest(sessionId), ct);
+        if (shot is not { Status: ScreenshotStatus.Success, Bytes: { } bytes, MediaType: { } mediaType })
+        {
+            answer["screenshotError"] = shot.ErrorMessage ?? "The screenshot failed.";
+            return new WebActionToolResult(answer, null);
+        }
+
+        answer["screenshot"] = new JsonObject
+        {
+            ["screen"] = shot.Screen,
+            ["screens"] = shot.Screens,
+            ["width"] = shot.Width,
+            ["height"] = shot.Height
+        };
+        return new WebActionToolResult(answer, WebScreenshotTool.Picture(shot, bytes, mediaType));
     }
 
     // Each step's own answer, in order: a diff says which gesture it is of in its first line, and what the

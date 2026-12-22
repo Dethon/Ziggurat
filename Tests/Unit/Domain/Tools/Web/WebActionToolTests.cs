@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Domain.Contracts;
+using Domain.DTOs.FileSystem;
 using Domain.Tools;
 using Domain.Tools.Web;
 using Moq;
@@ -436,6 +437,40 @@ public class WebActionToolTests
         ]);
     }
 
+    // On a map each step was two calls: the action, and the picture to see what it did.
+    [Fact]
+    public async Task ThePictureAskedFor_ComesWithTheAnswer_OnceTheActionIsDone()
+    {
+        var order = new List<string>();
+        var answer = new WebActionResult("s", WebActionStatus.Success, "https://a.test/map", false, "[Click on e-1]", null);
+        _browser.Setup(b => b.ActionAsync(It.IsAny<WebActionRequest>(), It.IsAny<CancellationToken>()))
+            .Callback(() => order.Add("act")).ReturnsAsync(() => answer);
+        var shot = new ScreenshotResult("s", ScreenshotStatus.Success, "https://a.test/map", "Map", "image/jpeg", [1, 2])
+        { Screen = 1, Screens = 1, Width = 1920, Height = 1080 };
+        _browser.Setup(b => b.ScreenshotAsync(It.IsAny<ScreenshotRequest>(), It.IsAny<CancellationToken>()))
+            .Callback(() => order.Add("look")).ReturnsAsync(() => shot);
+        var tool = new TestableWebActionTool(_browser.Object);
+
+        var seen = await tool.SeenAsync(new WebActionStep("e-1"), new WebActionStep("e-2"));
+
+        order.ShouldBe(["act", "act", "look"]);
+        seen.Envelope["snapshot"]!.GetValue<string>().ShouldContain("Click on e-1");
+        // A point of it is a point of the next action.
+        seen.Envelope["screenshot"]!["width"]!.GetValue<int>().ShouldBe(1920);
+        PageImageResult.TryRead(seen.Image.ShouldNotBeNull().Envelope).ShouldNotBeNull().Screenshot.ShouldBe(true);
+
+        // The action's own answer stands though the picture failed, and a failed action has none.
+        shot = new ScreenshotResult("s", ScreenshotStatus.Error, ErrorMessage: "took too long");
+        var blind = await tool.SeenAsync();
+        blind.Image.ShouldBeNull();
+        blind.Envelope["status"]!.GetValue<string>().ShouldBe("success");
+        blind.Envelope["screenshotError"]!.GetValue<string>().ShouldContain("took too long");
+        order.Clear();
+        answer = answer with { Status = WebActionStatus.Timeout, ErrorMessage = "covered" };
+        (await tool.SeenAsync()).Image.ShouldBeNull();
+        order.ShouldBe(["act"]);
+    }
+
     // A form of eight fields was eight calls, each a turn of the model: the fields go in one.
     [Fact]
     public async Task Steps_RunInOrder_AndAnswerWithWhatEachChanged()
@@ -581,6 +616,11 @@ public class WebActionToolTests
             WebActionType action = WebActionType.Drag) =>
             ToJson(await ExecuteAsync("s", @ref, action, null, endRef, false, false,
                 CancellationToken.None, from.X, from.Y, to.X, to.Y));
+
+        public async Task<WebActionToolResult> SeenAsync(params WebActionStep[] steps) =>
+            await WithScreenshotAsync("s", steps.Length > 0
+                ? await ExecuteStepsAsync("s", steps, CancellationToken.None)
+                : await RunAsync(), CancellationToken.None);
 
         public Task<JsonNode> RunStepsAsync(params WebActionStep[] steps) =>
             ExecuteStepsAsync("s", steps, CancellationToken.None);

@@ -41,6 +41,8 @@ public class McpWebActionTool(IWebBrowser browser)
         int? toX = null,
         [Description("See toX")]
         int? toY = null,
+        [Description("Return a screenshot of the screen as the action left it, for work a snapshot cannot follow (a map, a drawing)")]
+        bool screenshot = false,
         CancellationToken ct = default)
     {
         if (!context.TryScope(out var sessionId))
@@ -50,12 +52,10 @@ public class McpWebActionTool(IWebBrowser browser)
                 "Conversation context is missing from request _meta; cannot scope the browser session."));
         }
 
-        if (steps is { Count: > 0 })
-        {
-            return ToolResponse.Create(await ExecuteStepsAsync(sessionId, steps, ct));
-        }
-
-        var result = await ExecuteAsync(sessionId, @ref, action, value, endRef, force, acceptDialog, ct, x, y, toX, toY);
-        return ToolResponse.Create(ToJson(result));
+        var answer = steps is { Count: > 0 }
+            ? await ExecuteStepsAsync(sessionId, steps, ct)
+            : ToJson(await ExecuteAsync(sessionId, @ref, action, value, endRef, force, acceptDialog, ct, x, y, toX, toY));
+        var seen = screenshot ? await WithScreenshotAsync(sessionId, answer, ct) : new WebActionToolResult(answer, null);
+        return seen.Image is { } image ? ToolResponse.Create(seen.Envelope, [image]) : ToolResponse.Create(seen.Envelope);
     }
 }

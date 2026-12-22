@@ -54,7 +54,6 @@ public class WebScreenshotTool(IWebBrowser browser)
             });
         }
 
-        var page = string.IsNullOrWhiteSpace(result.Title) ? result.Url : result.Title.Trim();
         var envelope = new JsonObject
         {
             ["status"] = "success",
@@ -73,7 +72,14 @@ public class WebScreenshotTool(IWebBrowser browser)
                 : "Nothing is numbered: refs come from web_snapshot. Take one, then the marked screenshot again.";
         }
 
-        var image = new ViewedImage(
+        return new WebScreenshotToolResult(envelope, Picture(result, bytes, mediaType));
+    }
+
+    // The picture as every tool hands one back, web_action's included.
+    internal static ViewedImage Picture(ScreenshotResult result, byte[] bytes, string mediaType)
+    {
+        var page = string.IsNullOrWhiteSpace(result.Title) ? result.Url : result.Title.Trim();
+        return new ViewedImage(
             "screenshot",
             mediaType,
             bytes,
@@ -87,8 +93,6 @@ public class WebScreenshotTool(IWebBrowser browser)
                 Shown = true,
                 Screenshot = true
             }));
-
-        return new WebScreenshotToolResult(envelope, image);
     }
 
     private static WebScreenshotToolResult Refusal(string sessionId, JsonObject error)
