@@ -8,10 +8,13 @@ using Domain.Security;
 using Domain.Tools;
 using Infrastructure.Clients.Browser;
 using Mcp.Hosting;
+using McpServerWebSearch.Handoff;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Time.Testing;
+using Moq;
 using Shouldly;
+using StackExchange.Redis;
 using Tests.Integration.Fixtures;
 using static Tests.Integration.McpServerTests.WebIdentityServerHarness;
 
@@ -31,7 +34,12 @@ public class WebPageHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtur
 
     public async Task InitializeAsync()
     {
-        _server = await StartAsync(
+        _server = await StartServerAsync();
+        _browser.SessionPages[("jonas:conv-1", Url)] = true;
+        _browser.SessionPages[("jonas:voice-9", Url)] = false;
+    }
+
+    private Task<WebIdentityServerHarness> StartServerAsync(Action<IServiceCollection>? also = null) => StartAsync(
             configure: services =>
             {
                 services.RemoveAll<IHandoffBrowser>();
@@ -40,15 +48,13 @@ public class WebPageHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtur
                 services.AddSingleton<IPersonContexts>(_browser);
                 services.RemoveAll<TimeProvider>();
                 services.AddSingleton<TimeProvider>(_time);
+                also?.Invoke(services);
             },
             settings: s => s with
             {
                 RedisConnectionString = redis.ConnectionString,
                 Handoff = s.Handoff with { PublicBaseUrl = "https://assistants.test" }
             });
-        _browser.SessionPages[("jonas:conv-1", Url)] = true;
-        _browser.SessionPages[("jonas:voice-9", Url)] = false;
-    }
 
     public async Task DisposeAsync() => await _server.DisposeAsync();
 
@@ -139,6 +145,28 @@ public class WebPageHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtur
         _browser.GivenBack.Single().Finished.ShouldBeFalse();
         await Eventually.Settle();
         (await WakesAsync()).ShouldBeEmpty();
+    }
+
+    // Kept, it would refuse the agent for good: no later call ends a handoff that is over.
+    [Fact]
+    public async Task WithRedisAwayAsItRunsOut_ThePageStillGoesBack()
+    {
+        var database = new Mock<IDatabase>();
+        database.Setup(d => d.KeyDeleteAsync(It.IsAny<RedisKey>(), It.IsAny<CommandFlags>()))
+            .ThrowsAsync(new RedisConnectionException(ConnectionFailureType.SocketFailure, "away"));
+        var away = new Mock<IConnectionMultiplexer>();
+        away.Setup(m => m.GetDatabase(It.IsAny<int>(), It.IsAny<object?>())).Returns(database.Object);
+        await using var server = await StartServerAsync(services =>
+        {
+            services.RemoveAll<OneTimeLinks>();
+            services.AddSingleton(new OneTimeLinks(away.Object));
+        });
+        Envelope(await server.CallAsync("web_handoff",
+            new Dictionary<string, object?> { ["url"] = Url, ["what"] = What }, FromTelegram(Fran)))["link"].ShouldNotBeNull();
+
+        _time.Advance(TimeSpan.FromMinutes(10));
+
+        await Eventually.Until(() => _browser.GivenBack.Count == 1, "the page to go back to its session");
     }
 
     [Fact]

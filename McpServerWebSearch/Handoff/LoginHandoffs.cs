@@ -11,7 +11,8 @@ using Microsoft.Extensions.Logging;
 namespace McpServerWebSearch.Handoff;
 
 // The live handoffs of this process. A handoff is a tab the person is given — one of their own to log in on, or
-// a page the agent had open (Page) — the conversation that asked for it, and the one-time link that opens its view. The link has to be
+// a page the agent had open (Page) — the conversation that asked for it, and the one-time link that opens its
+// view. The link has to be
 // claimed within its lifetime; once claimed the view lives for its own, and either running out
 // closes the tab and leaves nothing behind. All of it is in memory, beside the tab it names: a
 // restart closes the tab, and a ticket that outlived one refuses rather than opening a blank view.
@@ -118,8 +119,15 @@ public sealed class LoginHandoffs(
         catch
         {
             // No link, no handoff: the tab nobody can reach goes with it, or back.
-            await AbandonAsync(id, lease);
-            await browser.CloseHandoffAsync(id);
+            try
+            {
+                await AbandonAsync(id, lease);
+            }
+            finally
+            {
+                await browser.CloseHandoffAsync(id);
+            }
+
             throw;
         }
 
@@ -170,7 +178,8 @@ public sealed class LoginHandoffs(
     public bool CanRemember => logins.CanRemember;
 
     // The person pressed Done: the login now lives in their context — remembered, or only until
-    // the browser restarts — the tab is closed, or given back where it was the agent's, and the agent is woken where it was asked.
+    // the browser restarts — the tab is closed, or given back where it was the agent's, and the agent is
+    // woken where it was asked.
     public async Task<bool> CompleteAsync(LiveHandoff handoff, bool remember)
     {
         if (!_live.TryRemove(handoff.Id, out _))
@@ -216,7 +225,8 @@ public sealed class LoginHandoffs(
         return true;
     }
 
-    // Abandoned or out of time: the tab goes (a handed page, back to its session), the link goes, and nothing is emitted. Whatever the
+    // Abandoned or out of time: the tab goes (a handed page, back to its session), the link goes, and nothing
+    // is emitted. Whatever the
     // person half did there stays in their context only until the browser restarts — no save
     // carries a login nobody finished.
     private async Task ExpireAsync(string id)
@@ -231,11 +241,21 @@ public sealed class LoginHandoffs(
         {
             await AbandonAsync(id, handoff.Lease);
             await links.RevokeAsync(handoff.Token);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Settling an expired handoff failed");
+        }
+
+        // Whatever failed before it: a link that outlived its handoff opens nothing, but a page never given
+        // back would refuse the agent for as long as its session lives.
+        try
+        {
             await browser.CloseHandoffAsync(id);
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Closing an expired login handoff failed");
+            logger.LogWarning(ex, "Closing an expired handoff's tab failed");
         }
     }
 

@@ -27,6 +27,8 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
     // nothing but load on the browser.
     private static readonly TimeSpan _shotInterval = TimeSpan.FromMilliseconds(200);
 
+    private static readonly TimeSpan _letGoLimit = TimeSpan.FromSeconds(15);
+
     // How often the page on top is asked where its text fields are and whether it is scrolled.
     private static readonly TimeSpan _fieldsInterval = TimeSpan.FromMilliseconds(250);
 
@@ -118,7 +120,11 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
         {
             try
             {
-                await handoff.LetGoAsync();
+                await handoff.LetGoAsync().WaitAsync(_letGoLimit);
+            }
+            catch (Exception ex) when (ex is TimeoutException or PlaywrightException)
+            {
+                // A view that will not end on a page that has stopped answering: the page goes back regardless.
             }
             finally
             {
