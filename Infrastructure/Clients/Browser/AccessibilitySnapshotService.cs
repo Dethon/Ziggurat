@@ -12,6 +12,9 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
     // so it says nothing of the length either.
     public const string MaskedPassword = "(password hidden)";
 
+    // The ref of an element not numbered yet, in a look that numbers nothing.
+    internal const string Unnumbered = "e-0";
+
     private const string SnapshotScript = $$"""
         (args) => {
             const selectorScope = typeof args === 'string' ? args : args?.scope;
@@ -31,8 +34,14 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
             const maskedPassword = '{{MaskedPassword}}';
             const MIN_FRAME_SIDE = 30;
             {{RefScripts.Deep}}
+            {{RefScripts.Reuse}}
             if (!preserveRefs && !augmentRefs) {
                 eachDeep(el => el.removeAttribute('data-ref'));
+            }
+            // One that came to stand for another item is numbered as the new thing it is.
+            const reused = preserveRefs ? new Set() : reusedRefs();
+            if (reused.size > 0) {
+                eachDeep(el => { if (reused.has(el.getAttribute('data-ref'))) el.removeAttribute('data-ref'); });
             }
             let refCounter = 0;
             let listedRefs = 0;
@@ -315,7 +324,8 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
                             cut = true;
                         } else {
                             refCounter++;
-                            ref = 'e-' + (startNumber + refCounter - 1);
+                            // A look that numbers nothing says so: a made-up number could be another's.
+                            ref = preserveRefs ? '{{Unnumbered}}' : 'e-' + (startNumber + refCounter - 1);
                             if (!preserveRefs) {
                                 el.setAttribute('data-ref', ref);
                                 el.{{StampedProperty}} = ref;
@@ -348,6 +358,12 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
 
             const collapseRoles = new Set(['list','listitem']);
 
+            // Every way a listing ends, so what the refs read as is written down with the numbers.
+            function listed(result) {
+                if (!preserveRefs) readRefs();
+                return result;
+            }
+
             // A name or a value is the page's to write, and the listing is read by its lines: whatever is
             // written in one stays on its own.
             const oneLine = text => String(text).replace(/\s+/g, ' ').trim();
@@ -377,14 +393,15 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
             }
 
             if (near) {
+                // One that changed hands lost its number above, and is no more the thing asked about.
                 const el = findDeep(near);
                 if (!el) return { snapshot: '', refCount: 0, stamped: 0, nearMissing: true };
                 const tree = buildTree(regionAround(el));
-                return { snapshot: tree ? format(tree, 0) : '', refCount: listedRefs, stamped: refCounter, cut, focusedSlot };
+                return listed({ snapshot: tree ? format(tree, 0) : '', refCount: listedRefs, stamped: refCounter, cut, focusedSlot });
             }
             if (!selectorScope) {
                 const tree = buildTree(document.body);
-                return { snapshot: tree ? format(tree, 0) : '', refCount: listedRefs, stamped: refCounter, cut, focusedSlot };
+                return listed({ snapshot: tree ? format(tree, 0) : '', refCount: listedRefs, stamped: refCounter, cut, focusedSlot });
             }
             let matched;
             try {
@@ -397,7 +414,7 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
             // One inside another is listed in it already; listed again, its frames would be marked twice.
             const roots = matched.filter(root => !matched.some(other => other !== root && other.contains(root)));
             const parts = roots.map(r => buildTree(r)).filter(Boolean).map(t => format(t, 0)).filter(Boolean);
-            return { snapshot: parts.join('\n'), refCount: listedRefs, stamped: refCounter, matched: matched.length, cut, focusedSlot };
+            return listed({ snapshot: parts.join('\n'), refCount: listedRefs, stamped: refCounter, matched: matched.length, cut, focusedSlot });
         }
         """;
 
@@ -663,6 +680,18 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
         // Nowhere: the page's own locator says so when it is waited on.
         return main;
     }
+
+    // Whether the element a ref names came to stand for another item since it was last listed.
+    public static Task<bool> IsReusedAsync(RefTarget target, string @ref) =>
+        target.Frame.EvaluateAsync<bool>(ReusedScript, @ref);
+
+    private const string ReusedScript = $$"""
+        ref => {
+            {{RefScripts.Deep}}
+            {{RefScripts.Reuse}}
+            return reusedRefs().has(ref);
+        }
+        """;
 
     public sealed record RefTarget(IFrame Frame, ILocator Locator, string Selector);
 

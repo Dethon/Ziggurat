@@ -122,6 +122,18 @@ public partial class PlaywrightWebBrowser
                     "snapshot was taken. Call web_snapshot to get current refs, then retry."), null);
             }
 
+            var endTarget = request is { Action: WebActionType.Drag, EndRef: { Length: > 0 } endRef }
+                ? await AccessibilitySnapshotService.FindRefAsync(page, endRef)
+                : null;
+            if (await ReusedAsync((request.Ref!, target), (request.EndRef, endTarget)) is { } reused)
+            {
+                return new ElementActOutcome(new WebActionResult(
+                    request.SessionId, WebActionStatus.ElementNotFound,
+                    page.Url, false, null,
+                    $"Element {reused} is another item's now: the page drew its list again in the same places. "
+                    + "Nothing was done. Call web_snapshot to get current refs, then act on the one meant."), null);
+            }
+
             var before = await PageBeforeAsync(page, request.SessionId, target.Frame);
             var nearbyBefore = request.Action == WebActionType.Click
                 ? await GetNearbyHtmlAsync(target)
@@ -209,7 +221,7 @@ public partial class PlaywrightWebBrowser
 
                     break;
                 case WebActionType.Drag:
-                    if (string.IsNullOrEmpty(request.EndRef))
+                    if (endTarget is null)
                     {
                         return new ElementActOutcome(new WebActionResult(
                             request.SessionId, WebActionStatus.InvalidRequest,
@@ -217,7 +229,7 @@ public partial class PlaywrightWebBrowser
                     }
 
                     await locator.DragToAsync(
-                        (await AccessibilitySnapshotService.FindRefAsync(page, request.EndRef)).Locator,
+                        endTarget.Locator,
                         new() { Timeout = GestureTimeoutMs });
                     break;
                 default:
@@ -254,6 +266,21 @@ public partial class PlaywrightWebBrowser
                 request.SessionId, status,
                 page.Url, false, null, ex.Message), null);
         }
+    }
+
+    // The first of the refs an action names that came to stand for another item, or null.
+    private static async Task<string?> ReusedAsync(
+        params (string? Ref, AccessibilitySnapshotService.RefTarget? Target)[] named)
+    {
+        foreach (var (@ref, target) in named)
+        {
+            if (target is not null && await AccessibilitySnapshotService.IsReusedAsync(target, @ref!))
+            {
+                return @ref;
+            }
+        }
+
+        return null;
     }
 
     private const string StalledNavigationNote =
@@ -388,7 +415,9 @@ public partial class PlaywrightWebBrowser
             CountLines(lines.Select(Compared)),
             CountLines(TextLines(await _snapshotService.VisibleTextAsync(page, actedIn))),
             actedIn,
-            RefIn(FocusedLine(lines)));
+            RefIn(FocusedLine(lines)),
+            lines.Where(line => RefIn(line) is { } held && held != AccessibilitySnapshotService.Unnumbered)
+                .ToLookup(Compared, line => RefIn(line)!));
     }
 
     // A gesture on the page rather than on one thing in it: a key, a scroll, a wait. Answered like any other,

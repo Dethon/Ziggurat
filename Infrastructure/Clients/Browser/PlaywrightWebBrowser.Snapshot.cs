@@ -99,7 +99,26 @@ public partial class PlaywrightWebBrowser
     // The page as it stood before a gesture, each line counted: its tree without refs, and its readable text.
     // ActedIn is the document the gesture's element is in, whose words the diff reads beside the page's own.
     internal sealed record PageBefore(
-        Dictionary<string, int> TreeLines, Dictionary<string, int> TextLines, IFrame ActedIn, string? FocusedRef);
+        Dictionary<string, int> TreeLines, Dictionary<string, int> TextLines, IFrame ActedIn, string? FocusedRef,
+        ILookup<string, string> RefsByLine);
+
+    // Lines that read as they did under another number: a control the page drew anew, or one that came to stand
+    // for the next item of its list. The diff's two sides cancel out, and nobody was told the number had gone.
+    private static IReadOnlyList<string> Renumbered(
+        PageBefore before, IReadOnlyList<string> afterLines, IReadOnlyCollection<string> added)
+    {
+        var standing = afterLines.Select(RefIn).OfType<string>().ToHashSet();
+        var held = before.RefsByLine.SelectMany(refs => refs).ToHashSet();
+        return
+        [
+            .. afterLines.Except(added).Where(line =>
+                RefIn(line) is { } now
+                && !held.Contains(now)
+                && before.RefsByLine[Compared(line)].Any(old => !standing.Contains(old)))
+        ];
+    }
+
+    private const int MaxRenumberedLines = 40;
 
     private static Dictionary<string, int> CountLines(IEnumerable<string> lines) =>
         lines.GroupBy(line => line).ToDictionary(group => group.Key, group => group.Count());
@@ -175,6 +194,8 @@ public partial class PlaywrightWebBrowser
             sb.AppendLine($"[after: {actedLine.TrimStart()}]");
         }
 
+        var renumbered = Renumbered(before, afterLines, added);
+
         // Where the next key goes, when it is not what was acted on: a Tab, or a page that moves it on its own.
         var focusedLine = FocusedLine(afterLines);
         if (focusedLine is not null && focusedLine != actedLine && RefIn(focusedLine) != before.FocusedRef)
@@ -182,7 +203,7 @@ public partial class PlaywrightWebBrowser
             sb.AppendLine($"[focus on: {focusedLine.TrimStart()[..^FocusedMark.Length]}]");
         }
 
-        if (removed.Count == 0 && added.Count == 0 && appeared.Count == 0)
+        if (removed.Count == 0 && added.Count == 0 && appeared.Count == 0 && renumbered.Count == 0)
         {
             sb.AppendLine("[no visible changes]");
             return sb.ToString().TrimEnd();
@@ -198,6 +219,21 @@ public partial class PlaywrightWebBrowser
         {
             sb.Append("+ ");
             sb.AppendLine(line);
+        }
+
+        if (renumbered.Count > 0)
+        {
+            sb.AppendLine("new refs, in place of the ones these had:");
+            foreach (var line in renumbered.Take(MaxRenumberedLines))
+            {
+                sb.Append("* ");
+                sb.AppendLine(line);
+            }
+
+            if (renumbered.Count > MaxRenumberedLines)
+            {
+                sb.AppendLine($"(and {renumbered.Count - MaxRenumberedLines} more: web_snapshot lists them)");
+            }
         }
 
         if (appeared.Count > 0)
