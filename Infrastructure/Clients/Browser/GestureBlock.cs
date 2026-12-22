@@ -31,7 +31,7 @@ internal sealed record GestureBlock(string Message, string Hint, WebActionStatus
             };
             const el = findDeep(selector);
             if (!el) return { reason: 'gone' };
-            if (el.disabled || el.getAttribute('aria-disabled') === 'true' || el.closest('fieldset[disabled]')) {
+            if (el.matches(':disabled') || el.getAttribute('aria-disabled') === 'true') {
                 return { reason: 'disabled' };
             }
             const box = el.getBoundingClientRect();

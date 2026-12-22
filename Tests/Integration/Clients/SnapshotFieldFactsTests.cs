@@ -57,6 +57,41 @@ public class SnapshotFieldFactsTests(IsolatedSessionBrowserFixture fixture)
         }
     }
 
+    // Greyed out by the group it is in, with nothing on the control itself: it was listed as one to press.
+    [Trait("Category", "External")]
+    [SkippableFact]
+    public async Task AControlItsFieldsetDisables_IsListedDisabled()
+    {
+        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
+
+        var sessionId = $"test-{Guid.NewGuid():N}";
+        try
+        {
+            await HermeticPage.PrepareAsync(fixture.Browser, sessionId,
+                """
+                <fieldset disabled>
+                  <legend><label>Ship elsewhere <input type="checkbox"></label></legend>
+                  <label>Street <input></label>
+                  <button>Pay</button>
+                </fieldset>
+                <button>Back</button>
+                """);
+
+            var snapshot = (await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId))).Snapshot.ShouldNotBeNull();
+
+            LineOf(snapshot, "Street").ShouldEndWith("[disabled]");
+            LineOf(snapshot, "Pay").ShouldEndWith("[disabled]");
+            LineOf(snapshot, "Back").ShouldNotContain("[disabled]");
+
+            // The legend's own box is what opens the group, and stays in use.
+            LineOf(snapshot, "Ship elsewhere").ShouldNotContain("[disabled]");
+        }
+        finally
+        {
+            await fixture.Browser.CloseSessionAsync(sessionId);
+        }
+    }
+
     private static string LineOf(string snapshot, string name) =>
         snapshot.Split('\n').FirstOrDefault(line => line.Contains($"\"{name}\"")).ShouldNotBeNull(snapshot);
 }

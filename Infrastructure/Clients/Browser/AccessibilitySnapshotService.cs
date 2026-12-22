@@ -12,6 +12,9 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
     // so it says nothing of the length either.
     public const string MaskedPassword = "(password hidden)";
 
+    // What a filled field of a code reads as: a one-time code, or a card's security code.
+    public const string MaskedCode = "(code hidden)";
+
     // The ref of an element not numbered yet, in a look that numbers nothing.
     internal const string Unnumbered = "e-0";
 
@@ -32,6 +35,7 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
             const holdsFocus = args?.holdsFocus === true;
             let cut = false;
             const maskedPassword = '{{MaskedPassword}}';
+            const maskedCode = '{{MaskedCode}}';
             const MIN_FRAME_SIDE = 30;
             {{RefScripts.Deep}}
             {{RefScripts.Reuse}}
@@ -180,7 +184,8 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
                 const s = [];
                 if (el.getAttribute('aria-expanded') === 'true') s.push('expanded');
                 if (el.getAttribute('aria-expanded') === 'false') s.push('collapsed');
-                if (el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true') s.push('disabled');
+                // :disabled, for what a fieldset disables around it (all but what its legend holds).
+                if (el.matches(':disabled') || el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true') s.push('disabled');
                 if (el.hasAttribute('required') || el.getAttribute('aria-required') === 'true') s.push('required');
                 if (el.getAttribute('aria-checked') === 'true' || el.checked) s.push('checked');
                 if (el.getAttribute('aria-selected') === 'true' || el.selected) s.push('selected');
@@ -237,11 +242,21 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
                 return reason.length > 120 ? reason.substring(0, 117) + '...' : reason;
             }
 
-            // A password reads only as filled, whoever typed it: the model, a handoff or the page itself.
+            // A secret reads only as filled, whoever typed it: the model, a handoff or the page itself. By what
+            // the field says it is for too: a password being shown is a text box, and a code always was one.
+            const secretUses = { 'current-password': maskedPassword, 'new-password': maskedPassword,
+                'one-time-code': maskedCode, 'cc-csc': maskedCode };
+
+            function maskOf(el) {
+                if (el.tagName !== 'INPUT') return null;
+                if ((el.type || '').toLowerCase() === 'password') return maskedPassword;
+                const uses = (el.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/);
+                return uses.map(use => secretUses[use]).find(Boolean) || null;
+            }
+
             function getValue(el) {
-                if (el.tagName === 'INPUT' && (el.type || '').toLowerCase() === 'password') {
-                    return el.value ? maskedPassword : null;
-                }
+                const mask = maskOf(el);
+                if (mask) return el.value ? mask : null;
                 if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') return el.value || null;
                 if (isEditingHost(el)) {
                     const written = (el.innerText || '').replace(/\s+/g, ' ').trim();
