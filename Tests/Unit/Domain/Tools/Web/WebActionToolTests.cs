@@ -298,6 +298,19 @@ public class WebActionToolTests
         asked["answer"]!.GetValue<string>().ShouldBe("cancelled");
     }
 
+    // The refs that took the place of a stale one come with its refusal, under a name that says what they are.
+    [Fact]
+    public async Task AGoneRef_IsRefusedWithWhatThePageHasInstead()
+    {
+        var envelope = await RunAsync(new WebActionResult(
+            "s", WebActionStatus.ElementNotFound, "https://shop.test/", false, "- button \"Pay\" [ref=e-9]", "Gone.")
+        { Hint = "Act on it." });
+
+        envelope["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.ElementNotFound);
+        envelope["newOnThePage"]!.GetValue<string>().ShouldContain("[ref=e-9]");
+        envelope.AsObject().ContainsKey("snapshot").ShouldBeFalse();
+    }
+
     // A block says what kind it is: a disabled button is not a slow one, and trying again changes nothing.
     [Theory]
     [InlineData(WebActionStatus.NotActionable, "unsupported_operation")]

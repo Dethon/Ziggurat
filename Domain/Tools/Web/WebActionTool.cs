@@ -212,6 +212,11 @@ public class WebActionTool(IWebBrowser browser)
             error["sessionId"] = result.SessionId;
             error["url"] = result.Url;
 
+            if (result.Snapshot is { Length: > 0 } drawn)
+            {
+                error["newOnThePage"] = drawn;
+            }
+
             // What the page asked or handed over while the action was failing is still to be told.
             if (PageDialogs.ToJson(result.Dialogs) is { } asked)
             {

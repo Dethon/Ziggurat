@@ -104,6 +104,13 @@ public class ReusedRowRefTests(IsolatedSessionBrowserFixture fixture)
             refused.Status.ShouldBe(WebActionStatus.ElementNotFound, refused.Snapshot);
             refused.ErrorMessage.ShouldNotBeNull().ShouldContain("another item");
             (await SaidAsync(sessionId)).ShouldBe("");
+
+            // The refusal carries the refs the rows have now, and nothing of what the page kept.
+            var fresh = RefsOf(refused.Snapshot, "button \"Delete\"");
+            fresh.Count.ShouldBe(2, refused.Snapshot);
+            refused.Snapshot.ShouldNotBeNull().ShouldNotContain("Save");
+            (await ClickAsync(sessionId, fresh[1])).Status.ShouldBe(WebActionStatus.Success);
+            (await SaidAsync(sessionId)).ShouldBe("Carla");
         });
 
     // A long list draws only the rows on screen, and a scroll writes items never seen into them.
@@ -168,6 +175,36 @@ public class ReusedRowRefTests(IsolatedSessionBrowserFixture fixture)
                 clicked.Status.ShouldBe(WebActionStatus.Success, clicked.ErrorMessage);
 
                 RefsOf(await SnapshotAsync(sessionId), "button \"[A-Za-z]+\"").ShouldBe(before);
+            });
+
+    // Drawn anew by the page itself, between two calls: the old ref names nothing, and the answer says what does.
+    [Trait("Category", "External")]
+    [SkippableFact]
+    public Task ARefWhoseElementIsGone_IsAnsweredWithWhatThePageDrewSince() =>
+        WithRowsAsync(
+            """
+            () => {
+                document.getElementById('main').innerHTML = '<form><button type="button">Check</button></form>';
+                return document.body.offsetHeight;
+            }
+            """,
+            async (sessionId, snapshot) =>
+            {
+                await fixture.Browser.EvaluateOnSessionAsync<int>(sessionId,
+                    "() => { document.querySelector('form').innerHTML = '<button type=button>Check again</button>'; return document.body.offsetHeight; }");
+
+                var refused = await ClickAsync(sessionId, RefOf(snapshot, "Check"));
+                refused.Status.ShouldBe(WebActionStatus.ElementNotFound);
+                refused.Snapshot.ShouldNotBeNull().ShouldStartWith("- form");
+                refused.Snapshot.ShouldNotContain("Save");
+                (await ClickAsync(sessionId, RefOf(refused.Snapshot, "Check again"))).Status.ShouldBe(WebActionStatus.Success);
+
+                // With nothing drawn in its place there is nothing to list, and it says that.
+                await fixture.Browser.EvaluateOnSessionAsync<int>(sessionId,
+                    "() => { document.querySelector('form').remove(); return document.body.offsetHeight; }");
+                var bare = await ClickAsync(sessionId, RefOf(refused.Snapshot, "Check again"));
+                bare.Snapshot.ShouldBeNull();
+                bare.Hint.ShouldNotBeNull().ShouldContain("nothing new");
             });
 
     // A form drawn anew by its framework reads as it did, and every ref on it is gone.

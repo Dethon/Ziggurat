@@ -1,3 +1,5 @@
+using Domain.Tools.Web;
+
 namespace Infrastructure.Clients.Browser;
 
 // A snapshot cut down to what was asked for by its words: every line saying it, the lines above that place
@@ -6,8 +8,15 @@ namespace Infrastructure.Clients.Browser;
 public static class SnapshotFind
 {
     private const string RefOpen = " [ref=";
+    private const string NumberOpen = RefOpen + ElementRef.Prefix;
 
-    public static string Lines(string snapshot, string sought)
+    public static string Lines(string snapshot, string sought) => Lines(snapshot, line => Says(line, sought));
+
+    // The lines numbered from this one on: what a capture found that no listing had told.
+    public static string NumberedFrom(string snapshot, int first) =>
+        Lines(snapshot, line => NumberOf(line) is { } number && number >= first);
+
+    private static string Lines(string snapshot, Func<string, bool> asked)
     {
         var lines = snapshot.Split('\n');
         var keep = new bool[lines.Length];
@@ -24,7 +33,7 @@ public static class SnapshotFind
 
             if (indent <= underMatch)
             {
-                underMatch = Says(lines[i], sought) ? indent : int.MaxValue;
+                underMatch = asked(lines[i]) ? indent : int.MaxValue;
             }
 
             if (underMatch != int.MaxValue)
@@ -51,6 +60,13 @@ public static class SnapshotFind
         var close = at < 0 ? -1 : line.IndexOf(']', at);
         var said = close < 0 ? line : line[..at] + line[(close + 1)..];
         return said.Contains(sought, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static int? NumberOf(string line)
+    {
+        var at = line.IndexOf(NumberOpen, StringComparison.Ordinal);
+        var close = at < 0 ? -1 : line.IndexOf(']', at);
+        return close > 0 && int.TryParse(line.AsSpan((at + NumberOpen.Length)..close), out var number) ? number : null;
     }
 
     private static int Indent(string line) => line.Length - line.TrimStart(' ').Length;

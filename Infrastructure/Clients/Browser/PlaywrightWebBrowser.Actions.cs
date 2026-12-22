@@ -78,13 +78,55 @@ public partial class PlaywrightWebBrowser
             {
                 var acted = await ActOnElementAsync(request, ctx, ct);
                 before = acted.Before;
-                return acted.ShortCircuit;
+                return acted.ShortCircuit is { Status: WebActionStatus.ElementNotFound } gone
+                    ? await WithWhatIsNewAsync(gone, ctx)
+                    : acted.ShortCircuit;
             },
             answer: ctx => AnswerFromActedTabAsync(request, ctx, before!),
             popup: new PopupAnswer<WebActionResult>(
                 StampPolicy.Restamp(RefNamespace.Element),
                 ctx => AnswerFromPopupAsync(request.SessionId, ctx)),
             ct);
+    }
+
+    private const int MaxNewLinesLength = 4_000;
+
+    // A ref that names nothing any more, answered with what the page has drawn since it was last listed: the
+    // thing meant is mostly there under a new number, and "call web_snapshot" was a turn spent to read it.
+    private async Task<WebActionResult> WithWhatIsNewAsync(WebActionResult gone, TabWorkContext ctx)
+    {
+        try
+        {
+            var first = 0;
+            var snapshot = "";
+            await ctx.StampAsync(async start =>
+            {
+                first = start;
+                var captured = await _snapshotService.CaptureAsync(
+                    ctx.Page, null, gone.SessionId, startNumber: start, augmentRefs: ctx.AugmentRefs);
+                snapshot = captured.Snapshot;
+                return captured.Stamped;
+            });
+
+            var drawn = SnapshotFind.NumberedFrom(snapshot, first);
+            if (drawn.Length == 0)
+            {
+                return gone with { Hint = "The page drew nothing new in its place. Call web_snapshot to see what it has now." };
+            }
+
+            var cut = drawn.Length > MaxNewLinesLength ? drawn.LastIndexOf('\n', MaxNewLinesLength) : -1;
+            return gone with
+            {
+                Snapshot = cut > 0 ? drawn[..cut] : drawn,
+                Hint = "newOnThePage is what the page has now that no listing has told you: act on the one meant by its ref there"
+                       + (cut > 0 ? ", or call web_snapshot for the rest of a long list." : ".")
+            };
+        }
+        catch (PlaywrightException ex) when (!IsConnectionClosed(ex))
+        {
+            // On its way somewhere else: the refusal stands on its own.
+            return gone;
+        }
     }
 
     // How long a gesture waits for its element to be ready (shown, enabled, still, uncovered). A cover that
@@ -119,7 +161,7 @@ public partial class PlaywrightWebBrowser
                     request.SessionId, WebActionStatus.ElementNotFound,
                     page.Url, false, null,
                     $"Element {request.Ref} is no longer on the page — the page has changed since the " +
-                    "snapshot was taken. Call web_snapshot to get current refs, then retry."), null);
+                    "snapshot was taken."), null);
             }
 
             var endTarget = request is { Action: WebActionType.Drag, EndRef: { Length: > 0 } endRef }
@@ -131,7 +173,7 @@ public partial class PlaywrightWebBrowser
                     request.SessionId, WebActionStatus.ElementNotFound,
                     page.Url, false, null,
                     $"Element {reused} is another item's now: the page drew its list again in the same places. "
-                    + "Nothing was done. Call web_snapshot to get current refs, then act on the one meant."), null);
+                    + "Nothing was done."), null);
             }
 
             var before = await PageBeforeAsync(page, request.SessionId, target.Frame);
