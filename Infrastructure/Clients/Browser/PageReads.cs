@@ -59,24 +59,52 @@ internal static class PageReads
     // killed. Short beside the reads' bound, as nothing is lost by a view left at the size it has.
     public static readonly TimeSpan ResizeDeadline = TimeSpan.FromSeconds(15);
 
-    // False when the page did not answer in time, or closed under the resize.
+    // Now and then the page takes its size and only the answer is lost, so the page is asked as well:
+    // waiting the bound out held a person's view still all that while.
+    private static readonly TimeSpan _sizeLook = TimeSpan.FromMilliseconds(250);
+
+    // False when the page neither answered nor took the size in time, or closed under the resize.
     public static async Task<bool> ResizeAsync(IPage page, int width, int height, TimeProvider time)
     {
         var resize = page.SetViewportSizeAsync(width, height);
+        using var over = new CancellationTokenSource();
         try
         {
-            await resize.WaitAsync(ResizeDeadline, time);
+            await await Task.WhenAny(resize, SizedAsync(page, width, height, time, over.Token))
+                .WaitAsync(ResizeDeadline, time);
             return true;
         }
-        catch (System.TimeoutException)
+        catch (Exception ex) when (ex is System.TimeoutException or PlaywrightException)
         {
+            return false;
+        }
+        finally
+        {
+            await over.CancelAsync();
             // Whatever becomes of it later, nobody is waiting on it now.
             _ = resize.ContinueWith(t => _ = t.Exception,
                 CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
-            return false;
+        }
+    }
+
+    private static async Task SizedAsync(IPage page, int width, int height, TimeProvider time, CancellationToken ct)
+    {
+        do
+        {
+            await Task.Delay(_sizeLook, time, ct);
+        } while (!await HasSizeAsync(page, width, height));
+    }
+
+    private static async Task<bool> HasSizeAsync(IPage page, int width, int height)
+    {
+        try
+        {
+            return await page.EvaluateAsync<int[]>("() => [innerWidth, innerHeight]") is [var w, var h]
+                   && w == width && h == height;
         }
         catch (PlaywrightException)
         {
+            // Between two documents, or closed, which the resize itself says.
             return false;
         }
     }
