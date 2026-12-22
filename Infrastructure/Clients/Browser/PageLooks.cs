@@ -8,8 +8,9 @@ namespace Infrastructure.Clients.Browser;
 // that have no name. Only asked, never acted on, so a page that will not say is one that needs no look.
 internal static partial class PageLooks
 {
-    // Of the screen: a chart in an article is not what the page is for, a map one came to is.
-    private const double DrawnShare = 0.3;
+    // Of the screen: a map one came to takes a fifth of a wide one, among the page's text; a small chart is not
+    // what its page is for.
+    private const double DrawnShare = 0.15;
 
     // An odd icon nobody named is on most pages.
     private const int MinUnnamed = 3;

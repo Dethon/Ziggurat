@@ -18,6 +18,7 @@ public class PageLookTests(IsolatedSessionBrowserFixture fixture)
     private static string Of(string page) => page switch
     {
         "a canvas" => $"<h1>Map</h1>{Canvas}<button>Search</button>",
+        "a map among a page's text" => """<h1>Plots</h1><p>Pick one.</p><canvas width="860" height="500"></canvas>""",
         "a map library's tiles" => """<div class="leaflet-container" style="width:1200px;height:700px"><img alt=""></div>""",
         "a map in a frame" => $"""<h1>Find us</h1><iframe style="width:1200px;height:700px" srcdoc='<body style="margin:0">{Canvas}'></iframe>""",
         "a map under a consent sheet" =>
@@ -37,6 +38,7 @@ public class PageLookTests(IsolatedSessionBrowserFixture fixture)
     [Trait("Category", "External")]
     [SkippableTheory]
     [InlineData("a canvas", PageLookReason.Drawn)]
+    [InlineData("a map among a page's text", PageLookReason.Drawn)]
     [InlineData("a map library's tiles", PageLookReason.Drawn)]
     [InlineData("a map in a frame", PageLookReason.Drawn)]
     [InlineData("a map under a consent sheet", null)]
