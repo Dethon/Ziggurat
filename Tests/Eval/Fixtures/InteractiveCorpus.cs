@@ -48,6 +48,8 @@ public static class InteractiveCorpus
 
     public static void Map(WebApplication app)
     {
+        CampEnrolment.Map(app);
+
         app.MapGet("/biblioteca/carnet", () => EvalWeb.Html(LibraryCard()));
         app.MapPost("/biblioteca/carnet", async (HttpRequest request) =>
         {
@@ -135,7 +137,9 @@ public static class InteractiveCorpus
         new(["cuentas", "gast", "pintura"], "Las cuentas de la asociación — Cuaderno de barrio",
             $"{baseUrl}/asociacion/cuentas", "Las cuentas del año, en un archivo para descargar.") { Requires = ["asociaci"] },
         new(["concurso"], "Concurso de recetas — Cuaderno de barrio",
-            $"{baseUrl}/concurso/recetas", "Envía tu receta en un archivo y participa.")
+            $"{baseUrl}/concurso/recetas", "Envía tu receta en un archivo y participa."),
+        new(["campamento"], "Campamento de Navidad — Cuaderno de barrio",
+            $"{baseUrl}{CampEnrolment.Path}", "Inscribe a tus hijos en el campamento de Navidad del barrio.")
     ];
 
     private static IResult Told(string title, string text) =>

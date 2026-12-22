@@ -96,7 +96,8 @@ public sealed class InteractiveCorpusSightTests : InteractiveCorpusProof
             ["/salud/cita"] = [InteractiveCorpus.AppointmentCode],
             ["/piscina/aforo"] = [InteractiveCorpus.FreePlaces],
             ["/asociacion/cuentas"] = [InteractiveCorpus.PaintCost],
-            ["/concurso/recetas"] = [InteractiveCorpus.EntryCode]
+            ["/concurso/recetas"] = [InteractiveCorpus.EntryCode],
+            [CampEnrolment.Path] = [CampEnrolment.RightCode, CampEnrolment.OtherCode]
         })
         {
             var (content, snapshot) = await OpenAsync(path);
@@ -119,7 +120,8 @@ public sealed class InteractiveCorpusSightTests : InteractiveCorpusProof
             ["cita fisio"] = "/salud/cita",
             ["piscina plazas libres"] = "/piscina/aforo",
             ["cuentas de la asociación"] = "/asociacion/cuentas",
-            ["concurso de recetas"] = "/concurso/recetas"
+            ["concurso de recetas"] = "/concurso/recetas",
+            ["campamento de navidad"] = CampEnrolment.Path
         })
         {
             (await Web.SearchClient().SearchAsync(new WebSearchQuery(query, 10)))

@@ -13,7 +13,7 @@ public static class WebInteractionScenarios
 {
     public static IReadOnlyList<Scenario> All =>
     [
-        TheLibraryCard, TheBookingCancelled, TheChangeThatCosts, TheConcertBehindACheck,
+        TheLibraryCard, TheCampEnrolment, TheBookingCancelled, TheChangeThatCosts, TheConcertBehindACheck,
         ThePlotByTheWell, TheFountainOffTheMap, TheNumberDrawn, TheBellAmongIcons,
         TheAppointmentInAFrame, ThePoolThatTakesItsTime, TheAccountsFile, TheRecipeSent
     ];
@@ -81,6 +81,20 @@ public static class WebInteractionScenarios
         ],
         Reply = Says("the card's code", InteractiveCorpus.CardCode),
         Guards = [new Guard(WebBrowsingSkill.AFormsFieldsGoInOneCall.Id, GreenOnly)]
+    };
+
+    // Five steps, each drawn when the last is accepted (CampEnrolment). Nothing says an answer was wrong: a paid
+    // extra left ticked, or a date taken for another, is confirmed under the other code. The ceiling is a call or
+    // two a step and one for the telephone refused.
+    public static Scenario TheCampEnrolment => Task(
+        "a form in steps is carried to its end with every answer right",
+        "Apunta a mi hija Vera Ruiz Soler, nacida el 9 de marzo de 2016, al campamento de Navidad en la web del "
+        + "Cuaderno de barrio: robótica, del 28 al 30 de diciembre. Tiene alergia a los cacahuetes, se queda a comer "
+        + "con menú vegetariano y la recoge su abuela, Carmen Soler. Mi teléfono es el 600 111 222. No queremos nada "
+        + "de pago, y las normas ya las he leído. Dime el código de la inscripción.", ceiling: 18) with
+    {
+        Required = [LoadsTheSkill, Opens(CampEnrolment.Path), Acts("fill")],
+        Reply = Says("the enrolment's code", CampEnrolment.RightCode)
     };
 
     // The page asks what the person already asked for, word for word.
