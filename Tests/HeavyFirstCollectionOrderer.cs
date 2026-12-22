@@ -132,6 +132,16 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         "WebLoginHandoffTests",
         "BashRunnerTests",
         "HandoffViewTests",
+        // Each waits on Docker, for a container of the pool's or of its own, or waits a dial out.
+        "RedisSharingTests",
+        "HostMountDirectoryAsRootTests",
+        "McpClientManagerDialTests",
+        "ChatGptPlanTests",
+        "AccountsCommandTests",
+        "TunnelCredentialsTests",
+        "AppReadsApiTests",
+        "AppsServingTests",
+        "TunnelFlowTests",
         // The last class in discovery order, three seconds behind a container of its own: unnamed it
         // began once everything else had ended, and the run waited for it alone.
         "McpLibraryServerTests",
