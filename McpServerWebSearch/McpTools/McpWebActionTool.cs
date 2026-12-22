@@ -33,10 +33,14 @@ public class McpWebActionTool(IWebBrowser browser)
         bool acceptDialog = false,
         [Description("Several actions in one call, in order, each {ref, action, value}: a form's fields and its button. In place of ref/action/value. Ends at the first step that fails, navigates or meets a question from the page.")]
         IReadOnlyList<WebActionStep>? steps = null,
-        [Description("With y, in place of ref: click, hold or hover at this point of the last screenshot, in its pixels, for what a snapshot does not list (a map, a drawing)")]
+        [Description("With y, in place of ref: click, hold, hover or start a drag at this point of the last screenshot, in its pixels, for what a snapshot does not list (a map, a drawing)")]
         int? x = null,
         [Description("See x")]
         int? y = null,
+        [Description("With toY: the point a drag ends at, in place of endRef, from ref or from x and y (a map moved, a slider's thumb)")]
+        int? toX = null,
+        [Description("See toX")]
+        int? toY = null,
         CancellationToken ct = default)
     {
         if (!context.TryScope(out var sessionId))
@@ -51,7 +55,7 @@ public class McpWebActionTool(IWebBrowser browser)
             return ToolResponse.Create(await ExecuteStepsAsync(sessionId, steps, ct));
         }
 
-        var result = await ExecuteAsync(sessionId, @ref, action, value, endRef, force, acceptDialog, ct, x, y);
+        var result = await ExecuteAsync(sessionId, @ref, action, value, endRef, force, acceptDialog, ct, x, y, toX, toY);
         return ToolResponse.Create(ToJson(result));
     }
 }

@@ -33,7 +33,9 @@ public class WebActionTool(IWebBrowser browser)
         bool acceptDialog,
         CancellationToken ct,
         int? x = null,
-        int? y = null)
+        int? y = null,
+        int? toX = null,
+        int? toY = null)
     {
         // A place is both of its numbers, and is given in place of a ref, never beside one.
         if ((x is null) != (y is null) || (x is not null && !string.IsNullOrEmpty(@ref)))
@@ -42,6 +44,16 @@ public class WebActionTool(IWebBrowser browser)
                 sessionId, WebActionStatus.InvalidRequest, null, false, null,
                 "A point is x and y together, in place of ref: act on an element by its ref, or on a place of "
                 + "the screenshot by its x and y.");
+        }
+
+        if ((toX is null) != (toY is null)
+            || (toX is not null && (action is not WebActionType.Drag || !string.IsNullOrEmpty(endRef)))
+            || (action is WebActionType.Drag && x is not null && toX is null))
+        {
+            return new WebActionResult(
+                sessionId, WebActionStatus.InvalidRequest, null, false, null,
+                "A drag ends at endRef, or at toX and toY together, points of the screenshot; one that starts at a "
+                + "point ends at a point.");
         }
 
         // A ref's shape says which tool it was meant for, so the other namespace is turned away by
@@ -65,7 +77,8 @@ public class WebActionTool(IWebBrowser browser)
             Force: force)
         {
             AcceptDialog = acceptDialog,
-            Point = x is { } px && y is { } py ? new PagePoint(px, py) : null
+            Point = x is { } px && y is { } py ? new PagePoint(px, py) : null,
+            EndPoint = toX is { } tx && toY is { } ty ? new PagePoint(tx, ty) : null
         };
 
         return await browser.ActionAsync(request, ct);

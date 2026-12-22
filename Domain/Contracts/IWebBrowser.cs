@@ -317,9 +317,12 @@ public record WebActionRequest(
     // is cancelled and told: nobody has read it yet.
     public bool AcceptDialog { get; init; }
 
-    // A click or hover at a place on the screen rather than on an element: what a snapshot does not list
+    // A click, a hover or a drag's start at a place on the screen rather than on an element: what a snapshot does not list
     // (a map, a drawing) has no ref.
     public PagePoint? Point { get; init; }
+
+    // Where a drag ends, from the ref or from Point.
+    public PagePoint? EndPoint { get; init; }
 
     // How long a Wait goes on for words that have not come.
     public TimeSpan WaitLimit { get; init; } = DefaultWaitLimit;

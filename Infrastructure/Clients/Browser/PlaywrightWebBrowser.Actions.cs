@@ -274,12 +274,29 @@ public partial class PlaywrightWebBrowser
                     }
 
                     break;
+                case WebActionType.Drag when request.EndPoint is { } end:
+                    if (!IsOnScreen(page, end))
+                    {
+                        return new ElementActOutcome(OffTheScreen(request, page, end), null);
+                    }
+
+                    if (!await IsShownOnScreenAsync(page, locator))
+                    {
+                        return new ElementActOutcome(new WebActionResult(
+                            request.SessionId, WebActionStatus.InvalidRequest, page.Url, false, null,
+                            $"{request.Ref} is not on the screen the point is of, and bringing it there would move the "
+                            + "point: scroll to it, then take a screenshot and read the point off that."), null);
+                    }
+
+                    await locator.HoverAsync(new() { Timeout = GestureTimeoutMs });
+                    await DragFromHereAsync(page, end);
+                    break;
                 case WebActionType.Drag:
                     if (endTarget is null)
                     {
                         return new ElementActOutcome(new WebActionResult(
                             request.SessionId, WebActionStatus.InvalidRequest,
-                            page.Url, false, null, "endRef is required for drag action."), null);
+                            page.Url, false, null, "A drag ends at endRef, or at the point toX, toY."), null);
                     }
 
                     await locator.DragToAsync(
@@ -440,7 +457,7 @@ public partial class PlaywrightWebBrowser
         var gesture = (onRef, request.Value) switch
         {
             (true, _) => $"{request.Action} on {request.Ref}",
-            _ when request.Point is { } point => $"{request.Action} at {point.X},{point.Y}",
+            _ when request.Point is { } point => At(request, point),
             (false, { Length: > 0 } value) => $"{request.Action} {value} on the page",
             _ => $"{request.Action} on the page"
         };
@@ -497,7 +514,12 @@ public partial class PlaywrightWebBrowser
         WebActionRequest request, TabWorkContext ctx, CancellationToken ct)
     {
         var page = ctx.Page;
-        var atAPoint = request.Point is not null && request.Action is WebActionType.Click or WebActionType.Hover or WebActionType.Hold;
+        var atAPoint = request.Point is not null && request.Action switch
+        {
+            WebActionType.Click or WebActionType.Hover or WebActionType.Hold => true,
+            WebActionType.Drag => request.EndPoint is not null,
+            _ => false
+        };
         if (!atAPoint && request.Action is not (WebActionType.Press or WebActionType.Scroll or WebActionType.Wait))
         {
             return new WebActionResult(request.SessionId, WebActionStatus.InvalidRequest,
@@ -522,15 +544,25 @@ public partial class PlaywrightWebBrowser
         UnderPoint? hit = null;
         switch (request.Action)
         {
-            case WebActionType.Click or WebActionType.Hover or WebActionType.Hold when request.Point is { } point:
+            case WebActionType.Click or WebActionType.Hover or WebActionType.Hold or WebActionType.Drag
+                when request.Point is { } point:
                 if (await UnderPoint.AtAsync(page, point) is not { } under)
                 {
                     return OffTheScreen(request, page, point);
                 }
 
+                if (request.EndPoint is { } to && !IsOnScreen(page, to))
+                {
+                    return OffTheScreen(request, page, to);
+                }
+
                 hit = under;
                 await page.Mouse.MoveAsync(point.X, point.Y);
-                if (request.Action != WebActionType.Hover)
+                if (request.EndPoint is { } end)
+                {
+                    await DragFromHereAsync(page, end);
+                }
+                else if (request.Action != WebActionType.Hover)
                 {
                     await page.Mouse.ClickAsync(point.X, point.Y,
                         new() { Delay = request.Action == WebActionType.Hold ? HoldMs(request.Value) : null });
@@ -583,10 +615,40 @@ public partial class PlaywrightWebBrowser
         if (hit is not null && request.Point is { } at)
         {
             // Asked again once the answer numbered the page: what no snapshot had listed has its ref now.
-            note = $"{request.Action} at {at.X},{at.Y}, which is on {await hit.NameAsync()}.";
+            note = $"{At(request, at)}, which {(request.EndPoint is null ? "is" : "started")} on {await hit.NameAsync()}.";
         }
 
         return note is null ? answer : answer with { Note = answer.Note is null ? note : $"{note} {answer.Note}" };
+    }
+
+    private static string At(WebActionRequest request, PagePoint point) => request.EndPoint is { } end
+        ? $"{request.Action} from {point.X},{point.Y} to {end.X},{end.Y}"
+        : $"{request.Action} at {point.X},{point.Y}";
+
+    private static bool IsOnScreen(IPage page, PagePoint point) =>
+        point is { X: >= 0, Y: >= 0 }
+        && (page.ViewportSize is not { } screen || (point.X < screen.Width && point.Y < screen.Height));
+
+    private static async Task<bool> IsShownOnScreenAsync(IPage page, ILocator locator) =>
+        await locator.BoundingBoxAsync() is { } box
+        && IsOnScreen(page, new PagePoint((int)(box.X + box.Width / 2), (int)(box.Y + box.Height / 2)));
+
+    private const int DragMoves = 20;
+
+    // At rest before letting go, or a map takes the speed it was let go at and flies on. Let go whatever happens:
+    // a button left down makes a drag of every later move.
+    private static async Task DragFromHereAsync(IPage page, PagePoint end)
+    {
+        await page.Mouse.DownAsync();
+        try
+        {
+            await page.Mouse.MoveAsync(end.X, end.Y, new() { Steps = DragMoves });
+            await Task.Delay(150);
+        }
+        finally
+        {
+            await page.Mouse.UpAsync();
+        }
     }
 
     private static WebActionResult OffTheScreen(WebActionRequest request, IPage page, PagePoint point) => new(

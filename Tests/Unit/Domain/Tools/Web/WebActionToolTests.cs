@@ -407,6 +407,35 @@ public class WebActionToolTests
         return await new TestableWebActionTool(_browser.Object).RunAsync();
     }
 
+    [Fact]
+    public async Task ADrag_EndsAtARefOrAtAPoint_NeverAtHalfOfEither()
+    {
+        var asked = new List<WebActionRequest>();
+        _browser
+            .Setup(b => b.ActionAsync(It.IsAny<WebActionRequest>(), It.IsAny<CancellationToken>()))
+            .Callback<WebActionRequest, CancellationToken>((request, _) => asked.Add(request))
+            .ReturnsAsync(new WebActionResult("s", WebActionStatus.Success, "https://a.test/", false, "", null));
+        var tool = new TestableWebActionTool(_browser.Object);
+
+        JsonNode[] refused =
+        [
+            await tool.DragAsync("e-1", to: (5, null)),
+            await tool.DragAsync("e-1", endRef: "e-2", to: (5, 6)),
+            await tool.DragAsync(from: (1, 2)),
+            await tool.DragAsync(from: (1, 2), endRef: "e-2"),
+            await tool.DragAsync("e-1", to: (5, 6), action: WebActionType.Click)
+        ];
+        refused.ShouldAllBe(answer => answer["errorCode"]!.GetValue<string>() == ToolError.Codes.InvalidArgument);
+        asked.ShouldBeEmpty();
+
+        await tool.DragAsync("e-1", to: (5, 6));
+        await tool.DragAsync(from: (1, 2), to: (5, 6));
+        asked.Select(request => (request.Ref, request.Point, request.EndPoint)).ShouldBe(
+        [
+            ("e-1", null, new PagePoint(5, 6)), (null, new PagePoint(1, 2), new PagePoint(5, 6))
+        ]);
+    }
+
     // A form of eight fields was eight calls, each a turn of the model: the fields go in one.
     [Fact]
     public async Task Steps_RunInOrder_AndAnswerWithWhatEachChanged()
@@ -546,6 +575,12 @@ public class WebActionToolTests
         public async Task<JsonNode> RunAtAsync(int? x, int? y, string? @ref = null) =>
             ToJson(await ExecuteAsync("s", @ref, WebActionType.Click, null, null, false, false,
                 CancellationToken.None, x, y));
+
+        public async Task<JsonNode> DragAsync(
+            string? @ref = null, (int? X, int? Y) from = default, string? endRef = null, (int? X, int? Y) to = default,
+            WebActionType action = WebActionType.Drag) =>
+            ToJson(await ExecuteAsync("s", @ref, action, null, endRef, false, false,
+                CancellationToken.None, from.X, from.Y, to.X, to.Y));
 
         public Task<JsonNode> RunStepsAsync(params WebActionStep[] steps) =>
             ExecuteStepsAsync("s", steps, CancellationToken.None);

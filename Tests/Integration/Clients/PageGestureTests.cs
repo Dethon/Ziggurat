@@ -56,7 +56,7 @@ public class PageGestureTests(IsolatedSessionBrowserFixture fixture)
                 Headers = new Dictionary<string, string> { ["Content-Disposition"] = "attachment; filename=\"orders.csv\"" },
                 Body = "id,total\n1,20\n"
             })
-            : route.FulfillAsync(new RouteFulfillOptions { ContentType = "text/html", Body = Page });
+            : route.FulfillAsync(new RouteFulfillOptions { ContentType = "text/html", Body = route.Request.Url.EndsWith("/movable") ? Movable : Page });
 
     [Trait("Category", "External")]
     [SkippableFact]
@@ -89,6 +89,59 @@ public class PageGestureTests(IsolatedSessionBrowserFixture fixture)
                 refused.ErrorMessage.ShouldNotBeNull().ShouldContain(never);
             }
         });
+    }
+
+    private const string Movable =
+        """
+        <!doctype html><html><body style="margin:0"><p id="said" style="position:absolute;top:500px">Nothing yet</p>
+        <canvas id="map" width="400" height="300" style="position:absolute;left:0;top:0"></canvas>
+        <input type="range" min="0" max="100" value="50" aria-label="Volume" style="position:absolute;left:0;top:400px;width:400px;margin:0">
+        <button style="position:absolute;top:3000px">Far below</button>
+        <script>
+          const map = document.getElementById('map'), said = document.getElementById('said');
+          let from = null, moves = 0;
+          map.addEventListener('mousedown', e => { from = [e.clientX, e.clientY]; moves = 0; });
+          addEventListener('mousemove', () => { if (from) moves++; });
+          addEventListener('mouseup', e => {
+            if (from) said.textContent = `Moved by ${e.clientX - from[0]},${e.clientY - from[1]} ${moves > 3 ? 'smoothly' : 'at once'}`;
+            from = null;
+          });
+        </script></body></html>
+        """;
+
+    // What is dragged on a map or along a slider has no ref to be dragged to.
+    [Trait("Category", "External")]
+    [SkippableFact]
+    public async Task ADragToAPoint_MovesWhatIsUnderIt_FromAPointAndFromARef()
+    {
+        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
+
+        await WithPageAsync(async (sessionId, snapshot) =>
+        {
+            var map = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, Action: WebActionType.Drag)
+            { Point = new PagePoint(300, 200), EndPoint = new PagePoint(100, 150) });
+            map.Status.ShouldBe(WebActionStatus.Success, map.ErrorMessage);
+            map.Snapshot.ShouldNotBeNull().ShouldContain("Moved by -200,-50 smoothly");
+            map.Snapshot.ShouldContain("Drag from 300,200 to 100,150");
+            map.Note.ShouldNotBeNull().ShouldContain("canvas");
+
+            var slider = await fixture.Browser.ActionAsync(
+                new WebActionRequest(sessionId, RefOf(snapshot, "Volume"), WebActionType.Drag) { EndPoint = new PagePoint(390, 408) });
+            slider.Status.ShouldBe(WebActionStatus.Success, slider.ErrorMessage);
+            (await fixture.Browser.EvaluateOnSessionAsync<int>(
+                sessionId, "() => Number(document.querySelector('input').value)")).ShouldBeGreaterThan(90);
+
+            // Bringing it into view would move the screen the point was read off.
+            var below = await fixture.Browser.ActionAsync(
+                new WebActionRequest(sessionId, RefOf(snapshot, "Far below"), WebActionType.Drag) { EndPoint = new PagePoint(10, 10) });
+            below.Status.ShouldBe(WebActionStatus.InvalidRequest);
+            below.ErrorMessage.ShouldNotBeNull().ShouldContain("scroll");
+
+            var outside = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, Action: WebActionType.Drag)
+            { Point = new PagePoint(300, 200), EndPoint = new PagePoint(9000, 150) });
+            outside.Status.ShouldBe(WebActionStatus.InvalidRequest);
+            outside.ErrorMessage.ShouldNotBeNull().ShouldContain("9000");
+        }, "movable");
     }
 
     [Trait("Category", "External")]
@@ -189,14 +242,14 @@ public class PageGestureTests(IsolatedSessionBrowserFixture fixture)
         });
     }
 
-    private async Task WithPageAsync(Func<string, string, Task> test)
+    private async Task WithPageAsync(Func<string, string, Task> test, string path = "")
     {
         await fixture.Browser.RouteOnContextAsync($"{Site}/**", ServeAsync);
         var sessionId = $"test-{Guid.NewGuid():N}";
         try
         {
             var nav = await fixture.Browser.NavigateAsync(
-                new BrowseRequest(sessionId, $"{Site}/") { Caller = JudgmentCaller.None });
+                new BrowseRequest(sessionId, $"{Site}/{path}") { Caller = JudgmentCaller.None });
             nav.Status.ShouldBe(BrowseStatus.Success, nav.ErrorMessage);
             var snapshot = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId));
             await test(sessionId, snapshot.Snapshot.ShouldNotBeNull());
