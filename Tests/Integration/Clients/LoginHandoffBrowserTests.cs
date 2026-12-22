@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.WebSockets;
 using System.Text;
@@ -19,7 +20,7 @@ namespace Tests.Integration.Clients;
 // The whole handoff against real Camoufox, driven the way a person's browser drives it: the link,
 // the claim, frames over the socket, clicks and typing back, Done — and then the agent's own
 // `asMe` browse of the site is logged in.
-[Collection(PlaywrightCollections.IsolatedSessionsD)]
+[Collection(PlaywrightCollections.IsolatedSessionsF)]
 public class LoginHandoffBrowserTests(IsolatedSessionBrowserFixture fixture, RedisFixture redis)
     : IClassFixture<RedisFixture>
 {
@@ -155,9 +156,15 @@ public class LoginHandoffBrowserTests(IsolatedSessionBrowserFixture fixture, Red
     // The view is the page as it is now: what the person types into it shows in the next frames. A
     // view that sent its first frame and then nothing left a person typing into a picture that never
     // changed, with no way to tell whether a key had landed.
+    //
+    // A phone's view asks for its own size, and the tab is drawn at it: the site's phone layout at a
+    // readable scale, not a desktop page shrunk to a strip, and the view is told where its fields are,
+    // so a tap on one brings up the right keyboard. A phone that comes back from its authenticator app
+    // opens a second view before the first one's socket is noticed gone; the first one's ending must not
+    // stop the second's frames.
     [Trait("Category", "External")]
     [SkippableFact]
-    public async Task TypingIntoTheHandoff_IsSeenInTheFramesThatFollow()
+    public async Task ANewerView_KeepsItsFramesWhenTheOlderEnds_IsDrawnAtItsSize_ToldItsFields_AndShowsTheTyping()
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
@@ -166,16 +173,28 @@ public class LoginHandoffBrowserTests(IsolatedSessionBrowserFixture fixture, Red
         var handoff = await fixture.Browser.OpenHandoffAsync(person, $"{Site}/login");
         try
         {
+            var older = await fixture.Browser.StreamHandoffAsync(handoff, _ => Task.CompletedTask);
+            HandoffFrame? last = null;
             var frames = 0;
-            await using var stream = await fixture.Browser.StreamHandoffAsync(handoff, _ =>
-            {
-                Interlocked.Increment(ref frames);
-                return Task.CompletedTask;
-            });
-            await Eventually.Until(() => Volatile.Read(ref frames) > 0, "a frame of the handoff tab");
+            IReadOnlyList<HandoffField>? fields = null;
+            await using var newer = await fixture.Browser.StreamHandoffAsync(handoff,
+                frame =>
+                {
+                    Volatile.Write(ref last, frame);
+                    Interlocked.Increment(ref frames);
+                    return Task.CompletedTask;
+                },
+                told => { Volatile.Write(ref fields, told); return Task.CompletedTask; });
+            await older.DisposeAsync();
+
+            await fixture.Browser.SendHandoffInputAsync(handoff, new HandoffInput.Resize(390, 700));
+            await Eventually.Until(() => Volatile.Read(ref last) is { ViewportWidth: 390, ViewportHeight: 700 },
+                "a frame drawn at the view's size, with the older view gone");
+            await Eventually.Until(() => Volatile.Read(ref fields) is { Count: 2 }, "the login form's two fields");
+            Volatile.Read(ref fields)!.Select(f => f.Kind).ShouldBe(["text", "password"]);
+
             await Eventually.Settle();
             var settled = Volatile.Read(ref frames);
-
             await fixture.Browser.SendHandoffInputAsync(handoff, new HandoffInput.MouseDown(0.5, 0.05));
             await fixture.Browser.SendHandoffInputAsync(handoff, new HandoffInput.MouseUp(0.5, 0.05));
             await fixture.Browser.SendHandoffInputAsync(handoff, new HandoffInput.Text("fran"));
@@ -189,99 +208,28 @@ public class LoginHandoffBrowserTests(IsolatedSessionBrowserFixture fixture, Red
         }
     }
 
-    // A phone's view asks for its own size, and the tab is drawn at it: the site's phone layout at a
-    // readable scale, not a desktop page shrunk to a strip — and the view is told where its fields are,
-    // so a tap on one brings up the right keyboard.
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task AViewsSize_IsTheSizeTheTabIsDrawnAt_AndItsFieldsAreTold()
-    {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
-        var person = $"fran-{Guid.NewGuid():N}";
-        await fixture.Browser.RouteOnContextAsync($"{Site}/**", ServeAsync, person);
-        var handoff = await fixture.Browser.OpenHandoffAsync(person, $"{Site}/login");
-        try
-        {
-            HandoffFrame? last = null;
-            IReadOnlyList<HandoffField>? fields = null;
-            await using var stream = await fixture.Browser.StreamHandoffAsync(handoff,
-                frame => { Volatile.Write(ref last, frame); return Task.CompletedTask; },
-                told => { Volatile.Write(ref fields, told); return Task.CompletedTask; });
-
-            await fixture.Browser.SendHandoffInputAsync(handoff, new HandoffInput.Resize(390, 700));
-
-            await Eventually.Until(() => Volatile.Read(ref last) is { ViewportWidth: 390, ViewportHeight: 700 },
-                $"a frame drawn at the view's size (last: {Volatile.Read(ref last)?.ViewportWidth}x{Volatile.Read(ref last)?.ViewportHeight})");
-            await Eventually.Until(() => Volatile.Read(ref fields) is { Count: 2 },
-                $"the login form's two fields (told: {Volatile.Read(ref fields)?.Count})");
-            Volatile.Read(ref fields)!.Select(f => f.Kind).ShouldBe(["text", "password"]);
-        }
-        finally
-        {
-            await fixture.Browser.CloseHandoffAsync(handoff);
-        }
-    }
-
     // Camoufox's screencast draws a page as if it were never scrolled while clicks land where it is: a
     // login form below the fold was out of sight for good, and once the site scrolled a field into view
-    // every tap landed somewhere else than the picture showed. A scrolled page is shown where it is.
+    // every tap landed somewhere else than the picture showed. A scrolled page is shown where it is, and so
+    // is a box of its own that scrolls on a page that never does. The screencast sends about twenty frames a
+    // second whether anything moved or not, and each asks for a shot once scrolled: the shots are held to
+    // five a second.
     [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task AScrolledPage_IsShownWhereItIsScrolledTo()
+    [SkippableTheory]
+    [InlineData("<body style='margin:0'>{0}</body>")]
+    [InlineData("<body style='margin:0;overflow:hidden'><div style='height:100vh;overflow:auto'>{0}</div></body>")]
+    public async Task WhatIsScrolled_IsShownWhereItIsScrolledTo_AndShotsAreHeldToFiveASecond(string page)
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
         var person = $"fran-{Guid.NewGuid():N}";
+        var body = page.Replace("{0}", "<div style='height:2000px;background:#f00'></div><div style='height:2000px;background:#00f'></div>");
         await fixture.Browser.RouteOnContextAsync($"{Site}/**", route => route.FulfillAsync(new RouteFulfillOptions
         {
             ContentType = "text/html",
-            Body = "<!DOCTYPE html><html><body style='margin:0'><div style='height:2000px;background:#f00'></div><div style='height:2000px;background:#00f'></div></body></html>"
+            Body = $"<!DOCTYPE html><html>{body}</html>"
         }), person);
         var handoff = await fixture.Browser.OpenHandoffAsync(person, $"{Site}/tall");
-        try
-        {
-            HandoffFrame? last = null;
-            await using var stream = await fixture.Browser.StreamHandoffAsync(handoff,
-                frame => { Volatile.Write(ref last, frame); return Task.CompletedTask; });
-            await fixture.Browser.SendHandoffInputAsync(handoff, new HandoffInput.Resize(390, 700));
-            await Eventually.Until(() => Volatile.Read(ref last) is { ViewportWidth: 390 }, "a frame at the view's size");
-
-            await fixture.Browser.SendHandoffInputAsync(handoff, new HandoffInput.MouseMove(0.5, 0.5));
-            foreach (var _ in Enumerable.Range(0, 12))
-            {
-                await fixture.Browser.SendHandoffInputAsync(handoff, new HandoffInput.Wheel(0, 400));
-            }
-
-            using var playwright = await Playwright.CreateAsync();
-            await using var chromium = await playwright.Chromium.LaunchAsync();
-            var decoder = await chromium.NewPageAsync();
-            await Eventually.Until(async () => await CentreIsBlueAsync(decoder, Volatile.Read(ref last)!.Jpeg),
-                "a frame of the blue half the page was scrolled to");
-        }
-        finally
-        {
-            await fixture.Browser.CloseHandoffAsync(handoff);
-        }
-    }
-
-    // A login form inside a box of its own that scrolls, on a page that never does: the box scrolled is
-    // what is shown, as the page scrolled is. The screencast sends about twenty frames a second whether
-    // anything moved or not, and each asks for a shot once scrolled: the shots are held to five a second.
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task AScrolledBox_IsShownWhereItIsScrolledTo_AndShotsAreHeldToFiveASecond()
-    {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
-        var person = $"fran-{Guid.NewGuid():N}";
-        await fixture.Browser.RouteOnContextAsync($"{Site}/**", route => route.FulfillAsync(new RouteFulfillOptions
-        {
-            ContentType = "text/html",
-            Body = "<!DOCTYPE html><html><body style='margin:0;overflow:hidden'><div style='height:100vh;overflow:auto'>"
-                   + "<div style='height:2000px;background:#f00'></div><div style='height:2000px;background:#00f'></div></div></body></html>"
-        }), person);
-        var handoff = await fixture.Browser.OpenHandoffAsync(person, $"{Site}/box");
         try
         {
             HandoffFrame? last = null;
@@ -301,15 +249,17 @@ public class LoginHandoffBrowserTests(IsolatedSessionBrowserFixture fixture, Red
                 await fixture.Browser.SendHandoffInputAsync(handoff, new HandoffInput.Wheel(0, 400));
             }
 
-            using var playwright = await Playwright.CreateAsync();
-            await using var chromium = await playwright.Chromium.LaunchAsync();
+            await using var chromium = await SharedChromium.LeaseAsync();
             var decoder = await chromium.NewPageAsync();
             await Eventually.Until(async () => await CentreIsBlueAsync(decoder, Volatile.Read(ref last)!.Jpeg),
-                "a frame of the blue half the box was scrolled to");
+                "a frame of the blue half it was scrolled to");
 
+            // By the time that really passed: a loaded machine sleeps longer than it was asked to.
             var before = Volatile.Read(ref frames);
-            await Task.Delay(TimeSpan.FromSeconds(2));
-            (Volatile.Read(ref frames) - before).ShouldBeLessThanOrEqualTo(12, "a scrolled page's shots in two seconds, at five a second");
+            var watch = Stopwatch.StartNew();
+            await Task.Delay(TimeSpan.FromSeconds(1));
+            (Volatile.Read(ref frames) - before).ShouldBeLessThanOrEqualTo(
+                (int)(watch.Elapsed.TotalSeconds * 5) + 2, $"a scrolled page's shots in {watch.Elapsed}, at five a second");
         }
         finally
         {
@@ -332,43 +282,6 @@ public class LoginHandoffBrowserTests(IsolatedSessionBrowserFixture fixture, Red
               return b > 200 && r < 60;
             }
             """, Convert.ToBase64String(jpeg));
-
-    // A phone that comes back from its authenticator app opens a second view before the first one's
-    // socket is noticed gone; the first one's ending must not stop the second's frames.
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task ANewerView_KeepsItsFrames_WhenTheOlderOneEnds()
-    {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
-        var person = $"fran-{Guid.NewGuid():N}";
-        await fixture.Browser.RouteOnContextAsync($"{Site}/**", ServeAsync, person);
-        var handoff = await fixture.Browser.OpenHandoffAsync(person, $"{Site}/login");
-        try
-        {
-            var older = await fixture.Browser.StreamHandoffAsync(handoff, _ => Task.CompletedTask);
-            var frames = 0;
-            await using var newer = await fixture.Browser.StreamHandoffAsync(handoff, _ =>
-            {
-                Interlocked.Increment(ref frames);
-                return Task.CompletedTask;
-            });
-            await older.DisposeAsync();
-            await Eventually.Until(() => Volatile.Read(ref frames) > 0, "a frame of the newer view");
-            var before = Volatile.Read(ref frames);
-
-            await fixture.Browser.SendHandoffInputAsync(handoff, new HandoffInput.MouseDown(0.5, 0.05));
-            await fixture.Browser.SendHandoffInputAsync(handoff, new HandoffInput.MouseUp(0.5, 0.05));
-            await fixture.Browser.SendHandoffInputAsync(handoff, new HandoffInput.Text("fran"));
-
-            await Eventually.Until(() => Volatile.Read(ref frames) > before,
-                $"a frame after the typing, with the older view gone (frames: {before} before it)");
-        }
-        finally
-        {
-            await fixture.Browser.CloseHandoffAsync(handoff);
-        }
-    }
 
     // A sign-in window the login page opens is what the view shows and types into, and the
     // handoff knows the hosts it passed through.

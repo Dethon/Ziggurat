@@ -1,7 +1,5 @@
 using System.Text.RegularExpressions;
 using Domain.Contracts;
-using Domain.Judgments;
-using Microsoft.Playwright;
 using Shouldly;
 using Tests.Integration.Fixtures;
 using static Tests.Integration.Clients.SnapshotRefs;
@@ -21,64 +19,25 @@ public partial class SessionUniqueRefTests(IsolatedSessionBrowserFixture fixture
     [SkippableFact]
     public async Task ASecondSnapshot_KeepsEachElementsRef_AndNumbersWhatAppearedAboveThem()
     {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
-        var sessionId = $"test-{Guid.NewGuid():N}";
-        try
-        {
-            await PrepareAsync(sessionId,
+        await HermeticPage.WithMarkupAsync(fixture,
                 """
                 <button id="one">First</button>
                 <button id="two">Second</button>
-                """);
-
-            var first = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId));
+                """,
+            async (sessionId, first) =>
+        {
             await fixture.Browser.EvaluateOnSessionAsync(sessionId,
                 "() => { document.body.insertAdjacentHTML('afterbegin', '<button>Third</button>'); }");
             var second = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId));
 
-            var firstRef = RefOf(first.Snapshot!, "First");
-            var secondRef = RefOf(first.Snapshot!, "Second");
+            var firstRef = RefOf(first, "First");
+            var secondRef = RefOf(first, "Second");
             RefOf(second.Snapshot!, "First").ShouldBe(firstRef);
             RefOf(second.Snapshot!, "Second").ShouldBe(secondRef);
             // A number, once issued, is never issued to another element in the session.
-            int.Parse(RefOf(second.Snapshot!, "Third")[2..]).ShouldBeGreaterThan(RefNumbers(first.Snapshot!).Max());
+            int.Parse(RefOf(second.Snapshot!, "Third")[2..]).ShouldBeGreaterThan(RefNumbers(first).Max());
             second.RefCount.ShouldBe(3);
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
-    }
-
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task ARefFromBeforeALaterSnapshot_StillActsOnItsElement()
-    {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
-        var sessionId = $"test-{Guid.NewGuid():N}";
-        try
-        {
-            await PrepareAsync(sessionId,
-                """
-                <button id="one" onclick="this.textContent='Pressed'">First</button>
-                <button id="two">Second</button>
-                """);
-
-            var first = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId));
-            await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId));
-
-            var acted = await fixture.Browser.ActionAsync(
-                new WebActionRequest(sessionId, RefOf(first.Snapshot!, "First")));
-
-            acted.Status.ShouldBe(WebActionStatus.Success, acted.ErrorMessage);
-            acted.Snapshot.ShouldNotBeNull().ShouldContain("Pressed");
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
+        });
     }
 
     // A scoped look once wiped every ref on the page and numbered only its own region, so a ref
@@ -87,29 +46,20 @@ public partial class SessionUniqueRefTests(IsolatedSessionBrowserFixture fixture
     [SkippableFact]
     public async Task AScopedSnapshot_LeavesTheRefsOutsideItsScopeActing()
     {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
-        var sessionId = $"test-{Guid.NewGuid():N}";
-        try
-        {
-            await PrepareAsync(sessionId,
+        await HermeticPage.WithMarkupAsync(fixture,
                 """
                 <button id="outside" onclick="this.textContent='Pressed'">Outside</button>
                 <form id="region"><button type="button">Inside</button></form>
-                """);
-
-            var whole = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId));
+                """,
+            async (sessionId, whole) =>
+        {
             var scoped = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId, "#region"));
 
-            RefOf(scoped.Snapshot!, "Inside").ShouldBe(RefOf(whole.Snapshot!, "Inside"));
+            RefOf(scoped.Snapshot!, "Inside").ShouldBe(RefOf(whole, "Inside"));
             var acted = await fixture.Browser.ActionAsync(
-                new WebActionRequest(sessionId, RefOf(whole.Snapshot!, "Outside")));
+                new WebActionRequest(sessionId, RefOf(whole, "Outside")));
             acted.Status.ShouldBe(WebActionStatus.Success, acted.ErrorMessage);
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
+        });
     }
 
     // A page that copies a stamped node copies its stamp with it (a carousel's clones, a row made
@@ -118,14 +68,8 @@ public partial class SessionUniqueRefTests(IsolatedSessionBrowserFixture fixture
     [SkippableFact]
     public async Task ACopyOfAStampedElement_DrawsARefOfItsOwn()
     {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
-        var sessionId = $"test-{Guid.NewGuid():N}";
-        try
+        await HermeticPage.WithMarkupAsync(fixture, """<button id="one">Row</button>""", async (sessionId, first) =>
         {
-            await PrepareAsync(sessionId, """<button id="one">Row</button>""");
-
-            var first = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId));
             await fixture.Browser.EvaluateOnSessionAsync(sessionId,
                 """
                 () => {
@@ -140,15 +84,11 @@ public partial class SessionUniqueRefTests(IsolatedSessionBrowserFixture fixture
             var refs = RefNumbers(second.Snapshot!);
             refs.Count.ShouldBe(2);
             refs.Distinct().Count().ShouldBe(2);
-            refs.Min().ShouldBe(RefNumbers(first.Snapshot!).Single());
+            refs.Min().ShouldBe(RefNumbers(first).Single());
             var acted = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, $"e-{refs.Max()}"));
             acted.Status.ShouldBe(WebActionStatus.Success, acted.ErrorMessage);
             acted.Snapshot.ShouldNotBeNull().ShouldContain("Copy pressed");
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
+        });
     }
 
     // "The first in the document keeps the number" gave a row copied above its original the original's
@@ -157,14 +97,8 @@ public partial class SessionUniqueRefTests(IsolatedSessionBrowserFixture fixture
     [SkippableFact]
     public async Task ACopyPutBeforeItsOriginal_LeavesTheOriginalItsRef()
     {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
-        var sessionId = $"test-{Guid.NewGuid():N}";
-        try
+        await HermeticPage.WithMarkupAsync(fixture, """<button id="one" onclick="this.textContent='Original pressed'">Row</button>""", async (sessionId, first) =>
         {
-            await PrepareAsync(sessionId, """<button id="one" onclick="this.textContent='Original pressed'">Row</button>""");
-
-            var first = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId));
             await fixture.Browser.EvaluateOnSessionAsync(sessionId,
                 """
                 () => {
@@ -178,15 +112,11 @@ public partial class SessionUniqueRefTests(IsolatedSessionBrowserFixture fixture
             var second = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId));
 
             RefNumbers(second.Snapshot!).Distinct().Count().ShouldBe(2);
-            var held = RefNumbers(first.Snapshot!).Single();
+            var held = RefNumbers(first).Single();
             var acted = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, $"e-{held}"));
             acted.Status.ShouldBe(WebActionStatus.Success, acted.ErrorMessage);
             acted.Snapshot.ShouldNotBeNull().ShouldContain("Original pressed");
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
+        });
     }
 
     [Trait("Category", "External")]
@@ -204,7 +134,7 @@ public partial class SessionUniqueRefTests(IsolatedSessionBrowserFixture fixture
             // filters it out as furniture and erases the ref the first pass stamped. That made
             // this test fail on whether the 404 had come back yet. A data URI decodes instantly
             // and cannot fail.
-            await PrepareAsync(sessionId,
+            await HermeticPage.PrepareAsync(fixture.Browser, sessionId,
                 $"""<img id="pic" src="{OnePixelPngDataUri}" style="width:300px;height:300px" alt="A chart">""");
             await WaitForImageToLoadAsync(sessionId, "pic");
 
@@ -246,27 +176,6 @@ public partial class SessionUniqueRefTests(IsolatedSessionBrowserFixture fixture
                   await new Promise(r => { img.onload = r; img.onerror = r; });
               }
               """);
-
-    private async Task PrepareAsync(string sessionId, string markup)
-    {
-        // A page fulfilled here, not a live third party: the anchor to inject onto was example.com,
-        // and under a loaded suite its navigation came back Error and failed whatever the case was
-        // really asserting. Partial still counts, for a DOMContentLoaded that spends the 30s budget.
-        var url = $"https://session-unique-{Guid.NewGuid():N}.test/";
-        await fixture.Browser.RouteOnContextAsync(url, route => route.FulfillAsync(new RouteFulfillOptions
-        {
-            ContentType = "text/html",
-            Body = "<!DOCTYPE html><html><head><title>anchor</title></head><body></body></html>"
-        }));
-        var nav = await fixture.Browser.NavigateAsync(new BrowseRequest(sessionId, url) { Caller = JudgmentCaller.None });
-        nav.Status.ShouldBeOneOf([BrowseStatus.Success, BrowseStatus.Partial],
-            $"the fulfilled anchor answered {nav.Status}: {nav.ErrorMessage} (title {nav.Title})");
-
-        await fixture.Browser.EvaluateOnSessionAsync(
-            sessionId,
-            $"() => {{ document.body.innerHTML = {System.Text.Json.JsonSerializer.Serialize(markup)}; }}");
-    }
-
 
     private static IReadOnlyList<int> RefNumbers(string snapshot) =>
         RefTagRegex().Matches(snapshot)

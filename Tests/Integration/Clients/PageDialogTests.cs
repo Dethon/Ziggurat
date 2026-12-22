@@ -22,13 +22,8 @@ public class PageDialogTests(IsolatedSessionBrowserFixture fixture)
     [SkippableFact]
     public async Task AConfirm_IsCancelledAndTold_UntilTheActionSaysYes()
     {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
-        var sessionId = $"test-{Guid.NewGuid():N}";
-        try
+        await HermeticPage.WithMarkupAsync(fixture, Markup, async (sessionId, snapshot) =>
         {
-            await HermeticPage.PrepareAsync(fixture.Browser, sessionId, Markup);
-            var snapshot = (await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId))).Snapshot!;
             var delete = RefOf(snapshot, "Delete");
 
             var asked = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, delete));
@@ -42,25 +37,15 @@ public class PageDialogTests(IsolatedSessionBrowserFixture fixture)
 
             agreed.Dialogs.ShouldBe([new PageDialog("confirm", "Delete 3 files?", Accepted: true)]);
             agreed.Snapshot.ShouldNotBeNull().ShouldContain("Deleted");
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
+        });
     }
 
     [Trait("Category", "External")]
     [SkippableFact]
     public async Task AnAlert_IsTold_AndAPromptAcceptedIsGivenTheValue()
     {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
-        var sessionId = $"test-{Guid.NewGuid():N}";
-        try
+        await HermeticPage.WithMarkupAsync(fixture, Markup, async (sessionId, snapshot) =>
         {
-            await HermeticPage.PrepareAsync(fixture.Browser, sessionId, Markup);
-            var snapshot = (await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId))).Snapshot!;
-
             var saved = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, RefOf(snapshot, "Save")));
             saved.Dialogs.ShouldBe([new PageDialog("alert", "Saved.", Accepted: true)]);
             saved.Snapshot.ShouldNotBeNull().ShouldContain("Kept");
@@ -69,10 +54,6 @@ public class PageDialogTests(IsolatedSessionBrowserFixture fixture)
                 new WebActionRequest(sessionId, RefOf(snapshot, "Name"), Value: "Receipts") { AcceptDialog = true });
             named.Dialogs.ShouldBe([new PageDialog("prompt", "Name it", Accepted: true)]);
             named.Snapshot.ShouldNotBeNull().ShouldContain("Named Receipts");
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
+        });
     }
 }

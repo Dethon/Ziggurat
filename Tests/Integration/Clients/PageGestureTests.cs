@@ -146,17 +146,33 @@ public class PageGestureTests(IsolatedSessionBrowserFixture fixture)
 
     [Trait("Category", "External")]
     [SkippableFact]
-    public async Task AKeyPressedOnThePage_IsAnsweredWithWhatItChanged()
+    public async Task AFileAClickHandsOver_AKeyOnThePage_AndAScroll_AreEachAnsweredWithWhatTheyDid()
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
         await WithPageAsync(async (sessionId, snapshot) =>
         {
+            // A link that hands over a file changed nothing on the page, and its answer said so and no more.
+            var watch = Stopwatch.StartNew();
+            var exported = await fixture.Browser.ActionAsync(
+                new WebActionRequest(sessionId, RefOf(snapshot, "Export orders")));
+            watch.Stop();
+
+            exported.Status.ShouldBe(WebActionStatus.Success, exported.ErrorMessage);
+            exported.NavigationOccurred.ShouldBeFalse();
+            var file = exported.Downloads.ShouldHaveSingleItem();
+            file.Filename.ShouldBe("orders.csv");
+            file.Url.ShouldBe($"{Site}/export");
+            // The file is where its navigation ends: waited for as a page that never came, it cost minutes.
+            watch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(20));
+
             var pressed = await fixture.Browser.ActionAsync(
                 new WebActionRequest(sessionId, Action: WebActionType.Press, Value: "Escape"));
 
             pressed.Status.ShouldBe(WebActionStatus.Success, pressed.ErrorMessage);
             pressed.Snapshot.ShouldNotBeNull().ShouldContain("Closed by Escape");
+            // The file was told once.
+            pressed.Downloads.ShouldBeEmpty();
 
             // A key the keyboard does not have is the caller's mistake, not the browser's failure.
             var unknown = await fixture.Browser.ActionAsync(
@@ -169,17 +185,7 @@ public class PageGestureTests(IsolatedSessionBrowserFixture fixture)
                 new WebActionRequest(sessionId, RefOf(snapshot, "Pay"), WebActionType.Press, "Return"));
             onElement.Status.ShouldBe(WebActionStatus.InvalidRequest);
             onElement.ErrorMessage.ShouldNotBeNull().ShouldContain("Return");
-        });
-    }
 
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task AScroll_IsAnsweredWithWhatItBroughtIn_AndWhereThePageStands()
-    {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
-        await WithPageAsync(async (sessionId, snapshot) =>
-        {
             var down = await fixture.Browser.ActionAsync(
                 new WebActionRequest(sessionId, Action: WebActionType.Scroll, Value: "down"));
 
@@ -210,35 +216,6 @@ public class PageGestureTests(IsolatedSessionBrowserFixture fixture)
                 new WebActionRequest(sessionId, RefOf(snapshot, "In the pane"), WebActionType.Scroll, "bottom"));
             paneEnd.Status.ShouldBe(WebActionStatus.InvalidRequest);
             paneEnd.ErrorMessage.ShouldNotBeNull().ShouldContain("down or up");
-        });
-    }
-
-    // A link that hands over a file changed nothing on the page, and its answer said so and no more.
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task AClickThatHandsOverAFile_SaysWhichFile_AndWhereItCameFrom()
-    {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
-        await WithPageAsync(async (sessionId, snapshot) =>
-        {
-            var watch = Stopwatch.StartNew();
-            var exported = await fixture.Browser.ActionAsync(
-                new WebActionRequest(sessionId, RefOf(snapshot, "Export orders")));
-            watch.Stop();
-
-            exported.Status.ShouldBe(WebActionStatus.Success, exported.ErrorMessage);
-            exported.NavigationOccurred.ShouldBeFalse();
-            var file = exported.Downloads.ShouldHaveSingleItem();
-            file.Filename.ShouldBe("orders.csv");
-            file.Url.ShouldBe($"{Site}/export");
-            // The file is where its navigation ends: waited for as a page that never came, it cost minutes.
-            watch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(20));
-
-            // Told once.
-            var after = await fixture.Browser.ActionAsync(
-                new WebActionRequest(sessionId, Action: WebActionType.Press, Value: "Escape"));
-            after.Downloads.ShouldBeEmpty();
         });
     }
 

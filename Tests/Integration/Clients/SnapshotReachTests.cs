@@ -12,96 +12,45 @@ namespace Tests.Integration.Clients;
 [Collection(PlaywrightCollections.IsolatedSessionsD)]
 public class SnapshotReachTests(IsolatedSessionBrowserFixture fixture)
 {
-    private const string ShadowWidget =
-        """
-        <p>Outside</p>
-        <cart-widget></cart-widget>
-        <script>
-          customElements.define('cart-widget', class extends HTMLElement {
-            connectedCallback() {
-              const root = this.attachShadow({ mode: 'open' });
-              root.innerHTML = '<section><button>Add to cart</button><slot></slot></section>';
-              root.querySelector('button').onclick = e => { e.target.textContent = 'In the cart'; };
-            }
-          });
-        </script>
-        """;
-
     [Trait("Category", "External")]
     [SkippableFact]
-    public async Task AControlInsideAShadowRoot_IsListed_AndActedOn()
-    {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
-        await WithPageAsync(ShadowWidget, async (sessionId, snapshot) =>
-        {
-            var result = await fixture.Browser.ActionAsync(
-                new WebActionRequest(sessionId, RefOf(snapshot, "Add to cart")));
-
-            result.Status.ShouldBe(WebActionStatus.Success, result.ErrorMessage);
-            result.Snapshot.ShouldNotBeNull().ShouldContain("In the cart");
-        });
-    }
-
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task WhatAComponentIsHanded_IsListedWhereItsSlotShowsIt_Once()
-    {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
-        await WithPageAsync(
-            ShadowWidget.Replace("<cart-widget></cart-widget>", "<cart-widget><a href=\"/terms\">Terms</a></cart-widget>"),
-            (_, snapshot) =>
+    public async Task WhatAComponentShows_AndAnEditableElement_AreListed_AndActedOn() =>
+        await HermeticPage.WithMarkupAsync(
+            fixture,
+            """
+            <p>Outside</p>
+            <div id="widget"><a href="/terms">Terms</a></div>
+            <div contenteditable="true" aria-label="Message" style="min-height:2em;width:300px"><p><br></p></div>
+            """,
+            async (sessionId, _) =>
             {
+                await fixture.Browser.EvaluateOnSessionAsync<int>(sessionId,
+                    """
+                    () => {
+                        const root = document.getElementById('widget').attachShadow({ mode: 'open' });
+                        root.innerHTML = '<section><button>Add to cart</button><slot></slot></section>';
+                        root.querySelector('button').onclick = e => { e.target.textContent = 'In the cart'; };
+                        return document.body.offsetHeight;
+                    }
+                    """);
+                var snapshot = (await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId))).Snapshot.ShouldNotBeNull();
+
+                // What a component is handed is listed where its slot shows it, once.
                 snapshot.Split("\"Terms\"").Length.ShouldBe(2, snapshot);
                 snapshot.IndexOf("Add to cart", StringComparison.Ordinal)
                     .ShouldBeLessThan(snapshot.IndexOf("Terms", StringComparison.Ordinal));
-                return Task.CompletedTask;
-            });
-    }
 
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task AnEditableElement_IsATextbox_ThatCanBeWrittenIn()
-    {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
+                var added = await fixture.Browser.ActionAsync(
+                    new WebActionRequest(sessionId, RefOf(snapshot, "Add to cart")));
+                added.Status.ShouldBe(WebActionStatus.Success, added.ErrorMessage);
+                added.Snapshot.ShouldNotBeNull().ShouldContain("In the cart");
 
-        await WithPageAsync(
-            """<div contenteditable="true" aria-label="Message" style="min-height:2em;width:300px"><p><br></p></div>""",
-            async (sessionId, snapshot) =>
-            {
                 var box = RefOf(snapshot, "Message");
                 snapshot.ShouldContain($"textbox \"Message\" [ref={box}]");
-
-                var result = await fixture.Browser.ActionAsync(
+                var written = await fixture.Browser.ActionAsync(
                     new WebActionRequest(sessionId, box, WebActionType.Fill, "Hola, llego a las ocho"));
-
-                result.Status.ShouldBe(WebActionStatus.Success, result.ErrorMessage);
-                result.Snapshot.ShouldNotBeNull()
+                written.Status.ShouldBe(WebActionStatus.Success, written.ErrorMessage);
+                written.Snapshot.ShouldNotBeNull()
                     .ShouldContain($"textbox \"Message\" [ref={box}]: Hola, llego a las ocho");
             });
-    }
-
-    private async Task WithPageAsync(string markup, Func<string, string, Task> test)
-    {
-        var sessionId = $"test-{Guid.NewGuid():N}";
-        try
-        {
-            await HermeticPage.PrepareAsync(fixture.Browser, sessionId, "");
-            // Parsed as a document fragment's markup never runs its scripts.
-            await fixture.Browser.EvaluateOnSessionAsync<int>(sessionId,
-                $$"""
-                  () => {
-                      document.body.append(document.createRange().createContextualFragment({{System.Text.Json.JsonSerializer.Serialize(markup)}}));
-                      return document.body.offsetHeight;
-                  }
-                  """);
-            var snapshot = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId));
-            await test(sessionId, snapshot.Snapshot.ShouldNotBeNull());
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
-    }
 }

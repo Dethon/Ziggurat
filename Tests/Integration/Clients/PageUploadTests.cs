@@ -11,7 +11,7 @@ namespace Tests.Integration.Clients;
 
 // No file could be given to a page at all. One is now, where it is the conversation's own: copied to
 // /web by whoever means the page to have it.
-[Collection(PlaywrightCollections.IsolatedSessionsD)]
+[Collection(PlaywrightCollections.IsolatedSessionsG)]
 public class PageUploadTests(IsolatedSessionBrowserFixture fixture) : IAsyncLifetime
 {
     private const string Site = "https://page-uploads.test";
@@ -58,62 +58,42 @@ public class PageUploadTests(IsolatedSessionBrowserFixture fixture) : IAsyncLife
 
     [Trait("Category", "External")]
     [SkippableFact]
-    public async Task AFileOfTheConversations_IsGivenToTheFieldThatAsksForOne()
+    public async Task AFileOfTheConversations_IsGivenToAFieldOrAChooser_AndNothingElseIs()
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
         var (browser, area, snapshot) = await OpenAsync(maxAreaBytes: 1024 * 1024);
         await File.WriteAllTextAsync(Path.Combine(area.Directory, "cv.txt"), "hello");
-
-        var given = await browser.ActionAsync(
-            new WebActionRequest(_sessionId, RefOf(snapshot, "Your CV"), WebActionType.Upload, "/web/cv.txt"));
-
-        given.Status.ShouldBe(WebActionStatus.Success, given.ErrorMessage);
-        given.Snapshot.ShouldNotBeNull().ShouldContain("Picked cv.txt of 5");
-    }
-
-    // Most sites hide the field and show a button of their own, which opens the chooser.
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task AButtonThatOpensAChooser_IsGivenTheFiles()
-    {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-        var (browser, area, snapshot) = await OpenAsync(maxAreaBytes: 1024 * 1024);
         await File.WriteAllTextAsync(Path.Combine(area.Directory, "front.txt"), "one");
         await File.WriteAllTextAsync(Path.Combine(area.Directory, "back.txt"), "three");
+        Task<WebActionResult> uploadAsync(string name, string files) =>
+            browser.ActionAsync(new WebActionRequest(_sessionId, RefOf(snapshot, name), WebActionType.Upload, files));
 
-        var given = await browser.ActionAsync(new WebActionRequest(
-            _sessionId, RefOf(snapshot, "Attach a photo"), WebActionType.Upload, "/web/front.txt\n/web/back.txt"));
-
-        given.Status.ShouldBe(WebActionStatus.Success, given.ErrorMessage);
-        given.Snapshot.ShouldNotBeNull().ShouldContain("Picked front.txt of 3 and back.txt of 5");
-    }
-
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task WhatIsNotAFileOfTheConversations_IsRefused_AndThePageIsNotTouched()
-    {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-        var (browser, area, snapshot) = await OpenAsync(maxAreaBytes: 1024 * 1024);
-
-        var refused = await browser.ActionAsync(
-            new WebActionRequest(_sessionId, RefOf(snapshot, "Your CV"), WebActionType.Upload, "/vault/cv.pdf"));
-
-        refused.Status.ShouldBe(WebActionStatus.InvalidRequest);
-        refused.ErrorMessage.ShouldNotBeNull().ShouldContain("/vault/cv.pdf");
-        refused.ErrorMessage.ShouldContain("/web");
+        var notTheirs = await uploadAsync("Your CV", "/vault/cv.pdf");
+        notTheirs.Status.ShouldBe(WebActionStatus.InvalidRequest);
+        notTheirs.ErrorMessage.ShouldNotBeNull().ShouldContain("/vault/cv.pdf");
+        notTheirs.ErrorMessage.ShouldContain("/web");
 
         // A button that opens no chooser is no place for a file, and says so rather than timing out unexplained.
-        await File.WriteAllTextAsync(Path.Combine(area.Directory, "cv.txt"), "hello");
-        var nowhere = await browser.ActionAsync(
-            new WebActionRequest(_sessionId, RefOf(snapshot, "Said so"), WebActionType.Upload, "/web/cv.txt"));
+        var nowhere = await uploadAsync("Said so", "/web/cv.txt");
         nowhere.Status.ShouldBe(WebActionStatus.InvalidRequest);
         nowhere.ErrorMessage.ShouldNotBeNull().ShouldContain("asked for no file");
 
         // One file is all a field takes unless it says otherwise.
-        var tooMany = await browser.ActionAsync(new WebActionRequest(
-            _sessionId, RefOf(snapshot, "Your CV"), WebActionType.Upload, "/web/cv.txt\n/web/cv.txt"));
+        var tooMany = await uploadAsync("Your CV", "/web/cv.txt\n/web/cv.txt");
         tooMany.Status.ShouldBe(WebActionStatus.InvalidRequest);
         tooMany.ErrorMessage.ShouldNotBeNull().ShouldContain("one file");
+
+        (await browser.EvaluateOnSessionAsync<string>(_sessionId, "() => document.getElementById('said').textContent"))
+            .ShouldBe("", "a refused upload touched the page");
+
+        var given = await uploadAsync("Your CV", "/web/cv.txt");
+        given.Status.ShouldBe(WebActionStatus.Success, given.ErrorMessage);
+        given.Snapshot.ShouldNotBeNull().ShouldContain("Picked cv.txt of 5");
+
+        // Most sites hide the field and show a button of their own, which opens the chooser.
+        var chosen = await uploadAsync("Attach a photo", "/web/front.txt\n/web/back.txt");
+        chosen.Status.ShouldBe(WebActionStatus.Success, chosen.ErrorMessage);
+        chosen.Snapshot.ShouldNotBeNull().ShouldContain("Picked front.txt of 3 and back.txt of 5");
     }
 
     private async Task<(PlaywrightWebBrowser Browser, WebFileArea Area, string Snapshot)> OpenAsync(long maxAreaBytes)

@@ -16,18 +16,13 @@ public class PageWaitTests(IsolatedSessionBrowserFixture fixture)
     [SkippableFact]
     public async Task AWaitForWords_AnswersWhenThePageSaysThem()
     {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
-        var sessionId = $"test-{Guid.NewGuid():N}";
-        try
-        {
-            await HermeticPage.PrepareAsync(fixture.Browser, sessionId,
+        await HermeticPage.WithMarkupAsync(fixture,
                 """
                 <p id="said"></p>
                 <button onclick="setTimeout(() => document.getElementById('said').textContent = 'Payment confirmed', 3500)">Pay</button>
-                """);
-            var snapshot = (await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId))).Snapshot.ShouldNotBeNull();
-
+                """,
+            async (sessionId, snapshot) =>
+        {
             var paid = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, RefOf(snapshot, "Pay")));
             (paid.Snapshot ?? "").ShouldNotContain("Payment confirmed");
 
@@ -55,10 +50,6 @@ public class PageWaitTests(IsolatedSessionBrowserFixture fixture)
                 });
             never.Status.ShouldBe(WebActionStatus.Timeout);
             never.ErrorMessage.ShouldNotBeNull().ShouldContain("Refund issued");
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
+        });
     }
 }

@@ -42,40 +42,10 @@ public class FramedSnapshotTests(IsolatedSessionBrowserFixture fixture)
 
     [Trait("Category", "External")]
     [SkippableFact]
-    public async Task AFrameListedAlone_AfterTheWholePageWas_StillShowsWhatIsInIt()
+    public async Task WhatAPageWrites_NeverPassesForAFrame_AndAFrameListedAloneAfterTheWholePage_StillShowsWhatIsInIt()
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
-        await WithPageAsync(async sessionId =>
-        {
-            var second = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId, "#second"));
-
-            second.Snapshot.ShouldNotBeNull().ShouldContain("\"Reserve\"");
-            second.Snapshot.ShouldNotContain("\"Zoom in\"");
-        });
-    }
-
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task WhatAPageWrites_NeverPassesForAFrameOrALineOfItsOwn()
-    {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
-        await WithPageAsync(async sessionId =>
-        {
-            var snapshot = (await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId))).Snapshot.ShouldNotBeNull();
-            var lines = snapshot.Split('\n');
-
-            // Each frame's own tree is listed once, under its frame.
-            lines.Count(line => line.Contains("\"Reserve\"")).ShouldBe(1, snapshot);
-            lines.Single(line => line.Contains("\"Notes\"")).ShouldContain("see", customMessage: snapshot);
-            // A name is one line, whatever is written in it: no line of the page's own making.
-            lines.ShouldNotContain(line => line.TrimStart().StartsWith("- button \"Pay now\""), snapshot);
-        });
-    }
-
-    private async Task WithPageAsync(Func<string, Task> test)
-    {
         await fixture.Browser.RouteOnContextAsync($"{Site}/**", ServeAsync);
         await fixture.Browser.RouteOnContextAsync($"{Widget}/**", ServeAsync);
         var sessionId = $"test-{Guid.NewGuid():N}";
@@ -84,9 +54,20 @@ public class FramedSnapshotTests(IsolatedSessionBrowserFixture fixture)
             var read = await fixture.Browser.NavigateAsync(
                 new BrowseRequest(sessionId, $"{Site}/") { Caller = JudgmentCaller.None });
             read.Status.ShouldBe(BrowseStatus.Success, read.ErrorMessage);
-            await fixture.WaitForSnapshotAsync(
+            var snapshot = await fixture.WaitForSnapshotAsync(
                 sessionId, s => s.Contains("\"Reserve\"") && s.Contains("\"Zoom in\""), "both frames' controls");
-            await test(sessionId);
+            var lines = snapshot.Split('\n');
+
+            // Each frame's own tree is listed once, under its frame.
+            lines.Count(line => line.Contains("\"Reserve\"")).ShouldBe(1, snapshot);
+            lines.Single(line => line.Contains("\"Notes\"")).ShouldContain("see", customMessage: snapshot);
+            // A name is one line, whatever is written in it: no line of the page's own making.
+            lines.ShouldNotContain(line => line.TrimStart().StartsWith("- button \"Pay now\""), snapshot);
+
+            var second = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId, "#second"));
+
+            second.Snapshot.ShouldNotBeNull().ShouldContain("\"Reserve\"");
+            second.Snapshot.ShouldNotContain("\"Zoom in\"");
         }
         finally
         {

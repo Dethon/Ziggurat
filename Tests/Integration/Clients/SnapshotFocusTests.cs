@@ -39,7 +39,7 @@ public class SnapshotFocusTests(IsolatedSessionBrowserFixture fixture)
 
     [Trait("Category", "External")]
     [SkippableFact]
-    public async Task ASnapshot_MarksTheOneElementTheKeyboardIsOn_WhereverItSits()
+    public async Task WhereTheKeyboardIs_IsMarkedInASnapshot_AndToldInAnAnswer_WhereAMoveAloneIsNoChange()
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
@@ -47,33 +47,6 @@ public class SnapshotFocusTests(IsolatedSessionBrowserFixture fixture)
         {
             snapshot.ShouldNotContain("[focused]");
 
-            // In a shadow root and in a frame as on the page; back on the page, the frame's field has it no more.
-            foreach (var name in new[] { "Name", "Inside", "Card number", "City" })
-            {
-                var acted = await fixture.Browser.ActionAsync(
-                    new WebActionRequest(sessionId, RefOf(snapshot, name), WebActionType.Focus));
-                acted.Status.ShouldBe(WebActionStatus.Success, acted.ErrorMessage);
-
-                var now = (await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId))).Snapshot.ShouldNotBeNull();
-                now.Split('\n').Where(line => line.Contains("[focused]"))
-                    .ShouldHaveSingleItem(now).ShouldContain($"\"{name}\"");
-            }
-
-            // A look at one region of the page, the frame's own included, says the same.
-            var near = await fixture.Browser.SnapshotAsync(
-                new SnapshotRequest(sessionId) { Near = RefOf(snapshot, "Card number") });
-            near.Snapshot.ShouldNotBeNull().ShouldNotContain("[focused]");
-        });
-    }
-
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task AnAnswer_SaysWhereTheKeyboardWent_AndAMoveAloneIsNoChangeOfThePage()
-    {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
-        await WithPageAsync(async (sessionId, snapshot) =>
-        {
             var focused = await fixture.Browser.ActionAsync(
                 new WebActionRequest(sessionId, RefOf(snapshot, "Name"), WebActionType.Focus));
             var answer = focused.Snapshot.ShouldNotBeNull();
@@ -92,6 +65,23 @@ public class SnapshotFocusTests(IsolatedSessionBrowserFixture fixture)
             var hovered = await fixture.Browser.ActionAsync(
                 new WebActionRequest(sessionId, RefOf(snapshot, "Plain"), WebActionType.Hover));
             hovered.Snapshot.ShouldNotBeNull().ShouldNotContain("[focus on:");
+
+            // In a shadow root and in a frame as on the page; back on the page, the frame's field has it no more.
+            foreach (var name in new[] { "Name", "Inside", "Card number", "City" })
+            {
+                var acted = await fixture.Browser.ActionAsync(
+                    new WebActionRequest(sessionId, RefOf(snapshot, name), WebActionType.Focus));
+                acted.Status.ShouldBe(WebActionStatus.Success, acted.ErrorMessage);
+
+                var now = (await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId))).Snapshot.ShouldNotBeNull();
+                now.Split('\n').Where(line => line.Contains("[focused]"))
+                    .ShouldHaveSingleItem(now).ShouldContain($"\"{name}\"");
+            }
+
+            // A look at one region of the page, the frame's own included, says the same.
+            var near = await fixture.Browser.SnapshotAsync(
+                new SnapshotRequest(sessionId) { Near = RefOf(snapshot, "Card number") });
+            near.Snapshot.ShouldNotBeNull().ShouldNotContain("[focused]");
         });
     }
 

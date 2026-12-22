@@ -152,10 +152,12 @@ public class PlaywrightWebBrowserIntegrationCollection : ICollectionFixture<Play
 [CollectionDefinition(PlaywrightCollections.Timing)]
 public class PlaywrightTimingCollection : ICollectionFixture<QuietBrowserFixture>;
 
-// The isolated classes are five collections rather than one, each on a backend of its own: they
-// observe nothing of each other, so a single collection only serialised them, and its chain of
-// about a hundred seconds was the non-E2E suite's tail once everything else got cheaper. Classes
-// are spread by their measured length (see PlaywrightCollections.IsolatedSessionLanes).
+// The isolated classes are several collections rather than one, each on a backend of its own: they
+// observe nothing of each other, so a single collection only serialised them, and its chain was the
+// suite's tail. They mostly wait rather than work, so a lane costs its container's start (some four
+// seconds of a core) and little else. Classes are spread by their measured length, and no lane is to hold
+// much over forty seconds when these run alone, which is about a minute under the full run: past that,
+// one more lane (PlaywrightCollections.IsolatedSessionLanes).
 [CollectionDefinition(PlaywrightCollections.IsolatedSessionsA)]
 public class PlaywrightIsolatedSessionsACollection : ICollectionFixture<IsolatedSessionBrowserFixture>;
 
@@ -168,10 +170,14 @@ public class PlaywrightIsolatedSessionsCCollection : ICollectionFixture<Isolated
 [CollectionDefinition(PlaywrightCollections.IsolatedSessionsD)]
 public class PlaywrightIsolatedSessionsDCollection : ICollectionFixture<IsolatedSessionBrowserFixture>;
 
-// The fifth, when new classes had made C a chain of a hundred seconds again and the suite's last ten
-// were that chain alone: no lane is to hold much over a minute.
 [CollectionDefinition(PlaywrightCollections.IsolatedSessionsE)]
 public class PlaywrightIsolatedSessionsECollection : ICollectionFixture<IsolatedSessionBrowserFixture>;
+
+[CollectionDefinition(PlaywrightCollections.IsolatedSessionsF)]
+public class PlaywrightIsolatedSessionsFCollection : ICollectionFixture<IsolatedSessionBrowserFixture>;
+
+[CollectionDefinition(PlaywrightCollections.IsolatedSessionsG)]
+public class PlaywrightIsolatedSessionsGCollection : ICollectionFixture<IsolatedSessionBrowserFixture>;
 
 public static class PlaywrightCollections
 {
@@ -182,7 +188,12 @@ public static class PlaywrightCollections
     public const string IsolatedSessionsC = "Playwright.IsolatedSessions.C";
     public const string IsolatedSessionsD = "Playwright.IsolatedSessions.D";
     public const string IsolatedSessionsE = "Playwright.IsolatedSessions.E";
+    public const string IsolatedSessionsF = "Playwright.IsolatedSessions.F";
+    public const string IsolatedSessionsG = "Playwright.IsolatedSessions.G";
 
     public static readonly IReadOnlyList<string> IsolatedSessionLanes =
-        [IsolatedSessionsA, IsolatedSessionsB, IsolatedSessionsC, IsolatedSessionsD, IsolatedSessionsE];
+    [
+        IsolatedSessionsA, IsolatedSessionsB, IsolatedSessionsC, IsolatedSessionsD, IsolatedSessionsE,
+        IsolatedSessionsF, IsolatedSessionsG
+    ];
 }

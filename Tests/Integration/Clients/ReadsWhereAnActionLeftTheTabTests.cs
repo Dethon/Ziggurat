@@ -10,25 +10,47 @@ namespace Tests.Integration.Clients;
 // page — a posted form's answer is gone by then, and on amazon.es (2026-12-09) the reload of the page
 // a "buy now" click led to came back as a sign-in page, read as the order not having gone through.
 // A page a browse has already read still loads afresh.
-[Collection(PlaywrightCollections.IsolatedSessionsC)]
+[Collection(PlaywrightCollections.IsolatedSessionsF)]
 public class ReadsWhereAnActionLeftTheTabTests(IsolatedSessionBrowserFixture fixture)
 {
     [SkippableFact]
-    public async Task ABrowseOfThePageASubmitLedTo_ReadsItsAnswer_WithoutAskingTheSiteAgain()
+    public async Task ThePageAnActionLedTo_IsReadAsItStands_Once_AndOneTheTabLeftOrSentItselfFromIsLoaded()
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
         var site = await ServeAsync();
+        var checkoutUrl = $"{site.Host}/checkout";
         var sessionId = $"test-{Guid.NewGuid():N}";
         try
         {
             var placed = await SubmitAsync(sessionId, site);
+            placed.AsPerson.ShouldBeFalse();
 
+            // A submit's answer is read without asking the site again, and nobody is said to have the site open.
             var read = await BrowseAsync(sessionId, placed.Url!);
-
             site.Requests("/placed").ShouldBe(1);
             read.Status.ShouldBe(BrowseStatus.Success);
             read.Content.ShouldNotBeNull().ShouldContain("Order placed");
+            read.SiteOpenAsPerson.ShouldBeFalse();
+
+            // The refs the action answered with name elements of the document still on screen.
+            var click = await fixture.Browser.ActionAsync(
+                new WebActionRequest(sessionId, RefOf(placed.Snapshot, "Your orders")));
+            click.Status.ShouldBe(WebActionStatus.Success, click.ErrorMessage);
+            click.Url.ShouldNotBeNull().ShouldEndWith("/orders");
+
+            // The tab matches the address it was first asked for, but no longer shows it: what stands there
+            // is another page's text.
+            var left = await BrowseAsync(sessionId, checkoutUrl);
+            site.Requests("/checkout").ShouldBe(2);
+            left.Content.ShouldNotBeNull().ShouldContain("Review your order");
+
+            // Only an action leaves a page nobody has read. One a browsed page sent itself on to is not what
+            // the address asked for names, and a browse that failed before reading must load on its retry.
+            await SendItselfOnAsync(sessionId, "/orders");
+            var sentOn = await BrowseAsync(sessionId, checkoutUrl);
+            site.Requests("/checkout").ShouldBe(3);
+            sentOn.Content.ShouldNotBeNull().ShouldContain("Review your order");
         }
         finally
         {
@@ -39,7 +61,7 @@ public class ReadsWhereAnActionLeftTheTabTests(IsolatedSessionBrowserFixture fix
     // The incident's own shape: the action answered at a page that then sent itself on. What stands on the
     // tab is still what the action led to, and the address the action answered with is how it is asked for.
     [SkippableFact]
-    public async Task ABrowseOfThePageTheActionAnsweredAt_ReadsWhereThatPageSentItself_WithoutAskingForEitherAgain()
+    public async Task ABrowseOfThePageTheActionAnsweredAt_ReadsWhereThatPageSentItself_AndASecondLoadsItAfresh()
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
@@ -56,104 +78,11 @@ public class ReadsWhereAnActionLeftTheTabTests(IsolatedSessionBrowserFixture fix
             read.Content.ShouldNotBeNull().ShouldContain("Thank you for your order");
             site.Requests("/placed").ShouldBe(1);
             site.Requests("/thanks").ShouldBe(1);
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
-    }
-
-    // The refs the action answered with name elements of the document still on screen.
-    [SkippableFact]
-    public async Task TheRefsTheActionAnsweredWith_StillActAfterTheRead()
-    {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
-        var site = await ServeAsync();
-        var sessionId = $"test-{Guid.NewGuid():N}";
-        try
-        {
-            var placed = await SubmitAsync(sessionId, site);
-            await BrowseAsync(sessionId, placed.Url!);
-
-            var click = await fixture.Browser.ActionAsync(
-                new WebActionRequest(sessionId, RefOf(placed.Snapshot, "Your orders")));
-
-            click.Status.ShouldBe(WebActionStatus.Success, click.ErrorMessage);
-            click.Url.ShouldNotBeNull().ShouldEndWith("/orders");
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
-    }
-
-    [SkippableFact]
-    public async Task ASecondBrowseOfIt_LoadsItAfresh()
-    {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
-        var site = await ServeAsync();
-        var sessionId = $"test-{Guid.NewGuid():N}";
-        try
-        {
-            var placed = await SubmitAsync(sessionId, site);
-            await BrowseAsync(sessionId, placed.Url!);
 
             var again = await BrowseAsync(sessionId, placed.Url!);
 
             site.Requests("/placed").ShouldBe(2);
             again.Content.ShouldNotBeNull().ShouldContain("Nothing was posted");
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
-    }
-
-    // The tab matches the address it was first asked for, but no longer shows it: what stands there is
-    // another page's text.
-    [SkippableFact]
-    public async Task ABrowseOfThePageTheTabLeft_LoadsIt_RatherThanReadingWhereTheTabWent()
-    {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
-        var site = await ServeAsync();
-        var sessionId = $"test-{Guid.NewGuid():N}";
-        try
-        {
-            await SubmitAsync(sessionId, site);
-
-            var checkout = await BrowseAsync(sessionId, $"{site.Host}/checkout");
-
-            site.Requests("/checkout").ShouldBe(2);
-            checkout.Content.ShouldNotBeNull().ShouldContain("Review your order");
-            checkout.Content.ShouldNotContain("Order placed");
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
-    }
-
-    // Only an action leaves a page nobody has read. One a browsed page sent itself on to is not what the
-    // address asked for names, and a browse that failed before reading must load on its retry.
-    [SkippableFact]
-    public async Task ABrowseOfAPageThatSentItselfOn_WithNoActionBetween_LoadsIt()
-    {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
-        var site = await ServeAsync();
-        var sessionId = $"test-{Guid.NewGuid():N}";
-        try
-        {
-            await BrowseAsync(sessionId, $"{site.Host}/checkout");
-            await SendItselfOnAsync(sessionId, "/orders");
-
-            var checkout = await BrowseAsync(sessionId, $"{site.Host}/checkout");
-
-            site.Requests("/checkout").ShouldBe(2);
-            checkout.Content.ShouldNotBeNull().ShouldContain("Review your order");
         }
         finally
         {
@@ -187,26 +116,6 @@ public class ReadsWhereAnActionLeftTheTabTests(IsolatedSessionBrowserFixture fix
             asFran.Content.ShouldNotBeNull().ShouldContain("Order placed");
             asFran.SiteOpenAsPerson.ShouldBeFalse();
             site.Requests("/placed").ShouldBe(2);
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
-    }
-
-    [SkippableFact]
-    public async Task AnAnonymousBrowse_OfASiteNobodyHasOpen_SaysNothingOfAPerson()
-    {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
-        var site = await ServeAsync();
-        var sessionId = $"test-{Guid.NewGuid():N}";
-        try
-        {
-            var placed = await SubmitAsync(sessionId, site);
-            placed.AsPerson.ShouldBeFalse();
-
-            (await BrowseAsync(sessionId, $"{site.Host}/orders")).SiteOpenAsPerson.ShouldBeFalse();
         }
         finally
         {

@@ -16,7 +16,7 @@ namespace Tests.Integration.Clients;
 // seconds whenever the event came late or was missed. The flag that asked for the wait
 // (waitForNavigation) was a guess the model made before the click; left unset, a post the server
 // took three seconds over answered "no visible changes".
-[Collection(PlaywrightCollections.IsolatedSessionsE)]
+[Collection(PlaywrightCollections.IsolatedSessionsG)]
 public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
 {
     private const string Site = "https://slow-confirmation.test";
@@ -24,7 +24,7 @@ public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
     private static readonly TimeSpan _pictureDelay = TimeSpan.FromSeconds(20);
 
     // Past the two seconds an action watches the page around its element for.
-    private static readonly TimeSpan _slowAnswer = TimeSpan.FromSeconds(4);
+    private static readonly TimeSpan _slowAnswer = TimeSpan.FromSeconds(3);
 
     private static async Task ServeAsync(IRoute route)
     {
