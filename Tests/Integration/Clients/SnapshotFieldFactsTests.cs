@@ -57,6 +57,38 @@ public class SnapshotFieldFactsTests(IsolatedSessionBrowserFixture fixture)
         }
     }
 
+    // A label written around its field names the field alone: each option of a select inside one was listed by
+    // the label's words, so none of them could be told from another, and so was a link in a checkbox's label.
+    [Trait("Category", "External")]
+    [SkippableFact]
+    public async Task ALabelAroundAField_NamesTheField_AndNothingElseInIt()
+    {
+        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
+
+        var sessionId = $"test-{Guid.NewGuid():N}";
+        try
+        {
+            await HermeticPage.PrepareAsync(fixture.Browser, sessionId,
+                """
+                <label>Day <select><option value="">Pick a day</option><option>Tuesday 17:00</option><option>Thursday 10:00</option></select></label>
+                <label><input type="checkbox"> I accept the <a href="#terms">terms of sale</a></label>
+                """);
+
+            var snapshot = (await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId))).Snapshot.ShouldNotBeNull();
+
+            snapshot.ShouldContain("combobox \"Day");
+            snapshot.ShouldContain("option \"Pick a day\"");
+            snapshot.ShouldContain("option \"Tuesday 17:00\"");
+            snapshot.ShouldContain("option \"Thursday 10:00\"");
+            snapshot.ShouldContain("checkbox \"I accept the terms of sale\"");
+            snapshot.ShouldContain("link \"terms of sale\"");
+        }
+        finally
+        {
+            await fixture.Browser.CloseSessionAsync(sessionId);
+        }
+    }
+
     // Greyed out by the group it is in, with nothing on the control itself: it was listed as one to press.
     [Trait("Category", "External")]
     [SkippableFact]

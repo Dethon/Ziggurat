@@ -156,8 +156,9 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
                     if (label) return label.textContent.trim();
                 }
 
+                // A label around several things names its field alone, not a select's options or a link in it.
                 const parentLabel = el.closest('label');
-                if (parentLabel && parentLabel !== el) {
+                if (parentLabel && parentLabel !== el && (parentLabel.control ?? el) === el) {
                     const clone = parentLabel.cloneNode(true);
                     clone.querySelectorAll('input,select,textarea').forEach(c => c.remove());
                     const text = clone.textContent.trim();
