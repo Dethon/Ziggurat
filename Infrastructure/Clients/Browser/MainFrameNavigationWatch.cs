@@ -14,6 +14,7 @@ internal sealed class MainFrameNavigationWatch : IDisposable
     private readonly Lock _lock = new();
     private IRequest? _pending;
     private bool _expecting;
+    private bool _endedInAFile;
     private TaskCompletionSource _arrived = NewSignal();
 
     public MainFrameNavigationWatch(IPage page)
@@ -22,6 +23,20 @@ internal sealed class MainFrameNavigationWatch : IDisposable
         _page.Request += OnRequest;
         _page.RequestFailed += OnRequestFailed;
         _page.FrameNavigated += OnFrameNavigated;
+        _page.Download += OnDownload;
+    }
+
+    // The navigation in flight ended in a file handed over: no document follows it, and the one on screen,
+    // which said it was leaving, stays.
+    public bool EndedInAFile
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _endedInAFile;
+            }
+        }
     }
 
     public bool InFlight
@@ -37,21 +52,23 @@ internal sealed class MainFrameNavigationWatch : IDisposable
 
     // Answers once the navigation in flight commits or fails, or at the deadline: a follow-up the
     // server never answers is read as what is on screen rather than holding the browse to its cap.
-    public async Task WaitAsync(TimeSpan deadline, CancellationToken ct)
+    // False at the deadline: the flight is still on, and waiting for it again waits as long again.
+    public async Task<bool> WaitAsync(TimeSpan deadline, CancellationToken ct)
     {
         Task arrived;
         lock (_lock)
         {
             if (_pending is null && !_expecting)
             {
-                return;
+                return true;
             }
 
             arrived = _arrived.Task;
         }
 
-        await Task.WhenAny(arrived, Task.Delay(deadline, ct));
+        var first = await Task.WhenAny(arrived, Task.Delay(deadline, ct));
         ct.ThrowIfCancellationRequested();
+        return ReferenceEquals(first, arrived);
     }
 
     // The page says it is leaving (BrowserScripts.LeavingMark) before any request has been seen:
@@ -76,6 +93,7 @@ internal sealed class MainFrameNavigationWatch : IDisposable
         _page.Request -= OnRequest;
         _page.RequestFailed -= OnRequestFailed;
         _page.FrameNavigated -= OnFrameNavigated;
+        _page.Download -= OnDownload;
     }
 
     private void OnRequest(object? sender, IRequest request)
@@ -92,7 +110,19 @@ internal sealed class MainFrameNavigationWatch : IDisposable
                 _arrived = NewSignal();
             }
 
+            _endedInAFile = false;
             _pending = request;
+        }
+    }
+
+    // A download is its navigation's end: the request neither fails nor commits, and waiting for either cost
+    // a click on an export link three minutes.
+    private void OnDownload(object? sender, IDownload download)
+    {
+        lock (_lock)
+        {
+            _endedInAFile = true;
+            Arrive();
         }
     }
 

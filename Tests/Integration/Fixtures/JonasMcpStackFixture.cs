@@ -62,7 +62,7 @@ public class JonasMcpStackFixture : IAsyncLifetime
             .WithPortBinding(6379, true)
             .WithWaitStrategy(Wait.ForUnixContainer().UntilExternalTcpPortIsAvailable(6379))
             .Build();
-        await _redis.StartAsync(ct);
+        await _redis.StartPatientlyAsync(ct);
 
         // Boot a real Home Assistant on the benchmark network under the alias the agent's HA client
         // expects by default (http://homeassistant:8123). Started before the MCP servers so its
@@ -79,7 +79,7 @@ public class JonasMcpStackFixture : IAsyncLifetime
             .WithPortBinding(HomeAssistantSeed.Port, true)
             .WithWaitStrategy(Wait.ForUnixContainer().UntilExternalTcpPortIsAvailable(HomeAssistantSeed.Port))
             .Build();
-        await _homeAssistant.StartAsync(ct);
+        await _homeAssistant.StartPatientlyAsync(ct);
 
         _mcpVault = await StartContainer(E2EImages.McpVault.ImageName, "mcp-vault", ct);
         _mcpSandbox = await StartContainer(E2EImages.McpSandbox.ImageName, "mcp-sandbox", ct, compose: b => b.AsCompose());
@@ -112,7 +112,7 @@ public class JonasMcpStackFixture : IAsyncLifetime
                     .ForPath("/hubs/chat/negotiate")
                     .WithMethod(HttpMethod.Post)))
             .Build();
-        await _mcpChannelSignalR.StartAsync(ct);
+        await _mcpChannelSignalR.StartPatientlyAsync(ct);
 
         // All containers are up; ensure HA's REST API is fully ready (states/services/template) before
         // tests run, so the first session build hits a live HA rather than one still booting.
@@ -152,7 +152,7 @@ public class JonasMcpStackFixture : IAsyncLifetime
         builder = compose?.Invoke(builder) ?? builder;
 
         var container = builder.Build();
-        await container.StartAsync(ct);
+        await container.StartPatientlyAsync(ct);
         return container;
     }
 

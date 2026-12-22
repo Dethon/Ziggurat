@@ -104,6 +104,12 @@ public partial class PlaywrightWebBrowser
 
         try
         {
+            if (watch.EndedInAFile)
+            {
+                await UnsayLeavingAsync(page);
+                return false;
+            }
+
             if (!await page.EvaluateAsync<bool>("() => !!document.__zigguratLeaving"))
             {
                 return false;
@@ -116,6 +122,20 @@ public partial class PlaywrightWebBrowser
 
         watch.ExpectNextCommit();
         return true;
+    }
+
+    // The document said it was leaving and did not (its navigation ended in a file, was never answered, or
+    // was started and dropped by the page): unsaid, or every later call waits on it.
+    private static async Task UnsayLeavingAsync(IPage page)
+    {
+        try
+        {
+            await page.EvaluateAsync("() => { document.__zigguratLeaving = false; }");
+        }
+        catch (PlaywrightException ex) when (!IsConnectionClosed(ex))
+        {
+            // Between two documents: the next one starts unmarked.
+        }
     }
 
     private static async Task WaitForReadyStateAsync(IPage page)

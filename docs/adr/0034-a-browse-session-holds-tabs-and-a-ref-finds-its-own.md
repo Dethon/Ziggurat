@@ -48,6 +48,12 @@ refs the model is in the middle of using: a four-field form would die after its 
 remaining field refusing as stale. Acting on a page is not the same as replacing it, and only the
 second should cost the handles on it. The eval web fixtures cover it.
 
+*Amended 2026-12-21:* an explicit `web_snapshot` augments too. Restamping on every look made the
+documented recovery ("call web_snapshot") kill every ref the model still held: over 25 days of
+production, 47 of 58 failed actions named a ref a later snapshot had renumbered while its element
+sat where it was. A ref now belongs to its element for the document's life; a browse, a
+navigation, back and a popup still restamp, because they replace the document.
+
 **A ref routes to the tab that stamped it.** `web_action` and `view_image` act wherever their ref
 lives, whichever tab that is. The two ref-less operations — `web_snapshot` and `back` — target the
 **current tab**: the tab the last call of any kind touched, `view_image` included, mirroring where

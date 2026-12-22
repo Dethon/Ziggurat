@@ -116,7 +116,7 @@ public sealed class SandboxE2EFixture : IAsyncLifetime
                     .WithHeaders(McpTestSecret.Headers)
                     .ForStatusCode(HttpStatusCode.MethodNotAllowed)))
                 .Build();
-            await _sandbox.StartAsync(ct);
+            await _sandbox.StartPatientlyAsync(ct);
         });
 
         McpEndpoint = $"http://{_sandbox!.Hostname}:{_sandbox.GetMappedPublicPort(8080)}/mcp";
@@ -129,7 +129,7 @@ public sealed class SandboxE2EFixture : IAsyncLifetime
     public async Task RestartAsync(CancellationToken ct)
     {
         await _sandbox!.StopAsync(ct);
-        await _sandbox.StartAsync(ct);
+        await _sandbox.StartPatientlyAsync(ct);
         McpEndpoint = $"http://{_sandbox.Hostname}:{_sandbox.GetMappedPublicPort(8080)}/mcp";
     }
 

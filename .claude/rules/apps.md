@@ -74,7 +74,7 @@ Specs: `.scratch/app-spaces/`, `app-asks/`, `app-writes/`, `app-notifications/` 
 ## App asks
 
 - `/_ask` is settled exactly as a read. An image's type is sniffed from its bytes, never the page's word; images are handed only to turns of the ask's conversation in the app's household.
-- **An ask leaves nothing a later turn acts on** (user's decision, 2026-11-26): schedule and watch writes and `web_login` are refused whatever the whitelist, so an app's text never runs later as a full turn of the viewer.
+- **An ask leaves nothing a later turn acts on** (user's decision, 2026-11-26): schedule and watch writes, `web_login` and `web_handoff` are refused whatever the whitelist, so an app's text never runs later as a full turn of the viewer.
 - **A check's ask writes nowhere** (`MockedWrites`), chosen from the check's call token alone and carried on each call's arguments, never ambient. `MockedWritesTests` fails on an offered file tool with no case.
 - **A publish holds `model` to what the agent registered** (`AskModels`): the agent answers a patch it does not offer on its own model and tells only its log. Never registered is refused as unchecked, never taken; a rollback serves such a commit and says so.
 - **The daily cap**: per app, published and preview one count, counted once nothing else refuses and given back if nobody listened. **Never lifted**: an unreadable `app-asks` view refuses the ask.

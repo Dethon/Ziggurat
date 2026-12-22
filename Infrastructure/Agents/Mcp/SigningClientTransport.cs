@@ -80,9 +80,9 @@ public sealed class SigningClientTransport(IClientTransport inner, CallTokens to
         private static DelegatedObject? Requested(JsonObject meta) =>
             Read<DelegatedObject>(meta, ChannelProtocol.DelegateMetaKey);
 
-        // The url a web_login call hands off, which the handoff it starts is for; null for any other call.
+        // The url a web_login or web_handoff call hands off, which the handoff it starts is for; null for any other call.
         private static string? LoginUrlOf(JsonObject parameters) =>
-            parameters["name"] is JsonValue name && name.TryGetValue<string>(out var tool) && tool == WebLoginTool.Name
+            parameters["name"] is JsonValue name && name.TryGetValue<string>(out var tool) && LoginDelegation.IsLeftBy(tool)
             && parameters["arguments"]?["url"] is JsonValue value && value.TryGetValue<string>(out var url)
                 ? url
                 : null;

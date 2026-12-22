@@ -4,20 +4,23 @@ using Microsoft.Playwright;
 
 namespace Infrastructure.Clients.Browser;
 
-// What a browse reads beside the text: images measured and stamped, noise stripped, JSON-LD.
+// What a browse reads beside the text: images measured and stamped, the document marked as read, JSON-LD.
 public partial class PlaywrightWebBrowser
 {
-    private static async Task<int> StripDomNoiseAsync(IPage page, int startImageNumber)
+    // Writes on the live page only what a later call finds it by: each listed picture's ref and size, and the
+    // mark of the document read. What makes clean markdown (no styles, scripts, frames or drawings, no address
+    // on a picture too small to list, no tracking on a link) is done to the parsed copy (HtmlProcessor.StripNoise):
+    // done to the page itself, every snapshot, action and screenshot after a browse ran on a page with its inline
+    // styles, its icons and its embedded widgets gone, and a click followed a link the site had not written.
+    private static async Task<int> MarkForReadingAsync(IPage page, int startImageNumber)
     {
         try
         {
             return await page.EvaluateAsync<int>($$"""
                 (startNumber) => {
                     const MIN_IMAGE_SIDE = {{PageImageEntry.MinRenderedSide}};
-                    // Measured before anything below removes a node: with <style> gone, a CSS-sized image
-                    // measures at its intrinsic size (zero before its bytes arrive) and filters out as
-                    // furniture. Every box is read before any attribute is written: a write between reads
-                    // forces a reflow per image.
+                    // Every box is read before any attribute is written: a write between reads forces a
+                    // reflow per image.
                     const images = Array.from(document.querySelectorAll('img'));
                     const boxes = images.map(img => {
                         const rect = img.getBoundingClientRect();
@@ -43,41 +46,30 @@ public partial class PlaywrightWebBrowser
                         } else {
                             img.removeAttribute('data-img-ref');
                         }
-
-                        // A survivor keeps its src for the fetch to resolve its ref against; the rest only
-                        // bloat the markdown.
-                        if (!survives) {
-                            img.removeAttribute('src');
-                        }
-
-                        img.removeAttribute('srcset');
-                        img.removeAttribute('data-src');
-                        img.removeAttribute('data-image');
-                        img.removeAttribute('data-mediabook');
-                        img.removeAttribute('data-path');
                     });
 
-                    document.querySelectorAll('script, style, noscript').forEach(el => el.remove());
-                    document.querySelectorAll('iframe').forEach(el => el.remove());
-                    document.querySelectorAll('svg').forEach(el => el.remove());
+                    // A frame a person can see is named for the text (HtmlProcessor.StripNoise): what the page
+                    // calls it, and the site whose document it shows.
+                    document.querySelectorAll('iframe').forEach(frame => {
+                        const box = frame.getBoundingClientRect();
+                        const style = getComputedStyle(frame);
+                        const shown = box.width >= 100 && box.height >= 50
+                            && style.visibility !== 'hidden' && style.display !== 'none';
+                        if (!shown) {
+                            frame.removeAttribute('{{HtmlProcessor.FrameMarkAttribute}}');
+                            return;
+                        }
+                        const name = (frame.getAttribute('title') || frame.getAttribute('aria-label')
+                            || frame.getAttribute('name') || '').trim().substring(0, 80);
+                        let host = '';
+                        try { host = new URL(frame.src, location.href).hostname; } catch { /* srcdoc, or no address */ }
+                        frame.setAttribute('{{HtmlProcessor.FrameMarkAttribute}}',
+                            [name && '"' + name + '"', host && 'from ' + host].filter(Boolean).join(' ') || 'unnamed');
+                    });
 
                     // The document a browse read, and at which address: a later window reads this
                     // document only while it still holds the mark there (ReadNextWindowAsync).
                     document.documentElement.setAttribute('{{ReadMark}}', location.href);
-
-                    const currentHost = location.hostname;
-                    document.querySelectorAll('a[href]').forEach(a => {
-                        try {
-                            const url = new URL(a.href);
-                            ['utm_source','utm_medium','utm_campaign','utm_content','utm_term',
-                             'ats','atc','ata','ref','cid','frm','noc'].forEach(p => url.searchParams.delete(p));
-                            if (url.hostname === currentHost || url.hostname === 'www.' + currentHost) {
-                                a.setAttribute('href', url.pathname + url.search + url.hash);
-                            } else {
-                                a.setAttribute('href', url.toString());
-                            }
-                        } catch { /* skip malformed URLs */ }
-                    });
 
                     return stampedCount;
                 }
@@ -89,6 +81,10 @@ public partial class PlaywrightWebBrowser
             return 0;
         }
     }
+
+    // The address the page's links are read against; null for one that has none yet.
+    private static Uri? AddressOf(IPage page) =>
+        Uri.TryCreate(page.Url, UriKind.Absolute, out var address) && address.Scheme is "http" or "https" ? address : null;
 
     internal static IReadOnlyList<StructuredData> ExtractStructuredData(string html)
     {

@@ -203,7 +203,7 @@ internal sealed class WebIdentityServerHarness : IAsyncDisposable
 
         public Task<WebActionResult> ActionAsync(WebActionRequest request, CancellationToken ct = default)
             => Task.FromResult(new WebActionResult(
-                request.SessionId, WebActionStatus.Success, "https://example.com", false, null, null, null));
+                request.SessionId, WebActionStatus.Success, "https://example.com", false, null, null));
 
         public Task<ImageFetchResult> FetchImagesAsync(
             ImageFetchRequest request, CancellationToken ct = default) =>

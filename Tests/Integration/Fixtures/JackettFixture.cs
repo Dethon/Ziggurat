@@ -83,7 +83,7 @@ public class JackettFixture : IAsyncLifetime
                     .UntilExternalTcpPortIsAvailable(JackettPort))
                 .Build();
 
-            await container.StartAsync();
+            await container.StartPatientlyAsync();
 
             var jackett = new Jackett(
                 container, mount, $"http://{container.Hostname}:{container.GetMappedPublicPort(JackettPort)}/api/v2.0/");

@@ -29,6 +29,12 @@ public static class WebBrowsingSkill
     public static readonly PromptClaim RefsComeFromASnapshot =
         _document.Claim("web-browsing.refs-come-from-a-snapshot");
 
+    public static readonly PromptClaim AFormsFieldsGoInOneCall =
+        _document.Claim("web-browsing.a-forms-fields-go-in-one-call");
+
+    public static readonly PromptClaim APagesQuestionIsAcceptedOnlyWhenAskedFor =
+        _document.Claim("web-browsing.a-pages-question-is-accepted-only-when-asked-for");
+
     public static readonly PromptClaim ActionsChainFromTheDiff =
         _document.Claim("web-browsing.actions-chain-from-the-diff");
 
@@ -50,11 +56,29 @@ public static class WebBrowsingSkill
     public static readonly PromptClaim AScreenshotIsForWhatTextCannotShow =
         _document.Claim("web-browsing.a-screenshot-is-for-what-text-cannot-show");
 
+    public static readonly PromptClaim ADrawingIsWorkedByItsPoints =
+        _document.Claim("web-browsing.a-drawing-is-worked-by-its-points");
+
+    public static readonly PromptClaim AlikeControlsAreToldApartByMarks =
+        _document.Claim("web-browsing.alike-controls-are-told-apart-by-marks");
+
+    public static readonly PromptClaim ASlowAnswerIsWaitedFor =
+        _document.Claim("web-browsing.a-slow-answer-is-waited-for");
+
+    public static readonly PromptClaim AHandedOverFileIsReadWhereItIsKept =
+        _document.Claim("web-browsing.a-handed-over-file-is-read-where-it-is-kept");
+
+    public static readonly PromptClaim APageIsGivenAFileByItsPath =
+        _document.Claim("web-browsing.a-page-is-given-a-file-by-its-path");
+
     public static readonly PromptClaim AsMeOnlyForThePersonsAccount =
         _document.Claim("web-browsing.as-me-only-for-the-persons-account");
 
     public static readonly PromptClaim ALoginPageIsHandedOff =
         _document.Claim("web-browsing.a-login-page-is-handed-off");
+
+    public static readonly PromptClaim APersonsStepIsHandedOver =
+        _document.Claim("web-browsing.a-persons-step-is-handed-over");
 
     public static readonly PromptClaim AFireReportsALoginWall =
         _document.Claim("web-browsing.a-fire-reports-a-login-wall");

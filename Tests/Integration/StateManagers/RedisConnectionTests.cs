@@ -21,7 +21,7 @@ public class RedisConnectionTests : IAsyncLifetime
             .WithPortBinding(6379, true)
             .WithWaitStrategy(Wait.ForUnixContainer().UntilExternalTcpPortIsAvailable(6379))
             .Build();
-        await _redis.StartAsync();
+        await _redis.StartPatientlyAsync();
     }
 
     public async Task DisposeAsync() => await _redis.DisposeAsync();

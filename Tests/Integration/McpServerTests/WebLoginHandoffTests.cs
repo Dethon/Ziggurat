@@ -621,14 +621,16 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
     // No tool the model can call touches the store: nothing reads a person's saved logins back and
     // nothing forgets one.
     [Fact]
-    public async Task TheServersTools_AreTheWebToolsTheLoginAndTheChannelProtocolAlone()
+    public async Task TheServersTools_AreTheWebToolsTheLoginItsFilesAndTheChannelProtocolAlone()
     {
         var tools = await _server.ToolNamesAsync();
 
         tools.Order().ShouldBe(new[]
         {
             "channel_receive", "request_approval", "send_reply",
-            "view_image", "web_action", "web_browse", "web_login", "web_logins", "web_screenshot", "web_search", "web_snapshot"
+            "view_image", "web_action", "web_browse", "web_handoff", "web_login", "web_logins", "web_screenshot", "web_search", "web_snapshot",
+            // The /web mount: a conversation's downloads and what it means a page to have.
+            "fs_read", "fs_info", "fs_glob", "fs_move", "fs_delete", "fs_copy", "fs_blob_read", "fs_blob_write"
         }.Order());
     }
 

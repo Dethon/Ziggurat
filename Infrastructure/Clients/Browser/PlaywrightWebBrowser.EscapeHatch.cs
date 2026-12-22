@@ -63,7 +63,7 @@ public partial class PlaywrightWebBrowser
             sessionId, StampPolicy.Restamp(RefNamespace.Image),
             async ctx =>
             {
-                await ctx.StampAsync(start => StripDomNoiseAsync(ctx.Page, start));
+                await ctx.StampAsync(start => MarkForReadingAsync(ctx.Page, start));
                 return true;
             });
 

@@ -1,4 +1,5 @@
 using Domain.Contracts;
+using Domain.Tools.Web.Vfs;
 using Infrastructure.Metrics;
 using Infrastructure.StateManagers;
 using Microsoft.Playwright;
@@ -11,11 +12,11 @@ namespace Infrastructure.Clients.Browser;
 //   PlaywrightWebBrowser.Navigate.cs     web_browse's entry, later windows, the error envelopes
 //   PlaywrightWebBrowser.BrowsePage.cs   loading one page: commit, captcha, gate, overlays, re-ask
 //   PlaywrightWebBrowser.Settling.cs     waiting for a page to stop changing or finish leaving
-//   PlaywrightWebBrowser.PageContent.cs  stamping images, stripping noise, JSON-LD
+//   PlaywrightWebBrowser.PageContent.cs  stamping images, marking frames and the read, JSON-LD
 //   PlaywrightWebBrowser.Gates.cs        DataDome captchas and Amazon's click-through gate
 //   PlaywrightWebBrowser.Snapshot.cs     web_snapshot, numbered captures, the action diff
-//   PlaywrightWebBrowser.Actions.cs      web_action: acting on a ref, back, popups
-//   PlaywrightWebBrowser.Images.cs       view_image fetches and web_screenshot
+//   PlaywrightWebBrowser.Actions.cs      web_action: acting on a ref, on the page or at a point, back, popups
+//   PlaywrightWebBrowser.Images.cs       view_image fetches, web_screenshot and its marks
 //   PlaywrightWebBrowser.Contexts.cs     the anonymous and per-person contexts, their state
 //   PlaywrightWebBrowser.Connection.cs   connecting, and reconnecting a dropped connection
 //   PlaywrightWebBrowser.EscapeHatch.cs  what tests arrange and read pages through
@@ -31,8 +32,11 @@ public partial class PlaywrightWebBrowser(
     TimeSpan? workDeadline = null,
     TimeSpan? connectDeadline = null,
     TimeSpan? navigationDeadline = null,
+    TimeSpan? gestureNavigationDeadline = null,
     TimeProvider? clock = null,
-    string? timeZone = null)
+    string? timeZone = null,
+    WebFileAreas? files = null,
+    TimeSpan? downloadLimit = null)
     : IWebBrowser, IHandoffBrowser, IPersonContexts, IAsyncDisposable
 {
     private IPlaywright? _playwright;
@@ -49,7 +53,9 @@ public partial class PlaywrightWebBrowser(
         idleTimeout: idleTimeout ?? TimeSpan.FromMinutes(30),
         pruneInterval: TimeSpan.FromMinutes(5),
         tabCap: tabCap,
-        workDeadline: workDeadline);
+        workDeadline: workDeadline,
+        files: files,
+        downloadLimit: downloadLimit);
     private readonly ModalDismisser _modalDismisser = modalDismisser ?? new ModalDismisser();
     private readonly IMetricsPublisher _metricsPublisher = metricsPublisher ?? NoOpMetricsPublisher.Instance;
     private readonly AccessibilitySnapshotService _snapshotService = new();
@@ -65,6 +71,11 @@ public partial class PlaywrightWebBrowser(
     // goes by the sessions' clock.
     private readonly float _navigationTimeoutMs =
         (float)(navigationDeadline ?? TimeSpan.FromSeconds(30)).TotalMilliseconds;
+
+    // For the page a gesture asked for, apart from a browse's own load: a test that waits this one out still has
+    // to open its page first, and a loaded machine takes longer over that than the wait it wants short.
+    private readonly TimeSpan _gestureNavigationDeadline =
+        gestureNavigationDeadline ?? navigationDeadline ?? TimeSpan.FromSeconds(30);
 
     // For a navigation the page started on its own; short of the navigation cap, so a server that never
     // answers costs this, not that.
@@ -87,9 +98,27 @@ public partial class PlaywrightWebBrowser(
     public Task<string> OpenHandoffAsync(string person, string url, CancellationToken ct = default) =>
         ExecuteWithReconnectAsync(() => HandoffTabs.OpenAsync(person, url, ct));
 
+    public async Task<HandedPage?> HandOverPageAsync(
+        string sessionId, string person, string url, CancellationToken ct = default)
+    {
+        if (_anonymous is not { } anonymous)
+        {
+            return null;
+        }
+
+        var own = await OpenContextOfAsync(person);
+        if (await _sessions.LendAsync(sessionId, url, own is null ? [anonymous] : [own, anonymous], ct) is not var (tab, lending))
+        {
+            return null;
+        }
+
+        var id = HandoffTabs.TakeOver(tab.Page, current => _sessions.TakeBack(sessionId, lending, current));
+        return new HandedPage(id, AsPerson: ReferenceEquals(tab.Context, own));
+    }
+
     public bool IsHandoffOpen(string handoffId) => HandoffTabs.IsOpen(handoffId);
 
-    public Task CloseHandoffAsync(string handoffId) => HandoffTabs.CloseAsync(handoffId);
+    public Task CloseHandoffAsync(string handoffId, bool finished = false) => HandoffTabs.CloseAsync(handoffId, finished);
 
     public Task<IAsyncDisposable> StreamHandoffAsync(
         string handoffId, Func<HandoffFrame, Task> onFrame, Func<IReadOnlyList<HandoffField>, Task>? onFields = null,

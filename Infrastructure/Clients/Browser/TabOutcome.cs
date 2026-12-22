@@ -24,6 +24,9 @@ public abstract record TabOutcome<T>
     // The tab addressed by URL (the composed-snapshot exception) is no longer in the session.
     public sealed record AddressedTabGone(string Url) : TabOutcome<T>;
 
+    // The person was handed this page and has not given it back.
+    public sealed record WithThePerson(string Url) : TabOutcome<T>;
+
     // The work outran the deadline, so its tab was closed. Url is the page that hung.
     public sealed record Unresponsive(string Url) : TabOutcome<T>;
 }

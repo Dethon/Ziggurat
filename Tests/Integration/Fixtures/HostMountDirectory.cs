@@ -74,7 +74,7 @@ public sealed class HostMountDirectory : IDisposable
                 .WithBindMount(Path, "/m")
                 .WithWaitStrategy(TestContainers.OneShot())
                 .Build();
-            await cleaner.StartAsync();
+            await cleaner.StartPatientlyAsync();
             return true;
         }
         catch (Exception ex)

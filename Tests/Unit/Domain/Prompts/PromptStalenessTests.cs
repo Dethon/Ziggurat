@@ -9,6 +9,7 @@ using Domain.Tools.Scheduling.Vfs;
 using Domain.Tools.Sugary.Vfs;
 using Domain.Tools.Timers.Vfs;
 using Domain.Tools.Watches;
+using Domain.Tools.Web.Vfs;
 using Infrastructure.Utils;
 using McpServerApps.Vfs;
 using Microsoft.Extensions.DependencyInjection;
@@ -24,7 +25,7 @@ namespace Tests.Unit.Domain.Prompts;
 // turn dies somewhere else entirely. These walk the prompts against the code they describe.
 public class PromptStalenessTests
 {
-    // Mount roots that exist. The first seven are the filesystems' own names; then /watchers, a mount
+    // Mount roots that exist. The first eight are the filesystems' own names; then /watchers, a mount
     // point several filesystems share (the home's watches among them); the last two are the disk
     // roots their servers construct by name (`McpServerVault`, `McpServerSandbox`), which is a
     // deployment's choice rather than a constant here.
@@ -37,6 +38,7 @@ public class PromptStalenessTests
         MediaLibraryDiskFileSystem.Name,
         SugaryFileSystem.Name,
         AppsFileSystem.Name,
+        WebFilesFileSystem.Name,
         Watchers.MountPoint[1..],
         "vault",
         "sandbox"

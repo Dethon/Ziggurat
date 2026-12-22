@@ -3,9 +3,16 @@ using Domain.Contracts;
 
 namespace Domain.Tools.Web;
 
+public record WebActionToolResult(JsonNode Envelope, ViewedImage? Image);
+
 public class WebActionTool(IWebBrowser browser)
 {
     public const string Name = "web_action";
+
+    // Where a call names the files a page is to be given: this server has only its own (/web), and whoever calls
+    // it brings the rest there (FileArguments).
+    public const string UploadedFiles =
+        """{"mount":"/web","argument":"value","when":{"action":"upload"},"list":"steps"}""";
 
     // What the tool does and what comes back. The verbs are the `action` enum and `value` says
     // what each takes; when to type rather than fill, and when `force` is allowed, are the
@@ -13,9 +20,9 @@ public class WebActionTool(IWebBrowser browser)
     // conversation, web or not.
     protected const string Description =
         """
-        Acts on one element of the current page by its ref, or navigates back. Returns a diff of
-        what changed, with the refs the change added; an action that navigated returns the new
-        page's full snapshot instead.
+        Acts on an element of the current page by its ref, on the page itself (a key, a scroll, a
+        wait, back), or runs several `steps`. Returns a diff of what changed, with the refs the
+        change added; an action that navigated returns the new page's snapshot and opening text.
         """;
 
     protected async Task<WebActionResult> ExecuteAsync(
@@ -24,16 +31,39 @@ public class WebActionTool(IWebBrowser browser)
         WebActionType action,
         string? value,
         string? endRef,
-        bool waitForNavigation,
         bool force,
-        CancellationToken ct)
+        bool acceptDialog,
+        CancellationToken ct,
+        int? x = null,
+        int? y = null,
+        int? toX = null,
+        int? toY = null)
     {
+        // A place is both of its numbers, and is given in place of a ref, never beside one.
+        if ((x is null) != (y is null) || (x is not null && !string.IsNullOrEmpty(@ref)))
+        {
+            return new WebActionResult(
+                sessionId, WebActionStatus.InvalidRequest, null, false, null,
+                "A point is x and y together, in place of ref: act on an element by its ref, or on a place of "
+                + "the screenshot by its x and y.");
+        }
+
+        if ((toX is null) != (toY is null)
+            || (toX is not null && (action is not WebActionType.Drag || !string.IsNullOrEmpty(endRef)))
+            || (action is WebActionType.Drag && x is not null && toX is null))
+        {
+            return new WebActionResult(
+                sessionId, WebActionStatus.InvalidRequest, null, false, null,
+                "A drag ends at endRef, or at toX and toY together, points of the screenshot; one that starts at a "
+                + "point ends at a point.");
+        }
+
         // A ref's shape says which tool it was meant for, so the other namespace is turned away by
         // name here — the mirror of view_image refusing e-3 — rather than failing to be found.
         if (new[] { @ref, endRef }.Where(ImageRef.IsImageRef).ToList() is { Count: > 0 } foreign)
         {
             return new WebActionResult(
-                sessionId, WebActionStatus.NotAnElementRef, null, false, null, null,
+                sessionId, WebActionStatus.NotAnElementRef, null, false, null,
                 $"{string.Join(", ", foreign)} "
                 + $"{(foreign.Count == 1 ? "is not an element ref" : "are not element refs")}. "
                 + "Element refs look like e-1 and come from web_snapshot; "
@@ -46,11 +76,126 @@ public class WebActionTool(IWebBrowser browser)
             Action: action,
             Value: value,
             EndRef: endRef,
-            WaitForNavigation: waitForNavigation,
-            Force: force);
+            Force: force)
+        {
+            AcceptDialog = acceptDialog,
+            Point = x is { } px && y is { } py ? new PagePoint(px, py) : null,
+            EndPoint = toX is { } tx && toY is { } ty ? new PagePoint(tx, ty) : null
+        };
 
         return await browser.ActionAsync(request, ct);
     }
+
+    public const int MaxSteps = 12;
+
+    // Several actions in one call: a form's fields were a call each, and each call a turn of the model. The
+    // run ends where going on would act on a guess: a step that failed, one that led to another page (the
+    // refs after it belonged to the page left), one whose question the page was answered Cancel.
+    protected async Task<JsonNode> ExecuteStepsAsync(
+        string sessionId, IReadOnlyList<WebActionStep> steps, CancellationToken ct)
+    {
+        if (steps.Count > MaxSteps)
+        {
+            return ToolError.Create(
+                ToolError.Codes.InvalidArgument,
+                $"{steps.Count} steps are more than one call takes ({MaxSteps}).",
+                "Send them in two calls; the second sees what the first changed.");
+        }
+
+        var done = new List<WebActionResult>();
+        foreach (var step in steps)
+        {
+            var result = await ExecuteAsync(
+                sessionId, step.Ref, step.Action, step.Value, step.EndRef, force: false, acceptDialog: false, ct);
+            if (result.Status is not WebActionStatus.Success)
+            {
+                var error = ToJson(result with
+                {
+                    Dialogs = [.. done.SelectMany(step => step.Dialogs), .. result.Dialogs],
+                    Downloads = [.. done.SelectMany(step => step.Downloads), .. result.Downloads]
+                });
+                error["failedStep"] = done.Count + 1;
+                error["stepsDone"] = done.Count;
+                error["stepsNotRun"] = steps.Count - done.Count - 1;
+                if (done.Count > 0)
+                {
+                    error["changesSoFar"] = Told(done);
+                }
+
+                return error;
+            }
+
+            done.Add(result);
+            var stopped = result switch
+            {
+                { NavigationOccurred: true } =>
+                    "The page navigated, and the refs of the steps after it belonged to the page it left.",
+                _ when result.Dialogs.Any(PageDialogs.IsACancelledQuestion) =>
+                    "The page asked a question and it was answered Cancel, so the steps after it were not run.",
+                _ => null
+            };
+            if (stopped is not null && done.Count < steps.Count)
+            {
+                return answer(stopped);
+            }
+        }
+
+        return answer(null);
+
+        JsonNode answer(string? stopped)
+        {
+            var response = ToJson(done[^1] with
+            {
+                Snapshot = Told(done),
+                Note = null,
+                Dialogs = [.. done.SelectMany(result => result.Dialogs)],
+                Downloads = [.. done.SelectMany(result => result.Downloads)]
+            });
+            response["stepsDone"] = done.Count;
+            if (stopped is not null)
+            {
+                response["stepsNotRun"] = steps.Count - done.Count;
+                response["stopped"] = stopped;
+            }
+
+            return response;
+        }
+    }
+
+    // The screen as the action left it, beside its answer: on a map or a drawing the diff says nothing, and every
+    // step was a second call to see. A failed action has none, and a failed picture takes nothing from the answer.
+    protected async Task<WebActionToolResult> WithScreenshotAsync(string sessionId, JsonNode answer, CancellationToken ct)
+    {
+        if (answer["status"]?.GetValue<string>() != "success")
+        {
+            return new WebActionToolResult(answer, null);
+        }
+
+        var shot = await browser.ScreenshotAsync(new ScreenshotRequest(sessionId), ct);
+        if (shot is not { Status: ScreenshotStatus.Success, Bytes: { } bytes, MediaType: { } mediaType })
+        {
+            answer["screenshotError"] = shot.ErrorMessage ?? "The screenshot failed.";
+            return new WebActionToolResult(answer, null);
+        }
+
+        // Said to somebody who has not looked.
+        answer.AsObject().Remove("lookHint");
+        answer["screenshot"] = new JsonObject
+        {
+            ["screen"] = shot.Screen,
+            ["screens"] = shot.Screens,
+            ["width"] = shot.Width,
+            ["height"] = shot.Height
+        };
+        return new WebActionToolResult(answer, WebScreenshotTool.Picture(shot, bytes, mediaType));
+    }
+
+    // Each step's own answer, in order: a diff says which gesture it is of in its first line, and what the
+    // gesture did that the diff cannot show (where a scroll left the page) follows it.
+    private static string Told(IEnumerable<WebActionResult> done) =>
+        string.Join("\n\n", done
+            .Select(result => string.Join('\n', new[] { result.Snapshot, result.Note }.Where(told => !string.IsNullOrEmpty(told))))
+            .Where(told => told.Length > 0));
 
     protected static JsonNode ToJson(WebActionResult result)
     {
@@ -69,13 +214,19 @@ public class WebActionTool(IWebBrowser browser)
                     ToolError.Codes.InvalidArgument,
                     "Act on the element's e- ref; to look at the picture, call view_image with its i- ref.",
                     null),
+                WebActionStatus.WithThePerson => (ToolError.Codes.PermissionDenied, null, null),
+                WebActionStatus.InvalidRequest => (ToolError.Codes.InvalidArgument, result.Hint, null),
+                WebActionStatus.NotActionable => (
+                    ToolError.Codes.UnsupportedOperation,
+                    result.Hint ?? "Call web_snapshot to see the element's state and what the page wants first.",
+                    null),
                 WebActionStatus.ElementNotFound => (
                     ToolError.Codes.ElementNotFound,
-                    "Call web_snapshot to refresh element refs — the page or DOM may have changed.",
+                    result.Hint ?? "Call web_snapshot to refresh element refs — the page or DOM may have changed.",
                     null),
                 WebActionStatus.Timeout => (
                     ToolError.Codes.Timeout,
-                    "Element may be obscured by an overlay. Retry once with force=true if you're certain the ref is correct.",
+                    result.Hint ?? "Call web_snapshot to see the page as it is now, then act again.",
                     null),
                 // A tab that navigated away from the ref's page is one step past it, and the way
                 // back to those refs is the browser's back — "browse it again" here sent a model
@@ -104,6 +255,23 @@ public class WebActionTool(IWebBrowser browser)
                 hint);
             error["sessionId"] = result.SessionId;
             error["url"] = result.Url;
+
+            if (result.Snapshot is { Length: > 0 } drawn)
+            {
+                error["newOnThePage"] = drawn;
+            }
+
+            // What the page asked or handed over while the action was failing is still to be told.
+            if (PageDialogs.ToJson(result.Dialogs) is { } asked)
+            {
+                error["dialogs"] = asked;
+            }
+
+            if (PageDownloads.ToJson(result.Downloads) is { } handedOver)
+            {
+                error["downloads"] = handedOver;
+            }
+
             return error;
         }
 
@@ -120,9 +288,37 @@ public class WebActionTool(IWebBrowser browser)
             response["snapshot"] = result.Snapshot;
         }
 
-        if (result.DialogMessage is not null)
+        if (result.Note is not null)
         {
-            response["dialogMessage"] = result.DialogMessage;
+            response["note"] = result.Note;
+        }
+
+        if (result.Look is { } look)
+        {
+            response["lookHint"] = PageLookAdvice.HintOf(look);
+        }
+
+        if (PageDownloads.ToJson(result.Downloads) is { } downloads)
+        {
+            response["downloads"] = downloads;
+            response["downloadHint"] = result.Downloads.Any(download => download.Path is not null)
+                ? "The page handed over a file rather than showing one, kept at its `path` for a day: read it there, "
+                  + "or copy it to where it should stay."
+                : "The page handed over a file rather than showing one, and it was not kept: say which file it is and "
+                  + "where it comes from.";
+        }
+
+        if (PageDialogs.ToJson(result.Dialogs) is { } dialogs)
+        {
+            response["dialogs"] = dialogs;
+        }
+
+        if (result.Dialogs.Any(PageDialogs.IsACancelledQuestion))
+        {
+            response["dialogHint"] =
+                "The page asked a question and it was answered Cancel, so what it guards has not happened. "
+                + "Repeat the same action with acceptDialog only if what the person asked for covers the "
+                + "question as the page words it; otherwise ask them.";
         }
 
         // So the transcript shows what was done as the person.
@@ -131,19 +327,52 @@ public class WebActionTool(IWebBrowser browser)
             response["asMe"] = true;
         }
 
-        // The browse it names reads the tab where the action left it. On a person's tab it must say
-        // whose: without asMe the same address is the anonymous context's page, and a shop's sign-in
-        // page there was handed to the person as a login to redo, after the order had gone through.
+        // What the page says comes with the answer; a browse is for the rest of a long one, and reads the tab
+        // where the action left it. On a person's tab it must say whose: without asMe the same address is the
+        // anonymous context's page, and a shop's sign-in page there was handed to the person as a login to
+        // redo, after the order had gone through.
         if (result.NavigationOccurred)
         {
             var browse = result.AsPerson
                 ? "call web_browse with this URL and asMe: it reads the page as it stands, and without asMe "
                   + "the browse is nobody's and shows a logged-out page"
                 : "call web_browse with this URL: it reads the page as it stands";
-            response["nextStep"] =
-                $"Navigated to {result.Url}. The snapshot above shows interactive refs only, not page text. " +
-                $"If you need to read the page's text, {browse}. " +
-                "If you only need to interact further, use the refs in the snapshot with web_action.";
+            if (result.PageText is { Title: { Length: > 0 } title })
+            {
+                response["title"] = title;
+            }
+
+            if (result.PageText is { } opening)
+            {
+                response["pageText"] = opening.Text;
+            }
+
+            response["nextStep"] = result.PageText switch
+            {
+                { Truncated: false } =>
+                    $"Navigated to {result.Url}. pageText is what the page says and the snapshot lists its controls: "
+                    + "act on it with the refs there.",
+                { Truncated: true } =>
+                    $"Navigated to {result.Url}. pageText is only the page's opening and the snapshot lists its "
+                    + $"controls. For the rest of its text, {browse}.",
+                _ => $"Navigated to {result.Url}. The snapshot above shows interactive refs only, not page text. "
+                     + $"If you need to read the page's text, {browse}. "
+                     + "If you only need to interact further, use the refs in the snapshot with web_action."
+            };
+
+            // The gesture landed and what it led to did not: an error page reads like any other.
+            if (result.Wall is { } wall)
+            {
+                response["wall"] = BotWallAdvice.StatusOf(wall);
+                response["wallHint"] = BotWallAdvice.HintOf(wall);
+            }
+            else if (result.HttpStatus is >= 400 and var refused)
+            {
+                response["httpStatus"] = refused;
+                response["httpHint"] =
+                    $"The server answered {refused} for the page this led to, so what is told is its error page. "
+                    + "Whatever the action was to do may not have happened: check before repeating it.";
+            }
         }
 
         return response;

@@ -31,13 +31,14 @@ public record HtmlProcessingResult(
 public static partial class HtmlProcessor
 {
     public static async Task<HtmlProcessingResult> ProcessAsync(BrowseRequest request, string html,
-        CancellationToken ct)
+        CancellationToken ct, Uri? pageAddress = null)
     {
         // Parse the string directly. The html came from page.ContentAsync() and is already a
         // correctly-decoded Unicode string; round-tripping it through a byte stream (req.Content)
         // makes AngleSharp re-decode it per the document's <meta charset>, double-encoding accents
         // on pages that declare a legacy charset (e.g. aemet.es / ISO-8859-15).
         var document = new HtmlParser().ParseDocument(html);
+        StripNoise(document, pageAddress);
 
         if (!string.IsNullOrEmpty(request.Selector))
         {
@@ -46,15 +47,104 @@ public static partial class HtmlProcessor
 
         if (request.UseReadability)
         {
-            return await ProcessWithReadabilityAsync(request, html, document, ct);
+            return await ProcessWithReadabilityAsync(request, document.DocumentElement.OuterHtml, document, ct);
         }
 
         return ProcessFullBody(request, document);
     }
 
+    // What is not the page's text, taken out of the copy being read and never out of the page (the browser
+    // goes on acting on that): styles, scripts, frames and drawings, and the address of a picture too small
+    // to be listed, which would only lengthen the markdown.
+    private static readonly string[] _bloatingImageAttributes =
+        ["srcset", "data-src", "data-image", "data-mediabook", "data-path"];
+
+    // On a frame a person can see, written by the browse: what the page calls it and whose it is. Its own
+    // document is another read; the text says the frame is there, so its reader knows to look in it.
+    public const string FrameMarkAttribute = "data-ziggurat-frame";
+
+    // What follows a visitor around and says nothing of where a link leads.
+    private static readonly HashSet<string> _trackingParameters = new(StringComparer.Ordinal)
+    {
+        "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term",
+        "ats", "atc", "ata", "ref", "cid", "frm", "noc"
+    };
+
+    internal static void StripNoise(IDocument document, Uri? pageAddress = null)
+    {
+        foreach (var link in document.QuerySelectorAll("a[href]"))
+        {
+            if (AsRead(link.GetAttribute("href")!, pageAddress) is { } read)
+            {
+                link.SetAttribute("href", read);
+            }
+        }
+
+        foreach (var frame in document.QuerySelectorAll($"iframe[{FrameMarkAttribute}]").ToList())
+        {
+            var note = document.CreateElement("p");
+            note.TextContent = $"[frame {frame.GetAttribute(FrameMarkAttribute)}: web_snapshot lists what is in it]";
+            frame.Replace(note);
+        }
+
+        foreach (var noise in document.QuerySelectorAll("script, style, noscript, iframe, svg").ToList())
+        {
+            noise.Remove();
+        }
+
+        foreach (var img in document.QuerySelectorAll("img"))
+        {
+            if (!img.HasAttribute(PageImageEntry.RefAttribute))
+            {
+                img.RemoveAttribute("src");
+            }
+
+            foreach (var attribute in _bloatingImageAttributes)
+            {
+                img.RemoveAttribute(attribute);
+            }
+        }
+    }
+
+    // A link as the text gives it: without its tracking, and from the site's root where it is the site's own.
+    // Null for what is not a web address (mailto, javascript) or cannot be told to be one.
+    private static string? AsRead(string href, Uri? pageAddress)
+    {
+        if (!(pageAddress is null ? Uri.TryCreate(href, UriKind.Absolute, out var url) : Uri.TryCreate(pageAddress, href, out url))
+            || url.Scheme is not ("http" or "https"))
+        {
+            return null;
+        }
+
+        var pairs = url.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries);
+        var kept = pairs.Where(pair => !_trackingParameters.Contains(pair.Split('=')[0])).ToList();
+        var ownSite = pageAddress is not null
+                      && (url.Host == pageAddress.Host || url.Host == "www." + pageAddress.Host);
+        if (!ownSite && kept.Count == pairs.Length)
+        {
+            // Another site's link with nothing to take out is left as it was written.
+            return null;
+        }
+
+        var fromRoot = url.AbsolutePath + (kept.Count > 0 ? "?" + string.Join('&', kept) : "") + url.Fragment;
+        return ownSite ? fromRoot : url.GetLeftPart(UriPartial.Authority) + fromRoot;
+    }
+
     private static HtmlProcessingResult ProcessWithSelector(BrowseRequest request, IDocument document)
     {
-        var elements = document.QuerySelectorAll(request.Selector!);
+        IHtmlCollection<IElement> elements;
+        try
+        {
+            elements = document.QuerySelectorAll(request.Selector!);
+        }
+        catch (DomException)
+        {
+            // Written blind, often in another tool's dialect (":has-text"): said, never thrown as the parser's stack.
+            return CreatePartialResult(document.Title, ExtractMetadata(document),
+                $"'{request.Selector}' is not a CSS selector. Read the page without one, or find the part you want "
+                + "with web_snapshot's `find`.");
+        }
+
         if (elements.Length == 0)
         {
             return CreatePartialResult(document.Title, ExtractMetadata(document),

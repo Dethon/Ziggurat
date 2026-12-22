@@ -80,7 +80,7 @@ public class HomeAssistantFixture : IAsyncLifetime
             .WithWaitStrategy(Wait.ForUnixContainer().UntilExternalTcpPortIsAvailable(HomeAssistantSeed.Port))
             .Build();
 
-        await _container.StartAsync();
+        await _container.StartPatientlyAsync();
 
         var host = _container.Hostname;
         var mapped = _container.GetMappedPublicPort(HomeAssistantSeed.Port);

@@ -15,6 +15,7 @@ using Domain.Security.Signing;
 using Domain.Tools.FileSystem.Bridge;
 using Domain.Tools.Memory;
 using Domain.Tools.Timers.Vfs;
+using Domain.Tools.Web.Vfs;
 using Infrastructure.Agents;
 using Infrastructure.Agents.ChatClients;
 using Infrastructure.Clients;
@@ -132,6 +133,7 @@ public sealed class EvalStack : IAsyncDisposable
 
     // Where Sugary's database and uploads rest for this run, deleted with the stack.
     private string? _sugaryPath;
+    private string? _webFilesPath;
 
     // Sugary's services, when the run stood it up: where its glucose watches are read for the snapshot.
     private IServiceProvider? _sugary;
@@ -430,6 +432,7 @@ public sealed class EvalStack : IAsyncDisposable
     private async Task<string> StartWebSearchAsync(string redisConnectionString)
     {
         Web = await EvalWeb.StartAsync();
+        _webFilesPath = Path.Combine(Path.GetTempPath(), $"eval-web-files-{Guid.NewGuid():N}");
 
         return await StartAsync(builder =>
         {
@@ -442,7 +445,8 @@ public sealed class EvalStack : IAsyncDisposable
                 // opens. No state key: nothing is remembered between runs. The handoff's links live on
                 // the run's Redis.
                 RedisConnectionString = redisConnectionString,
-                Handoff = new HandoffConfiguration { PublicBaseUrl = EvalWeb.HandoffBase }
+                Handoff = new HandoffConfiguration { PublicBaseUrl = EvalWeb.HandoffBase },
+                Files = new FilesConfiguration { Path = _webFilesPath }
             });
 
             // A stack with no accounts service: every household holds a key, which the fake Brave ignores.
@@ -453,7 +457,8 @@ public sealed class EvalStack : IAsyncDisposable
             // The one browser behind every role the module gives it — the tabs browsed, the tabs a
             // person logs in on, their contexts — so a handoff opens in the browser the turn reads.
             builder.Services.Replace(ServiceDescriptor.Singleton(sp => new PlaywrightWebBrowser(
-                browserFactory: LaunchAsync, personStates: sp.GetRequiredService<IPersonStateStore>())));
+                browserFactory: LaunchAsync, personStates: sp.GetRequiredService<IPersonStateStore>(),
+                files: sp.GetRequiredService<WebFileAreas>())));
         });
     }
 
@@ -777,6 +782,11 @@ public sealed class EvalStack : IAsyncDisposable
             await _browser.CloseAsync();
         }
 
+
+        if (_webFilesPath is not null && Directory.Exists(_webFilesPath))
+        {
+            Directory.Delete(_webFilesPath, recursive: true);
+        }
 
         if (Directory.Exists(VaultPath))
         {

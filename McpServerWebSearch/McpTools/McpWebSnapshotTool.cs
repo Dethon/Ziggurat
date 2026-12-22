@@ -20,6 +20,10 @@ public class McpWebSnapshotTool(IWebBrowser browser)
         RequestContext<CallToolRequestParams> context,
         [Description("CSS selector to limit snapshot scope (e.g. 'main', '.search-form'). Omit for full page.")]
         string? selector = null,
+        [Description("Only the lines saying this (a name, role or state, e.g. 'checkout', 'textbox', 'invalid'), each under the regions it sits in.")]
+        string? find = null,
+        [Description("Only the region around this ref: the form, dialog, row or list it is in.")]
+        string? near = null,
         CancellationToken ct = default)
     {
         if (!context.TryScope(out var sessionId))
@@ -29,7 +33,7 @@ public class McpWebSnapshotTool(IWebBrowser browser)
                 "Conversation context is missing from request _meta; cannot scope the browser session."));
         }
 
-        var result = await RunAsync(sessionId, selector, ct);
+        var result = await RunAsync(sessionId, selector, find, near, ct);
         return result.Body is null
             ? ToolResponse.Create(result.Envelope)
             : ToolResponse.Create(result.Envelope, result.Body);

@@ -31,6 +31,7 @@ public static class HandoffPage
         nav.way { max-width: 1280px; margin: 0 auto; padding: max(8px, env(safe-area-inset-top)) 16px 0; }
         nav.way a { color: var(--accent); font-weight: 600; text-decoration: none; display:inline-flex; min-height: 44px; align-items:center; }
         .lead { margin: 0; color: var(--muted); font-size: 13px; }
+        .lead.task { color: var(--ink); max-height: 5.8em; overflow-y: auto; }
         .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--muted); margin-right:6px; vertical-align: middle; }
         .dot.live { background: var(--ok); }
         .dot.away { background: var(--warn); }
@@ -90,18 +91,39 @@ public static class HandoffPage
     // The live view fills the screen: the site above, drawn at this screen's own size, and the controls
     // a phone needs around it — Done where a thumb reaches it, a keyboard row that the site's fields
     // also call up by themselves.
-    public static string Viewer(string pages, string token, int minutes) => Page("Log in",
+    public static string Viewer(string pages, string token, int minutes) => Live(
+        "Log in", "The page you are logging in on",
+        """<p class="lead">Log in, then press Done. What you type goes to the site, never to the agent.</p>""",
+        """
+            <label class="remember"><input type="checkbox" id="remember" checked> Remember this login</label>
+            <span class="note" id="remember-note" hidden>Remembering is off on this server: this login lasts until the browser restarts.</span>
+            <span class="note">Passkeys can't be used here. If the site asks for one, choose another way to sign in.</span>
+        """,
+        Data(new { token, pages, minutes }));
+
+    // The same view of a page the agent had open, given for one thing. What that is comes with the claim, as
+    // the site does: it is the agent's words, and the page writes them as text.
+    public static string HandedPage(string pages, string token, int minutes) => Live(
+        "Over to you", "The page you were handed",
+        """<p class="lead task" id="task"></p>""",
+        """
+            <span class="note">The agent sees nothing while you are here. When you press Done it goes on from the page as you leave it.</span>
+            <span class="note" id="shared-note" hidden>This page is not open as you: do not log in on it.</span>
+        """,
+        Data(new { token, pages, minutes, handedPage = true }));
+
+    private static string Live(string title, string picture, string lead, string options, string data) => Page(title,
         $$"""
         <main class="live">
           <div class="top">
             <div class="who">
-              <h1><span class="dot" id="dot"></span><span id="title">Log in</span></h1>
-              <p class="lead">Log in, then press Done. What you type goes to the site, never to the agent.</p>
+              <h1><span class="dot" id="dot"></span><span id="title">{{title}}</span></h1>
+              {{lead}}
             </div>
             <button type="button" class="primary" id="done" disabled>Done</button>
           </div>
           <div class="view" id="view">
-            <img id="frame" alt="The page you are logging in on" tabindex="0">
+            <img id="frame" alt="{{picture}}" tabindex="0">
             <div class="status" id="status" role="status">Connecting…</div>
           </div>
           <div class="bar">
@@ -111,12 +133,10 @@ public static class HandoffPage
             <button type="button" data-key="Enter">Enter</button>
           </div>
           <div class="options" id="actions">
-            <label class="remember"><input type="checkbox" id="remember" checked> Remember this login</label>
-            <span class="note" id="remember-note" hidden>Remembering is off on this server: this login lasts until the browser restarts.</span>
-            <span class="note">Passkeys can't be used here. If the site asks for one, choose another way to sign in.</span>
+        {{options}}
           </div>
         </main>
-        {{Data(pages, token, minutes)}}<script>{{BrowsePagePolicy.HandoffScript}}</script>
+        {{data}}<script>{{BrowsePagePolicy.HandoffScript}}</script>
         """);
 
     public static string Logins(string pages, string token, int minutes) => Page("Your logins",
@@ -127,14 +147,14 @@ public static class HandoffPage
           <p class="lead">Forget one and the agent is logged out of it, now and after a restart. A sign-in service another login still uses stays.</p>
           <div id="sites"><p class="lead">Loading...</p></div>
         </main>
-        {{Data(pages, token, minutes)}}<script>{{BrowsePagePolicy.LoginsScript}}</script>
+        {{Data(new { token, pages, minutes })}}<script>{{BrowsePagePolicy.LoginsScript}}</script>
         """);
 
     // The link's values as data the pinned script reads, never as code: the serializer escapes '<', so
     // nothing in a value can close the element.
-    private static string Data(string pages, string token, int minutes) =>
+    private static string Data(object values) =>
         $"<script type=\"application/json\" id=\"{BrowsePagePolicy.DataElementId}\">"
-        + System.Text.Json.JsonSerializer.Serialize(new { token, pages, minutes })
+        + System.Text.Json.JsonSerializer.Serialize(values)
         + "</script>";
 
     private static string Page(string title, string body) =>

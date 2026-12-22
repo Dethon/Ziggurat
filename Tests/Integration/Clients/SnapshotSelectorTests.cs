@@ -54,6 +54,30 @@ public class SnapshotSelectorTests(IsolatedSessionBrowserFixture fixture)
         }
     }
 
+    // Each match was walked on its own, so a control inside two of them was listed twice, the second time
+    // under a new number: the ref somebody held from an earlier snapshot was gone.
+    [SkippableFact]
+    public async Task ASelectorMatchingOneElementInsideAnother_ListsWhatIsInThemOnce_UnderTheRefItHad()
+    {
+        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
+
+        var sessionId = $"test-{Guid.NewGuid():N}";
+        try
+        {
+            await HermeticPage.PrepareAsync(fixture.Browser, sessionId, "<div><div><button>Pay</button></div></div>");
+            var whole = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId));
+
+            var scoped = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId, "div"));
+
+            scoped.SelectorMatches.ShouldBe(2);
+            scoped.Snapshot.ShouldBe(whole.Snapshot);
+        }
+        finally
+        {
+            await fixture.Browser.CloseSessionAsync(sessionId);
+        }
+    }
+
     [SkippableFact]
     public async Task AnUnscopedSnapshot_CountsNoMatches()
     {
@@ -68,6 +92,93 @@ public class SnapshotSelectorTests(IsolatedSessionBrowserFixture fixture)
 
             result.SelectorMatches.ShouldBeNull();
             result.RefCount.ShouldBe(1);
+        }
+        finally
+        {
+            await fixture.Browser.CloseSessionAsync(sessionId);
+        }
+    }
+
+    private const string Shop =
+        """
+        <nav aria-label="Site"><a href="/">Home</a><a href="/offers">Offers</a></nav>
+        <form aria-label="Checkout">
+          <label>Card number <input name="card"></label>
+          <button type="button">Pay now</button>
+        </form>
+        <form aria-label="Newsletter"><label>Email <input type="email"></label><button type="button">Subscribe</button></form>
+        """;
+
+    [SkippableFact]
+    public async Task ASelectorTheBrowserCannotParse_IsNamedAsSuch_NotThrown()
+    {
+        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
+
+        var sessionId = $"test-{Guid.NewGuid():N}";
+        try
+        {
+            await HermeticPage.PrepareAsync(fixture.Browser, sessionId, Shop);
+
+            var result = await fixture.Browser.SnapshotAsync(
+                new SnapshotRequest(sessionId, "form:has-text(\"Pay\")"));
+
+            result.Refusal.ShouldBe(SnapshotRefusal.InvalidSelector);
+            result.ErrorMessage.ShouldBeNull();
+        }
+        finally
+        {
+            await fixture.Browser.CloseSessionAsync(sessionId);
+        }
+    }
+
+    // By what the page calls things, the only handle its reader has: the elements so named, each
+    // under the regions it sits in, and nothing else of the page.
+    [SkippableFact]
+    public async Task AFind_ListsWhatIsSoNamed_UnderTheRegionsItSitsIn()
+    {
+        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
+
+        var sessionId = $"test-{Guid.NewGuid():N}";
+        try
+        {
+            await HermeticPage.PrepareAsync(fixture.Browser, sessionId, Shop);
+            var whole = (await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId))).Snapshot!;
+
+            var found = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId) { Find = "pay" });
+
+            var snapshot = found.Snapshot.ShouldNotBeNull();
+            snapshot.ShouldContain("form \"Checkout\"");
+            SnapshotRefs.RefOf(snapshot, "Pay now").ShouldBe(SnapshotRefs.RefOf(whole, "Pay now"));
+            snapshot.ShouldNotContain("Home");
+            snapshot.ShouldNotContain("Card number");
+            snapshot.ShouldNotContain("Newsletter");
+            found.RefCount.ShouldBe(1);
+        }
+        finally
+        {
+            await fixture.Browser.CloseSessionAsync(sessionId);
+        }
+    }
+
+    [SkippableFact]
+    public async Task ANear_ListsTheRegionAroundTheRef_AndNothingElse()
+    {
+        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
+
+        var sessionId = $"test-{Guid.NewGuid():N}";
+        try
+        {
+            await HermeticPage.PrepareAsync(fixture.Browser, sessionId, Shop);
+            var whole = (await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId))).Snapshot!;
+
+            var near = await fixture.Browser.SnapshotAsync(
+                new SnapshotRequest(sessionId) { Near = SnapshotRefs.RefOf(whole, "Card number") });
+
+            var snapshot = near.Snapshot.ShouldNotBeNull();
+            snapshot.ShouldStartWith("- form \"Checkout\"");
+            SnapshotRefs.RefOf(snapshot, "Pay now").ShouldBe(SnapshotRefs.RefOf(whole, "Pay now"));
+            snapshot.ShouldNotContain("Subscribe");
+            snapshot.ShouldNotContain("Home");
         }
         finally
         {

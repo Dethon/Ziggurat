@@ -96,7 +96,7 @@ public partial class DashboardAdminE2EFixture : E2EFixtureBase
                 .UntilHttpRequestIsSucceeded(r => r.ForPort(8080).ForPath("/accounts/sign-in")))
             .Build();
 
-        await Task.WhenAll(_redis.StartAsync(ct), _accounts.StartAsync(ct));
+        await Task.WhenAll(_redis.StartPatientlyAsync(ct), _accounts.StartPatientlyAsync(ct));
         RedisConnectionString = $"{_redis.Hostname}:{_redis.GetMappedPublicPort(6379)},password={RedisPassword}";
 
         var probe = TestAssertions.Of(
@@ -113,7 +113,7 @@ public partial class DashboardAdminE2EFixture : E2EFixtureBase
                     .ForPort(8080)
                     .WithHeader(ForwardedAccount.AssertionHeader, probe)))
             .Build();
-        await _observability.StartAsync(ct);
+        await _observability.StartPatientlyAsync(ct);
 
         // The dashboard host, minus TLS, mirroring DockerCompose/caddy/Caddyfile.
         const string copied = "copy_headers X-Ziggurat-User X-Ziggurat-Tenant X-Ziggurat-Roles X-Ziggurat-Assertion";
@@ -145,7 +145,7 @@ public partial class DashboardAdminE2EFixture : E2EFixtureBase
             .WithWaitStrategy(Wait.ForUnixContainer()
                 .UntilHttpRequestIsSucceeded(r => r.ForPort(80).ForPath("/").ForStatusCode(System.Net.HttpStatusCode.Unauthorized)))
             .Build();
-        await _caddy.StartAsync(ct);
+        await _caddy.StartPatientlyAsync(ct);
 
         DashboardUrl = $"{baseUrl}/";
     }

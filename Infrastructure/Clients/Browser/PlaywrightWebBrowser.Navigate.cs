@@ -38,7 +38,8 @@ public partial class PlaywrightWebBrowser
         }
         catch (PlaywrightException ex)
         {
-            return CreateErrorResult(request.SessionId, request.Url, DescribeNavigationError(ex.Message));
+            var failure = DescribeNavigationError(ex.Message);
+            return CreateErrorResult(request.SessionId, request.Url, failure.Message) with { Failure = failure.Kind };
         }
         catch (TimeoutException)
         {
@@ -84,6 +85,9 @@ public partial class PlaywrightWebBrowser
                 "The page's tab was closed while it was being read. Browse it again."),
             TabOutcome<BrowseResult>.Unresponsive hung => CreateErrorResult(request.SessionId, hung.Url,
                 UnresponsiveMessage(hung.Url)),
+            TabOutcome<BrowseResult>.WithThePerson theirs => CreateErrorResult(request.SessionId, theirs.Url,
+                WithThePersonMessage(theirs.Url)) with
+            { Failure = BrowseFailure.WithThePerson },
             TabOutcome<BrowseResult>.AcquireExhausted => CreateErrorResult(request.SessionId, request.Url,
                 "The session is replacing tabs faster than this browse can hold one. Try again."),
             _ => CreateErrorResult(request.SessionId, request.Url,
@@ -108,6 +112,9 @@ public partial class PlaywrightWebBrowser
                     $"That tab has been closed. Browse {closed.Url} again."),
                 TabOutcome<BrowseResult>.Unresponsive hung => CreateErrorResult(sessionId, hung.Url,
                     UnresponsiveMessage(hung.Url)),
+                TabOutcome<BrowseResult>.WithThePerson theirs => CreateErrorResult(sessionId, theirs.Url,
+                    WithThePersonMessage(theirs.Url)) with
+                { Failure = BrowseFailure.WithThePerson },
                 _ => new BrowseResult(sessionId, "", BrowseStatus.SessionNotFound,
                     null, null, 0, false, null, null, null, "No active browser session found")
             };
@@ -125,7 +132,7 @@ public partial class PlaywrightWebBrowser
     private static async Task<BrowseResult> ProcessAsItStandsAsync(
         BrowseRequest request, TabWorkContext ctx, string html, CancellationToken ct)
     {
-        var processed = await HtmlProcessor.ProcessAsync(request, html, ct);
+        var processed = await HtmlProcessor.ProcessAsync(request, html, ct, AddressOf(ctx.Page));
 
         return new BrowseResult(
             SessionId: request.SessionId,
@@ -184,12 +191,13 @@ public partial class PlaywrightWebBrowser
                 }
 
                 var html = await PageReads.ContentAsync(ctx.Page, _sessions.Time);
-                if (ReadMarkOf(html) == ctx.Page.Url)
+                if (!ctx.GivenBack && ReadMarkOf(html) == ctx.Page.Url)
                 {
                     return null;
                 }
 
                 ctx.LeftByAction = false;
+                ctx.GivenBack = false;
                 return await ReadPageInPlaceAsync(request, ctx, ct);
             }, ct);
 
@@ -232,48 +240,64 @@ public partial class PlaywrightWebBrowser
             : null;
 
     // A page that hung once tends to hang again: its own script holds its thread.
+    private static string WithThePersonMessage(string url) =>
+        $"{url} is in the person's hands: they were given a link to it and have not pressed Done. Leave it to them; "
+        + "you are woken when they give it back.";
+
     private static string UnresponsiveMessage(string url) =>
         $"The page at {url} stopped responding, so its tab was closed. Browsing it again is likely "
         + "to hang the same way; prefer another source.";
 
+    internal sealed record NavigationFailure(string Message, BrowseFailure? Kind);
+
     // Each Gecko code says whether a retry is worth it; the raw call log made the agent re-browse dead URLs.
-    internal static string DescribeNavigationError(string playwrightMessage)
+    // Matched by what the code holds, in order: the first that fits is the answer.
+    private static readonly IReadOnlyList<(string[] Codes, NavigationFailure Failure)> _navigationFailures =
+    [
+        (["NS_ERROR_NET_ERROR_RESPONSE"], new(
+            "The site refused the request, which usually means it is blocking automated "
+            + "browsers. Retrying will not help; use web_search to find the same "
+            + "information on a site that allows it.", BrowseFailure.Blocked)),
+        (["NS_ERROR_REDIRECT_LOOP"], new(
+            "The site sent the browser round a redirect loop, which usually means it is "
+            + "blocking automated browsers or wants a cookie the session does not carry. "
+            + "Retrying will not help; try web_search for another source.", BrowseFailure.Blocked)),
+        (["NS_ERROR_UNKNOWN_HOST"], new(
+            "That domain does not resolve, so the address is wrong or the site no longer "
+            + "exists. Check the URL, or use web_search to find the current one.", BrowseFailure.NoSuchSite)),
+        (["NS_ERROR_CONNECTION_REFUSED"], new(
+            "The server refused the connection, so it is down or not serving this port. "
+            + "It may be worth trying again later.", BrowseFailure.Unreachable)),
+        (["NS_ERROR_NET_TIMEOUT"], new(
+            "The server did not respond in time. It may be slow or temporarily down; "
+            + "trying again later may work.", BrowseFailure.Unreachable)),
+        (["NS_ERROR_NET_RESET", "NS_ERROR_NET_INTERRUPT", "NS_ERROR_NET_PARTIAL_TRANSFER"], new(
+            "The server dropped the connection before the page arrived. It may be overloaded or "
+            + "turning the browser away; one more try is worth it.", BrowseFailure.Unreachable)),
+        (["NS_BINDING_ABORTED", "NS_ERROR_ABORT"], new(
+            "The page load was interrupted before it finished, usually by the site sending the browser "
+            + "somewhere else as it loaded. Browsing the address again usually works.", BrowseFailure.Unreachable)),
+        (["SEC_ERROR_", "SSL_ERROR_", "MOZILLA_PKIX_ERROR_"], new(
+            "The site's certificate is not one the browser trusts (expired, self-signed or issued for "
+            + "another name), so it will not open the page. Retrying will not help.", BrowseFailure.Insecure)),
+        ([DownloadStarting], new(
+            "That address is a file the server hands over for download, not a page, and a browse reads "
+            + "pages.", BrowseFailure.NotAPage))
+    ];
+
+    private const string DownloadStarting = "Download is starting";
+
+    // The navigation's refusal and the download's own event are two messages, in no promised order.
+    private static readonly TimeSpan _downloadEventGrace = TimeSpan.FromSeconds(3);
+
+    internal static NavigationFailure DescribeNavigationError(string playwrightMessage)
     {
-        var code = playwrightMessage.Split('\n')[0].Trim();
-
-        if (code.Contains("NS_ERROR_NET_ERROR_RESPONSE", StringComparison.Ordinal))
-        {
-            return "The site refused the request, which usually means it is blocking automated "
-                   + "browsers. Retrying will not help; use web_search to find the same "
-                   + "information on a site that allows it.";
-        }
-
-        if (code.Contains("NS_ERROR_REDIRECT_LOOP", StringComparison.Ordinal))
-        {
-            return "The site sent the browser round a redirect loop, which usually means it is "
-                   + "blocking automated browsers or wants a cookie the session does not carry. "
-                   + "Retrying will not help; try web_search for another source.";
-        }
-
-        if (code.Contains("NS_ERROR_UNKNOWN_HOST", StringComparison.Ordinal))
-        {
-            return "That domain does not resolve, so the address is wrong or the site no longer "
-                   + "exists. Check the URL, or use web_search to find the current one.";
-        }
-
-        if (code.Contains("NS_ERROR_CONNECTION_REFUSED", StringComparison.Ordinal))
-        {
-            return "The server refused the connection, so it is down or not serving this port. "
-                   + "It may be worth trying again later.";
-        }
-
-        if (code.Contains("NS_ERROR_NET_TIMEOUT", StringComparison.Ordinal))
-        {
-            return "The server did not respond in time. It may be slow or temporarily down; "
-                   + "trying again later may work.";
-        }
-
-        return $"Browser error: {playwrightMessage}";
+        var said = playwrightMessage.Split('\n')[0].Trim();
+        return _navigationFailures
+                   .Where(known => known.Codes.Any(code => said.Contains(code, StringComparison.Ordinal)))
+                   .Select(known => known.Failure)
+                   .FirstOrDefault()
+               ?? new NavigationFailure($"Browser error: {said}", null);
     }
 
     private static bool ValidateUrl(string url)

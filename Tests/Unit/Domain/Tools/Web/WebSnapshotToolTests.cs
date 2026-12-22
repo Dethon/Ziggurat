@@ -1,4 +1,5 @@
 using Domain.Contracts;
+using Domain.Tools;
 using Domain.Tools.Web;
 using Moq;
 using Shouldly;
@@ -81,9 +82,83 @@ public class WebSnapshotToolTests
         body.ShouldContain("web_browse");
     }
 
+    // The model never sees the page's markup, so a selector is a guess, and a guess in another
+    // tool's dialect (":has-text") came back as the browser's stack trace under internal_error.
+    [Fact]
+    public async Task RunAsync_ASelectorTheBrowserCannotParse_IsTheCallersMistake_AndPointsAtFind()
+    {
+        _browser.Setup(b => b.SnapshotAsync(It.IsAny<SnapshotRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SnapshotResult("s1", "https://example.com", null, 0, null) { Refusal = SnapshotRefusal.InvalidSelector });
+
+        var result = await _tool.TestRun("s1", "table:has-text(\"Update\")", CancellationToken.None);
+
+        result.Body.ShouldBeNull();
+        result.Envelope["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.InvalidArgument);
+        result.Envelope["message"]!.GetValue<string>().ShouldContain("table:has-text(\"Update\")");
+        result.Envelope["hint"]!.GetValue<string>().ShouldContain("find");
+    }
+
+    [Fact]
+    public async Task RunAsync_FindAndNear_ReachTheBrowser()
+    {
+        SnapshotRequest? asked = null;
+        _browser.Setup(b => b.SnapshotAsync(It.IsAny<SnapshotRequest>(), It.IsAny<CancellationToken>()))
+            .Callback<SnapshotRequest, CancellationToken>((request, _) => asked = request)
+            .ReturnsAsync(new SnapshotResult("s1", "https://example.com", "- button \"Pay\" [ref=e-4]", 1, null));
+
+        await _tool.TestRun("s1", null, CancellationToken.None, find: "pay", near: "e-4");
+
+        asked.ShouldNotBeNull().Find.ShouldBe("pay");
+        asked.Near.ShouldBe("e-4");
+    }
+
+    [Fact]
+    public async Task RunAsync_AFindThatNamedNothing_SaysSo_AndWhereWordsAreRead()
+    {
+        _browser.Setup(b => b.SnapshotAsync(It.IsAny<SnapshotRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SnapshotResult("s1", "https://example.com", "", 0, null));
+
+        var result = await _tool.TestRun("s1", null, CancellationToken.None, find: "refund");
+
+        result.Envelope["status"]!.GetValue<string>().ShouldBe("partial");
+        var body = result.Body.ShouldNotBeNull();
+        body.ShouldContain("\"refund\"");
+        body.ShouldContain("web_browse");
+    }
+
+    [Fact]
+    public async Task RunAsync_ANearWhoseRefIsGone_IsAnElementNotFound()
+    {
+        _browser.Setup(b => b.SnapshotAsync(It.IsAny<SnapshotRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SnapshotResult("s1", "https://example.com", null, 0, null) { Refusal = SnapshotRefusal.RefGone });
+
+        var result = await _tool.TestRun("s1", null, CancellationToken.None, near: "e-9");
+
+        result.Envelope["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.ElementNotFound);
+        result.Envelope["message"]!.GetValue<string>().ShouldContain("e-9");
+    }
+
+    [Theory]
+    [InlineData(PageLookReason.Drawn, "web_action")]
+    [InlineData(PageLookReason.Unnamed, "7 controls")]
+    public async Task RunAsync_APageBetterSeenThanListed_SaysWhy_AndAnyOtherSaysNothing(PageLookReason reason, string told)
+    {
+        var plain = new SnapshotResult("s1", "https://example.com", "- button [ref=e-1]", 1, null);
+        _browser.SetupSequence(b => b.SnapshotAsync(It.IsAny<SnapshotRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(plain with { Look = new PageLook(reason, 7) })
+            .ReturnsAsync(plain);
+
+        var hint = (await _tool.TestRun("s1", null, CancellationToken.None)).Envelope["lookHint"]!.GetValue<string>();
+        hint.ShouldContain("web_screenshot");
+        hint.ShouldContain(told);
+
+        (await _tool.TestRun("s1", null, CancellationToken.None)).Envelope.AsObject().ContainsKey("lookHint").ShouldBeFalse();
+    }
+
     private class TestableWebSnapshotTool(IWebBrowser browser) : WebSnapshotTool(browser)
     {
-        public Task<WebSnapshotToolResult> TestRun(string sessionId, string? selector, CancellationToken ct)
-            => RunAsync(sessionId, selector, ct);
+        public Task<WebSnapshotToolResult> TestRun(
+            string sessionId, string? selector, CancellationToken ct, string? find = null, string? near = null)
+            => RunAsync(sessionId, selector, find, near, ct);
     }
 }

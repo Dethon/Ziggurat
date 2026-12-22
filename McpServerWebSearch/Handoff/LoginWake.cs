@@ -26,14 +26,14 @@ public static class LoginWake
         {
             ConversationId = $"login-{handoff.Id}-{at.ToUnixTimeMilliseconds()}",
             Sender = handoff.Person,
-            Content = LoginDelegation.LinkText(site),
+            Content = handoff.Page is null ? LoginDelegation.LinkText(site) : LoginDelegation.PageLinkText(site),
             FireReport = LoginDelegation.LinkReport(link, minutes),
             AgentId = handoff.Context.AgentId,
             UserId = handoff.Person,
             Principal = Principal.Of(handoff.Context),
             Delegation = DelegationOf(handoff),
             ReplyTo = [new ReplyTarget(ChannelIds.SignalR, null)],
-            Origin = new MessageOrigin(MessageOriginKind.Login, null, Title: $"Log in to {site}"),
+            Origin = new MessageOrigin(MessageOriginKind.Login, null, Title: handoff.Page is null ? $"Log in to {site}" : $"Over to you on {site}"),
             Timestamp = at
         };
     }
@@ -50,7 +50,7 @@ public static class LoginWake
         {
             ConversationId = handoff.Context.ConversationId,
             Sender = Sender,
-            Content = LoginDelegation.DoneText(site),
+            Content = handoff.Page is null ? LoginDelegation.DoneText(site) : LoginDelegation.HandedBackText(site),
             AgentId = handoff.Context.AgentId,
             UserId = handoff.Context.UserId,
             // The wake is a turn nobody sent: it acts for the person only through the delegation the
@@ -59,7 +59,7 @@ public static class LoginWake
             Principal = Principal.Of(handoff.Context),
             Delegation = DelegationOf(handoff),
             ReplyTo = [handoff.Context.Origin],
-            Origin = new MessageOrigin(MessageOriginKind.Login, null, Title: $"Login to {site}"),
+            Origin = new MessageOrigin(MessageOriginKind.Login, null, Title: handoff.Page is null ? $"Login to {site}" : $"Page on {site}"),
             Timestamp = at
         };
     }

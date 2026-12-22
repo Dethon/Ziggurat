@@ -46,6 +46,8 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         // half a minute offered its thread late is what the run then ends on (EvalWebTests started
         // at 54 s behind the short classes then listed above it and finished at 100).
         "EvalWebTests",
+        // The interactive scenarios' pages worked through, one of them waiting out a slow answer.
+        "InteractiveCorpus",
         // A whole eval stack a case, its sandbox and an apps runner among it, and a check's Chromium.
         "EvalAppsTests",
         // Small image builds, one after another.

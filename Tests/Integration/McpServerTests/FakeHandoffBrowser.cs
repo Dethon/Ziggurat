@@ -69,8 +69,27 @@ internal sealed class FakeHandoffBrowser : IHandoffBrowser, IPersonContexts
 
     public bool IsHandoffOpen(string handoffId) => _open.ContainsKey(handoffId);
 
-    public Task CloseHandoffAsync(string handoffId)
+    // The pages the browse sessions have open, by session and address; true is one open as the person.
+    public ConcurrentDictionary<(string Session, string Url), bool> SessionPages { get; } = new();
+
+    // Each page given back, and whether the person had finished with it.
+    public ConcurrentQueue<(string Id, bool Finished)> GivenBack { get; } = new();
+
+    public Task<HandedPage?> HandOverPageAsync(string sessionId, string person, string url, CancellationToken ct = default)
     {
+        if (!SessionPages.TryGetValue((sessionId, url), out var asPerson))
+        {
+            return Task.FromResult<HandedPage?>(null);
+        }
+
+        var page = new Opened(Guid.NewGuid().ToString("N"), person, url);
+        _open[page.Id] = page;
+        return Task.FromResult<HandedPage?>(new HandedPage(page.Id, asPerson));
+    }
+
+    public Task CloseHandoffAsync(string handoffId, bool finished = false)
+    {
+        GivenBack.Enqueue((handoffId, finished));
         _open.TryRemove(handoffId, out _);
         return Task.CompletedTask;
     }

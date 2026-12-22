@@ -81,18 +81,16 @@ public sealed class MetricsLiveConnectionTests : IAsyncDisposable
 
     private async Task FinishAsync(Task connecting)
     {
-        foreach (var _ in Enumerable.Range(0, 50))
+        // Pushed until it is done, never a number of times: a delay the loop asked for after the last push is
+        // one nobody ends, and on a busy machine fifty pushes were over before the third attempt began.
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        while (!connecting.IsCompleted && !limit.IsCancellationRequested)
         {
-            if (connecting.IsCompleted)
-            {
-                break;
-            }
-
             _time.Advance(TimeSpan.FromSeconds(30));
             await Task.Delay(1);
         }
 
-        await connecting;
+        await connecting.WaitAsync(limit.Token);
     }
 
     private Task RaiseVoiceAsync(string satelliteId) =>

@@ -172,6 +172,13 @@ internal sealed class ThreadSessionBuilder(
         // Channel-protocol tools are always stripped; raw fs_* tools are stripped when their
         // domain filesystem wrappers are active, to avoid exposing duplicate functionality to the LLM.
         var mcpTools = FilterMcpTools(clientManager.Tools, fileSystemTools.Count > 0, withheldTools);
+        if (registry is not null)
+        {
+            // Only where the agent has file tools: naming a file is no way to one it was given no tool for.
+            var offers = FileSystemToolFeature.Offers(filesystemEnabledTools);
+            mcpTools = [.. mcpTools.Select(tool => tool is AIFunction function ? BroughtFiles.Carried(function, registry, offers) : tool)];
+        }
+
         var tools = Offered(mcpTools, domainTools, fileSystemTools);
 
         return new ThreadSessionData(

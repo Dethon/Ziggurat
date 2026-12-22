@@ -25,6 +25,7 @@ public class ToolDescriptionBudgetTests
         { WebSearchToolName(typeof(McpViewImageTool)), 60 },
         { WebSearchToolName(typeof(McpWebScreenshotTool)), 60 },
         { WebSearchToolName(typeof(McpWebLoginTool)), 60 },
+        { WebSearchToolName(typeof(McpWebHandoffTool)), 60 },
         { WebSearchToolName(typeof(McpWebLoginsTool)), 60 },
     };
 
@@ -52,7 +53,7 @@ public class ToolDescriptionBudgetTests
         {
             typeof(McpWebSearchTool), typeof(McpWebBrowseTool), typeof(McpWebSnapshotTool),
             typeof(McpWebActionTool), typeof(McpViewImageTool), typeof(McpWebScreenshotTool), typeof(McpWebLoginTool),
-            typeof(McpWebLoginsTool)
+            typeof(McpWebHandoffTool), typeof(McpWebLoginsTool)
         }
         .Select(t => t.GetMethods().Single(m => m.GetCustomAttribute<McpServerToolAttribute>() is not null))
         .ToDictionary(

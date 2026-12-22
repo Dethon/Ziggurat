@@ -29,6 +29,11 @@ public partial class BrowserSessionManager
             return lateWall;
         }
 
+        if (tab.Lending is not null)
+        {
+            return new TabOutcome<T>.WithThePerson(SafeUrl(tab.Page));
+        }
+
         var startedAt = Touch(session!, tab);
         var ctx = new TabWorkContext(this, session!, tab, stamping, SafeUrl(tab.Page), startedAt, ct);
         try
@@ -86,7 +91,7 @@ public partial class BrowserSessionManager
         }
         finally
         {
-            ctx.ReleaseLease();
+            ctx.End();
         }
     }
 
@@ -134,7 +139,7 @@ public partial class BrowserSessionManager
         }
         finally
         {
-            ctx.ReleaseLease();
+            ctx.End();
         }
     }
 }

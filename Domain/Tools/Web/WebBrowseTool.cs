@@ -66,7 +66,28 @@ public class WebBrowseTool(IWebBrowser browser)
                 BrowseStatus.LoginsUnreadable => (
                     ToolError.Codes.UnsupportedOperation,
                     "Tell the person their saved logins cannot be opened on this server until the operator fixes the key; do not browse as them meanwhile."),
-                _ => (ToolError.Codes.InternalError, (string?)null)
+                _ => result.Failure switch
+                {
+                    BrowseFailure.Blocked => (
+                        ToolError.Codes.PermissionDenied,
+                        "Do not browse it again; find the same information on another site with web_search."),
+                    BrowseFailure.WithThePerson => (ToolError.Codes.PermissionDenied, (string?)null),
+                    BrowseFailure.NoSuchSite => (
+                        ToolError.Codes.NotFound,
+                        "Check the address, or find the current one with web_search."),
+                    BrowseFailure.Unreachable => (
+                        ToolError.Codes.TransientDependency,
+                        "The same browse may work in a little while; another source will not wait."),
+                    BrowseFailure.Insecure => (
+                        ToolError.Codes.UnsupportedOperation,
+                        "Do not browse it again; use another source."),
+                    BrowseFailure.NotAPage => (
+                        ToolError.Codes.UnsupportedOperation,
+                        result.Downloads.FirstOrDefault(download => download.Path is not null) is { } kept
+                            ? $"The file was kept at {kept.Path} for a day: read it there, or copy it to where it should stay."
+                            : "Browse the page that links to the file and read what it says of it."),
+                    _ => (ToolError.Codes.InternalError, (string?)null)
+                }
             };
             var error = ToolError.Create(
                 code,
@@ -74,6 +95,11 @@ public class WebBrowseTool(IWebBrowser browser)
                 hint);
             error["sessionId"] = result.SessionId;
             error["url"] = result.Url;
+            if (PageDownloads.ToJson(result.Downloads) is { } downloads)
+            {
+                error["downloads"] = downloads;
+            }
+
             return new WebBrowseToolResult(error, null);
         }
 
@@ -84,6 +110,7 @@ public class WebBrowseTool(IWebBrowser browser)
         {
             ["status"] = result switch
             {
+                { Wall: { } wall } => BotWallAdvice.StatusOf(wall),
                 { HttpStatus: 404 } => "not_found",
                 { HttpStatus: >= 400 } => "http_error",
                 { Status: BrowseStatus.CaptchaRequired } => "captcha_required",
@@ -115,7 +142,11 @@ public class WebBrowseTool(IWebBrowser browser)
             envelope["httpStatus"] = httpStatus;
         }
 
-        if (result.HttpStatus is 404)
+        if (result.Wall is { } standing)
+        {
+            envelope["hint"] = BotWallAdvice.HintOf(standing);
+        }
+        else if (result.HttpStatus is 404)
         {
             envelope["hint"] = "The server has no page at this url. Do not try another spelling of "
                                + "it: take the link from a page you have read or from a search result.";
@@ -181,6 +212,11 @@ public class WebBrowseTool(IWebBrowser browser)
             envelope["dismissedModals"] = modals;
         }
 
+        if (PageDialogs.ToJson(result.Dialogs) is { } dialogs)
+        {
+            envelope["dialogs"] = dialogs;
+        }
+
         if (!string.IsNullOrEmpty(result.ErrorMessage))
         {
             envelope["message"] = result.ErrorMessage;
@@ -198,6 +234,10 @@ public class WebBrowseTool(IWebBrowser browser)
             {
                 envelope["refCount"] = snapshotResult.RefCount;
                 snapshotBody = snapshotResult.Snapshot ?? string.Empty;
+                if (snapshotResult.Look is { } look)
+                {
+                    envelope["lookHint"] = PageLookAdvice.HintOf(look);
+                }
             }
             else
             {

@@ -30,7 +30,7 @@ public class QBittorrentFixture : IAsyncLifetime
                 .UntilExternalTcpPortIsAvailable(WebUiPort))
             .Build();
 
-        await _container.StartAsync();
+        await _container.StartPatientlyAsync();
 
         var host = _container.Hostname;
         var port = _container.GetMappedPublicPort(WebUiPort);

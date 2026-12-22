@@ -44,6 +44,18 @@ public partial class PlaywrightWebBrowser
         return await made;
     }
 
+    // The person's context where one stands: asking for a page of theirs never makes one, or opens their logins.
+    private async Task<IBrowserContext?> OpenContextOfAsync(string person)
+    {
+        Task<IBrowserContext>? made;
+        lock (_contexts)
+        {
+            made = _personContexts.GetValueOrDefault(person);
+        }
+
+        return made is { IsCompletedSuccessfully: true } ? await made : null;
+    }
+
     public event Action<string, string>? PersonActivity;
 
     public event Action? ContextsClosed;

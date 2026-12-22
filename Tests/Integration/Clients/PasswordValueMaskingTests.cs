@@ -84,5 +84,42 @@ public class PasswordValueMaskingTests(IsolatedSessionBrowserFixture fixture)
         }
     }
 
+    // A code is typed into a plain text box, and a password being shown is one too: the field's own word
+    // for what it takes says it is a secret.
+    [Trait("Category", "External")]
+    [SkippableFact]
+    public async Task ACodeAndAPasswordBeingShown_AreMaskedByWhatTheirFieldIsFor()
+    {
+        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
+
+        var sessionId = $"test-{Guid.NewGuid():N}";
+        try
+        {
+            await HermeticPage.PrepareAsync(fixture.Browser, sessionId,
+                """
+                <label>Code <input inputmode="numeric" autocomplete="one-time-code"></label>
+                <label>CVC <input autocomplete="section-pay billing cc-csc" value="737"></label>
+                <label>Shown <input type="text" autocomplete="current-password" value="hunter2-correct-horse"></label>
+                <label>Postcode <input autocomplete="postal-code" value="28001"></label>
+                """);
+            var before = (await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId))).Snapshot.ShouldNotBeNull();
+            before.ShouldNotContain("737");
+            before.ShouldNotContain(Secret);
+            before.ShouldContain(": 28001");
+            before.Split('\n').First(l => l.Contains("\"Code\"")).ShouldNotContain("hidden");
+
+            var filled = await fixture.Browser.ActionAsync(
+                new WebActionRequest(sessionId, RefOf(before, "Code"), WebActionType.Fill, "482913"));
+
+            filled.Status.ShouldBe(WebActionStatus.Success, filled.ErrorMessage);
+            filled.Snapshot.ShouldNotBeNull().ShouldNotContain("482913");
+            filled.Snapshot.ShouldContain(AccessibilitySnapshotService.MaskedCode);
+        }
+        finally
+        {
+            await fixture.Browser.CloseSessionAsync(sessionId);
+        }
+    }
+
     private const string AccessibilitySnapshotMask = AccessibilitySnapshotService.MaskedPassword;
 }

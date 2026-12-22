@@ -31,16 +31,21 @@ internal sealed class QualifiedMcpTool(
     // message; null where it said nothing.
     private readonly FootprintDeclaration? _footprint = McpFootprint.Of(serverName, innerTool.ProtocolTool);
 
+    // Where a call to this tool names files, and the server's own mount they have to be on, for whoever
+    // brings them there (BroughtFiles); null where the server said nothing.
+    private readonly FileArguments? _files = FileArguments.Parse(innerTool.ProtocolTool.Meta?[FileArguments.MetaKey]);
+
     public override string Description => innerTool.Description;
     public override JsonElement JsonSchema => innerTool.JsonSchema;
 
-    // web_login leaves a login handoff whose wake is a later turn of the person, by its name, as the
+    // web_login and web_handoff leave a handoff whose wake is a later turn of the person, by their names, as the
     // signing transport delegates it.
-    private readonly StartsLaterTurns? _laterTurns = innerTool.Name == WebLoginTool.Name ? StartsLaterTurns.Always : null;
+    private readonly StartsLaterTurns? _laterTurns = LoginDelegation.IsLeftBy(innerTool.Name) ? StartsLaterTurns.Always : null;
 
     public override object? GetService(Type serviceType, object? serviceKey = null) =>
         serviceKey is not null ? base.GetService(serviceType, serviceKey)
         : serviceType == typeof(FootprintDeclaration) ? _footprint
+        : serviceType == typeof(FileArguments) ? _files
         : serviceType == typeof(StartsLaterTurns) ? _laterTurns
         : base.GetService(serviceType, serviceKey);
 

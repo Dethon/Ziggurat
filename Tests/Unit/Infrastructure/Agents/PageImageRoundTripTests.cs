@@ -68,7 +68,7 @@ public class PageImageRoundTripTests
 
     private sealed class Screenshooter(IWebBrowser browser) : WebScreenshotTool(browser)
     {
-        public Task<WebScreenshotToolResult> ShootAsync() => RunAsync("s", null, CancellationToken.None);
+        public Task<WebScreenshotToolResult> ShootAsync() => RunAsync("s", null, false, CancellationToken.None);
     }
 
     [Fact]

@@ -14,6 +14,11 @@ public partial class BrowserSessionManager
         Func<TabWorkContext, Task<T>> work,
         CancellationToken ct)
     {
+        if (tab.Lending is not null)
+        {
+            return new TabOutcome<T>.WithThePerson(SafeUrl(tab.Page));
+        }
+
         var startedAt = Touch(session, tab);
         var ctx = new TabWorkContext(this, session, tab, stamping, SafeUrl(tab.Page), startedAt, ct);
         try
@@ -44,7 +49,7 @@ public partial class BrowserSessionManager
         }
         finally
         {
-            ctx.ReleaseLease();
+            ctx.End();
         }
     }
 
@@ -107,9 +112,9 @@ public partial class BrowserSessionManager
     {
         var finalUrl = SafeUrl(tab.Page);
 
-        // Other intents supersede only if the URL moved: a same-URL re-render keeps refs (ADR-0034). Before the
-        // commit registers the work's fresh range, so a restamp never kills its own numbers.
-        if (supersedeAlways || finalUrl != ctx.UrlBefore)
+        // Other intents supersede only for a new document: a re-render, or a move within the page, keeps refs
+        // (ADR-0034). Before the commit registers the work's fresh range, so a restamp never kills its own numbers.
+        if (supersedeAlways || (ctx.DocumentReplaced ?? finalUrl != ctx.UrlBefore))
         {
             session.SupersedeRangesOf(tab);
         }

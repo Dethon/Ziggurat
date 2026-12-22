@@ -69,7 +69,7 @@ public sealed class EvalSandbox : IAsyncDisposable
 
         sandbox._container = builder.Build();
         using var startup = new CancellationTokenSource(_startTimeout);
-        await sandbox._container.StartAsync(startup.Token);
+        await sandbox._container.StartPatientlyAsync(startup.Token);
 
         sandbox.Endpoint =
             $"http://{sandbox._container.Hostname}:{sandbox._container.GetMappedPublicPort(8080)}/mcp";

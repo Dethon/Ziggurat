@@ -43,7 +43,9 @@ public static class HandoffEndpoints
         app.MapGet("/handoff/{token}", async (string household, string token, HttpContext http, LoginHandoffs handoffs) =>
             await handoffs.IsLinkLiveAsync(token)
             || (handoffs.ByViewKey(http.Request.Cookies[ViewCookie]) is { } claimed && claimed.Token == token && handoffs.IsOpen(claimed))
-                ? Results.Content(HandoffPage.Viewer(BrowsePagePath.For(household), token, handoffs.LinkMinutes), "text/html")
+                ? Results.Content(handoffs.IsHandedPage(token)
+                    ? HandoffPage.HandedPage(BrowsePagePath.For(household), token, handoffs.LinkMinutes)
+                    : HandoffPage.Viewer(BrowsePagePath.For(household), token, handoffs.LinkMinutes), "text/html")
                 : Gone(handoffs.LinkMinutes));
 
         app.MapPost("/handoff/{token}/claim", async (string household, string token, HttpContext http, LoginHandoffs handoffs) =>
@@ -58,7 +60,9 @@ public static class HandoffEndpoints
             {
                 site = new Uri(handoff.Url).Host,
                 canRemember = handoffs.CanRemember,
-                from = AskedFrom(handoff.Context)
+                from = AskedFrom(handoff.Context),
+                task = handoff.Page?.What,
+                asPerson = handoff.Page?.AsPerson
             });
         });
 
@@ -74,7 +78,9 @@ public static class HandoffEndpoints
                     open = handoffs.IsOpen(handoff),
                     site = new Uri(handoff.Url).Host,
                     canRemember = handoffs.CanRemember,
-                    from = AskedFrom(handoff.Context)
+                    from = AskedFrom(handoff.Context),
+                    task = handoff.Page?.What,
+                    asPerson = handoff.Page?.AsPerson
                 })
                 : Results.Unauthorized();
         });

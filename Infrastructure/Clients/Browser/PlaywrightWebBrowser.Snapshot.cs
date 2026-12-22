@@ -1,4 +1,5 @@
 using Domain.Contracts;
+using Microsoft.Playwright;
 
 namespace Infrastructure.Clients.Browser;
 
@@ -10,22 +11,37 @@ public partial class PlaywrightWebBrowser
         try
         {
             // Only the page-less form falls to the tab last touched, which a parallel browse may have moved.
+            // A look at a page keeps the refs on it (web-browsing.md): only a new document draws all new ones.
             Task<SnapshotResult> capture(TabWorkContext ctx) => CaptureSnapshotAsync(request, ctx);
-            var outcome = request.ForUrl is { } url
-                ? await _sessions.OnUrlAsync(
-                    request.SessionId, url, await ContextForAsync(request.Person),
-                    StampPolicy.Restamp(RefNamespace.Element), capture, ct)
-                : await _sessions.OnCurrentTabAsync(
-                    request.SessionId, StampPolicy.Restamp(RefNamespace.Element), capture, ct);
+            var stamping = StampPolicy.AugmentUnlessNavigated(RefNamespace.Element);
+            // A ref names its tab, as it does for an action.
+            var outcome = request switch
+            {
+                { Near: { } near } => await _sessions.OnRefAsync(request.SessionId, near, stamping, capture, ct),
+                { ForUrl: { } url } => await _sessions.OnUrlAsync(
+                    request.SessionId, url, await ContextForAsync(request.Person), stamping, capture, ct),
+                _ => await _sessions.OnCurrentTabAsync(request.SessionId, stamping, capture, ct)
+            };
 
             return outcome switch
             {
                 TabOutcome<SnapshotResult>.Ran ran => ran.Result,
+                TabOutcome<SnapshotResult>.Superseded superseded => new SnapshotResult(
+                    request.SessionId, superseded.CurrentUrl, null, 0,
+                    $"Ref {request.Near} belongs to a page this tab has left.")
+                {
+                    Refusal = SnapshotRefusal.RefGone
+                },
                 TabOutcome<SnapshotResult>.Closed closed => new SnapshotResult(
                     request.SessionId, null, null, 0,
                     $"That tab has been closed. Browse {closed.Url} again for fresh refs."),
                 TabOutcome<SnapshotResult>.Unresponsive hung => new SnapshotResult(
                     request.SessionId, null, null, 0, UnresponsiveMessage(hung.Url)),
+                TabOutcome<SnapshotResult>.WithThePerson theirs => new SnapshotResult(
+                    request.SessionId, theirs.Url, null, 0, WithThePersonMessage(theirs.Url))
+                {
+                    Refusal = SnapshotRefusal.WithThePerson
+                },
                 TabOutcome<SnapshotResult>.AddressedTabGone gone => new SnapshotResult(
                     request.SessionId, null, null, 0,
                     $"The page at {gone.Url} is no longer open in this session. Browse it again for fresh refs."),
@@ -53,14 +69,26 @@ public partial class PlaywrightWebBrowser
         {
             captured = await _snapshotService.CaptureAsync(
                 ctx.Page, request.Selector, request.SessionId,
-                startNumber: start, augmentRefs: ctx.AugmentRefs);
-            return captured.RefCount;
+                startNumber: start, augmentRefs: ctx.AugmentRefs, near: request.Near);
+            return captured.Stamped;
         });
 
-        return new SnapshotResult(
-            request.SessionId, ctx.Page.Url, captured!.Snapshot, captured.RefCount, null)
+        if (captured!.Refusal is { } refusal)
         {
-            SelectorMatches = captured.Matched
+            return new SnapshotResult(request.SessionId, ctx.Page.Url, null, 0, null) { Refusal = refusal };
+        }
+
+        // A find reads and numbers the whole page: the cut is of what is told, not of what is numbered.
+        var found = request.Find is { } sought ? SnapshotFind.Lines(captured.Snapshot, sought) : null;
+        return new SnapshotResult(
+            request.SessionId, ctx.Page.Url, found ?? captured.Snapshot,
+            found is null ? captured.RefCount : SnapshotFind.RefCount(found), null)
+        {
+            SelectorMatches = captured.Matched,
+            // A part of the page was asked for by somebody who knows what is in it.
+            Look = request is { Selector: null, Find: null, Near: null }
+                ? await PageLooks.OfAsync(ctx.Page, captured.Snapshot)
+                : null
         };
     }
 
@@ -72,67 +100,131 @@ public partial class PlaywrightWebBrowser
             var result = await _snapshotService.CaptureAsync(
                 ctx.Page, selector, sessionId, startNumber: start, augmentRefs: ctx.AugmentRefs);
             snapshot = result.Snapshot;
-            return result.RefCount;
+            return result.Stamped;
         });
         return snapshot;
     }
 
-    private static Dictionary<string, int> SnapshotLinesForDiff(string snapshot)
+    // The page as it stood before a gesture, each line counted: its tree without refs, and its readable text.
+    // ActedIn is the document the gesture's element is in, whose words the diff reads beside the page's own.
+    internal sealed record PageBefore(
+        Dictionary<string, int> TreeLines, Dictionary<string, int> TextLines, IFrame ActedIn, string? FocusedRef,
+        ILookup<string, string> RefsByLine);
+
+    // Lines that read as they did under another number: a control the page drew anew, or one that came to stand
+    // for the next item of its list. The diff's two sides cancel out, and nobody was told the number had gone.
+    private static IReadOnlyList<string> Renumbered(
+        PageBefore before, IReadOnlyList<string> afterLines, IReadOnlyCollection<string> added)
     {
-        var counts = new Dictionary<string, int>();
-        foreach (var line in snapshot.Split('\n').Select(StripRefs))
-        {
-            counts[line] = counts.GetValueOrDefault(line) + 1;
-        }
-        return counts;
+        var standing = afterLines.Select(RefIn).OfType<string>().ToHashSet();
+        var held = before.RefsByLine.SelectMany(refs => refs).ToHashSet();
+        return
+        [
+            .. afterLines.Except(added).Where(line =>
+                RefIn(line) is { } now
+                && !held.Contains(now)
+                && before.RefsByLine[Compared(line)].Any(old => !standing.Contains(old)))
+        ];
     }
 
-    internal static string StripRefs(string line)
-        => System.Text.RegularExpressions.Regex.Replace(line, @"\s*\[ref=e-\d+\]", "");
+    private const int MaxRenumberedLines = 40;
 
-    private static string BuildSnapshotDiff(
-        Dictionary<string, int> beforeCounts, string afterSnapshot, string actedRef, WebActionType action)
+    private static Dictionary<string, int> CountLines(IEnumerable<string> lines) =>
+        lines.GroupBy(line => line).ToDictionary(group => group.Key, group => group.Count());
+
+    private static IReadOnlyList<string> TextLines(string text) =>
+        [.. text.Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0)];
+
+    // Each line of `after` past the count `before` held of it, in the order the page gives them.
+    private static List<string> Surplus(
+        IEnumerable<string> after, IReadOnlyDictionary<string, int> before, Func<string, string> key)
     {
-        var afterLines = afterSnapshot.Split('\n');
-        var afterCounts = new Dictionary<string, int>();
-        foreach (var line in afterLines.Select(StripRefs))
+        var allowance = new Dictionary<string, int>(before);
+        var surplus = new List<string>();
+        foreach (var line in after)
         {
-            afterCounts[line] = afterCounts.GetValueOrDefault(line) + 1;
-        }
-
-        var refTag = $"[ref={actedRef}]";
-        var actedLine = afterLines.FirstOrDefault(l => l.Contains(refTag));
-
-        var removed = beforeCounts
-            .SelectMany(kv =>
-                Enumerable.Repeat(kv.Key, Math.Max(0, kv.Value - afterCounts.GetValueOrDefault(kv.Key))))
-            .ToList();
-
-        // How many surplus occurrences of each line count as added.
-        var surplusBudget = afterCounts.ToDictionary(
-            kv => kv.Key,
-            kv => Math.Max(0, kv.Value - beforeCounts.GetValueOrDefault(kv.Key)));
-        var added = new List<string>();
-        foreach (var line in afterLines)
-        {
-            var stripped = StripRefs(line);
-            if (surplusBudget.GetValueOrDefault(stripped) > 0)
+            var k = key(line);
+            if (allowance.GetValueOrDefault(k) > 0)
             {
-                added.Add(line);
-                surplusBudget[stripped]--;
+                allowance[k]--;
+            }
+            else
+            {
+                surplus.Add(line);
             }
         }
 
+        return surplus;
+    }
+
+    // A line as two captures are compared: without its ref, and without where the keyboard is, which every
+    // click moves and the answer says apart.
+    internal static string Compared(string line)
+        => System.Text.RegularExpressions.Regex.Replace(line, $@"\s*\[ref=e-\d+\]|{FocusedMark.Replace("[", @"\[")}$", "");
+
+    private const string FocusedMark = " [focused]";
+
+    private static string? FocusedLine(IEnumerable<string> lines) =>
+        lines.FirstOrDefault(line => line.EndsWith(FocusedMark, StringComparison.Ordinal));
+
+    private static string? RefIn(string? line) =>
+        System.Text.RegularExpressions.Regex.Match(line ?? "", @"\[ref=(e-\d+)\]") is { Success: true } match
+            ? match.Groups[1].Value
+            : null;
+
+    // Words a page writes into an element with no role are in no tree line, so the diff says them itself.
+    private const int MaxTextLines = 15;
+    private const int MaxTextLineLength = 300;
+
+    private const string NoVisibleChanges = "[no visible changes]";
+
+    // A gesture made to change something that changed nothing told. The keyboard gone to a field is what a click on
+    // one is for.
+    private static bool ShouldHaveChanged(WebActionType action, string diff, string afterSnapshot) =>
+        action is WebActionType.Click or WebActionType.Hold or WebActionType.Drag
+        && diff.EndsWith(NoVisibleChanges, StringComparison.Ordinal)
+        && !System.Text.RegularExpressions.Regex.IsMatch(
+            FocusedLine(afterSnapshot.Split('\n')) ?? "", @"^\s*- (textbox|searchbox|combobox|spinbutton)\b");
+
+    private static string BuildSnapshotDiff(
+        PageBefore before, string afterSnapshot, IReadOnlyList<string> afterText, string? actedRef,
+        string gesture)
+    {
+        var afterLines = afterSnapshot.Split('\n');
+        var afterCounts = CountLines(afterLines.Select(Compared));
+
+        var actedLine = actedRef is null ? null : afterLines.FirstOrDefault(l => l.Contains($"[ref={actedRef}]"));
+
+        var removed = before.TreeLines
+            .SelectMany(kv =>
+                Enumerable.Repeat(kv.Key, Math.Max(0, kv.Value - afterCounts.GetValueOrDefault(kv.Key))))
+            .ToList();
+        var added = Surplus(afterLines, before.TreeLines, Compared);
+
+        // What an added line already names is told there, with its ref.
+        var appeared = Surplus(afterText, before.TextLines, line => line)
+            .Where(text => !added.Any(line => line.Contains($"\"{text.Replace("\"", "\\\"")}\"")))
+            .ToList();
+
         var sb = new System.Text.StringBuilder();
-        sb.AppendLine($"[{action} on {actedRef}]");
+        sb.AppendLine($"[{gesture}]");
         if (actedLine is not null)
         {
             sb.AppendLine($"[after: {actedLine.TrimStart()}]");
         }
 
-        if (removed.Count == 0 && added.Count == 0)
+        var renumbered = Renumbered(before, afterLines, added);
+
+        // Where the next key goes, when it is not what was acted on: a Tab, or a page that moves it on its own.
+        var focusedLine = FocusedLine(afterLines);
+        if (focusedLine is not null && focusedLine != actedLine && RefIn(focusedLine) != before.FocusedRef)
         {
-            sb.AppendLine("[no visible changes]");
+            sb.AppendLine($"[focus on: {focusedLine.TrimStart()[..^FocusedMark.Length]}]");
+        }
+
+        if (removed.Count == 0 && added.Count == 0 && appeared.Count == 0 && renumbered.Count == 0)
+        {
+            sb.AppendLine(NoVisibleChanges);
             return sb.ToString().TrimEnd();
         }
 
@@ -146,6 +238,36 @@ public partial class PlaywrightWebBrowser
         {
             sb.Append("+ ");
             sb.AppendLine(line);
+        }
+
+        if (renumbered.Count > 0)
+        {
+            sb.AppendLine("new refs, in place of the ones these had:");
+            foreach (var line in renumbered.Take(MaxRenumberedLines))
+            {
+                sb.Append("* ");
+                sb.AppendLine(line);
+            }
+
+            if (renumbered.Count > MaxRenumberedLines)
+            {
+                sb.AppendLine($"(and {renumbered.Count - MaxRenumberedLines} more: web_snapshot lists them)");
+            }
+        }
+
+        if (appeared.Count > 0)
+        {
+            sb.AppendLine("text appeared:");
+            foreach (var text in appeared.Take(MaxTextLines))
+            {
+                sb.Append("> ");
+                sb.AppendLine(text.Length > MaxTextLineLength ? text[..MaxTextLineLength] + "..." : text);
+            }
+
+            if (appeared.Count > MaxTextLines)
+            {
+                sb.AppendLine($"(and {appeared.Count - MaxTextLines} more lines: web_browse reads the page)");
+            }
         }
 
         return sb.ToString().TrimEnd();

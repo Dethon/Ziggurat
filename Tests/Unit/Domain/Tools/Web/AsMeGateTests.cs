@@ -36,7 +36,7 @@ public class AsMeGateTests
     // A page's injected text can name any site; the person's session reaches only the ones they
     // handed off, and on their own turn the way to another is a login they do themselves.
     [Fact]
-    public async Task ASiteWithNoLogin_IsRefused_PointingAtTheHandoff()
+    public async Task ASiteWithNoLogin_IsRefused_PointingAtAPlainBrowse_ThenTheHandoff()
     {
         LoggedInTo(false);
 
@@ -45,7 +45,11 @@ public class AsMeGateTests
 
         refused.Error["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.PermissionDenied);
         refused.Error["message"]!.GetValue<string>().ShouldContain("mail.example");
-        refused.Error["hint"]!.GetValue<string>().ShouldContain("web_login");
+        // A public page asked for as them is still public: sent straight to a login, the person was handed one
+        // for a site that has none.
+        var hint = refused.Error["hint"]!.GetValue<string>();
+        hint.ShouldContain("without asMe");
+        hint.IndexOf("web_login", StringComparison.Ordinal).ShouldBeGreaterThan(hint.IndexOf("without asMe", StringComparison.Ordinal));
     }
 
     // Nobody is there to log in on a schedule's turn, so it reports instead of handing off.

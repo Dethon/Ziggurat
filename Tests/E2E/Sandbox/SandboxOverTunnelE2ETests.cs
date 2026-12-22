@@ -83,7 +83,7 @@ public class SandboxOverTunnelE2ETests(RedisFixture redis) : IClassFixture<Redis
             .WithEnvironment("VFSBRIDGEURL", $"http://127.0.0.1:{BridgeBackCall}{BackCallTargetsRoute}")
             .Build();
         using var starting = new CancellationTokenSource(TimeSpan.FromMinutes(5));
-        await _sandbox.StartAsync(starting.Token);
+        await _sandbox.StartPatientlyAsync(starting.Token);
     }
 
     public async Task DisposeAsync()

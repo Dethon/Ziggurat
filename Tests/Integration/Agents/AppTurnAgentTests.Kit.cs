@@ -141,6 +141,14 @@ public sealed partial class AppTurnAgentTests
             return "A link.";
         }
 
+        [McpServerTool(Name = "web_handoff")]
+        [Description("Hands the person an open page.")]
+        public string WebHandoff(string url, string what, RequestContext<CallToolRequestParams> call)
+        {
+            calls.Record("web_handoff", call.Identity?.Subject, call.Identity?.ChannelId, call.Delegation);
+            return "A link.";
+        }
+
         [McpServerTool(Name = "browse")]
         [Description("Opens a web page, as the person when asMe is true.")]
         public string Browse(string url, bool asMe = false)

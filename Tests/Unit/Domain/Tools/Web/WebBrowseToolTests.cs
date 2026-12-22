@@ -73,6 +73,22 @@ public class WebBrowseToolTests
         result.Envelope["httpStatus"]!.GetValue<int>().ShouldBe(503);
     }
 
+    // A check answers with a refusal's status too, and what to do about it is another thing.
+    [Theory]
+    [InlineData(BotWallKind.Person, "captcha_required", "person's to answer")]
+    [InlineData(BotWallKind.Refused, "blocked", "Do not retry")]
+    public async Task ACheckInThePagesPlace_IsReportedAsOne_WithWhatToDo(BotWallKind kind, string status, string advice)
+    {
+        SetUpNavigate(Result("https://a.test/") with { HttpStatus = 403, Wall = new BotWall("Cloudflare", kind) });
+
+        var result = await new TestableWebBrowseTool(_browser.Object).RunAsync();
+
+        result.Envelope["status"]!.GetValue<string>().ShouldBe(status);
+        var hint = result.Envelope["hint"]!.GetValue<string>();
+        hint.ShouldContain("Cloudflare");
+        hint.ShouldContain(advice);
+    }
+
     [Fact]
     public async Task APageThatLoaded_CarriesItsStatus_AndStaysASuccess()
     {
@@ -142,6 +158,51 @@ public class WebBrowseToolTests
         var result = await new TestableWebBrowseTool(_browser.Object).RunAsync();
 
         result.Envelope.AsObject().ContainsKey("note").ShouldBeFalse();
+    }
+
+    // Every failed browse was internal_error, which the taxonomy calls retryable: a blocked site and a
+    // domain that does not exist were both worth trying again.
+    [Theory]
+    [InlineData(BrowseFailure.Blocked, "permission_denied", false)]
+    [InlineData(BrowseFailure.NoSuchSite, "not_found", false)]
+    [InlineData(BrowseFailure.Unreachable, "transient_dependency", true)]
+    [InlineData(BrowseFailure.Insecure, "unsupported_operation", false)]
+    [InlineData(BrowseFailure.NotAPage, "unsupported_operation", false)]
+    public async Task AFailedBrowse_IsTheCodeOfWhatWentWrong(BrowseFailure failure, string code, bool retryable)
+    {
+        SetUpNavigate(Result("https://a.test/") with
+        {
+            Status = BrowseStatus.Error,
+            ErrorMessage = "what happened",
+            Failure = failure
+        });
+
+        var result = await new TestableWebBrowseTool(_browser.Object).RunAsync();
+
+        result.Envelope["errorCode"]!.GetValue<string>().ShouldBe(code);
+        result.Envelope["retryable"]!.GetValue<bool>().ShouldBe(retryable);
+        result.Envelope["message"]!.GetValue<string>().ShouldBe("what happened");
+        // Its own way on, never the code's stock one ("ask the user to grant it" of a site that blocks robots).
+        result.Envelope["hint"]!.GetValue<string>().ShouldNotContain("grant");
+    }
+
+    // An address that is a file was a dead end: the browse now keeps the file, and its answer says where.
+    [Fact]
+    public async Task AnAddressThatIsAFile_IsAnsweredWithWhereTheFileWasKept()
+    {
+        SetUpNavigate(Result("https://a.test/report.pdf") with
+        {
+            Status = BrowseStatus.Error,
+            ErrorMessage = "That address is a file.",
+            Failure = BrowseFailure.NotAPage,
+            Downloads = [new PageDownload("report.pdf", "https://a.test/report.pdf") { Path = "/web/report.pdf", Bytes = 9 }]
+        });
+
+        var result = await new TestableWebBrowseTool(_browser.Object).RunAsync();
+
+        result.Envelope["errorCode"]!.GetValue<string>().ShouldBe("unsupported_operation");
+        result.Envelope["hint"]!.GetValue<string>().ShouldContain("/web/report.pdf");
+        result.Envelope["downloads"]!.AsArray().ShouldHaveSingleItem()!["path"]!.GetValue<string>().ShouldBe("/web/report.pdf");
     }
 
     private void SetUpNavigate(BrowseResult result) =>

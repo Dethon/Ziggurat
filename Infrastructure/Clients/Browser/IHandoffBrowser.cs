@@ -9,11 +9,18 @@ public interface IHandoffBrowser
     // Opens the url in a fresh handoff tab and answers its id.
     Task<string> OpenHandoffAsync(string person, string url, CancellationToken ct = default);
 
+    // Puts the page the session has open at the url in the person's hands, as it stands: theirs in their own
+    // context, or else the anonymous one. Until the handoff closes nothing the agent calls reaches it. Null
+    // where the session has no such page to give.
+    Task<HandedPage?> HandOverPageAsync(string sessionId, string person, string url, CancellationToken ct = default);
+
     // False once the tab is closed — by the handoff ending, or by the browser connection dying
     // underneath it.
     bool IsHandoffOpen(string handoffId);
 
-    Task CloseHandoffAsync(string handoffId);
+    // Closes a login's tab; a page handed over goes back to its session, and where the person finished with it,
+    // it is the page the agent's next call goes to.
+    Task CloseHandoffAsync(string handoffId, bool finished = false);
 
     // Frames of the page on top of the handoff (the tab, or the newest popup it opened) until the
     // returned handle is disposed, and where its text fields are whenever that changes. One view at a
@@ -29,6 +36,9 @@ public interface IHandoffBrowser
     // Every host a page of the handoff landed on: the sites a login there may have touched.
     IReadOnlyList<string> HandoffVisitedHosts(string handoffId);
 }
+
+// AsPerson: the page is open in the person's own context, not the one everybody browses in.
+public record HandedPage(string HandoffId, bool AsPerson);
 
 public record HandoffFrame(byte[] Jpeg, int ViewportWidth, int ViewportHeight);
 

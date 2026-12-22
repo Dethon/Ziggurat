@@ -70,12 +70,17 @@ public class WebLoginTool(ILoginHandoffs handoffs)
     // A turn nobody sent — a schedule, a watch, the login handoff's own turns — has nobody to open
     // a link, and a link minted there would sit in a report nobody asked for. Refused before
     // anything is opened.
-    public static JsonObject? RefuseFire(ConversationContext context) => context.OriginKind is { } kind
-        ? ToolError.Create(
-            ToolError.Codes.PermissionDenied,
-            $"This turn was started by {Raiser(kind)}, not by the person, so it cannot start a login: nobody is here to open the link.",
-            "Say in your report that the person needs to log in to the site again, and that asking you directly will start the login.")
-        : null;
+    public static JsonObject? RefuseFire(ConversationContext context) => RefuseFire(
+        context, "start a login",
+        "Say in your report that the person needs to log in to the site again, and that asking you directly will start the login.");
+
+    internal static JsonObject? RefuseFire(ConversationContext context, string errand, string hint) =>
+        context.OriginKind is { } kind
+            ? ToolError.Create(
+                ToolError.Codes.PermissionDenied,
+                $"This turn was started by {Raiser(kind)}, not by the person, so it cannot {errand}: nobody is here to open the link.",
+                hint)
+            : null;
 
     private static string Raiser(MessageOriginKind kind) => kind switch
     {
@@ -146,8 +151,8 @@ internal static class LoginLinks
             ? resolution
             : new PersonResolution.Refused(ToolError.Create(
                 ToolError.Codes.UnsupportedOperation,
-                "Logins are not set up on this deployment: it has no public address for the link.",
-                "Tell the person their accounts cannot be reached until the operator sets the handoff address."));
+                "Handing the person a link is not set up on this deployment: it has no public address for one.",
+                "Tell the person their accounts cannot be reached, nor a page handed to them, until the operator sets the handoff address."));
     }
 
     public static bool IsWebUrl(string url, out Uri uri) =>

@@ -67,9 +67,9 @@ internal sealed partial class WebChatStack
             .Build();
 
         // Started before the accounts store is seeded, which none of them reads.
-        var redisStarted = E2ETrace.TimeAsync("start:redis", () => _redis.StartAsync(ct));
-        var vaultStarted = E2ETrace.TimeAsync("start:vault", () => _mcpVault.StartAsync(ct));
-        var sugaryStarted = E2ETrace.TimeAsync("start:sugary", () => _mcpSugary.StartAsync(ct));
+        var redisStarted = E2ETrace.TimeAsync("start:redis", () => _redis.StartPatientlyAsync(ct));
+        var vaultStarted = E2ETrace.TimeAsync("start:vault", () => _mcpVault.StartPatientlyAsync(ct));
+        var sugaryStarted = E2ETrace.TimeAsync("start:sugary", () => _mcpSugary.StartPatientlyAsync(ct));
 
         _webui = TestContainers.Container(webuiImageName)
             .WithNetwork(_network)
@@ -81,7 +81,7 @@ internal sealed partial class WebChatStack
                 .UntilHttpRequestIsSucceeded(r => r.ForPort(8080).ForPath("/manifest.webmanifest")))
             .Build();
 
-        var webUiStarted = E2ETrace.TimeAsync("start:webui", () => _webui.StartAsync(ct));
+        var webUiStarted = E2ETrace.TimeAsync("start:webui", () => _webui.StartPatientlyAsync(ct));
 
         var whisperPortTask = StartWhisperStubAsync();
         var whisperPort = await whisperPortTask;
@@ -173,7 +173,7 @@ internal sealed partial class WebChatStack
         // agent reads the home's agents from accounts and registers them with the hub as it starts (a
         // failed first read leaves the hub's catalogue empty), so it follows those two and redis; Caddy's
         // readiness asks sign-in through accounts.
-        var accountsStarted = E2ETrace.TimeAsync("start:accounts", () => _accounts.StartAsync(ct));
+        var accountsStarted = E2ETrace.TimeAsync("start:accounts", () => _accounts.StartPatientlyAsync(ct));
 
         // No check browser: no check runs here.
         _mcpApps = TestContainers.Container(E2EImages.McpApps.ImageName)
@@ -265,7 +265,7 @@ internal sealed partial class WebChatStack
             .Build();
 
         await Task.WhenAll(redisStarted, accountsStarted, signalRStarted);
-        var agentStarted = E2ETrace.TimeAsync("start:agent", () => _agent.StartAsync(ct));
+        var agentStarted = E2ETrace.TimeAsync("start:agent", () => _agent.StartPatientlyAsync(ct));
 
         // Mirrors DockerCompose/caddy/Caddyfile's main host, minus TLS.
         static string @checked(string matcher, string upstream, string channel = ChannelIds.SignalR) =>
@@ -332,7 +332,7 @@ internal sealed partial class WebChatStack
         await webUiStarted;
         try
         {
-            await E2ETrace.TimeAsync("start:caddy", () => _caddy.StartAsync(ct));
+            await E2ETrace.TimeAsync("start:caddy", () => _caddy.StartPatientlyAsync(ct));
         }
         catch (Exception e) when (e is TimeoutException or OperationCanceledException)
         {
@@ -377,6 +377,6 @@ internal sealed partial class WebChatStack
     private static async Task StartAfterAsync(Task before, string what, IContainer container, CancellationToken ct)
     {
         await before;
-        await E2ETrace.TimeAsync(what, () => container.StartAsync(ct));
+        await E2ETrace.TimeAsync(what, () => container.StartPatientlyAsync(ct));
     }
 }

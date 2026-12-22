@@ -500,6 +500,29 @@ public class BrowserSessionManagerTests
         pages[1].Mock.Verify(p => p.CloseAsync(It.IsAny<PageCloseOptions?>()), Times.Never);
     }
 
+    // Lent for longer than a session may idle: the person is on it, and the agent has nothing to call.
+    [Fact]
+    public async Task ASessionWhosePageAPersonHas_IsNotPruned_UntilItIsBack()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var (ctx, _) = TabPoolFakes.CreateContext();
+        await using var manager = new BrowserSessionManager(timeProvider: time, idleTimeout: TimeSpan.FromMinutes(30));
+        await BrowseAsync(manager, ctx, "s1", "https://a.test/");
+        var (_, lending) = (await manager.LendAsync("s1", "https://a.test/", [ctx.Object])).ShouldNotBeNull();
+
+        time.Advance(TimeSpan.FromMinutes(40));
+        await manager.PruneIdleAsync();
+        manager.Get("s1").ShouldNotBeNull();
+
+        manager.TakeBack("s1", lending, current: null);
+        time.Advance(TimeSpan.FromMinutes(20));
+        await manager.PruneIdleAsync();
+        manager.Get("s1").ShouldNotBeNull("the time idle counts from when it came back");
+        time.Advance(TimeSpan.FromMinutes(20));
+        await manager.PruneIdleAsync();
+        manager.Get("s1").ShouldBeNull();
+    }
+
     [Fact]
     public async Task ASessionDoingOnlyRoutedCalls_IsNeverIdlePruned()
     {

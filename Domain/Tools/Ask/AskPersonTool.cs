@@ -18,7 +18,7 @@ public static class AskPersonTool
         Asks the person a question now and waits for their answer, which is this call's result.
         Use it when the work cannot go on well without a decision or a fact only they have, and a wrong guess would cost them more than the wait.
         Ask one thing, short enough to read at a glance. Offer `choices` when the answers are few and known: they tap one, or write something else.
-        Answered `"answered": false` when nobody could be asked or nobody answered: go on by your own judgment and say what you assumed.
+        Answered `"answered": false` when nobody could be asked or nobody answered: go on by your own judgment and say what you assumed, except where the question was whether to do what costs money or cannot be undone: leave that undone and end with the question.
         """;
 
     public static AIFunction Create() => FootprintDeclaration.Declared(
@@ -45,7 +45,7 @@ public static class AskPersonTool
             : new JsonObject
             {
                 ["answered"] = false,
-                ["message"] = "Nobody answered: there was nobody to ask, or they did not answer. Go on by your own judgment and say what you assumed."
+                ["message"] = "Nobody answered: there was nobody to ask, or they did not answer. If you asked before something that costs money or cannot be undone, do not do it: end your reply with what it is and the question. Otherwise go on by your own judgment and say what you assumed."
             };
     }
 

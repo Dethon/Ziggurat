@@ -106,7 +106,7 @@ internal sealed class RedisPool
         {
             try
             {
-                await container.StartAsync();
+                await container.StartPatientlyAsync();
                 break;
             }
             catch (InvalidOperationException) when (attempt < 2)

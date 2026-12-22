@@ -26,6 +26,16 @@ public partial class PlaywrightWebBrowser
                 Timeout = _navigationTimeoutMs
             });
         }
+        catch (PlaywrightException ex) when (ex.Message.Contains(DownloadStarting, StringComparison.Ordinal))
+        {
+            // The address is a file, which the browser is keeping: the answer waits for it and says where.
+            var failure = DescribeNavigationError(ex.Message);
+            return CreateErrorResult(request.SessionId, request.Url, failure.Message) with
+            {
+                Failure = failure.Kind,
+                Downloads = await ctx.TakeDownloadsAsync(_downloadEventGrace)
+            };
+        }
         catch (PlaywrightException ex) when (ex.Message.Contains("Timeout", StringComparison.OrdinalIgnoreCase))
         {
             var currentUrl = page.Url;
@@ -111,7 +121,8 @@ public partial class PlaywrightWebBrowser
         var page = ctx.Page;
         var html = await PageReads.ContentAsync(page, _sessions.Time);
         var captchaRetries = 0;
-        while (mayReload && ContainsCaptcha(html) && captchaRetries < MaxCaptchaRetries)
+        // Its challenge is always a refusal: a page that answered fine carries DataDome's script as any other's.
+        while (mayReload && response is not { Ok: true } && ContainsCaptcha(html) && captchaRetries < MaxCaptchaRetries)
         {
             var captchaResult = await TrySolveCaptchaAsync(page, request.Url, html, ct);
             if (!captchaResult.Solved)
@@ -128,7 +139,11 @@ public partial class PlaywrightWebBrowser
                     StructuredData: null,
                     DismissedModals: null,
                     ErrorMessage: captchaResult.Message
-                );
+                )
+                {
+                    Wall = (await BotWalls.SettleAsync(page, TimeSpan.Zero, _sessions.Time, ct)).Wall
+                           ?? new BotWall("DataDome", BotWallKind.Person)
+                };
             }
 
             // The reload's response replaces the challenge's 403, or the envelope reports an http error over
@@ -147,8 +162,18 @@ public partial class PlaywrightWebBrowser
             return await BrowsePageAsync(request, ctx, ct, mayAskAgain, mayPassGate: false);
         }
 
-        // One event per detected overlay, whatever became of it: the count is of walls, not of browses.
-        var overlays = await _modalDismisser.DismissAsync(page, request.Caller, ct);
+        var (wall, cleared) = await BotWalls.SettleAsync(page, BotWalls.Patience, _sessions.Time, ct);
+        if (cleared)
+        {
+            // The page behind the check, under the same address: what the check answered says nothing of it.
+            response = null;
+            await WaitForReadyStateAsync(page);
+            html = await PageReads.ContentAsync(page, _sessions.Time);
+        }
+
+        // One event per detected overlay, whatever became of it: the count is of walls, not of browses. A
+        // check's own controls are not an overlay's.
+        var overlays = wall is null ? await _modalDismisser.DismissAsync(page, request.Caller, ct) : [];
         foreach (var overlay in overlays)
         {
             _metricsPublisher.Publish(overlay.ToEvent());
@@ -156,7 +181,6 @@ public partial class PlaywrightWebBrowser
 
         var dismissedModals = overlays.Select(o => o.Dismissed).OfType<ModalDismissed>().ToList();
 
-        // Before StripDomNoiseAsync removes the ld+json <script> tags.
         var structuredData = ExtractStructuredData(html);
 
         if (request.ScrollToLoad)
@@ -170,7 +194,13 @@ public partial class PlaywrightWebBrowser
         // extract the check. Firefox can show it complete with nothing in flight, hence LeavingMark.
         for (var followed = 0; !navigationTimedOut && followed < MaxFollowedNavigations && await IsLeavingAsync(page, selfNavigation); followed++)
         {
-            await selfNavigation.WaitAsync(_selfNavigationDeadline, ct);
+            if (!await selfNavigation.WaitAsync(_selfNavigationDeadline, ct))
+            {
+                // Never answered: what is on screen is read, and nothing waits for it a second time.
+                await UnsayLeavingAsync(page);
+                break;
+            }
+
             await WaitForReadyStateAsync(page);
             await WaitForDomStabilityAsync(page, ct: ct);
         }
@@ -183,11 +213,23 @@ public partial class PlaywrightWebBrowser
             return await BrowsePageAsync(request, ctx, ct, mayAskAgain: false, mayPassGate);
         }
 
+        // One the page's own script moved it to, after it was first looked at.
+        if (wall is null)
+        {
+            (wall, cleared) = await BotWalls.SettleAsync(page, BotWalls.Patience, _sessions.Time, ct);
+            if (cleared)
+            {
+                await WaitForReadyStateAsync(page);
+                await WaitForDomStabilityAsync(page, ct: ct);
+                settledStatus = await SettledStatusAsync(page, null);
+            }
+        }
+
         // After the scroll and the stability wait, so lazy-loaded images are measured and stamped.
-        await ctx.StampAsync(start => StripDomNoiseAsync(page, start));
+        await ctx.StampAsync(start => MarkForReadingAsync(page, start));
 
         html = await PageReads.ContentAsync(page, _sessions.Time);
-        var processed = await HtmlProcessor.ProcessAsync(request, html, ct);
+        var processed = await HtmlProcessor.ProcessAsync(request, html, ct, AddressOf(page));
 
         var status = navigationTimedOut || processed.IsPartial
             ? BrowseStatus.Partial
@@ -217,7 +259,9 @@ public partial class PlaywrightWebBrowser
             ImageCount = processed.ImageCount,
             ImagesBeyondWindow = processed.ImagesBeyondWindow,
             NextOffset = processed.NextOffset,
-            HttpStatus = settledStatus
+            HttpStatus = settledStatus,
+            Wall = wall,
+            Dialogs = ctx.TakeDialogs()
         };
     }
 
