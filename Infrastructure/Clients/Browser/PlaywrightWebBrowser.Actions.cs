@@ -866,7 +866,7 @@ public partial class PlaywrightWebBrowser
              followed < MaxFollowedNavigations && await IsLeavingAsync(page, watch.Navigation);
              followed++)
         {
-            if (!await watch.Navigation.WaitAsync(TimeSpan.FromMilliseconds(_navigationTimeoutMs), ct))
+            if (!await watch.Navigation.WaitAsync(_gestureNavigationDeadline, ct))
             {
                 // Never answered: the page left standing is read, and nothing waits for it a second time.
                 await UnsayLeavingAsync(page);

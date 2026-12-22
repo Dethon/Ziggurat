@@ -32,6 +32,7 @@ public partial class PlaywrightWebBrowser(
     TimeSpan? workDeadline = null,
     TimeSpan? connectDeadline = null,
     TimeSpan? navigationDeadline = null,
+    TimeSpan? gestureNavigationDeadline = null,
     TimeProvider? clock = null,
     string? timeZone = null,
     WebFileAreas? files = null,
@@ -70,6 +71,11 @@ public partial class PlaywrightWebBrowser(
     // goes by the sessions' clock.
     private readonly float _navigationTimeoutMs =
         (float)(navigationDeadline ?? TimeSpan.FromSeconds(30)).TotalMilliseconds;
+
+    // For the page a gesture asked for, apart from a browse's own load: a test that waits this one out still has
+    // to open its page first, and a loaded machine takes longer over that than the wait it wants short.
+    private readonly TimeSpan _gestureNavigationDeadline =
+        gestureNavigationDeadline ?? navigationDeadline ?? TimeSpan.FromSeconds(30);
 
     // For a navigation the page started on its own; short of the navigation cap, so a server that never
     // answers costs this, not that.

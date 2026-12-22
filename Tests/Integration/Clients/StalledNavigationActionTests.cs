@@ -37,7 +37,8 @@ public class StalledNavigationActionTests(IsolatedSessionBrowserFixture fixture)
 }
 
 // A site with an address that never answers and one that hands over a file, on a browser whose wait for
-// a navigation is short enough to be waited out in a test.
+// the page a gesture asked for is short enough to be waited out in a test. That wait alone: with a browse's
+// own load as short, opening the site failed on a loaded machine.
 internal static class StalledSite
 {
     public static readonly TimeSpan Deadline = TimeSpan.FromSeconds(3);
@@ -58,7 +59,7 @@ internal static class StalledSite
         var site = $"https://stalled-{Guid.NewGuid():N}.test";
         var never = new TaskCompletionSource();
         await using var browser = new PlaywrightWebBrowser(
-            browserFactory: TestPlaywright.Camoufox(fixture.WsEndpoint!), navigationDeadline: Deadline);
+            browserFactory: TestPlaywright.Camoufox(fixture.WsEndpoint!), gestureNavigationDeadline: Deadline);
         await browser.RouteOnContextAsync($"{site}/**", route => new Uri(route.Request.Url).AbsolutePath switch
         {
             "/never" => never.Task,
