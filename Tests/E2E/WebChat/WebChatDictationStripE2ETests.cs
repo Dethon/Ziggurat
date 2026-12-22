@@ -32,73 +32,74 @@ public sealed class WebChatDictationStripE2ETests(WebChatE2EFixture fixture) : D
     {
         Skip.If(string.IsNullOrEmpty(Fixture.WebChatUrl), "WebChat stack not available");
 
-        var page = await OpenAsync();
+        await OnATouchScreenAsync(async page =>
+        {
+            var needle = await page.EvaluateAsync<double[]>(
+                """
+                () => [0, 0.001, 0.005, 0.03, 0.2, 1].map(rms => window.dictation._meter(rms))
+                """);
 
-        var needle = await page.EvaluateAsync<double[]>(
-            """
-            () => [0, 0.001, 0.005, 0.03, 0.2, 1].map(rms => window.dictation._meter(rms))
-            """);
+            // Silence is the only reading that is nothing at all.
+            needle[0].ShouldBe(0);
+            // -60 dBFS is the floor: below a whisper in a quiet room.
+            needle[1].ShouldBe(0, tolerance: 0.01);
+            // -46 dBFS, which is what the phone actually returned and was read as a dead microphone.
+            needle[2].ShouldBeGreaterThan(0.15);
+            // -30 dBFS, quiet speech, must be unmistakably alive.
+            needle[3].ShouldBeGreaterThan(0.4);
+            needle[5].ShouldBe(1);
+            // And it only ever rises.
+            needle.Zip(needle.Skip(1)).ShouldAllBe(pair => pair.Second >= pair.First);
 
-        // Silence is the only reading that is nothing at all.
-        needle[0].ShouldBe(0);
-        // -60 dBFS is the floor: below a whisper in a quiet room.
-        needle[1].ShouldBe(0, tolerance: 0.01);
-        // -46 dBFS, which is what the phone actually returned and was read as a dead microphone.
-        needle[2].ShouldBeGreaterThan(0.15);
-        // -30 dBFS, quiet speech, must be unmistakably alive.
-        needle[3].ShouldBeGreaterThan(0.4);
-        needle[5].ShouldBe(1);
-        // And it only ever rises.
-        needle.Zip(needle.Skip(1)).ShouldAllBe(pair => pair.Second >= pair.First);
+            var mic = page.Locator("[data-testid=dictation-mic]");
+            await Assertions.Expect(mic.Locator("svg")).ToBeVisibleAsync();
+            (await mic.InnerTextAsync()).ShouldNotContain("🎤");
 
-        var mic = page.Locator("[data-testid=dictation-mic]");
-        await Assertions.Expect(mic.Locator("svg")).ToBeVisibleAsync();
-        (await mic.InnerTextAsync()).ShouldNotContain("🎤");
+            var strayed = await page.EvaluateAsync<double>(
+                """
+                () => {
+                    const path = document.querySelector('[data-testid=dictation-mic] path');
+                    const length = path.getTotalLength();
+                    const samples = Array.from({ length: 400 }, (_, i) => path.getPointAtLength(i * length / 400));
+                    // The viewBox is 0 0 24 24, so the axis of a centred drawing is x = 12.
+                    const mirrored = samples.map(p => ({ x: 24 - p.x, y: p.y }));
+                    const distance = point => Math.min(...samples.map(
+                        s => Math.hypot(s.x - point.x, s.y - point.y)));
+                    return Math.max(...mirrored.map(distance));
+                }
+                """);
 
-        var strayed = await page.EvaluateAsync<double>(
-            """
-            () => {
-                const path = document.querySelector('[data-testid=dictation-mic] path');
-                const length = path.getTotalLength();
-                const samples = Array.from({ length: 400 }, (_, i) => path.getPointAtLength(i * length / 400));
-                // The viewBox is 0 0 24 24, so the axis of a centred drawing is x = 12.
-                const mirrored = samples.map(p => ({ x: 24 - p.x, y: p.y }));
-                const distance = point => Math.min(...samples.map(
-                    s => Math.hypot(s.x - point.x, s.y - point.y)));
-                return Math.max(...mirrored.map(distance));
-            }
-            """);
+            // A sample every ~0.15 units of outline, so anything above a fifth of a unit is the drawing
+            // being asymmetrical rather than the sampling being coarse.
+            strayed.ShouldBeLessThan(0.2);
 
-        // A sample every ~0.15 units of outline, so anything above a fifth of a unit is the drawing
-        // being asymmetrical rather than the sampling being coarse.
-        strayed.ShouldBeLessThan(0.2);
+            // Nobody should have to hold a key down, so a keyboard press starts a latched dictation
+            // outright, and Escape is how it is abandoned without reaching for the trash button. The two
+            // buttons it puts on screen are drawn for the same reason the microphone is, and the one that
+            // ends the dictation reads as sending the words on rather than as halting a machine.
+            Fixture.TranscriptionStatus = 200;
+            Fixture.Transcript = "esto se descarta";
+            await mic.FocusAsync();
+            await mic.PressAsync("Enter");
 
-        // Nobody should have to hold a key down, so a keyboard press starts a latched dictation
-        // outright, and Escape is how it is abandoned without reaching for the trash button. The two
-        // buttons it puts on screen are drawn for the same reason the microphone is, and the one that
-        // ends the dictation reads as sending the words on rather than as halting a machine.
-        Fixture.TranscriptionStatus = 200;
-        Fixture.Transcript = "esto se descarta";
-        await mic.FocusAsync();
-        await mic.PressAsync("Enter");
+            // Latched from the start: the stop button is there without anything having been released.
+            var trash = page.Locator("[data-testid=dictation-trash]");
+            var stop = page.Locator("[data-testid=dictation-stop]");
+            await Assertions.Expect(stop)
+                .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 15_000 });
 
-        // Latched from the start: the stop button is there without anything having been released.
-        var trash = page.Locator("[data-testid=dictation-trash]");
-        var stop = page.Locator("[data-testid=dictation-stop]");
-        await Assertions.Expect(stop)
-            .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 15_000 });
+            await Assertions.Expect(trash.Locator("svg")).ToBeVisibleAsync();
+            await Assertions.Expect(stop.Locator("svg")).ToBeVisibleAsync();
+            (await trash.InnerTextAsync()).ShouldNotContain("🗑");
+            (await stop.InnerTextAsync()).ShouldNotContain("■");
 
-        await Assertions.Expect(trash.Locator("svg")).ToBeVisibleAsync();
-        await Assertions.Expect(stop.Locator("svg")).ToBeVisibleAsync();
-        (await trash.InnerTextAsync()).ShouldNotContain("🗑");
-        (await stop.InnerTextAsync()).ShouldNotContain("■");
+            await page.Keyboard.PressAsync("Escape");
 
-        await page.Keyboard.PressAsync("Escape");
-
-        await Assertions.Expect(page.Locator("[data-testid=dictation-strip]"))
-            .ToBeHiddenAsync(new LocatorAssertionsToBeHiddenOptions { Timeout = 15_000 });
-        await Task.Delay(1_500);
-        await Assertions.Expect(page.Locator("textarea.chat-input")).ToHaveValueAsync("");
+            await Assertions.Expect(page.Locator("[data-testid=dictation-strip]"))
+                .ToBeHiddenAsync(new LocatorAssertionsToBeHiddenOptions { Timeout = 15_000 });
+            await Task.Delay(1_500);
+            await Assertions.Expect(page.Locator("textarea.chat-input")).ToHaveValueAsync("");
+        });
     }
 
     // The strip takes the textarea's place rather than sitting above it, so the composer must not
@@ -114,56 +115,57 @@ public sealed class WebChatDictationStripE2ETests(WebChatE2EFixture fixture) : D
         Fixture.TranscriptionStatus = 200;
         Fixture.Transcript = "hola";
 
-        var page = await OpenAsync(width: 390, height: 844);
-
-        var composer = page.Locator(".input-container");
-        var before = await composer.BoundingBoxAsync();
-
-        var cdp = await page.Context.NewCDPSessionAsync(page);
-        var mic = await PressableMicAsync(page);
-        await TouchAsync(cdp, "touchStart", Point(mic.X, mic.Y));
-        await Assertions.Expect(page.Locator("[data-testid=dictation-strip]"))
-            .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 15_000 });
-
-        var during = await composer.BoundingBoxAsync();
-        // The clock has to be readable while it is on screen, so it is asserted visible rather
-        // than merely present.
-        await Assertions.Expect(page.Locator("[data-testid=dictation-timer]")).ToBeVisibleAsync();
-
-        var strip = await page.Locator("[data-testid=dictation-strip]").BoundingBoxAsync();
-        var button = await page.Locator("[data-testid=dictation-mic]").BoundingBoxAsync();
-
-        // Past the 56 px latch threshold, upward, so the strip is asked the same question with the
-        // two buttons in it that it was asked with the level meter alone.
-        foreach (var step in Enumerable.Range(1, 5))
+        await OnATouchScreenAsync(async page =>
         {
-            await TouchAsync(cdp, "touchMove", Point(mic.X, mic.Y - step * 16));
-            await Task.Delay(16);
-        }
-        await TouchAsync(cdp, "touchEnd");
+            var composer = page.Locator(".input-container");
+            var before = await composer.BoundingBoxAsync();
 
-        // Visible rather than merely present: a control pushed out of a strip that clips its
-        // overflow is a control that is not there.
-        await Assertions.Expect(page.Locator("[data-testid=dictation-stop]"))
-            .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 15_000 });
-        await Assertions.Expect(page.Locator("[data-testid=dictation-trash]")).ToBeVisibleAsync();
+            var cdp = await page.Context.NewCDPSessionAsync(page);
+            var mic = await PressableMicAsync(page);
+            await TouchAsync(cdp, "touchStart", Point(mic.X, mic.Y));
+            await Assertions.Expect(page.Locator("[data-testid=dictation-strip]"))
+                .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 15_000 });
 
-        var latchedStrip = await page.Locator("[data-testid=dictation-strip]").BoundingBoxAsync();
-        var stop = await page.Locator("[data-testid=dictation-stop]").BoundingBoxAsync();
+            var during = await composer.BoundingBoxAsync();
+            // The clock has to be readable while it is on screen, so it is asserted visible rather
+            // than merely present.
+            await Assertions.Expect(page.Locator("[data-testid=dictation-timer]")).ToBeVisibleAsync();
 
-        await page.Locator("[data-testid=dictation-trash]").ClickAsync();
+            var strip = await page.Locator("[data-testid=dictation-strip]").BoundingBoxAsync();
+            var button = await page.Locator("[data-testid=dictation-mic]").BoundingBoxAsync();
 
-        before.ShouldNotBeNull();
-        during.ShouldNotBeNull();
-        during.Height.ShouldBe(before.Height, tolerance: 1);
+            // Past the 56 px latch threshold, upward, so the strip is asked the same question with the
+            // two buttons in it that it was asked with the level meter alone.
+            foreach (var step in Enumerable.Range(1, 5))
+            {
+                await TouchAsync(cdp, "touchMove", Point(mic.X, mic.Y - step * 16));
+                await Task.Delay(16);
+            }
+            await TouchAsync(cdp, "touchEnd");
 
-        strip.ShouldNotBeNull();
-        button.ShouldNotBeNull();
-        strip.Height.ShouldBe(button.Height, tolerance: 1);
+            // Visible rather than merely present: a control pushed out of a strip that clips its
+            // overflow is a control that is not there.
+            await Assertions.Expect(page.Locator("[data-testid=dictation-stop]"))
+                .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 15_000 });
+            await Assertions.Expect(page.Locator("[data-testid=dictation-trash]")).ToBeVisibleAsync();
 
-        latchedStrip.ShouldNotBeNull();
-        stop.ShouldNotBeNull();
-        (stop.X + stop.Width).ShouldBeLessThanOrEqualTo(latchedStrip.X + latchedStrip.Width + 1);
+            var latchedStrip = await page.Locator("[data-testid=dictation-strip]").BoundingBoxAsync();
+            var stop = await page.Locator("[data-testid=dictation-stop]").BoundingBoxAsync();
+
+            await page.Locator("[data-testid=dictation-trash]").ClickAsync();
+
+            before.ShouldNotBeNull();
+            during.ShouldNotBeNull();
+            during.Height.ShouldBe(before.Height, tolerance: 1);
+
+            strip.ShouldNotBeNull();
+            button.ShouldNotBeNull();
+            strip.Height.ShouldBe(button.Height, tolerance: 1);
+
+            latchedStrip.ShouldNotBeNull();
+            stop.ShouldNotBeNull();
+            (stop.X + stop.Width).ShouldBeLessThanOrEqualTo(latchedStrip.X + latchedStrip.Width + 1);
+        }, (390, 844));
     }
 
     // The processed path, pinned as applied settings rather than as the request. Echo
@@ -189,88 +191,90 @@ public sealed class WebChatDictationStripE2ETests(WebChatE2EFixture fixture) : D
         Fixture.TranscriptionStatus = 200;
         Fixture.Transcript = "hola";
 
-        var page = await OpenAsync(width: 1280, height: 900);
-        // There is no way to ask a node what it is connected to, so the connections are noted as
-        // they are made.
-        await page.EvaluateAsync(
-            """
-            () => {
-                window.__reachedTheOutput = false;
-                const connect = AudioNode.prototype.connect;
-                AudioNode.prototype.connect = function (target, ...rest) {
-                    window.__reachedTheOutput =
-                        window.__reachedTheOutput || target instanceof AudioDestinationNode;
-                    return connect.call(this, target, ...rest);
-                };
-            }
-            """);
+        await OnATouchScreenAsync(async page =>
+        {
+            // There is no way to ask a node what it is connected to, so the connections are noted as
+            // they are made.
+            await page.EvaluateAsync(
+                """
+                () => {
+                    window.__reachedTheOutput = false;
+                    const connect = AudioNode.prototype.connect;
+                    AudioNode.prototype.connect = function (target, ...rest) {
+                        window.__reachedTheOutput =
+                            window.__reachedTheOutput || target instanceof AudioDestinationNode;
+                        return connect.call(this, target, ...rest);
+                    };
+                }
+                """);
 
-        var cdp = await page.Context.NewCDPSessionAsync(page);
-        var mic = await PressableMicAsync(page);
+            var cdp = await page.Context.NewCDPSessionAsync(page);
+            var mic = await PressableMicAsync(page);
 
-        await TouchAsync(cdp, "touchStart", Point(mic.X, mic.Y));
-        await Assertions.Expect(page.Locator("[data-testid=dictation-strip]"))
-            .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 15_000 });
+            await TouchAsync(cdp, "touchStart", Point(mic.X, mic.Y));
+            await Assertions.Expect(page.Locator("[data-testid=dictation-strip]"))
+                .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 15_000 });
 
-        // On a desktop the composer is wide, and the strip has room to be any height it likes.
-        var strip = await page.Locator("[data-testid=dictation-strip]").BoundingBoxAsync();
-        var button = await page.Locator("[data-testid=dictation-mic]").BoundingBoxAsync();
-        strip.ShouldNotBeNull();
-        button.ShouldNotBeNull();
-        strip.Height.ShouldBe(button.Height, tolerance: 1);
+            // On a desktop the composer is wide, and the strip has room to be any height it likes.
+            var strip = await page.Locator("[data-testid=dictation-strip]").BoundingBoxAsync();
+            var button = await page.Locator("[data-testid=dictation-mic]").BoundingBoxAsync();
+            strip.ShouldNotBeNull();
+            button.ShouldNotBeNull();
+            strip.Height.ShouldBe(button.Height, tolerance: 1);
 
-        // The level meter hangs off the microphone now rather than sitting in the recording path,
-        // so that what is drawn cannot change what is encoded. It still has to be hearing
-        // something: a meter stuck at zero is the one thing that would tell someone their input
-        // device is misrouted, and it would be saying it about a microphone that is working.
-        await page.WaitForFunctionAsync(
-            """
-            () => {
-                const strip = document.querySelector('.dictation-strip');
-                return strip
-                    && parseFloat(strip.style.getPropertyValue('--dictation-level') || '0') > 0.01;
-            }
-            """,
-            null,
-            new PageWaitForFunctionOptions { Timeout = 15_000 });
+            // The level meter hangs off the microphone now rather than sitting in the recording path,
+            // so that what is drawn cannot change what is encoded. It still has to be hearing
+            // something: a meter stuck at zero is the one thing that would tell someone their input
+            // device is misrouted, and it would be saying it about a microphone that is working.
+            await page.WaitForFunctionAsync(
+                """
+                () => {
+                    const strip = document.querySelector('.dictation-strip');
+                    return strip
+                        && parseFloat(strip.style.getPropertyValue('--dictation-level') || '0') > 0.01;
+                }
+                """,
+                null,
+                new PageWaitForFunctionOptions { Timeout = 15_000 });
 
-        var opened = JsonDocument.Parse(await page.EvaluateAsync<string>(
-            """
-            () => {
-                const run = window.dictation._run;
-                const settings = run.stream.getAudioTracks()[0].getSettings();
-                const probe = new AudioContext();
-                const deviceRate = probe.sampleRate;
-                probe.close();
-                return JSON.stringify({
-                    echoCancellation: settings.echoCancellation,
-                    noiseSuppression: settings.noiseSuppression,
-                    autoGainControl: settings.autoGainControl,
-                    reachedTheOutput: window.__reachedTheOutput,
-                    contextRate: run.ctx.sampleRate,
-                    deviceRate: deviceRate
-                });
-            }
-            """)).RootElement;
+            var opened = JsonDocument.Parse(await page.EvaluateAsync<string>(
+                """
+                () => {
+                    const run = window.dictation._run;
+                    const settings = run.stream.getAudioTracks()[0].getSettings();
+                    const probe = new AudioContext();
+                    const deviceRate = probe.sampleRate;
+                    probe.close();
+                    return JSON.stringify({
+                        echoCancellation: settings.echoCancellation,
+                        noiseSuppression: settings.noiseSuppression,
+                        autoGainControl: settings.autoGainControl,
+                        reachedTheOutput: window.__reachedTheOutput,
+                        contextRate: run.ctx.sampleRate,
+                        deviceRate: deviceRate
+                    });
+                }
+                """)).RootElement;
 
-        await TouchAsync(cdp, "touchEnd");
+            await TouchAsync(cdp, "touchEnd");
 
-        // Reported rather than merely absent: a browser that does not say cannot be taken to agree.
-        // Echo cancellation selects the platform path that survives the wedge; noise suppression
-        // merely rode along on it, and live it turned out to be a gate — opening and closing on
-        // the speaker mid-sentence until the transcription came back nonsense. So the path stays
-        // and the gate goes.
-        opened.GetProperty("echoCancellation").GetBoolean().ShouldBeTrue();
-        opened.GetProperty("noiseSuppression").GetBoolean().ShouldBeFalse();
-        opened.GetProperty("autoGainControl").GetBoolean().ShouldBeTrue();
+            // Reported rather than merely absent: a browser that does not say cannot be taken to agree.
+            // Echo cancellation selects the platform path that survives the wedge; noise suppression
+            // merely rode along on it, and live it turned out to be a gate — opening and closing on
+            // the speaker mid-sentence until the transcription came back nonsense. So the path stays
+            // and the gate goes.
+            opened.GetProperty("echoCancellation").GetBoolean().ShouldBeTrue();
+            opened.GetProperty("noiseSuppression").GetBoolean().ShouldBeFalse();
+            opened.GetProperty("autoGainControl").GetBoolean().ShouldBeTrue();
 
-        // A graph that ends nowhere is a graph an Android device never runs.
-        opened.GetProperty("reachedTheOutput").GetBoolean().ShouldBeTrue();
+            // A graph that ends nowhere is a graph an Android device never runs.
+            opened.GetProperty("reachedTheOutput").GetBoolean().ShouldBeTrue();
 
-        // The graph runs at whatever rate the device runs at. Asking a phone for a 16 kHz graph
-        // puts a resampler we cannot see in the capture path; the one that produces the 16 kHz the
-        // transcriber needs is ours, downstream, and the same on every device.
-        opened.GetProperty("contextRate").GetDouble()
-            .ShouldBe(opened.GetProperty("deviceRate").GetDouble());
+            // The graph runs at whatever rate the device runs at. Asking a phone for a 16 kHz graph
+            // puts a resampler we cannot see in the capture path; the one that produces the 16 kHz the
+            // transcriber needs is ours, downstream, and the same on every device.
+            opened.GetProperty("contextRate").GetDouble()
+                .ShouldBe(opened.GetProperty("deviceRate").GetDouble());
+        }, (1280, 900), spoilsIt: true);
     }
 }

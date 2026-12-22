@@ -26,6 +26,15 @@ public sealed class HearthFlickE2ETests(WebChatE2EFixture fixture, ITestOutputHe
 {
     private const double FlickThreshold = -0.6;     // hearth-sheet.js _settle: `if (h._vy < -FLICK) detent = 'Full'`
 
+    // Velocity is pixels-per-frame over the frame interval the drag stamps on its own events.
+    // The flick is 37.5px per 16ms frame ≈ -2.3 px/ms, straight into _settle's velocity branch.
+    // The slide is 40px per 136ms frame ≈ -0.3 px/ms, which misses that branch — so it has to travel
+    // far enough (712px of peek offset down past 0.28 × 776px) for the position-ratio branch to
+    // commit Full instead. Same destination, no fling. In few long steps: the phone's whole screen is
+    // drawn again for each, a quarter of a second of the machine, and fifty-six of 10px took fifteen.
+    private static readonly (double Travel, int Steps, int GapMs, double FrameMs) _flick = (300, 8, 0, 16);
+    private static readonly (double Travel, int Steps, int GapMs, double FrameMs) _slide = (560, 14, 18, 136);
+
     // The control is the slow slide on the same sheet: same start (Peek), same end (Full), same tap,
     // only slower. The reporter says that one works; if it fails too, the flick is measuring something
     // other than the bug.
@@ -69,7 +78,7 @@ public sealed class HearthFlickE2ETests(WebChatE2EFixture fixture, ITestOutputHe
         await Assertions.Expect(page.Locator(".approval-modal-overlay"))
             .ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 15_000 });
         var handle = await CentreOfAsync(page, ".hearth-handle");
-        await DragAsync(cdp, handle.X, handle.Y, handle.Y - 560, 56, 18, frameMs: 34);
+        await DragAsync(cdp, handle.X, handle.Y, handle.Y - _slide.Travel, _slide.Steps, _slide.GapMs, _slide.FrameMs);
         await WaitForSheetSettledAsync(page);
 
         // A handful of seeded rows need not overflow a full-height sheet, and a list that cannot
@@ -129,15 +138,7 @@ public sealed class HearthFlickE2ETests(WebChatE2EFixture fixture, ITestOutputHe
     {
         var (page, cdp, tag, rowsAtRest) = sheet;
 
-        // Velocity is pixels-per-frame over the frame interval the drag stamps on its own events.
-        // Fast = 37.5px per 16ms frame ≈ -2.3 px/ms, straight into _settle's velocity branch.
-        // Slow = 10px per 34ms frame ≈ -0.3 px/ms, which misses that branch — so it has to travel
-        // far enough (712px of peek offset down past 0.28 × 776px) for the position-ratio branch to
-        // commit Full instead. Same destination, no fling.
-        var travel = fast ? 300.0 : 560.0;
-        var steps = fast ? 8 : 56;
-        var gapMs = fast ? 0 : 18;
-        var frameMs = fast ? 16.0 : 34.0;
+        var (travel, steps, gapMs, frameMs) = fast ? _flick : _slide;
 
         double x, y, vy;
         DateTime swipeStartedAt, releasedAt;

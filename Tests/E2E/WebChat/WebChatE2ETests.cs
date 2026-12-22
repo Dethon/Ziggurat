@@ -241,9 +241,10 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
             var showing = await CurrentApprovalIdAsync(page);
             if (showing is null)
             {
-                // Nothing is on screen any more — the prompt went away while this was asking, which
-                // is the goal rather than a state to keep working at.
-                return;
+                // The prompt went away while this was asking, which is the goal, or its overlay is up
+                // ahead of it: the look at the overlay above says which.
+                await page.WaitForTimeoutAsync(50);
+                continue;
             }
 
             if (!await rejectBtn.IsVisibleAsync() && await closeBtn.IsVisibleAsync())
@@ -272,8 +273,11 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
                 continue;
             }
 
-            // The buttons stay disabled while an answer is in flight, so the click waits for
-            // the modal on screen to be answerable — this one's, or the next one's.
+            if (!await AnswerableAsync(page, showing))
+            {
+                continue;
+            }
+
             try
             {
                 await rejectBtn.ClickAsync(new LocatorClickOptions { Timeout = 5_000 });
@@ -293,17 +297,31 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
     }
 
     // The id of the request the modal is showing, or null when nothing is on screen — including
-    // the case where the prompt goes away while this is asking.
-    internal static async Task<string?> CurrentApprovalIdAsync(IPage page)
+    // the case where the prompt goes away while this is asking. Read at once, not waited for.
+    internal static Task<string?> CurrentApprovalIdAsync(IPage page) =>
+        page.EvaluateAsync<string?>("() => document.querySelector('.approval-modal')?.dataset.approvalId ?? null");
+
+    // Whether this request's prompt takes an answer, told once it does or is gone. Its buttons stay disabled
+    // while an answer is in flight, and that answer takes the modal away: a click made straight after another
+    // answer waited out its five seconds for a button that was never coming back.
+    private static async Task<bool> AnswerableAsync(IPage page, string approvalId)
     {
         try
         {
-            return await page.Locator(".approval-modal")
-                .GetAttributeAsync("data-approval-id", new LocatorGetAttributeOptions { Timeout = 2_000 });
+            var state = await page.WaitForFunctionAsync(
+                """
+                id => {
+                    const modal = document.querySelector('.approval-modal');
+                    if (modal?.dataset.approvalId !== id) return 'gone';
+                    return modal.querySelector('.btn-reject')?.disabled === false && 'answerable';
+                }
+                """,
+                approvalId, new PageWaitForFunctionOptions { Timeout = 5_000 });
+            return await state.JsonValueAsync<string>() == "answerable";
         }
         catch (TimeoutException)
         {
-            return null;
+            return false;
         }
     }
 
@@ -363,11 +381,14 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
             // within a stable window, the conversation is quiesced server-side.
             if (await cancelButton.IsVisibleAsync())
             {
-                await page.WaitForTimeoutAsync(1_000);
+                await page.WaitForTimeoutAsync(100);
                 continue;
             }
 
-            await page.WaitForTimeoutAsync(2_000);
+            // A message queued behind the turn starts its own as this one ends. The window is the suite's
+            // settle, not seconds: an approval is offered to its own person's pages, and each test has a
+            // person of its own, so one missed here reaches no other test.
+            await Eventually.Settle();
             if (!await overlay.IsVisibleAsync() && !await cancelButton.IsVisibleAsync())
             {
                 return;

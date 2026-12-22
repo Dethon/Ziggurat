@@ -23,72 +23,74 @@ public sealed class WebChatDictationComposerE2ETests(WebChatE2EFixture fixture) 
         Fixture.TranscriptionStatus = 200;
         Fixture.Transcript = "esto no debería aparecer";
 
-        var page = await OpenAsync();
-        var cdp = await page.Context.NewCDPSessionAsync(page);
-        var mic = await PressableMicAsync(page);
-
-        await TouchAsync(cdp, "touchStart", Point(mic.X, mic.Y));
-        await Assertions.Expect(page.Locator("[data-testid=dictation-strip]"))
-            .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 15_000 });
-        await Task.Delay(HoldMs);
-
-        // Past the 96 px discard threshold, toward the textarea.
-        foreach (var step in Enumerable.Range(1, 8))
+        await OnATouchScreenAsync(async page =>
         {
-            await TouchAsync(cdp, "touchMove", Point(mic.X - step * 20, mic.Y));
-            await Task.Delay(16);
-        }
-        await TouchAsync(cdp, "touchEnd");
+            var cdp = await page.Context.NewCDPSessionAsync(page);
+            var mic = await PressableMicAsync(page);
 
-        await Assertions.Expect(page.Locator("[data-testid=dictation-strip]"))
-            .ToBeHiddenAsync(new LocatorAssertionsToBeHiddenOptions { Timeout = 15_000 });
-        // Nothing arrives late either: a discarded recording makes no request at all, and one that
-        // did would be answered by a stub on the same machine well inside this.
-        await Task.Delay(1_000);
-        await Assertions.Expect(page.Locator("textarea.chat-input")).ToHaveValueAsync("");
+            await TouchAsync(cdp, "touchStart", Point(mic.X, mic.Y));
+            await Assertions.Expect(page.Locator("[data-testid=dictation-strip]"))
+                .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 15_000 });
+            await Task.Delay(HoldMs);
 
-        Fixture.Transcript = "un dictado enganchado";
-        mic = await PressableMicAsync(page);
-        var lift = page.Locator("[data-testid=dictation-lift]");
+            // Past the 96 px discard threshold, toward the textarea.
+            foreach (var step in Enumerable.Range(1, 8))
+            {
+                await TouchAsync(cdp, "touchMove", Point(mic.X - step * 20, mic.Y));
+                await Task.Delay(16);
+            }
+            await TouchAsync(cdp, "touchEnd");
 
-        await TouchAsync(cdp, "touchStart", Point(mic.X, mic.Y));
-        await Assertions.Expect(lift)
-            .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 15_000 });
+            await Assertions.Expect(page.Locator("[data-testid=dictation-strip]"))
+                .ToBeHiddenAsync(new LocatorAssertionsToBeHiddenOptions { Timeout = 15_000 });
+            // Nothing arrives late either: a discarded recording makes no request at all, and one that
+            // did would be answered by a stub on the same machine well inside this.
+            await Task.Delay(1_000);
+            await Assertions.Expect(page.Locator("textarea.chat-input")).ToHaveValueAsync("");
 
-        // It sits above the button it belongs to, which is the whole of what it says.
-        var hint = await lift.BoundingBoxAsync();
-        var button = await page.Locator("[data-testid=dictation-mic]").BoundingBoxAsync();
-        hint.ShouldNotBeNull();
-        button.ShouldNotBeNull();
-        (hint.Y + hint.Height).ShouldBeLessThanOrEqualTo(button.Y + 1);
+            Fixture.Transcript = "un dictado enganchado";
+            mic = await PressableMicAsync(page);
+            var lift = page.Locator("[data-testid=dictation-lift]");
 
-        // Past the 56 px latch threshold, upward.
-        foreach (var step in Enumerable.Range(1, 5))
-        {
-            await TouchAsync(cdp, "touchMove", Point(mic.X, mic.Y - step * 16));
-            await Task.Delay(16);
-        }
-        await TouchAsync(cdp, "touchEnd");
+            await TouchAsync(cdp, "touchStart", Point(mic.X, mic.Y));
+            await Assertions.Expect(lift)
+                .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 15_000 });
 
-        var stop = page.Locator("[data-testid=dictation-stop]");
-        await Assertions.Expect(stop)
-            .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 15_000 });
-        await Assertions.Expect(lift).ToBeHiddenAsync();
+            // It sits above the button it belongs to, which is the whole of what it says.
+            var hint = await lift.BoundingBoxAsync();
+            var button = await page.Locator("[data-testid=dictation-mic]").BoundingBoxAsync();
+            hint.ShouldNotBeNull();
+            button.ShouldNotBeNull();
+            (hint.Y + hint.Height).ShouldBeLessThanOrEqualTo(button.Y + 1);
 
-        // The lift hint and the strip are the browser's own, written under the finger the moment it
-        // lands, so neither says the microphone is open — the gesture can be over, and latched,
-        // while getUserMedia is still pending. Stopping there ends a recording that holds nothing,
-        // which comes back as "the microphone had not finished opening" and an empty composer. So
-        // the wait is for the run holding audio, which is the state a stop needs.
-        await page.WaitForFunctionAsync(
-            "() => window.dictation._run && window.dictation._run.samples > 0",
-            null,
-            new PageWaitForFunctionOptions { Timeout = 30_000 });
-        await stop.ClickAsync();
+            // Past the 56 px latch threshold, upward.
+            foreach (var step in Enumerable.Range(1, 5))
+            {
+                await TouchAsync(cdp, "touchMove", Point(mic.X, mic.Y - step * 16));
+                await Task.Delay(16);
+            }
+            await TouchAsync(cdp, "touchEnd");
 
-        await ExpectDictatedAsync(page, "un dictado enganchado");
-        // The stop button finishes the dictation; it never sends.
-        await Assertions.Expect(page.Locator(".chat-message.user")).ToHaveCountAsync(0);
+            var stop = page.Locator("[data-testid=dictation-stop]");
+            await Assertions.Expect(stop)
+                .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 15_000 });
+            await Assertions.Expect(lift).ToBeHiddenAsync();
+
+            // The lift hint and the strip are the browser's own, written under the finger the moment it
+            // lands, so neither says the microphone is open — the gesture can be over, and latched,
+            // while getUserMedia is still pending. Stopping there ends a recording that holds nothing,
+            // which comes back as "the microphone had not finished opening" and an empty composer. So
+            // the wait is for the run holding audio, which is the state a stop needs.
+            await page.WaitForFunctionAsync(
+                "() => window.dictation._run && window.dictation._run.samples > 0",
+                null,
+                new PageWaitForFunctionOptions { Timeout = 30_000 });
+            await stop.ClickAsync();
+
+            await ExpectDictatedAsync(page, "un dictado enganchado");
+            // The stop button finishes the dictation; it never sends.
+            await Assertions.Expect(page.Locator(".chat-message.user")).ToHaveCountAsync(0);
+        });
     }
 
     // The two ways a dictation that recorded fine can still end in words nobody gets, one page
@@ -101,41 +103,43 @@ public sealed class WebChatDictationComposerE2ETests(WebChatE2EFixture fixture) 
     {
         Skip.If(string.IsNullOrEmpty(Fixture.WebChatUrl), "WebChat stack not available");
 
-        var page = await OpenAsync();
-        var cdp = await page.Context.NewCDPSessionAsync(page);
-        var refusal = page.Locator(".composer-refusal");
+        await OnATouchScreenAsync(async page =>
+        {
+            var cdp = await page.Context.NewCDPSessionAsync(page);
+            var refusal = page.Locator(".composer-refusal");
 
-        // The ticket the browser could not mint, in the words the server refused it with.
-        await page.EvaluateAsync(
-            """
-            () => {
-                const ref = window.dictation._ref;
-                window.__mint = ref.invokeMethodAsync.bind(ref);
-                ref.invokeMethodAsync = (name, ...args) => name === 'MintTicketAsync'
-                    ? Promise.reject(new Error('This connection is not signed in.'))
-                    : window.__mint(name, ...args);
-            }
-            """);
+            // The ticket the browser could not mint, in the words the server refused it with.
+            await page.EvaluateAsync(
+                """
+                () => {
+                    const ref = window.dictation._ref;
+                    window.__mint = ref.invokeMethodAsync.bind(ref);
+                    ref.invokeMethodAsync = (name, ...args) => name === 'MintTicketAsync'
+                        ? Promise.reject(new Error('This connection is not signed in.'))
+                        : window.__mint(name, ...args);
+                }
+                """);
 
-        await DictateAsync(cdp, page, HoldMs);
-        await Assertions.Expect(refusal)
-            .ToContainTextAsync("not signed in",
-                new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
+            await DictateAsync(cdp, page, HoldMs);
+            await Assertions.Expect(refusal)
+                .ToContainTextAsync("not signed in",
+                    new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
 
-        // And the transcriber that took the recording and could not answer for it. Whisper's own
-        // complaint stops at the channel server, which answers the browser a bare 502, so what is
-        // asserted is the sentence the browser falls back to — named, so a refusal left over from
-        // the ticket above cannot be read as this one.
-        await page.EvaluateAsync("() => { window.dictation._ref.invokeMethodAsync = window.__mint; }");
-        Fixture.TranscriptionStatus = 500;
+            // And the transcriber that took the recording and could not answer for it. Whisper's own
+            // complaint stops at the channel server, which answers the browser a bare 502, so what is
+            // asserted is the sentence the browser falls back to — named, so a refusal left over from
+            // the ticket above cannot be read as this one.
+            await page.EvaluateAsync("() => { window.dictation._ref.invokeMethodAsync = window.__mint; }");
+            Fixture.TranscriptionStatus = 500;
 
-        await DictateAsync(cdp, page, HoldMs);
-        await Assertions.Expect(refusal)
-            .ToContainTextAsync("could not turn that recording into words",
-                new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
-        await Assertions.Expect(page.Locator("textarea.chat-input")).ToHaveValueAsync("");
+            await DictateAsync(cdp, page, HoldMs);
+            await Assertions.Expect(refusal)
+                .ToContainTextAsync("could not turn that recording into words",
+                    new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
+            await Assertions.Expect(page.Locator("textarea.chat-input")).ToHaveValueAsync("");
 
-        Fixture.TranscriptionStatus = 200;
+            Fixture.TranscriptionStatus = 200;
+        });
     }
 
     // Which failures are allowed to turn the microphone off for the rest of the page, and which are
@@ -156,67 +160,69 @@ public sealed class WebChatDictationComposerE2ETests(WebChatE2EFixture fixture) 
         Fixture.TranscriptionStatus = 200;
         Fixture.Transcript = "el micrófono volvió";
 
-        var page = await OpenAsync();
-        var cdp = await page.Context.NewCDPSessionAsync(page);
-        var mic = page.Locator("[data-testid=dictation-mic]");
-        var refusal = page.Locator(".composer-refusal");
+        await OnATouchScreenAsync(async page =>
+        {
+            var cdp = await page.Context.NewCDPSessionAsync(page);
+            var mic = page.Locator("[data-testid=dictation-mic]");
+            var refusal = page.Locator(".composer-refusal");
 
-        // Once, and only once: the press after it meets the microphone the device really has, which
-        // is the half of the rule that a latch would silently take away.
-        await page.EvaluateAsync(
-            """
-            () => {
-                const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
-                let failed = false;
-                navigator.mediaDevices.getUserMedia = constraints => {
-                    if (failed) return open(constraints);
-                    failed = true;
-                    const error = new Error('Requested device not found');
-                    error.name = 'NotFoundError';
-                    return Promise.reject(error);
-                };
-            }
-            """);
+            // Once, and only once: the press after it meets the microphone the device really has, which
+            // is the half of the rule that a latch would silently take away.
+            await page.EvaluateAsync(
+                """
+                () => {
+                    const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+                    let failed = false;
+                    navigator.mediaDevices.getUserMedia = constraints => {
+                        if (failed) return open(constraints);
+                        failed = true;
+                        const error = new Error('Requested device not found');
+                        error.name = 'NotFoundError';
+                        return Promise.reject(error);
+                    };
+                }
+                """);
 
-        var centre = await PressableMicAsync(page);
-        await TouchAsync(cdp, "touchStart", Point(centre.X, centre.Y));
-        await Task.Delay(HoldMs);
-        await TouchAsync(cdp, "touchEnd");
+            var centre = await PressableMicAsync(page);
+            await TouchAsync(cdp, "touchStart", Point(centre.X, centre.Y));
+            await Task.Delay(HoldMs);
+            await TouchAsync(cdp, "touchEnd");
 
-        await Assertions.Expect(refusal)
-            .ToContainTextAsync("NotFoundError", new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
-        await Assertions.Expect(mic).ToBeEnabledAsync();
+            await Assertions.Expect(refusal)
+                .ToContainTextAsync("NotFoundError", new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
+            await Assertions.Expect(mic).ToBeEnabledAsync();
 
-        // And the control really does still work, rather than merely looking as though it might.
-        await DictateAsync(cdp, page, HoldMs);
-        await ExpectDictatedAsync(page, "el micrófono volvió");
+            // And the control really does still work, rather than merely looking as though it might.
+            await DictateAsync(cdp, page, HoldMs);
+            await ExpectDictatedAsync(page, "el micrófono volvió");
 
-        // The words the dictation just delivered are still in the box, and a composer with text in
-        // it offers send rather than the microphone — so they go, or there is nothing to press.
-        await page.Locator("textarea.chat-input").FillAsync(string.Empty);
-        await Assertions.Expect(mic).ToBeVisibleAsync();
+            // The words the dictation just delivered are still in the box, and a composer with text in
+            // it offers send rather than the microphone — so they go, or there is nothing to press.
+            await page.Locator("textarea.chat-input").FillAsync(string.Empty);
+            await Assertions.Expect(mic).ToBeVisibleAsync();
 
-        // The other side of the rule, last because there is no way back from it: a refused
-        // permission will still be refused on the next press, so the control stops asking.
-        await page.EvaluateAsync(
-            """
-            () => {
-                navigator.mediaDevices.getUserMedia = () => {
-                    const error = new Error('Permission denied');
-                    error.name = 'NotAllowedError';
-                    return Promise.reject(error);
-                };
-            }
-            """);
+            // The other side of the rule, last because there is no way back from it: a refused
+            // permission will still be refused on the next press, so the control stops asking.
+            await page.EvaluateAsync(
+                """
+                () => {
+                    navigator.mediaDevices.getUserMedia = () => {
+                        const error = new Error('Permission denied');
+                        error.name = 'NotAllowedError';
+                        return Promise.reject(error);
+                    };
+                }
+                """);
 
-        await TouchAsync(cdp, "touchStart", Point(centre.X, centre.Y));
-        await Task.Delay(HoldMs);
-        await TouchAsync(cdp, "touchEnd");
+            await TouchAsync(cdp, "touchStart", Point(centre.X, centre.Y));
+            await Task.Delay(HoldMs);
+            await TouchAsync(cdp, "touchEnd");
 
-        await Assertions.Expect(refusal)
-            .ToContainTextAsync("permission was refused",
-                new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
-        await Assertions.Expect(mic).ToBeDisabledAsync();
+            await Assertions.Expect(refusal)
+                .ToContainTextAsync("permission was refused",
+                    new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
+            await Assertions.Expect(mic).ToBeDisabledAsync();
+        }, spoilsIt: true);
     }
 
 }

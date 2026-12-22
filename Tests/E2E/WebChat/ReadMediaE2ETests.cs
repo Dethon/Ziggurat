@@ -41,12 +41,7 @@ public class ReadMediaE2ETests(WebChatE2EFixture fixture)
                 }
                 : []
         ];
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await page.SetViewportSizeAsync(1280, 900);
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
-        await SelectAgentAsync(page);
-
-        try
+        await StandingPage.RunAsync(fixture, async page =>
         {
             foreach (var read in reads)
             {
@@ -82,11 +77,7 @@ public class ReadMediaE2ETests(WebChatE2EFixture fixture)
                 await UserMessage(page, read.Topic).First.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
                 await read.ShownAsync(page);
             }
-        }
-        finally
-        {
-            await DrainPendingApprovalsAsync(page);
-        }
+        }, (1280, 900));
 
         Skip.If(TestClips.Missing is not null, $"The PDF was read; the clips were not made: {TestClips.Missing}");
     }

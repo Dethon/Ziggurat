@@ -68,13 +68,10 @@ public class ChatEditsE2ETests(WebChatE2EFixture fixture)
         await Assertions.Expect(stop).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 60_000 });
 
         // Grown past what was kept is the claim; the rest of a very long story is half a minute the test
-        // does not need, so the continuation is stopped once it has added to the bubble.
-        await GrowsPastAsync(Replies(page).Last.Locator(".message-content"), before);
-        if (await stop.IsVisibleAsync())
-        {
-            await ClickThroughApprovalsAsync(page, stop);
-        }
-
+        // does not need, so the continuation is stopped once it is writing on. Seen in the reply's group:
+        // its bubble has none of the new words until the reply ends.
+        await WritesOnAsync(page);
+        await ClickThroughApprovalsAsync(page, stop);
         await IdleAsync(page);
 
         await Assertions.Expect(Replies(page)).ToHaveCountAsync(2, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
@@ -92,6 +89,7 @@ public class ChatEditsE2ETests(WebChatE2EFixture fixture)
         // page of this context, since a context of its own was a sign-in and a first boot for one glance.
         var other = await page.Context.NewPageAsync();
         await GotoWebChatAsync(other, fixture.WebChatUrl);
+        await AppOnScreenAsync(other);
         await ClickThroughApprovalsAsync(other, other.Locator(".topic-item", new PageLocatorOptions { HasText = $"{tag}:" }).First);
         var stoppedElsewhere = other.Locator(".chat-message.user", new PageLocatorOptions { HasText = "lighthouse" });
         await Assertions.Expect(stoppedElsewhere).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
@@ -107,18 +105,14 @@ public class ChatEditsE2ETests(WebChatE2EFixture fixture)
         await Assertions.Expect(other.Locator(".chat-message.user", new PageLocatorOptions { HasText = $"Edited {tag}" })).ToHaveCountAsync(1);
     }
 
-    private static async Task GrowsPastAsync(ILocator content, int length)
+    // The live reply's words, once there, have grown: more of it came than what the group began with.
+    private static async Task WritesOnAsync(IPage page)
     {
-        var deadline = DateTime.UtcNow.AddMinutes(2);
-        while ((await content.InnerTextAsync()).Length <= length)
-        {
-            if (DateTime.UtcNow > deadline)
-            {
-                throw new TimeoutException($"The continued reply never grew past its {length} kept characters in 2 minutes.");
-            }
-
-            await content.Page.WaitForTimeoutAsync(250);
-        }
+        const string written = "(document.querySelector('.turn-activity.live .activity-writing')?.innerText.length ?? 0)";
+        var limit = new PageWaitForFunctionOptions { Timeout = 120_000 };
+        await page.WaitForFunctionAsync($"() => {written} > 0", null, limit);
+        var length = await page.EvaluateAsync<int>($"() => {written}");
+        await page.WaitForFunctionAsync($"length => {written} > length", length, limit);
     }
 
     private Task<IPage> OpenAsync() => OpenAsync(fixture);

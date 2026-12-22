@@ -27,13 +27,9 @@ public class TurnActivitySummarisedE2ETests(WebChatE2EFixture fixture)
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var tag = Guid.NewGuid().ToString("N")[..4];
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await page.SetViewportSizeAsync(1280, 900);
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
-        await SelectAgentAsync(page);
         var topic = $"Summarised {tag}";
 
-        try
+        await StandingPage.RunAsync(fixture, async page =>
         {
             await PickPersistentAsync(page);
             await HoldOnAnApprovalAsync(page, $"{topic}: {ToolDemand} {_weight}");
@@ -81,11 +77,7 @@ public class TurnActivitySummarisedE2ETests(WebChatE2EFixture fixture)
 
             (await DrawnAfterAsync(page, topic)).ShouldBe(kept);
             await Assertions.Expect(line.Locator(".compaction-tokens")).ToHaveTextAsync(new Regex(@"^\S+ → \S+ tokens$"));
-        }
-        finally
-        {
-            await DrainPendingApprovalsAsync(page);
-        }
+        }, (1280, 900));
     }
 
     private static async Task PickPersistentAsync(IPage page)

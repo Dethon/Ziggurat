@@ -17,13 +17,10 @@ public class ReducedMotionE2ETests(WebChatE2EFixture fixture)
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var tag = Guid.NewGuid().ToString("N")[..4];
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await page.EmulateMediaAsync(new PageEmulateMediaOptions { ReducedMotion = ReducedMotion.Reduce });
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
-        await SelectAgentAsync(page);
 
-        try
+        await StandingPage.RunAsync(fixture, async page =>
         {
+            await page.EmulateMediaAsync(new PageEmulateMediaOptions { ReducedMotion = ReducedMotion.Reduce });
             await HoldOnAnApprovalAsync(page, $"Motion {tag}: {ToolDemand}");
             await page.Locator(".turn-activity.live").WaitForAsync();
             await page.Locator(".topic-streaming-indicator").First.WaitForAsync();
@@ -31,14 +28,18 @@ public class ReducedMotionE2ETests(WebChatE2EFixture fixture)
             // What a held reply does not show is drawn beside it, in the markup its component writes.
             await page.Locator(".chat-container").EvaluateAsync(
                 """
-                container => container.insertAdjacentHTML('beforeend', `
+                container => {
+                    const own = container.children.length;
+                    container.insertAdjacentHTML('beforeend', `
                     <div class="spinner"></div>
                     <div class="connection-status reconnecting"><svg class="status-icon"></svg></div>
                     <div class="streaming-cursor"><div class="message-content"><p>Words</p></div></div>
                     <div class="streaming-cursor"><div class="message-content"></div></div>
                     <div class="is-streaming"><span class="agent-activity-dot"></span></div>
                     <span class="dictation-pulse"></span>
-                    <div class="dictation-lift"><svg class="lift-arrow"></svg></div>`)
+                    <div class="dictation-lift"><svg class="lift-arrow"></svg></div>`);
+                    window.drawnBeside = [...container.children].slice(own);
+                }
                 """);
 
             string[] progress =
@@ -62,11 +63,10 @@ public class ReducedMotionE2ETests(WebChatE2EFixture fixture)
             ];
 
             (await MovingAsync(page, [.. progress, .. decoration])).ShouldBe(progress);
-        }
-        finally
-        {
-            await DrainPendingApprovalsAsync(page);
-        }
+
+            await page.EvaluateAsync("() => window.drawnBeside.forEach(drawn => drawn.remove())");
+            await page.EmulateMediaAsync(new PageEmulateMediaOptions { ReducedMotion = ReducedMotion.Null });
+        });
     }
 
     // Which of these are animated at a pace anybody sees, and which of those only once. One that names no animation at all throws, so a

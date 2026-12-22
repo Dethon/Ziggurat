@@ -108,6 +108,22 @@ public class WebChatE2EFixture : E2EFixtureBase
         return page;
     }
 
+    // The page the collection's tests hand on to each other (StandingPage), of which kind of screen, and the
+    // agent it opened on: taken, it is nobody's until it is kept again, so a test that failed on it hands on
+    // nothing. A page made since closed it with the fixture's others.
+    internal sealed record Standing(string Kind, IPage Page, string? AgentId);
+
+    private Standing? _standing;
+
+    internal Standing? TakeStandingPage(string kind)
+    {
+        var stood = _standing is { Page.IsClosed: false } standing && standing.Kind == kind ? standing : null;
+        _standing = null;
+        return stood;
+    }
+
+    internal void KeepStandingPage(Standing standing) => _standing = standing;
+
     public const string SessionCookieName = "ziggurat_session";
 
     // Somebody else's context beside a page of the fixture's, which keeps one page of its own at a time where

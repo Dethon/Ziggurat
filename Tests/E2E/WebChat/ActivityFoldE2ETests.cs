@@ -23,19 +23,18 @@ public class ActivityFoldE2ETests(WebChatE2EFixture fixture)
         "IMPORTANT: You MUST call a tool right now. Use your file search/glob tool to find all files with pattern **/*. "
         + $"After the tool is called say '{Tall(tag)}'";
 
+    // Reasoning pressed from its top moves nothing above it, and pressed from its end leaves what follows
+    // it where it was; so do a call and the group from their ends.
     [SkippableFact]
-    public async Task AnOpenGroup_AndACallOpenInIt_FoldFromTheirEndsToo_AndWhatIsUnderEachStaysWhereItWas()
+    public async Task ReasoningReadWhole_ACallOpened_AndTheirGroup_FoldFromTheirFarEndsToo_AndWhatIsUnderEachStaysWhereItWas()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var tag = Guid.NewGuid().ToString("N")[..4];
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await page.SetViewportSizeAsync(1280, 700);
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
-        await SelectAgentAsync(page);
 
-        try
+        await StandingPage.RunAsync(fixture, async page =>
         {
-            await HoldOnAnApprovalAsync(page, $"Folded {tag}: {Demand(tag)}");
+            await PickEffortAsync(page, "high");
+            await HoldOnAnApprovalAsync(page, $"Folded {tag}: Think at length. {Demand(tag)}");
             await page.Locator(".btn-approve").ClickAsync();
             await IdleAsync(page);
 
@@ -49,6 +48,36 @@ public class ActivityFoldE2ETests(WebChatE2EFixture fixture)
             await Assertions.Expect(header).ToHaveAttributeAsync("aria-expanded", "true");
             await Assertions.Expect(foot).ToHaveTextAsync("Collapse");
             (await TopAsync(foot)).ShouldBeGreaterThan(await TopAsync(group.Locator(":scope > .activity-steps")));
+
+            var thought = group.Locator(":scope > .activity-steps > .activity-step.reasoning").First;
+            var words = thought.Locator(".reasoning-text");
+            var folds = thought.Locator(".step-more");
+            var next = group.Locator(":scope > .activity-steps > .activity-step.tool").First;
+            await Assertions.Expect(words).ToHaveClassAsync(new Regex(@"\bfolded\b"));
+            await Assertions.Expect(folds).ToHaveTextAsync(["Show more"]);
+
+            await ClickThroughApprovalsAsync(page, folds);
+            await Assertions.Expect(words).Not.ToHaveClassAsync(new Regex(@"\bfolded\b"));
+            await Assertions.Expect(folds).ToHaveTextAsync(["Show less", "Show less"]);
+            (await BottomAsync(folds.First)).ShouldBeLessThanOrEqualTo(await TopAsync(words));
+            (await TopAsync(folds.Last)).ShouldBeGreaterThanOrEqualTo(await BottomAsync(words));
+
+            var topWas = await TopAsync(thought);
+            await ClickThroughApprovalsAsync(page, folds.First);
+            await Assertions.Expect(words).ToHaveClassAsync(new Regex(@"\bfolded\b"));
+            await Assertions.Expect(folds).ToHaveTextAsync(["Show more"]);
+            await PaintedAsync(page);
+            (await TopAsync(thought)).ShouldBe(topWas, 1.5);
+            // The control pressed is gone: the one that opens the reasoning again has the keyboard.
+            await Assertions.Expect(folds).ToBeFocusedAsync();
+
+            await ClickThroughApprovalsAsync(page, folds);
+            await Assertions.Expect(folds).ToHaveCountAsync(2);
+            var (_, nextWas) = await AtTheEndOfTheScreenAsync(folds.Last, next);
+            await ClickThroughApprovalsAsync(page, folds.Last);
+            await Assertions.Expect(words).ToHaveClassAsync(new Regex(@"\bfolded\b"));
+            await PaintedAsync(page);
+            (await TopAsync(next)).ShouldBe(nextWas, 1.5);
 
             // A call opened in the group is a block of its own, with an answer as long as it likes.
             var call = group.Locator(":scope > .activity-steps > .activity-step > .step-body > .tool-call");
@@ -79,68 +108,7 @@ public class ActivityFoldE2ETests(WebChatE2EFixture fixture)
             (await BottomAsync(header)).ShouldBe(footWas, 3);
             // The line pressed is gone: the group's own has the keyboard.
             await Assertions.Expect(header).ToBeFocusedAsync();
-        }
-        finally
-        {
-            await DrainPendingApprovalsAsync(page);
-        }
-    }
-
-    // Reasoning read whole folds from over its first word as from under its last: pressed from the top
-    // nothing above moves, pressed from the end what follows the reasoning stays where it was.
-    [SkippableFact]
-    public async Task ReasoningReadWhole_FoldsFromItsTopToo_AndFromItsEndLeavesWhatFollowsWhereItWas()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-        var tag = Guid.NewGuid().ToString("N")[..4];
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await page.SetViewportSizeAsync(1280, 700);
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
-        await SelectAgentAsync(page);
-        await PickEffortAsync(page, "high");
-
-        try
-        {
-            await HoldOnAnApprovalAsync(page, $"Thought {tag}: Think at length. {Demand(tag)}");
-            await page.Locator(".btn-approve").ClickAsync();
-            await IdleAsync(page);
-
-            var group = page.Locator(".turn-activity").Last;
-            await ClickThroughApprovalsAsync(page, group.Locator(":scope > .activity-header"));
-            var thought = group.Locator(":scope > .activity-steps > .activity-step.reasoning").First;
-            var words = thought.Locator(".reasoning-text");
-            var folds = thought.Locator(".step-more");
-            var next = group.Locator(":scope > .activity-steps > .activity-step.tool").First;
-            await Assertions.Expect(words).ToHaveClassAsync(new Regex(@"\bfolded\b"));
-            await Assertions.Expect(folds).ToHaveTextAsync(["Show more"]);
-
-            await ClickThroughApprovalsAsync(page, folds);
-            await Assertions.Expect(words).Not.ToHaveClassAsync(new Regex(@"\bfolded\b"));
-            await Assertions.Expect(folds).ToHaveTextAsync(["Show less", "Show less"]);
-            (await BottomAsync(folds.First)).ShouldBeLessThanOrEqualTo(await TopAsync(words));
-            (await TopAsync(folds.Last)).ShouldBeGreaterThanOrEqualTo(await BottomAsync(words));
-
-            var topWas = await TopAsync(thought);
-            await ClickThroughApprovalsAsync(page, folds.First);
-            await Assertions.Expect(words).ToHaveClassAsync(new Regex(@"\bfolded\b"));
-            await Assertions.Expect(folds).ToHaveTextAsync(["Show more"]);
-            await PaintedAsync(page);
-            (await TopAsync(thought)).ShouldBe(topWas, 1.5);
-            // The control pressed is gone: the one that opens the reasoning again has the keyboard.
-            await Assertions.Expect(folds).ToBeFocusedAsync();
-
-            await ClickThroughApprovalsAsync(page, folds);
-            await Assertions.Expect(folds).ToHaveCountAsync(2);
-            var (_, nextWas) = await AtTheEndOfTheScreenAsync(folds.Last, next);
-            await ClickThroughApprovalsAsync(page, folds.Last);
-            await Assertions.Expect(words).ToHaveClassAsync(new Regex(@"\bfolded\b"));
-            await PaintedAsync(page);
-            (await TopAsync(next)).ShouldBe(nextWas, 1.5);
-        }
-        finally
-        {
-            await DrainPendingApprovalsAsync(page);
-        }
+        }, (1280, 700));
     }
 
     // Reasoning is said only where an effort asks for it.
