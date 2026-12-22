@@ -519,19 +519,16 @@ public partial class PlaywrightWebBrowser
 
         ctx.LeftByAction = true;
         string? note = null;
+        UnderPoint? hit = null;
         switch (request.Action)
         {
             case WebActionType.Click or WebActionType.Hover or WebActionType.Hold when request.Point is { } point:
-                if (await UnderPointAsync(page, point) is not { } under)
+                if (await UnderPoint.AtAsync(page, point) is not { } under)
                 {
-                    var size = page.ViewportSize;
-                    return new WebActionResult(request.SessionId, WebActionStatus.InvalidRequest,
-                        page.Url, false, null,
-                        $"{point.X},{point.Y} is not on the screen, which is {size?.Width} by {size?.Height}: a "
-                        + "point is counted in the screenshot's pixels from its top left.");
+                    return OffTheScreen(request, page, point);
                 }
 
-                note = $"{request.Action} at {point.X},{point.Y}, which is on {under}.";
+                hit = under;
                 await page.Mouse.MoveAsync(point.X, point.Y);
                 if (request.Action != WebActionType.Hover)
                 {
@@ -583,30 +580,19 @@ public partial class PlaywrightWebBrowser
             new AccessibilitySnapshotService.RefTarget(page.MainFrame, page.Locator("body"), "body"), ct);
 
         var answer = await AnswerFromActedTabAsync(request, ctx, before);
+        if (hit is not null && request.Point is { } at)
+        {
+            // Asked again once the answer numbered the page: what no snapshot had listed has its ref now.
+            note = $"{request.Action} at {at.X},{at.Y}, which is on {await hit.NameAsync()}.";
+        }
+
         return note is null ? answer : answer with { Note = answer.Note is null ? note : $"{note} {answer.Note}" };
     }
 
-    // What is drawn at the point, so a click that missed is seen to have: its ref where it has one, else
-    // what kind of thing it is. Null off the screen.
-    private const string UnderPointScript =
-        """
-        ([x, y]) => {
-            if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return null;
-            let el = document.elementFromPoint(x, y);
-            while (el && el.shadowRoot && el.shadowRoot.elementFromPoint(x, y)
-                   && el.shadowRoot.elementFromPoint(x, y) !== el) {
-                el = el.shadowRoot.elementFromPoint(x, y);
-            }
-            if (!el) return 'nothing';
-            const stamped = el.closest('[data-ref]');
-            if (stamped) return stamped.getAttribute('data-ref');
-            const words = (el.getAttribute('aria-label') || el.innerText || '').trim().replace(/\s+/g, ' ');
-            return 'a ' + el.tagName.toLowerCase() + (words ? ' saying "' + words.substring(0, 60) + '"' : '');
-        }
-        """;
-
-    private static Task<string?> UnderPointAsync(IPage page, PagePoint point) =>
-        page.EvaluateAsync<string?>(UnderPointScript, new[] { point.X, point.Y });
+    private static WebActionResult OffTheScreen(WebActionRequest request, IPage page, PagePoint point) => new(
+        request.SessionId, WebActionStatus.InvalidRequest, page.Url, false, null,
+        $"{point.X},{point.Y} is not on the screen, which is {page.ViewportSize?.Width} by {page.ViewportSize?.Height}: a "
+        + "point is counted in the screenshot's pixels from its top left.");
 
     private static bool IsNotAKey(PlaywrightException ex) =>
         ex.Message.Contains("Unknown key", StringComparison.OrdinalIgnoreCase);

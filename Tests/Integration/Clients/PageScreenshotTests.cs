@@ -140,6 +140,48 @@ public partial class PageScreenshotTests(IsolatedSessionBrowserFixture fixture)
         });
     }
 
+    // The next step goes by ref: what stands under the point is told by the number the answer gave it, though no
+    // snapshot had numbered it before, and inside whatever holds it.
+    [Trait("Category", "External")]
+    [SkippableFact]
+    public async Task AClickAtAPoint_SaysTheRefOfWhatWasUnderIt()
+    {
+        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
+
+        const string markup =
+            """
+            <button style="position:absolute;left:100px;top:100px;width:200px;height:100px" onclick="this.dataset.n=1"><span>Zoom in</span></button>
+            <div id="host" style="position:absolute;left:100px;top:300px"></div>
+            <iframe style="position:absolute;left:100px;top:500px;width:400px;height:200px;border:10px solid"
+                    srcdoc="<body style='margin:0'><button style='width:200px;height:100px'>In the frame</button>"></iframe>
+            <button style="position:absolute;left:600px;top:100px;width:200px;height:100px" onclick="this.remove()">Goes away</button>
+            """;
+        await WithPageAsync(markup, async sessionId =>
+        {
+            await fixture.Browser.EvaluateOnSessionAsync<bool>(sessionId,
+                """
+                () => {
+                    document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML =
+                        '<button style="width:200px;height:100px"><span>In the shadow</span></button>';
+                    return true;
+                }
+                """);
+            async Task<string> noteAtAsync(int x, int y) => (await fixture.Browser.ActionAsync(
+                new WebActionRequest(sessionId) { Point = new PagePoint(x, y) })).Note.ShouldNotBeNull();
+
+            var notes = new[] { await noteAtAsync(200, 150), await noteAtAsync(200, 350), await noteAtAsync(200, 550) };
+            var gone = await noteAtAsync(700, 150);
+
+            var snapshot = (await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId))).Snapshot!;
+            foreach (var (note, name) in notes.Zip(["Zoom in", "In the shadow", "In the frame"]))
+            {
+                note.ShouldContain($"{SnapshotRefs.RefOf(snapshot, name)}, a button saying \"{name}\"");
+            }
+
+            gone.ShouldContain("Goes away");
+        });
+    }
+
     [Trait("Category", "External")]
     [SkippableFact]
     public async Task ASessionWithNoPage_IsNotFound()
