@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "do", rename_all = "camelCase")]
 pub enum Request {
-    Exec(ExecRequest),
+    Exec(Box<ExecRequest>),
     /// Every conversation the sandbox keeps anything of.
     List,
     /// A conversation that is gone: its session ended, its workspace and its /tmp removed.

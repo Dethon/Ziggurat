@@ -153,7 +153,7 @@ public class WebPageHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtur
     {
         var database = new Mock<IDatabase>();
         database.Setup(d => d.KeyDeleteAsync(It.IsAny<RedisKey>(), It.IsAny<CommandFlags>()))
-            .ThrowsAsync(new RedisConnectionException(ConnectionFailureType.SocketFailure, "away"));
+            .ThrowsAsync(new RedisConnectionException(ConnectionFailureType.SocketFailure, CommandFlags.None, "away"));
         var away = new Mock<IConnectionMultiplexer>();
         away.Setup(m => m.GetDatabase(It.IsAny<int>(), It.IsAny<object?>())).Returns(database.Object);
         await using var server = await StartServerAsync(services =>
