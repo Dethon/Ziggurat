@@ -861,23 +861,21 @@ public partial class PlaywrightWebBrowser
         var page = ctx.Page;
         await SmartWaitAsync(target, request, ct);
         var asked = await watch.RequestsAnsweredAsync(_gestureRequestGrace, _sessions.Time, ct);
-
-        for (var followed = 0;
-             followed < MaxFollowedNavigations && await IsLeavingAsync(page, watch.Navigation);
-             followed++)
-        {
-            if (!await watch.Navigation.WaitAsync(_gestureNavigationDeadline, ct))
-            {
-                // Never answered: the page left standing is read, and nothing waits for it a second time.
-                await UnsayLeavingAsync(page);
-                ctx.NavigationStalled = true;
-                break;
-            }
-
-            await WaitForReadyStateAsync(page);
-        }
+        await FollowNavigationsAsync(ctx, watch.Navigation, ct);
 
         ctx.DocumentReplaced = await IsNewDocumentAsync(page);
+        if (asked && ctx.DocumentReplaced is false && page.Url == ctx.UrlBefore)
+        {
+            // The answer just arrived, and what the page's script does with it comes after: what it draws is
+            // read once drawn, and where it then goes is followed.
+            await WaitForDomStabilityAsync(page, ct);
+            if (!ctx.NavigationStalled)
+            {
+                await FollowNavigationsAsync(ctx, watch.Navigation, ct);
+                ctx.DocumentReplaced = await IsNewDocumentAsync(page);
+            }
+        }
+
         if (ctx.DocumentReplaced is true || page.Url != ctx.UrlBefore)
         {
             await WaitForReadyStateAsync(page);
@@ -887,16 +885,29 @@ public partial class PlaywrightWebBrowser
             return;
         }
 
-        if (asked)
-        {
-            // The answer just arrived; what it draws is read once drawn.
-            await WaitForDomStabilityAsync(page, ct);
-        }
-
         // A click that opened a popup looks, from its own page, like one that did nothing.
         if (nearbyBefore is not null && await GetNearbyHtmlAsync(target) == nearbyBefore)
         {
             await ctx.WaitForPopupAsync(_popupGrace);
+        }
+    }
+
+    // Each document the page sends itself to, until it stays on one.
+    private async Task FollowNavigationsAsync(TabWorkContext ctx, MainFrameNavigationWatch navigation, CancellationToken ct)
+    {
+        for (var followed = 0;
+             followed < MaxFollowedNavigations && await IsLeavingAsync(ctx.Page, navigation);
+             followed++)
+        {
+            if (!await navigation.WaitAsync(_gestureNavigationDeadline, ct))
+            {
+                // Never answered: the page left standing is read, and nothing waits for it a second time.
+                await UnsayLeavingAsync(ctx.Page);
+                ctx.NavigationStalled = true;
+                break;
+            }
+
+            await WaitForReadyStateAsync(ctx.Page);
         }
     }
 

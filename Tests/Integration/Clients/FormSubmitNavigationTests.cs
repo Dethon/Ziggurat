@@ -72,7 +72,7 @@ public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
                         ContentType = "text/html",
                         Body = """
                             <!doctype html><html><body>
-                            <button onclick="fetch('/api').then(() => location.assign('/done'))">Pagar</button>
+                            <button onclick="fetch('/api').then(() => setTimeout(() => location.assign('/slow-done'), 150))">Pagar</button>
                             </body></html>
                             """
                     });
@@ -204,6 +204,9 @@ public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
         });
     }
 
+    // The page goes on a moment after its answer, as one does that shows its thanks first, or whose script a
+    // loaded machine runs late: asked at once whether it was leaving it said no, and the answer was the page
+    // it left.
     [Trait("Category", "External")]
     [SkippableFact]
     public async Task AClickWhoseRequestSendsThePageOn_IsAnsweredFromWhereItArrived()
@@ -216,8 +219,8 @@ public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
 
             result.Status.ShouldBe(WebActionStatus.Success, result.ErrorMessage);
             result.NavigationOccurred.ShouldBeTrue();
-            result.Url.ShouldBe($"{Site}/done");
-            result.Snapshot.ShouldNotBeNull().ShouldContain("Recibido");
+            result.Url.ShouldBe($"{Site}/slow-done");
+            result.Snapshot.ShouldNotBeNull().ShouldContain("Recibido tarde");
         });
     }
 
