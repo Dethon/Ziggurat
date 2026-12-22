@@ -16,8 +16,9 @@ namespace Tests;
 // already underway while the cheap work goes past it, instead of after.
 public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
 {
-    // Longest first, and only the ones whose cost is a container. Everything else keeps discovery
-    // order, which is what xUnit would have done with all of them.
+    // Longest first. Everything else keeps discovery order, which is what xUnit would have done with all of
+    // them, but for the unit tests, which come last: nine thousand quick cases fill whatever threads the long
+    // classes let go, and an integration class of five seconds offered its thread behind them ended the run.
     private static readonly string[] _bootsSomething =
     [
         // The canary waits on a real provider: its time costs the machine nothing, so it is offered
@@ -136,6 +137,22 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         "McpLibraryServerTests",
     ];
 
+    // The unit classes that wait out real time, seconds each: before the rest, or the run ends on them.
+    private static readonly string[] _waits =
+    [
+        "WakeArbiterTests",
+        "InsistentAnnouncementControllerTests",
+        "RequestApprovalToolTests",
+        "StreamingServiceTests",
+        "SatelliteConnectionTests",
+        "TabProtocolTests",
+        "BareActionTests",
+        "SugaryFileSystemQueryTests",
+        "MetricsHubBinderTests",
+        "ChatHubSignedInTests",
+        "PlaybackQueueOutcomeTests",
+    ];
+
     public IEnumerable<ITestCollection> OrderTestCollections(IEnumerable<ITestCollection> testCollections) =>
         testCollections.OrderBy(c => Rank(c.DisplayName));
 
@@ -143,6 +160,9 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
     {
         var index = Array.FindIndex(
             _bootsSomething, prefix => displayName.Contains(prefix, StringComparison.Ordinal));
-        return index < 0 ? _bootsSomething.Length : index;
+        return index >= 0 ? index
+            : !displayName.Contains("Tests.Unit.", StringComparison.Ordinal) ? _bootsSomething.Length
+            : _waits.Any(name => displayName.EndsWith(name, StringComparison.Ordinal)) ? _bootsSomething.Length + 1
+            : _bootsSomething.Length + 2;
     }
 }
