@@ -120,9 +120,8 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
         await WebChatE2ETests.ClickThroughApprovalsAsync(page, page.Locator(".hearth-new:visible"));
         await Assertions.Expect(QueueE2E.UserMessage(page, $"Jam {tag}"))
             .ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
-        // What each pass took is read off the pass, never off the tray. Listed by the case after each
-        // step, the tray once came back without the notification no pass had named (one loaded run in
-        // three; why was not shown), as the case above found of a tray asked sooner and again.
+        // What each pass took is read off the pass, never off the tray, which the case above found
+        // forgetting one when it is asked sooner and again.
         await app.DeliverAsync(Told(Unheld, reply: true));
         await app.DeliverAsync(Told(read, reply: true));
         var seen = await app.ClosesAsync();
@@ -277,6 +276,7 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
                 .ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 60_000 });
             var origin = new Uri(page.Url).GetLeftPart(UriPartial.Authority);
             await page.EvaluateAsync("async () => { await navigator.serviceWorker.ready; }");
+            await KeepWhatTheWorkerShowsAsync(browser, origin);
 
             var cdp = await context.NewCDPSessionAsync(page);
             var registration = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -299,6 +299,54 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
             await cdp.SendAsync("BackgroundService.startObserving",
                 new Dictionary<string, object> { ["service"] = "pushMessaging" });
             return app;
+        }
+
+        // Desktop Chromium drops a notification nobody touched some 25 s after showing it, where a phone's tray
+        // keeps it: a case on a loaded machine outlived the one it still had to ask for. The worker is told to
+        // show each as one that stays, over the protocol, since this binding hands no worker to a test.
+        private static async Task KeepWhatTheWorkerShowsAsync(IBrowser browser, string origin)
+        {
+            var cdp = await browser.NewBrowserCDPSessionAsync();
+            var targets = (await cdp.SendAsync("Target.getTargets"))!.Value.GetProperty("targetInfos").EnumerateArray();
+            var worker = targets.Single(t => t.GetProperty("type").GetString() == "service_worker"
+                                             && t.GetProperty("url").GetString()!.StartsWith(origin));
+            var answered = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            cdp.Event("Target.receivedMessageFromTarget").OnEvent += (_, heard) =>
+            {
+                // The worker's own events come on the same line; only the answer carries the call's id.
+                var message = heard!.Value.GetProperty("message").GetString()!;
+                if (JsonDocument.Parse(message).RootElement.TryGetProperty("id", out JsonElement _))
+                {
+                    answered.TrySetResult(message);
+                }
+            };
+            var session = (await cdp.SendAsync("Target.attachToTarget", new Dictionary<string, object>
+            {
+                ["targetId"] = worker.GetProperty("targetId").GetString()!,
+                ["flatten"] = false
+            }))!.Value.GetProperty("sessionId").GetString()!;
+            await cdp.SendAsync("Target.sendMessageToTarget", new Dictionary<string, object>
+            {
+                ["sessionId"] = session,
+                ["message"] = JsonSerializer.Serialize(new
+                {
+                    id = 1,
+                    method = "Runtime.evaluate",
+                    @params = new
+                    {
+                        expression = """
+                                     (() => {
+                                       const show = ServiceWorkerRegistration.prototype.showNotification;
+                                       ServiceWorkerRegistration.prototype.showNotification = function (title, options) {
+                                         return show.call(this, title, { ...options, requireInteraction: true });
+                                       };
+                                       return 'kept';
+                                     })()
+                                     """
+                    }
+                })
+            });
+            (await answered.Task.WaitAsync(TimeSpan.FromSeconds(30))).ShouldContain("kept");
         }
 
         public Task DeliverAsync(string body, string url) =>
