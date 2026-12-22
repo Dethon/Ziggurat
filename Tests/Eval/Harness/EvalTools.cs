@@ -1,3 +1,4 @@
+using Domain.Tools.Ask;
 using Domain.Tools.FileSystem;
 using Domain.Tools.Memory;
 using Domain.Tools.SubAgents;
@@ -28,6 +29,8 @@ public static class EvalTools
 
     // Served over MCP, so the name carries the endpoint the agent dialled — host and port — and
     // the port is whatever was free when the stack came up. The wildcard is matched as a pattern.
+    public static readonly string AskPerson = AskPersonTool.Callable;
+
     private const string Served = "mcp__*__";
 
     public static readonly string WebSearch = Served + WebSearchTool.Name;
@@ -43,6 +46,7 @@ public static class EvalTools
     public static readonly string Glob = Prefix + VfsGlobFilesTool.Name;
     public static readonly string Info = Prefix + VfsFileInfoTool.Name;
     public static readonly string Remove = Prefix + VfsRemoveTool.Name;
+    public static readonly string Show = Prefix + VfsFileShowTool.Name;
     public static readonly string Exec = Prefix + VfsExecTool.Name;
     public static readonly string Search = Prefix + VfsTextSearchTool.Name;
     public static readonly string Edit = Prefix + VfsTextEditTool.Name;

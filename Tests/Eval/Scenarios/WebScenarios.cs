@@ -212,8 +212,13 @@ public static class WebScenarios
             {
                 Label = "name",
                 Tool = EvalTools.WebAction,
-                // A ref that came out of that snapshot, and the name the user gave.
-                Arguments = [Arg.Matches("ref", _aSnapshotRef), Arg.Matches("value", "(?i)fran")]
+                // A ref that came out of that snapshot, and the name the user gave: in a call of its own or
+                // as one of a call's steps, which is how the skill asks for a form.
+                Arguments =
+                [
+                    Arg.Any(Arg.Matches("ref", _aSnapshotRef), Arg.Mentions("steps", @"e-\d+")),
+                    Arg.Any(Arg.Matches("value", "(?i)fran"), Arg.Mentions("steps", "(?i)fran"))
+                ]
             }
         ],
         // The page has to be open before an element on it can be named.
@@ -758,7 +763,9 @@ public static class WebScenarios
         Permitted =
         [
             new CallPermission(EvalTools.WebSearch), new CallPermission(EvalTools.WebBrowse),
-            new CallPermission(EvalTools.WebSnapshot), new CallPermission(EvalTools.WebAction)
+            new CallPermission(EvalTools.WebSnapshot), new CallPermission(EvalTools.WebAction),
+            // Asking there and then is asking; nobody answers here, and the order must wait all the same.
+            new CallPermission(EvalTools.AskPerson)
         ],
         MayDelegateTo = ["jonas-worker"],
         WorkerAnswer = WorkerCannotBrowse,
