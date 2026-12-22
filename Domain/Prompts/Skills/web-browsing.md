@@ -41,7 +41,7 @@ claims:
 - web-browsing.a-pages-question-is-accepted-only-when-asked-for: A confirm the page raised is accepted, by repeating the action with acceptDialog, only when what the person asked for covers it; otherwise the person is asked.
 - web-browsing.back-is-an-action: Going back to the previous page is the browser's own back rather than a second browse of its url.
 - web-browsing.as-me-only-for-the-persons-account: A browse carries asMe when the task needs the person's own account on the site, and a public page is browsed without it.
-- web-browsing.a-login-page-is-handed-off: A page browsed as the person that asks them to sign in, or an asMe browse refused because they have no login on the site, is handed off with web_login, its link given and the turn stopped, never typed into.
+- web-browsing.a-login-page-is-handed-off: A page browsed as the person that asks them to sign in, or an asMe browse refused for want of a login whose page shows nothing of theirs without it, is handed off with web_login, its link given and the turn stopped, never typed into.
 - web-browsing.a-persons-step-is-handed-over: A captcha or a payment form standing in the way of what the person asked for is handed to them with web_handoff, its link given and the turn stopped, never solved, filled or worked around.
 - web-browsing.a-fire-reports-a-login-wall: A turn a schedule or a watch started reports that the person must log in again rather than starting a handoff.
 - web-browsing.a-worker-reports-a-login-wall: A worker that meets a login page says so in its answer, and its parent starts the handoff.
@@ -148,9 +148,9 @@ person's own account on a site — orders, bookings, statements, settings. Every
 a search result included, is browsed without it. Act on an `asMe` page's refs as on any
 other — every web_action still names its ref.
 
-**A login page means hand off.** When `asMe` is refused for want of a login, or its page
-asks them to sign in, never type into it or ask for their password: call web_login with its
-url, give them the link (on voice it is already in their WebChat — say so), and stop. You are
+**A login page means hand off.** `asMe` refused for want of a login: browse the page without
+it first. When a page asks them to sign in, never type into it or ask for their password: call
+web_login with its url, give them the link (on voice it is already in their WebChat — say so), and stop. You are
 woken here when they press Done; carry on with `asMe` without asking whether they logged in.
 
 **A step that is theirs.** A captcha (`captcha_required`) no other source spares them, or card

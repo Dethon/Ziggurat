@@ -1,4 +1,4 @@
-# web-browsing — description 121 / 130 tokens, body 2793 / 2800 tokens, served by mcp-websearch
+# web-browsing — description 121 / 130 tokens, body 2800 / 2800 tokens, served by mcp-websearch
 
 ================================================================================================
 
@@ -108,9 +108,9 @@ person's own account on a site — orders, bookings, statements, settings. Every
 a search result included, is browsed without it. Act on an `asMe` page's refs as on any
 other — every web_action still names its ref.
 
-**A login page means hand off.** When `asMe` is refused for want of a login, or its page
-asks them to sign in, never type into it or ask for their password: call web_login with its
-url, give them the link (on voice it is already in their WebChat — say so), and stop. You are
+**A login page means hand off.** `asMe` refused for want of a login: browse the page without
+it first. When a page asks them to sign in, never type into it or ask for their password: call
+web_login with its url, give them the link (on voice it is already in their WebChat — say so), and stop. You are
 woken here when they press Done; carry on with `asMe` without asking whether they logged in.
 
 **A step that is theirs.** A captcha (`captcha_required`) no other source spares them, or card

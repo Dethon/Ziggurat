@@ -40,7 +40,9 @@ public class AsMeGate(ILoginSites logins)
             ToolError.Codes.PermissionDenied,
             $"The person has no login on {site} here, so it cannot be browsed as them.",
             context.OriginKind is null
-                ? "Call web_login with this url so they log in themselves, give them its link, and stop."
+                ? "Browse this url without asMe first: most pages need no login. If it then asks them to sign in, or "
+                  + "keeps back what the task needs, call web_login with this url so they log in themselves, give them "
+                  + "its link, and stop."
                 : $"Stop here and look for it no other way: nothing without their login can show it. End the turn with a report that they need to log in to {site}, which starts when they ask you directly.");
     }
 }
