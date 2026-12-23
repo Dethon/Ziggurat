@@ -257,13 +257,18 @@ public sealed class OpenRouterChatClient : IChatClient
         // request carrying an image the model cannot take rather than stripping it. Whether a clip
         // or its stills go is the same question asked about video.
         var effectiveModel = options?.ModelId ?? _model;
+        // A plan takes neither sound nor video. One read while OpenRouter answered is left out of what the plan
+        // is sent, never a reason to ask OpenRouter instead: the conversation is cached with the plan, and
+        // read anew there a long one costs more than the clip is worth.
+        var plan = client == _client ? _chatGptPlan : null;
+        var byPlan = plan?.Takes(effectiveModel) == true;
         var inputs = new ModelInputs(
             effectiveModel,
             _modelAcceptsImages(effectiveModel),
-            _modelAcceptsVideo(effectiveModel),
+            !byPlan && _modelAcceptsVideo(effectiveModel),
             _modelAcceptsDocuments(effectiveModel),
-            _modelAcceptsAudio(effectiveModel),
-            OnChatGptPlan: client == _client && _planSocket is not null && _chatGptPlan!.TakesOnItsLine(effectiveModel));
+            !byPlan && _modelAcceptsAudio(effectiveModel),
+            OnChatGptPlan: _planSocket is not null && plan?.TakesOnItsLine(effectiveModel) == true);
 
         // The conversation reaches this send on the turn's own options, the way MCP tool metadata
         // already does: a chat client is built per model from DI, so there is nothing per

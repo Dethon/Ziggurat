@@ -257,8 +257,14 @@ public sealed class MultiAgentFactory(
     // container are both in reach. Each per-turn part stays a delegate: the tool set is built once
     // per session, and both the tool call being answered and the model the turn resolved to change
     // underneath it.
-    private ReadImageSupport BuildReadImageSupport(AgentSpec spec) =>
-        new()
+    internal ReadImageSupport BuildReadImageSupport(AgentSpec spec)
+    {
+        // The plan that pays, asked per call: it may be paused for a while, and OpenRouter answers meanwhile.
+        var plan = ChatGptPlanPayment.Of(spec.Payer, _plans, OpenRouterPays(spec.Key));
+        string model() => FunctionInvokingChatClient.CurrentContext?.Options?.ModelId ?? spec.Model;
+        bool byPlan() => plan?.Takes(model()) == true;
+
+        return new ReadImageSupport
         {
             // Optional exactly as the attachment source is: a host with no state store keeps reading
             // text and answers honestly that it cannot show an image.
@@ -269,21 +275,17 @@ public sealed class MultiAgentFactory(
             // that carries no context (a harness, a benchmark) then refuses instead of storing
             // bytes under a key no send will ever ask for.
             CurrentConversationId = () => ConversationContextMeta.Current?.ConversationId,
-            ModelAcceptsImages = () => Accepts(
-                FunctionInvokingChatClient.CurrentContext?.Options?.ModelId ?? spec.Model, AttachmentKind.Image, spec.Lemonade),
-            MaxBytes = () => openRouterConfig.MaxInlineImageBytesFor(
-                FunctionInvokingChatClient.CurrentContext?.Options?.ModelId ?? spec.Model),
+            ModelAcceptsImages = () => Accepts(model(), AttachmentKind.Image, spec.Lemonade),
+            MaxBytes = () => openRouterConfig.MaxInlineImageBytesFor(model()),
             Videos = serviceProvider?.GetService<MediaReaders>()?.Video,
-            ModelAcceptsVideo = () => TakesSoundAndVideo(
-                FunctionInvokingChatClient.CurrentContext?.Options?.ModelId ?? spec.Model, spec.Key) && Accepts(
-                FunctionInvokingChatClient.CurrentContext?.Options?.ModelId ?? spec.Model, AttachmentKind.Video, spec.Lemonade),
+            ModelAcceptsVideo = () =>
+                !byPlan() && TakesSoundAndVideo(model(), spec.Key) && Accepts(model(), AttachmentKind.Video, spec.Lemonade),
             Audio = serviceProvider?.GetService<MediaReaders>()?.Audio,
-            ModelAcceptsAudio = () => AcceptsAudio(
-                FunctionInvokingChatClient.CurrentContext?.Options?.ModelId ?? spec.Model, spec.Key),
+            ModelAcceptsAudio = () => !byPlan() && AcceptsAudio(model(), spec.Key),
             Documents = serviceProvider?.GetService<IDocumentReader>(),
-            ModelAcceptsDocuments = () => Accepts(
-                FunctionInvokingChatClient.CurrentContext?.Options?.ModelId ?? spec.Model, AttachmentKind.Document, spec.Lemonade)
+            ModelAcceptsDocuments = () => Accepts(model(), AttachmentKind.Document, spec.Lemonade)
         };
+    }
 
     // Audio is no attachment kind, so it is asked on its own; a Lemonade model is sent none, since its
     // client speaks no audio part.

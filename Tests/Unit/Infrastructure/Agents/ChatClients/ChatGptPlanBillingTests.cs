@@ -8,12 +8,15 @@ using Domain.Contracts;
 using Domain.Conversations;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
+using Domain.DTOs.FileSystem;
 using Domain.DTOs.Household;
 using Domain.Exceptions;
 using Domain.Extensions;
 using Domain.Monitor;
 using Domain.Prompts;
+using Domain.Tools.FileSystem;
 using Infrastructure.Agents.ChatClients;
+using Infrastructure.Agents.Mcp;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
@@ -554,6 +557,58 @@ public sealed class ChatGptPlanBillingTests
         _wire.Sent[0].Body.ToJsonString().ShouldContain("input_audio");
     }
 
+    // A recording read while OpenRouter answered is still in view when the plan answers again. The plan takes
+    // no sound, and the whole conversation is cached with it: asking OpenRouter for the sound's sake would
+    // read all of it anew.
+    [Fact]
+    public async Task AConversationHoldingARecording_IsStillThePlansToAnswer_WithTheRecordingNotPlayed()
+    {
+        await AfterARecordingAsync(Client(readImages: new OneRecording()));
+
+        _wire.Hosts.ShouldBe(["openai.test"]);
+        var sent = _wire.Sent[0].Body.ToJsonString();
+        sent.ShouldNotContain("input_audio");
+        sent.ShouldContain("was not played");
+    }
+
+    [Fact]
+    public async Task ARecording_IsPlayedWhereOpenRouterAnswers_ThoughThereIsAPlan()
+    {
+        _sessions.Pause("connection-1", "wait");
+
+        await AfterARecordingAsync(Client(readImages: new OneRecording()));
+
+        _wire.Hosts.ShouldBe(["openrouter.test"]);
+        _wire.Sent[0].Body.ToJsonString().ShouldContain("input_audio");
+    }
+
+    private static Task AfterARecordingAsync(IChatClient client) => client.GetStreamingResponseAsync(
+        [
+            new(ChatRole.User, "what is said?"),
+            new(ChatRole.Assistant, [new FunctionCallContent("call_1", "read", new Dictionary<string, object?>())]),
+            new(ChatRole.Tool, [new FunctionResultContent("call_1", FsResultContract.ToNode(new FsAudioReadResult
+            {
+                FilePath = "/note.m4a", MediaType = "audio/mp4", DurationSeconds = 10, FromSeconds = 0, ToSeconds = 10, Shown = true, ClipBytes = 2
+            }))])
+        ],
+        new ChatOptions
+        {
+            AdditionalProperties = new AdditionalPropertiesDictionary
+            {
+                [ConversationContextMeta.OptionsKey] = new ConversationContext("jonas", "7:1", "fran", new ReplyTarget("signalr", "topic"))
+            }
+        }).ToListAsync().AsTask();
+
+    private sealed class OneRecording : IReadImageStore
+    {
+        public Task PutAsync(string conversationId, string callId, ReadImage image, CancellationToken ct) => Task.CompletedTask;
+
+        public Task<ReadImage?> GetAsync(string conversationId, string callId, CancellationToken ct) =>
+            Task.FromResult<ReadImage?>(new ReadImage { VirtualPath = "/note.m4a", MediaType = "audio/mpeg", Bytes = [1, 2] });
+
+        public Task DeleteAsync(string conversationId, string callId, CancellationToken ct) => Task.CompletedTask;
+    }
+
     private IReadOnlyList<string> SealsSent() =>
     [
         .. _wire.Sent[^1].Body["input"]!.AsArray().Select(i => i!["encrypted_content"]?.GetValue<string>()).OfType<string>()
@@ -582,10 +637,12 @@ public sealed class ChatGptPlanBillingTests
 
     private OpenRouterChatClient Client(
         string model = Luna, bool key = true, string? sessionId = null, IReadOnlyList<string>? efforts = null,
-        string connection = "connection-1", IReadOnlyList<string>? ownEfforts = null, ConversationSummaries? summaries = null) =>
+        string connection = "connection-1", IReadOnlyList<string>? ownEfforts = null, ConversationSummaries? summaries = null,
+        IReadImageStore? readImages = null) =>
         new("https://openrouter.test/api/v1", key ? "or-key" : "", model, sessionId: sessionId, transportHandler: _wire,
             modelOwnEfforts: _ => ownEfforts ?? [],
             summaries: summaries,
+            readImageStore: readImages,
             chatGptPlan: new ChatGptPlanPayment(
                 Household, new ChatGptPlan(connection, [new("gpt-6-luna", Efforts: efforts), new("gpt-6.3-astra", Efforts: efforts)]), _sessions, OpenRouterPays: key));
 
