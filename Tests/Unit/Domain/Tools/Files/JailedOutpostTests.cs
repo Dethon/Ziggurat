@@ -171,7 +171,7 @@ public sealed class JailedOutpostTests : IDisposable
 
     private async Task<IReadOnlyList<string>> SearchAsync(bool jailed, string scope)
     {
-        var result = await new VfsTextSearchTool(Registry(jailed)).RunAsync("herons", directoryPath: scope);
+        var result = await new VfsTextSearchTool(Registry(jailed)).RunAsync("herons", scope);
         return
         [
             .. result.ShouldNotBeNull().ShouldBeOk()["results"]!.AsArray()

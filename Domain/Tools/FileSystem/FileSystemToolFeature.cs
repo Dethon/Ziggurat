@@ -149,8 +149,7 @@ public class FileSystemToolFeature(
                     Name = $"domain__{Feature}__{VfsTextSearchTool.Name}",
                     Description = VfsTextSearchTool.ToolDescription
                 }),
-                // One file where the call names one, as the tool itself prefers it.
-                call => touched.Reading(call, CallArguments.Text(call, "filePath") is null ? "directoryPath" : "filePath")),
+                call => touched.Reading(call, "path")),
             (VfsMoveTool.Key, () => StartsLaterTurns.Carried(
                     AIFunctionFactory.Create(new VfsMoveTool(registry).RunAsync, name: $"domain__{Feature}__{VfsMoveTool.Name}"),
                     writing("destinationPath")),

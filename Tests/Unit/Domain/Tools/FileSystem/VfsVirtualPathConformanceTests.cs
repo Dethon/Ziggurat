@@ -142,7 +142,7 @@ public class VfsVirtualPathConformanceTests
             "edit" => await new VfsTextEditTool(vfs).RunAsync(
                 $"{mount}/docs/note.md", [new TextEdit("a", "b")]),
             "glob" => await new VfsGlobFilesTool(vfs).RunAsync($"{mount}/docs", "**/*"),
-            "search" => await new VfsTextSearchTool(vfs).RunAsync("needle", directoryPath: $"{mount}/docs"),
+            "search" => await new VfsTextSearchTool(vfs).RunAsync("needle", $"{mount}/docs"),
             "move" => await new VfsMoveTool(vfs).RunAsync($"{mount}/docs", $"{Elsewhere}/docs"),
             "copy" => await new VfsCopyTool(vfs).RunAsync($"{mount}/docs", $"{Elsewhere}/docs"),
             "remove" => await new VfsRemoveTool(vfs).RunAsync($"{mount}/docs/note.md"),

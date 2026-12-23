@@ -24,7 +24,7 @@ internal sealed class NearbyNames : DelegatingAIFunction
             [VfsTextCreateTool.Key] = ([], ["filePath"]),
             [VfsTextEditTool.Key] = (["filePath"], []),
             [VfsGlobFilesTool.Key] = (["basePath"], []),
-            [VfsTextSearchTool.Key] = (["filePath", "directoryPath"], []),
+            [VfsTextSearchTool.Key] = (["path"], []),
             [VfsMoveTool.Key] = (["sourcePath"], ["destinationPath"]),
             [VfsCopyTool.Key] = (["sourcePath"], ["destinationPath"]),
             [VfsRemoveTool.Key] = (["path"], []),

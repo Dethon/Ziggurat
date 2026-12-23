@@ -41,7 +41,7 @@ public sealed class NearbyNamesTests : IDisposable
         { VfsRemoveTool.Name, """{"path":"/vault/notes/shoping.md"}""", Misspelt },
         { VfsMoveTool.Name, """{"sourcePath":"/vault/notes/shoping.md","destinationPath":"/vault/notes/b.md"}""", Misspelt },
         { VfsCopyTool.Name, """{"sourcePath":"/vault/notes/shoping.md","destinationPath":"/vault/notes/b.md"}""", Misspelt },
-        { VfsTextSearchTool.Name, """{"query":"milk","filePath":"/vault/notes/shoping.md"}""", Misspelt },
+        { VfsTextSearchTool.Name, """{"query":"milk","path":"/vault/notes/shoping.md"}""", Misspelt },
         // The part of the path that is wrong is the one named, however much stands under it.
         { VfsFileReadTool.Name, """{"filePath":"/vault/note/2026/list.md"}""", "'/vault' holds no 'note', only: notes/." },
         { VfsGlobFilesTool.Name, """{"basePath":"/vault/nots","pattern":"*"}""", "'/vault' holds no 'nots', only: notes/." },

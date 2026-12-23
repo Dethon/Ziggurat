@@ -62,16 +62,6 @@ public class ArgumentMatcherTests
     }
 
     [Fact]
-    public void ASearchScopedByItsDirectory_HasThatDirectoryAsItsPath()
-    {
-        // Search spells its scope `directoryPath`, and it passes `filePath: null` alongside — so a
-        // path permission that did not know the name matched nothing, and every search in the
-        // suite read as a call to an unpermitted place.
-        Arg.PathOf(Args("""{"query":"pesto","filePath":null,"directoryPath":"/vault"}"""))
-            .ShouldBe("/vault");
-    }
-
-    [Fact]
     public void APathSpelledWithATrailingSlash_SatisfiesTheSameExpectation()
     {
         // Glob returns directories with a trailing slash, and a model that removes exactly what
