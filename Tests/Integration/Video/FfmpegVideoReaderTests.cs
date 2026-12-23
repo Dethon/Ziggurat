@@ -314,11 +314,11 @@ public class FfmpegVideoReaderTests
         long pulled = 0;
         IMediaReader reader = Reader(new VideoReadSettings { DetailBytes = Ends });
 
-        (await reader.DescribeAsync(new MediaSource(10 * Ends, _ => Endless()), default)).ShouldBeNull();
+        (await reader.DescribeAsync(new MediaSource(10 * Ends, _ => endless()), default)).ShouldBeNull();
 
         pulled.ShouldBeLessThan(3 * Ends);
 
-        async IAsyncEnumerable<ReadOnlyMemory<byte>> Endless()
+        async IAsyncEnumerable<ReadOnlyMemory<byte>> endless()
         {
             while (pulled < 1000 * Ends)
             {
@@ -338,13 +338,13 @@ public class FfmpegVideoReaderTests
         var clip = await TestClips.WebM();
         using var slow = new CancellationTokenSource();
 
-        var looks = Enumerable.Range(0, 4).Select(_ => reader.DescribeAsync(new MediaSource(clip.Length, _ => Never()), slow.Token)).ToList();
+        var looks = Enumerable.Range(0, 4).Select(_ => reader.DescribeAsync(new MediaSource(clip.Length, _ => never()), slow.Token)).ToList();
         var took = System.Diagnostics.Stopwatch.StartNew();
 
         (await Task.WhenAll(looks)).ShouldAllBe(told => told == null);
         took.Elapsed.TotalSeconds.ShouldBeLessThan(2.5);
 
-        static async IAsyncEnumerable<ReadOnlyMemory<byte>> Never([EnumeratorCancellation] CancellationToken ct = default)
+        static async IAsyncEnumerable<ReadOnlyMemory<byte>> never([EnumeratorCancellation] CancellationToken ct = default)
         {
             await Task.Delay(Timeout.Infinite, ct);
             yield break;
