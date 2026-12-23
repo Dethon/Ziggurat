@@ -458,16 +458,18 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
     // The orbit is everyone's mark. Holding it swaps it for the cat on this device alone: on the page,
     // in the tab and in the manifest an install reads, none of which the menu's press may open. Her
     // badge carries the space's colour, the orbit being drawn in it. A page loaded again links the
-    // cat's manifest from the first, for the same reason a space's is (the test above).
+    // cat's manifest from the first, for the same reason a space's is (the test above). A mouse holds it and
+    // so does a finger: real touch input over CDP, which Chromium turns into the pointer events and the
+    // long-press gesture a person's finger makes.
     [SkippableFact]
-    public async Task HoldingTheMark_SwapsItForTheCatOnThisDevice_OnThePageTheTabAndTheManifestFromTheFirst()
+    public async Task HoldingTheMark_ByMouseOrFinger_SwapsItForTheCatAndBackOnThisDevice_OnThePageTheTabAndTheManifestFromTheFirst()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var kitchen = WebChatStack.Kitchen;
         var orbit = SpaceIcon.Url(kitchen.AccentColor);
         var cat = SpaceIcon.Url(kitchen.AccentColor, SpaceMark.Cat);
 
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
+        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex(), hasTouch: true);
         await GotoWebChatAsync(page, fixture.DefaultSpaceUrl + kitchen.Slug);
         await AppOnScreenAsync(page);
         var mark = page.Locator(".header-logo");
@@ -509,46 +511,29 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
         }
 
         // A hold let go somewhere else ends in no press, and the next press is the menu's as ever.
+        var open = page.Locator(".space-switcher.open");
         await HoldUntilAsync(page, mark, orbit);
         await page.Mouse.MoveAsync(600, 400);
         await page.Mouse.UpAsync();
-        await menu.ClickAsync();
-
-        await Assertions.Expect(page.Locator(".space-switcher.open")).ToHaveCountAsync(1);
         await Assertions.Expect(page.Locator("link[rel=icon]"))
             .ToHaveAttributeAsync("href", SpaceIcon.TabUrl(kitchen.AccentColor));
         (await IconOfAsync(page, (await page.Locator("link[rel=manifest]").GetAttributeAsync("href"))!)).ShouldBe(orbit);
-    }
+        await menu.ClickAsync();
+        await Assertions.Expect(open).ToHaveCountAsync(1);
+        await menu.ClickAsync();
+        await Assertions.Expect(open).ToHaveCountAsync(0);
 
-    // A phone holds with a finger: real touch input over CDP, which Chromium turns into the pointer
-    // events and the long-press gesture a person's finger makes. The tap after it is the menu's.
-    [SkippableFact]
-    public async Task AFingerHoldingTheMark_SwapsItToo_AndTheNextTapOpensTheMenu()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-        var kitchen = WebChatStack.Kitchen;
-
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex(), isMobile: true);
-        await GotoWebChatAsync(page, fixture.DefaultSpaceUrl + kitchen.Slug);
-        await AppOnScreenAsync(page);
-        var mark = page.Locator(".header-logo");
-        await Assertions.Expect(mark).ToHaveAttributeAsync(
-            "src", SpaceIcon.Url(kitchen.AccentColor), new LocatorAssertionsToHaveAttributeOptions { Timeout = 60_000 });
-        // The mark is drawn again inside the menu's button once the hub has listed the person's places,
-        // and its address is set before its picture has come: until both, there is nothing to aim at.
-        await Assertions.Expect(page.Locator(".space-switcher-toggle")).ToHaveCountAsync(1);
+        // The mark's address is set before its picture has come: until it is drawn there is nothing to aim at.
         await Assertions.Expect(mark).ToBeVisibleAsync();
         var box = (await mark.BoundingBoxAsync()).ShouldNotBeNull();
         var (x, y) = (box.X + box.Width / 2, box.Y + box.Height / 2);
         var cdp = await page.Context.NewCDPSessionAsync(page);
-
         await TouchAsync(cdp, "touchStart", new Dictionary<string, object> { ["x"] = x, ["y"] = y, ["id"] = 1 });
-        await Assertions.Expect(mark).ToHaveAttributeAsync("src", SpaceIcon.Url(kitchen.AccentColor, SpaceMark.Cat));
+        await Assertions.Expect(mark).ToHaveAttributeAsync("src", cat);
         await TouchAsync(cdp, "touchEnd");
-
-        await Assertions.Expect(page.Locator(".space-switcher.open")).ToHaveCountAsync(0);
+        await Assertions.Expect(open).ToHaveCountAsync(0);
         await page.Touchscreen.TapAsync(x, y);
-        await Assertions.Expect(page.Locator(".space-switcher.open")).ToHaveCountAsync(1);
+        await Assertions.Expect(open).ToHaveCountAsync(1);
     }
 
     private static Task TouchAsync(ICDPSession cdp, string type, params Dictionary<string, object>[] points) =>

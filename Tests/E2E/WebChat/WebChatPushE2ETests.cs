@@ -58,16 +58,18 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
 
     // A tap cannot be made here, so the worker's own handler is run with one: an app's opens a window of its
     // own and leaves WebChat's be, and WebChat's own still moves the window that is open.
-    [SkippableTheory]
-    [InlineData(true, "open https://freezer-abc123.apps.example/today")]
-    [InlineData(false, "navigate /elsewhere")]
-    public async Task ATap_OpensAnAppInAWindowOfItsOwn_AndMovesWebChatsOnlyForItsOwn(bool apps, string expected)
+    [SkippableFact]
+    public async Task ATap_OpensAnAppInAWindowOfItsOwn_AndMovesWebChatsOnlyForItsOwn()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
         await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
 
-        var happened = await page.EvaluateAsync<string[]>(
+        (await tapAsync(new { url = "https://freezer-abc123.apps.example/today", app = (string?)"abc123" }))
+            .ShouldBe(["close", "open https://freezer-abc123.apps.example/today"]);
+        (await tapAsync(new { url = "/elsewhere", app = (string?)null })).ShouldBe(["close", "navigate /elsewhere"]);
+
+        Task<string[]> tapAsync(object data) => page.EvaluateAsync<string[]>(
             """
             async data => {
               const happened = [], handlers = {}, waits = [];
@@ -85,11 +87,7 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
               return happened;
             }
             """,
-            apps
-                ? new { url = "https://freezer-abc123.apps.example/today", app = (string?)"abc123" }
-                : new { url = "/elsewhere", app = (string?)null });
-
-        happened.ShouldBe(["close", expected]);
+            data);
     }
 
     // A notification stayed in the tray after its conversation was read, to be swiped away by hand. A
