@@ -131,7 +131,7 @@ public sealed class OpenRouterChatClient : IChatClient
         {
             InnerHandler = transportHandler ?? HostedConnectionPool.Shared
         };
-        _httpClient = HttpClientOver(chatGptPlan is null ? openRouter : new ChatGptPlanHandler(
+        _httpClient = httpClientOver(chatGptPlan is null ? openRouter : new ChatGptPlanHandler(
             chatGptPlan, sessionId, transportHandler ?? HostedConnectionPool.Shared, _media, _planSocket, _mediaLimits,
             content => OpenRouterHttpHelpers.WrapWithUsageTee(content, _costQueue, _cachedTokenQueue, _routeSink))
         {
@@ -141,7 +141,7 @@ public sealed class OpenRouterChatClient : IChatClient
         if (chatGptPlan is { OpenRouterPays: true })
         {
             _withoutPlan = CreateClient(
-                endpoint, apiKey, model, new HttpClientPipelineTransport(HttpClientOver(openRouter)), maxRetries, answerWithin);
+                endpoint, apiKey, model, new HttpClientPipelineTransport(httpClientOver(openRouter)), maxRetries, answerWithin);
         }
 
         // A household paid for by its plan alone has no key, and the client does not take an empty one:
@@ -149,7 +149,7 @@ public sealed class OpenRouterChatClient : IChatClient
         _client = CreateClient(endpoint, chatGptPlan is { OpenRouterPays: false } ? "none" : apiKey, model, _transport, maxRetries, answerWithin);
 
         // The handlers go on to the process's one pool, which no client's end is the end of.
-        HttpClient HttpClientOver(HttpMessageHandler handler)
+        HttpClient httpClientOver(HttpMessageHandler handler)
         {
             var http = new HttpClient(handler, disposeHandler: false);
             http.Timeout = answerWithin ?? http.Timeout;
