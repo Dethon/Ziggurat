@@ -37,6 +37,10 @@ public record ChatMessageModel
     // fork names it by. None until the turn that wrote it was stored.
     public string? EntryId { get; init; }
 
+    // The message's words are the history's, so they are all there: what a stream still brings of it (the
+    // read came before the wire did) is on it already, and only what its calls did since is new.
+    public bool IsKept { get; init; }
+
     // The message begins a place the conversation branched (ChatHistoryMessage.Versions).
     public MessageVersions? Versions { get; init; }
 

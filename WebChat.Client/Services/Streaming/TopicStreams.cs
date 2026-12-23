@@ -504,8 +504,8 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
 
     private static ChatMessageModel Joined(ChatMessageModel first, ChatMessageModel second) => first with
     {
-        Content = first.Content + second.Content,
-        Reasoning = Joined(first.Reasoning, second.Reasoning, ""),
+        Content = first.IsKept ? first.Content : first.Content + second.Content,
+        Reasoning = first.IsKept ? first.Reasoning : Joined(first.Reasoning, second.Reasoning, ""),
         Tools = second.Tools is null ? first.Tools : ToolCallStep.Upsert(first.Tools, second.Tools),
         MessageId = second.MessageId ?? first.MessageId,
         Timestamp = second.Timestamp ?? first.Timestamp

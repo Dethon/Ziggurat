@@ -285,7 +285,7 @@ public static class BufferRebuildUtility
             streamingMessage = streamingMessage with { MessageId = chunk.MessageId };
         }
 
-        if (!string.IsNullOrEmpty(chunk.Content))
+        if (!string.IsNullOrEmpty(chunk.Content) && !streamingMessage.IsKept)
         {
             streamingMessage = streamingMessage with
             {
@@ -295,7 +295,7 @@ public static class BufferRebuildUtility
             };
         }
 
-        if (!string.IsNullOrEmpty(chunk.Reasoning))
+        if (!string.IsNullOrEmpty(chunk.Reasoning) && !streamingMessage.IsKept)
         {
             streamingMessage = streamingMessage with
             {
