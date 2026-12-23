@@ -23,6 +23,10 @@ public sealed class CheckoutImagesTests : IAsyncLifetime
 
     private readonly List<string> _checkouts = [];
 
+    // The image another was put over: a build drops the one its tag moves off, tagging leaves it, nameless,
+    // for every listing of images on this machine to read from then on.
+    private string? _nameless;
+
     public Task InitializeAsync() => Task.CompletedTask;
 
     // One scenario, since every build is seconds of a core. Both checkouts start building with the leaf held, as
@@ -52,6 +56,7 @@ public sealed class CheckoutImagesTests : IAsyncLifetime
 
         using var docker = new DockerClientBuilder().Build();
         var name = _leaf.ImageNameIn(mine).Split(':');
+        _nameless = (await docker.Images.InspectImageAsync(_leaf.ImageNameIn(mine))).ID;
         await docker.Images.TagImageAsync(
             _leaf.ImageNameIn(theirs), new ImageTagParameters { RepositoryName = name[0], Tag = name[1] });
         (await HeldAsync(mine)).ShouldBe("their lib, their app");
@@ -70,7 +75,7 @@ public sealed class CheckoutImagesTests : IAsyncLifetime
     public async Task DisposeAsync()
     {
         using var docker = new DockerClientBuilder().Build();
-        foreach (var name in _checkouts.SelectMany(c => new[] { _leaf.ImageNameIn(c), _base.ImageNameIn(c) }))
+        foreach (var name in _checkouts.SelectMany(c => new[] { _leaf.ImageNameIn(c), _base.ImageNameIn(c) }).Append(_nameless).OfType<string>())
         {
             if (await ExistsAsync(name))
             {
