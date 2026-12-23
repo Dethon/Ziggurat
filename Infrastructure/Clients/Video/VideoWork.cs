@@ -1,4 +1,7 @@
 using System.Globalization;
+using System.Text.Json;
+using Domain.Contracts;
+using Domain.DTOs.FileSystem;
 using Microsoft.Extensions.Logging;
 
 namespace Infrastructure.Clients.Video;
@@ -16,6 +19,77 @@ public sealed class VideoWork(FfmpegTools tools, ILogger<VideoWork> logger)
     // watch.
     public Task<double?> DurationAsync(string path, CancellationToken ct) =>
         tools.DurationAsync(path, "video", FfmpegTools.InputLimits, ct);
+
+    private static readonly JsonSerializerOptions _probed = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
+
+    // What the file says of itself, null where it is not one that says anything. `whole` is false for a file
+    // whose middle is missing: a length is then told only where the container states it, since one recorded a
+    // piece at a time (a fragmented MP4) is as long as the pieces that are there.
+    public async Task<FsVideoInfo?> DetailsAsync(string path, bool whole, CancellationToken ct)
+    {
+        var probe = await tools.ProbeAsync(
+        [
+            "-show_entries",
+            "format=format_name,duration:stream=codec_type,width,height,avg_frame_rate,nb_frames"
+            + ":stream_disposition=attached_pic:stream_side_data=rotation",
+            "-of", "json", path
+        ], ct);
+        if (probe.ExitCode != 0 || Probed(probe.Output) is not { Streams: { } streams } file)
+        {
+            return null;
+        }
+
+        // A film's cover is a picture among its streams, and no video.
+        var picture = streams.FirstOrDefault(s => s is { CodecType: "video", Disposition: not { AttachedPic: 1 } });
+        var sound = streams.Any(s => s.CodecType == "audio");
+        if (picture is null && !sound)
+        {
+            return null;
+        }
+
+        var stated = whole
+                     || file.Format?.FormatName?.Contains("matroska", StringComparison.Ordinal) == true
+                     || streams.Any(s => FfmpegTools.Parse(s.NbFrames) > 0);
+        var turned = picture?.SideDataList?.Any(d => Math.Abs(d.Rotation ?? 0) is > 45 and < 135) == true;
+        return new FsVideoInfo
+        {
+            DurationSeconds = stated && Parse(file.Format?.Duration) is { } seconds ? Math.Round(seconds, 1) : null,
+            Width = turned ? picture?.Height : picture?.Width,
+            Height = turned ? picture?.Width : picture?.Height,
+            FramesPerSecond = Rate(picture?.AvgFrameRate),
+            HasSound = sound
+        };
+    }
+
+    // A rate as ffprobe writes one: 30000/1001, or 0/0 where it cannot tell.
+    private static double? Rate(string? written) =>
+        written?.Split('/') is [var frames, var seconds] && Parse(frames) is > 0 and var over && Parse(seconds) is > 0 and var under
+            ? Math.Round(over / under, 2)
+            : null;
+
+    private static ProbedFile? Probed(string output)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<ProbedFile>(output, _probed);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private sealed record ProbedFile(IReadOnlyList<ProbedStream>? Streams, ProbedFormat? Format);
+
+    private sealed record ProbedFormat(string? FormatName, string? Duration);
+
+    private sealed record ProbedStream(
+        string? CodecType, int? Width, int? Height, string? AvgFrameRate, string? NbFrames,
+        ProbedDisposition? Disposition, IReadOnlyList<ProbedSideData>? SideDataList);
+
+    private sealed record ProbedDisposition(int AttachedPic);
+
+    private sealed record ProbedSideData(double? Rotation);
 
     // How blurred the stretch is at `samples` moments, measured on a small copy of each frame since
     // only the comparison between them matters. Moments are the video's own times.
@@ -46,7 +120,7 @@ public sealed class VideoWork(FfmpegTools tools, ILogger<VideoWork> logger)
         [
             .. FfmpegTools.InputLimits, "-ss", Number(at), "-i", path,
             "-map", "0:v:0", "-frames:v", "1", "-map_metadata", "-1",
-            "-vf", $"scale=w='min({edge},iw)':h='min({edge},ih)':force_original_aspect_ratio=decrease",
+            "-vf", Within(edge),
             "-q:v", "3", "-f", "mjpeg", output
         ], ct);
         if (run.ExitCode != 0 || !File.Exists(output) || new FileInfo(output).Length == 0)
@@ -56,6 +130,58 @@ public sealed class VideoWork(FfmpegTools tools, ILogger<VideoWork> logger)
         }
 
         return await File.ReadAllBytesAsync(output, ct);
+    }
+
+    // Frames further apart than this are each sought on their own: reading a long video through to pick a few
+    // out of it takes longer than a read may.
+    private const double SoughtApartFrom = 5;
+
+    // The stretch as frames evenly spaced from its start, `rate` a second, each what was on screen at its
+    // moment. A stretch whose picture ends before it does gives the frames there are.
+    public async Task<IReadOnlyList<MediaStill>> FramesAsync(
+        string path, double from, double length, double rate, int edge, string work, CancellationToken ct)
+    {
+        var count = Math.Max(1, (int)Math.Ceiling(length * rate - 1e-6));
+        if (1 / rate <= SoughtApartFrom)
+        {
+            return await FramesFromAsync(path, from, rate, count, edge, work, ct);
+        }
+
+        var frames = new List<MediaStill>(count);
+        for (var index = 0; index < count; index++)
+        {
+            frames.AddRange(await FramesFromAsync(path, from + index / rate, 1, 1, edge, work, ct));
+        }
+
+        return frames;
+    }
+
+    // Read from the key frame before the start, and each frame's time rounded up to the next moment asked for:
+    // so a moment is given the last frame drawn by then. A screen recording draws one only when something
+    // changes, and sought or rounded the ordinary way it answers with the frame still to come.
+    private async Task<IReadOnlyList<MediaStill>> FramesFromAsync(
+        string path, double from, double rate, int count, int edge, string work, CancellationToken ct)
+    {
+        var made = Directory.CreateDirectory(Path.Combine(work, $"frames-{Guid.NewGuid():N}")).FullName;
+        var perSecond = rate.ToString("0.######", CultureInfo.InvariantCulture);
+        var run = await tools.FfmpegAsync(
+        [
+            .. FfmpegTools.InputLimits, "-noaccurate_seek", "-ss", Number(from), "-i", path,
+            "-map", "0:v:0", "-map_metadata", "-1", "-vf", $"fps={perSecond}:round=up:start_time=0,{Within(edge)}",
+            "-frames:v", count.ToString(CultureInfo.InvariantCulture), "-q:v", "3", "-f", "image2", Path.Combine(made, "%05d.jpg")
+        ], ct);
+        if (run.ExitCode != 0)
+        {
+            logger.LogInformation("Frames could not be taken from {From} s: {Error}", from, run.Error);
+        }
+
+        var frames = new List<MediaStill>(count);
+        foreach (var (file, index) in Directory.GetFiles(made).Order(StringComparer.Ordinal).Select((file, index) => (file, index)))
+        {
+            frames.Add(new MediaStill(Math.Round(from + index / rate, 3), await File.ReadAllBytesAsync(file, ct)));
+        }
+
+        return frames;
     }
 
     // A stretch of the video made small: H.264 in MP4, its short side at most `lines`, at most `maxFps`
@@ -119,6 +245,10 @@ public sealed class VideoWork(FfmpegTools tools, ILogger<VideoWork> logger)
     // so a portrait video stays portrait.
     private static string ShortSide(int lines) =>
         $"scale=w='if(gte(iw,ih),-2,min({lines},trunc(iw/2)*2))':h='if(gte(iw,ih),min({lines},trunc(ih/2)*2),-2)'";
+
+    // Its longer side at most `edge`, and never enlarged.
+    private static string Within(int edge) =>
+        $"scale=w='min({edge},iw)':h='min({edge},ih)':force_original_aspect_ratio=decrease";
 
     private static string LongSide(int edge) =>
         $"scale=w='if(gte(iw,ih),{edge},-2)':h='if(gte(iw,ih),-2,{edge})'";

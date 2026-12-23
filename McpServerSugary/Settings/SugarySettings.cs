@@ -1,6 +1,7 @@
 using Domain.DTOs;
 using Domain.Security;
 using Infrastructure.Clients.Accounts;
+using Infrastructure.Clients.Video;
 using Mcp.Hosting;
 
 namespace McpServerSugary.Settings;
@@ -111,6 +112,9 @@ public record ClipSettings
 
     public string Ffprobe { get; init; } = "ffprobe";
 
+    // How many threads each stage of an ffmpeg run may use.
+    public int Threads { get; init; } = FfmpegTools.DefaultThreads;
+
     // The longest clip sent. A longer one is refused rather than cut, so she knows the end of it
     // was not seen; a few frames over, the way a phone stops, are cut instead.
     public double MaxSeconds { get; init; } = 20;
@@ -129,7 +133,7 @@ public record ClipSettings
     // every run of the tools together, not each run.
     public int TimeoutSeconds { get; init; } = 120;
 
-    // How many clips are read at once. Each run of ffmpeg takes a core for seconds, so a few meals
+    // How many clips are read at once. Each run of ffmpeg takes a few cores for seconds, so a few meals
     // filmed together wait their turn rather than all running at the same time.
     public int MaxConcurrent { get; init; } = 2;
 }

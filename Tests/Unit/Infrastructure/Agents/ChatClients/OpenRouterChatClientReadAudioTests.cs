@@ -42,8 +42,11 @@ public class OpenRouterChatClientReadAudioTests
         var after = input[input.IndexOf(output) + 1]!.AsObject();
         after["role"]!.GetValue<string>().ShouldBe("user");
         var parts = after["content"]!.AsArray().OfType<JsonObject>().ToList();
-        // Exactly the shape the probe was heard in.
-        var audio = parts.Single(p => Type(p) == "input_audio")["input_audio"]!.AsObject();
+        // Exactly the shape the probe was heard in, and nothing beside it: a client library that knows the part
+        // by other fields writes those as null, and OpenRouter refuses the whole request for them (2026-12-23).
+        var part = parts.Single(p => Type(p) == "input_audio");
+        part.Select(p => p.Key).ShouldBe(["type", "input_audio"]);
+        var audio = part["input_audio"]!.AsObject();
         audio["format"]!.GetValue<string>().ShouldBe("mp3");
         audio["data"]!.GetValue<string>().ShouldBe(Convert.ToBase64String(Encoding.UTF8.GetBytes("call-1")));
         Texts(parts).ShouldContain(t => t.Contains("recording") && t.Contains(Note) && t.Contains("600"));
@@ -55,8 +58,9 @@ public class OpenRouterChatClientReadAudioTests
         var input = await SendAsync(TurnThatRead(("call-1", AudioEnvelope(Note)), ("call-2", VideoEnvelope(Holiday))));
 
         input.Count.ShouldBe(6);
-        var parts = input[^1]!["content"]!.AsArray().OfType<JsonObject>().Select(Type).ToList();
-        parts.ShouldBe(["input_text", "input_audio", "input_text", "input_video"]);
+        var parts = input[^1]!["content"]!.AsArray().OfType<JsonObject>().ToList();
+        parts.Select(Type).ShouldBe(["input_text", "input_audio", "input_text", "input_video"]);
+        parts[^1].Select(p => p.Key).ShouldBe(["type", "video_url"]);
     }
 
     [Fact]
@@ -67,7 +71,19 @@ public class OpenRouterChatClientReadAudioTests
         input.Count.ShouldBe(3);
         var output = Items(input).Single(i => Type(i) == "function_call_output").ToJsonString();
         output.ShouldContain("does not accept audio");
+        output.ShouldNotContain("written down");
         input.ToJsonString().ShouldNotContain("input_audio");
+    }
+
+    // Played to one model, and the conversation then moved to one that is not: what it can have instead is
+    // asked for by reading the stretch again, never made as the request is sent.
+    [Fact]
+    public async Task ARecordingNoLongerPlayed_SaysHowToHaveItWrittenDown()
+    {
+        var input = await SendAsync(TurnThatRead(("call-1", AudioEnvelope(Note))), acceptsAudio: false, soundWrittenDown: true);
+
+        Items(input).Single(i => Type(i) == "function_call_output").ToJsonString()
+            .ShouldContain("Read that stretch again to have what is heard in it written down");
     }
 
     [Fact]
@@ -108,6 +124,7 @@ public class OpenRouterChatClientReadAudioTests
         bool acceptsVideo = true,
         bool acceptsImages = true,
         bool acceptsAudio = true,
+        bool soundWrittenDown = false,
         long? maxPictureBytes = null,
         long? maxClipBytes = null)
     {
@@ -123,7 +140,8 @@ public class OpenRouterChatClientReadAudioTests
             },
             modelAcceptsImages: _ => acceptsImages,
             modelAcceptsVideo: _ => acceptsVideo,
-            modelAcceptsAudio: _ => acceptsAudio);
+            modelAcceptsAudio: _ => acceptsAudio,
+            soundWrittenDown: soundWrittenDown);
         var options = new ChatOptions
         {
             AdditionalProperties = new AdditionalPropertiesDictionary

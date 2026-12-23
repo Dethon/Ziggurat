@@ -210,11 +210,12 @@ public sealed class RedisChatMessageStore(
     {
         ArgumentNullException.ThrowIfNull(context.Session);
         var redisKey = ResolveRedisKey(context.Session);
+        var replied = LostThought.LeftOut(context.ResponseMessages ?? []);
 
         // ToChatResponse does not preserve AdditionalProperties on ChatMessage objects,
         // so response messages arrive without timestamps. Stamp them before persisting.
         var now = DateTimeOffset.UtcNow;
-        foreach (var message in context.ResponseMessages?.Where(x => x.GetTimestamp() is null) ?? [])
+        foreach (var message in replied.Where(x => x.GetTimestamp() is null))
         {
             message.SetTimestamp(now);
         }
@@ -222,20 +223,20 @@ public sealed class RedisChatMessageStore(
         // A reply that ran out of room to say more was cut off as surely as one the person stopped.
         if (CutOffByTheLimit(context.Session))
         {
-            context.ResponseMessages?.LastOrDefault(m => m.Role == ChatRole.Assistant && !string.IsNullOrEmpty(m.Text))
+            replied.LastOrDefault(m => m.Role == ChatRole.Assistant && !string.IsNullOrEmpty(m.Text))
                 ?.MarkInterrupted();
         }
 
         // Each reply message keeps the model its turn ran on, which the turn's message carries.
         var model = context.RequestMessages.LastOrDefault(m => m.Role == ChatRole.User)?.GetModel();
-        foreach (var message in context.ResponseMessages?.Where(x => x.GetModel() is null) ?? [])
+        foreach (var message in replied.Where(x => x.GetModel() is null))
         {
             message.SetModel(model);
         }
 
         // Failed with nothing said: the person's messages are the failed turn's too. With something said
         // they were answered as far as it got, and only the error is failed.
-        var failed = context.ResponseMessages?.ToList() is { Count: > 0 } responses && responses.All(m => m.IsFailedTurn());
+        var failed = replied.Count > 0 && replied.All(m => m.IsFailedTurn());
         var rerun = _rerun.TryGetValue(context.Session, out var read) ? read : Rerun.None;
 
         // A name the line already holds elsewhere is not this message's, and a legacy one is nobody's: it
@@ -257,7 +258,7 @@ public sealed class RedisChatMessageStore(
         var retried = _failedTail.TryGetValue(context.Session, out var tail) ? tail?.RetriedBy(context.RequestMessages) : null;
         var requests = (retried?.Earlier ?? []).Concat(context.RequestMessages.Where(m => rerunFailed || !rerun.Ends(m)));
         var newMessages = (failed ? requests.Select(Failed) : requests)
-            .Concat(context.ResponseMessages ?? [])
+            .Concat(replied)
             .ToArray();
         var replaced = (retried?.Count ?? 0) + (rerunFailed ? 1 : 0);
 

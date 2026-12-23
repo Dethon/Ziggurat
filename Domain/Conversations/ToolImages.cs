@@ -18,6 +18,8 @@ public static class ToolImages
 
     private const int NameLength = 60;
 
+    private const int MostStills = 8;
+
     public static IReadOnlyList<Shown> Of(FunctionResultContent result, string conversationId) =>
     [
         .. ReadImageHydration.Recognise(result.CallId, result.Result)
@@ -48,12 +50,25 @@ public static class ToolImages
             : [];
 
     // A read is one file the model was shown, except a video read for a model that sees only pictures: no
-    // clip was made of it, and the model was shown its stills, so the chat shows them.
+    // clip was made of it, and the model was shown its stills, so the chat shows them, and plays the sound
+    // it was played with them.
     private static IEnumerable<(string Key, string Name, string MediaType, long SizeBytes)> Files(ReadImageReference read) =>
         ReadImageHydration.StillsAlone(read)
-            ? ReadImageHydration.StillKeys(read).Select((key, index) =>
-                (key, $"{Stem(read, "video")}-{index + 1}.jpg", "image/jpeg", read.Window!.StillBytes / Math.Max(1, read.Window.Stills)))
+            ? [.. SpreadOver(ReadImageHydration.StillKeys(read).Select((key, index) =>
+                (key, $"{Stem(read, "video")}-{index + 1}.jpg", "image/jpeg", read.Window!.StillBytes / Math.Max(1, read.Window.Stills))).ToList()), .. SoundOf(read)]
             : [(ReadImageHydration.StoreKey(read), FileNameOf(read), read.MediaType ?? "image/png", read.SizeBytes)];
+
+    private static IEnumerable<(string Key, string Name, string MediaType, long SizeBytes)> SoundOf(ReadImageReference read) =>
+        read.Window is { SoundBytes: > 0 and var bytes }
+            ? [(ReadImageHydration.SoundKey(read.CallId), $"{Stem(read, "video")}.mp3", "audio/mpeg", bytes)]
+            : [];
+
+    // A read may show the model dozens of frames, and each one drawn is copied to the channel first.
+    private static IEnumerable<T> SpreadOver<T>(IReadOnlyList<T> stills)
+    {
+        var drawn = Math.Min(MostStills, stills.Count);
+        return Enumerable.Range(0, drawn).Select(index => stills[index * stills.Count / drawn]);
+    }
 
     private static string Stem(ReadImageReference read, string otherwise) =>
         Path.GetFileNameWithoutExtension(read.Name.TrimEnd('/')) is { Length: > 0 } stem ? stem : otherwise;

@@ -286,15 +286,23 @@ public static class AttachmentHydration
                   "a command.]";
         }
 
-        // A WebM voice is opened as a video first, so file_read refuses it before any byte to a model that
-        // sees nothing: pointed at it only where the read would reach the sound.
-        if (landed && inputs.Audio && (AudioFileKinds.MediaTypeFor(attachment.FileName) is not null
-                                       || (sound && (inputs.Video || inputs.Images)
-                                                 && VideoFileKinds.MediaTypeFor(attachment.FileName) is not null)))
+        // Every other video was answered above, so one here is a voice a browser recorded, or in front of a model
+        // that sees nothing.
+        var video = VideoFileKinds.MediaTypeFor(attachment.FileName) is not null;
+        if (landed && (inputs.Audio || inputs.SoundWrittenDown) && (video || AudioFileKinds.MediaTypeFor(attachment.FileName) is not null))
         {
+            // Its sound is all such a model can have of a file named as a video, and it is given only when asked for.
+            if (video && !inputs.Video && !inputs.Images)
+            {
+                return $"[The {(sound ? "recording" : "video")} {attachment.FileName} ({attachment.MediaType}) is not shown to " +
+                       "you: the model running this turn does not accept video or images. To have what is heard in it" +
+                       $"{(inputs.Audio ? "" : " written down")}, read its sandbox copy with file_read, sound set to true: " +
+                       "up to about ten minutes at a time, offset and limit in seconds.]";
+            }
+
             return $"[The recording {attachment.FileName} ({attachment.MediaType}) is not played here as it was " +
-                   "sent. To hear it, read its sandbox copy with file_read: up to about ten minutes at a time, " +
-                   "offset and limit in seconds.]";
+                   $"sent. To {(inputs.Audio ? "hear it" : "have what is heard in it written down")}, read its sandbox " +
+                   "copy with file_read: up to about ten minutes at a time, offset and limit in seconds.]";
         }
 
         return NotShown(attachment, landed);

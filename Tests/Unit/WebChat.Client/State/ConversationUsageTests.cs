@@ -96,6 +96,55 @@ public sealed class ConversationUsageTests
         reply.Release();
     }
 
+    // A turn's answers all come under one message, between the model's own. By the second round that message
+    // has its bubble and is written there, never on the live buffer again: the pill stood at the first
+    // round's count until the turn ended or the page was loaded again.
+    [Fact]
+    public async Task EveryRoundOfALongReply_ShowsWhatItCost_ThoughItsAnswersShareOneMessage()
+    {
+        await using var client = new ScriptedChatClient();
+        var transport = await client.ConnectAsync();
+        var reply = await ReplyingAsync(client, transport);
+
+        reply.Write(Call("m-1", "c1"));
+        transport.Answer("GetConversationUsage", _first);
+        reply.Write(Answer("c1"));
+        await TestChat.Eventually(() => Usage(client) == _first);
+
+        reply.Write(Call("m-2", "c2"));
+        transport.Answer("GetConversationUsage", _second);
+        reply.Write(Answer("c2"));
+        await TestChat.Eventually(() => Usage(client) == _second);
+
+        // What closes a message off says it again, and nothing new was counted.
+        reply.Write(new ChatStreamMessage { MessageId = "m-3", Content = "Done" });
+        await TestChat.Eventually(() => client.Streaming.State.StreamingByTopic["topic-1"].Content == "Done");
+        await Eventually.Settle();
+        Asked(transport).ShouldBe(3);
+        reply.Release();
+    }
+
+    // A worker's rounds are paid for by the conversation that ran it, which its call can keep waiting for
+    // minutes: the totals grow with each call the worker's own model made.
+    [Fact]
+    public async Task AWorkersCallAnswering_ShowsWhatTheWorkerHasCostSoFar()
+    {
+        await using var client = new ScriptedChatClient();
+        var transport = await client.ConnectAsync();
+        var reply = await ReplyingAsync(client, transport);
+        reply.Write(Call("m-1", "c1"));
+        transport.Answer("GetConversationUsage", _first);
+
+        reply.Write(new ChatStreamMessage
+        {
+            MessageId = "answers",
+            Tools = [new ToolCallStep { CallId = "c1", Steps = [new WorkerStep(0, Tool: new ToolCallStep { CallId = "w1", Name = "look", Result = "seen", Outcome = ToolCallOutcome.Done })] }]
+        });
+
+        await TestChat.Eventually(() => Usage(client) == _first);
+        reply.Release();
+    }
+
     // A phone asleep through a reply wakes on the conversation it already shows, opening nothing.
     [Fact]
     public async Task BecomingLiveAgainOnTheConversation_ShowsItsUsageAsItIsNow()
@@ -158,6 +207,24 @@ public sealed class ConversationUsageTests
         Usage(client).ShouldBe(_first);
         client.Toasts.State.Toasts.ShouldBeEmpty();
     }
+
+    // The conversation open, asked about once, with a reply begun on it.
+    private static async Task<GatedChatStream> ReplyingAsync(ScriptedChatClient client, FakeHubConnection transport)
+    {
+        Seed(client, open: "topic-1");
+        await TestChat.Eventually(() => Asked(transport) == 1);
+        var reply = new GatedChatStream();
+        transport.Answer("SendMessage", _ => reply.Chunks());
+        client.Dispatcher.Dispatch(new SendMessage("topic-1", "look around"));
+        await TestChat.Eventually(() => client.Streaming.State.StreamingTopics.Contains("topic-1"));
+        return reply;
+    }
+
+    private static ChatStreamMessage Call(string messageId, string callId) =>
+        new() { MessageId = messageId, Tools = [new ToolCallStep { CallId = callId, Name = "look", Arguments = "{}" }] };
+
+    private static ChatStreamMessage Answer(string callId) =>
+        new() { MessageId = "answers", Tools = [new ToolCallStep { CallId = callId, Result = "seen", Outcome = ToolCallOutcome.Done }] };
 
     private static ConversationUsage? Usage(ScriptedChatClient client) =>
         client.Service<UsageStore>().State.ByTopic.GetValueOrDefault("topic-1");

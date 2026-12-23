@@ -17,7 +17,8 @@ namespace Infrastructure.Agents.ChatClients;
 // to OpenAI on the plan, and whatever the plan does not take — its limit reached, its sign-in ended,
 // OpenAI down, a request it refuses — goes on to OpenRouter as it was written, where the household has
 // a key there. Nothing is sent twice that was answered: a plan's answer is taken only once it has begun
-// to say something, and a failure after that is the turn's.
+// to say something, and a failure after that is the turn's; a connection lost there is taken up by the
+// client (AnswerSoFar).
 //
 // Where there is no key to fall back on, what a person can mend is said to them in a sentence
 // (RefusalAnswers), and any other failure stands, for the client's own retries.
@@ -135,6 +136,22 @@ internal sealed class ChatGptPlanHandler(
 
             token = another;
             response = await PostAsync(bodyFor(token.Connection), token, ct);
+        }
+
+        // Lost while the model still thought, over a line OpenAI closed: the conversation is cached with the plan,
+        // so the plan is asked once more before it counts as out of reach.
+        if (response.IsSuccessStatusCode)
+        {
+            try
+            {
+                return await OpenedAsync(response, token.Connection, ct);
+            }
+            catch (IOException ex) when (!ct.IsCancellationRequested)
+            {
+                Sessions.Logger?.LogWarning(
+                    ex, "Household {Household}'s ChatGPT plan was lost before it answered anything: it is asked once more", payment.HouseholdId);
+                response = await PostAsync(bodyFor(token.Connection), token, ct);
+            }
         }
 
         return response.IsSuccessStatusCode

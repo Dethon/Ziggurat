@@ -3,7 +3,7 @@ using Microsoft.Extensions.Logging;
 namespace Infrastructure.Clients.Video;
 
 // What every read of a file the model asked for shares, whatever reads it — ffmpeg for a video or a
-// recording, qpdf for a PDF: a few at once across every kind (a video takes a core), a private scratch
+// recording, qpdf for a PDF: a few at once across every kind (a video takes a few cores), a private scratch
 // directory nothing outlives, the file written there from its mount, and a time budget for pulling and
 // reading together. The file is untrusted wherever it came from; what is made of it is the reader's.
 public sealed class ReadGate(int maxConcurrent)

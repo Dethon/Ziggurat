@@ -19,6 +19,7 @@ public class VfsFileReadToolAudioTests
     private readonly Mock<IFileSystemBackend> _backend = new();
     private readonly List<(string CallId, ReadImage Image)> _written = [];
     private readonly FakeReader _reader = new();
+    private readonly FakeSoundListener _listener = new();
     private int _pulls;
 
     public VfsFileReadToolAudioTests()
@@ -43,7 +44,7 @@ public class VfsFileReadToolAudioTests
         (envelope.FromSeconds, envelope.ToSeconds).ShouldBe((600d, 720d));
         envelope.ClipBytes.ShouldBe(3);
         envelope.Note!.ShouldContain("offset 720");
-        _reader.Asked.ShouldBe((600d, (double?)120d));
+        _reader.Asked.ShouldBe(new MediaAsk(600, 120));
         _written.ShouldHaveSingleItem().ShouldSatisfyAllConditions(
             w => w.CallId.ShouldBe("call-1"),
             w => w.Image.MediaType.ShouldBe("audio/mpeg"));
@@ -60,6 +61,44 @@ public class VfsFileReadToolAudioTests
         envelope.Shown.ShouldBeFalse();
         envelope.Note!.ShouldContain("does not accept audio");
         _pulls.ShouldBe(0);
+    }
+
+    // Where the turn's model is not played sound, one that hears writes it down: text in the answer itself,
+    // with nothing kept for a later request to play.
+    [Fact]
+    public async Task AModelThatDoesNotHear_IsToldWhatAnotherHeard()
+    {
+        _listener.Answer = "[602] Speaker 1: Good morning.";
+
+        var envelope = FsAudioReadResult.TryRead(await Tool(hears: false, _listener).RunAsync(NotePath, offset: 600, limit: 120))!;
+
+        envelope.Heard.ShouldBe("[602] Speaker 1: Good morning.");
+        (envelope.FromSeconds, envelope.ToSeconds, envelope.DurationSeconds).ShouldBe((600d, 720d, 900d));
+        envelope.Shown.ShouldBeFalse();
+        envelope.ClipBytes.ShouldBeNull();
+        envelope.Note!.ShouldContain("another model");
+        envelope.Note!.ShouldContain("offset 720");
+        _listener.Asked!.Value.From.ShouldBe(600);
+        _listener.Asked!.Value.Mp3.ShouldBe([1, 2, 3]);
+        _written.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ARecordingNobodyCouldWriteDown_IsToldSo()
+    {
+        var envelope = FsAudioReadResult.TryRead(await Tool(hears: false, _listener).RunAsync(NotePath))!;
+
+        (envelope.Shown, envelope.Heard).ShouldBe((false, null));
+        envelope.Note!.ShouldContain("could not be written down");
+    }
+
+    [Fact]
+    public async Task AModelThatHears_IsPlayedTheRecording_AndNobodyElseIsAsked()
+    {
+        var envelope = FsAudioReadResult.TryRead(await Tool(hears: true, _listener).RunAsync(NotePath))!;
+
+        envelope.Shown.ShouldBeTrue();
+        _listener.Asked.ShouldBeNull();
     }
 
     [Fact]
@@ -92,8 +131,8 @@ public class VfsFileReadToolAudioTests
     [InlineData("/a.mid")]
     public void AnythingElse_IsNoAudio(string path) => AudioFileKinds.MediaTypeFor(path).ShouldBeNull();
 
-    private VfsFileReadTool Tool(bool hears = true) =>
-        new(_registry.Object, Support() with { ModelAcceptsAudio = () => hears });
+    private VfsFileReadTool Tool(bool hears = true, ISoundListener? listener = null) =>
+        new(_registry.Object, Support() with { ModelAcceptsAudio = () => hears, Listener = () => listener });
 
     private ReadImageSupport Support() => new()
     {
@@ -113,25 +152,22 @@ public class VfsFileReadToolAudioTests
 
     private sealed class FakeReader : IMediaReader
     {
-        public (double From, double? Length)? Asked { get; private set; }
-
-        public bool StillsOnly { get; private set; }
+        public MediaAsk? Asked { get; private set; }
 
         public double WindowSeconds => 600;
 
         public long MaxSourceBytes => 1_000;
 
         public async Task<MediaReading> ReadAsync(
-            IAsyncEnumerable<ReadOnlyMemory<byte>> source, double fromSeconds, double? lengthSeconds, bool stillsOnly,
-            CancellationToken ct)
+            IAsyncEnumerable<ReadOnlyMemory<byte>> source, MediaAsk ask, CancellationToken ct)
         {
-            Asked = (fromSeconds, lengthSeconds);
-            StillsOnly = stillsOnly;
+            Asked = ask;
             await foreach (var _ in source.WithCancellation(ct))
             {
             }
 
-            return new MediaReading.Made(900, fromSeconds, fromSeconds + (lengthSeconds ?? 600), [1, 2, 3], []);
+            return new MediaReading.Made(
+                900, ask.FromSeconds, ask.FromSeconds + (ask.LengthSeconds ?? 600), [1, 2, 3], []);
         }
     }
 

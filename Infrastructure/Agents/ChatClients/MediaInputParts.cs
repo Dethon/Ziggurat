@@ -25,7 +25,7 @@ internal static class MediaInputParts
 
     public static IReadOnlyList<ChatMessage> AsSent(IReadOnlyList<ChatMessage> messages)
     {
-        if (!messages.Any(m => m.Contents.Any(IsVideo) || HoldsReadClip(m)))
+        if (!messages.Any(m => m.Contents.Any(IsClip) || HoldsReadClip(m)))
         {
             return messages;
         }
@@ -86,18 +86,20 @@ internal static class MediaInputParts
 
     private static ChatMessage AsSent(ChatMessage message)
     {
-        if (!message.Contents.Any(IsVideo))
+        if (!message.Contents.Any(IsClip))
         {
             return message;
         }
 
         var copy = message.Clone();
-        copy.Contents = [.. message.Contents.Select(c => IsVideo(c) ? ToPart((DataContent)c) : c)];
+        copy.Contents = [.. message.Contents.Select(c => IsClip(c) ? ToPart((DataContent)c) : c)];
         return copy;
     }
 
-    private static bool IsVideo(AIContent content) =>
-        content is DataContent data && AttachmentKinds.IsVideo(data.MediaType);
+    // A clip outside any tool result: a video a person sent, or a recording somebody is asked to listen to.
+    private static bool IsClip(AIContent content) =>
+        content is DataContent data
+        && (AttachmentKinds.IsVideo(data.MediaType) || (ReadClips.IsClip(data) && ReadClips.IsRecording(data)));
 
     private static string MovedNote(DataContent clip) =>
         ReadClips.IsDocument(clip) ? "[The document is in the message after the tool results.]"
@@ -127,9 +129,12 @@ internal static class MediaInputParts
                 ["type"] = "input_video",
                 ["video_url"] = clip.Uri
             };
-        return new AIContent
-        {
-            RawRepresentation = ModelReaderWriter.Read<ResponseContentPart>(BinaryData.FromString(json.ToJsonString()))
-        };
+        var part = ModelReaderWriter.Read<ResponseContentPart>(BinaryData.FromString(json.ToJsonString()))!;
+        // The library knows an audio part by OpenAI's own fields, and writes those it read none of as null.
+#pragma warning disable SCME0001 // the only way to say a field is not to be written
+        part.Patch.Remove("$.data"u8);
+        part.Patch.Remove("$.format"u8);
+#pragma warning restore SCME0001
+        return new AIContent { RawRepresentation = part };
     }
 }

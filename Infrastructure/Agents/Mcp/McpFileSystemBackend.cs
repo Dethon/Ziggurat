@@ -207,9 +207,12 @@ internal class McpFileSystemBackend(
     // registered — which comes back as an internal error, and made every read through the shell of
     // a rendered mount an EIO instead of the text the mount renders.
     public IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksAsync(string path, CancellationToken ct) =>
+        ReadChunksFromAsync(path, 0, ct);
+
+    public IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksFromAsync(string path, long offset, CancellationToken ct) =>
         Lacks(FileSystemBackendBase.BlobReadOperation)
             ? throw new NotSupportedException(FileSystemBackendBase.UnsupportedMessage(filesystemName, FileSystemBackendBase.BlobReadOperation))
-            : ReadChunksOverTheWireAsync(path, ct);
+            : ReadChunksOverTheWireAsync(path, Math.Max(offset, 0), ct);
 
     public Task<long> WriteChunksAsync(string path, IAsyncEnumerable<ReadOnlyMemory<byte>> chunks,
         bool overwrite, bool createDirectories, CancellationToken ct) =>
@@ -221,10 +224,9 @@ internal class McpFileSystemBackend(
         advertisedOperations is not null && !advertisedOperations.Contains($"fs_{operation}");
 
     private async IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksOverTheWireAsync(
-        string path, [EnumeratorCancellation] CancellationToken ct)
+        string path, long offset, [EnumeratorCancellation] CancellationToken ct)
     {
         const int chunkSize = 256 * 1024;
-        long offset = 0;
 
         while (true)
         {

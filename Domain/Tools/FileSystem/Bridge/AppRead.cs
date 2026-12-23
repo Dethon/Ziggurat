@@ -48,7 +48,7 @@ public sealed class AppRead(VfsCall call, IReadOnlyList<string> reads, IReadOnly
                     var path = AppArguments.Required(arguments, AppCalls.Arguments.FilePath);
                     var (offset, limit) = (AppArguments.Number(arguments, AppCalls.Arguments.Offset), AppArguments.Number(arguments, AppCalls.Arguments.Limit));
                     return Tool(path, VfsFileReadTool.Name,
-                        (registry, caller) => new VfsFileReadTool(registry).RunAsync(path, offset, limit, caller, ct));
+                        (registry, caller) => new VfsFileReadTool(registry).RunAsync(path, offset, limit, arguments: caller, cancellationToken: ct));
                 }
             case AppCalls.Operations.Glob:
                 {

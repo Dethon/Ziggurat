@@ -31,6 +31,9 @@ public interface IFileSystemBackend
 
     IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksAsync(string path, CancellationToken ct);
 
+    // The same bytes from `offset` on, for a reader that needs a part of a file that may be a large one.
+    IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksFromAsync(string path, long offset, CancellationToken ct);
+
     Task<long> WriteChunksAsync(string path, IAsyncEnumerable<ReadOnlyMemory<byte>> chunks,
         bool overwrite, bool createDirectories, CancellationToken ct);
 }

@@ -87,6 +87,10 @@ public static class TestClips
     public static async Task<byte[]> Rotated() =>
         await MakeFrom(await Silent(), "rotated.mp4", "-display_rotation", "90", "-i", Input, "-c", "copy");
 
+    // What a browser that records MP4 writes: a piece at a time, each with its own index and no length stated.
+    public static async Task<byte[]> Fragmented() =>
+        await MakeFrom(await WithSound(), "fragmented.mp4", "-i", Input, "-c", "copy", "-movflags", "frag_every_frame+empty_moov");
+
     // Small and quick to make, since only its length is under test.
     public static Task<byte[]> Long(double seconds) => Make(
         $"long-{seconds}.mp4",
@@ -99,6 +103,22 @@ public static class TestClips
         "-f", "lavfi", "-i", $"testsrc2=size=854x480:rate=15:duration={Seconds(seconds)}",
         "-f", "lavfi", "-i", $"sine=frequency=440:duration={Seconds(seconds)}",
         "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest");
+
+    // Its sound stops long before its picture does, as where a microphone was switched off.
+    public static Task<byte[]> SoundThatStops(double seconds, double soundSeconds) => Make(
+        $"sound-stops-{seconds}-{soundSeconds}.mp4",
+        "-f", "lavfi", "-i", $"testsrc2=size=320x240:rate=10:duration={Seconds(seconds)}",
+        "-f", "lavfi", "-i", $"sine=frequency=440:duration={Seconds(soundSeconds)}",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac");
+
+    // What a screen recorder writes: a frame only where something changed, here at 0, 1.3, 5.65 and 6 seconds
+    // of eight, each a flat grey lighter than the last.
+    public static Task<byte[]> ScreenRecording() => Make(
+        "screen.mp4",
+        "-f", "lavfi", "-i", "color=c=black:s=320x180:r=20:d=8",
+        "-vf", "geq=lum='if(lt(T,1.3),20,if(lt(T,5.65),90,if(lt(T,6),140,220)))':cb=128:cr=128,"
+               + "select='eq(n,0)+eq(n,26)+eq(n,113)+eq(n,120)+eq(n,159)'",
+        "-fps_mode", "vfr", "-c:v", "libx264", "-pix_fmt", "yuv420p");
 
     // A recording somebody left in the sandbox, in one of the containers phones, recorders and messengers
     // write: a tone `seconds` long, named by its extension (mp3, m4a, aac, wav, ogg, opus, flac).
@@ -144,6 +164,25 @@ public static class TestClips
             return exit == 0
                 ? JsonNode.Parse(output)!
                 : throw new InvalidOperationException($"ffprobe could not read the file: {error}");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    // How light a picture is on the whole, 0 to 255, for telling which moment of a clip it is.
+    public static async Task<int> ShadeAsync(byte[] picture)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"sugary-shade-{Guid.NewGuid():N}.jpg");
+        await File.WriteAllBytesAsync(path, picture);
+        try
+        {
+            var (output, error, exit) = await RunAsync("ffmpeg",
+                "-v", "error", "-i", path, "-vf", "signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-", "-f", "null", "-");
+            return exit == 0
+                ? (int)double.Parse(output[(output.LastIndexOf('=') + 1)..], CultureInfo.InvariantCulture)
+                : throw new InvalidOperationException($"ffmpeg could not read the picture: {error}");
         }
         finally
         {

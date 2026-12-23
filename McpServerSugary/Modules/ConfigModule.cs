@@ -67,7 +67,7 @@ public static class ConfigModule
             .AddSingleton(settings.Retention)
             // A meal's clip is read and made small with ffmpeg, in this server's image alone.
             .AddSingleton(settings.Clips)
-            .AddSingleton(new FfmpegTools(settings.Clips.Ffmpeg, settings.Clips.Ffprobe))
+            .AddSingleton(new FfmpegTools(settings.Clips.Ffmpeg, settings.Clips.Ffprobe, settings.Clips.Threads))
             .AddSingleton<VideoWork>()
             .AddSingleton<ClipProcessor>()
             // What each model accepts, from the catalogue the agent registers on connect: the one

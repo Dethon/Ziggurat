@@ -1,8 +1,10 @@
 using System.Reactive.Disposables;
+using Domain.DTOs.WebChat;
 using Microsoft.AspNetCore.SignalR;
 using WebChat.Client.Contracts;
 using WebChat.Client.Extensions;
 using WebChat.Client.State.Connection;
+using WebChat.Client.State.Messages;
 using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Topics;
 using WebChat.Client.State.Usage;
@@ -11,9 +13,9 @@ namespace WebChat.Client.State.Effects;
 
 // What the conversation on screen has cost and reads as, asked of the hub whenever it may have changed:
 // as the conversation is opened or the page comes back live on it, as its reply ends, and each time a
-// call of the reply being read answers. The agent counts a round before it runs the round's calls, so
-// a call's answer is the first a page hears of a round being over, and a long turn's conversation is
-// seen to grow while it works rather than all at once at the end.
+// call of the reply being read answers, its workers' calls among them. The agent counts a round before
+// it runs the round's calls, so a call's answer is the first a page hears of a round being over, and a
+// long turn's conversation is seen to grow while it works rather than all at once at the end.
 //
 // One question a conversation at a time: answers on their way together are not promised to land in the
 // order they were asked, so what asks meanwhile is answered by one more question after it.
@@ -31,8 +33,8 @@ public sealed class ConversationUsageEffect : IDisposable
     // Each conversation being asked about, and whether it was asked about again since.
     private readonly Dictionary<string, bool> _asking = [];
 
-    // How many calls of the message a reply is writing had answered when it was last looked at.
-    private readonly Dictionary<string, (string? MessageId, int Answered)> _answered = [];
+    // How many calls each message of a running reply had answered when it was last looked at, by topic.
+    private readonly Dictionary<string, Dictionary<string, int>> _answered = [];
 
     public ConversationUsageEffect(
         Dispatcher dispatcher, TopicsStore topics, ConnectionStore connection, ITopicService topicService,
@@ -44,13 +46,12 @@ public sealed class ConversationUsageEffect : IDisposable
         _logger = logger;
         _registrations = new CompositeDisposable(
             ShownTopicCatchUp.Subscribe(dispatcher, topics, connection, (topicId, moment) => Read(topicId, moment)),
+            // A turn's answers all come under one message. The first is written on the live buffer; by the
+            // second round that message has its bubble, and the rest are written there.
             dispatcher.RegisterHandler<StreamChunk>(chunk =>
-            {
-                if (AnsweredMore(chunk))
-                {
-                    ReadIfShown(chunk.TopicId, nameof(StreamChunk));
-                }
-            }),
+                ReadIfAnsweredMore(chunk.TopicId, chunk.MessageId, chunk.Tools, nameof(StreamChunk))),
+            dispatcher.RegisterHandler<UpdateMessage>(update =>
+                ReadIfAnsweredMore(update.TopicId, update.MessageId, update.Message.Tools, nameof(UpdateMessage))),
             dispatcher.RegisterHandler<StreamCompleted>(ended =>
             {
                 lock (_gate)
@@ -62,15 +63,40 @@ public sealed class ConversationUsageEffect : IDisposable
             }));
     }
 
-    // A chunk carries everything its message has so far, so most say nothing new of its calls.
-    private bool AnsweredMore(StreamChunk chunk)
+    private void ReadIfAnsweredMore(string topicId, string? messageId, IReadOnlyList<ToolCallStep>? tools, string moment)
     {
-        var count = chunk.Tools?.Count(tool => tool.HasAnswered) ?? 0;
+        if (AnsweredMore(topicId, messageId ?? "", tools?.Sum(Answers) ?? 0))
+        {
+            ReadIfShown(topicId, moment);
+        }
+    }
+
+    private static int Answers(ToolCallStep call) =>
+        (call.HasAnswered ? 1 : 0) + (call.Steps?.Count(step => step.Tool is { HasAnswered: true }) ?? 0);
+
+    // A message arrives with everything it has so far, so most of what is written says nothing new of
+    // its calls.
+    private bool AnsweredMore(string topicId, string messageId, int answered)
+    {
+        if (answered == 0)
+        {
+            return false;
+        }
+
         lock (_gate)
         {
-            var before = _answered.GetValueOrDefault(chunk.TopicId);
-            _answered[chunk.TopicId] = (chunk.MessageId, count);
-            return count > 0 && (chunk.MessageId, count) != before;
+            if (!_answered.TryGetValue(topicId, out var messages))
+            {
+                _answered[topicId] = messages = [];
+            }
+
+            if (answered <= messages.GetValueOrDefault(messageId))
+            {
+                return false;
+            }
+
+            messages[messageId] = answered;
+            return true;
         }
     }
 

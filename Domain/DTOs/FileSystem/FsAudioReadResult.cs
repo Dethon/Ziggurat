@@ -18,6 +18,10 @@ public sealed record FsAudioReadResult
     public string? Note { get; init; }
     public long? ClipBytes { get; init; }
 
+    // What another model heard in the stretch and wrote down, where the turn's own was not played it: then
+    // nothing is Shown and this is the whole of the answer.
+    public string? Heard { get; init; }
+
     public static FsAudioReadResult? TryRead(object? result)
     {
         try

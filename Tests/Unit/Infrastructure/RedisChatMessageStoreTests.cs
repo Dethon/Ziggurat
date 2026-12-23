@@ -120,6 +120,32 @@ public class RedisChatMessageStoreTests
         captured.DurationMs.ShouldBeGreaterThanOrEqualTo(0);
     }
 
+    // Watched as it was thought, and no part of the conversation: the model went on without it.
+    [Fact]
+    public async Task InvokedAsync_KeepsNoThoughtLostWithItsConnection()
+    {
+        IReadOnlyList<ChatMessage>? saved = null;
+        var line = new Mock<IThreadStateStore>();
+        line.Setup(s => s.AppendMessagesAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<ChatMessage>>()))
+            .Callback<string, IReadOnlyList<ChatMessage>>((_, kept) => saved = kept)
+            .Returns(Task.CompletedTask);
+        var lost = LostThought.EndOf("m-1").Contents;
+
+        await new RedisChatMessageStore(line.Object).InvokedAsync(
+            new ChatHistoryProvider.InvokedContext(
+                new Mock<AIAgent>().Object, CreateSessionWithKey("test-key"), [new ChatMessage(ChatRole.User, "Hi")],
+                [
+                    new ChatMessage(ChatRole.Assistant, [new TextReasoningContent("Half"), .. lost]),
+                    new ChatMessage(ChatRole.Assistant,
+                        [new TextContent("Hello"), new TextReasoningContent("Half"), .. lost, new TextReasoningContent("Whole") { ProtectedData = "seal" }])
+                ]),
+            CancellationToken.None);
+
+        saved!.Count.ShouldBe(2);
+        saved[1].Contents.OfType<TextReasoningContent>().ShouldHaveSingleItem().ProtectedData.ShouldBe("seal");
+        saved[1].Text.ShouldBe("Hello");
+    }
+
     private static AgentSession CreateSessionWithKey(string key)
     {
         var session = new Mock<AgentSession>().Object;

@@ -43,6 +43,7 @@ public static class InjectorModule
             ApiKey = settings.OpenRouter.ApiKey,
             MaxContextTokens = settings.OpenRouter.MaxContextTokens,
             CompactAtTokens = settings.OpenRouter.CompactAtTokens,
+            SummaryAnswerTimeout = settings.OpenRouter.SummaryAnswerTimeout,
             ProviderRouting = settings.OpenRouter.ProviderRouting,
             PatchableModelIds = settings.PatchableModels.Select(m => m.Id).ToList(),
             ModelEfforts = settings.PatchableModels.Where(m => m.Efforts is { Count: > 0 })
@@ -51,6 +52,7 @@ public static class InjectorModule
                 .ToDictionary(m => m.Id, m => m.CompactAtTokens!.Value, StringComparer.OrdinalIgnoreCase),
             MediaLimits = settings.Attachments.Limits,
             MaxInlineImageBytes = settings.ReadImages.MaxInlineBytes,
+            SoundListening = settings.SoundListening,
             LemonadeAnswerTimeout = settings.LemonadeChat.AnswerTimeout
         };
 
@@ -143,7 +145,8 @@ public static class InjectorModule
                 .AddRedis(settings.Redis, settings.Retention)
                 // A video or recording the model reads is made small in this container, with the ffmpeg its
                 // image installs: its bytes reach no one but the store the send reads back.
-                .AddSingleton(new FfmpegTools(settings.VideoReading.Ffmpeg, settings.VideoReading.Ffprobe))
+                .AddSingleton(new FfmpegTools(
+                    settings.VideoReading.Ffmpeg, settings.VideoReading.Ffprobe, settings.VideoReading.Threads))
                 .AddSingleton(new ReadGate(settings.VideoReading.MaxConcurrent))
                 .AddSingleton(sp =>
                 {

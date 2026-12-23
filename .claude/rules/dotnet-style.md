@@ -13,4 +13,4 @@ Formatting is `.editorconfig` and the pre-commit `dotnet format`; follow the sur
 
 ## HTTP calls
 
-- "Could not reach the other side" catches `HttpRequestException or SocketException`: HttpClient sometimes throws a bare `SocketException` (test with `Tests/FailsBare`). No bare `IOException`, except around a pure stream transport (`McpFileSystemBackend`, `LemonadeChatClient`).
+- "Could not reach the other side" catches `HttpRequestException or SocketException`: HttpClient sometimes throws a bare `SocketException` (test with `Tests/FailsBare`). No bare `IOException`, except around a pure stream transport (`McpFileSystemBackend`, `LemonadeChatClient`, an answer being read in `OpenRouterChatClient` and `ChatGptPlanHandler`).

@@ -390,6 +390,7 @@ public class UnionFileSystemTests
         public Task<FsResult<FsCopyResult>> CopyAsync(string sourcePath, string destinationPath, bool overwrite, bool createDirectories, CancellationToken ct) => Note().CopyAsync(sourcePath, destinationPath, overwrite, createDirectories, ct);
         public Task<FsResult<FsMoveOutCheckResult>> MoveOutCheckAsync(string path, CancellationToken ct) => Note().MoveOutCheckAsync(path, ct);
         public IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksAsync(string path, CancellationToken ct) => Note().ReadChunksAsync(path, ct);
+        public IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksFromAsync(string path, long offset, CancellationToken ct) => Note().ReadChunksFromAsync(path, offset, ct);
         public Task<long> WriteChunksAsync(string path, IAsyncEnumerable<ReadOnlyMemory<byte>> chunks, bool overwrite, bool createDirectories, CancellationToken ct) => Note().WriteChunksAsync(path, chunks, overwrite, createDirectories, ct);
     }
 }

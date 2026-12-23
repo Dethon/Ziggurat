@@ -214,20 +214,46 @@ public class OpenRouterChatClientCompactionTests
         (await _kept.FindAsync(_conversation.ToString(), default)).ShouldBeNull();
     }
 
-    // The provider's own read timeout is a cancellation nobody asked for, and a host that could not be
-    // reached on any try is all of its tries thrown together: neither ends the turn.
+    // A host that could not be reached on any try is all of its tries thrown together: it does not end the turn.
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
     public async Task ASummaryThatFailedOnTheWire_LeavesTheConversationWhole(int retries)
     {
         var wire = new Wire(
-            [.. Enumerable.Repeat<object?>(new Func<Exception>(() => new TaskCanceledException("The request timed out.")), retries + 1), Said("ok")]);
+            [.. Enumerable.Repeat<object?>(new Func<Exception>(() => new HttpRequestException("No route to host.")), retries + 1), Said("ok")]);
 
         await Client(wire, maxRetries: retries).GetStreamingResponseAsync(AWorkedTurn(), Persistent()).ToListAsync();
 
         wire.Bodies.Count.ShouldBe(retries + 2);
         Kinds(wire.Bodies[^1]).ShouldContain("function_call_output");
+    }
+
+    // The host's silence is a cancellation nobody asked for, and does not end the turn. The turn stands still
+    // for as long as a summary is waited on, and a host silent for all of that is not asked the same again.
+    [Fact]
+    public async Task ASummaryTheHostIsSilentOver_IsAskedForOnce_AndLeavesTheConversationWhole()
+    {
+        var wait = TimeSpan.FromMilliseconds(500);
+        var host = new SilentOverSummaries(Timeout.InfiniteTimeSpan);
+
+        await Client(host, answerWithin: wait, summaryWithin: wait).GetStreamingResponseAsync(AWorkedTurn(), Persistent()).ToListAsync();
+
+        host.SummariesAsked.ShouldBe(1);
+        Kinds(host.LastTurn!).ShouldContain("function_call_output");
+        (await _kept.FindAsync(_conversation.ToString(), default)).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task ASummaryThoughtOverForLongerThanATurnIsWaitedOn_IsWaitedFor()
+    {
+        var host = new SilentOverSummaries(TimeSpan.FromMilliseconds(1500));
+
+        await Client(host, answerWithin: TimeSpan.FromMilliseconds(500)).GetStreamingResponseAsync(AWorkedTurn(), Persistent()).ToListAsync();
+
+        host.SummariesAsked.ShouldBe(1);
+        (await _kept.FindAsync(_conversation.ToString(), default))!.Summary.ShouldBe(_summary);
+        Texts(host.LastTurn!).ShouldContain(CompactionPrompt.SummarisedAfterWords(_summary));
     }
 
     [Fact]
@@ -613,13 +639,19 @@ public class OpenRouterChatClientCompactionTests
         ];
     }
 
-    private OpenRouterChatClient Client(HttpMessageHandler wire, int? compactAt = 500, int? maxRetries = null) =>
-        ClientSizedBy(_ => compactAt, wire, maxRetries);
+    private OpenRouterChatClient Client(
+        HttpMessageHandler wire, int? compactAt = 500, int? maxRetries = null, TimeSpan? answerWithin = null, TimeSpan? summaryWithin = null) =>
+        ClientSizedBy(_ => compactAt, wire, maxRetries, answerWithin, summaryWithin);
 
-    private OpenRouterChatClient ClientSizedBy(Func<string, int?> compactAt, HttpMessageHandler wire, int? maxRetries = null) =>
+    private OpenRouterChatClient ClientSizedBy(
+        Func<string, int?> compactAt, HttpMessageHandler wire, int? maxRetries = null, TimeSpan? answerWithin = null, TimeSpan? summaryWithin = null) =>
         new("http://openrouter.test/api/v1", "or-key", Astra, transportHandler: wire, maxRetries: maxRetries,
             modelOwnEfforts: _ => [AgentConfigPatch.PersistentEffort],
-            summaries: new ConversationSummaries(_kept, _conversation.ToString(), compactAt));
+            answerWithin: answerWithin,
+            summaries: new ConversationSummaries(_kept, _conversation.ToString(), compactAt)
+            {
+                AnswerWithin = summaryWithin ?? ConversationSummaries.DefaultAnswerWithin
+            });
 
     private static ChatOptions Persistent(Action<AgentResponseUpdate>? saidBeside = null)
     {
@@ -707,6 +739,36 @@ public class OpenRouterChatClientCompactionTests
                 {
                     Content = new StringContent("""{"error":{"message":"tool_choice none is not taken here","code":400}}""", Encoding.UTF8, "application/json")
                 }
+            };
+        }
+    }
+
+    // Answers a turn at once and a summary after a silence. Told apart by what is asked and not by their order,
+    // so a turn's request that a busy machine was slow over, and that is made again, changes nothing.
+    private sealed class SilentOverSummaries(TimeSpan silence) : HttpMessageHandler
+    {
+        private int _summariesAsked;
+
+        public int SummariesAsked => _summariesAsked;
+        public JsonObject? LastTurn { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var body = JsonNode.Parse(await request.Content!.ReadAsStringAsync(cancellationToken))!.AsObject();
+            var asksSummary = Texts(body)[^1] == CompactionPrompt.Ask;
+            if (asksSummary)
+            {
+                Interlocked.Increment(ref _summariesAsked);
+                await Task.Delay(silence, cancellationToken);
+            }
+            else
+            {
+                LastTurn = body;
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(Said(asksSummary ? _summary : "ok"), Encoding.UTF8, "text/event-stream")
             };
         }
     }

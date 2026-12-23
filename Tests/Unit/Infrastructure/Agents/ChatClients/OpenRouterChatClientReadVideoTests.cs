@@ -73,6 +73,71 @@ public class OpenRouterChatClientReadVideoTests
         output.ToJsonString().ShouldNotContain("input_video");
     }
 
+    // Each frame follows the moment it shows, so what is seen can be said to the second.
+    [Fact]
+    public async Task EachStill_IsShownAfterItsMoment()
+    {
+        var turn = TurnThatRead(("call-1", Holiday));
+        turn[^1] = new ChatMessage(ChatRole.Tool,
+            [new FunctionResultContent("call-1", Envelope(Holiday, withClip: false, at: [12, 12.5]))]);
+
+        var input = await SendAsync(turn, acceptsVideo: false);
+
+        var parts = Items(input).Single(i => Type(i) == "function_call_output")["output"]!.AsArray().OfType<JsonObject>().ToList();
+        parts.Skip(parts.Count - 4).Select(p => p["text"]?.GetValue<string>() ?? p["image_url"]!.GetValue<string>())
+            .ShouldBe(["[12 s]", StillUrl("call-1", 0), "[12.5 s]", StillUrl("call-1", 1)]);
+    }
+
+    // Sound read with the frames goes where a recording does, after the results, and the frames stay inside.
+    [Fact]
+    public async Task ItsSound_IsPlayedAfterTheResults_ToAModelThatHears()
+    {
+        _store.PutSound("call-1", Holiday);
+
+        var input = await SendAsync(TurnWithSound(), acceptsVideo: false);
+
+        var output = Items(input).Single(i => Type(i) == "function_call_output");
+        output.ToJsonString().ShouldContain("input_image");
+        output.ToJsonString().ShouldNotContain("input_audio");
+        var after = input[input.IndexOf(output) + 1]!["content"]!.AsArray().OfType<JsonObject>().ToList();
+        after.Single(p => Type(p) == "input_audio")["input_audio"]!["data"]!.GetValue<string>()
+            .ShouldBe(Convert.ToBase64String(Encoding.UTF8.GetBytes("call-1#sound")));
+    }
+
+    [Fact]
+    public async Task ItsSound_ToAModelNotPlayedIt_IsSaidNotToBe_BesideTheFrames()
+    {
+        _store.PutSound("call-1", Holiday);
+
+        var input = await SendAsync(TurnWithSound(), acceptsVideo: false, acceptsAudio: false);
+
+        input.Count.ShouldBe(3);
+        var output = Items(input).Single(i => Type(i) == "function_call_output").ToJsonString();
+        output.ShouldContain("input_image");
+        output.ShouldContain("sound of that stretch was not played");
+        output.ShouldNotContain("input_audio");
+    }
+
+    // The sound weighs with the clips, and goes with its frames when they do.
+    [Fact]
+    public async Task ItsSoundPastTheClipsBudget_GoesWithItsFrames()
+    {
+        _store.PutSound("call-1", Holiday);
+
+        var input = await SendAsync(TurnWithSound(), acceptsVideo: false, maxClipBytes: 15);
+
+        Items(input).Single(i => Type(i) == "function_call_output").ToJsonString().ShouldContain("no longer in view");
+        _store.Deleted.ShouldContain("call-1#sound");
+    }
+
+    private static List<ChatMessage> TurnWithSound()
+    {
+        var turn = TurnThatRead(("call-1", Holiday));
+        turn[^1] = new ChatMessage(ChatRole.Tool,
+            [new FunctionResultContent("call-1", Envelope(Holiday, withClip: false, soundBytes: 20))]);
+        return turn;
+    }
+
     // What the tool writes for a picture model: no clip named, and the stills shown.
     [Fact]
     public async Task AReadMadeForStillsAlone_IsShownItsStills()
@@ -104,12 +169,32 @@ public class OpenRouterChatClientReadVideoTests
     [Fact]
     public async Task AModelThatSeesNeither_IsToldTheVideoWasNotShown()
     {
-        var input = await SendAsync(TurnThatRead(("call-1", Holiday)), acceptsVideo: false, acceptsImages: false);
+        var input = await SendAsync(TurnThatRead(("call-1", Holiday)), acceptsVideo: false, acceptsImages: false, acceptsAudio: false);
 
         input.Count.ShouldBe(3);
         var output = Items(input).Single(i => Type(i) == "function_call_output").ToJsonString();
         output.ShouldContain("does not accept video");
         output.ShouldNotContain("input_image");
+        output.ShouldNotContain("with sound");
+    }
+
+    // Read by a model that saw it, and the conversation moved to one that sees nothing: its sound can still be
+    // had, unless the read already has it in words.
+    [Fact]
+    public async Task AModelThatSeesNeither_IsToldItMayReadItAgainForTheSound()
+    {
+        (await outputAsync(heard: null)).ShouldContain("Read that stretch again with sound");
+        (await outputAsync(heard: "[2] a bell")).ShouldNotContain("Read that stretch again");
+
+        async Task<string> outputAsync(string? heard)
+        {
+            var turn = TurnThatRead(("call-1", Holiday));
+            turn[^1] = new ChatMessage(ChatRole.Tool,
+                [new FunctionResultContent("call-1", Envelope(Holiday, withClip: false, heard: heard))]);
+            var input = await SendAsync(
+                turn, acceptsVideo: false, acceptsImages: false, acceptsAudio: false, soundWrittenDown: true);
+            return Items(input).Single(i => Type(i) == "function_call_output").ToJsonString();
+        }
     }
 
     // A clip weighs what it was made to, and counts toward the request's bytes like a picture does: an
@@ -166,7 +251,7 @@ public class OpenRouterChatClientReadVideoTests
         new(ChatRole.Tool, reads.Select(r => (AIContent)new FunctionResultContent(r.CallId, Envelope(r.Path, withClip))).ToList())
     ];
 
-    private static JsonNode Envelope(string path, bool withClip = true) => FsResultContract.ToNode(new FsVideoReadResult
+    private static JsonNode Envelope(string path, bool withClip = true, double[]? at = null, long? soundBytes = null, string? heard = null) => FsResultContract.ToNode(new FsVideoReadResult
     {
         FilePath = path,
         MediaType = "video/mp4",
@@ -177,13 +262,18 @@ public class OpenRouterChatClientReadVideoTests
         Shown = true,
         ClipBytes = withClip ? 10 : null,
         Stills = 2,
-        StillBytes = 4
+        StillBytes = 4,
+        StillSeconds = at,
+        SoundBytes = soundBytes,
+        Heard = heard
     });
 
     private async Task<JsonArray> SendAsync(
         List<ChatMessage> messages,
         bool acceptsVideo = true,
         bool acceptsImages = true,
+        bool acceptsAudio = true,
+        bool soundWrittenDown = false,
         long? maxPictureBytes = null,
         HttpMessageHandler? wire = null,
         long? maxClipBytes = null)
@@ -199,7 +289,9 @@ public class OpenRouterChatClientReadVideoTests
                 ReadClipBytes = maxClipBytes ?? MediaLimits.Default.ReadClipBytes
             },
             modelAcceptsImages: _ => acceptsImages,
-            modelAcceptsVideo: _ => acceptsVideo);
+            modelAcceptsVideo: _ => acceptsVideo,
+            modelAcceptsAudio: _ => acceptsAudio,
+            soundWrittenDown: soundWrittenDown);
         var options = new ChatOptions
         {
             AdditionalProperties = new AdditionalPropertiesDictionary
@@ -275,6 +367,9 @@ public class OpenRouterChatClientReadVideoTests
                 _entries[$"{callId}#{i}"] = Entry(path, "image/jpeg", $"{callId}#{i}");
             }
         }
+
+        public void PutSound(string callId, string path) =>
+            _entries[$"{callId}#sound"] = Entry(path, "audio/mpeg", $"{callId}#sound");
 
         public Task PutAsync(string conversationId, string callId, ReadImage image, CancellationToken ct)
         {

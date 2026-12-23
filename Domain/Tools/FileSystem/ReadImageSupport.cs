@@ -43,6 +43,12 @@ public sealed record ReadImageSupport
 
     public Func<bool> ModelAcceptsAudio { get; init; } = () => true;
 
+    // Who writes sound down for a turn whose model is not played it; null where nobody may be asked.
+    public Func<ISoundListener?> Listener { get; init; } = () => null;
+
+    // Whether the turn's model can be given a sound at all, played or written down.
+    public bool GivesSound() => ModelAcceptsAudio() || Listener() is not null;
+
     // A PDF is sent as it is, once a reader has checked it opens and counted its pages; a host with none
     // answers that it cannot show PDFs.
     public IDocumentReader? Documents { get; init; }
