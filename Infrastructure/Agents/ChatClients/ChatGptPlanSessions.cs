@@ -91,6 +91,11 @@ public sealed class ChatGptPlanSessions(
 // there is nothing else to send them to.
 public sealed record ChatGptPlanPayment(string HouseholdId, ChatGptPlan Plan, ChatGptPlanSessions Sessions, bool OpenRouterPays)
 {
+    // Whether a conversation's next request to the model is the plan's to answer, over a line of its own, as
+    // far as can be known before it is asked.
+    public bool TakesOnItsLine(string model) =>
+        Plan.Serves(model) && Sessions.TakesSockets(Plan.Connection) && Sessions.PausedAnswer(Plan.Connection) is null;
+
     // Null where the payer has no plan, or the host borrows no tokens (a harness).
     public static ChatGptPlanPayment? Of(ModelPayer payer, ChatGptPlanSessions? sessions, bool openRouterPays) =>
         payer is { Plan: { } plan, TenantId: { Length: > 0 } household } && sessions is not null

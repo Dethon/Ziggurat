@@ -135,6 +135,9 @@ public record AttachmentConfiguration
     public IReadOnlyDictionary<string, VendorAttachmentConfiguration> ByVendor { get; [UsedImplicitly] init; } =
         new Dictionary<string, VendorAttachmentConfiguration>();
 
+    // And what a model asked on a household's ChatGPT plan takes, over a socket that uploads each picture once.
+    public VendorAttachmentConfiguration? OnChatGptPlan { get; [UsedImplicitly] init; }
+
     public MediaLimits Limits
     {
         get
@@ -146,7 +149,11 @@ public record AttachmentConfiguration
                 ReadClipBytes = MaxReadClipBytesPerRequest,
                 ReadDocumentPages = MaxReadDocumentPagesPerRequest
             };
-            return common with { ByVendor = ByVendor.ToDictionary(vendor => vendor.Key, vendor => vendor.Value.Over(common)) };
+            return common with
+            {
+                ByVendor = ByVendor.ToDictionary(vendor => vendor.Key, vendor => vendor.Value.Over(common)),
+                OnChatGptPlan = OnChatGptPlan?.Over(common)
+            };
         }
     }
 }

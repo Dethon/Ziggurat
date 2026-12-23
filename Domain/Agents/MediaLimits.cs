@@ -32,11 +32,21 @@ public sealed record MediaLimits
     // the limits of every model not named here, whose requests any of dozens of hosts may answer.
     public IReadOnlyDictionary<string, MediaLimits> ByVendor { get; init; } = new Dictionary<string, MediaLimits>();
 
-    // Every limit a model of this deployment is held to: what is past all of them is shown to none.
-    internal IEnumerable<MediaLimits> Every => ByVendor.Values.Prepend(this);
+    // And what a model takes on a household's ChatGPT plan, whichever its vendor, where each request says
+    // only what is new: a picture is uploaded and waited for once there, not on every round.
+    public MediaLimits? OnChatGptPlan { get; init; }
 
-    public MediaLimits For(string model)
+    // Every limit a model of this deployment is held to: what is past all of them is shown to none.
+    internal IEnumerable<MediaLimits> Every =>
+        OnChatGptPlan is { } plan ? [this, .. ByVendor.Values, plan] : ByVendor.Values.Prepend(this);
+
+    public MediaLimits For(string model, bool onChatGptPlan = false)
     {
+        if (onChatGptPlan && OnChatGptPlan is { } plan)
+        {
+            return plan;
+        }
+
         var vendor = model.TrimStart('~').Split('/')[0];
         return ByVendor.FirstOrDefault(own => own.Key.Equals(vendor, StringComparison.OrdinalIgnoreCase)).Value ?? this;
     }

@@ -1,12 +1,17 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Domain.Agents;
+using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
+using Domain.DTOs.FileSystem;
 using Domain.DTOs.Household;
 using Domain.Extensions;
 using Infrastructure.Agents.ChatClients;
+using Infrastructure.Agents.Mcp;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
@@ -304,8 +309,132 @@ public sealed class ChatGptPlanSocketTests : IAsyncLifetime
         await Eventually.Until(() => _openAi.Open == 0, "the line is closed with its client");
     }
 
-    private OpenRouterChatClient Client(string model = Luna, string? sessionId = "conv-1") =>
-        new($"{_openAi.Root}api/v1", "or-key", model, sessionId: sessionId, transportHandler: _transport,
+    // Two pictures wherever each request uploads them all, and ten over the plan's line.
+    private static readonly MediaLimits _limits = new()
+    {
+        Pictures = 1,
+        ByVendor = new Dictionary<string, MediaLimits> { ["openai"] = new() { Pictures = 2 } },
+        OnChatGptPlan = new MediaLimits { Pictures = 10 }
+    };
+
+    [Fact]
+    public async Task OnThePlansLine_AConversationKeepsWhatThePlanHasRoomFor()
+    {
+        using var client = Client();
+        var talk = Talk("look at these");
+
+        foreach (var round in Enumerable.Range(0, 5))
+        {
+            await SayAsync(client, talk, _inConversation);
+            talk.AddRange(Read($"call-{round}"));
+        }
+
+        await SayAsync(client, talk, _inConversation);
+
+        var asked = _openAi.Requests;
+        asked.ShouldAllBe(a => a.By == "socket");
+        asked.Skip(1).ShouldAllBe(a => a.After != null);
+        PicturesIn(asked[^1].Held).ShouldBe(5);
+    }
+
+    // What the plan does not take after all is uploaded whole to a host with room for less of it: asked there
+    // as a model of that vendor is, never sent what was meant for the plan.
+    [Theory]
+    [InlineData(429, "subscription_sharing_usage_limit_exceeded")]
+    [InlineData(500, "server_error")]
+    public async Task WhereThePlanStandsAside_OpenRouterIsAskedWithWhatItHasRoomFor(int status, string code)
+    {
+        using var client = Client();
+        List<ChatMessage> talk = [.. Talk("look at these"), .. Enumerable.Range(0, 5).SelectMany(round => Read($"call-{round}"))];
+        _openAi.Answers = asked => asked.By == "openrouter" ? FakeOpenAiSocket.Said("ok") : Refused(status, code);
+
+        (await SayAsync(client, talk, _inConversation)).ShouldBe("ok");
+
+        _openAi.Requests.Select(a => (a.By, PicturesIn(a.Held))).ShouldBe([("socket", 5), ("openrouter", 1)]);
+    }
+
+    // Known beforehand, it is asked there at once, and holds on to the prompt cached there.
+    [Fact]
+    public async Task WhileThePlanIsLeftAlone_AConversationIsHeldToItsVendorsLimits()
+    {
+        using var client = Client();
+        List<ChatMessage> talk = [.. Talk("look at these"), .. Enumerable.Range(0, 5).SelectMany(round => Read($"call-{round}"))];
+        _openAi.Answers = asked => asked.By == "openrouter" ? FakeOpenAiSocket.Said("ok") : Refused(429, "subscription_sharing_usage_limit_exceeded");
+        await SayAsync(client, talk, _inConversation);
+        talk.Add(new ChatMessage(ChatRole.User, "and?"));
+
+        await SayAsync(client, talk, _inConversation);
+
+        _openAi.Requests.Select(a => (a.By, PicturesIn(a.Held))).ShouldBe([("socket", 5), ("openrouter", 1), ("openrouter", 1)]);
+    }
+
+    // A summary is asked with all its conversation shows, and one the plan stands aside from is made again too.
+    [Fact]
+    public async Task WhereThePlanStandsAsideFromASummary_OpenRouterWritesItOfWhatItHasRoomFor()
+    {
+        var kept = new Compactions();
+        using var client = Client(summaries: new ConversationSummaries(kept, "conv-1", _ => null));
+        var ask = new ChatMessage(ChatRole.User, "/compact");
+        ask.MarkCompaction();
+        ask.SetEntryId("ask-1");
+        List<ChatMessage> talk = [.. Talk(new string('x', 8_000)), .. Enumerable.Range(0, 5).SelectMany(round => Read($"call-{round}")), ask];
+        var summary = "SUMMARY: " + new string('s', 400);
+        _openAi.Answers = asked => asked.By == "openrouter" ? FakeOpenAiSocket.Said(summary) : Refused(500, "server_error");
+
+        await SayAsync(client, talk, _inConversation);
+
+        _openAi.Requests.Select(a => (a.By, PicturesIn(a.Held))).ShouldBe([("socket", 5), ("openrouter", 1)]);
+        kept.Written.ShouldHaveSingleItem().Summary.ShouldBe(summary);
+    }
+
+    private sealed class Compactions : IConversationCompactions
+    {
+        public List<ConversationCompaction> Written { get; } = [];
+
+        public Task<ConversationCompaction?> FindAsync(string history, CancellationToken ct) => Task.FromResult(Written.LastOrDefault());
+
+        public Task KeepAsync(string history, ConversationCompaction compaction, CancellationToken ct)
+        {
+            Written.Add(compaction);
+            return Task.CompletedTask;
+        }
+    }
+
+    private static readonly ChatOptions _inConversation = new()
+    {
+        AdditionalProperties = new()
+        {
+            [ConversationContextMeta.OptionsKey] = new ConversationContext("jonas", "conv-1", "ana", new ReplyTarget("signalr", "conv-1"))
+        }
+    };
+
+    private static int PicturesIn(IReadOnlyList<JsonNode> held) => held.Sum(item => item.ToJsonString().Split("input_image").Length - 1);
+
+    private static IEnumerable<ChatMessage> Read(string call) =>
+    [
+        new(ChatRole.Assistant, [new FunctionCallContent(call, "file_read", new Dictionary<string, object?>())]),
+        new(ChatRole.Tool,
+        [
+            new FunctionResultContent(call, FsResultContract.ToNode(new FsImageReadResult
+            {
+                FilePath = $"/sandbox/{call}.png", MediaType = "image/png", SizeBytes = 4, Shown = true
+            }))
+        ])
+    ];
+
+    private sealed class Store : IReadImageStore
+    {
+        public Task PutAsync(string conversationId, string callId, ReadImage image, CancellationToken ct) => Task.CompletedTask;
+
+        public Task<ReadImage?> GetAsync(string conversationId, string callId, CancellationToken ct) =>
+            Task.FromResult<ReadImage?>(new ReadImage { VirtualPath = callId, MediaType = "image/png", Bytes = Encoding.UTF8.GetBytes(callId) });
+
+        public Task DeleteAsync(string conversationId, string callId, CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private OpenRouterChatClient Client(string model = Luna, string? sessionId = "conv-1", ConversationSummaries? summaries = null) =>
+        new($"{_openAi.Root}api/v1", "or-key", model, sessionId: sessionId, transportHandler: _transport, readImageStore: new Store(), mediaLimits: _limits,
+            summaries: summaries,
             modelOwnEfforts: _ => [AgentConfigPatch.PersistentEffort],
             chatGptPlan: new ChatGptPlanPayment(
                 Household,

@@ -465,7 +465,7 @@ public class AgentAppSettingsTests
     {
         var settings = BoundConfig().Get<AgentSettings>()!;
         var limits = settings.Attachments.Limits;
-        IReadOnlyList<MediaLimits> every = [limits, .. limits.ByVendor.Values];
+        IReadOnlyList<MediaLimits> every = [limits, .. limits.ByVendor.Values, limits.OnChatGptPlan!];
 
         every.ShouldAllBe(most => settings.DocumentReading.MaxSourceBytes <= most.PictureBytes);
         settings.DocumentReading.MaxPages.ShouldBeLessThanOrEqualTo(every.Max(most => most.ReadDocumentPages));
@@ -486,14 +486,24 @@ public class AgentAppSettingsTests
             OnePictureBytes = 10L * 1024 * 1024 / 4 * 3,
             ManyPictures = 20,
             EdgeAmongMany = 3000,
-            ByVendor = limits.For("anthropic/any").ByVendor
+            ByVendor = limits.For("anthropic/any").ByVendor,
+            OnChatGptPlan = null
         });
         limits.For("openai/gpt-6.3-astra").ShouldBe(limits with
         {
             Pictures = 300,
             PictureBytes = 32L * 1024 * 1024,
             ReadDocumentPages = 250,
-            ByVendor = limits.For("openai/any").ByVendor
+            ByVendor = limits.For("openai/any").ByVendor,
+            OnChatGptPlan = null
+        });
+        limits.For("openai/gpt-6.3-astra", onChatGptPlan: true).ShouldBe(limits with
+        {
+            Pictures = 1500,
+            PictureBytes = 128L * 1024 * 1024,
+            ReadDocumentPages = 250,
+            ByVendor = limits.OnChatGptPlan!.ByVendor,
+            OnChatGptPlan = null
         });
         limits.For("google/gemini-3.8-flash").ReadClipBytes.ShouldBe(limits.PictureBytes);
         limits.For("google/gemini-3.8-flash").PictureBytes.ShouldBe(20L * 1024 * 1024);
