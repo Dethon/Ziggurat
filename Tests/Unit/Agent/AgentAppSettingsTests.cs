@@ -488,6 +488,13 @@ public class AgentAppSettingsTests
             EdgeAmongMany = 3000,
             ByVendor = limits.For("anthropic/any").ByVendor
         });
+        limits.For("openai/gpt-6.3-astra").ShouldBe(limits with
+        {
+            Pictures = 300,
+            PictureBytes = 32L * 1024 * 1024,
+            ReadDocumentPages = 250,
+            ByVendor = limits.For("openai/any").ByVendor
+        });
         limits.For("google/gemini-3.8-flash").ReadClipBytes.ShouldBe(limits.PictureBytes);
         limits.For("google/gemini-3.8-flash").PictureBytes.ShouldBe(20L * 1024 * 1024);
         limits.For("x-ai/grok-4.7").PictureBytes.ShouldBe(30L * 1024 * 1024);
