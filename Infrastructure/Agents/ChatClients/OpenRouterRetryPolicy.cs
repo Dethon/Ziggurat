@@ -20,12 +20,17 @@ public class OpenRouterRetryPolicy : ClientRetryPolicy
 
     private const double Jitter = 0.2;
     private readonly int _rateLimitRetries;
+    private readonly bool _repeatsSilence;
 
     // maxRetries is the budget for the statuses the SDK retries; zero disables every retry, the
     // rate-limited ones included, because a caller that asked for none must never see a turn
     // sent twice (the Lemonade host is that caller).
-    public OpenRouterRetryPolicy(int maxRetries = DefaultMaxRetries) : base(maxRetries)
+    //
+    // repeatsSilence is whether a request the host said nothing to for all of its wait is made again. A
+    // short wait is what finds a lost connection; after a long one the same request would wait as long.
+    public OpenRouterRetryPolicy(int maxRetries = DefaultMaxRetries, bool repeatsSilence = true) : base(maxRetries)
     {
+        _repeatsSilence = repeatsSilence;
         _rateLimitRetries = maxRetries == 0 ? 0 : Math.Max(maxRetries, RateLimitRetries);
     }
 
@@ -36,7 +41,8 @@ public class OpenRouterRetryPolicy : ClientRetryPolicy
             return RetriesSoFar(message) < _rateLimitRetries;
         }
 
-        return base.ShouldRetry(message, exception);
+        // The pipeline's clock and the HTTP client's both end a wait as a cancellation.
+        return (_repeatsSilence || exception is not OperationCanceledException) && base.ShouldRetry(message, exception);
     }
 
     protected override TimeSpan GetNextDelay(PipelineMessage message, int tryCount)

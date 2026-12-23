@@ -43,6 +43,7 @@ public static class InjectorModule
             ApiKey = settings.OpenRouter.ApiKey,
             MaxContextTokens = settings.OpenRouter.MaxContextTokens,
             CompactAtTokens = settings.OpenRouter.CompactAtTokens,
+            SummaryAnswerTimeout = settings.OpenRouter.SummaryAnswerTimeout,
             ProviderRouting = settings.OpenRouter.ProviderRouting,
             PatchableModelIds = settings.PatchableModels.Select(m => m.Id).ToList(),
             ModelEfforts = settings.PatchableModels.Where(m => m.Efforts is { Count: > 0 })

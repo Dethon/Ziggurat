@@ -310,16 +310,37 @@ public sealed class ChatGptPlanSocketTests : IAsyncLifetime
     {
         var kept = new Compactions();
         using var client = Client(summaries: new ConversationSummaries(kept, "conv-1", _ => null));
-        var ask = new ChatMessage(ChatRole.User, "/compact");
-        ask.MarkCompaction();
-        ask.SetEntryId("ask-1");
         var summary = "SUMMARY: " + new string('s', 400);
         _openAi.Answers = asked => asked.Line == 1 ? _hungUpOn : FakeOpenAiSocket.Said(summary);
 
-        await SayAsync(client, [.. Talk(new string('x', 8_000)), new(ChatRole.Assistant, "I see."), ask], _inConversation);
+        await SayAsync(client, [.. Talk(new string('x', 8_000)), new(ChatRole.Assistant, "I see."), SummaryAsk()], _inConversation);
 
         kept.Written.ShouldHaveSingleItem().Summary.ShouldBe(summary);
         _openAi.Requests.Select(a => (a.By, a.Held.Count)).ShouldBe([("socket", 3), ("socket", 3)]);
+    }
+
+    // OpenAI says at once that it has begun, and nothing more while the model thinks, which over a long
+    // conversation outlasts what a turn's answer is waited on for.
+    [Fact]
+    public async Task ASummaryThoughtOverForLongerThanATurnIsWaitedOn_IsWaitedFor()
+    {
+        var kept = new Compactions();
+        using var client = Client(summaries: new ConversationSummaries(kept, "conv-1", _ => null), answerWithin: TimeSpan.FromMilliseconds(500));
+        var summary = "SUMMARY: " + new string('s', 400);
+        _openAi.Answers = _ => FakeOpenAiSocket.Said(summary) with { ThinksFor = TimeSpan.FromMilliseconds(1500) };
+
+        await SayAsync(client, [.. Talk(new string('x', 8_000)), new(ChatRole.Assistant, "I see."), SummaryAsk()], _inConversation);
+
+        kept.Written.ShouldHaveSingleItem().Summary.ShouldBe(summary);
+        _openAi.Requests.Select(a => a.By).ShouldBe(["socket"]);
+    }
+
+    private static ChatMessage SummaryAsk()
+    {
+        var ask = new ChatMessage(ChatRole.User, "/compact");
+        ask.MarkCompaction();
+        ask.SetEntryId("ask-1");
+        return ask;
     }
 
     private static readonly Answer _hungUpOn = new([], [
@@ -453,10 +474,7 @@ public sealed class ChatGptPlanSocketTests : IAsyncLifetime
     {
         var kept = new Compactions();
         using var client = Client(summaries: new ConversationSummaries(kept, "conv-1", _ => null));
-        var ask = new ChatMessage(ChatRole.User, "/compact");
-        ask.MarkCompaction();
-        ask.SetEntryId("ask-1");
-        List<ChatMessage> talk = [.. Talk(new string('x', 8_000)), .. Enumerable.Range(0, 5).SelectMany(round => Read($"call-{round}")), ask];
+        List<ChatMessage> talk = [.. Talk(new string('x', 8_000)), .. Enumerable.Range(0, 5).SelectMany(round => Read($"call-{round}")), SummaryAsk()];
         var summary = "SUMMARY: " + new string('s', 400);
         _openAi.Answers = asked => asked.By == "openrouter" ? FakeOpenAiSocket.Said(summary) : Refused(500, "server_error");
 
@@ -511,9 +529,10 @@ public sealed class ChatGptPlanSocketTests : IAsyncLifetime
         public Task DeleteAsync(string conversationId, string callId, CancellationToken ct) => Task.CompletedTask;
     }
 
-    private OpenRouterChatClient Client(string model = Luna, string? sessionId = "conv-1", ConversationSummaries? summaries = null) =>
+    private OpenRouterChatClient Client(
+        string model = Luna, string? sessionId = "conv-1", ConversationSummaries? summaries = null, TimeSpan? answerWithin = null) =>
         new($"{_openAi.Root}api/v1", "or-key", model, sessionId: sessionId, transportHandler: _transport, readImageStore: new Store(), mediaLimits: _limits,
-            summaries: summaries,
+            summaries: summaries, answerWithin: answerWithin,
             modelOwnEfforts: _ => [AgentConfigPatch.PersistentEffort],
             chatGptPlan: new ChatGptPlanPayment(
                 Household,

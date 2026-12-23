@@ -24,8 +24,9 @@ public sealed class FakeOpenAiSocket : IAsyncDisposable
     }
 
     // Items: what the answer is made of. Events: said as they are, in place of an answer. After: what becomes
-    // of the socket once it was said.
-    public sealed record Answer(IReadOnlyList<JsonObject> Items, IReadOnlyList<string>? Events = null, bool ThenCloses = false);
+    // of the socket once it was said. ThinksFor: how long a socket hears no more than that the answer has begun.
+    public sealed record Answer(
+        IReadOnlyList<JsonObject> Items, IReadOnlyList<string>? Events = null, bool ThenCloses = false, TimeSpan ThinksFor = default);
 
     private readonly ConcurrentQueue<Asked> _asked = new();
     private WebApplication _app = null!;
@@ -145,6 +146,10 @@ public sealed class FakeOpenAiSocket : IAsyncDisposable
                 foreach (var said in EventsOf(id, answer))
                 {
                     await SayAsync(socket, said);
+                    if (JsonNode.Parse(said)!["type"]!.GetValue<string>() == "response.created")
+                    {
+                        await Task.Delay(answer.ThinksFor, http.RequestAborted);
+                    }
                 }
 
                 last = answer.Events is null ? (id, [.. held, .. answer.Items]) : null;

@@ -559,6 +559,15 @@ public class AgentAppSettingsTests
         config.MaxContextTokens!.Value.ShouldBeGreaterThan(500_000);
     }
 
+    // A model thinks a long conversation over before the first word of its summary, for longer than a turn's
+    // hundred seconds: at those, every summary of one was hung up on and none was ever written.
+    [Fact]
+    public void ASummary_IsWaitedOnForAQuarterOfAnHour()
+    {
+        BoundConfig().GetSection("openRouter")["summaryAnswerTimeout"].ShouldBe("00:15:00");
+        InjectorModule.ModelConfigOf(BoundConfig().Get<AgentSettings>()!).SummaryAnswerTimeout.ShouldBe(TimeSpan.FromMinutes(15));
+    }
+
     private static readonly string[] _sectionsReadElsewhere = ["Logging", "AllowedHosts", "Kestrel", "Memory"];
 
     private static SubAgentDefinition[] BoundSubAgents() =>

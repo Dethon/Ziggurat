@@ -27,9 +27,8 @@ namespace Infrastructure.Agents.ChatClients;
 
 public sealed class OpenRouterChatClient : IChatClient
 {
-    private readonly IChatClient _client;
-    private readonly HttpClient? _httpClient;
-    private readonly HttpClientPipelineTransport? _transport;
+    private readonly Host _host;
+    private readonly List<HttpClient> _httpClients = [];
     private readonly ConcurrentQueue<decimal> _costQueue = new();
     private readonly ConcurrentQueue<long> _cachedTokenQueue = new();
     private readonly ServedRouteSink _routeSink = new();
@@ -38,7 +37,7 @@ public sealed class OpenRouterChatClient : IChatClient
     private readonly ChatGptPlanPayment? _chatGptPlan;
 
     // The same host with no plan ahead of it, for a request the plan stood aside from.
-    private readonly IChatClient? _withoutPlan;
+    private readonly Host? _withoutPlan;
 
     // The client's own, so a conversation's: what a model counts turns on what is in front of it —
     // pictures, code, another language — and the request before this one is the nearest thing to it.
@@ -134,29 +133,36 @@ public sealed class OpenRouterChatClient : IChatClient
         {
             InnerHandler = transportHandler ?? HostedConnectionPool.Shared
         };
-        _httpClient = httpClientOver(chatGptPlan is null ? openRouter : new ChatGptPlanHandler(
-            chatGptPlan, sessionId, transportHandler ?? HostedConnectionPool.Shared, _media, _planSocket, _mediaLimits,
-            content => OpenRouterHttpHelpers.WrapWithUsageTee(content, _costQueue, _cachedTokenQueue, _routeSink))
-        {
-            InnerHandler = openRouter
-        });
-        _transport = new HttpClientPipelineTransport(_httpClient);
         if (chatGptPlan is { OpenRouterPays: true })
         {
-            _withoutPlan = CreateClient(
-                endpoint, apiKey, model, new HttpClientPipelineTransport(httpClientOver(openRouter)), maxRetries, answerWithin);
+            _withoutPlan = hostOver(openRouter, apiKey);
         }
 
         // A household paid for by its plan alone has no key, and the client does not take an empty one:
         // nothing is ever sent with this (ChatGptPlanHandler).
-        _client = CreateClient(endpoint, chatGptPlan is { OpenRouterPays: false } ? "none" : apiKey, model, _transport, maxRetries, answerWithin);
+        _host = hostOver(
+            chatGptPlan is null ? openRouter : new ChatGptPlanHandler(
+                chatGptPlan, sessionId, transportHandler ?? HostedConnectionPool.Shared, _media, _planSocket, _mediaLimits,
+                content => OpenRouterHttpHelpers.WrapWithUsageTee(content, _costQueue, _cachedTokenQueue, _routeSink))
+            {
+                InnerHandler = openRouter
+            },
+            chatGptPlan is { OpenRouterPays: false } ? "none" : apiKey);
+
+        // A turn stands still for as long as its summary is waited on, so a host that was silent for all of
+        // that is not asked the same again, where one silent over a turn's answer is.
+        Host hostOver(HttpMessageHandler handler, string key) => new(
+            clientOver(handler, key, answerWithin, repeatsSilence: true),
+            clientOver(handler, key, summaries?.AnswerWithin ?? answerWithin, repeatsSilence: false));
 
         // The handlers go on to the process's one pool, which no client's end is the end of.
-        HttpClient httpClientOver(HttpMessageHandler handler)
+        IChatClient clientOver(HttpMessageHandler handler, string key, TimeSpan? within, bool repeatsSilence)
         {
             var http = new HttpClient(handler, disposeHandler: false);
-            http.Timeout = answerWithin ?? http.Timeout;
-            return http;
+            http.Timeout = within ?? http.Timeout;
+            _httpClients.Add(http);
+            return CreateClient(endpoint, key, model, new HttpClientPipelineTransport(http), within,
+                new OpenRouterRetryPolicy(maxRetries ?? OpenRouterRetryPolicy.DefaultMaxRetries, repeatsSilence));
         }
     }
 
@@ -193,13 +199,13 @@ public sealed class OpenRouterChatClient : IChatClient
         _modelAcceptsDocuments = modelAcceptsDocuments ?? (_ => true);
         _mediaLimits = mediaLimits ?? MediaLimits.Default;
         _maxRetries = maxRetries ?? OpenRouterRetryPolicy.DefaultMaxRetries;
-        _client = innerClient;
+        _host = new Host(innerClient, innerClient);
     }
 
     // Off for a host that must never be sent a turn twice (Lemonade).
     private bool AsksAgain => _maxRetries != 0;
 
-    private ChatClientMetadata Metadata => _client.GetService<ChatClientMetadata>() ?? new ChatClientMetadata();
+    private ChatClientMetadata Metadata => _host.Turns.GetService<ChatClientMetadata>() ?? new ChatClientMetadata();
 
     public async Task<ChatResponse> GetResponseAsync(
         IEnumerable<ChatMessage> messages,
@@ -221,7 +227,7 @@ public sealed class OpenRouterChatClient : IChatClient
     {
         var asked = LostThought.LeftOut(messages);
         var soFar = new AnswerSoFar(_maxRetries);
-        await using (var answer = AnswerAsync(asked, options, _client, soFar, ct).GetAsyncEnumerator(ct))
+        await using (var answer = AnswerAsync(asked, options, _host, soFar, ct).GetAsyncEnumerator(ct))
         {
             while (true)
             {
@@ -250,7 +256,7 @@ public sealed class OpenRouterChatClient : IChatClient
     private async IAsyncEnumerable<ChatResponseUpdate> AnswerAsync(
         IReadOnlyList<ChatMessage> messages,
         ChatOptions? options,
-        IChatClient client,
+        Host host,
         AnswerSoFar soFar,
         [EnumeratorCancellation] CancellationToken ct)
     {
@@ -270,7 +276,7 @@ public sealed class OpenRouterChatClient : IChatClient
         // A plan takes neither sound nor video. One read while OpenRouter answered is left out of what the plan
         // is sent, never a reason to ask OpenRouter instead: the conversation is cached with the plan, and
         // read anew there a long one costs more than the clip is worth.
-        var plan = client == _client ? _chatGptPlan : null;
+        var plan = host == _host ? _chatGptPlan : null;
         var byPlan = plan?.Takes(effectiveModel) == true;
         var inputs = new ModelInputs(
             effectiveModel,
@@ -306,7 +312,7 @@ public sealed class OpenRouterChatClient : IChatClient
         // As it goes to the model: its clips where a provider takes them, and no bytes in its text.
         using var media = _media.Begin();
         IReadOnlyList<ChatMessage> asSent(IReadOnlyList<ChatMessage> whole) =>
-            MediaInputParts.AsSent(_httpClient is null ? whole : media.Named(whole));
+            MediaInputParts.AsSent(_httpClients.Count == 0 ? whole : media.Named(whole));
 
         var asking = line.LastOrDefault(m => m.Role == ChatRole.User);
         var sender = asking?.GetSenderId();
@@ -400,7 +406,7 @@ public sealed class OpenRouterChatClient : IChatClient
             else
             {
                 var (summary, lacking) = await SummaryAsync(
-                    client, asSent(withNotes(truncated)), options, effectiveModel, personAsked: true, usage => billAsync(usage, round: false), ct);
+                    host, asSent(withNotes(truncated)), options, effectiveModel, personAsked: true, usage => billAsync(usage, round: false), ct);
                 if (summary is null)
                 {
                     _logger?.LogWarning(
@@ -468,7 +474,7 @@ public sealed class OpenRouterChatClient : IChatClient
 
             say(new CompactionMark(tokensBefore));
             var (summary, lacking) = await SummaryAsync(
-                client, asSent(withNotes(due.Asked)), options, effectiveModel, personAsked: false, usage => billAsync(usage, round: false), ct);
+                host, asSent(withNotes(due.Asked)), options, effectiveModel, personAsked: false, usage => billAsync(usage, round: false), ct);
             if (summary is null)
             {
                 // The conversation goes whole, and is asked again only once it has grown some more, or
@@ -535,7 +541,7 @@ public sealed class OpenRouterChatClient : IChatClient
         var noted = withNotes(truncated);
         var sent = asSent(noted);
 
-        IAsyncEnumerable<ChatResponseUpdate> asked() => client.GetStreamingResponseAsync(
+        IAsyncEnumerable<ChatResponseUpdate> asked() => host.Turns.GetStreamingResponseAsync(
             [.. sent, .. soFar.CarriedOn()], WithExactReasoningEffort(WithVerbatimStrictSchema(options), effectiveModel), ct);
 
         void recalibrate(long counted)
@@ -808,7 +814,7 @@ public sealed class OpenRouterChatClient : IChatClient
     // stop ends it here. Where the person asked (/compact) it is the turn, and an account that cannot
     // pay for it fails that as it would any other, in the words an owner can act on.
     private async Task<(string? Summary, string? Lacking)> SummaryAsync(
-        IChatClient client, IReadOnlyList<ChatMessage> sent, ChatOptions? options, string model, bool personAsked, Func<UsageContent?, Task> billed, CancellationToken ct)
+        Host host, IReadOnlyList<ChatMessage> sent, ChatOptions? options, string model, bool personAsked, Func<UsageContent?, Task> billed, CancellationToken ct)
     {
         var asked = options?.Clone() ?? new ChatOptions();
         asked.ToolMode = ChatToolMode.None;
@@ -820,7 +826,7 @@ public sealed class OpenRouterChatClient : IChatClient
                 List<ChatResponseUpdate> updates;
                 try
                 {
-                    updates = await client
+                    updates = await host.Summaries
                         .GetStreamingResponseAsync([.. sent, new ChatMessage(ChatRole.User, CompactionPrompt.Ask)], WithExactReasoningEffort(asked, model), ct)
                         .ToListAsync(ct);
                 }
@@ -984,16 +990,25 @@ public sealed class OpenRouterChatClient : IChatClient
 
         return serviceType.IsInstanceOfType(this)
             ? this
-            : _client.GetService(serviceType, key);
+            : _host.Turns.GetService(serviceType, key);
     }
 
     public void Dispose()
     {
-        _client.Dispose();
+        _host.Dispose();
         _withoutPlan?.Dispose();
-        _transport?.Dispose();
-        _httpClient?.Dispose();
+        _httpClients.ForEach(http => http.Dispose());
         _planSocket?.Dispose();
+    }
+
+    // A host as each kind of request is made of it: over the same handlers, waited on for as long as its kind is.
+    private sealed record Host(IChatClient Turns, IChatClient Summaries) : IDisposable
+    {
+        public void Dispose()
+        {
+            Turns.Dispose();
+            Summaries.Dispose();
+        }
     }
 
     // The Responses wire, because it is the one on which a tool result may carry an image: a
@@ -1002,8 +1017,8 @@ public sealed class OpenRouterChatClient : IChatClient
     // honours session_id, provider routing and usage accounting on it, and translates it for
     // non-OpenAI models. See docs/adr/0029.
     private static IChatClient CreateClient(
-        string endpoint, string apiKey, string model, HttpClientPipelineTransport transport, int? maxRetries,
-        TimeSpan? answerWithin)
+        string endpoint, string apiKey, string model, HttpClientPipelineTransport transport, TimeSpan? answerWithin,
+        OpenRouterRetryPolicy retries)
     {
         var options = new ResponsesClientOptions
         {
@@ -1012,8 +1027,8 @@ public sealed class OpenRouterChatClient : IChatClient
         };
         // How long the host may say nothing, set twice because two clocks run on it: the HTTP client's
         // until the headers, and the pipeline's until the headers and then on each read of the stream.
-        // Unset is the SDK's hundred seconds for each, which a hosted model keeps to and a retry
-        // follows.
+        // Unset is the SDK's hundred seconds for each, which a hosted model keeps to in a turn and a retry
+        // follows; a summary's is its own (ConversationSummaries.AnswerWithin).
         if (answerWithin is { } wait)
         {
             options.NetworkTimeout = wait;
@@ -1022,7 +1037,7 @@ public sealed class OpenRouterChatClient : IChatClient
         // Unset is the hosted default: the SDK's budget and backoff for transient failures, and a
         // longer, provider-hinted one for a 429 (OpenRouterRetryPolicy). Zero is for a host that
         // must never see a turn twice.
-        options.RetryPolicy = new OpenRouterRetryPolicy(maxRetries ?? OpenRouterRetryPolicy.DefaultMaxRetries);
+        options.RetryPolicy = retries;
 
         return new ResponsesClient(new ApiKeyCredential(apiKey), options)
             .AsIChatClient(model);

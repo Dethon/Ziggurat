@@ -410,6 +410,9 @@ public sealed class MultiAgentFactory(
             modelOwnEfforts: m => openRouterConfig.ModelEfforts?.GetValueOrDefault(m) ?? [],
             summaries: history is { } own && serviceProvider?.GetService<IConversationCompactions>() is { } kept
                 ? new ConversationSummaries(kept, own, openRouterConfig.CompactAtTokensFor)
+                {
+                    AnswerWithin = openRouterConfig.SummaryAnswerTimeout
+                }
                 : null,
             counted: counted,
             logger: loggerFactory?.CreateLogger<OpenRouterChatClient>(),
@@ -463,6 +466,9 @@ public record OpenRouterConfig
     public int? CompactAtTokensFor(string model) =>
         ModelCompactAtTokens is { } own && own.TryGetValue(model, out var size) ? size : CompactAtTokens;
 
+    // How long a hosted model may go without saying anything of a summary (ConversationSummaries.AnswerWithin).
+    public TimeSpan SummaryAnswerTimeout { get; init; } = ConversationSummaries.DefaultAnswerWithin;
+
     public ProviderRouting? ProviderRouting { get; init; }
     public IReadOnlyList<string>? PatchableModelIds { get; init; }
 
@@ -478,6 +484,6 @@ public record OpenRouterConfig
     // Who writes a sound down for a turn whose model is not played it.
     public SoundListeningSettings SoundListening { get; init; } = new();
 
-    // How long a Lemonade box may go without saying anything: a hosted model's wait stays the SDK's.
+    // How long a Lemonade box may go without saying anything: a hosted model's wait for a turn stays the SDK's.
     public TimeSpan LemonadeAnswerTimeout { get; init; } = LemonadeChatClient.DefaultAnswerWithin;
 }
