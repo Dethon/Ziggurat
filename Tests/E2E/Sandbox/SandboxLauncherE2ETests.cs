@@ -49,12 +49,8 @@ public class SandboxLauncherE2ETests(SandboxE2EFixture fixture)
 
         Stdout(await ExecAsync(client, "echo said-in-the-command; exit 3", cts.Token)).ShouldBe("said-in-the-command\n");
 
-        string? record = null;
-        await Eventually.Until(
-            async () => (record = (await fixture.LogAsync(cts.Token)).Split('\n')
-                .FirstOrDefault(line => line.Contains($"sandbox-launcher: exec conversation={key} ", StringComparison.Ordinal))) is not null,
-            "the launcher records the exec under its conversation");
-        record.ShouldNotBeNull().ShouldContain($"conversation={key} exit=3 ms=");
+        var record = await fixture.ExecRecordAsync(key, cts.Token);
+        record.ShouldContain($"conversation={key} exit=3 ms=");
         record.ShouldNotContain("said-in-the-command");
     }
 

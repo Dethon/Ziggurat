@@ -3,6 +3,7 @@ using Docker.DotNet;
 using Docker.DotNet.Models;
 using Shouldly;
 using Tests.E2E.Fixtures;
+using Tests.Integration.Fixtures;
 
 namespace Tests.Integration.Images;
 
@@ -21,7 +22,14 @@ public sealed class CheckoutImagesTests : IAsyncLifetime
     // A build under a loaded Docker is tens of seconds: the wait bounds a hang, and claims nothing of how long.
     private static readonly TimeSpan _buildsWithin = TimeSpan.FromMinutes(3);
 
+    // A place other runs build from too: BuildKit keeps what it was sent by the path it came from, so a new
+    // directory a run left six records in its cache for good each time.
+    private readonly HostMountDirectory _place = HostMountDirectory.Claim("checkout-images");
     private readonly List<string> _checkouts = [];
+
+    // The image another was put over: a build drops the one its tag moves off, tagging leaves it, nameless,
+    // for every listing of images on this machine to read from then on.
+    private string? _nameless;
 
     public Task InitializeAsync() => Task.CompletedTask;
 
@@ -32,8 +40,8 @@ public sealed class CheckoutImagesTests : IAsyncLifetime
     [Fact]
     public async Task TwoCheckouts_EachRunTheirOwn_BuiltOnceFromWhatTheirSourceSays_EvenUnderTheOthersName_AndOneGoneLeavesNone()
     {
-        var mine = Checkout(lib: "my lib", app: "my app");
-        var theirs = Checkout(lib: "their lib", app: "their app");
+        var mine = Checkout("mine", lib: "my lib", app: "my app");
+        var theirs = Checkout("theirs", lib: "their lib", app: "their app");
         Task first;
         // Waited for, as a build waits: another checkout's run may be building it.
         using var promptly = new CancellationTokenSource(TimeSpan.FromMinutes(1));
@@ -52,6 +60,7 @@ public sealed class CheckoutImagesTests : IAsyncLifetime
 
         using var docker = new DockerClientBuilder().Build();
         var name = _leaf.ImageNameIn(mine).Split(':');
+        _nameless = (await docker.Images.InspectImageAsync(_leaf.ImageNameIn(mine))).ID;
         await docker.Images.TagImageAsync(
             _leaf.ImageNameIn(theirs), new ImageTagParameters { RepositoryName = name[0], Tag = name[1] });
         (await HeldAsync(mine)).ShouldBe("their lib, their app");
@@ -70,7 +79,7 @@ public sealed class CheckoutImagesTests : IAsyncLifetime
     public async Task DisposeAsync()
     {
         using var docker = new DockerClientBuilder().Build();
-        foreach (var name in _checkouts.SelectMany(c => new[] { _leaf.ImageNameIn(c), _base.ImageNameIn(c) }))
+        foreach (var name in _checkouts.SelectMany(c => new[] { _leaf.ImageNameIn(c), _base.ImageNameIn(c) }).Append(_nameless).OfType<string>())
         {
             if (await ExistsAsync(name))
             {
@@ -79,6 +88,7 @@ public sealed class CheckoutImagesTests : IAsyncLifetime
         }
 
         _checkouts.Where(Directory.Exists).ToList().ForEach(c => Directory.Delete(c, recursive: true));
+        _place.Dispose();
         new[] { _base.Name, _leaf.Name }.Select(CheckoutImages.LockPath).Where(File.Exists).ToList().ForEach(File.Delete);
     }
 
@@ -87,9 +97,9 @@ public sealed class CheckoutImagesTests : IAsyncLifetime
 
     // The base by the name its Dockerfile gives it, as every Dockerfile here names base-sdk. Both are FROM
     // scratch, since a build asks the registry what any other image's tag is now.
-    private string Checkout(string lib, string app)
+    private string Checkout(string name, string lib, string app)
     {
-        var checkout = Directory.CreateTempSubdirectory("checkout-images-").FullName;
+        var checkout = Directory.CreateDirectory(Path.Combine(_place.Path, name)).FullName;
         _checkouts.Add(checkout);
         File.WriteAllText(Path.Combine(checkout, "Base.Dockerfile"), "FROM scratch\nCOPY [\"lib/\", \"/held/lib/\"]\n");
         File.WriteAllText(Path.Combine(checkout, "Leaf.Dockerfile"),

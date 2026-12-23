@@ -21,86 +21,84 @@ public class WebChatAttachmentE2ETests(WebChatE2EFixture fixture)
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
-
-        await WebChatE2ETests.SelectAgentAsync(page);
-
-        // The stack's default agent runs a text-only model, which is sent an image only as its name —
-        // this test runs on the vision agent, so the reply is about the picture.
-        await page.Locator(".agent-seg", new PageLocatorOptions { HasText = "Vision Agent" })
-            .ClickAsync(new LocatorClickOptions { Timeout = 10_000 });
-
-        // The file-input API rather than a real dialog: one control serves the picker, the paste
-        // and the drop, so driving the input is driving all three.
-        await page.Locator("input[type=file]").SetInputFilesAsync(new FilePayload
+        await StandingPage.RunAsync(fixture, async page =>
         {
-            Name = "e2e-photo.png",
-            MimeType = "image/png",
-            Buffer = _onePixelPng
+            // The stack's default agent runs a text-only model, which is sent an image only as its name —
+            // this test runs on the vision agent, so the reply is about the picture.
+            await page.Locator(".agent-seg", new PageLocatorOptions { HasText = "Vision Agent" })
+                .ClickAsync(new LocatorClickOptions { Timeout = 10_000 });
+
+            // The file-input API rather than a real dialog: one control serves the picker, the paste
+            // and the drop, so driving the input is driving all three.
+            await page.Locator("input[type=file]").SetInputFilesAsync(new FilePayload
+            {
+                Name = "e2e-photo.png",
+                MimeType = "image/png",
+                Buffer = _onePixelPng
+            });
+
+            // Uploaded and ready — the bare chip is not enough, a refused upload keeps its chip too,
+            // with a failed class and the send then travelling without the file.
+            await Assertions.Expect(page.Locator(".composer-attachment.ready"))
+                .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
+
+            // A conversation outlives the run that made it, and the user index restarts every run, so
+            // an earlier run's row can carry this same question. Clicking .First past it then opens a
+            // conversation with no attachment, and the failure arrives thirty seconds later as a
+            // missing element rather than as the wrong row.
+            var tag = Guid.NewGuid().ToString("N")[..4];
+
+            var chatInput = page.Locator("textarea.chat-input");
+            await chatInput.FillAsync($"What is in this picture? {tag}");
+            await WebChatE2ETests.SendAsync(chatInput);
+
+            // A picture in the transcript opens in place, never as a download; keeping it is its menu's (a right
+            // click, a long press) or the viewer's.
+            var downloads = 0;
+            page.Download += (_, _) => downloads++;
+            var thumbnail = page.Locator(".chat-message.user .attachment-thumbnail").First;
+            await thumbnail.ClickAsync(new LocatorClickOptions { Timeout = 30_000 });
+
+            var viewer = page.Locator(".image-viewer");
+            await Assertions.Expect(viewer.Locator("img")).ToBeVisibleAsync();
+            await Assertions.Expect(viewer).ToHaveAttributeAsync("aria-label", "e2e-photo.png");
+            await page.Keyboard.PressAsync("Escape");
+            await Assertions.Expect(viewer).ToHaveCountAsync(0);
+            downloads.ShouldBe(0);
+
+            await thumbnail.ClickAsync(new LocatorClickOptions { Button = MouseButton.Right });
+            var menu = page.Locator(".attachment-menu");
+            await Assertions.Expect(menu.Locator("[role=menuitem]")).ToHaveTextAsync(["View", "Download"]);
+            var download = await page.RunAndWaitForDownloadAsync(
+                () => menu.Locator("[role=menuitem]", new LocatorLocatorOptions { HasText = "Download" }).ClickAsync());
+            download.SuggestedFilename.ShouldBe("e2e-photo.png");
+            await Assertions.Expect(menu).ToHaveCountAsync(0);
+
+            // The reply is the proof the turn reached the agent and its record was written; reloading
+            // before it races the history read against the agent's own persistence. Read off the
+            // conversation's row, whose preview is its last message's words — the question until the
+            // reply is kept, then the reply — rather than off the streamed bubble: what this case is
+            // about is the record the reload reads, and drawing a reply as it streams is every other
+            // conversation's.
+            var row = page.Locator(".topic-item", new PageLocatorOptions { HasText = $"What is in this picture? {tag}" }).First;
+            await Assertions.Expect(row.Locator(".topic-preview"))
+                .ToHaveTextAsync(new Regex(@"^(?![\s\S]*What is in this picture)[\s\S]*\S"),
+                    new LocatorAssertionsToHaveTextOptions { Timeout = 180_000 });
+
+            await WebChatE2ETests.ReloadWebChatAsync(page);
+
+            // A reload restores the record, not the session: nothing is selected until the person
+            // opens a conversation, so open it again before asking after its attachments.
+            await WebChatE2ETests.DismissApprovalOverlayAsync(page);
+            // A conversation started by attaching a file is named after the file only until the
+            // opening message arrives, and that rename is persisted, so the row carries the text.
+            await page.Locator(".topic-item", new PageLocatorOptions { HasText = $"What is in this picture? {tag}" })
+                .First.ClickAsync(new LocatorClickOptions { Timeout = 30_000 });
+            await QueueE2E.DrawnFromTheHubAsync(page);
+
+            var afterReload = page.Locator(".chat-message.user .message-attachments");
+            await afterReload.First.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+            (await afterReload.CountAsync()).ShouldBeGreaterThan(0);
         });
-
-        // Uploaded and ready — the bare chip is not enough, a refused upload keeps its chip too,
-        // with a failed class and the send then travelling without the file.
-        await Assertions.Expect(page.Locator(".composer-attachment.ready"))
-            .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
-
-        // A conversation outlives the run that made it, and the user index restarts every run, so
-        // an earlier run's row can carry this same question. Clicking .First past it then opens a
-        // conversation with no attachment, and the failure arrives thirty seconds later as a
-        // missing element rather than as the wrong row.
-        var tag = Guid.NewGuid().ToString("N")[..4];
-
-        var chatInput = page.Locator("textarea.chat-input");
-        await chatInput.FillAsync($"What is in this picture? {tag}");
-        await WebChatE2ETests.SendAsync(chatInput);
-
-        // A picture in the transcript opens in place, never as a download; keeping it is its menu's (a right
-        // click, a long press) or the viewer's.
-        var downloads = 0;
-        page.Download += (_, _) => downloads++;
-        var thumbnail = page.Locator(".chat-message.user .attachment-thumbnail").First;
-        await thumbnail.ClickAsync(new LocatorClickOptions { Timeout = 30_000 });
-
-        var viewer = page.Locator(".image-viewer");
-        await Assertions.Expect(viewer.Locator("img")).ToBeVisibleAsync();
-        await Assertions.Expect(viewer).ToHaveAttributeAsync("aria-label", "e2e-photo.png");
-        await page.Keyboard.PressAsync("Escape");
-        await Assertions.Expect(viewer).ToHaveCountAsync(0);
-        downloads.ShouldBe(0);
-
-        await thumbnail.ClickAsync(new LocatorClickOptions { Button = MouseButton.Right });
-        var menu = page.Locator(".attachment-menu");
-        await Assertions.Expect(menu.Locator("[role=menuitem]")).ToHaveTextAsync(["View", "Download"]);
-        var download = await page.RunAndWaitForDownloadAsync(
-            () => menu.Locator("[role=menuitem]", new LocatorLocatorOptions { HasText = "Download" }).ClickAsync());
-        download.SuggestedFilename.ShouldBe("e2e-photo.png");
-        await Assertions.Expect(menu).ToHaveCountAsync(0);
-
-        // The reply is the proof the turn reached the agent and its record was written; reloading
-        // before it races the history read against the agent's own persistence. Read off the
-        // conversation's row, whose preview is its last message's words — the question until the
-        // reply is kept, then the reply — rather than off the streamed bubble: what this case is
-        // about is the record the reload reads, and drawing a reply as it streams is every other
-        // conversation's.
-        var row = page.Locator(".topic-item", new PageLocatorOptions { HasText = $"What is in this picture? {tag}" }).First;
-        await Assertions.Expect(row.Locator(".topic-preview"))
-            .ToHaveTextAsync(new Regex(@"^(?![\s\S]*What is in this picture)[\s\S]*\S"),
-                new LocatorAssertionsToHaveTextOptions { Timeout = 180_000 });
-
-        await WebChatE2ETests.ReloadWebChatAsync(page);
-
-        // A reload restores the record, not the session: nothing is selected until the person
-        // opens a conversation, so open it again before asking after its attachments.
-        await WebChatE2ETests.DismissApprovalOverlayAsync(page);
-        // A conversation started by attaching a file is named after the file only until the
-        // opening message arrives, and that rename is persisted, so the row carries the text.
-        await page.Locator(".topic-item", new PageLocatorOptions { HasText = $"What is in this picture? {tag}" })
-            .First.ClickAsync(new LocatorClickOptions { Timeout = 30_000 });
-        await QueueE2E.DrawnFromTheHubAsync(page);
-
-        var afterReload = page.Locator(".chat-message.user .message-attachments");
-        await afterReload.First.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
-        (await afterReload.CountAsync()).ShouldBeGreaterThan(0);
     }
 }

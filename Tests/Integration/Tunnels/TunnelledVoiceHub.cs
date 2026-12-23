@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using Domain.Contracts;
+using Domain.DTOs.Tunnel;
 using Domain.DTOs.Voice;
 using Domain.Security;
 using Mcp.Hosting;
@@ -13,6 +14,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Tests.Integration.Fixtures;
 using Tests.Unit;
 using Tests.Unit.McpChannelVoice;
 
@@ -24,14 +26,16 @@ namespace Tests.Integration.Tunnels;
 internal sealed class TunnelledVoiceHub : IAsyncDisposable
 {
     private readonly WebApplication _app;
+    private readonly int _port;
     private readonly TcpListener _satellite;
     private readonly CancellationTokenSource _stopping = new();
     private readonly Task _listening;
     private readonly ConcurrentQueue<string> _heard = new();
 
-    private TunnelledVoiceHub(WebApplication app, TcpListener satellite)
+    private TunnelledVoiceHub(WebApplication app, int port, TcpListener satellite)
     {
         _app = app;
+        _port = port;
         _satellite = satellite;
         _listening = ListenAsync(_stopping.Token);
     }
@@ -47,8 +51,7 @@ internal sealed class TunnelledVoiceHub : IAsyncDisposable
         string hub, string credential, string serverName,
         ITextToSpeech? voice = null, IAudioTranscriber? transcriber = null)
     {
-        var satellite = new TcpListener(IPAddress.Loopback, 0);
-        satellite.Start();
+        var satellite = TestPort.Listen();
         var settings = new VoiceSettings
         {
             WyomingClient = new() { ReconnectDelaySeconds = 1 },
@@ -67,11 +70,22 @@ internal sealed class TunnelledVoiceHub : IAsyncDisposable
             }
         };
 
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, 0));
         var tts = new Mock<ITextToSpeech>();
         tts.Setup(t => t.SynthesizeAsync(It.IsAny<string>(), It.IsAny<SynthesisOptions>(), It.IsAny<CancellationToken>()))
             .Returns<string, SynthesisOptions, CancellationToken>((_, _, _) => Audio());
+        var (port, app) = await TestPort.StartWebAsync(port => Built(port, settings, voice ?? tts.Object, transcriber,
+            TunnelledServer.Quick(hub, credential, serverName)));
+        await Eventually.Until(
+            () => app.Services.GetRequiredService<SatelliteSessionRegistry>().Get("kitchen-01") is not null,
+            "the hub dials its satellite");
+        return new TunnelledVoiceHub(app, port, satellite);
+    }
+
+    private static WebApplication Built(
+        int port, VoiceSettings settings, ITextToSpeech voice, IAudioTranscriber? transcriber, TunnelSettings tunnel)
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
         builder.Services
             .AddSingleton(settings)
             .AddSingleton(settings.Announce)
@@ -81,7 +95,7 @@ internal sealed class TunnelledVoiceHub : IAsyncDisposable
             .AddSingleton<SatelliteSessionRegistry>()
             .AddSingleton<ActiveAlertRegistry>()
             .AddSingleton(Mock.Of<IMetricsPublisher>())
-            .AddSingleton(voice ?? tts.Object)
+            .AddSingleton(voice)
             .AddSingleton(transcriber ?? Mock.Of<IAudioTranscriber>())
             .AddSingleton(Mock.Of<ISpeechToText>())
             .AddSingleton<TranscriptDispatcher>(_ => null!)
@@ -99,7 +113,7 @@ internal sealed class TunnelledVoiceHub : IAsyncDisposable
             .AddHostedService<WyomingSatelliteHost>()
             .AddToolServer(new TunnelledServer.Settings(new McpGateSettings
             {
-                Tunnel = TunnelledServer.Quick(hub, credential, serverName)
+                Tunnel = tunnel
             }));
         var app = builder.Build();
         app.MapMcp("/mcp");
@@ -107,19 +121,16 @@ internal sealed class TunnelledVoiceHub : IAsyncDisposable
         DismissEndpoint.Map(app);
         SatellitesEndpoint.Map(app);
         SpeechEndpoint.Map(app);
-        await app.StartAsync();
-        await Eventually.Until(
-            () => app.Services.GetRequiredService<SatelliteSessionRegistry>().Get("kitchen-01") is not null,
-            "the hub dials its satellite");
-        return new TunnelledVoiceHub(app, satellite);
+        return app;
     }
 
     public async ValueTask DisposeAsync()
     {
         await _app.StopAsync();
         await _app.DisposeAsync();
+        TestPort.Release(_port);
         await _stopping.CancelAsync();
-        _satellite.Stop();
+        TestPort.Stop(_satellite);
         try
         {
             await _listening;

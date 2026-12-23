@@ -243,7 +243,7 @@ public class HouseholdServersAdminTests(RedisFixture redis) : IClassFixture<Redi
 
         public static async Task<Stack> StartAsync(RedisFixture redis)
         {
-            var keyDirectory = Path.Combine(Path.GetTempPath(), "servers-admin-tests", Guid.NewGuid().ToString("N"));
+            var keyDirectory = ServerDirectory.New("servers-admin");
             var keys = SigningKeyStore.Open(new SigningKeySettings { KeyDirectory = keyDirectory });
             var metrics = new RecordingMetricsPublisher();
             return await TestPort.StartAsync(async draw =>

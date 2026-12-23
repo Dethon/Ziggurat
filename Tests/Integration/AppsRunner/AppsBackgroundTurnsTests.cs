@@ -535,7 +535,7 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container, ITestOutput
     // One each, which every app of theirs tells.
     private static string PhoneOf(Account person) => $"phone-of-{person.UserId}";
 
-    private static string Copy() => Path.Combine(Path.GetTempPath(), "apps-tests", Guid.NewGuid().ToString("N"));
+    private static string Copy() => ServerDirectory.New("apps");
 
     private Task<AppsServer> RestartedAsync(string storage) => StartAsync(
         s => s with

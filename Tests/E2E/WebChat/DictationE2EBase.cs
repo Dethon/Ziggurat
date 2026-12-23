@@ -13,7 +13,7 @@ namespace Tests.E2E.WebChat;
 //
 // Opening a page costs about a second and a half of the suite before a single gesture is made, so a
 // case here is one page taken through everything that page can be asked about at once, rather than
-// one assertion per page.
+// one assertion per page, and the cases of a collection take the page over from each other.
 //
 // The cases are split across two classes because a collection is what xUnit serializes and this
 // was the longest chain in the run at forty-six seconds. What used to stop them running at once was
@@ -64,16 +64,17 @@ public abstract class DictationE2EBase
         }
     }
 
-    protected async Task<IPage> OpenAsync(int? width = null, int? height = null)
-    {
-        var page = await Fixture.CreateSignedInPageAsync(Fixture.NextUserIndex(), hasTouch: true);
-        if (width is not null && height is not null)
+    // spoilsIt: for a case that leaves the page's microphone unavailable, or patches more than
+    // getUserMedia and the wake lock, which StandingPage puts back.
+    protected Task OnATouchScreenAsync(Func<IPage, Task> test, (int Width, int Height)? size = null, bool spoilsIt = false) =>
+        StandingPage.RunAsync(Fixture, async page =>
         {
-            await page.SetViewportSizeAsync(width.Value, height.Value);
-        }
-        await WebChatE2ETests.GotoWebChatAsync(page, Fixture.WebChatUrl);
-        await WebChatE2ETests.SelectAgentAsync(page);
+            await MicrophoneListeningAsync(page);
+            await test(page);
+        }, size, hasTouch: true, spoilsIt: spoilsIt);
 
+    private static async Task MicrophoneListeningAsync(IPage page)
+    {
         // SLOW_MIC_MS=2500 makes every case here open the microphone as slowly as a loaded machine
         // does, which is the one condition this suite goes flaky under: a case that waits out a
         // span instead of the microphone stops the recording before it holds any audio, and the
@@ -109,7 +110,6 @@ public abstract class DictationE2EBase
             "() => window.dictation && window.dictation._mic",
             null,
             new PageWaitForFunctionOptions { Timeout = 30_000 });
-        return page;
     }
 
     // One held dictation, start to release, for cases that care only about how it ended. Held until

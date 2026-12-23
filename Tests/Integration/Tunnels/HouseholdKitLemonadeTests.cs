@@ -40,7 +40,7 @@ public class HouseholdKitLemonadeTests(RedisFixture redis) : IClassFixture<Redis
     private readonly RecordingMetricsPublisher _metrics = new();
     private readonly string _keyDirectory = Path.Combine(Path.GetTempPath(), "tunnel-tests", Guid.NewGuid().ToString("N"));
     private readonly ConcurrentQueue<(string Box, string Path, string? Authorization)> _reached = new();
-    private readonly List<WebApplication> _boxes = [];
+    private readonly List<(int Port, WebApplication App)> _boxes = [];
     private AccountsServer _accounts = null!;
     private RelayHost _relay = null!;
     private SigningKeyStore _keys = null!;
@@ -66,9 +66,10 @@ public class HouseholdKitLemonadeTests(RedisFixture redis) : IClassFixture<Redis
 
     public async Task DisposeAsync()
     {
-        foreach (var box in _boxes)
+        foreach (var (port, box) in _boxes)
         {
             await box.DisposeAsync();
+            TestPort.Release(port);
         }
 
         await _relay.DisposeAsync();
@@ -195,8 +196,15 @@ public class HouseholdKitLemonadeTests(RedisFixture redis) : IClassFixture<Redis
 
     private async Task<int> StartBoxAsync(string name)
     {
+        var (port, started) = await TestPort.StartWebAsync(port => Box(name, port));
+        _boxes.Add((port, started));
+        return port;
+    }
+
+    private WebApplication Box(string name, int port)
+    {
         var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, 0));
+        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
         var box = builder.Build();
         box.Use(async (http, next) =>
         {
@@ -208,8 +216,6 @@ public class HouseholdKitLemonadeTests(RedisFixture redis) : IClassFixture<Redis
             data = new[] { new { id = $"{name}-model", labels = new[] { "chat", "tool-calling" }, downloaded = true } }
         }));
         box.MapPost("/api/v1/responses", () => Results.Text(LemonadeResponsesSseHandler.Sse, "text/event-stream"));
-        await box.StartAsync();
-        _boxes.Add(box);
-        return new Uri(box.Urls.First()).Port;
+        return box;
     }
 }

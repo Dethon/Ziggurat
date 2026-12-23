@@ -50,111 +50,81 @@ public class HouseholdAppsE2ETests(WebChatE2EFixture fixture)
         }
     }
 
+    // The asks and the storage limits are a form each, on one page: in both a published app's limit is set and
+    // one kept for an app no longer listed is removed, against answers routed in place of the admin API's.
     [SkippableFact]
-    public async Task AnOwner_SetsAnAppsOwnLimit_AndRemovesOneKeptForAnAppNoLongerListed()
+    public async Task AnOwner_SetsAnAppsOwnLimits_OfAsksAndOfStorage_AndRemovesOneKeptForAnAppNoLongerListed()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
         var (_, session) = await fixture.PersonElsewhereAsync($"Owner {Guid.NewGuid().ToString("N")[..6]}", "owner");
         var page = await fixture.CreatePageSignedInAsync(session);
-        var loaded = new AppAsksSection { DailyCap = 50, Apps = new Dictionary<string, int> { ["d4e5f6"] = 5, ["g7h8i9"] = 2 } };
-        var answer = new AdminAppAsks(loaded,
+        AdminCappedApp[] published =
         [
-            new AdminCappedApp("a1b2c3", "Glucose today", "#e9601f", "Ana", "https://glucose-a1b2c3.apps.test/"),
-            new AdminCappedApp("d4e5f6", "Carbs", "#2a9d8f", "", "https://carbs-d4e5f6.apps.test/")
-        ]);
-        var sent = new TaskCompletionSource<JsonNode>(TaskCreationOptions.RunContinuationsAsynchronously);
-        await page.RouteAsync(url => new Uri(url).AbsolutePath == AdminProtocol.AppAsks, async route =>
-        {
-            if (route.Request.Method == "PUT")
-            {
-                sent.TrySetResult(JsonNode.Parse(route.Request.PostData!)!);
-            }
-
-            await route.FulfillAsync(new RouteFulfillOptions
-            {
-                Status = 200,
-                ContentType = "application/json",
-                Body = route.Request.Method == "PUT"
-                    ? JsonSerializer.Serialize(new AdminSaved<AdminAppAsks>(answer, null), _json)
-                    : JsonSerializer.Serialize(answer, _json)
-            });
-        });
-
-        await page.GotoAsync(fixture.DefaultSpaceUrl + "admin/apps");
-        var glucose = page.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = "Glucose today" });
-        await Assertions.Expect(glucose).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 60_000 });
-        var carbs = page.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = "Carbs" });
-        var gone = page.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = "g7h8i9" });
-        await Assertions.Expect(page.GetByRole(AriaRole.Spinbutton, new PageGetByRoleOptions { Name = HouseholdLimit })).ToHaveValueAsync("50");
-        await Assertions.Expect(glucose).ToContainTextAsync("Made by Ana");
-        await Assertions.Expect(carbs).ToContainTextAsync("Made by a former member");
-        await Assertions.Expect(carbs.GetByRole(AriaRole.Spinbutton)).ToHaveValueAsync("5");
-        await Assertions.Expect(gone.GetByRole(AriaRole.Spinbutton)).ToBeDisabledAsync();
-        await Assertions.Expect(gone.GetByRole(AriaRole.Spinbutton)).ToHaveValueAsync("2");
-
-        await glucose.GetByRole(AriaRole.Spinbutton).FillAsync("0");
-        await gone.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Remove its limit" }).ClickAsync();
-        await Assertions.Expect(gone.GetByRole(AriaRole.Spinbutton)).ToHaveValueAsync("");
-        await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Save limits" }).ClickAsync();
-
-        var body = await sent.Task.WaitAsync(TimeSpan.FromSeconds(30));
-        Caps(body).ShouldBe([("a1b2c3", 0), ("d4e5f6", 5)]);
-        ((int)body["dailyCap"]!).ShouldBe(50);
-        Caps(body[AdminEdit.Loaded]!).ShouldBe([("d4e5f6", 5), ("g7h8i9", 2)]);
-    }
-
-    // The storage limits are their own form: a published app's limit set, one kept for an app no longer listed
-    // removed, against an answer routed in place of the admin API's.
-    [SkippableFact]
-    public async Task AnOwner_SetsAnAppsOwnStorageLimit_AndRemovesOneKeptForAnAppNoLongerListed()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-
-        var (_, session) = await fixture.PersonElsewhereAsync($"Owner {Guid.NewGuid().ToString("N")[..6]}", "owner");
-        var page = await fixture.CreatePageSignedInAsync(session);
-        var answer = new AdminAppStorage(
-            new AppStorageSection { Apps = new Dictionary<string, int> { ["d4e5f6"] = 2048, ["g7h8i9"] = 100 } },
-        [
-            new AdminCappedApp("a1b2c3", "Glucose today", "#e9601f", "Ana", "https://glucose-a1b2c3.apps.test/"),
-            new AdminCappedApp("d4e5f6", "Carbs", "#2a9d8f", "", "https://carbs-d4e5f6.apps.test/")
-        ]);
-        var sent = new TaskCompletionSource<JsonNode>(TaskCreationOptions.RunContinuationsAsynchronously);
-        await page.RouteAsync(url => new Uri(url).AbsolutePath == AdminProtocol.AppStorage, async route =>
-        {
-            if (route.Request.Method == "PUT")
-            {
-                sent.TrySetResult(JsonNode.Parse(route.Request.PostData!)!);
-            }
-
-            await route.FulfillAsync(new RouteFulfillOptions
-            {
-                Status = 200,
-                ContentType = "application/json",
-                Body = route.Request.Method == "PUT"
-                    ? JsonSerializer.Serialize(new AdminSaved<AdminAppStorage>(answer, null), _json)
-                    : JsonSerializer.Serialize(answer, _json)
-            });
-        });
+            new("a1b2c3", "Glucose today", "#e9601f", "Ana", "https://glucose-a1b2c3.apps.test/"),
+            new("d4e5f6", "Carbs", "#2a9d8f", "", "https://carbs-d4e5f6.apps.test/")
+        ];
+        var asksSaved = await AnswerAsync(page, AdminProtocol.AppAsks, new AdminAppAsks(
+            new AppAsksSection { DailyCap = 50, Apps = new Dictionary<string, int> { ["d4e5f6"] = 5, ["g7h8i9"] = 2 } }, published));
+        var storageSaved = await AnswerAsync(page, AdminProtocol.AppStorage, new AdminAppStorage(
+            new AppStorageSection { Apps = new Dictionary<string, int> { ["d4e5f6"] = 2048, ["g7h8i9"] = 100 } }, published));
 
         await page.GotoAsync(fixture.DefaultSpaceUrl + "admin/apps");
         var storage = page.GetByRole(AriaRole.Form, new PageGetByRoleOptions { Name = "The household's app storage limits" });
-        var glucose = storage.GetByRole(AriaRole.Article, new LocatorGetByRoleOptions { Name = "Glucose today" });
-        await Assertions.Expect(glucose).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 60_000 });
-        var carbs = storage.GetByRole(AriaRole.Article, new LocatorGetByRoleOptions { Name = "Carbs" });
-        var gone = storage.GetByRole(AriaRole.Article, new LocatorGetByRoleOptions { Name = "g7h8i9" });
-        await Assertions.Expect(carbs.GetByRole(AriaRole.Spinbutton)).ToHaveValueAsync("2048");
-        await Assertions.Expect(gone.GetByRole(AriaRole.Spinbutton)).ToBeDisabledAsync();
+        var asks = page.GetByRole(AriaRole.Form, new PageGetByRoleOptions { Name = "The household's app limits" });
+        static ILocator limitOf(ILocator form, string app) =>
+            form.GetByRole(AriaRole.Article, new LocatorGetByRoleOptions { Name = app }).GetByRole(AriaRole.Spinbutton);
 
-        await glucose.GetByRole(AriaRole.Spinbutton).FillAsync("4096");
-        await Assertions.Expect(glucose.GetByRole(AriaRole.Spinbutton)).ToHaveValueAsync("4096");
-        await gone.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Remove its limit" }).ClickAsync();
-        await Assertions.Expect(gone.GetByRole(AriaRole.Spinbutton)).ToHaveValueAsync("");
-        await storage.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Save storage limits" }).ClickAsync();
+        await Assertions.Expect(limitOf(asks, "Glucose today")).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 60_000 });
+        await Assertions.Expect(page.GetByRole(AriaRole.Spinbutton, new PageGetByRoleOptions { Name = HouseholdLimit })).ToHaveValueAsync("50");
+        await Assertions.Expect(asks.GetByRole(AriaRole.Article, new LocatorGetByRoleOptions { Name = "Glucose today" })).ToContainTextAsync("Made by Ana");
+        await Assertions.Expect(asks.GetByRole(AriaRole.Article, new LocatorGetByRoleOptions { Name = "Carbs" })).ToContainTextAsync("Made by a former member");
+        await Assertions.Expect(limitOf(asks, "Carbs")).ToHaveValueAsync("5");
+        await Assertions.Expect(limitOf(asks, "g7h8i9")).ToHaveValueAsync("2");
+        await Assertions.Expect(limitOf(storage, "Carbs")).ToHaveValueAsync("2048");
 
-        var body = await sent.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        foreach (var (form, limit, save) in new[] { (asks, "0", "Save limits"), (storage, "4096", "Save storage limits") })
+        {
+            await Assertions.Expect(limitOf(form, "g7h8i9")).ToBeDisabledAsync();
+            await limitOf(form, "Glucose today").FillAsync(limit);
+            await Assertions.Expect(limitOf(form, "Glucose today")).ToHaveValueAsync(limit);
+            await form.GetByRole(AriaRole.Article, new LocatorGetByRoleOptions { Name = "g7h8i9" })
+                .GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Remove its limit" }).ClickAsync();
+            await Assertions.Expect(limitOf(form, "g7h8i9")).ToHaveValueAsync("");
+            await form.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = save }).ClickAsync();
+        }
+
+        var body = await asksSaved.WaitAsync(TimeSpan.FromSeconds(30));
+        Caps(body).ShouldBe([("a1b2c3", 0), ("d4e5f6", 5)]);
+        ((int)body["dailyCap"]!).ShouldBe(50);
+        Caps(body[AdminEdit.Loaded]!).ShouldBe([("d4e5f6", 5), ("g7h8i9", 2)]);
+        body = await storageSaved.WaitAsync(TimeSpan.FromSeconds(30));
         Caps(body).ShouldBe([("a1b2c3", 4096), ("d4e5f6", 2048)]);
         Caps(body[AdminEdit.Loaded]!).ShouldBe([("d4e5f6", 2048), ("g7h8i9", 100)]);
+    }
+
+    // The admin API's answer to the page, the same after a save, and what the page saved.
+    private static async Task<Task<JsonNode>> AnswerAsync<T>(IPage page, string path, T answer) where T : class
+    {
+        var sent = new TaskCompletionSource<JsonNode>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await page.RouteAsync(url => new Uri(url).AbsolutePath == path, async route =>
+        {
+            var saving = route.Request.Method == "PUT";
+            if (saving)
+            {
+                sent.TrySetResult(JsonNode.Parse(route.Request.PostData!)!);
+            }
+
+            await route.FulfillAsync(new RouteFulfillOptions
+            {
+                Status = 200,
+                ContentType = "application/json",
+                Body = saving
+                    ? JsonSerializer.Serialize(new AdminSaved<T>(answer, null), _json)
+                    : JsonSerializer.Serialize(answer, _json)
+            });
+        });
+        return sent.Task;
     }
 
     private static IReadOnlyList<(string, int)> Caps(JsonNode section) =>

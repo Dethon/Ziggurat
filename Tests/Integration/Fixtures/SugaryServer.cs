@@ -148,7 +148,7 @@ public sealed class SugaryServer : IAsyncDisposable
         Func<SugarySettings, SugarySettings>? configure = null, Action<IServiceCollection>? services = null,
         IReadOnlyDictionary<string, string>? householdZones = null, HouseholdSugaryPeople? sugaryPeople = null)
     {
-        var directory = Path.Combine(Path.GetTempPath(), "sugary-tests", Guid.NewGuid().ToString("N"));
+        var directory = ServerDirectory.New("sugary");
         System.IO.Directory.CreateDirectory(directory);
         var settings = new SugarySettings
         {
@@ -230,7 +230,7 @@ public sealed class SugaryServer : IAsyncDisposable
 
     private static async Task<byte[]> MigrateTemplateAsync()
     {
-        var directory = Path.Combine(Path.GetTempPath(), "sugary-tests", "template-" + Guid.NewGuid().ToString("N"));
+        var directory = ServerDirectory.New("sugary");
         System.IO.Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, "sugary.db");
         try
@@ -493,7 +493,7 @@ public sealed class SugaryServer : IAsyncDisposable
         await File.WriteAllBytesAsync(file, bytes);
         try
         {
-            await using var connection = new DuckDB.NET.Data.DuckDBConnection("DataSource=:memory:");
+            await using var connection = new DuckDB.NET.Data.DuckDBConnection("DataSource=:memory:;threads=1;async_threads=1");
             await connection.OpenAsync();
             await using var command = connection.CreateCommand();
             command.CommandText = $"SET TimeZone = 'UTC'; select columns(*)::varchar from read_parquet('{file}')";

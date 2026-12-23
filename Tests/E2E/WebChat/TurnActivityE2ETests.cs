@@ -21,18 +21,13 @@ public class TurnActivityE2ETests(WebChatE2EFixture fixture)
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var tag = Guid.NewGuid().ToString("N")[..4];
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await page.SetViewportSizeAsync(1280, 900);
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
-        await SelectAgentAsync(page);
         var topic = $"Activity {tag}";
 
-        try
+        await StandingPage.RunAsync(fixture, async page =>
         {
             await HoldOnAnApprovalAsync(page, $"{topic}: {ToolDemand}");
             (await page.Locator(".approval-modal .tool-name").First.TextContentAsync()).ShouldNotBeNullOrEmpty();
-            await Assertions.Expect(page.Locator(".turn-activity.live .activity-title"))
-                .ToContainTextAsync("Running", new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
+            await RunningAsync(page);
             var live = await ShareOfColumnAsync(page);
             await page.Locator(".btn-approve").ClickAsync();
             await IdleAsync(page);
@@ -67,11 +62,7 @@ public class TurnActivityE2ETests(WebChatE2EFixture fixture)
             var phone = await ShareOfColumnAsync(page);
 
             new[] { live, done, opened, tablet, phone }.ShouldBe([0.75, 0.75, 0.75, 0.85, 1.0], 0.005);
-        }
-        finally
-        {
-            await DrainPendingApprovalsAsync(page);
-        }
+        }, (1280, 900));
     }
 
     // What a reply says before it carries on stays under its line while it works - through the call that
@@ -81,16 +72,12 @@ public class TurnActivityE2ETests(WebChatE2EFixture fixture)
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var tag = Guid.NewGuid().ToString("N")[..4];
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
-        await SelectAgentAsync(page);
 
-        try
+        await StandingPage.RunAsync(fixture, async page =>
         {
             await HoldOnAnApprovalAsync(page, $"Said {tag}: First tell them 'Looking for the files {tag}'. {ToolDemand}");
             var live = page.Locator(".turn-activity.live");
-            await Assertions.Expect(live.Locator(".activity-title"))
-                .ToContainTextAsync("Running", new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
+            await RunningAsync(page);
             await Assertions.Expect(live.Locator(".activity-said")).ToHaveTextAsync($"Looking for the files {tag}");
             await Assertions.Expect(live.Locator(".activity-writing")).ToHaveCountAsync(0);
 
@@ -102,11 +89,7 @@ public class TurnActivityE2ETests(WebChatE2EFixture fixture)
             await group.Locator(".activity-header").DispatchEventAsync("click");
             await Assertions.Expect(group.Locator(".activity-step.words")).ToHaveTextAsync($"Looking for the files {tag}");
             await Assertions.Expect(page.Locator(".chat-message.assistant .message-content").Last).ToContainTextAsync("Done");
-        }
-        finally
-        {
-            await DrainPendingApprovalsAsync(page);
-        }
+        });
     }
 
     // A call that runs a worker is out for as long as the worker works: what the worker does is drawn
@@ -116,19 +99,15 @@ public class TurnActivityE2ETests(WebChatE2EFixture fixture)
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var tag = Guid.NewGuid().ToString("N")[..4];
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await page.SetViewportSizeAsync(1280, 900);
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
-        await SelectAgentAsync(page);
         var topic = $"Worker {tag}";
 
-        try
+        await StandingPage.RunAsync(fixture, async page =>
         {
-            await ClickThroughApprovalsAsync(page, page.Locator(".hearth-new:visible").First);
             await ClickThroughApprovalsAsync(page, page.Locator(".agent-seg", new PageLocatorOptions { HasText = "Delegating Agent" }));
 
             // The worker's own call is asked about, so the call that runs the worker stays out.
             await HoldOnAnApprovalAsync(page, $"{topic}: You MUST delegate to finder: {ToolDemand}");
+            await RunningAsync(page);
             var run = await OpenedWorkerCallAsync(page.Locator(".turn-activity.live"));
             await Assertions.Expect(run).ToHaveClassAsync(new Regex(@"\brunning\b"));
             await Assertions.Expect(run.Locator(":scope > .tool-call-header .tool-call-doing")).ToContainTextAsync("Running");
@@ -150,11 +129,7 @@ public class TurnActivityE2ETests(WebChatE2EFixture fixture)
             await UserMessage(page, topic).First.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
 
             (await WorkerStepsAsync(await OpenedWorkerCallAsync(page.Locator(".turn-activity").Last))).ShouldBe(streamed);
-        }
-        finally
-        {
-            await DrainPendingApprovalsAsync(page);
-        }
+        }, (1280, 900));
     }
 
     // The group's one call, the one that ran a worker, opened. Presses are dispatched: an approval's
@@ -192,19 +167,21 @@ public class TurnActivityE2ETests(WebChatE2EFixture fixture)
     // A reply whose connection is cut under it (a phone's socket, dead when its page comes back) is not
     // over and nothing failed in it: its group stays live the whole way, nothing is said, and the answer
     // written after the page is live again completes the call where it was drawn. What the page drew stays
-    // the same elements throughout: taken off and drawn again, a bubble slides in a second time.
+    // the same elements throughout: taken off and drawn again, a bubble slides in a second time. Cut while it
+    // writes its words, they stay where they are, never fewer, never a bubble of their own before the reply
+    // ends, and go on growing once the page is live again.
     [SkippableFact]
-    public async Task AReplyWhoseConnectionIsCut_StaysLive_SaysNothing_AndIsAnsweredWhereItWasDrawn()
+    public async Task AReplyWhoseConnectionIsCut_StaysLiveAndSaysNothing_AndIsAnswered_OrGoesOnWriting_WhereItWasDrawn()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var tag = Guid.NewGuid().ToString("N")[..4];
         var (page, hubSockets) = await PageWithCuttableHubAsync();
+        var stop = page.Locator("[data-testid=composer-cancel]");
 
         try
         {
             await HoldOnAnApprovalAsync(page, $"Cut {tag}: {ToolDemand}");
-            await Assertions.Expect(page.Locator(".turn-activity.live .activity-title"))
-                .ToContainTextAsync("Running", new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
+            await RunningAsync(page);
 
             await CutAndComeBackAsync(page, hubSockets);
 
@@ -218,24 +195,9 @@ public class TurnActivityE2ETests(WebChatE2EFixture fixture)
             await Assertions.Expect(page.Locator(".chat-message.error, .toast-item")).ToHaveCountAsync(0);
             await Assertions.Expect(page.Locator(".turn-activity")).ToHaveCountAsync(1);
             await Assertions.Expect(page.Locator(".activity-badge")).ToHaveCountAsync(0);
-        }
-        finally
-        {
-            await DrainPendingApprovalsAsync(page);
-        }
-    }
 
-    // Cut while it writes its words: they stay where they are, never fewer, never a bubble of their own
-    // before the reply ends, and go on growing once the page is live again.
-    [SkippableFact]
-    public async Task AReplyCutWhileItWrites_KeepsItsWordsWhereTheyAre_AndGoesOnWritingThem()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-        var (page, hubSockets) = await PageWithCuttableHubAsync();
-        var stop = page.Locator("[data-testid=composer-cancel]");
-
-        try
-        {
+            await ClickThroughApprovalsAsync(page, page.Locator("button[aria-label='New chat']:visible").First);
+            await Assertions.Expect(page.Locator(".turn-activity")).ToHaveCountAsync(0);
             await SendAsync(page, "Write a very long and detailed story about a lighthouse keeper. Do not call any tools.");
             var writing = page.Locator(".turn-activity.live .activity-writing .message-content");
             await writing.WaitForAsync(new LocatorWaitForOptions { Timeout = 120_000 });
@@ -256,7 +218,7 @@ public class TurnActivityE2ETests(WebChatE2EFixture fixture)
                 await stop.DispatchEventAsync("click");
             }
 
-            await IdleAsync(page);
+            await DrainPendingApprovalsAsync(page);
         }
     }
 
@@ -319,6 +281,12 @@ public class TurnActivityE2ETests(WebChatE2EFixture fixture)
         watch.GetProperty("ended").GetBoolean().ShouldBeFalse();
         watch.GetProperty("fewer").GetBoolean().ShouldBeFalse();
     }
+
+    // The reply's call is drawn. Its approval can be on screen first, over a group that says only that the
+    // reply is at work: the group of its first step takes that one's place, folded whatever was opened.
+    internal static Task RunningAsync(IPage page) =>
+        Assertions.Expect(page.Locator(".turn-activity.live .activity-title"))
+            .ToContainTextAsync("Running", new LocatorAssertionsToContainTextOptions { Timeout = 60_000 });
 
     // The open conversation's last group holds its one call, answered, and the reply ended on its answer.
     internal static async Task DoneAsync(IPage page, bool opened)

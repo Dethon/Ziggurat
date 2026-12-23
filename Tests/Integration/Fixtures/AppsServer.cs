@@ -127,7 +127,7 @@ public sealed class AppsServer : IAsyncDisposable
         int mcpPort, Func<int> draw, Func<AppsSettings, AppsSettings>? configure = null,
         Action<IServiceCollection>? services = null)
     {
-        var directory = Path.Combine(Path.GetTempPath(), "apps-tests", Guid.NewGuid().ToString("N"));
+        var directory = ServerDirectory.New("apps");
         var spaces = new StandInSpaces();
         var appAsks = new StandInSection<AppAsksSection>();
         var storage = new StandInSection<AppStorageSection>();
@@ -217,8 +217,8 @@ public sealed class AppsServer : IAsyncDisposable
             }
         });
 
-    // The egress binds in the background, so its port lost between the probe and the bind fails the start only
-    // once it is waited for here.
+    // The egress binds in the background, so a port something else has fails the start only once it is waited
+    // for here.
     private static async Task EgressListeningAsync(WebApplication app)
     {
         if (app.Services.GetServices<IHostedService>().OfType<CheckEgress>().SingleOrDefault() is not { } egress)

@@ -15,7 +15,7 @@ namespace Tests.Integration.Clients;
 public class PageImageMeasurementTests(IsolatedSessionBrowserFixture fixture)
 {
     [SkippableFact]
-    public async Task AnImageSizedOnlyByStylesheet_IsFilteredOnWhatItRendered()
+    public async Task AnImageSizedOnlyByStylesheet_IsFilteredOnWhatItRendered_AndKeepsItsAddressOnThePage()
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
@@ -40,6 +40,11 @@ public class PageImageMeasurementTests(IsolatedSessionBrowserFixture fixture)
         measured["big"].Width.ShouldBe(400);
         measured["big"].Height.ShouldBe(300);
         measured["small"].Survived.ShouldBeFalse();
+
+        // On the page every picture keeps its address: the page goes on being acted on and looked at.
+        // The one too small to list loses it in the copy that is read (HtmlProcessorStripNoiseTests).
+        measured["big"].HasSrc.ShouldBeTrue();
+        measured["small"].HasSrc.ShouldBeTrue();
     }
 
     [SkippableFact]
@@ -62,26 +67,6 @@ public class PageImageMeasurementTests(IsolatedSessionBrowserFixture fixture)
         measured["liar"].Survived.ShouldBeFalse();
         measured["honest"].Survived.ShouldBeTrue();
         measured["honest"].Width.ShouldBe(300);
-    }
-
-    [SkippableFact]
-    public async Task EveryImage_KeepsItsAddressOnThePage_ListedOrNot()
-    {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
-        var measured = await MeasureAsync(
-            $$"""
-            <img id="shot" src="data:image/png;base64,{{OnePixelPngBase64}}"
-                 style="width:420px;height:240px" alt="A screenshot">
-            <img id="pixel" src="data:image/png;base64,{{OnePixelPngBase64}}"
-                 style="width:1px;height:1px" alt="Tracker">
-            """,
-            "shot", "pixel");
-
-        // On the page every picture keeps its address: the page goes on being acted on and looked at.
-        // The one too small to list loses it in the copy that is read (HtmlProcessorStripNoiseTests).
-        measured["shot"].HasSrc.ShouldBeTrue();
-        measured["pixel"].HasSrc.ShouldBeTrue();
     }
 
     [SkippableFact]
@@ -369,13 +354,10 @@ public class PageImageMeasurementTests(IsolatedSessionBrowserFixture fixture)
 
     private async Task<Dictionary<string, Measured>> MeasureAsync(string markup, params string[] ids)
     {
-        var sessionId = $"test-{Guid.NewGuid():N}";
-        try
+        var results = new Dictionary<string, Measured>();
+        await HermeticPage.WithMarkupAsync(fixture, markup, async (sessionId, _) =>
         {
-            await PrepareAsync(sessionId, markup);
             await fixture.Browser.AnnotateImagesOnSessionAsync(sessionId);
-
-            var results = new Dictionary<string, Measured>();
             foreach (var id in ids)
             {
                 var raw = await fixture.Browser.EvaluateOnSessionAsync<string>(
@@ -398,13 +380,8 @@ public class PageImageMeasurementTests(IsolatedSessionBrowserFixture fixture)
                     Height: int.TryParse(parts[1], out var h) ? h : 0,
                     HasSrc: parts[2] == "1");
             }
-
-            return results;
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
+        });
+        return results;
     }
 
     // Some images point at addresses nothing answers, which is deliberate: an image is laid out

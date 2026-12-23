@@ -16,7 +16,7 @@ namespace Tests.Integration.Clients;
 // seconds whenever the event came late or was missed. The flag that asked for the wait
 // (waitForNavigation) was a guess the model made before the click; left unset, a post the server
 // took three seconds over answered "no visible changes".
-[Collection(PlaywrightCollections.IsolatedSessionsE)]
+[Collection(PlaywrightCollections.IsolatedSessionsG)]
 public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
 {
     private const string Site = "https://slow-confirmation.test";
@@ -24,7 +24,7 @@ public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
     private static readonly TimeSpan _pictureDelay = TimeSpan.FromSeconds(20);
 
     // Past the two seconds an action watches the page around its element for.
-    private static readonly TimeSpan _slowAnswer = TimeSpan.FromSeconds(4);
+    private static readonly TimeSpan _slowAnswer = TimeSpan.FromSeconds(3);
 
     private static async Task ServeAsync(IRoute route)
     {
@@ -73,6 +73,8 @@ public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
                         Body = """
                             <!doctype html><html><body>
                             <button onclick="fetch('/api').then(() => location.assign('/done'))">Pagar</button>
+                            <button onclick="fetch('/api').then(() => setTimeout(() => location.assign('/slow-done'), 150))">Reservar</button>
+                            <button onclick="setTimeout(() => fetch('/api').then(() => location.assign('/done')), 800)">Comprar</button>
                             </body></html>
                             """
                     });
@@ -204,20 +206,27 @@ public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
         });
     }
 
+    // The page goes on as its answer comes, or a moment after, as one does that shows its thanks first, or
+    // whose script a loaded machine runs late: asked at once whether it was leaving that one said no, and the
+    // answer was the page it left. Nor is the request always seen at once: the browser told of a site's first
+    // over a second after the click on a loaded machine, and the click was answered as one that did nothing.
     [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task AClickWhoseRequestSendsThePageOn_IsAnsweredFromWhereItArrived()
+    [SkippableTheory]
+    [InlineData("Pagar", "/done", "Recibido")]
+    [InlineData("Reservar", "/slow-done", "Recibido tarde")]
+    [InlineData("Comprar", "/done", "Recibido")]
+    public async Task AClickWhoseRequestSendsThePageOn_IsAnsweredFromWhereItArrived(string button, string arrives, string says)
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
         await WithPageAsync("/asks-then-goes", async (sessionId, snapshot) =>
         {
-            var result = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, RefOf(snapshot, "Pagar")));
+            var result = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, RefOf(snapshot, button)));
 
             result.Status.ShouldBe(WebActionStatus.Success, result.ErrorMessage);
             result.NavigationOccurred.ShouldBeTrue();
-            result.Url.ShouldBe($"{Site}/done");
-            result.Snapshot.ShouldNotBeNull().ShouldContain("Recibido");
+            result.Url.ShouldBe($"{Site}{arrives}");
+            result.Snapshot.ShouldNotBeNull().ShouldContain(says);
         });
     }
 

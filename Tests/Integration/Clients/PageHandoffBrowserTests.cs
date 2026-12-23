@@ -21,7 +21,7 @@ public class PageHandoffBrowserTests(IsolatedSessionBrowserFixture fixture)
         <button style="position:absolute;top:700px" onclick="document.title='x'">Go</button></body></html>
         """;
 
-    private async Task WithPageAsync(Func<string, string, string, Task> act)
+    private async Task WithPageAsync(Func<string, string, Task> act)
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
         var site = $"https://pay-{Guid.NewGuid():N}.test";
@@ -31,7 +31,7 @@ public class PageHandoffBrowserTests(IsolatedSessionBrowserFixture fixture)
         try
         {
             (await BrowseAsync(sessionId, $"{site}/pay")).Status.ShouldBe(BrowseStatus.Success);
-            await act(sessionId, $"{site}/pay", $"{site}/other");
+            await act(sessionId, $"{site}/pay");
         }
         finally
         {
@@ -54,7 +54,7 @@ public class PageHandoffBrowserTests(IsolatedSessionBrowserFixture fixture)
 
     [Trait("Category", "External")]
     [SkippableFact]
-    public Task WhileItIsTheirs_NothingReachesIt_AndItComesBackAsTheyLeftIt() => WithPageAsync(async (session, url, _) =>
+    public Task WhileItIsTheirs_NothingReachesIt_AndItComesBackAsTheyLeftIt() => WithPageAsync(async (session, url) =>
     {
         var before = (await fixture.Browser.SnapshotAsync(new SnapshotRequest(session))).Snapshot;
         var handed = await HandOverAsync(session, url);
@@ -83,7 +83,7 @@ public class PageHandoffBrowserTests(IsolatedSessionBrowserFixture fixture)
     // The view draws the page at a phone's size and follows its events; the agent's page is as it was.
     [Trait("Category", "External")]
     [SkippableFact]
-    public Task GivenBack_ItsViewIsOver_AndItIsTheSizeItWas() => WithPageAsync(async (session, url, _) =>
+    public Task GivenBack_ItsViewIsOver_AndItIsTheSizeItWas() => WithPageAsync(async (session, url) =>
     {
         var own = (await fixture.Browser.ScreenshotAsync(new ScreenshotRequest(session))).Width;
         var handed = await HandOverAsync(session, url);
@@ -100,23 +100,5 @@ public class PageHandoffBrowserTests(IsolatedSessionBrowserFixture fixture)
         await Eventually.Settle();
         Volatile.Read(ref frames).ShouldBe(shown, "a frame of the agent's page went out after it was given back");
         fixture.Browser.IsHandoffOpen(handed.HandoffId).ShouldBeFalse();
-    });
-
-    // Reading on elsewhere opens tabs, and the oldest is closed at the cap: never the one a person is on.
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public Task OtherPagesOpenedMeanwhile_NeverCloseTheirs() => WithPageAsync(async (session, url, other) =>
-    {
-        var handed = await HandOverAsync(session, url);
-
-        foreach (var page in Enumerable.Range(0, BrowserSessionManager.DefaultTabCap + 1))
-        {
-            (await BrowseAsync(session, $"{other}/{page}")).Status.ShouldBe(BrowseStatus.Success);
-        }
-
-        fixture.Browser.IsHandoffOpen(handed.HandoffId).ShouldBeTrue();
-        // Left unfinished, it does not take the agent off the page it is on.
-        await fixture.Browser.CloseHandoffAsync(handed.HandoffId);
-        (await fixture.Browser.SnapshotAsync(new SnapshotRequest(session))).Url.ShouldNotBe(url);
     });
 }

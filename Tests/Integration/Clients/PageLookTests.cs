@@ -84,18 +84,6 @@ public class PageLookTests(IsolatedSessionBrowserFixture fixture)
         });
     }
 
-    private async Task WithPageAsync(string markup, Func<string, Task> test)
-    {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-        var sessionId = $"test-{Guid.NewGuid():N}";
-        try
-        {
-            await HermeticPage.PrepareAsync(fixture.Browser, sessionId, markup);
-            await test(sessionId);
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
-    }
+    private Task WithPageAsync(string markup, Func<string, Task> test) =>
+        HermeticPage.WithMarkupAsync(fixture, markup, (sessionId, _) => test(sessionId));
 }

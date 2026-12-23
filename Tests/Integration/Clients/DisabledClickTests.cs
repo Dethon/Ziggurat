@@ -14,14 +14,9 @@ public class DisabledClickTests(IsolatedSessionBrowserFixture fixture)
     [SkippableFact]
     public async Task ADisabledElement_SaysSo_AndDoesNotOfferForce()
     {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
-        var sessionId = $"test-{Guid.NewGuid():N}";
-        try
+        // Disabled after the snapshot: one that lists it disabled is not pressed at all.
+        await HermeticPage.WithMarkupAsync(fixture, """<button id="pay">Pay</button>""", async (sessionId, snapshot) =>
         {
-            // Disabled after the snapshot: one that lists it disabled is not pressed at all.
-            await HermeticPage.PrepareAsync(fixture.Browser, sessionId, """<button id="pay">Pay</button>""");
-            var snapshot = (await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId))).Snapshot!;
             await fixture.Browser.EvaluateOnSessionAsync(sessionId, "() => { document.getElementById('pay').disabled = true; }");
 
             var result = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, RefOf(snapshot, "Pay")));
@@ -30,10 +25,6 @@ public class DisabledClickTests(IsolatedSessionBrowserFixture fixture)
             result.Status.ShouldBe(WebActionStatus.NotActionable);
             result.ErrorMessage.ShouldNotBeNull().ShouldContain("disabled");
             result.Hint.ShouldNotBeNull().ShouldNotContain("force");
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
+        });
     }
 }

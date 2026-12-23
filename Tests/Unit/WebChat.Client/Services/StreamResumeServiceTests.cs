@@ -372,6 +372,27 @@ public sealed class StreamResumeServiceTests : IDisposable
         _messagingService.UnblockCompletion();
     }
 
+    // The state and the history are two reads, and a reply can end and be kept between them while another
+    // turn keeps the stream open: the history's bubble is whole, and the rest the wire brings is on it.
+    [Fact]
+    public async Task TryResumeStreamAsync_TheReplyWasKeptAfterItsStateWasRead_StaysWhole()
+    {
+        var topic = CreateTopic(topicId: "topic-1");
+        _messagingService.SetStreamState("topic-1", new StreamState(
+            true, [new ChatStreamMessage { Content = "Había una ", MessageId = "msg-1" }], "msg-1", "Cuenta.", null));
+        _topicService.SetHistory(topic.ChatId, topic.ThreadId,
+            new ChatHistoryMessage(null, "user", "Cuenta.", null, null, EntryId: "e1"),
+            new ChatHistoryMessage("msg-1", "assistant", "Había una vez.", null, null, EntryId: "e2"));
+        _messagingService.EnqueueMessages(
+            new ChatStreamMessage { Content = "vez.", MessageId = "msg-1" },
+            new ChatStreamMessage { IsComplete = true, MessageId = "msg-1" });
+
+        await _resumeService.TryResumeStreamAsync(topic);
+        await (_topicStreams.Snapshot("topic-1").Completion ?? Task.CompletedTask);
+
+        _messagesStore.State.MessagesByTopic["topic-1"].Select(m => m.Content).ShouldBe(["Cuenta.", "Había una vez."]);
+    }
+
     // A hub older than this page has no such read. Its refusal says nothing about the cards and must
     // not end the resume: the running reply would be drawn as over.
     [Fact]

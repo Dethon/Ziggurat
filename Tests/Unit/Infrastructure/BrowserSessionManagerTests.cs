@@ -523,6 +523,28 @@ public class BrowserSessionManagerTests
         manager.Get("s1").ShouldBeNull();
     }
 
+    // Reading on elsewhere opens tabs, and the oldest is closed at the cap: never the one a person is on.
+    [Fact]
+    public async Task ATabAPersonHas_IsNeverTheOneClosedAtTheCap_AndLeftUnfinishedDoesNotTakeTheAgentBackToIt()
+    {
+        var (ctx, pages) = TabPoolFakes.CreateContext();
+        await using var manager = new BrowserSessionManager(tabCap: 2);
+        await BrowseAsync(manager, ctx, "s1", "https://a.test/");
+        var (_, lending) = (await manager.LendAsync("s1", "https://a.test/", [ctx.Object])).ShouldNotBeNull();
+
+        foreach (var other in new[] { "b", "c", "d" })
+        {
+            await BrowseAsync(manager, ctx, "s1", $"https://{other}.test/");
+        }
+
+        pages[0].Mock.Verify(p => p.CloseAsync(It.IsAny<PageCloseOptions?>()), Times.Never);
+        pages[1].Mock.Verify(p => p.CloseAsync(It.IsAny<PageCloseOptions?>()), Times.Once);
+
+        manager.TakeBack("s1", lending, current: null);
+        RanOn(await manager.OnCurrentTabAsync("s1", StampPolicy.None, cx => Task.FromResult(cx.Page)))
+            .ShouldBeSameAs(pages[3].Mock.Object);
+    }
+
     [Fact]
     public async Task ASessionDoingOnlyRoutedCalls_IsNeverIdlePruned()
     {

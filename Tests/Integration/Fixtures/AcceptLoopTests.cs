@@ -15,8 +15,7 @@ public class AcceptLoopTests
         var failures = new ConcurrentBag<Exception>();
         await Parallel.ForEachAsync(Enumerable.Range(0, 200), new ParallelOptions { MaxDegreeOfParallelism = 8 }, async (_, _) =>
         {
-            using var listener = new TcpListener(IPAddress.Loopback, 0);
-            listener.Start();
+            var listener = TestPort.Listen();
             var port = ((IPEndPoint)listener.LocalEndpoint).Port;
             using var stopping = new CancellationTokenSource();
             var accepted = 0;
@@ -45,7 +44,7 @@ public class AcceptLoopTests
             await Eventually.Until(() => Volatile.Read(ref accepted) > 3, "connections arriving");
 
             await stopping.CancelAsync();
-            listener.Stop();
+            TestPort.Stop(listener);
             try
             {
                 await loop;

@@ -16,44 +16,92 @@ public class WebChatLastVisitE2ETests(WebChatE2EFixture fixture)
 {
     private static readonly Regex _runtime = new("/_framework/dotnet");
 
+    // What was kept is painted whether or not the page was told it was being left: a reload leaves it no time
+    // to write, so the screen is kept as it comes to rest too. A picture's address is a ticket that has run
+    // out by the next visit: painted as it was kept, every picture on the screen was asked for again and
+    // refused. The picture of the screen keeps the room each took and asks for none of them; the app draws
+    // them on fresh tickets as it takes over.
     [SkippableFact]
-    public async Task TheAppOpenedAgain_PaintsTheLastScreenBeforeItsRuntime_AndTakesOverOnTheSameConversation()
+    public async Task TheAppOpenedAgain_PaintsTheLastScreenBeforeItsRuntime_AskingForNoPictureOnItsOldTicket_AndTakesOverOnTheSameConversation()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var tag = Guid.NewGuid().ToString("N")[..6];
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
-        await SelectAgentAsync(page);
-        await QueueE2E.SendAsync(page, $"visit {tag}. Reply with one word. Do not call any tools.");
-        var asked = page.Locator("#app .chat-message.user", new PageLocatorOptions { HasText = $"visit {tag}" });
-        await WaitForTurnKeptAsync(page, asked);
 
-        await KeepTheScreenAsync(page, $"visit {tag}");
-        var runtime = await HoldTheRuntimeAsync(page);
-        await page.ReloadAsync(new PageReloadOptions { WaitUntil = WaitUntilState.Commit });
+        await StandingPage.RunAsync(fixture, async page =>
+        {
+            await page.Locator("input[type=file]").SetInputFilesAsync(new FilePayload
+            {
+                Name = "kept.png",
+                MimeType = "image/png",
+                Buffer = Convert.FromBase64String(
+                    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+            });
+            await Assertions.Expect(page.Locator(".composer-attachment.ready"))
+                .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
+            await QueueE2E.SendAsync(page, $"visit {tag}. Reply with one word. Do not call any tools.");
+            var asked = page.Locator("#app .chat-message.user", new PageLocatorOptions { HasText = $"visit {tag}" });
+            await WaitForTurnKeptAsync(page, asked);
+            var picture = asked.Locator(".attachment-thumbnail img");
+            Task pictureDrawnAsync(string what) => Eventually.Until(
+                async () => await picture.EvaluateAsync<bool>("image => image.complete && image.naturalWidth > 0"),
+                what, _budget, _poll);
+            await pictureDrawnAsync("the picture to be drawn");
+            var room = (await picture.BoundingBoxAsync())!;
 
-        var painted = page.Locator("#last-screen .chat-message.user", new PageLocatorOptions { HasText = $"visit {tag}" });
-        await Assertions.Expect(painted).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
-        (await painted.EvaluateAsync<string>("message => getComputedStyle(message).animationDuration")).ShouldBe("0s");
-        await Assertions.Expect(page.Locator("#app .main-layout")).ToHaveCountAsync(0);
+            await Eventually.Until(
+                async () => await page.EvaluateAsync<bool>(
+                    "async shown => (await window.lastVisit.read('screen:' + (location.pathname.split('/')[1] || 'default')))?.includes(shown) === true",
+                    $"visit {tag}"),
+                "the screen to be kept with nobody leaving", _budget, _poll);
+            await KeepTheScreenAsync(page, $"visit {tag}");
+            var asks = new List<string>();
+            page.Request += (_, request) =>
+            {
+                if (request.Url.Contains("/api/attachments/"))
+                {
+                    lock (asks)
+                    {
+                        asks.Add(request.Url);
+                    }
+                }
+            };
+            var runtime = await HoldTheRuntimeAsync(page);
+            await page.ReloadAsync(new PageReloadOptions { WaitUntil = WaitUntilState.Commit });
 
-        runtime.SetResult();
+            var painted = page.Locator("#last-screen .chat-message.user", new PageLocatorOptions { HasText = $"visit {tag}" });
+            await Assertions.Expect(painted).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
+            (await painted.EvaluateAsync<string>("message => getComputedStyle(message).animationDuration")).ShouldBe("0s");
+            await Assertions.Expect(page.Locator("#app .main-layout")).ToHaveCountAsync(0);
+            var paintedPicture = painted.Locator(".attachment-thumbnail img");
+            await Assertions.Expect(paintedPicture).ToBeVisibleAsync();
+            var paintedRoom = (await paintedPicture.BoundingBoxAsync())!;
+            (paintedRoom.Width, paintedRoom.Height).ShouldBe((room.Width, room.Height));
+            await page.WaitForLoadStateAsync(LoadState.DOMContentLoaded);
+            await page.EvaluateAsync("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))");
+            lock (asks)
+            {
+                asks.ShouldBeEmpty();
+            }
 
-        await Assertions.Expect(page.Locator("#last-screen"))
-            .ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });
-        await Assertions.Expect(asked).ToBeVisibleAsync();
-        await Assertions.Expect(page.Locator("#app .loading-screen")).ToHaveCountAsync(0);
+            runtime.SetResult();
 
-        // What was already on screen does not arrive again: a message fades and slides in as it is
-        // drawn, and the whole conversation doing so under the painted one as it left was a flicker.
-        // Neither does it when the hub's copy takes the device's place; what is said next still does.
-        await QueueE2E.DrawnFromTheHubAsync(page);
-        (await EntrancesAsync(page)).ShouldAllBe(duration => duration == "0s");
-        await Assertions.Expect(page.Locator("html[data-taking-over]")).ToHaveCountAsync(0);
-        await QueueE2E.SendAsync(page, $"after {tag}. Reply with one word. Do not call any tools.");
-        var next = page.Locator("#app .chat-message.user", new PageLocatorOptions { HasText = $"after {tag}" });
-        await next.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
-        (await next.EvaluateAsync<string>("message => getComputedStyle(message).animationDuration")).ShouldBe("0.3s");
+            await Assertions.Expect(page.Locator("#last-screen"))
+                .ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });
+            await Assertions.Expect(asked).ToBeVisibleAsync();
+            await Assertions.Expect(page.Locator("#app .loading-screen")).ToHaveCountAsync(0);
+
+            // What was already on screen does not arrive again: a message fades and slides in as it is
+            // drawn, and the whole conversation doing so under the painted one as it left was a flicker.
+            // Neither does it when the hub's copy takes the device's place; what is said next still does.
+            await QueueE2E.DrawnFromTheHubAsync(page);
+            (await EntrancesAsync(page)).ShouldAllBe(duration => duration == "0s");
+            await Assertions.Expect(page.Locator("html[data-taking-over]")).ToHaveCountAsync(0);
+            await pictureDrawnAsync("the app to draw the picture on a ticket of its own");
+            await QueueE2E.SendAsync(page, $"after {tag}. Reply with one word. Do not call any tools.");
+            var next = page.Locator("#app .chat-message.user", new PageLocatorOptions { HasText = $"after {tag}" });
+            await next.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+            (await next.EvaluateAsync<string>("message => getComputedStyle(message).animationDuration")).ShouldBe("0.3s");
+        });
     }
 
     private static Task<string[]> EntrancesAsync(IPage page) =>
@@ -62,79 +110,70 @@ public class WebChatLastVisitE2ETests(WebChatE2EFixture fixture)
 
     // The app takes over a picture of itself, and the moment it does is not to be seen: every frame
     // from the picture's last holds the conversation where the picture had it, wherever the reader had
-    // scrolled to when they left, since the app opens a conversation at its end and so is it painted.
+    // scrolled to when they left, since the app opens a conversation at its end and so is it painted. A new
+    // conversation is a greeting and its suggestions, which fade and slide in when they are drawn: drawn
+    // under a picture of themselves, they had only begun to when the picture left.
     [SkippableFact]
-    public async Task TheAppTakingOver_HoldsTheConversationWhereThePictureHadIt()
+    public async Task TheAppTakingOver_DrawsNothingArriving_AndHoldsTheConversationWhereThePictureHadIt()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var tag = Guid.NewGuid().ToString("N")[..6];
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex(), isMobile: true);
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
-        await SelectAgentAsync(page);
-        var filler = string.Join(" ", Enumerable.Repeat("A line long enough that the conversation scrolls on a phone.", 8));
-        foreach (var turn in new[] { "one", "two", "three" })
+
+        await StandingPage.RunAsync(fixture, async page =>
         {
-            await QueueE2E.SendAsync(page, $"{turn} {tag}. Reply with one word. Do not call any tools. {filler}");
-            await WaitForTurnKeptAsync(page, page.Locator("#app .chat-message.user", new PageLocatorOptions { HasText = $"{turn} {tag}" }));
-        }
+            await Assertions.Expect(page.Locator("#app .suggestion-chips")).ToBeVisibleAsync();
+            await Eventually.Until(
+                async () => await page.EvaluateAsync<bool>(
+                    """
+                    async () => {
+                        window.dispatchEvent(new Event('pagehide'));
+                        return (await window.lastVisit.read('screen:' + (location.pathname.split('/')[1] || 'default')))?.includes('suggestion-chips') === true;
+                    }
+                    """),
+                "the screen to be kept", _budget, _poll);
+            await page.AddInitScriptAsync(FramesScript);
+            await page.ReloadAsync(new PageReloadOptions { WaitUntil = WaitUntilState.Commit });
+            await AppOnScreenAsync(page);
+            await Assertions.Expect(page.Locator("#app .suggestion-chips")).ToBeVisibleAsync();
+            await Eventually.Settle();
+            await ThePictureAndEveryFrameAfterAreTheSameAsync(page);
 
-        await page.Locator("#app .messages-area").EvaluateAsync("area => area.scrollTop = area.scrollHeight - area.clientHeight - 30");
-        // Kept whole, down to the last reply: the page writes while a turn runs too, and a copy that ends
-        // at the question is drawn shorter than the picture until the hub's is drawn over it.
-        await Eventually.Until(
-            async () => await page.EvaluateAsync<bool>(
-                """
-                async () => {
-                    const database = await new Promise(resolve => { const open = indexedDB.open('webchat-last-visit'); open.onsuccess = () => resolve(open.result); });
-                    const kept = await new Promise(resolve => { const all = database.transaction('kept').objectStore('kept').getAll(); all.onsuccess = () => resolve(all.result); });
-                    database.close();
-                    const shown = [...document.querySelectorAll('#app .chat-message')].at(-1)?.innerText ?? '';
-                    return kept.some(entry => {
-                        if (!entry.key.startsWith('conversation:') || !entry.json.includes('three ')) {
-                            return false;
-                        }
+            await SelectAgentAsync(page);
+            var filler = string.Join(" ", Enumerable.Repeat("A line long enough that the conversation scrolls on a phone.", 8));
+            foreach (var turn in new[] { "one", "two", "three" })
+            {
+                await QueueE2E.SendAsync(page, $"{turn} {tag}. Reply with one word. Do not call any tools. {filler}");
+                await WaitForTurnKeptAsync(page, page.Locator("#app .chat-message.user", new PageLocatorOptions { HasText = $"{turn} {tag}" }));
+            }
 
-                        const last = JSON.parse(entry.json).messages?.at(-1);
-                        return last?.role !== 'user' && !!last?.content?.trim() && shown.includes(last.content.trim());
-                    });
-                }
-                """),
-            "the conversation to be kept", _budget, _poll);
-        await KeepTheScreenAsync(page, $"three {tag}");
-        await page.AddInitScriptAsync(FramesScript);
-        await page.ReloadAsync(new PageReloadOptions { WaitUntil = WaitUntilState.Commit });
-        await QueueE2E.DrawnFromTheHubAsync(page);
-        await Eventually.Settle();
+            await page.Locator("#app .messages-area").EvaluateAsync("area => area.scrollTop = area.scrollHeight - area.clientHeight - 30");
+            // Kept whole, down to the last reply: the page writes while a turn runs too, and a copy that ends
+            // at the question is drawn shorter than the picture until the hub's is drawn over it.
+            await Eventually.Until(
+                async () => await page.EvaluateAsync<bool>(
+                    """
+                    async () => {
+                        const database = await new Promise(resolve => { const open = indexedDB.open('webchat-last-visit'); open.onsuccess = () => resolve(open.result); });
+                        const kept = await new Promise(resolve => { const all = database.transaction('kept').objectStore('kept').getAll(); all.onsuccess = () => resolve(all.result); });
+                        database.close();
+                        const shown = [...document.querySelectorAll('#app .chat-message')].at(-1)?.innerText ?? '';
+                        return kept.some(entry => {
+                            if (!entry.key.startsWith('conversation:') || !entry.json.includes('three ')) {
+                                return false;
+                            }
 
-        await ThePictureAndEveryFrameAfterAreTheSameAsync(page);
-    }
-
-    // A new conversation is a greeting and its suggestions, which fade and slide in when they are drawn:
-    // drawn under a picture of themselves, they had only begun to when the picture left.
-    [SkippableFact]
-    public async Task TheAppTakingOverAnEmptyConversation_DrawsNothingArriving()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex(), isMobile: true);
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
-        await SelectAgentAsync(page);
-        await Assertions.Expect(page.Locator("#app .suggestion-chips")).ToBeVisibleAsync();
-        await Eventually.Until(
-            async () => await page.EvaluateAsync<bool>(
-                """
-                async () => {
-                    window.dispatchEvent(new Event('pagehide'));
-                    return (await window.lastVisit.read('screen:' + (location.pathname.split('/')[1] || 'default')))?.includes('suggestion-chips') === true;
-                }
-                """),
-            "the screen to be kept", _budget, _poll);
-        await page.AddInitScriptAsync(FramesScript);
-        await page.ReloadAsync(new PageReloadOptions { WaitUntil = WaitUntilState.Commit });
-        await AppOnScreenAsync(page);
-        await Assertions.Expect(page.Locator("#app .suggestion-chips")).ToBeVisibleAsync();
-        await Eventually.Settle();
-
-        await ThePictureAndEveryFrameAfterAreTheSameAsync(page);
+                            const last = JSON.parse(entry.json).messages?.at(-1);
+                            return last?.role !== 'user' && !!last?.content?.trim() && shown.includes(last.content.trim());
+                        });
+                    }
+                    """),
+                "the conversation to be kept", _budget, _poll);
+            await KeepTheScreenAsync(page, $"three {tag}");
+            await page.ReloadAsync(new PageReloadOptions { WaitUntil = WaitUntilState.Commit });
+            await QueueE2E.DrawnFromTheHubAsync(page);
+            await Eventually.Settle();
+            await ThePictureAndEveryFrameAfterAreTheSameAsync(page);
+        }, isMobile: true, spoilsIt: true);
     }
 
     private sealed class Frame
@@ -187,135 +226,42 @@ public class WebChatLastVisitE2ETests(WebChatE2EFixture fixture)
     public async Task APaintedScreen_RunsNothing_WhateverTheDeviceHolds()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
-        await SelectAgentAsync(page);
 
-        // The page keeps its own screen once at rest, over whatever is there: it is let keep one, and
-        // told to keep no more, before another is put in its place.
-        await Eventually.Until(
-            async () => await page.EvaluateAsync<bool>(
-                "async () => (await window.lastVisit.read('screen:' + (location.pathname.split('/')[1] || 'default'))) !== null"),
-            "the page to keep its screen", _budget, _poll);
-        await page.EvaluateAsync(
-            """
-            () => window.lastVisit.keepScreenOf(null) ?? window.lastVisit.write('screen:' + (location.pathname.split('/')[1] || 'default'), JSON.stringify({
-                accent: 'red;background:url(javascript:1)',
-                html: `<div class="main-layout"><p class="painted">painted</p>
-                       <img src="x" onerror="document.documentElement.dataset.xss='ran'">
-                       <script>document.documentElement.dataset.xss='ran'</script>
-                       <a class="link" href="javascript:document.documentElement.dataset.xss='ran'">go</a>
-                       <iframe srcdoc="<script>parent.document.documentElement.dataset.xss='ran'</script>"></iframe>
-                       <svg><script>document.documentElement.dataset.xss='ran'</script></svg></div>`
-            }))
-            """);
-
-        var runtime = await HoldTheRuntimeAsync(page);
-        await page.ReloadAsync(new PageReloadOptions { WaitUntil = WaitUntilState.Commit });
-
-        await Assertions.Expect(page.Locator("#last-screen .painted"))
-            .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
-        await Eventually.Settle();
-        (await page.EvaluateAsync<string?>("() => document.documentElement.dataset.xss ?? null")).ShouldBeNull();
-        (await page.Locator("#last-screen script, #last-screen iframe, #last-screen [onerror], #last-screen [href^='javascript']")
-            .CountAsync()).ShouldBe(0);
-        (await page.EvaluateAsync<bool>("() => document.getElementById('last-screen').inert")).ShouldBeTrue();
-        runtime.SetResult();
-        await Assertions.Expect(page.Locator("#last-screen"))
-            .ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });
-    }
-
-    // A reload leaves the page with no time to write: what the device holds by then is what is painted,
-    // so the screen is kept as it comes to rest and not only as the page is left.
-    [SkippableFact]
-    public async Task ThePageReloaded_PaintsTheScreenItWasShowing()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-        var tag = Guid.NewGuid().ToString("N")[..6];
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
-        await SelectAgentAsync(page);
-        await QueueE2E.SendAsync(page, $"reload {tag}. Reply with one word. Do not call any tools.");
-        var asked = page.Locator("#app .chat-message.user", new PageLocatorOptions { HasText = $"reload {tag}" });
-        await WaitForTurnKeptAsync(page, asked);
-        await Eventually.Until(
-            async () => await page.EvaluateAsync<bool>(
-                "async shown => (await window.lastVisit.read('screen:' + (location.pathname.split('/')[1] || 'default')))?.includes(shown) === true",
-                $"reload {tag}"),
-            "the screen to be kept with nobody leaving", _budget, _poll);
-
-        var runtime = await HoldTheRuntimeAsync(page);
-        await page.ReloadAsync(new PageReloadOptions { WaitUntil = WaitUntilState.Commit });
-
-        var painted = page.Locator("#last-screen .chat-message.user", new PageLocatorOptions { HasText = $"reload {tag}" });
-        await Assertions.Expect(painted).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
-        runtime.SetResult();
-        await Assertions.Expect(page.Locator("#last-screen"))
-            .ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });
-    }
-
-    // A picture's address is a ticket that has run out by the next visit: painted as it was kept, every
-    // picture on the screen was asked for again and refused. The picture of the screen keeps the room
-    // each took and asks for none of them; the app draws them on fresh tickets as it takes over.
-    [SkippableFact]
-    public async Task APaintedScreen_AsksForNoPictureOnItsOldTicket_AndKeepsItsRoom()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-        var tag = Guid.NewGuid().ToString("N")[..6];
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
-        await SelectAgentAsync(page);
-        await page.Locator("input[type=file]").SetInputFilesAsync(new FilePayload
+        await StandingPage.RunAsync(fixture, async page =>
         {
-            Name = "kept.png",
-            MimeType = "image/png",
-            Buffer = Convert.FromBase64String(
-                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+            // The page keeps its own screen once at rest, over whatever is there: it is let keep one, and
+            // told to keep no more, before another is put in its place.
+            await Eventually.Until(
+                async () => await page.EvaluateAsync<bool>(
+                    "async () => (await window.lastVisit.read('screen:' + (location.pathname.split('/')[1] || 'default'))) !== null"),
+                "the page to keep its screen", _budget, _poll);
+            await page.EvaluateAsync(
+                """
+                () => window.lastVisit.keepScreenOf(null) ?? window.lastVisit.write('screen:' + (location.pathname.split('/')[1] || 'default'), JSON.stringify({
+                    accent: 'red;background:url(javascript:1)',
+                    html: `<div class="main-layout"><p class="painted">painted</p>
+                           <img src="x" onerror="document.documentElement.dataset.xss='ran'">
+                           <script>document.documentElement.dataset.xss='ran'</script>
+                           <a class="link" href="javascript:document.documentElement.dataset.xss='ran'">go</a>
+                           <iframe srcdoc="<script>parent.document.documentElement.dataset.xss='ran'</script>"></iframe>
+                           <svg><script>document.documentElement.dataset.xss='ran'</script></svg></div>`
+                }))
+                """);
+
+            var runtime = await HoldTheRuntimeAsync(page);
+            await page.ReloadAsync(new PageReloadOptions { WaitUntil = WaitUntilState.Commit });
+
+            await Assertions.Expect(page.Locator("#last-screen .painted"))
+                .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
+            await Eventually.Settle();
+            (await page.EvaluateAsync<string?>("() => document.documentElement.dataset.xss ?? null")).ShouldBeNull();
+            (await page.Locator("#last-screen script, #last-screen iframe, #last-screen [onerror], #last-screen [href^='javascript']")
+                .CountAsync()).ShouldBe(0);
+            (await page.EvaluateAsync<bool>("() => document.getElementById('last-screen').inert")).ShouldBeTrue();
+            runtime.SetResult();
+            await Assertions.Expect(page.Locator("#last-screen"))
+                .ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });
         });
-        await Assertions.Expect(page.Locator(".composer-attachment.ready"))
-            .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
-        await QueueE2E.SendAsync(page, $"picture {tag}. Reply with one word. Do not call any tools.");
-        var asked = page.Locator("#app .chat-message.user", new PageLocatorOptions { HasText = $"picture {tag}" });
-        await WaitForTurnKeptAsync(page, asked);
-        var picture = asked.Locator(".attachment-thumbnail img");
-        await Eventually.Until(
-            async () => await picture.EvaluateAsync<bool>("image => image.complete && image.naturalWidth > 0"),
-            "the picture to be drawn", _budget, _poll);
-        var room = (await picture.BoundingBoxAsync())!;
-
-        await KeepTheScreenAsync(page, $"picture {tag}");
-        var asks = new List<string>();
-        page.Request += (_, request) =>
-        {
-            if (request.Url.Contains("/api/attachments/"))
-            {
-                lock (asks)
-                {
-                    asks.Add(request.Url);
-                }
-            }
-        };
-        var runtime = await HoldTheRuntimeAsync(page);
-        await page.ReloadAsync(new PageReloadOptions { WaitUntil = WaitUntilState.Commit });
-
-        var painted = page.Locator("#last-screen .chat-message.user", new PageLocatorOptions { HasText = $"picture {tag}" })
-            .Locator(".attachment-thumbnail img");
-        await Assertions.Expect(painted).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
-        var paintedRoom = (await painted.BoundingBoxAsync())!;
-        (paintedRoom.Width, paintedRoom.Height).ShouldBe((room.Width, room.Height));
-        await page.WaitForLoadStateAsync(LoadState.DOMContentLoaded);
-        await page.EvaluateAsync("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))");
-        lock (asks)
-        {
-            asks.ShouldBeEmpty();
-        }
-
-        runtime.SetResult();
-        await Assertions.Expect(page.Locator("#last-screen"))
-            .ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });
-        await Eventually.Until(
-            async () => await picture.EvaluateAsync<bool>("image => image.complete && image.naturalWidth > 0"),
-            "the app to draw the picture on a ticket of its own", _budget, _poll);
     }
 
     // The visit is written a moment after the page settles, and the screen as the page is left: the

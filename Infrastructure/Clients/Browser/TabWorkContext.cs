@@ -119,18 +119,21 @@ public sealed class TabWorkContext
     public Task<IReadOnlyList<PageDownload>> TakeDownloadsAsync(TimeSpan expecting = default) =>
         _tab.TakeDownloadsAsync(expecting);
 
-    // Ends the moment a popup is offered to this tab, so only a quiet act pays the grace.
-    public async Task<bool> WaitForPopupAsync(TimeSpan grace)
+    // Ends the moment a popup is offered to this tab, or the act shows it did something else, so only a quiet
+    // act pays the grace. True where a popup was offered.
+    public async Task<bool> WaitForPopupAsync(TimeSpan grace, Task? somethingElse = null)
     {
+        var offered = _tab.PopupOffered;
         try
         {
-            await _tab.PopupOffered.WaitAsync(grace, _manager.Time, _ct);
-            return true;
+            await (somethingElse is null ? offered : Task.WhenAny(offered, somethingElse)).WaitAsync(grace, _manager.Time, _ct);
         }
         catch (TimeoutException)
         {
-            return false;
+            // Nothing came of it.
         }
+
+        return offered.IsCompletedSuccessfully;
     }
 
     internal void CommitLease()

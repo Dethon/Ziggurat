@@ -70,12 +70,13 @@ public sealed class TurnRailE2ETests(WebChatE2EFixture fixture)
         await WaitForTheEndAsync(page);
 
         // And a reader leaving the end slowly — a scrollbar dragged, a finger eased up, a pixel a frame — has left
-        // it: following is left by moving up, however small each step.
+        // it: following is left by moving up, however small each step. Ten pixels past the zone counted as the
+        // end (chat-scroll.js _followZone).
         await page.EvaluateAsync(
             """
             () => new Promise(done => {
                 const area = document.querySelector('.messages-area');
-                let frames = 80;
+                let frames = 60;
                 const step = () => {
                     area.scrollTop -= 1;
                     if (--frames > 0) requestAnimationFrame(step); else requestAnimationFrame(() => done());

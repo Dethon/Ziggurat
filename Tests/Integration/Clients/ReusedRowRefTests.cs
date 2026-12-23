@@ -8,7 +8,7 @@ namespace Tests.Integration.Clients;
 
 // A list drawn by index keeps its row elements and writes the next item into them. After a delete the button
 // that was B's is C's: the ref still named the element, and a second click deleted what nobody had named.
-[Collection(PlaywrightCollections.IsolatedSessionsB)]
+[Collection(PlaywrightCollections.IsolatedSessionsF)]
 public class ReusedRowRefTests(IsolatedSessionBrowserFixture fixture)
 {
     // Rows of one control each, drawn by index; `press` is what the control does to its item.
@@ -42,21 +42,12 @@ public class ReusedRowRefTests(IsolatedSessionBrowserFixture fixture)
     private static IReadOnlyList<string> RefsOf(string? snapshot, string line) =>
         [.. Regex.Matches(snapshot ?? "", $@"{line} \[ref=(e-\d+)\]").Select(match => match.Groups[1].Value)];
 
-    private async Task WithRowsAsync(string script, Func<string, string, Task> act)
-    {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-        var sessionId = $"test-{Guid.NewGuid():N}";
-        try
+    private Task WithRowsAsync(string script, Func<string, string, Task> act) =>
+        HermeticPage.WithMarkupAsync(fixture, "<div id=\"main\"></div><button>Save</button>", async (sessionId, _) =>
         {
-            await HermeticPage.PrepareAsync(fixture.Browser, sessionId, "<div id=\"main\"></div><button>Save</button>");
             await fixture.Browser.EvaluateOnSessionAsync<int>(sessionId, script);
             await act(sessionId, await SnapshotAsync(sessionId));
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
-    }
+        });
 
     private async Task<string> SnapshotAsync(string sessionId) =>
         (await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId))).Snapshot.ShouldNotBeNull();

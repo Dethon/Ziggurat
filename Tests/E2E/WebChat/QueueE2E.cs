@@ -40,9 +40,11 @@ public static class QueueE2E
 
     // The held approval's overlay can reach a page and covers the whole viewport, and rejecting it would
     // end the very turn the queue waits behind: the press is dispatched on the row itself, once the row is
-    // there.
+    // there. The app's row: a page opened beside another of its context paints that one's last screen first,
+    // rows and all.
     public static async Task OpenTopicPastTheOverlayAsync(IPage page, string topic)
     {
+        await WebChatE2ETests.AppOnScreenAsync(page);
         var row = page.Locator(".topic-item", new PageLocatorOptions { HasText = topic });
         try
         {
@@ -129,7 +131,7 @@ public static class QueueE2E
             }
 
             await RejectEveryVisibleApprovalAsync(page, TimeSpan.FromSeconds(2));
-            await page.WaitForTimeoutAsync(500);
+            await page.WaitForTimeoutAsync(100);
         }
     }
 }

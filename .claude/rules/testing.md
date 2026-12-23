@@ -21,6 +21,8 @@ paths:
 - A claim inside the code's real-time window uses `LatencyBudget.HoldsOnceAsync`; with no wire signal for a phase's end, expose the state (`WakeArbiter.IsDeciding`) rather than sleep a margin.
 - An unreachable address is `DeadEnd.Url(...)` (WSL drops `127.0.0.1:1` instead of refusing).
 - A run slower by a round number is waiting out a timeout, not load.
+- **A server or listener a test starts takes its port from `TestPort`, bound once** (`StartWebAsync`, `Listen`), never port 0: WSL's mirrored networking tells Windows of each bind one at a time, five times slower for a port the kernel chose. A connected pair is `LoopbackPair`.
+- A server hosted in the test process keeps its files in `ServerDirectory.New(kind)` (memory, so no commit waits on the shared disk); never a directory a container mounts.
 - A class past ten seconds is a chain: name it in `HeavyFirstCollectionOrderer` or split it.
 
 ## Skips
@@ -33,7 +35,8 @@ paths:
 
 ## E2E Tests
 
-- WebChat pages open with `CreateSignedInPageAsync(fixture.NextUserIndex(), …)` at `localhost` (passkeys' relying party cannot be an IP). A second person beside one is `fixture.ContextOfAsync`, never a hand-made context: the service worker is allowed only where a test is about it (`withServiceWorker`), since as it activates it navigates every open accounts page again. A test changing a household's people (role, sees-all, disabled) uses `PersonElsewhereAsync`: the change renews every open page of that household.
+- WebChat pages open with `CreateSignedInPageAsync(fixture.NextUserIndex(), …)` at `localhost` (passkeys' relying party cannot be an IP). A second person beside one is `fixture.ContextOfAsync`, never a hand-made context: the service worker is allowed only where a test is about it (`withServiceWorker`), since it fetches and hashes the whole app again. A test changing a household's people (role, sees-all, disabled) uses `PersonElsewhereAsync`: the change renews every open page of that household.
+- A case that needs only a conversation on a page runs on the collection's `StandingPage.RunAsync`, not a page of its own; the admin area is entered by a full load.
 - `NextUserIndex()` restarts each run and conversations outlive the stack: tag what a run creates with a per-run id early in the text, or an older row matches too.
 - Clicks go through `ClickThroughApprovalsAsync`: a sibling's approval overlay can cover the page at any moment. A CDP drag stamps its own frames (flick velocity reads event timestamps).
 - A rejected approval ends a turn with no text: wait for the turn (`WaitForTurnKeptAsync`), not words.

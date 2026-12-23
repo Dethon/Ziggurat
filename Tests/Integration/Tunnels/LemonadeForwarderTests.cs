@@ -46,7 +46,9 @@ public class LemonadeForwarderTests(RedisFixture redis) : IClassFixture<RedisFix
     public async Task DisposeAsync()
     {
         _released.TrySetResult();
+        var port = BoxPort;
         await _box.DisposeAsync();
+        TestPort.Release(port);
         await _relay.DisposeAsync();
         await _accounts.DisposeAsync();
         Directory.Delete(_keyDirectory, recursive: true);
@@ -157,8 +159,14 @@ public class LemonadeForwarderTests(RedisFixture redis) : IClassFixture<RedisFix
 
     private async Task<WebApplication> StartBoxAsync()
     {
+        (_, var started) = await TestPort.StartWebAsync(Box);
+        return started;
+    }
+
+    private WebApplication Box(int port)
+    {
         var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, 0));
+        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
         var box = builder.Build();
         box.Use(async (http, next) =>
         {
@@ -174,7 +182,6 @@ public class LemonadeForwarderTests(RedisFixture redis) : IClassFixture<RedisFix
             await _released.Task.WaitAsync(http.RequestAborted);
             await http.Response.WriteAsync("data: two\n\n");
         });
-        await box.StartAsync();
         return box;
     }
 }

@@ -32,8 +32,7 @@ public class InsistentAnnounceE2ETests
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var ct = cts.Token;
 
-        var satListener = new TcpListener(IPAddress.Loopback, 0);
-        satListener.Start();
+        var satListener = TestPort.Listen();
         var satPort = ((IPEndPoint)satListener.LocalEndpoint).Port;
 
         // Each entry is one audio-start frame's `alert` flag as it arrived on the wire.
@@ -181,7 +180,7 @@ public class InsistentAnnounceE2ETests
 
         await app.StopAsync(CancellationToken.None);
         TestPort.Release(apiPort);
-        satListener.Stop();
+        TestPort.Stop(satListener);
         await cts.CancelAsync();
         try
         { await fakeSatellite; }

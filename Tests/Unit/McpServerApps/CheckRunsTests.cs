@@ -6,7 +6,7 @@ namespace Tests.Unit.McpServerApps;
 // Checks of one app may run at once (Checks:PerHousehold): each keeps its own folder until it ends.
 public class CheckRunsTests
 {
-    private readonly string _checks = Path.Combine(Path.GetTempPath(), "apps-tests", Guid.NewGuid().ToString("N"), "checks");
+    private readonly string _checks = Path.Combine(ServerDirectory.New("apps"), "checks");
 
     [Fact]
     public void ASecondCheckOfTheApp_LeavesTheRunningOnesFolder()

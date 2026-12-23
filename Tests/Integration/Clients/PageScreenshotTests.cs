@@ -193,19 +193,8 @@ public partial class PageScreenshotTests(IsolatedSessionBrowserFixture fixture)
         shot.Status.ShouldBe(ScreenshotStatus.SessionNotFound);
     }
 
-    private async Task WithPageAsync(string markup, Func<string, Task> test)
-    {
-        var sessionId = $"test-{Guid.NewGuid():N}";
-        try
-        {
-            await HermeticPage.PrepareAsync(fixture.Browser, sessionId, markup);
-            await test(sessionId);
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
-    }
+    private Task WithPageAsync(string markup, Func<string, Task> test) =>
+        HermeticPage.WithMarkupAsync(fixture, markup, (sessionId, _) => test(sessionId));
 
     // A baseline or progressive frame header carries the picture's size: marker, length, precision,
     // then height and width, big-endian. Walked segment by segment, because a table's bytes before

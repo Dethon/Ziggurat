@@ -3,7 +3,6 @@ using Domain.Contracts;
 using Domain.DTOs;
 using Domain.Judgments;
 using Infrastructure.Clients.Browser;
-using Microsoft.Playwright;
 using Shouldly;
 using Tests.Integration.Fixtures;
 
@@ -13,25 +12,14 @@ namespace Tests.Eval.Fixtures;
 // model: what is checked is that a scenario running against this site runs against the same
 // surface a deployment does — Brave's own response shape through Brave's own client, and a page
 // read and acted on through the browser the web tools use.
-public class EvalWebTests : IAsyncLifetime
+public class EvalWebTests(EvalBrowser browser) : IClassFixture<EvalBrowser>, IAsyncLifetime
 {
+    private readonly PlaywrightWebBrowser _browsing = browser.Browsing;
     private EvalWeb _web = null!;
-    private IBrowser _browser = null!;
-    private PlaywrightWebBrowser _browsing = null!;
 
-    public async Task InitializeAsync()
-    {
-        _web = await EvalWeb.StartAsync();
-        _browser = await EvalWeb.LaunchBrowserAsync(await TestPlaywright.DriverAsync());
-        _browsing = new PlaywrightWebBrowser(browserFactory: () => Task.FromResult(_browser));
-    }
+    public async Task InitializeAsync() => _web = await EvalWeb.StartAsync();
 
-    public async Task DisposeAsync()
-    {
-        await _browsing.DisposeAsync();
-        await _browser.CloseAsync();
-        await _web.DisposeAsync();
-    }
+    public async Task DisposeAsync() => await _web.DisposeAsync();
 
     [Fact]
     public async Task SearchingForTheRecipe_ReturnsItsUrlAndNotTheAnswer()
@@ -173,7 +161,7 @@ public class EvalWebTests : IAsyncLifetime
 
         // Partial counts, as it does for the museum above: the claim is that the resting time is on
         // the page and reachable, not that DOMContentLoaded arrived inside the production 30s
-        // budget. A full-suite run drives several browsers at once and this one has its own
+        // budget. A full-suite run drives several browsers at once, and the first case here has a
         // Chromium to start; when the budget went past, the page was served, the content was all
         // there, and the case failed on the status anyway.
         result.Status.ShouldBeOneOf(BrowseStatus.Success, BrowseStatus.Partial);

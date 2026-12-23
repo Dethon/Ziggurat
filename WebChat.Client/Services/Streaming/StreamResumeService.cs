@@ -172,9 +172,12 @@ public sealed class StreamResumeService(
         // The message the reply is writing stays a message of the page's where the page was away: it
         // was one since the wire was lost, and moved to the live buffer it would leave the page until
         // the buffer is next sampled.
-        var writing = result.StreamingMessage with { MessageId = state.CurrentMessageId };
-        var keepsItsMessage = wasAway && writing is { HasContent: true, MessageId: not null };
-        if (!streamingService.TryShowResumedStream(lease, writing, state.CurrentMessageId, keepsItsMessage))
+        // So does one the history already holds, read after the state: it ended in between.
+        var kept = result.MergedMessages.LastOrDefault(m => m.IsKept && m.MessageId == state.CurrentMessageId);
+        var writing = kept ?? result.StreamingMessage with { MessageId = state.CurrentMessageId };
+        var keepsItsMessage = kept is null && wasAway && writing is { HasContent: true, MessageId: not null };
+        if (!streamingService.TryShowResumedStream(
+                lease, writing, state.CurrentMessageId, drawn: keepsItsMessage || kept is not null))
         {
             return Resume.HandedOver;
         }

@@ -16,8 +16,6 @@ public class ActionDiffTests(IsolatedSessionBrowserFixture fixture)
     [SkippableFact]
     public async Task WordsThePageWroteIntoAPlainElement_AreInTheDiff()
     {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
         await WithPageAsync(
             """
             <button onclick="document.getElementById('msg').textContent = 'Card number is invalid'">Pay</button>
@@ -41,8 +39,6 @@ public class ActionDiffTests(IsolatedSessionBrowserFixture fixture)
     [SkippableFact]
     public async Task AFormTheBrowserRefused_NamesTheFieldAndWhy()
     {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
         await WithPageAsync(
             """
             <form onsubmit="event.preventDefault(); document.title = 'sent'">
@@ -69,8 +65,6 @@ public class ActionDiffTests(IsolatedSessionBrowserFixture fixture)
     [SkippableFact]
     public async Task WordsAlreadyToldAsAnElementsName_AreNotToldTwice()
     {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
         await WithPageAsync(
             """<button onclick="this.textContent = 'Added to basket'">Add</button>""",
             async (sessionId, snapshot) =>
@@ -87,8 +81,6 @@ public class ActionDiffTests(IsolatedSessionBrowserFixture fixture)
     [SkippableFact]
     public async Task AnActionThatChangedNothing_SaysSo()
     {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
         await WithPageAsync(
             """<button>Idle</button><p>Some words.</p>""",
             async (sessionId, snapshot) =>
@@ -105,8 +97,6 @@ public class ActionDiffTests(IsolatedSessionBrowserFixture fixture)
     [SkippableFact]
     public async Task AnAlertOrStatus_IsListedWithItsWords()
     {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
         await WithPageAsync(
             """<div role="alert">Your session has expired</div><p role="status">3 results</p>""",
             (_, snapshot) =>
@@ -117,18 +107,6 @@ public class ActionDiffTests(IsolatedSessionBrowserFixture fixture)
             });
     }
 
-    private async Task WithPageAsync(string markup, Func<string, string, Task> test)
-    {
-        var sessionId = $"test-{Guid.NewGuid():N}";
-        try
-        {
-            await HermeticPage.PrepareAsync(fixture.Browser, sessionId, markup);
-            var snapshot = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId));
-            await test(sessionId, snapshot.Snapshot.ShouldNotBeNull());
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
-    }
+    private Task WithPageAsync(string markup, Func<string, string, Task> test) =>
+        HermeticPage.WithMarkupAsync(fixture, markup, test);
 }

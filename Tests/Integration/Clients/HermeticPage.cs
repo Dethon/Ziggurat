@@ -1,8 +1,10 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using Domain.Contracts;
 using Domain.Judgments;
 using Infrastructure.Clients.Browser;
 using Shouldly;
+using Tests.Integration.Fixtures;
 
 namespace Tests.Integration.Clients;
 
@@ -29,6 +31,35 @@ internal static class HermeticPage
     // rather than as a flag set afterwards, so callers racing into the first registration await
     // that one instead of starting a second beside it.
     private static readonly Dictionary<PlaywrightWebBrowser, Task> _routed = [];
+
+    private static readonly ConcurrentDictionary<PlaywrightWebBrowser, string> _standing = [];
+
+    // For a case that only needs a document to put its markup into: the one page its browser keeps for them,
+    // emptied. A browse apiece was most of what these cases cost, and their lanes were the run's longest
+    // chains. A lane is serial, so nobody else is on it; a case that sent it elsewhere, or opened a tab
+    // beside it, costs the next one a page opened afresh. One whose claim is of a page's own load, or of a
+    // session's first refs, opens its own (PrepareAsync).
+    public static async Task WithMarkupAsync(
+        PlaywrightWebBrowserFixture fixture, string markup, Func<string, string, Task> test)
+    {
+        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
+        var browser = fixture.Browser;
+        var sessionId = _standing.GetOrAdd(browser, _ => $"standing-{Guid.NewGuid():N}");
+        if (browser.DescribeTabs(sessionId) == $"{AnchorUrl} (current)")
+        {
+            await InjectAsync(browser, sessionId, "");
+            await browser.EvaluateOnSessionAsync(sessionId, "() => { document.title = 'anchor'; window.scrollTo(0, 0); }");
+            await InjectAsync(browser, sessionId, markup);
+        }
+        else
+        {
+            await browser.CloseSessionAsync(sessionId);
+            await PrepareAsync(browser, sessionId, markup);
+        }
+
+        var snapshot = await browser.SnapshotAsync(new SnapshotRequest(sessionId));
+        await test(sessionId, snapshot.Snapshot.ShouldNotBeNull(snapshot.ErrorMessage));
+    }
 
     public static async Task PrepareAsync(PlaywrightWebBrowser browser, string sessionId, string markup)
     {

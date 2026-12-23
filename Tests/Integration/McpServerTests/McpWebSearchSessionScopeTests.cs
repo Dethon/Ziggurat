@@ -25,48 +25,60 @@ namespace Tests.Integration.McpServerTests;
 // RequireSessionId() then threw on every browse/snapshot/action call. The key is now the
 // conversation carried in each call's _meta, so a conversation keeps its cookies and element refs
 // across calls while a different conversation gets its own page.
-public class McpWebSearchSessionScopeTests : IAsyncLifetime
+public class McpWebSearchSessionScopeTests : IClassFixture<McpWebSearchSessionScopeTests.Host>
 {
-    private WebApplication _app = null!;
-    private RecordingBrowser _browser = null!;
-    private string _endpoint = null!;
-    private readonly string _files = Path.Combine(Path.GetTempPath(), $"web-files-{Guid.NewGuid():N}");
+    private readonly RecordingBrowser _browser;
+    private readonly string _endpoint;
+    private readonly string _files;
 
-    public async Task InitializeAsync()
+    // One server for the class, each case reading what its own calls asked of the browser.
+    public McpWebSearchSessionScopeTests(Host host)
     {
-        _browser = new RecordingBrowser();
-        (var port, _app) = await TestPort.StartWebAsync(port =>
-        {
-            var builder = WebApplication.CreateBuilder();
-            builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
-            builder.Services.ConfigureMcp(new McpSettings
-            {
-                Camoufox = null,
-                CapSolver = null,
-                // The host starts the heartbeat, which dials the metrics connection: unreachable but
-                // well-formed, so it hands back a disconnected multiplexer instead of failing start-up.
-                RedisConnectionString = McpServerRegistrations.UnreachableRedis,
-                Mcp = McpTestSecret.Gate,
-                Files = new FilesConfiguration { Path = _files }
-            });
-            builder.Services.RemoveAll<IWebBrowser>();
-            builder.Services.AddSingleton<IWebBrowser>(_browser);
-
-            var built = builder.Build();
-            built.MapMcp("/mcp");
-            return built;
-        });
-
-        _endpoint = $"http://localhost:{port}/mcp";
+        (_browser, _endpoint, _files) = (host.Browser, host.Endpoint, host.Files);
+        _browser.Forget();
     }
 
-    public async Task DisposeAsync()
+    public sealed class Host : IAsyncLifetime
     {
-        await _app.StopAsync();
-        await _app.DisposeAsync();
-        if (Directory.Exists(_files))
+        private WebApplication _app = null!;
+        private int _port;
+
+        internal RecordingBrowser Browser { get; } = new();
+        internal string Endpoint => $"http://localhost:{_port}/mcp";
+        internal string Files { get; } = Path.Combine(Path.GetTempPath(), $"web-files-{Guid.NewGuid():N}");
+
+        public async Task InitializeAsync() =>
+            (_port, _app) = await TestPort.StartWebAsync(port =>
+            {
+                var builder = WebApplication.CreateBuilder();
+                builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
+                builder.Services.ConfigureMcp(new McpSettings
+                {
+                    Camoufox = null,
+                    CapSolver = null,
+                    // The host starts the heartbeat, which dials the metrics connection: unreachable but
+                    // well-formed, so it hands back a disconnected multiplexer instead of failing start-up.
+                    RedisConnectionString = McpServerRegistrations.UnreachableRedis,
+                    Mcp = McpTestSecret.Gate,
+                    Files = new FilesConfiguration { Path = Files }
+                });
+                builder.Services.RemoveAll<IWebBrowser>();
+                builder.Services.AddSingleton<IWebBrowser>(Browser);
+
+                var built = builder.Build();
+                built.MapMcp("/mcp");
+                return built;
+            });
+
+        public async Task DisposeAsync()
         {
-            Directory.Delete(_files, recursive: true);
+            await _app.StopAsync();
+            await _app.DisposeAsync();
+            TestPort.Release(_port);
+            if (Directory.Exists(Files))
+            {
+                Directory.Delete(Files, recursive: true);
+            }
         }
     }
 
@@ -224,13 +236,22 @@ public class McpWebSearchSessionScopeTests : IAsyncLifetime
         .Select(t => t.Text)
         .FirstOrDefault() ?? "";
 
-    private sealed class RecordingBrowser : IWebBrowser
+    internal sealed class RecordingBrowser : IWebBrowser
     {
         public ConcurrentBag<string> BrowseSessionIds { get; } = [];
         public ConcurrentBag<string> SnapshotSessionIds { get; } = [];
         public ConcurrentBag<string> ActionSessionIds { get; } = [];
         public ConcurrentQueue<WebActionRequest> Actions { get; } = [];
         public ConcurrentBag<ScreenshotRequest> ScreenshotRequests { get; } = [];
+
+        public void Forget()
+        {
+            BrowseSessionIds.Clear();
+            SnapshotSessionIds.Clear();
+            ActionSessionIds.Clear();
+            Actions.Clear();
+            ScreenshotRequests.Clear();
+        }
 
         public Task<BrowseResult> NavigateAsync(BrowseRequest request, CancellationToken ct = default)
         {

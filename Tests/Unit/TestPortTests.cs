@@ -15,7 +15,7 @@ namespace Tests.Unit;
 public class TestPortTests
 {
     [Fact]
-    public void GetAvailable_AskedFromEveryThreadAtOnce_NeverHandsOutTheSamePortTwice()
+    public void Unprobed_AskedFromEveryThreadAtOnce_NeverHandsOutTheSamePortTwice()
     {
         // The port is chosen by binding zero and released again so the caller can bind it, which
         // leaves the number available to the next asker until they do. Serially nobody noticed;
@@ -24,7 +24,7 @@ public class TestPortTests
         // with either.
         var ports = new ConcurrentBag<int>();
 
-        Parallel.For(0, 200, _ => ports.Add(TestPort.GetAvailable()));
+        Parallel.For(0, 200, _ => ports.Add(TestPort.Unprobed()));
 
         ports.Distinct().Count().ShouldBe(ports.Count);
     }
@@ -40,11 +40,11 @@ public class TestPortTests
     // that can take it is a caller who asked for it by number — and this is the only thing here
     // that does.
     [Fact]
-    public void GetAvailable_NeverReturnsAPortTheKernelHandsOutOnItsOwn()
+    public void Unprobed_NeverReturnsAPortTheKernelHandsOutOnItsOwn()
     {
         var ephemeralLow = TestPort.EphemeralRangeStart;
 
-        var ports = Enumerable.Range(0, 50).Select(_ => TestPort.GetAvailable()).ToList();
+        var ports = Enumerable.Range(0, 50).Select(_ => TestPort.Unprobed()).ToList();
 
         ports.ShouldAllBe(port => port < ephemeralLow);
     }
@@ -56,24 +56,24 @@ public class TestPortTests
     // dashboard E2Es died on "failed to bind host port 0.0.0.0:41980: address already in use". The
     // band sits below Docker's default range as well.
     [Fact]
-    public void GetAvailable_NeverReturnsAPortDockerHandsOutForARandomBinding()
+    public void Unprobed_NeverReturnsAPortDockerHandsOutForARandomBinding()
     {
-        var ports = Enumerable.Range(0, 50).Select(_ => TestPort.GetAvailable()).ToList();
+        var ports = Enumerable.Range(0, 50).Select(_ => TestPort.Unprobed()).ToList();
 
         ports.ShouldAllBe(port => port < TestPort.DockerEphemeralRangeStart);
     }
 
-    // The claim and the probe keep test processes apart, and nothing keeps out the rest of the machine:
-    // under WSL's mirrored networking Windows shares this port space, and a server beside the suite
-    // once failed on "address already in use" at a port the probe had just found free. A server that
-    // loses its port that way is started on another rather than failing a test about something else.
+    // The claim keeps test processes apart, and nothing keeps out the rest of the machine: under WSL's
+    // mirrored networking Windows shares this port space, and a server beside the suite once failed on
+    // "address already in use" at a port just found free. A server that loses its port that way is
+    // started on another rather than failing a test about something else.
     [Fact]
-    public async Task StartWebAsync_APortTakenBetweenTheProbeAndTheBind_StartsOnAnother()
+    public async Task StartWebAsync_APortSomethingElseHas_StartsOnAnother()
     {
         using var squatter = new TcpListener(IPAddress.Loopback, 0);
         squatter.Start();
         var taken = ((IPEndPoint)squatter.LocalEndpoint).Port;
-        var offered = new Queue<int>([taken, TestPort.GetAvailable()]);
+        var offered = new Queue<int>([taken, TestPort.Unprobed()]);
 
         var (port, app) = await TestPort.StartWebAsync(port =>
         {
@@ -92,14 +92,14 @@ public class TestPortTests
 
     // A server on two ports, or two servers where one is told of the other before it starts, is started
     // as one: every port drawn inside the start, and the whole of it started again on fresh ones when any
-    // of them was taken between the probe and the bind.
+    // of them was taken.
     [Fact]
-    public async Task StartAsync_ASecondPortTakenBetweenTheProbeAndTheBind_StartsAllOfItOnFreshPorts()
+    public async Task StartAsync_ASecondPortSomethingElseHas_StartsAllOfItOnFreshPorts()
     {
         using var squatter = new TcpListener(IPAddress.Loopback, 0);
         squatter.Start();
         var taken = ((IPEndPoint)squatter.LocalEndpoint).Port;
-        var offered = new Queue<int>([TestPort.GetAvailable(), taken, TestPort.GetAvailable(), TestPort.GetAvailable()]);
+        var offered = new Queue<int>([TestPort.Unprobed(), taken, TestPort.Unprobed(), TestPort.Unprobed()]);
         var attempts = 0;
 
         var (ports, app) = await TestPort.StartAsync(async draw =>
@@ -126,12 +126,12 @@ public class TestPortTests
     // Not every port a server takes is Kestrel's: a hosted service binds its own as the host starts (a
     // tunnelled server's back-calls), and loses it the same way, with a bare SocketException.
     [Fact]
-    public async Task StartAsync_APortAHostedServiceBindsTakenBetweenTheProbeAndTheBind_StartsOnAnother()
+    public async Task StartAsync_APortAHostedServiceBindsSomethingElseHas_StartsOnAnother()
     {
         using var squatter = new TcpListener(IPAddress.Loopback, 0);
         squatter.Start();
         var taken = ((IPEndPoint)squatter.LocalEndpoint).Port;
-        var offered = new Queue<int>([taken, TestPort.GetAvailable()]);
+        var offered = new Queue<int>([taken, TestPort.Unprobed()]);
 
         var (port, app) = await TestPort.StartAsync(async draw =>
         {

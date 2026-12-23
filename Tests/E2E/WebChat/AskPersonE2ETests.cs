@@ -22,13 +22,10 @@ public class AskPersonE2ETests(WebChatE2EFixture fixture)
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var tag = Guid.NewGuid().ToString("N")[..4];
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
-        await SelectAgentAsync(page);
-        var card = page.Locator("[data-testid=question-card]");
-
-        try
+        await StandingPage.RunAsync(fixture, async page =>
         {
+            var card = page.Locator("[data-testid=question-card]");
+
             await SendAsync(page, $"Jam {tag}: You MUST ask the person 'Which jam {tag}?' offering 'Plum {tag}', 'Fig {tag}'.");
             await Assertions.Expect(card.Locator("[data-testid=question-card-text]"))
                 .ToHaveTextAsync($"Which jam {tag}?", new LocatorAssertionsToHaveTextOptions { Timeout = 90_000 });
@@ -67,11 +64,7 @@ public class AskPersonE2ETests(WebChatE2EFixture fixture)
 
             await AssertATurnStoppedAtItsQuestionIsCarriedOnAsync(page, tag);
             await AssertATurnStoppedAtItsFirstCallIsCarriedOnAsync(page, tag);
-        }
-        finally
-        {
-            await DrainPendingApprovalsAsync(page);
-        }
+        });
     }
 
     // A turn stopped while it worked said no word to be cut off: the calls that finished are kept.
@@ -178,16 +171,13 @@ public class AskPersonE2ETests(WebChatE2EFixture fixture)
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var tag = Guid.NewGuid().ToString("N")[..4];
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
-        await SelectAgentAsync(page);
-        var card = page.Locator("[data-testid=question-card]");
-        var waiting = $"Bread {tag}";
-        var other = $"Oven {tag}";
-        var mark = page.Locator(".topic-item", new PageLocatorOptions { HasText = waiting }).Locator("[data-testid=topic-question-mark]");
-
-        try
+        await StandingPage.RunAsync(fixture, async page =>
         {
+            var card = page.Locator("[data-testid=question-card]");
+            var waiting = $"Bread {tag}";
+            var other = $"Oven {tag}";
+            var mark = page.Locator(".topic-item", new PageLocatorOptions { HasText = waiting }).Locator("[data-testid=topic-question-mark]");
+
             await SendAsync(page, $"{waiting}: You MUST ask the person 'Which flour {tag}?' offering 'Rye', 'Spelt'.");
             await Assertions.Expect(card.Locator("[data-testid=question-card-text]"))
                 .ToHaveTextAsync($"Which flour {tag}?", new LocatorAssertionsToHaveTextOptions { Timeout = 90_000 });
@@ -219,10 +209,6 @@ public class AskPersonE2ETests(WebChatE2EFixture fixture)
             await Assertions.Expect(page.Locator(".chat-message.assistant .message-content").Last)
                 .ToContainTextAsync("You answered: Rye", new LocatorAssertionsToContainTextOptions { Timeout = 90_000 });
             await IdleAsync(page);
-        }
-        finally
-        {
-            await DrainPendingApprovalsAsync(page);
-        }
+        });
     }
 }

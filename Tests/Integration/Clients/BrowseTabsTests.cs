@@ -11,154 +11,68 @@ namespace Tests.Integration.Clients;
 [Collection(PlaywrightCollections.IsolatedSessionsB)]
 public class BrowseTabsTests(IsolatedSessionBrowserFixture fixture)
 {
+    // Two blank anchors chosen for being different origins, not for what they say: served by a route rather
+    // than example.com and example.org, which under a loaded run took the production budget to answer, or
+    // failed outright.
     [Trait("Category", "External")]
     [SkippableFact]
-    public async Task BrowsingASecondUrl_KeepsTwoLiveDomsSideBySide()
+    public async Task TwoTabs_EachHoldTheirOwnPage_AndWhatNamesOneReachesIt()
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
         var sessionId = $"test-{Guid.NewGuid():N}";
+        async Task<SnapshotResult> snapshotAsync(string? url = null) =>
+            await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId, ForUrl: url));
+        async Task<IReadOnlyList<FetchedImage>> fetchAsync(params string[] refs) =>
+            (await fixture.Browser.FetchImagesAsync(new ImageFetchRequest(sessionId, refs))).Images;
         try
         {
-            // Two blank anchors chosen for being different origins, not for what they say: served by a
-            // route rather than example.com and example.org, which under a loaded run took the
-            // production budget to answer, or failed outright.
-            await BrowseAsync(sessionId, HermeticPage.AnchorUrl);
-            await InjectAsync(sessionId, "<h1>the first page</h1>");
-            await BrowseAsync(sessionId, HermeticPage.OtherUrl);
-            await InjectAsync(sessionId, "<h1>the second page</h1>");
+            var refA = await OpenTabWithImageAsync(sessionId, HermeticPage.AnchorUrl, "First tab picture",
+                """
+                <h1>the first page</h1>
+                <button onclick="const b = document.createElement('button');
+                    b.textContent = 'clicked-on-first-tab'; document.body.appendChild(b)">Mark</button>
+                """);
+            var refB = await OpenTabWithImageAsync(
+                sessionId, HermeticPage.OtherUrl, "Second tab picture", "<h1>the second page</h1>");
 
-            // Both pages still answer a snapshot addressed by URL — the first was neither
-            // navigated away by the second browse nor evicted.
-            var first = await fixture.Browser.SnapshotAsync(
-                new SnapshotRequest(sessionId, ForUrl: HermeticPage.AnchorUrl));
+            // Both pages still answer a snapshot addressed by URL: the first was neither navigated away by
+            // the second browse nor evicted.
+            var first = await snapshotAsync(HermeticPage.AnchorUrl);
             first.ErrorMessage.ShouldBeNull();
             first.Url.ShouldNotBeNull().ShouldContain("hermetic-anchor");
             first.Snapshot.ShouldNotBeNull().ShouldContain("the first page");
-
-            var second = await fixture.Browser.SnapshotAsync(
-                new SnapshotRequest(sessionId, ForUrl: HermeticPage.OtherUrl));
+            var second = await snapshotAsync(HermeticPage.OtherUrl);
             second.ErrorMessage.ShouldBeNull();
             second.Url.ShouldNotBeNull().ShouldContain("hermetic-other");
             second.Snapshot.ShouldNotBeNull().ShouldContain("the second page");
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
-    }
 
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task ImageRefsFromTwoTabs_AnswerEachFromTheirOwnPage_InOneCall()
-    {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
+            // Fetching an old tab's picture makes that tab the next snapshot's.
+            (await snapshotAsync()).Url.ShouldNotBeNull().ShouldContain("hermetic-other");
+            await fetchAsync(refA);
+            (await snapshotAsync()).Url.ShouldNotBeNull().ShouldContain("hermetic-anchor");
 
-        var sessionId = $"test-{Guid.NewGuid():N}";
-        try
-        {
-            var refA = await OpenTabWithImageAsync(sessionId, HermeticPage.AnchorUrl, "First tab picture");
-            var refB = await OpenTabWithImageAsync(sessionId, HermeticPage.OtherUrl, "Second tab picture");
+            // One call answers each ref from its own page.
+            var fetched = await fetchAsync(refA, refB);
+            fetched.Select(image => (image.Status, image.Label)).ShouldBe(
+                [(ImageFetchStatus.Success, "First tab picture"), (ImageFetchStatus.Success, "Second tab picture")]);
 
-            var fetched = await fixture.Browser.FetchImagesAsync(
-                new ImageFetchRequest(sessionId, [refA, refB]));
+            // An action lands on the tab its ref names, though the other is current: its DOM change shows in
+            // the action's own diff.
+            (await snapshotAsync()).Url.ShouldNotBeNull().ShouldContain("hermetic-other");
+            var marked = await fixture.Browser.ActionAsync(
+                new WebActionRequest(sessionId, SnapshotRefs.RefOf(first.Snapshot, "Mark"), WebActionType.Click));
+            marked.Status.ShouldBe(WebActionStatus.Success, marked.ErrorMessage);
+            marked.Url.ShouldNotBeNull().ShouldContain("hermetic-anchor");
+            marked.Snapshot.ShouldNotBeNull().ShouldContain("clicked-on-first-tab");
 
-            fetched.Images.Count.ShouldBe(2);
-            fetched.Images[0].Status.ShouldBe(ImageFetchStatus.Success);
-            fetched.Images[0].Label.ShouldBe("First tab picture");
-            fetched.Images[1].Status.ShouldBe(ImageFetchStatus.Success);
-            fetched.Images[1].Label.ShouldBe("Second tab picture");
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
-    }
-
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task AnAction_LandsOnTheTabItsRefNames_EvenWhenAnotherIsCurrent()
-    {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
-        var sessionId = $"test-{Guid.NewGuid():N}";
-        try
-        {
+            // A URL already open is loaded in its own tab: reused, not another one, so the reload restamped it
+            // and the old ref answers the superseded wall. A second tab for the same URL would have left it
+            // routing, and an eviction would answer closed.
             await BrowseAsync(sessionId, HermeticPage.AnchorUrl);
-            await InjectAsync(sessionId,
-                """
-                <button id="mark" onclick="const b = document.createElement('button');
-                    b.textContent = 'clicked-on-first-tab'; document.body.appendChild(b)">Mark</button>
-                """);
-            var snapshot = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId));
-            var buttonRef = System.Text.RegularExpressions.Regex
-                .Match(snapshot.Snapshot!, @"button ""Mark"" \[ref=(e-\d+)\]").Groups[1].Value;
-            buttonRef.ShouldNotBeNullOrEmpty();
-
-            // A second tab becomes current; the ref still names the first.
-            await BrowseAsync(sessionId, HermeticPage.OtherUrl);
-
-            var result = await fixture.Browser.ActionAsync(new WebActionRequest(
-                sessionId, buttonRef, WebActionType.Click));
-
-            result.Status.ShouldBe(WebActionStatus.Success);
-            result.Url.ShouldNotBeNull().ShouldContain("hermetic-anchor");
-
-            // The click landed on the first tab: its DOM change shows in the action's own diff.
-            result.Snapshot.ShouldNotBeNull().ShouldContain("clicked-on-first-tab");
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
-    }
-
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task FetchingAnOldTabsPicture_RefocusesThatTabForTheNextSnapshot()
-    {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
-        var sessionId = $"test-{Guid.NewGuid():N}";
-        try
-        {
-            var refA = await OpenTabWithImageAsync(sessionId, HermeticPage.AnchorUrl, "Old tab picture");
-            await BrowseAsync(sessionId, HermeticPage.OtherUrl);
-
-            (await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId)))
-                .Url.ShouldNotBeNull().ShouldContain("hermetic-other");
-
-            await fixture.Browser.FetchImagesAsync(new ImageFetchRequest(sessionId, [refA]));
-
-            (await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId)))
-                .Url.ShouldNotBeNull().ShouldContain("hermetic-anchor");
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
-    }
-
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task BrowsingAUrlAlreadyOpen_ReloadsItsTabInPlace()
-    {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
-        var sessionId = $"test-{Guid.NewGuid():N}";
-        try
-        {
-            var refA = await OpenTabWithImageAsync(sessionId, HermeticPage.AnchorUrl, "Reloaded picture");
-            await BrowseAsync(sessionId, HermeticPage.OtherUrl);
-            await BrowseAsync(sessionId, HermeticPage.AnchorUrl);
-
-            // Reused, not another tab: the reload restamped the tab, so the old ref answers the
-            // superseded wall. A second tab for the same URL would have left it routing, and an
-            // eviction would answer closed.
-            var fetched = await fixture.Browser.FetchImagesAsync(new ImageFetchRequest(sessionId, [refA]));
-            var image = fetched.Images.ShouldHaveSingleItem();
-            image.Status.ShouldBe(ImageFetchStatus.RefSuperseded);
-            image.Url.ShouldNotBeNull().ShouldContain("hermetic-anchor");
+            var reloaded = (await fetchAsync(refA)).ShouldHaveSingleItem();
+            reloaded.Status.ShouldBe(ImageFetchStatus.RefSuperseded);
+            reloaded.Url.ShouldNotBeNull().ShouldContain("hermetic-anchor");
         }
         finally
         {
@@ -173,24 +87,18 @@ public class BrowseTabsTests(IsolatedSessionBrowserFixture fixture)
         nav.Status.ShouldBeOneOf(BrowseStatus.Success, BrowseStatus.Partial);
     }
 
-    private async Task InjectAsync(string sessionId, string markup)
-    {
-        await fixture.Browser.EvaluateOnSessionAsync(
-            sessionId,
-            $"() => {{ document.body.innerHTML = {System.Text.Json.JsonSerializer.Serialize(markup)}; }}");
-    }
-
     private const string OnePixelPngBase64 =
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
     // Opens (or reloads) a tab on the URL, plants one real image on it, annotates, and answers the
     // ref the page stamped for it. The evaluate/annotate calls are arrangement — the page being
     // set up — never the assertion.
-    private async Task<string> OpenTabWithImageAsync(string sessionId, string url, string label)
+    private async Task<string> OpenTabWithImageAsync(string sessionId, string url, string label, string beside)
     {
         await BrowseAsync(sessionId, url);
-        await InjectAsync(sessionId,
+        await HermeticPage.InjectAsync(fixture.Browser, sessionId,
             $"""
+             {beside}
              <img id="planted" src="data:image/png;base64,{OnePixelPngBase64}"
                   style="width:300px;height:300px" alt="{label}">
              """);

@@ -45,6 +45,31 @@ public class PageReadsTests
         (await resize.WaitAsync(TimeSpan.FromSeconds(10))).ShouldBeFalse();
     }
 
+    // The page takes its size and the answer is lost, now and then: a person's view stood still for the
+    // whole bound, at the size it had been asked for from the first half second.
+    [Fact]
+    public async Task AResizeWhoseAnswerIsLost_IsDoneOnceThePageHasTheSize()
+    {
+        var time = new FakeTimeProvider();
+        var page = new Mock<IPage>();
+        page.Setup(p => p.SetViewportSizeAsync(390, 700)).Returns(new TaskCompletionSource().Task);
+        page.SetupSequence(p => p.EvaluateAsync<int[]>(It.IsAny<string>(), null))
+            .ReturnsAsync([1280, 720])
+            .ThrowsAsync(new PlaywrightException("Execution context was destroyed, most likely because of a navigation"))
+            .ReturnsAsync([390, 700]);
+
+        var resize = PageReads.ResizeAsync(page.Object, 390, 700, time);
+        var began = time.GetTimestamp();
+        while (!resize.IsCompleted && time.GetElapsedTime(began) < PageReads.ResizeDeadline / 2)
+        {
+            time.Advance(TimeSpan.FromMilliseconds(50));
+            await Task.Delay(1);
+        }
+
+        resize.IsCompleted.ShouldBeTrue("it waited on for an answer that never comes");
+        (await resize).ShouldBeTrue();
+    }
+
     [Fact]
     public async Task AResizeThatIsAnswered_SaysSo()
     {

@@ -96,7 +96,7 @@ public class DialledMountAwayTests
     // Passes connections on to the server until told to break the one a tool call arrives on.
     private sealed class BreakingConnections : IAsyncDisposable
     {
-        private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+        private readonly TcpListener _listener = TestPort.Listen();
         private readonly CancellationTokenSource _stopping = new();
         private readonly int _port;
         private readonly Task _accepting;
@@ -104,7 +104,6 @@ public class DialledMountAwayTests
         public BreakingConnections(int port)
         {
             _port = port;
-            _listener.Start();
             _accepting = AcceptAsync();
         }
 
@@ -146,7 +145,7 @@ public class DialledMountAwayTests
         public async ValueTask DisposeAsync()
         {
             await _stopping.CancelAsync();
-            _listener.Stop();
+            TestPort.Stop(_listener);
             await _accepting;
             _stopping.Dispose();
         }

@@ -146,7 +146,7 @@ public sealed class TextFileServer : IAsyncDisposable
     // `shell`: the mount is a shell's own disk, as the sandbox is, which a bridged call never serves.
     public static async Task<TextFileServer> StartAsync(string name, IReadOnlyDictionary<string, string> files, bool shell = false)
     {
-        var directory = Path.Combine(Path.GetTempPath(), "app-calls-tests", Guid.NewGuid().ToString("N"));
+        var directory = ServerDirectory.New("app-calls");
         foreach (var (path, content) in files)
         {
             var full = Path.Combine(directory, path);

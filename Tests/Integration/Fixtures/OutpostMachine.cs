@@ -15,10 +15,12 @@ namespace Tests.Integration.Fixtures;
 internal sealed class OutpostMachine : IAsyncDisposable
 {
     private readonly WebApplication _app;
+    private readonly int _port;
 
-    private OutpostMachine(WebApplication app, string workingDirectory)
+    private OutpostMachine(WebApplication app, int port, string workingDirectory)
     {
         _app = app;
+        _port = port;
         WorkingDirectory = workingDirectory;
     }
 
@@ -34,9 +36,7 @@ internal sealed class OutpostMachine : IAsyncDisposable
         string hub, string credential, string name, bool jailed = false, bool exec = false)
     {
         var workingDirectory = Directory.CreateTempSubdirectory($"outpost-{name}-").FullName;
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, 0));
-        builder.Services.ConfigureMcp(new OutpostSettings
+        var settings = new OutpostSettings
         {
             Name = name,
             WorkingDirectory = workingDirectory,
@@ -50,17 +50,24 @@ internal sealed class OutpostMachine : IAsyncDisposable
                 ReconnectAfter = TimeSpan.FromMilliseconds(50),
                 ReconnectAtMost = TimeSpan.FromMilliseconds(200)
             }
+        };
+        var (port, app) = await TestPort.StartWebAsync(port =>
+        {
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
+            builder.Services.ConfigureMcp(settings);
+            var built = builder.Build();
+            built.MapMcp("/mcp");
+            return built;
         });
-        var app = builder.Build();
-        app.MapMcp("/mcp");
-        await app.StartAsync();
-        return new OutpostMachine(app, workingDirectory);
+        return new OutpostMachine(app, port, workingDirectory);
     }
 
     public async ValueTask DisposeAsync()
     {
         await _app.StopAsync();
         await _app.DisposeAsync();
+        TestPort.Release(_port);
         Directory.Delete(WorkingDirectory, recursive: true);
     }
 }

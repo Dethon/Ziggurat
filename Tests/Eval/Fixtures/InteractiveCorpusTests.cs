@@ -13,33 +13,20 @@ namespace Tests.Eval.Fixtures;
 
 // Each page worked through the browser the scenarios use, with no model: the way through exists, and it is the
 // only one. A page whose answer could be read, or could not be reached, would measure nothing.
-public abstract class InteractiveCorpusProof : IAsyncLifetime
+public abstract class InteractiveCorpusProof(EvalBrowser browser) : IClassFixture<EvalBrowser>, IAsyncLifetime
 {
-    private readonly string _files = Path.Combine(Path.GetTempPath(), $"interactive-corpus-{Guid.NewGuid():N}");
     protected EvalWeb Web { get; private set; } = null!;
-    private IBrowser _browser = null!;
-    protected PlaywrightWebBrowser Browsing { get; private set; } = null!;
-    protected WebFileAreas Areas { get; private set; } = null!;
+    protected PlaywrightWebBrowser Browsing { get; } = browser.Browsing;
+    protected WebFileAreas Areas { get; } = browser.Areas;
 
-    protected const string Session = "household:agent:proof";
+    protected string Session { get; } = $"household:agent:proof-{Guid.NewGuid():N}";
 
-    public async Task InitializeAsync()
-    {
-        Areas = new WebFileAreas(_files, 10_000_000);
-        Web = await EvalWeb.StartAsync();
-        _browser = await EvalWeb.LaunchBrowserAsync(await TestPlaywright.DriverAsync());
-        Browsing = new PlaywrightWebBrowser(browserFactory: () => Task.FromResult(_browser), files: Areas);
-    }
+    public async Task InitializeAsync() => Web = await EvalWeb.StartAsync();
 
     public async Task DisposeAsync()
     {
-        await Browsing.DisposeAsync();
-        await _browser.CloseAsync();
+        await Browsing.CloseSessionAsync(Session);
         await Web.DisposeAsync();
-        if (Directory.Exists(_files))
-        {
-            Directory.Delete(_files, recursive: true);
-        }
     }
 
     protected async Task<(string Content, string Snapshot)> OpenAsync(string path)
@@ -79,7 +66,7 @@ public abstract class InteractiveCorpusProof : IAsyncLifetime
 }
 
 // By sight, and what the pages say before anything is done. Two classes, since one is a chain.
-public sealed class InteractiveCorpusSightTests : InteractiveCorpusProof
+public sealed class InteractiveCorpusSightTests(EvalBrowser browser) : InteractiveCorpusProof(browser)
 {
     // What is read and listed before anything is done says nothing of what the scenario asks for.
     [Fact]
@@ -182,7 +169,7 @@ public sealed class InteractiveCorpusSightTests : InteractiveCorpusProof
     }
 }
 
-public sealed class InteractiveCorpusTaskTests : InteractiveCorpusProof
+public sealed class InteractiveCorpusTaskTests(EvalBrowser browser) : InteractiveCorpusProof(browser)
 {
     [Fact]
     public async Task TheCard_WantsEveryField()

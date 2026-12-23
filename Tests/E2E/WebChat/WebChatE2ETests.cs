@@ -241,9 +241,10 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
             var showing = await CurrentApprovalIdAsync(page);
             if (showing is null)
             {
-                // Nothing is on screen any more — the prompt went away while this was asking, which
-                // is the goal rather than a state to keep working at.
-                return;
+                // The prompt went away while this was asking, which is the goal, or its overlay is up
+                // ahead of it: the look at the overlay above says which.
+                await page.WaitForTimeoutAsync(50);
+                continue;
             }
 
             if (!await rejectBtn.IsVisibleAsync() && await closeBtn.IsVisibleAsync())
@@ -272,8 +273,11 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
                 continue;
             }
 
-            // The buttons stay disabled while an answer is in flight, so the click waits for
-            // the modal on screen to be answerable — this one's, or the next one's.
+            if (!await AnswerableAsync(page, showing))
+            {
+                continue;
+            }
+
             try
             {
                 await rejectBtn.ClickAsync(new LocatorClickOptions { Timeout = 5_000 });
@@ -293,17 +297,31 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
     }
 
     // The id of the request the modal is showing, or null when nothing is on screen — including
-    // the case where the prompt goes away while this is asking.
-    internal static async Task<string?> CurrentApprovalIdAsync(IPage page)
+    // the case where the prompt goes away while this is asking. Read at once, not waited for.
+    internal static Task<string?> CurrentApprovalIdAsync(IPage page) =>
+        page.EvaluateAsync<string?>("() => document.querySelector('.approval-modal')?.dataset.approvalId ?? null");
+
+    // Whether this request's prompt takes an answer, told once it does or is gone. Its buttons stay disabled
+    // while an answer is in flight, and that answer takes the modal away: a click made straight after another
+    // answer waited out its five seconds for a button that was never coming back.
+    private static async Task<bool> AnswerableAsync(IPage page, string approvalId)
     {
         try
         {
-            return await page.Locator(".approval-modal")
-                .GetAttributeAsync("data-approval-id", new LocatorGetAttributeOptions { Timeout = 2_000 });
+            var state = await page.WaitForFunctionAsync(
+                """
+                id => {
+                    const modal = document.querySelector('.approval-modal');
+                    if (modal?.dataset.approvalId !== id) return 'gone';
+                    return modal.querySelector('.btn-reject')?.disabled === false && 'answerable';
+                }
+                """,
+                approvalId, new PageWaitForFunctionOptions { Timeout = 5_000 });
+            return await state.JsonValueAsync<string>() == "answerable";
         }
         catch (TimeoutException)
         {
-            return null;
+            return false;
         }
     }
 
@@ -363,11 +381,14 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
             // within a stable window, the conversation is quiesced server-side.
             if (await cancelButton.IsVisibleAsync())
             {
-                await page.WaitForTimeoutAsync(1_000);
+                await page.WaitForTimeoutAsync(100);
                 continue;
             }
 
-            await page.WaitForTimeoutAsync(2_000);
+            // A message queued behind the turn starts its own as this one ends. The window is the suite's
+            // settle, not seconds: an approval is offered to its own person's pages, and each test has a
+            // person of its own, so one missed here reaches no other test.
+            await Eventually.Settle();
             if (!await overlay.IsVisibleAsync() && !await cancelButton.IsVisibleAsync())
             {
                 return;
@@ -437,16 +458,18 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
     // The orbit is everyone's mark. Holding it swaps it for the cat on this device alone: on the page,
     // in the tab and in the manifest an install reads, none of which the menu's press may open. Her
     // badge carries the space's colour, the orbit being drawn in it. A page loaded again links the
-    // cat's manifest from the first, for the same reason a space's is (the test above).
+    // cat's manifest from the first, for the same reason a space's is (the test above). A mouse holds it and
+    // so does a finger: real touch input over CDP, which Chromium turns into the pointer events and the
+    // long-press gesture a person's finger makes.
     [SkippableFact]
-    public async Task HoldingTheMark_SwapsItForTheCatOnThisDevice_OnThePageTheTabAndTheManifestFromTheFirst()
+    public async Task HoldingTheMark_ByMouseOrFinger_SwapsItForTheCatAndBackOnThisDevice_OnThePageTheTabAndTheManifestFromTheFirst()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var kitchen = WebChatStack.Kitchen;
         var orbit = SpaceIcon.Url(kitchen.AccentColor);
         var cat = SpaceIcon.Url(kitchen.AccentColor, SpaceMark.Cat);
 
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
+        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex(), hasTouch: true);
         await GotoWebChatAsync(page, fixture.DefaultSpaceUrl + kitchen.Slug);
         await AppOnScreenAsync(page);
         var mark = page.Locator(".header-logo");
@@ -488,46 +511,29 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
         }
 
         // A hold let go somewhere else ends in no press, and the next press is the menu's as ever.
+        var open = page.Locator(".space-switcher.open");
         await HoldUntilAsync(page, mark, orbit);
         await page.Mouse.MoveAsync(600, 400);
         await page.Mouse.UpAsync();
-        await menu.ClickAsync();
-
-        await Assertions.Expect(page.Locator(".space-switcher.open")).ToHaveCountAsync(1);
         await Assertions.Expect(page.Locator("link[rel=icon]"))
             .ToHaveAttributeAsync("href", SpaceIcon.TabUrl(kitchen.AccentColor));
         (await IconOfAsync(page, (await page.Locator("link[rel=manifest]").GetAttributeAsync("href"))!)).ShouldBe(orbit);
-    }
+        await menu.ClickAsync();
+        await Assertions.Expect(open).ToHaveCountAsync(1);
+        await menu.ClickAsync();
+        await Assertions.Expect(open).ToHaveCountAsync(0);
 
-    // A phone holds with a finger: real touch input over CDP, which Chromium turns into the pointer
-    // events and the long-press gesture a person's finger makes. The tap after it is the menu's.
-    [SkippableFact]
-    public async Task AFingerHoldingTheMark_SwapsItToo_AndTheNextTapOpensTheMenu()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-        var kitchen = WebChatStack.Kitchen;
-
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex(), isMobile: true);
-        await GotoWebChatAsync(page, fixture.DefaultSpaceUrl + kitchen.Slug);
-        await AppOnScreenAsync(page);
-        var mark = page.Locator(".header-logo");
-        await Assertions.Expect(mark).ToHaveAttributeAsync(
-            "src", SpaceIcon.Url(kitchen.AccentColor), new LocatorAssertionsToHaveAttributeOptions { Timeout = 60_000 });
-        // The mark is drawn again inside the menu's button once the hub has listed the person's places,
-        // and its address is set before its picture has come: until both, there is nothing to aim at.
-        await Assertions.Expect(page.Locator(".space-switcher-toggle")).ToHaveCountAsync(1);
+        // The mark's address is set before its picture has come: until it is drawn there is nothing to aim at.
         await Assertions.Expect(mark).ToBeVisibleAsync();
         var box = (await mark.BoundingBoxAsync()).ShouldNotBeNull();
         var (x, y) = (box.X + box.Width / 2, box.Y + box.Height / 2);
         var cdp = await page.Context.NewCDPSessionAsync(page);
-
         await TouchAsync(cdp, "touchStart", new Dictionary<string, object> { ["x"] = x, ["y"] = y, ["id"] = 1 });
-        await Assertions.Expect(mark).ToHaveAttributeAsync("src", SpaceIcon.Url(kitchen.AccentColor, SpaceMark.Cat));
+        await Assertions.Expect(mark).ToHaveAttributeAsync("src", cat);
         await TouchAsync(cdp, "touchEnd");
-
-        await Assertions.Expect(page.Locator(".space-switcher.open")).ToHaveCountAsync(0);
+        await Assertions.Expect(open).ToHaveCountAsync(0);
         await page.Touchscreen.TapAsync(x, y);
-        await Assertions.Expect(page.Locator(".space-switcher.open")).ToHaveCountAsync(1);
+        await Assertions.Expect(open).ToHaveCountAsync(1);
     }
 
     private static Task TouchAsync(ICDPSession cdp, string type, params Dictionary<string, object>[] points) =>

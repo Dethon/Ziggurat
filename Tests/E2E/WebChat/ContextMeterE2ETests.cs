@@ -20,16 +20,13 @@ public class ContextMeterE2ETests(WebChatE2EFixture fixture)
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var tag = Guid.NewGuid().ToString("N")[..4];
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await page.SetViewportSizeAsync(1280, 900);
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
-        await SelectAgentAsync(page);
         var topic = $"Metered {tag}";
-        var pill = page.Locator(".context-meter-pill");
-        var panel = page.Locator(".context-meter-panel");
 
-        try
+        await StandingPage.RunAsync(fixture, async page =>
         {
+            var pill = page.Locator(".context-meter-pill");
+            var panel = page.Locator(".context-meter-panel");
+
             // Nothing was asked of a conversation not begun: there is nothing to say of it.
             await Assertions.Expect(pill).ToHaveCountAsync(0);
 
@@ -79,11 +76,7 @@ public class ContextMeterE2ETests(WebChatE2EFixture fixture)
             (box.X + box.Width).ShouldBeLessThanOrEqualTo(390);
             await page.Keyboard.PressAsync("Escape");
             (await ClearOfTheFirstMessageAsync(page)).ShouldBeTrue();
-        }
-        finally
-        {
-            await DrainPendingApprovalsAsync(page);
-        }
+        }, (1280, 900));
     }
 
     // The pill floats over the conversation, and a conversation read from its top begins under it: its

@@ -141,11 +141,19 @@ public sealed class SandboxE2EFixture : IAsyncLifetime
         return result.Stdout + result.Stderr;
     }
 
-    // What the container wrote to its log, which is where the launcher keeps each exec's record.
-    public async Task<string> LogAsync(CancellationToken ct)
+    // The launcher's record of a conversation's exec, which it keeps in the container's log. Docker hands a
+    // line on a moment after it was written, so a command answered is not yet a record to be read.
+    public async Task<string> ExecRecordAsync(string conversationKey, CancellationToken ct)
     {
-        var (stdout, stderr) = await _sandbox!.GetLogsAsync(ct: ct);
-        return stdout + stderr;
+        string? record = null;
+        await Eventually.Until(async () =>
+        {
+            var (stdout, stderr) = await _sandbox!.GetLogsAsync(ct: ct);
+            record = (stdout + stderr).Split('\n').FirstOrDefault(line =>
+                line.Contains($"sandbox-launcher: exec conversation={conversationKey} ", StringComparison.Ordinal));
+            return record is not null;
+        }, "the launcher records the exec under its conversation");
+        return record!;
     }
 
     // The conversation a test's call serves where the test names none: the sandbox refuses a call

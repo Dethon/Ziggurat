@@ -762,7 +762,7 @@ public class AppsBackgroundTests(AppsRunnerContainer container, ITestOutputHelpe
     public async Task WithoutARunner_OrKeys_NoScriptRuns(bool runner, bool keys)
     {
         string host;
-        var copy = Path.Combine(Path.GetTempPath(), "apps-tests", Guid.NewGuid().ToString("N"));
+        var copy = ServerDirectory.New("apps");
         await using (var before = await RunningAsync(TellsNotes))
         {
             host = Share(before);

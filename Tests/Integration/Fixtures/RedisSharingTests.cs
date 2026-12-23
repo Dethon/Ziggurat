@@ -138,7 +138,7 @@ public class RedisSharingTests
     // Accepts the first connection and never says a word on it; every later one is carried to Redis.
     private sealed class FirstConnectionUnanswered : IAsyncDisposable
     {
-        private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+        private readonly TcpListener _listener = TestPort.Listen();
         private readonly CancellationTokenSource _stopping = new();
         private readonly string _redis;
         private readonly List<TcpClient> _held = [];
@@ -147,7 +147,6 @@ public class RedisSharingTests
         public FirstConnectionUnanswered(string redis)
         {
             _redis = redis;
-            _listener.Start();
             _accepting = AcceptAsync();
         }
 
@@ -192,7 +191,7 @@ public class RedisSharingTests
         public async ValueTask DisposeAsync()
         {
             await _stopping.CancelAsync();
-            _listener.Stop();
+            TestPort.Stop(_listener);
             await _accepting;
             lock (_held)
             {

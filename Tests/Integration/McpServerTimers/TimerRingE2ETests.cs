@@ -41,8 +41,7 @@ public class TimerRingE2ETests
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var ct = cts.Token;
 
-        var satListener = new TcpListener(IPAddress.Loopback, 0);
-        satListener.Start();
+        var satListener = TestPort.Listen();
         var satPort = ((IPEndPoint)satListener.LocalEndpoint).Port;
 
         var audioStarts = new System.Collections.Concurrent.ConcurrentQueue<DateTimeOffset>();
@@ -182,7 +181,7 @@ public class TimerRingE2ETests
         await fireLoop.StopAsync(CancellationToken.None);
         await app.StopAsync(CancellationToken.None);
         TestPort.Release(apiPort);
-        satListener.Stop();
+        TestPort.Stop(satListener);
         await cts.CancelAsync();
         try
         { await fakeSatellite; }

@@ -36,6 +36,7 @@ public static class EntryIdNaming
             {
                 // A message that drew no words takes the history's: the line said for a call turned down.
                 Content = string.IsNullOrEmpty(message.Content) ? history[at].Content : message.Content,
+                IsKept = message.IsKept || (string.IsNullOrEmpty(message.Content) && !string.IsNullOrEmpty(history[at].Content)),
                 EntryId = history[at].EntryId,
                 Versions = history[at].Versions,
                 ToolsCalled = history[at].ToolsCalled,

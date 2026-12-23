@@ -97,7 +97,7 @@ public class SandboxWorkspaceE2ETests(SandboxE2EFixture fixture)
         var read = await ExecAsync(fire, "workspace", "cat todo.md", cts.Token);
 
         Stdout(read).ShouldBe("left-for-the-fire\n", read.ToString());
-        (await fixture.LogAsync(cts.Token)).ShouldContain($"sandbox-launcher: exec conversation={Key(fired)} ");
+        await fixture.ExecRecordAsync(Key(fired), cts.Token);
     }
 
     // What conversations share is the home, and what a command downloads to use again is kept there:

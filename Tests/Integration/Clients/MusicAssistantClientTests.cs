@@ -26,7 +26,7 @@ public class MusicAssistantClientTests
         using var squatter = new TcpListener(IPAddress.Loopback, 0);
         squatter.Start();
         var taken = ((IPEndPoint)squatter.LocalEndpoint).Port;
-        var offered = new Queue<int>([taken, TestPort.GetAvailable()]);
+        var offered = new Queue<int>([taken, TestPort.Unprobed()]);
 
         await using var server = await FakeMusicAssistantServer.StartAsync(offered.Dequeue);
 

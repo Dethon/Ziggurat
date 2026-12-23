@@ -26,12 +26,7 @@ public class ShowFileE2ETests(WebChatE2EFixture fixture)
             ($"Sums {tag}", $"sums-{tag}.csv", "a,b\n1,2\n"u8.ToArray(), ".attachment-chip .attachment-name"),
             ($"Dot {tag}", $"dot-{tag}.png", _pixel, ".attachment-thumbnail img")
         ];
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await page.SetViewportSizeAsync(1280, 900);
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
-        await SelectAgentAsync(page);
-
-        try
+        await StandingPage.RunAsync(fixture, async page =>
         {
             foreach (var file in files)
             {
@@ -55,11 +50,7 @@ public class ShowFileE2ETests(WebChatE2EFixture fixture)
                 await UserMessage(page, file.Topic).First.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
                 await IsShownAsync(page, file.File, file.Shown);
             }
-        }
-        finally
-        {
-            await DrainPendingApprovalsAsync(page);
-        }
+        }, (1280, 900));
     }
 
     // Under the reply's line while its group is still folded, and no picture of the model's: the header

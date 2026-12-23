@@ -208,7 +208,7 @@ public class SugaryDoseApiTests
     [Fact]
     public async Task ALogWithLinkedDoses_KeepsEachDosesMeal()
     {
-        var directory = Path.Combine(Path.GetTempPath(), "sugary-tests", Guid.NewGuid().ToString("N"));
+        var directory = ServerDirectory.New("sugary");
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, "sugary.db");
         var mealId = Guid.NewGuid();
@@ -257,7 +257,7 @@ public class SugaryDoseApiTests
     [Fact]
     public async Task ALogFromBeforeDoses_GainsThemOnStart_AndKeepsItsMeals()
     {
-        var directory = Path.Combine(Path.GetTempPath(), "sugary-tests", Guid.NewGuid().ToString("N"));
+        var directory = ServerDirectory.New("sugary");
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, "sugary.db");
         var mealId = Guid.NewGuid();

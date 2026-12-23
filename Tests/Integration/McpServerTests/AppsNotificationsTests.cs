@@ -564,7 +564,7 @@ public class AppsNotificationsTests : AppsNotificationsDriver
         var size = server.Store.SizeOf(app);
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
 
-        var copy = Path.Combine(Path.GetTempPath(), "apps-tests", Guid.NewGuid().ToString("N"));
+        var copy = ServerDirectory.New("apps");
         CopyDirectory(server.Settings.StoragePath, copy);
         Directory.EnumerateFiles(copy, "*", SearchOption.AllDirectories)
             .Where(file => File.ReadAllText(file).Contains($"\"userId\":\"{AppsServer.Her.UserId}\"")
