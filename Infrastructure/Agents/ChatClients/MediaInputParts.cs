@@ -129,9 +129,12 @@ internal static class MediaInputParts
                 ["type"] = "input_video",
                 ["video_url"] = clip.Uri
             };
-        return new AIContent
-        {
-            RawRepresentation = ModelReaderWriter.Read<ResponseContentPart>(BinaryData.FromString(json.ToJsonString()))
-        };
+        var part = ModelReaderWriter.Read<ResponseContentPart>(BinaryData.FromString(json.ToJsonString()))!;
+        // The library knows an audio part by OpenAI's own fields, and writes those it read none of as null.
+#pragma warning disable SCME0001 // the only way to say a field is not to be written
+        part.Patch.Remove("$.data"u8);
+        part.Patch.Remove("$.format"u8);
+#pragma warning restore SCME0001
+        return new AIContent { RawRepresentation = part };
     }
 }

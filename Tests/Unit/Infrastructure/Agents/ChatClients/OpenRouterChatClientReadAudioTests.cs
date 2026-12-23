@@ -42,8 +42,11 @@ public class OpenRouterChatClientReadAudioTests
         var after = input[input.IndexOf(output) + 1]!.AsObject();
         after["role"]!.GetValue<string>().ShouldBe("user");
         var parts = after["content"]!.AsArray().OfType<JsonObject>().ToList();
-        // Exactly the shape the probe was heard in.
-        var audio = parts.Single(p => Type(p) == "input_audio")["input_audio"]!.AsObject();
+        // Exactly the shape the probe was heard in, and nothing beside it: a client library that knows the part
+        // by other fields writes those as null, and OpenRouter refuses the whole request for them (2026-12-23).
+        var part = parts.Single(p => Type(p) == "input_audio");
+        part.Select(p => p.Key).ShouldBe(["type", "input_audio"]);
+        var audio = part["input_audio"]!.AsObject();
         audio["format"]!.GetValue<string>().ShouldBe("mp3");
         audio["data"]!.GetValue<string>().ShouldBe(Convert.ToBase64String(Encoding.UTF8.GetBytes("call-1")));
         Texts(parts).ShouldContain(t => t.Contains("recording") && t.Contains(Note) && t.Contains("600"));
@@ -55,8 +58,9 @@ public class OpenRouterChatClientReadAudioTests
         var input = await SendAsync(TurnThatRead(("call-1", AudioEnvelope(Note)), ("call-2", VideoEnvelope(Holiday))));
 
         input.Count.ShouldBe(6);
-        var parts = input[^1]!["content"]!.AsArray().OfType<JsonObject>().Select(Type).ToList();
-        parts.ShouldBe(["input_text", "input_audio", "input_text", "input_video"]);
+        var parts = input[^1]!["content"]!.AsArray().OfType<JsonObject>().ToList();
+        parts.Select(Type).ShouldBe(["input_text", "input_audio", "input_text", "input_video"]);
+        parts[^1].Select(p => p.Key).ShouldBe(["type", "video_url"]);
     }
 
     [Fact]

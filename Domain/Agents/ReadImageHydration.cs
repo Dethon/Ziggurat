@@ -376,7 +376,7 @@ internal static class ReadImageHydration
             : new List<AIContent>
             {
                 new TextContent(text),
-                new TextContent($"[Still frames from {Label(read)}, in order.]")
+                new TextContent($"[Still frames of the video {Label(read)}, in order.]")
             }.Concat(stills).Concat(await SoundOrNoteAsync(read, context, ct)).ToList();
     }
 
