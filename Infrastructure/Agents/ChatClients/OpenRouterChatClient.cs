@@ -607,6 +607,15 @@ public sealed class OpenRouterChatClient : IChatClient
                 // response id is one id per model turn — the aggregation the consumers want.
                 update.MessageId ??= update.ResponseId;
                 update.SetTimestamp(_timeProvider.GetUtcNow());
+                // OpenAI ends an answer that ran out of room with an event of its own, which the adapter passes
+                // on saying neither why it ended nor what it cost.
+                if (update.RawRepresentation is StreamingResponseIncompleteUpdate { Response: { } cutShort })
+                {
+                    var ended = cutShort.AsChatResponse();
+                    update.FinishReason ??= ended.FinishReason;
+                    update.Contents = [.. update.Contents, .. ended.Usage is { } spent ? [new UsageContent(spent)] : Array.Empty<AIContent>()];
+                }
+
                 // What a persistent answer says of its deadline and its clock is nobody's to read, keep
                 // or send back (PersistentReasoning).
                 if (update.Contents.Any(PersistentReasoning.IsOfAnAnswer))
