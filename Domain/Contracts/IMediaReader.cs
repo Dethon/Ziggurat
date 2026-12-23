@@ -29,6 +29,9 @@ public sealed record MediaAsk(double FromSeconds = 0, double? LengthSeconds = nu
 
     // The longer side of each still, in pixels; null is the reader's own.
     public int? FrameSize { get; init; }
+
+    // A video's sound apart from its picture too, over the same stretch.
+    public bool Sound { get; init; }
 }
 
 // The host's two readers, registered as one: a video's and a recording's.
@@ -44,7 +47,11 @@ public abstract record MediaReading
     // a video read for stills alone has no clip).
     public sealed record Made(
         double DurationSeconds, double FromSeconds, double ToSeconds, byte[]? Clip, IReadOnlyList<MediaStill> Stills)
-        : MediaReading;
+        : MediaReading
+    {
+        // A video's sound apart, as MP3, where it was asked for and the video has some.
+        public byte[]? Sound { get; init; }
+    }
 
     // A file read as a video that holds only sound — what a browser records a voice in — read in the same
     // pass as the recording it is, over a recording's window.

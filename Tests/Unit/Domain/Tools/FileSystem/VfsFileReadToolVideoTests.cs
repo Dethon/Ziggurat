@@ -113,6 +113,78 @@ public class VfsFileReadToolVideoTests
         envelope.StillSeconds.ShouldBe([10, 10.5]);
     }
 
+    // Frames with their sound played beside them, to a model that hears.
+    [Fact]
+    public async Task SoundAskedFor_IsStoredBesideTheFrames_ForAModelThatHears()
+    {
+        _reader.Answer = _withSound;
+
+        var envelope = FsVideoReadResult.TryRead(await Tool(acceptsVideo: false).RunAsync(VideoPath, sound: true))!;
+
+        _reader.Asked.ShouldBe(new MediaAsk { StillsOnly = true, Sound = true });
+        envelope.SoundBytes.ShouldBe(3);
+        envelope.Heard.ShouldBeNull();
+        var sound = _store.Written.Single(w => w.CallId == "call-1#sound").Image;
+        sound.MediaType.ShouldBe("audio/mpeg");
+        sound.Bytes.ShouldBe([5, 6, 7]);
+    }
+
+    [Fact]
+    public async Task SoundAskedFor_IsWrittenDown_ForAModelThatDoesNotHear()
+    {
+        _reader.Answer = _withSound;
+        _listener.Answer = "[12] two beeps";
+
+        var envelope = FsVideoReadResult.TryRead(
+            await Tool(acceptsVideo: false, hears: false, listener: _listener).RunAsync(VideoPath, offset: 10, sound: true))!;
+
+        envelope.Shown.ShouldBeTrue();
+        envelope.Heard.ShouldBe("[12] two beeps");
+        envelope.SoundBytes.ShouldBeNull();
+        envelope.Note!.ShouldContain("another model");
+        _listener.Asked!.Value.From.ShouldBe(10);
+        _listener.Asked!.Value.Mp3.ShouldBe([5, 6, 7]);
+        _store.Written.ShouldAllBe(w => w.Image.MediaType == "image/jpeg");
+    }
+
+    // One that watches video and hears has the sound in the clip. One that watches and does not hear has not.
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task AClipsOwnSound_IsEnoughForAModelThatHearsIt(bool hears, bool apart)
+    {
+        await Tool(acceptsVideo: true, hears: hears, listener: _listener).RunAsync(VideoPath, sound: true);
+
+        _reader.Asked!.Sound.ShouldBe(apart);
+    }
+
+    [Fact]
+    public async Task SoundThatCannotBeHad_IsSaid_AndTheFramesShownAllTheSame()
+    {
+        // A video with none.
+        var silent = FsVideoReadResult.TryRead(await Tool(acceptsVideo: false).RunAsync(VideoPath, sound: true))!;
+        (silent.Shown, silent.SoundBytes).ShouldBe((true, null));
+        silent.Note!.ShouldContain("has no sound");
+
+        // Nobody to write it down: it is not even made.
+        var unheard = FsVideoReadResult.TryRead(await Tool(acceptsVideo: false, hears: false).RunAsync(VideoPath, sound: true))!;
+        unheard.Shown.ShouldBeTrue();
+        unheard.Note!.ShouldContain("does not accept audio");
+        _reader.Asked!.Sound.ShouldBeFalse();
+
+        // One that did not answer.
+        _reader.Answer = _withSound;
+        var failed = FsVideoReadResult.TryRead(
+            await Tool(acceptsVideo: false, hears: false, listener: _listener).RunAsync(VideoPath, sound: true))!;
+        failed.Shown.ShouldBeTrue();
+        failed.Note!.ShouldContain("could not be written down");
+    }
+
+    private static readonly MediaReading.Made _withSound =
+        new(42, 10, 42, null, [new MediaStill(10, [9, 9])]) { Sound = [5, 6, 7] };
+
+    private readonly FakeSoundListener _listener = new();
+
     // A rate of nothing is no rate, not a division by it.
     [Theory]
     [InlineData(0)]
@@ -229,9 +301,12 @@ public class VfsFileReadToolVideoTests
     public void AContainerTheReaderDoesNotOpen_IsNoVideo(string path) =>
         VideoFileKinds.MediaTypeFor(path).ShouldBeNull();
 
-    private VfsFileReadTool Tool(bool acceptsVideo = true, bool acceptsImages = true) =>
+    private VfsFileReadTool Tool(
+        bool acceptsVideo = true, bool acceptsImages = true, bool hears = true, ISoundListener? listener = null) =>
         new(_registry.Object, Support() with
         {
+            ModelAcceptsAudio = () => hears,
+            Listener = () => listener,
             ModelAcceptsVideo = () => acceptsVideo,
             ModelAcceptsImages = () => acceptsImages
         });

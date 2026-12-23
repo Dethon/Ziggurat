@@ -129,6 +129,21 @@ public class ToolImagesTests
         ]);
     }
 
+    [Fact]
+    public void AVideoReadForStillsWithItsSound_ShowsTheSoundAfterThem()
+    {
+        var result = new FunctionResultContent("call_3", Envelope(new FsVideoReadResult
+        {
+            FilePath = "/sandbox/uploads/party.mov", MediaType = "video/quicktime", DurationSeconds = 185, FromSeconds = 60,
+            ToSeconds = 120, Shown = true, Stills = 1, StillBytes = 800, SoundBytes = 240_000
+        }));
+
+        var sound = ToolImages.Of(result, "42:7")[^1];
+
+        sound.StoreKey.ShouldBe("call_3#sound");
+        (sound.Reference.FileName, sound.Reference.MediaType, sound.Reference.SizeBytes).ShouldBe(("party.mp3", "audio/mpeg", 240_000));
+    }
+
     // The model may look at dozens of frames; the chat shows a few spread over the read, from its first on.
     [Fact]
     public void AVideoReadAsManyFrames_ShowsAFewSpreadOverIt()

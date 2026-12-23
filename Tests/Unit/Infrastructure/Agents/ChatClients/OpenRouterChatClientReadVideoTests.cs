@@ -88,6 +88,56 @@ public class OpenRouterChatClientReadVideoTests
             .ShouldBe(["[12 s]", StillUrl("call-1", 0), "[12.5 s]", StillUrl("call-1", 1)]);
     }
 
+    // Sound read with the frames goes where a recording does, after the results, and the frames stay inside.
+    [Fact]
+    public async Task ItsSound_IsPlayedAfterTheResults_ToAModelThatHears()
+    {
+        _store.PutSound("call-1", Holiday);
+
+        var input = await SendAsync(TurnWithSound(), acceptsVideo: false);
+
+        var output = Items(input).Single(i => Type(i) == "function_call_output");
+        output.ToJsonString().ShouldContain("input_image");
+        output.ToJsonString().ShouldNotContain("input_audio");
+        var after = input[input.IndexOf(output) + 1]!["content"]!.AsArray().OfType<JsonObject>().ToList();
+        after.Single(p => Type(p) == "input_audio")["input_audio"]!["data"]!.GetValue<string>()
+            .ShouldBe(Convert.ToBase64String(Encoding.UTF8.GetBytes("call-1#sound")));
+    }
+
+    [Fact]
+    public async Task ItsSound_ToAModelNotPlayedIt_IsSaidNotToBe_BesideTheFrames()
+    {
+        _store.PutSound("call-1", Holiday);
+
+        var input = await SendAsync(TurnWithSound(), acceptsVideo: false, acceptsAudio: false);
+
+        input.Count.ShouldBe(3);
+        var output = Items(input).Single(i => Type(i) == "function_call_output").ToJsonString();
+        output.ShouldContain("input_image");
+        output.ShouldContain("sound of that stretch was not played");
+        output.ShouldNotContain("input_audio");
+    }
+
+    // The sound weighs with the clips, and goes with its frames when they do.
+    [Fact]
+    public async Task ItsSoundPastTheClipsBudget_GoesWithItsFrames()
+    {
+        _store.PutSound("call-1", Holiday);
+
+        var input = await SendAsync(TurnWithSound(), acceptsVideo: false, maxClipBytes: 15);
+
+        Items(input).Single(i => Type(i) == "function_call_output").ToJsonString().ShouldContain("no longer in view");
+        _store.Deleted.ShouldContain("call-1#sound");
+    }
+
+    private static List<ChatMessage> TurnWithSound()
+    {
+        var turn = TurnThatRead(("call-1", Holiday));
+        turn[^1] = new ChatMessage(ChatRole.Tool,
+            [new FunctionResultContent("call-1", Envelope(Holiday, withClip: false, soundBytes: 20))]);
+        return turn;
+    }
+
     // What the tool writes for a picture model: no clip named, and the stills shown.
     [Fact]
     public async Task AReadMadeForStillsAlone_IsShownItsStills()
@@ -181,7 +231,7 @@ public class OpenRouterChatClientReadVideoTests
         new(ChatRole.Tool, reads.Select(r => (AIContent)new FunctionResultContent(r.CallId, Envelope(r.Path, withClip))).ToList())
     ];
 
-    private static JsonNode Envelope(string path, bool withClip = true, double[]? at = null) => FsResultContract.ToNode(new FsVideoReadResult
+    private static JsonNode Envelope(string path, bool withClip = true, double[]? at = null, long? soundBytes = null) => FsResultContract.ToNode(new FsVideoReadResult
     {
         FilePath = path,
         MediaType = "video/mp4",
@@ -193,13 +243,15 @@ public class OpenRouterChatClientReadVideoTests
         ClipBytes = withClip ? 10 : null,
         Stills = 2,
         StillBytes = 4,
-        StillSeconds = at
+        StillSeconds = at,
+        SoundBytes = soundBytes
     });
 
     private async Task<JsonArray> SendAsync(
         List<ChatMessage> messages,
         bool acceptsVideo = true,
         bool acceptsImages = true,
+        bool acceptsAudio = true,
         long? maxPictureBytes = null,
         HttpMessageHandler? wire = null,
         long? maxClipBytes = null)
@@ -215,7 +267,8 @@ public class OpenRouterChatClientReadVideoTests
                 ReadClipBytes = maxClipBytes ?? MediaLimits.Default.ReadClipBytes
             },
             modelAcceptsImages: _ => acceptsImages,
-            modelAcceptsVideo: _ => acceptsVideo);
+            modelAcceptsVideo: _ => acceptsVideo,
+            modelAcceptsAudio: _ => acceptsAudio);
         var options = new ChatOptions
         {
             AdditionalProperties = new AdditionalPropertiesDictionary
@@ -291,6 +344,9 @@ public class OpenRouterChatClientReadVideoTests
                 _entries[$"{callId}#{i}"] = Entry(path, "image/jpeg", $"{callId}#{i}");
             }
         }
+
+        public void PutSound(string callId, string path) =>
+            _entries[$"{callId}#sound"] = Entry(path, "audio/mpeg", $"{callId}#sound");
 
         public Task PutAsync(string conversationId, string callId, ReadImage image, CancellationToken ct)
         {

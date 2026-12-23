@@ -53,7 +53,10 @@ public sealed class FfmpegVideoReader(
         // A rate asked for is bounded by how many frames one read shows, not by the clip's window: a slow one
         // looks a long video over.
         double? rate = stillsOnly && ask.FramesPerSecond is > 0 and var asked ? Math.Min(asked, settings.MaxFramesPerSecond) : null;
-        var window = rate is { } perSecond ? settings.MaxFrames / perSecond : settings.WindowSeconds;
+        // With its sound, it is also no longer than one read of a recording.
+        var window = Math.Min(
+            rate is { } perSecond ? settings.MaxFrames / perSecond : settings.WindowSeconds,
+            ask.Sound && sound is not null ? sound.WindowSeconds : double.MaxValue);
         var stretch = Math.Min(Math.Min(length ?? window, window), duration - from);
         var edge = Math.Clamp(ask.FrameSize ?? settings.StillEdge, LeastFrameSize, settings.MaxFrameSize);
         byte[]? clip = null;
@@ -84,9 +87,15 @@ public sealed class FfmpegVideoReader(
         }
 
         // Stills are all a picture model is shown: with none, there is nothing of the stretch to show it.
-        return stillsOnly && stills.Count == 0
-            ? new MediaReading.Refused(Unreadable, duration)
-            : new MediaReading.Made(duration, from, from + stretch, clip, stills);
+        if (stillsOnly && stills.Count == 0)
+        {
+            return new MediaReading.Refused(Unreadable, duration);
+        }
+
+        var apart = ask.Sound && sound is not null ? await sound.ReadFileAsync(original, from, stretch, work, ct) : null;
+        return apart is MediaReading.Refused
+            ? new MediaReading.Refused("The video's sound could not be read. Read it without, for its picture alone.", duration)
+            : new MediaReading.Made(duration, from, from + stretch, clip, stills) { Sound = (apart as MediaReading.Made)?.Clip };
     }
 
     private async Task<IReadOnlyList<MediaStill>> SharpestAsync(

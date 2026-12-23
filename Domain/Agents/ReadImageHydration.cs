@@ -42,7 +42,8 @@ internal static class ReadImageHydration
                 SizeBytes: video.ClipBytes ?? 0, MediaType: "video/mp4",
                 Window: new ReadMediaWindow(video.FromSeconds ?? 0, video.ToSeconds ?? 0, video.Stills ?? 0, video.StillBytes ?? 0)
                 {
-                    StillSeconds = video.StillSeconds
+                    StillSeconds = video.StillSeconds,
+                    SoundBytes = video.SoundBytes ?? 0
                 })];
         }
 
@@ -157,6 +158,9 @@ internal static class ReadImageHydration
     internal static IEnumerable<string> StillKeys(ReadImageReference read) =>
         Enumerable.Range(0, read.Window?.Stills ?? 0).Select(index => $"{read.CallId}#{index}");
 
+    // And its sound, where it was kept apart from the picture.
+    internal static string SoundKey(string callId) => $"{callId}#sound";
+
     // A video read for a model that sees only pictures made its stills alone: its envelope names no clip.
     internal static bool StillsAlone(ReadImageReference read) => read.Origin == ReadImageOrigin.Video && read.SizeBytes == 0;
 
@@ -164,6 +168,7 @@ internal static class ReadImageHydration
     internal static long ClipWeight(ReadImageReference read, ModelInputs inputs) => read.Origin switch
     {
         ReadImageOrigin.Video when inputs.Video => read.SizeBytes,
+        ReadImageOrigin.Video when inputs is { Images: true, Audio: true } => read.Window!.SoundBytes,
         ReadImageOrigin.Audio when inputs.Audio => read.SizeBytes,
         _ => 0
     };
@@ -173,14 +178,14 @@ internal static class ReadImageHydration
         read.Origin == ReadImageOrigin.Document && inputs.Documents ? read.Pages : 0;
 
     // What a read weighs against the request's caps, as the model this send resolved to is shown it:
-    // a video model the clip, a picture model the stills, a model that sees neither nothing at all; a
+    // a video model the clip, a picture model the stills (and their sound, if it hears), a model that sees neither nothing at all; a
     // recording to a model that hears, or a PDF to one that reads documents, weighs as one file of its
     // bytes, and to any other nothing.
     internal static (int Count, long Bytes) Weight(ReadImageReference read, ModelInputs inputs) => read.Origin switch
     {
         ReadImageOrigin.Document => inputs.Documents ? (1, read.SizeBytes) : (0, 0),
         ReadImageOrigin.Video => inputs.Video ? (1, read.SizeBytes)
-            : inputs.Images ? (read.Window!.Stills, read.Window.StillBytes)
+            : inputs.Images ? (read.Window!.Stills, read.Window.StillBytes + (inputs.Audio ? read.Window.SoundBytes : 0))
             : (0, 0),
         ReadImageOrigin.Audio => inputs.Audio ? (1, read.SizeBytes) : (0, 0),
         _ => inputs.Images ? (1, read.SizeBytes) : (0, 0)
@@ -198,7 +203,8 @@ internal static class ReadImageHydration
     // The bytes of a read no send will ask for again. The store's own horizon bounds the rest.
     public static async Task ForgetAsync(ReadImageReference read, ReadImageContext context, CancellationToken ct)
     {
-        foreach (var key in StillKeys(read).Prepend(StoreKey(read)))
+        var sound = read.Window is { SoundBytes: > 0 } ? new[] { SoundKey(read.CallId) } : [];
+        foreach (var key in StillKeys(read).Prepend(StoreKey(read)).Concat(sound))
         {
             await context.ForgetAsync(key, ct);
         }
@@ -370,8 +376,29 @@ internal static class ReadImageHydration
             : new List<AIContent>
             {
                 new TextContent(text),
-                new TextContent($"[Still frames from {Label(read)}, in order — this model sees pictures, not video, so there is no sound.]")
-            }.Concat(stills).ToList();
+                new TextContent($"[Still frames from {Label(read)}, in order.]")
+            }.Concat(stills).Concat(await SoundOrNoteAsync(read, context, ct)).ToList();
+    }
+
+    // The sound read with a video's stills, as a recording is, or the line that says why it is not there.
+    private static async Task<IReadOnlyList<AIContent>> SoundOrNoteAsync(
+        ReadImageReference read, ReadImageContext context, CancellationToken ct)
+    {
+        if (read.Window is not { SoundBytes: > 0 })
+        {
+            return [];
+        }
+
+        if (!context.ModelAcceptsAudio)
+        {
+            return [new TextContent(
+                "[The sound of that stretch was not played: the model running this turn does not accept audio."
+                + (context.SoundWrittenDown ? " Read it again with sound to have what is heard in it written down.]" : "]"))];
+        }
+
+        return await context.FetchAsync(SoundKey(read.CallId), ct) is { } sound
+            ? [ReadClips.Clip(sound.Bytes, "audio/mpeg", Label(read), Seconds(read))]
+            : [new TextContent("[The sound of that stretch is no longer kept. Read it again with sound if you still need it.]")];
     }
 
     // A recording is played to a model that hears (ReadClips moves it out of the result on the way to the
@@ -525,6 +552,9 @@ internal enum ReadImageOrigin
 internal sealed record ReadMediaWindow(double From, double To, int Stills, long StillBytes)
 {
     public IReadOnlyList<double>? StillSeconds { get; init; }
+
+    // A video's sound kept apart, to be played beside its stills.
+    public long SoundBytes { get; init; }
 }
 
 // One image a tool result promised the model, and what to name if the bytes cannot be found — a

@@ -27,6 +27,11 @@ public sealed record FsVideoReadResult
     // When each still is, in seconds of the file and in their order.
     public IReadOnlyList<double>? StillSeconds { get; init; }
 
+    // The stretch's sound apart from its picture, where it was asked for: played beside the stills, or what
+    // another model heard in it and wrote down.
+    public long? SoundBytes { get; init; }
+    public string? Heard { get; init; }
+
     // An image envelope's fields are a subset of these, so a shown read must name its window too, or a
     // shown picture would pass for a video; an audio read's are too, and is told apart by its media type.
     public static FsVideoReadResult? TryRead(object? result)

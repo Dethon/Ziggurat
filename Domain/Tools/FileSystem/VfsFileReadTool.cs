@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Text.Json.Nodes;
+using Domain.Agents;
 using Domain.Contracts;
 using Domain.DTOs.FileSystem;
 using Microsoft.Extensions.AI;
@@ -19,7 +20,7 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
         Reads a file — text, an image, a video, an audio recording or a PDF.
         A text file returns its content with line numbers, formatted as "1: first line\n2: second line\n..." with trailing metadata. Large files are truncated — use offset and limit for pagination.
         An image (png, jpg, jpeg, gif, webp) returns its path, media type and size, and the picture itself arrives inside the tool result, straight after this envelope. offset and limit do not apply to an image and are ignored.
-        A video (mp4, m4v, mov, webm, mkv) returns its full length and the stretch shown, and that stretch arrives after the tool results — as a small clip with its sound, or as still frames, each after the second it shows, to a model that only sees pictures. Here offset is the second to start at (default 0) and limit how many seconds to show; one read shows at most about a minute, so read on from where the last stretch ended to see more. Shown frames, choose how many a second and how large: look a long video over at a slow rate first (one read then covers as long as 60 frames do), then look closer at the moments that matter.
+        A video (mp4, m4v, mov, webm, mkv) returns its full length and the stretch shown, and that stretch arrives after the tool results — as a small clip with its sound, or as still frames, each after the second it shows, to a model that only sees pictures. Here offset is the second to start at (default 0) and limit how many seconds to show; one read shows at most about a minute, so read on from where the last stretch ended to see more. Shown frames, choose how many a second and how large: look a long video over at a slow rate first (one read then covers as long as 60 frames do), then look closer at the moments that matter. Frames come without sound: set sound where what is heard matters too, and the stretch's sound is played to you after the tool results, or given written down.
         An audio file (mp3, m4a, aac, wav, ogg, oga, opus, flac) works the same way, its stretch arriving after the tool results as a small recording; one read plays at most about ten minutes. Where sound cannot be played to you, the result instead has what another model heard in it, written down line by line. A video file holding only sound (a voice recorded as webm) is played as a recording.
         A PDF returns its path, size and page count, and the document itself arrives after the tool results, whole; offset and limit do not apply. A PDF too long or too large to read whole is refused, saying so.
         """;
@@ -66,6 +67,8 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
         double? framesPerSecond = null,
         [Description("For a video shown as frames: the longer side of each in pixels. Left out, 1024; less costs less, more reads small text.")]
         int? frameSize = null,
+        [Description("For a video shown as frames: true to have what is heard in the stretch as well. Frames come without it.")]
+        bool sound = false,
         AIFunctionArguments? arguments = null,
         CancellationToken cancellationToken = default)
     {
@@ -89,7 +92,8 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
                 Asked(offset, limit) with
                 {
                     FramesPerSecond = framesPerSecond is > 0 ? framesPerSecond : null,
-                    FrameSize = frameSize is > 0 ? frameSize : null
+                    FrameSize = frameSize is > 0 ? frameSize : null,
+                    Sound = sound
                 },
                 cancellationToken);
         }
@@ -228,7 +232,8 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
                 DurationSeconds = e.DurationSeconds, FromSeconds = e.FromSeconds, ToSeconds = e.ToSeconds,
                 Shown = e.Shown, Note = e.Note, ClipBytes = e.Made?.Clip?.LongLength,
                 Stills = e.Made?.Stills.Count, StillBytes = e.Made?.Stills.Sum(still => still.Jpeg.LongLength),
-                StillSeconds = e.Made is { Stills: { Count: > 0 } stills } ? [.. stills.Select(still => Math.Round(still.AtSeconds, 3))] : null
+                StillSeconds = e.Made is { Stills: { Count: > 0 } stills } ? [.. stills.Select(still => Math.Round(still.AtSeconds, 3))] : null,
+                SoundBytes = e.SoundBytes, Heard = e.Heard
             });
 
         // A model that is not played it is told what another heard, where one may be asked.
@@ -257,7 +262,8 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
         double? FromSeconds = null,
         double? ToSeconds = null,
         MediaReading.Made? Made = null,
-        string? Heard = null);
+        string? Heard = null,
+        long? SoundBytes = null);
 
     private static MediaAsk Asked(int? offset, int? limit) => new(Math.Max(0, offset ?? 0), limit is > 0 ? limit : null);
 
@@ -297,6 +303,11 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
             return refused(stated, OverMediaCeilingNote(kind, stated.Value, exact: true, ceiling));
         }
 
+        // A clip has its sound for a model that hears it. Asked for by any other it is made apart, unless there
+        // is no way to give it.
+        var soundApart = ask.Sound && !(support.ModelAcceptsVideo() && support.ModelAcceptsAudio());
+        var given = support.ModelAcceptsAudio() || support.Listener() is not null;
+
         // A mount that could not stat is pulled to the ceiling and no further, and the pull then fails
         // rather than ends: a reader handed a cut-off file as whole would spend its time budget on it.
         MediaReading reading;
@@ -304,7 +315,7 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
         {
             reading = await kind.Reader.ReadAsync(
                 CappedAsync(resolution.Backend.ReadChunksAsync(resolution.RelativePath, ct), ceiling, ct),
-                ask with { StillsOnly = kind.StillsOnly() }, ct);
+                ask with { StillsOnly = kind.StillsOnly(), Sound = soundApart && given }, ct);
         }
         catch (PastCeilingException past)
         {
@@ -333,7 +344,9 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
             return refused(stated, no.Reason, no.DurationSeconds);
         }
 
-        return await AnswerAsync(filePath, mediaType, stated, kind, (MediaReading.Made)reading, support, callId!, conversationId!, ct);
+        var made = (MediaReading.Made)reading;
+        var heardApart = soundApart ? await SoundAsync(filePath, made, given, support, callId!, conversationId!, ct) : new VideoSound();
+        return await AnswerAsync(filePath, mediaType, stated, kind, made, support, callId!, conversationId!, ct, heardApart);
     }
 
     private static async Task<JsonNode> HeardAsync(
@@ -351,23 +364,23 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
     private static string AsSound(string mediaType) =>
         mediaType.StartsWith("video/", StringComparison.Ordinal) ? $"audio/{mediaType["video/".Length..]}" : mediaType;
 
-    private const string WrittenDownNote =
-        "This recording was not played to you: another model listened to it and wrote down what it heard, in heard, each "
-        + "line after the second it starts at. It can mishear, names above all.";
+    private const string WrittenDown =
+        "not played to you: another model listened to it and wrote down what it heard, in heard, each line after the "
+        + "second it starts at. It can mishear, names above all.";
 
     private const string NotWrittenDownNote =
         "The model running this turn is not played audio, and this recording could not be written down for it just now.";
 
     private static async Task<JsonNode> AnswerAsync(
         string filePath, string mediaType, long? stated, MediaKind kind, MediaReading.Made made, ReadImageSupport support,
-        string callId, string conversationId, CancellationToken ct)
+        string callId, string conversationId, CancellationToken ct, VideoSound? sound = null)
     {
         if (made.Clip is { } recording && kind.WrittenDownBy() is { } listener)
         {
             var heard = await listener.WriteDownAsync(recording, made.FromSeconds, ct);
             return FsResultContract.ToNode(kind.Envelope(new MediaEnvelope(
                 filePath, mediaType, stated, made.DurationSeconds, Shown: false,
-                heard is null ? NotWrittenDownNote + SayNotShown : Joined(WrittenDownNote, ReadOnNote(kind, made)),
+                heard is null ? NotWrittenDownNote + SayNotShown : Joined($"This recording was {WrittenDown}", ReadOnNote(kind, made)),
                 made.FromSeconds, made.ToSeconds, Heard: heard)));
         }
 
@@ -386,8 +399,34 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
         }
 
         return FsResultContract.ToNode(kind.Envelope(new MediaEnvelope(
-            filePath, mediaType, stated, made.DurationSeconds, Shown: true, ReadOnNote(kind, made),
-            made.FromSeconds, made.ToSeconds, made)));
+            filePath, mediaType, stated, made.DurationSeconds, Shown: true, Joined(sound?.Note, ReadOnNote(kind, made)),
+            made.FromSeconds, made.ToSeconds, made, sound?.Heard, sound?.PlayedBytes)));
+    }
+
+    // A video's sound given apart from its picture: played beside it, or what another model heard in it.
+    private sealed record VideoSound(long? PlayedBytes = null, string? Heard = null, string? Note = null);
+
+    private static async Task<VideoSound> SoundAsync(
+        string filePath, MediaReading.Made made, bool given, ReadImageSupport support, string callId, string conversationId,
+        CancellationToken ct)
+    {
+        if (made.Sound is not { } mp3)
+        {
+            return new VideoSound(Note: given
+                ? "This video has no sound."
+                : "The model running this turn does not accept audio, so the sound was not given: say so if it matters.");
+        }
+
+        if (support.ModelAcceptsAudio())
+        {
+            await support.Store!.PutAsync(conversationId, ReadImageHydration.SoundKey(callId),
+                new ReadImage { VirtualPath = filePath, MediaType = "audio/mpeg", Bytes = mp3 }, ct);
+            return new VideoSound(PlayedBytes: mp3.LongLength);
+        }
+
+        return support.Listener() is { } listener && await listener.WriteDownAsync(mp3, made.FromSeconds, ct) is { } heard
+            ? new VideoSound(Heard: heard, Note: $"Its sound was {WrittenDown}")
+            : new VideoSound(Note: "Its sound could not be written down for you just now: say so if it matters, rather than guessing at it.");
     }
 
     private static string? ReadOnNote(MediaKind kind, MediaReading.Made made) =>

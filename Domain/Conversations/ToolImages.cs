@@ -50,12 +50,18 @@ public static class ToolImages
             : [];
 
     // A read is one file the model was shown, except a video read for a model that sees only pictures: no
-    // clip was made of it, and the model was shown its stills, so the chat shows them.
+    // clip was made of it, and the model was shown its stills, so the chat shows them, and plays the sound
+    // it was played with them.
     private static IEnumerable<(string Key, string Name, string MediaType, long SizeBytes)> Files(ReadImageReference read) =>
         ReadImageHydration.StillsAlone(read)
-            ? SpreadOver(ReadImageHydration.StillKeys(read).Select((key, index) =>
-                (key, $"{Stem(read, "video")}-{index + 1}.jpg", "image/jpeg", read.Window!.StillBytes / Math.Max(1, read.Window.Stills))).ToList())
+            ? [.. SpreadOver(ReadImageHydration.StillKeys(read).Select((key, index) =>
+                (key, $"{Stem(read, "video")}-{index + 1}.jpg", "image/jpeg", read.Window!.StillBytes / Math.Max(1, read.Window.Stills))).ToList()), .. SoundOf(read)]
             : [(ReadImageHydration.StoreKey(read), FileNameOf(read), read.MediaType ?? "image/png", read.SizeBytes)];
+
+    private static IEnumerable<(string Key, string Name, string MediaType, long SizeBytes)> SoundOf(ReadImageReference read) =>
+        read.Window is { SoundBytes: > 0 and var bytes }
+            ? [(ReadImageHydration.SoundKey(read.CallId), $"{Stem(read, "video")}.mp3", "audio/mpeg", bytes)]
+            : [];
 
     // A read may show the model dozens of frames, and each one drawn is copied to the channel first.
     private static IEnumerable<T> SpreadOver<T>(IReadOnlyList<T> stills)

@@ -22,12 +22,12 @@ public class FfmpegVideoReaderTests
 
     private readonly FfmpegVideoReader _reader = Reader(new VideoReadSettings { WindowSeconds = Window });
 
-    private static FfmpegVideoReader Reader(VideoReadSettings settings) => new(
+    private static FfmpegVideoReader Reader(VideoReadSettings settings, AudioReadSettings? sound = null) => new(
         settings,
         new VideoWork(new FfmpegTools(), NullLogger<VideoWork>.Instance),
         new ReadGate(2),
         NullLogger<FfmpegVideoReader>.Instance,
-        new FfmpegAudioReader(new AudioReadSettings(), new FfmpegTools(), new ReadGate(2), NullLogger<FfmpegAudioReader>.Instance));
+        new FfmpegAudioReader(sound ?? new AudioReadSettings(), new FfmpegTools(), new ReadGate(2), NullLogger<FfmpegAudioReader>.Instance));
 
     [SkippableFact]
     public async Task AVideoLongerThanTheWindow_IsShownItsFirstWindow_WithItsSound_Shrunk()
@@ -122,6 +122,50 @@ public class FfmpegVideoReaderTests
 
         made.Stills.Select(s => s.AtSeconds).ShouldBe([0, 5.5]);
         (await TestClips.ShadeAsync(made.Stills[1].Jpeg)).ShouldBeInRange(60, 110);
+    }
+
+    [SkippableFact]
+    public async Task SoundAskedFor_ComesApart_OverTheSameStretch()
+    {
+        Skip.If(TestClips.Missing is not null, TestClips.Missing);
+
+        var made = (await _reader.ReadAsync(
+                Chunks(await TestClips.LongWithSound(Length)),
+                new MediaAsk(1, 2) { StillsOnly = true, FramesPerSecond = 1, Sound = true }, default))
+            .ShouldBeOfType<MediaReading.Made>();
+
+        made.Stills.Count.ShouldBe(2);
+        var probe = await TestClips.ProbeAsync(made.Sound.ShouldNotBeNull());
+        probe["streams"]!.AsArray().ShouldHaveSingleItem()!["codec_name"]!.GetValue<string>().ShouldBe("mp3");
+        double.Parse(probe["format"]!["duration"]!.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture)
+            .ShouldBe(2, tolerance: 0.2);
+    }
+
+    // The two are one stretch, so a slow rate with sound goes no further than one read plays.
+    [SkippableFact]
+    public async Task SoundAskedFor_HoldsTheStretchToWhatOneReadPlays()
+    {
+        Skip.If(TestClips.Missing is not null, TestClips.Missing);
+
+        var made = (await Reader(new VideoReadSettings(), new AudioReadSettings { WindowSeconds = 3 }).ReadAsync(
+                Chunks(await TestClips.LongWithSound(Length)),
+                new MediaAsk { StillsOnly = true, FramesPerSecond = 0.5, Sound = true }, default))
+            .ShouldBeOfType<MediaReading.Made>();
+
+        made.ToSeconds.ShouldBe(3);
+    }
+
+    [SkippableFact]
+    public async Task AVideoWithNoSound_GivesItsFramesAlone()
+    {
+        Skip.If(TestClips.Missing is not null, TestClips.Missing);
+
+        var made = (await _reader.ReadAsync(
+                Chunks(await TestClips.ScreenRecording()), new MediaAsk { StillsOnly = true, Sound = true }, default))
+            .ShouldBeOfType<MediaReading.Made>();
+
+        made.Sound.ShouldBeNull();
+        made.Stills.ShouldNotBeEmpty();
     }
 
     // A slow rate looks over more of a video than a clip's window: what bounds it is how many frames one
