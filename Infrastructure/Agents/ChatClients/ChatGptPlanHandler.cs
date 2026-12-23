@@ -21,7 +21,8 @@ namespace Infrastructure.Agents.ChatClients;
 // Where there is no key to fall back on, what a person can mend is said to them in a sentence
 // (RefusalAnswers), and any other failure stands, for the client's own retries.
 internal sealed class ChatGptPlanHandler(
-    ChatGptPlanPayment payment, string? sessionId, HttpMessageHandler transport, Func<HttpContent, HttpContent> tapped) : DelegatingHandler
+    ChatGptPlanPayment payment, string? sessionId, HttpMessageHandler transport, HeldMedia media,
+    Func<HttpContent, HttpContent> tapped) : DelegatingHandler
 {
     private const string LimitReached = "subscription_sharing_usage_limit_exceeded";
     private const string SessionHeader = "session-id";
@@ -132,7 +133,7 @@ internal sealed class ChatGptPlanHandler(
 
     private async Task<HttpResponseMessage> PostAsync(JsonObject body, ChatGptPlanToken token, CancellationToken ct)
     {
-        var bytes = Encoding.UTF8.GetBytes(body.ToJsonString());
+        var text = body.ToJsonString();
         using var request = new HttpRequestMessage(HttpMethod.Post, Sessions.ResponsesUrl);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.AccessToken);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
@@ -143,20 +144,20 @@ internal sealed class ChatGptPlanHandler(
             request.Headers.Add(SessionHeader, cacheKey);
         }
 
-        request.Content = bytes.Length < CompressedFrom ? new ByteArrayContent(bytes) : Compressed(bytes);
-        request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        request.Content = media.LengthOf(text) < CompressedFrom ? media.AsContent(text) : await CompressedAsync(text, ct);
         return await _openAi.SendAsync(request, ct);
     }
 
-    private static ByteArrayContent Compressed(byte[] bytes)
+    private async Task<HttpContent> CompressedAsync(string text, CancellationToken ct)
     {
-        using var packed = new MemoryStream();
-        using (var zstd = new ZstandardStream(packed, CompressionLevel.Fastest, leaveOpen: true))
+        var packed = new MemoryStream();
+        await using (var zstd = new ZstandardStream(packed, CompressionLevel.Fastest, leaveOpen: true))
         {
-            zstd.Write(bytes);
+            await media.WriteAsync(text, piece => zstd.WriteAsync(piece, ct));
         }
 
-        var content = new ByteArrayContent(packed.ToArray());
+        var content = new ByteArrayContent(packed.GetBuffer(), 0, (int)packed.Length);
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         content.Headers.ContentEncoding.Add("zstd");
         return content;
     }

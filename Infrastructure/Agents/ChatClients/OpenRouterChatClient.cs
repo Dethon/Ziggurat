@@ -33,6 +33,7 @@ public sealed class OpenRouterChatClient : IChatClient
     private readonly ConcurrentQueue<decimal> _costQueue = new();
     private readonly ConcurrentQueue<long> _cachedTokenQueue = new();
     private readonly ServedRouteSink _routeSink = new();
+    private readonly HeldMedia _media = new();
 
     // The client's own, so a conversation's: what a model counts turns on what is in front of it —
     // pictures, code, another language — and the request before this one is the nearest thing to it.
@@ -117,7 +118,7 @@ public sealed class OpenRouterChatClient : IChatClient
         _mediaLimits = mediaLimits ?? MediaLimits.Default;
         _asksAgain = maxRetries != 0;
         _httpClient = CreateHttpClient(
-            _costQueue, _cachedTokenQueue, _routeSink, sessionId, providerRouting, transportHandler, chatGptPlan);
+            _costQueue, _cachedTokenQueue, _routeSink, _media, sessionId, providerRouting, transportHandler, chatGptPlan);
         if (answerWithin is { } wait)
         {
             _httpClient.Timeout = wait;
@@ -221,6 +222,11 @@ public sealed class OpenRouterChatClient : IChatClient
             ct,
             inputs);
 
+        // As it goes to the model: its clips where a provider takes them, and no bytes in its text.
+        using var media = _media.Begin();
+        IReadOnlyList<ChatMessage> asSent(IReadOnlyList<ChatMessage> whole) =>
+            MediaInputParts.AsSent(_httpClient is null ? whole : media.Named(whole));
+
         var asking = line.LastOrDefault(m => m.Role == ChatRole.User);
         var sender = asking?.GetSenderId();
         var account = asking?.GetAccountId();
@@ -313,7 +319,7 @@ public sealed class OpenRouterChatClient : IChatClient
             else
             {
                 var (summary, lacking) = await SummaryAsync(
-                    MediaInputParts.AsSent(withNotes(truncated)), options, effectiveModel, personAsked: true, usage => billAsync(usage, round: false), ct);
+                    asSent(withNotes(truncated)), options, effectiveModel, personAsked: true, usage => billAsync(usage, round: false), ct);
                 if (summary is null)
                 {
                     _logger?.LogWarning(
@@ -381,7 +387,7 @@ public sealed class OpenRouterChatClient : IChatClient
 
             say(new CompactionMark(tokensBefore));
             var (summary, lacking) = await SummaryAsync(
-                MediaInputParts.AsSent(withNotes(due.Asked)), options, effectiveModel, personAsked: false, usage => billAsync(usage, round: false), ct);
+                asSent(withNotes(due.Asked)), options, effectiveModel, personAsked: false, usage => billAsync(usage, round: false), ct);
             if (summary is null)
             {
                 // The conversation goes whole, and is asked again only once it has grown some more, or
@@ -446,7 +452,7 @@ public sealed class OpenRouterChatClient : IChatClient
         // worked persistently what that asks of it where the mode began, both placed before the
         // preload note is so that note still lands ahead of the whole request (withNotes).
         var noted = withNotes(truncated);
-        var sent = MediaInputParts.AsSent(noted);
+        var sent = asSent(noted);
 
         void recalibrate(long counted)
         {
@@ -474,7 +480,7 @@ public sealed class OpenRouterChatClient : IChatClient
             droppedCount = droppedNow;
             PublishTruncation(sender, account, effectiveModel, droppedCount, tokensBefore, tokensAfter, window);
             noted = withNotes(truncated);
-            sent = MediaInputParts.AsSent(noted);
+            sent = asSent(noted);
             return _client.GetStreamingResponseAsync(sent, WithExactReasoningEffort(WithVerbatimStrictSchema(options), effectiveModel), ct);
         }
 
@@ -904,18 +910,18 @@ public sealed class OpenRouterChatClient : IChatClient
 
     private static HttpClient CreateHttpClient(
         ConcurrentQueue<decimal> costQueue,
-        ConcurrentQueue<long> cachedQueue, ServedRouteSink routeSink,
+        ConcurrentQueue<long> cachedQueue, ServedRouteSink routeSink, HeldMedia media,
         string? sessionId, ProviderRouting? providerRouting,
         HttpMessageHandler? transportHandler = null, ChatGptPlanPayment? chatGptPlan = null)
     {
         var transport = transportHandler ?? HostedConnectionPool.Shared;
-        HttpMessageHandler handler = new WireHandler(costQueue, cachedQueue, routeSink, sessionId, providerRouting)
+        HttpMessageHandler handler = new WireHandler(costQueue, cachedQueue, routeSink, media, sessionId, providerRouting)
         {
             InnerHandler = transport
         };
         if (chatGptPlan is not null)
         {
-            handler = new ChatGptPlanHandler(chatGptPlan, sessionId, transport,
+            handler = new ChatGptPlanHandler(chatGptPlan, sessionId, transport, media,
                 content => OpenRouterHttpHelpers.WrapWithUsageTee(content, costQueue, cachedQueue, routeSink))
             {
                 InnerHandler = handler
@@ -929,7 +935,7 @@ public sealed class OpenRouterChatClient : IChatClient
     // and taps what its typed response drops (cost, the prompt-cache counter) on the way back.
     private sealed class WireHandler(
         ConcurrentQueue<decimal> costQueue,
-        ConcurrentQueue<long> cachedQueue, ServedRouteSink routeSink,
+        ConcurrentQueue<long> cachedQueue, ServedRouteSink routeSink, HeldMedia media,
         string? sessionId, ProviderRouting? providerRouting)
         : DelegatingHandler
     {
@@ -938,7 +944,7 @@ public sealed class OpenRouterChatClient : IChatClient
             CancellationToken cancellationToken)
         {
             await OpenRouterHttpHelpers.PrepareRequestBodyAsync(
-                request, sessionId, providerRouting, cancellationToken);
+                request, sessionId, providerRouting, cancellationToken, media);
             var response = await base.SendAsync(request, cancellationToken);
 
             if (response.Content.Headers.ContentType?.MediaType?.Equals("text/event-stream",

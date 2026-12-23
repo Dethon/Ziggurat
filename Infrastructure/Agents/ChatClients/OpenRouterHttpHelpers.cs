@@ -11,7 +11,7 @@ internal static class OpenRouterHttpHelpers
 {
     public static async Task PrepareRequestBodyAsync(
         HttpRequestMessage request, string? sessionId, ProviderRouting? providerRouting,
-        CancellationToken ct)
+        CancellationToken ct, HeldMedia? media = null)
     {
         if (request.Method != HttpMethod.Post ||
             request.Content?.Headers.ContentType?.MediaType?
@@ -100,7 +100,7 @@ internal static class OpenRouterHttpHelpers
             obj["provider"] = provider;
         }
 
-        request.Content = new StringContent(obj.ToJsonString(), Encoding.UTF8, "application/json");
+        request.Content = (media ?? new HeldMedia()).AsContent(obj.ToJsonString());
     }
 
     private static bool AsksForStrictSchema(JsonObject body) =>
