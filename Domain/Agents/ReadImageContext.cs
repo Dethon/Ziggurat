@@ -17,13 +17,14 @@ public sealed record ReadImageContext(
     bool ModelAcceptsVideo = true,
     bool ModelAcceptsAudio = true,
     bool ModelAcceptsDocuments = true,
-    int MaxDocumentPages = int.MaxValue,
-    long MaxPictureBytes = long.MaxValue)
+    int MaxDocumentPages = int.MaxValue)
 {
     // MaxDocumentPages: the most pages of read PDFs the model this send resolved to has room for in one
-    // request, from its context window; a read longer than that alone is never sent to it, nor is a picture
-    // over MaxPictureBytes, the largest its vendor takes.
+    // request, from its context window; a read longer than that alone is never sent to it.
     public static ReadImageContext None { get; } = new(null, null);
+
+    // What this send's model is held to, its page budget the smaller of the two (AttachmentHydration).
+    internal MediaLimits Limits { get; init; } = MediaLimits.Default;
 
     private bool CanReach => Store is not null && !string.IsNullOrWhiteSpace(ConversationId);
 

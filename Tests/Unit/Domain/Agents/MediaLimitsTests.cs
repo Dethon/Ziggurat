@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Text.Json;
 using Domain.Agents;
 using Domain.Contracts;
@@ -140,6 +141,57 @@ public class MediaLimitsTests
         sent[0].Text.ShouldContain("too large");
     }
 
+    // Claude takes a picture of any size up to 8000 pixels, but none over 3000 in a request of more than
+    // 20. Once a conversation has passed that, a larger one is not shown again: were it back after the
+    // oldest leave view, the prompt would change twice more.
+    [Fact]
+    public async Task APictureTooWideAmongMany_IsShownUntilThereAreMany_AndNotAfter()
+    {
+        var limits = new MediaLimits { Pictures = 4, ManyPictures = 3, EdgeAmongMany = 3000 };
+        _store.Put("wide", PngHeader(3100));
+        _store.Put("narrow", PngHeader(3000));
+        List<ChatMessage> messages = [new(ChatRole.User, "look")];
+        messages.AddRange(Asked("wide"));
+        messages.AddRange(Asked("narrow"));
+        messages.AddRange(Round("call-1"));
+
+        (await SentAsync(messages, limits))[2].ShouldContain("picture:wide");
+
+        messages.AddRange(Round("call-2"));
+        var sent = await SentAsync(messages, limits);
+        sent[2].ShouldNotContain("picture:");
+        sent[2].ShouldContain("3100 pixels");
+        sent[4].ShouldContain("picture:narrow");
+
+        _store.Put("wide-again", PngHeader(3100));
+        messages.AddRange(Asked("wide-again"));
+        (await SentAsync(messages, limits))[^1].ShouldContain("3100 pixels");
+    }
+
+    [Fact]
+    public async Task APersonsPictureTooWideAmongMany_IsNamedWithItsSize()
+    {
+        var source = new Mock<IAttachmentSource>();
+        source.Setup(s => s.FetchAsync(
+                It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<ConversationContext?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(PngHeader(4032));
+
+        var sent = await AttachmentHydration.ApplyAsync(
+            [Photo(), Photo()], source.Object, null, ReadImageContext.None,
+            new MediaLimits { ManyPictures = 1, EdgeAmongMany = 3000 }, CancellationToken.None);
+
+        sent.SelectMany(message => message.Contents).OfType<DataContent>().ShouldBeEmpty();
+        sent[0].Text.ShouldContain("4032 pixels");
+    }
+
+    private static byte[] PngHeader(int width)
+    {
+        var header = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAADBwAAABACAIAAACMORI=");
+        BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(16), width);
+        return header;
+    }
+
     // An answer held to a schema has nowhere to say its picture never arrived.
     [Fact]
     public async Task AnAnswerHeldToASchema_IsRefusedOverAPictureTooLargeForTheModel()
@@ -196,15 +248,23 @@ public class MediaLimitsTests
     {
         foreach (var call in calls)
         {
-            _store.Put(call);
+            _store.Put(call, [1, 2, 3, 4]);
         }
 
-        return
+        return Asked(calls, envelope);
+    }
+
+    private static IEnumerable<ChatMessage> Asked(string call) =>
+        Asked([call], _ => FsResultContract.ToNode(new FsImageReadResult
+        {
+            FilePath = $"/sandbox/{call}.png", MediaType = "image/png", SizeBytes = PictureBytes, Shown = true
+        }));
+
+    private static IEnumerable<ChatMessage> Asked(string[] calls, Func<string, object?> envelope) =>
         [
             new ChatMessage(ChatRole.Assistant, [.. calls.Select(call => new FunctionCallContent(call, "file_read"))]),
             new ChatMessage(ChatRole.Tool, [.. calls.Select(call => new FunctionResultContent(call, envelope(call)))])
         ];
-    }
 
     // Each message as the wire would read it: a picture by the call it answers, anything else by its words.
     private async Task<IReadOnlyList<string>> SentAsync(
@@ -227,21 +287,21 @@ public class MediaLimitsTests
 
     private sealed class FakeStore : IReadImageStore
     {
-        private readonly HashSet<string> _held = [];
+        private readonly Dictionary<string, byte[]> _held = [];
 
-        public IReadOnlySet<string> Held => _held;
+        public IEnumerable<string> Held => _held.Keys;
 
-        public void Put(string callId) => _held.Add(callId);
+        public void Put(string callId, byte[] bytes) => _held[callId] = bytes;
 
         public Task PutAsync(string conversationId, string callId, ReadImage image, CancellationToken ct)
         {
-            _held.Add(callId);
+            _held[callId] = image.Bytes;
             return Task.CompletedTask;
         }
 
         public Task<ReadImage?> GetAsync(string conversationId, string callId, CancellationToken ct) =>
-            Task.FromResult(_held.Contains(callId)
-                ? new ReadImage { VirtualPath = callId, MediaType = "image/png", Bytes = [1, 2, 3, 4] }
+            Task.FromResult(_held.TryGetValue(callId, out var bytes)
+                ? new ReadImage { VirtualPath = callId, MediaType = "image/png", Bytes = bytes }
                 : null);
 
         public Task DeleteAsync(string conversationId, string callId, CancellationToken ct)

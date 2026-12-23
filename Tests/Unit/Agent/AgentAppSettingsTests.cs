@@ -484,6 +484,8 @@ public class AgentAppSettingsTests
             PictureBytes = 32L * 1024 * 1024,
             ReadDocumentPages = 250,
             OnePictureBytes = 10L * 1024 * 1024 / 4 * 3,
+            ManyPictures = 20,
+            EdgeAmongMany = 3000,
             ByVendor = limits.For("anthropic/any").ByVendor
         });
         limits.For("google/gemini-3.8-flash").ReadClipBytes.ShouldBe(limits.PictureBytes);

@@ -163,13 +163,19 @@ public record VendorAttachmentConfiguration
     // it refuses the whole request over a larger one (MediaLimits.OnePictureBytes).
     public long? MaxOnePictureBytes { get; [UsedImplicitly] init; }
 
+    // And the longest side it takes once a conversation has had more than so many (MediaLimits.EdgeAmongMany).
+    public int? ManyPictures { get; [UsedImplicitly] init; }
+    public int? MaxEdgeAmongMany { get; [UsedImplicitly] init; }
+
     public MediaLimits Over(MediaLimits common) => new()
     {
         Pictures = MaxPicturesPerRequest ?? common.Pictures,
         PictureBytes = MaxPictureBytesPerRequest ?? common.PictureBytes,
         ReadClipBytes = MaxReadClipBytesPerRequest ?? common.ReadClipBytes,
         ReadDocumentPages = MaxReadDocumentPagesPerRequest ?? common.ReadDocumentPages,
-        OnePictureBytes = MaxOnePictureBytes ?? common.OnePictureBytes
+        OnePictureBytes = MaxOnePictureBytes ?? common.OnePictureBytes,
+        ManyPictures = ManyPictures ?? common.ManyPictures,
+        EdgeAmongMany = MaxEdgeAmongMany ?? common.EdgeAmongMany
     };
 }
 

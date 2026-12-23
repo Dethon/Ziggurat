@@ -59,10 +59,16 @@ public static class AttachmentHydration
         var takes = inputs ?? ModelInputs.Everything("The model");
         var own = limits.For(takes.Model);
         own = own with { ReadDocumentPages = Math.Min(own.ReadDocumentPages, readImages.MaxDocumentPages) };
-        readImages = readImages with { MaxDocumentPages = own.ReadDocumentPages, MaxPictureBytes = own.OnePictureBytes };
         IReadOnlySet<(int Message, string? CallId)> pastFor(MediaLimits most) => MediaInView.Past(
             messages.SelectMany((message, index) => UnitsOf(message, index, imageReads[index], takes, most)), most);
         var pastCap = pastFor(own);
+
+        // Counted over the whole conversation, out of view or not, so a picture too wide among many is
+        // named once and for good: counted in view, it would come back whenever the oldest left.
+        var pictures = messages.SelectMany((message, index) => UnitsOf(message, index, imageReads[index], takes, own))
+            .Sum(unit => unit.Count);
+        own = own with { EdgeAmongMany = pictures > own.ManyPictures ? own.EdgeAmongMany : int.MaxValue };
+        readImages = readImages with { Limits = own };
 
         // A later turn may run on a vendor's model with room for what this one has none for, so the bytes
         // of a read go only once it is past every vendor's limits. Only newer pictures are ever added, so
@@ -89,7 +95,7 @@ public static class AttachmentHydration
             hydrated.Add(message switch
             {
                 _ when source is not null && NeedsHydrating(message) =>
-                    await HydrateAsync(message, source, turn, takes, own.OnePictureBytes, !pastCap.Contains((index, null)), index == asking, ct),
+                    await HydrateAsync(message, source, turn, takes, own, !pastCap.Contains((index, null)), index == asking, ct),
                 _ when imageReads[index].Count > 0 =>
                     await ReadImageHydration.ExpandAsync(
                         message, imageReads[index], readImages, callId => !pastCap.Contains((index, callId)), ct),
@@ -109,7 +115,7 @@ public static class AttachmentHydration
             .Where(picture => picture.SizeBytes <= limits.OnePictureBytes)
             .ToList();
         return reads
-            .Where(read => !ReadImageHydration.TooLargeAlone(read, limits.ReadDocumentPages, limits.OnePictureBytes))
+            .Where(read => !ReadImageHydration.TooLargeAlone(read, limits))
             .GroupBy(read => read.CallId)
             .Select(call => new MediaUnit(index, call.Key,
                 call.Sum(read => ReadImageHydration.Weight(read, inputs).Count),
@@ -125,7 +131,7 @@ public static class AttachmentHydration
         || message.GetLandingFailures() is { Count: > 0 };
 
     private static async Task<ChatMessage> HydrateAsync(
-        ChatMessage message, IAttachmentSource source, ConversationContext? turn, ModelInputs inputs, long onePictureBytes,
+        ChatMessage message, IAttachmentSource source, ConversationContext? turn, ModelInputs inputs, MediaLimits limits,
         bool withinCap, bool own, CancellationToken ct)
     {
         // Decided before any byte is fetched, so a still the model will not be sent is never asked
@@ -137,7 +143,7 @@ public static class AttachmentHydration
         // for a meal the model never saw — so that turn is refused rather than sent a name. Another model
         // is suggested only where one would be sent the file.
         if (own && message.GetResponseFormat() is not null
-                && attachments.Where(a => !inputs.Takes(a) || TooLarge(a, onePictureBytes)).ToList() is { Count: > 0 } unseen)
+                && attachments.Where(a => !inputs.Takes(a) || TooLarge(a, limits)).ToList() is { Count: > 0 } unseen)
         {
             throw new AttachmentRefusedException(
                 $"{inputs.Model} cannot read {string.Join(", ", unseen.Select(a => a.FileName))}, and an " +
@@ -158,7 +164,7 @@ public static class AttachmentHydration
         var shown = attachments.Count > 0 && !string.IsNullOrWhiteSpace(channelId)
             ? await ShowAsync(
                 attachments, source, channelId!, message.GetAttachmentHouseholdId(), turn, withinCap, inputs,
-                onePictureBytes, landed, ct)
+                limits, landed, ct)
             : [];
 
         // The files first, then where they landed: a path named ahead of a picture the model could
@@ -198,7 +204,7 @@ public static class AttachmentHydration
         ConversationContext? turn,
         bool withinCap,
         ModelInputs inputs,
-        long onePictureBytes,
+        MediaLimits limits,
         Func<AttachmentReference, bool> landed,
         CancellationToken ct)
     {
@@ -214,18 +220,27 @@ public static class AttachmentHydration
                 continue;
             }
 
-            if (TooLarge(attachment, onePictureBytes))
+            if (TooLarge(attachment, limits))
             {
-                contents.Add(new TextContent(TooLargePlaceholder(attachment, onePictureBytes, landed(attachment))));
+                contents.Add(new TextContent(TooLargePlaceholder(
+                    attachment, $"{attachment.SizeBytes} bytes", $"up to {limits.OnePictureBytes} bytes", landed(attachment))));
                 continue;
             }
 
             var bytes = withinCap
                 ? await source.FetchAsync(channelId, householdId, attachment.Id, turn, ct)
                 : null;
-            contents.Add(bytes is not null
-                ? new DataContent(bytes, AttachmentKinds.Canonical(attachment.MediaType))
-                : new TextContent(Placeholder(attachment)));
+            contents.Add(bytes switch
+            {
+                null => new TextContent(Placeholder(attachment)),
+                _ when AttachmentKinds.IsImage(attachment.MediaType)
+                       && PictureEdge.Of(bytes) is { } edge && edge > limits.EdgeAmongMany =>
+                    new TextContent(TooLargePlaceholder(
+                        attachment, $"{edge} pixels on its longer side",
+                        $"up to {limits.EdgeAmongMany} in a conversation of more than {limits.ManyPictures}",
+                        landed(attachment))),
+                _ => new DataContent(bytes, AttachmentKinds.Canonical(attachment.MediaType))
+            });
         }
 
         return contents;
@@ -292,12 +307,12 @@ public static class AttachmentHydration
             : " It is not on any filesystem you can reach either, so say so if the answer needed it, and " +
               "don't describe what it contained from memory.]");
 
-    private static bool TooLarge(AttachmentReference attachment, long onePictureBytes) =>
-        AttachmentKinds.IsImage(attachment.MediaType) && attachment.SizeBytes > onePictureBytes;
+    private static bool TooLarge(AttachmentReference attachment, MediaLimits limits) =>
+        AttachmentKinds.IsImage(attachment.MediaType) && attachment.SizeBytes > limits.OnePictureBytes;
 
-    private static string TooLargePlaceholder(AttachmentReference attachment, long onePictureBytes, bool landed) =>
-        $"[The attachment {attachment.FileName} ({attachment.MediaType}) is not shown to you: at {attachment.SizeBytes} " +
-        $"bytes it is too large for the model running this turn, which takes pictures of up to {onePictureBytes} bytes. " +
+    private static string TooLargePlaceholder(AttachmentReference attachment, string size, string most, bool landed) =>
+        $"[The attachment {attachment.FileName} ({attachment.MediaType}) is not shown to you: at {size} it is too " +
+        $"large for the model running this turn, which takes pictures of {most}. " +
         (landed
             ? "To see it, make a smaller copy of its sandbox copy with a command and read that with file_read. "
             : "Say so if the answer needed it. ") +

@@ -184,10 +184,10 @@ internal static class ReadImageHydration
 
     // One the model is never sent, however little else is in view: a PDF longer than its page budget, a
     // picture larger than its vendor takes.
-    internal static bool TooLargeAlone(ReadImageReference read, int pages, long pictureBytes) => read.Origin switch
+    internal static bool TooLargeAlone(ReadImageReference read, MediaLimits limits) => read.Origin switch
     {
-        ReadImageOrigin.Document => read.Pages > pages,
-        ReadImageOrigin.Mount or ReadImageOrigin.Page or ReadImageOrigin.Screenshot => read.SizeBytes > pictureBytes,
+        ReadImageOrigin.Document => read.Pages > limits.ReadDocumentPages,
+        ReadImageOrigin.Mount or ReadImageOrigin.Page or ReadImageOrigin.Screenshot => read.SizeBytes > limits.OnePictureBytes,
         _ => false
     };
 
@@ -298,14 +298,24 @@ internal static class ReadImageHydration
             return new TextContent(NoVisionPlaceholder(read));
         }
 
-        if (context.ModelAcceptsImages && TooLargeAlone(read, context.MaxDocumentPages, context.MaxPictureBytes))
+        var limits = context.Limits;
+        if (context.ModelAcceptsImages && TooLargeAlone(read, limits))
         {
-            return new TextContent(TooLargePlaceholder(read, context.MaxPictureBytes));
+            return new TextContent(TooLargePlaceholder(
+                read, $"{read.SizeBytes} bytes", $"{limits.OnePictureBytes} the model running this turn takes for one picture"));
         }
 
-        return withinCap && await context.FetchAsync(StoreKey(read), ct) is { } picture
-            ? new DataContent(picture.Bytes, picture.MediaType)
-            : new TextContent(Placeholder(read));
+        if (!withinCap || await context.FetchAsync(StoreKey(read), ct) is not { } picture)
+        {
+            return new TextContent(Placeholder(read));
+        }
+
+        return PictureEdge.Of(picture.Bytes) is { } edge && edge > limits.EdgeAmongMany
+            ? new TextContent(TooLargePlaceholder(
+                read, $"{edge} pixels on its longer side",
+                $"{limits.EdgeAmongMany} the model running this turn takes in a conversation of more than "
+                + $"{limits.ManyPictures} pictures"))
+            : new DataContent(picture.Bytes, picture.MediaType);
     }
 
     // A video read is shown as the clip to a model that watches video (ReadClips moves it out of the
@@ -386,10 +396,10 @@ internal static class ReadImageHydration
         // Too long for this model's window (or its vendor's page budget) whatever else is in view: sent,
         // it would push its own round out and the model would read it again. Its bytes stay for a model with
         // room for it.
-        if (context.ModelAcceptsDocuments && TooLargeAlone(read, context.MaxDocumentPages, context.MaxPictureBytes))
+        if (context.ModelAcceptsDocuments && TooLargeAlone(read, context.Limits))
         {
             return $"{text}\n[The document {label} is too long to send whole in this turn's request: it has room "
-                   + $"for at most {context.MaxDocumentPages} pages. Reading it again will not show it; pull out the "
+                   + $"for at most {context.Limits.ReadDocumentPages} pages. Reading it again will not show it; pull out the "
                    + "text you need in the sandbox with a command (a Python PDF library installs with pip), or tell "
                    + "the person it is too long to read whole here.]";
         }
@@ -467,9 +477,8 @@ internal static class ReadImageHydration
         $"[The image {Describe(read)} was not shown: the model running this turn does not accept "
         + "images. Don't describe what it contained from memory.]";
 
-    private static string TooLargePlaceholder(ReadImageReference read, long most) =>
-        $"[The image {Describe(read)} was not shown: at {read.SizeBytes} bytes it is over the {most} the model running "
-        + "this turn takes for one picture. Asking for it again will not show it"
+    private static string TooLargePlaceholder(ReadImageReference read, string size, string most) =>
+        $"[The image {Describe(read)} was not shown: at {size} it is over the {most}. Asking for it again will not show it"
         + (read.Origin == ReadImageOrigin.Mount ? "; make a smaller copy with a command and read that. " : ". ")
         + "Don't describe what it contained from memory.]";
 

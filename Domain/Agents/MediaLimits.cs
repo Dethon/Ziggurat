@@ -23,6 +23,11 @@ public sealed record MediaLimits
     // every turn it is still in view. Such a picture is named to the model and weighs nothing.
     public long OnePictureBytes { get; init; } = long.MaxValue;
 
+    // And the longest side of any picture, in pixels, once a conversation has had more than so many: Claude
+    // takes a larger one among a few, and among many refuses the whole request over it.
+    public int ManyPictures { get; init; } = int.MaxValue;
+    public int EdgeAmongMany { get; init; } = int.MaxValue;
+
     // What a vendor's own models take instead, by the vendor's part of a model's id (openai/…). These are
     // the limits of every model not named here, whose requests any of dozens of hosts may answer.
     public IReadOnlyDictionary<string, MediaLimits> ByVendor { get; init; } = new Dictionary<string, MediaLimits>();
