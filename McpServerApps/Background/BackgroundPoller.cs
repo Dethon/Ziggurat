@@ -39,9 +39,6 @@ public sealed class BackgroundPoller(
     // theirs are planned from there: from now, a time of theirs just gone by would cost a whole interval.
     private DateTimeOffset _looked = clock.GetUtcNow();
 
-    // Each app's served background by its commit, since reading one asks git.
-    private readonly Dictionary<string, (string Commit, AppBackground? Background)> _served = [];
-
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (true)
@@ -174,7 +171,7 @@ public sealed class BackgroundPoller(
             return new DueFor(TimeSpan.Zero, []);
         }
 
-        if (await ServedAsync(app, ct) is not { EveryMinutes: var every })
+        if ((await store.PublishedManifestAsync(app, ct))?.Background is not { EveryMinutes: var every })
         {
             logger.LogDebug("App {App} has notifications on and serves nothing that runs in the background", app.Id);
             return new DueFor(TimeSpan.Zero, []);
@@ -206,21 +203,6 @@ public sealed class BackgroundPoller(
         {
             _next.Remove(subject);
         }
-    }
-
-    private async Task<AppBackground?> ServedAsync(BuiltApp app, CancellationToken ct)
-    {
-        if (app.PublishedCommit is not { } commit)
-        {
-            return null;
-        }
-
-        if (!_served.TryGetValue(app.Id, out var served) || served.Commit != commit)
-        {
-            _served[app.Id] = served = (commit, (await store.PublishedManifestAsync(app, ct))?.Background);
-        }
-
-        return served.Background;
     }
 
     // The first of this subject's own times after now: the interval's, moved by a place in it that is

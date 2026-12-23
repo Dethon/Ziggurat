@@ -48,6 +48,10 @@ public sealed class BuiltAppStore(AppsSettings settings, TimeProvider clock)
     private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _households = new(StringComparer.Ordinal);
 
+    // By app id, the last commit's one was read of: what a commit holds never changes, and every request to an
+    // app, every listing and every round of the background timer asks.
+    private readonly ConcurrentDictionary<string, (string Commit, AppManifest Manifest)> _published = new(StringComparer.Ordinal);
+
     public AppQuotas Quotas => settings.Quotas;
 
     public async Task<T> OneAtATimeAsync<T>(string householdId, Func<Task<T>> work, CancellationToken ct)
@@ -175,17 +179,33 @@ public sealed class BuiltAppStore(AppsSettings settings, TimeProvider clock)
         File.WriteAllText(Path.Combine(Removed, app.Id), clock.GetUtcNow().ToString("O"));
         File.Delete(Path.Combine(directory, MetadataFile));
         Directory.Delete(directory, recursive: true);
+        _published.TryRemove(app.Id, out _);
         return Task.CompletedTask;
     }
 
     // The manifest the app serves: the served commit's, never the working tree's; none until the first
     // publish, nor for a commit whose manifest no longer reads.
-    public async Task<AppManifest?> PublishedManifestAsync(BuiltApp app, CancellationToken ct) =>
-        app.PublishedCommit is { } commit
-        && await Repository(app).EntryAsync(commit, AppManifest.FileName, ct) is CommittedEntry.File { Bytes: var json }
-        && AppManifest.Parse(System.Text.Encoding.UTF8.GetString(json)) is AppManifestParse.Valid { Manifest: var manifest }
-            ? manifest
-            : null;
+    public async Task<AppManifest?> PublishedManifestAsync(BuiltApp app, CancellationToken ct)
+    {
+        if (app.PublishedCommit is not { } commit)
+        {
+            return null;
+        }
+
+        if (_published.TryGetValue(app.Id, out var read) && read.Commit == commit)
+        {
+            return read.Manifest;
+        }
+
+        if (await Repository(app).EntryAsync(commit, AppManifest.FileName, ct) is not CommittedEntry.File { Bytes: var json }
+            || AppManifest.Parse(System.Text.Encoding.UTF8.GetString(json)) is not AppManifestParse.Valid { Manifest: var manifest })
+        {
+            return null;
+        }
+
+        _published[app.Id] = (commit, manifest);
+        return manifest;
+    }
 
     public AppRepository Repository(BuiltApp app) =>
         new(Path.Combine(AppDirectory(app), "git"), Path.Combine(AppDirectory(app), "tree"));
