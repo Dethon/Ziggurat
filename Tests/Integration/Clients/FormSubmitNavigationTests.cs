@@ -74,6 +74,7 @@ public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
                             <!doctype html><html><body>
                             <button onclick="fetch('/api').then(() => location.assign('/done'))">Pagar</button>
                             <button onclick="fetch('/api').then(() => setTimeout(() => location.assign('/slow-done'), 150))">Reservar</button>
+                            <button onclick="setTimeout(() => fetch('/api').then(() => location.assign('/done')), 800)">Comprar</button>
                             </body></html>
                             """
                     });
@@ -207,11 +208,13 @@ public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
 
     // The page goes on as its answer comes, or a moment after, as one does that shows its thanks first, or
     // whose script a loaded machine runs late: asked at once whether it was leaving that one said no, and the
-    // answer was the page it left.
+    // answer was the page it left. Nor is the request always seen at once: the browser told of a site's first
+    // over a second after the click on a loaded machine, and the click was answered as one that did nothing.
     [Trait("Category", "External")]
     [SkippableTheory]
     [InlineData("Pagar", "/done", "Recibido")]
     [InlineData("Reservar", "/slow-done", "Recibido tarde")]
+    [InlineData("Comprar", "/done", "Recibido")]
     public async Task AClickWhoseRequestSendsThePageOn_IsAnsweredFromWhereItArrived(string button, string arrives, string says)
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");

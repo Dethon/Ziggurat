@@ -12,7 +12,7 @@ internal sealed class GestureWatch : IDisposable
     private readonly HashSet<IRequest> _asked = [];
 
     // Asked and already answered is still asked: what the answer draws is waited for.
-    private bool _everAsked;
+    private readonly TaskCompletionSource _everAsked = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private TaskCompletionSource _answered = Settled();
 
     public GestureWatch(IPage page)
@@ -26,6 +26,9 @@ internal sealed class GestureWatch : IDisposable
 
     public MainFrameNavigationWatch Navigation { get; }
 
+    // Done once the page's script has asked for anything since the watch began.
+    public Task Asked => _everAsked.Task;
+
     // Until everything asked since the watch began is answered, or the grace is up: a request that stays open
     // (a stream, a long poll) is a page's own business and is not waited out.
     public async Task<bool> RequestsAnsweredAsync(TimeSpan grace, TimeProvider time, CancellationToken ct)
@@ -33,7 +36,7 @@ internal sealed class GestureWatch : IDisposable
         Task answered;
         lock (_lock)
         {
-            if (!_everAsked)
+            if (!Asked.IsCompleted)
             {
                 return false;
             }
@@ -77,7 +80,7 @@ internal sealed class GestureWatch : IDisposable
             }
 
             _asked.Add(request);
-            _everAsked = true;
+            _everAsked.TrySetResult();
         }
     }
 

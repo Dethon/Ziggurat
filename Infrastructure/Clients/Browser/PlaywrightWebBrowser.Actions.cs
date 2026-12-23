@@ -858,45 +858,56 @@ public partial class PlaywrightWebBrowser
         WebActionRequest request, TabWorkContext ctx, GestureWatch watch, string? nearbyBefore,
         AccessibilitySnapshotService.RefTarget target, CancellationToken ct)
     {
-        var page = ctx.Page;
         await SmartWaitAsync(target, request, ct);
-        var asked = await watch.RequestsAnsweredAsync(_gestureRequestGrace, _sessions.Time, ct);
-        await FollowNavigationsAsync(ctx, watch.Navigation, ct);
+        var asked = await FollowWhatItAskedAsync(ctx, watch, ct);
 
-        ctx.DocumentReplaced = await IsNewDocumentAsync(page);
-        if (asked && ctx.DocumentReplaced is false && page.Url == ctx.UrlBefore)
+        // A click that opened a popup looks, from its own page, like one that did nothing, and so does one
+        // whose request the browser has not told of yet: a site's first came over a second late.
+        if (!HasLeft(ctx) && nearbyBefore is not null && await GetNearbyHtmlAsync(target) == nearbyBefore)
         {
-            // The answer just arrived, and what the page's script does with it comes after: what it draws is
-            // read once drawn, and where it then goes is followed.
-            await WaitForDomStabilityAsync(page, ct);
-            if (!ctx.NavigationStalled)
+            await ctx.WaitForPopupAsync(_popupGrace, asked ? null : watch.Asked);
+            if (!asked)
             {
-                await FollowNavigationsAsync(ctx, watch.Navigation, ct);
-                ctx.DocumentReplaced = await IsNewDocumentAsync(page);
+                await FollowWhatItAskedAsync(ctx, watch, ct);
             }
         }
 
-        if (ctx.DocumentReplaced is true || page.Url != ctx.UrlBefore)
+        if (HasLeft(ctx))
         {
-            await WaitForReadyStateAsync(page);
+            await WaitForReadyStateAsync(ctx.Page);
 
             // A confirmation the page's own script draws is read once it stops changing.
-            await WaitForDomStabilityAsync(page, ct);
-            return;
+            await WaitForDomStabilityAsync(ctx.Page, ct);
+        }
+    }
+
+    private static bool HasLeft(TabWorkContext ctx) => ctx.DocumentReplaced is true || ctx.Page.Url != ctx.UrlBefore;
+
+    // The answers to what the gesture's page has asked, and where it goes with them. False where it has asked
+    // nothing yet.
+    private async Task<bool> FollowWhatItAskedAsync(TabWorkContext ctx, GestureWatch watch, CancellationToken ct)
+    {
+        var asked = await watch.RequestsAnsweredAsync(_gestureRequestGrace, _sessions.Time, ct);
+        await FollowNavigationsAsync(ctx, watch.Navigation, ct);
+
+        ctx.DocumentReplaced = await IsNewDocumentAsync(ctx.Page);
+        if (asked && !HasLeft(ctx))
+        {
+            // The answer just arrived, and what the page's script does with it comes after: what it draws is
+            // read once drawn, and where it then goes is followed.
+            await WaitForDomStabilityAsync(ctx.Page, ct);
+            await FollowNavigationsAsync(ctx, watch.Navigation, ct);
+            ctx.DocumentReplaced = await IsNewDocumentAsync(ctx.Page);
         }
 
-        // A click that opened a popup looks, from its own page, like one that did nothing.
-        if (nearbyBefore is not null && await GetNearbyHtmlAsync(target) == nearbyBefore)
-        {
-            await ctx.WaitForPopupAsync(_popupGrace);
-        }
+        return asked;
     }
 
     // Each document the page sends itself to, until it stays on one.
     private async Task FollowNavigationsAsync(TabWorkContext ctx, MainFrameNavigationWatch navigation, CancellationToken ct)
     {
         for (var followed = 0;
-             followed < MaxFollowedNavigations && await IsLeavingAsync(ctx.Page, navigation);
+             !ctx.NavigationStalled && followed < MaxFollowedNavigations && await IsLeavingAsync(ctx.Page, navigation);
              followed++)
         {
             if (!await navigation.WaitAsync(_gestureNavigationDeadline, ct))
@@ -904,7 +915,7 @@ public partial class PlaywrightWebBrowser
                 // Never answered: the page left standing is read, and nothing waits for it a second time.
                 await UnsayLeavingAsync(ctx.Page);
                 ctx.NavigationStalled = true;
-                break;
+                return;
             }
 
             await WaitForReadyStateAsync(ctx.Page);
