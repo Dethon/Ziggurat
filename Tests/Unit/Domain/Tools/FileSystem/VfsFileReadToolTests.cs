@@ -153,6 +153,19 @@ public class VfsFileReadToolTests
             b => b.ReadChunksAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    // A turn can run on another vendor's model than the last, and each vendor has a largest picture.
+    [Fact]
+    public async Task TheCeiling_IsTheOneOfTheModelTheTurnRunsOn()
+    {
+        ImageTool(new byte[64], out var store);
+        var ceiling = 64L;
+        var tool = new VfsFileReadTool(_registry.Object, Support(store) with { MaxBytes = () => ceiling });
+
+        (await tool.RunAsync(ImagePath))!["shown"]!.GetValue<bool>().ShouldBeTrue();
+        ceiling = 32;
+        (await tool.RunAsync(ImagePath))!["shown"]!.GetValue<bool>().ShouldBeFalse();
+    }
+
     // A mount that cannot stat is read — but the pull stops the moment the ceiling is passed,
     // so an oversized file costs one ceiling's worth of transfer, not the whole file. The
     // saving is paid for with the exact size: the envelope names the count as a floor.
@@ -389,7 +402,7 @@ public class VfsFileReadToolTests
             CurrentCallId = () => callId,
             CurrentConversationId = () => conversationId,
             ModelAcceptsImages = () => acceptsImages,
-            MaxBytes = maxBytes
+            MaxBytes = () => maxBytes
         };
 
     // Two chunks so the ceiling is enforced across a stream rather than against one buffer.

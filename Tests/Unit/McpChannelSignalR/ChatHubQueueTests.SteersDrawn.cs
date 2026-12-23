@@ -171,6 +171,7 @@ public sealed partial class ChatHubQueueTests
 
         await RefuseTurnAsync("you were disabled", TurnKeyOf("steer me"));
         await StreamAsync("still going");
+        await Eventually.Until(() => wire.Said().Contains("agent: still going"), "the running reply goes on");
         await Eventually.Settle();
 
         wire.Said().ShouldBe(["user: first", "agent: still going"]);

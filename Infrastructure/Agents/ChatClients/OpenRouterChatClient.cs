@@ -33,6 +33,12 @@ public sealed class OpenRouterChatClient : IChatClient
     private readonly ConcurrentQueue<decimal> _costQueue = new();
     private readonly ConcurrentQueue<long> _cachedTokenQueue = new();
     private readonly ServedRouteSink _routeSink = new();
+    private readonly HeldMedia _media = new();
+    private readonly ChatGptPlanSocket? _planSocket;
+    private readonly ChatGptPlanPayment? _chatGptPlan;
+
+    // The same host with no plan ahead of it, for a request the plan stood aside from.
+    private readonly IChatClient? _withoutPlan;
 
     // The client's own, so a conversation's: what a model counts turns on what is in front of it —
     // pictures, code, another language — and the request before this one is the nearest thing to it.
@@ -48,10 +54,7 @@ public sealed class OpenRouterChatClient : IChatClient
     private readonly Func<string, bool> _modelAcceptsVideo;
     private readonly Func<string, bool> _modelAcceptsAudio;
     private readonly Func<string, bool> _modelAcceptsDocuments;
-    private readonly int _maxPicturesPerRequest;
-    private readonly long _maxPictureBytesPerRequest;
-    private readonly long _maxReadClipBytesPerRequest;
-    private readonly int _maxReadDocumentPagesPerRequest;
+    private readonly MediaLimits _mediaLimits;
     private readonly bool _asksAgain;
     private readonly Func<string, IReadOnlyList<string>> _modelOwnEfforts;
     private readonly ConversationSummaries? _summaries;
@@ -86,8 +89,7 @@ public sealed class OpenRouterChatClient : IChatClient
         ProviderRouting? providerRouting = null,
         HttpMessageHandler? transportHandler = null,
         IAttachmentSource? attachmentSource = null,
-        int maxPicturesPerRequest = AttachmentHydration.DefaultMaxPictures,
-        long maxPictureBytesPerRequest = AttachmentHydration.DefaultMaxPictureBytes,
+        MediaLimits? mediaLimits = null,
         IReadImageStore? readImageStore = null,
         Func<string, bool>? modelAcceptsImages = null,
         Func<string, int?>? contextWindowFor = null,
@@ -95,9 +97,7 @@ public sealed class OpenRouterChatClient : IChatClient
         Func<string, bool>? modelAcceptsVideo = null,
         TimeZoneInfo? turnZone = null,
         Func<string, bool>? modelAcceptsDocuments = null,
-        long maxReadClipBytesPerRequest = AttachmentHydration.DefaultMaxReadClipBytes,
         Func<string, bool>? modelAcceptsAudio = null,
-        int maxReadDocumentPagesPerRequest = AttachmentHydration.DefaultMaxReadDocumentPages,
         TimeSpan? answerWithin = null,
         ChatGptPlanPayment? chatGptPlan = null,
         Func<string, IReadOnlyList<string>>? modelOwnEfforts = null,
@@ -120,22 +120,41 @@ public sealed class OpenRouterChatClient : IChatClient
         _modelAcceptsVideo = modelAcceptsVideo ?? (_ => true);
         _modelAcceptsAudio = modelAcceptsAudio ?? (_ => true);
         _modelAcceptsDocuments = modelAcceptsDocuments ?? (_ => true);
-        _maxPicturesPerRequest = maxPicturesPerRequest;
-        _maxPictureBytesPerRequest = maxPictureBytesPerRequest;
-        _maxReadClipBytesPerRequest = maxReadClipBytesPerRequest;
-        _maxReadDocumentPagesPerRequest = maxReadDocumentPagesPerRequest;
+        _mediaLimits = mediaLimits ?? MediaLimits.Default;
         _asksAgain = maxRetries != 0;
-        _httpClient = CreateHttpClient(
-            _costQueue, _cachedTokenQueue, _routeSink, sessionId, providerRouting, transportHandler, chatGptPlan);
-        if (answerWithin is { } wait)
+        // A line to carry a conversation on by: a call of none (memory's) has nothing to carry on.
+        _planSocket = chatGptPlan is not null && !string.IsNullOrWhiteSpace(sessionId)
+            ? new ChatGptPlanSocket(chatGptPlan.Sessions, sessionId, transportHandler ?? HostedConnectionPool.Shared, _media)
+            : null;
+        _chatGptPlan = chatGptPlan;
+        HttpMessageHandler openRouter = new WireHandler(_costQueue, _cachedTokenQueue, _routeSink, _media, sessionId, providerRouting)
         {
-            _httpClient.Timeout = wait;
+            InnerHandler = transportHandler ?? HostedConnectionPool.Shared
+        };
+        _httpClient = httpClientOver(chatGptPlan is null ? openRouter : new ChatGptPlanHandler(
+            chatGptPlan, sessionId, transportHandler ?? HostedConnectionPool.Shared, _media, _planSocket, _mediaLimits,
+            content => OpenRouterHttpHelpers.WrapWithUsageTee(content, _costQueue, _cachedTokenQueue, _routeSink))
+        {
+            InnerHandler = openRouter
+        });
+        _transport = new HttpClientPipelineTransport(_httpClient);
+        if (chatGptPlan is { OpenRouterPays: true })
+        {
+            _withoutPlan = CreateClient(
+                endpoint, apiKey, model, new HttpClientPipelineTransport(httpClientOver(openRouter)), maxRetries, answerWithin);
         }
 
-        _transport = new HttpClientPipelineTransport(_httpClient);
         // A household paid for by its plan alone has no key, and the client does not take an empty one:
         // nothing is ever sent with this (ChatGptPlanHandler).
         _client = CreateClient(endpoint, chatGptPlan is { OpenRouterPays: false } ? "none" : apiKey, model, _transport, maxRetries, answerWithin);
+
+        // The handlers go on to the process's one pool, which no client's end is the end of.
+        HttpClient httpClientOver(HttpMessageHandler handler)
+        {
+            var http = new HttpClient(handler, disposeHandler: false);
+            http.Timeout = answerWithin ?? http.Timeout;
+            return http;
+        }
     }
 
     internal OpenRouterChatClient(
@@ -145,8 +164,7 @@ public sealed class OpenRouterChatClient : IChatClient
         IMetricsPublisher? metricsPublisher = null,
         TimeProvider? timeProvider = null,
         IAttachmentSource? attachmentSource = null,
-        int maxPicturesPerRequest = AttachmentHydration.DefaultMaxPictures,
-        long maxPictureBytesPerRequest = AttachmentHydration.DefaultMaxPictureBytes,
+        MediaLimits? mediaLimits = null,
         IReadImageStore? readImageStore = null,
         Func<string, bool>? modelAcceptsImages = null,
         Func<string, int?>? contextWindowFor = null,
@@ -154,9 +172,7 @@ public sealed class OpenRouterChatClient : IChatClient
         TimeZoneInfo? turnZone = null,
         int? maxRetries = null,
         Func<string, bool>? modelAcceptsDocuments = null,
-        long maxReadClipBytesPerRequest = AttachmentHydration.DefaultMaxReadClipBytes,
-        Func<string, bool>? modelAcceptsAudio = null,
-        int maxReadDocumentPagesPerRequest = AttachmentHydration.DefaultMaxReadDocumentPages)
+        Func<string, bool>? modelAcceptsAudio = null)
     {
         _model = model;
         _modelOwnEfforts = _ => [];
@@ -170,10 +186,7 @@ public sealed class OpenRouterChatClient : IChatClient
         _modelAcceptsVideo = modelAcceptsVideo ?? (_ => true);
         _modelAcceptsAudio = modelAcceptsAudio ?? (_ => true);
         _modelAcceptsDocuments = modelAcceptsDocuments ?? (_ => true);
-        _maxPicturesPerRequest = maxPicturesPerRequest;
-        _maxPictureBytesPerRequest = maxPictureBytesPerRequest;
-        _maxReadClipBytesPerRequest = maxReadClipBytesPerRequest;
-        _maxReadDocumentPagesPerRequest = maxReadDocumentPagesPerRequest;
+        _mediaLimits = mediaLimits ?? MediaLimits.Default;
         _asksAgain = maxRetries != 0;
         _client = innerClient;
     }
@@ -190,10 +203,46 @@ public sealed class OpenRouterChatClient : IChatClient
         return allUpdates.ToChatResponse();
     }
 
+    // A household's plan may stand aside from a request written for the room its line has, and a host that is
+    // sent the whole of it on every round has less. Nobody was shown anything of it then, so the turn's
+    // request is made again from its messages, for that host.
     public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
         IEnumerable<ChatMessage> messages,
         ChatOptions? options = null,
         [EnumeratorCancellation] CancellationToken ct = default)
+    {
+        IReadOnlyList<ChatMessage> asked = [.. messages];
+        await using (var answer = AnswerAsync(asked, options, _client, ct).GetAsyncEnumerator(ct))
+        {
+            while (true)
+            {
+                try
+                {
+                    if (!await answer.MoveNextAsync())
+                    {
+                        yield break;
+                    }
+                }
+                catch (PlanStoodAsideException) when (_withoutPlan is not null)
+                {
+                    break;
+                }
+
+                yield return answer.Current;
+            }
+        }
+
+        await foreach (var update in AnswerAsync(asked, options, _withoutPlan!, ct))
+        {
+            yield return update;
+        }
+    }
+
+    private async IAsyncEnumerable<ChatResponseUpdate> AnswerAsync(
+        IReadOnlyList<ChatMessage> messages,
+        ChatOptions? options,
+        IChatClient client,
+        [EnumeratorCancellation] CancellationToken ct)
     {
         // Decorated on the way out and never on the way in: what the client sends carries the
         // sender, the local time, the recall block and the bytes of any attachment, and what gets
@@ -213,7 +262,8 @@ public sealed class OpenRouterChatClient : IChatClient
             _modelAcceptsImages(effectiveModel),
             _modelAcceptsVideo(effectiveModel),
             _modelAcceptsDocuments(effectiveModel),
-            _modelAcceptsAudio(effectiveModel));
+            _modelAcceptsAudio(effectiveModel),
+            OnChatGptPlan: client == _client && _planSocket is not null && _chatGptPlan!.TakesOnItsLine(effectiveModel));
 
         // The conversation reaches this send on the turn's own options, the way MCP tool metadata
         // already does: a chat client is built per model from DI, so there is nothing per
@@ -232,12 +282,14 @@ public sealed class OpenRouterChatClient : IChatClient
             new ReadImageContext(
                 _readImageStore, turnContext?.ConversationId, inputs.Images, inputs.Video, inputs.Audio, inputs.Documents,
                 MessageTruncator.DocumentPagesWithin(maxContextTokens, fixedOverhead) ?? int.MaxValue),
-            _maxPicturesPerRequest,
-            _maxPictureBytesPerRequest,
+            _mediaLimits,
             ct,
-            inputs,
-            _maxReadClipBytesPerRequest,
-            _maxReadDocumentPagesPerRequest);
+            inputs);
+
+        // As it goes to the model: its clips where a provider takes them, and no bytes in its text.
+        using var media = _media.Begin();
+        IReadOnlyList<ChatMessage> asSent(IReadOnlyList<ChatMessage> whole) =>
+            MediaInputParts.AsSent(_httpClient is null ? whole : media.Named(whole));
 
         var asking = line.LastOrDefault(m => m.Role == ChatRole.User);
         var sender = asking?.GetSenderId();
@@ -331,7 +383,7 @@ public sealed class OpenRouterChatClient : IChatClient
             else
             {
                 var (summary, lacking) = await SummaryAsync(
-                    MediaInputParts.AsSent(withNotes(truncated)), options, effectiveModel, personAsked: true, usage => billAsync(usage, round: false), ct);
+                    client, asSent(withNotes(truncated)), options, effectiveModel, personAsked: true, usage => billAsync(usage, round: false), ct);
                 if (summary is null)
                 {
                     _logger?.LogWarning(
@@ -399,7 +451,7 @@ public sealed class OpenRouterChatClient : IChatClient
 
             say(new CompactionMark(tokensBefore));
             var (summary, lacking) = await SummaryAsync(
-                MediaInputParts.AsSent(withNotes(due.Asked)), options, effectiveModel, personAsked: false, usage => billAsync(usage, round: false), ct);
+                client, asSent(withNotes(due.Asked)), options, effectiveModel, personAsked: false, usage => billAsync(usage, round: false), ct);
             if (summary is null)
             {
                 // The conversation goes whole, and is asked again only once it has grown some more, or
@@ -464,7 +516,7 @@ public sealed class OpenRouterChatClient : IChatClient
         // worked persistently what that asks of it where the mode began, both placed before the
         // preload note is so that note still lands ahead of the whole request (withNotes).
         var noted = withNotes(truncated);
-        var sent = MediaInputParts.AsSent(noted);
+        var sent = asSent(noted);
 
         void recalibrate(long counted)
         {
@@ -492,8 +544,8 @@ public sealed class OpenRouterChatClient : IChatClient
             droppedCount = droppedNow;
             PublishTruncation(sender, account, effectiveModel, droppedCount, tokensBefore, tokensAfter, window);
             noted = withNotes(truncated);
-            sent = MediaInputParts.AsSent(noted);
-            return _client.GetStreamingResponseAsync(sent, WithExactReasoningEffort(WithVerbatimStrictSchema(options), effectiveModel), ct);
+            sent = asSent(noted);
+            return client.GetStreamingResponseAsync(sent, WithExactReasoningEffort(WithVerbatimStrictSchema(options), effectiveModel), ct);
         }
 
         // A provider now and then ends a reply with nothing in it — on prod, Pearl Research generated
@@ -508,7 +560,7 @@ public sealed class OpenRouterChatClient : IChatClient
             var answered = false;
 
             var served = ResendingOnOverflowAsync(
-                _client.GetStreamingResponseAsync(sent, WithExactReasoningEffort(WithVerbatimStrictSchema(options), effectiveModel), ct),
+                client.GetStreamingResponseAsync(sent, WithExactReasoningEffort(WithVerbatimStrictSchema(options), effectiveModel), ct),
                 cutToWhatTheProviderCounted, ct);
             await foreach (var update in DsmlToolCalls.RepairAsync(SchemaRefusalsAsync(served, options, ct), ct))
             {
@@ -684,7 +736,7 @@ public sealed class OpenRouterChatClient : IChatClient
     // stop ends it here. Where the person asked (/compact) it is the turn, and an account that cannot
     // pay for it fails that as it would any other, in the words an owner can act on.
     private async Task<(string? Summary, string? Lacking)> SummaryAsync(
-        IReadOnlyList<ChatMessage> sent, ChatOptions? options, string model, bool personAsked, Func<UsageContent?, Task> billed, CancellationToken ct)
+        IChatClient client, IReadOnlyList<ChatMessage> sent, ChatOptions? options, string model, bool personAsked, Func<UsageContent?, Task> billed, CancellationToken ct)
     {
         var asked = options?.Clone() ?? new ChatOptions();
         asked.ToolMode = ChatToolMode.None;
@@ -693,7 +745,7 @@ public sealed class OpenRouterChatClient : IChatClient
         {
             for (var ask = 0; ; ask++)
             {
-                var updates = await _client
+                var updates = await client
                     .GetStreamingResponseAsync([.. sent, new ChatMessage(ChatRole.User, CompactionPrompt.Ask)], WithExactReasoningEffort(asked, model), ct)
                     .ToListAsync(ct);
                 await billed(updates.SelectMany(u => u.Contents).OfType<UsageContent>().LastOrDefault());
@@ -769,7 +821,7 @@ public sealed class OpenRouterChatClient : IChatClient
                 {
                     ReasoningOutput.Summary => ResponseReasoningSummaryVerbosity.Concise,
                     ReasoningOutput.Full => ResponseReasoningSummaryVerbosity.Detailed,
-                    _ => null
+                    _ => (ResponseReasoningSummaryVerbosity?)null
                 }
             };
             return raw;
@@ -857,8 +909,10 @@ public sealed class OpenRouterChatClient : IChatClient
     public void Dispose()
     {
         _client.Dispose();
+        _withoutPlan?.Dispose();
         _transport?.Dispose();
         _httpClient?.Dispose();
+        _planSocket?.Dispose();
     }
 
     // The Responses wire, because it is the one on which a tool result may carry an image: a
@@ -920,34 +974,11 @@ public sealed class OpenRouterChatClient : IChatClient
     // conversation's first LLM call.
     internal static SocketsHttpHandler SharedHandler => HostedConnectionPool.Shared;
 
-    private static HttpClient CreateHttpClient(
-        ConcurrentQueue<decimal> costQueue,
-        ConcurrentQueue<long> cachedQueue, ServedRouteSink routeSink,
-        string? sessionId, ProviderRouting? providerRouting,
-        HttpMessageHandler? transportHandler = null, ChatGptPlanPayment? chatGptPlan = null)
-    {
-        var transport = transportHandler ?? HostedConnectionPool.Shared;
-        HttpMessageHandler handler = new WireHandler(costQueue, cachedQueue, routeSink, sessionId, providerRouting)
-        {
-            InnerHandler = transport
-        };
-        if (chatGptPlan is not null)
-        {
-            handler = new ChatGptPlanHandler(chatGptPlan, sessionId, transport,
-                content => OpenRouterHttpHelpers.WrapWithUsageTee(content, costQueue, cachedQueue, routeSink))
-            {
-                InnerHandler = handler
-            };
-        }
-
-        return new HttpClient(handler, disposeHandler: false);
-    }
-
     // Stamps what OpenRouter reads off the body (session pin, provider routing, usage accounting)
     // and taps what its typed response drops (cost, the prompt-cache counter) on the way back.
     private sealed class WireHandler(
         ConcurrentQueue<decimal> costQueue,
-        ConcurrentQueue<long> cachedQueue, ServedRouteSink routeSink,
+        ConcurrentQueue<long> cachedQueue, ServedRouteSink routeSink, HeldMedia media,
         string? sessionId, ProviderRouting? providerRouting)
         : DelegatingHandler
     {
@@ -956,7 +987,7 @@ public sealed class OpenRouterChatClient : IChatClient
             CancellationToken cancellationToken)
         {
             await OpenRouterHttpHelpers.PrepareRequestBodyAsync(
-                request, sessionId, providerRouting, cancellationToken);
+                request, sessionId, providerRouting, cancellationToken, media);
             var response = await base.SendAsync(request, cancellationToken);
 
             if (response.Content.Headers.ContentType?.MediaType?.Equals("text/event-stream",

@@ -12,7 +12,7 @@ namespace Tests.Unit.Infrastructure.Agents.ChatClients;
 // An attachment stays in front of the model for the whole conversation: swapping a picture for a
 // placeholder rewrites the prompt at that picture and bills everything after it again uncached, and a
 // picture already in the cached prefix costs a tenth of its tokens (user, 2026-11-27). The one bound is
-// the providers' own: past the newest MaxPicturesPerRequest pictures of a request, older ones go as
+// the providers' own: past the newest MediaLimits.Pictures pictures of a request, older ones go as
 // placeholders naming the file, so a long conversation never fails its turns on a provider's cap.
 public class OpenRouterChatClientPictureCapTests
 {
@@ -76,7 +76,7 @@ public class OpenRouterChatClientPictureCapTests
 
         captured[2].Contents.OfType<DataContent>().ShouldHaveSingleItem();
         captured[0].Contents.OfType<DataContent>().ShouldBeEmpty();
-        AttachmentHydration.DefaultMaxPictureBytes.ShouldBe(20L * 1024 * 1024);
+        MediaLimits.Default.PictureBytes.ShouldBe(20L * 1024 * 1024);
     }
 
     [Fact]
@@ -88,9 +88,9 @@ public class OpenRouterChatClientPictureCapTests
 
         var captured = await SendAsync(messages);
 
-        captured[0].Contents.OfType<DataContent>().ShouldBeEmpty();
-        captured[1].Contents.OfType<DataContent>().ShouldHaveSingleItem();
-        AttachmentHydration.DefaultMaxPictures.ShouldBe(100);
+        captured.Take(51).ShouldAllBe(m => !m.Contents.OfType<DataContent>().Any());
+        captured.Skip(51).ShouldAllBe(m => m.Contents.OfType<DataContent>().Count() == 1);
+        MediaLimits.Default.Pictures.ShouldBe(100);
     }
 
     // A sandbox path is not a byte: the file stays in the sandbox after its picture stops being
@@ -197,16 +197,11 @@ public class OpenRouterChatClientPictureCapTests
                 (msgs, _, _) => captured = msgs.ToList())
             .Returns(AsyncEnumerable.Empty<ChatResponseUpdate>());
 
-        var sut = maxPictures is null
-            ? new OpenRouterChatClient(
-                _innerClient.Object, "test-model",
-                attachmentSource: source ?? new StubAttachmentSource(),
-                modelAcceptsImages: _ => acceptsImages)
-            : new OpenRouterChatClient(
-                _innerClient.Object, "test-model",
-                attachmentSource: source ?? new StubAttachmentSource(),
-                maxPicturesPerRequest: maxPictures.Value,
-                modelAcceptsImages: _ => acceptsImages);
+        var sut = new OpenRouterChatClient(
+            _innerClient.Object, "test-model",
+            attachmentSource: source ?? new StubAttachmentSource(),
+            mediaLimits: maxPictures is { } most ? new MediaLimits { Pictures = most } : null,
+            modelAcceptsImages: _ => acceptsImages);
 
         await foreach (var _ in sut.GetStreamingResponseAsync(messages))
         {

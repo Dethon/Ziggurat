@@ -30,7 +30,7 @@ public sealed record ReadImageSupport
 
     public Func<bool> ModelAcceptsImages { get; init; } = () => true;
 
-    public long MaxBytes { get; init; } = DefaultMaxBytes;
+    public Func<long> MaxBytes { get; init; } = () => DefaultMaxBytes;
 
     // A video is watched through a reader that makes a stretch of it small, and that says how large a
     // file it reads; a host with none answers that it cannot show videos.

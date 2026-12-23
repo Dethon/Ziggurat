@@ -11,7 +11,7 @@ internal static class OpenRouterHttpHelpers
 {
     public static async Task PrepareRequestBodyAsync(
         HttpRequestMessage request, string? sessionId, ProviderRouting? providerRouting,
-        CancellationToken ct)
+        CancellationToken ct, HeldMedia? media = null)
     {
         if (request.Method != HttpMethod.Post ||
             request.Content?.Headers.ContentType?.MediaType?
@@ -100,7 +100,7 @@ internal static class OpenRouterHttpHelpers
             obj["provider"] = provider;
         }
 
-        request.Content = new StringContent(obj.ToJsonString(), Encoding.UTF8, "application/json");
+        request.Content = (media ?? new HeldMedia()).AsContent(obj.ToJsonString());
     }
 
     private static bool AsksForStrictSchema(JsonObject body) =>
@@ -477,6 +477,10 @@ internal static class OpenRouterHttpHelpers
 
             return read;
         }
+
+        // The one the SDK reads with: the base's own reads a thread of the pool still, and past any stop.
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
 
         private void ProcessBytes(ReadOnlySpan<byte> bytes)
         {

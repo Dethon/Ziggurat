@@ -27,6 +27,7 @@ public sealed partial class ChatHubQueueTests
         await AgentWasSentAsync("steer me");
         SentAsSteers().ShouldBe(["steer me"]);
         (await fran.GetQueue(TopicId)).Items.Select(i => i.Content).ShouldBe(["older"]);
+        await Eventually.Until(() => wire.Said().Contains("user: first"), "the first message is drawn");
         await Eventually.Settle();
         wire.Said().ShouldBe(["user: first"]);
 
@@ -142,6 +143,7 @@ public sealed partial class ChatHubQueueTests
 
         refused.Message.ShouldContain("signed out");
         (await fran.GetQueue(TopicId)).Items.Select(i => i.Content).ShouldBe(["steer me"]);
+        await Eventually.Until(() => wire.Said().Contains("user: first"), "the first message is drawn");
         await Eventually.Settle();
         SentAsSteers().ShouldBeEmpty();
         wire.Said().ShouldBe(["user: first"]);

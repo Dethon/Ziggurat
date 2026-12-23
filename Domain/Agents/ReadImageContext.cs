@@ -23,6 +23,9 @@ public sealed record ReadImageContext(
     // request, from its context window; a read longer than that alone is never sent to it.
     public static ReadImageContext None { get; } = new(null, null);
 
+    // What this send's model is held to, its page budget the smaller of the two (AttachmentHydration).
+    internal MediaLimits Limits { get; init; } = MediaLimits.Default;
+
     private bool CanReach => Store is not null && !string.IsNullOrWhiteSpace(ConversationId);
 
     public async Task<ReadImage?> FetchAsync(string callId, CancellationToken ct) =>

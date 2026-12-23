@@ -457,15 +457,63 @@ public class AgentAppSettingsTests
         Should.NotThrow(() => config.Get<AgentSettings>(options => options.ErrorOnUnknownConfiguration = true));
     }
 
-    // A PDF read is sent whole for as long as it is in view, so one read must fit in a request's own
-    // budgets, or it is out of view on the send after it was read and the model never sees it.
+    // A PDF read is sent whole for as long as it is in view, so one read must fit in every vendor's
+    // bytes, or it is out of view on the send after it was read and the model never sees it. Its pages
+    // must fit some vendor's: to the rest it is named as too long, with where its text can be had.
     [Fact]
     public void APdfRead_FitsInARequestsBudgets()
     {
         var settings = BoundConfig().Get<AgentSettings>()!;
+        var limits = settings.Attachments.Limits;
+        IReadOnlyList<MediaLimits> every = [limits, .. limits.ByVendor.Values, limits.OnChatGptPlan!];
 
-        settings.DocumentReading.MaxSourceBytes.ShouldBeLessThanOrEqualTo(settings.Attachments.MaxPictureBytesPerRequest);
-        settings.DocumentReading.MaxPages.ShouldBeLessThanOrEqualTo(settings.Attachments.MaxReadDocumentPagesPerRequest);
+        every.ShouldAllBe(most => settings.DocumentReading.MaxSourceBytes <= most.PictureBytes);
+        settings.DocumentReading.MaxPages.ShouldBeLessThanOrEqualTo(every.Max(most => most.ReadDocumentPages));
+    }
+
+    // Measured 2026-12-23 through OpenRouter (.claude/rules/virtual-filesystem.md): what a vendor's hosts
+    // were not seen to take is not asked of them. A field a vendor leaves out is the common one.
+    [Fact]
+    public void EachVendorsModels_AreHeldToWhatItsHostsTake()
+    {
+        var limits = BoundConfig().Get<AgentSettings>()!.Attachments.Limits;
+
+        limits.For("anthropic/claude-haiku-5.5").ShouldBe(limits with
+        {
+            Pictures = 300,
+            PictureBytes = 32L * 1024 * 1024,
+            ReadDocumentPages = 250,
+            OnePictureBytes = 10L * 1024 * 1024 / 4 * 3,
+            ManyPictures = 20,
+            EdgeAmongMany = 3000,
+            ByVendor = limits.For("anthropic/any").ByVendor,
+            OnChatGptPlan = null
+        });
+        limits.For("openai/gpt-6.3-astra").ShouldBe(limits with
+        {
+            Pictures = 300,
+            PictureBytes = 32L * 1024 * 1024,
+            ReadDocumentPages = 250,
+            ByVendor = limits.For("openai/any").ByVendor,
+            OnChatGptPlan = null
+        });
+        limits.For("openai/gpt-6.3-astra", onChatGptPlan: true).ShouldBe(limits with
+        {
+            Pictures = 1500,
+            PictureBytes = 128L * 1024 * 1024,
+            ReadDocumentPages = 250,
+            ByVendor = limits.OnChatGptPlan!.ByVendor,
+            OnChatGptPlan = null
+        });
+        limits.For("google/gemini-3.8-flash").ReadClipBytes.ShouldBe(limits.PictureBytes);
+        limits.For("google/gemini-3.8-flash").PictureBytes.ShouldBe(20L * 1024 * 1024);
+        limits.For("x-ai/grok-4.7").PictureBytes.ShouldBe(30L * 1024 * 1024);
+        limits.For("mistralai/mistral-5-flash").ShouldBe(limits);
+        limits.Pictures.ShouldBe(100);
+
+        var config = InjectorModule.ModelConfigOf(BoundConfig().Get<AgentSettings>()!);
+        config.MaxInlineImageBytesFor("anthropic/claude-haiku-5.5").ShouldBe(10L * 1024 * 1024 / 4 * 3);
+        config.MaxInlineImageBytesFor("openai/gpt-6-luna").ShouldBe(config.MaxInlineImageBytes);
     }
 
     // The size each model's conversations are summarised at, read as the clients read it. Unset, or

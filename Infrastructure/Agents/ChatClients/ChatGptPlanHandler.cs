@@ -5,6 +5,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Domain.Agents;
 using Domain.DTOs.Household;
 using Domain.Exceptions;
 using Domain.Monitor;
@@ -21,10 +22,10 @@ namespace Infrastructure.Agents.ChatClients;
 // Where there is no key to fall back on, what a person can mend is said to them in a sentence
 // (RefusalAnswers), and any other failure stands, for the client's own retries.
 internal sealed class ChatGptPlanHandler(
-    ChatGptPlanPayment payment, string? sessionId, HttpMessageHandler transport, Func<HttpContent, HttpContent> tapped) : DelegatingHandler
+    ChatGptPlanPayment payment, string? sessionId, HttpMessageHandler transport, HeldMedia media, ChatGptPlanSocket? socket,
+    MediaLimits limits, Func<HttpContent, HttpContent> tapped) : DelegatingHandler
 {
     private const string LimitReached = "subscription_sharing_usage_limit_exceeded";
-    private const string SessionHeader = "session-id";
     private const string NotEligible = "subscription_sharing_user_not_eligible";
 
     // OpenAI refuses a plain body much over a mebibyte on this route and takes it compressed.
@@ -36,7 +37,7 @@ internal sealed class ChatGptPlanHandler(
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        if (await BodyAsync(request, cancellationToken) is not { } body || ChatGptPlanWire.ModelOf(body) is not { } name)
+        if (await BodyAsync(request, cancellationToken) is not var (body, text) || ChatGptPlanWire.ModelOf(body) is not { } name)
         {
             return await base.SendAsync(request, cancellationToken);
         }
@@ -45,7 +46,7 @@ internal sealed class ChatGptPlanHandler(
         if (model is null || (payment.OpenRouterPays && ChatGptPlanWire.HasSoundOrVideo(body)))
         {
             return payment.OpenRouterPays
-                ? await base.SendAsync(request, cancellationToken)
+                ? await OpenRouterAsync(request, name, text, cancellationToken)
                 : throw new TurnRefusedException(RefusalAnswers.WithoutKey);
         }
 
@@ -73,7 +74,7 @@ internal sealed class ChatGptPlanHandler(
         if (payment.OpenRouterPays)
         {
             answer.Response?.Dispose();
-            return await base.SendAsync(request, cancellationToken);
+            return await OpenRouterAsync(request, name, text, cancellationToken);
         }
 
         if (answer.Told is null)
@@ -83,6 +84,17 @@ internal sealed class ChatGptPlanHandler(
 
         answer.Response?.Dispose();
         throw new TurnRefusedException(answer.Told);
+    }
+
+    // In the plan's place, with the request as it is unless it was given the room of the plan's line: that is
+    // for the client to write again (OpenRouterChatClient), since what leaves view is named in its place.
+    private Task<HttpResponseMessage> OpenRouterAsync(HttpRequestMessage request, string model, string text, CancellationToken ct)
+    {
+        var (count, bytes) = media.WeightIn(text);
+        var room = limits.For(model);
+        return count > room.Pictures || bytes > room.PictureBytes
+            ? throw new PlanStoodAsideException()
+            : base.SendAsync(request, ct);
     }
 
     protected override void Dispose(bool disposing)
@@ -100,7 +112,7 @@ internal sealed class ChatGptPlanHandler(
     // OpenAI answered, where it answered anything.
     private sealed record PlanAnswer(HttpResponseMessage? Response, string? Failure = null, string? Told = null);
 
-    private async Task<PlanAnswer> AskAsync(Func<string, JsonObject> bodyFor, CancellationToken ct)
+    private async Task<PlanAnswer> AskAsync(Func<string, PlanRequest> bodyFor, CancellationToken ct)
     {
         if (Sessions.PausedAnswer(payment.Plan.Connection) is { } paused)
         {
@@ -130,9 +142,14 @@ internal sealed class ChatGptPlanHandler(
             : await RefusedAsync(response, ct);
     }
 
-    private async Task<HttpResponseMessage> PostAsync(JsonObject body, ChatGptPlanToken token, CancellationToken ct)
+    private async Task<HttpResponseMessage> PostAsync(PlanRequest asked, ChatGptPlanToken token, CancellationToken ct)
     {
-        var bytes = Encoding.UTF8.GetBytes(body.ToJsonString());
+        if (socket is not null && await socket.AskAsync(asked, token, ct) is { } answered)
+        {
+            return answered;
+        }
+
+        var text = asked.Body.ToJsonString();
         using var request = new HttpRequestMessage(HttpMethod.Post, Sessions.ResponsesUrl);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.AccessToken);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
@@ -140,23 +157,23 @@ internal sealed class ChatGptPlanHandler(
         // prompt_cache_key alone; Codex and opencode both send it.
         if (ChatGptPlanWire.CacheKeyOf(sessionId) is { } cacheKey)
         {
-            request.Headers.Add(SessionHeader, cacheKey);
+            request.Headers.Add(ChatGptPlanWire.SessionHeader, cacheKey);
         }
 
-        request.Content = bytes.Length < CompressedFrom ? new ByteArrayContent(bytes) : Compressed(bytes);
-        request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        request.Content = media.LengthOf(text) < CompressedFrom ? media.AsContent(text) : await CompressedAsync(text, ct);
         return await _openAi.SendAsync(request, ct);
     }
 
-    private static ByteArrayContent Compressed(byte[] bytes)
+    private async Task<HttpContent> CompressedAsync(string text, CancellationToken ct)
     {
-        using var packed = new MemoryStream();
-        using (var zstd = new ZstandardStream(packed, CompressionLevel.Fastest, leaveOpen: true))
+        var packed = new MemoryStream();
+        await using (var zstd = new ZstandardStream(packed, CompressionLevel.Fastest, leaveOpen: true))
         {
-            zstd.Write(bytes);
+            await media.WriteAsync(text, piece => zstd.WriteAsync(piece, ct));
         }
 
-        var content = new ByteArrayContent(packed.ToArray());
+        var content = new ByteArrayContent(packed.GetBuffer(), 0, (int)packed.Length);
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         content.Headers.ContentEncoding.Add("zstd");
         return content;
     }
@@ -237,7 +254,7 @@ internal sealed class ChatGptPlanHandler(
         return answer;
     }
 
-    private static async Task<JsonObject?> BodyAsync(HttpRequestMessage request, CancellationToken ct)
+    private static async Task<(JsonObject Body, string Text)?> BodyAsync(HttpRequestMessage request, CancellationToken ct)
     {
         if (request.Method != HttpMethod.Post || request.Content is not { } content)
         {
@@ -246,7 +263,8 @@ internal sealed class ChatGptPlanHandler(
 
         try
         {
-            return JsonNode.Parse(await content.ReadAsStringAsync(ct)) as JsonObject;
+            var text = await content.ReadAsStringAsync(ct);
+            return JsonNode.Parse(text) is JsonObject body ? (body, text) : null;
         }
         catch (JsonException)
         {
@@ -254,3 +272,6 @@ internal sealed class ChatGptPlanHandler(
         }
     }
 }
+
+// A household's ChatGPT plan did not take a request, and OpenRouter has no room for all it carries.
+internal sealed class PlanStoodAsideException() : Exception("The household's ChatGPT plan stood aside from a request OpenRouter has no room for.");

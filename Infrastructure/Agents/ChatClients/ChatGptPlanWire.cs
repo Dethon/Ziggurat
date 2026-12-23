@@ -17,6 +17,8 @@ namespace Infrastructure.Agents.ChatClients;
 // its own (Unmarked takes the marked away from a request to OpenRouter).
 internal static partial class ChatGptPlanWire
 {
+    public const string SessionHeader = "session-id";
+
     private const string SealMark = "chatgpt-plan:";
     private const string SealField = "encrypted_content";
     private const string SealedReasoning = "reasoning.encrypted_content";
@@ -48,7 +50,7 @@ internal static partial class ChatGptPlanWire
         : sessionId.Length <= CacheKeyLength ? sessionId
         : sessionId[^CacheKeyLength..];
 
-    public static JsonObject AsPlan(JsonObject body, ChatGptPlanModel model, string connection, string? sessionId, DateTimeOffset now)
+    public static PlanRequest AsPlan(JsonObject body, ChatGptPlanModel model, string connection, string? sessionId, DateTimeOffset now)
     {
         var plan = (JsonObject)body.DeepClone();
         foreach (var field in _unsupported)
@@ -76,19 +78,47 @@ internal static partial class ChatGptPlanWire
         }
 
         var items = Input(plan).Select(item => AsPlanItem(item, connection)).OfType<JsonNode>().ToList();
-        var input = effort is null ? items : PersistentReasoning.OnPlan(effort, items, now).ToList();
+        var saidLast = effort is null ? [] : PersistentReasoning.SaidLastOnPlan(effort, now);
         // Function tools are refused at the top level; here they are the first thing the model is told.
         if (plan["tools"] is JsonArray { Count: > 0 } tools)
         {
-            input.Insert(0, new JsonObject
+            items.Insert(0, new JsonObject
             {
                 ["type"] = "additional_tools", ["role"] = "developer", ["tools"] = tools.DeepClone()
             });
         }
 
         plan.Remove("tools");
-        plan["input"] = new JsonArray([.. input]);
-        return plan;
+        plan["input"] = new JsonArray([.. items, .. saidLast]);
+        return new PlanRequest(plan, items, saidLast);
+    }
+
+    // What an item of a conversation says, the same of one OpenAI wrote and of that one written back to it:
+    // the agent keeps no id, status or phase of an answer, no log of its words, and a call's arguments as
+    // data. Null where a request would not carry it: a word nobody said, reasoning with nothing sealed.
+    public static string? SaidOf(JsonNode node) => node switch
+    {
+        JsonObject item when Text(item["type"]) == "reasoning" =>
+            Text(item[SealField]) is { Length: > 0 } seal ? $"reasoning {seal}" : null,
+        JsonObject item when Text(item["type"]) == "function_call" =>
+            $"call {Text(item["call_id"])} {Text(item["name"])} {ArgumentsOf(Text(item["arguments"]))}",
+        JsonObject item when Text(item["role"]) == "assistant" =>
+            string.Concat(Parts(item["content"]).Select(part => Text(part["text"])).Prepend(Text(item["content"]))) is { Length: > 0 } said
+                ? $"assistant {said}"
+                : null,
+        _ => node.ToJsonString()
+    };
+
+    private static string ArgumentsOf(string? written)
+    {
+        try
+        {
+            return JsonNode.Parse(string.IsNullOrWhiteSpace(written) ? "{}" : written)?.ToJsonString() ?? "{}";
+        }
+        catch (Exception ex) when (ex is JsonException or ArgumentException)
+        {
+            return written!;
+        }
     }
 
     // A request to OpenRouter with no reasoning of a plan's in it. Its readable summary stays for a model
@@ -225,6 +255,10 @@ internal static partial class ChatGptPlanWire
     private static partial Regex SealValue();
 }
 
+// A request as a plan takes it. Held: its input as far as the conversation holds it, which the next request says
+// again. SaidLast: what is said of this one request, after everything, and never again.
+internal sealed record PlanRequest(JsonObject Body, IReadOnlyList<JsonNode> Held, IReadOnlyList<JsonNode> SaidLast);
+
 // What OpenAI said was wrong with a call: the code decides, the rest is for the log, where it is the one
 // word of why a plan is not being used while OpenRouter answers in its place.
 internal sealed record PlanError(string? Code, string? Param, string? Message)
@@ -276,6 +310,10 @@ internal sealed class ChatGptPlanStream(
 
         return Give(buffer.Span);
     }
+
+    // The one the SDK reads with, which the base would answer by the read below, a thread held still for it.
+    public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+        ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
 
     public override int Read(byte[] buffer, int offset, int count)
     {

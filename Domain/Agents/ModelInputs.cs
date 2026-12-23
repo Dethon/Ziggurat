@@ -7,7 +7,10 @@ namespace Domain.Agents;
 // The model is named so a refusal can say which one is refusing.
 // Audio is asked apart from the kinds: no person's recording is sent as bytes, only a read's clip. Nor is
 // a person's PDF (user's decision, 2026-12-05): Documents is asked of a PDF the model reads with file_read.
-public sealed record ModelInputs(string Model, bool Images, bool Video, bool Documents, bool Audio = true)
+// OnChatGptPlan: whether the send is one a household's ChatGPT plan answers over its socket, which decides
+// how much of all this it has room for (MediaLimits).
+public sealed record ModelInputs(
+    string Model, bool Images, bool Video, bool Documents, bool Audio = true, bool OnChatGptPlan = false)
 {
     public static ModelInputs Everything(string model) => new(model, true, true, true);
 

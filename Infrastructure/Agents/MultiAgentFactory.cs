@@ -271,7 +271,8 @@ public sealed class MultiAgentFactory(
             CurrentConversationId = () => ConversationContextMeta.Current?.ConversationId,
             ModelAcceptsImages = () => Accepts(
                 FunctionInvokingChatClient.CurrentContext?.Options?.ModelId ?? spec.Model, AttachmentKind.Image, spec.Lemonade),
-            MaxBytes = openRouterConfig.MaxInlineImageBytes,
+            MaxBytes = () => openRouterConfig.MaxInlineImageBytesFor(
+                FunctionInvokingChatClient.CurrentContext?.Options?.ModelId ?? spec.Model),
             Videos = serviceProvider?.GetService<MediaReaders>()?.Video,
             ModelAcceptsVideo = () => TakesSoundAndVideo(
                 FunctionInvokingChatClient.CurrentContext?.Options?.ModelId ?? spec.Model, spec.Key) && Accepts(
@@ -364,10 +365,7 @@ public sealed class MultiAgentFactory(
             providerRouting: providerRouting,
             transportHandler: transportHandler ?? serviceProvider?.GetService<ModelTransport>()?.Handler,
             attachmentSource: attachmentSource,
-            maxPicturesPerRequest: openRouterConfig.MaxPicturesPerRequest,
-            maxPictureBytesPerRequest: openRouterConfig.MaxPictureBytesPerRequest,
-            maxReadClipBytesPerRequest: openRouterConfig.MaxReadClipBytesPerRequest,
-            maxReadDocumentPagesPerRequest: openRouterConfig.MaxReadDocumentPagesPerRequest,
+            mediaLimits: openRouterConfig.MediaLimits,
             readImageStore: readImageStore,
             modelAcceptsImages: m => Accepts(m, AttachmentKind.Image, lemonade),
             modelAcceptsVideo: m => TakesSoundAndVideo(m, key) && Accepts(m, AttachmentKind.Video, lemonade),
@@ -401,10 +399,7 @@ public sealed class MultiAgentFactory(
             sessionId,
             transportHandler: lemonade.Transport ?? lemonadeTransportHandler,
             attachmentSource: attachmentSource,
-            maxPicturesPerRequest: openRouterConfig.MaxPicturesPerRequest,
-            maxPictureBytesPerRequest: openRouterConfig.MaxPictureBytesPerRequest,
-            maxReadClipBytesPerRequest: openRouterConfig.MaxReadClipBytesPerRequest,
-            maxReadDocumentPagesPerRequest: openRouterConfig.MaxReadDocumentPagesPerRequest,
+            mediaLimits: openRouterConfig.MediaLimits,
             readImageStore: readImageStore,
             modelAcceptsImages: m => Accepts(m, AttachmentKind.Image, lemonade),
             contextWindowFor: model => LemonadeWindow(model, effectiveContext, lemonade),
@@ -437,11 +432,11 @@ public record OpenRouterConfig
     // The reasoning efforts a configured model takes beside the ones every model is offered
     // (PatchableModel.Efforts), by its id.
     public IReadOnlyDictionary<string, IReadOnlyList<string>>? ModelEfforts { get; init; }
-    public int MaxPicturesPerRequest { get; init; } = AttachmentHydration.DefaultMaxPictures;
-    public long MaxPictureBytesPerRequest { get; init; } = AttachmentHydration.DefaultMaxPictureBytes;
-    public long MaxReadClipBytesPerRequest { get; init; } = AttachmentHydration.DefaultMaxReadClipBytes;
-    public int MaxReadDocumentPagesPerRequest { get; init; } = AttachmentHydration.DefaultMaxReadDocumentPages;
+    public MediaLimits MediaLimits { get; init; } = MediaLimits.Default;
     public long MaxInlineImageBytes { get; init; } = ReadImageSupport.DefaultMaxBytes;
+
+    // Refused at the read rather than named on the next send, where the model's vendor takes less.
+    public long MaxInlineImageBytesFor(string model) => Math.Min(MaxInlineImageBytes, MediaLimits.For(model).OnePictureBytes);
 
     // How long a Lemonade box may go without saying anything: a hosted model's wait stays the SDK's.
     public TimeSpan LemonadeAnswerTimeout { get; init; } = LemonadeChatClient.DefaultAnswerWithin;
