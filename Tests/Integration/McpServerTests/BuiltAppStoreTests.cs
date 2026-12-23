@@ -24,14 +24,14 @@ public sealed class BuiltAppStoreTests : IDisposable
         await File.WriteAllTextAsync(Path.Combine(repository.WorkTree, "app.json"), Manifest("Two"));
         var second = store.Serving(app, (await repository.CommitAllAsync("two", CancellationToken.None)).ShouldNotBeNull());
 
-        (await NameAsync(first)).ShouldBe("One");
+        (await nameAsync(first)).ShouldBe("One");
         Directory.Move(repository.GitDirectory, repository.GitDirectory + ".away");
-        (await NameAsync(first)).ShouldBe("One");
+        (await nameAsync(first)).ShouldBe("One");
         Directory.Move(repository.GitDirectory + ".away", repository.GitDirectory);
-        (await NameAsync(second)).ShouldBe("Two");
-        (await NameAsync(first)).ShouldBe("One");
+        (await nameAsync(second)).ShouldBe("Two");
+        (await nameAsync(first)).ShouldBe("One");
 
-        async Task<string?> NameAsync(BuiltApp served) => (await store.PublishedManifestAsync(served, CancellationToken.None))?.Name;
+        async Task<string?> nameAsync(BuiltApp served) => (await store.PublishedManifestAsync(served, CancellationToken.None))?.Name;
     }
 
     private static string Manifest(string name) =>
