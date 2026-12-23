@@ -375,7 +375,8 @@ internal static class ReadImageHydration
     }
 
     // A recording is played to a model that hears (ReadClips moves it out of the result on the way to the
-    // wire, as a video's clip), and to any other named as not played: nothing stands in for sound.
+    // wire, as a video's clip), and to any other named as not played. What another model hears in it is written
+    // down when it is read (file_read), never here: a send asks nobody anything.
     private static async Task<object?> RewriteAudioAsync(
         object? envelope, ReadImageReference read, ReadImageContext context, bool withinCap, CancellationToken ct)
     {
@@ -388,7 +389,8 @@ internal static class ReadImageHydration
         if (!context.ModelAcceptsAudio)
         {
             return $"{text}\n[The recording {Label(read)} was not played: the model running this turn does not "
-                   + "accept audio. Don't describe what it contained from memory.]";
+                   + $"accept audio. {(context.SoundWrittenDown ? "Read that stretch again to have what is heard in it written down. " : "")}"
+                   + "Don't describe what it contained from memory.]";
         }
 
         var clip = await context.FetchAsync(StoreKey(read), ct);

@@ -17,7 +17,8 @@ public sealed record ReadImageContext(
     bool ModelAcceptsVideo = true,
     bool ModelAcceptsAudio = true,
     bool ModelAcceptsDocuments = true,
-    int MaxDocumentPages = int.MaxValue)
+    int MaxDocumentPages = int.MaxValue,
+    bool SoundWrittenDown = false)
 {
     // MaxDocumentPages: the most pages of read PDFs the model this send resolved to has room for in one
     // request, from its context window; a read longer than that alone is never sent to it.

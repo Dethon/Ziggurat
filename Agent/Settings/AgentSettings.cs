@@ -50,6 +50,8 @@ public record AgentSettings
 
     public AudioReadSettings AudioReading { get; init; } = new();
 
+    public SoundListeningSettings SoundListening { get; init; } = new();
+
     public DocumentReadSettings DocumentReading { get; init; } = new();
     public RetentionSettings Retention { get; init; } = new();
     public AgentApiConfiguration AgentApi { get; init; } = new();

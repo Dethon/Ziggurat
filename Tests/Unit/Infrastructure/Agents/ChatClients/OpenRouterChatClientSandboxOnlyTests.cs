@@ -234,6 +234,20 @@ public class OpenRouterChatClientSandboxOnlyTests
         text.ShouldNotContain("file_read");
     }
 
+    [Fact]
+    public async Task ALandedRecording_WhereAnotherModelWritesSoundDown_IsNamedWithHowToHaveThat()
+    {
+        var note = _photo with { Id = "7-42/note", FileName = "note.m4a", MediaType = "audio/mp4" };
+        var message = Sent(note);
+        message.SetSandboxPaths(["/sandbox/uploads/7-42/turn/note.m4a"]);
+
+        var text = Text((await SendAsync([message], acceptsAudio: false, soundWrittenDown: true))[0]);
+
+        text.ShouldContain("written down");
+        text.ShouldContain("file_read");
+        text.ShouldNotContain("cannot read this kind of file");
+    }
+
     // A message mixing what the model takes and what it does not sends the one and names the other —
     // and still says some files are in front of it, or a shown photo's path reads as an errand to
     // read it again (jonas, 2026-10-18).
@@ -300,7 +314,7 @@ public class OpenRouterChatClientSandboxOnlyTests
 
     private async Task<IReadOnlyList<ChatMessage>> SendAsync(
         IReadOnlyList<ChatMessage> messages, bool acceptsImages = true, bool acceptsDocuments = true,
-        bool acceptsAudio = true)
+        bool acceptsAudio = true, bool soundWrittenDown = false)
     {
         IReadOnlyList<ChatMessage> captured = [];
         _innerClient
@@ -317,7 +331,8 @@ public class OpenRouterChatClientSandboxOnlyTests
             attachmentSource: _source,
             modelAcceptsImages: _ => acceptsImages,
             modelAcceptsAudio: _ => acceptsAudio,
-            modelAcceptsDocuments: _ => acceptsDocuments);
+            modelAcceptsDocuments: _ => acceptsDocuments,
+            soundWrittenDown: soundWrittenDown);
 
         await foreach (var _ in sut.GetStreamingResponseAsync(messages))
         {

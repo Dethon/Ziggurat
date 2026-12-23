@@ -19,6 +19,7 @@ public class VfsFileReadToolAudioTests
     private readonly Mock<IFileSystemBackend> _backend = new();
     private readonly List<(string CallId, ReadImage Image)> _written = [];
     private readonly FakeReader _reader = new();
+    private readonly FakeSoundListener _listener = new();
     private int _pulls;
 
     public VfsFileReadToolAudioTests()
@@ -62,6 +63,44 @@ public class VfsFileReadToolAudioTests
         _pulls.ShouldBe(0);
     }
 
+    // Where the turn's model is not played sound, one that hears writes it down: text in the answer itself,
+    // with nothing kept for a later request to play.
+    [Fact]
+    public async Task AModelThatDoesNotHear_IsToldWhatAnotherHeard()
+    {
+        _listener.Answer = "[602] Speaker 1: Good morning.";
+
+        var envelope = FsAudioReadResult.TryRead(await Tool(hears: false, _listener).RunAsync(NotePath, offset: 600, limit: 120))!;
+
+        envelope.Heard.ShouldBe("[602] Speaker 1: Good morning.");
+        (envelope.FromSeconds, envelope.ToSeconds, envelope.DurationSeconds).ShouldBe((600d, 720d, 900d));
+        envelope.Shown.ShouldBeFalse();
+        envelope.ClipBytes.ShouldBeNull();
+        envelope.Note!.ShouldContain("another model");
+        envelope.Note!.ShouldContain("offset 720");
+        _listener.Asked!.Value.From.ShouldBe(600);
+        _listener.Asked!.Value.Mp3.ShouldBe([1, 2, 3]);
+        _written.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ARecordingNobodyCouldWriteDown_IsToldSo()
+    {
+        var envelope = FsAudioReadResult.TryRead(await Tool(hears: false, _listener).RunAsync(NotePath))!;
+
+        (envelope.Shown, envelope.Heard).ShouldBe((false, null));
+        envelope.Note!.ShouldContain("could not be written down");
+    }
+
+    [Fact]
+    public async Task AModelThatHears_IsPlayedTheRecording_AndNobodyElseIsAsked()
+    {
+        var envelope = FsAudioReadResult.TryRead(await Tool(hears: true, _listener).RunAsync(NotePath))!;
+
+        envelope.Shown.ShouldBeTrue();
+        _listener.Asked.ShouldBeNull();
+    }
+
     [Fact]
     public async Task AHostWithNoAudioReader_SaysItCannotPlayAudio()
     {
@@ -92,8 +131,8 @@ public class VfsFileReadToolAudioTests
     [InlineData("/a.mid")]
     public void AnythingElse_IsNoAudio(string path) => AudioFileKinds.MediaTypeFor(path).ShouldBeNull();
 
-    private VfsFileReadTool Tool(bool hears = true) =>
-        new(_registry.Object, Support() with { ModelAcceptsAudio = () => hears });
+    private VfsFileReadTool Tool(bool hears = true, ISoundListener? listener = null) =>
+        new(_registry.Object, Support() with { ModelAcceptsAudio = () => hears, Listener = () => listener });
 
     private ReadImageSupport Support() => new()
     {

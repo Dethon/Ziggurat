@@ -51,6 +51,7 @@ public static class InjectorModule
                 .ToDictionary(m => m.Id, m => m.CompactAtTokens!.Value, StringComparer.OrdinalIgnoreCase),
             MediaLimits = settings.Attachments.Limits,
             MaxInlineImageBytes = settings.ReadImages.MaxInlineBytes,
+            SoundListening = settings.SoundListening,
             LemonadeAnswerTimeout = settings.LemonadeChat.AnswerTimeout
         };
 

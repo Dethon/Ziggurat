@@ -226,7 +226,7 @@ public sealed class MultiAgentFactory(
             // Optional: a host with no outposts — every test host but the outposts' own — simply
             // has none to offer, which is the same answer as an agent that did not opt in.
             serviceProvider?.GetService<IOutposts>(),
-            BuildReadImageSupport(spec),
+            BuildReadImageSupport(spec, agentPublisher),
             // Optional for the same reason: a host with no judge preloads nothing and the model
             // loads for itself. A worker gets it by this same line, judged on its delegation
             // prompt, so a delegated task also starts on the task.
@@ -257,7 +257,7 @@ public sealed class MultiAgentFactory(
     // container are both in reach. Each per-turn part stays a delegate: the tool set is built once
     // per session, and both the tool call being answered and the model the turn resolved to change
     // underneath it.
-    internal ReadImageSupport BuildReadImageSupport(AgentSpec spec)
+    internal ReadImageSupport BuildReadImageSupport(AgentSpec spec, IMetricsPublisher publisher)
     {
         // The plan that pays, asked per call: it may be paused for a while, and OpenRouter answers meanwhile.
         var plan = ChatGptPlanPayment.Of(spec.Payer, _plans, OpenRouterPays(spec.Key));
@@ -282,10 +282,38 @@ public sealed class MultiAgentFactory(
                 !byPlan() && TakesSoundAndVideo(model(), spec.Key) && Accepts(model(), AttachmentKind.Video, spec.Lemonade),
             Audio = serviceProvider?.GetService<MediaReaders>()?.Audio,
             ModelAcceptsAudio = () => !byPlan() && AcceptsAudio(model(), spec.Key),
+            // A turn on the household's own box sends nothing of it anywhere else, as no judgment is asked for one.
+            Listener = () => !LemonadeModelId.IsLemonade(model()) && WritesSoundDown(spec.Key)
+                ? new SoundListener(
+                    openRouterConfig.SoundListening, () => CreateListeningClient(spec, publisher),
+                    loggerFactory?.CreateLogger<SoundListener>())
+                : null,
             Documents = serviceProvider?.GetService<IDocumentReader>(),
             ModelAcceptsDocuments = () => Accepts(model(), AttachmentKind.Document, spec.Lemonade)
         };
     }
+
+    private bool WritesSoundDown(ModelKey? key) =>
+        openRouterConfig.SoundListening is { Model.Length: > 0 } && OpenRouterPays(key);
+
+    // OpenRouter alone, whatever pays for the turn: a plan takes no sound. Its request is billed to the turn's
+    // person and counted with the conversation, and is no round of it.
+    private IChatClient CreateListeningClient(AgentSpec spec, IMetricsPublisher publisher) => ReportingARefusedKey(
+        new OpenRouterChatClient(
+            openRouterConfig.ApiUrl,
+            spec.Key?.Reveal() ?? openRouterConfig.ApiKey,
+            openRouterConfig.SoundListening.Model,
+            metricsPublisher: ConversationContextMeta.Current is { } turn ? new TurnMetricsPublisher(publisher, turn) : publisher,
+            providerRouting: openRouterConfig.ProviderRouting,
+            transportHandler: serviceProvider?.GetService<ModelTransport>()?.Handler,
+            counted: CountOf(spec.OwnHistory) is { } counted ? counted with { OwnRounds = false } : null,
+            logger: loggerFactory?.CreateLogger<OpenRouterChatClient>()),
+        spec.Key, spec.TenantId);
+
+    private ConversationCount? CountOf(string? history) =>
+        history is not null && serviceProvider?.GetService<IConversationUsages>() is { } usages
+            ? ConversationCount.Of(usages, history)
+            : null;
 
     // Audio is no attachment kind, so it is asked on its own; a Lemonade model is sent none, since its
     // client speaks no audio part.
@@ -353,9 +381,7 @@ public sealed class MultiAgentFactory(
         var payment = ChatGptPlanPayment.Of(new ModelPayer(keyHousehold, key, plan), _plans, OpenRouterPays(key));
 
         // A box's requests are its conversation's as OpenRouter's are.
-        var counted = history is { } paidBy && serviceProvider?.GetService<IConversationUsages>() is { } usages
-            ? ConversationCount.Of(usages, paidBy)
-            : null;
+        var counted = CountOf(history);
 
         IChatClient openRouter = new OpenRouterChatClient(
             openRouterConfig.ApiUrl,
@@ -380,15 +406,10 @@ public sealed class MultiAgentFactory(
                 ? new ConversationSummaries(kept, own, openRouterConfig.CompactAtTokensFor)
                 : null,
             counted: counted,
-            logger: loggerFactory?.CreateLogger<OpenRouterChatClient>());
+            logger: loggerFactory?.CreateLogger<OpenRouterChatClient>(),
+            soundWrittenDown: WritesSoundDown(key));
 
-        // A household's own key that OpenRouter refuses is the owner's to fix, so their keys page is
-        // told; the deployment's key is the operator's, and the box has a key of its own.
-        if (key is not null && keyHousehold is not null && serviceProvider?.GetService<IHouseholdKeyReports>() is { } reports)
-        {
-            openRouter = new RefusedKeyReportingChatClient(
-                openRouter, keyHousehold, reports, loggerFactory?.CreateLogger<RefusedKeyReportingChatClient>());
-        }
+        openRouter = ReportingARefusedKey(openRouter, key, keyHousehold);
 
         if (lemonade?.Options is not { IsConfigured: true } host)
         {
@@ -413,6 +434,14 @@ public sealed class MultiAgentFactory(
 
         return new HostRoutingChatClient(openRouter, onTheBox);
     }
+
+    // A household's own key that OpenRouter refuses is the owner's to fix, so their keys page is told; the
+    // deployment's key is the operator's, and the box has a key of its own.
+    private IChatClient ReportingARefusedKey(IChatClient openRouter, ModelKey? key, string? household) =>
+        key is not null && household is not null && serviceProvider?.GetService<IHouseholdKeyReports>() is { } reports
+            ? new RefusedKeyReportingChatClient(
+                openRouter, household, reports, loggerFactory?.CreateLogger<RefusedKeyReportingChatClient>())
+            : openRouter;
 }
 
 public record OpenRouterConfig
@@ -439,6 +468,9 @@ public record OpenRouterConfig
 
     // Refused at the read rather than named on the next send, where the model's vendor takes less.
     public long MaxInlineImageBytesFor(string model) => Math.Min(MaxInlineImageBytes, MediaLimits.For(model).OnePictureBytes);
+
+    // Who writes a sound down for a turn whose model is not played it.
+    public SoundListeningSettings SoundListening { get; init; } = new();
 
     // How long a Lemonade box may go without saying anything: a hosted model's wait stays the SDK's.
     public TimeSpan LemonadeAnswerTimeout { get; init; } = LemonadeChatClient.DefaultAnswerWithin;

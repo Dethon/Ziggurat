@@ -288,13 +288,13 @@ public static class AttachmentHydration
 
         // A WebM voice is opened as a video first, so file_read refuses it before any byte to a model that
         // sees nothing: pointed at it only where the read would reach the sound.
-        if (landed && inputs.Audio && (AudioFileKinds.MediaTypeFor(attachment.FileName) is not null
+        if (landed && (inputs.Audio || inputs.SoundWrittenDown) && (AudioFileKinds.MediaTypeFor(attachment.FileName) is not null
                                        || (sound && (inputs.Video || inputs.Images)
                                                  && VideoFileKinds.MediaTypeFor(attachment.FileName) is not null)))
         {
             return $"[The recording {attachment.FileName} ({attachment.MediaType}) is not played here as it was " +
-                   "sent. To hear it, read its sandbox copy with file_read: up to about ten minutes at a time, " +
-                   "offset and limit in seconds.]";
+                   $"sent. To {(inputs.Audio ? "hear it" : "have what is heard in it written down")}, read its sandbox " +
+                   "copy with file_read: up to about ten minutes at a time, offset and limit in seconds.]";
         }
 
         return NotShown(attachment, landed);

@@ -54,6 +54,7 @@ public sealed class OpenRouterChatClient : IChatClient
     private readonly Func<string, bool> _modelAcceptsVideo;
     private readonly Func<string, bool> _modelAcceptsAudio;
     private readonly Func<string, bool> _modelAcceptsDocuments;
+    private readonly bool _soundWrittenDown;
     private readonly MediaLimits _mediaLimits;
     private readonly bool _asksAgain;
     private readonly Func<string, IReadOnlyList<string>> _modelOwnEfforts;
@@ -103,9 +104,11 @@ public sealed class OpenRouterChatClient : IChatClient
         Func<string, IReadOnlyList<string>>? modelOwnEfforts = null,
         ConversationSummaries? summaries = null,
         ConversationCount? counted = null,
-        ILogger? logger = null)
+        ILogger? logger = null,
+        bool soundWrittenDown = false)
     {
         _model = model;
+        _soundWrittenDown = soundWrittenDown;
         _modelOwnEfforts = modelOwnEfforts ?? (_ => []);
         _summaries = summaries;
         _counted = counted;
@@ -172,9 +175,11 @@ public sealed class OpenRouterChatClient : IChatClient
         TimeZoneInfo? turnZone = null,
         int? maxRetries = null,
         Func<string, bool>? modelAcceptsDocuments = null,
-        Func<string, bool>? modelAcceptsAudio = null)
+        Func<string, bool>? modelAcceptsAudio = null,
+        bool soundWrittenDown = false)
     {
         _model = model;
+        _soundWrittenDown = soundWrittenDown;
         _modelOwnEfforts = _ => [];
         _contextWindowFor = contextWindowFor ?? (_ => maxContextTokens);
         _metricsPublisher = metricsPublisher ?? NoOpMetricsPublisher.Instance;
@@ -268,7 +273,8 @@ public sealed class OpenRouterChatClient : IChatClient
             !byPlan && _modelAcceptsVideo(effectiveModel),
             _modelAcceptsDocuments(effectiveModel),
             !byPlan && _modelAcceptsAudio(effectiveModel),
-            OnChatGptPlan: _planSocket is not null && plan?.TakesOnItsLine(effectiveModel) == true);
+            OnChatGptPlan: _planSocket is not null && plan?.TakesOnItsLine(effectiveModel) == true,
+            SoundWrittenDown: _soundWrittenDown);
 
         // The conversation reaches this send on the turn's own options, the way MCP tool metadata
         // already does: a chat client is built per model from DI, so there is nothing per
@@ -286,7 +292,8 @@ public sealed class OpenRouterChatClient : IChatClient
             turnContext,
             new ReadImageContext(
                 _readImageStore, turnContext?.ConversationId, inputs.Images, inputs.Video, inputs.Audio, inputs.Documents,
-                MessageTruncator.DocumentPagesWithin(maxContextTokens, fixedOverhead) ?? int.MaxValue),
+                MessageTruncator.DocumentPagesWithin(maxContextTokens, fixedOverhead) ?? int.MaxValue,
+                inputs.SoundWrittenDown),
             _mediaLimits,
             ct,
             inputs);

@@ -67,7 +67,19 @@ public class OpenRouterChatClientReadAudioTests
         input.Count.ShouldBe(3);
         var output = Items(input).Single(i => Type(i) == "function_call_output").ToJsonString();
         output.ShouldContain("does not accept audio");
+        output.ShouldNotContain("written down");
         input.ToJsonString().ShouldNotContain("input_audio");
+    }
+
+    // Played to one model, and the conversation then moved to one that is not: what it can have instead is
+    // asked for by reading the stretch again, never made as the request is sent.
+    [Fact]
+    public async Task ARecordingNoLongerPlayed_SaysHowToHaveItWrittenDown()
+    {
+        var input = await SendAsync(TurnThatRead(("call-1", AudioEnvelope(Note))), acceptsAudio: false, soundWrittenDown: true);
+
+        Items(input).Single(i => Type(i) == "function_call_output").ToJsonString()
+            .ShouldContain("Read that stretch again to have what is heard in it written down");
     }
 
     [Fact]
@@ -108,6 +120,7 @@ public class OpenRouterChatClientReadAudioTests
         bool acceptsVideo = true,
         bool acceptsImages = true,
         bool acceptsAudio = true,
+        bool soundWrittenDown = false,
         long? maxPictureBytes = null,
         long? maxClipBytes = null)
     {
@@ -123,7 +136,8 @@ public class OpenRouterChatClientReadAudioTests
             },
             modelAcceptsImages: _ => acceptsImages,
             modelAcceptsVideo: _ => acceptsVideo,
-            modelAcceptsAudio: _ => acceptsAudio);
+            modelAcceptsAudio: _ => acceptsAudio,
+            soundWrittenDown: soundWrittenDown);
         var options = new ChatOptions
         {
             AdditionalProperties = new AdditionalPropertiesDictionary

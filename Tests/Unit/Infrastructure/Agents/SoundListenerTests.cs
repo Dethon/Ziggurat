@@ -1,0 +1,88 @@
+using Infrastructure.Agents;
+using Microsoft.Extensions.AI;
+using Moq;
+using Shouldly;
+
+namespace Tests.Unit.Infrastructure.Agents;
+
+public sealed class SoundListenerTests
+{
+    private readonly Mock<IChatClient> _client = new();
+    private IReadOnlyList<ChatMessage> _asked = [];
+    private ChatOptions? _options;
+
+    [Fact]
+    public async Task TheRecording_IsAskedAboutAlone_AndTheAnswerIsWhatWasHeard()
+    {
+        Answers("[0] Speaker 1: Hello.\n[4.5] two beeps");
+
+        (await Listener().WriteDownAsync([1, 2], 0, default)).ShouldBe("[0] Speaker 1: Hello.\n[4.5] two beeps");
+
+        var parts = _asked.ShouldHaveSingleItem().Contents;
+        parts[0].ShouldBeOfType<TextContent>().Text.ShouldContain("Write down what is heard");
+        var sound = parts[1].ShouldBeOfType<DataContent>();
+        (sound.MediaType, sound.Data.ToArray()).ShouldSatisfyAllConditions(
+            x => x.MediaType.ShouldBe("audio/mpeg"), x => x.Item2.ShouldBe([1, 2]));
+        _options!.MaxOutputTokens.ShouldBe(500);
+        _client.Verify(c => c.Dispose());
+    }
+
+    // The model hears the stretch alone, from its own nought: the seconds are the file's once it is answered.
+    // It writes minutes now and then, and a span.
+    [Theory]
+    [InlineData("[0] a\n[12.5] b", "[600.2] a\n[612.7] b")]
+    [InlineData("[1:05] a", "[665.2] a")]
+    [InlineData("[3.0 - 4.5] a", "[603.2 - 604.7] a")]
+    [InlineData("nothing audible", "nothing audible")]
+    [InlineData("[2] he says [3] twice", "[602.2] he says [3] twice")]
+    public async Task EachLinesTime_IsTheFiles(string answered, string expected)
+    {
+        Answers(answered);
+
+        (await Listener().WriteDownAsync([1], 600.2, default)).ShouldBe(expected);
+    }
+
+    [Fact]
+    public async Task AnAnswerCutShort_SaysSo()
+    {
+        Answers("[0] a", ChatFinishReason.Length);
+
+        (await Listener().WriteDownAsync([1], 0, default))!.ShouldContain("cut short");
+    }
+
+    [Fact]
+    public async Task AFailureOrAnEmptyAnswer_IsNothingWrittenDown()
+    {
+        Answers(" ");
+        (await Listener().WriteDownAsync([1], 0, default)).ShouldBeNull();
+
+        _client.Setup(c => c.GetResponseAsync(It.IsAny<IEnumerable<ChatMessage>>(), It.IsAny<ChatOptions?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new HttpRequestException("no"));
+        (await Listener().WriteDownAsync([1], 0, default)).ShouldBeNull();
+    }
+
+    // A read waits for it only so long, and a turn that is stopped stops it.
+    [Fact]
+    public async Task OnePastItsTime_IsNothingWrittenDown_AndAStoppedTurnStopsIt()
+    {
+        _client.Setup(c => c.GetResponseAsync(It.IsAny<IEnumerable<ChatMessage>>(), It.IsAny<ChatOptions?>(), It.IsAny<CancellationToken>()))
+            .Returns(async (IEnumerable<ChatMessage> _, ChatOptions? _, CancellationToken ct) =>
+            {
+                await Task.Delay(Timeout.Infinite, ct);
+                return new ChatResponse();
+            });
+
+        (await Listener(seconds: 0.05).WriteDownAsync([1], 0, default)).ShouldBeNull();
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => Listener().WriteDownAsync([1], 0, new CancellationToken(canceled: true)));
+    }
+
+    private SoundListener Listener(double seconds = 60) =>
+        new(new SoundListeningSettings { Model = "hears", MaxOutputTokens = 500, TimeoutSeconds = seconds }, () => _client.Object);
+
+    private void Answers(string text, ChatFinishReason? finish = null) =>
+        _client.Setup(c => c.GetResponseAsync(It.IsAny<IEnumerable<ChatMessage>>(), It.IsAny<ChatOptions?>(), It.IsAny<CancellationToken>()))
+            .Callback((IEnumerable<ChatMessage> messages, ChatOptions? options, CancellationToken _) =>
+                (_asked, _options) = ([.. messages], options))
+            .ReturnsAsync(new ChatResponse(new ChatMessage(ChatRole.Assistant, text)) { FinishReason = finish ?? ChatFinishReason.Stop });
+}

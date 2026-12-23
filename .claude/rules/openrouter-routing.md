@@ -29,7 +29,7 @@ paths:
 
 ## A household's ChatGPT plan
 
-- **The plan pays first for the models OpenAI lists for it; OpenRouter takes over** at its limit, refused, out of reach, or for sound and video (user's decision, 2026-12-13). With no key to fall back on, the person is told (`RefusalAnswers.PlanLimitReached`/`PlanRefused`), never retried.
+- **The plan pays first for the models OpenAI lists for it; OpenRouter takes over** at its limit, refused or out of reach (user's decision, 2026-12-13). **Sound a model read never sends a turn there** (2026-12-23): the conversation is cached with the plan, so the sound is left out of what the plan is sent and written down by a model asked apart (`SoundListener`, `virtual-filesystem.md`). With no key to fall back on, the person is told (`RefusalAnswers.PlanLimitReached`/`PlanRefused`), never retried.
 - **`ModelAccess` is the one judgment of what a household can pay for**: the picker, the patch whitelist and what runs in an unpayable model's place all ask it, so none offers what another refuses.
 - **Nothing that began to answer is asked twice**: a limit told in the stream before any output goes to OpenRouter; after, it is the turn's failure and only the next call goes elsewhere. A conversation's summary is the exception, shown to nobody until whole: broken off, it is asked for once more, and what came of it is dropped.
 - **Sealed reasoning opens only for the account it was sealed for**: the plan's is marked with its sign-in on the way in, and each side is sent its own alone. A marked seal must never reach OpenRouter.

@@ -530,6 +530,19 @@ public class AgentAppSettingsTests
         config.MaxInlineImageBytesFor("openai/gpt-6-luna").ShouldBe(config.MaxInlineImageBytes);
     }
 
+    // Named, or a conversation on a plan has no sound at all; and one of the models offered, which are the
+    // ones kept up to date.
+    [Fact]
+    public void AModelIsNamedToWriteSoundDown()
+    {
+        var settings = BoundConfig().Get<AgentSettings>()!;
+
+        var listening = InjectorModule.ModelConfigOf(settings).SoundListening;
+
+        listening.ShouldBe(new SoundListeningSettings { Model = "openai/gpt-6.3-astra", MaxOutputTokens = 8000, TimeoutSeconds = 120 });
+        settings.PatchableModels.Select(m => m.Id).ShouldContain(listening.Model);
+    }
+
     // The size each model's conversations are summarised at, read as the clients read it. Unset, or
     // written under a name nothing reads, a long conversation is sent whole on every request. Astra's is
     // its own; Grok's window is the common size itself (500,000 at OpenRouter, 2026-12-17), so at that
