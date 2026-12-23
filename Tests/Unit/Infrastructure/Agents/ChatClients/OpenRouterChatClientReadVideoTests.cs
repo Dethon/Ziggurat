@@ -73,6 +73,21 @@ public class OpenRouterChatClientReadVideoTests
         output.ToJsonString().ShouldNotContain("input_video");
     }
 
+    // Each frame follows the moment it shows, so what is seen can be said to the second.
+    [Fact]
+    public async Task EachStill_IsShownAfterItsMoment()
+    {
+        var turn = TurnThatRead(("call-1", Holiday));
+        turn[^1] = new ChatMessage(ChatRole.Tool,
+            [new FunctionResultContent("call-1", Envelope(Holiday, withClip: false, at: [12, 12.5]))]);
+
+        var input = await SendAsync(turn, acceptsVideo: false);
+
+        var parts = Items(input).Single(i => Type(i) == "function_call_output")["output"]!.AsArray().OfType<JsonObject>().ToList();
+        parts.Skip(parts.Count - 4).Select(p => p["text"]?.GetValue<string>() ?? p["image_url"]!.GetValue<string>())
+            .ShouldBe(["[12 s]", StillUrl("call-1", 0), "[12.5 s]", StillUrl("call-1", 1)]);
+    }
+
     // What the tool writes for a picture model: no clip named, and the stills shown.
     [Fact]
     public async Task AReadMadeForStillsAlone_IsShownItsStills()
@@ -166,7 +181,7 @@ public class OpenRouterChatClientReadVideoTests
         new(ChatRole.Tool, reads.Select(r => (AIContent)new FunctionResultContent(r.CallId, Envelope(r.Path, withClip))).ToList())
     ];
 
-    private static JsonNode Envelope(string path, bool withClip = true) => FsResultContract.ToNode(new FsVideoReadResult
+    private static JsonNode Envelope(string path, bool withClip = true, double[]? at = null) => FsResultContract.ToNode(new FsVideoReadResult
     {
         FilePath = path,
         MediaType = "video/mp4",
@@ -177,7 +192,8 @@ public class OpenRouterChatClientReadVideoTests
         Shown = true,
         ClipBytes = withClip ? 10 : null,
         Stills = 2,
-        StillBytes = 4
+        StillBytes = 4,
+        StillSeconds = at
     });
 
     private async Task<JsonArray> SendAsync(

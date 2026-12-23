@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Domain.Agents;
 using Domain.Contracts;
 using Infrastructure.Clients.Video;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -19,8 +20,10 @@ public class FfmpegVideoReaderTests
     private const double Window = 6;
     private const double Length = 8;
 
-    private readonly FfmpegVideoReader _reader = new(
-        new VideoReadSettings { WindowSeconds = Window },
+    private readonly FfmpegVideoReader _reader = Reader(new VideoReadSettings { WindowSeconds = Window });
+
+    private static FfmpegVideoReader Reader(VideoReadSettings settings) => new(
+        settings,
         new VideoWork(new FfmpegTools(), NullLogger<VideoWork>.Instance),
         new ReadGate(2),
         NullLogger<FfmpegVideoReader>.Instance,
@@ -31,7 +34,7 @@ public class FfmpegVideoReaderTests
     {
         Skip.If(TestClips.Missing is not null, TestClips.Missing);
 
-        var made = (await _reader.ReadAsync(Chunks(await TestClips.LongWithSound(Length)), 0, null, false, default))
+        var made = (await _reader.ReadAsync(Chunks(await TestClips.LongWithSound(Length)), new MediaAsk(), default))
             .ShouldBeOfType<MediaReading.Made>();
 
         made.DurationSeconds.ShouldBe(Length, tolerance: 0.5);
@@ -56,7 +59,7 @@ public class FfmpegVideoReaderTests
     {
         Skip.If(TestClips.Missing is not null, TestClips.Missing);
 
-        var made = (await _reader.ReadAsync(Chunks(await TestClips.LongWithSound(Length)), 0, null, true, default))
+        var made = (await _reader.ReadAsync(Chunks(await TestClips.LongWithSound(Length)), new MediaAsk { StillsOnly = true }, default))
             .ShouldBeOfType<MediaReading.Made>();
 
         made.Clip.ShouldBeNull();
@@ -64,12 +67,112 @@ public class FfmpegVideoReaderTests
         made.Stills.Count.ShouldBeInRange(6, 8);
     }
 
+    // A rate asked for: frames evenly spaced from the start asked for, each at its own moment.
+    [SkippableFact]
+    public async Task AFrameRate_ShowsEvenlySpacedFrames_EachAtItsMoment()
+    {
+        Skip.If(TestClips.Missing is not null, TestClips.Missing);
+
+        var made = (await _reader.ReadAsync(
+                Chunks(await TestClips.LongWithSound(Length)),
+                new MediaAsk(2, 3) { StillsOnly = true, FramesPerSecond = 2, FrameSize = 200 }, default))
+            .ShouldBeOfType<MediaReading.Made>();
+
+        made.Clip.ShouldBeNull();
+        (made.FromSeconds, made.ToSeconds).ShouldBe((2d, 5d));
+        made.Stills.Select(s => s.AtSeconds).ShouldBe([2, 2.5, 3, 3.5, 4, 4.5]);
+        PictureEdge.Of(made.Stills[0].Jpeg).ShouldBe(200);
+    }
+
+    // A screen recording draws a frame only when something changes. Each frame shown is the one that was on
+    // screen at its moment, never the next one to come.
+    [SkippableFact]
+    public async Task AFrame_IsWhatWasOnScreenThen_ThoughTheVideoDrawsUnevenly()
+    {
+        Skip.If(TestClips.Missing is not null, TestClips.Missing);
+
+        var made = (await _reader.ReadAsync(
+                Chunks(await TestClips.ScreenRecording()),
+                new MediaAsk(2, 6) { StillsOnly = true, FramesPerSecond = 1 }, default))
+            .ShouldBeOfType<MediaReading.Made>();
+
+        // Drawn at 0, 1.3, 5.65 and 6, each lighter than the last: the second is on screen from 2 to 5, the
+        // fourth from 6 on.
+        var shades = new List<int>();
+        foreach (var still in made.Stills)
+        {
+            shades.Add(await TestClips.ShadeAsync(still.Jpeg));
+        }
+
+        shades.Distinct().Count().ShouldBe(2);
+        shades.Take(4).Distinct().ShouldHaveSingleItem().ShouldBeInRange(60, 110);
+        shades.Skip(4).Distinct().ShouldHaveSingleItem().ShouldBeGreaterThan(180);
+    }
+
+    // Frames far apart are each sought on their own, and answer the same: at 5.5 seconds the second is still up.
+    [SkippableFact]
+    public async Task FramesFarApart_AreWhatWasOnScreenThen()
+    {
+        Skip.If(TestClips.Missing is not null, TestClips.Missing);
+
+        var made = (await _reader.ReadAsync(
+                Chunks(await TestClips.ScreenRecording()),
+                new MediaAsk { StillsOnly = true, FramesPerSecond = 1 / 5.5 }, default))
+            .ShouldBeOfType<MediaReading.Made>();
+
+        made.Stills.Select(s => s.AtSeconds).ShouldBe([0, 5.5]);
+        (await TestClips.ShadeAsync(made.Stills[1].Jpeg)).ShouldBeInRange(60, 110);
+    }
+
+    // A slow rate looks over more of a video than a clip's window: what bounds it is how many frames one
+    // read shows.
+    [SkippableFact]
+    public async Task ASlowFrameRate_ReadsPastTheClipsWindow()
+    {
+        Skip.If(TestClips.Missing is not null, TestClips.Missing);
+
+        var made = (await _reader.ReadAsync(
+                Chunks(await TestClips.LongWithSound(Length)),
+                new MediaAsk { StillsOnly = true, FramesPerSecond = 0.5 }, default))
+            .ShouldBeOfType<MediaReading.Made>();
+
+        made.ToSeconds.ShouldBe(Length, tolerance: 0.5);
+        made.Stills.Select(s => s.AtSeconds).ShouldBe([0, 2, 4, 6]);
+    }
+
+    [SkippableFact]
+    public async Task MoreFramesThanOneReadShows_ShortensTheStretch()
+    {
+        Skip.If(TestClips.Missing is not null, TestClips.Missing);
+
+        var made = (await Reader(new VideoReadSettings { WindowSeconds = Window, MaxFrames = 6 }).ReadAsync(
+                Chunks(await TestClips.LongWithSound(Length)),
+                new MediaAsk(1) { StillsOnly = true, FramesPerSecond = 3 }, default))
+            .ShouldBeOfType<MediaReading.Made>();
+
+        (made.FromSeconds, made.ToSeconds).ShouldBe((1d, 3d));
+        made.Stills.Count.ShouldBe(6);
+    }
+
+    [SkippableFact]
+    public async Task FramesTooLargeTogether_AreRefused_SayingHowToAskForLess()
+    {
+        Skip.If(TestClips.Missing is not null, TestClips.Missing);
+
+        var refused = (await Reader(new VideoReadSettings { MaxClipBytes = 1_000 }).ReadAsync(
+                Chunks(await TestClips.LongWithSound(Length)),
+                new MediaAsk { StillsOnly = true, FramesPerSecond = 1 }, default))
+            .ShouldBeOfType<MediaReading.Refused>();
+
+        refused.Reason.ShouldContain("smaller or fewer frames");
+    }
+
     [SkippableFact]
     public async Task AStartNearTheEnd_ShowsWhatIsLeft_AndStillsFromThatStretch()
     {
         Skip.If(TestClips.Missing is not null, TestClips.Missing);
 
-        var made = (await _reader.ReadAsync(Chunks(await TestClips.LongWithSound(Length)), 5, null, false, default))
+        var made = (await _reader.ReadAsync(Chunks(await TestClips.LongWithSound(Length)), new MediaAsk(5), default))
             .ShouldBeOfType<MediaReading.Made>();
 
         made.FromSeconds.ShouldBe(5);
@@ -82,7 +185,7 @@ public class FfmpegVideoReaderTests
     {
         Skip.If(TestClips.Missing is not null, TestClips.Missing);
 
-        var made = (await _reader.ReadAsync(Chunks(await TestClips.LongWithSound(Length)), 2, 3, false, default))
+        var made = (await _reader.ReadAsync(Chunks(await TestClips.LongWithSound(Length)), new MediaAsk(2, 3), default))
             .ShouldBeOfType<MediaReading.Made>();
 
         (made.FromSeconds, made.ToSeconds).ShouldBe((2d, 5d));
@@ -93,7 +196,7 @@ public class FfmpegVideoReaderTests
     {
         Skip.If(TestClips.Missing is not null, TestClips.Missing);
 
-        var refused = (await _reader.ReadAsync(Chunks(await TestClips.Silent()), 90, null, false, default))
+        var refused = (await _reader.ReadAsync(Chunks(await TestClips.Silent()), new MediaAsk(90), default))
             .ShouldBeOfType<MediaReading.Refused>();
 
         refused.DurationSeconds.ShouldNotBeNull().ShouldBe(3, tolerance: 0.5);
@@ -105,7 +208,7 @@ public class FfmpegVideoReaderTests
     {
         Skip.If(TestClips.Missing is not null, TestClips.Missing);
 
-        var refused = (await _reader.ReadAsync(Chunks("not a video at all"u8.ToArray()), 0, null, false, default))
+        var refused = (await _reader.ReadAsync(Chunks("not a video at all"u8.ToArray()), new MediaAsk(), default))
             .ShouldBeOfType<MediaReading.Refused>();
 
         refused.Reason.ShouldContain("could not be read as a video");
@@ -118,7 +221,7 @@ public class FfmpegVideoReaderTests
     {
         Skip.If(TestClips.Missing is not null, TestClips.Missing);
 
-        var heard = (await _reader.ReadAsync(Chunks(await TestClips.SoundOnlyWebM(90)), 0, null, false, default))
+        var heard = (await _reader.ReadAsync(Chunks(await TestClips.SoundOnlyWebM(90)), new MediaAsk(), default))
             .ShouldBeOfType<MediaReading.Heard>();
 
         heard.Recording.DurationSeconds.ShouldBe(90, tolerance: 0.5);
@@ -135,7 +238,7 @@ public class FfmpegVideoReaderTests
     {
         Skip.If(TestClips.Missing is not null, TestClips.Missing);
 
-        var made = (await _reader.ReadAsync(Chunks(await TestClips.Recorder(6)), 0, null, false, default))
+        var made = (await _reader.ReadAsync(Chunks(await TestClips.Recorder(6)), new MediaAsk(), default))
             .ShouldBeOfType<MediaReading.Made>();
 
         made.DurationSeconds.ShouldBe(6, tolerance: 0.5);

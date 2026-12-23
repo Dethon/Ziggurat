@@ -43,7 +43,7 @@ public class VfsFileReadToolAudioTests
         (envelope.FromSeconds, envelope.ToSeconds).ShouldBe((600d, 720d));
         envelope.ClipBytes.ShouldBe(3);
         envelope.Note!.ShouldContain("offset 720");
-        _reader.Asked.ShouldBe((600d, (double?)120d));
+        _reader.Asked.ShouldBe(new MediaAsk(600, 120));
         _written.ShouldHaveSingleItem().ShouldSatisfyAllConditions(
             w => w.CallId.ShouldBe("call-1"),
             w => w.Image.MediaType.ShouldBe("audio/mpeg"));
@@ -113,25 +113,22 @@ public class VfsFileReadToolAudioTests
 
     private sealed class FakeReader : IMediaReader
     {
-        public (double From, double? Length)? Asked { get; private set; }
-
-        public bool StillsOnly { get; private set; }
+        public MediaAsk? Asked { get; private set; }
 
         public double WindowSeconds => 600;
 
         public long MaxSourceBytes => 1_000;
 
         public async Task<MediaReading> ReadAsync(
-            IAsyncEnumerable<ReadOnlyMemory<byte>> source, double fromSeconds, double? lengthSeconds, bool stillsOnly,
-            CancellationToken ct)
+            IAsyncEnumerable<ReadOnlyMemory<byte>> source, MediaAsk ask, CancellationToken ct)
         {
-            Asked = (fromSeconds, lengthSeconds);
-            StillsOnly = stillsOnly;
+            Asked = ask;
             await foreach (var _ in source.WithCancellation(ct))
             {
             }
 
-            return new MediaReading.Made(900, fromSeconds, fromSeconds + (lengthSeconds ?? 600), [1, 2, 3], []);
+            return new MediaReading.Made(
+                900, ask.FromSeconds, ask.FromSeconds + (ask.LengthSeconds ?? 600), [1, 2, 3], []);
         }
     }
 

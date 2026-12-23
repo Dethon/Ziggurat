@@ -129,6 +129,23 @@ public class ToolImagesTests
         ]);
     }
 
+    // The model may look at dozens of frames; the chat shows a few spread over the read, from its first on.
+    [Fact]
+    public void AVideoReadAsManyFrames_ShowsAFewSpreadOverIt()
+    {
+        var result = new FunctionResultContent("call_3", Envelope(new FsVideoReadResult
+        {
+            FilePath = "/sandbox/uploads/party.mov", MediaType = "video/quicktime", DurationSeconds = 185, FromSeconds = 0,
+            ToSeconds = 60, Shown = true, Stills = 60, StillBytes = 6_000_000
+        }));
+
+        var shown = ToolImages.Of(result, "42:7");
+
+        shown.Select(s => s.StoreKey).ShouldBe(
+            ["call_3#0", "call_3#7", "call_3#15", "call_3#22", "call_3#30", "call_3#37", "call_3#45", "call_3#52"]);
+        shown[1].Reference.FileName.ShouldBe("party-8.jpg");
+    }
+
     // A recording read is shown as the MP3 the model heard; one it was refused shows nothing, though its
     // envelope's fields are all an image read's.
     [Fact]

@@ -24,6 +24,9 @@ public sealed record FsVideoReadResult
     public int? Stills { get; init; }
     public long? StillBytes { get; init; }
 
+    // When each still is, in seconds of the file and in their order.
+    public IReadOnlyList<double>? StillSeconds { get; init; }
+
     // An image envelope's fields are a subset of these, so a shown read must name its window too, or a
     // shown picture would pass for a video; an audio read's are too, and is told apart by its media type.
     public static FsVideoReadResult? TryRead(object? result)

@@ -19,6 +19,8 @@ public sealed class FfmpegVideoReader(
     // Moments measured per still wanted, so each stretch of the window has a few to choose from.
     private const int SamplesPerStill = 4;
 
+    private const int LeastFrameSize = 16;
+
     private const string Unreadable = "The file could not be read as a video.";
 
     public double WindowSeconds => settings.WindowSeconds;
@@ -26,15 +28,15 @@ public sealed class FfmpegVideoReader(
     public long MaxSourceBytes => settings.MaxSourceBytes;
 
     public Task<MediaReading> ReadAsync(
-        IAsyncEnumerable<ReadOnlyMemory<byte>> source, double fromSeconds, double? lengthSeconds, bool stillsOnly,
-        CancellationToken ct) =>
+        IAsyncEnumerable<ReadOnlyMemory<byte>> source, MediaAsk ask, CancellationToken ct) =>
         reads.RunAsync("video", settings.TimeoutSeconds, source,
-            (original, work, budget) => ReadAsync(original, fromSeconds, lengthSeconds, stillsOnly, work, budget),
+            (original, work, budget) => ReadAsync(original, ask, work, budget),
             reason => new MediaReading.Refused(reason), logger, ct);
 
     private async Task<MediaReading> ReadAsync(
-        string original, double from, double? length, bool stillsOnly, string work, CancellationToken ct)
+        string original, MediaAsk ask, string work, CancellationToken ct)
     {
+        var (from, length, stillsOnly) = (ask.FromSeconds, ask.LengthSeconds, ask.StillsOnly);
         if (await video.DurationAsync(original, ct) is not { } duration)
         {
             return sound is not null && await sound.ReadFileAsync(original, from, length, work, ct) is { } heard
@@ -48,7 +50,12 @@ public sealed class FfmpegVideoReader(
                 $"The video is {Seconds(duration)} seconds long; offset {Seconds(from)} is past its end.", duration);
         }
 
-        var stretch = Math.Min(Math.Min(length ?? settings.WindowSeconds, settings.WindowSeconds), duration - from);
+        // A rate asked for is bounded by how many frames one read shows, not by the clip's window: a slow one
+        // looks a long video over.
+        double? rate = stillsOnly && ask.FramesPerSecond is > 0 and var asked ? Math.Min(asked, settings.MaxFramesPerSecond) : null;
+        var window = rate is { } perSecond ? settings.MaxFrames / perSecond : settings.WindowSeconds;
+        var stretch = Math.Min(Math.Min(length ?? window, window), duration - from);
+        var edge = Math.Clamp(ask.FrameSize ?? settings.StillEdge, LeastFrameSize, settings.MaxFrameSize);
         byte[]? clip = null;
         if (!stillsOnly)
         {
@@ -67,21 +74,36 @@ public sealed class FfmpegVideoReader(
             }
         }
 
-        var moments = StillChoice.Pick(
-            await video.SampleAsync(original, from, stretch, settings.Stills * SamplesPerStill, ct), settings.Stills);
-        var stills = new List<MediaStill>();
-        foreach (var (at, index) in moments.Select((at, index) => (at, index)))
+        var stills = rate is { } often
+            ? await video.FramesAsync(original, from, stretch, often, edge, work, ct)
+            : await SharpestAsync(original, from, stretch, edge, work, ct);
+        if (rate is not null && stills.Sum(still => still.Jpeg.LongLength) > settings.MaxClipBytes)
         {
-            if (await video.StillAsync(original, at, settings.StillEdge, Path.Combine(work, $"still-{index}.jpg"), ct) is { } jpeg)
-            {
-                stills.Add(new MediaStill(at, jpeg));
-            }
+            return new MediaReading.Refused(
+                "Those frames are too large to show at once. Ask for smaller or fewer frames, or a shorter stretch.", duration);
         }
 
         // Stills are all a picture model is shown: with none, there is nothing of the stretch to show it.
         return stillsOnly && stills.Count == 0
             ? new MediaReading.Refused(Unreadable, duration)
             : new MediaReading.Made(duration, from, from + stretch, clip, stills);
+    }
+
+    private async Task<IReadOnlyList<MediaStill>> SharpestAsync(
+        string original, double from, double stretch, int edge, string work, CancellationToken ct)
+    {
+        var moments = StillChoice.Pick(
+            await video.SampleAsync(original, from, stretch, settings.Stills * SamplesPerStill, ct), settings.Stills);
+        var stills = new List<MediaStill>();
+        foreach (var (at, index) in moments.Select((at, index) => (at, index)))
+        {
+            if (await video.StillAsync(original, at, edge, Path.Combine(work, $"still-{index}.jpg"), ct) is { } jpeg)
+            {
+                stills.Add(new MediaStill(at, jpeg));
+            }
+        }
+
+        return stills;
     }
 
     private static string Seconds(double value) => value.ToString("0.#", CultureInfo.InvariantCulture);

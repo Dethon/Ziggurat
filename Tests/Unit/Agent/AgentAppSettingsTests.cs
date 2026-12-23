@@ -471,6 +471,20 @@ public class AgentAppSettingsTests
         settings.DocumentReading.MaxPages.ShouldBeLessThanOrEqualTo(every.Max(most => most.ReadDocumentPages));
     }
 
+    // As a PDF read does: the most frames one read shows, at their largest, are in view for the send after it
+    // whatever model reads them.
+    [Fact]
+    public void AVideoReadAsFrames_FitsInARequestsBudgets()
+    {
+        var settings = BoundConfig().Get<AgentSettings>()!;
+        var limits = settings.Attachments.Limits;
+        IReadOnlyList<MediaLimits> every = [limits, .. limits.ByVendor.Values, limits.OnChatGptPlan!];
+
+        every.ShouldAllBe(most => settings.VideoReading.MaxFrames <= most.Pictures);
+        every.ShouldAllBe(most => settings.VideoReading.MaxClipBytes <= most.PictureBytes);
+        every.ShouldAllBe(most => settings.VideoReading.MaxFrameSize <= most.EdgeAmongMany);
+    }
+
     // Measured 2026-12-23 through OpenRouter (.claude/rules/virtual-filesystem.md): what a vendor's hosts
     // were not seen to take is not asked of them. A field a vendor leaves out is the common one.
     [Fact]

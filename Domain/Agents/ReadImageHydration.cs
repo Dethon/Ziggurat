@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Domain.DTOs.FileSystem;
@@ -39,7 +40,10 @@ internal static class ReadImageHydration
         {
             return [new ReadImageReference(callId, video.FilePath, ReadImageOrigin.Video,
                 SizeBytes: video.ClipBytes ?? 0, MediaType: "video/mp4",
-                Window: new ReadMediaWindow(video.FromSeconds ?? 0, video.ToSeconds ?? 0, video.Stills ?? 0, video.StillBytes ?? 0))];
+                Window: new ReadMediaWindow(video.FromSeconds ?? 0, video.ToSeconds ?? 0, video.Stills ?? 0, video.StillBytes ?? 0)
+                {
+                    StillSeconds = video.StillSeconds
+                })];
         }
 
         // Before the image envelope, whose fields a document's include.
@@ -345,12 +349,20 @@ internal static class ReadImageHydration
         }
 
         var stills = new List<AIContent>();
-        foreach (var key in StillKeys(read))
+        foreach (var (key, index) in StillKeys(read).Select((key, index) => (key, index)))
         {
-            if (await context.FetchAsync(key, ct) is { } still)
+            if (await context.FetchAsync(key, ct) is not { } still)
             {
-                stills.Add(new DataContent(still.Bytes, still.MediaType));
+                continue;
             }
+
+            // A read kept before the envelope said when its stills are has none to say.
+            if (read.Window!.StillSeconds is { } at && index < at.Count)
+            {
+                stills.Add(new TextContent($"[{at[index].ToString("0.###", CultureInfo.InvariantCulture)} s]"));
+            }
+
+            stills.Add(new DataContent(still.Bytes, still.MediaType));
         }
 
         return stills.Count == 0
@@ -508,7 +520,10 @@ internal enum ReadImageOrigin
 
 // Where a read video's or recording's stretch sits in the file, and a video's stills: what it is
 // labelled and weighed by.
-internal sealed record ReadMediaWindow(double From, double To, int Stills, long StillBytes);
+internal sealed record ReadMediaWindow(double From, double To, int Stills, long StillBytes)
+{
+    public IReadOnlyList<double>? StillSeconds { get; init; }
+}
 
 // One image a tool result promised the model, and what to name if the bytes cannot be found — a
 // mount path, or the label the page's entry gave the picture. Its size is the envelope's, what the

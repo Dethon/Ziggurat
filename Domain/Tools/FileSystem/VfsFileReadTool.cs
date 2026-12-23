@@ -19,7 +19,7 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
         Reads a file — text, an image, a video, an audio recording or a PDF.
         A text file returns its content with line numbers, formatted as "1: first line\n2: second line\n..." with trailing metadata. Large files are truncated — use offset and limit for pagination.
         An image (png, jpg, jpeg, gif, webp) returns its path, media type and size, and the picture itself arrives inside the tool result, straight after this envelope. offset and limit do not apply to an image and are ignored.
-        A video (mp4, m4v, mov, webm, mkv) returns its full length and the stretch shown, and that stretch arrives after the tool results — as a small clip with its sound, or as a few still frames to a model that only sees pictures. Here offset is the second to start at (default 0) and limit how many seconds to show; one read shows at most about a minute, so read on from where the last stretch ended to see more.
+        A video (mp4, m4v, mov, webm, mkv) returns its full length and the stretch shown, and that stretch arrives after the tool results — as a small clip with its sound, or as still frames, each after the second it shows, to a model that only sees pictures. Here offset is the second to start at (default 0) and limit how many seconds to show; one read shows at most about a minute, so read on from where the last stretch ended to see more. Shown frames, choose how many a second and how large: look a long video over at a slow rate first (one read then covers as long as 60 frames do), then look closer at the moments that matter.
         An audio file (mp3, m4a, aac, wav, ogg, oga, opus, flac) works the same way, its stretch arriving after the tool results as a small recording; one read plays at most about ten minutes. A video file holding only sound (a voice recorded as webm) is played as a recording.
         A PDF returns its path, size and page count, and the document itself arrives after the tool results, whole; offset and limit do not apply. A PDF too long or too large to read whole is refused, saying so.
         """;
@@ -62,6 +62,10 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
         int? offset = null,
         [Description("Max lines to return; for a video or audio, how many seconds to show. Ignored for an image or a PDF.")]
         int? limit = null,
+        [Description("For a video shown as frames: how many a second, evenly spaced (e.g. 0.1 to look a long video over, 10 for fast movement). Left out, a few sharp ones are chosen.")]
+        double? framesPerSecond = null,
+        [Description("For a video shown as frames: the longer side of each in pixels. Left out, 1024; less costs less, more reads small text.")]
+        int? frameSize = null,
         AIFunctionArguments? arguments = null,
         CancellationToken cancellationToken = default)
     {
@@ -82,14 +86,18 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
         {
             return await ReadMediaAsync(
                 resolution, filePath, videoType, MediaKind.Video(images ?? ReadImageSupport.None),
-                offset, limit, cancellationToken);
+                Asked(offset, limit) with
+                {
+                    FramesPerSecond = framesPerSecond is > 0 ? framesPerSecond : null,
+                    FrameSize = frameSize is > 0 ? frameSize : null
+                },
+                cancellationToken);
         }
 
         if (AudioFileKinds.MediaTypeFor(filePath) is { } audioType)
         {
             return await ReadMediaAsync(
-                resolution, filePath, audioType, MediaKind.Audio(images ?? ReadImageSupport.None),
-                offset, limit, cancellationToken);
+                resolution, filePath, audioType, MediaKind.Audio(images ?? ReadImageSupport.None), Asked(offset, limit), cancellationToken);
         }
 
         if (DocumentFileKinds.MediaTypeFor(filePath) is { } documentType)
@@ -217,7 +225,8 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
                 FilePath = e.FilePath, MediaType = e.MediaType, SizeBytes = e.SizeBytes,
                 DurationSeconds = e.DurationSeconds, FromSeconds = e.FromSeconds, ToSeconds = e.ToSeconds,
                 Shown = e.Shown, Note = e.Note, ClipBytes = e.Made?.Clip?.LongLength,
-                Stills = e.Made?.Stills.Count, StillBytes = e.Made?.Stills.Sum(still => still.Jpeg.LongLength)
+                Stills = e.Made?.Stills.Count, StillBytes = e.Made?.Stills.Sum(still => still.Jpeg.LongLength),
+                StillSeconds = e.Made is { Stills: { Count: > 0 } stills } ? [.. stills.Select(still => Math.Round(still.AtSeconds, 3))] : null
             });
 
         // No stills stand in for sound, so a model that does not hear is simply told so.
@@ -246,11 +255,12 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
         double? ToSeconds = null,
         MediaReading.Made? Made = null);
 
+    private static MediaAsk Asked(int? offset, int? limit) => new(Math.Max(0, offset ?? 0), limit is > 0 ? limit : null);
+
     private const string SayNotShown = " Say so rather than describing what it might contain.";
 
     private async Task<JsonNode> ReadMediaAsync(
-        FileSystemResolution resolution, string filePath, string mediaType, MediaKind kind,
-        int? offset, int? limit, CancellationToken ct)
+        FileSystemResolution resolution, string filePath, string mediaType, MediaKind kind, MediaAsk ask, CancellationToken ct)
     {
         var support = images ?? ReadImageSupport.None;
         JsonNode refused(long? sizeBytes, string note, double? duration = null) => FsResultContract.ToNode(
@@ -290,7 +300,7 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
         {
             reading = await kind.Reader.ReadAsync(
                 CappedAsync(resolution.Backend.ReadChunksAsync(resolution.RelativePath, ct), ceiling, ct),
-                Math.Max(0, offset ?? 0), limit is > 0 ? limit : null, kind.StillsOnly(), ct);
+                ask with { StillsOnly = kind.StillsOnly() }, ct);
         }
         catch (PastCeilingException past)
         {

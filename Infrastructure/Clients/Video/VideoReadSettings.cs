@@ -33,6 +33,16 @@ public sealed record VideoReadSettings
 
     public int StillEdge { get; init; } = 1024;
 
+    // The most frames one read shows where the model says how often it wants them; a rate that asks for more
+    // of a stretch is shown the start of it. Under every vendor's pictures in a request, so one read fits.
+    public int MaxFrames { get; init; } = 60;
+
+    public double MaxFramesPerSecond { get; init; } = 30;
+
+    // The largest a frame may be asked for, for small text on a large screen: what every vendor takes of a
+    // picture among many.
+    public int MaxFrameSize { get; init; } = 2000;
+
     // One read, every run of the tools together; and how many run at once, each taking a core — every
     // read's, a recording's too (ReadGate).
     public int TimeoutSeconds { get; init; } = 180;

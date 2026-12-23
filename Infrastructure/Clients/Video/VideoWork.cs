@@ -1,4 +1,5 @@
 using System.Globalization;
+using Domain.Contracts;
 using Microsoft.Extensions.Logging;
 
 namespace Infrastructure.Clients.Video;
@@ -46,7 +47,7 @@ public sealed class VideoWork(FfmpegTools tools, ILogger<VideoWork> logger)
         [
             .. FfmpegTools.InputLimits, "-ss", Number(at), "-i", path,
             "-map", "0:v:0", "-frames:v", "1", "-map_metadata", "-1",
-            "-vf", $"scale=w='min({edge},iw)':h='min({edge},ih)':force_original_aspect_ratio=decrease",
+            "-vf", Within(edge),
             "-q:v", "3", "-f", "mjpeg", output
         ], ct);
         if (run.ExitCode != 0 || !File.Exists(output) || new FileInfo(output).Length == 0)
@@ -56,6 +57,58 @@ public sealed class VideoWork(FfmpegTools tools, ILogger<VideoWork> logger)
         }
 
         return await File.ReadAllBytesAsync(output, ct);
+    }
+
+    // Frames further apart than this are each sought on their own: reading a long video through to pick a few
+    // out of it takes longer than a read may.
+    private const double SoughtApartFrom = 5;
+
+    // The stretch as frames evenly spaced from its start, `rate` a second, each what was on screen at its
+    // moment. A stretch whose picture ends before it does gives the frames there are.
+    public async Task<IReadOnlyList<MediaStill>> FramesAsync(
+        string path, double from, double length, double rate, int edge, string work, CancellationToken ct)
+    {
+        var count = Math.Max(1, (int)Math.Ceiling(length * rate - 1e-6));
+        if (1 / rate <= SoughtApartFrom)
+        {
+            return await FramesFromAsync(path, from, rate, count, edge, work, ct);
+        }
+
+        var frames = new List<MediaStill>(count);
+        for (var index = 0; index < count; index++)
+        {
+            frames.AddRange(await FramesFromAsync(path, from + index / rate, 1, 1, edge, work, ct));
+        }
+
+        return frames;
+    }
+
+    // Read from the key frame before the start, and each frame's time rounded up to the next moment asked for:
+    // so a moment is given the last frame drawn by then. A screen recording draws one only when something
+    // changes, and sought or rounded the ordinary way it answers with the frame still to come.
+    private async Task<IReadOnlyList<MediaStill>> FramesFromAsync(
+        string path, double from, double rate, int count, int edge, string work, CancellationToken ct)
+    {
+        var made = Directory.CreateDirectory(Path.Combine(work, $"frames-{Guid.NewGuid():N}")).FullName;
+        var perSecond = rate.ToString("0.######", CultureInfo.InvariantCulture);
+        var run = await tools.FfmpegAsync(
+        [
+            .. FfmpegTools.InputLimits, "-noaccurate_seek", "-ss", Number(from), "-i", path,
+            "-map", "0:v:0", "-map_metadata", "-1", "-vf", $"fps={perSecond}:round=up:start_time=0,{Within(edge)}",
+            "-frames:v", count.ToString(CultureInfo.InvariantCulture), "-q:v", "3", "-f", "image2", Path.Combine(made, "%05d.jpg")
+        ], ct);
+        if (run.ExitCode != 0)
+        {
+            logger.LogInformation("Frames could not be taken from {From} s: {Error}", from, run.Error);
+        }
+
+        var frames = new List<MediaStill>(count);
+        foreach (var (file, index) in Directory.GetFiles(made).Order(StringComparer.Ordinal).Select((file, index) => (file, index)))
+        {
+            frames.Add(new MediaStill(Math.Round(from + index / rate, 3), await File.ReadAllBytesAsync(file, ct)));
+        }
+
+        return frames;
     }
 
     // A stretch of the video made small: H.264 in MP4, its short side at most `lines`, at most `maxFps`
@@ -119,6 +172,10 @@ public sealed class VideoWork(FfmpegTools tools, ILogger<VideoWork> logger)
     // so a portrait video stays portrait.
     private static string ShortSide(int lines) =>
         $"scale=w='if(gte(iw,ih),-2,min({lines},trunc(iw/2)*2))':h='if(gte(iw,ih),min({lines},trunc(ih/2)*2),-2)'";
+
+    // Its longer side at most `edge`, and never enlarged.
+    private static string Within(int edge) =>
+        $"scale=w='min({edge},iw)':h='min({edge},ih)':force_original_aspect_ratio=decrease";
 
     private static string LongSide(int edge) =>
         $"scale=w='if(gte(iw,ih),{edge},-2)':h='if(gte(iw,ih),-2,{edge})'";

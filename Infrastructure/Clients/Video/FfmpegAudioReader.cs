@@ -20,10 +20,9 @@ public sealed class FfmpegAudioReader(
 
     // A recording has no stills, so there is nothing to make in place of its clip.
     public Task<MediaReading> ReadAsync(
-        IAsyncEnumerable<ReadOnlyMemory<byte>> source, double fromSeconds, double? lengthSeconds, bool stillsOnly,
-        CancellationToken ct) =>
+        IAsyncEnumerable<ReadOnlyMemory<byte>> source, MediaAsk ask, CancellationToken ct) =>
         reads.RunAsync("recording", settings.TimeoutSeconds, source,
-            (original, work, budget) => ReadAsync(original, fromSeconds, lengthSeconds, work, budget),
+            (original, work, budget) => ReadAsync(original, ask.FromSeconds, ask.LengthSeconds, work, budget),
             reason => new MediaReading.Refused(reason), logger, ct);
 
     // Also a video file's, once the video reader has found it holds only sound: the same scratch copy, the

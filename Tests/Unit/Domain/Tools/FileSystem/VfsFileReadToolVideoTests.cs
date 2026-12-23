@@ -57,7 +57,7 @@ public class VfsFileReadToolVideoTests
     {
         await Tool().RunAsync(VideoPath, offset: 30, limit: 10);
 
-        _reader.Asked.ShouldBe((30d, (double?)10d));
+        _reader.Asked.ShouldBe(new MediaAsk(30, 10));
     }
 
     [Fact]
@@ -96,8 +96,32 @@ public class VfsFileReadToolVideoTests
         envelope.Shown.ShouldBeTrue();
         envelope.ClipBytes.ShouldBeNull();
         envelope.Stills.ShouldBe(2);
-        _reader.StillsOnly.ShouldBeTrue();
+        _reader.Asked!.StillsOnly.ShouldBeTrue();
         _store.Written.Select(w => w.CallId).ShouldBe(["call-1#0", "call-1#1"]);
+    }
+
+    // How often and how large the frames are is the model's to choose, and each is told by its moment.
+    [Fact]
+    public async Task AFrameRateAndSize_ReachTheReader_AndTheEnvelopeSaysWhenEachFrameIs()
+    {
+        _reader.Answer = new MediaReading.Made(42, 10, 11, null, [new MediaStill(10, [9, 9]), new MediaStill(10.5, [8, 8])]);
+
+        var envelope = FsVideoReadResult.TryRead(await Tool(acceptsVideo: false)
+            .RunAsync(VideoPath, offset: 10, limit: 1, framesPerSecond: 2, frameSize: 512))!;
+
+        _reader.Asked.ShouldBe(new MediaAsk(10, 1) { StillsOnly = true, FramesPerSecond = 2, FrameSize = 512 });
+        envelope.StillSeconds.ShouldBe([10, 10.5]);
+    }
+
+    // A rate of nothing is no rate, not a division by it.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task ARateOrSizeOfNothing_IsNoneAsked(int asked)
+    {
+        await Tool(acceptsVideo: false).RunAsync(VideoPath, framesPerSecond: asked, frameSize: asked);
+
+        _reader.Asked.ShouldBe(new MediaAsk { StillsOnly = true });
     }
 
     [Fact]
@@ -240,9 +264,7 @@ public class VfsFileReadToolVideoTests
 
     private sealed class FakeReader : IMediaReader
     {
-        public (double From, double? Length)? Asked { get; private set; }
-
-        public bool StillsOnly { get; private set; }
+        public MediaAsk? Asked { get; private set; }
 
         public long Received { get; private set; }
 
@@ -256,11 +278,9 @@ public class VfsFileReadToolVideoTests
         public double WindowSeconds => 60;
 
         public async Task<MediaReading> ReadAsync(
-            IAsyncEnumerable<ReadOnlyMemory<byte>> source, double fromSeconds, double? lengthSeconds, bool stillsOnly,
-            CancellationToken ct)
+            IAsyncEnumerable<ReadOnlyMemory<byte>> source, MediaAsk ask, CancellationToken ct)
         {
-            Asked = (fromSeconds, lengthSeconds);
-            StillsOnly = stillsOnly;
+            Asked = ask;
             await foreach (var chunk in source.WithCancellation(ct))
             {
                 Received += chunk.Length;
