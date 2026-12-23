@@ -29,6 +29,9 @@ public class TextEditTool(string vaultPath, string[]? allowedExtensions)
     // An edit naming no replacement, refused before the file is read by every judge of one (a mocked edit too).
     public const string NoEditsMessage = "edits must contain at least one entry.";
 
+    private const string EmptyOldStringMessage =
+        "oldString is empty: name the text to replace. To add text, name what stands beside it and keep it in newString.";
+
     // The one text tool that holds a file whole, and more than once while it writes it back.
     public const long MaxEditBytes = 16 * 1024 * 1024;
 
@@ -78,6 +81,12 @@ public class TextEditTool(string vaultPath, string[]? allowedExtensions)
 
         foreach (var edit in edits)
         {
+            // Every place in a text holds an empty one, so there is no end to finding them.
+            if (edit.OldString.Length == 0)
+            {
+                return FsError.Invalid<AppliedEdits>(EmptyOldStringMessage);
+            }
+
             var positions = FindAllOccurrences(content, edit.OldString);
 
             if (positions.Count == 0)

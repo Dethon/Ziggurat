@@ -137,6 +137,22 @@ public class TextEditToolTests : IDisposable
             .ShouldContain("edits");
     }
 
+    // Every place in a text holds an empty one, so looking for them all never ended and took the server's
+    // memory. A model gets here by leaving oldString out (TextArg.CoerceEdits reads that as empty).
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Run_AnEmptyOldString_IsRefused_AndLeavesTheFileAsItWas(bool replaceAll)
+    {
+        var filePath = CreateTestFile("test.txt", "content");
+
+        _tool.TestRun(filePath, [new TextEdit("", "X", replaceAll)])
+            .ShouldBeError(ToolError.Codes.InvalidArgument)["message"]!.GetValue<string>()
+            .ShouldContain("oldString is empty");
+
+        File.ReadAllText(filePath).ShouldBe("content");
+    }
+
     [Fact]
     public void Run_TotalOccurrencesIsSumOfPerEditCounts()
     {
