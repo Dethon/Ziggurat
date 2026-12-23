@@ -88,8 +88,8 @@ public class OpenRouterChatClientPictureCapTests
 
         var captured = await SendAsync(messages);
 
-        captured[0].Contents.OfType<DataContent>().ShouldBeEmpty();
-        captured[1].Contents.OfType<DataContent>().ShouldHaveSingleItem();
+        captured.Take(51).ShouldAllBe(m => !m.Contents.OfType<DataContent>().Any());
+        captured.Skip(51).ShouldAllBe(m => m.Contents.OfType<DataContent>().Count() == 1);
         MediaLimits.Default.Pictures.ShouldBe(100);
     }
 

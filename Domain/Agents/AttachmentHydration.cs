@@ -14,13 +14,11 @@ namespace Domain.Agents;
 //
 // Every attachment is sent for the whole conversation (user, 2026-11-27): swapping one for a
 // placeholder rewrites the prompt where it sits and bills everything after it again uncached, while
-// a picture left in the cached prefix costs a tenth of its tokens. The one bound is the providers'
-// own caps on a request: past the newest MediaLimits.Pictures, or past PictureBytes of them (a request is
-// uploaded whole on every tool round, and Anthropic refuses one over 32 MB), counted from the end,
-// a message's pictures become placeholders naming each file — as does any reference whose bytes are gone — so
-// the model says the file is gone rather than inventing what it contained. Only newer pictures are
-// ever added, so a message past the cap stays past it and costs one cache miss, once. A person's PDF
-// is never sent as it was: the model reads its sandbox copy with file_read (user's decision, 2026-12-05).
+// a picture left in the cached prefix costs a tenth of its tokens. The one bound is what a request may
+// carry (MediaLimits): past it the oldest become placeholders naming each file (MediaInView) — as does any
+// reference whose bytes are gone — so the model says the file is gone rather than inventing what it
+// contained. A person's PDF is never sent as it was: the model reads its sandbox copy with file_read
+// (user's decision, 2026-12-05).
 //
 // Only what the turn's model takes goes as bytes (ModelInputs.Takes); anything else — an archive, a
 // picture for a model that sees none, a video no channel made a clip of — is named in a line, and its
@@ -61,7 +59,12 @@ public static class AttachmentHydration
         limits = limits with { ReadDocumentPages = Math.Min(limits.ReadDocumentPages, readImages.MaxDocumentPages) };
         readImages = readImages with { MaxDocumentPages = limits.ReadDocumentPages };
         var takes = inputs ?? ModelInputs.Everything("The model");
-        var pastCap = PastCap(messages, imageReads, takes, limits);
+        var pastCap = MediaInView.Past(
+            messages.SelectMany((message, index) => UnitsOf(message, index, imageReads[index], takes)
+                // A PDF longer than the whole budget is never sent, only named as too long for this model,
+                // so it weighs nothing and pushes no older read out of view.
+                .Where(unit => unit.Pages <= limits.ReadDocumentPages)),
+            limits);
 
         // The turn's own message is the one a model that cannot see its clip is refused over; an
         // earlier one, kept in every request for good, only names what this model is not shown.
@@ -88,62 +91,18 @@ public static class AttachmentHydration
         return hydrated;
     }
 
-    // What falls past the caps, counting from the newest back: a person's message whole, so a turn's
-    // photos are shown or named together, and each call's answer on its own — a round's reads are
-    // separate answers, and judged together two that fit only apart would both leave view before the
-    // model saw either. What weighs nothing always fits. Only newer files are ever added, so what is
-    // past the cap stays past it.
-    private static HashSet<(int Message, string? CallId)> PastCap(
-        IReadOnlyList<ChatMessage> messages,
-        IReadOnlyList<IReadOnlyList<ReadImageReference>> imageReads,
-        ModelInputs inputs,
-        MediaLimits limits)
-    {
-        var units = messages.SelectMany((message, index) => UnitsOf(message, index, imageReads[index], inputs)).ToList();
-
-        // A running total from the end, in one pass: every send runs this over the whole history.
-        var past = new HashSet<(int Message, string? CallId)>();
-        var (count, bytes, clipBytes, pages) = (0, 0L, 0L, 0);
-        for (var index = units.Count - 1; index >= 0; index--)
-        {
-            var unit = units[index];
-
-            // A read longer than the whole budget is never sent, only named as too long for this model,
-            // so it weighs nothing and pushes no older read out of view.
-            if (unit.Pages > limits.ReadDocumentPages)
-            {
-                continue;
-            }
-
-            count += unit.Count;
-            bytes += unit.Bytes;
-            clipBytes += unit.ClipBytes;
-            pages += unit.Pages;
-            if (unit.Count > 0 && (count > limits.Pictures || bytes > limits.PictureBytes || clipBytes > limits.ReadClipBytes
-                                   || pages > limits.ReadDocumentPages))
-            {
-                past.Add((unit.Message, unit.CallId));
-            }
-        }
-
-        return past;
-    }
-
-    // What one thing the caps judge whole weighs: a message's attachments (CallId null), or one call's reads.
-    private sealed record CapUnit(int Message, string? CallId, int Count, long Bytes, long ClipBytes, int Pages);
-
-    private static IEnumerable<CapUnit> UnitsOf(
+    private static IEnumerable<MediaUnit> UnitsOf(
         ChatMessage message, int index, IReadOnlyList<ReadImageReference> reads, ModelInputs inputs)
     {
         var attached = ClipSelection.PicturesOf(message.GetAttachments() ?? [], inputs);
         return reads
             .GroupBy(read => read.CallId)
-            .Select(call => new CapUnit(index, call.Key,
+            .Select(call => new MediaUnit(index, call.Key,
                 call.Sum(read => ReadImageHydration.Weight(read, inputs).Count),
                 call.Sum(read => ReadImageHydration.Weight(read, inputs).Bytes),
                 call.Sum(read => ReadImageHydration.ClipWeight(read, inputs)),
                 call.Sum(read => ReadImageHydration.PageWeight(read, inputs))))
-            .Prepend(new CapUnit(index, null, attached.Count, attached.Sum(a => a.SizeBytes), 0, 0));
+            .Prepend(new MediaUnit(index, null, attached.Count, attached.Sum(a => a.SizeBytes), 0, 0));
     }
 
     private static bool NeedsHydrating(ChatMessage message) =>

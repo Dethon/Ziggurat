@@ -222,8 +222,10 @@ public class OpenRouterChatClientReadImageTests
 
     // The cap is the providers' count of a request's images, so a picture the model read and a photo
     // a person sent are counted alike, the newest kept.
-    [Fact]
-    public async Task ThePictureCap_CountsImagesTheModelReadAlongsideAPersonsPhotos()
+    [Theory]
+    [InlineData(4, 4)]
+    [InlineData(3, 1)]
+    public async Task ThePictureCap_CountsImagesTheModelReadAlongsideAPersonsPhotos(int cap, int shown)
     {
         var messages = new List<ChatMessage> { UserTurnWithPhoto() };
         foreach (var callId in new[] { "call-1", "call-2", "call-3" })
@@ -236,10 +238,10 @@ public class OpenRouterChatClientReadImageTests
         }
 
         var captured = await SendAsync(
-            messages, _store, maxPictures: 3, attachments: new StubAttachmentSource());
+            messages, _store, maxPictures: cap, attachments: new StubAttachmentSource());
 
-        captured[0].Contents.OfType<DataContent>().ShouldBeEmpty();
-        AllDataContents(captured).Count.ShouldBe(3);
+        AllDataContents(captured).Count.ShouldBe(shown);
+        ResultContents(captured, "call-3").OfType<DataContent>().ShouldHaveSingleItem();
     }
 
     // An image the model read is weighed by the size its envelope names, as a photo by its reference.
@@ -258,7 +260,8 @@ public class OpenRouterChatClientReadImageTests
 
         var captured = await SendAsync(messages, _store, maxPictureBytes: 8);
 
-        AllDataContents(captured).Count.ShouldBe(2);
+        ResultContents(captured, "call-3").OfType<DataContent>().ShouldHaveSingleItem();
+        AllDataContents(captured).ShouldHaveSingleItem();
         ResultText(captured, "call-1").ShouldContain("Read the file again");
     }
 
