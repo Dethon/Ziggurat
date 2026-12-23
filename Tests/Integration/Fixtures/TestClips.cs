@@ -104,6 +104,13 @@ public static class TestClips
         "-f", "lavfi", "-i", $"sine=frequency=440:duration={Seconds(seconds)}",
         "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest");
 
+    // Its sound stops long before its picture does, as where a microphone was switched off.
+    public static Task<byte[]> SoundThatStops(double seconds, double soundSeconds) => Make(
+        $"sound-stops-{seconds}-{soundSeconds}.mp4",
+        "-f", "lavfi", "-i", $"testsrc2=size=320x240:rate=10:duration={Seconds(seconds)}",
+        "-f", "lavfi", "-i", $"sine=frequency=440:duration={Seconds(soundSeconds)}",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac");
+
     // What a screen recorder writes: a frame only where something changed, here at 0, 1.3, 5.65 and 6 seconds
     // of eight, each a flat grey lighter than the last.
     public static Task<byte[]> ScreenRecording() => Make(

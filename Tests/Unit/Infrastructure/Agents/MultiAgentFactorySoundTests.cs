@@ -1,11 +1,16 @@
 using Domain.Agents;
 using Domain.Contracts;
 using Domain.DTOs;
+using Domain.DTOs.Channel;
+using Domain.DTOs.Metrics;
+using Domain.Extensions;
 using Domain.Prompts;
 using Domain.Tools.FileSystem;
 using Infrastructure.Agents;
 using Infrastructure.Agents.ChatClients;
+using Infrastructure.Agents.Mcp;
 using Infrastructure.Metrics;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Shouldly;
@@ -66,6 +71,41 @@ public sealed class MultiAgentFactorySoundTests
             "agent-key:7:1", It.Is<RequestUsage>(r => r.Context == null), It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    // Asked for a built app's turn, it is the app's as the rest of the turn is.
+    [Fact]
+    public async Task ASoundWrittenDownForAnApp_IsBilledToTheApp()
+    {
+        _services.Setup(sp => sp.GetService(typeof(ModelTransport))).Returns(new ModelTransport(_wire));
+        List<MetricEvent> told = [];
+        var publisher = new Mock<IMetricsPublisher>();
+        publisher.Setup(p => p.Publish(It.IsAny<MetricEvent>())).Callback<MetricEvent>(told.Add);
+        var asked = new ChatMessage(ChatRole.User, "what is said in it?");
+        asked.SetAppTurn(new AppTurn { AppId = "recorder", Instructions = "Answer the app." });
+        var listener = Support(Spec(plan: null), publisher: publisher.Object).Listener;
+
+        await Turn.InAsync([asked], () => listener()!.WriteDownAsync([1, 2, 3], 0, default));
+
+        told.OfType<TokenUsageEvent>().ShouldHaveSingleItem().AppId.ShouldBe("recorder");
+    }
+
+    // Stands for the tool loop, whose call is what a tool reads its turn off.
+    private sealed class Turn() : FunctionInvokingChatClient(Mock.Of<IChatClient>())
+    {
+        private static readonly ChatOptions _turn = new()
+        {
+            AdditionalProperties = new()
+            {
+                [ConversationContextMeta.OptionsKey] = new ConversationContext("jonas", "7:1", "fran", new ReplyTarget("apps", "7:1"))
+            }
+        };
+
+        public static async Task InAsync(IList<ChatMessage> messages, Func<Task> call)
+        {
+            CurrentContext = new FunctionInvocationContext { Messages = messages, Options = _turn };
+            await call();
+        }
+    }
+
     // A turn on the household's own box sends nothing out of it, and a household OpenRouter is not paid for
     // has nobody to ask.
     [Fact]
@@ -81,7 +121,7 @@ public sealed class MultiAgentFactorySoundTests
     private readonly Mock<IServiceProvider> _services = new();
     private readonly RecordingResponsesHandler _wire = new();
 
-    private ReadImageSupport Support(AgentSpec spec, string apiKey = "key", string listens = "openai/hears")
+    private ReadImageSupport Support(AgentSpec spec, string apiKey = "key", string listens = "openai/hears", IMetricsPublisher? publisher = null)
     {
         _services.Setup(sp => sp.GetService(typeof(ChatGptPlanSessions))).Returns(_plans);
         return new MultiAgentFactory(
@@ -93,7 +133,7 @@ public sealed class MultiAgentFactorySoundTests
                     SoundListening = new SoundListeningSettings { Model = listens, MaxOutputTokens = 700 }
                 },
                 Mock.Of<IDomainToolRegistry>())
-            .BuildReadImageSupport(spec, NoOpMetricsPublisher.Instance);
+            .BuildReadImageSupport(spec, publisher ?? NoOpMetricsPublisher.Instance);
     }
 
     private static AgentSpec Spec(ChatGptPlan? plan, string model = Astra) => new()

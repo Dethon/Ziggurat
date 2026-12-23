@@ -33,6 +33,11 @@ public sealed class SoundListenerTests
     [InlineData("[0] a\n[12.5] b", "[600.2] a\n[612.7] b")]
     [InlineData("[1:05] a", "[665.2] a")]
     [InlineData("[3.0 - 4.5] a", "[603.2 - 604.7] a")]
+    [InlineData("[00:01:05] a", "[665.2] a")]
+    [InlineData("[12.5s - 14s] a", "[612.7s - 614.2s] a")]
+    [InlineData("- [12.5] a\n**[13]** b\n1. [14] c", "- [612.7] a\n**[613.2]** b\n1. [614.2] c")]
+    [InlineData("[~12] a", "[~612.2] a")]
+    [InlineData("[laughs] a", "[laughs] a")]
     [InlineData("nothing audible", "nothing audible")]
     [InlineData("[2] he says [3] twice", "[602.2] he says [3] twice")]
     public async Task EachLinesTime_IsTheFiles(string answered, string expected)

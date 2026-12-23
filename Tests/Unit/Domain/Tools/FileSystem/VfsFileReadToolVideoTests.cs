@@ -141,6 +141,18 @@ public class VfsFileReadToolVideoTests
 
     private readonly FakeReader _audio = new();
 
+    // The same read without it is refused, so the way on says to set it again.
+    [Fact]
+    public async Task ReadingOnFromSoundAlone_SaysToAskForTheSoundAgain()
+    {
+        _audio.Answer = new MediaReading.Made(900, 0, 600, [1], []);
+
+        var read = FsAudioReadResult.TryRead(
+            await Tool(acceptsVideo: false, acceptsImages: false).RunAsync(VideoPath, sound: true)).ShouldNotBeNull();
+
+        read.Note!.ShouldContain("Read again with offset 600 and sound set to true");
+    }
+
     // A clip a picture model would never be sent is never made or kept: the reader is asked for stills
     // alone, and only they are stored.
     [Fact]
@@ -221,7 +233,7 @@ public class VfsFileReadToolVideoTests
         // A video with none.
         var silent = FsVideoReadResult.TryRead(await Tool(acceptsVideo: false).RunAsync(VideoPath, sound: true))!;
         (silent.Shown, silent.SoundBytes).ShouldBe((true, null));
-        silent.Note!.ShouldContain("has no sound");
+        silent.Note!.ShouldContain("no sound in this stretch");
 
         // Nobody to write it down: it is not even made.
         var unheard = FsVideoReadResult.TryRead(await Tool(acceptsVideo: false, hears: false).RunAsync(VideoPath, sound: true))!;

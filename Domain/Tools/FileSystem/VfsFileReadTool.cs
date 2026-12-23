@@ -67,7 +67,7 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
         double? framesPerSecond = null,
         [Description("For a video shown as frames: the longer side of each in pixels. Left out, 1024; less costs less, more reads small text.")]
         int? frameSize = null,
-        [Description("For a video shown as frames, or not shown at all because you see no pictures: true to have what is heard in the stretch. It is not given unasked.")]
+        [Description("For a video that does not come to you with its sound (shown as frames, as a clip you cannot hear, or not at all because you see no pictures): true to have what is heard in the stretch. It is not given unasked.")]
         bool sound = false,
         AIFunctionArguments? arguments = null,
         CancellationToken cancellationToken = default)
@@ -94,7 +94,7 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
             if (sound && !support.ModelAcceptsVideo() && !support.ModelAcceptsImages() && support.GivesSound())
             {
                 return await ReadMediaAsync(
-                    resolution, filePath, AsSound(videoType), MediaKind.Audio(support) with { Lead = SoundAloneNote },
+                    resolution, filePath, AsSound(videoType), MediaKind.Audio(support) with { Lead = SoundAloneNote, AskedAgainWith = " and sound set to true" },
                     Asked(offset, limit), cancellationToken);
             }
 
@@ -232,6 +232,9 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
     {
         // Said before anything else of a read that was answered.
         public string? Lead { get; init; }
+
+        // What a read on must ask for beside the offset, or it is another read.
+        public string AskedAgainWith { get; init; } = "";
 
         public static MediaKind Video(ReadImageSupport support) => new(
             "video", "watch", "watch", "shows", support.Videos, support.ModelAcceptsVideo() || support.ModelAcceptsImages(),
@@ -432,7 +435,7 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
         if (made.Sound is not { } mp3)
         {
             return new VideoSound(Note: given
-                ? "This video has no sound."
+                ? "There is no sound in this stretch of the video."
                 : "The model running this turn does not accept audio, so the sound was not given: say so if it matters.");
         }
 
@@ -452,7 +455,7 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
         made.ToSeconds < made.DurationSeconds - 0.5
             ? $"This {kind.Shows} seconds {Seconds(made.FromSeconds)} to "
               + $"{Seconds(made.ToSeconds)} of {Seconds(made.DurationSeconds)}. Read again with offset "
-              + $"{Seconds(Math.Floor(made.ToSeconds))} to {kind.Verb} on."
+              + $"{Seconds(Math.Floor(made.ToSeconds))}{kind.AskedAgainWith} to {kind.Verb} on."
             : null;
 
     private static string? Joined(params string?[] notes) =>

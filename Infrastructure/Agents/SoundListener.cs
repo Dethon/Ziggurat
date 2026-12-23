@@ -53,17 +53,17 @@ internal sealed partial class SoundListener(
     }
 
     // The model hears the stretch alone and counts from its start, so where that sits in the file is added here.
+    // It strays from the form it was asked for now and then: a list, bold, a clock's time, a span.
     private static string InTheFile(string heard, double fromSeconds) =>
-        LineStart().Replace(heard, start => Time().Replace(start.Value, time =>
+        TimesOfALine().Replace(heard, times => Time().Replace(times.Value, time =>
             (Seconds(time) + fromSeconds).ToString("0.#", CultureInfo.InvariantCulture)));
 
     private static double Seconds(Match time) =>
-        double.Parse(time.Groups["seconds"].Value, CultureInfo.InvariantCulture)
-        + (time.Groups["minutes"] is { Success: true } minutes ? 60 * double.Parse(minutes.Value, CultureInfo.InvariantCulture) : 0);
+        time.Value.Split(':').Aggregate(0d, (sum, part) => 60 * sum + double.Parse(part, CultureInfo.InvariantCulture));
 
-    [GeneratedRegex(@"^\s*\[[\d:.,\s\u2013-]+s?\]", RegexOptions.Multiline)]
-    private static partial Regex LineStart();
+    [GeneratedRegex(@"(?<=^[\s>*_-]*(?:\d+[.)]\s+)?[*_]*)\[(?=[^\]]*\d)[\d:.,~s\s\u2013\u2014-]+\]", RegexOptions.Multiline)]
+    private static partial Regex TimesOfALine();
 
-    [GeneratedRegex(@"(?:(?<minutes>\d+):)?(?<seconds>\d+(?:\.\d+)?)")]
+    [GeneratedRegex(@"(?:\d+:){0,2}\d+(?:\.\d+)?")]
     private static partial Regex Time();
 }

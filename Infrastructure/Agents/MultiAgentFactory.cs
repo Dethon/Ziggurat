@@ -303,12 +303,18 @@ public sealed class MultiAgentFactory(
             openRouterConfig.ApiUrl,
             spec.Key?.Reveal() ?? openRouterConfig.ApiKey,
             openRouterConfig.SoundListening.Model,
-            metricsPublisher: ConversationContextMeta.Current is { } turn ? new TurnMetricsPublisher(publisher, turn) : publisher,
+            metricsPublisher: ConversationContextMeta.Current is { } turn
+                ? new TurnMetricsPublisher(publisher, turn, AppAsking())
+                : publisher,
             providerRouting: openRouterConfig.ProviderRouting,
             transportHandler: serviceProvider?.GetService<ModelTransport>()?.Handler,
             counted: CountOf(spec.OwnHistory) is { } counted ? counted with { OwnRounds = false } : null,
             logger: loggerFactory?.CreateLogger<OpenRouterChatClient>()),
         spec.Key, spec.TenantId);
+
+    // The built app whose ask the tool call in flight is part of, which its turn's own message says.
+    private static string? AppAsking() =>
+        FunctionInvokingChatClient.CurrentContext?.Messages.LastOrDefault(m => m.Role == ChatRole.User)?.GetAppTurn()?.AppId;
 
     private ConversationCount? CountOf(string? history) =>
         history is not null && serviceProvider?.GetService<IConversationUsages>() is { } usages

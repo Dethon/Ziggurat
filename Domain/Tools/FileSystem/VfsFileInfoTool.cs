@@ -38,8 +38,8 @@ public class VfsFileInfoTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
         return result.Map(info => info with { Path = path, Video = video }).ToNode();
     }
 
-    // Beside the answer and never in its way: a mount that gives no bytes, or a file that says nothing,
-    // leaves what the mount said of it.
+    // Beside the answer and never in its way: a mount that gives no bytes, a broken one, or a file that says
+    // nothing leaves what the mount said of it.
     private async Task<FsVideoInfo?> VideoAsync(
         string path, FsInfoResult stat, FileSystemResolution resolution, CancellationToken ct)
     {
@@ -54,7 +54,7 @@ public class VfsFileInfoTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
             return await reader.DescribeAsync(
                 new MediaSource(size, from => resolution.Backend.ReadChunksFromAsync(resolution.RelativePath, from, ct)), ct);
         }
-        catch (Exception ex) when (ex is NotSupportedException or FileSystemOperationException)
+        catch (Exception) when (!ct.IsCancellationRequested)
         {
             return null;
         }

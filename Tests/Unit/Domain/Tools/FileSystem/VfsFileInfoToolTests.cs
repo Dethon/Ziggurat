@@ -86,6 +86,10 @@ public class VfsFileInfoToolTests
         _reader.Failure = new FileSystemOperationException(ToolError.Result(ToolError.Codes.PermissionDenied, "no"));
         await plainAsync();
 
+        // What a broken mount sends.
+        _reader.Failure = new FormatException("not base64");
+        await plainAsync();
+
         (await new VfsFileInfoTool(_registry.Object).RunAsync(Video)).AsObject().ContainsKey("video").ShouldBeFalse();
 
         async Task plainAsync()
@@ -94,6 +98,15 @@ public class VfsFileInfoToolTests
             info["exists"]!.GetValue<bool>().ShouldBeTrue();
             info.AsObject().ContainsKey("video").ShouldBeFalse();
         }
+    }
+
+    [Fact]
+    public async Task ATurnStopped_StopsTheLook()
+    {
+        _reader.Failure = new OperationCanceledException();
+
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => Tool().RunAsync(Video, cancellationToken: new CancellationToken(canceled: true)));
     }
 
     private VfsFileInfoTool Tool() => new(_registry.Object, new ReadImageSupport { Videos = _reader });

@@ -26,6 +26,7 @@ public sealed class FfmpegVideoReader(
     private const string Unreadable = "The file could not be read as a video.";
 
     // Its own turn: a look at a file's ends is a moment's work, and never waits behind a video being made small.
+    // Its time is for the wait too, since the mount another look reads may be a slow one.
     private readonly ReadGate _looks = new(settings.MaxConcurrent);
 
     public double WindowSeconds => settings.WindowSeconds;
@@ -40,7 +41,21 @@ public sealed class FfmpegVideoReader(
 
     // Its start first, which is all a browser's or a film's file takes, and its end where the start says
     // nothing: what is between them is left as a hole in the scratch copy, and never pulled.
-    public Task<FsVideoInfo?> DescribeAsync(MediaSource source, CancellationToken ct) =>
+    public async Task<FsVideoInfo?> DescribeAsync(MediaSource source, CancellationToken ct)
+    {
+        using var time = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        time.CancelAfter(TimeSpan.FromSeconds(settings.DetailTimeoutSeconds));
+        try
+        {
+            return await LookAsync(source, time.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
+    private Task<FsVideoInfo?> LookAsync(MediaSource source, CancellationToken ct) =>
         _looks.RunAsync<FsVideoInfo?>("video", settings.DetailTimeoutSeconds, UpToAsync(source.From(0), settings.DetailBytes, ct),
             async (ends, _, budget) =>
             {
@@ -55,7 +70,8 @@ public sealed class FfmpegVideoReader(
                 await using (var file = File.OpenWrite(ends))
                 {
                     file.Position = end;
-                    await foreach (var chunk in source.From(end).WithCancellation(budget))
+                    // To its bound too: a file still being written, or one its mount says less of than there is.
+                    await foreach (var chunk in UpToAsync(source.From(end), settings.DetailBytes, budget))
                     {
                         await file.WriteAsync(chunk, budget);
                     }

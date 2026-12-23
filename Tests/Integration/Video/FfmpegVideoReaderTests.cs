@@ -289,6 +289,68 @@ public class FfmpegVideoReaderTests
         made.DurationSeconds.ShouldBe(6, tolerance: 0.5);
     }
 
+    // An empty recording is still a file, which a model would be sent as something to hear.
+    [SkippableFact]
+    public async Task AStretchPastTheEndOfTheSound_HasNone()
+    {
+        Skip.If(TestClips.Missing is not null, TestClips.Missing);
+        var clip = await TestClips.SoundThatStops(10, 3);
+
+        var silent = (await _reader.ReadAsync(
+            Chunks(clip), new MediaAsk(6, 3) { StillsOnly = true, FramesPerSecond = 1, Sound = true }, default)).ShouldBeOfType<MediaReading.Made>();
+        var partly = (await _reader.ReadAsync(
+            Chunks(clip), new MediaAsk(1, 5) { StillsOnly = true, FramesPerSecond = 1, Sound = true }, default)).ShouldBeOfType<MediaReading.Made>();
+
+        silent.Stills.ShouldNotBeEmpty();
+        silent.Sound.ShouldBeNull();
+        partly.Sound.ShouldNotBeNull();
+    }
+
+    // A file still being written, or a mount that says less than there is: no more is read than was to be.
+    [SkippableFact]
+    public async Task AFileLongerThanItSays_IsReadNoFurtherThanItsTwoEnds()
+    {
+        Skip.If(TestClips.Missing is not null, TestClips.Missing);
+        long pulled = 0;
+        IMediaReader reader = Reader(new VideoReadSettings { DetailBytes = Ends });
+
+        (await reader.DescribeAsync(new MediaSource(10 * Ends, _ => Endless()), default)).ShouldBeNull();
+
+        pulled.ShouldBeLessThan(3 * Ends);
+
+        async IAsyncEnumerable<ReadOnlyMemory<byte>> Endless()
+        {
+            while (pulled < 1000 * Ends)
+            {
+                await Task.Yield();
+                pulled += 10_000;
+                yield return new byte[10_000];
+            }
+        }
+    }
+
+    // The time is for the wait too: another household's slow mount holds up a look, and never past this.
+    [SkippableFact]
+    public async Task ALookThatWaitsItsTurn_GivesUpInItsTime()
+    {
+        Skip.If(TestClips.Missing is not null, TestClips.Missing);
+        IMediaReader reader = Reader(new VideoReadSettings { DetailTimeoutSeconds = 1, MaxConcurrent = 1 });
+        var clip = await TestClips.WebM();
+        using var slow = new CancellationTokenSource();
+
+        var looks = Enumerable.Range(0, 4).Select(_ => reader.DescribeAsync(new MediaSource(clip.Length, _ => Never()), slow.Token)).ToList();
+        var took = System.Diagnostics.Stopwatch.StartNew();
+
+        (await Task.WhenAll(looks)).ShouldAllBe(told => told == null);
+        took.Elapsed.TotalSeconds.ShouldBeLessThan(2.5);
+
+        static async IAsyncEnumerable<ReadOnlyMemory<byte>> Never([EnumeratorCancellation] CancellationToken ct = default)
+        {
+            await Task.Delay(Timeout.Infinite, ct);
+            yield break;
+        }
+    }
+
     // What a video says of itself, told from its two ends: a phone writes it last, so its start alone says
     // nothing, and the megabytes between are never pulled.
     [SkippableFact]

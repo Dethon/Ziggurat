@@ -12,7 +12,7 @@ public sealed class FfmpegAudioReader(
     AudioReadSettings settings, FfmpegTools tools, ReadGate reads, ILogger<FfmpegAudioReader> logger)
     : IMediaReader
 {
-    private const string Unreadable = "The file could not be read as audio: it holds no sound, or it is damaged.";
+    private const string Unreadable = "The file could not be read as audio: it holds no sound there, or it is damaged.";
 
     public double WindowSeconds => settings.WindowSeconds;
 
@@ -26,7 +26,7 @@ public sealed class FfmpegAudioReader(
             reason => new MediaReading.Refused(reason), logger, ct);
 
     // Also a video file's, once the video reader has found it holds only sound: the same scratch copy, the
-    // same gate slot, the video's time budget. Null where the file holds no sound either.
+    // same gate slot, the video's time budget. Null where there is no sound, in the file or in the stretch.
     internal async Task<MediaReading?> ReadFileAsync(
         string original, double from, double? length, string work, CancellationToken ct) =>
         await tools.DurationAsync(original, "audio", FfmpegTools.AudioInputLimits, ct) is { } duration
@@ -36,7 +36,7 @@ public sealed class FfmpegAudioReader(
     private async Task<MediaReading> ReadAsync(string original, double from, double? length, string work, CancellationToken ct) =>
         await ReadFileAsync(original, from, length, work, ct) ?? new MediaReading.Refused(Unreadable);
 
-    private async Task<MediaReading> MakeAsync(
+    private async Task<MediaReading?> MakeAsync(
         string original, double duration, double from, double? length, string work, CancellationToken ct)
     {
         if (from >= duration)
@@ -59,6 +59,12 @@ public sealed class FfmpegAudioReader(
         {
             logger.LogInformation("A recording could not be made small: {Error}", made.Error);
             return new MediaReading.Refused(Unreadable, duration);
+        }
+
+        // Sound can stop before the file does, and what is made of nothing is still a file.
+        if (await tools.DurationAsync(output, "audio", FfmpegTools.AudioInputLimits, ct) is null)
+        {
+            return null;
         }
 
         var clip = await File.ReadAllBytesAsync(output, ct);
