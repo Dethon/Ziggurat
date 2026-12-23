@@ -365,6 +365,8 @@ button { cursor: pointer; }
     gap: 0.5rem;
 }
 
+.section-note { color: var(--text-muted); font-size: 0.8125rem; margin: -0.4rem 0 0.9rem; }
+
 .section-count {
     font-size: 0.72rem;
     font-weight: 600;
@@ -696,6 +698,7 @@ button { cursor: pointer; }
 /* ---------- Per-table column templates ---------- */
 .tbl-tokens { --cols: var(--time-col) minmax(0, 1fr) minmax(0, 1.5fr) 90px 80px 80px; --table-min: 660px; }
 .tbl-tools { --cols: var(--time-col) minmax(0, 2fr) 100px 80px; --table-min: 480px; }
+.tbl-recoveries { --cols: minmax(0, 1.4fr) minmax(0, 1.2fr) 70px 80px 120px 120px; --table-min: 620px; }
 .tbl-errors { --cols: var(--time-col) 150px 180px minmax(0, 1fr); --table-min: 680px; }
 .tbl-schedules { --cols: var(--time-col) minmax(120px, 0.8fr) 100px 72px minmax(0, 1.5fr); --table-min: 640px; }
 .tbl-latency { --cols: var(--time-col) minmax(0, 1fr) minmax(0, 1.4fr) 100px minmax(0, 0.8fr) minmax(0, 1fr); --table-min: 760px; }

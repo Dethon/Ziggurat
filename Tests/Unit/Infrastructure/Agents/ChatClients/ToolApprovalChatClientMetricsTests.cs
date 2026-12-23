@@ -234,4 +234,113 @@ public class ToolApprovalChatClientMetricsTests
         captured.Stage.ShouldBe(LatencyStage.ToolExec);
         captured.ConversationId.ShouldBe("conv1");
     }
+
+    // An MCP tool's failure is its envelope inside `content`: what is kept of it is what is kept of an in-process
+    // one, never the hint, which may hold what a file does and which the operator would read for every household.
+    [Theory]
+    [InlineData("text")]
+    [InlineData("blocks")]
+    [InlineData("in-process")]
+    public async Task AFailure_IsKeptByItsCodeAndMessage_AndWhetherAHintWasGiven_NeverTheHint(string shape)
+    {
+        const string envelope = """{"ok":false,"errorCode":"not_found","message":"Path not found: a.md","retryable":false,"hint":"There is: secret plans.md"}""";
+        var result = shape switch
+        {
+            "text" => new JsonObject { ["isError"] = true, ["content"] = envelope },
+            "blocks" => new JsonObject { ["isError"] = true, ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = envelope }) },
+            _ => JsonNode.Parse(envelope)!.AsObject()
+        };
+
+        var failed = (await CallsAsync([["read"]], _ => result)).ShouldHaveSingleItem();
+
+        failed.Success.ShouldBeFalse();
+        failed.ErrorCode.ShouldBe("not_found");
+        failed.Error.ShouldBe("Path not found: a.md");
+        failed.Hinted.ShouldBeTrue();
+        failed.RetryOf.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task AToolThatThrows_IsKeptByTheCodeItsExceptionHas()
+    {
+        var failed = (await CallsAsync([["read"]], _ => throw new ArgumentException("no path"))).ShouldHaveSingleItem();
+
+        failed.ErrorCode.ShouldBe("invalid_argument");
+        failed.Hinted.ShouldBeFalse();
+    }
+
+    // Whether a hint helps is what the model does next: the same tool, in a later round, and how that went.
+    [Fact]
+    public async Task TheNextCallOfAToolThatFailed_SaysWhichFailureItFollows()
+    {
+        var calls = await CallsAsync([["read"], ["glob"], ["read"], ["read"]], n => n == 0 ? Failure("not_found", "Look at b.md") : Ok());
+
+        calls.Select(call => call.RetryOf).ShouldBe([null, null, new FailedToolCall("not_found", true), null]);
+        calls[2].Success.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task ARetryThatFailsToo_IsAFailureOfItsOwn_WhichTheNextCallFollows()
+    {
+        var calls = await CallsAsync([["read"], ["read"], ["read"]],
+            n => n switch { 0 => Failure("not_found", "Look at b.md"), 1 => Failure("invalid_argument", null), _ => Ok() });
+
+        calls.Select(call => call.RetryOf)
+            .ShouldBe([null, new FailedToolCall("not_found", true), new FailedToolCall("invalid_argument", false)]);
+    }
+
+    // Calls of one message were written before any of them was answered.
+    [Fact]
+    public async Task CallsWrittenTogether_NeverFollowOneAnother_AndEachOfTheNextFollowsOneFailure()
+    {
+        var calls = await CallsAsync([["read", "read", "read"], ["read", "read", "read"]],
+            n => n < 2 ? Failure("not_found", null) : Ok());
+
+        calls.Take(3).ShouldAllBe(call => call.RetryOf == null);
+        calls.Skip(3).Count(call => call.RetryOf is not null).ShouldBe(2);
+    }
+
+    // Long after, a call of the same tool is about something else.
+    [Fact]
+    public async Task ACallManyRoundsAfterTheFailure_FollowsNothing()
+    {
+        var calls = await CallsAsync([["read"], ["glob"], ["glob"], ["glob"], ["read"]], n => n == 0 ? Failure("not_found", null) : Ok());
+
+        calls[^1].RetryOf.ShouldBeNull();
+    }
+
+    private static JsonObject Failure(string code, string? hint) =>
+        new() { ["ok"] = false, ["errorCode"] = code, ["message"] = "It failed.", ["retryable"] = false, ["hint"] = hint };
+
+    private static JsonObject Ok() => new() { ["ok"] = true };
+
+    // The calls of one turn, a message of them per round, each answered by its number in the order they ran.
+    private static async Task<IReadOnlyList<ToolCallEvent>> CallsAsync(string[][] rounds, Func<int, JsonObject> answer)
+    {
+        var publisher = new Mock<IMetricsPublisher>();
+        var published = new List<ToolCallEvent>();
+        publisher.Setup(p => p.Publish(It.IsAny<MetricEvent>())).Callback<MetricEvent>(e =>
+        {
+            if (e is ToolCallEvent call)
+            {
+                lock (published)
+                {
+                    published.Add(call);
+                }
+            }
+        });
+        var ran = -1;
+        AIFunction tool(string name) => AIFunctionFactory.Create(() => JsonSerializer.SerializeToElement(answer(Interlocked.Increment(ref ran))), name);
+        using var model = new FakeChatClient();
+        foreach (var (round, index) in rounds.Select((round, index) => (round, index)))
+        {
+            model.SetNextResponse(new ChatResponse(new ChatMessage(ChatRole.Assistant,
+                [.. round.Select((name, call) => (AIContent)new FunctionCallContent($"call-{index}-{call}", name, new Dictionary<string, object?>()))])));
+        }
+
+        var client = new ToolApprovalChatClient(
+            model, new TestApprovalHandler(ToolApprovalResult.Approved), "conv-test", ["read", "glob"], publisher.Object);
+        await client.GetResponseAsync([new ChatMessage(ChatRole.User, "test")], new ChatOptions { Tools = [tool("read"), tool("glob")] });
+        return published;
+    }
 }

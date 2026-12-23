@@ -28,6 +28,39 @@
             </section>
 
             <section class="section">
+                <h3>After a failure</h3>
+                <p class="section-note">What the model did next: whether it called the same tool again within three rounds of the turn, and whether that call worked.</p>
+                <div class="events-table tbl-recoveries">
+                    <div class="table-header">
+                        <span>Tool</span>
+                        <span>Error</span>
+                        <span>Hint</span>
+                        <span>Failed</span>
+                        <span>Tried again</span>
+                        <span>Then worked</span>
+                    </div>
+                    @{
+                        var recoveries = ToolRecoveries.Of(state.Events);
+                    }
+                    @foreach (var kind in recoveries)
+                    {
+                        <div class="table-row">
+                            <span class="mono" title="@kind.ToolName">@ShortToolName(kind.ToolName)</span>
+                            <span class="mono">@kind.Failure.ErrorCode</span>
+                            <span>@(kind.Failure.Hinted ? "Given" : "None")</span>
+                            <span>@kind.Failed.ToString("N0")</span>
+                            <span>@Share(kind.Retried, kind.Failed)</span>
+                            <span>@Share(kind.Worked, kind.Retried)</span>
+                        </div>
+                    }
+                    @if (recoveries.Count == 0)
+                    {
+                        <EmptyState Message="No failed calls in this range" />
+                    }
+                </div>
+            </section>
+
+            <section class="section">
                 <h3>Recent calls</h3>
                 <div class="events-table tbl-tools">
                     <div class="table-header">
@@ -92,6 +125,8 @@
 
     private static double AvgDuration(ToolsState state) =>
         state.Events.Count > 0 ? state.Events.Average(e => e.DurationMs) : 0;
+
+    private static string Share(int part, int whole) => whole == 0 ? "–" : $"{part:N0} ({part * 100.0 / whole:F0}%)";
 
     private static string GetMetricUnit(ToolsState state) => state.Metric switch
     {
