@@ -113,7 +113,7 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
         // Resolved once, so "this host cannot show images" has a single representation rather than
         // being expressible both as a missing record and as a record with a missing store.
         var support = images ?? ReadImageSupport.None;
-        var ceiling = support.MaxBytes;
+        var ceiling = support.MaxBytes();
 
         JsonNode envelope(long? sizeBytes, string? refusal) => FsResultContract.ToNode(
             new FsImageReadResult
@@ -493,8 +493,8 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
         value.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
 
     private static string OverCeilingNote(long size, bool exact, long ceiling) =>
-        $"The image is {(exact ? "" : "at least ")}{size} bytes, over this host's {ceiling}-byte "
-        + "limit for showing an image. Resize it below the limit, or tell the person it is too "
+        $"The image is {(exact ? "" : "at least ")}{size} bytes, over the {ceiling}-byte limit "
+        + "for showing you an image. Resize it below the limit, or tell the person it is too "
         + "large to look at.";
 
     private static string? Note(string? refusal, bool windowIgnored) =>

@@ -17,10 +17,12 @@ public sealed record ReadImageContext(
     bool ModelAcceptsVideo = true,
     bool ModelAcceptsAudio = true,
     bool ModelAcceptsDocuments = true,
-    int MaxDocumentPages = int.MaxValue)
+    int MaxDocumentPages = int.MaxValue,
+    long MaxPictureBytes = long.MaxValue)
 {
     // MaxDocumentPages: the most pages of read PDFs the model this send resolved to has room for in one
-    // request, from its context window; a read longer than that alone is never sent to it.
+    // request, from its context window; a read longer than that alone is never sent to it, nor is a picture
+    // over MaxPictureBytes, the largest its vendor takes.
     public static ReadImageContext None { get; } = new(null, null);
 
     private bool CanReach => Store is not null && !string.IsNullOrWhiteSpace(ConversationId);

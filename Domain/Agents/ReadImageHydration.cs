@@ -182,6 +182,24 @@ internal static class ReadImageHydration
         _ => inputs.Images ? (1, read.SizeBytes) : (0, 0)
     };
 
+    // One the model is never sent, however little else is in view: a PDF longer than its page budget, a
+    // picture larger than its vendor takes.
+    internal static bool TooLargeAlone(ReadImageReference read, int pages, long pictureBytes) => read.Origin switch
+    {
+        ReadImageOrigin.Document => read.Pages > pages,
+        ReadImageOrigin.Mount or ReadImageOrigin.Page or ReadImageOrigin.Screenshot => read.SizeBytes > pictureBytes,
+        _ => false
+    };
+
+    // The bytes of a read no send will ask for again. The store's own horizon bounds the rest.
+    public static async Task ForgetAsync(ReadImageReference read, ReadImageContext context, CancellationToken ct)
+    {
+        foreach (var key in StillKeys(read).Prepend(StoreKey(read)))
+        {
+            await context.ForgetAsync(key, ct);
+        }
+    }
+
     // A copy of the tool message whose promised results carry their bytes — or, where the bytes
     // cannot or must not travel, a placeholder appended to the envelope. The original message is
     // never touched: the copy is thrown away with the request, like everything hydration builds.
@@ -234,23 +252,7 @@ internal static class ReadImageHydration
         var parts = new List<AIContent> { new TextContent(EnvelopeText(envelope)) };
         foreach (var read in reads)
         {
-            if (!withinCap)
-            {
-                await context.ForgetAsync(StoreKey(read), ct);
-                parts.Add(new TextContent(Placeholder(read)));
-                continue;
-            }
-
-            if (!context.ModelAcceptsImages)
-            {
-                parts.Add(new TextContent(NoVisionPlaceholder(read)));
-                continue;
-            }
-
-            var picture = await context.FetchAsync(StoreKey(read), ct);
-            parts.Add(picture is null
-                ? new TextContent(Placeholder(read))
-                : new DataContent(picture.Bytes, picture.MediaType));
+            parts.Add(await PictureOrNoteAsync(read, context, withinCap, ct));
         }
 
         return parts;
@@ -278,49 +280,43 @@ internal static class ReadImageHydration
             return await RewriteVideoAsync(envelope, read, context, withinCap, ct);
         }
 
-        if (!withinCap)
+        return await PictureOrNoteAsync(read, context, withinCap, ct) switch
         {
-            // The send an image falls past the picture cap is the send its bytes go: only newer
-            // pictures are ever added, so it never comes back into view. The store's own horizon
-            // bounds the rest.
-            await context.ForgetAsync(StoreKey(read), ct);
-            return $"{EnvelopeText(envelope)}\n{Placeholder(read)}";
-        }
-
-        // The wire rejects a whole request carrying an image the model cannot take, rather than
-        // stripping it — and a later turn may be back on a model that sees, so the bytes stay.
-        if (!context.ModelAcceptsImages)
-        {
-            return $"{EnvelopeText(envelope)}\n{NoVisionPlaceholder(read)}";
-        }
-
-        var image = await context.FetchAsync(StoreKey(read), ct);
-        if (image is null)
-        {
-            return $"{EnvelopeText(envelope)}\n{Placeholder(read)}";
-        }
-
-        return new List<AIContent>
-        {
-            new TextContent(EnvelopeText(envelope)),
-            new DataContent(image.Bytes, image.MediaType)
+            TextContent note => $"{EnvelopeText(envelope)}\n{note.Text}",
+            var picture => new List<AIContent> { new TextContent(EnvelopeText(envelope)), picture }
         };
+    }
+
+    // The picture, or the line that says why it is not there.
+    private static async Task<AIContent> PictureOrNoteAsync(
+        ReadImageReference read, ReadImageContext context, bool withinCap, CancellationToken ct)
+    {
+        // The wire rejects a whole request carrying an image the model cannot take, rather than
+        // stripping it — and a later turn may be back on a model that can, so the bytes stay.
+        if (withinCap && !context.ModelAcceptsImages)
+        {
+            return new TextContent(NoVisionPlaceholder(read));
+        }
+
+        if (context.ModelAcceptsImages && TooLargeAlone(read, context.MaxDocumentPages, context.MaxPictureBytes))
+        {
+            return new TextContent(TooLargePlaceholder(read, context.MaxPictureBytes));
+        }
+
+        return withinCap && await context.FetchAsync(StoreKey(read), ct) is { } picture
+            ? new DataContent(picture.Bytes, picture.MediaType)
+            : new TextContent(Placeholder(read));
     }
 
     // A video read is shown as the clip to a model that watches video (ReadClips moves it out of the
     // result on the way to the wire, where a provider will take it), as its stills to one that only sees
-    // pictures, and as a line saying so to one that sees neither. Past the cap, clip and stills go.
+    // pictures, and as a line saying so to one that sees neither.
     private static async Task<object?> RewriteVideoAsync(
         object? envelope, ReadImageReference read, ReadImageContext context, bool withinCap, CancellationToken ct)
     {
         var text = EnvelopeText(envelope);
         if (!withinCap)
         {
-            foreach (var key in StillKeys(read).Prepend(StoreKey(read)))
-            {
-                await context.ForgetAsync(key, ct);
-            }
-
             return $"{text}\n{VideoPlaceholder(read)}";
         }
 
@@ -364,7 +360,6 @@ internal static class ReadImageHydration
         var text = EnvelopeText(envelope);
         if (!withinCap)
         {
-            await context.ForgetAsync(StoreKey(read), ct);
             return $"{text}\n{AudioPlaceholder(read)}";
         }
 
@@ -388,10 +383,10 @@ internal static class ReadImageHydration
         var text = EnvelopeText(envelope);
         var label = $"you read from {read.Name} ({read.Pages} {(read.Pages == 1 ? "page" : "pages")})";
 
-        // Too long for this model's window (or the deployment's page budget) whatever else is in view: sent,
+        // Too long for this model's window (or its vendor's page budget) whatever else is in view: sent,
         // it would push its own round out and the model would read it again. Its bytes stay for a model with
         // room for it.
-        if (context.ModelAcceptsDocuments && read.Pages > context.MaxDocumentPages)
+        if (context.ModelAcceptsDocuments && TooLargeAlone(read, context.MaxDocumentPages, context.MaxPictureBytes))
         {
             return $"{text}\n[The document {label} is too long to send whole in this turn's request: it has room "
                    + $"for at most {context.MaxDocumentPages} pages. Reading it again will not show it; pull out the "
@@ -401,7 +396,6 @@ internal static class ReadImageHydration
 
         if (!withinCap)
         {
-            await context.ForgetAsync(StoreKey(read), ct);
             return $"{text}\n{DocumentPlaceholder(label)}";
         }
 
@@ -472,6 +466,12 @@ internal static class ReadImageHydration
     private static string NoVisionPlaceholder(ReadImageReference read) =>
         $"[The image {Describe(read)} was not shown: the model running this turn does not accept "
         + "images. Don't describe what it contained from memory.]";
+
+    private static string TooLargePlaceholder(ReadImageReference read, long most) =>
+        $"[The image {Describe(read)} was not shown: at {read.SizeBytes} bytes it is over the {most} the model running "
+        + "this turn takes for one picture. Asking for it again will not show it"
+        + (read.Origin == ReadImageOrigin.Mount ? "; make a smaller copy with a command and read that. " : ". ")
+        + "Don't describe what it contained from memory.]";
 
     private static string Describe(ReadImageReference read) =>
         read.Origin == ReadImageOrigin.Mount ? $"you read from {read.Name}" : $"\"{read.Name}\"";

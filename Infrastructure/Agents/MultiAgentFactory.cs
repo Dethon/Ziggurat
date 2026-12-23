@@ -271,7 +271,8 @@ public sealed class MultiAgentFactory(
             CurrentConversationId = () => ConversationContextMeta.Current?.ConversationId,
             ModelAcceptsImages = () => Accepts(
                 FunctionInvokingChatClient.CurrentContext?.Options?.ModelId ?? spec.Model, AttachmentKind.Image, spec.Lemonade),
-            MaxBytes = openRouterConfig.MaxInlineImageBytes,
+            MaxBytes = () => openRouterConfig.MaxInlineImageBytesFor(
+                FunctionInvokingChatClient.CurrentContext?.Options?.ModelId ?? spec.Model),
             Videos = serviceProvider?.GetService<MediaReaders>()?.Video,
             ModelAcceptsVideo = () => TakesSoundAndVideo(
                 FunctionInvokingChatClient.CurrentContext?.Options?.ModelId ?? spec.Model, spec.Key) && Accepts(
@@ -433,6 +434,9 @@ public record OpenRouterConfig
     public IReadOnlyDictionary<string, IReadOnlyList<string>>? ModelEfforts { get; init; }
     public MediaLimits MediaLimits { get; init; } = MediaLimits.Default;
     public long MaxInlineImageBytes { get; init; } = ReadImageSupport.DefaultMaxBytes;
+
+    // Refused at the read rather than named on the next send, where the model's vendor takes less.
+    public long MaxInlineImageBytesFor(string model) => Math.Min(MaxInlineImageBytes, MediaLimits.For(model).OnePictureBytes);
 
     // How long a Lemonade box may go without saying anything: a hosted model's wait stays the SDK's.
     public TimeSpan LemonadeAnswerTimeout { get; init; } = LemonadeChatClient.DefaultAnswerWithin;

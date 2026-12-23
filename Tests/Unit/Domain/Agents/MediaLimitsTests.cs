@@ -1,8 +1,13 @@
+using System.Text.Json;
 using Domain.Agents;
 using Domain.Contracts;
+using Domain.DTOs.Channel;
 using Domain.DTOs.FileSystem;
+using Domain.Exceptions;
+using Domain.Extensions;
 using Infrastructure.Agents.Mcp;
 using Microsoft.Extensions.AI;
+using Moq;
 using Shouldly;
 
 namespace Tests.Unit.Domain.Agents;
@@ -74,8 +79,105 @@ public class MediaLimitsTests
         sent.Count(message => message.Contains("picture:clip-")).ShouldBe(2);
     }
 
+    // The vendor is the model id's own prefix, a leading ~ and its letters' case aside.
+    [Theory]
+    [InlineData("openai/gpt-6-luna", 5)]
+    [InlineData("~OpenAI/gpt-6-luna", 5)]
+    [InlineData("z-ai/glm-5.3-flash", 1)]
+    [InlineData("openai-like/model", 1)]
+    public async Task AVendorsOwnLimits_ReachItsModelsAlone(string model, int shown)
+    {
+        var limits = new MediaLimits { Pictures = 2, ByVendor = Vendor("openai", new MediaLimits { Pictures = 10 }) };
+        List<ChatMessage> messages = [new(ChatRole.User, "look")];
+        messages.AddRange(Enumerable.Range(0, 5).SelectMany(round => Round($"call-{round}")));
+
+        Shown(await SentAsync(messages, limits, model)).ShouldBe(shown);
+    }
+
+    // A turn can run on another model than the last one did, so bytes go only once no model has room.
+    [Fact]
+    public async Task APictureOutOfViewForOneModel_IsShownToTheNextWithRoomForIt()
+    {
+        var limits = new MediaLimits { Pictures = 2, ByVendor = Vendor("openai", new MediaLimits { Pictures = 10 }) };
+        List<ChatMessage> messages = [new(ChatRole.User, "look")];
+        messages.AddRange(Enumerable.Range(0, 5).SelectMany(round => Round($"call-{round}")));
+
+        Shown(await SentAsync(messages, limits, "z-ai/glm-5.3-flash")).ShouldBe(1);
+        Shown(await SentAsync(messages, limits, "openai/gpt-6-luna")).ShouldBe(5);
+
+        messages.AddRange(Enumerable.Range(5, 6).SelectMany(round => Round($"call-{round}")));
+        await SentAsync(messages, limits, "openai/gpt-6-luna");
+        _store.Held.ShouldBe(Enumerable.Range(6, 5).Select(round => $"call-{round}"), ignoreOrder: true);
+    }
+
+    // Claude refuses a whole request over one picture past its size, on every turn it is still in view.
+    [Fact]
+    public async Task APictureLargerThanTheModelTakes_IsNamed_AndTakesNoOtherOutOfView()
+    {
+        var limits = new MediaLimits { PictureBytes = 2 * PictureBytes, OnePictureBytes = PictureBytes };
+        List<ChatMessage> messages =
+            [new(ChatRole.User, "look"), .. Round("small-1"), .. Round("small-2"), .. Sized("large", PictureBytes + 1)];
+
+        var sent = await SentAsync(messages, limits);
+
+        Shown(sent).ShouldBe(2);
+        sent[^1].ShouldContain("/sandbox/large.png was not shown");
+        sent[^1].ShouldContain("smaller copy");
+        _store.Held.ShouldContain("large");
+    }
+
+    [Fact]
+    public async Task APersonsPictureLargerThanTheModelTakes_IsNamed_AndNeverFetched()
+    {
+        var message = Photo();
+        var source = new Mock<IAttachmentSource>(MockBehavior.Strict);
+
+        var sent = await AttachmentHydration.ApplyAsync(
+            [message], source.Object, null, ReadImageContext.None, new MediaLimits { OnePictureBytes = 99 }, CancellationToken.None);
+
+        sent[0].Contents.OfType<DataContent>().ShouldBeEmpty();
+        sent[0].Text.ShouldContain("photo.jpg");
+        sent[0].Text.ShouldContain("too large");
+    }
+
+    // An answer held to a schema has nowhere to say its picture never arrived.
+    [Fact]
+    public async Task AnAnswerHeldToASchema_IsRefusedOverAPictureTooLargeForTheModel()
+    {
+        var message = Photo();
+        message.SetResponseFormat(new ResponseFormat
+        {
+            Name = "meal", Schema = JsonDocument.Parse("{}").RootElement
+        });
+
+        var refusal = await Should.ThrowAsync<AttachmentRefusedException>(() => AttachmentHydration.ApplyAsync(
+            [message], Mock.Of<IAttachmentSource>(), null, ReadImageContext.None, new MediaLimits { OnePictureBytes = 99 },
+            CancellationToken.None));
+
+        refusal.Message.ShouldContain("photo.jpg");
+    }
+
+    private static ChatMessage Photo()
+    {
+        var message = new ChatMessage(ChatRole.User, "what is this?");
+        message.SetAttachments([new AttachmentReference
+        {
+            Id = "a/1", FileName = "photo.jpg", MediaType = "image/jpeg", SizeBytes = 100
+        }]);
+        message.SetAttachmentChannelId("signalr");
+        return message;
+    }
+
     private const int PictureBytes = 4;
     private const int ClipBytes = 10;
+
+    private static Dictionary<string, MediaLimits> Vendor(string name, MediaLimits limits) => new() { [name] = limits };
+
+    private IEnumerable<ChatMessage> Sized(string call, long bytes) =>
+        Answered([call], _ => FsResultContract.ToNode(new FsImageReadResult
+        {
+            FilePath = $"/sandbox/{call}.png", MediaType = "image/png", SizeBytes = bytes, Shown = true
+        }));
 
     private IEnumerable<ChatMessage> Round(params string[] calls) =>
         Answered(calls, call => FsResultContract.ToNode(new FsImageReadResult
@@ -105,10 +207,12 @@ public class MediaLimitsTests
     }
 
     // Each message as the wire would read it: a picture by the call it answers, anything else by its words.
-    private async Task<IReadOnlyList<string>> SentAsync(IReadOnlyList<ChatMessage> messages, MediaLimits limits)
+    private async Task<IReadOnlyList<string>> SentAsync(
+        IReadOnlyList<ChatMessage> messages, MediaLimits limits, string model = "test/model")
     {
         var sent = await AttachmentHydration.ApplyAsync(
-            messages, null, null, new ReadImageContext(_store, Conversation), limits, CancellationToken.None);
+            messages, null, null, new ReadImageContext(_store, Conversation), limits, CancellationToken.None,
+            ModelInputs.Everything(model));
         return [.. sent.Select(message => string.Join("|", message.Contents.Select(content => content switch
         {
             FunctionResultContent { Result: IEnumerable<AIContent> parts } result =>
@@ -124,6 +228,8 @@ public class MediaLimitsTests
     private sealed class FakeStore : IReadImageStore
     {
         private readonly HashSet<string> _held = [];
+
+        public IReadOnlySet<string> Held => _held;
 
         public void Put(string callId) => _held.Add(callId);
 

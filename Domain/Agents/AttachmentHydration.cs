@@ -54,21 +54,30 @@ public static class AttachmentHydration
             return messages;
         }
 
-        // The deployment's page budget, or the model's window where that is smaller: what is past it is
-        // past it whichever said so.
-        limits = limits with { ReadDocumentPages = Math.Min(limits.ReadDocumentPages, readImages.MaxDocumentPages) };
-        readImages = readImages with { MaxDocumentPages = limits.ReadDocumentPages };
+        // The vendor's page budget, or the model's window where that is smaller: what is past it is past it
+        // whichever said so.
         var takes = inputs ?? ModelInputs.Everything("The model");
-        var pastCap = MediaInView.Past(
-            messages.SelectMany((message, index) => UnitsOf(message, index, imageReads[index], takes)
-                // A PDF longer than the whole budget is never sent, only named as too long for this model,
-                // so it weighs nothing and pushes no older read out of view.
-                .Where(unit => unit.Pages <= limits.ReadDocumentPages)),
-            limits);
+        var own = limits.For(takes.Model);
+        own = own with { ReadDocumentPages = Math.Min(own.ReadDocumentPages, readImages.MaxDocumentPages) };
+        readImages = readImages with { MaxDocumentPages = own.ReadDocumentPages, MaxPictureBytes = own.OnePictureBytes };
+        IReadOnlySet<(int Message, string? CallId)> pastFor(MediaLimits most) => MediaInView.Past(
+            messages.SelectMany((message, index) => UnitsOf(message, index, imageReads[index], takes, most)), most);
+        var pastCap = pastFor(own);
+
+        // A later turn may run on a vendor's model with room for what this one has none for, so the bytes
+        // of a read go only once it is past every vendor's limits. Only newer pictures are ever added, so
+        // no send asks for it again.
+        var gone = pastCap.Count == 0
+            ? []
+            : limits.Every.Aggregate(pastCap.AsEnumerable(), (past, most) => past.Intersect(pastFor(most))).ToHashSet();
+        foreach (var read in imageReads.SelectMany((reads, index) => reads.Where(read => gone.Contains((index, read.CallId)))))
+        {
+            await ReadImageHydration.ForgetAsync(read, readImages, ct);
+        }
 
         // The turn's own message is the one a model that cannot see its clip is refused over; an
         // earlier one, kept in every request for good, only names what this model is not shown.
-        var own = messages.ToList().FindLastIndex(m => m.Role == ChatRole.User);
+        var asking = messages.ToList().FindLastIndex(m => m.Role == ChatRole.User);
 
         var hydrated = new List<ChatMessage>(messages.Count);
         for (var index = 0; index < messages.Count; index++)
@@ -80,7 +89,7 @@ public static class AttachmentHydration
             hydrated.Add(message switch
             {
                 _ when source is not null && NeedsHydrating(message) =>
-                    await HydrateAsync(message, source, turn, takes, !pastCap.Contains((index, null)), index == own, ct),
+                    await HydrateAsync(message, source, turn, takes, own.OnePictureBytes, !pastCap.Contains((index, null)), index == asking, ct),
                 _ when imageReads[index].Count > 0 =>
                     await ReadImageHydration.ExpandAsync(
                         message, imageReads[index], readImages, callId => !pastCap.Contains((index, callId)), ct),
@@ -92,10 +101,15 @@ public static class AttachmentHydration
     }
 
     private static IEnumerable<MediaUnit> UnitsOf(
-        ChatMessage message, int index, IReadOnlyList<ReadImageReference> reads, ModelInputs inputs)
+        ChatMessage message, int index, IReadOnlyList<ReadImageReference> reads, ModelInputs inputs, MediaLimits limits)
     {
-        var attached = ClipSelection.PicturesOf(message.GetAttachments() ?? [], inputs);
+        // What is too large for the model on its own is never sent, only named so: it weighs nothing and
+        // pushes nothing older out of view.
+        var attached = ClipSelection.PicturesOf(message.GetAttachments() ?? [], inputs)
+            .Where(picture => picture.SizeBytes <= limits.OnePictureBytes)
+            .ToList();
         return reads
+            .Where(read => !ReadImageHydration.TooLargeAlone(read, limits.ReadDocumentPages, limits.OnePictureBytes))
             .GroupBy(read => read.CallId)
             .Select(call => new MediaUnit(index, call.Key,
                 call.Sum(read => ReadImageHydration.Weight(read, inputs).Count),
@@ -111,8 +125,8 @@ public static class AttachmentHydration
         || message.GetLandingFailures() is { Count: > 0 };
 
     private static async Task<ChatMessage> HydrateAsync(
-        ChatMessage message, IAttachmentSource source, ConversationContext? turn, ModelInputs inputs, bool withinCap,
-        bool own, CancellationToken ct)
+        ChatMessage message, IAttachmentSource source, ConversationContext? turn, ModelInputs inputs, long onePictureBytes,
+        bool withinCap, bool own, CancellationToken ct)
     {
         // Decided before any byte is fetched, so a still the model will not be sent is never asked
         // for and a refused turn costs the channel nothing.
@@ -123,7 +137,7 @@ public static class AttachmentHydration
         // for a meal the model never saw — so that turn is refused rather than sent a name. Another model
         // is suggested only where one would be sent the file.
         if (own && message.GetResponseFormat() is not null
-                && attachments.Where(a => !inputs.Takes(a)).ToList() is { Count: > 0 } unseen)
+                && attachments.Where(a => !inputs.Takes(a) || TooLarge(a, onePictureBytes)).ToList() is { Count: > 0 } unseen)
         {
             throw new AttachmentRefusedException(
                 $"{inputs.Model} cannot read {string.Join(", ", unseen.Select(a => a.FileName))}, and an " +
@@ -144,7 +158,7 @@ public static class AttachmentHydration
         var shown = attachments.Count > 0 && !string.IsNullOrWhiteSpace(channelId)
             ? await ShowAsync(
                 attachments, source, channelId!, message.GetAttachmentHouseholdId(), turn, withinCap, inputs,
-                landed, ct)
+                onePictureBytes, landed, ct)
             : [];
 
         // The files first, then where they landed: a path named ahead of a picture the model could
@@ -184,6 +198,7 @@ public static class AttachmentHydration
         ConversationContext? turn,
         bool withinCap,
         ModelInputs inputs,
+        long onePictureBytes,
         Func<AttachmentReference, bool> landed,
         CancellationToken ct)
     {
@@ -196,6 +211,12 @@ public static class AttachmentHydration
             if (!inputs.Takes(attachment))
             {
                 contents.Add(new TextContent(NotShown(attachment, landed(attachment), inputs)));
+                continue;
+            }
+
+            if (TooLarge(attachment, onePictureBytes))
+            {
+                contents.Add(new TextContent(TooLargePlaceholder(attachment, onePictureBytes, landed(attachment))));
                 continue;
             }
 
@@ -270,6 +291,17 @@ public static class AttachmentHydration
             ? "]"
             : " It is not on any filesystem you can reach either, so say so if the answer needed it, and " +
               "don't describe what it contained from memory.]");
+
+    private static bool TooLarge(AttachmentReference attachment, long onePictureBytes) =>
+        AttachmentKinds.IsImage(attachment.MediaType) && attachment.SizeBytes > onePictureBytes;
+
+    private static string TooLargePlaceholder(AttachmentReference attachment, long onePictureBytes, bool landed) =>
+        $"[The attachment {attachment.FileName} ({attachment.MediaType}) is not shown to you: at {attachment.SizeBytes} " +
+        $"bytes it is too large for the model running this turn, which takes pictures of up to {onePictureBytes} bytes. " +
+        (landed
+            ? "To see it, make a smaller copy of its sandbox copy with a command and read that with file_read. "
+            : "Say so if the answer needed it. ") +
+        "Don't describe what it contained from memory.]";
 
     private static string Placeholder(AttachmentReference attachment) =>
         $"[The attachment {attachment.FileName} ({attachment.MediaType}) is no longer available to you. " +

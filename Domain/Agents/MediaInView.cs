@@ -43,14 +43,14 @@ internal static class MediaInView
 
                 // The message just come is what the model has yet to see, so half is made of older ones,
                 // and its own go only where it does not fit alone, the newest kept.
-                Drop(weigh, most / KeptShare, unit => unit.Message < message.Key);
-                Drop(weigh, most, _ => true);
+                drop(weigh, most / KeptShare, unit => unit.Message < message.Key);
+                drop(weigh, most, _ => true);
             }
         }
 
         return past;
 
-        void Drop(Func<MediaUnit, long> weigh, long downTo, Func<MediaUnit, bool> among)
+        void drop(Func<MediaUnit, long> weigh, long downTo, Func<MediaUnit, bool> among)
         {
             while (inView.Sum(weigh) > downTo && inView.FindIndex(unit => weigh(unit) > 0 && among(unit)) is >= 0 and var oldest)
             {

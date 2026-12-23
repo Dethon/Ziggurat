@@ -115,28 +115,61 @@ public record AgentApiConfiguration
 
 public record AttachmentConfiguration
 {
-    // The most pictures one request carries, the newest kept: under every provider's own cap
-    // (Anthropic's is about a hundred), so a long conversation never fails its turns on it.
+    // The most pictures one request carries: past it the oldest leave view, down to half (MediaInView).
+    // These four are for a model whose vendor is not in ByVendor, which any of dozens of hosts may
+    // answer: under the strictest seen, so a long conversation never fails its turns on them.
     public int MaxPicturesPerRequest { get; [UsedImplicitly] init; } = MediaLimits.Default.Pictures;
 
-    // And the most of their bytes: a request is uploaded whole on every tool round, and Anthropic
-    // refuses one over 32 MB, which 20 MB of pictures stays under once base64 makes it 27.
+    // And the most of their bytes: a request is uploaded whole on every tool round, and the strictest
+    // hosts refuse one over 30 MB, which 20 MB of pictures stays under once base64 makes it 28.
     public long MaxPictureBytesPerRequest { get; [UsedImplicitly] init; } = MediaLimits.Default.PictureBytes;
 
-    // And the most of those bytes that are clips of videos the model read, the newest kept: a long
-    // video read a stretch at a time adds one every round.
+    // And the most of those bytes that are clips of videos the model read: a long video read a stretch
+    // at a time adds one every round.
     public long MaxReadClipBytesPerRequest { get; [UsedImplicitly] init; } = MediaLimits.Default.ReadClipBytes;
 
-    // And the most pages of PDFs the model read, the newest kept: no provider says how many a model
-    // takes, and Anthropic's strictest is 100 in a request.
+    // And the most pages of PDFs the model read. The model's own window bounds them too, per send.
     public int MaxReadDocumentPagesPerRequest { get; [UsedImplicitly] init; } = MediaLimits.Default.ReadDocumentPages;
 
-    public MediaLimits Limits => new()
+    // What a vendor's own models take instead, by the vendor's part of a model's id.
+    public IReadOnlyDictionary<string, VendorAttachmentConfiguration> ByVendor { get; [UsedImplicitly] init; } =
+        new Dictionary<string, VendorAttachmentConfiguration>();
+
+    public MediaLimits Limits
     {
-        Pictures = MaxPicturesPerRequest,
-        PictureBytes = MaxPictureBytesPerRequest,
-        ReadClipBytes = MaxReadClipBytesPerRequest,
-        ReadDocumentPages = MaxReadDocumentPagesPerRequest
+        get
+        {
+            var common = new MediaLimits
+            {
+                Pictures = MaxPicturesPerRequest,
+                PictureBytes = MaxPictureBytesPerRequest,
+                ReadClipBytes = MaxReadClipBytesPerRequest,
+                ReadDocumentPages = MaxReadDocumentPagesPerRequest
+            };
+            return common with { ByVendor = ByVendor.ToDictionary(vendor => vendor.Key, vendor => vendor.Value.Over(common)) };
+        }
+    }
+}
+
+// One vendor's own limits, each the common one where it is left out.
+public record VendorAttachmentConfiguration
+{
+    public int? MaxPicturesPerRequest { get; [UsedImplicitly] init; }
+    public long? MaxPictureBytesPerRequest { get; [UsedImplicitly] init; }
+    public long? MaxReadClipBytesPerRequest { get; [UsedImplicitly] init; }
+    public int? MaxReadDocumentPagesPerRequest { get; [UsedImplicitly] init; }
+
+    // The largest single picture the vendor takes, where it is under what a read or an upload may be:
+    // it refuses the whole request over a larger one (MediaLimits.OnePictureBytes).
+    public long? MaxOnePictureBytes { get; [UsedImplicitly] init; }
+
+    public MediaLimits Over(MediaLimits common) => new()
+    {
+        Pictures = MaxPicturesPerRequest ?? common.Pictures,
+        PictureBytes = MaxPictureBytesPerRequest ?? common.PictureBytes,
+        ReadClipBytes = MaxReadClipBytesPerRequest ?? common.ReadClipBytes,
+        ReadDocumentPages = MaxReadDocumentPagesPerRequest ?? common.ReadDocumentPages,
+        OnePictureBytes = MaxOnePictureBytes ?? common.OnePictureBytes
     };
 }
 
