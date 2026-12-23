@@ -98,8 +98,8 @@ public class SandboxFileSystem(
         "Execute a bash command (`bash -lc <command>`) inside the sandbox container. The path "
         + "argument is a path under the sandbox root that becomes the CWD; empty string or \".\" "
         + "is the root itself. Inside the command, a mount-prefixed path and the container's own "
-        + "path name the same file. The reported cwd is relative to the sandbox root. Output is "
-        + "truncated at the configured cap. On timeout the process tree is killed. Non-zero exit "
+        + "path name the same file. The reported cwd is relative to the sandbox root. A stream "
+        + "over the configured cap keeps its start and its end. On timeout the process tree is killed. Non-zero exit "
         + "codes are returned in the result, not as errors. Where the call carries the agent's "
         + "bridge, the calling session's other mounts are served at /vfs/<name>, linked at /<name> "
         + "wherever the image leaves the name free.";

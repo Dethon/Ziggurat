@@ -29,7 +29,7 @@ public sealed class ExecutingOutpostFileSystem(
         + "not the machine's root, because that is where its operator meant work to happen — a "
         + "deeper path is that directory. A jailed outpost refuses a path outside its working "
         + "directory here exactly as it does everywhere else. The reported cwd is a virtual path. "
-        + "Output is truncated at the configured cap; on timeout the process tree is killed. "
+        + "A stream over the configured cap keeps its start and its end; on timeout the process tree is killed. "
         + "Non-zero exit codes come back in the result, not as errors.";
 
     public override async Task<FsResult<FsExecResult>> ExecAsync(
