@@ -1,5 +1,7 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using Domain.Contracts;
+using Domain.DTOs.FileSystem;
 using Microsoft.Extensions.Logging;
 
 namespace Infrastructure.Clients.Video;
@@ -23,6 +25,9 @@ public sealed class FfmpegVideoReader(
 
     private const string Unreadable = "The file could not be read as a video.";
 
+    // Its own turn: a look at a file's ends is a moment's work, and never waits behind a video being made small.
+    private readonly ReadGate _looks = new(settings.MaxConcurrent);
+
     public double WindowSeconds => settings.WindowSeconds;
 
     public long MaxSourceBytes => settings.MaxSourceBytes;
@@ -32,6 +37,48 @@ public sealed class FfmpegVideoReader(
         reads.RunAsync("video", settings.TimeoutSeconds, source,
             (original, work, budget) => ReadAsync(original, ask, work, budget),
             reason => new MediaReading.Refused(reason), logger, ct);
+
+    // Its start first, which is all a browser's or a film's file takes, and its end where the start says
+    // nothing: what is between them is left as a hole in the scratch copy, and never pulled.
+    public Task<FsVideoInfo?> DescribeAsync(MediaSource source, CancellationToken ct) =>
+        _looks.RunAsync<FsVideoInfo?>("video", settings.DetailTimeoutSeconds, UpToAsync(source.From(0), settings.DetailBytes, ct),
+            async (ends, _, budget) =>
+            {
+                var whole = source.SizeBytes <= settings.DetailBytes;
+                var told = await video.DetailsAsync(ends, whole, budget);
+                if (told is not null || whole)
+                {
+                    return told;
+                }
+
+                var end = Math.Max(settings.DetailBytes, source.SizeBytes - settings.DetailBytes);
+                await using (var file = File.OpenWrite(ends))
+                {
+                    file.Position = end;
+                    await foreach (var chunk in source.From(end).WithCancellation(budget))
+                    {
+                        await file.WriteAsync(chunk, budget);
+                    }
+                }
+
+                return await video.DetailsAsync(ends, whole: end == settings.DetailBytes, budget);
+            },
+            _ => null, logger, ct);
+
+    private static async IAsyncEnumerable<ReadOnlyMemory<byte>> UpToAsync(
+        IAsyncEnumerable<ReadOnlyMemory<byte>> source, long most, [EnumeratorCancellation] CancellationToken ct)
+    {
+        var left = most;
+        await foreach (var chunk in source.WithCancellation(ct))
+        {
+            yield return chunk[..(int)Math.Min(left, chunk.Length)];
+            left -= chunk.Length;
+            if (left <= 0)
+            {
+                yield break;
+            }
+        }
+    }
 
     private async Task<MediaReading> ReadAsync(
         string original, MediaAsk ask, string work, CancellationToken ct)

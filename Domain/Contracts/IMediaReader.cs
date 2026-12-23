@@ -1,3 +1,5 @@
+using Domain.DTOs.FileSystem;
+
 namespace Domain.Contracts;
 
 // What a video or audio file the model reads is made into before the model is shown it: a stretch of
@@ -14,7 +16,14 @@ public interface IMediaReader
     long MaxSourceBytes { get; }
 
     Task<MediaReading> ReadAsync(IAsyncEnumerable<ReadOnlyMemory<byte>> source, MediaAsk ask, CancellationToken ct);
+
+    // What the file says of itself, from as little of it as says so: null where it cannot be told, as for a
+    // recording, most of whose containers state no length a part of the file would give away.
+    Task<FsVideoInfo?> DescribeAsync(MediaSource source, CancellationToken ct) => Task.FromResult<FsVideoInfo?>(null);
 }
+
+// A file on a mount, read from any byte on: a video's length and size are written at its start or its end.
+public sealed record MediaSource(long SizeBytes, Func<long, IAsyncEnumerable<ReadOnlyMemory<byte>>> From);
 
 // Which stretch of a file a read asks for, and how it is to be shown. A recording has only the stretch.
 public sealed record MediaAsk(double FromSeconds = 0, double? LengthSeconds = null)

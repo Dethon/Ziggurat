@@ -43,6 +43,9 @@ internal sealed class MockedBackend(IFileSystemBackend inner, FileSystemMount? m
     public IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksAsync(string path, CancellationToken ct) =>
         inner.ReadChunksAsync(path, ct);
 
+    public IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksFromAsync(string path, long offset, CancellationToken ct) =>
+        inner.ReadChunksFromAsync(path, offset, ct);
+
     // Nothing there unless the create overwrites: a name another caller holds hidden is taken too.
     public async Task<FsResult<FsCreateResult>> CreateAsync(
         string path, string content, bool overwrite, bool createDirectories, CancellationToken ct)

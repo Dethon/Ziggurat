@@ -46,6 +46,13 @@ public sealed record VideoReadSettings
     // picture among many.
     public int MaxFrameSize { get; init; } = 2000;
 
+    // How much of a file's start, and then of its end, is read to say what it is (file_info): the end only
+    // where the start does not say, since a phone writes it last. Some 12 bytes a frame and
+    // 200 a second of sound, so this covers about two hours of film.
+    public int DetailBytes { get; init; } = 4 * 1024 * 1024;
+
+    public int DetailTimeoutSeconds { get; init; } = 10;
+
     // One read, every run of the tools together; and how many run at once, each on a few cores — every
     // read's, a recording's too (ReadGate).
     public int TimeoutSeconds { get; init; } = 180;

@@ -87,6 +87,10 @@ public static class TestClips
     public static async Task<byte[]> Rotated() =>
         await MakeFrom(await Silent(), "rotated.mp4", "-display_rotation", "90", "-i", Input, "-c", "copy");
 
+    // What a browser that records MP4 writes: a piece at a time, each with its own index and no length stated.
+    public static async Task<byte[]> Fragmented() =>
+        await MakeFrom(await WithSound(), "fragmented.mp4", "-i", Input, "-c", "copy", "-movflags", "frag_every_frame+empty_moov");
+
     // Small and quick to make, since only its length is under test.
     public static Task<byte[]> Long(double seconds) => Make(
         $"long-{seconds}.mp4",

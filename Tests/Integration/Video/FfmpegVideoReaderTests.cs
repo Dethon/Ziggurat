@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Domain.Agents;
 using Domain.Contracts;
+using Domain.DTOs.FileSystem;
 using Infrastructure.Clients.Video;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
@@ -286,6 +287,90 @@ public class FfmpegVideoReaderTests
             .ShouldBeOfType<MediaReading.Made>();
 
         made.DurationSeconds.ShouldBe(6, tolerance: 0.5);
+    }
+
+    // What a video says of itself, told from its two ends: a phone writes it last, so its start alone says
+    // nothing, and the megabytes between are never pulled.
+    [SkippableFact]
+    public async Task APhonesVideo_SaysWhatItIs_FromItsTwoEnds()
+    {
+        Skip.If(TestClips.Missing is not null, TestClips.Missing);
+        var clip = await TestClips.WithSound();
+
+        var (told, asked, pulled) = await DescribeAsync(clip);
+
+        told.ShouldBe(new FsVideoInfo { DurationSeconds = 4, Width = 1280, Height = 720, FramesPerSecond = 30, HasSound = true });
+        asked.ShouldBe([0, clip.Length - Ends]);
+        pulled.ShouldBeLessThan(clip.Length);
+    }
+
+    [SkippableFact]
+    public async Task ABrowsersVideo_SaysWhatItIs_FromItsStartAlone()
+    {
+        Skip.If(TestClips.Missing is not null, TestClips.Missing);
+
+        var (told, asked, _) = await DescribeAsync(await TestClips.WebM());
+
+        (told!.Width, told.Height, told.FramesPerSecond, told.HasSound).ShouldBe((1280, 720, 10d, true));
+        told.DurationSeconds!.Value.ShouldBe(3, tolerance: 0.2);
+        asked.ShouldBe([0]);
+    }
+
+    // Its size as it is watched: the picture is stored sideways and turned as it plays.
+    [SkippableFact]
+    public async Task AVideoFilmedUpright_IsToldUpright_AndOneWithNoSoundHasNone()
+    {
+        Skip.If(TestClips.Missing is not null, TestClips.Missing);
+
+        var (told, _, _) = await DescribeAsync(await TestClips.Rotated());
+
+        told.ShouldBe(new FsVideoInfo { DurationSeconds = 3, Width = 720, Height = 1280, FramesPerSecond = 10, HasSound = false });
+    }
+
+    // A part of such a file gives away the part's length and no more, which would be read as the video's.
+    [SkippableFact]
+    public async Task ALengthTheFileDoesNotState_IsLeftOut_UnlessTheWholeOfItWasRead()
+    {
+        Skip.If(TestClips.Missing is not null, TestClips.Missing);
+        var clip = await TestClips.Fragmented();
+
+        var (part, _, _) = await DescribeAsync(clip);
+        var (whole, _, _) = await DescribeAsync(clip, clip.Length);
+
+        (part!.Width, part.HasSound, part.DurationSeconds).ShouldBe((1280, true, null));
+        whole!.DurationSeconds!.Value.ShouldBe(4, tolerance: 0.2);
+        (await DescribeAsync(await TestClips.Recorder(3))).Told!.DurationSeconds.ShouldBeNull();
+    }
+
+    [SkippableFact]
+    public async Task AVoiceRecordedAsAVideo_HasSoundAndNoPicture_AndWhatIsNoVideoSaysNothing()
+    {
+        Skip.If(TestClips.Missing is not null, TestClips.Missing);
+
+        var (voice, _, _) = await DescribeAsync(await TestClips.SoundOnlyWebM());
+        var (nothing, _, _) = await DescribeAsync([.. Enumerable.Range(0, 300_000).Select(i => (byte)(i * 31 >> 3))]);
+
+        (voice!.Width, voice.Height, voice.FramesPerSecond, voice.HasSound).ShouldBe((null, null, null, true));
+        nothing.ShouldBeNull();
+    }
+
+    private const int Ends = 100_000;
+
+    private static async Task<(FsVideoInfo? Told, IReadOnlyList<long> Asked, long Pulled)> DescribeAsync(byte[] bytes, int ends = Ends)
+    {
+        List<long> asked = [];
+        long pulled = 0;
+        IMediaReader reader = Reader(new VideoReadSettings { DetailBytes = ends });
+        var told = await reader.DescribeAsync(new MediaSource(bytes.Length, from =>
+        {
+            asked.Add(from);
+            return Chunks(bytes[(int)from..]).Select(chunk =>
+            {
+                pulled += chunk.Length;
+                return chunk;
+            });
+        }), default);
+        return (told, asked, pulled);
     }
 
     private static async IAsyncEnumerable<ReadOnlyMemory<byte>> Chunks(

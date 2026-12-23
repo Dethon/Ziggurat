@@ -138,6 +138,23 @@ public abstract class FileSystemBackendBase : IFileSystemBackend
     public virtual IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksAsync(string path, CancellationToken ct) =>
         throw new NotSupportedException(UnsupportedMessage(BlobReadOperation));
 
+    // By dropping what comes before: a stream has no seek, and the agent asks a server for a part of a file
+    // by the ranged tool (ReadBlobAsync), never by this.
+    public virtual async IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksFromAsync(
+        string path, long offset, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        var before = Math.Max(offset, 0);
+        await foreach (var chunk in ReadChunksAsync(path, ct).WithCancellation(ct))
+        {
+            var dropped = (int)Math.Min(before, chunk.Length);
+            before -= dropped;
+            if (dropped < chunk.Length)
+            {
+                yield return chunk[dropped..];
+            }
+        }
+    }
+
     public virtual Task<long> WriteChunksAsync(string path, IAsyncEnumerable<ReadOnlyMemory<byte>> chunks,
         bool overwrite, bool createDirectories, CancellationToken ct) =>
         throw new NotSupportedException(UnsupportedMessage(BlobWriteOperation));

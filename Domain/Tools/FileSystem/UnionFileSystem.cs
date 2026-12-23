@@ -229,8 +229,15 @@ public sealed class UnionFileSystem : IFileSystemBackend, ICallerBoundBackend
         bool createDirectories, CancellationToken ct) =>
         BetweenAsync(sourcePath, destinationPath, b => b.CopyAsync(sourcePath, destinationPath, overwrite, createDirectories, ct), ct);
 
-    public async IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksAsync(
-        string path, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    public IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksAsync(string path, CancellationToken ct) =>
+        ReadChunksOfAsync(path, member => member.ReadChunksAsync(path, ct), ct);
+
+    public IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksFromAsync(string path, long offset, CancellationToken ct) =>
+        ReadChunksOfAsync(path, member => member.ReadChunksFromAsync(path, offset, ct), ct);
+
+    private async IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksOfAsync(
+        string path, Func<IFileSystemBackend, IAsyncEnumerable<ReadOnlyMemory<byte>>> read,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
     {
         var placed = await PlaceAsync(path, ct);
         if (placed.Error is { } error)
@@ -238,7 +245,7 @@ public sealed class UnionFileSystem : IFileSystemBackend, ICallerBoundBackend
             throw new FileSystemOperationException(error);
         }
 
-        await foreach (var chunk in placed.Member!.Backend.ReadChunksAsync(path, ct))
+        await foreach (var chunk in read(placed.Member!.Backend).WithCancellation(ct))
         {
             yield return chunk;
         }

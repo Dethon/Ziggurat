@@ -21,4 +21,8 @@ public sealed record FsInfoResult
     // that name. Off the wire while false, as Executable is.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Hidden { get; init; }
+
+    // Of a video, what the file says of itself. No mount answers it: file_info adds it, reading the file.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FsVideoInfo? Video { get; init; }
 }

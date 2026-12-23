@@ -32,6 +32,34 @@ public class FileSystemBackendBaseTests
 
     private static readonly BareBackend _bare = new();
 
+    private sealed class Streaming : FileSystemBackendBase
+    {
+        public override string FilesystemName => "streaming";
+
+        public override string DescribeMount => "Bytes that only come in order.";
+
+        public override async IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksAsync(
+            string path, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+        {
+            await Task.Yield();
+            yield return new byte[] { 0, 1, 2 };
+            yield return new byte[] { 3, 4 };
+            yield return new byte[] { 5 };
+        }
+    }
+
+    // A mount that shares its point with others is read from the same byte as one that does not.
+    [Theory]
+    [InlineData(0, new byte[] { 0, 1, 2, 3, 4, 5 })]
+    [InlineData(2, new byte[] { 2, 3, 4, 5 })]
+    [InlineData(3, new byte[] { 3, 4, 5 })]
+    [InlineData(9, new byte[0])]
+    public async Task BytesFromAnOffset_AreTheRestOfTheStream(long offset, byte[] rest)
+    {
+        (await new Streaming().ReadChunksFromAsync("/x", offset, default).ToListAsync())
+            .SelectMany(chunk => chunk.ToArray()).ShouldBe(rest);
+    }
+
     public static TheoryData<string, Func<FileSystemBackendBase, Task<ToolErrorResult?>>> Operations() => new()
     {
         { VfsFileReadTool.Name, async b => ErrorOf(await b.ReadAsync("/x", null, null, default)) },

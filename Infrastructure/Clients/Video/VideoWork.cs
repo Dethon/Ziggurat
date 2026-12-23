@@ -1,5 +1,7 @@
 using System.Globalization;
+using System.Text.Json;
 using Domain.Contracts;
+using Domain.DTOs.FileSystem;
 using Microsoft.Extensions.Logging;
 
 namespace Infrastructure.Clients.Video;
@@ -17,6 +19,77 @@ public sealed class VideoWork(FfmpegTools tools, ILogger<VideoWork> logger)
     // watch.
     public Task<double?> DurationAsync(string path, CancellationToken ct) =>
         tools.DurationAsync(path, "video", FfmpegTools.InputLimits, ct);
+
+    private static readonly JsonSerializerOptions _probed = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
+
+    // What the file says of itself, null where it is not one that says anything. `whole` is false for a file
+    // whose middle is missing: a length is then told only where the container states it, since one recorded a
+    // piece at a time (a fragmented MP4) is as long as the pieces that are there.
+    public async Task<FsVideoInfo?> DetailsAsync(string path, bool whole, CancellationToken ct)
+    {
+        var probe = await tools.ProbeAsync(
+        [
+            "-show_entries",
+            "format=format_name,duration:stream=codec_type,width,height,avg_frame_rate,nb_frames"
+            + ":stream_disposition=attached_pic:stream_side_data=rotation",
+            "-of", "json", path
+        ], ct);
+        if (probe.ExitCode != 0 || Probed(probe.Output) is not { Streams: { } streams } file)
+        {
+            return null;
+        }
+
+        // A film's cover is a picture among its streams, and no video.
+        var picture = streams.FirstOrDefault(s => s is { CodecType: "video", Disposition: not { AttachedPic: 1 } });
+        var sound = streams.Any(s => s.CodecType == "audio");
+        if (picture is null && !sound)
+        {
+            return null;
+        }
+
+        var stated = whole
+                     || file.Format?.FormatName?.Contains("matroska", StringComparison.Ordinal) == true
+                     || streams.Any(s => FfmpegTools.Parse(s.NbFrames) > 0);
+        var turned = picture?.SideDataList?.Any(d => Math.Abs(d.Rotation ?? 0) is > 45 and < 135) == true;
+        return new FsVideoInfo
+        {
+            DurationSeconds = stated && Parse(file.Format?.Duration) is { } seconds ? Math.Round(seconds, 1) : null,
+            Width = turned ? picture?.Height : picture?.Width,
+            Height = turned ? picture?.Width : picture?.Height,
+            FramesPerSecond = Rate(picture?.AvgFrameRate),
+            HasSound = sound
+        };
+    }
+
+    // A rate as ffprobe writes one: 30000/1001, or 0/0 where it cannot tell.
+    private static double? Rate(string? written) =>
+        written?.Split('/') is [var frames, var seconds] && Parse(frames) is > 0 and var over && Parse(seconds) is > 0 and var under
+            ? Math.Round(over / under, 2)
+            : null;
+
+    private static ProbedFile? Probed(string output)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<ProbedFile>(output, _probed);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private sealed record ProbedFile(IReadOnlyList<ProbedStream>? Streams, ProbedFormat? Format);
+
+    private sealed record ProbedFormat(string? FormatName, string? Duration);
+
+    private sealed record ProbedStream(
+        string? CodecType, int? Width, int? Height, string? AvgFrameRate, string? NbFrames,
+        ProbedDisposition? Disposition, IReadOnlyList<ProbedSideData>? SideDataList);
+
+    private sealed record ProbedDisposition(int AttachedPic);
+
+    private sealed record ProbedSideData(double? Rotation);
 
     // How blurred the stretch is at `samples` moments, measured on a small copy of each frame since
     // only the comparison between them matters. Moments are the video's own times.

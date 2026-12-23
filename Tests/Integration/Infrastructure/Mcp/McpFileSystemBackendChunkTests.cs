@@ -44,6 +44,22 @@ public class McpFileSystemBackendChunkTests(MultiFileSystemFixture fx)
         File.ReadAllBytes(Path.Combine(fx.NotesPath, "huge.bin")).ShouldBe(bytes);
     }
 
+    // Only what is asked for crosses the wire: what comes before it is never sent.
+    [Fact]
+    public async Task ReadChunksFromAsync_StartsWhereItIsAsked()
+    {
+        var bytes = Enumerable.Range(0, 2 * 1024 * 1024).Select(i => (byte)(i * 7 >> 3)).ToArray();
+        File.WriteAllBytes(Path.Combine(fx.LibraryPath, "ends.bin"), bytes);
+        await using var client = await CreateClient(fx.LibraryEndpoint);
+        var backend = new McpFileSystemBackend(client, "library", advertisedOperations: null);
+
+        var end = await backend.ReadChunksFromAsync("ends.bin", bytes.Length - 1000, CancellationToken.None).ToListAsync();
+
+        end.ShouldHaveSingleItem().ToArray().ShouldBe(bytes[^1000..]);
+        Should.Throw<NotSupportedException>(() =>
+            new McpFileSystemBackend(client, "library", new HashSet<string>()).ReadChunksFromAsync("ends.bin", 5, CancellationToken.None));
+    }
+
     private static async IAsyncEnumerable<ReadOnlyMemory<byte>> Empty()
     {
         await Task.CompletedTask;
