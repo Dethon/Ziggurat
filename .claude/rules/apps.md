@@ -124,6 +124,7 @@ Specs: `.scratch/app-spaces/`, `app-asks/`, `app-writes/`, `app-notifications/` 
 ## Checks
 
 - **What was written is the server's word, never the page's** (`CheckWrites`). `apps.writes()` waits on CDP's `Network.requestWillBeSent`; Playwright's request events come too late. No sleep, no poll.
+- **A publish says how the checks stand on what it serves and never waits on them** (`CheckStanding`): a file's outcome counts on the code it ran on (`AppCode`: every file but `checks/` and the top `README.md`). A check reads the tree through an index and object store of its own, never the repository's.
 - **Nothing is minted**: a check runs on the call's own token, so `Checks:Deadline` (5 min; user, 2026-11-27: a game's checks ran past 30 s) stays within `callTokens:refreshMargin`, and `ACTION_WITHIN` outlasts it (`DeploymentConformanceTests`).
 - **Past the concurrency limit a check waits for a slot** (user, 2026-11-27: two builders in one household refused each other), timed on the passing clock: WSL steps wall-clock by a second or more.
 - **A check's answer says what it took of its deadline**, counted from the ask as the deadline is, and a `--parallel` check's summed assertion time as together (2026-12-19: a game's 90 files read "assertions took 640 s" from a check that ended in under 200 s of its 5 min).

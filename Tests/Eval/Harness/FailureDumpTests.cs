@@ -230,4 +230,21 @@ public class FailureDumpTests : IDisposable
         var path = message.Split('\n').First(l => l.Contains(_output)).Trim();
         (await File.ReadAllTextAsync(path)).ShouldContain("Failure kind: skill not loaded");
     }
+
+    // What went wrong is one of the requests, and a new wording is tried on it as it was.
+    [Fact]
+    public async Task AFailedRun_KeepsWhatItsModelWasSent_BesideItsDump()
+    {
+        var recording = new Recording();
+        recording.Requests.Add("""{"input":[{"role":"user","content":"hi"}]}""");
+
+        var path = FailureDump.Write(_output, new FailedRun(
+            EvalSuite.All[0], recording, "hi", null, ["it went wrong"]));
+
+        var requests = Path.ChangeExtension(path, RequestLog.Extension);
+        RequestLog.Read(requests).ShouldBe(["""{"input":[{"role":"user","content":"hi"}]}"""]);
+        var dump = await File.ReadAllTextAsync(path);
+        dump.ShouldContain(Path.GetFileName(requests));
+        dump.ShouldContain("- 0: the person's message");
+    }
 }

@@ -64,7 +64,7 @@ public sealed class AppRead(VfsCall call, IReadOnlyList<string> reads, IReadOnly
                 }
             case AppCalls.Operations.Search:
                 {
-                    // One file where the read names one, as the tool prefers it, else a directory.
+                    // Published apps name a file or a directory apart (apps.search), and the tool one path.
                     var query = AppArguments.Required(arguments, AppCalls.Arguments.Query);
                     var filePath = AppArguments.Text(arguments, AppCalls.Arguments.FilePath);
                     var directoryPath = AppArguments.Text(arguments, AppCalls.Arguments.DirectoryPath);
@@ -77,7 +77,7 @@ public sealed class AppRead(VfsCall call, IReadOnlyList<string> reads, IReadOnly
                         ? Enum.Parse<VfsTextSearchOutputMode>(mode, ignoreCase: true)
                         : VfsTextSearchOutputMode.Content;
                     return Tool(path, VfsTextSearchTool.Name, (registry, caller) => new VfsTextSearchTool(registry).RunAsync(
-                        query, regex, filePath, directoryPath, filePattern, maxResults, contextLines, outputMode, caller, ct));
+                        query, path, regex, filePattern, maxResults, contextLines, outputMode, caller, ct));
                 }
             case AppCalls.Operations.Query:
                 {

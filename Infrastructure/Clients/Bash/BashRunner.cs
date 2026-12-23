@@ -70,8 +70,8 @@ public class BashRunner(BashRunnerOptions options) : ICommandRunner, IKeptConver
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeoutCts.CancelAfter(effectiveTimeout);
 
-        var stdoutTask = ReadCappedAsync(process.StandardOutput, options.OutputCapBytes, ct);
-        var stderrTask = ReadCappedAsync(process.StandardError, options.OutputCapBytes, ct);
+        var stdoutTask = ReadCappedAsync(process.StandardOutput.BaseStream, options.OutputCapBytes, ct);
+        var stderrTask = ReadCappedAsync(process.StandardError.BaseStream, options.OutputCapBytes, ct);
 
         var timedOut = false;
         try
@@ -103,79 +103,38 @@ public class BashRunner(BashRunnerOptions options) : ICommandRunner, IKeptConver
             throw;
         }
 
-        var stdoutResult = await stdoutTask;
-        var stderrResult = await stderrTask;
+        var stdout = await stdoutTask;
+        var stderr = await stderrTask;
 
         return new FsResult<FsExecResult>.Ok(new FsExecResult
         {
-            Stdout = stdoutResult.Text,
-            Stderr = stderrResult.Text,
+            Stdout = stdout.ToString(),
+            Stderr = stderr.ToString(),
             ExitCode = timedOut ? -1 : process.ExitCode,
             TimedOut = timedOut,
-            Truncated = stdoutResult.Truncated || stderrResult.Truncated,
+            Truncated = stdout.Truncated || stderr.Truncated,
             DurationMs = sw.ElapsedMilliseconds,
             Cwd = own?.Spelled(_cwd.ToRootRelative(cwd)) ?? _cwd.ToRootRelative(cwd)
         });
     }
 
-    private static async Task<(string Text, bool Truncated)> ReadCappedAsync(
-        StreamReader reader, int capBytes, CancellationToken ct)
+    private static async Task<CappedOutput> ReadCappedAsync(Stream stream, int capBytes, CancellationToken ct)
     {
-        var sb = new StringBuilder();
-        var byteCount = 0;
-        var truncated = false;
-        var buffer = new char[4096];
-
-        while (true)
+        var output = new CappedOutput(capBytes);
+        var buffer = new byte[4096];
+        try
         {
-            int read;
-            try
+            while (await stream.ReadAsync(buffer, ct) is > 0 and var read)
             {
-                read = await reader.ReadAsync(buffer.AsMemory(), ct);
+                output.Push(buffer.AsSpan(0, read));
             }
-            catch (OperationCanceledException)
-            {
-                break;
-            }
-            if (read == 0)
-            {
-                break;
-            }
-
-            if (truncated)
-            {
-                continue;
-            }
-
-            var chunkBytes = Encoding.UTF8.GetByteCount(buffer, 0, read);
-            if (byteCount + chunkBytes <= capBytes)
-            {
-                sb.Append(buffer, 0, read);
-                byteCount += chunkBytes;
-                continue;
-            }
-
-            var remaining = capBytes - byteCount;
-            var taken = 0;
-            var fitting = buffer.Take(read)
-                .Select(c => (Char: c, Bytes: Encoding.UTF8.GetByteCount(new[] { c })))
-                .TakeWhile(x =>
-                {
-                    if (taken + x.Bytes > remaining)
-                    {
-                        return false;
-                    }
-                    taken += x.Bytes;
-                    return true;
-                })
-                .Select(x => x.Char)
-                .ToArray();
-            sb.Append(fitting);
-            byteCount += taken;
-            truncated = true;
+        }
+        catch (OperationCanceledException)
+        {
+            // What was read by then is the answer.
         }
 
-        return (sb.ToString(), truncated);
+        return output;
     }
 
     // With no launcher there is no session to end: what a conversation has is its two directories,

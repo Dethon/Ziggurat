@@ -35,6 +35,9 @@ public sealed class AppActions(
     private const int MinViewportSide = 240;
     private const int MaxViewportSide = 3840;
 
+    // How many files a publish names of each thing it says of the checks.
+    private const int MaxNamedFiles = 5;
+
     public static string Describe =>
         $"Run an app's action in its directory: ./{Publish} commits the working tree and serves it, answering "
         + "the app's link (refused while a served page loads outside code without an exact version and integrity hash); "
@@ -142,12 +145,53 @@ public sealed class AppActions(
             var link = BuiltAppId.Link(app.Slug, app.Id, appsDomain);
             return (Exec(cwd, (committed is null
                 ? $"nothing changed since {commit!.Short}; serving it at {link}\n"
-                : $"published {commit!.Short}; the app is served at {link}\n") + met, "", 0), (AppManifest?)manifest);
+                : $"published {commit!.Short}; the app is served at {link}\n") + met + await StandingAsync(app, repository, head, ct), "", 0),
+                (AppManifest?)manifest);
         }, ct);
 
         return served is not null && result is FsResult<FsExecResult>.Ok { Value: var answer }
             ? new FsResult<FsExecResult>.Ok(answer with { Stdout = answer.Stdout + await WaitingOnAnOwnerAsync(app, served, caller.Household, ct) })
             : result;
+    }
+
+    // How the app's checks stand on the commit now served, said and never waited on: which an edit touches is not
+    // known, so all are stale after one, and a person may want the app as it is. Nothing where it has none.
+    private async Task<string> StandingAsync(BuiltApp app, AppRepository repository, string commit, CancellationToken ct)
+    {
+        var assertions = await AssertionsAsync(repository.WorkTree, ct);
+        if (assertions.Count == 0)
+        {
+            return "";
+        }
+
+        var (settings, problem) = await checks.SettingsAsync(app, SettingsFile, ct);
+        var standing = await checks.StandingAsync(
+            app, assertions, problem is null ? settings : "", AppCode.Of(await repository.FilesOfAsync(commit, ct)), ct);
+        var all = assertions.Count;
+        string of(IReadOnlyList<string> files) => files.Count < all ? $"{files.Count} of its {all} checks" : all == 1 ? "its one check" : $"its {all} checks";
+        static string named(IReadOnlyList<string> files) =>
+            Listed([.. files.Take(MaxNamedFiles), .. files.Count > MaxNamedFiles ? [$"{files.Count - MaxNamedFiles} more"] : (string[])[]]);
+        static string names(IReadOnlyList<string> files) => named([.. files.Select(file => file[(AssertionsDirectory.Length + 1)..])]);
+        return (standing.Passed.Count == all ? $"{of(standing.Passed)} passed on this version\n" : "")
+               + (standing.Failed.Count > 0 ? $"{of(standing.Failed)} failed on this version: {names(standing.Failed)}\n" : "")
+               + (standing.Stale.Count > 0
+                   ? $"{of(standing.Stale)} last ran before {(standing.ChangedSince.Count > 0 ? named(standing.ChangedSince) : "the app")} changed: "
+                     + $"nothing says {(standing.Stale.Count == 1 ? "it passes" : "they pass")} on this version\n"
+                   : "")
+               + (standing.NeverRun.Count > 0
+                   ? $"{of(standing.NeverRun)} {(standing.NeverRun.Count == 1 ? "has never run as it is" : "have never run as they are")} now: {names(standing.NeverRun)}\n"
+                   : "");
+    }
+
+    // The app's own assertions as its tree holds them now, in the order a check runs them.
+    private static async Task<IReadOnlyList<CheckAssertion>> AssertionsAsync(string tree, CancellationToken ct)
+    {
+        var directory = Path.Combine(tree, AssertionsDirectory);
+        return Directory.Exists(directory)
+            ? await Task.WhenAll(Directory.EnumerateFiles(directory, "*.js")
+                .Order(StringComparer.Ordinal)
+                .Select(async file => new CheckAssertion($"{AssertionsDirectory}/{Path.GetFileName(file)}", await File.ReadAllTextAsync(file, ct))))
+            : [];
     }
 
     // What people met on the version being served since it was (AppErrorLog), said by a publish and a check
@@ -279,12 +323,7 @@ public sealed class AppActions(
             return Exec(cwd, "", $"nothing checked: {AppManifest.FileName} is missing or breaks its rules, so the preview serves nothing.", 1);
         }
 
-        var assertionsDirectory = Path.Combine(tree, AssertionsDirectory);
-        var assertions = Directory.Exists(assertionsDirectory)
-            ? await Task.WhenAll(Directory.EnumerateFiles(assertionsDirectory, "*.js")
-                .Order(StringComparer.Ordinal)
-                .Select(async file => new CheckAssertion($"{AssertionsDirectory}/{Path.GetFileName(file)}", await File.ReadAllTextAsync(file, ct))))
-            : [];
+        var assertions = await AssertionsAsync(tree, ct);
         if (only.Count > 0)
         {
             var named = assertions.Select(a => a.File[(AssertionsDirectory.Length + 1)..]).ToList();
@@ -317,7 +356,7 @@ public sealed class AppActions(
               + "a page that copes says so and throws nothing\n";
         if (asked.Failed)
         {
-            if (assertions.Length == 0)
+            if (assertions.Count == 0)
             {
                 return Exec(cwd, "", $"--failed runs files of {AssertionsDirectory}/, and there are none.", 2);
             }
@@ -325,14 +364,14 @@ public sealed class AppActions(
             var left = await checks.NotPassedAsync(app, request, ct);
             if (left.Count == 0)
             {
-                var files = assertions.Length == 1 ? "the one file" : $"each of the {assertions.Length} files";
+                var files = assertions.Count == 1 ? "the one file" : $"each of the {assertions.Count} files";
                 return Exec(cwd,
                     $"nothing ran: {files} in {AssertionsDirectory}/ has passed as it is now, at {route} on {string.Join(", ", viewports.Select(v => v.Name))}; "
                     + $"{AppsFileSystem.ChecksOutput}/{AppChecks.LatestDirectory}/ is the last check's still\n" + await MetAsync(app, "the served version", ct),
                     "", 0);
             }
 
-            ranOf = $"ran the {left.Count} of {assertions.Length} files in {AssertionsDirectory}/ that had not passed as they are now\n";
+            ranOf = $"ran the {left.Count} of {assertions.Count} files in {AssertionsDirectory}/ that had not passed as they are now\n";
             request = request with { Assertions = left };
         }
 

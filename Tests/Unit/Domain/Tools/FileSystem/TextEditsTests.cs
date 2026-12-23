@@ -54,6 +54,15 @@ public class TextEditsTests
         error.Message.ShouldContain($"Text not found: '{oldString}'");
     }
 
+    [Fact]
+    public void Apply_TextThatIsAlmostThere_ShowsTheRecordsOwn()
+    {
+        var result = TextEdits.Apply("{\n  \"cron\": \"0 9 * * *\"\n}", [new TextEdit("\"cron\":\"0 9 * * *\"", "x")]);
+
+        result.ShouldBeOfType<FsResult<TextEdits.Applied>.Err>().Error.Hint
+            .ShouldBe("The closest text is at line 2:\n  \"cron\": \"0 9 * * *\"");
+    }
+
     [Theory]
     [InlineData("abc", "X", "-", false, "abc")]
     public void ReplaceFirstOrAll_IsOrdinal_AndLeavesAMissWhole(string text, string oldValue, string newValue, bool all, string expected)

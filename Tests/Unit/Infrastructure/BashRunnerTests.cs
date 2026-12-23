@@ -184,16 +184,20 @@ public class BashRunnerTests
     }
 
     [SkippableFact]
-    public async Task RunAsync_OutputExceedsCap_TruncatedTrue()
+    public async Task RunAsync_OutputExceedsCap_KeepsItsStartAndItsEnd_AndSaysWhatWasLeftOut()
     {
         SkipIfNotLinux();
         var runner = new BashRunner(_settings);
 
-        // 1024 byte cap: emit 4096 bytes
-        var result = (await runner.RunAsync("", "yes a | head -c 4096", null, null, null, CancellationToken.None)).ToNode();
+        var result = (await runner.RunAsync(
+            "", "echo first; yes a | head -c 4096; echo; echo 'error: the last line'", null, null, null, CancellationToken.None)).ToNode();
 
         result["truncated"]!.GetValue<bool>().ShouldBeTrue();
-        result["stdout"]!.GetValue<string>().Length.ShouldBeLessThanOrEqualTo(_settings.OutputCapBytes);
+        var stdout = result["stdout"]!.GetValue<string>();
+        stdout.ShouldStartWith("first\n");
+        stdout.ShouldEndWith("error: the last line\n");
+        // 6 + 4096 + 1 + 21 bytes written, 1024 of them kept.
+        stdout.ShouldContain("\n[3100 bytes left out here]\n");
     }
 
     [SkippableFact]

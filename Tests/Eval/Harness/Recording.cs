@@ -22,6 +22,9 @@ public sealed class Recording : IToolInvocationObserver, IMetricsPublisher
     private readonly List<Spend> _spends = [];
     private readonly Lock _gate = new();
 
+    // What the run's models were sent, to send one of them again.
+    public RequestLog Requests { get; } = new();
+
     // What a preloaded skill's call says where a load's result would be: the body is in the
     // conversation, not on this recording, and the dump has to say who put it there.
     public const string PreloadedResult = "(preloaded by the host: the body was inserted before the model's first call)";

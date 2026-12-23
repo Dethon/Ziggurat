@@ -23,12 +23,10 @@ public class VfsTextSearchTool(IVirtualFileSystemRegistry registry)
     public async Task<JsonNode> RunAsync(
         [Description("Text or regex pattern to search for")]
         string query,
+        [Description("Virtual path to search: a directory, and all under it, or a single file")]
+        string path,
         [Description("Treat query as regex pattern (default: false)")]
         bool regex = false,
-        [Description("Search within this single file only (virtual path)")]
-        string? filePath = null,
-        [Description("Virtual directory path to search in")]
-        string? directoryPath = null,
         [Description("Glob pattern to filter files (e.g., *.md)")]
         string? filePattern = null,
         [Description("Maximum number of matches to return (default: 50)")]
@@ -40,36 +38,24 @@ public class VfsTextSearchTool(IVirtualFileSystemRegistry registry)
         AIFunctionArguments? arguments = null,
         CancellationToken cancellationToken = default)
     {
-        if (filePath is not null)
+        if (!registry.Resolve(path, arguments).TryGetValue(out var at, out var unresolved))
         {
-            if (!registry.Resolve(filePath, arguments).TryGetValue(out var fileResolution, out var unresolvedFile))
-            {
-                return unresolvedFile.ToNode();
-            }
-
-            var fileResult = await fileResolution.Backend.SearchAsync(
-                query, regex, fileResolution.RelativePath, null, filePattern,
-                maxResults, contextLines, outputMode, cancellationToken);
-            return WithHint(Normalize(fileResult, filePath, fileResolution));
+            return unresolved.ToNode();
         }
 
-        if (directoryPath is null)
-        {
-            return ToolError.Create(
-                ToolError.Codes.InvalidArgument,
-                "Either filePath or directoryPath must be provided");
-        }
-
-        if (!registry.Resolve(directoryPath, arguments).TryGetValue(out var dirResolution, out var unresolvedDir))
-        {
-            return unresolvedDir.ToNode();
-        }
-
-        var result = await dirResolution.Backend.SearchAsync(
-            query, regex, null, dirResolution.RelativePath, filePattern,
+        var file = await IsFileAsync(at, cancellationToken);
+        var result = await at.Backend.SearchAsync(
+            query, regex, file ? at.RelativePath : null, file ? null : at.RelativePath, filePattern,
             maxResults, contextLines, outputMode, cancellationToken);
-        return WithHint(Normalize(result, directoryPath, dirResolution));
+        return WithHint(Normalize(result, path, at));
     }
+
+    // A mount takes a file and a directory apart, on a wire an outpost may be older on than this, so the mount is
+    // asked which the path is; the model is not, which with an argument for each named neither often enough. Where
+    // the mount cannot say, a directory, and its own answer to that stands.
+    private static async Task<bool> IsFileAsync(FileSystemResolution at, CancellationToken ct) =>
+        at.RelativePath.Trim('/').Length > 0
+        && await at.Backend.InfoAsync(at.RelativePath, ct) is FsResult<FsInfoResult>.Ok { Value: { Exists: true, IsDirectory: false } };
 
     // Said only when true, and said beside the numbers the model would otherwise have to read
     // against each other: a walk that stopped before the tree ended, and — the case no flag alone
@@ -86,11 +72,11 @@ public class VfsTextSearchTool(IVirtualFileSystemRegistry registry)
         var search = ok.Value;
         node["hint"] = search.FilesSearched == 0
             ? $"The walk enumerated {search.EntriesScanned:N0} entries and read none of them before stopping: "
-              + "filePattern excluded every file it met. Widen filePattern, or scope directoryPath to where "
+              + "filePattern excluded every file it met. Widen filePattern, or give the path where "
               + "the files are."
             : $"The walk stopped after {search.EntriesScanned:N0} entries and {search.FilesSearched:N0} files "
-              + "read, before the tree ended, so matches deeper in it are not here: scope directoryPath to a "
-              + "narrower directory, or tighten filePattern, for the rest.";
+              + "read, before the tree ended, so matches deeper in it are not here: give a "
+              + "narrower path, or tighten filePattern, for the rest.";
         return node;
     }
 

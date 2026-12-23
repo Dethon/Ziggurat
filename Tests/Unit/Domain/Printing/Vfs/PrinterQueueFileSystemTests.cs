@@ -182,6 +182,17 @@ public class PrinterQueueFileSystemTests : IDisposable
     }
 
     [Fact]
+    public async Task Edit_OfATextAlmostThere_ShowsTheDocumentsOwn()
+    {
+        var fs = Build();
+        await fs.CreateAsync("note.txt", "milk\nbrown bread", false, true, CancellationToken.None);
+
+        var edit = await fs.EditAsync("note.txt", [new TextEdit("brown  bread", "rye")], CancellationToken.None);
+
+        edit.ShouldBeOfType<FsResult<FsEditResult>.Err>().Error.Hint.ShouldBe("The closest text is at line 2:\nbrown bread");
+    }
+
+    [Fact]
     public async Task Copy_DuplicatesDocumentAsNewQueueEntry()
     {
         var fs = Build();

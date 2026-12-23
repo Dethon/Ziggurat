@@ -22,7 +22,7 @@ namespace McpServerApps.Checks;
 //   AppChecks.Parallel.cs    or each in a page of its own, several at once
 //   CheckSlots.cs            the concurrency limits
 //   CheckRuns.cs             each check's own folder, swept and published
-//   CheckPasses.cs           which assertion files have passed as they are
+//   CheckPasses.cs           how each assertion file last came out, and on which of the app's code (AppCode.cs)
 public sealed partial class AppChecks(
     AppsSettings settings, AppSessions sessions, BuiltAppStore store, BackgroundChecks background, CheckDriver driver,
     TimeProvider clock, ILogger<AppChecks> logger)
@@ -65,6 +65,11 @@ public sealed partial class AppChecks(
     public Task<IReadOnlyList<CheckAssertion>> NotPassedAsync(BuiltApp app, CheckRequest request, CancellationToken ct) =>
         _passes.NotPassedAsync(app, request, ct);
 
+    // How the app's assertion files stand on that code (CheckPasses): what a publish says of what it serves.
+    public Task<CheckStanding> StandingAsync(
+        BuiltApp app, IReadOnlyList<CheckAssertion> assertions, string? settings, AppCode code, CancellationToken ct) =>
+        _passes.StandingAsync(app, assertions, settings, code, ct);
+
     // From the ask, a slot wait included: the call's token has the deadline's length left and no more.
     public async Task<CheckOutcome> RunAsync(BuiltApp app, CheckRequest request, CancellationToken ct)
     {
@@ -76,11 +81,15 @@ public sealed partial class AppChecks(
 
         try
         {
-            var report = await CheckAsync(app, request, asked, ct);
             // A file that passed while the page's calls were refused has not passed as a suite runs it.
-            if (request.Refuse.Count == 0)
+            var kept = request is { Refuse.Count: 0, Assertions.Count: > 0 };
+            var before = kept ? await CodeAsync(app, ct) : null;
+            var report = await CheckAsync(app, request, asked, ct);
+            if (kept)
             {
-                await _passes.RecordAsync(app, request, report, CancellationToken.None);
+                var after = await CodeAsync(app, CancellationToken.None);
+                await _passes.RecordAsync(
+                    app, request, report, before?.Fingerprint == after?.Fingerprint ? before : null, CancellationToken.None);
             }
 
             return new CheckOutcome.Ran(report);
@@ -88,6 +97,22 @@ public sealed partial class AppChecks(
         finally
         {
             _slots.Release(app.HouseholdId);
+        }
+    }
+
+    // What the preview serves now, or none where git could not read it whole: a file written or deleted under it. The
+    // check stands without it.
+    private async Task<AppCode?> CodeAsync(BuiltApp app, CancellationToken ct)
+    {
+        try
+        {
+            return AppCode.Of(await store.Repository(app).TreeFilesAsync(ct));
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested
+                                   && ex is InvalidOperationException or IOException or OperationCanceledException)
+        {
+            logger.LogWarning(ex, "What a check of app {AppId} ran on could not be read", app.Id);
+            return null;
         }
     }
 

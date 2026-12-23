@@ -52,9 +52,22 @@ public static class FailureDump
     {
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, $"{Slug(run.Scenario.Name)}-{Guid.NewGuid():N}.md");
-        File.WriteAllText(path, Render(run));
+        var sent = run.Recording.Requests.Sent;
+        File.WriteAllText(path, Render(run) + Requests(Path.GetFileNameWithoutExtension(path) + RequestLog.Extension, sent));
+        if (sent.Count > 0)
+        {
+            run.Recording.Requests.WriteTo(Path.ChangeExtension(path, RequestLog.Extension));
+        }
+
         return path;
     }
+
+    // The requests as sent are in a file of their own: this says which is which, for a wording to be tried on the
+    // one that went wrong (Tests/Eval/Replay).
+    private static string Requests(string file, IReadOnlyList<string> sent) =>
+        sent.Count == 0
+            ? ""
+            : $"\n## Model requests\n\nAs sent, in {file}, each by what it ended with:\n\n{string.Join('\n', sent.Select((end, index) => $"- {index}: {end}"))}\n";
 
     private static string Render(FailedRun run)
     {

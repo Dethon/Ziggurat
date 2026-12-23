@@ -135,6 +135,42 @@ public sealed class AppChecksTests : AppChecksBase
         named["stderr"]!.GetValue<string>().ShouldContain("[--only <file>.js]... | --failed");
     }
 
+    // The skill has an agent run every file before it publishes, and nothing said when one had not: a publish
+    // says how the app's checks stand on what it serves, and serves it all the same.
+    [Fact]
+    public async Task APublish_SaysHowTheChecksStandOnWhatItServes_AndNeverWaitsOnThem()
+    {
+        await using var server = await StartAsync();
+        await server.AppAsync(AppsServer.Her, "glucose");
+        await server.CreateAsync(AppsServer.Her, "/glucose/index.html", "<!doctype html><title>Glucose</title><h1>Glucose</h1>");
+        var without = await PublishAsync(server);
+        await server.CreateAsync(AppsServer.Her, "/glucose/checks/one.js", "return 'one';");
+        await server.CreateAsync(AppsServer.Her, "/glucose/checks/two.js", "throw new Error('two');");
+        await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600");
+        await server.CreateAsync(AppsServer.Her, "/glucose/checks/three.js", "return 'three';");
+
+        var mixed = await PublishAsync(server);
+        await server.CreateAsync(AppsServer.Her, "/glucose/checks/two.js", "return 'two';", overwrite: true);
+        await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600 --failed");
+        await server.CreateAsync(AppsServer.Her, "/glucose/README.md", "What it is for.");
+        var passed = await PublishAsync(server);
+        await server.CreateAsync(AppsServer.Her, "/glucose/index.html", "<!doctype html><title>Glucose</title><h1>Now</h1>", overwrite: true);
+        var stale = await PublishAsync(server);
+
+        without.ShouldNotContain("checks");
+        mixed.ShouldContain("1 of its 3 checks failed on this version: two.js\n");
+        mixed.ShouldContain("1 of its 3 checks has never run as it is now: three.js\n");
+        passed.ShouldContain("its 3 checks passed on this version\n");
+        stale.ShouldContain("its 3 checks last ran before index.html changed: nothing says they pass on this version\n");
+    }
+
+    private static async Task<string> PublishAsync(AppsServer server)
+    {
+        var published = await server.ExecAsync(AppsServer.Her, "/glucose", "./publish");
+        published["exitCode"]!.GetValue<int>().ShouldBe(0, published.ToJsonString());
+        return published["stdout"]!.GetValue<string>();
+    }
+
     private static async Task<IReadOnlyList<string>> RanAsync(AppsServer server) =>
     [
         .. (await ReportAsync(server, "glucose"))["viewports"]![0]!["assertions"]!.AsArray().Select(a => a!["file"]!.GetValue<string>())

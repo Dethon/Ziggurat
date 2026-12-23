@@ -192,7 +192,7 @@ public class FileSystemToolFeatureTests
             }
         },
         { "glob", new() { ["basePath"] = "/notes", ["pattern"] = "*" } },
-        { "text_search", new() { ["query"] = "q", ["filePath"] = "/notes/x.md" } },
+        { "text_search", new() { ["query"] = "q", ["path"] = "/notes/x.md" } },
         { "move", new() { ["sourcePath"] = "/notes/x.md", ["destinationPath"] = "/notes/y.md" } },
         { "copy", new() { ["sourcePath"] = "/notes/x.md", ["destinationPath"] = "/notes/y.md" } },
         { "remove", new() { ["path"] = "/notes/x.md" } },

@@ -24,7 +24,10 @@ public static class TextEdits
             var count = Count(text, edit.OldString);
             if (count == 0)
             {
-                return FsError.Invalid<Applied>($"Text not found: '{edit.OldString}'");
+                return FsError.Fail<Applied>(
+                    ToolError.Codes.InvalidArgument,
+                    $"Text not found: '{edit.OldString}'",
+                    ClosestText.Hint(text, edit.OldString, afterOtherEdits: details.Count > 0));
             }
 
             var replaced = edit.ReplaceAll ? count : 1;

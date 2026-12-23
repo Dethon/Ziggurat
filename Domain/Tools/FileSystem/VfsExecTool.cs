@@ -26,9 +26,9 @@ public class VfsExecTool(
     public const string ToolDescription = """
         Runs a bash command (`bash -lc`, so the login PATH is set) on a filesystem that supports
         execution, with `path` as the working directory: the mount point is the filesystem's root,
-        a deeper path that directory; left out, the sandbox's home. A non-zero exit code comes back as data in `exitCode`; output
-        is capped per stream (`truncated`); a timeout kills the process tree. Paths in the output are
-        in the filesystem's native spelling, while the reported `cwd` is already virtual.
+        a deeper path that directory; left out, the sandbox's home. A non-zero exit code comes back as data in `exitCode`; long
+        output keeps both ends (`truncated`); a timeout kills the process tree. Paths in the
+        output are in the filesystem's native spelling; the reported `cwd` is already virtual.
         """;
 
     // Added to the description where the session's sandbox commands see its other mounts.
