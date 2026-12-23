@@ -57,15 +57,28 @@ public class OpenRouterChatClientLostAnswerTests
     }
 
     // A call comes whole or not at all: it is made, and the model goes on from its result.
-    [Fact]
-    public async Task ACallThatCameWhole_IsMade_AndNothingIsAskedAgain()
+    [Theory]
+    [InlineData("Looking.")]
+    [InlineData(null)]
+    public async Task ACallThatCameWhole_IsMade_AndNothingIsAskedAgain(string? word)
     {
-        var model = new LosingStream(Lost(Said("Looking."), new FunctionCallContent("call-1", "look")));
+        AIContent[] said = word is null ? [] : [Said(word)];
+        var model = new LosingStream(Lost([.. said, new FunctionCallContent("call-1", "look")]));
 
         var reply = (await AskAsync(model)).ShouldHaveSingleItem();
 
         reply.Contents.OfType<FunctionCallContent>().ShouldHaveSingleItem().CallId.ShouldBe("call-1");
         model.Asked.Count.ShouldBe(1);
+    }
+
+    // A household's own box is asked nothing twice, so its loss is told as the host's: its next round would meet
+    // the same box, after a call was made for it.
+    [Fact]
+    public async Task ACallOfAHostThatIsNotAskedAgain_IsTheFailureItWas()
+    {
+        var model = new LosingStream(Lost(new FunctionCallContent("call-1", "look")));
+
+        await Should.ThrowAsync<HttpIOException>(() => AskAsync(model, maxRetries: 0));
     }
 
     [Fact]

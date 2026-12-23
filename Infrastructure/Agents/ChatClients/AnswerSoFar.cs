@@ -20,8 +20,10 @@ internal sealed class AnswerSoFar(int timesTakenUp)
     public bool HasCall => _shown.Any(u => u.Contents.OfType<FunctionCallContent>().Any());
 
     // Half a document and the rest of it are only sometimes one, so what a caller parses is never pieced together.
+    // A host asked nothing twice is not gone on with after a call either: its next request would meet the same loss.
     public bool CanBeTakenUp(ChatOptions? options) =>
-        HasCall || (Losses < timesTakenUp && !(HasWords && options?.ResponseFormat is ChatResponseFormatJson));
+        timesTakenUp > 0
+        && (HasCall || (Losses < timesTakenUp && !(HasWords && options?.ResponseFormat is ChatResponseFormatJson)));
 
     // Its own list of what the update held: whoever is handed the update may rewrite it.
     public void Show(ChatResponseUpdate update)
@@ -30,11 +32,24 @@ internal sealed class AnswerSoFar(int timesTakenUp)
         _shown.Add(new ChatResponseUpdate(ChatRole.Assistant, [.. update.Contents]) { MessageId = update.MessageId });
     }
 
+    // What ends a thought the line took, for whoever puts the reply together: null where it took none.
+    public ChatResponseUpdate? EndOfALostThought()
+    {
+        if (_shown.SelectMany(u => u.Contents).LastOrDefault(c => c is TextReasoningContent || LostThought.IsSaid(c)) is not TextReasoningContent)
+        {
+            return null;
+        }
+
+        var end = LostThought.EndOf(_shown[^1].MessageId);
+        Show(end);
+        return end;
+    }
+
     // How long to wait before asking again: not at all the first time, since a line is mostly lost for its own reasons.
     public TimeSpan Lose()
     {
         Losses++;
-        if (HasWords)
+        if (HasWords || HasCall)
         {
             _messageId = _shown[^1].MessageId;
         }
@@ -46,8 +61,8 @@ internal sealed class AnswerSoFar(int timesTakenUp)
         return Losses == 1 ? TimeSpan.Zero : TimeSpan.FromSeconds(1 << (Losses - 1));
     }
 
-    // What follows the request to have the rest: nothing where no word was said. A thought begun after the last
-    // word goes with the line, since nothing of it was sealed.
+    // What follows the request to have the rest: nothing where no word was said. Any thought after the last word
+    // goes with the line (LostThought).
     public IReadOnlyList<ChatMessage> CarriedOn()
     {
         if (!HasWords)
@@ -55,7 +70,7 @@ internal sealed class AnswerSoFar(int timesTakenUp)
             return [];
         }
 
-        var said = _shown.ToChatResponse().Messages.SelectMany(m => m.Contents).ToList();
+        var said = LostThought.LeftOut(_shown.ToChatResponse().Messages).SelectMany(m => m.Contents).ToList();
         var lastWord = said.FindLastIndex(c => c is TextContent);
         return [new ChatMessage(ChatRole.Assistant, said[..(lastWord + 1)]), new ChatMessage(ChatRole.User, Continuation.Instruction)];
     }

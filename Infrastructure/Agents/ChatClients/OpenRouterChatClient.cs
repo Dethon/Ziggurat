@@ -219,7 +219,7 @@ public sealed class OpenRouterChatClient : IChatClient
         ChatOptions? options = null,
         [EnumeratorCancellation] CancellationToken ct = default)
     {
-        IReadOnlyList<ChatMessage> asked = [.. messages];
+        var asked = LostThought.LeftOut(messages);
         var soFar = new AnswerSoFar(_maxRetries);
         await using (var answer = AnswerAsync(asked, options, _client, soFar, ct).GetAsyncEnumerator(ct))
         {
@@ -624,6 +624,11 @@ public sealed class OpenRouterChatClient : IChatClient
 
             if (lost is not null)
             {
+                if (soFar.EndOfALostThought() is { } end)
+                {
+                    yield return end;
+                }
+
                 var wait = soFar.Lose();
                 _logger?.LogWarning(
                     lost, "An answer of {Model} in conversation {Conversation} was lost on its way ({Loss} so far): {Next}",
