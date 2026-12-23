@@ -184,17 +184,20 @@ public class OpenRouterChatClientReadVideoTests
         List<ChatMessage> messages,
         bool acceptsVideo = true,
         bool acceptsImages = true,
-        long maxPictureBytes = AttachmentHydration.DefaultMaxPictureBytes,
+        long? maxPictureBytes = null,
         HttpMessageHandler? wire = null,
-        long maxClipBytes = AttachmentHydration.DefaultMaxReadClipBytes)
+        long? maxClipBytes = null)
     {
         var recording = new RecordingResponsesHandler();
         var client = new OpenRouterChatClient(
             "http://localhost/api/v1", "test-key", "test-model",
             transportHandler: wire ?? recording,
             readImageStore: _store,
-            maxPictureBytesPerRequest: maxPictureBytes,
-            maxReadClipBytesPerRequest: maxClipBytes,
+            mediaLimits: new MediaLimits
+            {
+                PictureBytes = maxPictureBytes ?? MediaLimits.Default.PictureBytes,
+                ReadClipBytes = maxClipBytes ?? MediaLimits.Default.ReadClipBytes
+            },
             modelAcceptsImages: _ => acceptsImages,
             modelAcceptsVideo: _ => acceptsVideo);
         var options = new ChatOptions

@@ -108,16 +108,19 @@ public class OpenRouterChatClientReadAudioTests
         bool acceptsVideo = true,
         bool acceptsImages = true,
         bool acceptsAudio = true,
-        long maxPictureBytes = AttachmentHydration.DefaultMaxPictureBytes,
-        long maxClipBytes = AttachmentHydration.DefaultMaxReadClipBytes)
+        long? maxPictureBytes = null,
+        long? maxClipBytes = null)
     {
         var recording = new RecordingResponsesHandler();
         var client = new OpenRouterChatClient(
             "http://localhost/api/v1", "test-key", "test-model",
             transportHandler: recording,
             readImageStore: _store,
-            maxPictureBytesPerRequest: maxPictureBytes,
-            maxReadClipBytesPerRequest: maxClipBytes,
+            mediaLimits: new MediaLimits
+            {
+                PictureBytes = maxPictureBytes ?? MediaLimits.Default.PictureBytes,
+                ReadClipBytes = maxClipBytes ?? MediaLimits.Default.ReadClipBytes
+            },
             modelAcceptsImages: _ => acceptsImages,
             modelAcceptsVideo: _ => acceptsVideo,
             modelAcceptsAudio: _ => acceptsAudio);

@@ -240,7 +240,7 @@ public class ChatMonitorSandboxLandingTests
         var fetched = new List<string>();
         var sent = await AttachmentHydration.ApplyAsync(
             [landed], new RecordingSource(fetched), null, new ReadImageContext(null, null),
-            AttachmentHydration.DefaultMaxPictures, AttachmentHydration.DefaultMaxPictureBytes, CancellationToken.None);
+            MediaLimits.Default, CancellationToken.None);
 
         fetched.ShouldBeEmpty();
         var request = sent.Single();

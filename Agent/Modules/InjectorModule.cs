@@ -49,10 +49,7 @@ public static class InjectorModule
                 .ToDictionary(m => m.Id, m => m.Efforts!, StringComparer.OrdinalIgnoreCase),
             ModelCompactAtTokens = settings.PatchableModels.Where(m => m.CompactAtTokens is not null)
                 .ToDictionary(m => m.Id, m => m.CompactAtTokens!.Value, StringComparer.OrdinalIgnoreCase),
-            MaxPicturesPerRequest = settings.Attachments.MaxPicturesPerRequest,
-            MaxPictureBytesPerRequest = settings.Attachments.MaxPictureBytesPerRequest,
-            MaxReadClipBytesPerRequest = settings.Attachments.MaxReadClipBytesPerRequest,
-            MaxReadDocumentPagesPerRequest = settings.Attachments.MaxReadDocumentPagesPerRequest,
+            MediaLimits = settings.Attachments.Limits,
             MaxInlineImageBytes = settings.ReadImages.MaxInlineBytes,
             LemonadeAnswerTimeout = settings.LemonadeChat.AnswerTimeout
         };

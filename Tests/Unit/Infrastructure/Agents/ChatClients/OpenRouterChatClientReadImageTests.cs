@@ -169,7 +169,7 @@ public class OpenRouterChatClientReadImageTests
                 It.IsAny<CancellationToken>()))
             .Returns(AsyncEnumerable.Empty<ChatResponseUpdate>());
         var sut = new OpenRouterChatClient(
-            _innerClient.Object, "test-model", readImageStore: _store, maxPicturesPerRequest: 0);
+            _innerClient.Object, "test-model", readImageStore: _store, mediaLimits: new MediaLimits { Pictures = 0 });
 
         foreach (var _ in Enumerable.Range(0, 2))
         {
@@ -427,8 +427,11 @@ public class OpenRouterChatClientReadImageTests
             metricsPublisher: publisher,
             attachmentSource: attachments,
             readImageStore: store,
-            maxPicturesPerRequest: maxPictures ?? AttachmentHydration.DefaultMaxPictures,
-            maxPictureBytesPerRequest: maxPictureBytes ?? AttachmentHydration.DefaultMaxPictureBytes,
+            mediaLimits: new MediaLimits
+            {
+                Pictures = maxPictures ?? MediaLimits.Default.Pictures,
+                PictureBytes = maxPictureBytes ?? MediaLimits.Default.PictureBytes
+            },
             modelAcceptsImages: _ => acceptsImages);
 
         await foreach (var _ in sut.GetStreamingResponseAsync(messages, Options(withContext)))

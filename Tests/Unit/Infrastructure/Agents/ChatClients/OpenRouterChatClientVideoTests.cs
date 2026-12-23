@@ -149,7 +149,7 @@ public sealed class OpenRouterChatClientVideoTests
     {
         var wire = new RecordingResponsesHandler();
         var store = new JsonThreadStore();
-        await using var agent = CreateAgent(wire, Watches, store.Object, maxPicturesPerRequest: 0);
+        await using var agent = CreateAgent(wire, Watches, store.Object, mediaLimits: new MediaLimits { Pictures = 0 });
         var session = await agent.CreateSessionAsync();
         await agent.RunStreamingAsync([MealMessage()], session).ToListAsync();
         var followUp = new ChatMessage(ChatRole.User, "and the bread?");
@@ -225,7 +225,7 @@ public sealed class OpenRouterChatClientVideoTests
         RecordingResponsesHandler wire,
         string model,
         IThreadStateStore? store = null,
-        int maxPicturesPerRequest = AttachmentHydration.DefaultMaxPictures)
+        MediaLimits? mediaLimits = null)
     {
         var client = new OpenRouterChatClient(
             "http://localhost/api/v1",
@@ -233,7 +233,7 @@ public sealed class OpenRouterChatClientVideoTests
             model,
             transportHandler: wire,
             attachmentSource: new IdBytesAttachmentSource(),
-            maxPicturesPerRequest: maxPicturesPerRequest,
+            mediaLimits: mediaLimits,
             modelAcceptsImages: m => _kinds[m].Contains(AttachmentKind.Image),
             modelAcceptsVideo: m => _kinds[m].Contains(AttachmentKind.Video));
         return new McpAgent(

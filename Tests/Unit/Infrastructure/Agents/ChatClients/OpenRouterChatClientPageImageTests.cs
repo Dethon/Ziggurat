@@ -171,7 +171,7 @@ public class OpenRouterChatClientPageImageTests
             _innerClient.Object,
             "test-model",
             readImageStore: _store,
-            maxPicturesPerRequest: maxPictures ?? AttachmentHydration.DefaultMaxPictures);
+            mediaLimits: new MediaLimits { Pictures = maxPictures ?? MediaLimits.Default.Pictures });
 
         await foreach (var _ in sut.GetStreamingResponseAsync(messages, Options()))
         {

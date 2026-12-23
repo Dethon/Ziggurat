@@ -161,7 +161,7 @@ public class OpenRouterChatClientReadDocumentTests
     private async Task<JsonArray> SendAsync(
         List<ChatMessage> messages,
         bool acceptsDocuments = true,
-        int maxDocumentPages = AttachmentHydration.DefaultMaxReadDocumentPages,
+        int? maxDocumentPages = null,
         int? maxContextTokens = null)
     {
         var recording = new RecordingResponsesHandler();
@@ -169,7 +169,7 @@ public class OpenRouterChatClientReadDocumentTests
             "http://localhost/api/v1", "test-key", "test-model",
             transportHandler: recording,
             readImageStore: _store,
-            maxReadDocumentPagesPerRequest: maxDocumentPages,
+            mediaLimits: new MediaLimits { ReadDocumentPages = maxDocumentPages ?? MediaLimits.Default.ReadDocumentPages },
             modelAcceptsDocuments: _ => acceptsDocuments,
             maxContextTokens: maxContextTokens);
         var options = new ChatOptions

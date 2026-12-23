@@ -117,19 +117,27 @@ public record AttachmentConfiguration
 {
     // The most pictures one request carries, the newest kept: under every provider's own cap
     // (Anthropic's is about a hundred), so a long conversation never fails its turns on it.
-    public int MaxPicturesPerRequest { get; [UsedImplicitly] init; } = AttachmentHydration.DefaultMaxPictures;
+    public int MaxPicturesPerRequest { get; [UsedImplicitly] init; } = MediaLimits.Default.Pictures;
 
     // And the most of their bytes: a request is uploaded whole on every tool round, and Anthropic
     // refuses one over 32 MB, which 20 MB of pictures stays under once base64 makes it 27.
-    public long MaxPictureBytesPerRequest { get; [UsedImplicitly] init; } = AttachmentHydration.DefaultMaxPictureBytes;
+    public long MaxPictureBytesPerRequest { get; [UsedImplicitly] init; } = MediaLimits.Default.PictureBytes;
 
     // And the most of those bytes that are clips of videos the model read, the newest kept: a long
     // video read a stretch at a time adds one every round.
-    public long MaxReadClipBytesPerRequest { get; [UsedImplicitly] init; } = AttachmentHydration.DefaultMaxReadClipBytes;
+    public long MaxReadClipBytesPerRequest { get; [UsedImplicitly] init; } = MediaLimits.Default.ReadClipBytes;
 
     // And the most pages of PDFs the model read, the newest kept: no provider says how many a model
     // takes, and Anthropic's strictest is 100 in a request.
-    public int MaxReadDocumentPagesPerRequest { get; [UsedImplicitly] init; } = AttachmentHydration.DefaultMaxReadDocumentPages;
+    public int MaxReadDocumentPagesPerRequest { get; [UsedImplicitly] init; } = MediaLimits.Default.ReadDocumentPages;
+
+    public MediaLimits Limits => new()
+    {
+        Pictures = MaxPicturesPerRequest,
+        PictureBytes = MaxPictureBytesPerRequest,
+        ReadClipBytes = MaxReadClipBytesPerRequest,
+        ReadDocumentPages = MaxReadDocumentPagesPerRequest
+    };
 }
 
 // A single-host tunable, so it lives here alone: no compose entry and no shared policy file, because

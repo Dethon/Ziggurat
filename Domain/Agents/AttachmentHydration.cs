@@ -15,7 +15,7 @@ namespace Domain.Agents;
 // Every attachment is sent for the whole conversation (user, 2026-11-27): swapping one for a
 // placeholder rewrites the prompt where it sits and bills everything after it again uncached, while
 // a picture left in the cached prefix costs a tenth of its tokens. The one bound is the providers'
-// own caps on a request: past the newest maxPictures, or past maxPictureBytes of them (a request is
+// own caps on a request: past the newest MediaLimits.Pictures, or past PictureBytes of them (a request is
 // uploaded whole on every tool round, and Anthropic refuses one over 32 MB), counted from the end,
 // a message's pictures become placeholders naming each file — as does any reference whose bytes are gone — so
 // the model says the file is gone rather than inventing what it contained. Only newer pictures are
@@ -31,17 +31,6 @@ namespace Domain.Agents;
 // takes the same shape of placeholder. Where the bytes go differs, and that is ReadImageHydration's half.
 public static class AttachmentHydration
 {
-    public const int DefaultMaxPictures = 100;
-    public const long DefaultMaxPictureBytes = 20L * 1024 * 1024;
-
-    // Clips of videos the model read, within the pictures' bytes: a long video read a stretch at a time
-    // stacks one per round, and no provider's ceiling for that many has been measured.
-    public const long DefaultMaxReadClipBytes = 8L * 1024 * 1024;
-
-    // Pages of PDFs the model read: each is sent whole, and no provider says how many pages a model
-    // takes — Anthropic's strictest is 100 in a request, so no request carries more.
-    public const int DefaultMaxReadDocumentPages = 100;
-
     // turn: the turn this send is for, whose identity every fetch is signed as, the earlier messages'
     // files included: a follow-up's photos are fetched for the person asking now, never as whoever
     // sent them, and a channel keeping a household's files hands them to that household's turns alone.
@@ -50,12 +39,9 @@ public static class AttachmentHydration
         IAttachmentSource? source,
         ConversationContext? turn,
         ReadImageContext readImages,
-        int maxPictures,
-        long maxPictureBytes,
+        MediaLimits limits,
         CancellationToken ct,
-        ModelInputs? inputs = null,
-        long maxReadClipBytes = DefaultMaxReadClipBytes,
-        int maxReadDocumentPages = DefaultMaxReadDocumentPages)
+        ModelInputs? inputs = null)
     {
         // Parsed once for the whole send. Recognising an image read means serializing every tool
         // result in a message, so asking twice would make every send pay it again for every tool
@@ -72,11 +58,10 @@ public static class AttachmentHydration
 
         // The deployment's page budget, or the model's window where that is smaller: what is past it is
         // past it whichever said so.
-        var pages = Math.Min(maxReadDocumentPages, readImages.MaxDocumentPages);
-        readImages = readImages with { MaxDocumentPages = pages };
+        limits = limits with { ReadDocumentPages = Math.Min(limits.ReadDocumentPages, readImages.MaxDocumentPages) };
+        readImages = readImages with { MaxDocumentPages = limits.ReadDocumentPages };
         var takes = inputs ?? ModelInputs.Everything("The model");
-        var pastCap = PastCap(
-            messages, imageReads, takes, maxPictures, maxPictureBytes, maxReadClipBytes, pages);
+        var pastCap = PastCap(messages, imageReads, takes, limits);
 
         // The turn's own message is the one a model that cannot see its clip is refused over; an
         // earlier one, kept in every request for good, only names what this model is not shown.
@@ -112,10 +97,7 @@ public static class AttachmentHydration
         IReadOnlyList<ChatMessage> messages,
         IReadOnlyList<IReadOnlyList<ReadImageReference>> imageReads,
         ModelInputs inputs,
-        int maxPictures,
-        long maxPictureBytes,
-        long maxReadClipBytes,
-        int maxReadDocumentPages)
+        MediaLimits limits)
     {
         var units = messages.SelectMany((message, index) => UnitsOf(message, index, imageReads[index], inputs)).ToList();
 
@@ -128,7 +110,7 @@ public static class AttachmentHydration
 
             // A read longer than the whole budget is never sent, only named as too long for this model,
             // so it weighs nothing and pushes no older read out of view.
-            if (unit.Pages > maxReadDocumentPages)
+            if (unit.Pages > limits.ReadDocumentPages)
             {
                 continue;
             }
@@ -137,8 +119,8 @@ public static class AttachmentHydration
             bytes += unit.Bytes;
             clipBytes += unit.ClipBytes;
             pages += unit.Pages;
-            if (unit.Count > 0 && (count > maxPictures || bytes > maxPictureBytes || clipBytes > maxReadClipBytes
-                                   || pages > maxReadDocumentPages))
+            if (unit.Count > 0 && (count > limits.Pictures || bytes > limits.PictureBytes || clipBytes > limits.ReadClipBytes
+                                   || pages > limits.ReadDocumentPages))
             {
                 past.Add((unit.Message, unit.CallId));
             }
