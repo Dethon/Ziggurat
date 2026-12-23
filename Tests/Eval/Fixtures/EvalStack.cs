@@ -611,6 +611,7 @@ public sealed class EvalStack : IAsyncDisposable
         services.AddSingleton<IHouseholdAgentSource>(settings.Households);
         services.AddSubAgents(settings.SubAgents);
         services.AddSingleton<IToolInvocationObserver>(recording);
+        services.AddSingleton(new ModelTransport(recording.Requests));
         // Registered after the agent's own publisher so it wins the resolution: what the chat
         // client reports as usage is the run's bill, and the recording is where the scorecard
         // reads it from.
