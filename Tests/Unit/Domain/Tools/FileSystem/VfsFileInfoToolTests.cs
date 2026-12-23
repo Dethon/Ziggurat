@@ -78,17 +78,17 @@ public class VfsFileInfoToolTests
     public async Task AFileThatSaysNothing_OrCannotBeReadThere_KeepsThePlainAnswer()
     {
         _reader.Answer = null;
-        await PlainAsync();
+        await plainAsync();
 
         _reader.Failure = new NotSupportedException("no bytes here");
-        await PlainAsync();
+        await plainAsync();
 
         _reader.Failure = new FileSystemOperationException(ToolError.Result(ToolError.Codes.PermissionDenied, "no"));
-        await PlainAsync();
+        await plainAsync();
 
         (await new VfsFileInfoTool(_registry.Object).RunAsync(Video)).AsObject().ContainsKey("video").ShouldBeFalse();
 
-        async Task PlainAsync()
+        async Task plainAsync()
         {
             var info = await Tool().RunAsync(Video);
             info["exists"]!.GetValue<bool>().ShouldBeTrue();
