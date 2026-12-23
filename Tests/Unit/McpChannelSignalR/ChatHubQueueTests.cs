@@ -141,6 +141,7 @@ public sealed partial class ChatHubQueueTests : IAsyncLifetime
 
         (await hub.EnqueueMessage(TopicId, "second", "c-2", null)).ShouldBeTrue();
         (await hub.EnqueueMessage(TopicId, "third", "c-3", null)).ShouldBeTrue();
+        await Eventually.Until(() => wire.Said().Contains("user: first"), "the first message is drawn");
         await Eventually.Settle();
         Sent().ShouldBe(["first"]);
         wire.Said().ShouldBe(["user: first"]);
