@@ -45,6 +45,21 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         "AppsRunner",
         // A Chromium per check, and checks held open to their limits and deadline: forty seconds and more a class.
         "AppChecks",
+        // What boots nothing, eight to fourteen seconds a class: everything above waits ten seconds for its
+        // containers and holds its thread meanwhile, so with chains alone in front two thirds of the machine
+        // stood idle until they were up.
+        "MultiAgentFactoryHouseholdTests",
+        "ChatHubQueueTests",
+        "PasskeyCeremoniesTests",
+        "SugaryGlucosePollerTests",
+        "ChatGptPlanTests",
+        "KeysAdminTests",
+        "McpSugaryServerTests",
+        "SugaryGlucoseWatchEngineTests",
+        "AccountPageTests",
+        "AccountsCommandTests",
+        "TelegramLinkingTests",
+        "SugaryGlucoseLinkApiTests",
         // The sandbox image again, a container per case, one of which waits out a command's own timeout.
         "SandboxOverTunnelE2ETests",
         // Longer chains before shorter ones: there are more of these than threads, and a chain of
@@ -55,6 +70,20 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         "InteractiveCorpus",
         // A whole eval stack a case, its sandbox and an apps runner among it, and a check's Chromium.
         "EvalAppsTests",
+        // The shorter half of the WebChat lanes, which end half a minute before the run however late they begin
+        // here: in front they only waited for the stack beside the longer ones.
+        "WebChatE2E.Sharing",
+        "WebChatE2E.AdminPages",
+        "WebChatE2E.HearthTap",
+        "WebChatE2E.SignIn",
+        "WebChatE2E.DictationComposer",
+        "WebChatE2E.People",
+        "WebChatE2E.Members",
+        "WebChatE2E.Queue",
+        "WebChatE2E.Chat",
+        "WebChatE2E.Rewrites",
+        "WebChatE2E.Flick",
+        "WebChatE2E.AppSpaces",
         // Small image builds, one after another.
         "Images.CheckoutImagesTests",
         "SugaryClip",
@@ -96,35 +125,23 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         "TunnelPausedStepsTests",
         // Calls given up while a tunnel is down, each with a server, a machine or a sandbox's port of its own.
         "TunnelWithdrawnTests",
-        // Eighty-one hub cases, a quarter-second settle in most: twelve seconds in one class, and late
-        // in discovery order, so it started at 65 s and was the run's last class to finish.
-        "ChatHubQueueTests",
         "Lemonade",
-        // Classes of ten seconds or more that start nothing but servers of their own, longest first. Left in
-        // discovery order they were handed a thread only once the chains above let one go, at sixty to
-        // ninety-five seconds, and the run ended on them.
-        "KeysAdminTests",
         // An ffmpeg run a case and stills besides: fifteen seconds under the full run, and left unnamed it
         // began at eighty-five and ended two seconds after everything else had.
         "FfmpegVideoReaderTests",
+        // Classes of several seconds that start nothing but servers of their own, longest first. Left in
+        // discovery order they were handed a thread only once the chains above let one go, at sixty to
+        // ninety-five seconds, and the run ended on them.
         "HouseholdConfigurationTests",
         "HouseholdSpacesAdminTests",
-        "SugaryGlucosePollerTests",
-        "PasskeyCeremoniesTests",
-        "SugaryGlucoseWatchEngineTests",
         "AppWritesApiTests",
         "McpChannelConnectionRunTests",
-        "MultiAgentFactoryHouseholdTests",
-        "McpSugaryServerTests",
-        "TelegramLinkingTests",
         "ThreadSessionDialPolicyTests",
         "ReadAheadTests",
         "SugaryEstimateApiTests",
-        "SugaryGlucoseLinkApiTests",
         "HouseholdMembersAdminTests",
         "SugaryAppAccessTests",
         "HouseholdAgentsAdminTests",
-        "AccountPageTests",
         "AppsViewerSettingsCheckTests",
         "ChannelReceiveContractTests",
         "TunnelResumeTests",
@@ -136,8 +153,6 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         "RedisSharingTests",
         "HostMountDirectoryAsRootTests",
         "McpClientManagerDialTests",
-        "ChatGptPlanTests",
-        "AccountsCommandTests",
         "TunnelCredentialsTests",
         "AppReadsApiTests",
         "AppsServingTests",
@@ -150,6 +165,7 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
     // The unit classes that wait out real time, seconds each: before the rest, or the run ends on them.
     private static readonly string[] _waits =
     [
+        "ChatHubSignedInTests",
         "WakeArbiterTests",
         "InsistentAnnouncementControllerTests",
         "RequestApprovalToolTests",
@@ -159,8 +175,16 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         "BareActionTests",
         "SugaryFileSystemQueryTests",
         "MetricsHubBinderTests",
-        "ChatHubSignedInTests",
         "PlaybackQueueOutcomeTests",
+        "ChatHubSpacesTests",
+        "HomeAssistantClientRetryTests",
+        "OpenRouterChatClientSharedHandlerTests",
+        "ChatLiveConnectionTests",
+        "VoiceModeEffectTests",
+        "ConversationUsageTests",
+        "ArmedClockTests",
+        "OpenTopicEffectTests",
+        "ReturnedMessagesTests",
     ];
 
     public IEnumerable<ITestCollection> OrderTestCollections(IEnumerable<ITestCollection> testCollections) =>
@@ -168,11 +192,12 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
 
     private static int Rank(string displayName)
     {
-        var index = Array.FindIndex(
-            _bootsSomething, prefix => displayName.Contains(prefix, StringComparison.Ordinal));
+        // The most specific name decides: a lane named apart from the rest of its kind goes where it is named.
+        var name = _bootsSomething.Where(part => displayName.Contains(part, StringComparison.Ordinal)).MaxBy(part => part.Length);
+        var index = Array.IndexOf(_bootsSomething, name);
         return index >= 0 ? index
             : !displayName.Contains("Tests.Unit.", StringComparison.Ordinal) ? _bootsSomething.Length
-            : _waits.Any(name => displayName.EndsWith(name, StringComparison.Ordinal)) ? _bootsSomething.Length + 1
+            : _waits.Any(wait => displayName.EndsWith(wait, StringComparison.Ordinal)) ? _bootsSomething.Length + 1
             : _bootsSomething.Length + 2;
     }
 }
