@@ -91,10 +91,10 @@ public class TextEditTool(string vaultPath, string[]? allowedExtensions)
 
             if (positions.Count == 0)
             {
-                var suggestion = FindCaseInsensitiveSuggestion(content, edit.OldString);
-                return FsError.Invalid<AppliedEdits>(suggestion is not null
-                    ? $"Text '{Truncate(edit.OldString, 100)}' not found (case-sensitive). Did you mean '{Truncate(suggestion, 100)}'?"
-                    : $"Text '{Truncate(edit.OldString, 100)}' not found in file.");
+                return FsError.Fail<AppliedEdits>(
+                    ToolError.Codes.InvalidArgument,
+                    $"Text '{Truncate(edit.OldString, 100)}' not found in file.",
+                    ClosestText.Hint(content, edit.OldString, afterOtherEdits: perEditResults.Count > 0));
             }
 
             if (!edit.ReplaceAll && positions.Count > 1)
@@ -140,12 +140,6 @@ public class TextEditTool(string vaultPath, string[]? allowedExtensions)
         }
 
         return positions;
-    }
-
-    private static string? FindCaseInsensitiveSuggestion(string content, string searchText)
-    {
-        var index = content.IndexOf(searchText, StringComparison.OrdinalIgnoreCase);
-        return index >= 0 ? content.Substring(index, searchText.Length) : null;
     }
 
     private static (int StartLine, int EndLine) ComputeAffectedLines(string content, int position, int newLength)

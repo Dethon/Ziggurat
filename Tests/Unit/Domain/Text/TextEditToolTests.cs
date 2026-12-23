@@ -74,14 +74,30 @@ public class TextEditToolTests : IDisposable
             .ShouldContain("not found");
     }
 
+    // In the hint and never the message: the message is kept with the call's metrics, which a deployment's
+    // operator reads for every household, and what a file holds is that household's alone.
     [Fact]
-    public void Run_CaseInsensitiveMatch_ReturnsInvalidArgumentWithSuggestion()
+    public void Run_AnOldStringAlmostThere_IsAnsweredWithTheFilesOwnText_InTheHintAlone()
     {
-        var filePath = CreateTestFile("test.txt", "Hello World");
+        var filePath = CreateTestFile("test.txt", "Hello   World\nbye");
 
-        _tool.TestRun(filePath, [new TextEdit("hello world", "X")])
-            .ShouldBeError(ToolError.Codes.InvalidArgument)["message"]!.GetValue<string>()
-            .ShouldContain("Did you mean");
+        var error = _tool.TestRun(filePath, [new TextEdit("hello world", "X")]).ShouldBeError(ToolError.Codes.InvalidArgument);
+
+        error["message"]!.GetValue<string>().ShouldBe("Text 'hello world' not found in file.");
+        error["hint"]!.GetValue<string>().ShouldBe("The closest text is at line 1:\nHello   World");
+    }
+
+    // The lines are those of the text the failing edit was given, which the file never held.
+    [Fact]
+    public void Run_ALaterEditThatMisses_SaysItsLinesCountTheEditsBeforeIt()
+    {
+        var filePath = CreateTestFile("test.txt", "one\ntwo words");
+
+        var error = _tool.TestRun(filePath, [new TextEdit("one", "one\nand a half"), new TextEdit("two  words", "X")])
+            .ShouldBeError(ToolError.Codes.InvalidArgument);
+
+        error["hint"]!.GetValue<string>().ShouldBe(
+            "Counting the edits before it, none of them written, the closest text is at line 3:\ntwo words");
     }
 
     [Fact]
