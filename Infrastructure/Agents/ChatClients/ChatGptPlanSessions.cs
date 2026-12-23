@@ -12,6 +12,11 @@ public sealed record ChatGptPlanOptions
     // How long a plan that reached its limit, or was refused, is left alone: OpenAI says no reset time,
     // and asking it first on every call of every turn until then would cost each a round trip.
     public TimeSpan LimitPause { get; init; } = TimeSpan.FromMinutes(5);
+
+    // Whether a conversation is asked over a WebSocket, each request saying only what is new
+    // (ChatGptPlanSocket), and how long one nobody speaks on is kept for the next message.
+    public bool WebSocket { get; init; }
+    public TimeSpan SocketIdle { get; init; } = TimeSpan.FromMinutes(30);
 }
 
 // What every client paid by a ChatGPT plan shares: the access token borrowed from the accounts service,
@@ -23,10 +28,21 @@ public sealed class ChatGptPlanSessions(
     // Off the end of a kept token, for the request it is about to open.
     private static readonly TimeSpan _margin = TimeSpan.FromMinutes(1);
 
+    // How long a plan OpenAI opened no socket for is asked without one, as Codex waits.
+    public static readonly TimeSpan SocketsLeftFor = TimeSpan.FromMinutes(5);
+
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _socketsLeft = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, (ChatGptPlanToken Token, DateTimeOffset Until)> _tokens = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, (string Answer, DateTimeOffset Until)> _paused = new(StringComparer.Ordinal);
 
     public Uri ResponsesUrl { get; } = new(new Uri(options.ApiUrl.TrimEnd('/') + "/"), "responses");
+
+    public Uri SocketUrl { get; } = new UriBuilder(new Uri(new Uri(options.ApiUrl.TrimEnd('/') + "/"), "responses"))
+    {
+        Scheme = options.ApiUrl.StartsWith("https", StringComparison.OrdinalIgnoreCase) ? "wss" : "ws"
+    }.Uri;
+
+    public TimeSpan SocketIdle => options.SocketIdle;
 
     public ILogger? Logger => logger;
 
@@ -49,6 +65,13 @@ public sealed class ChatGptPlanSessions(
 
     public void Pause(string connection, string answer) =>
         _paused[connection] = (answer, clock.GetUtcNow() + options.LimitPause);
+
+    public bool TakesSockets(string connection) =>
+        options.WebSocket && !(_socketsLeft.TryGetValue(connection, out var until) && until > clock.GetUtcNow());
+
+    public void LeaveSockets(string connection) => _socketsLeft[connection] = clock.GetUtcNow() + SocketsLeftFor;
+
+    public ITimer After(TimeSpan wait, Action done) => clock.CreateTimer(_ => done(), null, wait, Timeout.InfiniteTimeSpan);
 
     private ChatGptPlanToken? Kept(string householdId, ChatGptPlanToken? token)
     {

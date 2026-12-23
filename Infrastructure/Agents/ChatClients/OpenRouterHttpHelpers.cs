@@ -478,6 +478,10 @@ internal static class OpenRouterHttpHelpers
             return read;
         }
 
+        // The one the SDK reads with: the base's own reads a thread of the pool still, and past any stop.
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
         private void ProcessBytes(ReadOnlySpan<byte> bytes)
         {
             try

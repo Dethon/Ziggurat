@@ -61,6 +61,7 @@ public sealed class McpAgent : DisposableAgent
     private readonly IVfsBridge? _bridge;
     private readonly CallTokens? _callTokens;
 
+    private readonly IChatClient _chatClient;
     private readonly SkillsProvider _skills;
     private readonly RedisChatMessageStore _history;
     private readonly ConcurrentDictionary<AgentSession, ReconciledSession> _threadSessions = [];
@@ -139,6 +140,7 @@ public sealed class McpAgent : DisposableAgent
         _history = new RedisChatMessageStore(
             stateStore, metricsPublisher, spec.ConversationId, _loggerFactory?.CreateLogger<RedisChatMessageStore>());
         _skills = new SkillsProvider(SkillsOf, skillPreloader, _history.LastProvided, RegistryOf, spec.Payer, spec.AgentId);
+        _chatClient = chatClient;
         _innerAgent = chatClient.AsAIAgent(new ChatClientAgentOptions
         {
             Name = spec.DisplayName,
@@ -186,6 +188,7 @@ public sealed class McpAgent : DisposableAgent
         });
         _skills.Dispose();
         _syncLock.Dispose();
+        _chatClient.Dispose();
     }
 
     protected override ValueTask<AgentSession> CreateSessionCoreAsync(CancellationToken cancellationToken = default)

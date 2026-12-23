@@ -43,16 +43,16 @@ internal static class PersistentReasoning
 
     public static string OnPlan(string effort) => effort == AgentConfigPatch.PersistentEffort ? OnAPlan : effort;
 
-    // A plan's input for a request at this effort: as it is unless the effort is persistent.
-    public static IReadOnlyList<JsonNode> OnPlan(string effort, IReadOnlyList<JsonNode> input, DateTimeOffset now)
+    // What a plan's request at this effort says after its conversation: nothing unless the effort is persistent.
+    public static IReadOnlyList<JsonNode> SaidLastOnPlan(string effort, DateTimeOffset now)
     {
         if (effort != AgentConfigPatch.PersistentEffort)
         {
-            return input;
+            return [];
         }
 
         var halfDay = new DateTimeOffset(now.UtcTicks - now.UtcTicks % _renewedEvery.Ticks, TimeSpan.Zero);
-        return [.. input, Developers(PersistentPrompt.Budget(halfDay + _budget)), Developers(PersistentPrompt.Time(now))];
+        return [Developers(PersistentPrompt.Budget(halfDay + _budget)), Developers(PersistentPrompt.Time(now))];
     }
 
     private static JsonObject Developers(string text) => new()

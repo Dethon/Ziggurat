@@ -21,11 +21,10 @@ namespace Infrastructure.Agents.ChatClients;
 // Where there is no key to fall back on, what a person can mend is said to them in a sentence
 // (RefusalAnswers), and any other failure stands, for the client's own retries.
 internal sealed class ChatGptPlanHandler(
-    ChatGptPlanPayment payment, string? sessionId, HttpMessageHandler transport, HeldMedia media,
+    ChatGptPlanPayment payment, string? sessionId, HttpMessageHandler transport, HeldMedia media, ChatGptPlanSocket? socket,
     Func<HttpContent, HttpContent> tapped) : DelegatingHandler
 {
     private const string LimitReached = "subscription_sharing_usage_limit_exceeded";
-    private const string SessionHeader = "session-id";
     private const string NotEligible = "subscription_sharing_user_not_eligible";
 
     // OpenAI refuses a plain body much over a mebibyte on this route and takes it compressed.
@@ -101,7 +100,7 @@ internal sealed class ChatGptPlanHandler(
     // OpenAI answered, where it answered anything.
     private sealed record PlanAnswer(HttpResponseMessage? Response, string? Failure = null, string? Told = null);
 
-    private async Task<PlanAnswer> AskAsync(Func<string, JsonObject> bodyFor, CancellationToken ct)
+    private async Task<PlanAnswer> AskAsync(Func<string, PlanRequest> bodyFor, CancellationToken ct)
     {
         if (Sessions.PausedAnswer(payment.Plan.Connection) is { } paused)
         {
@@ -131,9 +130,14 @@ internal sealed class ChatGptPlanHandler(
             : await RefusedAsync(response, ct);
     }
 
-    private async Task<HttpResponseMessage> PostAsync(JsonObject body, ChatGptPlanToken token, CancellationToken ct)
+    private async Task<HttpResponseMessage> PostAsync(PlanRequest asked, ChatGptPlanToken token, CancellationToken ct)
     {
-        var text = body.ToJsonString();
+        if (socket is not null && await socket.AskAsync(asked, token, ct) is { } answered)
+        {
+            return answered;
+        }
+
+        var text = asked.Body.ToJsonString();
         using var request = new HttpRequestMessage(HttpMethod.Post, Sessions.ResponsesUrl);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.AccessToken);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
@@ -141,7 +145,7 @@ internal sealed class ChatGptPlanHandler(
         // prompt_cache_key alone; Codex and opencode both send it.
         if (ChatGptPlanWire.CacheKeyOf(sessionId) is { } cacheKey)
         {
-            request.Headers.Add(SessionHeader, cacheKey);
+            request.Headers.Add(ChatGptPlanWire.SessionHeader, cacheKey);
         }
 
         request.Content = media.LengthOf(text) < CompressedFrom ? media.AsContent(text) : await CompressedAsync(text, ct);

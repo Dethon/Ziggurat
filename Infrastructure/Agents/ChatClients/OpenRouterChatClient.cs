@@ -34,6 +34,7 @@ public sealed class OpenRouterChatClient : IChatClient
     private readonly ConcurrentQueue<long> _cachedTokenQueue = new();
     private readonly ServedRouteSink _routeSink = new();
     private readonly HeldMedia _media = new();
+    private readonly ChatGptPlanSocket? _planSocket;
 
     // The client's own, so a conversation's: what a model counts turns on what is in front of it —
     // pictures, code, another language — and the request before this one is the nearest thing to it.
@@ -117,8 +118,12 @@ public sealed class OpenRouterChatClient : IChatClient
         _modelAcceptsDocuments = modelAcceptsDocuments ?? (_ => true);
         _mediaLimits = mediaLimits ?? MediaLimits.Default;
         _asksAgain = maxRetries != 0;
+        // A line to carry a conversation on by: a call of none (memory's) has nothing to carry on.
+        _planSocket = chatGptPlan is not null && !string.IsNullOrWhiteSpace(sessionId)
+            ? new ChatGptPlanSocket(chatGptPlan.Sessions, sessionId, transportHandler ?? HostedConnectionPool.Shared, _media)
+            : null;
         _httpClient = CreateHttpClient(
-            _costQueue, _cachedTokenQueue, _routeSink, _media, sessionId, providerRouting, transportHandler, chatGptPlan);
+            _costQueue, _cachedTokenQueue, _routeSink, _media, sessionId, providerRouting, transportHandler, chatGptPlan, _planSocket);
         if (answerWithin is { } wait)
         {
             _httpClient.Timeout = wait;
@@ -757,7 +762,7 @@ public sealed class OpenRouterChatClient : IChatClient
                 {
                     ReasoningOutput.Summary => ResponseReasoningSummaryVerbosity.Concise,
                     ReasoningOutput.Full => ResponseReasoningSummaryVerbosity.Detailed,
-                    _ => null
+                    _ => (ResponseReasoningSummaryVerbosity?)null
                 }
             };
             return raw;
@@ -847,6 +852,7 @@ public sealed class OpenRouterChatClient : IChatClient
         _client.Dispose();
         _transport?.Dispose();
         _httpClient?.Dispose();
+        _planSocket?.Dispose();
     }
 
     // The Responses wire, because it is the one on which a tool result may carry an image: a
@@ -912,7 +918,7 @@ public sealed class OpenRouterChatClient : IChatClient
         ConcurrentQueue<decimal> costQueue,
         ConcurrentQueue<long> cachedQueue, ServedRouteSink routeSink, HeldMedia media,
         string? sessionId, ProviderRouting? providerRouting,
-        HttpMessageHandler? transportHandler = null, ChatGptPlanPayment? chatGptPlan = null)
+        HttpMessageHandler? transportHandler = null, ChatGptPlanPayment? chatGptPlan = null, ChatGptPlanSocket? planSocket = null)
     {
         var transport = transportHandler ?? HostedConnectionPool.Shared;
         HttpMessageHandler handler = new WireHandler(costQueue, cachedQueue, routeSink, media, sessionId, providerRouting)
@@ -921,7 +927,7 @@ public sealed class OpenRouterChatClient : IChatClient
         };
         if (chatGptPlan is not null)
         {
-            handler = new ChatGptPlanHandler(chatGptPlan, sessionId, transport, media,
+            handler = new ChatGptPlanHandler(chatGptPlan, sessionId, transport, media, planSocket,
                 content => OpenRouterHttpHelpers.WrapWithUsageTee(content, costQueue, cachedQueue, routeSink))
             {
                 InnerHandler = handler

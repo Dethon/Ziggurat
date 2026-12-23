@@ -297,6 +297,10 @@ public sealed class LemonadeChatClient : IChatClient
             return await inner.ReadAsync(buffer, cancellationToken);
         }
 
+        // The one the SDK reads with, which the base would answer by the read below, a thread held still for it.
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
         public override int Read(byte[] buffer, int offset, int count) =>
             ReadAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();
 
