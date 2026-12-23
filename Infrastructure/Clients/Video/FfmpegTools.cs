@@ -7,8 +7,14 @@ namespace Infrastructure.Clients.Video;
 // Every input is read through the demuxers its kind is recorded in alone and from a local file alone,
 // so a file shaped as a playlist or a concat list cannot make ffmpeg read anything but the file itself.
 // The input is always a file the caller wrote, never somebody's path.
-public sealed class FfmpegTools(string ffmpeg = "ffmpeg", string ffprobe = "ffprobe")
+public sealed class FfmpegTools(string ffmpeg = "ffmpeg", string ffprobe = "ffprobe", int threads = FfmpegTools.DefaultThreads)
 {
+    // Left alone ffmpeg takes every core it finds, and what else runs on the machine waits for it. Held at
+    // each stage, so a run that reads, scales and encodes may use a few times this for a moment.
+    public const int DefaultThreads = 4;
+
+    private readonly string _threads = Math.Max(1, threads).ToString(CultureInfo.InvariantCulture);
+
     // What phones and browsers record video in: QuickTime/MP4 and Matroska/WebM.
     public static readonly string[] InputLimits =
         ["-format_whitelist", "mov,matroska", "-protocol_whitelist", "file"];
@@ -82,6 +88,11 @@ public sealed class FfmpegTools(string ffmpeg = "ffmpeg", string ffprobe = "ffpr
         }
     }
 
-    public Task<ToolProcess.Run> FfmpegAsync(IEnumerable<string> arguments, CancellationToken ct) =>
-        ToolProcess.RunAsync(ffmpeg, ["-v", "error", "-nostdin", "-y", .. arguments], ct);
+    // The last argument is the output, whose own options come before it.
+    public Task<ToolProcess.Run> FfmpegAsync(IReadOnlyList<string> arguments, CancellationToken ct) =>
+        ToolProcess.RunAsync(ffmpeg,
+        [
+            "-v", "error", "-nostdin", "-y", "-filter_threads", _threads, "-threads", _threads,
+            .. arguments.SkipLast(1), "-threads", _threads, arguments[^1]
+        ], ct);
 }

@@ -34,7 +34,7 @@ public sealed class ClipProcessor(ClipSettings settings, VideoWork video, ILogge
 
     private const string Unreadable = "That clip could not be read. Film it again, or take a photo instead.";
 
-    // Every run of the tools takes a core for seconds, so clips are read a few at a time; one waiting
+    // Every run of the tools takes a few cores for seconds, so clips are read a few at a time; one waiting
     // its turn has not started its time yet.
     private readonly SemaphoreSlim _reading = new(Math.Max(1, settings.MaxConcurrent));
 

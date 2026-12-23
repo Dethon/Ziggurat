@@ -8,6 +8,9 @@ public sealed record VideoReadSettings
 
     public string Ffprobe { get; init; } = "ffprobe";
 
+    // How many threads each stage of an ffmpeg run may use.
+    public int Threads { get; init; } = FfmpegTools.DefaultThreads;
+
     // The largest file read: each read pulls the whole file from its mount (an outpost's over the
     // tunnel), and every stretch read pulls it again.
     public long MaxSourceBytes { get; init; } = 512L * 1024 * 1024;
@@ -43,7 +46,7 @@ public sealed record VideoReadSettings
     // picture among many.
     public int MaxFrameSize { get; init; } = 2000;
 
-    // One read, every run of the tools together; and how many run at once, each taking a core — every
+    // One read, every run of the tools together; and how many run at once, each on a few cores — every
     // read's, a recording's too (ReadGate).
     public int TimeoutSeconds { get; init; } = 180;
 

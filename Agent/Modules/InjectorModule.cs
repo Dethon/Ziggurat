@@ -144,7 +144,8 @@ public static class InjectorModule
                 .AddRedis(settings.Redis, settings.Retention)
                 // A video or recording the model reads is made small in this container, with the ffmpeg its
                 // image installs: its bytes reach no one but the store the send reads back.
-                .AddSingleton(new FfmpegTools(settings.VideoReading.Ffmpeg, settings.VideoReading.Ffprobe))
+                .AddSingleton(new FfmpegTools(
+                    settings.VideoReading.Ffmpeg, settings.VideoReading.Ffprobe, settings.VideoReading.Threads))
                 .AddSingleton(new ReadGate(settings.VideoReading.MaxConcurrent))
                 .AddSingleton(sp =>
                 {
