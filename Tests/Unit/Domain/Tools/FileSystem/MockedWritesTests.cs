@@ -31,7 +31,7 @@ public class MockedWritesTests
         [VfsTextCreateTool.Name] = """{"filePath":"/home/b.md","content":"hi"}""",
         [VfsTextEditTool.Name] = """{"filePath":"/home/a.md","edits":[{"oldString":"hello","newString":"bye"}]}""",
         [VfsGlobFilesTool.Name] = """{"basePath":"/home","pattern":"*"}""",
-        [VfsTextSearchTool.Name] = """{"query":"hello","directoryPath":"/home"}""",
+        [VfsTextSearchTool.Name] = """{"query":"hello","path":"/home"}""",
         [VfsMoveTool.Name] = """{"sourcePath":"/home/a.md","destinationPath":"/home/c.md"}""",
         [VfsCopyTool.Name] = """{"sourcePath":"/home/a.md","destinationPath":"/home/c.md"}""",
         [VfsRemoveTool.Name] = """{"path":"/home/a.md"}""",

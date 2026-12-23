@@ -41,7 +41,7 @@ public class TextDiskFileSystem(
 
     public override string DescribeSearch =>
         "Searches for text across files, or within a single file. Returns matching files with line "
-        + "numbers and context. Scope with directoryPath, or filePath for one file; filter with "
+        + "numbers and context. Scope with directoryPath, or path for one file; filter with "
         + "filePattern (e.g. *.md). Supports regex, maxResults, contextLines and outputMode "
         + "(content|filesOnly). A search over a directory is bounded twice: it stops after "
         + $"{DiskWalk.MaxEntriesScanned:N0} entries have been enumerated and after "

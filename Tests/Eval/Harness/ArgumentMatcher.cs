@@ -98,11 +98,11 @@ public static class Arg
         }
     }
 
-    // The path, whatever this tool calls it. Create and read say `filePath`, remove and info say
-    // `path`, glob says `basePath`, search says `directoryPath` when it is scoped to a tree — and
-    // what a scenario is asking about is the same question in every case, because for most of this
-    // suite "which tool was selected" is "which path was written to". A trailing slash is glob's
-    // spelling of a directory, not a different place, so both sides shed it before comparing.
+    // The path, whatever this tool calls it. Create and read say `filePath`, remove, info and
+    // search say `path`, glob says `basePath` — and what a scenario is asking about is the same
+    // question in every case, because for most of this suite "which tool was selected" is "which
+    // path was written to". A trailing slash is glob's spelling of a directory, not a different
+    // place, so both sides shed it before comparing.
     public static ArgumentMatcher Path(string value) =>
         new($"path = '{value}'", args => Undecorated(PathOf(args)) == Undecorated(value));
 
@@ -116,7 +116,7 @@ public static class Arg
     // A load's skill name is its "path": what a permission on the load tool names, so a scenario
     // tolerates one skill and not any.
     public static readonly string[] PathNames =
-        ["path", "filePath", "basePath", "sourcePath", "directoryPath", SkillsProvider.SkillNameParameter];
+        ["path", "filePath", "basePath", "sourcePath", SkillsProvider.SkillNameParameter];
 
     // A file path is read the way the registry reads it: "ha/setup-index.md" names the mount and
     // forgot the slash, and resolves at /ha. A skill's name is not a path and is left alone.

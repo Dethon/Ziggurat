@@ -362,7 +362,7 @@ public sealed class MultiAgentFactory(
             effectivePublisher,
             sessionId,
             providerRouting: providerRouting,
-            transportHandler: transportHandler,
+            transportHandler: transportHandler ?? serviceProvider?.GetService<ModelTransport>()?.Handler,
             attachmentSource: attachmentSource,
             maxPicturesPerRequest: openRouterConfig.MaxPicturesPerRequest,
             maxPictureBytesPerRequest: openRouterConfig.MaxPictureBytesPerRequest,

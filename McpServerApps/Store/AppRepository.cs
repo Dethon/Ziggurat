@@ -135,23 +135,71 @@ public sealed partial class AppRepository(string gitDirectory, string workTree)
         };
     }
 
+    // The working tree's files as CommitAllAsync would commit them now: by path, each by its mode and what it holds.
+    // Through an index and an object store of its own, gone after: a check asks while a publish may be at the
+    // repository's, and what git wrote there would count as the app's (BuiltAppStore.SizeOf).
+    public async Task<IReadOnlyDictionary<string, string>> TreeFilesAsync(CancellationToken ct)
+    {
+        var scratch = Directory.CreateTempSubdirectory("app-tree-");
+        try
+        {
+            var apart = new Dictionary<string, string>
+            {
+                ["GIT_INDEX_FILE"] = Path.Combine(scratch.FullName, "index"),
+                // There before git starts: without it git finds no repository.
+                ["GIT_OBJECT_DIRECTORY"] = scratch.CreateSubdirectory("objects").FullName,
+                ["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = Path.Combine(gitDirectory, "objects"),
+                ["GIT_CONFIG_COUNT"] = "1",
+                ["GIT_CONFIG_KEY_0"] = "core.looseCompression",
+                ["GIT_CONFIG_VALUE_0"] = "0"
+            };
+            await GitAsync(apart, ct, "add", "--all", "--force");
+            return Files(await GitAsync(apart, ct, "ls-files", "--stage", "-z"), hash: 1);
+        }
+        finally
+        {
+            scratch.Delete(recursive: true);
+        }
+    }
+
+    // A commit's files, as TreeFilesAsync says a tree's.
+    public async Task<IReadOnlyDictionary<string, string>> FilesOfAsync(string commit, CancellationToken ct) =>
+        Sha().IsMatch(commit)
+            ? Files(await GitAsync(ct, "ls-tree", "-r", "-z", "--full-tree", commit), hash: 2)
+            : throw new ArgumentException("Not a commit's hash.", nameof(commit));
+
+    // Git's own listing, `<mode> <…> <hash>` in its command's order, then a tab and the path: its --format would say
+    // both commands alike, but quotes a path it finds unusual, -z or not.
+    private static IReadOnlyDictionary<string, string> Files(string listed, int hash) =>
+        listed.Split('\0', StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => line.Split('\t', 2))
+            .ToDictionary(file => file[1], file => Held(file[0].Split(' '), hash), StringComparer.Ordinal);
+
+    private static string Held(string[] said, int hash) => $"{said[0]} {said[hash]}";
+
     [GeneratedRegex("^[0-9a-f]{40}$", RegexOptions.CultureInvariant)]
     private static partial Regex Sha();
 
     [GeneratedRegex("^([0-9a-fA-F]{4,40}|HEAD(~[0-9]{1,4})?)$", RegexOptions.CultureInvariant)]
     private static partial Regex Revision();
 
-    private async Task<string> GitAsync(CancellationToken ct, params string[] args)
+    private Task<string> GitAsync(CancellationToken ct, params string[] args) => GitAsync([], ct, args);
+
+    private async Task<string> GitAsync(Dictionary<string, string> environment, CancellationToken ct, params string[] args)
     {
-        var result = await RunAsync(ct, args);
+        var result = await RunAsync(environment, ct, args);
         return result.ExitCode == 0
             ? result.Output
             : throw new InvalidOperationException($"git {args[0]} failed ({result.ExitCode}): {result.Error.Trim()}");
     }
 
-    private async Task<(int ExitCode, string Output, string Error)> RunAsync(CancellationToken ct, params string[] args)
+    private Task<(int ExitCode, string Output, string Error)> RunAsync(CancellationToken ct, params string[] args) =>
+        RunAsync([], ct, args);
+
+    private async Task<(int ExitCode, string Output, string Error)> RunAsync(
+        Dictionary<string, string> environment, CancellationToken ct, params string[] args)
     {
-        using var git = Start(args);
+        using var git = Start(args, environment);
         git.StandardInput.Close();
         return await FinishAsync(git, ct, async (stdout, token) => await stdout.ReadToEndAsync(token));
     }
@@ -159,7 +207,7 @@ public sealed partial class AppRepository(string gitDirectory, string workTree)
     // Bytes, never text: a served file is an image as often as a page.
     private async Task<byte[]> RunRawAsync(string input, CancellationToken ct, params string[] args)
     {
-        using var git = Start(args);
+        using var git = Start(args, []);
         await git.StandardInput.WriteAsync(input);
         git.StandardInput.Close();
         var (exitCode, output, error) = await FinishAsync(git, ct, async (stdout, token) =>
@@ -191,7 +239,7 @@ public sealed partial class AppRepository(string gitDirectory, string workTree)
         return (git.ExitCode, await output, await error);
     }
 
-    private Process Start(string[] args)
+    private Process Start(string[] args, Dictionary<string, string> environment)
     {
         var start = new ProcessStartInfo("git")
         {
@@ -215,6 +263,10 @@ public sealed partial class AppRepository(string gitDirectory, string workTree)
         start.Environment["GIT_CONFIG_GLOBAL"] = "/dev/null";
         start.Environment["GIT_TERMINAL_PROMPT"] = "0";
         start.Environment["HOME"] = gitDirectory;
+        foreach (var (name, value) in environment)
+        {
+            start.Environment[name] = value;
+        }
 
         return Process.Start(start) ?? throw new InvalidOperationException("git could not be started");
     }

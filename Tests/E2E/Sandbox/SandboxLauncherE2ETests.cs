@@ -244,20 +244,23 @@ public class SandboxLauncherE2ETests(SandboxE2EFixture fixture)
     }
 
     [SkippableFact]
-    public async Task ExitCodesAndTheOutputCap_AreAsBefore()
+    public async Task AnExitCodeIsData_AndAFloodKeepsItsStartAndItsEnd()
     {
         Skip.IfNot(fixture.Available, "Docker is not available");
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         await using var client = await fixture.ConnectAsync(cts.Token);
 
         var failed = await ExecAsync(client, "echo out; echo err >&2; exit 7", cts.Token);
-        var flood = await ExecAsync(client, "head -c 200000 /dev/zero | tr '\\0' 'x'", cts.Token);
+        var flood = await ExecAsync(client, "echo first; head -c 200000 /dev/zero | tr '\\0' 'x'; echo last", cts.Token);
 
         failed.GetProperty("exitCode").GetInt32().ShouldBe(7);
         Stdout(failed).ShouldBe("out\n");
         failed.GetProperty("stderr").GetString().ShouldBe("err\n");
         flood.GetProperty("truncated").GetBoolean().ShouldBeTrue();
-        Stdout(flood).Length.ShouldBe(65536);
+        // 6 + 200000 + 5 bytes written, 65536 of them kept.
+        Stdout(flood).ShouldStartWith("first\nx");
+        Stdout(flood).ShouldContain("x\n[134475 bytes left out here]\nx");
+        Stdout(flood).ShouldEndWith("xlast\n");
     }
 
     // The file tools run inside the server, as its own uid; commands run as PUID. Both have to be

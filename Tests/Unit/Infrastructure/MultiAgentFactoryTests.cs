@@ -5,7 +5,9 @@ using Domain.DTOs.Channel;
 using Domain.Extensions;
 using Domain.Prompts;
 using Infrastructure.Agents;
+using Infrastructure.Agents.ChatClients;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Moq;
 using Shouldly;
@@ -39,7 +41,7 @@ public sealed class MultiAgentFactoryTests
         return FixedHouseholdAgents.Provider(registry, agents);
     }
 
-    private static MultiAgentFactory CreateFactory(IAgentDefinitionProvider definitionProvider)
+    private static MultiAgentFactory CreateFactory(IAgentDefinitionProvider definitionProvider, IServiceProvider? services = null)
     {
         var openRouterConfig = new OpenRouterConfig { ApiUrl = "http://test", ApiKey = "test-key" };
 
@@ -59,7 +61,7 @@ public sealed class MultiAgentFactoryTests
             .Returns(stateStore.Object);
 
         return new MultiAgentFactory(
-            serviceProvider.Object,
+            services ?? serviceProvider.Object,
             definitionProvider,
             openRouterConfig,
             domainToolRegistry.Object,
@@ -167,6 +169,19 @@ public sealed class MultiAgentFactoryTests
         var body = System.Text.Json.Nodes.JsonNode.Parse(handler.CapturedBody!)!.AsObject();
         body["provider"]!["sort"]!.GetValue<string>().ShouldBe("latency");
         body["session_id"]!.GetValue<string>().ShouldBe("session-1");
+    }
+
+    // The eval keeps what its models are sent by giving the host a transport of its own.
+    [Fact]
+    public async Task CreateChatClient_AHostWithATransportOfItsOwn_SendsThroughIt()
+    {
+        var handler = new CapturingSseHandler();
+        var services = new ServiceCollection().AddSingleton(new ModelTransport(handler)).BuildServiceProvider();
+        using var client = CreateFactory(_definitionProvider, services).CreateChatClient("test-model");
+
+        await client.GetResponseAsync([new ChatMessage(ChatRole.User, "hi")]);
+
+        handler.CapturedBody.ShouldNotBeNull();
     }
 
     // The prompt tells a household's agent its day in the household's zone; the time stamped on each

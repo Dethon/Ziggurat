@@ -10,6 +10,7 @@ using Domain.Prompts;
 using Domain.Tools;
 using Domain.Tools.FileSystem;
 using Domain.Tools.Printing;
+using Domain.Tools.Text;
 
 namespace Domain.Tools.Printing.Vfs;
 
@@ -278,7 +279,10 @@ public sealed class PrinterQueueFileSystem(
             var count = CountOccurrences(text, edit.OldString);
             if (count == 0)
             {
-                return Invalid<FsEditResult>($"Text not found: '{edit.OldString}'");
+                return Fail<FsEditResult>(
+                    ToolError.Codes.InvalidArgument,
+                    $"Text not found: '{edit.OldString}'",
+                    ClosestText.Hint(text, edit.OldString, afterOtherEdits: details.Count > 0));
             }
 
             var replaced = edit.ReplaceAll ? count : 1;

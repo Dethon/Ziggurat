@@ -90,6 +90,7 @@ public class FileSystemToolFeature(
         // the names the tool's method gives them: what lets two calls of one message run at once
         // or makes the later wait for the earlier (CallFootprint).
         var touched = new FileSystemFootprint(registry);
+        var offered = Offers(config.EnabledTools);
         var reach = ExecReach.Over(registry, reroutes: bridge is not null);
         // Each write beside whether it lands where a later turn acts on it (a schedule, a watch), read off the
         // path argument it writes, for a turn that may leave none (a built app's ask).
@@ -148,8 +149,7 @@ public class FileSystemToolFeature(
                     Name = $"domain__{Feature}__{VfsTextSearchTool.Name}",
                     Description = VfsTextSearchTool.ToolDescription
                 }),
-                // One file where the call names one, as the tool itself prefers it.
-                call => touched.Reading(call, CallArguments.Text(call, "filePath") is null ? "directoryPath" : "filePath")),
+                call => touched.Reading(call, "path")),
             (VfsMoveTool.Key, () => StartsLaterTurns.Carried(
                     AIFunctionFactory.Create(new VfsMoveTool(registry).RunAsync, name: $"domain__{Feature}__{VfsMoveTool.Name}"),
                     writing("destinationPath")),
@@ -163,7 +163,7 @@ public class FileSystemToolFeature(
             // Carries where each call would run, read off this session's mounts, for the exec screen.
             (VfsExecTool.Key, () => ExecReach.Carried(
                 AIFunctionFactory.Create(
-                    new VfsExecTool(registry, bridge, Offers(config.EnabledTools)).CallAsync,
+                    new VfsExecTool(registry, bridge, offered).CallAsync,
                     new AIFunctionFactoryOptions
                     {
                         Name = $"domain__{Feature}__{VfsExecTool.Name}",
@@ -179,11 +179,13 @@ public class FileSystemToolFeature(
                 call => touched.Reading(call, "path")),
         };
 
-        // Every tool through the one wrapper a turn whose writes are made nowhere needs (MockedWrites), so no tool
-        // knows whether its call is mocked and none can be offered unmocked to such a turn.
+        // Every tool through the one wrapper that says what is beside a path that is not there (NearbyNames), and
+        // the one a turn whose writes are made nowhere needs (MockedWrites), so no tool knows whether its call is
+        // mocked and none can be offered unmocked to such a turn.
         return tools
             .Where(t => config.EnabledTools is null || config.EnabledTools.Contains(t.Key))
-            .Select(t => FootprintDeclaration.Declared(MockedWrites.Carried(t.Factory(), registry), t.Footprint));
+            .Select(t => FootprintDeclaration.Declared(
+                MockedWrites.Carried(NearbyNames.Carried(t.Factory(), t.Key, registry, offered), registry), t.Footprint));
     }
 
     // Whether this session's sandbox commands see its other mounts: a sandbox, and a bridge to serve

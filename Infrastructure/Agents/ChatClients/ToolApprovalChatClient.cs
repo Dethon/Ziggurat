@@ -74,6 +74,9 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
     // written order is, so the count is each turn's own; written by the calls of one message at once.
     private readonly ConditionalWeakTable<IList<ChatMessage>, ConcurrentDictionary<int, byte>> _refusingRounds = new();
 
+    // What failed in each turn and was not tried again yet, found by the turn's history as the written order is.
+    private readonly ConditionalWeakTable<IList<ChatMessage>, FailedCalls> _failedCalls = new();
+
     // Approved for every agent without a whitelist entry: loading a skill reads prose this repo
     // ships and changes nothing, and a load that stalled a turn on a prompt nobody sees would cost
     // the very round trip the skill exists to save (docs/adr/0039). The model's question for the person
@@ -506,6 +509,8 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
         // same latency block twice. The scope publishes on both paths from one statement, and the
         // tool-call event reads its duration off the scope rather than a second stopwatch.
         using var latency = _metricsPublisher.MeasureLatency(LatencyStage.ToolExec, _conversationId);
+        var failedCalls = _failedCalls.GetValue(context.Messages, _ => new FailedCalls());
+        var followed = failedCalls.Followed(toolName, context.Iteration);
 
         // On the call's own arguments, so a tool acting for this conversation without a model call
         // of its own — the exec bridge — asks exactly what this client would decide, at the moment
@@ -534,55 +539,87 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
         try
         {
             var result = await base.InvokeFunctionAsync(context, cancellationToken);
-            var (isError, errorMessage) = DetectError(result);
-            _metricsPublisher.Publish(new ToolCallEvent
-            {
-                ToolName = toolName,
-                DurationMs = latency.ElapsedMilliseconds,
-                Success = !isError,
-                Error = errorMessage,
-                ConversationId = _conversationId
-            });
+            measured(DetectError(result));
             return result;
         }
         catch (Exception ex)
         {
+            measured(new CallFailure(ToolError.CodeFor(ex), ex.Message, Hinted: false));
+            throw;
+        }
+
+        void measured(CallFailure? failure)
+        {
+            if (failure is not null)
+            {
+                failedCalls.Add(toolName, context.Iteration, new FailedToolCall(failure.Code, failure.Hinted));
+            }
+
             _metricsPublisher.Publish(new ToolCallEvent
             {
                 ToolName = toolName,
                 DurationMs = latency.ElapsedMilliseconds,
-                Success = false,
-                Error = ex.Message,
+                Success = failure is null,
+                Error = failure?.Message,
+                ErrorCode = failure?.Code,
+                Hinted = failure is { Hinted: true },
+                RetryOf = followed,
                 ConversationId = _conversationId
             });
-            throw;
         }
     }
+
+    private sealed record CallFailure(string? Code, string? Message, bool Hinted);
 
     // Both checks are required, not redundant:
     //   - MCP tool results carry the envelope inside `content` AND have `isError:true` at the
     //     protocol level (set by ToolResponse.Create(Exception/JsonNode) at the boundary).
     //   - In-process Domain tool invocations return the envelope directly with no `isError`
     //     wrapper, so we still need the `ok:false` check to catch those.
-    private static (bool IsError, string? Message) DetectError(object? result)
+    // Either way what is kept is the envelope's code and message alone: its hint may hold what a file does, and
+    // the operator reads these for every household. Content that is no envelope is kept as it came.
+    private static CallFailure? DetectError(object? result)
     {
         if (result is not JsonElement { ValueKind: JsonValueKind.Object } json)
         {
-            return (false, null);
+            return null;
         }
 
         if (json.TryGetProperty("isError", out var isError) && isError.ValueKind == JsonValueKind.True)
         {
-            return (true, json.TryGetProperty("content", out var content) ? content.ToString() : null);
+            return json.TryGetProperty("content", out var content)
+                ? EnvelopeIn(content) ?? new CallFailure(null, content.ToString(), Hinted: false)
+                : new CallFailure(null, null, Hinted: false);
         }
 
-        if (json.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.False)
-        {
-            return (true, json.TryGetProperty("message", out var message) ? message.GetString() : null);
-        }
-
-        return (false, null);
+        return EnvelopeOf(json);
     }
+
+    private static CallFailure? EnvelopeOf(JsonElement json) =>
+        json.ValueKind == JsonValueKind.Object && json.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.False
+            ? new CallFailure(Text(json, "errorCode"), Text(json, "message"), Hinted: Text(json, "hint") is { Length: > 0 })
+            : null;
+
+    private static CallFailure? EnvelopeIn(JsonElement content)
+    {
+        var text = content.ValueKind == JsonValueKind.Array
+            ? content.EnumerateArray().Select(block => Text(block, "text")).FirstOrDefault(said => said is not null)
+            : content.ValueKind == JsonValueKind.String ? content.GetString() : null;
+        try
+        {
+            using var envelope = JsonDocument.Parse(text ?? "null");
+            return EnvelopeOf(envelope.RootElement);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static string? Text(JsonElement json, string name) =>
+        json.ValueKind == JsonValueKind.Object && json.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
 
     private static IReadOnlyDictionary<string, object?> ToReadOnlyDictionary(IDictionary<string, object?>? source)
     {

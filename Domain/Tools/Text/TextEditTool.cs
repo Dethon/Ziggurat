@@ -29,6 +29,9 @@ public class TextEditTool(string vaultPath, string[]? allowedExtensions)
     // An edit naming no replacement, refused before the file is read by every judge of one (a mocked edit too).
     public const string NoEditsMessage = "edits must contain at least one entry.";
 
+    private const string EmptyOldStringMessage =
+        "oldString is empty: name the text to replace. To add text, name what stands beside it and keep it in newString.";
+
     // The one text tool that holds a file whole, and more than once while it writes it back.
     public const long MaxEditBytes = 16 * 1024 * 1024;
 
@@ -78,14 +81,20 @@ public class TextEditTool(string vaultPath, string[]? allowedExtensions)
 
         foreach (var edit in edits)
         {
+            // Every place in a text holds an empty one, so there is no end to finding them.
+            if (edit.OldString.Length == 0)
+            {
+                return FsError.Invalid<AppliedEdits>(EmptyOldStringMessage);
+            }
+
             var positions = FindAllOccurrences(content, edit.OldString);
 
             if (positions.Count == 0)
             {
-                var suggestion = FindCaseInsensitiveSuggestion(content, edit.OldString);
-                return FsError.Invalid<AppliedEdits>(suggestion is not null
-                    ? $"Text '{Truncate(edit.OldString, 100)}' not found (case-sensitive). Did you mean '{Truncate(suggestion, 100)}'?"
-                    : $"Text '{Truncate(edit.OldString, 100)}' not found in file.");
+                return FsError.Fail<AppliedEdits>(
+                    ToolError.Codes.InvalidArgument,
+                    $"Text '{Truncate(edit.OldString, 100)}' not found in file.",
+                    ClosestText.Hint(content, edit.OldString, afterOtherEdits: perEditResults.Count > 0));
             }
 
             if (!edit.ReplaceAll && positions.Count > 1)
@@ -131,12 +140,6 @@ public class TextEditTool(string vaultPath, string[]? allowedExtensions)
         }
 
         return positions;
-    }
-
-    private static string? FindCaseInsensitiveSuggestion(string content, string searchText)
-    {
-        var index = content.IndexOf(searchText, StringComparison.OrdinalIgnoreCase);
-        return index >= 0 ? content.Substring(index, searchText.Length) : null;
     }
 
     private static (int StartLine, int EndLine) ComputeAffectedLines(string content, int position, int newLength)

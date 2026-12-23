@@ -36,4 +36,55 @@ public sealed class AppRepositoryTests : IDisposable
         var served = await repository.EntryAsync(second, "index.html", CancellationToken.None);
         System.Text.Encoding.UTF8.GetString(served.ShouldBeOfType<CommittedEntry.File>().Bytes).ShouldBe("<h1>Two</h1>");
     }
+
+    // What a check ran on and what a publish serves are compared by these two: one tree is one list, whichever
+    // way it is read, for a file git would ignore, a name git would quote and an empty file alike.
+    [Fact]
+    public async Task TheFilesOfTheWorkingTree_AreThoseOfItsCommit()
+    {
+        var repository = await RepositoryAsync(
+            ("index.html", "<h1>One</h1>"), (".gitignore", "dist/\n"), ("dist/app.js", "1"), ("año nuevo \"1\".js", "2"), ("empty.js", ""));
+
+        var tree = await repository.TreeFilesAsync(CancellationToken.None);
+        var commit = await repository.CommitAllAsync("one", CancellationToken.None);
+
+        tree.Keys.Order(StringComparer.Ordinal).ShouldBe([".gitignore", "año nuevo \"1\".js", "dist/app.js", "empty.js", "index.html"], ignoreOrder: true);
+        (await repository.FilesOfAsync(commit!, CancellationToken.None)).ShouldBe(tree, ignoreOrder: true);
+        await File.WriteAllTextAsync(Path.Combine(repository.WorkTree, "index.html"), "<h1>Two</h1>");
+        (await repository.TreeFilesAsync(CancellationToken.None))["index.html"].ShouldNotBe(tree["index.html"]);
+    }
+
+    // A check runs beside a publish, and spends nothing of the app's quota: nothing is written in its repository.
+    [Fact]
+    public async Task ReadingTheFilesOfTheWorkingTree_WritesNothingInTheRepository()
+    {
+        var repository = await RepositoryAsync(("index.html", "<h1>One</h1>"));
+        await repository.CommitAllAsync("one", CancellationToken.None);
+        await File.WriteAllTextAsync(Path.Combine(repository.WorkTree, "index.html"), "<h1>Two</h1>");
+        var before = Kept(repository);
+
+        await repository.TreeFilesAsync(CancellationToken.None);
+
+        Kept(repository).ShouldBe(before);
+    }
+
+    private static IReadOnlyList<string> Kept(AppRepository repository) =>
+    [
+        .. new DirectoryInfo(repository.GitDirectory).EnumerateFiles("*", SearchOption.AllDirectories)
+            .Select(file => $"{file.FullName} {file.Length} {file.LastWriteTimeUtc.Ticks}").Order(StringComparer.Ordinal)
+    ];
+
+    private async Task<AppRepository> RepositoryAsync(params (string Path, string Content)[] files)
+    {
+        var repository = new AppRepository(Path.Combine(_root.FullName, "git"), Path.Combine(_root.FullName, "tree"));
+        await repository.InitAsync(CancellationToken.None);
+        foreach (var (path, content) in files)
+        {
+            var file = Path.Combine(repository.WorkTree, path);
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            await File.WriteAllTextAsync(file, content);
+        }
+
+        return repository;
+    }
 }

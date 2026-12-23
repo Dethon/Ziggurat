@@ -77,7 +77,7 @@ public class McpAgentFileSystemTests(McpVaultServerFixture vaultFixture, RedisFi
         vaultFixture.CreateFile(Path.Combine("search-test", "doc2.md"), "A different document without the target phrase.");
 
         await CallAsync("domain__filesystem__text_search",
-            new JsonObject { ["directoryPath"] = "/vault/search-test", ["query"] = "quick brown fox" });
+            new JsonObject { ["path"] = "/vault/search-test", ["query"] = "quick brown fox" });
 
         ToolAnswered.ShouldContain("doc1");
         ToolAnswered.ShouldNotContain("doc2");

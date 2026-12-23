@@ -49,7 +49,7 @@ public class FileSystemFootprintTests
     [InlineData("file_read", "filePath")]
     [InlineData("file_info", "path")]
     [InlineData("glob", "basePath")]
-    [InlineData("text_search", "directoryPath")]
+    [InlineData("text_search", "path")]
     public void ReadsOfOnePath_DoNotConflictWithEachOther(string tool, string argument) =>
         Conflict(
             Call(tool, (argument, "/vault/notes")),
@@ -58,7 +58,7 @@ public class FileSystemFootprintTests
     // A glob and a search read a whole subtree: a write anywhere under it changes their answer.
     [Theory]
     [InlineData("glob", "basePath")]
-    [InlineData("text_search", "directoryPath")]
+    [InlineData("text_search", "path")]
     public void AWalkOfADirectory_ConflictsWithAWriteAnywhereUnderIt_AndWithNoneOutsideIt(string tool, string argument)
     {
         var walk = Call(tool, (argument, "/vault/notes"));
@@ -71,7 +71,7 @@ public class FileSystemFootprintTests
     [Fact]
     public void ASearchOfOneFile_ReadsThatFileAlone()
     {
-        var search = Call("text_search", ("filePath", "/vault/notes/a.md"), ("directoryPath", "/vault"));
+        var search = Call("text_search", ("path", "/vault/notes/a.md"));
 
         Conflict(search, Call("text_edit", ("filePath", "/vault/notes/a.md"))).ShouldBeTrue();
         Conflict(search, Call("text_edit", ("filePath", "/vault/notes/b.md"))).ShouldBeFalse();
