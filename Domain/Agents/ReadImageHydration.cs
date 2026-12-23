@@ -43,7 +43,8 @@ internal static class ReadImageHydration
                 Window: new ReadMediaWindow(video.FromSeconds ?? 0, video.ToSeconds ?? 0, video.Stills ?? 0, video.StillBytes ?? 0)
                 {
                     StillSeconds = video.StillSeconds,
-                    SoundBytes = video.SoundBytes ?? 0
+                    SoundBytes = video.SoundBytes ?? 0,
+                    Heard = video.Heard is not null
                 })];
         }
 
@@ -350,8 +351,11 @@ internal static class ReadImageHydration
 
         if (!context.ModelAcceptsImages)
         {
+            var sound = !read.Window!.Heard && (context.ModelAcceptsAudio || context.SoundWrittenDown)
+                ? "Read that stretch again with sound set to true to have what is heard in it. "
+                : "";
             return $"{text}\n[The video {Label(read)} was not shown: the model running this turn does not accept "
-                   + "video or images. Don't describe what it contained from memory.]";
+                   + $"video or images. {sound}Don't describe what it contained from memory.]";
         }
 
         var stills = new List<AIContent>();
@@ -555,6 +559,9 @@ internal sealed record ReadMediaWindow(double From, double To, int Stills, long 
 
     // A video's sound kept apart, to be played beside its stills.
     public long SoundBytes { get; init; }
+
+    // Its sound is in the envelope already, written down.
+    public bool Heard { get; init; }
 }
 
 // One image a tool result promised the model, and what to name if the bytes cannot be found — a

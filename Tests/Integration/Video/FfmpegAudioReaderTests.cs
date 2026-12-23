@@ -84,6 +84,21 @@ public class FfmpegAudioReaderTests
             .GetValue<string>().ShouldBe("audio");
     }
 
+    // A video is read for its sound alone where the model that asks sees nothing.
+    [SkippableFact]
+    public async Task AVideo_IsPlayedItsSoundAlone_AndOneWithNoneIsSaidToHaveNone()
+    {
+        Skip.If(TestClips.Missing is not null, TestClips.Missing);
+
+        var made = (await _reader.ReadAsync(Chunks(await TestClips.LongWithSound(8)), new MediaAsk(1, 2), default))
+            .ShouldBeOfType<MediaReading.Made>();
+        (await TestClips.ProbeAsync(made.Clip!))["streams"]!.AsArray().ShouldHaveSingleItem()!["codec_name"]!
+            .GetValue<string>().ShouldBe("mp3");
+
+        (await _reader.ReadAsync(Chunks(await TestClips.ScreenRecording()), new MediaAsk(), default))
+            .ShouldBeOfType<MediaReading.Refused>().Reason.ShouldContain("holds no sound");
+    }
+
     [SkippableFact]
     public async Task AStartPastTheEnd_IsRefusedNamingTheLength()
     {

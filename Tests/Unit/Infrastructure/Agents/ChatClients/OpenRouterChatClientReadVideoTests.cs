@@ -169,12 +169,32 @@ public class OpenRouterChatClientReadVideoTests
     [Fact]
     public async Task AModelThatSeesNeither_IsToldTheVideoWasNotShown()
     {
-        var input = await SendAsync(TurnThatRead(("call-1", Holiday)), acceptsVideo: false, acceptsImages: false);
+        var input = await SendAsync(TurnThatRead(("call-1", Holiday)), acceptsVideo: false, acceptsImages: false, acceptsAudio: false);
 
         input.Count.ShouldBe(3);
         var output = Items(input).Single(i => Type(i) == "function_call_output").ToJsonString();
         output.ShouldContain("does not accept video");
         output.ShouldNotContain("input_image");
+        output.ShouldNotContain("with sound");
+    }
+
+    // Read by a model that saw it, and the conversation moved to one that sees nothing: its sound can still be
+    // had, unless the read already has it in words.
+    [Fact]
+    public async Task AModelThatSeesNeither_IsToldItMayReadItAgainForTheSound()
+    {
+        (await outputAsync(heard: null)).ShouldContain("Read that stretch again with sound");
+        (await outputAsync(heard: "[2] a bell")).ShouldNotContain("Read that stretch again");
+
+        async Task<string> outputAsync(string? heard)
+        {
+            var turn = TurnThatRead(("call-1", Holiday));
+            turn[^1] = new ChatMessage(ChatRole.Tool,
+                [new FunctionResultContent("call-1", Envelope(Holiday, withClip: false, heard: heard))]);
+            var input = await SendAsync(
+                turn, acceptsVideo: false, acceptsImages: false, acceptsAudio: false, soundWrittenDown: true);
+            return Items(input).Single(i => Type(i) == "function_call_output").ToJsonString();
+        }
     }
 
     // A clip weighs what it was made to, and counts toward the request's bytes like a picture does: an
@@ -231,7 +251,7 @@ public class OpenRouterChatClientReadVideoTests
         new(ChatRole.Tool, reads.Select(r => (AIContent)new FunctionResultContent(r.CallId, Envelope(r.Path, withClip))).ToList())
     ];
 
-    private static JsonNode Envelope(string path, bool withClip = true, double[]? at = null, long? soundBytes = null) => FsResultContract.ToNode(new FsVideoReadResult
+    private static JsonNode Envelope(string path, bool withClip = true, double[]? at = null, long? soundBytes = null, string? heard = null) => FsResultContract.ToNode(new FsVideoReadResult
     {
         FilePath = path,
         MediaType = "video/mp4",
@@ -244,7 +264,8 @@ public class OpenRouterChatClientReadVideoTests
         Stills = 2,
         StillBytes = 4,
         StillSeconds = at,
-        SoundBytes = soundBytes
+        SoundBytes = soundBytes,
+        Heard = heard
     });
 
     private async Task<JsonArray> SendAsync(
@@ -252,6 +273,7 @@ public class OpenRouterChatClientReadVideoTests
         bool acceptsVideo = true,
         bool acceptsImages = true,
         bool acceptsAudio = true,
+        bool soundWrittenDown = false,
         long? maxPictureBytes = null,
         HttpMessageHandler? wire = null,
         long? maxClipBytes = null)
@@ -268,7 +290,8 @@ public class OpenRouterChatClientReadVideoTests
             },
             modelAcceptsImages: _ => acceptsImages,
             modelAcceptsVideo: _ => acceptsVideo,
-            modelAcceptsAudio: _ => acceptsAudio);
+            modelAcceptsAudio: _ => acceptsAudio,
+            soundWrittenDown: soundWrittenDown);
         var options = new ChatOptions
         {
             AdditionalProperties = new AdditionalPropertiesDictionary

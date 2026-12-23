@@ -166,6 +166,27 @@ public class OpenRouterChatClientSandboxOnlyTests
         text.ShouldNotContain("cannot read this kind of file");
     }
 
+    // To a model that sees neither video nor pictures it is what is heard in it, or nothing. A voice a browser
+    // recorded is the same to such a model: file_read goes by the name, which is a video's.
+    [Theory]
+    [InlineData("holiday.mp4", "video/mp4")]
+    [InlineData("voice.webm", "audio/webm")]
+    public async Task ALandedVideo_ToAModelThatSeesNothing_IsNamedWithHowToHaveItsSound(string name, string mediaType)
+    {
+        var video = _photo with { Id = "7-42/mov", FileName = name, MediaType = mediaType };
+        var message = Sent(video);
+        message.SetSandboxPaths([$"/sandbox/uploads/7-42/turn/{name}"]);
+
+        var written = Text((await SendAsync(
+            [message], acceptsImages: false, acceptsAudio: false, soundWrittenDown: true, acceptsVideo: false))[0]);
+        written.ShouldContain("file_read");
+        written.ShouldContain("sound set to true");
+        written.ShouldContain("written down");
+
+        Text((await SendAsync([message], acceptsImages: false, acceptsAudio: false, acceptsVideo: false))[0])
+            .ShouldNotContain("file_read");
+    }
+
     // A photo stored before references were spelled one way still goes as a picture, named as providers take it.
     [Fact]
     public async Task AStoredPhotoNamedImageJpg_IsSentAsImageJpeg()
@@ -314,7 +335,7 @@ public class OpenRouterChatClientSandboxOnlyTests
 
     private async Task<IReadOnlyList<ChatMessage>> SendAsync(
         IReadOnlyList<ChatMessage> messages, bool acceptsImages = true, bool acceptsDocuments = true,
-        bool acceptsAudio = true, bool soundWrittenDown = false)
+        bool acceptsAudio = true, bool soundWrittenDown = false, bool acceptsVideo = true)
     {
         IReadOnlyList<ChatMessage> captured = [];
         _innerClient
@@ -332,7 +353,8 @@ public class OpenRouterChatClientSandboxOnlyTests
             modelAcceptsImages: _ => acceptsImages,
             modelAcceptsAudio: _ => acceptsAudio,
             modelAcceptsDocuments: _ => acceptsDocuments,
-            soundWrittenDown: soundWrittenDown);
+            soundWrittenDown: soundWrittenDown,
+            modelAcceptsVideo: _ => acceptsVideo);
 
         await foreach (var _ in sut.GetStreamingResponseAsync(messages))
         {

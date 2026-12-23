@@ -12,7 +12,7 @@ public sealed class FfmpegAudioReader(
     AudioReadSettings settings, FfmpegTools tools, ReadGate reads, ILogger<FfmpegAudioReader> logger)
     : IMediaReader
 {
-    private const string Unreadable = "The file could not be read as audio.";
+    private const string Unreadable = "The file could not be read as audio: it holds no sound, or it is damaged.";
 
     public double WindowSeconds => settings.WindowSeconds;
 

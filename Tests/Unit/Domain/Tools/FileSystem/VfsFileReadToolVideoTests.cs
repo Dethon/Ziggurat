@@ -84,6 +84,63 @@ public class VfsFileReadToolVideoTests
         _reader.Asked.ShouldBeNull();
     }
 
+    // It may still have what is heard: the video is read as the recording it holds, and nothing is made of its
+    // picture.
+    [Fact]
+    public async Task AModelThatTakesNeither_IsToldWhatIsHeard_WhereItAsks()
+    {
+        _audio.Answer = new MediaReading.Made(900, 10, 610, [5, 6, 7], []);
+        _listener.Answer = "[12] two beeps";
+
+        var envelope = FsAudioReadResult.TryRead(
+            await Tool(acceptsVideo: false, acceptsImages: false, hears: false, listener: _listener)
+                .RunAsync(VideoPath, offset: 10, sound: true)).ShouldNotBeNull();
+
+        (envelope.MediaType, envelope.Heard).ShouldBe(("audio/mp4", "[12] two beeps"));
+        (envelope.FromSeconds, envelope.ToSeconds).ShouldBe((10d, 610d));
+        envelope.Note!.ShouldContain("does not accept video or images");
+        envelope.Note!.ShouldContain("another model");
+        envelope.Note!.ShouldContain("offset 610");
+        _audio.Asked.ShouldBe(new MediaAsk(10));
+        _reader.Asked.ShouldBeNull();
+        _store.Written.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AModelThatHearsAndSeesNothing_IsPlayedTheSound_WhereItAsks()
+    {
+        _audio.Answer = new MediaReading.Made(42, 0, 42, [5, 6, 7], []);
+
+        var envelope = FsAudioReadResult.TryRead(
+            await Tool(acceptsVideo: false, acceptsImages: false).RunAsync(VideoPath, sound: true)).ShouldNotBeNull();
+
+        envelope.Shown.ShouldBeTrue();
+        envelope.Note!.ShouldContain("does not accept video or images");
+        _store.Written.ShouldHaveSingleItem().Image.MediaType.ShouldBe("audio/mpeg");
+    }
+
+    // Unasked, it costs nobody a byte; the refusal says the sound can be had, and only where it can.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AModelThatTakesNeither_IsToldItMayAskForTheSound_WhereThatCanBeGiven(bool written)
+    {
+        var tool = Tool(acceptsVideo: false, acceptsImages: false, hears: false, listener: written ? _listener : null);
+
+        var unasked = FsVideoReadResult.TryRead(await tool.RunAsync(VideoPath))!;
+
+        unasked.Shown.ShouldBeFalse();
+        unasked.Note!.Contains("with sound").ShouldBe(written);
+        if (!written)
+        {
+            FsVideoReadResult.TryRead(await tool.RunAsync(VideoPath, sound: true))!.Note!.ShouldContain("does not accept video");
+        }
+
+        _pulls.ShouldBe(0);
+    }
+
+    private readonly FakeReader _audio = new();
+
     // A clip a picture model would never be sent is never made or kept: the reader is asked for stills
     // alone, and only they are stored.
     [Fact]
@@ -315,6 +372,7 @@ public class VfsFileReadToolVideoTests
     {
         Store = _store,
         Videos = _reader,
+        Audio = _audio,
         CurrentCallId = () => "call-1",
         CurrentConversationId = () => "conv-1"
     };
