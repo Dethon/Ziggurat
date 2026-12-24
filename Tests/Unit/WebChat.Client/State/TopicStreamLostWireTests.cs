@@ -65,12 +65,12 @@ public sealed class TopicStreamLostWireTests
     {
         await using var client = new ScriptedChatClient();
         await LoseTheWireMidReplyAsync(client);
-        var read = client.Transport.Calls.Count(call => call.MethodName == "GetHistory");
+        var read = client.Transport.Calls.Count(call => call.MethodName == "GetHistoryOutline");
 
         await client.Transport.RaiseReconnectedAsync("connection-2");
         await TestChat.Eventually(() => !client.Streaming.State.StreamingTopics.Contains("topic-1"));
         client.Service<TopicStreams>().Snapshot("topic-1").HasStream.ShouldBeFalse();
-        await TestChat.Eventually(() => client.Transport.Calls.Count(call => call.MethodName == "GetHistory") > read);
+        await TestChat.Eventually(() => client.Transport.Calls.Count(call => call.MethodName == "GetHistoryOutline") > read);
         client.Toasts.State.Toasts.ShouldBeEmpty();
     }
 
@@ -89,7 +89,7 @@ public sealed class TopicStreamLostWireTests
             Steps: [new TurnStep(Tool: TestTools.Calls("c1")[0].Merge(TestTools.Answer("c1")))]);
         var reads = 0;
         client.Transport.Answer("GetStreamState", new StreamState(true, [called], "m-1", "hello", null));
-        client.Transport.Answer("GetHistory", _ =>
+        client.Transport.Answer("GetHistoryOutline", _ =>
             (IReadOnlyList<ChatHistoryMessage>)(Interlocked.Increment(ref reads) == 1 ? [asked] : [asked, kept]));
         var nothingLeft = new GatedChatStream { Opening = null };
         nothingLeft.Release();

@@ -62,12 +62,32 @@
         <Icon Glyph="Icons.ChevronRight" Size="14" Class="@(Open ? "toggle-icon open" : "toggle-icon")" />
     </button>
 
-    @* A reply that has only written words so far has no steps to list: its words are under the line. *@
-    @if (Open && (StepsListed > 0 || _summary.Writing is null))
+    @if (Open && Listed is { } listed)
     {
-        <ActivityStepList Steps="@Listed" Live="@Live" Pending="@(Live && _summary.Writing is null)"
-                          GroupKey="@GroupKey" Expansion="@Expansion" />
-        <FoldFoot Block=".turn-activity" OnFold="FoldFromEnd" />
+        @* A reply that has only written words so far has no steps to list: its words are under the line. *@
+        if (StepsListed > 0 || _summary.Writing is null)
+        {
+            <ActivityStepList Steps="@listed" Live="@Live" Pending="@(Live && _summary.Writing is null)"
+                              GroupKey="@GroupKey" Expansion="@Expansion" />
+            <FoldFoot Block=".turn-activity" OnFold="FoldFromEnd" />
+        }
+    }
+
+    @* Said under what an opened group already shows as well, which is then not all there is. *@
+    @if (Open && (Listed is null || Unread))
+    {
+        <div class="activity-unread" role="status">
+            @if (Unread)
+            {
+                <span>These steps could not be loaded.</span>
+                <button type="button" class="step-more" @onclick="() => OnStepsWanted?.Invoke(_outlined)">Try again</button>
+            }
+            else
+            {
+                <span class="activity-spinner small" aria-hidden="true"></span>
+                <span>Loading…</span>
+            }
+        </div>
     }
 
     @if (!Open)
@@ -110,14 +130,30 @@
 
     [Parameter, EditorRequired] public ActivityExpansion Expansion { get; set; } = default!;
 
+    // Asks for the steps this group holds the outline of alone, by the messages they are of. A plain
+    // delegate: it is called as the group is drawn, and an event callback would draw the list again for it.
+    [Parameter] public Action<IReadOnlyList<string>>? OnStepsWanted { get; set; }
+
     private ElementReference _header;
     private ActivitySummary _summary = ActivitySummary.Of([], false, false);
     private IReadOnlyList<Domain.DTOs.Channel.AttachmentReference> _pictures = [];
     private IReadOnlyList<Domain.DTOs.Channel.AttachmentReference> _shown = [];
 
+    // The messages this group's steps are outlined of, and the steps it last drew whole: a conversation read
+    // again (a connection back, an edit) is outlined again, and an opened group keeps what it shows until it
+    // has the rest of it.
+    private IReadOnlyList<string> _outlined = [];
+    private (string Key, IReadOnlyList<ActivityStep> Steps)? _whole;
+
     protected override void OnParametersSet()
     {
         _summary = ActivitySummary.Of(Steps, Live, Answered);
+        _outlined = [.. Steps.Select(s => s.OutlineOf).OfType<string>().Distinct()];
+        if (_outlined.Count == 0)
+        {
+            _whole = (GroupKey, StepsListed == Steps.Count ? Steps : [.. Steps.Take(StepsListed)]);
+        }
+
         var pictures = Steps.SelectMany(s => s.Tool?.Images ?? []).ToList();
         // The same list keeps the same instance, so the strip does not mint its tickets again on every chunk.
         if (!pictures.Select(p => p.Id).SequenceEqual(_pictures.Select(p => p.Id)))
@@ -132,12 +168,23 @@
         }
     }
 
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (Open && _outlined.Count > 0 && !Unread)
+        {
+            OnStepsWanted?.Invoke(_outlined);
+        }
+    }
+
     private bool Open => Expansion.IsOpen(GroupKey);
+
+    private bool Unread => Steps.Any(s => s.Unread);
 
     // Every step but the words being written, which are drawn whole under the list.
     private int StepsListed => Steps.Count - (_summary.Writing is null ? 0 : 1);
 
-    private IReadOnlyList<ActivityStep> Listed => StepsListed == Steps.Count ? Steps : [.. Steps.Take(StepsListed)];
+    // None while the page has never held more than their outline.
+    private IReadOnlyList<ActivityStep>? Listed => _whole is { } whole && whole.Key == GroupKey ? whole.Steps : null;
 
     private void Toggle() => Expansion.Toggle(GroupKey);
 

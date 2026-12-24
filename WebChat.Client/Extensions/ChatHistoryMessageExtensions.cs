@@ -27,6 +27,7 @@ public static class ChatHistoryMessageExtensions
             ToolsCalled = history.ToolsCalled,
             Steps = history.Steps,
             StepsAfter = history.StepsAfter,
+            StepsOutlined = history.StepsOutlined,
             Model = history.Model,
             IsInterrupted = history.IsInterrupted,
             ContinuesPrevious = history.ContinuesPrevious

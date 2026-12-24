@@ -112,6 +112,14 @@
         _turnAt = _turns.Select((turn, index) => (turn.RowIndex, index)).ToDictionary(t => t.RowIndex, t => t.index);
     }
 
+    private void WantSteps(IReadOnlyList<string> entryIds)
+    {
+        if (_topicId is not null)
+        {
+            Dispatcher.Dispatch(new StepsWanted(_topicId, entryIds));
+        }
+    }
+
     private int? TurnAt(int row) => _turnAt.TryGetValue(row, out var turn) ? turn : null;
 
     // The last row while a reply streams is that reply, whatever of it is kept already.
@@ -391,7 +399,7 @@
                     foreach (var segment in TurnLayout.Segments(activity, TurnLayout.KeyOf(message, index), live, answered))
                     {
                         <TurnActivity Steps="@segment.Steps" Live="@segment.Live" Answered="@segment.Answered"
-                                      GroupKey="@segment.Key" Expansion="@_expansion" />
+                                      GroupKey="@segment.Key" Expansion="@_expansion" OnStepsWanted="WantSteps" />
                         if (segment.EndedBy is { } summarised)
                         {
                             <CompactionDivider Mark="@summarised" />

@@ -26,7 +26,6 @@ public static class BufferRebuildUtility
             .Select(m => m.Content)
             .ToHashSet();
         var known = KnownSteps.Of(existingHistory);
-        var streamingMessage = known.Without(StripKnownContent(rawStreamingMessage, historyContent));
 
         // What the stream carried is placed in the stream's order against what the page shows already: a
         // message the page shows (an assistant's by its id, a person's as Shown tells) is an anchor,
@@ -39,7 +38,14 @@ public static class BufferRebuildUtility
         // stream's copy of it is messages the history draws as steps of others (a call with no words,
         // blank lines before one, a thought it keeps the start of), and each drawn again as a message
         // of its own cut the reply into separate bubbles.
-        var held = HeldTurns(completedTurns, historyById);
+        var held = HeldTurns([.. completedTurns, rawStreamingMessage], historyById);
+        var streamingMessage = known.Without(StripKnownContent(rawStreamingMessage, historyContent));
+        if (held.Contains(completedTurns.Count))
+        {
+            // An outlined history does not say what was thought, so it is not known by its words.
+            streamingMessage = streamingMessage with { Reasoning = null };
+        }
+
         var placeOf = existingHistory
             .Select((message, index) => (message, index))
             .ToDictionary(m => m.message, m => m.index, (IEqualityComparer<ChatMessageModel>)ReferenceEqualityComparer.Instance);
@@ -322,21 +328,22 @@ public static class BufferRebuildUtility
     // The calls and reasoning the page's messages already show, from the history (a reply's steps) or a
     // stream (a message's own): a resumed buffer's copy of one is no new step. A call is known as far as it
     // got (ToolCallStep.Progress): its answer is new to a page that drew it unanswered, which is what a
-    // dropped wire leaves, and so is what its worker did since.
+    // dropped wire leaves, and so is what its worker did since. One a history outlines is known whole.
     private sealed record KnownSteps(IReadOnlyDictionary<string, int> Calls, IReadOnlySet<string> Reasoning)
     {
         public static KnownSteps Of(IReadOnlyList<ChatMessageModel> messages)
         {
             var steps = messages
                 .SelectMany(m => (m.Steps ?? []).Concat(m.StepsAfter ?? [])
-                    .Concat((m.Tools ?? []).Select(t => new TurnStep(Tool: t)))
-                    .Append(new TurnStep(Reasoning: m.Reasoning)))
+                    .Select(s => (Step: s, Outlined: m.StepsOutlined))
+                    .Concat((m.Tools ?? []).Select(t => (Step: new TurnStep(Tool: t), Outlined: false)))
+                    .Append((Step: new TurnStep(Reasoning: m.Reasoning), Outlined: false)))
                 .ToList();
             return new KnownSteps(
-                steps.Select(s => s.Tool).OfType<ToolCallStep>()
-                    .GroupBy(t => t.CallId)
-                    .ToDictionary(g => g.Key, g => g.Max(t => t.Progress)),
-                steps.Select(s => s.Reasoning).OfType<string>().ToHashSet());
+                steps.Where(s => s.Step.Tool is not null)
+                    .GroupBy(s => s.Step.Tool!.CallId)
+                    .ToDictionary(g => g.Key, g => g.Max(s => s.Outlined ? int.MaxValue : s.Step.Tool!.Progress)),
+                steps.Select(s => s.Step.Reasoning).OfType<string>().ToHashSet());
         }
 
         public ChatMessageModel Without(ChatMessageModel message) => message with

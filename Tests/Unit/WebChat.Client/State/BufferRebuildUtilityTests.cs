@@ -541,6 +541,41 @@ public sealed class BufferRebuildUtilityTests
         result.StreamingMessage.HasContent.ShouldBeFalse();
     }
 
+    // A history read outlined says neither what was thought nor what a worker did: a turn it holds is still
+    // all the page draws of that turn, whether the stream's copy of it is closed or was still being written.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ResumeFromBuffer_ATurnAnOutlinedHistoryHolds_IsNotDrawnAgain(bool closed)
+    {
+        var ran = TestTools.Call("c1") with { Steps = [new WorkerStep(0, Reasoning: "looking")] };
+        var history = new List<ChatMessageModel>
+        {
+            new() { Role = "user", Content = "go", EntryId = "e1" },
+            new()
+            {
+                Role = "assistant", Content = "done", MessageId = "msg-2", EntryId = "e2", StepsOutlined = true,
+                Steps =
+                [
+                    new TurnStep(Reasoning: ""),
+                    new TurnStep(Tool: new ToolCallStep { CallId = "c1", Name = "look", Outcome = ToolCallOutcome.Done }),
+                    new TurnStep(Reasoning: "")
+                ]
+            }
+        };
+        var buffer = new List<ChatStreamMessage>
+        {
+            new() { MessageId = "msg-1", Reasoning = "where to look", Tools = [ran], SequenceNumber = 1 },
+            new() { MessageId = "msg-2", Reasoning = "that is it", Content = "done", SequenceNumber = 2 },
+            new() { MessageId = "msg-2", Tools = [ran.Merge(TestTools.Answer("c1"))], IsComplete = closed, SequenceNumber = 3 }
+        };
+
+        var result = BufferRebuildUtility.ResumeFromBuffer(buffer, history, null, null);
+
+        result.MergedMessages.ShouldBe(history);
+        result.StreamingMessage.HasContent.ShouldBeFalse();
+    }
+
     // A page that drew a call before its wire dropped holds it unanswered; the buffer it resumes from has
     // the call's answer since. The answer is new — dropped as a call the page knows, the call would wait
     // for ever.

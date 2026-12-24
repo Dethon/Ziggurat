@@ -17,6 +17,11 @@ public record ChatMessageModel
     public IReadOnlyList<TurnStep>? Steps { get; init; }
     public IReadOnlyList<TurnStep>? StepsAfter { get; init; }
 
+    // Those say only what a folded group draws (ChatHistoryMessage.StepsOutlined), and the rest of them could
+    // not be read when their group was opened.
+    public bool StepsOutlined { get; init; }
+    public bool StepsUnread { get; init; }
+
     // A row of the page (TurnLayout): everything its reply did before its answer, and the key its group
     // is remembered by. Never set on a stored message.
     public IReadOnlyList<ActivityStep>? Activity { get; init; }

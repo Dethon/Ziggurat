@@ -51,7 +51,11 @@ public sealed class TopicService(IChatLiveConnection liveConnection) : ITopicSer
 
     public Task<HubResult<IReadOnlyList<ChatHistoryMessage>>> GetHistoryAsync(
         string agentId, long chatId, long threadId) =>
-        liveConnection.InvokeAsync<IReadOnlyList<ChatHistoryMessage>>("GetHistory", agentId, chatId, threadId);
+        liveConnection.InvokeAsync<IReadOnlyList<ChatHistoryMessage>>("GetHistoryOutline", agentId, chatId, threadId);
+
+    public Task<HubResult<IReadOnlyList<EntrySteps>>> GetStepsAsync(
+        string agentId, long chatId, long threadId, IReadOnlyList<string> entryIds) =>
+        liveConnection.InvokeAsync<IReadOnlyList<EntrySteps>>("GetSteps", agentId, chatId, threadId, entryIds);
 
     public Task<HubResult<ConversationUsage>> GetConversationUsageAsync(string agentId, long chatId, long threadId) =>
         liveConnection.InvokeAsync<ConversationUsage>("GetConversationUsage", agentId, chatId, threadId);
