@@ -41,6 +41,8 @@ public sealed class HouseholdKeysEffect : IDisposable
                 SaveAsync(KeyForm.ChatGptPlan, _admin.FinishChatGptSignInAsync(action.Address)).LogFaults(logger, nameof(FinishChatGptSignIn))),
             dispatcher.RegisterHandler<DisconnectChatGptPlan>(_ =>
                 SaveAsync(KeyForm.ChatGptPlan, _admin.DisconnectChatGptPlanAsync()).LogFaults(logger, nameof(DisconnectChatGptPlan))),
+            dispatcher.RegisterHandler<EditChatGptPlan>(action =>
+                SaveAsync(KeyForm.ChatGptPlan, _admin.EditChatGptPlanAsync(action.Edit)).LogFaults(logger, nameof(EditChatGptPlan))),
             dispatcher.RegisterHandler<SaveTelegramBot>(action =>
                 SaveAsync(KeyForm.Telegram, _admin.SaveTelegramBotAsync(action.AgentId, action.Bot))
                     .LogFaults(logger, nameof(SaveTelegramBot))),

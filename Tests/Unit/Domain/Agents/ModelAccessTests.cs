@@ -32,6 +32,28 @@ public class ModelAccessTests
     public void AModelIsServed_ByAKeyByThePlanOrByTheBox(bool key, bool plan, string model, bool served) =>
         new ModelAccess(key, plan ? _plan : null).Serves(model).ShouldBe(served);
 
+    // An owner who keeps OpenRouter from answering for OpenAI's models while there is a plan: the plan's are the
+    // plan's alone, one it does not have is nobody's, and every other maker's is OpenRouter's as ever.
+    [Theory]
+    [InlineData(Luna, true, false)]
+    [InlineData(Astra, false, false)]
+    [InlineData("OpenAI/gpt-6.3-astra", false, false)]
+    [InlineData(Glm, true, true)]
+    public void APlanAlone_LeavesOpenRouterNoneOfOpenAisModels(string model, bool served, bool byOpenRouter)
+    {
+        var access = new ModelAccess(OpenRouter: true, _plan with { AllowsOpenRouter = false });
+
+        access.Serves(model).ShouldBe(served);
+        access.OpenRouterServes(model).ShouldBe(byOpenRouter);
+    }
+
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, false)]
+    public void OpenRouter_ServesOpenAisModels_WhereItIsPaidAndThePlanAllowsItOrThereIsNone(bool key, bool plan, bool served) =>
+        new ModelAccess(key, plan ? _plan : null).OpenRouterServes(Luna).ShouldBe(served);
+
     [Fact]
     public void AModelNothingPaysFor_GivesWayToTheFirstConfiguredOneThePlanServes()
     {
@@ -43,6 +65,18 @@ public class ModelAccessTests
         new ModelAccess(false, null).InPlaceOf(Glm, ["lemonade/qwen3"]).ShouldBeNull();
     }
 
+    // With a key at hand and OpenRouter kept from OpenAI's models, the one that takes its place is the plan's
+    // where it has any that is configured, not the first that would be billed for.
+    [Fact]
+    public void AModelThePlanAloneDoesNotHave_GivesWayToOneOfThePlans_AheadOfOneBilledFor()
+    {
+        var alone = new ModelAccess(OpenRouter: true, _plan with { AllowsOpenRouter = false });
+
+        alone.InPlaceOf(Astra, _configured).ShouldBe(Luna);
+        alone.InPlaceOf(Astra, [Glm, Astra]).ShouldBe(Glm);
+        alone.InPlaceOf(Glm, _configured).ShouldBe(Glm);
+    }
+
     // It is part of what an agent was built from and of which client a payer's calls share, so it is
     // compared by what it says; another sign-in is another plan, though it serves the same models.
     [Fact]
@@ -52,6 +86,8 @@ public class ModelAccessTests
         _plan.GetHashCode().ShouldBe(new ChatGptPlan("connection-1", [new("gpt-6-luna"), new("gpt-6-sol")]).GetHashCode());
         _plan.ShouldNotBe(new ChatGptPlan("connection-2", [new("gpt-6-luna"), new("gpt-6-sol")]));
         _plan.ShouldNotBe(new ChatGptPlan("connection-1", [new("gpt-6-luna")]));
+        // An open conversation is built again on an owner's change of it.
+        _plan.ShouldNotBe(_plan with { AllowsOpenRouter = false });
     }
 
     [Theory]

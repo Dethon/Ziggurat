@@ -11,7 +11,7 @@
     <p class="admin-field-hint">
         While a plan is connected, OpenAI's models are billed to it for everyone in the household: what its
         people ask, and what its agents do on their own. That uses up the plan's own limit. OpenRouter is
-        used for those models when the plan reaches its limit or cannot be used, and for every other model.
+        used for every other model.
     </p>
     @if (Plan.State == ChatGptPlanState.NotConnected)
     {
@@ -43,6 +43,21 @@
         </p>
         <CheckAgainButton Label="@(State.Checking?.Form == KeyForm.ChatGptPlan ? "Checking" : "Check again")"
                           Disabled="@Busy" OnCheck="() => Dispatcher.Dispatch(new CheckHouseholdKey(KeyForm.ChatGptPlan, null))" />
+    }
+    @if (Plan.State != ChatGptPlanState.NotConnected)
+    {
+        <label class="admin-toggle">
+            <input type="checkbox" name="allowsOpenRouter" checked="@_allowsOpenRouter" disabled="@Busy" @onchange="Allow" />
+            <span class="admin-toggle-text">
+                <span class="admin-field-label">Use OpenRouter for OpenAI's models when the plan cannot answer</span>
+                <span class="admin-field-hint">
+                    When the plan reaches its limit, OpenAI is overloaded or the sign-in ends, OpenRouter answers and
+                    bills for it. Turned off, an overload is waited out for up to three minutes, a message that still
+                    gets no answer fails and says why, and only the plan's own OpenAI models are offered. Writing
+                    down what is heard in audio and video always uses OpenRouter.
+                </span>
+            </span>
+        </label>
     }
     @if (State.ChatGptSignIn is { } signInPage)
     {
@@ -86,6 +101,7 @@
 @code {
     private string _address = "";
     private string? _signInPage;
+    private bool _allowsOpenRouter;
 
     [Parameter, EditorRequired] public ChatGptPlanStatus Plan { get; set; } = default!;
 
@@ -102,6 +118,18 @@
         {
             (_signInPage, _address) = (State.ChatGptSignIn, "");
         }
+
+        // What is saved, except while a change of it is on its way: one that did not go through is taken back.
+        if (State.Saving != KeyForm.ChatGptPlan)
+        {
+            _allowsOpenRouter = Plan.AllowsOpenRouter;
+        }
+    }
+
+    private void Allow(ChangeEventArgs change)
+    {
+        _allowsOpenRouter = change.Value is true;
+        Dispatcher.Dispatch(new EditChatGptPlan(new ChatGptPlanEdit(_allowsOpenRouter)));
     }
 
     private void Start(bool anotherAccount) => Dispatcher.Dispatch(new StartChatGptSignIn(anotherAccount));

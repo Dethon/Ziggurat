@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Domain.Agents;
 using Domain.DTOs;
 using Domain.DTOs.Household;
 using Microsoft.Extensions.Logging;
@@ -86,11 +87,13 @@ public sealed class ChatGptPlanSessions(
     }
 }
 
-// How one client's calls are paid for by its household's ChatGPT plan. OpenRouterPays: whether the calls
-// the plan does not take go to OpenRouter (the household's key, or the deployment's for the home), or
-// there is nothing else to send them to.
+// How one client's calls are paid for by its household's ChatGPT plan. OpenRouterPays: whether there is a
+// key for OpenRouter too (the household's, or the deployment's for the home). The calls the plan does not
+// take go there where its owner allows it (OpenRouterAnswers), and nowhere else.
 public sealed record ChatGptPlanPayment(string HouseholdId, ChatGptPlan Plan, ChatGptPlanSessions Sessions, bool OpenRouterPays)
 {
+    public bool OpenRouterAnswers(string model) => new ModelAccess(OpenRouterPays, Plan).OpenRouterServes(model);
+
     // Whether the next request to the model is the plan's to answer, as far as can be known before it is asked.
     public bool Takes(string model) => Plan.Serves(model) && Sessions.PausedAnswer(Plan.Connection) is null;
 

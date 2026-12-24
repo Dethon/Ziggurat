@@ -177,6 +177,62 @@ public partial class HouseholdKeysE2ETests(WebChatE2EFixture fixture)
         JsonNode.Parse(sent!)!["address"]!.GetValue<string>().ShouldBe("http://localhost:1455/callback?code=xyz&state=abc");
     }
 
+    // Whether OpenRouter answers for OpenAI's models while there is a plan: saved as it is pressed, and put back
+    // where the save does not go through. Answered in place, as connecting is.
+    [SkippableFact]
+    public async Task AnOwner_KeepsOpenRouterFromAnsweringForThePlan_ByItsCheckbox()
+    {
+        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
+
+        var page = await fixture.CreatePageSignedInAsync(await OwnerSessionAsync($"Owner {Guid.NewGuid().ToString("N")[..4]}"));
+        JsonObject? keys = null;
+        List<string> sent = [];
+        await page.RouteAsync($"**{AdminProtocol.Keys}", async route =>
+        {
+            keys = JsonNode.Parse(await (await route.FetchAsync()).TextAsync())!.AsObject();
+            await route.FulfillAsync(new RouteFulfillOptions
+            {
+                ContentType = "application/json", Body = connected(allowsOpenRouter: true).ToJsonString()
+            });
+        });
+        await page.RouteAsync($"**{AdminProtocol.ChatGptPlan}", route =>
+        {
+            sent.Add($"{route.Request.Method} {route.Request.PostData}");
+            return route.FulfillAsync(sent.Count == 1
+                ? new RouteFulfillOptions
+                {
+                    ContentType = "application/json",
+                    Body = new JsonObject { ["value"] = connected(allowsOpenRouter: false) }.ToJsonString()
+                }
+                : new RouteFulfillOptions { Status = 503, ContentType = "application/json", Body = """{ "message": "Not now.", "problems": [] }""" });
+        });
+        await page.GotoAsync(new Uri(new Uri(fixture.WebChatUrl), "/admin/keys").ToString());
+
+        var plan = page.Locator("form[aria-labelledby=admin-key-chatgpt]");
+        var allows = plan.GetByRole(AriaRole.Checkbox, new LocatorGetByRoleOptions { NameRegex = new Regex("^Use OpenRouter for OpenAI's models") });
+        await Assertions.Expect(allows).ToBeCheckedAsync(new LocatorAssertionsToBeCheckedOptions { Timeout = 60_000 });
+
+        await allows.ClickAsync();
+        await Assertions.Expect(plan).ToContainTextAsync("Saved.");
+        await Assertions.Expect(allows).Not.ToBeCheckedAsync();
+
+        await allows.ClickAsync();
+        await Assertions.Expect(plan).ToContainTextAsync("Not now.");
+        await Assertions.Expect(allows).Not.ToBeCheckedAsync();
+        sent.ShouldBe(["""PUT {"allowsOpenRouter":false}""", """PUT {"allowsOpenRouter":true}"""]);
+
+        JsonObject connected(bool allowsOpenRouter)
+        {
+            var answered = keys!.DeepClone().AsObject();
+            answered["chatGptPlan"] = new JsonObject
+            {
+                ["state"] = "Connected", ["email"] = "ana@example.com", ["connectedAt"] = "2026-12-13T12:00:00Z",
+                ["models"] = new JsonArray("gpt-6-luna", "gpt-6.3-astra"), ["allowsOpenRouter"] = allowsOpenRouter
+            };
+            return answered;
+        }
+    }
+
     // The stack's people are members; an owner is made for the test, as the operator's command makes one.
     private async Task<string> OwnerSessionAsync(string name)
     {

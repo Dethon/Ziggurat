@@ -3,14 +3,25 @@ using Microsoft.Extensions.AI;
 
 namespace Infrastructure.Agents.ChatClients;
 
-// What has been shown of one answer, over every request it took: a connection lost on the way ends a request
-// and not the answer, which is asked for again as often as any request is. Where words were shown the model
-// carries on from them, as a Continue does (Continuation), and what it says then is the same message; where
-// none were, it is asked the same again.
+// What has been shown of one answer, over every request it took: a connection lost on the way, or a provider in
+// trouble, ends a request and not the answer, which is asked for again as often as any request is. Where words
+// were shown the model carries on from them, as a Continue does (Continuation), and what it says then is the same
+// message; where none were, it is asked the same again.
+//
+// An overload is over in minutes and not in seconds, so it is waited out for longer (user's decision, 2026-12-24):
+// ten times, each wait a step longer than the last rather than twice it, under three minutes in all.
 internal sealed class AnswerSoFar(int timesTakenUp)
 {
+    private const int OverloadsWaitedOut = 10;
+    private const string ServerError = "server_error";
+    private static readonly TimeSpan _overloadStep = TimeSpan.FromSeconds(3);
+
     private readonly List<ChatResponseUpdate> _shown = [];
     private string? _messageId;
+    private int _overloads;
+    private bool _wasEmpty;
+
+    public static bool IsOverload(string? code) => code is "server_is_overloaded" or "slow_down";
 
     public int Losses { get; private set; }
 
@@ -21,11 +32,36 @@ internal sealed class AnswerSoFar(int timesTakenUp)
 
     public string? LastCall => _shown.SelectMany(u => u.Contents).OfType<FunctionCallContent>().LastOrDefault()?.CallId;
 
-    // Half a document and the rest of it are only sometimes one, so what a caller parses is never pieced together.
     // A host asked nothing twice is not gone on with after a call either: its next request would meet the same loss.
     public bool CanBeTakenUp(ChatOptions? options) =>
-        timesTakenUp > 0
-        && (HasCall || (Losses < timesTakenUp && !(HasWords && options?.ResponseFormat is ChatResponseFormatJson)));
+        timesTakenUp > 0 && (HasCall || (Losses < timesTakenUp && CanBePiecedTogether(options)));
+
+    // How long to wait before asking again after a request that gave no whole answer, null where it is not asked
+    // again: one that failed, or one with nothing in it, which is asked about once more as any other failure is.
+    public TimeSpan? WaitAfter(ErrorContent? failure, bool isEmpty, ChatOptions? options)
+    {
+        if (timesTakenUp == 0 || HasCall)
+        {
+            return null;
+        }
+
+        if (IsOverload(failure?.ErrorCode))
+        {
+            return _overloads < OverloadsWaitedOut && CanBePiecedTogether(options) ? ++_overloads * _overloadStep : null;
+        }
+
+        if (failure?.ErrorCode is ServerError)
+        {
+            return CanBeTakenUp(options) ? Lose() : null;
+        }
+
+        var again = isEmpty && !_wasEmpty;
+        _wasEmpty |= isEmpty;
+        return again ? TimeSpan.Zero : null;
+    }
+
+    // Half a document and the rest of it are only sometimes one, so what a caller parses is never pieced together.
+    private bool CanBePiecedTogether(ChatOptions? options) => !(HasWords && options?.ResponseFormat is ChatResponseFormatJson);
 
     // Its own list of what the update held: whoever is handed the update may rewrite it.
     public void Show(ChatResponseUpdate update)
@@ -60,10 +96,12 @@ internal sealed class AnswerSoFar(int timesTakenUp)
     }
 
     // How long to wait before asking again: not at all the first time, since a line is mostly lost for its own reasons.
-    public TimeSpan Lose()
+    public TimeSpan Lose() => ++Losses == 1 ? TimeSpan.Zero : TimeSpan.FromSeconds(1 << (Losses - 1));
+
+    // Before it is asked for again: what follows words is their message, and nothing else shown is any part of it.
+    public void TakeUp()
     {
-        Losses++;
-        if (HasWords || HasCall)
+        if (HasWords)
         {
             _messageId = _shown[^1].MessageId;
         }
@@ -71,8 +109,6 @@ internal sealed class AnswerSoFar(int timesTakenUp)
         {
             _shown.Clear();
         }
-
-        return Losses == 1 ? TimeSpan.Zero : TimeSpan.FromSeconds(1 << (Losses - 1));
     }
 
     // What follows the request to have the rest: nothing where no word was said. Any thought after the last word

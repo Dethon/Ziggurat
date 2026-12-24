@@ -32,6 +32,8 @@ public interface IAdminService
 
     Task<AdminAnswer<HouseholdKeys>> DisconnectChatGptPlanAsync();
 
+    Task<AdminAnswer<HouseholdKeys>> EditChatGptPlanAsync(ChatGptPlanEdit edit);
+
     Task<AdminAnswer<HouseholdKeys>> SaveTelegramBotAsync(string agentId, TelegramBotKey bot);
 
     // A saved key put to its provider again from what is stored, at its check route (AdminProtocol.*Check).

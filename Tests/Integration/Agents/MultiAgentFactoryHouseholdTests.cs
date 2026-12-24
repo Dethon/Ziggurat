@@ -697,6 +697,30 @@ public sealed class MultiAgentFactoryHouseholdTests : IAsyncLifetime
         _model.Requests.ShouldHaveSingleItem().Body["model"]!.GetValue<string>().ShouldBe("openai/gpt-6-luna");
     }
 
+    // Its owner keeps OpenRouter from answering for OpenAI's models: the deployment's key is there and is not
+    // spent, and an agent on one of them the plan does not have runs on one it does.
+    [Fact]
+    public async Task AHomeThatKeepsOpenRouterOut_IsToldOfThePlansLimit_WithTheDeploymentsKeyUnspent()
+    {
+        _households.Add(Home, isHome: true, Settings(), Jonas("openai/gpt-6-luna"), key: null, plan: _plan with { AllowsOpenRouter = false });
+        _openAi.Refuse(HttpStatusCode.TooManyRequests, code: "subscription_sharing_usage_limit_exceeded");
+
+        (await Should.ThrowAsync<TurnRefusedException>(() => AskAsync("jonas", Home))).Message.ShouldBe(RefusalAnswers.PlanLimitReached);
+
+        _model.Requests.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AHomeThatKeepsOpenRouterOut_RunsAnAgentOnAModelThePlanServes()
+    {
+        _households.Add(Home, isHome: true, Settings(), Jonas("openai/gpt-7"), key: null, plan: _plan with { AllowsOpenRouter = false });
+
+        await AskAsync("jonas", Home);
+
+        _openAi.Requests.ShouldHaveSingleItem().Body["model"]!.GetValue<string>().ShouldBe("gpt-6-luna");
+        _model.Requests.ShouldBeEmpty();
+    }
+
     // A deployment with no key at all: the plan answers for the home alone, with a model it serves where
     // the agent's is not one, as its picker shows.
     [Theory]

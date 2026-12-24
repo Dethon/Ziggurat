@@ -35,6 +35,23 @@ public static class ChatGptPlanAdmin
                         (await keys.ViewAsync(caller.HouseholdId, ct))?.ChatGptPlan?.Reason, caller, http, keys, log, ct)
                     : Results.NotFound(new AdminRefusal("No ChatGPT plan is connected to check.", [])), ct));
 
+        household.MapPut(AdminApi.Under(AdminProtocol.Household, AdminProtocol.ChatGptPlan),
+            (AdminCaller caller, ChatGptPlanEdit? edit, HttpContext http, ChatGptPlans plans, HouseholdConfigStore store,
+                KeysAdmin keys, AdminLog log, CancellationToken ct) =>
+                AnswerAsync(caller, store, async () =>
+                {
+                    if (edit?.AllowsOpenRouter is not { } allows)
+                    {
+                        return Results.BadRequest(new AdminRefusal("Say whether OpenRouter may answer for OpenAI's models.", []));
+                    }
+
+                    var (was, notTold) = await plans.AllowOpenRouterAsync(caller.HouseholdId, allows, ct);
+                    return was
+                        ? await SavedAsync("Changed whether OpenRouter answers for the ChatGPT plan",
+                            notTold is null ? null : KeysAdmin.NotToldWarning, caller, http, keys, log, ct)
+                        : Results.NotFound(new AdminRefusal("No ChatGPT plan is connected.", []));
+                }, ct));
+
         household.MapDelete(AdminApi.Under(AdminProtocol.Household, AdminProtocol.ChatGptPlan),
             (AdminCaller caller, HttpContext http, ChatGptPlans plans, HouseholdConfigStore store, KeysAdmin keys, AdminLog log,
                 CancellationToken ct) =>

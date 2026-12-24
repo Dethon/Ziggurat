@@ -583,10 +583,11 @@ public sealed class OpenRouterChatClient : IChatClient
         // And a connection is lost in the middle of an answer now and then — OpenAI closes a plan's
         // socket after an hour, whatever is being said on it. The rest is asked for (AnswerSoFar).
         //
-        // Or it says in the stream that it could not answer (its servers overloaded). With nothing said that
-        // is an empty reply like the others, and a call it had made is run: the turn goes on, and the error is
-        // said on the call it came after (TemporaryError). Where nothing goes on, it is the turn's failure.
-        var emptyReplies = 0;
+        // Or it says in the stream that it could not answer (its servers overloaded). A call it had made is run,
+        // and otherwise it is asked again where that may help (AnswerSoFar): the turn goes on, and the error is
+        // said on the call it came after (TemporaryError), once however often it is met. Words are carried on
+        // from as after a lost connection, with nothing said of it. Where nothing goes on, it is the turn's failure.
+        string? toldOn = null;
         while (true)
         {
             UsageContent? usage = null;
@@ -665,9 +666,7 @@ public sealed class OpenRouterChatClient : IChatClient
                     yield break;
                 }
 
-                // Hung up first: a plan's line answers one request at a time.
-                await reading.DisposeAsync();
-                await Task.Delay(wait, _timeProvider, ct);
+                await askingAgainAsync(reading, wait);
                 continue;
             }
 
@@ -680,11 +679,12 @@ public sealed class OpenRouterChatClient : IChatClient
 
             // Asked of what was sent before the clips moved: a read video's clip follows the tool
             // results as a user-role message, and nobody said it.
-            var asksAgain = AsksAgain && noted.LastOrDefault()?.Role == ChatRole.Tool
-                                      && !answered && emptyReplies++ == 0 && (finish is null || finish == ChatFinishReason.Stop);
+            var followsAResult = noted.LastOrDefault()?.Role == ChatRole.Tool;
+            var again = soFar.WaitAfter(
+                failure, isEmpty: followsAResult && !answered && (finish is null || finish == ChatFinishReason.Stop), options);
             if (failure is not null)
             {
-                if ((soFar.LastCall ?? (asksAgain ? CompactedConversation.LastCallIn(decorated) : null)) is not { } after)
+                if (again is null && !soFar.HasCall)
                 {
                     throw new AnswerFailedException(failure.Message);
                 }
@@ -692,19 +692,34 @@ public sealed class OpenRouterChatClient : IChatClient
                 _logger?.LogWarning(
                     "An answer of {Model} in conversation {Conversation} failed ({Failure}): {Next}",
                     effectiveModel, turnContext?.ConversationId, failure.Message,
-                    asksAgain ? "it is asked for again" : "the call it had made is run");
+                    again is { } after ? $"it is asked for again in {after.TotalSeconds:0} s" : "the call it had made is run");
                 if (soFar.EndOfALostThought() is { } end)
                 {
                     yield return end;
                 }
 
-                yield return soFar.Failed(TemporaryError.After(after, failure));
+                var call = soFar.LastCall ?? (followsAResult && !soFar.HasWords ? CompactedConversation.LastCallIn(decorated) : null);
+                if (call is not null && call != toldOn)
+                {
+                    toldOn = call;
+                    yield return soFar.Failed(TemporaryError.After(call, failure));
+                }
             }
 
-            if (!asksAgain)
+            if (again is not { } pause)
             {
                 yield break;
             }
+
+            await askingAgainAsync(reading, pause);
+        }
+
+        // Hung up first: a plan's line answers one request at a time.
+        async Task askingAgainAsync(IAsyncDisposable reading, TimeSpan wait)
+        {
+            await reading.DisposeAsync();
+            soFar.TakeUp();
+            await Task.Delay(wait, _timeProvider, ct);
         }
     }
 
@@ -839,7 +854,7 @@ public sealed class OpenRouterChatClient : IChatClient
     // A failure told in the stream is asked about once more, whatever had been said before it: nobody
     // was shown any of it, and a ChatGPT plan that reached its limit there stands aside for OpenRouter
     // from the next call on (ChatGptPlanHandler). So is one whose connection was lost. What was written up to
-    // the failure is never a summary.
+    // the failure is never a summary. An overload is waited out where the person asked, as an answer's is.
     //
     // Unasked for, a summary is a saving: the turn is never failed for the lack of one, and only its own
     // stop ends it here. Where the person asked (/compact) it is the turn, and an account that cannot
@@ -850,6 +865,7 @@ public sealed class OpenRouterChatClient : IChatClient
         var asked = options?.Clone() ?? new ChatOptions();
         asked.ToolMode = ChatToolMode.None;
         asked.ResponseFormat = null;
+        var overloads = new AnswerSoFar(_maxRetries);
         try
         {
             for (var ask = 0; ; ask++)
@@ -867,14 +883,22 @@ public sealed class OpenRouterChatClient : IChatClient
                 }
 
                 await billed(updates.SelectMany(u => u.Contents).OfType<UsageContent>().LastOrDefault());
-                if (updates.Select(FailureTold).LastOrDefault(told => told is not null)?.Message is { } failure)
+                if (updates.Select(FailureTold).LastOrDefault(told => told is not null) is { } failure)
                 {
-                    if (AsksAgain && ask == 0)
+                    if (personAsked && AnswerSoFar.IsOverload(failure.ErrorCode))
+                    {
+                        if (overloads.WaitAfter(failure, isEmpty: true, asked) is { } wait)
+                        {
+                            await Task.Delay(wait, _timeProvider, ct);
+                            continue;
+                        }
+                    }
+                    else if (AsksAgain && ask == 0)
                     {
                         continue;
                     }
 
-                    return (null, failure);
+                    return (null, failure.Message);
                 }
 
                 var summary = string.Concat(updates.SelectMany(u => u.Contents).OfType<TextContent>().Select(t => t.Text)).Trim();

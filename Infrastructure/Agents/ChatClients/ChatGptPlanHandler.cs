@@ -16,11 +16,11 @@ namespace Infrastructure.Agents.ChatClients;
 // In front of a client's OpenRouter wire: a call to a model its household's ChatGPT plan serves is sent
 // to OpenAI on the plan, and whatever the plan does not take — its limit reached, its sign-in ended,
 // OpenAI down, a request it refuses — goes on to OpenRouter as it was written, where the household has
-// a key there. Nothing is sent twice that was answered: a plan's answer is taken only once it has begun
-// to say something, and a failure after that is the turn's; a connection lost there is taken up by the
-// client (AnswerSoFar).
+// a key there and lets it answer for OpenAI's models (ChatGptPlan.AllowsOpenRouter). Nothing is sent
+// twice that was answered: a plan's answer is taken only once it has begun to say something, and a
+// failure after that is the turn's; a connection lost there is taken up by the client (AnswerSoFar).
 //
-// Where there is no key to fall back on, what a person can mend is said to them in a sentence
+// Where there is nothing to fall back on, what a person can mend is said to them in a sentence
 // (RefusalAnswers), and any other failure stands, for the client's own retries.
 internal sealed class ChatGptPlanHandler(
     ChatGptPlanPayment payment, string? sessionId, HttpMessageHandler transport, HeldMedia media, ChatGptPlanSocket? socket,
@@ -44,11 +44,12 @@ internal sealed class ChatGptPlanHandler(
         }
 
         var model = payment.Plan.ModelOf(name);
-        if (model is null || (payment.OpenRouterPays && ChatGptPlanWire.HasSoundOrVideo(body)))
+        var openRouterAnswers = payment.OpenRouterAnswers(name);
+        if (model is null || (openRouterAnswers && ChatGptPlanWire.HasSoundOrVideo(body)))
         {
-            return payment.OpenRouterPays
+            return openRouterAnswers
                 ? await OpenRouterAsync(request, name, text, cancellationToken)
-                : throw new TurnRefusedException(RefusalAnswers.WithoutKey);
+                : throw new TurnRefusedException(payment.OpenRouterPays ? RefusalAnswers.PlanRefused : RefusalAnswers.WithoutKey);
         }
 
         PlanAnswer answer;
@@ -56,7 +57,7 @@ internal sealed class ChatGptPlanHandler(
         {
             answer = await AskAsync(connection => ChatGptPlanWire.AsPlan(body, model, connection, sessionId, Sessions.Now), cancellationToken);
         }
-        catch (Exception ex) when (payment.OpenRouterPays && !cancellationToken.IsCancellationRequested
+        catch (Exception ex) when (openRouterAnswers && !cancellationToken.IsCancellationRequested
                                    && ex is HttpRequestException or SocketException or IOException or OperationCanceledException)
         {
             answer = new PlanAnswer(null, $"it could not be reached ({ex.GetType().Name})");
@@ -71,8 +72,8 @@ internal sealed class ChatGptPlanHandler(
         // answers as if nothing were wrong, so this line is the one place it shows.
         Sessions.Logger?.Log(answer.Told == RefusalAnswers.PlanLimitReached ? LogLevel.Information : LogLevel.Warning,
             "Household {Household}'s ChatGPT plan did not take a call to {Model}{Instead}: {Reason}",
-            payment.HouseholdId, name, payment.OpenRouterPays ? ", asked of OpenRouter instead" : "", answer.Failure);
-        if (payment.OpenRouterPays)
+            payment.HouseholdId, name, openRouterAnswers ? ", asked of OpenRouter instead" : "", answer.Failure);
+        if (openRouterAnswers)
         {
             answer.Response?.Dispose();
             return await OpenRouterAsync(request, name, text, cancellationToken);
@@ -86,6 +87,15 @@ internal sealed class ChatGptPlanHandler(
         answer.Response?.Dispose();
         throw new TurnRefusedException(answer.Told);
     }
+
+    // An overload told by a status, said as OpenAI says it in a stream, which is how the client waits one out
+    // (AnswerSoFar). Left as a status, the pipeline would ask again by itself first, on a count of its own.
+    private static HttpResponseMessage AsToldInAStream(PlanError error) => new(HttpStatusCode.OK)
+    {
+        Content = new StringContent(
+            $"data: {new JsonObject { ["type"] = "error", ["code"] = error.Code, ["message"] = error.Message, ["sequence_number"] = 0 }.ToJsonString()}\n\n",
+            Encoding.UTF8, "text/event-stream")
+    };
 
     // In the plan's place, with the request as it is unless it was given the room of the plan's line: that is
     // for the client to write again (OpenRouterChatClient), since what leaves view is named in its place.
@@ -200,6 +210,13 @@ internal sealed class ChatGptPlanHandler(
         // Read here and left in the response, which is the answer where nothing else can give one.
         await response.Content.LoadIntoBufferAsync(ct);
         var error = ChatGptPlanWire.ErrorOf(await response.Content.ReadAsStringAsync(ct));
+        if (AnswerSoFar.IsOverload(error.Code))
+        {
+            var status = (int)response.StatusCode;
+            response.Dispose();
+            return new PlanAnswer(AsToldInAStream(error), $"{status}, {error}");
+        }
+
         return new PlanAnswer(response, $"{(int)response.StatusCode}, {error}",
             Told(error.Code) ?? (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
                 ? Pause(RefusalAnswers.PlanRefused)

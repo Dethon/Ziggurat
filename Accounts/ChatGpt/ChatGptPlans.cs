@@ -32,11 +32,19 @@ public sealed class ChatGptPlans(
     // One attempt per owner, the newest; a restart forgets them, and the owner starts again.
     private readonly ConcurrentDictionary<string, Attempt> _attempts = new(StringComparer.Ordinal);
 
-    // What the household's readers are told, or null for one with no plan to pay with.
+    // What the household's readers are told, or null for one with no plan to pay with. A sign-in OpenAI ended
+    // is no owner's word that OpenRouter may answer, so where they said it may not the plan is still told,
+    // under no sign-in: its calls are refused until an owner connects it again, or thinks better of it.
     public async Task<ChatGptPlan?> PlanAsync(ConfiguredHousehold household, CancellationToken ct) =>
-        household.IsHome && (await ReadAsync(household.Id, ct)).Session is { } session
-            ? new ChatGptPlan(session.Connection, session.Models)
-            : null;
+        !household.IsHome
+            ? null
+            : await ReadAsync(household.Id, ct) switch
+            {
+                { Session: { } session } section =>
+                    new ChatGptPlan(session.Connection, session.Models) { AllowsOpenRouter = section.AllowsOpenRouter },
+                { AllowsOpenRouter: false, EndedModels: { } models } => new ChatGptPlan("", models) { AllowsOpenRouter = false },
+                _ => null
+            };
 
     public async Task<ChatGptPlanStatus?> StatusAsync(ConfiguredHousehold household, CancellationToken ct)
     {
@@ -50,7 +58,10 @@ public sealed class ChatGptPlans(
             section.Session is not null ? ChatGptPlanState.Connected
             : section.Ended is not null ? ChatGptPlanState.Ended
             : ChatGptPlanState.NotConnected,
-            section.Account?.Email, section.Session?.ConnectedAt, [.. (section.Session?.Models ?? []).Select(m => m.Name)], section.Ended);
+            section.Account?.Email, section.Session?.ConnectedAt, [.. (section.Session?.Models ?? []).Select(m => m.Name)], section.Ended)
+        {
+            AllowsOpenRouter = section.AllowsOpenRouter
+        };
     }
 
     // The OpenAI page the owner continues on. `another`: as an account not signed in with before, which
@@ -178,11 +189,18 @@ public sealed class ChatGptPlans(
                 return (false, true, (string?)null);
             }
 
-            var notTold = await SaveAsync(householdId, section with { Session = null, Ended = null }, announce: true, CancellationToken.None);
+            var notTold = await SaveAsync(
+                householdId, section with { Session = null, Ended = null, EndedModels = null }, announce: true, CancellationToken.None);
             var confirmed = section is not { Session: { } session, Account: { } account }
                             || await RevokedAsync(account.ClientId, session.RefreshToken);
             return (true, confirmed, notTold);
         }, ct);
+
+    // Whether OpenRouter may answer for OpenAI's models. Was: whether there is a plan to say it of.
+    public Task<(bool Was, string? NotTold)> AllowOpenRouterAsync(string householdId, bool allows, CancellationToken ct) =>
+        ChangingAsync(async () => await ReadAsync(householdId, ct) is var section and not { Session: null, Ended: null }
+            ? (true, await SaveAsync(householdId, section with { AllowsOpenRouter = allows }, announce: true, ct))
+            : (false, (string?)null), ct);
 
     private async Task<string?> ConnectAsync(Attempt attempt, string clientId, string code)
     {
@@ -221,7 +239,8 @@ public sealed class ChatGptPlans(
                 Account = new ChatGptAccount(clientId, who.Subject, who.Email),
                 Session = new ChatGptSession(
                     Tokens.NewId(), now, tokens.AccessToken, now.AddSeconds(tokens.ExpiresIn), refreshToken, models),
-                Ended = null
+                Ended = null,
+                EndedModels = null
             }, announce: true, CancellationToken.None);
             if (section is { Session: { } replaced, Account: { } earlier })
             {
@@ -265,7 +284,9 @@ public sealed class ChatGptPlans(
         catch (ChatGptRefusedException ex) when (ex.Ends)
         {
             logger.LogWarning("The ChatGPT sign-in of household {Household} is over ({Code})", householdId, ex.Code);
-            await SaveAsync(householdId, section with { Session = null, Ended = SignInAgain }, announce: true, CancellationToken.None);
+            await SaveAsync(
+                householdId, section with { Session = null, Ended = SignInAgain, EndedModels = session.Models }, announce: true,
+                CancellationToken.None);
             return null;
         }
 
