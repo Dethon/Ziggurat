@@ -17,7 +17,9 @@ internal sealed class AnswerSoFar(int timesTakenUp)
     public bool HasWords => _shown.Any(u => !string.IsNullOrWhiteSpace(u.Text));
 
     // One comes whole or not at all, so it can be made and the model go on from its result.
-    public bool HasCall => _shown.Any(u => u.Contents.OfType<FunctionCallContent>().Any());
+    public bool HasCall => LastCall is not null;
+
+    public string? LastCall => _shown.SelectMany(u => u.Contents).OfType<FunctionCallContent>().LastOrDefault()?.CallId;
 
     // Half a document and the rest of it are only sometimes one, so what a caller parses is never pieced together.
     // A host asked nothing twice is not gone on with after a call either: its next request would meet the same loss.
@@ -43,6 +45,18 @@ internal sealed class AnswerSoFar(int timesTakenUp)
         var end = LostThought.EndOf(_shown[^1].MessageId);
         Show(end);
         return end;
+    }
+
+    // An error the turn goes on past, under the message it ended, or one of its own where nothing was said: a
+    // page takes what comes under no name for a message of the conversation's, and never lets go of it.
+    public ChatResponseUpdate Failed(ErrorContent error)
+    {
+        var failed = new ChatResponseUpdate(ChatRole.Assistant, [error])
+        {
+            MessageId = _shown.LastOrDefault(u => u.MessageId is not null)?.MessageId ?? Guid.NewGuid().ToString("N")
+        };
+        Show(failed);
+        return failed;
     }
 
     // How long to wait before asking again: not at all the first time, since a line is mostly lost for its own reasons.

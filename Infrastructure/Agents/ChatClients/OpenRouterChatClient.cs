@@ -582,12 +582,17 @@ public sealed class OpenRouterChatClient : IChatClient
         //
         // And a connection is lost in the middle of an answer now and then — OpenAI closes a plan's
         // socket after an hour, whatever is being said on it. The rest is asked for (AnswerSoFar).
+        //
+        // Or it says in the stream that it could not answer (its servers overloaded). With nothing said that
+        // is an empty reply like the others, and a call it had made is run: the turn goes on, and the error is
+        // said on the call it came after (TemporaryError). Where nothing goes on, it is the turn's failure.
         var emptyReplies = 0;
         while (true)
         {
             UsageContent? usage = null;
             ChatFinishReason? finish = null;
             IOException? lost = null;
+            ErrorContent? failure = null;
             var answered = soFar.HasWords;
 
             var served = ResendingOnOverflowAsync(asked(), cutToWhatTheProviderCounted, ct);
@@ -627,6 +632,12 @@ public sealed class OpenRouterChatClient : IChatClient
                 if (update.Contents.Any(PersistentReasoning.IsOfAnAnswer))
                 {
                     update.Contents = [.. update.Contents.Where(content => !PersistentReasoning.IsOfAnAnswer(content))];
+                }
+
+                if (FailureTold(update) is { } told)
+                {
+                    failure ??= told;
+                    update.Contents = [.. update.Contents.Where(content => content is not ErrorContent)];
                 }
 
                 usage = update.Contents.OfType<UsageContent>().FirstOrDefault() ?? usage;
@@ -669,8 +680,28 @@ public sealed class OpenRouterChatClient : IChatClient
 
             // Asked of what was sent before the clips moved: a read video's clip follows the tool
             // results as a user-role message, and nobody said it.
-            var asksAgain = AsksAgain && noted.LastOrDefault()?.Role == ChatRole.Tool;
-            if (answered || !asksAgain || emptyReplies++ > 0 || (finish is not null && finish != ChatFinishReason.Stop))
+            var asksAgain = AsksAgain && noted.LastOrDefault()?.Role == ChatRole.Tool
+                                      && !answered && emptyReplies++ == 0 && (finish is null || finish == ChatFinishReason.Stop);
+            if (failure is not null)
+            {
+                if ((soFar.LastCall ?? (asksAgain ? CompactedConversation.LastCallIn(decorated) : null)) is not { } after)
+                {
+                    throw new AnswerFailedException(failure.Message);
+                }
+
+                _logger?.LogWarning(
+                    "An answer of {Model} in conversation {Conversation} failed ({Failure}): {Next}",
+                    effectiveModel, turnContext?.ConversationId, failure.Message,
+                    asksAgain ? "it is asked for again" : "the call it had made is run");
+                if (soFar.EndOfALostThought() is { } end)
+                {
+                    yield return end;
+                }
+
+                yield return soFar.Failed(TemporaryError.After(after, failure));
+            }
+
+            if (!asksAgain)
             {
                 yield break;
             }
@@ -836,7 +867,7 @@ public sealed class OpenRouterChatClient : IChatClient
                 }
 
                 await billed(updates.SelectMany(u => u.Contents).OfType<UsageContent>().LastOrDefault());
-                if (updates.Select(FailureTold).LastOrDefault(told => told is not null) is { } failure)
+                if (updates.Select(FailureTold).LastOrDefault(told => told is not null)?.Message is { } failure)
                 {
                     if (AsksAgain && ask == 0)
                     {
@@ -866,10 +897,16 @@ public sealed class OpenRouterChatClient : IChatClient
 
     // What a stream said went wrong, under a 200: an `error` event is the adapter's error content, and a
     // `response.failed` it hands on with no content at all.
-    private static string? FailureTold(ChatResponseUpdate update) =>
-        update.Contents.OfType<ErrorContent>().LastOrDefault() is { } error ? error.Message
-        : update.RawRepresentation is StreamingResponseFailedUpdate failed ? failed.Response?.Error?.Message ?? "the provider failed to answer"
-        : null;
+    private static ErrorContent? FailureTold(ChatResponseUpdate update)
+    {
+        var told = update.Contents.OfType<ErrorContent>().LastOrDefault()
+                   ?? (update.RawRepresentation is StreamingResponseFailedUpdate failed
+                       ? new ErrorContent(failed.Response?.Error?.Message) { ErrorCode = failed.Response?.Error?.Code.ToString() }
+                       : null);
+        return told is null || !string.IsNullOrWhiteSpace(told.Message)
+            ? told
+            : new ErrorContent("the provider failed to answer") { ErrorCode = told.ErrorCode };
+    }
 
     // Whether a turn the conversation holds was worked persistently, by what the agent kept on its
     // message: the effort it resolved, by the name the turn's options carried, and the model it ran on.

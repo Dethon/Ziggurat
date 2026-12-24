@@ -1,6 +1,7 @@
 @using WebChat.Client.Helpers
 
-@* Steps in order, on a rail: reasoning, words said before carrying on, every tool call with its answer.
+@* Steps in order, on a rail: reasoning, words said before carrying on, every tool call with its answer,
+   and an error met on the way that ended nothing.
    A reply's own (TurnActivity), and those of the worker a call ran, drawn inside that call's card
    (ToolCallView), where its run being summarised is a step too. What is open is the page's
    (ActivityExpansion), keyed under the group the list is in. *@
@@ -42,6 +43,15 @@
                 <li class="activity-step words">
                     <span class="step-marker"><Icon Glyph="Icons.Note" Size="13" /></span>
                     <div class="step-body step-words">@((MarkupString)ChatMarkdown.ToHtml(step.Text))</div>
+                </li>
+                break;
+            case ActivityKind.Error:
+                <li class="activity-step failed">
+                    <span class="step-marker"><Icon Glyph="Icons.AlertCircle" Size="13" /></span>
+                    <div class="step-body">
+                        <div class="step-label"><span>Temporary error</span></div>
+                        <div class="step-failure">@step.Text</div>
+                    </div>
                 </li>
                 break;
             case ActivityKind.Summary:

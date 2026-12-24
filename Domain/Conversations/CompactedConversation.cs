@@ -47,6 +47,10 @@ public static class CompactedConversation
         messages.LastOrDefault(m => m.Contents.OfType<FunctionCallContent>().Any(c => c.CallId == callId))
             ?.Contents.OfType<FunctionCallContent>().Last().CallId ?? callId;
 
+    // The last call the model made in the conversation: its latest round's, as that round is found by.
+    public static string? LastCallIn(IReadOnlyList<ChatMessage> messages) =>
+        messages.SelectMany(m => m.Contents.OfType<FunctionCallContent>()).LastOrDefault()?.CallId;
+
     // What a new summary keeps of where the ones before it were written: the places the conversation
     // still holds. One edited or rerolled away is dropped with its call.
     public static IReadOnlyDictionary<string, CompactionMark>? MarksKept(

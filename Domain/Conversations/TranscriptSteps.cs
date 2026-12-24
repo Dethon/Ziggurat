@@ -21,7 +21,8 @@ public static class TranscriptSteps
     // read without one, a call names none. A call that ran a worker is drawn with what the worker did for it
     // (WorkerSteps.ByCall, of the runs the conversation keeps); handed none, every call is drawn bare.
     // A call the conversation was summarised after says so (ConversationCompaction.Marks), as it did
-    // while its turn streamed; a mark whose call the line no longer holds is nobody's.
+    // while its turn streamed; a mark whose call the line no longer holds is nobody's. So does one the turn
+    // went on past an error after (ErrorsAfter).
     public static IReadOnlyDictionary<ChatMessage, Placed> Of(
         IReadOnlyList<ChatMessage> line, string? conversationId = null,
         IReadOnlyDictionary<string, IReadOnlyList<WorkerStep>>? workers = null,
@@ -31,6 +32,8 @@ public static class TranscriptSteps
         var answers = line.SelectMany(m => m.Contents.OfType<FunctionResultContent>())
             .GroupBy(r => r.CallId)
             .ToDictionary(g => g.Key, g => Answered(g.Last(), conversationId));
+
+        var errors = ErrorsAfter(line);
 
         var before = new Dictionary<ChatMessage, IReadOnlyList<TurnStep>>(_byReference);
         var after = new Dictionary<ChatMessage, IReadOnlyList<TurnStep>>(_byReference);
@@ -66,7 +69,11 @@ public static class TranscriptSteps
                     ? ToolSteps.Call(call).Merge(answer)
                     : ToolSteps.Call(call))
                 .Select(step => workers?.GetValueOrDefault(step.CallId) is { Count: > 0 } did ? step with { Steps = did } : step)
-                .Select(step => new TurnStep(Tool: step with { Compacted = compacted?.GetValueOrDefault(step.CallId) }))
+                .Select(step => new TurnStep(Tool: step with
+                {
+                    Compacted = compacted?.GetValueOrDefault(step.CallId),
+                    ErrorsAfter = errors.GetValueOrDefault(step.CallId)
+                }))
                 .ToList();
 
             if (shown.Contains(message))
@@ -90,6 +97,33 @@ public static class TranscriptSteps
                 m => m,
                 m => new Placed(before.GetValueOrDefault(m), after.GetValueOrDefault(m)),
                 _byReference);
+    }
+
+    // The errors a line holds, by the call each came after: the last its turn had made. One of a turn that had
+    // made none is nobody's, and a turn's own error is the words of a message, not one of these.
+    private static IReadOnlyDictionary<string, IReadOnlyList<string>> ErrorsAfter(IReadOnlyList<ChatMessage> line)
+    {
+        var errors = new Dictionary<string, IReadOnlyList<string>>();
+        string? lastCall = null;
+
+        // A loop: an error is read against the calls before it.
+        foreach (var message in line)
+        {
+            lastCall = Transcript.StartsPersonsTurn(message) ? null : lastCall;
+            foreach (var content in message.Contents)
+            {
+                if (content is FunctionCallContent call)
+                {
+                    lastCall = call.CallId;
+                }
+                else if (content is ErrorContent { Message.Length: > 0 } error && lastCall is not null)
+                {
+                    errors[lastCall] = [.. errors.GetValueOrDefault(lastCall, []).Union([error.Message])];
+                }
+            }
+        }
+
+        return errors;
     }
 
     private static ToolCallStep Answered(FunctionResultContent result, string? conversationId) =>

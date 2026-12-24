@@ -10,6 +10,9 @@ public enum ActivityKind
     Words,
     Tool,
 
+    // What went wrong with an answer of the model's that the reply went on past (ToolCallStep.ErrorsAfter).
+    Error,
+
     // A worker's run summarised while it was at work (ToolDisplay.WorkerSteps). Never a reply's own
     // step: its summary is a line between its groups (TurnLayout.Segments).
     Summary
@@ -19,7 +22,12 @@ public enum ActivityKind
 // carrying on (interim words), or a tool call with its answer. Of a worker's, also where its run was
 // summarised (Summarised, the mark of an ActivityKind.Summary step).
 public sealed record ActivityStep(
-    ActivityKind Kind, string? Text = null, ToolCallStep? Tool = null, CompactionMark? Summarised = null);
+    ActivityKind Kind, string? Text = null, ToolCallStep? Tool = null, CompactionMark? Summarised = null)
+{
+    // The errors after a call, each a step of its own under it.
+    public static IEnumerable<ActivityStep> ErrorsAfter(ToolCallStep? call) =>
+        (call?.ErrorsAfter ?? []).Select(error => new ActivityStep(ActivityKind.Error, error));
+}
 
 // A stretch of what a reply did, drawn as a group of its own: the whole of it, or one side of a place
 // its conversation was summarised while it was at work (EndedBy, the mark its last call carries, drawn
@@ -36,9 +44,9 @@ public sealed record ActivitySegment(
 //
 // A run of assistant messages is one reply. Its answer is words nothing followed: words a call came
 // after are interim, and a reply cut before it spoke again (a steer, a stop) is a group with no answer.
-// A person's message ends a run, which is how a steer splits one reply's activity in two. An error is a
-// row of its own. Words right after words with no tool call between them are two replies (a fire
-// answered beside the person's turn), unless the second carries the first on (a Continue), when they are
+// A person's message ends a run, which is how a steer splits one reply's activity in two. The error a turn
+// ended on is a row of its own; one it went on past is a step of the group. Words right after words with
+// no tool call between them are two replies (a fire answered beside the person's turn), unless the second carries the first on (a Continue), when they are
 // one answer, named as the reply it continues.
 //
 // A reply still being written has no answer yet: nothing says its latest words are the last of it until
@@ -237,7 +245,7 @@ public static class TurnLayout
             var closing = _steps is [.., { Activity.Kind: ActivityKind.Words }] ? 1 : 0;
             // A mark alone is no answer: its call is another reply's (a turn carried on from that round).
             _steps.InsertRange(_steps.Count - closing,
-                _early.Values.Where(answer => answer is not { Compacted: not null, HasAnswered: false })
+                _early.Values.Where(answer => !answer.IsAMarkAlone)
                     .Select(answer => new Step(new ActivityStep(ActivityKind.Tool, Tool: answer), null, false)));
             _early.Clear();
 
@@ -246,7 +254,7 @@ public static class TurnLayout
                 ? last
                 : null;
             var activity = (answer is null ? _steps : _steps.Take(_steps.Count - 1))
-                .Select(s => s.Activity)
+                .SelectMany(s => ActivityStep.ErrorsAfter(s.Activity.Tool).Prepend(s.Activity))
                 .ToList();
             var anchor = answer?.Source
                          ?? _messages.LastOrDefault(m => m.EntryId is not null)

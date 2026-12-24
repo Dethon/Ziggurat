@@ -45,6 +45,17 @@ public class WorkerStepsDisplayTests
         steps[1].Summarised.ShouldBe(mark);
     }
 
+    [Fact]
+    public void AnErrorTheRunWentOnPast_IsAStepAfterTheCallItCameAfter()
+    {
+        var steps = ToolDisplay.WorkerSteps(
+            Run(ToolCallOutcome.Done, new WorkerStep(0, Tool: Glob(true) with { ErrorsAfter = ["overloaded"] }), new WorkerStep(1, Reasoning: "carrying on")),
+            running: false);
+
+        steps.Select(s => s.Kind).ShouldBe([ActivityKind.Tool, ActivityKind.Error, ActivityKind.Reasoning]);
+        steps[1].Text.ShouldBe("overloaded");
+    }
+
     // As a reply's own (TurnLayout.Segments): a summary still being written is drawn while the worker is
     // at it and gone once its call answered (the run was cut off), and one taken back is drawn nowhere.
     [Theory]

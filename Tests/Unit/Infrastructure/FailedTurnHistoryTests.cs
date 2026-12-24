@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Domain.Contracts;
 using Domain.Conversations;
+using Domain.DTOs;
 using Domain.Exceptions;
 using Domain.Extensions;
 using Infrastructure.Agents.ChatClients;
@@ -117,6 +118,32 @@ public class FailedTurnHistoryTests
         Continuation.CanCarryOn(_stored).ShouldBeTrue();
     }
 
+    // An error the turn went on past is kept beside the result it came after, never as a message of its own:
+    // that would be a message of the reply its reader is shown nowhere, on which a stopped turn would end.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnErrorTheTurnWentOnPast_IsKeptOnTheResultItCameAfter(bool stoppedRightAfter)
+    {
+        await RunCollectingAsync(new GoesOnPastAnError(stoppedRightAfter), "Hola", AIFunctionFactory.Create(() => "found", "lookup"));
+
+        _stored.Select(m => m.Role.Value).ShouldBe(stoppedRightAfter ? ["user", "assistant", "tool"] : ["user", "assistant", "tool", "assistant"]);
+        _stored[2].Contents.OfType<ErrorContent>().ShouldHaveSingleItem().Message.ShouldBe("overloaded");
+        _stored.ShouldAllBe(m => !m.IsFailedTurn());
+        _stored[^1].IsInterrupted().ShouldBe(stoppedRightAfter);
+        Continuation.CanCarryOn(_stored).ShouldBe(stoppedRightAfter);
+    }
+
+    // A turn carried on from a round of tools may meet one before it has a message to keep it on.
+    [Fact]
+    public async Task AnErrorBeforeAnythingWasSaid_IsKeptOnWhatWasSaidNext()
+    {
+        await RunCollectingAsync(new SaysInMessages([TemporaryError.After("c0", new ErrorContent("overloaded"))], [new TextContent("Hi.")]), "Hola");
+
+        _stored.Select(m => m.Role.Value).ShouldBe(["user", "assistant"]);
+        _stored[1].Contents.Select(c => c.GetType()).ShouldBe([typeof(ErrorContent), typeof(TextContent)]);
+    }
+
     // A call with no answer is no conversation a model can continue: with nothing else said, the turn failed
     // whole, as one that failed before a word.
     [Fact]
@@ -186,7 +213,7 @@ public class FailedTurnHistoryTests
                 history.Collect(session, update);
             }
         }
-        catch (InvalidOperationException)
+        catch (Exception ex) when (ex is InvalidOperationException or OperationCanceledException)
         {
         }
     }
@@ -254,6 +281,65 @@ public class FailedTurnHistoryTests
             }
 
             yield return new ChatResponseUpdate(ChatRole.Assistant, [new FunctionCallContent("c1", "lookup")]) { MessageId = "m1" };
+        }
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+        public void Dispose()
+        {
+        }
+    }
+
+    // Calls its tool, says an error the turn goes on past in a message of its own, and then answers, or is stopped.
+    private sealed class GoesOnPastAnError(bool stopped) : IChatClient
+    {
+        public Task<ChatResponse> GetResponseAsync(
+            IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+            IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+            [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            await Task.Yield();
+            if (!messages.Any(m => m.Contents.Any(c => c is FunctionResultContent)))
+            {
+                yield return new ChatResponseUpdate(ChatRole.Assistant, [new FunctionCallContent("c1", "lookup")]) { MessageId = "m1" };
+                yield break;
+            }
+
+            yield return new ChatResponseUpdate(ChatRole.Assistant, [TemporaryError.After("c1", new ErrorContent("overloaded"))]) { MessageId = "m2" };
+            if (stopped)
+            {
+                throw new OperationCanceledException();
+            }
+
+            yield return new ChatResponseUpdate(ChatRole.Assistant, [new TextContent("Found it.")]) { MessageId = "m3" };
+        }
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+        public void Dispose()
+        {
+        }
+    }
+
+    // Streams each batch as a message of its own.
+    private sealed class SaysInMessages(params IReadOnlyList<AIContent>[] batches) : IChatClient
+    {
+        public Task<ChatResponse> GetResponseAsync(
+            IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+            IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+            [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            foreach (var (at, batch) in batches.Index())
+            {
+                yield return new ChatResponseUpdate(ChatRole.Assistant, [.. batch]) { MessageId = $"m{at}" };
+                await Task.Yield();
+            }
         }
 
         public object? GetService(Type serviceType, object? serviceKey = null) => null;

@@ -312,6 +312,10 @@ internal class ReplyDispatcher(ILogger logger, IReadImageStore? readImages = nul
                 ConversationCompactedContent compacted
                     => new MappedChunk(
                         Wire(new ToolCallStep { CallId = compacted.CallId, Compacted = compacted.Mark }), ReplyContentType.ToolCall, false),
+                // One the turn went on past ends no reply: a step of the call it came after.
+                ErrorContent error when TemporaryError.CallOf(error) is { } callId
+                    => new MappedChunk(
+                        Wire(new ToolCallStep { CallId = callId, ErrorsAfter = [error.Message] }), ReplyContentType.ToolCall, false),
                 ErrorContent error
                     => new MappedChunk(error.Message, ReplyContentType.Error, false),
                 StreamCompleteContent

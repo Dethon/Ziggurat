@@ -217,6 +217,33 @@ public class ChatMonitorToolCallDeliveryTests
         telegram.SentReplies.Select(r => r.ContentType).ShouldBe([ReplyContentType.Text, ReplyContentType.StreamComplete]);
     }
 
+    // An error the turn went on past is a step of the call it came after, where the turn's own error ends the
+    // reply: sent as that, it broke the reply in two on the page and was read out as its end elsewhere. Its
+    // deployment's operator is told of it all the same.
+    [Fact]
+    public async Task AnErrorTheTurnWentOnPast_IsSentOnItsCall_AndNeverAsTheRepliesError()
+    {
+        var webchat = Channel("signalr", showsToolCalls: true);
+        var telegram = Channel("telegram", showsToolCalls: false);
+        IReadOnlyList<AgentResponseUpdate> updates =
+        [
+            new() { MessageId = "m1", Contents = [new FunctionCallContent("c1", "mcp__x__glob")] },
+            new() { MessageId = "m2", Contents = [TemporaryError.After("c1", new ErrorContent("overloaded") { ErrorCode = "server_is_overloaded" })] },
+            new() { MessageId = "m3", Contents = [new TextContent("Found it.")] }
+        ];
+
+        var published = await RunAsync(webchat, updates);
+        await RunAsync(telegram, updates);
+
+        webchat.SentReplies.Select(r => r.ContentType).ShouldBe(
+            [ReplyContentType.ToolCall, ReplyContentType.ToolCall, ReplyContentType.Text, ReplyContentType.StreamComplete]);
+        var error = Step(webchat.SentReplies[1]);
+        (error.CallId, error.Name, error.Outcome).ShouldBe(("c1", null, null));
+        error.ErrorsAfter.ShouldBe(["overloaded"]);
+        telegram.SentReplies.Select(r => r.ContentType).ShouldBe([ReplyContentType.Text, ReplyContentType.StreamComplete]);
+        published.OfType<ErrorEvent>().ShouldHaveSingleItem().ErrorType.ShouldBe("server_is_overloaded");
+    }
+
     // A picture a tool showed the model is copied to the chat, which keeps it beside the conversation, and
     // the answer names that copy, so the page can show what the model saw.
     [Fact]

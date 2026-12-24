@@ -39,6 +39,20 @@ public class WorkerStepsTests
         step.Tool.Name.ShouldBeNull();
     }
 
+    // An error the run went on past, on the call it came after: the last the worker had made.
+    [Fact]
+    public void AnErrorTheRunWentOnPast_IsOnTheLastCall()
+    {
+        var reader = new WorkerSteps();
+        reader.Read([new ErrorContent("before any call")]).ShouldBeEmpty();
+        reader.Read([Call("w1"), Call("w2"), new FunctionResultContent("w2", "b"), new FunctionResultContent("w1", "a")]);
+
+        var step = reader.Read([new ErrorContent("overloaded")]).ShouldHaveSingleItem();
+
+        (step.At, step.Tool!.CallId).ShouldBe((1, "w2"));
+        step.Tool.ErrorsAfter.ShouldBe(["overloaded"]);
+    }
+
     [Fact]
     public void TheWorkersWords_AreNoStep_AndEndItsReasoning()
     {

@@ -18,6 +18,8 @@ public sealed class TurnLayoutTests
     private static ToolCallStep Answer(string id, ToolCallOutcome outcome = ToolCallOutcome.Done) =>
         new() { CallId = id, Result = "a.txt", Outcome = outcome };
 
+    private static ToolCallStep Failing(string id) => new() { CallId = id, ErrorsAfter = ["overloaded"] };
+
     private static ChatMessageModel Calls(params ToolCallStep[] tools) => new() { Role = "assistant", Tools = tools };
 
     private static IReadOnlyList<string> Describe(ChatMessageModel row) =>
@@ -25,6 +27,7 @@ public sealed class TurnLayoutTests
         {
             ActivityKind.Reasoning => $"think:{s.Text}",
             ActivityKind.Words => $"said:{s.Text}",
+            ActivityKind.Error => $"error:{s.Text}",
             _ => $"{s.Tool!.CallId}:{s.Tool.Outcome?.ToString() ?? "running"}"
         }).ToList() ?? [];
 
@@ -475,13 +478,57 @@ public sealed class TurnLayoutTests
         Describe(TurnLayout.Segments(readBack[^1].Activity!, TurnLayout.KeyOf(readBack[^1], 1), live: false, answered: true)).ShouldBe(live);
     }
 
+    // An error the reply went on past is a step of its one group, after the call it came after, and stays
+    // there once the conversation is read back.
+    [Fact]
+    public void AnErrorTheReplyWentOnPast_IsAStepOfItsGroup_StreamedAndReadBack()
+    {
+        var streamed = TurnLayout.Rows(
+        [
+            User("go"),
+            Calls(Call("c1"), Call("c2")) with { MessageId = "gen-1" },
+            Calls(Answer("c2"), Answer("c1")) with { MessageId = "tools" },
+            Calls(Failing("c2")) with { MessageId = "gen-2" },
+            Calls(Call("c3")) with { MessageId = "gen-3" },
+            Says("Done", "gen-4")
+        ]);
+        var readBack = TurnLayout.Rows(
+        [
+            User("go"),
+            Says("Done", "gen-4") with
+            {
+                EntryId = "e2",
+                Steps =
+                [
+                    new TurnStep(Tool: Call("c1").Merge(Answer("c1"))),
+                    new TurnStep(Tool: Call("c2").Merge(Answer("c2")).Merge(Failing("c2"))),
+                    new TurnStep(Tool: Call("c3"))
+                ]
+            }
+        ]);
+
+        streamed.Count.ShouldBe(2);
+        Describe(streamed[^1]).ShouldBe(["c1:Done", "c2:Done", "error:overloaded", "c3:running"]);
+        Describe(readBack[^1]).ShouldBe(Describe(streamed[^1]));
+    }
+
+    // Asked again after a summary, the error is of the work since.
+    [Fact]
+    public void AnErrorAfterASummary_IsInTheGroupAfterIt()
+    {
+        var rows = TurnLayout.Rows(
+            [User("go"), Calls(Call("c1")), Calls(Answer("c1"), Marked("c1", new CompactionMark(900, 120)), Failing("c1"))], replyInProgress: true);
+
+        Describe(TurnLayout.Segments(rows[^1].Activity!, "k", live: true)).ShouldBe(["k[c1]→900:120", "k/after/c1[Error]live?"]);
+    }
+
     // A mark for a call this reply's row does not hold (a turn carried on from another's round) is no
     // call to draw: it would be a card with no name.
     [Fact]
     public void AMarkWhoseCallTheReplyDoesNotHold_IsNotDrawn()
     {
         var rows = TurnLayout.Rows(
-            [User("go"), Calls(Marked("elsewhere", new CompactionMark(900, 120))) with { MessageId = "tools" }, Calls(Call("c1"))],
+            [User("go"), Calls(Marked("elsewhere", new CompactionMark(900, 120)), Failing("elsewhere too")) with { MessageId = "tools" }, Calls(Call("c1"))],
             replyInProgress: true);
 
         Describe(rows[^1]).ShouldBe(["c1:running"]);

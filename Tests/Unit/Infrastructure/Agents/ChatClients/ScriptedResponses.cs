@@ -33,6 +33,13 @@ internal sealed class ScriptedResponses(params ScriptedResponses.Script[] script
     public static string CutShort() =>
         Ended("response.incomplete", "\"status\":\"incomplete\",\"incomplete_details\":{\"reason\":\"max_output_tokens\"}");
 
+    // How a provider says under a 200 that it could not answer: an event of its own, or the response's end.
+    public static string Failed(string code, string message) =>
+        $$$$"""{"type":"error","sequence_number":1,"code":"{{{{code}}}}","message":"{{{{message}}}}","param":null}""";
+
+    public static string FailedResponse(string code, string message) =>
+        $$$$"""{"type":"response.failed","response":{"id":"resp_1","object":"response","created_at":1788300608,"status":"failed","model":"m","output":[],"error":{"code":"{{{{code}}}}","message":"{{{{message}}}}"}}}""";
+
     private static string Ended(string type, string status) =>
         $$$$"""{"type":"{{{{type}}}}","response":{"id":"resp_1","object":"response","created_at":1788300608,"store":false,{{{{status}}}},"model":"m","output":[],"usage":{"input_tokens":18,"output_tokens":2,"total_tokens":20,"cost":0.5}}}""";
 

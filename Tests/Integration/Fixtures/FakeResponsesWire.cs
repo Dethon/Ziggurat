@@ -89,6 +89,15 @@ public static class FakeResponsesWire
                 break;
         }
 
+        if (reply.Failure is { } failure)
+        {
+            yield return (Event("error", new JsonObject
+            {
+                ["sequence_number"] = 1, ["code"] = "server_is_overloaded", ["message"] = failure, ["param"] = null
+            }), TimeSpan.Zero);
+            yield break;
+        }
+
         yield return (Event("response.completed", new JsonObject { ["response"] = Response(reply, "completed", Output(reply)) }), TimeSpan.Zero);
         yield return ("data: [DONE]\n\n", TimeSpan.Zero);
     }

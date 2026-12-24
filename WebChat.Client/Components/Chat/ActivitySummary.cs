@@ -24,10 +24,11 @@ public sealed record ActivitySummary(
         var names = tools.Select(t => ToolDisplay.NameOf(t.Name).Bare).Distinct().ToList();
         var failed = tools.Count(t => t.Outcome is Domain.DTOs.WebChat.ToolCallOutcome.Failed);
         var shown = names.Count <= NamesShown ? names : [.. names.Take(NamesShown), $"+{names.Count - NamesShown}"];
+        var now = Now(steps);
         var writing = live && steps is [.., { Kind: ActivityKind.Words, Text: { } words }] ? words : null;
         return new ActivitySummary(
-            live ? Doing(steps) : Did(steps, tools.Count),
-            live && writing is null ? PreviewOf(steps.LastOrDefault()) : null,
+            live ? Doing(now) : Did(steps, tools.Count),
+            live && writing is null ? PreviewOf(now) : null,
             tools.Count, failed, shown,
             live || answered ? null
             : tools.LastOrDefault()?.Outcome is Domain.DTOs.WebChat.ToolCallOutcome.Declined ? "Turned down"
@@ -42,11 +43,19 @@ public sealed record ActivitySummary(
         };
     }
 
-    private static string Doing(IReadOnlyList<ActivityStep> steps) => steps.LastOrDefault() switch
+    // The step a reply is at: its latest, or the call still running where the latest is an error said after it.
+    private static ActivityStep? Now(IReadOnlyList<ActivityStep> steps) =>
+        steps is [.., { Kind: ActivityKind.Error }]
+        && steps.LastOrDefault(s => s.Kind != ActivityKind.Error) is { Tool.HasAnswered: false } running
+            ? running
+            : steps.LastOrDefault();
+
+    private static string Doing(ActivityStep? now) => now switch
     {
         null => "Working",
         { Kind: ActivityKind.Reasoning } => "Thinking",
         { Kind: ActivityKind.Words } => "Writing",
+        { Kind: ActivityKind.Error } => "Trying again",
         { Summarised.InProgress: true } => "Summarising",
         { Tool: { HasAnswered: false } tool } => $"Running {ToolDisplay.NameOf(tool.Name).Bare}",
         _ => "Working"

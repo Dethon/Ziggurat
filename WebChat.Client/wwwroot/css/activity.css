@@ -434,6 +434,19 @@
     background: transparent;
 }
 
+/* An error the reply went on past: a step like the others, which the turn's own error, a bubble under the
+   group, is not. */
+.activity-step.failed .step-marker {
+    background: var(--error-bg);
+    color: var(--error);
+}
+
+.step-failure {
+    line-height: 1.55;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
 /* Where a worker's run was summarised while it was at work: a step of the worker's list, in the words
    and weights of the line a reply's own summary is (CompactionDivider). */
 .activity-step.summarised .step-marker {
