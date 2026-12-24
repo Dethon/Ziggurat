@@ -47,6 +47,21 @@ public class FakeModelRepliesTests
     public void AWordAskedFor_IsTheReply(string message, string word) =>
         Said(For(Request(User(message)))).ShouldBe(word);
 
+    // A provider that fails mid-answer: the call is made, and what was asked for after it is said as ever.
+    [Fact]
+    public void AnAnswerToldToFailAfterItsCall_EndsOnAnError_AndTheNextOneDoesNot()
+    {
+        var demand = $"{GlobDemand} Your answer fails after the call.";
+
+        var failing = For(Request(User(demand)));
+        failing.Output.ShouldBeOfType<ToolCall>();
+        FakeResponsesWire.Stream(failing).ShouldSatisfyAllConditions(
+            wire => wire.ShouldContain(Overloaded), wire => wire.ShouldNotContain("response.completed"));
+
+        var next = For(Request(User(demand), Call(), Output()));
+        (Said(next), next.Failure).ShouldBe(("Done", null));
+    }
+
     // A turn asked for its conversation's summary (CompactionPrompt.Ask, after a round of tools) answers
     // with one long enough to be kept, and the conversation read through it afterwards, which no longer
     // holds the round, is asked for its tool again: a second round, held on its approval like the first.

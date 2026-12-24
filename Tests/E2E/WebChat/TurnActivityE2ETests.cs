@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 using Shouldly;
 using Tests.E2E.Fixtures;
+using Tests.Integration.Fixtures;
 using static Tests.E2E.WebChat.QueueE2E;
 using static Tests.E2E.WebChat.WebChatE2ETests;
 
@@ -90,6 +91,53 @@ public class TurnActivityE2ETests(WebChatE2EFixture fixture)
             await Assertions.Expect(group.Locator(".activity-step.words")).ToHaveTextAsync($"Looking for the files {tag}");
             await Assertions.Expect(page.Locator(".chat-message.assistant .message-content").Last).ToContainTextAsync("Done");
         });
+    }
+
+    // An error the reply goes on past ends nothing: it is a step of the reply's one group, where a bubble of
+    // its own broke the group in two, and a page loaded again draws it where it was, while the reply is at
+    // work and once it is kept.
+    [SkippableFact]
+    public async Task AnErrorTheReplyGoesOnPast_IsAStepOfItsGroup_AlsoAfterAReload()
+    {
+        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
+        var topic = $"Overloaded {Guid.NewGuid().ToString("N")[..4]}";
+
+        await StandingPage.RunAsync(fixture, async page =>
+        {
+            await HoldOnAnApprovalAsync(page, $"{topic}: {ToolDemand}. Your answer fails after the call.");
+            await RunningAsync(page);
+            await StepsAreAsync(page, topic, "running", reload: false);
+            await StepsAreAsync(page, topic, "running", reload: true);
+
+            await page.Locator(".btn-approve").ClickAsync();
+            await IdleAsync(page);
+            await StepsAreAsync(page, topic, "done", reload: false);
+            (await Conversation(page)).Last().ShouldStartWith("assistant: Done");
+            await StepsAreAsync(page, topic, "done", reload: true);
+        });
+    }
+
+    // The conversation's one group holds the call and, after it, the error; nothing else tells of it.
+    private static async Task StepsAreAsync(IPage page, string topic, string call, bool reload)
+    {
+        if (reload)
+        {
+            await WebChatE2ETests.ReloadWebChatAsync(page);
+            await OpenTopicPastTheOverlayAsync(page, topic);
+        }
+
+        var group = page.Locator("#app .turn-activity");
+        await Assertions.Expect(group).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });
+        if (await group.GetAttributeAsync("class") is { } drawn && !drawn.Split(' ').Contains("open"))
+        {
+            await group.Locator(".activity-header").DispatchEventAsync("click");
+        }
+
+        await Assertions.Expect(group.Locator(".activity-step.tool .tool-call")).ToHaveClassAsync(new Regex($@"\b{call}\b"));
+        await Assertions.Expect(group.Locator(".activity-step.tool + .activity-step.failed"))
+            .ToContainTextAsync(FakeModelReplies.Overloaded);
+        await Assertions.Expect(group.Locator(".activity-step.failed")).ToHaveCountAsync(1);
+        await Assertions.Expect(page.Locator("#app .chat-message.error, .toast-item")).ToHaveCountAsync(0);
     }
 
     // A call that runs a worker is out for as long as the worker works: what the worker does is drawn

@@ -123,19 +123,21 @@ public static class ToolDisplay
         return json.ValueKind == JsonValueKind.String ? new Text(json.GetString() ?? "") : new Json(json);
     }
 
-    // Whether a call ran a command, which reads as a terminal rather than a tool.
     // What the worker a call ran did, as a reply's own steps are drawn; none for any other call. Where
     // its run was summarised (ToolCallStep.Compacted on one of its calls) is a step after that call: its
     // steps are one list, with no groups for a line to stand between. Drawn by a reply's own rule
     // (TurnLayout.Segments): one still being written only while the call is out (running), one taken
-    // back never.
+    // back never. An error its run went on past is a step after its call too.
     public static IReadOnlyList<ActivityStep> WorkerSteps(ToolCallStep step, bool running) =>
     [
         .. (step.Steps ?? []).OrderBy(s => s.At).SelectMany<WorkerStep, ActivityStep>(s => s.Tool switch
         {
             { Compacted: { Withdrawn: false } mark } tool when mark.IsWritten || running =>
-                [new ActivityStep(ActivityKind.Tool, Tool: tool), new ActivityStep(ActivityKind.Summary, Summarised: mark)],
-            { } tool => [new ActivityStep(ActivityKind.Tool, Tool: tool)],
+            [
+                new ActivityStep(ActivityKind.Tool, Tool: tool), new ActivityStep(ActivityKind.Summary, Summarised: mark),
+                .. ActivityStep.ErrorsAfter(tool)
+            ],
+            { } tool => [new ActivityStep(ActivityKind.Tool, Tool: tool), .. ActivityStep.ErrorsAfter(tool)],
             _ => [new ActivityStep(ActivityKind.Reasoning, s.Reasoning)]
         })
     ];
@@ -147,6 +149,7 @@ public static class ToolDisplay
             ? ActivitySummary.Of(steps, live: true, answered: false).Title
             : null;
 
+    // Whether a call ran a command, which reads as a terminal rather than a tool.
     public static bool RunsACommand(ToolCallStep step) =>
         Parse(step.Arguments) is { ValueKind: JsonValueKind.Object } args && args.TryGetProperty("command", out var command)
                                                                          && command.ValueKind == JsonValueKind.String;

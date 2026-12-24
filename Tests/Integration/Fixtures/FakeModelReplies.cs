@@ -30,6 +30,9 @@ public static partial class FakeModelReplies
     public const int StoryChunks = 300;
     public static readonly TimeSpan StoryChunkDelay = TimeSpan.FromMilliseconds(100);
 
+    // What a provider says mid-answer, under a 200, when it cannot finish it.
+    public const string Overloaded = "Our servers are currently overloaded. Please try again later.";
+
     public abstract record Output;
 
     public sealed record Text(IReadOnlyList<string> Chunks, TimeSpan ChunkDelay) : Output
@@ -53,7 +56,8 @@ public static partial class FakeModelReplies
     // Its own ids, as a provider's are: the agent and the chat key a streamed message by its id, so two
     // replies in one conversation must never share one.
     // InputTokens: what the request is counted as in the reply's usage.
-    public sealed record Reply(string? Reasoning, Output Output, int InputTokens = 1)
+    // Failure: what the reply ends on in place of its completion.
+    public sealed record Reply(string? Reasoning, Output Output, int InputTokens = 1, string? Failure = null)
     {
         public string Id { get; } = Guid.NewGuid().ToString("N");
     }
@@ -63,7 +67,9 @@ public static partial class FakeModelReplies
         var reasoning = !AsksForReasoning(request) ? null
             : ThinksAtLength().IsMatch(LastAsked(request)) ? LongReasoning
             : "Thinking about it step by step.";
-        return new Reply(reasoning, OutputFor(request), InputTokensOf(request));
+        var output = OutputFor(request);
+        var failure = output is ToolCall && FailsAfterItsCall().IsMatch(LastAsked(request)) ? Overloaded : null;
+        return new Reply(reasoning, output, InputTokensOf(request), failure);
     }
 
     // One token, whatever was sent: the agent corrects its own estimate by the count, so every
@@ -349,6 +355,10 @@ public static partial class FakeModelReplies
     // "You MUST delegate to finder: <the worker's task, to the end of the message>".
     [GeneratedRegex(@"MUST delegate to (?<worker>[\w-]+):\s*(?<task>.+)$", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
     private static partial Regex DemandsDelegation();
+
+    // "Your answer fails after the call": the answer that makes the demanded call ends on an error.
+    [GeneratedRegex(@"\banswer fails after the call\b", RegexOptions.IgnoreCase)]
+    private static partial Regex FailsAfterItsCall();
 
     // "First tell them 'X'": words the demanded call comes after, in the same message.
     [GeneratedRegex(@"\bfirst tell them\s+'(?<said>[^']+)'", RegexOptions.IgnoreCase)]

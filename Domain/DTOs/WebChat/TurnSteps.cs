@@ -51,16 +51,27 @@ public sealed record ToolCallStep
     // call as it always did. On a call a worker made (Steps), it is the worker's run that was.
     public CompactionMark? Compacted { get; init; }
 
+    // What went wrong with the model's answers after this call that did not end the turn (TemporaryError):
+    // each was asked for again, or the call run all the same. It arrives under the call's id, so a page from
+    // before, which reads none, draws the call as it always did. On a call a worker made (Steps), it is the
+    // worker's run that went on.
+    public IReadOnlyList<string>? ErrorsAfter { get; init; }
+
     public bool HasAnswered => Outcome is not null;
 
-    // How far the call had got: one for the call, one more once it answered, what its worker did, and
-    // how far a summary written after it had.
+    // Only what came after a call, said under its id: nothing to draw where the call itself is not.
+    public bool IsAMarkAlone => Name is null && !HasAnswered && (Compacted is not null || ErrorsAfter is not null);
+
+    // How far the call had got: one for the call, one more once it answered, what its worker did, how
+    // far a summary written after it had, and the errors after it.
     public int Progress =>
-        (HasAnswered ? 2 : 1) + (Steps?.Sum(s => s.Tool?.Progress ?? 1) ?? 0) + (Compacted?.Progress ?? 0);
+        (HasAnswered ? 2 : 1) + (Steps?.Sum(s => s.Tool?.Progress ?? 1) ?? 0) + (Compacted?.Progress ?? 0)
+        + (ErrorsAfter?.Count ?? 0);
 
     // The later step's fields over this one's: an answer keeps its call's name and arguments. A mark is
     // never taken back to an earlier state: a page handed "begun" again (a resume) after "written" keeps
-    // what it drew.
+    // what it drew. Nor is an error said twice: a page may be handed one again, and the same words twice over
+    // say no more.
     public ToolCallStep Merge(ToolCallStep later) => this with
     {
         Name = later.Name ?? Name,
@@ -70,7 +81,8 @@ public sealed record ToolCallStep
         Images = later.Images ?? Images,
         Shown = later.Shown ?? Shown,
         Steps = later.Steps is null ? Steps : WorkerStep.Upsert(Steps, later.Steps),
-        Compacted = later.Compacted is { } mark && mark.Progress >= (Compacted?.Progress ?? 0) ? mark : Compacted
+        Compacted = later.Compacted is { } mark && mark.Progress >= (Compacted?.Progress ?? 0) ? mark : Compacted,
+        ErrorsAfter = later.ErrorsAfter is null ? ErrorsAfter : [.. (ErrorsAfter ?? []).Union(later.ErrorsAfter)]
     };
 
     // A step folded into a list by its call: the call it answers updated in place, or appended. Doing it

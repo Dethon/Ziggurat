@@ -1,4 +1,5 @@
 using Domain.Contracts;
+using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.Monitor;
 using Microsoft.Agents.AI;
@@ -47,15 +48,22 @@ public class ChatMonitorMemoryAnchorTests
 
     // What a turn said is extracted once the turn worked: one refused — the household's key, its
     // credit, a model error — would be extracted on the same refused key and only fill the errors
-    // feed, and its retry is extracted in its place.
+    // feed, and its retry is extracted in its place. One that went on past an error worked.
     [Theory]
-    [InlineData(false, 1)]
-    [InlineData(true, 0)]
-    public async Task Monitor_QueuesATurnsExtraction_OnlyWhenTheTurnWorked(bool fails, int queued)
+    [InlineData("worked", 1)]
+    [InlineData("went on past an error", 1)]
+    [InlineData("failed", 0)]
+    public async Task Monitor_QueuesATurnsExtraction_OnlyWhenTheTurnWorked(string turn, int queued)
     {
-        var agent = fails
-            ? new FakeAiAgent { ExceptionToThrow = new InvalidOperationException("OpenRouter refused the key") }
-            : MonitorTestMocks.CreateAgent();
+        var agent = turn switch
+        {
+            "failed" => new FakeAiAgent { ExceptionToThrow = new InvalidOperationException("OpenRouter refused the key") },
+            "worked" => MonitorTestMocks.CreateAgent(),
+            _ => new FakeAiAgent
+            {
+                UpdatesToYield = [new AgentResponseUpdate { Contents = [TemporaryError.After("c1", new ErrorContent("overloaded")), new TextContent("Done.")] }]
+            }
+        };
         var recall = new RecordingRecallHook();
         var channel = MonitorTestMocks.CreateChannel(messages: [MonitorTestMocks.CreateChannelMessage(content: "first")]);
         var monitor = new ChatMonitor(

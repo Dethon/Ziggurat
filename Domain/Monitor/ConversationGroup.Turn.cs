@@ -220,7 +220,8 @@ internal sealed partial class ConversationGroup
             .Append((new AgentResponseUpdate { Contents = [new StreamCompleteContent()] }, null))
             .OnCompletion(
                 seed: false,
-                fold: (faulted, pair) => faulted || pair.Item1.Contents.OfType<ErrorContent>().Any(),
+                fold: (faulted, pair) => faulted
+                    || pair.Item1.Contents.OfType<ErrorContent>().Any(error => TemporaryError.CallOf(error) is null),
                 onCompletion: async (faulted, _) =>
                 {
                     var error = faulted ? "Agent run reported an error" : null;

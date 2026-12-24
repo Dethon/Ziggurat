@@ -21,6 +21,23 @@ public sealed class ActivitySummaryTests
         ActivitySummary.Of([], live: true, answered: false).Title.ShouldBe("Working");
     }
 
+    // An error the reply is going on past is what it is at until something follows it; a call it had made is
+    // running all the same.
+    [Fact]
+    public void Live_AnErrorTheReplyIsGoingOnPast_IsWhatItIsDoing_UnlessItsCallStillRuns()
+    {
+        var error = new ActivityStep(ActivityKind.Error, "Our servers are currently overloaded.");
+
+        var again = ActivitySummary.Of([Tool("c1", "exec", ToolCallOutcome.Done), error], live: true, answered: false);
+        (again.Title, again.Preview).ShouldBe(("Trying again", "Our servers are currently overloaded."));
+
+        var running = ActivitySummary.Of([Tool("c1", "exec", args: """{"command":"ls ~"}"""), error], live: true, answered: false);
+        (running.Title, running.Preview).ShouldBe(("Running exec", "ls ~"));
+
+        var over = ActivitySummary.Of([Tool("c1", "exec", ToolCallOutcome.Done), error], live: false, answered: true);
+        (over.Title, over.Failed, over.Ended).ShouldBe(("Used 1 tool", 0, null));
+    }
+
     // Words a live reply is writing are drawn whole under the line, so the line does not repeat their tail.
     [Fact]
     public void Live_TheWordsBeingWritten_AreDrawnWhole_NotPreviewed()

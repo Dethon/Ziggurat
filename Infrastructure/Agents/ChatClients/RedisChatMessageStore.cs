@@ -210,7 +210,7 @@ public sealed class RedisChatMessageStore(
     {
         ArgumentNullException.ThrowIfNull(context.Session);
         var redisKey = ResolveRedisKey(context.Session);
-        var replied = LostThought.LeftOut(context.ResponseMessages ?? []);
+        var replied = WithErrorsBeside(LostThought.LeftOut(context.ResponseMessages ?? []));
 
         // ToChatResponse does not preserve AdditionalProperties on ChatMessage objects,
         // so response messages arrive without timestamps. Stamp them before persisting.
@@ -445,7 +445,7 @@ public sealed class RedisChatMessageStore(
         var messages = updates.ToAgentResponse().Messages;
         var answered = messages.SelectMany(m => m.Contents).OfType<FunctionResultContent>()
             .Select(r => r.CallId).ToHashSet();
-        var kept = messages
+        var kept = WithErrorsBeside(messages
             .Select(m =>
             {
                 var copy = m.Clone();
@@ -455,12 +455,48 @@ public sealed class RedisChatMessageStore(
                 copy.Contents = kept.Any(c => c is FunctionCallContent) ? kept : [.. kept.Where(c => c is not TextReasoningContent)];
                 return copy;
             })
-            .Where(m => m.Contents.Count > 0 && (m.Role != ChatRole.Assistant || m.Contents.Any(c => c is not TextContent t || t.Text.Length > 0)))
-            .ToList();
+            .Where(m => m.Contents.Count > 0 && (m.Role != ChatRole.Assistant || m.Contents.Any(c => c is not TextContent t || t.Text.Length > 0))));
 
         (kept.LastOrDefault(m => m.Role == ChatRole.Assistant && !string.IsNullOrEmpty(m.Text)) ?? kept.LastOrDefault())
             ?.MarkInterrupted();
         return kept;
+    }
+
+    // An error the turn went on past (TemporaryError) comes under a message of its own where the answer it
+    // ended had said nothing. Kept as one it would be a message of the reply that nobody is shown, and the
+    // reply's last where the turn was stopped there: so it is kept on the message before it, beside the
+    // result it came after, or on the next where it is the reply's first. Alone, it is no reply.
+    private static IReadOnlyList<ChatMessage> WithErrorsBeside(IEnumerable<ChatMessage> messages)
+    {
+        List<ChatMessage> beside = [];
+        List<AIContent> first = [];
+
+        // A loop: where an error goes depends on what is kept before it.
+        foreach (var message in messages)
+        {
+            if (message.Contents.Count == 0 || message.Contents.Any(c => c is not ErrorContent))
+            {
+                beside.Add(first.Count == 0 ? message : Holding(message, [.. first, .. message.Contents]));
+                first.Clear();
+            }
+            else if (beside is [.., var before])
+            {
+                beside[^1] = Holding(before, [.. before.Contents, .. message.Contents]);
+            }
+            else
+            {
+                first.AddRange(message.Contents);
+            }
+        }
+
+        return beside;
+    }
+
+    private static ChatMessage Holding(ChatMessage message, IList<AIContent> contents)
+    {
+        var copy = message.Clone();
+        copy.Contents = contents;
+        return copy;
     }
 
     private static ChatMessage Failed(ChatMessage message)

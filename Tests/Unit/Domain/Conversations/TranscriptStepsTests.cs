@@ -134,6 +134,36 @@ public class TranscriptStepsTests
             .Before!.Single().Tool!.Images.ShouldBeNull();
     }
 
+    // An error a turn went on past is said on the call it came after, as it was while the turn streamed:
+    // beside that call's result, or first in the answer that came in the failed one's place.
+    [Fact]
+    public void AnErrorTheTurnWentOnPast_IsOnTheCallItCameAfter()
+    {
+        var answer = Assistant(new ErrorContent("still overloaded"), new TextContent("done"));
+        List<ChatMessage> line =
+        [
+            User("go"),
+            Assistant(Call("c1"), Call("c2")),
+            new(ChatRole.Tool, [new FunctionResultContent("c2", "b"), new FunctionResultContent("c1", "a"), new ErrorContent("overloaded")]),
+            Assistant(Call("c3")),
+            Tool("c3", "c"),
+            answer
+        ];
+
+        TranscriptSteps.Of(line)[answer].Before!.Select(s => (s.Tool!.CallId, string.Join(",", s.Tool.ErrorsAfter ?? [])))
+            .ShouldBe([("c1", ""), ("c2", "overloaded"), ("c3", "still overloaded")]);
+    }
+
+    // An error is never put on a call of the turn before its own.
+    [Fact]
+    public void AnErrorOfATurnThatMadeNoCall_IsOnNoCall()
+    {
+        var first = Assistant(new TextContent("one"));
+
+        TranscriptSteps.Of([User("a"), Assistant(Call("c1")), Tool("c1", "x"), first, User("b"), Assistant(new ErrorContent("overloaded"))])[first]
+            .Before!.Single().Tool!.ErrorsAfter.ShouldBeNull();
+    }
+
     // Where the conversation was summarised while a turn was at work is said on the call the summary's
     // round is shown to end on, as it was while the turn streamed.
     [Fact]
