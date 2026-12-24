@@ -1,11 +1,8 @@
-using Domain.DTOs.WebChat;
-using Microsoft.AspNetCore.SignalR;
 using WebChat.Client.Contracts;
 using WebChat.Client.Extensions;
 using WebChat.Client.Models;
 using WebChat.Client.Services.Streaming;
 using WebChat.Client.State.Connection;
-using WebChat.Client.State.Messages;
 using WebChat.Client.State.Space;
 using WebChat.Client.State.Topics;
 
@@ -35,31 +32,25 @@ public sealed class ReconnectionEffect : IDisposable
 
         _subscription = connectionStore.BecameLiveAgain.Subscribe(_ =>
         {
-            var resumed = ResumeRepliesAwaitingTheirWire(topicStreams, streamResumeService);
-            HandleReconnectedAsync(topicsStore, spaceStore, sessionService, streamResumeService, resumed)
+            // What the page shows is as old as the interruption, so it is asked about at once, ahead of the
+            // list: the open conversation, whether or not it shows a reply in flight, and every reply that
+            // is. The history alone is never drawn over the open one: it lacks a turn still running.
+            if (topicsStore.State.SelectedTopic is { } open)
+            {
+                streamResumeService.TryResumeStreamAsync(open, wasAway: true).LogFaults(logger, "stream resume");
+            }
+
+            TopicPageStreams.ResumeAwaitingTheirWire(topicStreams, streamResumeService, logger);
+            HandleReconnectedAsync(topicsStore, spaceStore, sessionService, streamResumeService)
                 .LogFaults(logger, "became live again");
         });
-    }
-
-    // A reply whose wire was lost is still shown in flight, and each is asked about by name, at once:
-    // the page below reports only replies still running, so one that ended meanwhile would be shown
-    // running for good, and one on a row past the first page is not on it either. Detached, as every
-    // resume is. Answers which topics those were.
-    private IReadOnlySet<string> ResumeRepliesAwaitingTheirWire(
-        TopicStreams topicStreams, IStreamResumeService streamResumeService)
-    {
-        var waiting = topicStreams.AwaitingTheirWire;
-        waiting.ToList().ForEach(topic =>
-            streamResumeService.TryResumeStreamAsync(topic).LogFaults(_logger, "stream resume"));
-        return waiting.Select(topic => topic.TopicId).ToHashSet();
     }
 
     private async Task HandleReconnectedAsync(
         TopicsStore topicsStore,
         SpaceStore spaceStore,
         IChatSessionService sessionService,
-        IStreamResumeService streamResumeService,
-        IReadOnlySet<string> resumedAfterALostWire)
+        IStreamResumeService streamResumeService)
     {
         // Re-fetch topics from server to pick up changes made while disconnected. Whichever
         // range the state says is showing — ordinary, archived or a search — is the one caught
@@ -89,56 +80,14 @@ public sealed class ReconnectionEffect : IDisposable
             }
         }
 
-        var currentState = topicsStore.State;
-
-        var tasks = new List<Task>();
-
-        if (currentState.SelectedTopicId is not null)
+        // The catch-up above collapsed the list to its first page, which a deep-scrolled open topic is
+        // not on. The row is preferred for freshness, but the session restart belongs to the selection:
+        // the model held since it was picked still carries the agent, chat and thread it needs.
+        var selected = topicsStore.State.SelectedTopicId is { } topicId ? topicsStore.State.Find(topicId) : null;
+        if (selected is not null)
         {
-            // The catch-up above collapsed the list to its first page, which a deep-scrolled
-            // open topic is not on. The row is preferred for freshness, but the session restart
-            // belongs to the selection: the model held since it was picked still carries the
-            // agent, chat and thread it needs.
-            var selectedTopic = currentState.Find(currentState.SelectedTopicId);
-
-            if (selectedTopic is not null)
-            {
-                tasks.Add(ReloadTopicHistoryAsync(
-                    selectedTopic, drawn: !resumedAfterALostWire.Contains(selectedTopic.TopicId)));
-                tasks.Add(sessionService.StartSessionAsync(selectedTopic));
-            }
+            await sessionService.StartSessionAsync(selected);
         }
-
-        await Task.WhenAll(tasks);
-    }
-
-    // drawn: false for a topic whose reply was resumed after a lost wire. That resume reads the
-    // conversation itself and draws the running reply over it in one step; drawn here as well, after it,
-    // the history alone would take the running reply's steps off the page. It is still read, for the
-    // refusal that closes a topic this connection may no longer see.
-    private async Task ReloadTopicHistoryAsync(StoredTopic topic, bool drawn)
-    {
-        HubResult<IReadOnlyList<ChatHistoryMessage>> history;
-        try
-        {
-            history = await _topicService.GetHistoryAsync(topic.AgentId, topic.ChatId, topic.ThreadId);
-        }
-        catch (HubException refused) when (refused.Message.Contains(TopicRefusals.NoSuchConversation, StringComparison.Ordinal))
-        {
-            // The renewed connection may not see it any more — a sees-all grant withdrawn, its owner
-            // made it private, somebody deleted it — and what this page already showed of it must not
-            // stay on screen as if it still did: it is closed as a delete closes it.
-            _dispatcher.Dispatch(new TopicRemoved(topic.TopicId));
-            return;
-        }
-
-        if (!history.IsLive || !drawn)
-        {
-            return;
-        }
-
-        var messages = history.Value!.Select(h => h.ToChatMessageModel()).ToList();
-        _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, messages));
     }
 
     public void Dispose()

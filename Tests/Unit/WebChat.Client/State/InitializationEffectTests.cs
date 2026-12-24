@@ -8,6 +8,7 @@ using WebChat.Client.Services.Streaming;
 using WebChat.Client.State;
 using WebChat.Client.State.Connection;
 using WebChat.Client.State.Effects;
+using WebChat.Client.State.Messages;
 using WebChat.Client.State.Pipeline;
 using WebChat.Client.State.Space;
 using WebChat.Client.State.Streaming;
@@ -65,6 +66,7 @@ public sealed class InitializationEffectTests : IDisposable
             _pushService,
             _spaceStore,
             _topicsStore,
+            new TopicStreams(_dispatcher, new MessagesStore(_dispatcher)),
             _launch,
             _logger,
             _time);

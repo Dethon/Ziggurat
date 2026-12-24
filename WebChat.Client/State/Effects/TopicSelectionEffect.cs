@@ -1,6 +1,4 @@
 using System.Reactive.Disposables;
-using Domain.DTOs.WebChat;
-using Microsoft.AspNetCore.SignalR;
 using WebChat.Client.Contracts;
 using WebChat.Client.Extensions;
 using WebChat.Client.Models;
@@ -86,9 +84,9 @@ public sealed class TopicSelectionEffect : IDisposable
             return;
         }
 
-        // Messages drawn from the device's copy are not the hub's: the topic is read as one never opened.
+        // Messages drawn from the device's copy are not the hub's: the topic is opened as one never opened.
         var hasMessages = _messagesStore.State.MessagesByTopic.ContainsKey(topicId)
-                          && !_messagesStore.State.RestoredTopics.Contains(topicId);
+                          && !IsTheKeptCopy(topicId);
         if (!hasMessages)
         {
             await DrawWhatWasKeptAsync(topicId);
@@ -108,7 +106,7 @@ public sealed class TopicSelectionEffect : IDisposable
             // it again (OpenTopicEffect on a first load, ReconnectionEffect after).
             if (!session.IsLive)
             {
-                if (!_messagesStore.State.RestoredTopics.Contains(topicId))
+                if (!IsTheKeptCopy(topicId))
                 {
                     _dispatcher.Dispatch(new ShowError(NotLiveToast.Message));
                 }
@@ -116,41 +114,33 @@ public sealed class TopicSelectionEffect : IDisposable
                 return;
             }
 
-            HubResult<IReadOnlyList<ChatHistoryMessage>> history;
-            try
+            // With nothing on screen the history is drawn as soon as it is read. The device's copy stays
+            // where it is instead, for the resume below to replace once with the conversation and the
+            // reply it is running: the history holds nothing of a turn still running, and drawn alone it
+            // took the question and the reply off the page until the resume had asked what was in flight.
+            if (ShowsNothing(topicId))
             {
-                history = await _topicService.GetHistoryAsync(topic.AgentId, topic.ChatId, topic.ThreadId);
-            }
-            catch (HubException refused) when (
-                refused.Message.Contains(TopicRefusals.NoSuchConversation, StringComparison.Ordinal)
-                && _messagesStore.State.RestoredTopics.Contains(topicId))
-            {
-                // Deleted, or no longer this person's to see, since the device kept it: what it kept is
-                // not left on screen as if the conversation were still there. It is the hub that says so:
-                // the list it answers first is one page, and holds neither every conversation nor this one
-                // for certain.
-                _dispatcher.Dispatch(new TopicRemoved(topicId));
-                _dispatcher.Dispatch(new ClearMessages(topicId));
-                return;
-            }
+                var history = await _topicService.GetHistoryAsync(topic.AgentId, topic.ChatId, topic.ThreadId);
 
-            // Re-check after async work - SendMessageEffect might have added messages. The device's
-            // copy is replaced whatever was drawn onto it since, as that is what this read was for: a
-            // send reads the hub's before it draws its message (SendMessageEffect), so none is on it.
-            var currentMessages = _messagesStore.State.MessagesByTopic.GetValueOrDefault(topicId, []);
-            var isTheKeptCopy = _messagesStore.State.RestoredTopics.Contains(topicId);
-            if (history.IsLive && (currentMessages.Count == 0 || isTheKeptCopy))
-            {
-                _pipeline.LoadHistory(topicId, history.Value!);
+                // Re-check after async work - SendMessageEffect might have added messages.
+                if (history.IsLive && ShowsNothing(topicId))
+                {
+                    _pipeline.LoadHistory(topicId, history.Value!);
+                }
             }
         }
 
-        await MarkTopicAsReadAsync(topic);
-
-        // Detached on purpose: a resumed stream is long-lived, so awaiting it would mean
-        // awaiting the conversation.
+        // Detached on purpose: a resumed stream is long-lived, so awaiting it would mean awaiting the
+        // conversation. Ahead of the read mark, whose round trip nothing on screen waits for.
         _streamResumeService.TryResumeStreamAsync(topic).LogFaults(_logger, "stream resume");
+
+        await MarkTopicAsReadAsync(topic);
     }
+
+    private bool IsTheKeptCopy(string topicId) => _messagesStore.State.RestoredTopics.Contains(topicId);
+
+    private bool ShowsNothing(string topicId) =>
+        !IsTheKeptCopy(topicId) && _messagesStore.State.MessagesByTopic.GetValueOrDefault(topicId, []).Count == 0;
 
     private async Task DrawWhatWasKeptAsync(string topicId)
     {

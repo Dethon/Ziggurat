@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.SignalR;
 using WebChat.Client.Contracts;
 using WebChat.Client.Extensions;
 using WebChat.Client.Models;
+using WebChat.Client.Services.Streaming;
 using WebChat.Client.State.Composer;
 using WebChat.Client.State.Connection;
 using WebChat.Client.State.Space;
@@ -23,6 +24,7 @@ public sealed class InitializationEffect : IDisposable
     private readonly IPushSubscriptionService _pushNotificationService;
     private readonly SpaceStore _spaceStore;
     private readonly TopicsStore _topicsStore;
+    private readonly TopicStreams _topicStreams;
     private readonly ILaunchLink _launch;
     private readonly ILogger<InitializationEffect> _logger;
     private readonly IDisposable _initializeRegistration;
@@ -46,12 +48,14 @@ public sealed class InitializationEffect : IDisposable
         IPushSubscriptionService pushNotificationService,
         SpaceStore spaceStore,
         TopicsStore topicsStore,
+        TopicStreams topicStreams,
         ILaunchLink launch,
         ILogger<InitializationEffect> logger,
         TimeProvider timeProvider)
     {
         _launch = launch;
         _topicsStore = topicsStore;
+        _topicStreams = topicStreams;
         _timeProvider = timeProvider;
         _dispatcher = dispatcher;
         _connectionStore = connectionStore;
@@ -256,19 +260,20 @@ public sealed class InitializationEffect : IDisposable
         var filter = _topicsStore.State.Filter;
         var firstPage = await _topicService.GetTopicPageAsync(
             agentToSelect.Id, _spaceStore.State.CurrentSlug, filter: filter);
-        if (!firstPage.IsLive || _topicsStore.State.Filter != filter)
+        if (firstPage.IsLive && _topicsStore.State.Filter == filter)
         {
-            return;
+            var topics = firstPage.Value!.Topics.Select(StoredTopic.FromMetadata).ToList();
+            _dispatcher.Dispatch(new TopicsLoaded(topics, firstPage.Value.NextCursor));
+
+            // No history and no per-topic sweep. Opening the client costs one page of rows and
+            // nothing per conversation: the badge and the preview a row needs are on the row, the
+            // transcript is fetched when a conversation is opened, and the page itself says which
+            // replies are in flight.
+            TopicPageStreams.ResumeReported(topics, firstPage.Value.LiveTopicIds, _streamResumeService, _logger);
         }
 
-        var topics = firstPage.Value!.Topics.Select(StoredTopic.FromMetadata).ToList();
-        _dispatcher.Dispatch(new TopicsLoaded(topics, firstPage.Value.NextCursor));
-
-        // No history and no per-topic sweep. Opening the client costs one page of rows and
-        // nothing per conversation: the badge and the preview a row needs are on the row, the
-        // transcript is fetched when a conversation is opened, and the page itself says which
-        // replies are in flight.
-        TopicPageStreams.ResumeReported(topics, firstPage.Value.LiveTopicIds, _streamResumeService, _logger);
+        // The device's copy may show one the page does not say.
+        TopicPageStreams.ResumeAwaitingTheirWire(_topicStreams, _streamResumeService, _logger);
     }
 
     private async Task SubscribePushAsync()

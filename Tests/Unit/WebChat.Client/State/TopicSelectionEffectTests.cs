@@ -230,9 +230,11 @@ public sealed class TopicSelectionEffectTests : IDisposable
         _toastStore.State.Toasts.ShouldBeEmpty();
     }
 
-    // The device's copy is what the page shows until the hub answers, never instead of asking it.
+    // The device's copy is what the page shows until the hub's conversation can take its place whole. The
+    // history holds nothing of a reply still running, so it is never drawn over the copy by itself: the
+    // resume reads it, and draws it with whatever is in flight.
     [Fact]
-    public async Task HandleSelectTopicAsync_AKeptCopy_IsReplacedByTheHubsHistory()
+    public async Task HandleSelectTopicAsync_AKeptCopy_StaysForTheResumeToReplace()
     {
         GivenTopic("topic-1");
         _dispatcher.Dispatch(new ConversationRestored("topic-1", [Message("m-0", "kept")]));
@@ -241,40 +243,8 @@ public sealed class TopicSelectionEffectTests : IDisposable
         await _effect.HandleSelectTopicAsync("topic-1");
 
         _calls.Calls.ShouldContain("start-session:topic-1");
-        _messagesStore.State.MessagesByTopic["topic-1"].Single().Content.ShouldBe("hello");
-        _messagesStore.State.RestoredTopics.ShouldBeEmpty();
-    }
-
-    // What the person sent in the visit the copy is from carries its send's id as well, and is the copy.
-    [Fact]
-    public async Task HandleSelectTopicAsync_AKeptCopyHoldingWhatWasSentThen_IsReplacedByTheHubsHistory()
-    {
-        GivenTopic("topic-1");
-        var sentThen = Message("m-0", "kept") with { Role = "user", CorrelationId = "sent-then" };
-        Keep("topic-1", sentThen);
-        _dispatcher.Dispatch(new ConversationRestored("topic-1", [sentThen with { EntryId = "named-since" }]));
-        _topicService.SetHistory(10, 20, TestChat.HistoryMessage("m-1", "hello"));
-
-        await _effect.HandleSelectTopicAsync("topic-1");
-
-        _messagesStore.State.MessagesByTopic["topic-1"].Single().Content.ShouldBe("hello");
-    }
-
-    // Deleted, or no longer this person's to see, since the device kept it: the hub says so, and what
-    // the device kept of it is not left on screen as if it were still there.
-    [Fact]
-    public async Task HandleSelectTopicAsync_AKeptCopyOfAConversationTheHubRefuses_IsTakenOffThePage()
-    {
-        GivenTopic("topic-1");
-        _dispatcher.Dispatch(new ConversationRestored("topic-1", [Message("m-0", "kept")]));
-        _topicService.ThrowOnGetHistory = new HubException(TopicRefusals.NoSuchConversation);
-
-        _dispatcher.Dispatch(new SelectTopic("topic-1"));
-
-        await Tests.Eventually.Until(() => _topicsStore.State.SelectedTopicId is null, "the conversation to be closed");
-        _topicsStore.State.Find("topic-1").ShouldBeNull();
-        _messagesStore.State.MessagesByTopic.ShouldNotContainKey("topic-1");
-        _messagesStore.State.RestoredTopics.ShouldBeEmpty();
+        _messagesStore.State.MessagesByTopic["topic-1"].Single().Content.ShouldBe("kept");
+        _streamResumeService.ResumedTopicIds.ShouldBe(["topic-1"]);
     }
 
     private void Keep(string topicId, params ChatMessageModel[] messages) =>
