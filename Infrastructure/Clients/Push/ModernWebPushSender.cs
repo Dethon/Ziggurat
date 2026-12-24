@@ -26,7 +26,8 @@ public sealed class ModernWebPushSender(HttpClient httpClient, string publicKey,
 
         var request = new HttpRequestMessage(HttpMethod.Post, endpoint);
         request.Headers.Add("TTL", "2419200");
-        request.Headers.Add("Urgency", "normal");
+        // Every push is for a person to see now. Google holds one of normal urgency while an Android phone sleeps.
+        request.Headers.Add("Urgency", "high");
         request.Headers.TryAddWithoutValidation("Authorization", $"vapid t={jwt},k={publicKey}");
 
         request.Content = new ByteArrayContent(encryptedPayload);
