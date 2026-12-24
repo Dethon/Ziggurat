@@ -46,8 +46,8 @@ public sealed record ActivitySegment(
 // after are interim, and a reply cut before it spoke again (a steer, a stop) is a group with no answer.
 // A person's message ends a run, which is how a steer splits one reply's activity in two. The error a turn
 // ended on is a row of its own; one it went on past is a step of the group. Words right after words with
-// no tool call between them are two replies (a fire answered beside the person's turn), unless the second carries the first on (a Continue), when they are
-// one answer, named as the reply it continues.
+// no tool call between them are two replies (a fire answered beside the person's turn), unless the second
+// carries the first on (a Continue), when they are one answer, named as the reply it continues.
 //
 // A reply still being written has no answer yet: nothing says its latest words are the last of it until
 // it ends, and a call may still follow them. They are activity until then (drawn whole while they are
