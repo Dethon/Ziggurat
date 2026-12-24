@@ -28,8 +28,6 @@ internal sealed class ChatGptPlanHandler(
 {
     private const string LimitReached = "subscription_sharing_usage_limit_exceeded";
     private const string NotEligible = "subscription_sharing_user_not_eligible";
-    private const string Overloaded = "server_is_overloaded";
-    private const string ServerError = "server_error";
 
     // OpenAI refuses a plain body much over a mebibyte on this route and takes it compressed.
     private const int CompressedFrom = 512 * 1024;
@@ -81,22 +79,22 @@ internal sealed class ChatGptPlanHandler(
             return await OpenRouterAsync(request, name, text, cancellationToken);
         }
 
-        if (answer is { Told: null, Passing: null })
+        if (answer.Told is null)
         {
             return answer.Response!;
         }
 
         answer.Response?.Dispose();
-        return answer.Told is null ? AsUnavailable(answer.Passing!) : throw new TurnRefusedException(answer.Told);
+        throw new TurnRefusedException(answer.Told);
     }
 
-    // OpenAI's own bad moment, told in a stream under a 200, said with the status it has where it is told by one:
-    // the client waits and asks again by that alone (OpenRouterRetryPolicy).
-    private static HttpResponseMessage AsUnavailable(PlanError error) => new(HttpStatusCode.ServiceUnavailable)
+    // An overload told by a status, said as OpenAI says it in a stream, which is how the client waits one out
+    // (AnswerSoFar). Left as a status, the pipeline would ask again by itself first, on a count of its own.
+    private static HttpResponseMessage AsToldInAStream(PlanError error) => new(HttpStatusCode.OK)
     {
         Content = new StringContent(
-            new JsonObject { ["error"] = new JsonObject { ["code"] = error.Code, ["message"] = error.Message } }.ToJsonString(),
-            Encoding.UTF8, "application/json")
+            $"data: {new JsonObject { ["type"] = "error", ["code"] = error.Code, ["message"] = error.Message, ["sequence_number"] = 0 }.ToJsonString()}\n\n",
+            Encoding.UTF8, "text/event-stream")
     };
 
     // In the plan's place, with the request as it is unless it was given the room of the plan's line: that is
@@ -122,10 +120,8 @@ internal sealed class ChatGptPlanHandler(
 
     // Failure: why the plan did not take the call, null where it did. Told: what a person is told of
     // that where nothing else can answer, null where the failure is nobody's to mend. Response: what
-    // OpenAI answered, where it answered anything. Passing: the error, where it was told in the stream
-    // and is OpenAI's own to get over.
-    private sealed record PlanAnswer(
-        HttpResponseMessage? Response, string? Failure = null, string? Told = null, PlanError? Passing = null);
+    // OpenAI answered, where it answered anything.
+    private sealed record PlanAnswer(HttpResponseMessage? Response, string? Failure = null, string? Told = null);
 
     private async Task<PlanAnswer> AskAsync(Func<string, PlanRequest> bodyFor, CancellationToken ct)
     {
@@ -214,6 +210,13 @@ internal sealed class ChatGptPlanHandler(
         // Read here and left in the response, which is the answer where nothing else can give one.
         await response.Content.LoadIntoBufferAsync(ct);
         var error = ChatGptPlanWire.ErrorOf(await response.Content.ReadAsStringAsync(ct));
+        if (AnswerSoFar.IsOverload(error.Code))
+        {
+            var status = (int)response.StatusCode;
+            response.Dispose();
+            return new PlanAnswer(AsToldInAStream(error), $"{status}, {error}");
+        }
+
         return new PlanAnswer(response, $"{(int)response.StatusCode}, {error}",
             Told(error.Code) ?? (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
                 ? Pause(RefusalAnswers.PlanRefused)
@@ -267,7 +270,7 @@ internal sealed class ChatGptPlanHandler(
         content.Headers.ContentType = new MediaTypeHeaderValue("text/event-stream");
         var answer = new HttpResponseMessage(response.StatusCode) { Content = tapped(content), RequestMessage = response.RequestMessage };
         return said.Failed is { } error
-            ? new PlanAnswer(answer, $"it failed, {error}", Told(error.Code), error.Code is Overloaded or ServerError ? error : null)
+            ? new PlanAnswer(answer, $"it failed, {error}", Told(error.Code))
             : new PlanAnswer(answer);
     }
 
