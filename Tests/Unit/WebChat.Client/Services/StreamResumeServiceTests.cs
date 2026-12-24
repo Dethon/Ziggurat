@@ -1,4 +1,6 @@
+using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Tests.Unit.WebChat.Client.Fixtures;
@@ -66,6 +68,7 @@ public sealed class StreamResumeServiceTests : IDisposable
             pipeline,
             _topicStreams,
             _topicsStore,
+            _messagesStore,
             NullLogger<StreamResumeService>.Instance);
     }
 
@@ -191,6 +194,65 @@ public sealed class StreamResumeServiceTests : IDisposable
         messages.ShouldContain(m => m.Content == "as the hub has it");
         messages.ShouldNotContain(m => m.Content == "as kept");
         _messagesStore.State.RestoredTopics.ShouldBeEmpty();
+    }
+
+    // With no reply running, the copy is replaced all the same, whatever is on it: what the person sent in
+    // the visit it is from carries its send's id as well, and is the copy.
+    [Fact]
+    public async Task TryResumeStreamAsync_OverTheDevicesCopyWithNothingInFlight_DrawsTheHubsConversation()
+    {
+        var topic = CreateTopic(topicId: "topic-1");
+        _dispatcher.Dispatch(new ConversationRestored("topic-1",
+            [new ChatMessageModel { Role = "user", Content = "as kept", CorrelationId = "sent-then", EntryId = "e-1" }]));
+        _topicService.SetHistory(topic.ChatId, topic.ThreadId,
+            new ChatHistoryMessage("1", "user", "as the hub has it", null, null));
+
+        await _resumeService.TryResumeStreamAsync(topic);
+
+        _messagesStore.State.MessagesByTopic["topic-1"].Single().Content.ShouldBe("as the hub has it");
+        _messagesStore.State.RestoredTopics.ShouldBeEmpty();
+        _topicStreams.Snapshot("topic-1").HasStream.ShouldBeFalse();
+    }
+
+    // A page back from an interruption reads the open conversation again, a turn it never heard of with it.
+    // A picture sent before the connection dropped is part of that history: without it, backgrounding the
+    // app on a phone quietly stripped the thumbnails until a full refresh.
+    [Fact]
+    public async Task TryResumeStreamAsync_AfterThePageWasAway_DrawsTheHubsConversation_AttachmentsIncluded()
+    {
+        var topic = CreateTopic(topicId: "topic-1");
+        _dispatcher.Dispatch(new MessagesLoaded("topic-1", [new ChatMessageModel { Role = "user", Content = "look" }]));
+        var picture = new AttachmentReference
+        { Id = "att-1", FileName = "cat.png", MediaType = "image/png", SizeBytes = 1234 };
+        _topicService.SetHistory(topic.ChatId, topic.ThreadId,
+            new ChatHistoryMessage("m-1", "user", "look", "u-1", DateTimeOffset.UnixEpoch, [picture]),
+            new ChatHistoryMessage("m-2", "assistant", "a cat", null, DateTimeOffset.UnixEpoch));
+
+        await _resumeService.TryResumeStreamAsync(topic, wasAway: true);
+
+        var messages = _messagesStore.State.MessagesByTopic["topic-1"];
+        messages.Select(m => m.Content).ShouldBe(["look", "a cat"]);
+        messages[0].Attachments!.Single().ShouldBe(picture);
+    }
+
+    // Marta, granted every topic, had Nico's private one open when the grant was withdrawn: the renewed
+    // connection's list no longer had it and the hub refused its history, but it stayed on her screen.
+    // A topic the hub says does not exist for this person is closed, as a delete closes it.
+    [Fact]
+    public async Task TryResumeStreamAsync_AfterThePageWasAway_OfATopicNoLongerThisPersons_ClosesIt()
+    {
+        var topic = CreateTopic(topicId: "topic-1");
+        _dispatcher.Dispatch(new MessagesLoaded("topic-1", [new ChatMessageModel { Role = "user", Content = "Nico's" }]));
+        _dispatcher.Dispatch(new SelectTopic(topic.TopicId));
+        _topicService.ThrowOnGetHistory = new HubException(
+            $"An unexpected error occurred invoking 'GetHistory' on the server. HubException: {TopicRefusals.NoSuchConversation}");
+
+        await _resumeService.TryResumeStreamAsync(topic, wasAway: true);
+
+        _topicsStore.State.SelectedTopic.ShouldBeNull();
+        _topicsStore.State.Find("topic-1").ShouldBeNull();
+        _messagesStore.State.MessagesByTopic.ShouldNotContainKey("topic-1");
+        _topicStreams.Snapshot("topic-1").HasStream.ShouldBeFalse();
     }
 
     #endregion

@@ -220,6 +220,80 @@ public class WebChatLastVisitE2ETests(WebChatE2EFixture fixture)
         after.ShouldBe([painted]);
     }
 
+    // Opened again on a long reply that is still being written: the hub's history holds nothing of a turn
+    // until it ends, and drawn by itself it took the question and the reply off the page, which came back
+    // after the page had asked what was running. From the picture's last frame on, the question is there, its
+    // reply is in flight and never says less than it did, through the device's copy to the hub's.
+    [SkippableFact]
+    public async Task TheAppOpenedAgainMidReply_NeverTakesTheRunningReplyOffTheScreen()
+    {
+        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
+        var tag = Guid.NewGuid().ToString("N")[..6];
+
+        await StandingPage.RunAsync(fixture, async page =>
+        {
+            await QueueE2E.SendAsync(page, $"before {tag}. Reply with one word. Do not call any tools.");
+            await WaitForTurnKeptAsync(page, page.Locator("#app .chat-message.user", new PageLocatorOptions { HasText = $"before {tag}" }));
+            await QueueE2E.SendAsync(page, $"voyage {tag}: write a very long and detailed story. Do not call any tools.");
+            var writing = page.Locator("#app .turn-activity.live .activity-writing");
+            await Assertions.Expect(writing).ToContainTextAsync(
+                "Chapter line 20 ", new LocatorAssertionsToContainTextOptions { Timeout = 60_000 });
+            await KeepTheScreenAsync(page, $"voyage {tag}");
+
+            await page.AddInitScriptAsync(RunningReplyScript.Replace("QUESTION", $"voyage {tag}"));
+            await page.ReloadAsync(new PageReloadOptions { WaitUntil = WaitUntilState.Commit });
+            await QueueE2E.DrawnFromTheHubAsync(page);
+            var takenUp = (await writing.InnerTextAsync()).Length;
+            await Eventually.Until(
+                async () => (await writing.InnerTextAsync()).Length > takenUp, "the reply to go on being written", _budget, _poll);
+
+            var moments = await page.EvaluateAsync<Moment[]>("() => window.__moments");
+            var after = moments.SkipWhile(moment => !moment.Painted).SkipWhile(moment => moment.Painted).ToList();
+            after.Select(moment => moment.From).Distinct().ShouldBe(["device", "hub"]);
+            after.Where(moment => !moment.Asked || !moment.Live).Select(moment => $"{moment}").Distinct().ShouldBeEmpty();
+            after.Zip(after.Skip(1)).Where(two => two.Second.Written < two.First.Written)
+                .Select(two => $"{two.First} then {two.Second}").ShouldBeEmpty();
+            after[0].Written.ShouldBeGreaterThan(0);
+
+            await page.Locator("[data-testid=composer-cancel]").ClickAsync();
+            await QueueE2E.IdleAsync(page);
+        }, spoilsIt: true);
+    }
+
+    private sealed class Moment
+    {
+        public bool Painted { get; set; }
+        public string? From { get; set; }
+        public bool Asked { get; set; }
+        public bool Live { get; set; }
+        public int Written { get; set; }
+
+        public override string ToString() => $"{From}: asked {Asked}, live {Live}, written {Written}";
+    }
+
+    // Each frame as it is drawn: whose copy the app shows, whether the question is on it, whether a reply is
+    // in flight under it and how much that reply says.
+    private const string RunningReplyScript =
+        """
+        (() => {
+            const moments = window.__moments = [];
+            const afterTheFrame = new MessageChannel();
+            afterTheFrame.port1.onmessage = () => {
+                const live = document.querySelector('#app .turn-activity.live');
+                moments.push({
+                    painted: !!document.getElementById('last-screen'),
+                    from: document.querySelector('#app .messages-viewport')?.dataset.from ?? null,
+                    asked: [...document.querySelectorAll('#app .chat-message.user')].some(one => one.innerText.includes('QUESTION')),
+                    live: !!live,
+                    written: live?.querySelector('.activity-writing')?.innerText.length ?? 0
+                });
+                requestAnimationFrame(frame);
+            };
+            const frame = () => afterTheFrame.port2.postMessage(null);
+            requestAnimationFrame(frame);
+        })();
+        """;
+
     // What is painted is markup the page stored and parses again, which is the one way a message's
     // markup could reach the page as markup (pass 18): whatever the storage holds, nothing in it runs.
     [SkippableFact]

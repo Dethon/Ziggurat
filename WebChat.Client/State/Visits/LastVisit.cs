@@ -30,8 +30,10 @@ public sealed record LastVisit(
     public static string KeyOf(string slug) => $"visit:{slug}";
 }
 
-// A conversation as the page last drew it.
-public sealed record KeptConversation(int Version, string TopicId, IReadOnlyList<ChatMessageModel> Messages)
+// A conversation as the page last drew it, what a reply had written so far included. Running: that reply
+// was still being written, so it is drawn in flight again and not as one that ended there.
+public sealed record KeptConversation(
+    int Version, string TopicId, IReadOnlyList<ChatMessageModel> Messages, bool Running = false)
 {
     public static string KeyOf(string topicId) => $"conversation:{topicId}";
 }

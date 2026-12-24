@@ -22,15 +22,16 @@ public sealed class StreamResumeService(
     IMessagePipeline pipeline,
     TopicStreams topicStreams,
     TopicsStore topicsStore,
+    MessagesStore messagesStore,
     ILogger<StreamResumeService> logger) : IStreamResumeService
 {
-    public async Task TryResumeStreamAsync(StoredTopic topic, bool toldOfATurn = false)
+    public async Task TryResumeStreamAsync(StoredTopic topic, bool toldOfATurn = false, bool wasAway = false)
     {
         // One question, not three. Nothing back means the topic is already resuming or already
         // streaming, and either way this resume has nothing to do.
         // A reply this page was showing when its wire was lost: the page has been away since, for as
         // long as a phone sleeps.
-        var wasAway = topicStreams.Snapshot(topic.TopicId).AwaitsItsWire;
+        wasAway |= topicStreams.Snapshot(topic.TopicId).AwaitsItsWire;
         var lease = topicStreams.TryBeginResume(topic.TopicId);
         if (lease is null)
         {
@@ -46,6 +47,17 @@ public sealed class StreamResumeService(
         try
         {
             resume = await ResumeAsync(topic, lease, wasAway);
+        }
+        catch (HubException refused) when (
+            refused.Message.Contains(TopicRefusals.NoSuchConversation, StringComparison.Ordinal)
+            && (wasAway || ShowsTheDevicesCopy(topic.TopicId)))
+        {
+            // Deleted, or no longer this person's to see (made private, a sees-all grant withdrawn), since
+            // the page or the device last heard of it: what it shows is not left on screen as if the
+            // conversation were still there. It is the hub that says so: the list it answers first is one
+            // page, and holds neither every conversation nor this one for certain.
+            dispatcher.Dispatch(new TopicRemoved(topic.TopicId));
+            dispatcher.Dispatch(new ClearMessages(topic.TopicId));
         }
         finally
         {
@@ -82,12 +94,19 @@ public sealed class StreamResumeService(
         NotLive
     }
 
-    // wasAway: the page showed the reply and lost its wire. What it shows of the conversation is then
-    // as old as that — a half-written message, a reply that ended since, turns it never heard of — so
-    // the conversation is read again and the reply drawn over that, in one step: drawn over what the
-    // page showed, a message cut mid-word kept only what came after the cut.
+    // What the page shows of the conversation is the device's copy from the last visit.
+    private bool ShowsTheDevicesCopy(string topicId) => messagesStore.State.RestoredTopics.Contains(topicId);
+
+    // wasAway: the page lost its wire, a reply's or the connection. What it shows of the conversation is then
+    // as old as that — a half-written message, a reply that ended since, turns it never heard of — and so
+    // is the device's copy of one, so the conversation is read again and the reply drawn over that, in one
+    // step: drawn over what the page showed, a message cut mid-word kept only what came after the cut, and
+    // the conversation drawn before its reply took the running turn off the page in between.
     private async Task<Resume> ResumeAsync(StoredTopic topic, StreamLease lease, bool wasAway)
     {
+        // Asked again after every wait: the copy may be drawn, or replaced by a send's own read, meanwhile.
+        bool showsAnOldOne() => wasAway || ShowsTheDevicesCopy(topic.TopicId);
+
         var streamState = await messagingService.GetStreamStateAsync(topic.TopicId);
 
         // A null answer already means something real — there is no stream in progress —
@@ -108,13 +127,13 @@ public sealed class StreamResumeService(
 
         var state = streamState.Value;
         var nothingInFlight = state is null || state is { IsProcessing: false, BufferedMessages.Count: 0 };
-        if (nothingInFlight && !wasAway)
+        if (nothingInFlight && !showsAnOldOne())
         {
             return Resume.NothingInFlight;
         }
 
         IReadOnlyList<ChatHistoryMessage>? history = null;
-        if (wasAway || pipeline.MessagesFor(topic.TopicId) is null)
+        if (showsAnOldOne() || pipeline.MessagesFor(topic.TopicId) is null)
         {
             var read = await topicService.GetHistoryAsync(topic.AgentId, topic.ChatId, topic.ThreadId);
             if (!read.IsLive)
@@ -128,7 +147,11 @@ public sealed class StreamResumeService(
         // The reply ended while the page was away: the conversation as it was kept is what is left of it.
         if (nothingInFlight)
         {
-            pipeline.LoadHistory(topic.TopicId, history!);
+            if (showsAnOldOne())
+            {
+                pipeline.LoadHistory(topic.TopicId, history!);
+            }
+
             return Resume.NothingInFlight;
         }
 
@@ -141,9 +164,11 @@ public sealed class StreamResumeService(
             dispatcher.Dispatch(new TopicApprovalsReconciled(topic.TopicId, pendingApproval.Value));
         }
 
-        // A page that was away draws the conversation and its running reply in one step, below: drawn
+        // An old one is replaced by the conversation and its running reply in one step, below: drawn
         // without the reply in between, every bubble of the reply was taken off the page and put back.
-        if (history is not null && !wasAway)
+        // Nothing from here on waits, so what the page shows now is what is drawn over.
+        var replacesAnOldOne = history is not null && showsAnOldOne();
+        if (history is not null && !replacesAnOldOne)
         {
             pipeline.LoadHistory(topic.TopicId, history);
         }
@@ -158,7 +183,7 @@ public sealed class StreamResumeService(
         }
 
         // Single rebuild: buffer + history → merged result
-        var existingHistory = wasAway
+        var existingHistory = replacesAnOldOne
             ? history!.Select(kept => kept.ToChatMessageModel()).ToList()
             : pipeline.MessagesFor(topic.TopicId) ?? [];
         var result = BufferRebuildUtility.ResumeFromBuffer(
@@ -169,13 +194,13 @@ public sealed class StreamResumeService(
         // because opening it waits for the reply's next chunk, and the whole point of a resume
         // is that a client joining mid-reply sees the reply now.
         // Refused only to a lease that no longer holds the topic, which has nothing left to release.
-        // The message the reply is writing stays a message of the page's where the page was away: it
-        // was one since the wire was lost, and moved to the live buffer it would leave the page until
-        // the buffer is next sampled.
+        // The message the reply is writing stays a message of the page's where an old one is replaced: it
+        // was one since the wire was lost or the copy was drawn, and moved to the live buffer it would
+        // leave the page until the buffer is next sampled.
         // So does one the history already holds, read after the state: it ended in between.
         var kept = result.MergedMessages.LastOrDefault(m => m.IsKept && m.MessageId == state.CurrentMessageId);
         var writing = kept ?? result.StreamingMessage with { MessageId = state.CurrentMessageId };
-        var keepsItsMessage = kept is null && wasAway && writing is { HasContent: true, MessageId: not null };
+        var keepsItsMessage = kept is null && replacesAnOldOne && writing is { HasContent: true, MessageId: not null };
         if (!streamingService.TryShowResumedStream(
                 lease, writing, state.CurrentMessageId, drawn: keepsItsMessage || kept is not null))
         {

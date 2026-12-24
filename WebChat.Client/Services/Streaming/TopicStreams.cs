@@ -138,6 +138,26 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
         }
     }
 
+    // A reply the device's copy of a conversation shows half-written: in flight as far as this page knows,
+    // with nobody reading it, exactly as one whose wire was lost. A topic already held is left to its holder.
+    public void ShowAwaitingItsWire(StoredTopic topic)
+    {
+        lock (_lock)
+        {
+            if (!_byTopic.TryAdd(topic.TopicId, new TopicStream(new StreamLease(this, topic.TopicId))
+            {
+                Phase = TopicStreamPhase.Streaming,
+                Shown = true,
+                AwaitsItsWireAs = topic
+            }))
+            {
+                return;
+            }
+        }
+
+        dispatcher.Dispatch(new StreamStarted(topic.TopicId));
+    }
+
     // The topics whose replies wait for a wire, for whoever becomes able to ask about them: as their
     // readers held them, since the list a page holds by then may not have their rows (becoming live
     // again starts it from its first page).

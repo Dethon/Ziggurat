@@ -39,9 +39,9 @@ public sealed class ReconnectionEffectTests : IDisposable
         _mockStreamResumeService = new Mock<IStreamResumeService>();
         _mockTopicService = new Mock<ITopicService>();
 
-        _mockTopicService
-            .Setup(s => s.GetHistoryAsync(It.IsAny<string>(), It.IsAny<long>(), It.IsAny<long>()))
-            .ReturnsAsync(HubResult<IReadOnlyList<ChatHistoryMessage>>.Answered([]));
+        _mockStreamResumeService
+            .Setup(s => s.TryResumeStreamAsync(It.IsAny<StoredTopic>(), It.IsAny<bool>(), It.IsAny<bool>()))
+            .Returns(Task.CompletedTask);
     }
 
     private void CreateEffect()
@@ -78,30 +78,30 @@ public sealed class ReconnectionEffectTests : IDisposable
         entry.Exception.ShouldBeOfType<InvalidOperationException>().Message.ShouldBe("catch-up failed");
     }
 
-    // Marta, granted every topic, had Nico's private one open when the grant was withdrawn: the renewed
-    // connection's list no longer had it and the hub refused its history, but it stayed on her screen.
-    // A topic the hub says does not exist for this person is closed, as a delete closes it.
+    // What the page shows of the open conversation is as old as the interruption, and the history alone
+    // lacks a reply still running: the resume reads both and draws them in one step, asked before the list.
     [Fact]
-    public async Task WhenTheOpenTopicIsNoLongerThisPersons_ItIsClosed()
+    public async Task WhenConnectionReconnected_TheOpenConversationIsReadAgainByItsResume_BeforeTheList()
     {
-        var topic = new StoredTopic { TopicId = "topic-1", Name = "Nico's", AgentId = "agent-1", ChatId = 1, ThreadId = 1 };
+        var topic = new StoredTopic { TopicId = "topic-1", Name = "Open", AgentId = "agent-1", ChatId = 1, ThreadId = 1 };
+        _dispatcher.Dispatch(new SelectAgent("agent-1"));
         _dispatcher.Dispatch(new TopicsLoaded([topic]));
         _dispatcher.Dispatch(new SelectTopic(topic.TopicId));
+        var listed = new TaskCompletionSource<HubResult<TopicPage>>();
         _mockTopicService
-            .Setup(s => s.GetHistoryAsync("agent-1", 1, 1))
-            .ThrowsAsync(new Microsoft.AspNetCore.SignalR.HubException(
-                $"An unexpected error occurred invoking 'GetHistory' on the server. HubException: {TopicRefusals.NoSuchConversation}"));
-        _mockSessionService
-            .Setup(s => s.StartSessionAsync(It.IsAny<StoredTopic>()))
-            .ReturnsAsync(HubResult<bool>.Answered(true));
+            .Setup(s => s.GetTopicPageAsync("agent-1", "default", null, false, TopicFilter.Everyone))
+            .Returns(listed.Task);
 
         CreateEffect();
         _dispatcher.Dispatch(new ConnectionConnected());
         _dispatcher.Dispatch(new ConnectionReconnecting());
         _dispatcher.Dispatch(new ConnectionReconnected());
 
-        await Eventually.Until(() => _topicsStore.State.SelectedTopicId is null, "the open topic is closed");
-        _topicsStore.State.SelectedTopic.ShouldBeNull();
+        await Eventually.Until(() => _mockStreamResumeService.Invocations.Count > 0, "the conversation to be asked about");
+        _mockStreamResumeService.Verify(
+            s => s.TryResumeStreamAsync(It.Is<StoredTopic>(t => t.TopicId == "topic-1"), false, true), Times.Once);
+        _mockTopicService.Verify(
+            s => s.GetHistoryAsync(It.IsAny<string>(), It.IsAny<long>(), It.IsAny<long>()), Times.Never);
     }
 
     [Fact]
@@ -122,7 +122,7 @@ public sealed class ReconnectionEffectTests : IDisposable
                 ["topic-2"])));
 
         _mockStreamResumeService
-            .Setup(s => s.TryResumeStreamAsync(It.IsAny<StoredTopic>()))
+            .Setup(s => s.TryResumeStreamAsync(It.IsAny<StoredTopic>(), It.IsAny<bool>(), It.IsAny<bool>()))
             .Returns(Task.CompletedTask);
 
         CreateEffect();
@@ -134,10 +134,10 @@ public sealed class ReconnectionEffectTests : IDisposable
         await TestChat.Eventually(() => _topicsStore.State.Topics.Count == 2);
 
         _mockStreamResumeService.Verify(
-            s => s.TryResumeStreamAsync(It.Is<StoredTopic>(t => t.TopicId == "topic-2")),
+            s => s.TryResumeStreamAsync(It.Is<StoredTopic>(t => t.TopicId == "topic-2"), false, false),
             Times.Once);
         _mockStreamResumeService.Verify(
-            s => s.TryResumeStreamAsync(It.Is<StoredTopic>(t => t.TopicId == "topic-1")),
+            s => s.TryResumeStreamAsync(It.Is<StoredTopic>(t => t.TopicId == "topic-1"), It.IsAny<bool>(), It.IsAny<bool>()),
             Times.Never);
     }
 
@@ -195,8 +195,8 @@ public sealed class ReconnectionEffectTests : IDisposable
     }
 
     // The open conversation had been scrolled deep into the list; catch-up replaces the list
-    // with its first page, which does not hold that row. The session restart and history reload
-    // belong to the selection, not to the row's luck of being on page one.
+    // with its first page, which does not hold that row. The session restart and the conversation read
+    // again belong to the selection, not to the row's luck of being on page one.
     [Fact]
     public async Task WhenConnectionReconnected_ASelectedTopicBelowTheFirstPage_StillRestartsItsSession()
     {
@@ -227,41 +227,8 @@ public sealed class ReconnectionEffectTests : IDisposable
         _mockSessionService.Verify(
             s => s.StartSessionAsync(It.Is<StoredTopic>(t => t.TopicId == "topic-deep")),
             Times.Once);
-        _mockTopicService.Verify(s => s.GetHistoryAsync("agent-1", 123, 456), Times.Once);
-    }
-
-    // The reload replaces every bubble in the open conversation. A picture that was sent
-    // before the connection dropped is part of that history, and it came back to the bubbles
-    // on a cold load — so it must come back on this one too, or backgrounding the app on a
-    // phone quietly strips the thumbnails until a full refresh.
-    [Fact]
-    public async Task WhenConnectionReconnected_TheReloadedHistoryKeepsItsAttachments()
-    {
-        var topic = new StoredTopic
-        { TopicId = "topic-1", AgentId = "agent-1", ChatId = 123, ThreadId = 456, Name = "Test Topic" };
-        _dispatcher.Dispatch(new TopicsLoaded([topic]));
-        _dispatcher.Dispatch(new SelectTopic(topic.TopicId));
-
-        var picture = new AttachmentReference
-        { Id = "att-1", FileName = "cat.png", MediaType = "image/png", SizeBytes = 1234 };
-        _mockTopicService
-            .Setup(s => s.GetHistoryAsync("agent-1", 123, 456))
-            .ReturnsAsync(HubResult<IReadOnlyList<ChatHistoryMessage>>.Answered(
-            [
-                new ChatHistoryMessage("m-1", "user", "look", "u-1", DateTimeOffset.UnixEpoch, [picture])
-            ]));
-
-        CreateEffect();
-
-        _dispatcher.Dispatch(new ConnectionConnected());
-        _dispatcher.Dispatch(new ConnectionReconnecting());
-        _dispatcher.Dispatch(new ConnectionReconnected());
-
-        await TestChat.Eventually(() => _messagesStore.State.MessagesByTopic.ContainsKey("topic-1"));
-
-        var reloaded = _messagesStore.State.MessagesByTopic["topic-1"].Single();
-        reloaded.Attachments.ShouldNotBeNull();
-        reloaded.Attachments.Single().ShouldBe(picture);
+        _mockStreamResumeService.Verify(
+            s => s.TryResumeStreamAsync(It.Is<StoredTopic>(t => t.TopicId == "topic-deep"), false, true), Times.Once);
     }
 
     public void Dispose()

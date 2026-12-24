@@ -2,9 +2,11 @@ using System.Reactive.Linq;
 using WebChat.Client.Contracts;
 using WebChat.Client.Extensions;
 using WebChat.Client.Models;
+using WebChat.Client.Services.Streaming;
 using WebChat.Client.State.Connection;
 using WebChat.Client.State.Messages;
 using WebChat.Client.State.Space;
+using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Topics;
 using WebChat.Client.State.UserIdentity;
 using WebChat.Client.State.Visits;
@@ -33,6 +35,8 @@ public sealed class LastVisitEffect : IDisposable
     private readonly Dispatcher _dispatcher;
     private readonly TopicsStore _topics;
     private readonly MessagesStore _messages;
+    private readonly StreamingStore _streaming;
+    private readonly TopicStreams _topicStreams;
     private readonly SpaceStore _space;
     private readonly UserIdentityStore _identity;
     private readonly ConnectionStore _connection;
@@ -49,13 +53,15 @@ public sealed class LastVisitEffect : IDisposable
     private bool _ownerSettled;
     private string? _visitWritten;
     private string? _screenKeptOf;
-    private (string TopicId, IReadOnlyList<ChatMessageModel> Messages)? _conversationWritten;
+    private Shown? _conversationWritten;
     private bool _disposed;
 
     public LastVisitEffect(
         Dispatcher dispatcher,
         TopicsStore topics,
         MessagesStore messages,
+        StreamingStore streaming,
+        TopicStreams topicStreams,
         SpaceStore space,
         UserIdentityStore identity,
         ConnectionStore connection,
@@ -69,6 +75,8 @@ public sealed class LastVisitEffect : IDisposable
         _dispatcher = dispatcher;
         _topics = topics;
         _messages = messages;
+        _streaming = streaming;
+        _topicStreams = topicStreams;
         _space = space;
         _identity = identity;
         _connection = connection;
@@ -94,6 +102,7 @@ public sealed class LastVisitEffect : IDisposable
             Observable.Merge(
                     topics.StateObservable.Select(_ => 0),
                     messages.StateObservable.Select(_ => 0),
+                    streaming.StateObservable.Select(_ => 0),
                     space.StateObservable.Select(_ => 0))
                 .Subscribe(_ => SaveSoon())
         ];
@@ -139,6 +148,13 @@ public sealed class LastVisitEffect : IDisposable
 
         _restoredFor = visit.Person;
         _dispatcher.Dispatch(new LastVisitRestored(visit with { OpenTopicId = open is null ? null : openTopicId }, open));
+
+        // A reply left half-written is drawn in flight, not as one that ended there: whether it still runs
+        // is the hub's to say, and until it does the page shows what the person left.
+        if (open is { Running: true } && _topics.State.Find(open.TopicId) is { } topic)
+        {
+            _topicStreams.ShowAwaitingItsWire(topic);
+        }
     }
 
     // The accounts service said who this is. Storage that is somebody else's is emptied before anything
@@ -214,9 +230,7 @@ public sealed class LastVisitEffect : IDisposable
 
         if (OpenConversation() is { } open && open != _conversationWritten)
         {
-            await _storage.WriteAsync(
-                KeptConversation.KeyOf(open.TopicId),
-                LastVisitJson.Write(new KeptConversation(LastVisit.CurrentVersion, open.TopicId, open.Messages)));
+            await _storage.WriteAsync(KeptConversation.KeyOf(open.TopicId), LastVisitJson.Write(open.ToKeep()));
             _conversationWritten = open;
         }
     }
@@ -242,14 +256,28 @@ public sealed class LastVisitEffect : IDisposable
     }
 
     // The open conversation as the hub gave it, never the device's own copy written back over itself.
-    private (string TopicId, IReadOnlyList<ChatMessageModel> Messages)? OpenConversation()
+    private Shown? OpenConversation()
     {
         var messages = _messages.State;
+        var streaming = _streaming.State;
         return _topics.State.SelectedTopicId is { } topicId
                && !messages.RestoredTopics.Contains(topicId)
                && messages.MessagesByTopic.TryGetValue(topicId, out var shown)
-            ? (topicId, shown)
+            ? new Shown(
+                topicId, shown, streaming.StreamingByTopic.GetValueOrDefault(topicId),
+                streaming.StreamingTopics.Contains(topicId))
             : null;
+    }
+
+    // The open conversation's own messages, and the reply being written beside them. Compared by what the
+    // stores hold, so a conversation that has not changed is not written again.
+    private sealed record Shown(
+        string TopicId, IReadOnlyList<ChatMessageModel> Messages, StreamingContent? Writing, bool Running)
+    {
+        public KeptConversation ToKeep() => new(
+            LastVisit.CurrentVersion, TopicId,
+            Running && Writing?.NotYetIn(Messages) is { } live ? [.. Messages, live] : Messages,
+            Running);
     }
 
     public void Dispose()

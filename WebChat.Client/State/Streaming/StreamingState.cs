@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Domain.DTOs.WebChat;
+using WebChat.Client.Models;
 
 namespace WebChat.Client.State.Streaming;
 
@@ -14,6 +15,22 @@ public sealed record StreamingContent
         !string.IsNullOrEmpty(Content) ||
         Tools is { Count: > 0 } ||
         !string.IsNullOrEmpty(Reasoning);
+
+    // The message being written, where the conversation's own do not hold it. One they hold is drawn from
+    // there: a kept message is never written through the live buffer again (a late chunk updates its
+    // bubble), so a live copy under its id is the sampled content of a moment ago, which would draw it
+    // twice until the next tick.
+    public ChatMessageModel? NotYetIn(IReadOnlyList<ChatMessageModel> stored) =>
+        HasContent && (CurrentMessageId is null || stored.All(m => m.MessageId != CurrentMessageId))
+            ? new ChatMessageModel
+            {
+                Role = "assistant",
+                Content = Content,
+                Reasoning = Reasoning,
+                Tools = Tools,
+                MessageId = CurrentMessageId
+            }
+            : null;
 }
 
 public sealed record StreamingState

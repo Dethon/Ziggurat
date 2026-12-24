@@ -4,11 +4,13 @@ using Tests.Unit.WebChat.Client.Fixtures;
 using WebChat.Client.Components.Chat;
 using WebChat.Client.Contracts;
 using WebChat.Client.Models;
+using WebChat.Client.Services.Streaming;
 using WebChat.Client.State;
 using WebChat.Client.State.Connection;
 using WebChat.Client.State.Effects;
 using WebChat.Client.State.Messages;
 using WebChat.Client.State.Space;
+using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Topics;
 using WebChat.Client.State.UserIdentity;
 using WebChat.Client.State.Visits;
@@ -22,6 +24,8 @@ public sealed class LastVisitEffectTests : IDisposable
     private readonly Dispatcher _dispatcher = new();
     private readonly TopicsStore _topics;
     private readonly MessagesStore _messages;
+    private readonly StreamingStore _streaming;
+    private readonly TopicStreams _topicStreams;
     private readonly SpaceStore _space;
     private readonly UserIdentityStore _identity;
     private readonly ConnectionStore _connection;
@@ -36,11 +40,13 @@ public sealed class LastVisitEffectTests : IDisposable
     {
         _topics = new TopicsStore(_dispatcher);
         _messages = new MessagesStore(_dispatcher);
+        _streaming = new StreamingStore(_dispatcher);
+        _topicStreams = new TopicStreams(_dispatcher, _messages);
         _space = new SpaceStore(_dispatcher);
         _identity = new UserIdentityStore(_dispatcher);
         _connection = new ConnectionStore(_dispatcher);
         _effect = new LastVisitEffect(
-            _dispatcher, _topics, _messages, _space, _identity, _connection, _storage, _memory, _launch, _page,
+            _dispatcher, _topics, _messages, _streaming, _topicStreams, _space, _identity, _connection, _storage, _memory, _launch, _page,
             _time, new RecordingLogger<LastVisitEffect>());
     }
 
@@ -49,6 +55,7 @@ public sealed class LastVisitEffectTests : IDisposable
         _effect.Dispose();
         _topics.Dispose();
         _messages.Dispose();
+        _streaming.Dispose();
         _space.Dispose();
         _identity.Dispose();
         _connection.Dispose();
@@ -190,6 +197,42 @@ public sealed class LastVisitEffectTests : IDisposable
         _storage.ScreenKeptOf.ShouldBe("default");
         LastVisitJson.ReadConversation(_storage.Kept[KeptConversation.KeyOf("topic-2")])!
             .Messages.Single().Content.ShouldBe("hello");
+    }
+
+    // A reply is half on the live buffer and nowhere else until it ends: left out, the app opened again
+    // showed the question with nothing under it, or a reply cut there as if it had ended.
+    [Fact]
+    public async Task AReplyBeingWritten_IsKeptAsFarAsItGot_AndAsRunning()
+    {
+        await ALiveVisitAsync();
+        var topic = _topics.State.Find("topic-2")!;
+        _topicStreams.TryOpen(topic.TopicId, new ChatMessageModel { Role = "assistant" }, null, _ => Task.CompletedTask);
+        _dispatcher.Dispatch(new StreamChunk(topic.TopicId, "half a", null, null, "m-2"));
+
+        _dispatcher.Dispatch(new PageHidden());
+
+        KeptConversation? kept() => LastVisitJson.ReadConversation(_storage.Kept.GetValueOrDefault(KeptConversation.KeyOf("topic-2")));
+        await Tests.Eventually.Until(() => kept() is not null, "the conversation to be kept");
+        kept()!.Running.ShouldBeTrue();
+        kept()!.Messages.Select(m => (m.MessageId, m.Content)).ShouldBe([("m-1", "hello"), ("m-2", "half a")]);
+
+        _topicStreams.End(topic.TopicId);
+        _dispatcher.Dispatch(new PageHidden());
+
+        await Tests.Eventually.Until(() => kept() is { Running: false }, "the reply to be kept as over");
+    }
+
+    // Drawn in flight, with nobody reading it: whoever asks the hub next takes it up or finds it over.
+    [Fact]
+    public async Task AReplyLeftHalfWritten_IsDrawnInFlight()
+    {
+        Keep(LastVisits.Of("topic-2", "topic-1", "topic-2"), LastVisits.Kept("topic-2", "half a") with { Running = true });
+
+        await _effect.RestoreAsync();
+
+        _messages.State.MessagesByTopic["topic-2"].Single().Content.ShouldBe("half a");
+        _streaming.State.StreamingTopics.ShouldBe(["topic-2"]);
+        _topicStreams.AwaitingTheirWire.Select(t => t.TopicId).ShouldBe(["topic-2"]);
     }
 
     // A phone promises a page nothing past the moment it is hidden, and the reply read a moment before
