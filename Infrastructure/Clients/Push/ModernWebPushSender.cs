@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Globalization;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
@@ -8,15 +9,19 @@ namespace Infrastructure.Clients.Push;
 public sealed class ModernWebPushSender(HttpClient httpClient, string publicKey, string privateKey, string subject)
     : IPushMessageSender
 {
+    // Four weeks, the longest Google keeps one.
+    private static readonly TimeSpan _heldLongest = TimeSpan.FromDays(28);
+
     public async Task SendAsync(string endpoint, string p256dh, string auth, string payload,
-        CancellationToken ct = default)
+        TimeSpan? heldFor = null, CancellationToken ct = default)
     {
-        var request = BuildRequest(endpoint, p256dh, auth, payload);
+        var request = BuildRequest(endpoint, p256dh, auth, payload, heldFor ?? _heldLongest);
         var response = await httpClient.SendAsync(request, ct);
         await HandleResponse(response, endpoint);
     }
 
-    private HttpRequestMessage BuildRequest(string endpoint, string p256dh, string auth, string payload)
+    private HttpRequestMessage BuildRequest(
+        string endpoint, string p256dh, string auth, string payload, TimeSpan heldFor)
     {
         var uri = new Uri(endpoint);
         var audience = $"{uri.Scheme}://{uri.Host}";
@@ -25,7 +30,7 @@ public sealed class ModernWebPushSender(HttpClient httpClient, string publicKey,
         var encryptedPayload = EncryptPayload(p256dh, auth, Encoding.UTF8.GetBytes(payload));
 
         var request = new HttpRequestMessage(HttpMethod.Post, endpoint);
-        request.Headers.Add("TTL", "2419200");
+        request.Headers.Add("TTL", ((long)heldFor.TotalSeconds).ToString(CultureInfo.InvariantCulture));
         // Every push is for a person to see now. Google holds one of normal urgency while an Android phone sleeps.
         request.Headers.Add("Urgency", "high");
         request.Headers.TryAddWithoutValidation("Authorization", $"vapid t={jwt},k={publicKey}");

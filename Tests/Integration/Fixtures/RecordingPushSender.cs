@@ -37,7 +37,8 @@ public sealed class RecordingPushSender : IPushMessageSender
         }
     }
 
-    public async Task SendAsync(string endpoint, string p256dh, string auth, string payload, CancellationToken ct = default)
+    public async Task SendAsync(string endpoint, string p256dh, string auth, string payload, TimeSpan? heldFor = null,
+        CancellationToken ct = default)
     {
         if (Gone.Contains(endpoint))
         {

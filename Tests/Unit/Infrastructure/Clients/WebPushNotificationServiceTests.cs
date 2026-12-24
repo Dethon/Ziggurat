@@ -16,6 +16,7 @@ public sealed class WebPushNotificationServiceTests
     private readonly Mock<IPushSubscriptionStore> _store = new();
     private readonly List<string> _reached = [];
     private readonly List<string> _payloads = [];
+    private readonly List<TimeSpan?> _heldFor = [];
     private readonly WebPushNotificationService _sut;
     private static readonly PushNotice _notice = new("Plum jam", "The agent has finished responding", "/default");
 
@@ -29,11 +30,13 @@ public sealed class WebPushNotificationServiceTests
             ]);
         var sender = new Mock<IPushMessageSender>();
         sender.Setup(s => s.SendAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Callback((string endpoint, string _, string _, string payload, CancellationToken _) =>
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<TimeSpan?>(),
+                It.IsAny<CancellationToken>()))
+            .Callback((string endpoint, string _, string _, string payload, TimeSpan? heldFor, CancellationToken _) =>
             {
                 _reached.Add(endpoint);
                 _payloads.Add(payload);
+                _heldFor.Add(heldFor);
             })
             .Returns(Task.CompletedTask);
         _sut = new WebPushNotificationService(_store.Object, sender.Object, NullLogger<WebPushNotificationService>.Instance);
@@ -61,6 +64,18 @@ public sealed class WebPushNotificationServiceTests
         var payload = JsonDocument.Parse(_payloads.ShouldHaveSingleItem()).RootElement;
         payload.GetProperty("topicId").GetString().ShouldBe("topic 7");
         payload.GetProperty("reply").GetBoolean().ShouldBe(reply);
+    }
+
+    // What is worth hearing only for a while goes with its while, and what keeps goes with none.
+    [Fact]
+    public async Task APush_IsHeldForAPhoneOutOfReachOnlyAsLongAsItsNoticeSays()
+    {
+        var laura = new Account("home", "laura");
+
+        await _sut.SendToPersonAsync(laura, "default", _notice with { HeldFor = TimeSpan.FromMinutes(2) });
+        await _sut.SendToPersonAsync(laura, "default", _notice);
+
+        _heldFor.ShouldBe([TimeSpan.FromMinutes(2), null]);
     }
 
     [Fact]
@@ -91,8 +106,9 @@ public sealed class WebPushNotificationServiceTests
             .ThrowsAsync(new HttpRequestException("accounts is down"));
         var sender = new Mock<IPushMessageSender>();
         sender.Setup(s => s.SendAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Callback((string endpoint, string _, string _, string _, CancellationToken _) => _reached.Add(endpoint))
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<TimeSpan?>(),
+                It.IsAny<CancellationToken>()))
+            .Callback((string endpoint, string _, string _, string _, TimeSpan? _, CancellationToken _) => _reached.Add(endpoint))
             .Returns(Task.CompletedTask);
         var sut = new WebPushNotificationService(
             _store.Object, sender.Object, NullLogger<WebPushNotificationService>.Instance, sessions.Object);

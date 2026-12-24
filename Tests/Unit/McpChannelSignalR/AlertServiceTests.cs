@@ -1,6 +1,7 @@
 using Domain.Contracts;
 using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
+using Domain.Monitor;
 using McpChannelSignalR.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -40,9 +41,11 @@ public class AlertServiceTests
                 It.Is<AlertOfferedNotification>(n => n.AlertId == alertId && n.Text == "pasta is ready"),
                 It.IsAny<CancellationToken>()),
             Times.Once);
-        // Pushed whether or not a chat client is open: an alarm must reach a phone in a pocket.
+        // Pushed whether or not a chat client is open: an alarm must reach a phone in a pocket. One out of
+        // reach until it rang out is not told of it then: an alert never rings late.
         _push.Verify(push => push.SendToPersonAsync(
-                _fran, SpaceConfig.DefaultSlug, It.Is<PushNotice>(n => n.Body == "pasta is ready"),
+                _fran, SpaceConfig.DefaultSlug,
+                It.Is<PushNotice>(n => n.Body == "pasta is ready" && n.HeldFor == AlertRelay.RingWindow),
                 It.IsAny<CancellationToken>()),
             Times.Once);
         _sut.OfferedTo(_fran).ShouldHaveSingleItem().AlertId.ShouldBe(alertId);

@@ -111,7 +111,7 @@ public sealed class AppNotifier(
         using var pushing = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
         try
         {
-            await push!.SendAsync(device.Kept.Endpoint, device.Kept.P256dh, device.Kept.Auth, payload, pushing.Token);
+            await push!.SendAsync(device.Kept.Endpoint, device.Kept.P256dh, device.Kept.Auth, payload, ct: pushing.Token);
             return Pushed.Taken;
         }
         catch (WebPushSendException ex) when (ex.StatusCode is HttpStatusCode.Gone)

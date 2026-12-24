@@ -19,7 +19,18 @@ public sealed class ModernWebPushSenderTests
         _pushService.Header("Urgency").ShouldBe("high");
     }
 
-    private async Task SendAsync()
+    // An alarm for a phone switched off is not heard a day later; a reply waits as long as it is let.
+    [Theory]
+    [InlineData(120, "120")]
+    [InlineData(null, "2419200")]
+    public async Task APush_IsHeldForAsLongAsItIsWorthHearing(int? seconds, string ttl)
+    {
+        await SendAsync(seconds is { } held ? TimeSpan.FromSeconds(held) : null);
+
+        _pushService.Header("TTL").ShouldBe(ttl);
+    }
+
+    private async Task SendAsync(TimeSpan? heldFor = null)
     {
         var phone = KeyPair();
         var server = KeyPair();
@@ -28,7 +39,7 @@ public sealed class ModernWebPushSenderTests
 
         await sut.SendAsync(
             "https://push.example/phone", phone.Public,
-            ModernWebPushSender.Base64UrlEncode(RandomNumberGenerator.GetBytes(16)), "{}");
+            ModernWebPushSender.Base64UrlEncode(RandomNumberGenerator.GetBytes(16)), "{}", heldFor);
     }
 
     private static (string Public, string Private) KeyPair()
