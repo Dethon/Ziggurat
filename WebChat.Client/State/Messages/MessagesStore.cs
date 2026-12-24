@@ -43,6 +43,12 @@ public record HistoryChanged(string TopicId) : IAction;
 // the state's Revision with nothing taken away since, putting in the turns no wire brought here.
 public record EntryIdsLearned(string TopicId, IReadOnlyList<ChatHistoryMessage> History, long? Revision = null) : IAction;
 
+// A reply's group opened whose steps the page holds the outline of alone (ReplyStepsEffect).
+public record StepsWanted(string TopicId, IReadOnlyList<string> EntryIds) : IAction;
+
+// What the hub answered for the messages asked about: one it gave nothing for could not be read.
+public record StepsRead(string TopicId, IReadOnlyList<string> Asked, IReadOnlyList<EntrySteps> Steps) : IAction;
+
 public record RemoveTrailingErrors(string TopicId) : IAction;
 
 // The person's own messages this page drew as sent, by the correlation ids the page sent them with, that
@@ -179,10 +185,30 @@ public sealed class MessagesStore : IDisposable
 
         EntryIdsLearned => state,
 
+        StepsWanted a => WithOutlined(state, a.TopicId, a.EntryIds, m => m.StepsUnread ? m with { StepsUnread = false } : m),
+
+        StepsRead a => WithOutlined(state, a.TopicId, a.Asked, m => a.Steps.FirstOrDefault(s => s.EntryId == m.EntryId) is { } read
+            ? m with { Steps = read.Steps, StepsAfter = read.StepsAfter, StepsOutlined = false, StepsUnread = false }
+            : m with { StepsUnread = true }),
+
         ClearAllMessages => MessagesState.Initial,
 
         _ => state
     };
+
+    // The messages named that are still outlined; the state as it was when none of them changes, since a group
+    // waiting for its steps asks at every draw.
+    private static MessagesState WithOutlined(
+        MessagesState state, string topicId, IReadOnlyList<string> entryIds, Func<ChatMessageModel, ChatMessageModel> change)
+    {
+        var shown = state.MessagesByTopic.GetValueOrDefault(topicId, []);
+        var changed = shown
+            .Select(m => m is { StepsOutlined: true, EntryId: { } id } && entryIds.Contains(id) ? change(m) : m)
+            .ToList();
+        return changed.Zip(shown).All(pair => ReferenceEquals(pair.First, pair.Second))
+            ? state
+            : state with { MessagesByTopic = state.MessagesByTopic.With(topicId, (IReadOnlyList<ChatMessageModel>)changed) };
+    }
 
     private static IReadOnlyDictionary<string, IReadOnlyList<ChatMessageModel>> UpdateMessageInTopic(
         IReadOnlyDictionary<string, IReadOnlyList<ChatMessageModel>> messagesByTopic,

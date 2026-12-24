@@ -87,6 +87,7 @@ _ = app.Services.GetRequiredService<WaitingQuestionsEffect>();
 _ = app.Services.GetRequiredService<RingingAlertsEffect>();
 _ = app.Services.GetRequiredService<QueueEffect>();
 _ = app.Services.GetRequiredService<ConversationUsageEffect>();
+_ = app.Services.GetRequiredService<ReplyStepsEffect>();
 _ = app.Services.GetRequiredService<ReturnedMessagesEffect>();
 _ = app.Services.GetRequiredService<ShownNotificationsEffect>();
 _ = app.Services.GetRequiredService<AgentSelectionEffect>();

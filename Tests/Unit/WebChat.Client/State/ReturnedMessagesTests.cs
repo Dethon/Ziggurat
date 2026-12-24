@@ -52,7 +52,7 @@ public sealed class ReturnedMessagesTests
         await using var client = new ScriptedChatClient();
         var transport = await client.ConnectAsync();
         Seed(client, open: "topic-2");
-        await TestChat.Eventually(() => transport.Calls.Any(call => call.MethodName == "GetHistory"));
+        await TestChat.Eventually(() => transport.Calls.Any(call => call.MethodName == "GetHistoryOutline"));
         var asked = new List<object?>();
         transport.Answer("TakeReturned", args =>
         {

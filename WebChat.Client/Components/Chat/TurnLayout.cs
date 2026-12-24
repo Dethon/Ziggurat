@@ -24,6 +24,11 @@ public enum ActivityKind
 public sealed record ActivityStep(
     ActivityKind Kind, string? Text = null, ToolCallStep? Tool = null, CompactionMark? Summarised = null)
 {
+    // The message (by entry id) whose steps the page holds the outline of alone, this one among them; none on
+    // a step drawn whole. Unread: the rest of them could not be read.
+    public string? OutlineOf { get; init; }
+    public bool Unread { get; init; }
+
     // The errors after a call, each a step of its own under it.
     public static IEnumerable<ActivityStep> ErrorsAfter(ToolCallStep? call) =>
         (call?.ErrorsAfter ?? []).Select(error => new ActivityStep(ActivityKind.Error, error));
@@ -147,7 +152,7 @@ public static class TurnLayout
         public void Add(ChatMessageModel message)
         {
             _messages.Add(message);
-            AddSteps(message.Steps);
+            AddSteps(message.Steps, message);
             if (!string.IsNullOrWhiteSpace(message.Reasoning))
             {
                 _steps.Add(new Step(new ActivityStep(ActivityKind.Reasoning, message.Reasoning), null, false));
@@ -165,7 +170,7 @@ public static class TurnLayout
                 AddTool(tool);
             }
 
-            AddSteps(message.StepsAfter);
+            AddSteps(message.StepsAfter, message);
         }
 
         // What followed a Continue is the rest of the words it continues: joined to them, moved to where
@@ -188,17 +193,21 @@ public static class TurnLayout
             _steps.Add(new Step(new ActivityStep(ActivityKind.Words, message.Content), message, message.IsInterrupted));
         }
 
-        private void AddSteps(IReadOnlyList<TurnStep>? steps)
+        // An outlined thought is a blank, and still a step.
+        private void AddSteps(IReadOnlyList<TurnStep>? steps, ChatMessageModel of)
         {
+            var outlineOf = of.StepsOutlined ? of.EntryId : null;
             foreach (var step in steps ?? [])
             {
                 if (step.Tool is { } tool)
                 {
-                    AddTool(tool);
+                    AddTool(tool, outlineOf, of.StepsUnread);
                 }
-                else if (!string.IsNullOrWhiteSpace(step.Reasoning))
+                else if (outlineOf is not null || !string.IsNullOrWhiteSpace(step.Reasoning))
                 {
-                    _steps.Add(new Step(new ActivityStep(ActivityKind.Reasoning, step.Reasoning), null, false));
+                    _steps.Add(new Step(
+                        new ActivityStep(ActivityKind.Reasoning, step.Reasoning) { OutlineOf = outlineOf, Unread = of.StepsUnread },
+                        null, false));
                 }
             }
         }
@@ -206,7 +215,7 @@ public static class TurnLayout
         // A call's answer folds into the call wherever it was drawn. An answer met before its call waits for
         // it, so each call is drawn where it was made; one whose call never comes is a step of its own at the
         // end (FlushInto).
-        private void AddTool(ToolCallStep tool)
+        private void AddTool(ToolCallStep tool, string? outlineOf = null, bool unread = false)
         {
             var at = _steps.FindIndex(s => s.Activity.Tool?.CallId == tool.CallId);
             if (at < 0 && tool.Name is null)
@@ -226,7 +235,8 @@ public static class TurnLayout
                 }
 
                 var call = _early.Remove(tool.CallId, out var answer) ? tool.Merge(answer) : tool;
-                _steps.Add(new Step(new ActivityStep(ActivityKind.Tool, Tool: call), null, false));
+                _steps.Add(new Step(
+                    new ActivityStep(ActivityKind.Tool, Tool: call) { OutlineOf = outlineOf, Unread = unread }, null, false));
                 return;
             }
 

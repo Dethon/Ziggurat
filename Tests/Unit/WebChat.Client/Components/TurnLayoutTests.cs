@@ -533,4 +533,63 @@ public sealed class TurnLayoutTests
 
         Describe(rows[^1]).ShouldBe(["c1:running"]);
     }
+
+    private static TurnStep Outlined(TurnStep step) => step.Tool is { } tool
+        ? new TurnStep(Tool: tool with { Arguments = null, Result = null })
+        : new TurnStep(Reasoning: "");
+
+    private static ChatMessageModel Outlined(ChatMessageModel message) => message with
+    {
+        Steps = message.Steps?.Select(Outlined).ToList(),
+        StepsAfter = message.StepsAfter?.Select(Outlined).ToList(),
+        StepsOutlined = true
+    };
+
+    // A conversation opened on its outline draws the groups its detail would, folded lines and all, so that
+    // reading the detail of an opened one moves nothing; each step says whose detail it stands for.
+    [Fact]
+    public void AnOutlinedReply_IsLaidOutAsItsDetailIs_EachStepNamingTheMessageItsDetailIsReadBy()
+    {
+        ChatMessageModel[] whole =
+        [
+            User("go"),
+            Says("let me look", "m1") with
+            {
+                EntryId = "e1", Steps = [new TurnStep(Reasoning: "hmm"), new TurnStep(Tool: Call("c1").Merge(Answer("c1", ToolCallOutcome.Failed)))]
+            },
+            Says("done", "m2") with
+            {
+                EntryId = "e2",
+                Steps =
+                [
+                    new TurnStep(Tool: Call("c2").Merge(Answer("c2")) with { Compacted = new CompactionMark(900, 120) }),
+                    new TurnStep(Reasoning: "so")
+                ],
+                StepsAfter = null
+            }
+        ];
+
+        var detailed = TurnLayout.Rows(whole)[^1];
+        var outlined = TurnLayout.Rows([whole[0], Outlined(whole[1]), Outlined(whole[2])])[^1];
+
+        Describe(outlined).ShouldBe(["think:", "c1:Failed", "said:let me look", "c2:Done", "think:"]);
+        outlined.Activity!.Select(s => s.Kind).ShouldBe(detailed.Activity!.Select(s => s.Kind));
+        outlined.Activity!.Select(s => s.OutlineOf).ShouldBe(["e1", "e1", null, "e2", "e2"]);
+        detailed.Activity!.ShouldAllBe(s => s.OutlineOf == null);
+        outlined.RunKey.ShouldBe(detailed.RunKey);
+        var segments = TurnLayout.Segments(outlined.Activity!, "k", live: false, answered: true);
+        segments.Select(s => s.Steps.Count).ShouldBe([4, 1]);
+        segments.Select(s => ActivitySummary.Of(s.Steps, false, true)).Select(s => (s.Title, s.Failed))
+            .ShouldBe(TurnLayout.Segments(detailed.Activity!, "k", live: false, answered: true)
+                .Select(s => ActivitySummary.Of(s.Steps, false, true)).Select(s => (s.Title, s.Failed)));
+    }
+
+    [Fact]
+    public void AnOutlineWhoseDetailCouldNotBeRead_SaysSoOnItsSteps()
+    {
+        var message = Outlined(Says("done", "m1") with { EntryId = "e1", Steps = [new TurnStep(Tool: Call("c1"))] });
+
+        TurnLayout.Rows([User("go"), message with { StepsUnread = true }])[^1].Activity!.ShouldHaveSingleItem().Unread.ShouldBeTrue();
+        TurnLayout.Rows([User("go"), message])[^1].Activity!.ShouldHaveSingleItem().Unread.ShouldBeFalse();
+    }
 }

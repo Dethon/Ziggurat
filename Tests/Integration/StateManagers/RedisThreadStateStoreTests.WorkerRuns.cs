@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Domain.Agents;
 using Domain.DTOs;
 using Domain.DTOs.WebChat;
@@ -55,6 +56,39 @@ public partial class RedisThreadStateStoreTests
         steps.Select(s => s.At).ShouldBe([0, 1]);
         steps[0].Reasoning.ShouldBe("looking around");
         steps[1].Tool.ShouldNotBeNull().Result.ShouldBe("a.txt");
+    }
+
+    // A conversation is opened on its outline, where a reply says only what its folded group shows, and the
+    // detail of one is read as its group is opened: the same steps the whole history has, worker and all.
+    [Fact]
+    public async Task AnOutline_LeavesTheDetailOut_AndTheStepsOfTheRepliesAskedFor_AreTheHistorysOwn()
+    {
+        var store = NewStore();
+        var parent = Conversation("agent-outline", out var chatId);
+        await store.AppendMessagesAsync(parent.ToString(), [.. ATurnThatRan("call-1"), .. ATurnThatRan("call-2")]);
+        await store.AppendMessagesAsync(new WorkerRunKey(parent, "0a1b2c3d").ToString(), ARun("call-1"));
+
+        var whole = await store.GetHistoryAsync("agent-outline", chatId, 0);
+        var outline = await store.GetHistoryOutlineAsync("agent-outline", chatId, 0);
+        var steps = await store.GetStepsAsync("agent-outline", chatId, 0, [whole[1].EntryId!, "nobody's"]);
+
+        whole.ShouldAllBe(m => !m.StepsOutlined);
+        outline.Select(m => m.StepsOutlined).ShouldBe([false, true, false, true]);
+        outline.Select(m => m with { Steps = null, StepsOutlined = false }).ShouldBe(whole.Select(m => m with { Steps = null }), new AsJson());
+        outline.SelectMany(m => m.Steps ?? []).Select(s => s.Tool!).ShouldAllBe(
+            t => t.Name != null && t.Outcome == ToolCallOutcome.Done && t.Arguments == null && t.Result == null && t.Steps == null);
+        var read = steps.ShouldHaveSingleItem();
+        read.EntryId.ShouldBe(whole[1].EntryId);
+        read.Steps.ShouldNotBeNull().ShouldBe(whole[1].Steps!, new AsJson());
+        read.Steps![0].Tool!.Steps.ShouldNotBeNull().Count.ShouldBe(2);
+        read.StepsAfter.ShouldBeNull();
+    }
+
+    private sealed class AsJson : IEqualityComparer<object>
+    {
+        public new bool Equals(object? x, object? y) => JsonSerializer.Serialize(x) == JsonSerializer.Serialize(y);
+
+        public int GetHashCode(object of) => JsonSerializer.Serialize(of).GetHashCode();
     }
 
     // A run summarised while its worker was at work is drawn so on a reload, on the worker's call its

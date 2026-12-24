@@ -71,6 +71,13 @@ public sealed class NullThreadStateStore : IThreadStateStore
     public Task<IReadOnlyList<ChatHistoryMessage>> GetHistoryAsync(string agentId, long chatId, long threadId)
         => Task.FromResult<IReadOnlyList<ChatHistoryMessage>>([]);
 
+    public Task<IReadOnlyList<ChatHistoryMessage>> GetHistoryOutlineAsync(string agentId, long chatId, long threadId)
+        => Task.FromResult<IReadOnlyList<ChatHistoryMessage>>([]);
+
+    public Task<IReadOnlyList<EntrySteps>> GetStepsAsync(
+        string agentId, long chatId, long threadId, IReadOnlyList<string> entryIds)
+        => Task.FromResult<IReadOnlyList<EntrySteps>>([]);
+
     public Task<ConversationUsage?> GetUsageAsync(string agentId, long chatId, long threadId) =>
         Task.FromResult<ConversationUsage?>(null);
 

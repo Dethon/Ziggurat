@@ -430,6 +430,20 @@
     font-style: italic;
 }
 
+/* An opened group whose steps are still on their way, or did not come. */
+.activity-unread {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.6rem 0.875rem;
+    color: var(--text-muted);
+    font-size: 0.8125rem;
+}
+
+.activity-unread .step-more {
+    margin-top: 0;
+}
+
 .activity-step.pending .step-marker {
     background: transparent;
 }

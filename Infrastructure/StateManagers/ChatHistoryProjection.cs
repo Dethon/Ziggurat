@@ -15,7 +15,8 @@ internal static class ChatHistoryProjection
     public static IReadOnlyList<ChatHistoryMessage> Project(
         ConversationHistory conversation, long chatId, long threadId,
         IReadOnlyDictionary<string, IReadOnlyList<WorkerStep>>? workers = null,
-        IReadOnlyDictionary<string, CompactionMark>? compacted = null)
+        IReadOnlyDictionary<string, CompactionMark>? compacted = null,
+        bool outlined = false)
     {
         var messages = conversation.Messages;
 
@@ -76,7 +77,7 @@ internal static class ChatHistoryProjection
         var continues = Continued(messages);
         var cutOff = Continuation.CutOff(messages);
 
-        var steps = TranscriptSteps.Of(messages, $"{chatId}:{threadId}", workers, compacted);
+        var steps = TranscriptSteps.Of(messages, $"{chatId}:{threadId}", workers, compacted, outlined);
 
         var projected = readable
             .Select(m => new ChatHistoryMessage(
@@ -95,10 +96,29 @@ internal static class ChatHistoryProjection
                 IsInterrupted: cutOff.Contains(m),
                 ContinuesPrevious: continues.ContainsKey(m),
                 Steps: steps.GetValueOrDefault(m)?.Before,
-                StepsAfter: steps.GetValueOrDefault(m)?.After))
+                StepsAfter: steps.GetValueOrDefault(m)?.After,
+                StepsOutlined: outlined && steps.ContainsKey(m)))
             .ToList();
 
         return WithVersions(conversation, readable, projected);
+    }
+
+    // The steps of the messages named, as Project hangs them on each.
+    public static IReadOnlyList<EntrySteps> StepsOf(
+        IReadOnlyList<ChatMessage> messages, long chatId, long threadId, IReadOnlyList<string> entryIds,
+        IReadOnlyDictionary<string, IReadOnlyList<WorkerStep>>? workers,
+        IReadOnlyDictionary<string, CompactionMark>? compacted)
+    {
+        var asked = entryIds.ToHashSet();
+        var named = messages.Index()
+            .Select(x => (x.Item, Name: HistoryEntries.IdAt(messages, x.Index)))
+            .Where(x => asked.Contains(x.Name))
+            .ToDictionary(x => x.Item, x => x.Name, _byReference);
+        return
+        [
+            .. TranscriptSteps.Of(messages, $"{chatId}:{threadId}", workers, compacted, only: named.ContainsKey)
+                .Select(placed => new EntrySteps(named[placed.Key], placed.Value.Before, placed.Value.After))
+        ];
     }
 
     // Bubbles, so a reply after a Continue is no extra unread. Counted of what one write appended as

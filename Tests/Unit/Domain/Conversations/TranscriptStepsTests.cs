@@ -1,6 +1,7 @@
 using Domain.Agents;
 using Domain.Conversations;
 using Domain.DTOs.WebChat;
+using Domain.Tools.Ask;
 using Microsoft.Extensions.AI;
 using Shouldly;
 
@@ -180,5 +181,83 @@ public class TranscriptStepsTests
 
         steps[answer].Before!.Select(s => s.Tool!.Compacted).ShouldBe([new CompactionMark(900, 120), null]);
         steps[answer].Before![0].Tool!.Outcome.ShouldBe(ToolCallOutcome.Done);
+    }
+
+    private static readonly FunctionCallContent _question = new(
+        "q1", AskPersonTool.Callable, new Dictionary<string, object?> { ["question"] = "Which jam?" });
+
+    // Everything a step says beside its detail: reasoning, a call that failed, one that showed the person
+    // a file, the model's question, an error gone past and a summary.
+    private static List<ChatMessage> LineOfEveryKind(ChatMessage interim, ChatMessage answer) =>
+    [
+        User("go"),
+        Assistant(new TextReasoningContent("look first"), Call("c1")),
+        new(ChatRole.Tool, [new FunctionResultContent("c1", """{"ok":false,"message":"no such file"}"""), new ErrorContent("overloaded")]),
+        interim,
+        Tool("c2", System.Text.Json.JsonSerializer.SerializeToElement(new global::Domain.DTOs.FileSystem.FsImageReadResult
+        {
+            FilePath = "/vault/cat.png", MediaType = "image/png", Shown = true
+        }, global::Domain.DTOs.FileSystem.FsResultContract.SerializerOptions)),
+        Assistant(_question),
+        Tool("q1", "plum"),
+        answer
+    ];
+
+    // What a page draws of a folded group is all in the outline, step for step where the detail has it, so
+    // reading the detail changes nothing but what an opened group shows.
+    [Fact]
+    public void AnOutline_HasEveryStepInItsPlace_SayingAllButItsDetail()
+    {
+        var interim = Assistant(new TextContent("let me see"), Call("c2", "file_read"));
+        var answer = Assistant(new TextContent("done"));
+        var line = LineOfEveryKind(interim, answer);
+        var compacted = new Dictionary<string, CompactionMark> { ["c2"] = new(900, 120) };
+
+        var whole = TranscriptSteps.Of(line, "42:7", compacted: compacted);
+        var outline = TranscriptSteps.Of(line, "42:7", compacted: compacted, outlined: true);
+
+        outline.Keys.ShouldBe(whole.Keys);
+        outline[interim].Before.ShouldBe(whole[interim].Before!.Select(Outlined), new StepComparer());
+        outline[answer].Before.ShouldBe(whole[answer].Before!.Select(Outlined), new StepComparer());
+        outline[answer].Before![^1].Tool!.Arguments!.ShouldContain("Which jam?");
+        whole[answer].Before![0].Tool!.Images.ShouldNotBeNull();
+        whole[interim].Before![1].Tool!.Outcome.ShouldBe(ToolCallOutcome.Failed);
+        whole[interim].Before![1].Tool!.ErrorsAfter.ShouldBe(["overloaded"]);
+    }
+
+    private static TurnStep Outlined(TurnStep step) => step.Tool is { } tool
+        ? new TurnStep(Tool: tool with { Arguments = tool.CallId == "q1" ? tool.Arguments : null, Result = null })
+        : new TurnStep(Reasoning: "");
+
+    private sealed class StepComparer : IEqualityComparer<TurnStep>
+    {
+        public bool Equals(TurnStep? x, TurnStep? y) => Json(x) == Json(y);
+
+        public int GetHashCode(TurnStep step) => Json(step).GetHashCode();
+
+        private static string Json(TurnStep? step) => System.Text.Json.JsonSerializer.Serialize(step);
+    }
+
+    [Fact]
+    public void StepsAskedOfOneMessage_AreItsAlone()
+    {
+        var interim = Assistant(new TextContent("let me see"), Call("c2", "file_read"));
+        var answer = Assistant(new TextContent("done"));
+        var line = LineOfEveryKind(interim, answer);
+
+        var steps = TranscriptSteps.Of(line, only: message => ReferenceEquals(message, answer));
+
+        steps.Keys.ShouldBe([answer]);
+        Describe(steps[answer].Before).ShouldBe(["c2:Done", "q1:Done"]);
+    }
+
+    // A long conversation has thousands of steps, most of whose fields say nothing.
+    [Fact]
+    public void AStep_IsSentWithoutTheFieldsItLeavesUnsaid()
+    {
+        System.Text.Json.JsonSerializer.Serialize(
+                new TurnStep(Tool: new ToolCallStep { CallId = "c1", Name = "look", Outcome = ToolCallOutcome.Done }),
+                System.Text.Json.JsonSerializerOptions.Web)
+            .ShouldBe("""{"tool":{"callId":"c1","name":"look","outcome":0}}""");
     }
 }

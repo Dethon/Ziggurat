@@ -57,7 +57,7 @@ public sealed class NotLiveReadTests
         await SelectFirstAgentAsync(client);
         client.Dispatcher.Dispatch(new TopicsLoaded([StoredTopicOne()]));
         client.Dispatcher.Dispatch(new MessagesLoaded("topic-1", [Message("m-1", "still here")]));
-        transport.Answer("GetHistory", _ =>
+        transport.Answer("GetHistoryOutline", _ =>
         {
             transport.State = HubConnectionState.Reconnecting;
             return (IReadOnlyList<ChatHistoryMessage>)[TestChat.HistoryMessage("m-2", "fresh")];

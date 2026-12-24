@@ -125,7 +125,7 @@ public sealed class ColdStartTests
         drawn.EverIdle.ShouldBeFalse();
         client.Messages.State.RestoredTopics.ShouldBeEmpty();
         client.Transport.Calls.ShouldContain(c => c.MethodName == "StartSession");
-        client.Transport.Calls.Count(c => c.MethodName == "GetHistory").ShouldBe(1);
+        client.Transport.Calls.Count(c => c.MethodName == "GetHistoryOutline").ShouldBe(1);
     }
 
     // A turn begun after the copy was kept, from another device: the copy says nothing of it, and stays
@@ -321,7 +321,7 @@ public sealed class ColdStartTests
             connection.Answer("GetAgents", (IReadOnlyList<AgentCatalogEntry>)[LastVisits.Agent]);
             connection.Answer("GetTopicPageFiltered",
                 new TopicPage([LastVisits.Topic("topic-3"), LastVisits.Topic("topic-2")], null));
-            connection.Answer("GetHistory",
+            connection.Answer("GetHistoryOutline",
                 (IReadOnlyList<ChatHistoryMessage>)[TestChat.HistoryMessage("m-9", "as the hub has it")]);
             andThen?.Invoke(connection);
             return connection;

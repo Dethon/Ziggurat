@@ -430,6 +430,10 @@ public sealed class FakeTopicService(CallRecorder? recorder = null) : ITopicServ
     public Task<HubResult<ConversationUsage>> GetConversationUsageAsync(string agentId, long chatId, long threadId) =>
         Task.FromResult(HubResult<ConversationUsage>.Answered(null));
 
+    public Task<HubResult<IReadOnlyList<EntrySteps>>> GetStepsAsync(
+        string agentId, long chatId, long threadId, IReadOnlyList<string> entryIds) =>
+        Task.FromResult(HubResult<IReadOnlyList<EntrySteps>>.Answered([]));
+
     public Task<HubResult<IReadOnlyList<ChatHistoryMessage>>> GetHistoryAsync(
         string agentId, long chatId, long threadId)
     {

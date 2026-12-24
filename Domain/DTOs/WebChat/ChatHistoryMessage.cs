@@ -54,6 +54,10 @@ public record ChatHistoryMessage(
     // What its turn did on the way to these words — reasoning, and each tool call with its answer — and,
     // on a turn's last words, what it did after them (TranscriptSteps). None when it did nothing.
     IReadOnlyList<TurnStep>? Steps = null,
-    IReadOnlyList<TurnStep>? StepsAfter = null);
+    IReadOnlyList<TurnStep>? StepsAfter = null,
+
+    // The steps say only what a folded group draws: which calls, how each ended and what it showed, a thought
+    // as a blank. The rest is read as the group is opened (EntrySteps).
+    bool StepsOutlined = false);
 
 public sealed record MessageVersions(string Slot, int Index, int Count);

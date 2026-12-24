@@ -71,7 +71,7 @@ public sealed class ScriptedChatClient : IAsyncDisposable
             typeof(AgentActivityEffect), typeof(AgentSettingsEffect), typeof(StreamResumeEffect),
             typeof(AttachmentEffect), typeof(DictationEffect), typeof(VoiceModeEffect), typeof(TopicRenameEffect),
             typeof(TopicShareEffect), typeof(TopicArchiveEffect), typeof(TopicConfigEffect), typeof(QueueEffect), typeof(ReturnedMessagesEffect),
-            typeof(UsageStore), typeof(ConversationUsageEffect),
+            typeof(UsageStore), typeof(ConversationUsageEffect), typeof(ReplyStepsEffect),
             typeof(LastVisitEffect)
         }.ToList().ForEach(type => Services.GetRequiredService(type));
     }
@@ -198,7 +198,7 @@ public sealed class ScriptedChatClient : IAsyncDisposable
     private static void ApplyDefaultAnswers(FakeHubConnection connection)
     {
         connection.Answer("GetTopicPageFiltered", new TopicPage([], null));
-        connection.Answer("GetHistory", (IReadOnlyList<ChatHistoryMessage>)[]);
+        connection.Answer("GetHistoryOutline", (IReadOnlyList<ChatHistoryMessage>)[]);
         connection.Answer("GetAgents", (IReadOnlyList<AgentCatalogEntry>)[]);
         // A household that saved no spaces has the one default space, and a test's hearth beside it.
         connection.Answer("GetSpaces", (IReadOnlyList<HouseholdSpace>)

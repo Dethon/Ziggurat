@@ -23,28 +23,56 @@ public static class TranscriptSteps
     // A call the conversation was summarised after says so (ConversationCompaction.Marks), as it did
     // while its turn streamed; a mark whose call the line no longer holds is nobody's. So does one the turn
     // went on past an error after (ErrorsAfter).
+    // Outlined: every step in its place, saying only what a folded group draws. Shaping the detail is most
+    // of what a long line costs to read, and it is nearly all of what one weighs.
+    // Only: the messages asked about, of a line read whole.
     public static IReadOnlyDictionary<ChatMessage, Placed> Of(
         IReadOnlyList<ChatMessage> line, string? conversationId = null,
         IReadOnlyDictionary<string, IReadOnlyList<WorkerStep>>? workers = null,
-        IReadOnlyDictionary<string, CompactionMark>? compacted = null)
+        IReadOnlyDictionary<string, CompactionMark>? compacted = null,
+        bool outlined = false, Func<ChatMessage, bool>? only = null)
     {
         var shown = Transcript.Shown(line).ToHashSet(_byReference);
         var answers = line.SelectMany(m => m.Contents.OfType<FunctionResultContent>())
             .GroupBy(r => r.CallId)
-            .ToDictionary(g => g.Key, g => Answered(g.Last(), conversationId));
+            .ToDictionary(g => g.Key, g => g.Last());
 
         var errors = ErrorsAfter(line);
 
         var before = new Dictionary<ChatMessage, IReadOnlyList<TurnStep>>(_byReference);
         var after = new Dictionary<ChatMessage, IReadOnlyList<TurnStep>>(_byReference);
-        List<TurnStep> pending = [];
+
+        // Read once it is known whose they are, so nothing is shaped for a message not asked about.
+        List<Func<TurnStep>> pending = [];
         ChatMessage? lastWords = null;
+
+        TurnStep called(FunctionCallContent call)
+        {
+            var asked = outlined ? ToolSteps.CallOutline(call) : ToolSteps.Call(call);
+            var step = answers.TryGetValue(call.CallId, out var answer)
+                ? asked.Merge(Answered(answer, conversationId, outlined))
+                : asked;
+            return new TurnStep(Tool: step with
+            {
+                Steps = workers?.GetValueOrDefault(call.CallId) is { Count: > 0 } did ? did : null,
+                Compacted = compacted?.GetValueOrDefault(call.CallId),
+                ErrorsAfter = errors.GetValueOrDefault(call.CallId)
+            });
+        }
+
+        void place(Dictionary<ChatMessage, IReadOnlyList<TurnStep>> on, ChatMessage message)
+        {
+            if (pending.Count > 0 && only?.Invoke(message) != false)
+            {
+                on[message] = [.. pending.Select(step => step())];
+            }
+        }
 
         void settle()
         {
-            if (pending.Count > 0 && lastWords is not null)
+            if (lastWords is not null)
             {
-                after[lastWords] = [.. pending];
+                place(after, lastWords);
             }
 
             pending = [];
@@ -61,33 +89,18 @@ public static class TranscriptSteps
 
             if (ReasoningOf(message) is { } reasoning)
             {
-                pending.Add(new TurnStep(Reasoning: reasoning));
+                pending.Add(() => new TurnStep(Reasoning: outlined ? "" : ToolSteps.Reasoning(reasoning)));
             }
-
-            var calls = message.Contents.OfType<FunctionCallContent>()
-                .Select(call => answers.TryGetValue(call.CallId, out var answer)
-                    ? ToolSteps.Call(call).Merge(answer)
-                    : ToolSteps.Call(call))
-                .Select(step => workers?.GetValueOrDefault(step.CallId) is { Count: > 0 } did ? step with { Steps = did } : step)
-                .Select(step => new TurnStep(Tool: step with
-                {
-                    Compacted = compacted?.GetValueOrDefault(step.CallId),
-                    ErrorsAfter = errors.GetValueOrDefault(step.CallId)
-                }))
-                .ToList();
 
             if (shown.Contains(message))
             {
-                if (pending.Count > 0)
-                {
-                    before[message] = [.. pending];
-                }
-
+                place(before, message);
                 pending = [];
                 lastWords = message;
             }
 
-            pending.AddRange(calls);
+            pending.AddRange(message.Contents.OfType<FunctionCallContent>()
+                .Select(call => (Func<TurnStep>)(() => called(call))));
         }
 
         settle();
@@ -126,14 +139,17 @@ public static class TranscriptSteps
         return errors;
     }
 
-    private static ToolCallStep Answered(FunctionResultContent result, string? conversationId) =>
-        conversationId is null
-            ? ToolSteps.Result(result)
-            : ToolSteps.Result(result) with
+    private static ToolCallStep Answered(FunctionResultContent result, string? conversationId, bool outlined)
+    {
+        var answer = outlined ? ToolSteps.ResultOutline(result) : ToolSteps.Result(result);
+        return conversationId is null
+            ? answer
+            : answer with
             {
                 Images = References(ToolImages.Of(result, conversationId)),
                 Shown = References(ToolImages.ForThePerson(result, conversationId))
             };
+    }
 
     private static IReadOnlyList<AttachmentReference>? References(IReadOnlyList<ToolImages.Shown> files) =>
         files.Count > 0 ? [.. files.Select(f => f.Reference)] : null;
@@ -147,6 +163,6 @@ public static class TranscriptSteps
         }
 
         var text = string.Concat(message.Contents.OfType<TextReasoningContent>().Select(r => r.Text));
-        return string.IsNullOrWhiteSpace(text) ? null : ToolSteps.Reasoning(text);
+        return string.IsNullOrWhiteSpace(text) ? null : text;
     }
 }

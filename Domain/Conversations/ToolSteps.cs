@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Domain.Agents;
 using Domain.DTOs.WebChat;
+using Domain.Tools.Ask;
 using Microsoft.Extensions.AI;
 
 namespace Domain.Conversations;
@@ -23,6 +24,17 @@ public static class ToolSteps
         Name = call.Name,
         Arguments = Shape(JsonSerializer.SerializeToNode(call.Arguments ?? new Dictionary<string, object?>(),
             AIJsonUtilities.DefaultOptions)) ?? "{}"
+    };
+
+    // A call as its group draws it folded, its detail left out until the group is opened. The model's question
+    // to the person keeps its own, which the words before it are read against (AskedQuestion).
+    public static ToolCallStep CallOutline(FunctionCallContent call) =>
+        call.Name == AskPersonTool.Callable ? Call(call) : new ToolCallStep { CallId = call.CallId, Name = call.Name };
+
+    public static ToolCallStep ResultOutline(FunctionResultContent result) => new()
+    {
+        CallId = result.CallId,
+        Outcome = result.Exception is null ? OutcomeOf(NodeOf(result.Result)) : ToolCallOutcome.Failed
     };
 
     public static ToolCallStep Result(FunctionResultContent result)

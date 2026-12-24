@@ -42,7 +42,13 @@ public interface ITopicService
     // messages the topic holds right now.
     Task<HubResult<Nothing>> MarkTopicReadAsync(string agentId, long chatId, string topicId);
     Task<HubResult<Nothing>> DeleteTopicAsync(string agentId, string topicId, long chatId, long threadId);
+
+    // The conversation with each reply's steps outlined, and the steps of the messages named in full
+    // (ReplyStepsEffect).
     Task<HubResult<IReadOnlyList<ChatHistoryMessage>>> GetHistoryAsync(string agentId, long chatId, long threadId);
+
+    Task<HubResult<IReadOnlyList<EntrySteps>>> GetStepsAsync(
+        string agentId, long chatId, long threadId, IReadOnlyList<string> entryIds);
 
     // What the conversation's requests have cost and what it reads as now; none for one nothing was
     // asked of yet.

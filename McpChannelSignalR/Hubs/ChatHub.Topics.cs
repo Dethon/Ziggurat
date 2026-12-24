@@ -167,31 +167,41 @@ public sealed partial class ChatHub
         }
     }
 
-    // A conversation no topic holds is another channel's, or unsaved and empty.
-    public async Task<IReadOnlyList<ChatHistoryMessage>> GetHistory(string agentId, long chatId, long threadId)
+    // Everything at once, for installed clients from before GetHistoryOutline.
+    public async Task<IReadOnlyList<ChatHistoryMessage>> GetHistory(string agentId, long chatId, long threadId) =>
+        await IsReadableAsync(agentId, chatId, threadId) ? await threadStore.GetHistoryAsync(agentId, chatId, threadId) : [];
+
+    // What a page draws as it opens a conversation; what is inside a reply's group it asks for as the
+    // group is opened (GetSteps). A long conversation is nearly all the latter.
+    public async Task<IReadOnlyList<ChatHistoryMessage>> GetHistoryOutline(string agentId, long chatId, long threadId) =>
+        await IsReadableAsync(agentId, chatId, threadId) ? await threadStore.GetHistoryOutlineAsync(agentId, chatId, threadId) : [];
+
+    public async Task<IReadOnlyList<EntrySteps>> GetSteps(
+        string agentId, long chatId, long threadId, IReadOnlyList<string> entryIds) =>
+        await IsReadableAsync(agentId, chatId, threadId)
+            ? await threadStore.GetStepsAsync(agentId, chatId, threadId, entryIds)
+            : [];
+
+    // False for a conversation no topic holds: another channel's, or one unsaved and empty. One held by a
+    // topic this person does not see is refused.
+    private async Task<bool> IsReadableAsync(string agentId, long chatId, long threadId)
     {
-        var held = await threadStore.GetTopicByChatIdAndThreadIdAsync(agentId, chatId, threadId);
-        if (held is null)
+        if (await threadStore.GetTopicByChatIdAndThreadIdAsync(agentId, chatId, threadId) is not { } held)
         {
-            return [];
+            return false;
         }
 
         RequireSees(held);
-        return await threadStore.GetHistoryAsync(agentId, chatId, threadId);
+        return true;
     }
 
     // What the conversation's requests have cost and what it reads as now, for whoever may read it; none
     // for one nothing was asked of yet, or that no topic holds.
     public async Task<ConversationUsage?> GetConversationUsage(string agentId, long chatId, long threadId)
     {
-        var held = await threadStore.GetTopicByChatIdAndThreadIdAsync(agentId, chatId, threadId);
-        if (held is null)
-        {
-            return null;
-        }
-
-        RequireSees(held);
-        return await threadStore.GetUsageAsync(agentId, chatId, threadId);
+        return await IsReadableAsync(agentId, chatId, threadId)
+            ? await threadStore.GetUsageAsync(agentId, chatId, threadId)
+            : null;
     }
 
     public async Task DeleteTopic(string agentId, string topicId, long chatId, long threadId)

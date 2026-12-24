@@ -181,7 +181,7 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
 
     public static TheoryData<string> CallsByName =>
     [
-        "GetHistory", "GetConversationUsage", "MarkTopicRead", "SaveTopic", "DeleteTopic", "SetTopicShared", "SetTopicArchived", "SetTopicConfig",
+        "GetHistory", "GetHistoryOutline", "GetSteps", "GetConversationUsage", "MarkTopicRead", "SaveTopic", "DeleteTopic", "SetTopicShared", "SetTopicArchived", "SetTopicConfig",
         "CancelTopic", "SendMessage", "EnqueueMessage", "ResumeStream", "ResumeStreamFrom", "GetStreamState", "IsProcessing",
         "CreateUploadTicket", "GetPendingApprovalForTopic", "GetPendingQuestionsForTopic"
     ];
@@ -190,6 +190,10 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
     {
         "GetHistory" => connection.InvokeAsync<IReadOnlyList<ChatHistoryMessage>>(
             "GetHistory", topic.AgentId, topic.ChatId, topic.ThreadId),
+        "GetHistoryOutline" => connection.InvokeAsync<IReadOnlyList<ChatHistoryMessage>>(
+            "GetHistoryOutline", topic.AgentId, topic.ChatId, topic.ThreadId),
+        "GetSteps" => connection.InvokeAsync<IReadOnlyList<EntrySteps>>(
+            "GetSteps", topic.AgentId, topic.ChatId, topic.ThreadId, new[] { "entry-1" }),
         "GetConversationUsage" => connection.InvokeAsync<ConversationUsage?>(
             "GetConversationUsage", topic.AgentId, topic.ChatId, topic.ThreadId),
         "MarkTopicRead" => connection.InvokeAsync("MarkTopicRead", topic.AgentId, topic.ChatId, topic.TopicId),
@@ -264,6 +268,8 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
         var takeover = new TopicMetadata("t-takeover", 123, 0, _agent, "mine now", DateTimeOffset.UtcNow, null);
 
         (await laura.InvokeAsync<IReadOnlyList<ChatHistoryMessage>>("GetHistory", _agent, 123L, 0L)).ShouldBeEmpty();
+        (await laura.InvokeAsync<IReadOnlyList<ChatHistoryMessage>>("GetHistoryOutline", _agent, 123L, 0L)).ShouldBeEmpty();
+        (await laura.InvokeAsync<IReadOnlyList<EntrySteps>>("GetSteps", _agent, 123L, 0L, new[] { "entry-1" })).ShouldBeEmpty();
         (await laura.InvokeAsync<ConversationUsage?>("GetConversationUsage", _agent, 123L, 0L)).ShouldBeNull();
         await Should.ThrowAsync<HubException>(() => laura.InvokeAsync("SaveTopic", takeover, true));
         (await laura.InvokeAsync<bool>("StartSession", _agent, "t-takeover", 123L, 0L, "x")).ShouldBeFalse();
