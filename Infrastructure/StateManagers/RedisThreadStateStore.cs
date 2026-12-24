@@ -297,6 +297,24 @@ public sealed partial class RedisThreadStateStore(
             (await FindAsync(history, CancellationToken.None))?.Marks);
     }
 
+    // What a worker did is all detail, so its runs are not read at all.
+    public async Task<IReadOnlyList<ChatHistoryMessage>> GetHistoryOutlineAsync(string agentId, long chatId, long threadId)
+    {
+        var history = new AgentKey($"{chatId}:{threadId}", agentId).ToString();
+        return ChatHistoryProjection.Project(
+            await GetConversationAsync(history), chatId, threadId,
+            compacted: (await FindAsync(history, CancellationToken.None))?.Marks, outlined: true);
+    }
+
+    public async Task<IReadOnlyList<EntrySteps>> GetStepsAsync(
+        string agentId, long chatId, long threadId, IReadOnlyList<string> entryIds)
+    {
+        var history = new AgentKey($"{chatId}:{threadId}", agentId).ToString();
+        return ChatHistoryProjection.StepsOf(
+            (await GetConversationAsync(history)).Messages, chatId, threadId, entryIds, await WorkersOfAsync(history),
+            (await FindAsync(history, CancellationToken.None))?.Marks);
+    }
+
     private static RedisValue[] Serialize(IReadOnlyList<ChatMessage> messages) =>
         messages.Select(m => (RedisValue)JsonSerializer.Serialize(m)).ToArray();
 }
