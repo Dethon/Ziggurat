@@ -16,11 +16,11 @@ namespace Infrastructure.Agents.ChatClients;
 // In front of a client's OpenRouter wire: a call to a model its household's ChatGPT plan serves is sent
 // to OpenAI on the plan, and whatever the plan does not take — its limit reached, its sign-in ended,
 // OpenAI down, a request it refuses — goes on to OpenRouter as it was written, where the household has
-// a key there. Nothing is sent twice that was answered: a plan's answer is taken only once it has begun
-// to say something, and a failure after that is the turn's; a connection lost there is taken up by the
-// client (AnswerSoFar).
+// a key there and lets it answer for OpenAI's models (ChatGptPlan.AllowsOpenRouter). Nothing is sent
+// twice that was answered: a plan's answer is taken only once it has begun to say something, and a
+// failure after that is the turn's; a connection lost there is taken up by the client (AnswerSoFar).
 //
-// Where there is no key to fall back on, what a person can mend is said to them in a sentence
+// Where there is nothing to fall back on, what a person can mend is said to them in a sentence
 // (RefusalAnswers), and any other failure stands, for the client's own retries.
 internal sealed class ChatGptPlanHandler(
     ChatGptPlanPayment payment, string? sessionId, HttpMessageHandler transport, HeldMedia media, ChatGptPlanSocket? socket,
@@ -28,6 +28,8 @@ internal sealed class ChatGptPlanHandler(
 {
     private const string LimitReached = "subscription_sharing_usage_limit_exceeded";
     private const string NotEligible = "subscription_sharing_user_not_eligible";
+    private const string Overloaded = "server_is_overloaded";
+    private const string ServerError = "server_error";
 
     // OpenAI refuses a plain body much over a mebibyte on this route and takes it compressed.
     private const int CompressedFrom = 512 * 1024;
@@ -44,11 +46,12 @@ internal sealed class ChatGptPlanHandler(
         }
 
         var model = payment.Plan.ModelOf(name);
-        if (model is null || (payment.OpenRouterPays && ChatGptPlanWire.HasSoundOrVideo(body)))
+        var openRouterAnswers = payment.OpenRouterAnswers(name);
+        if (model is null || (openRouterAnswers && ChatGptPlanWire.HasSoundOrVideo(body)))
         {
-            return payment.OpenRouterPays
+            return openRouterAnswers
                 ? await OpenRouterAsync(request, name, text, cancellationToken)
-                : throw new TurnRefusedException(RefusalAnswers.WithoutKey);
+                : throw new TurnRefusedException(payment.OpenRouterPays ? RefusalAnswers.PlanRefused : RefusalAnswers.WithoutKey);
         }
 
         PlanAnswer answer;
@@ -56,7 +59,7 @@ internal sealed class ChatGptPlanHandler(
         {
             answer = await AskAsync(connection => ChatGptPlanWire.AsPlan(body, model, connection, sessionId, Sessions.Now), cancellationToken);
         }
-        catch (Exception ex) when (payment.OpenRouterPays && !cancellationToken.IsCancellationRequested
+        catch (Exception ex) when (openRouterAnswers && !cancellationToken.IsCancellationRequested
                                    && ex is HttpRequestException or SocketException or IOException or OperationCanceledException)
         {
             answer = new PlanAnswer(null, $"it could not be reached ({ex.GetType().Name})");
@@ -71,21 +74,30 @@ internal sealed class ChatGptPlanHandler(
         // answers as if nothing were wrong, so this line is the one place it shows.
         Sessions.Logger?.Log(answer.Told == RefusalAnswers.PlanLimitReached ? LogLevel.Information : LogLevel.Warning,
             "Household {Household}'s ChatGPT plan did not take a call to {Model}{Instead}: {Reason}",
-            payment.HouseholdId, name, payment.OpenRouterPays ? ", asked of OpenRouter instead" : "", answer.Failure);
-        if (payment.OpenRouterPays)
+            payment.HouseholdId, name, openRouterAnswers ? ", asked of OpenRouter instead" : "", answer.Failure);
+        if (openRouterAnswers)
         {
             answer.Response?.Dispose();
             return await OpenRouterAsync(request, name, text, cancellationToken);
         }
 
-        if (answer.Told is null)
+        if (answer is { Told: null, Passing: null })
         {
             return answer.Response!;
         }
 
         answer.Response?.Dispose();
-        throw new TurnRefusedException(answer.Told);
+        return answer.Told is null ? AsUnavailable(answer.Passing!) : throw new TurnRefusedException(answer.Told);
     }
+
+    // OpenAI's own bad moment, told in a stream under a 200, said with the status it has where it is told by one:
+    // the client waits and asks again by that alone (OpenRouterRetryPolicy).
+    private static HttpResponseMessage AsUnavailable(PlanError error) => new(HttpStatusCode.ServiceUnavailable)
+    {
+        Content = new StringContent(
+            new JsonObject { ["error"] = new JsonObject { ["code"] = error.Code, ["message"] = error.Message } }.ToJsonString(),
+            Encoding.UTF8, "application/json")
+    };
 
     // In the plan's place, with the request as it is unless it was given the room of the plan's line: that is
     // for the client to write again (OpenRouterChatClient), since what leaves view is named in its place.
@@ -110,8 +122,10 @@ internal sealed class ChatGptPlanHandler(
 
     // Failure: why the plan did not take the call, null where it did. Told: what a person is told of
     // that where nothing else can answer, null where the failure is nobody's to mend. Response: what
-    // OpenAI answered, where it answered anything.
-    private sealed record PlanAnswer(HttpResponseMessage? Response, string? Failure = null, string? Told = null);
+    // OpenAI answered, where it answered anything. Passing: the error, where it was told in the stream
+    // and is OpenAI's own to get over.
+    private sealed record PlanAnswer(
+        HttpResponseMessage? Response, string? Failure = null, string? Told = null, PlanError? Passing = null);
 
     private async Task<PlanAnswer> AskAsync(Func<string, PlanRequest> bodyFor, CancellationToken ct)
     {
@@ -253,7 +267,7 @@ internal sealed class ChatGptPlanHandler(
         content.Headers.ContentType = new MediaTypeHeaderValue("text/event-stream");
         var answer = new HttpResponseMessage(response.StatusCode) { Content = tapped(content), RequestMessage = response.RequestMessage };
         return said.Failed is { } error
-            ? new PlanAnswer(answer, $"it failed, {error}", Told(error.Code))
+            ? new PlanAnswer(answer, $"it failed, {error}", Told(error.Code), error.Code is Overloaded or ServerError ? error : null)
             : new PlanAnswer(answer);
     }
 

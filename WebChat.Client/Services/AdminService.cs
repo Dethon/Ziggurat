@@ -64,6 +64,9 @@ public sealed class AdminService(HttpClient httpClient) : IAdminService
     public Task<AdminAnswer<HouseholdKeys>> DisconnectChatGptPlanAsync() =>
         SendAsync(new HttpRequestMessage(HttpMethod.Delete, AdminProtocol.ChatGptPlan), SavedAsync<HouseholdKeys>);
 
+    public Task<AdminAnswer<HouseholdKeys>> EditChatGptPlanAsync(ChatGptPlanEdit edit) =>
+        SaveKeysAsync(AdminProtocol.ChatGptPlan, edit);
+
     public Task<AdminAnswer<HouseholdKeys>> SaveTelegramBotAsync(string agentId, TelegramBotKey bot) =>
         SaveKeysAsync(AdminProtocol.TelegramBot(agentId), bot);
 

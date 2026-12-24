@@ -8,7 +8,8 @@ namespace Accounts.ChatGpt;
 //
 // HostId names this deployment to OpenAI and never changes. Account is what OpenAI registered for the
 // person who signed in, kept when the session ends so the same account signs in again as the same
-// client. Ended says why a session ended that nobody signed out of.
+// client. Ended says why a session ended that nobody signed out of, and EndedModels what it paid for.
+// AllowsOpenRouter is the owner's choice (Domain's ChatGptPlan), kept through signing out and in again.
 public sealed record ChatGptPlanSection
 {
     public const string AccessTokenPath = "session/accessToken";
@@ -18,6 +19,8 @@ public sealed record ChatGptPlanSection
     public ChatGptAccount? Account { get; init; }
     public ChatGptSession? Session { get; init; }
     public string? Ended { get; init; }
+    public IReadOnlyList<ChatGptPlanModel>? EndedModels { get; init; }
+    public bool AllowsOpenRouter { get; init; } = true;
 
     public static readonly SectionSchema<ChatGptPlanSection> Schema = new(
         HouseholdSections.ChatGptPlan, [document => document], _ => [], [AccessTokenPath, RefreshTokenPath]);

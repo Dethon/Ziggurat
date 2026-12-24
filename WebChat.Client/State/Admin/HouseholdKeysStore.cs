@@ -43,6 +43,8 @@ public record FinishChatGptSignIn(string Address) : IAction
 
 public record DisconnectChatGptPlan : IAction;
 
+public record EditChatGptPlan(ChatGptPlanEdit Edit) : IAction;
+
 public record HouseholdKeysSaved(KeyForm Form, HouseholdKeys Keys, string? Warning) : IAction;
 
 // Which saved key is being put to its provider again: a form's, and for a bot the agent it answers as.
@@ -109,7 +111,7 @@ public sealed class HouseholdKeysStore : IDisposable
         SaveBraveSearchKey => Saving(state, KeyForm.BraveSearch),
         SaveLemonadeBox or RemoveLemonadeBox => Saving(state, KeyForm.Lemonade),
         SaveTelegramBot => Saving(state, KeyForm.Telegram),
-        StartChatGptSignIn or FinishChatGptSignIn or DisconnectChatGptPlan => Saving(state, KeyForm.ChatGptPlan),
+        StartChatGptSignIn or FinishChatGptSignIn or DisconnectChatGptPlan or EditChatGptPlan => Saving(state, KeyForm.ChatGptPlan),
         ChatGptSignInStarted a => state with { Saving = null, ChatGptSignIn = a.Page },
         HouseholdKeysSaved a => state with
         {

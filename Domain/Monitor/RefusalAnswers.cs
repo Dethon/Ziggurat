@@ -43,10 +43,10 @@ public static class RefusalAnswers
     public const string OutOfCredit =
         "Your household's OpenRouter account is out of credit, so its assistant could not answer. An owner can add credit at openrouter.ai.";
 
-    // A household paid for by its ChatGPT plan alone, which has reached its usage limit there: it comes
-    // back by itself, and an OpenRouter key would answer meanwhile.
+    // A household whose ChatGPT plan has reached its usage limit, with no OpenRouter key or an owner who keeps
+    // OpenRouter from answering for OpenAI's models: it comes back by itself, and OpenRouter would answer meanwhile.
     public const string PlanLimitReached =
-        "Your household's ChatGPT plan has reached its usage limit, so its assistant could not answer. Try again later, or ask an owner to add an OpenRouter key on the Keys page.";
+        "Your household's ChatGPT plan has reached its usage limit, so its assistant could not answer. Try again later, or ask an owner to let OpenRouter answer meanwhile on the Keys page.";
 
     // The same household, its sign-in ended or its plan not one OpenAI lets be used here.
     public const string PlanRefused =

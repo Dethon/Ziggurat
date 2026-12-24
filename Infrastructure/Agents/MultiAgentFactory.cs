@@ -279,9 +279,9 @@ public sealed class MultiAgentFactory(
             MaxBytes = () => openRouterConfig.MaxInlineImageBytesFor(model()),
             Videos = serviceProvider?.GetService<MediaReaders>()?.Video,
             ModelAcceptsVideo = () =>
-                !byPlan() && TakesSoundAndVideo(model(), spec.Key) && Accepts(model(), AttachmentKind.Video, spec.Lemonade),
+                !byPlan() && TakesSoundAndVideo(model(), spec.Payer) && Accepts(model(), AttachmentKind.Video, spec.Lemonade),
             Audio = serviceProvider?.GetService<MediaReaders>()?.Audio,
-            ModelAcceptsAudio = () => !byPlan() && AcceptsAudio(model(), spec.Key),
+            ModelAcceptsAudio = () => !byPlan() && AcceptsAudio(model(), spec.Payer),
             // A turn on the household's own box sends nothing of it anywhere else, as no judgment is asked for one.
             Listener = () => !LemonadeModelId.IsLemonade(model()) && WritesSoundDown(spec.Key)
                 ? new SoundListener(
@@ -293,6 +293,8 @@ public sealed class MultiAgentFactory(
         };
     }
 
+    // Wherever there is a key, an owner's who keeps OpenRouter from answering for OpenAI's models included: it
+    // stands in for no plan, which takes no sound (user's decision, 2026-12-24).
     private bool WritesSoundDown(ModelKey? key) =>
         openRouterConfig.SoundListening is { Model.Length: > 0 } && OpenRouterPays(key);
 
@@ -323,13 +325,14 @@ public sealed class MultiAgentFactory(
 
     // Audio is no attachment kind, so it is asked on its own; a Lemonade model is sent none, since its
     // client speaks no audio part.
-    private bool AcceptsAudio(string model, ModelKey? key) =>
+    private bool AcceptsAudio(string model, ModelPayer payer) =>
         !LemonadeModelId.IsLemonade(model)
-        && TakesSoundAndVideo(model, key)
+        && TakesSoundAndVideo(model, payer)
         && (serviceProvider?.GetService<IModelCapabilityCatalog>() is not { } catalog || catalog.AcceptsAudio(model));
 
     // A ChatGPT plan takes neither, so a hosted model is sent them only where OpenRouter can be.
-    private bool TakesSoundAndVideo(string model, ModelKey? key) => LemonadeModelId.IsLemonade(model) || OpenRouterPays(key);
+    private bool TakesSoundAndVideo(string model, ModelPayer payer) =>
+        LemonadeModelId.IsLemonade(model) || AccessOf(payer).OpenRouterServes(model);
 
     // Permissive wherever the catalogue is silent, the same rule AttachmentCapability states: model
     // capability is discovered from the provider, and a lookup that has not answered yet must not
@@ -384,7 +387,8 @@ public sealed class MultiAgentFactory(
         // in front of a patched model that cannot take it — the wire rejects the whole request.
         var readImageStore = serviceProvider?.GetService<IReadImageStore>();
 
-        var payment = ChatGptPlanPayment.Of(new ModelPayer(keyHousehold, key, plan), _plans, OpenRouterPays(key));
+        var payer = new ModelPayer(keyHousehold, key, plan);
+        var payment = ChatGptPlanPayment.Of(payer, _plans, OpenRouterPays(key));
 
         // A box's requests are its conversation's as OpenRouter's are.
         var counted = CountOf(history);
@@ -402,10 +406,10 @@ public sealed class MultiAgentFactory(
             mediaLimits: openRouterConfig.MediaLimits,
             readImageStore: readImageStore,
             modelAcceptsImages: m => Accepts(m, AttachmentKind.Image, lemonade),
-            modelAcceptsVideo: m => TakesSoundAndVideo(m, key) && Accepts(m, AttachmentKind.Video, lemonade),
+            modelAcceptsVideo: m => TakesSoundAndVideo(m, payer) && Accepts(m, AttachmentKind.Video, lemonade),
             turnZone: turnZone,
             modelAcceptsDocuments: m => Accepts(m, AttachmentKind.Document, lemonade),
-            modelAcceptsAudio: m => AcceptsAudio(m, key),
+            modelAcceptsAudio: m => AcceptsAudio(m, payer),
             chatGptPlan: payment,
             modelOwnEfforts: m => openRouterConfig.ModelEfforts?.GetValueOrDefault(m) ?? [],
             summaries: history is { } own && serviceProvider?.GetService<IConversationCompactions>() is { } kept

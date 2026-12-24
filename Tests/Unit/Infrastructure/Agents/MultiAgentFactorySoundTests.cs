@@ -71,6 +71,24 @@ public sealed class MultiAgentFactorySoundTests
             "agent-key:7:1", It.Is<RequestUsage>(r => r.Context == null), It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    // Writing a sound down is no fallback (user's decision, 2026-12-24): an owner who keeps OpenRouter from
+    // answering for OpenAI's models still has it heard there, and no turn is played one the plan cannot take,
+    // though the plan is at its limit.
+    [Fact]
+    public async Task WithOpenRouterKeptFromAnswering_ASoundIsStillWrittenDown_AndNeverPlayed()
+    {
+        _services.Setup(sp => sp.GetService(typeof(ModelTransport))).Returns(new ModelTransport(_wire));
+        var support = Support(Spec(new ChatGptPlan("connection-1", [new("gpt-6.3-astra")]) { AllowsOpenRouter = false }));
+
+        support.ModelAcceptsAudio().ShouldBeFalse();
+        _plans.Pause("connection-1", "wait");
+        support.ModelAcceptsAudio().ShouldBeFalse();
+        support.ModelAcceptsVideo().ShouldBeFalse();
+
+        (await support.Listener()!.WriteDownAsync([1, 2, 3], 0, default)).ShouldNotBeNullOrEmpty();
+        _wire.Bodies.ShouldHaveSingleItem()["model"]!.GetValue<string>().ShouldBe("openai/hears");
+    }
+
     // Asked for a built app's turn, it is the app's as the rest of the turn is.
     [Fact]
     public async Task ASoundWrittenDownForAnApp_IsBilledToTheApp()

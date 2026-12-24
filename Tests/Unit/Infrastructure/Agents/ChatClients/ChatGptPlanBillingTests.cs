@@ -375,6 +375,81 @@ public sealed class ChatGptPlanBillingTests
         _wire.Sent.ShouldBeEmpty();
     }
 
+    // An owner who keeps OpenRouter from answering for OpenAI's models, though there is a key: nothing the plan
+    // does not take goes there, however it is told.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WithOpenRouterNotAllowed_APlanAtItsLimit_IsSaidToThePerson_AndNobodyElseIsAsked(bool inTheStream)
+    {
+        _wire.OpenAi = _ => inTheStream ? Failed(LimitReached) : Refused(HttpStatusCode.TooManyRequests, LimitReached);
+
+        (await Should.ThrowAsync<TurnRefusedException>(() => SayAsync(Client(allowsOpenRouter: false)))).Message
+            .ShouldBe(RefusalAnswers.PlanLimitReached);
+        (await Should.ThrowAsync<TurnRefusedException>(() => SayAsync(Client(allowsOpenRouter: false)))).Message
+            .ShouldBe(RefusalAnswers.PlanLimitReached);
+
+        _wire.Hosts.ShouldBe(["openai.test"]);
+    }
+
+    [Fact]
+    public async Task WithOpenRouterNotAllowed_AnEndedSignIn_IsSaidToThePerson()
+    {
+        _tokens.Answer = _ => null;
+
+        (await Should.ThrowAsync<TurnRefusedException>(() => SayAsync(Client(allowsOpenRouter: false)))).Message
+            .ShouldBe(RefusalAnswers.PlanRefused);
+
+        _wire.Sent.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task WithOpenRouterNotAllowed_AnotherMakersModel_IsStillAskedOfIt()
+    {
+        (await SayAsync(Client(model: "z-ai/glm-5.3", allowsOpenRouter: false))).ShouldBe("ok");
+
+        _wire.Hosts.ShouldBe(["openrouter.test"]);
+    }
+
+    // OpenAI says it is overloaded in the answer's stream, under a 200 no retry looks into. With somebody else
+    // to ask, they are asked; with nobody, the plan is asked again after a wait, as a host that is down is.
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task WithNobodyElseToAsk_AnOverloadBeforeAnyAnswer_IsRetriedOnThePlan(bool key, bool asAnErrorEvent)
+    {
+        const string overloaded = "server_is_overloaded";
+        var failures = 2;
+        _wire.OpenAi = _ => failures-- > 0 ? Sse(Opened + (asAnErrorEvent ? ErrorEvent(overloaded) : FailedEvent(overloaded))) : Ok();
+
+        (await SayAsync(Client(key: key, allowsOpenRouter: false))).ShouldBe("ok");
+
+        _wire.Hosts.ShouldBe(["openai.test", "openai.test", "openai.test"]);
+    }
+
+    [Fact]
+    public async Task WithNobodyElseToAsk_AnOverloadThatLasts_IsSaidAsOpenAiSaidIt()
+    {
+        const string why = "Our servers are currently overloaded. Please try again later.";
+        _wire.OpenAi = _ => Sse(Opened + ErrorEvent("server_is_overloaded", why));
+
+        (await Should.ThrowAsync<Exception>(() => SayAsync(Client(allowsOpenRouter: false, maxRetries: 1)))).Message.ShouldContain(why);
+
+        _wire.Hosts.ShouldBe(["openai.test", "openai.test"]);
+    }
+
+    // What the request itself has wrong stays wrong, and is said as OpenAI said it.
+    [Fact]
+    public async Task WithNobodyElseToAsk_ARequestThePlanWillNotTake_IsNotRetried()
+    {
+        _wire.OpenAi = _ => Sse(Opened + FailedEvent("invalid_prompt", "Not that."));
+
+        (await Should.ThrowAsync<HttpRequestException>(() => SayAsync(Client(allowsOpenRouter: false)))).Message.ShouldBe("Not that.");
+
+        _wire.Hosts.ShouldBe(["openai.test"]);
+    }
+
     // OpenAI's own bad moment is the client's to retry, as OpenRouter's is.
     [Fact]
     public async Task WithNoKey_AFailureThatPasses_IsRetriedOnThePlan()
@@ -638,13 +713,19 @@ public sealed class ChatGptPlanBillingTests
     private OpenRouterChatClient Client(
         string model = Luna, bool key = true, string? sessionId = null, IReadOnlyList<string>? efforts = null,
         string connection = "connection-1", IReadOnlyList<string>? ownEfforts = null, ConversationSummaries? summaries = null,
-        IReadImageStore? readImages = null) =>
+        IReadImageStore? readImages = null, bool allowsOpenRouter = true, int? maxRetries = null) =>
         new("https://openrouter.test/api/v1", key ? "or-key" : "", model, sessionId: sessionId, transportHandler: _wire,
             modelOwnEfforts: _ => ownEfforts ?? [],
             summaries: summaries,
             readImageStore: readImages,
+            maxRetries: maxRetries,
             chatGptPlan: new ChatGptPlanPayment(
-                Household, new ChatGptPlan(connection, [new("gpt-6-luna", Efforts: efforts), new("gpt-6.3-astra", Efforts: efforts)]), _sessions, OpenRouterPays: key));
+                Household,
+                new ChatGptPlan(connection, [new("gpt-6-luna", Efforts: efforts), new("gpt-6.3-astra", Efforts: efforts)])
+                {
+                    AllowsOpenRouter = allowsOpenRouter
+                },
+                _sessions, OpenRouterPays: key));
 
     private static Task<string> SayAsync(IChatClient client, string words = "hi") =>
         SayAsync(client, [new ChatMessage(ChatRole.User, words)]);

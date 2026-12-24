@@ -29,7 +29,7 @@ public static class SpokenRefusals
             + "Quien administra el hogar puede añadir crédito en openrouter.ai.",
         [RefusalAnswers.PlanLimitReached] =
             "El plan de ChatGPT de tu hogar ha llegado a su límite de uso, así que su asistente no pudo contestar. "
-            + "Prueba más tarde, o pide a quien administra el hogar que añada una clave de OpenRouter.",
+            + "Prueba más tarde, o pide a quien administra el hogar que deje contestar a OpenRouter mientras tanto, en la página de claves.",
         [RefusalAnswers.PlanRefused] =
             "OpenAI rechazó el plan de ChatGPT de tu hogar, así que su asistente no pudo contestar. "
             + "Quien administra el hogar puede volver a conectarlo en la página de claves.",

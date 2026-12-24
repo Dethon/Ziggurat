@@ -31,6 +31,7 @@ paths:
 - No master key is **503**, never 500 or 400.
 - **A key refused in a turn**: `RefusedKeyReportingChatClient` wraps only a household's own OpenRouter key (never the deployment's or Lemonade); 401 is reported, 402 is credit and is not. The report is an internal route, not a Redis event: Redis carries no proof of sender.
 - **A ChatGPT plan is the home's alone** (user's decision, 2026-12-13), connected by its owners through OpenAI's Sign in with ChatGPT. The page it ends on is the owner's own machine, so they paste its address back; the address holds the code, so it is never logged, printed or put in an address of ours.
+- **What an owner chooses of the plan is kept through signing out and in again** (`ChatGptPlanSection.AllowsOpenRouter`), and is changed only while there is a plan, or one OpenAI ended.
 - **The refresh token never leaves accounts**: the agent alone is lent an access token, a call at a time (`chatgpt-plan-token`). It is replaced by OpenAI at each refresh, so refreshes run one at a time and a new one is stored before anything else.
 - OpenAI's terms: the link to its page says "Continue with ChatGPT" and carries `data-oai-siwc-button`, and the owner is told whom the plan pays for before leaving.
 - `HouseholdKeysE2ETests` never saves a key: the home's turns read its keys (`admin.md`, "Tests").

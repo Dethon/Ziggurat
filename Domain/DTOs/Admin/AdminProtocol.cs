@@ -31,7 +31,8 @@ public static class AdminProtocol
     public static string TelegramBot(string agentId) => $"{TelegramBots}/{Uri.EscapeDataString(agentId)}";
 
     // The home's ChatGPT plan: a sign-in is started (answered OpenAI's page), finished with the address
-    // that page sent the owner's browser to, checked again, and ended with a DELETE.
+    // that page sent the owner's browser to, checked again, and ended with a DELETE. What an owner chooses
+    // about it is PUT at the plan itself (ChatGptPlanEdit).
     public const string ChatGptPlan = Keys + "/chatgpt";
     public const string ChatGptPlanStart = ChatGptPlan + "/start";
     public const string ChatGptPlanFinish = ChatGptPlan + "/finish";
@@ -203,7 +204,11 @@ public sealed record LemonadeBoxStatus(string? ApiUrl, KeyStatus? Status)
 // since when, and the models it pays for. Reason: why it ended, where OpenAI ended it.
 [PublicAPI]
 public sealed record ChatGptPlanStatus(
-    ChatGptPlanState State, string? Email, DateTimeOffset? ConnectedAt, IReadOnlyList<string> Models, string? Reason = null);
+    ChatGptPlanState State, string? Email, DateTimeOffset? ConnectedAt, IReadOnlyList<string> Models, string? Reason = null)
+{
+    // The owner's choice of whether OpenRouter answers for OpenAI's models where the plan does not (ChatGptPlan).
+    public bool AllowsOpenRouter { get; init; } = true;
+}
 
 [JsonConverter(typeof(JsonStringEnumConverter<ChatGptPlanState>))]
 public enum ChatGptPlanState
@@ -216,6 +221,10 @@ public enum ChatGptPlanState
 // AnotherAccount: not the account the household last signed in with.
 [PublicAPI]
 public sealed record ChatGptSignInStart(bool AnotherAccount = false);
+
+// What an owner chooses about a connected plan (ChatGptPlanStatus). Null, a body that does not say, is refused.
+[PublicAPI]
+public sealed record ChatGptPlanEdit(bool? AllowsOpenRouter);
 
 // OpenAI's page, for the owner's browser.
 [PublicAPI]

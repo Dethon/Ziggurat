@@ -139,6 +139,18 @@ public class AdminServiceEditTests
         end.Request.RequestUri!.AbsolutePath.ShouldBe(AdminProtocol.ChatGptPlan);
     }
 
+    [Fact]
+    public async Task WhatAnOwnerChoosesOfThePlan_IsPutAtThePlan()
+    {
+        var edit = new Recording(HttpStatusCode.OK, """{"value":{"paysWithDeploymentKey":true,"telegramBots":[]}}""");
+
+        await Service(edit).EditChatGptPlanAsync(new ChatGptPlanEdit(false));
+
+        edit.Request!.Method.ShouldBe(HttpMethod.Put);
+        edit.Request.RequestUri!.AbsolutePath.ShouldBe(AdminProtocol.ChatGptPlan);
+        ((bool)JsonNode.Parse(edit.Sent!)!["allowsOpenRouter"]!).ShouldBeFalse();
+    }
+
     // A key is checked again from what is stored: the page posts to the key's check route and sends no key.
     [Fact]
     public async Task CheckingAKey_PostsToItsCheckRoute_WithNoBody()

@@ -12,18 +12,25 @@ public sealed record ChatGptPlan(string Connection, IReadOnlyList<ChatGptPlanMod
     // OpenRouter's spelling of OpenAI's models, which every configured model id is in.
     private const string Vendor = "openai/";
 
+    // Whether OpenRouter may answer for OpenAI's models while the household has this plan: where the plan does
+    // not take a call, or does not have the model. An owner's choice, on until they turn it off.
+    public bool AllowsOpenRouter { get; init; } = true;
+
+    public static bool IsOpenAis(string model) => model.StartsWith(Vendor, StringComparison.OrdinalIgnoreCase);
+
     public bool Serves(string model) => ModelOf(model) is not null;
 
     // The plan's model OpenRouter calls this, or null for one the plan does not serve.
     public ChatGptPlanModel? ModelOf(string model) =>
-        model.StartsWith(Vendor, StringComparison.OrdinalIgnoreCase)
+        IsOpenAis(model)
             ? Models.FirstOrDefault(m => model.AsSpan(Vendor.Length).Equals(m.Name, StringComparison.OrdinalIgnoreCase))
             : null;
 
     public bool Equals(ChatGptPlan? other) =>
-        other is not null && Connection == other.Connection && Models.SequenceEqual(other.Models);
+        other is not null && Connection == other.Connection && AllowsOpenRouter == other.AllowsOpenRouter
+        && Models.SequenceEqual(other.Models);
 
-    public override int GetHashCode() => HashCode.Combine(Connection, Models.Count);
+    public override int GetHashCode() => HashCode.Combine(Connection, Models.Count, AllowsOpenRouter);
 }
 
 // One model by OpenAI's own name, with the window OpenAI lists for it on the plan and the reasoning

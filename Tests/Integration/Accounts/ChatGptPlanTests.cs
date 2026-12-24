@@ -306,6 +306,66 @@ public class ChatGptPlanTests : IAsyncLifetime
         unconfirmed.Warning.ShouldNotBeNull().ShouldContain("OpenAI did not confirm it");
     }
 
+    // The owner's choice reaches whoever pays with the plan, and outlives signing out and in again.
+    [Fact]
+    public async Task AnOwner_KeepsOpenRouterFromAnsweringForThePlan_UntilTheyAllowItAgain()
+    {
+        await using var server = await StartAsync();
+        var home = await ConnectedAsync(server);
+        var (_, admin) = await HomeAsync(server);
+        (await planAsync())!.AllowsOpenRouter.ShouldBeTrue();
+        (await KeysAsync(admin)).ChatGptPlan!.AllowsOpenRouter.ShouldBeTrue();
+
+        (await EditAsync(admin, new ChatGptPlanEdit(false))).ChatGptPlan!.AllowsOpenRouter.ShouldBeFalse();
+
+        (await planAsync())!.AllowsOpenRouter.ShouldBeFalse();
+        (await ChangesAsync(admin)).ShouldContain("Changed whether OpenRouter answers for the ChatGPT plan");
+        server.Clock.Advance(TimeSpan.FromHours(2));
+        await AgentsReader(server).ChatGptPlanTokenAsync(home, null, CancellationToken.None);
+        (await planAsync())!.AllowsOpenRouter.ShouldBeFalse();
+
+        await DeleteAsync(admin);
+        (await planAsync()).ShouldBeNull();
+        (await admin.PutAsync(AdminProtocol.ChatGptPlan, new ChatGptPlanEdit(true))).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        await FinishAsync(admin, _openAi.Approve(await StartedAsync(admin)));
+        (await planAsync())!.AllowsOpenRouter.ShouldBeFalse();
+
+        await EditAsync(admin, new ChatGptPlanEdit(true));
+        (await planAsync())!.AllowsOpenRouter.ShouldBeTrue();
+        (await admin.PutAsync(AdminProtocol.ChatGptPlan, new { })).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+
+        async Task<ChatGptPlan?> planAsync() => (await AgentsReader(server).ForAgentAsync(home, CancellationToken.None)).ChatGptPlan;
+    }
+
+    // OpenAI ending the sign-in is no owner's word that OpenRouter may answer: the plan stands as it was, with
+    // no token to be had, until an owner connects it again, disconnects it or allows OpenRouter.
+    [Fact]
+    public async Task ASignInOpenAiEnded_LeavesOpenRouterOut_WhereItsOwnerDid()
+    {
+        await using var server = await StartAsync();
+        var home = await ConnectedAsync(server);
+        var (_, admin) = await HomeAsync(server);
+        await EditAsync(admin, new ChatGptPlanEdit(false));
+        _openAi.Refusing = (HttpStatusCode.BadRequest, """{"error":{"code":"refresh_token_invalidated"}}""");
+        server.Clock.Advance(TimeSpan.FromHours(2));
+
+        (await AgentsReader(server).ChatGptPlanTokenAsync(home, null, CancellationToken.None)).ShouldBeNull();
+
+        (await KeysAsync(admin)).ChatGptPlan!.State.ShouldBe(ChatGptPlanState.Ended);
+        var plan = (await planAsync()).ShouldNotBeNull();
+        plan.AllowsOpenRouter.ShouldBeFalse();
+        plan.Models.Select(m => m.Name).ShouldBe(["gpt-6-luna", "gpt-6-sol"]);
+
+        await EditAsync(admin, new ChatGptPlanEdit(true));
+        (await planAsync()).ShouldBeNull();
+        await EditAsync(admin, new ChatGptPlanEdit(false));
+        (await planAsync()).ShouldNotBeNull();
+        await DeleteAsync(admin);
+        (await planAsync()).ShouldBeNull();
+
+        async Task<ChatGptPlan?> planAsync() => (await AgentsReader(server).ForAgentAsync(home, CancellationToken.None)).ChatGptPlan;
+    }
+
     [Fact]
     public async Task AnotherHousehold_ConnectsNone_AndIsShownNone()
     {
@@ -315,6 +375,7 @@ public class ChatGptPlanTests : IAsyncLifetime
 
         (await admin.PostAsync(AdminProtocol.ChatGptPlanStart, new ChatGptSignInStart())).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await admin.PostAsync(AdminProtocol.ChatGptPlanFinish, new ChatGptSignInFinish("x"))).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await admin.PutAsync(AdminProtocol.ChatGptPlan, new ChatGptPlanEdit(false))).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
         (await KeysAsync(admin)).ChatGptPlan.ShouldBeNull();
         (await AgentsReader(server).ChatGptPlanTokenAsync(household, null, CancellationToken.None)).ShouldBeNull();
@@ -425,6 +486,13 @@ public class ChatGptPlanTests : IAsyncLifetime
     private static async Task<AdminSaved<HouseholdKeys>> DeleteAsync(AccountsServer.AdminClient admin) =>
         (await (await admin.SendAsync(new HttpRequestMessage(HttpMethod.Delete, AdminProtocol.ChatGptPlan)))
             .Content.ReadFromJsonAsync<AdminSaved<HouseholdKeys>>())!;
+
+    private static async Task<HouseholdKeys> EditAsync(AccountsServer.AdminClient admin, ChatGptPlanEdit edit)
+    {
+        var answer = await admin.PutAsync(AdminProtocol.ChatGptPlan, edit);
+        answer.StatusCode.ShouldBe(HttpStatusCode.OK, await answer.Content.ReadAsStringAsync());
+        return (await answer.Content.ReadFromJsonAsync<AdminSaved<HouseholdKeys>>())!.Value;
+    }
 
     private static async Task<HouseholdKeys> KeysAsync(AccountsServer.AdminClient admin) =>
         (await (await admin.GetAsync(AdminProtocol.Keys)).Content.ReadFromJsonAsync<HouseholdKeys>())!;

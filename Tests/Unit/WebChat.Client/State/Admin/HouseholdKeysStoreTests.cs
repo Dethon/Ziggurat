@@ -64,6 +64,20 @@ public sealed class HouseholdKeysStoreTests
         store.State.ChatGptSignIn.ShouldBeNull();
     }
 
+    [Fact]
+    public void AnEditOfThePlan_IsSavingUntilItIsAnswered()
+    {
+        var dispatcher = new Dispatcher();
+        using var store = new HouseholdKeysStore(dispatcher);
+
+        dispatcher.Dispatch(new EditChatGptPlan(new ChatGptPlanEdit(false)));
+        store.State.Saving.ShouldBe(KeyForm.ChatGptPlan);
+
+        dispatcher.Dispatch(new HouseholdKeysSaved(KeyForm.ChatGptPlan, _keys, null));
+        store.State.Saving.ShouldBeNull();
+        store.State.NoticeFor.ShouldBe(KeyForm.ChatGptPlan);
+    }
+
     // The pasted address holds the sign-in's code, which nothing that prints an action may show.
     [Fact]
     public void ThePastedAddress_IsInNoPrintedAction() =>
