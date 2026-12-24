@@ -50,7 +50,8 @@ public sealed class WebPushNotificationService(
 
             try
             {
-                await pushClient.SendAsync(subscription.Endpoint, subscription.P256dh, subscription.Auth, payload, ct);
+                await pushClient.SendAsync(
+                    subscription.Endpoint, subscription.P256dh, subscription.Auth, payload, notice.HeldFor, ct);
             }
             catch (WebPushSendException ex) when (ex.StatusCode == HttpStatusCode.Gone)
             {

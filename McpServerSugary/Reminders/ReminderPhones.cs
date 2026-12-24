@@ -41,7 +41,7 @@ public sealed class ReminderPhones(IPushMessageSender push, ILogger<ReminderPhon
             var payload = JsonSerializer.Serialize(notification(phone), _json);
             try
             {
-                await push.SendAsync(phone.Endpoint, phone.P256dh, phone.Auth, payload, ct);
+                await push.SendAsync(phone.Endpoint, phone.P256dh, phone.Auth, payload, ct: ct);
                 heard = true;
             }
             catch (WebPushSendException ex) when (ex.StatusCode is HttpStatusCode.Gone or HttpStatusCode.NotFound)

@@ -57,7 +57,8 @@ public sealed class WebPushRemovalTests(RedisFixture fixture) : IClassFixture<Re
             });
         var sender = new Mock<IPushMessageSender>();
         sender.Setup(s => s.SendAsync(
-                _phone.Endpoint, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                _phone.Endpoint, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<TimeSpan?>(),
+                It.IsAny<CancellationToken>()))
             .Returns(async () =>
             {
                 await meanwhile();

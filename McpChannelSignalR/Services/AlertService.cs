@@ -3,6 +3,7 @@ using Domain.Contracts;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Voice;
 using Domain.DTOs.WebChat;
+using Domain.Monitor;
 
 namespace McpChannelSignalR.Services;
 
@@ -88,12 +89,14 @@ public sealed class AlertService(
         return true;
     }
 
+    // Held no longer than it rings: an alarm for a phone out of reach until after is not told late.
     private async Task PushAsync(OfferAlertParams p)
     {
         try
         {
             await push.SendToPersonAsync(
-                p.Owner, SpaceConfig.DefaultSlug, new PushNotice(p.Kind == AnnounceKind.Alarm ? "Alarm" : "Timer", p.Text, "/"));
+                p.Owner, SpaceConfig.DefaultSlug, new PushNotice(
+                    p.Kind == AnnounceKind.Alarm ? "Alarm" : "Timer", p.Text, "/", HeldFor: AlertRelay.RingWindow));
         }
         catch (Exception ex)
         {

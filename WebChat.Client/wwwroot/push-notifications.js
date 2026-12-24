@@ -8,14 +8,14 @@ window.pushNotifications = {
         if (!('serviceWorker' in navigator)) return null;
         const registration = await navigator.serviceWorker.ready;
 
-        // Force-refresh: unsubscribe existing to get a fresh push channel
+        const applicationServerKey = this._urlBase64ToUint8Array(vapidPublicKey);
         const existing = await registration.pushManager.getSubscription();
-        const oldEndpoint = existing?.endpoint ?? null;
-        if (existing) {
-            await existing.unsubscribe();
+        const replaced = existing && this._mustRenew(existing, applicationServerKey) ? existing : null;
+        if (replaced) {
+            await replaced.unsubscribe();
         }
 
-        const applicationServerKey = this._urlBase64ToUint8Array(vapidPublicKey);
+        // Answers the subscription there is, or makes one.
         const subscription = await registration.pushManager.subscribe({
             userVisibleOnly: true,
             applicationServerKey
@@ -25,8 +25,18 @@ window.pushNotifications = {
             endpoint: json.endpoint,
             p256dh: json.keys.p256dh,
             auth: json.keys.auth,
-            oldEndpoint: oldEndpoint !== json.endpoint ? oldEndpoint : null
+            oldEndpoint: replaced && replaced.endpoint !== json.endpoint ? replaced.endpoint : null
         };
+    },
+
+    // Asked at every start of the app, so a subscription is kept unless it must go: what its push service
+    // still holds for it goes with it, and a phone whose app closes before the new one is saved hears nothing.
+    // A Windows channel gone stale takes a push (201) and never shows it, which nothing here can see; one
+    // under another key hears nothing of what is signed with this one, and refuses a second beside it.
+    _mustRenew(subscription, applicationServerKey) {
+        if (new URL(subscription.endpoint).hostname.endsWith('.notify.windows.com')) return true;
+        const under = new Uint8Array(subscription.options.applicationServerKey ?? []);
+        return under.length !== applicationServerKey.length || under.some((byte, i) => byte !== applicationServerKey[i]);
     },
 
     async isSubscribed() {
