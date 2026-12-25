@@ -8,7 +8,7 @@ namespace Infrastructure.Agents.ChatClients;
 // costs is told. `media` holds the bytes its messages carry, null for a client with no wire of its own to
 // put them back on.
 internal sealed record ModelRequest(
-    OpenRouterHost Host,
+    OpenRouterHost Provider,
     string Model,
     ChatOptions? Options,
     SentConversation Conversation,

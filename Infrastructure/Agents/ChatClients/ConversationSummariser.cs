@@ -179,7 +179,7 @@ internal sealed class ConversationSummariser(
                 List<ChatResponseUpdate> updates;
                 try
                 {
-                    updates = await request.Host.Summaries
+                    updates = await request.Provider.Summaries
                         .GetStreamingResponseAsync(
                             [.. sent, new ChatMessage(ChatRole.User, CompactionPrompt.Ask)],
                             shape.WithExactReasoningEffort(asked, request.Model), ct)

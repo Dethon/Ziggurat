@@ -432,7 +432,7 @@ public sealed class OpenRouterChatClient : IChatClient
             await askingAgainAsync(reading, pause);
         }
 
-        IAsyncEnumerable<ChatResponseUpdate> asked() => request.Host.Turns.GetStreamingResponseAsync(
+        IAsyncEnumerable<ChatResponseUpdate> asked() => request.Provider.Turns.GetStreamingResponseAsync(
             [.. sent, .. soFar.CarriedOn()], _shape.AsSent(options, request.Model), ct);
 
         IAsyncEnumerable<ChatResponseUpdate>? cutToWhatTheProviderCounted(ContextOverflow refused)
