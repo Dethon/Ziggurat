@@ -1,14 +1,10 @@
 using System.Net;
 using System.Net.Http.Headers;
-using System.Net.Http.Json;
-using System.Net.WebSockets;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Domain.Contracts;
 using Domain.Exceptions;
-using JetBrains.Annotations;
 
 namespace Infrastructure.Clients.HomeAssistant;
 
@@ -21,7 +17,8 @@ public class HomeAssistantClient(HttpClient httpClient, string token, TimeSpan? 
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
 
-    private readonly TimeSpan _webSocketTimeout = webSocketTimeout ?? TimeSpan.FromSeconds(20);
+    private readonly HomeAssistantSocket _socket =
+        new(httpClient.BaseAddress, token, webSocketTimeout ?? TimeSpan.FromSeconds(20));
 
     public async Task<IReadOnlyList<HaEntityState>> ListStatesAsync(CancellationToken ct = default)
     {
@@ -31,7 +28,7 @@ public class HomeAssistantClient(HttpClient httpClient, string token, TimeSpan? 
 
         var raw = await response.Content.ReadFromJsonAsync<HaStateDto[]>(_json, ct)
                   ?? throw new HomeAssistantException("Empty Home Assistant response.");
-        return raw.Select(ToEntity).ToList();
+        return raw.Select(HomeAssistantWire.ToEntity).ToList();
     }
 
     public async Task<HaEntityState?> GetStateAsync(string entityId, CancellationToken ct = default)
@@ -46,7 +43,7 @@ public class HomeAssistantClient(HttpClient httpClient, string token, TimeSpan? 
         await EnsureOkAsync(response, ct);
 
         var dto = await response.Content.ReadFromJsonAsync<HaStateDto>(_json, ct);
-        return dto is null ? null : ToEntity(dto);
+        return dto is null ? null : HomeAssistantWire.ToEntity(dto);
     }
 
     public async Task<IReadOnlyList<HaServiceDefinition>> ListServicesAsync(CancellationToken ct = default)
@@ -148,12 +145,12 @@ public class HomeAssistantClient(HttpClient httpClient, string token, TimeSpan? 
             JsonArray arr => new HaServiceCallResult
             {
                 ChangedEntities = (arr.Deserialize<HaStateDto[]>(_json) ?? [])
-                    .Select(ToEntity).ToList()
+                    .Select(HomeAssistantWire.ToEntity).ToList()
             },
             JsonObject obj => new HaServiceCallResult
             {
                 ChangedEntities = (obj["changed_states"]?.Deserialize<HaStateDto[]>(_json) ?? [])
-                    .Select(ToEntity).ToList(),
+                    .Select(HomeAssistantWire.ToEntity).ToList(),
                 Response = obj["service_response"]?.DeepClone()
             },
             _ => new HaServiceCallResult { ChangedEntities = [] }
@@ -172,7 +169,7 @@ public class HomeAssistantClient(HttpClient httpClient, string token, TimeSpan? 
         await EnsureOkAsync(response, ct);
 
         var events = await response.Content.ReadFromJsonAsync<HaCalendarEventDto[]>(_json, ct) ?? [];
-        return events.Select(ToCalendarEvent).ToList();
+        return events.Select(HomeAssistantWire.ToCalendarEvent).ToList();
     }
 
     // The recorder's one read. Asked minimally so the answer is state and instant per change and
@@ -216,7 +213,7 @@ public class HomeAssistantClient(HttpClient httpClient, string token, TimeSpan? 
     public async Task<IReadOnlyList<HaStatisticsRow>> ListStatisticsAsync(
         string entityId, string start, string end, string period, CancellationToken ct = default)
     {
-        var result = await SendCommandAsync(new JsonObject
+        var result = await _socket.SendCommandAsync(new JsonObject
         {
             ["type"] = "recorder/statistics_during_period",
             ["start_time"] = start,
@@ -226,7 +223,7 @@ public class HomeAssistantClient(HttpClient httpClient, string token, TimeSpan? 
         }, ct);
 
         return result?[entityId] is JsonArray rows
-            ? rows.OfType<JsonObject>().Select(ToStatisticsRow).ToList()
+            ? rows.OfType<JsonObject>().Select(HomeAssistantWire.ToStatisticsRow).ToList()
             : [];
     }
 
@@ -240,7 +237,7 @@ public class HomeAssistantClient(HttpClient httpClient, string token, TimeSpan? 
         {
             return new Dictionary<string, HaServiceText>(StringComparer.Ordinal);
         }
-        var result = await SendCommandAsync(new JsonObject
+        var result = await _socket.SendCommandAsync(new JsonObject
         {
             ["type"] = "frontend/get_translations",
             ["language"] = "en",
@@ -277,7 +274,7 @@ public class HomeAssistantClient(HttpClient httpClient, string token, TimeSpan? 
         {
             return new Dictionary<string, HaRegistryEntry>(StringComparer.Ordinal);
         }
-        var result = await SendCommandAsync(new JsonObject
+        var result = await _socket.SendCommandAsync(new JsonObject
         {
             ["type"] = "config/entity_registry/get_entries",
             ["entity_ids"] = new JsonArray([.. entityIds.Select(id => (JsonNode)id)])
@@ -436,21 +433,6 @@ public class HomeAssistantClient(HttpClient httpClient, string token, TimeSpan? 
         }
     }
 
-    private static HaStatisticsRow ToStatisticsRow(JsonObject row) => new()
-    {
-        Start = DateTimeOffset.FromUnixTimeMilliseconds(row["start"]!.GetValue<long>()),
-        End = DateTimeOffset.FromUnixTimeMilliseconds(row["end"]!.GetValue<long>()),
-        Mean = Number(row, "mean"),
-        Min = Number(row, "min"),
-        Max = Number(row, "max"),
-        State = Number(row, "state"),
-        Sum = Number(row, "sum"),
-        Change = Number(row, "change")
-    };
-
-    private static double? Number(JsonObject row, string name) =>
-        row[name] is JsonValue value && value.TryGetValue<double>(out var number) ? number : null;
-
     // Creating and deleting are WebSocket commands (`calendar/event/create`, `calendar/event/delete`);
     // the service catalog's create_event takes no recurrence rule and there is no delete service.
     public async Task CreateCalendarEventAsync(string entityId, HaCalendarEventDraft draft, CancellationToken ct = default)
@@ -465,7 +447,7 @@ public class HomeAssistantClient(HttpClient httpClient, string token, TimeSpan? 
         PutIfPresent(@event, "location", draft.Location);
         PutIfPresent(@event, "rrule", draft.Rrule);
 
-        await SendCommandAsync(new JsonObject
+        await _socket.SendCommandAsync(new JsonObject
         {
             ["type"] = "calendar/event/create",
             ["entity_id"] = entityId,
@@ -486,7 +468,7 @@ public class HomeAssistantClient(HttpClient httpClient, string token, TimeSpan? 
         PutIfPresent(command, "recurrence_id", recurrenceId);
         PutIfPresent(command, "recurrence_range", recurrenceRange);
 
-        await SendCommandAsync(command, ct);
+        await _socket.SendCommandAsync(command, ct);
     }
 
     private static void PutIfPresent(JsonObject node, string name, string? value)
@@ -496,139 +478,6 @@ public class HomeAssistantClient(HttpClient httpClient, string token, TimeSpan? 
             node[name] = value;
         }
     }
-
-    // One connection per command, closed after it: a calendar edit happens at most once per user
-    // request, so a pooled connection would only add reconnect and re-auth state to maintain. The
-    // protocol: HA opens with auth_required, takes {type:auth, access_token}, answers auth_ok or
-    // auth_invalid, then correlates each command by its id with one {type:result} frame.
-    private async Task<JsonNode?> SendCommandAsync(JsonObject command, CancellationToken ct)
-    {
-        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeoutCts.CancelAfter(_webSocketTimeout);
-        var callCt = timeoutCts.Token;
-        var uri = WebSocketUri();
-
-        using var socket = new ClientWebSocket();
-        try
-        {
-            await socket.ConnectAsync(uri, callCt);
-
-            var hello = await ReceiveFrameAsync(socket, callCt);
-            if (hello?["type"]?.GetValue<string>() != "auth_required")
-            {
-                throw new HomeAssistantException("Home Assistant's websocket did not ask for authentication.");
-            }
-
-            await SendFrameAsync(socket, new JsonObject { ["type"] = "auth", ["access_token"] = token }, callCt);
-            var auth = await ReceiveFrameAsync(socket, callCt);
-            if (auth?["type"]?.GetValue<string>() != "auth_ok")
-            {
-                throw new HomeAssistantUnauthorizedException("Home Assistant rejected the access token (401).");
-            }
-
-            command["id"] = 1;
-            await SendFrameAsync(socket, command, callCt);
-
-            while (true)
-            {
-                var frame = await ReceiveFrameAsync(socket, callCt)
-                            ?? throw new HomeAssistantException("Home Assistant closed the websocket before answering.");
-                if (frame["id"]?.GetValue<int>() != 1 || frame["type"]?.GetValue<string>() != "result")
-                {
-                    continue;
-                }
-                if (frame["success"]?.GetValue<bool>() == true)
-                {
-                    return frame["result"];
-                }
-                throw CommandFailure(frame["error"]);
-            }
-        }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        {
-            throw new HomeAssistantException(
-                $"Home Assistant did not answer the websocket command within {_webSocketTimeout.TotalSeconds:0}s.", 504);
-        }
-        catch (WebSocketException ex)
-        {
-            throw new HomeAssistantException($"Could not reach Home Assistant's websocket at {uri}: {ex.Message}", 503, ex);
-        }
-        finally
-        {
-            if (socket.State == WebSocketState.Open)
-            {
-                try
-                {
-                    await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None);
-                }
-                catch (WebSocketException)
-                {
-                    // The command already produced its answer; a failed goodbye is not the caller's problem.
-                }
-            }
-        }
-    }
-
-    // HA's error codes are strings; the two a caller acts on differently keep their HTTP meaning.
-    private static HomeAssistantException CommandFailure(JsonNode? error)
-    {
-        var code = error?["code"]?.GetValue<string>() ?? "unknown_error";
-        var message = error?["message"]?.GetValue<string>() ?? "no reason given";
-        return code switch
-        {
-            "not_found" => new HomeAssistantNotFoundException($"Home Assistant returned 404: {message}"),
-            "unauthorized" => new HomeAssistantUnauthorizedException("Home Assistant rejected the access token (401)."),
-            _ => new HomeAssistantException($"Home Assistant rejected the calendar call ({code}): {message}")
-        };
-    }
-
-    private Uri WebSocketUri()
-    {
-        var http = httpClient.BaseAddress
-                   ?? throw new HomeAssistantException("The Home Assistant client has no base address.");
-        var builder = new UriBuilder(http)
-        {
-            Scheme = http.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase) ? "wss" : "ws",
-            Path = "/api/websocket",
-            Query = ""
-        };
-        return builder.Uri;
-    }
-
-    private static async Task SendFrameAsync(ClientWebSocket socket, JsonNode payload, CancellationToken ct) =>
-        await socket.SendAsync(Encoding.UTF8.GetBytes(payload.ToJsonString()), WebSocketMessageType.Text, true, ct);
-
-    private static async Task<JsonNode?> ReceiveFrameAsync(ClientWebSocket socket, CancellationToken ct)
-    {
-        var buffer = new byte[32 * 1024];
-        var builder = new StringBuilder();
-        while (true)
-        {
-            var received = await socket.ReceiveAsync(buffer, ct);
-            if (received.MessageType == WebSocketMessageType.Close)
-            {
-                return null;
-            }
-            builder.Append(Encoding.UTF8.GetString(buffer, 0, received.Count));
-            if (received.EndOfMessage)
-            {
-                return JsonNode.Parse(builder.ToString());
-            }
-        }
-    }
-
-    private static HaCalendarEvent ToCalendarEvent(HaCalendarEventDto dto) => new()
-    {
-        Uid = dto.Uid ?? string.Empty,
-        Summary = dto.Summary ?? string.Empty,
-        Start = dto.Start?.DateTime ?? dto.Start?.Date ?? string.Empty,
-        End = dto.End?.DateTime ?? dto.End?.Date ?? string.Empty,
-        AllDay = dto.Start?.DateTime is null && dto.Start?.Date is not null,
-        Description = dto.Description,
-        Location = dto.Location,
-        Rrule = dto.Rrule,
-        RecurrenceId = dto.RecurrenceId
-    };
 
     private HttpRequestMessage NewRequest(HttpMethod method, string path)
     {
@@ -668,75 +517,5 @@ public class HomeAssistantClient(HttpClient httpClient, string token, TimeSpan? 
         {
             return "<unreadable body>";
         }
-    }
-
-    private static HaEntityState ToEntity(HaStateDto dto) => new()
-    {
-        EntityId = dto.EntityId ?? string.Empty,
-        State = dto.State ?? string.Empty,
-        Attributes = dto.Attributes ?? new Dictionary<string, JsonNode?>(),
-        LastChanged = dto.LastChanged,
-        LastUpdated = dto.LastUpdated
-    };
-
-    [PublicAPI]
-    private record HaStateDto
-    {
-        [JsonPropertyName("entity_id")] public string? EntityId { get; init; }
-        [JsonPropertyName("state")] public string? State { get; init; }
-        [JsonPropertyName("attributes")] public Dictionary<string, JsonNode?>? Attributes { get; init; }
-        [JsonPropertyName("last_changed")] public DateTimeOffset? LastChanged { get; init; }
-        [JsonPropertyName("last_updated")] public DateTimeOffset? LastUpdated { get; init; }
-    }
-
-    [PublicAPI]
-    private record HaServiceDomainDto
-    {
-        [JsonPropertyName("domain")] public string? Domain { get; init; }
-        [JsonPropertyName("services")] public Dictionary<string, HaServiceDto>? Services { get; init; }
-    }
-
-    [PublicAPI]
-    private record HaServiceDto
-    {
-        [JsonPropertyName("description")] public string? Description { get; init; }
-        [JsonPropertyName("fields")] public Dictionary<string, HaServiceFieldDto>? Fields { get; init; }
-        [JsonPropertyName("target")] public JsonNode? Target { get; init; }
-    }
-
-    [PublicAPI]
-    private record HaCalendarEventDto
-    {
-        [JsonPropertyName("uid")] public string? Uid { get; init; }
-        [JsonPropertyName("summary")] public string? Summary { get; init; }
-        [JsonPropertyName("start")] public HaCalendarInstantDto? Start { get; init; }
-        [JsonPropertyName("end")] public HaCalendarInstantDto? End { get; init; }
-        [JsonPropertyName("description")] public string? Description { get; init; }
-        [JsonPropertyName("location")] public string? Location { get; init; }
-        [JsonPropertyName("rrule")] public string? Rrule { get; init; }
-        [JsonPropertyName("recurrence_id")] public string? RecurrenceId { get; init; }
-    }
-
-    // The calendars endpoint writes an instant as {"dateTime": "..."} or, all-day, {"date": "..."}.
-    [PublicAPI]
-    private record HaCalendarInstantDto
-    {
-        [JsonPropertyName("dateTime")] public string? DateTime { get; init; }
-        [JsonPropertyName("date")] public string? Date { get; init; }
-    }
-
-    [PublicAPI]
-    private record HaServiceFieldDto
-    {
-        [JsonPropertyName("description")] public string? Description { get; init; }
-        [JsonPropertyName("required")] public bool? Required { get; init; }
-        [JsonPropertyName("example")] public JsonNode? Example { get; init; }
-        [JsonPropertyName("selector")] public JsonNode? Selector { get; init; }
-    }
-
-    private sealed record HaHistoryPointDto
-    {
-        public string? State { get; init; }
-        public DateTimeOffset? LastChanged { get; init; }
     }
 }
