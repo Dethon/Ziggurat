@@ -530,13 +530,13 @@ public sealed class McpAgent : DisposableAgent
         // enough. The chat client reads this to send the schema strict and as written.
         if (turnConfig.ResponseFormat is not null)
         {
-            properties[OpenRouterChatClient.StrictResponseFormatKey] = true;
+            properties[OpenRouterRequestOptions.StrictResponseFormatKey] = true;
         }
 
         // A level the library has no member for goes by its OpenRouter name; the options carry its nearest member.
         if (turnConfig.Effort is { OpenRouterName: { } name })
         {
-            properties[OpenRouterChatClient.ExactReasoningEffortKey] = name;
+            properties[OpenRouterRequestOptions.ExactReasoningEffortKey] = name;
         }
 
         // Nobody may be asked about an app's calls: the approval client refuses each that would be.

@@ -73,7 +73,7 @@ public class OpenRouterChatClientPersistentReasoningTests
         Tools = [AIFunctionFactory.Create(() => "looked", "look", "Looks.")],
         AdditionalProperties = new AdditionalPropertiesDictionary
         {
-            [OpenRouterChatClient.ExactReasoningEffortKey] = AgentConfigPatch.PersistentEffort
+            [OpenRouterRequestOptions.ExactReasoningEffortKey] = AgentConfigPatch.PersistentEffort
         }
     };
 

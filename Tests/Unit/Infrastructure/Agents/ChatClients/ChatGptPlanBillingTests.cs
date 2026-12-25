@@ -255,7 +255,7 @@ public sealed class ChatGptPlanBillingTests
         Reasoning = new ReasoningOptions { Effort = ReasoningEffort.ExtraHigh, Output = ReasoningOutput.Summary },
         AdditionalProperties = new AdditionalPropertiesDictionary
         {
-            [OpenRouterChatClient.ExactReasoningEffortKey] = AgentConfigPatch.PersistentEffort
+            [OpenRouterRequestOptions.ExactReasoningEffortKey] = AgentConfigPatch.PersistentEffort
         }
     };
 

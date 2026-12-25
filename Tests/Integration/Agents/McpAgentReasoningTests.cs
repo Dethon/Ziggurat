@@ -190,7 +190,7 @@ public class McpAgentReasoningTestsConfigPatch
             new AgentConfigPatch { ReasoningEffort = AgentConfigPatch.PersistentEffort }, reasoningEffort: "low");
 
         options.Reasoning.ShouldNotBeNull().Effort.ShouldBe(ReasoningEffort.ExtraHigh);
-        options.AdditionalProperties![OpenRouterChatClient.ExactReasoningEffortKey].ShouldBe(AgentConfigPatch.PersistentEffort);
+        options.AdditionalProperties![OpenRouterRequestOptions.ExactReasoningEffortKey].ShouldBe(AgentConfigPatch.PersistentEffort);
         warnings.ShouldBeEmpty();
     }
 

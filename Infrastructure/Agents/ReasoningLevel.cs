@@ -6,7 +6,7 @@ namespace Infrastructure.Agents;
 // A turn's reasoning effort. Microsoft.Extensions.AI names five levels and OpenRouter takes seven:
 // minimal sits below low, and max is a level of its own above xhigh. Each of those two is carried as
 // its nearest library level, which every chat client understands, together with its OpenRouter name,
-// which only the OpenRouter client sends (OpenRouterChatClient.ExactReasoningEffortKey). Persistent
+// which only the OpenRouter client sends (OpenRouterRequestOptions.ExactReasoningEffortKey). Persistent
 // is carried the same way, above max: the client sends it only to a model that takes it.
 internal readonly record struct ReasoningLevel(ReasoningEffort Effort, string? OpenRouterName = null)
 {
