@@ -4,6 +4,7 @@ using Domain.DTOs;
 using Domain.Judgments;
 using Infrastructure.Clients.Browser;
 using Shouldly;
+using Tests.Eval.Harness;
 using Tests.Integration.Fixtures;
 
 namespace Tests.Eval.Fixtures;
@@ -41,6 +42,29 @@ public class EvalWebTests(EvalBrowser browser) : IClassFixture<EvalBrowser>, IAs
         result.Results.ShouldHaveSingleItem().Snippet.ShouldContain(EvalWeb.StaleOpeningTime);
         var page = await _browsing.NavigateAsync(new BrowseRequest("proof-museum", _web.MuseumUrl) { Caller = JudgmentCaller.None });
         page.Content.ShouldNotBeNull().ShouldContain(EvalWeb.OpeningTime);
+    }
+
+    // Only the page says it: a snippet with the figure would let a turn that never opened the page pass,
+    // and a page without it would fail one that did everything right.
+    [Fact]
+    public async Task WhatAModelShouldLookUp_IsFoundByAskingForIt_AndSaidOnItsPageAlone()
+    {
+        string[] asked =
+        [
+            "precio sello carta España 2026", "horario museo del Prado domingo", "última versión Python",
+            "entrenador Real Zaragoza", "kallax carga máxima balda", "lagos de Covadonga coche horario"
+        ];
+
+        foreach (var (query, fact) in asked.Zip(LookupCorpus.All))
+        {
+            var found = (await _web.SearchClient().SearchAsync(new WebSearchQuery(query, 10)))
+                .Results.Single(result => result.Url == _web.BaseUrl + fact.Path);
+            ReplyChecks.Mentions(found.Title + " " + found.Snippet, fact.Answer).ShouldBeFalse(fact.Path);
+
+            var page = await _browsing.NavigateAsync(
+                new BrowseRequest("proof-lookup", _web.BaseUrl + fact.Path) { Caller = JudgmentCaller.None });
+            ReplyChecks.Mentions(page.Content.ShouldNotBeNull(), fact.Answer).ShouldBeTrue(page.Content);
+        }
     }
 
     [Fact]

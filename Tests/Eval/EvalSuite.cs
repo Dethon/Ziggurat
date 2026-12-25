@@ -30,6 +30,7 @@ public static class EvalSuite
         .. MusicScenarios.All,
         .. WebScenarios.All,
         .. WebInteractionScenarios.All,
+        .. LookupScenarios.All,
         .. SugaryScenarios.All,
         .. AppScenarios.All,
         .. ResearchScenarios.All

@@ -317,6 +317,7 @@ public sealed class EvalWeb : IAsyncDisposable
             SickDayCorpus.Map(app);
             ArchiveCorpus.Map(app);
             InteractiveCorpus.Map(app);
+            LookupCorpus.Map(app);
 
             return app;
         });
@@ -825,7 +826,8 @@ internal sealed class FakeSearch(string baseUrl) : HttpMessageHandler
         .. SprainCorpus.Search(baseUrl),
         .. SickDayCorpus.Search(baseUrl),
         .. ArchiveCorpus.Search(baseUrl),
-        .. InteractiveCorpus.Search(baseUrl)
+        .. InteractiveCorpus.Search(baseUrl),
+        .. LookupCorpus.Search(baseUrl)
     ];
 }
 
