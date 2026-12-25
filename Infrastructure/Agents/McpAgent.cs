@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -13,7 +12,6 @@ using Domain.Metrics;
 using Domain.Prompts;
 using Domain.Skills;
 using Domain.Tools.FileSystem;
-using Domain.Tools.SubAgents;
 using Infrastructure.Agents.ChatClients;
 using Infrastructure.Agents.Mcp;
 using Infrastructure.Agents.Skills;
@@ -25,13 +23,8 @@ namespace Infrastructure.Agents;
 
 public sealed class McpAgent : DisposableAgent
 {
-    private readonly string? _customInstructions;
-    private readonly string? _timeZone;
-    private readonly string? _language;
     private readonly string _description;
     private readonly IReadOnlyList<AIFunction> _domainTools;
-    private readonly IReadOnlyList<PromptSection> _domainPrompts;
-    private readonly IReadOnlyList<PromptSection> _selectedSections;
     private readonly string _agentId;
     private readonly SessionReach _reach;
     private readonly bool _noTools;
@@ -46,15 +39,13 @@ public sealed class McpAgent : DisposableAgent
     private readonly ILogger<McpAgent>? _logger;
     private readonly ChatClientAgent _innerAgent;
     private readonly string _name;
-    private readonly string _promptName;
+    private readonly AgentInstructions _instructions;
+    private readonly TurnConfigResolver _turnConfigs;
+    private readonly TurnOptions _turnOptions;
     private readonly string _userId;
-    private readonly ReasoningLevel? _reasoningEffort;
     private readonly SemaphoreSlim _syncLock = new(1, 1);
-    private readonly TimeProvider _timeProvider;
     private readonly IMetricsPublisher _metricsPublisher;
     private readonly string _model;
-    private readonly IPatchableModelSource _patchableModels;
-    private readonly string? _lemonadeHostAddress;
     private readonly string _conversationId;
     private readonly McpPromptCache? _promptCache;
     private readonly ReadImageSupport? _readImages;
@@ -66,7 +57,6 @@ public sealed class McpAgent : DisposableAgent
     private readonly RedisChatMessageStore _history;
     private readonly ConcurrentDictionary<AgentSession, ReconciledSession> _threadSessions = [];
     private int _isDisposed;
-    private string? _reportedPromptWarnings;
 
     public override string? Name => _innerAgent.Name;
     public override string? Description => _innerAgent.Description;
@@ -74,13 +64,6 @@ public sealed class McpAgent : DisposableAgent
     // A session and the household servers it was built with, which the next turn's start compares
     // with what it finds.
     private sealed record ReconciledSession(ThreadSession Session, ServerReach Reach);
-
-    // Both halves of a per-message config patch, and the response format the message asked for,
-    // resolved once for a turn. The values ride that turn's ChatOptions, so nothing per-request
-    // lives on the shared chat client and the model stamped on metrics is by construction the
-    // model the request ran on.
-    private sealed record TurnConfig(
-        string? ModelOverride, ReasoningLevel? Effort, ResponseFormat? ResponseFormat = null, AppTurn? App = null);
 
     // The spec carries every configured value, so nothing about what this agent is can be
     // expressed by omitting an argument. What is left are the live collaborators, and the
@@ -116,22 +99,15 @@ public sealed class McpAgent : DisposableAgent
         _loggerFactory = loggerFactory;
         _logger = loggerFactory?.CreateLogger<McpAgent>();
         _name = spec.DisplayName;
-        _promptName = spec.PromptName;
+        _instructions = new AgentInstructions(spec, domainPrompts, timeProvider, _logger);
+        _turnConfigs = new TurnConfigResolver(spec, _logger);
+        _turnOptions = new TurnOptions(spec.DisplayName, _logger);
         _description = spec.Description;
         _userId = spec.UserId;
-        _customInstructions = spec.CustomInstructions;
-        _timeZone = spec.TimeZone;
-        _language = spec.Language;
         _domainTools = domainTools;
-        _domainPrompts = domainPrompts;
-        _selectedSections = spec.PromptSections;
         _agentId = spec.AgentId;
-        _reasoningEffort = ReasoningLevel.Parse(spec.ReasoningEffort);
-        _timeProvider = timeProvider;
         _metricsPublisher = metricsPublisher;
         _model = spec.Model;
-        _patchableModels = spec.PatchableModels;
-        _lemonadeHostAddress = spec.LemonadeHostAddress;
         _conversationId = spec.ConversationId;
         _promptCache = promptCache;
         _readImages = readImages;
@@ -292,7 +268,7 @@ public sealed class McpAgent : DisposableAgent
         AgentRunOptions? options,
         [EnumeratorCancellation] CancellationToken ct)
     {
-        var turnConfig = ResolveTurnConfig(messageList, options);
+        var turnConfig = _turnConfigs.Resolve(messageList, options);
         var effectiveModel = turnConfig.ModelOverride ?? _model;
 
         // The model this turn runs on, as resolved: the history store keeps it on every reply message,
@@ -350,8 +326,8 @@ public sealed class McpAgent : DisposableAgent
         // What this turn's workers do is said in its reply while the call that runs them is still out,
         // and that its conversation is being summarised while the request that will read the summary waits.
         var beside = new BesideReply();
-        options = AreTheAgentsToBuild(options)
-            ? CreateRunOptions(Surface(reconciled, turnConfig), conversationContext, turnConfig, steering, mocked, beside.Say)
+        options = TurnConfigResolver.AreTheAgentsToBuild(options)
+            ? _turnOptions.Build(Surface(reconciled, turnConfig), conversationContext, turnConfig, steering, mocked, beside.Say)
             : options;
 
         // What the reply streams goes to the history as it passes, so a reply the person stops is kept
@@ -372,288 +348,17 @@ public sealed class McpAgent : DisposableAgent
         }
     }
 
-    // None, or the group's, which carry what the turn needs beside the options rather than in their
-    // place: the agent builds its own either way. Anything else is a caller's replacing them.
-    private static bool AreTheAgentsToBuild(AgentRunOptions? options) => options is null or TurnRunOptions;
-
-    // One resolution site for the whole patch, and one rejection rule for both fields: fall
-    // back to the configured value and warn. A bad override never costs the user a turn, but
-    // it never disappears silently either.
-    private TurnConfig ResolveTurnConfig(IReadOnlyList<ChatMessage> messages, AgentRunOptions? suppliedOptions)
-    {
-        // A caller-supplied option set replaces everything CreateRunOptions would have built:
-        // instructions, tools, reasoning effort and the config patch. Non-channel callers
-        // (harnesses, benchmarks) legitimately do this, so it stays possible — but an agent
-        // running stripped of what makes it that agent must not look like a normal turn.
-        if (!AreTheAgentsToBuild(suppliedOptions))
-        {
-            _logger?.LogWarning(
-                "Agent '{AgentName}' ran with caller-supplied AgentRunOptions; this turn uses none of " +
-                "its instructions, tools, reasoning effort or config patch",
-                _name);
-            return new TurnConfig(
-                (suppliedOptions as ChatClientAgentRunOptions)?.ChatOptions?.ModelId, null);
-        }
-
-        // The turn's own message only, never the history: a format asked for once is that turn's,
-        // and the persisted message that still carries it must not shape the next answer. A worker
-        // never inherits it: the format is the parent turn's contract with its channel, not a worker's.
-        var userMessage = messages.LastOrDefault(m => m.Role == ChatRole.User);
-        var patch = userMessage?.GetConfigPatch();
-
-        return new TurnConfig(
-            ResolveModelOverride(patch?.Model),
-            ResolveEffort(patch?.ReasoningEffort),
-            userMessage?.GetResponseFormat(),
-            userMessage?.GetAppTurn());
-    }
-
-    private string? ResolveModelOverride(string? patchedModel)
-    {
-        if (string.IsNullOrWhiteSpace(patchedModel) ||
-            string.Equals(patchedModel, _model, StringComparison.OrdinalIgnoreCase))
-        {
-            return null;
-        }
-
-        // Return the whitelist's own casing, not the patch's: OpenRouter model IDs are lowercase
-        // slugs, and stamping the patch's casing verbatim can turn a valid override into a
-        // model-not-found error.
-        var resolved = _patchableModels.Ids
-            .FirstOrDefault(id => string.Equals(id, patchedModel, StringComparison.OrdinalIgnoreCase));
-
-        if (resolved is null)
-        {
-            // A Lemonade model the host does not offer is the one rejection that fails the turn.
-            // Falling back would answer with a hosted provider a turn the person addressed to
-            // their own machine, and say so only in a log line nobody reads. Discovery fails
-            // closed, so this is most of what an outage of the box now costs. The Lemonade case
-            // alone throws: a rejected hosted id, and a rejected effort below, keep the
-            // warn-and-continue, because widening it turns every drifted client into failed turns.
-            if (LemonadeModelId.IsLemonade(patchedModel))
-            {
-                // With no host for this household — none configured, or a box that is another
-                // household's — no Lemonade model was offered, so the only way here is a client that
-                // outlived the configuration. Say that, rather than naming an address it may not use.
-                throw _lemonadeHostAddress is { } address
-                    ? new LemonadeChatHostException(
-                        address, $"it does not offer the model '{LemonadeModelId.Bare(patchedModel)}'")
-                    : LemonadeChatHostException.NoHost(LemonadeModelId.Bare(patchedModel));
-            }
-
-            LogRejectedPatch("model", patchedModel, _model);
-        }
-
-        return resolved;
-    }
-
-    private ReasoningLevel? ResolveEffort(string? patchedEffort)
-    {
-        if (string.IsNullOrWhiteSpace(patchedEffort))
-        {
-            return _reasoningEffort;
-        }
-
-        var parsed = ReasoningLevel.TryParse(patchedEffort);
-        if (parsed is null)
-        {
-            LogRejectedPatch("reasoningEffort", patchedEffort, _reasoningEffort?.ToString());
-        }
-
-        return parsed ?? _reasoningEffort;
-    }
-
-    // A client whose whitelist has drifted from the agent's shows up here: the rejected value
-    // in the log is the evidence.
-    private void LogRejectedPatch(string field, string value, string? fallback)
-    {
-        _logger?.LogWarning(
-            "Rejected config patch {Field}={Value}; using {Fallback}", field, value, fallback ?? "unset");
-    }
-
     // What the turn is told and may call. An app's ask calls what its declared servers offer, the file
     // tools over their mounts alone, and nothing that is no server's (workers, memory); declaring none of
     // the agent's servers, it calls nothing.
     private (IList<AITool> Tools, string Instructions) Surface(ReconciledSession? reconciled, TurnConfig turnConfig) =>
         (turnConfig.App, reconciled) switch
         {
-            ({ } app, null) => (new List<AITool>(), BuildAppInstructions(app, null)),
-            ({ } app, { Session: var session }) => ([.. session.Tools], BuildAppInstructions(app, session)),
-            (null, { Session: var session }) => ([.. session.Tools], BuildInstructions(session)),
+            ({ } app, null) => (new List<AITool>(), _instructions.ForApp(app, null)),
+            ({ } app, { Session: var session }) => ([.. session.Tools], _instructions.ForApp(app, session)),
+            (null, { Session: var session }) => ([.. session.Tools], _instructions.ForPersona(session)),
             _ => throw new InvalidOperationException("A turn that is no app's ask runs in a session.")
         };
-
-    private ChatClientAgentRunOptions CreateRunOptions(
-        (IList<AITool> Tools, string Instructions) surface, ConversationContext? conversationContext, TurnConfig turnConfig,
-        TurnSteering? steering, MockedWrites? mocked, Action<AgentResponseUpdate> saysBeside)
-    {
-        return new ChatClientAgentRunOptions(new ChatOptions
-        {
-            ModelId = turnConfig.ModelOverride,
-            Tools = surface.Tools,
-            Instructions = surface.Instructions,
-            // The summary is asked for because an OpenAI model on the Responses wire returns its
-            // reasoning encrypted and empty without one; providers OpenRouter translates stream
-            // theirs regardless, so this is what makes reasoning visible at all on that wire.
-            Reasoning = turnConfig.Effort is not { Effort: var effort }
-                ? null
-                : new ReasoningOptions
-                {
-                    Effort = effort,
-                    Output = effort == ReasoningEffort.None
-                        ? null
-                        : ReasoningOutput.Summary
-                },
-            ResponseFormat = turnConfig.ResponseFormat is { } format
-                ? ChatResponseFormat.ForJsonSchema(format.Schema, format.Name)
-                : null,
-            AdditionalProperties = BuildTurnProperties(conversationContext, turnConfig, steering, mocked, saysBeside)
-        });
-    }
-
-    private AdditionalPropertiesDictionary BuildTurnProperties(
-        ConversationContext? conversationContext, TurnConfig turnConfig, TurnSteering? steering, MockedWrites? mocked,
-        Action<AgentResponseUpdate> saysBeside)
-    {
-        var properties = BuildConversationContextProperties(conversationContext);
-        // Where a call that runs a worker says what the worker does (WorkerActivity), and the chat client
-        // that its conversation is being summarised, on this turn's options alone: a worker's steps go
-        // into the reply of the turn that ran it.
-        properties[BesideReplyContent.OptionsKey] = saysBeside;
-        // Where the tool loop reads it after each call, on this turn's options alone.
-        if (steering is not null)
-        {
-            properties[TurnSteering.OptionsKey] = steering;
-        }
-
-        // The format a channel asks for is always strict: it parses the answer, so a hint is not
-        // enough. The chat client reads this to send the schema strict and as written.
-        if (turnConfig.ResponseFormat is not null)
-        {
-            properties[OpenRouterRequestOptions.StrictResponseFormatKey] = true;
-        }
-
-        // A level the library has no member for goes by its OpenRouter name; the options carry its nearest member.
-        if (turnConfig.Effort is { OpenRouterName: { } name })
-        {
-            properties[OpenRouterRequestOptions.ExactReasoningEffortKey] = name;
-        }
-
-        // Nobody may be asked about an app's calls: the approval client refuses each that would be.
-        if (turnConfig.App is not null)
-        {
-            properties[ToolApprovalChatClient.AsksNobodyKey] = true;
-
-            // A check's ask writes nowhere: its file tools judge each write and make it nowhere (MockedWrites). Only
-            // on an app's ask, the one turn a check makes.
-            if (mocked is not null)
-            {
-                properties[MockedWrites.Key] = mocked;
-            }
-        }
-
-        return properties;
-    }
-
-    // The 2026-07-28 protocol dropped MCP sessions: a server may no longer treat connection or
-    // process identity as a proxy for conversation continuity, so every tools/call has to carry
-    // its own context. The property bag is therefore built unconditionally -- an absent context
-    // is a defect, not a mode.
-    //
-    // It is reported rather than thrown, deliberately. The context is metadata that only some
-    // downstream servers consume (Library search scoping, WebSearch browser sessions); the LLM
-    // turn itself does not need it. Throwing would trade a degraded tool call for a dead
-    // user-facing turn, and it would do so on the whole of McpAgent, whose non-channel callers
-    // (harnesses, benchmarks, any future non-channel trigger) legitimately run without one.
-    // What this task exists to prevent is the SILENT omission, and an error log fixes that.
-    private AdditionalPropertiesDictionary BuildConversationContextProperties(ConversationContext? conversationContext)
-    {
-        if (conversationContext is null)
-        {
-            _logger?.LogError(
-                "Agent '{AgentName}' ran without a ConversationContext; MCP tool calls in this run carry no '{MetaKey}' _meta",
-                _name, ChannelProtocol.ConversationContextMetaKey);
-            return [];
-        }
-
-        return new AdditionalPropertiesDictionary { [ConversationContextMeta.OptionsKey] = conversationContext };
-    }
-
-    // The household's zone, which its day and its bare times are read in. One this host does not know
-    // reads as the host's rather than failing the turn: accounts checked the name against a zone list
-    // of its own when it was saved.
-    private TimeZoneInfo Zone => TimeZones.Named(_timeZone) ?? _timeProvider.LocalTimeZone;
-
-    // Every section this agent has, handed to the composer as data. Nothing about the order lives
-    // here any more: a section carries its own band, and what used to be a chain of Prepend and
-    // Append calls with a comment each is now the manifest those comments moved into.
-    private string BuildInstructions(ThreadSession session) =>
-        Compose(common => common with
-        {
-            Description = _description,
-            Selected = _selectedSections,
-            Domain = _domainPrompts,
-            FileSystem = session.FileSystemPrompts,
-            Client = session.ClientManager.Prompts,
-            Skills = session.Skills,
-            CustomInstructions = _customInstructions
-        });
-
-    // A built app's ask is answered by the app's instructions in place of the persona, around what every
-    // agent carries: the mounts, prompts and skills of the servers it declared, and the agent's day, zone
-    // and language, as for any turn.
-    private string BuildAppInstructions(AppTurn app, ThreadSession? session) =>
-        Compose(common => common with
-        {
-            FileSystem = session?.FileSystemPrompts ?? [],
-            Client = session?.ClientManager.Prompts ?? [],
-            Skills = session?.Skills ?? [],
-            AppInstructions = app.Instructions
-        });
-
-    // What every prompt of this agent carries whatever it is built from — who it is, its language, and its
-    // household's day and zone — shaped into a persona's prompt or an app's.
-    private string Compose(Func<PromptContext, PromptContext> shape)
-    {
-        var zone = Zone;
-        var assembly = PromptComposer.Compose(shape(new PromptContext
-        {
-            AgentId = _agentId,
-            Name = _promptName,
-            Language = _language,
-            Now = TimeZoneInfo.ConvertTime(_timeProvider.GetUtcNow(), zone),
-            // Named only where it is not the host's own: the home's agents read the prompt they always
-            // read, and a household elsewhere is told whose eight o'clock it is.
-            TimeZone = zone.Id == _timeProvider.LocalTimeZone.Id ? null : zone.Id
-        }));
-
-        ReportPromptWarnings(assembly);
-
-        return assembly.Text;
-    }
-
-    // Reported once per distinct set, because instructions are rebuilt for every turn: a server
-    // whose prompt grew past its budget would otherwise say so on every turn of every conversation
-    // for as long as it stayed that way. The budget tests are what fail a build over it; this is
-    // what tells a running deployment which section changed under it.
-    private void ReportPromptWarnings(PromptAssembly assembly)
-    {
-        if (assembly.Warnings.Count == 0)
-        {
-            return;
-        }
-
-        var reported = string.Join("; ", assembly.Warnings);
-        if (Interlocked.Exchange(ref _reportedPromptWarnings, reported) == reported)
-        {
-            return;
-        }
-
-        _logger?.LogWarning(
-            "Agent '{AgentName}' assembled a system prompt of {Tokens} tokens with {Count} manifest " +
-            "warning(s): {Warnings}",
-            _name, assembly.TokenCount, assembly.Warnings.Count, reported);
-    }
 
     // Asked by the conversation before each later turn, of the same view the agent was built from,
     // which the reader keeps a moment and drops when the accounts service announces a save. A view
@@ -728,7 +433,7 @@ public sealed class McpAgent : DisposableAgent
                 // A write's bare time is read in the household's zone, as the server that keeps the
                 // schedule reads it, so the delegation describes the same instant the server will
                 // fire at.
-                Zone), ct);
+                _instructions.Zone), ct);
 
             var reconciled = new ReconciledSession(newSession, reached);
             _threadSessions[thread] = reconciled;
