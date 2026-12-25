@@ -1,0 +1,23 @@
+/* Two panes and a deck of cards: on a phone they are not there at all, their sections laid out in
+   the screen's one column as they always were; a desktop (desktop.css) sets them side by side. */
+.panes,
+.pane,
+.cards {
+  display: contents;
+}
+
+/* Glucose's tray of what the period chooses, and its head: a desktop's, on a phone no box at all and
+   its title unsaid, the periods sitting over the curve as they always did. */
+.glucose-period,
+.glucose-period-head,
+.glucose-curve {
+  display: contents;
+}
+
+.glucose-period-title {
+  display: none;
+}
+
+.rail-brand {
+  display: none;
+}

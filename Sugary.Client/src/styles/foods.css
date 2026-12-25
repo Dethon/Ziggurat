@@ -1,0 +1,141 @@
+/* Her own foods */
+
+.foods {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.foods-card {
+  padding: 0 var(--space-4);
+}
+
+.foods li + li {
+  border-top: 1px solid var(--color-line);
+}
+
+.food-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 64px;
+  padding: 10px 2px;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+.food-row > .icon {
+  flex: none;
+  color: var(--color-muted);
+}
+
+.food-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.food-item .food-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.food-source {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--color-sponge);
+  color: var(--color-muted);
+}
+
+.food-add {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--color-primary-soft);
+  color: var(--color-primary-strong);
+}
+
+/* A recipe's ingredients: the food, how much of it, and a way to take it out. */
+.recipe-ingredient {
+  min-height: 64px;
+  padding: 8px 0;
+}
+
+.recipe-amount {
+  flex: 0 0 112px;
+}
+
+.recipe-total {
+  font-size: 1.4rem;
+}
+
+.recipe-share {
+  display: block;
+  font-weight: 600;
+}
+
+.provenance {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.provenance-line {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+}
+
+.provenance-line .icon {
+  margin-top: 1px;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 48px;
+}
+
+.check input {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  accent-color: var(--color-primary);
+}
+
+.check span {
+  display: flex;
+  flex-direction: column;
+  font-weight: 700;
+}
+
+.check small {
+  font-size: var(--text-meta);
+  font-weight: 400;
+  color: var(--color-muted);
+}
+
+.downloads {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.downloads a {
+  text-decoration: none;
+}

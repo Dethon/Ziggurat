@@ -1,0 +1,386 @@
+.glucose-chart {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.glucose-chart > svg {
+  width: 100%;
+  height: auto;
+  touch-action: pan-y;
+}
+
+/* A phone's curve runs through its card's padding: to the card's edge on the right, and on the left
+   to half of it, which keeps the axis words clear of the edge. GlucoseChart measures the svg. */
+@media (max-width: 63.99rem) {
+  .glucose-chart > svg {
+    width: calc(100% + var(--space-2) + var(--space-4));
+    margin-inline: calc(-1 * var(--space-2)) calc(-1 * var(--space-4));
+  }
+}
+
+.glucose-curve-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-2);
+}
+
+/* Under the title and the smoothing switch, or between them on a card wide enough for the three. */
+.glucose-shows {
+  order: 1;
+  flex-basis: 100%;
+}
+
+.glucose-readout {
+  min-height: 1.4em;
+  margin: 0;
+  font-size: var(--text-meta);
+  color: var(--color-muted);
+}
+
+.glucose-readout strong {
+  color: var(--color-ink);
+}
+
+.glucose-view {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--target);
+  /* A full tap target that adds no height, so this title lines up with the Statistics title beside it. */
+  margin-block: calc((1.5rem - var(--target)) / 2);
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: var(--text-meta);
+  font-weight: 700;
+  color: var(--color-muted);
+}
+
+.glucose-view[aria-checked="true"] {
+  color: var(--color-ink);
+}
+
+.glucose-view-track {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  border-radius: 10px;
+  background: var(--color-field);
+  transition: background-color 120ms ease;
+}
+
+.glucose-view[aria-checked="true"] .glucose-view-track {
+  background: var(--color-primary);
+}
+
+.glucose-view-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-1);
+  transition: transform 120ms ease;
+}
+
+.glucose-view[aria-checked="true"] .glucose-view-thumb {
+  transform: translateX(16px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glucose-view-track,
+  .glucose-view-thumb {
+    transition: none;
+  }
+}
+
+.glucose-chart-band {
+  fill: var(--color-glucose-band);
+}
+
+.glucose-chart-edge {
+  stroke: var(--color-glucose-band-edge);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+}
+
+.glucose-chart-axis {
+  stroke: var(--color-line);
+  stroke-width: 1;
+}
+
+.glucose-chart-time {
+  stroke: var(--color-line);
+  stroke-width: 1;
+  opacity: 0.6;
+}
+
+.glucose-chart-label {
+  fill: var(--color-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.glucose-chart-line {
+  fill: none;
+  stroke: var(--color-ink);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.glucose-chart-hover line {
+  stroke: var(--color-muted);
+  stroke-width: 1;
+}
+
+.glucose-chart-hover circle {
+  fill: var(--color-ink);
+  stroke: var(--color-surface);
+  stroke-width: 2;
+}
+
+/* What she logged, drawn behind her curve (components/LoggedMarks.tsx): carbs and exercise see-through,
+   so the band, the curve's one measure, still reads under them; a mark she points at stands out. */
+.logged-carbs rect {
+  fill: var(--color-logged-carbs);
+  fill-opacity: 0.35;
+}
+
+.logged-carbs line {
+  stroke: var(--color-logged-carbs);
+  stroke-width: 2;
+}
+
+.logged-carbs.logged-pointed rect {
+  fill-opacity: 0.8;
+}
+
+.logged-rapid {
+  fill: var(--color-logged-rapid);
+  fill-opacity: 0.75;
+}
+
+.logged-rapid.logged-pointed {
+  fill-opacity: 1;
+}
+
+.logged-basal {
+  fill: var(--color-muted);
+  stroke: var(--color-surface);
+  stroke-width: 1;
+}
+
+.logged-basal.logged-pointed {
+  fill: var(--color-ink);
+}
+
+.logged-hatch {
+  stroke: var(--color-muted);
+  stroke-width: 1.5;
+}
+
+.logged-band {
+  opacity: 0.45;
+}
+
+.logged-session {
+  fill: var(--color-muted);
+}
+
+.logged-pointed > .logged-band {
+  opacity: 0.8;
+}
+
+.logged-pointed > .logged-session {
+  fill: var(--color-ink);
+}
+
+/* An amount keeps a rim of the card's colour, so it reads over the band and the lines of the day. */
+.logged-labels text {
+  fill: var(--color-ink);
+  paint-order: stroke;
+  stroke: var(--color-surface);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+
+.mark-key {
+  flex: none;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.mark-key-glucose {
+  stroke: var(--color-ink);
+}
+
+.mark-key-range {
+  fill: var(--color-glucose-band);
+  stroke: var(--color-glucose-band-edge);
+  stroke-width: 1;
+}
+
+.mark-key-carbs {
+  stroke: var(--color-logged-carbs);
+  stroke-linecap: butt;
+}
+
+.mark-key-carbs rect {
+  fill: var(--color-logged-carbs);
+  fill-opacity: 0.35;
+  stroke: none;
+}
+
+.mark-key-rapid {
+  fill: var(--color-logged-rapid);
+}
+
+.mark-key-basal {
+  fill: var(--color-muted);
+}
+
+/* A blood reading, over the curve (components/LoggedMarks.tsx Pearl): a flat red dot with a rim of the
+   card's colour, so it reads over the line and the band; the one pointed at grows. */
+.pearl {
+  fill: var(--color-blood);
+  stroke: var(--color-surface);
+  stroke-width: 1.5;
+}
+
+.pearl-pointed .pearl {
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scale(1.35);
+}
+
+.mark-key-blood .pearl {
+  stroke: none;
+}
+
+.mark-key-exercise {
+  stroke: var(--color-muted);
+  stroke-width: 1.2;
+}
+
+.glucose-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-label);
+  color: var(--color-muted);
+}
+
+.glucose-key li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Two lines on a phone and one on a wider card, whatever she points at, so the chart under it never
+   moves; a mark with no room left drops out whole. */
+.glucose-readout-logged {
+  --line: 1.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  column-gap: var(--space-3);
+  height: calc(2 * var(--line));
+  overflow: hidden;
+  line-height: var(--line);
+}
+
+.glucose-readout-logged.glucose-readout-wide {
+  height: var(--line);
+}
+
+.glucose-readout-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+/* Her log of the curve's period, under it. */
+.logged-unreadable {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-meta);
+  color: var(--color-caution);
+}
+
+.logged-list {
+  max-height: min(28rem, 60vh);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.logged-row {
+  display: flex;
+  gap: var(--space-4);
+  padding-block: var(--space-2);
+  font-size: var(--text-meta);
+  /* A long period is hundreds of rows, few of them in sight. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 60px;
+}
+
+.logged-row + .logged-row {
+  border-top: 1px solid var(--color-line);
+}
+
+.logged-when {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  width: 4rem;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.logged-when strong {
+  color: var(--color-ink);
+}
+
+.logged-what {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.logged-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--space-3);
+  color: var(--color-muted);
+}
+
+.logged-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.logged-chip strong {
+  color: var(--color-ink);
+}
+
+.logged-detail {
+  color: var(--color-muted);
+  overflow-wrap: anywhere;
+}

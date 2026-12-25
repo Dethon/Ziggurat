@@ -1,0 +1,137 @@
+/* Sheets */
+
+.sheet {
+  width: 100%;
+  max-width: 560px;
+  max-height: calc(100dvh - var(--keyboard, 0px));
+  margin: auto auto var(--keyboard, 0px);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+
+.sheet[open] {
+  animation: sheet-in var(--dur-slow) var(--ease-out);
+}
+
+.sheet::backdrop {
+  background: var(--color-scrim);
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+
+.sheet-panel {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(92dvh - var(--keyboard, 0px));
+  padding-top: var(--space-2);
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  background: var(--color-bg);
+  box-shadow: var(--shadow-2), var(--edge);
+}
+
+.sheet-body {
+  scroll-padding-bottom: var(--space-4);
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-1) var(--space-4) calc(var(--space-5) + env(safe-area-inset-bottom));
+}
+
+.sheet-body:has(+ .sheet-footer) {
+  padding-bottom: var(--space-4);
+}
+
+.sheet-footer {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--color-line);
+  background: var(--color-bg);
+}
+
+.sheet-panel::before {
+  content: "";
+  display: block;
+  width: 40px;
+  height: 4px;
+  margin: 0 auto var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--color-line);
+}
+
+.sheet-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 0 var(--space-2) var(--space-2) var(--space-4);
+}
+
+.sheet-header:has(.sheet-back) {
+  padding-left: var(--space-2);
+}
+
+.sheet-header h2 {
+  flex: 1;
+  min-width: 0;
+}
+
+.sheet-header h2 {
+  font-family: var(--font-display);
+  font-variation-settings: "SOFT" 100;
+  font-size: var(--text-sheet-title);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--color-ink);
+}
+
+.sheet-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.sheet-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.inline-form {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.inline-form .field {
+  flex: 1;
+}
+
+.per100 {
+  font-weight: 700;
+}
+
+.packaged-result {
+  min-height: 2.4rem;
+  font-size: 1.9rem;
+  font-weight: 800;
+  text-align: center;
+}
+
+/* Confirmation */
+
+.confirm-body {
+  color: var(--color-muted);
+}

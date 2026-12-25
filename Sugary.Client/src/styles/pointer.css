@@ -1,0 +1,54 @@
+/* A mouse shows what it is over; a finger has no hover, and a phone's sticks after a tap. */
+@media (hover: hover) and (pointer: fine) {
+  .tab:hover:not(.tab-on) {
+    color: var(--color-ink);
+  }
+
+  .tab:hover:not(.tab-on) .tab-icon {
+    background: var(--color-sponge);
+  }
+
+  .button-primary:hover:not(:disabled) {
+    background: var(--color-primary-strong);
+  }
+
+  .button-secondary:hover:not(:disabled) {
+    background-color: color-mix(in srgb, var(--color-primary-soft), var(--color-primary) 12%);
+  }
+
+  .chip:hover:not(.chip-on),
+  .tile:hover,
+  .row-button:hover {
+    background-color: var(--color-sponge);
+  }
+
+  /* A row in a card is lit in the page's own colour, softer than a button's. */
+  .meal-row:not(.row-static):hover,
+  .food-row:hover,
+  .row-link:not(.row-static):hover {
+    background-color: var(--color-bg);
+  }
+
+  .button-quiet:hover:not(:disabled),
+  .icon-button:hover {
+    background-color: var(--color-sponge);
+    color: var(--color-ink);
+  }
+
+  /* A row in a card is lit as a rounded patch inside its lines, never a block up to the card's edge. */
+  .meal-row,
+  .food-row,
+  .row-link {
+    border-radius: var(--radius-s);
+  }
+}
+
+@media (min-width: 64rem) and (hover: hover) and (pointer: fine) {
+  .tab:hover:not(.tab-on) {
+    background: var(--color-sponge);
+  }
+
+  .tab:hover:not(.tab-on) .tab-icon {
+    background: none;
+  }
+}

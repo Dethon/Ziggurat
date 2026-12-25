@@ -1,0 +1,359 @@
+/* Doses: a dose is a record she made, never advice, and rapid and basal must never be misread for
+   each other, so each says its kind in words, with its own drawing, on its own tint. */
+
+/* What she records as it happens, in one compact row above the day: insulin, a walk, the gym, another. */
+.record {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+/* All five in one row, a word each, never hyphenated; a row too narrow for "Gimnasio" (a small phone,
+   large text) puts insulin and a blood reading over the three kinds of exercise. */
+.record {
+  container: record / inline-size;
+}
+
+.tiles-record {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+
+@container record (max-width: 21rem) {
+  .tiles-record {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+
+  .tiles-record .tile {
+    grid-column: span 2;
+  }
+
+  .tiles-record .tile-dose,
+  .tiles-record .tile-blood {
+    grid-column: span 3;
+  }
+}
+
+/* While a session runs: a dose and a blood reading, side by side. */
+.record-during {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.record-during .row-button {
+  padding-inline: var(--space-3);
+  gap: var(--space-2);
+}
+
+.tile-blood .icon,
+.add-blood .icon:first-child,
+.blood-mark {
+  color: var(--color-blood);
+}
+
+/* On the reading's card, beside its age: a step she takes from what the sensor says. */
+.glucose-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.glucose-now .add-blood {
+  margin-top: var(--space-2);
+}
+
+.glucose-foot .add-blood {
+  margin-top: 0;
+}
+
+.blood-mark {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--color-danger-soft);
+}
+
+.tiles-record .tile {
+  min-height: 76px;
+  padding-inline: 0;
+  font-size: var(--text-label);
+  overflow-wrap: break-word;
+}
+
+.tile-exercise .icon {
+  color: var(--color-good);
+}
+
+/* A dose under the meal it was taken for: its own row still, drawn smaller and joined to the meal. */
+.meals li.dose-attached {
+  border-top: 0;
+}
+
+.dose-attached .meal-row {
+  min-height: 0;
+  margin-top: calc(-1 * var(--space-2));
+  padding: 0 0 var(--space-3) calc(52px + var(--space-3));
+}
+
+.dose-attached .dose-mark {
+  width: 32px;
+  height: 32px;
+}
+
+.dose-attached .dose-mark .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.dose-attached .item-name {
+  font-size: var(--text-meta);
+}
+
+/* The day's carbs, and under them every unit of insulin she took that day. */
+.day-totals {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  margin-left: auto;
+}
+
+.day-units {
+  font-size: var(--text-meta);
+  color: var(--color-muted);
+  white-space: nowrap;
+}
+
+/* Her insulin and her foods for a meal, in the meal's sheet: each a row, and more added from there. */
+.meal-doses,
+.meal-foods {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* A part of a meal that is only read: its outcome, its notes. */
+.meal-read {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.meal-dose {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+.row-link.meal-dose > .item-text {
+  flex: 1;
+}
+
+.row-link.meal-dose > .dose-mark-small {
+  flex: none;
+  width: 36px;
+  height: 36px;
+}
+
+.meal-dose-add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+}
+
+.add-dose .icon:first-child {
+  color: var(--color-primary);
+}
+
+.dose-mark {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+
+.dose-mark-rapid {
+  background: var(--color-primary-soft);
+  color: var(--color-primary-strong);
+}
+
+.dose-mark-basal {
+  background: var(--color-sponge);
+  color: var(--color-ink);
+  box-shadow: inset 0 0 0 1.5px var(--color-field);
+}
+
+.dose-kind-word {
+  font-weight: 700;
+  color: var(--color-ink);
+}
+
+.dose-note {
+  overflow-wrap: anywhere;
+}
+
+.dose-kinds .segment {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  text-align: left;
+}
+
+.dose-kind-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.dose-kind-text small {
+  font-weight: 400;
+  font-size: var(--text-label);
+  color: var(--color-muted);
+}
+
+.dose-kind-rapid.segment-on .icon {
+  color: var(--color-primary);
+}
+
+/* The meal a dose is for: the Log's rows, each a choice, the chosen one tinted and ticked. */
+.meal-choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.meal-choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 64px;
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-2);
+  border: 1.5px solid var(--color-line);
+  border-radius: var(--radius-m);
+  background: var(--color-surface);
+  text-align: left;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out);
+}
+
+.meal-choice .meal-thumb {
+  width: 44px;
+  height: 44px;
+}
+
+.meal-choice .item-name {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.meal-choice-tick {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1.5px solid var(--color-field);
+  border-radius: 50%;
+  color: transparent;
+}
+
+.meal-choice-on {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+}
+
+.meal-choice-on .meal-choice-tick {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.meal-insulin {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-weight: 700;
+  color: var(--color-primary-strong);
+}
+
+.meal-insulin-shared {
+  font-weight: 400;
+  color: var(--color-muted);
+}
+
+.meal-insulin-shared::before {
+  content: "· ";
+}
+
+.insulin-taken .field-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.insulin-taken .field-label .icon {
+  color: var(--color-primary);
+}
+
+.field-problem {
+  font-size: var(--text-meta);
+  color: var(--color-danger);
+}
+
+.meal-figures {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+}
+
+.meal-figures div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.meal-figures dt {
+  font-size: var(--text-meta);
+  font-weight: 700;
+  color: var(--color-muted);
+}
+
+.meal-figures dd {
+  margin: 0;
+  font-weight: 700;
+}
+
+.meal-logged {
+  font-size: 2rem;
+  font-weight: 800;
+  line-height: 1.15;
+}
+
+.meal-range {
+  font-size: var(--text-number);
+}
+
+.meal-photo {
+  width: 100%;
+  max-height: 160px;
+  object-fit: cover;
+  border-radius: var(--radius-m);
+}

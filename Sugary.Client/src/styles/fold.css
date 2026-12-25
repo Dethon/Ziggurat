@@ -1,0 +1,70 @@
+/* A card she can fold to its title (components/Fold.tsx): the chevron turns, and while folded its
+   gist stays under the title. */
+.fold {
+  display: block;
+  padding-block: var(--space-3);
+}
+
+.fold > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--target);
+  list-style: none;
+  cursor: pointer;
+}
+
+.fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.fold > summary > .icon {
+  flex: none;
+  color: var(--color-muted);
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.fold[open] > summary > .icon {
+  transform: rotate(180deg);
+}
+
+.fold-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* The title and what the card is read for share a line, the second under the first when it will not fit. */
+.fold-title-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
+}
+
+/* Body-sized beside the title, so "Next period" and "Expected 5–6 Dec" share a phone's line. */
+.fold-title-line .forecast-range {
+  font-size: var(--text-body);
+}
+
+.glucose-sensor .fold-head {
+  gap: var(--space-1);
+}
+
+.fold-gist {
+  font-size: var(--text-meta);
+  color: var(--color-muted);
+}
+
+.fold-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+}
+
+.periods-more {
+  align-self: center;
+}

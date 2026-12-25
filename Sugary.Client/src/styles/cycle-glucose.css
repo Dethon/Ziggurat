@@ -1,0 +1,112 @@
+/* A day's flow, drawn in drops: one small for spotting, up to three for heavy. */
+.day-flow {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.day-flow-drops {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  color: var(--color-period);
+}
+
+.chip-on .day-flow-drops {
+  color: inherit;
+}
+
+/* Her glucose by phase: a row a phase, its average and its time in range. */
+.cycle-glucose {
+  gap: var(--space-3);
+}
+
+.cycle-glucose-shift {
+  color: var(--color-ink);
+  font-weight: 600;
+}
+
+.phases {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.phase {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px var(--space-3);
+  padding: var(--space-3) 0;
+}
+
+.phase + .phase {
+  border-top: 1px solid var(--color-line);
+}
+
+.phase-name {
+  font-weight: 700;
+}
+
+.phase-figure {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.phase-figure strong {
+  font-size: var(--text-number);
+}
+
+.phase-none {
+  text-align: right;
+}
+
+.phase-range {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.phase-bar {
+  flex: 1;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--color-sponge);
+  overflow: hidden;
+}
+
+.phase-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--color-good);
+}
+
+.period-reminder {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+.period-reminder-on {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-ink);
+}
+
+.period-reminder-here {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.period-reminder-on .button,
+.period-reminder-here .button {
+  flex: none;
+  margin-left: auto;
+  white-space: nowrap;
+}

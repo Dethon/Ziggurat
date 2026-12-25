@@ -1,0 +1,259 @@
+/* Cycle: what she recorded is filled, what the app forecasts is only tinted and outlined, so a
+   forecast never reads as a record. */
+
+.cycle-status-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.cycle-status-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--color-period-soft);
+  color: var(--color-period);
+}
+
+.cycle-status-period .cycle-status-mark {
+  background: var(--color-period);
+  color: var(--color-on-period);
+}
+
+/* Today's change first; another day under it, centred, as wide a target as the first. */
+.cycle-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.period-row {
+  width: 100%;
+  border: 0;
+  background: none;
+  padding: var(--space-2) 0;
+  text-align: left;
+}
+
+.period-row > .icon:first-child {
+  color: var(--color-period);
+}
+
+/* Her height and weight take the app's own colour, not the period's. */
+.measurement-row > .icon:first-child {
+  color: var(--color-primary-strong);
+}
+
+.period-row-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.period-row-text .item-meta {
+  font-weight: 400;
+  font-size: var(--text-meta);
+  color: var(--color-muted);
+}
+
+/* Narrower edges than a card's, so seven days a row each keep a whole target at 390 px. */
+.calendar {
+  gap: var(--space-2);
+  padding-inline: var(--space-2);
+}
+
+.calendar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.calendar-title {
+  font-family: var(--font-display);
+  font-variation-settings: "SOFT" 100;
+  font-weight: 600;
+  font-size: var(--text-body);
+  color: var(--color-ink);
+}
+
+.calendar-grid {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0 4px;
+  table-layout: fixed;
+}
+
+.calendar-weekday {
+  padding-bottom: var(--space-1);
+  font-size: var(--text-label);
+  font-weight: 400;
+  color: var(--color-muted);
+  text-align: center;
+}
+
+.calendar-day {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  max-width: var(--target);
+  aspect-ratio: 1;
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  font-size: var(--text-meta);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink);
+}
+
+.calendar-day-period {
+  background: var(--color-period);
+  color: var(--color-on-period);
+  font-weight: 700;
+}
+
+.calendar-day-today {
+  box-shadow: inset 0 0 0 2px var(--color-ink);
+}
+
+.calendar-day-period.calendar-day-today {
+  box-shadow:
+    inset 0 0 0 2px var(--color-period),
+    inset 0 0 0 4px var(--color-on-period);
+}
+
+.calendar-day-future {
+  color: var(--color-muted);
+  cursor: default;
+}
+
+.calendar-dot {
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  width: 5px;
+  height: 5px;
+  margin-left: -2.5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.calendar-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  font-size: var(--text-label);
+  color: var(--color-muted);
+}
+
+.calendar-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend-swatch {
+  position: relative;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+}
+
+.legend-period {
+  background: var(--color-period);
+}
+
+.legend-note::after {
+  content: "";
+  position: absolute;
+  inset: 4.5px;
+  border-radius: 50%;
+  background: var(--color-ink);
+}
+
+.legend-today {
+  box-shadow: inset 0 0 0 2px var(--color-ink);
+}
+
+.period-in-day .icon:first-child {
+  color: var(--color-period);
+}
+
+.calendar-day-expected {
+  background: var(--color-period-soft);
+  outline: 1.5px dashed var(--color-period);
+  outline-offset: -1.5px;
+}
+
+.calendar-day-fertile {
+  background: var(--color-fertile-soft);
+  outline: 1.5px dashed var(--color-good);
+  outline-offset: -1.5px;
+}
+
+.calendar-day-expected.calendar-day-today,
+.calendar-day-fertile.calendar-day-today {
+  box-shadow: inset 0 0 0 3px var(--color-ink);
+}
+
+.legend-expected {
+  background: var(--color-period-soft);
+  outline: 1.5px dashed var(--color-period);
+  outline-offset: -1.5px;
+}
+
+.legend-fertile {
+  background: var(--color-fertile-soft);
+  outline: 1.5px dashed var(--color-good);
+  outline-offset: -1.5px;
+}
+
+.forecast .fold-body {
+  gap: var(--space-2);
+}
+
+.forecast-range {
+  font-size: var(--text-number);
+  font-weight: 700;
+  color: var(--color-ink);
+}
+
+.forecast-fertile {
+  color: var(--color-ink);
+  font-weight: 400;
+}
+
+/* What the folded forecast always says under its title. */
+.forecast-lede {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+}
+
+.forecast-caveat {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-label);
+  color: var(--color-muted);
+}
+
+.day-period {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: auto;
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--color-period-soft);
+  font-size: var(--text-label);
+  font-weight: 700;
+  color: var(--color-period);
+}

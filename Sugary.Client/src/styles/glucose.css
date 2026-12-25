@@ -1,0 +1,78 @@
+/* Her glucose */
+
+.notice-caution {
+  background: var(--color-caution-soft);
+  color: var(--color-caution);
+}
+
+.notice-caution .icon {
+  color: var(--color-caution);
+}
+
+.glucose-reading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Her number is the screen's headline, in ink: the band it sits in is said by the edge beside it and
+   the words under it, never by the number's colour alone. */
+.glucose-value {
+  font-size: 3.5rem;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink);
+}
+
+.glucose-unit {
+  align-self: flex-end;
+  padding-bottom: 6px;
+  font-size: var(--text-meta);
+  font-weight: 700;
+  color: var(--color-muted);
+}
+
+.glucose-trend {
+  display: inline-grid;
+  place-items: center;
+  margin-left: auto;
+  color: var(--color-ink);
+  transition: transform var(--dur) var(--ease-out);
+}
+
+.glucose-meta {
+  margin: 0;
+  font-weight: 700;
+  color: var(--color-muted);
+}
+
+.glucose-now.glucose-inRange {
+  border-left: 6px solid var(--color-good);
+}
+
+.glucose-now.glucose-low,
+.glucose-now.glucose-veryLow {
+  border-left: 6px solid var(--color-danger);
+}
+
+.glucose-now.glucose-high,
+.glucose-now.glucose-veryHigh {
+  border-left: 6px solid var(--color-caution);
+}
+
+.glucose-connection {
+  width: 100%;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+.glucose-connection > span {
+  flex: 1;
+}
+
+.glucose-stale .glucose-value,
+.glucose-stale .glucose-trend {
+  color: var(--color-muted);
+}

@@ -1,0 +1,117 @@
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-10) var(--space-6);
+  text-align: center;
+  color: var(--color-muted);
+}
+
+.empty .slice-mark {
+  width: 44px;
+  height: 40px;
+  margin-top: 0;
+}
+
+/* The drawings, in the palette's colours, so they turn with the dark mode. */
+.art {
+  display: block;
+  margin: 0 auto var(--space-2);
+}
+
+.art-shadow {
+  fill: var(--color-ink);
+  opacity: 0.08;
+}
+
+.art-glass {
+  fill: var(--color-sponge);
+}
+
+.art-label-line {
+  fill: none;
+  stroke: var(--color-line);
+  stroke-linecap: round;
+  stroke-width: 3;
+}
+
+.art-highlight {
+  fill: var(--art-cream);
+  opacity: 0.45;
+}
+
+.art-stem {
+  fill: none;
+  stroke: var(--art-stem);
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+
+.art-under {
+  fill: var(--sponge-crust);
+  opacity: 0.6;
+}
+
+.art-raspberry {
+  fill: var(--art-raspberry);
+}
+
+.art-raspberry-dark {
+  fill: var(--art-raspberry-dark);
+}
+
+.art-sponge {
+  fill: var(--sponge-gold);
+}
+
+.art-crust {
+  fill: var(--sponge-crust);
+}
+
+.art-cream {
+  fill: var(--art-cream);
+}
+
+.art-crumb {
+  fill: var(--sponge-gold);
+}
+
+.art-pistachio {
+  fill: var(--sprinkle-pistachio);
+}
+
+.art-lemon {
+  fill: var(--sprinkle-lemon);
+}
+
+.drip-line {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-top: var(--space-3);
+  fill: var(--art-raspberry);
+}
+
+h1.marked {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+h1.marked .icon {
+  color: var(--color-primary);
+}
+
+.empty-title {
+  font-family: var(--font-display);
+  font-variation-settings: "SOFT" 100;
+  font-weight: 600;
+  font-size: var(--text-sheet-title);
+  line-height: 1.2;
+  color: var(--color-ink);
+}
+
+.empty.compact {
+  padding: var(--space-5) var(--space-3);
+}

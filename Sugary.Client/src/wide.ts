@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 // A window wide enough to set the meal beside the log (tabs.ts, fuses). The same literal opens
-// styles.css's "A wide window": a media query reads no custom property, and the rail's entries and the
+// styles/wide.css: a media query reads no custom property, and the rail's entries and the
 // page's columns must change together.
 export const WIDE = "(min-width: 90rem)";
 

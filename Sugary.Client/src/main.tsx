@@ -7,7 +7,7 @@ import "@fontsource-variable/fraunces/soft.css";
 import { App } from "./App";
 import { SettingsProvider } from "./settings";
 import "./tokens.css";
-import "./styles.css";
+import "./styles/index.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

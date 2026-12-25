@@ -1,5 +1,5 @@
 // The cake drawings: decoration for empty and waiting moments, never beside a number. Drawn with
-// the palette's own colours (see .art in styles.css), so they turn with the dark mode.
+// the palette's own colours (see styles/art.css), so they turn with the dark mode.
 
 // The drawings are flat shapes without outlines, as the app icon is; anything glossy (the dome, the
 // jar, the cherry) gets one highlight, a cream shape at 45 %.

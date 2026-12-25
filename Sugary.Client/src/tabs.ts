@@ -24,7 +24,7 @@ export function hashOf(tab: Tab): string {
   return `#${tab}`;
 }
 
-// A window wide enough (styles.css, "A wide window") sets the meal she is building beside her log, so
+// A window wide enough (styles/wide.css) sets the meal she is building beside her log, so
 // what she eats and what she has eaten are one place: her own log only, as somebody else's has no meal.
 export function fuses(shown: readonly Tab[], wide: boolean): boolean {
   return wide && shown.includes("meal") && shown.includes("log");
