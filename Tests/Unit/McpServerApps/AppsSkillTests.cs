@@ -450,8 +450,8 @@ public class AppsSkillTests
         entry.Where(t => !summaryLines.Contains(t) && t != "askWrites")
             .ShouldBe(JsonNames(typeof(AppWriteEntry)).Concat(JsonNames(typeof(CheckAskWrites))).Distinct(), ignoreOrder: true);
         summaryLines.ShouldAllBe(line => entry.Contains(line));
-        _appActionsSource.ShouldContain("$\"refused write: {");
-        _appActionsSource.ShouldContain("$\"mocked write: {");
+        _checkWordsSource.ShouldContain("$\"refused write: {");
+        _checkWordsSource.ShouldContain("$\"mocked write: {");
         _body.ShouldNotContain(AppAsks.MockedWritesField);
     }
 
@@ -619,8 +619,8 @@ public class AppsSkillTests
     public void AParallelChecksMost_IsTheShippedOne() =>
         Section("Checking").ShouldContain($"`--parallel N`, up to {ShippedSettings().Checks.MaxParallel}, ");
 
-    private static readonly string _appActionsSource = File.ReadAllText(
-        Path.Combine(TestHelpers.FindSolutionRoot(), "McpServerApps", "Vfs", "AppActions.cs"));
+    private static readonly string _checkWordsSource = File.ReadAllText(
+        Path.Combine(TestHelpers.FindSolutionRoot(), "McpServerApps", "Checks", "CheckWords.cs"));
 
     // The patterns a section teaches by name: each ticked glob of a mount's subtree, with the scheduling skill's
     // `<agentId>` as an agent's id.
