@@ -874,8 +874,8 @@ _Avoid_: child agent, worker, nested agent
 ## Models
 
 **Patchable model**:
-A model a person may pick for one turn in place of the agent's own, from the list the
-agent offers. Picking one changes that turn and nothing about the agent, and a model
+A model a person may pick for a conversation in place of the agent's own, from the list the
+agent offers. Each turn carries the pick, which changes nothing about the agent, and a model
 outside the list is never honoured.
 _Avoid_: model override, selectable model, alternative model
 

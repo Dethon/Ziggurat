@@ -1,6 +1,6 @@
 # Ziggurat
 
-AI agent via WebChat, Telegram, voice and Service Bus on .NET 11, MCP and OpenRouter LLMs.
+AI agent via WebChat, Telegram and voice on .NET 11, MCP and OpenRouter LLMs.
 
 - **Rust crates** `satellite/`, `speech-typist/`, `sandbox-runtime/` are standalone: no root `Cargo.toml` (they pin different targets); read the crate's own `CLAUDE.md` first. All three pin **one toolchain**, bumped together: an editor runs one proc-macro server. A new crate goes in `linkedProjects` of `.vscode/settings.json` and `.zed/settings.json`.
 - **Every server is a container except `McpServerOutpost/`**, which runs on someone's own machine.
