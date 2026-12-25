@@ -87,7 +87,7 @@ public class BraveSearchClient(HttpClient httpClient, string apiKey) : IWebSearc
         var items = results.Select(r => new WebSearchResultItem(
             Title: r.Title ?? string.Empty,
             Url: r.Url ?? string.Empty,
-            Snippet: TruncateSnippet(r.Description ?? string.Empty, 200),
+            Snippet: PlainText(r.Description ?? string.Empty),
             Domain: ExtractDomain(r.Url ?? string.Empty),
             DatePublished: ParseDate(r.PageAge)
         )).ToList();
@@ -101,22 +101,11 @@ public class BraveSearchClient(HttpClient httpClient, string apiKey) : IWebSearc
         );
     }
 
-    private static string TruncateSnippet(string text, int maxLength)
-    {
-        if (string.IsNullOrEmpty(text) || text.Length <= maxLength)
-        {
-            return text;
-        }
-
-        var truncated = text[..(maxLength - 3)];
-        var lastSpace = truncated.LastIndexOf(' ');
-        if (lastSpace > maxLength / 2)
-        {
-            truncated = truncated[..lastSpace];
-        }
-
-        return truncated + "...";
-    }
+    // A description is HTML: the query's words marked with <strong>, everything else escaped. The mark
+    // goes before the escapes are read, so a `<strong>` the page itself wrote about stays in the text.
+    // A title is plain text and is left alone.
+    private static string PlainText(string description) =>
+        WebUtility.HtmlDecode(description.Replace("<strong>", "").Replace("</strong>", ""));
 
     private static string ExtractDomain(string url)
     {
