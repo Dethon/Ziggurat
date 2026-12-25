@@ -1,46 +1,51 @@
 ---
 paths:
-  - "McpChannelSignalR/**"
+  - "McpChannelSignalR/Hubs/**"
+  - "McpChannelSignalR/Internal/**"
+  - "McpChannelSignalR/Services/**"
   - "Domain/DTOs/WebChat/**"
   - "Domain/Conversations/**"
   - "Infrastructure/StateManagers/RedisThreadStateStore*.cs"
   - "Infrastructure/StateManagers/ChatHistoryProjection.cs"
   - "Infrastructure/StateManagers/TopicRecordScripts.cs"
+  - "Infrastructure/StateManagers/RedisPushSubscriptionStore.cs"
   - "Infrastructure/Agents/ChatClients/RedisChatMessageStore.cs"
   - "Infrastructure/Clients/Push/**"
-  - "Infrastructure/StateManagers/RedisPushSubscriptionStore.cs"
   - "WebChat.Client/wwwroot/push-handler.js"
   - "WebChat.Client/State/Topics/**"
   - "WebChat.Client/State/Space/**"
-  - "WebChat.Client/Components/SpaceSwitcher.razor"
   - "WebChat.Client/State/Streaming/**"
   - "WebChat.Client/Services/Streaming/**"
 ---
 
 # Chat hub
 
-- **Identity comes from the proxy, never the browser.** Caddy `forward_auth` overwrites the `ForwardedAccount` headers; the hub trusts only the signed `X-Ziggurat-Assertion` (channel `signalr`). A host with no proxy refuses every connection. A connection outlives its assertion, so every send path asks a fresh assertion for the connection's **session** (never the account id) as the turn is sent; a revoked session refuses the turn, a running turn finishes. Ended sessions abort held connections via `SessionsEnded` (unreachable accounts closes nothing).
-- **A connection joins its household's group before the hub asks the accounts service anything**, and one whose session no longer says what its assertion did is sent `OnAccessChanged` as it opens: a change is then either announced to it or seen at connect, never neither. An unreadable session decides nothing.
-- `Sender`/`OwnerName` are labels, never keys: anything that finds a person reads the account (`Principal.Account`, `ChatMessage.GetAuthorId()`).
-- **`TopicViewer` is the one visibility rule**, applied identically by hub, store and client. Seeing all (`sees-all`) is reading, never deciding. Filters (`TopicFilter`) only narrow `Sees`. Old `GetTopicPage`/`SearchTopics` stay for installed clients.
-- **Every topic key names its household**; the household is always the connection's `ForwardedAccount.TenantId`, never a client's word. The one household-free key (`topic-of:`) means its caller must apply `TopicViewer` before save/delete.
-- **Every hub call naming a topic, session or approval resolves the stored topic first** and refuses an unseen one with exactly "No such conversation." (same words as nonexistent; `TopicRefusals.NoSuchConversation`, shared with the client, which closes the topic on it). A conversation no topic holds is read by nobody (Telegram ids are guessable). A topic saved from the client is always the connection's person's and private.
-- **Approvals** are settled only by the asker's account (topic owner if acting for nobody); others get false and it stays pending.
-- **The model's question** (`ask_question`) is answered like an approval, by its asker's account alone, but waits where an approval gives up: with no session, no stream or no page it stays pending until answered, its turn's call is cancelled, Stop or topic delete (user's decision, 2026-12-14). It is kept by conversation and finds its topic late; several wait at once. Its card is never in the stream's backlog: a joining page is handed what is still pending, and `GetPendingQuestionsForTopic` is the whole truth for a page with no stream to read. Whoever may see its topic is told as it is asked (`OnQuestionAsked`, which marks the row on a page that is elsewhere) and a page reads every one still waiting as it connects (`GetWaitingQuestions`); with no session the topic is the one the store holds under the asking agent, which is where the push opens.
-- **A stream chunk of a kind an installed page does not know goes under the id of the message the stream last wrote** (`StreamService.AsQuestionChunk`): under no id, that page closed the bubble being written and lost what it had said.
-- **Push** for a private topic goes only to its owner. A push says whether it tells of a finished reply (`PushNotice.Reply`): a page takes only those from the tray once their conversation is read anywhere, and anything else naming a topic waits until that conversation is on screen. Each subscription carries the subscribing session (hub-stamped); a stale one is removed only if unchanged since read (`RemoveUnchangedAsync`), and every store change to a phone is one transaction — a non-atomic version lost subscriptions.
-- Failed turns are kept for retry but never read by the model or memory extraction. A turn that failed after it said or did something keeps that as a stopped turn does (read, marked interrupted), its error alone failed: its Retry is a Continue, which takes the error's place, so tools that ran never run twice. **An error the turn went on past** (`TemporaryError`) fails nothing: never sent as the reply's error, it is a step after the last call made before it (`ToolCallStep.ErrorsAfter`), kept in the line beside that round's result, never as a message of its own. Service-started turns render as a line (`ServiceNotice`).
-- **A conversation's model and effort are its topic's** (`TopicMetadata.ConfigPatch`; user's decision, 2026-12-11): set by `SetTopicConfig` for whoever may continue it, by its own script beside the stamps. Pages still send the pick with each turn; the agent reads only the turn's. A new topic is begun on the device's last pick, a fork on its source's.
-- Read position is per person (`TopicMetadata.ReadBy`); a member reading a shared topic clears nothing for others (user's decision, 2026-11-05). Only a page being looked at reads a conversation (`IPageVisibility`, asked of the browser each time): a read clears the badge and the reply's notification on the person's other devices.
-- Review copies: ownership comes from the turn's `Principal`; the asking channel never names where the copy goes or whose it is (ADR 0046). A group's copy is shared and nobody's.
-- **Rewrites** (`.scratch/chat-edits/spec.md`) are Domain's (`HistoryRewrite`), applied in one transaction that refuses when the line moved past the page's last entry id or a turn is in flight, or on a topic another channel mirrors. Legacy entry ids are computed, never stored. A failed turn is never a version.
-- Tool-call layout is render-only: stored messages stay one per provider message. Live and reloaded steps share `ToolSteps` so a reload draws what streamed. Tool images are referenced by a function of conversation + call id alone, so nothing extra is stored on the line.
-- **A page reads a conversation as its outline** (`GetHistoryOutline`: every step in its place, without what was thought, passed or answered) and a group's steps as it is opened (`GetSteps`). Anything new a folded group draws must be in the outline (`ToolSteps`, `TranscriptSteps`). `GetHistory` stays for installed clients.
-- A file shown to the person (`ToolCallStep.Shown`) is drawn under the reply's line whether its group is folded or open, and is never counted among the pictures the model looked at.
-- **A worker's run is its conversation's** (`WorkerRunKey`, found through `agent-runs:`): whatever writes, rewrites, deletes, clears or forks a conversation's line keeps, removes or copies its runs with it, each with the summary it is read through. Two calls continuing one run at once each append a whole part; neither sees the other's. A worker's steps reach a page only as `ToolCallStep.Steps` under the existing tool-call kinds (a new reply kind would be refused whole by an older channel server), folded by `WorkerStep.At` so a step handed twice lands on itself, and never enter the parent's history (`WorkerActivityContent` is not collected: the model would read a worker's calls as its own).
-- **What a conversation cost is counted by the agent, a request at a time** (`IConversationUsages`, under the history's key as its summary is): a worker's requests under the conversation that ran it (`ConversationCount`), which say nothing of what that reads as. Deleted and cleared with the conversation; a fork begins at none. What it reads as is the last round's own count, so an edit or a delete is not in it until the next request. A page is told nothing and asks (`GetConversationUsage`): at open, and each time the reply it reads finishes a round. What follows a reply's calls on the page listens to `StreamChunk` and `UpdateMessage` both: a turn's answers share one message, written on the live buffer in the first round and on its bubble from the second.
-- **Where a conversation was summarised mid-turn is a mark on a call** (`ToolCallStep.Compacted`, on the last call of the round the summary ended with): said beside the reply as a worker's steps are (`BesideReplyContent`: the existing tool-call kind, never collected), kept with the summary (`ConversationCompaction.Marks`) and stamped on the same call when the history is read, so a reload splits the reply where the stream did. The page splits one reply's activity at render (`TurnLayout.Segments`), never into rows. A worker's run summarised mid-run is the same mark on the worker's call inside `ToolCallStep.Steps`, live and reloaded (`WorkerSteps`), drawn as a step of the worker's list after that call (`ActivityKind.Summary`) by the same rule: its list has no groups for a line to stand between. Anything new said on a step must count in `ToolCallStep.Progress`, or no page draws it.
-- A stopped reply is kept only while the line still ends where the turn read it (a delete that stopped it is never undone). **Stop answers no approval or question for anybody**: their cards come down and the agent's cancel ends their calls, so the turn is kept as stopped; only a stop with no agent to tell answers them (`ApprovalService.CallOffForTopicAsync` against `CancelPendingForTopicAsync`). `Transcript.StartsPersonsTurn` is the one turn-boundary rule; a Continue's ask is never shown, counted or remembered, and the model is sent it only after a reply's own cut-off words (`Continuation.AsRead`; user's decision, 2026-12-15): after tool results the conversation goes as it was cut off. `Continuation` is the one rule for what can be carried on, for hub, history and page.
-- **A lost wire is not a reply ending or failing**: a transport fault while a hub stream is read is `HubStreamLostException`, never drawn; the reply stays in flight on the page (`TopicStreams`, waiting for its wire) until a resume claims it, and that resume draws it over the history read again, in one step. The device's copy of a conversation (`RestoredTopics`; `KeptConversation.Running` waits for its wire as well) and an open one after an interruption are replaced the same way, **by a resume alone**: the history holds nothing of a turn still running, so drawn by itself over what a page shows it takes the question and the reply off it. Only a send onto the device's copy reads the history itself first, so its message is never drawn on the copy.
-- A joining page gets the stream's backlog under the same lock as its subscription (`StreamService.Join`). A page that may no longer see a topic stops reading; it never stops a reply not its own.
-- **Spaces** are the household config's `spaces` section; the WebChat host keeps no list. App spaces never appear in `GetSpaces` (byte-for-byte stable for old clients) and are "No such space." to `JoinSpace`. `GetSpacesAndApps` failing to reach the apps server costs only the apps, never a `HubException`. The client asks for the switcher list last in its first load (the hub serializes a connection's invocations). Removed spaces' topics are listed in the default space, read-side only — nothing is moved.
+**Installed pages outlive a deploy**: old hub methods, DTO fields and `push-handler.js`'s `title`/`body`/`url` stay, and a new reply kind or field must be harmless to a page that does not know it.
+
+## Who sees what
+
+- **Identity comes from the proxy, never the browser**: the hub trusts only the signed `X-Ziggurat-Assertion`. A connection outlives its assertion, so every send asks a fresh one for the connection's **session**, never the account id.
+- A connection joins its household's group **before** the hub asks accounts anything, or a change made as it opens is told to nobody.
+- `Sender`/`OwnerName` are labels, never keys.
+- **`TopicViewer` is the one visibility rule**, in hub, store and client. Seeing all is reading, never deciding.
+- **Every topic key names its household**, always the connection's own. `topic-of:` alone does not: its caller applies `TopicViewer` before save or delete.
+- **Every hub call naming a topic, session or approval resolves the stored topic first** and refuses an unseen one with `TopicRefusals.NoSuchConversation`, the same words as nonexistent. A conversation no topic holds is read by nobody (Telegram ids are guessable).
+- **Approvals and questions are settled by the asker's account alone** (topic owner if acting for nobody). A question waits with no session, stream or page until answered, cancelled, stopped or its topic deleted (user's decision, 2026-12-14); its card is never in the stream's backlog.
+- **Push** for a private topic goes only to its owner, and only the stale subscription as it was read is removed (`RemoveUnchangedAsync`): a non-atomic version lost phones.
+- Read position is per person (user's decision, 2026-11-05), and only a page being looked at reads.
+- Review copies: ownership comes from the turn's `Principal`; the asking channel never names where the copy goes (ADR 0046).
+
+## The line and the page
+
+- **The history holds nothing of a turn still running**: a page's own copy, or an open conversation after an interruption, is replaced by a resume alone, in one step. Drawn by itself the history takes the question and the reply off the page. A lost wire (`HubStreamLostException`) is not a reply ending or failing.
+- Live and reloaded steps share `ToolSteps`, so a reload draws what streamed. **Anything new a folded group draws must be in the outline** (`GetHistoryOutline`), and anything new said on a step must count in `ToolCallStep.Progress`, or no page draws it.
+- What is said beside a reply (a worker's steps, a summary's mark) rides the existing tool-call kinds and is never collected into the history the model reads.
+- Failed turns are kept for retry but never read by the model or memory. One that failed after it said or did something is kept as a stopped turn is, and its Retry is a Continue, so tools that ran never run twice.
+- **Whatever writes, rewrites, deletes, clears or forks a conversation does the same to its workers' runs** (`WorkerRunKey`), each with its summary, and to its usage count.
+- **Rewrites** are Domain's (`HistoryRewrite`), in one transaction that refuses when the line moved past the page's last entry, a turn is in flight, or another channel mirrors the topic. A failed turn is never a version.
+- **Stop answers no approval or question for anybody**; the agent's cancel ends their calls. `Transcript.StartsPersonsTurn` is the one turn-boundary rule, `Continuation` the one rule for what can be carried on; a Continue's ask is never shown, counted or remembered.
+- A conversation's model and effort are its topic's (user's decision, 2026-12-11); the agent reads only the pick each turn carries.
+
+## Spaces
+
+The household config's `spaces` section; the WebChat host keeps no list. App spaces never appear in `GetSpaces` (byte-stable for old clients) and are "No such space." to `JoinSpace`. A removed space's topics are listed in the default one, read-side only: nothing is moved.

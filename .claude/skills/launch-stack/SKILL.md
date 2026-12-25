@@ -12,8 +12,8 @@ description: Launch the local jackbot Docker Compose stack and reach its UIs —
 | `DockerCompose/docker-compose.yml`                  | Main service definitions |
 | `DockerCompose/docker-compose.override.windows.yml` | Windows user secrets mount (`%APPDATA%/Microsoft/UserSecrets`) |
 | `DockerCompose/docker-compose.override.linux.yml`   | Linux user secrets mount (`$HOME/.microsoft/usersecrets`) |
-| `DockerCompose/docker-compose.override.ports.yml`   | Publishes the shared MCP servers, channel servers, agent, webui, observability and accounts on `127.0.0.1` at their usual ports, for a project run on the host against the stack (`appsettings.Local.json`). The base file publishes only Caddy's 443, Redis on loopback and Lemonade on `${LAN_BIND_ADDRESS}` (loopback when unset), for the speech typist |
-| `DockerCompose/docker-compose.override.no-dri.yml`  | Strips `/dev/dri` from `lemonade` (memory's embeddings) on hosts without a DRI render node; the kit has its own for `lemonade-speech` |
+| `DockerCompose/docker-compose.override.ports.yml`   | Publishes the shared MCP servers, channel servers, agent, webui, observability and accounts on `127.0.0.1` at their usual ports, for a project run on the host against the stack (`appsettings.Local.json`). The base file publishes only Caddy's 443 and Redis on loopback; the speech typist's Lemonade is the kit's |
+| `DockerCompose/docker-compose.override.no-dri.yml`  | Strips `/dev/dri` from `lemonade-embeddings` and `apps-browser` on hosts without a DRI render node; the kit has its own for `lemonade-speech` |
 | `TenantKit/docker-compose.yml`                      | The tenant kit: a household's own servers (web search + Camoufox, vault, library + qBittorrent + Jackett, sandbox, printer, Home Assistant server + Home Assistant + Music Assistant, voice + tse-extractor), the kit's own Redis, each server opening its tunnel to the deployment, and the household's LAN tools over its media (Plex on the host's network, filebrowser on `${LAN_BIND_ADDRESS}:8002`). `TenantKit/README.md` |
 | `TenantKit/docker-compose.override.{no-dri,rocm,ports}.yml` | The sandbox and Plex without a render node / the sandbox with ROCm's `/dev/kfd`; Camoufox (9377) and tse-extractor (9098) on loopback for a host-run web search or voice |
 
@@ -33,7 +33,7 @@ REDIS_PASSWORD=local-redis-password docker compose -f DockerCompose/docker-compo
 
 That is the deployment alone: a household's own servers are not in it. The agent names them (`vault`, `websearch`, ...) and, with none connected, every turn goes without their tools and is told they are offline. To have them, run the tenant kit beside it (below).
 
-The base compose maps `/dev/dri` into `lemonade` alone, for memory's embeddings (the kit maps it into its sandbox, Plex and `lemonade-speech`, the household's whisper and Kokoro). Only the render node is mapped — the Vulkan tier needs nothing more, so `/dev/dri` without `/dev/kfd` (Intel iGPU, Raspberry Pi) still comes up; `/dev/kfd` (ROCm) is never mapped. The opt-in NPU tier (`docker-compose.override.npu.yml`) maps `/dev/accel/accel0` instead. Hosts with **no** DRI render node (NVIDIA-only WSL2 has `/dev/dxg`, never `/dev/dri`) fail with `error gathering device information while adding custom device "/dev/dri"` — append `-f DockerCompose/docker-compose.override.no-dri.yml` last to strip it (the VS Code `docker-debug-up` task already does), and the kit's own `TenantKit/docker-compose.override.no-dri.yml` for its sandbox and Plex.
+The base compose maps `/dev/dri` into `lemonade-embeddings`, for memory, and `apps-browser`, for a check's WebGL (the kit maps it into its sandbox, Plex and `lemonade-speech`, the household's whisper and Kokoro). Only the render node is mapped — the Vulkan tier needs nothing more, so `/dev/dri` without `/dev/kfd` (Intel iGPU, Raspberry Pi) still comes up; `/dev/kfd` (ROCm) is never mapped. The kit's opt-in NPU tier (`TenantKit/docker-compose.override.npu.yml`) maps `/dev/accel/accel0` instead. Hosts with **no** DRI render node (NVIDIA-only WSL2 has `/dev/dxg`, never `/dev/dri`) fail with `error gathering device information while adding custom device "/dev/dri"` — append `-f DockerCompose/docker-compose.override.no-dri.yml` last to strip it (the VS Code `docker-debug-up` task already does), and the kit's own `TenantKit/docker-compose.override.no-dri.yml` for its sandbox and Plex.
 
 ## The tenant kit
 
@@ -57,13 +57,13 @@ These secrets live in `DockerCompose/.env` and must be set (any non-empty value)
 
 - `MCP_SECRET_<SERVER>` (one per shared MCP server, channel servers included; a household's own servers hold a tunnel credential in `TenantKit/.env` instead) — each server's `/mcp` refuses a call without its own, which it reads as `MCP__SHAREDSECRET`; the agent holds them all as `MCP__SECRETS__<host>` and refuses to start without one for a server it dials. Anything you point at a server's `/mcp` by hand (an MCP inspector, a script) sends `Authorization: Bearer <that server's value>`.
 - `REDIS_PASSWORD` — compose refuses to start the stack without it.
-- `AGENTAPI__SHAREDSECRET` — `/api/agents` (custom-agent registration, routed by Caddy) refuses every verb without `Authorization: Bearer <value>`, and answers 400 without `X-Ziggurat-User: <user id>` (whose catalogue it is; a `userId` parameter is ignored).
+- `AGENTAPI__SHAREDSECRET` — `/api/agents` (custom-agent registration, routed by Caddy) refuses every verb without `Authorization: Bearer <value>`, and 401 without a verified `X-Ziggurat-Assertion` for the `sexytime` channel (whose catalogue it is; `X-Ziggurat-User` and a `userId` parameter are never read).
 
 ## Accessing the WebChat & Dashboard
 
-Caddy (port 443, Let's Encrypt TLS) is the entry point: `/hubs/*` → McpChannelSignalR, `/dashboard/*` → Observability, everything else → WebUI. **Connect through Caddy, not directly to webui:5001**, or SignalR won't reach the channel server.
+Caddy (port 443, Let's Encrypt TLS) is the entry point: `/hubs/*` → McpChannelSignalR, `/accounts/*` → Accounts, everything else on the main host → WebUI; the dashboard, Sugary and built apps have hosts of their own. **Connect through Caddy, not directly to webui:5001**, or SignalR won't reach the channel server.
 
-The dashboard (an installable PWA) is at `https://assistants.herfluffness.com/dashboard/`, signed in as the operator. With the ports override `http://localhost:5003/` direct answers 401: the dashboard serves only the operator a verified `X-Ziggurat-Assertion` names, which only the session check signs (see below for asking it by hand).
+The dashboard (an installable PWA) is at `https://assistants-dashboard.herfluffness.com`, signed in as the operator. With the ports override `http://localhost:5003/` direct answers 401: the dashboard serves only the operator a verified `X-Ziggurat-Assertion` names, which only the session check signs (see below for asking it by hand).
 
 ## Accounts and signing in
 
@@ -101,7 +101,7 @@ Each `<name>` is a person's `name` in the file. The run prints a passkey link fo
 
 ## The smoke stack
 
-`scripts/smoke-stack.sh up|test|down` runs the shipped compose file and Caddyfile on this machine as project `jackbot-smoke`, from empty state under `DockerCompose/volumes/smoke` (`docker-compose.override.smoke.yml`), with local secrets and Caddy on its own CA (`CADDY_TLS=internal`). It starts every shared server an agent dials but never Telegram, so a stale copy of the deployment's data cannot fire schedules or take the bot's updates; a household's own servers are the tenant kit's and are not started, so its turns go without them. `up` also runs the household migration as the deploy does (the operator first, one person in `volumes/smoke/household-migration/people.json`, no keys, then the agent's restart and `redelegate --yes`), so the home runs its seeded agents. `test` runs `Category=Smoke`, which reaches Caddy at 127.0.0.1 by the deployment's hostnames.
+`scripts/smoke-stack.sh up|test|down` runs the shipped compose file and Caddyfile on this machine as project `jackbot-smoke`, from empty state under `DockerCompose/volumes/smoke` (`docker-compose.override.smoke.yml`), with local secrets and Caddy on its own CA (`CADDY_TLS=internal`). It starts every shared server an agent dials but never Telegram, so a stale copy of the deployment's data cannot fire schedules or take the bot's updates; the tenant kit runs beside it as `tenant-kit-smoke`, without Home Assistant or Music Assistant, and with voice only for `scripts/smoke-stack.sh voice`. `up` also runs the household migration as the deploy does (the operator first, one person in `volumes/smoke/household-migration/people.json`, no keys, then the agent's restart and `redelegate --yes`), so the home runs its seeded agents. `test` runs `Category=Smoke`, which reaches Caddy at 127.0.0.1 by the deployment's hostnames.
 
 ## Debugging with Playwright
 

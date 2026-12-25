@@ -485,7 +485,7 @@ public class AgentAppSettingsTests
         every.ShouldAllBe(most => settings.VideoReading.MaxFrameSize <= most.EdgeAmongMany);
     }
 
-    // Measured 2026-12-23 through OpenRouter (.claude/rules/virtual-filesystem.md): what a vendor's hosts
+    // Measured 2026-12-23 through OpenRouter (.claude/rules/media-reading.md): what a vendor's hosts
     // were not seen to take is not asked of them. A field a vendor leaves out is the common one.
     [Fact]
     public void EachVendorsModels_AreHeldToWhatItsHostsTake()

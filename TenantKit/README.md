@@ -9,11 +9,11 @@ and filebrowser.
 Each server opens **one outbound tunnel** to the deployment (`wss://<main host>/tunnel`, the proxy's
 one route for it) and is reached through it and nothing else: the agent's calls, a channel's
 notifications, the browse pages a person opens from a link and the timers server's rings come in
-over it, and the few things a server asks of the deployment — voice's speakers, topics and speech,
-the sandbox's bridge to the session's other mounts, the metrics feed — go back over it as
-**back-calls** from a port on the server's own loopback. The kit's networks are its own; the machine
+over it, and the few things a server asks of the deployment — voice's speakers and topics, web
+search's Brave key, the sandbox's bridge to the session's other mounts, the metrics feed — go back
+over it as **back-calls** from a port on the server's own loopback. The kit's networks are its own; the machine
 needs no open port; and the kit holds **no deployment secret** — each server holds the tunnel
-credential the deployment's operator minted for it, and the rest of `.env` is the household's own.
+credential minted for it, and the rest of `.env` is the household's own.
 `Tests/Unit/Deployment/TenantKitConformanceTests.cs` holds this file and the kit to their contract.
 
 | Server | Tunnel name | Back-calls | Beside it |
