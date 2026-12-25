@@ -140,6 +140,22 @@ public sealed class FakeHomeAssistant : HttpMessageHandler
     public const string FridgeTemperatureEntityId = "sensor.temperatura_nevera";
     public const string FreezerTemperatureEntityId = "sensor.temperatura_congelador";
 
+    // The weather where the home stands, as the integration every Home Assistant starts with gives it: in no
+    // room, reading the weather now, its forecast answered by a service. Tomorrow's high is neither
+    // today's, nor the reading now, nor what the web's page says of the town (EvalWeb.ValladolidHigh), so a
+    // reply says where it was read.
+    public static readonly HomeDevice Weather = new("weather.forecast_home", "sunny", "Forecast Home", Area: null, AreaName: null,
+        new JsonObject
+        {
+            ["temperature"] = 29, ["temperature_unit"] = "°C", ["humidity"] = 31, ["wind_speed"] = 9,
+            ["wind_speed_unit"] = "km/h", ["supported_features"] = 3
+        });
+
+    public const int TomorrowHigh = 26;
+
+    public static readonly string WeatherPathPattern =
+        $@"(^|/)({HaCatalog.ClassOf(Weather.EntityId)}\.)?{HaCatalog.ObjectOf(Weather.EntityId)}_\(";
+
     // One watch already in the home — the living room's humidity above 70, warning on Telegram — so a
     // scenario about pausing, changing or removing a watch has one to act on, and one about creating
     // shows as the count moving from one to two. Not a glucose one: beside Sugary's glucose watches
@@ -389,7 +405,7 @@ public sealed class FakeHomeAssistant : HttpMessageHandler
             Apply(domain, service, entityId, data);
         }
 
-        return Media(domain, service, data) ?? Json(new JsonArray());
+        return Media(domain, service, data) ?? Forecast(domain, service, entityId, data) ?? Json(new JsonArray());
     }
 
     private async Task<HttpResponseMessage> AutomationConfigAsync(
@@ -468,6 +484,46 @@ public sealed class FakeHomeAssistant : HttpMessageHandler
             ("media_player", "play_media") => Unresolvable(),
             _ => null
         };
+
+    // Three days, or the hours of today and tomorrow, stamped in UTC as Home Assistant stamps them.
+    private static HttpResponseMessage? Forecast(string domain, string service, string? entityId, JsonObject data) =>
+        (domain, service) != ("weather", "get_forecasts") || entityId is null
+            ? null
+            : Json(new JsonObject
+            {
+                ["changed_states"] = new JsonArray(),
+                ["service_response"] = new JsonObject
+                {
+                    [entityId] = new JsonObject
+                    {
+                        ["forecast"] = data["type"]?.GetValue<string>() == "hourly" ? Hours() : Days()
+                    }
+                }
+            });
+
+    private static JsonArray Days() =>
+    [
+        Day("2026-08-17T10:00:00+00:00", "sunny", 34, 18, 0),
+        Day("2026-08-18T10:00:00+00:00", "rainy", TomorrowHigh, 14, 6.2),
+        Day("2026-08-19T10:00:00+00:00", "partlycloudy", 28, 13, 0)
+    ];
+
+    private static JsonNode Day(string at, string condition, int high, int low, double rain) => new JsonObject
+    {
+        ["condition"] = condition, ["datetime"] = at, ["temperature"] = high, ["templow"] = low, ["precipitation"] = rain
+    };
+
+    // From the turn's own hour to the end of tomorrow, which peaks at its high at four in the afternoon.
+    private static JsonArray Hours() =>
+        new([.. Enumerable.Range(0, 28)
+            .Select(i => EvalInstant.Evening.ToUniversalTime().AddHours(i))
+            .Select(at => (JsonNode)new JsonObject
+            {
+                ["condition"] = at.Day == 17 ? "clear-night" : "rainy",
+                ["datetime"] = at.ToString("yyyy-MM-dd'T'HH:mm:sszzz", System.Globalization.CultureInfo.InvariantCulture),
+                ["temperature"] = Math.Max(14, TomorrowHigh - Math.Abs(at.Hour - 14)),
+                ["precipitation"] = at.Day == 17 ? 0 : 0.4
+            })]);
 
     // Only the library's own listing. Home Assistant raises a BrowseError for anything else, which
     // reaches the caller as a 500 with no explanation — including for a podcast, which is why the
@@ -599,7 +655,8 @@ public sealed class FakeHomeAssistant : HttpMessageHandler
             (StudyAreaSlug, "Estudio", [VacuumEntityId])
         ];
         var areas = seeded
-            .Concat(Devices.Select(d => (Id: d.Area, Name: d.AreaName, Entities: Array.Empty<string>())))
+            .Concat(Devices.Where(d => d.Area is not null)
+                .Select(d => (Id: d.Area!, Name: d.AreaName ?? d.Area!, Entities: Array.Empty<string>())))
             .DistinctBy(area => area.Id)
             .Select(area => Area(area.Id, area.Name,
                 [.. area.Entities, .. Devices.Where(d => d.Area == area.Id).Select(d => d.EntityId)]));

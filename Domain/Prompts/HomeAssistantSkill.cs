@@ -83,6 +83,9 @@ public static class HomeAssistantSkill
     public static readonly PromptClaim EmptyChangedIsASuccess =
         _document.Claim("home-assistant.empty-changed-is-a-success");
 
+    public static readonly PromptClaim ForecastIsOneCall =
+        _document.Claim("home-assistant.forecast-is-one-call");
+
     public static readonly PromptClaim ThePastIsReadFromHistory =
         _document.Claim("home-assistant.past-is-read-from-history");
 }

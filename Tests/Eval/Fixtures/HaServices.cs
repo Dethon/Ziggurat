@@ -11,7 +11,7 @@ internal static class HaServices
     // The services whose handlers declare a response. Everything else answers `return_response=true`
     // with a 400, exactly as Home Assistant does.
     private static readonly HashSet<string> _responding =
-        ["calendar.get_events", "media_player.browse_media", "media_player.search_media"];
+        ["calendar.get_events", "media_player.browse_media", "media_player.search_media", "weather.get_forecasts"];
 
     public static bool Responds(string qualified) => _responding.Contains(qualified);
 
@@ -84,7 +84,11 @@ internal static class HaServices
             Service("start", "Starts or resumes cleaning the whole home."),
             Service("return_to_base", "Sends the vacuum back to its dock."),
             Service("clean_zone", "Cleans one area of the home and returns to the dock.",
-                AreaId("cleaning_area_id", required: true)))
+                AreaId("cleaning_area_id", required: true))),
+        // Beside no seeded entity: only a scenario that brings FakeHomeAssistant.Weather has it.
+        Domain("weather",
+            Service("get_forecasts", "Retrieves the forecast from selected weather services.",
+                Select("type", required: true, "daily", "hourly", "twice_daily")))
     ];
 
     private static JsonNode Domain(
@@ -124,6 +128,16 @@ internal static class HaServices
         {
             ["required"] = required,
             ["selector"] = new JsonObject { ["text"] = new JsonObject() }
+        });
+
+    private static (string, JsonNode) Select(string name, bool required, params string[] options) =>
+        (name, new JsonObject
+        {
+            ["required"] = required,
+            ["selector"] = new JsonObject
+            {
+                ["select"] = new JsonObject { ["options"] = new JsonArray([.. options.Select(o => (JsonNode)o!)]) }
+            }
         });
 
     // HA's `area` selector: the field wants the registry's area id — the frozen slug — and the

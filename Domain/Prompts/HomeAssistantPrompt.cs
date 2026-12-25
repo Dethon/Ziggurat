@@ -23,4 +23,7 @@ public static class HomeAssistantPrompt
 
     public static readonly PromptClaim ReactingToTheHomeIsAWatch =
         _document.Claim("home.reacting-to-the-home-is-a-watch");
+
+    public static readonly PromptClaim ItsWeatherIsReadFromTheHome =
+        _document.Claim("home.its-weather-is-read-from-the-home");
 }

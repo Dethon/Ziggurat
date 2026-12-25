@@ -32,7 +32,7 @@ public static class PromptManifest
     // the largest agent, at 11,700. The mounts budget measured with Home Assistant's mounts and the
     // apps mount live (3,600 where it was 2,800 with Home Assistant offline) raised it to 12,500.
     // The core directive's question before a purchase (650 to 710) raised it to 12,600.
-    public const int StandingTokens = 12_600;
+    public const int StandingTokens = 12_700;
 
     // What an agent's whole prompt may cost above that: the slack for a section that ran over its
     // budget, or one that arrived from a server nobody declared, before a turn is paying for a
