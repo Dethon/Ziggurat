@@ -460,8 +460,12 @@ docker exec agent dotnet Agent.dll list-household-servers --household <id>
 The sandbox needs the `ziggurat-sandbox` AppArmor profile from `DockerCompose/apparmor/` installed on
 the host. [`TenantKit/README.md`](TenantKit/README.md) lists every server, its tunnel name and its
 back-calls, and covers `.env`, the optional Lemonade forwarder, and how the home household moved
-into the kit. Home Assistant's first run is described in
-[`.claude/rules/home-assistant.md`](.claude/rules/home-assistant.md).
+into the kit.
+
+On Home Assistant's first run, create the owner account at `http://<host>:8123`, then create a token
+under Profile → Security → Long-Lived Access Tokens, set it as `HOMEASSISTANT__TOKEN` in
+`TenantKit/.env` and restart the kit's `mcp-homeassistant`. Alarms and watches also need the
+[bridges](docs/home-assistant-bridges.md), provisioned by hand.
 
 ### Persistence
 
