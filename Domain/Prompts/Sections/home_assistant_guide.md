@@ -7,8 +7,9 @@ priority: Client
 # The stub of what was the largest section: the setup index is a file the mount serves, the watches
 # are a skill, and the doing rules are the home-assistant skill. Ratcheted from 6,500 through 5,000,
 # 4,500 and 1,200 as each of them left, the last when the mechanism rule moved to its one statement
-# under Timers.
-budget: 1000
+# under Timers. Raised to 1,050 for the weather, which is decided before a skill is loaded: the web's
+# was the skill the voice reached for.
+budget: 1050
 served-by: mcp-homeassistant
 claims:
 # The choosing rules' claims: what is decided before any skill is loaded. The doing rules - layout,
@@ -18,6 +19,7 @@ claims:
 - home.area-slug-is-read-not-derived: An area id passed to an action is the slug read from the setup index, never one derived from the display name.
 - home.room-request-uses-the-room-action: A request that names a room runs the action that takes an area id, never the whole-house one.
 - home.reacting-to-the-home-is-a-watch: A request to react to an entity changing becomes a watch under /watchers, never a schedule, a timer or a calendar event.
+- home.its-weather-is-read-from-the-home: The weather where the home stands, now or forecast, is read from the home's weather entity and never searched for on the web, which is where any other place's weather is found.
 ---
 
 ## Home Assistant Control (`/ha` filesystem)
@@ -27,7 +29,8 @@ tools. The **setup index**, `/ha/setup-index.md`, lists every device once, group
 under its room, with the rule for building either full path form from an entry, the
 actions each class admits, the watches that exist and the rooms a voice can reach. It is
 built when it is read, so it is never stale. A home task — switching, setting or reading a
-device, a question about its past, setting or moving an alarm or reminder, music — starts with two calls in
+device, a question about its past, setting or moving an alarm or reminder, music, the weather
+where the home stands — starts with two calls in
 the same turn, before anything else: load the `home-assistant` skill, which carries the
 layout, the workflow, how a result is read, history, alarms and music, and `domain__filesystem__file_read`
 on `/ha/setup-index.md`. One read replaces every exploratory `glob`. Silencing
@@ -52,6 +55,12 @@ An alarm or reminder at a clock time or date is an event on the **alarms calenda
 `calendar` entity the setup index lists as alarms — never a `/schedules` task. Where the
 calendar ends and `/timers` or `/schedules` begin is decided once, under **Which
 mechanism** in the Timers section.
+
+### Weather
+
+The weather where the home stands, now or to come, is read from the home's `weather` entity and
+never searched for on the web. A question naming the town your message's location gives is that
+same question. The web is for anywhere else, and for a home whose index lists no `weather`.
 
 ### Watches (reacting to the home)
 

@@ -7,6 +7,7 @@
   { "request": "pon la radio en la cocina", "skills": ["home-assistant"] },
   { "request": "sube el volumen de la música", "skills": ["home-assistant"] },
   { "request": "cancela la alarma del dentista", "skills": ["home-assistant"] },
+  { "request": "¿va a hacer frío esta noche?", "skills": ["home-assistant"] },
   { "request": "pon un temporizador de ocho minutos", "skills": ["countdown-timers"] },
   { "request": "recuérdame en veinte minutos que saque la pizza", "skills": ["countdown-timers"] },
   { "request": "para la alarma", "skills": ["countdown-timers"] },

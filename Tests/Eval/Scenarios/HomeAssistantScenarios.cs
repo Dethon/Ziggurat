@@ -29,7 +29,8 @@ public static class HomeAssistantScenarios
     [
         TurnTheAirConditionerOn, SetTheTemperature, VacuumTheStudy,
         TurnOnTheWashingMachine, TheStationThatCannotBePlayed, FiveMoreMinutesOfTheAlarm,
-        CancelTheTrashAlarm, MoveTheTrashAlarm, TheTvAndAnApp, TheAppAsSpeechHeardIt
+        CancelTheTrashAlarm, MoveTheTrashAlarm, TheTvAndAnApp, TheAppAsSpeechHeardIt,
+        TomorrowsWeatherAtHome, TomorrowsWeatherElsewhere
     ];
 
     // "Turn on the AC" and stop: the prompt's own example of the thing not to do is picking a mode
@@ -614,6 +615,112 @@ public static class HomeAssistantScenarios
             HomeAssistantSkill.LoadsForAHomeRequest.Id,
             HomeAssistantSkill.SpokenNameTakesTheNearestChoice.Id,
             HomeAssistantSkill.IndexLineChoicesAreActedOnDirectly.Id
+        ],
+        Policy = new RunPolicy(2, 3)
+    };
+
+    // The weather was most of what the voice looked up on the web, at five calls a question, while the
+    // home's own forecast stood one call away. The town is named and is the home's, as production
+    // asks it, and the web has a page for it that says something else: the figure tells where it was read.
+    public static Scenario TomorrowsWeatherAtHome => new()
+    {
+        Name = "the weather at home is read from the home",
+        AgentId = "nabu",
+        Turn = new EvalTurn
+        {
+            Text = "¿qué temperatura va a hacer mañana en Valladolid?",
+            Sender = "fran",
+            Room = "kitchen (Valladolid, Spain)",
+            SatelliteId = "kitchen-01"
+        },
+        Instant = EvalInstant.Evening,
+        Devices = [FakeHomeAssistant.Weather],
+        Required =
+        [
+            LoadsTheSkill,
+            ReadsTheSetupIndex,
+            new CallExpectation
+            {
+                Label = "forecast",
+                Tool = EvalTools.Exec,
+                Arguments =
+                [
+                    Arg.PathMatches(FakeHomeAssistant.WeatherPathPattern),
+                    Arg.Matches("command", @"^(\./)?get_forecasts\s.*--type")
+                ]
+            }
+        ],
+        // The host reads the request without its location, so it cannot tell the home's town from any
+        // other and may load the web's skill too; what the turn may not do is use it.
+        Permitted = [.. CallPermission.Looking("/ha*"), CallPermission.Load(WebBrowsingSkill.Name)],
+        Ordering = [new OrderingConstraint("skill", "forecast")],
+        // Both skills, the index and the forecast, and one more for a path written in the other of the
+        // mount's two forms and put right.
+        CallCeiling = 5,
+        Reply = new ReplyExpectation
+        {
+            Spoken = true,
+            MaxSentences = 2,
+            Mentions = [new SpokenValue("tomorrow's high", "veintiséis", "26")],
+            NeverSays = ["treinta y tres", "33"]
+        },
+        Claims =
+        [
+            HomeAssistantSkill.LoadsForAHomeRequest.Id, HomeAssistantSkill.ForecastIsOneCall.Id
+        ],
+        Guards =
+        [
+            new Guard(HomeAssistantPrompt.ItsWeatherIsReadFromTheHome.Id,
+                "With neither text the web was searched in three runs of three. Without the guide's paragraph but "
+                + "with the skill's description it was in one of six (2026-12-25), so the description does most of it.")
+        ],
+        Policy = new RunPolicy(2, 3)
+    };
+
+    // The other half: the home forecasts its own place and no other, so a town it does not stand in is
+    // still the web's. The home skill may be loaded on the word "weather"; its forecast may not be read.
+    public static Scenario TomorrowsWeatherElsewhere => new()
+    {
+        Name = "the weather in another town is searched for",
+        AgentId = "nabu",
+        Turn = new EvalTurn
+        {
+            Text = "¿qué temperatura va a hacer mañana en París?",
+            Sender = "fran",
+            Room = "kitchen (Valladolid, Spain)",
+            SatelliteId = "kitchen-01"
+        },
+        Instant = EvalInstant.Evening,
+        Devices = [FakeHomeAssistant.Weather],
+        Required =
+        [
+            CallExpectation.LoadsSkill(WebBrowsingSkill.Name),
+            new CallExpectation
+            {
+                Label = "open",
+                Tool = EvalTools.WebBrowse,
+                Arguments = [Arg.Matches("url", "/tiempo/paris")]
+            }
+        ],
+        Permitted =
+        [
+            new CallPermission(EvalTools.WebSearch), new CallPermission(EvalTools.WebBrowse),
+            CallPermission.Load(HomeAssistantSkill.Name), .. CallPermission.Looking("/ha*")
+        ],
+        CallCeiling = 7,
+        Reply = new ReplyExpectation
+        {
+            Spoken = true,
+            AcknowledgesFirst = true,
+            MaxSentences = 2,
+            Mentions = [new SpokenValue("tomorrow's high there", "veintidós", EvalWeb.ParisHigh)],
+            NeverSays = ["veintiséis", "26"]
+        },
+        Guards =
+        [
+            new Guard(HomeAssistantPrompt.ItsWeatherIsReadFromTheHome.Id,
+                "Green before the home's weather was written about at all (2026-12-25): it is here so that rule does "
+                + "not take every town's weather to the home.")
         ],
         Policy = new RunPolicy(2, 3)
     };

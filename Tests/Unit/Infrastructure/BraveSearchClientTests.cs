@@ -199,39 +199,39 @@ public class BraveSearchClientTests : IDisposable
         result.Results[2].Domain.ShouldBe("example.net");
     }
 
+    // Brave marks the query's words in a description and escapes the rest as HTML, and a model was sent
+    // both; cut to 200 characters on top, most snippets that lost their end lost it to markup. A title
+    // comes as plain text, where `List<T>` is what the page is called.
     [Fact]
-    public async Task SearchAsync_TruncatesLongSnippets()
+    public async Task ASnippet_ComesWholeAndAsText_AndATitleAsItIs()
     {
-        // Arrange
-        var longDescription = new string('a', 300);
+        var tail = string.Join(' ', Enumerable.Repeat("resting", 60));
         var response = new
         {
             query = new { response_time = 0.1 },
             web = new
             {
-                total_results = 1,
                 results = new[]
                 {
-                    new { title = "Test", url = "https://example.com", description = longDescription }
+                    new
+                    {
+                        title = "List<T> &amp; friends",
+                        url = "https://example.com",
+                        description = $"<strong>It&#x27;s</strong> an IEnumerable&lt;T&gt; &amp; it rests <strong>24 h</strong> {tail}"
+                    }
                 }
             }
         };
-
-        _server.Given(Request.Create()
-                .WithPath("/web/search")
-                .UsingGet())
+        _server.Given(Request.Create().WithPath("/web/search").UsingGet())
             .RespondWith(Response.Create()
                 .WithStatusCode(200)
                 .WithHeader("Content-Type", "application/json")
                 .WithBody(JsonSerializer.Serialize(response)));
 
-        // Act
-        var query = new WebSearchQuery("test");
-        var result = await _client.SearchAsync(query);
+        var result = await _client.SearchAsync(new WebSearchQuery("test"));
 
-        // Assert
-        result.Results[0].Snippet.Length.ShouldBeLessThanOrEqualTo(203); // 200 + "..."
-        result.Results[0].Snippet.ShouldEndWith("...");
+        result.Results[0].Snippet.ShouldBe($"It's an IEnumerable<T> & it rests 24 h {tail}");
+        result.Results[0].Title.ShouldBe("List<T> &amp; friends");
     }
 
     public void Dispose()

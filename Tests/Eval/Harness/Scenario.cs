@@ -175,9 +175,10 @@ public sealed record Scenario
 public sealed record HistoryExchange(string User, string Assistant);
 
 // One device a scenario adds to the home: its entity, state and name, and the area it stands in, by
-// the slug Home Assistant keeps and the name it shows. An area the home lacks is added with it.
+// the slug Home Assistant keeps and the name it shows; no area for one that stands in no room. An area
+// the home lacks is added with it.
 public sealed record HomeDevice(
-    string EntityId, string State, string FriendlyName, string Area, string AreaName, JsonObject? Attributes = null);
+    string EntityId, string State, string FriendlyName, string? Area, string? AreaName, JsonObject? Attributes = null);
 
 // Everything a channel puts on a turn that the user did not type. The speaking-room rule is only
 // decidable from these, so a scenario that omitted them would be testing a turn no channel sends.

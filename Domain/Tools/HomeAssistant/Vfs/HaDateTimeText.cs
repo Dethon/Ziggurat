@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 namespace Domain.Tools.HomeAssistant.Vfs;
@@ -20,6 +21,18 @@ internal static partial class HaDateTimeText
     // process's.
     public static string Stamp(DateTimeOffset at, TimeZoneInfo? zone) =>
         (zone is null ? at : TimeZoneInfo.ConvertTime(at, zone)).ToString(Format, CultureInfo.InvariantCulture);
+
+    // What a service answered, its instants said on that clock too. Told by their shape, whichever
+    // service it was: a date alone is a day and moves with no zone, and a naive time is already the home's.
+    public static JsonNode? Stamped(JsonNode? response, TimeZoneInfo? zone) => response switch
+    {
+        JsonObject members => new JsonObject(members.Select(m => KeyValuePair.Create(m.Key, Stamped(m.Value, zone)))),
+        JsonArray items => new JsonArray([.. items.Select(item => Stamped(item, zone))]),
+        JsonValue value when value.TryGetValue<string>(out var text) && Instant().IsMatch(text)
+                             && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out var at)
+            => Stamp(at, zone),
+        _ => response?.DeepClone()
+    };
 
     public static string Now(TimeProvider time, TimeZoneInfo? zone = null) =>
         Stamp(time.GetUtcNow(), zone);
@@ -60,6 +73,9 @@ internal static partial class HaDateTimeText
 
     private static ArgumentException Unparseable(string argument, string value) =>
         new($"--{argument} expects a date-time as \"YYYY-MM-DD HH:MM:SS\" (an offset such as +02:00 or Z may follow), got '{value}'. Resolve relative times to an absolute one yourself.");
+
+    [GeneratedRegex(@"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$")]
+    private static partial Regex Instant();
 
     [GeneratedRegex(@"(Z|[+-]\d{2}:?\d{2})$", RegexOptions.IgnoreCase)]
     private static partial Regex OffsetSuffix();

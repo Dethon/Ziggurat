@@ -60,9 +60,63 @@ public class WebSearchToolTests
             It.IsAny<WebSearchQuery>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    // A quoted query asks for the exact words, and a third of production's quoted searches found
+    // nothing where none without quotes did: the same words were then searched again, reworded, a turn
+    // of the model each time. The filters stand, since they were asked for apart from the words.
+    [Fact]
+    public async Task RunAsync_WhenTheQuotedWordsMatchNothing_SearchesThemWithoutTheQuotes_AndSaysSo()
+    {
+        List<WebSearchQuery> asked = [];
+        var found = new WebSearchResultItem("Horarios", "https://example.test/h", "Abre a las diez", "example.test", null);
+        _client.Setup(c => c.SearchAsync(Capture.In(asked), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((WebSearchQuery q, CancellationToken _) => q.Query.Contains('"')
+                ? new WebSearchResult(q.Query, 0, [], "brave", 0.1)
+                : new WebSearchResult(q.Query, 1, [found], "brave", 0.1));
+
+        var result = await _tool.TestRun("\"museo del Carmen\" horarios", CancellationToken.None, "example.test", DateRange.Week);
+
+        asked.ShouldBe(
+        [
+            new WebSearchQuery("\"museo del Carmen\" horarios", 10, "example.test", DateRange.Week),
+            new WebSearchQuery("museo del Carmen horarios", 10, "example.test", DateRange.Week)
+        ]);
+        result["status"]!.GetValue<string>().ShouldBe("success");
+        result["query"]!.GetValue<string>().ShouldBe("museo del Carmen horarios");
+        result["withoutQuotes"]!.GetValue<string>().ShouldContain("exactly");
+        result["results"]!.AsArray().Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task RunAsync_WhenTheQuotedWordsMatch_SearchesOnce()
+    {
+        StubResults(new WebSearchResultItem("Horarios", "https://example.test/h", "Abre a las diez", "example.test", null));
+
+        var result = await _tool.TestRun("\"museo del Carmen\"", CancellationToken.None);
+
+        result["withoutQuotes"].ShouldBeNull();
+        _client.Verify(c => c.SearchAsync(It.IsAny<WebSearchQuery>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData("museo horarios", 1)]
+    [InlineData("\"museo\" horarios", 2)]
+    [InlineData("\"\"", 1)]
+    public async Task RunAsync_WhenNothingIsFoundEitherWay_SaysThereAreNoResults(string query, int searches)
+    {
+        StubResults();
+
+        var result = await _tool.TestRun(query, CancellationToken.None);
+
+        result["status"]!.GetValue<string>().ShouldBe("no_results");
+        result["query"]!.GetValue<string>().ShouldBe(query);
+        _client.Verify(c => c.SearchAsync(
+            It.IsAny<WebSearchQuery>(), It.IsAny<CancellationToken>()), Times.Exactly(searches));
+    }
+
     private class TestableWebSearchTool(IWebSearchClient client) : WebSearchTool
     {
-        public Task<System.Text.Json.Nodes.JsonNode> TestRun(string query, CancellationToken ct)
-            => RunAsync(client, query, 10, null, null, ct);
+        public Task<System.Text.Json.Nodes.JsonNode> TestRun(
+            string query, CancellationToken ct, string? site = null, DateRange? dateRange = null)
+            => RunAsync(client, query, 10, site, dateRange, ct);
     }
 }

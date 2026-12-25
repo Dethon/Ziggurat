@@ -1,10 +1,10 @@
-# home-assistant — description 149 / 150 tokens, body 3567 / 3600 tokens, served by mcp-homeassistant
+# home-assistant — description 165 / 165 tokens, body 3644 / 3700 tokens, served by mcp-homeassistant
 
 ================================================================================================
 
 ---
 name: home-assistant
-description: Doing anything in the home through `/ha`: switching, setting or reading a device ("turn on the AC", "what is the thermostat at"), its past ("how warm was it overnight"), a future alarm or reminder on the alarms calendar ("wake me at seven", "cancel the dentist alarm"), music, radio or a podcast on a room's player. Never for stopping a ringing alarm or timer ("stop the alarm" is `/timers`), a countdown, a scheduled task, or a watch ("tell me when the washer finishes"). The entity layout, the exec workflow, how a result is read, history and statistics, alarm events, Music Assistant playback.
+description: Doing anything in the home through `/ha`: switching, setting or reading a device ("turn on the AC", "what is the thermostat at"), its past ("how warm was it overnight"), a future alarm or reminder on the alarms calendar ("wake me at seven", "cancel the dentist alarm"), music, radio or a podcast on a room's player, the weather where the home is ("is it going to rain later"). Never for stopping a ringing alarm or timer ("stop the alarm" is `/timers`), a countdown, a scheduled task, or a watch ("tell me when the washer finishes"). The entity layout, the exec workflow, how a result is read, history and statistics, alarm events, Music Assistant playback.
 ---
 
 The setup index (`/ha/setup-index.md`) is read in the same turn as this skill: it names every
@@ -97,6 +97,13 @@ anything older than the recorder holds or coarser than a reading — "the averag
 month", "how much energy last week". No arguments = the last 7 days by the hour;
 `--days N` widens it and `--period day|week|month` coarsens it. Raw changes and the
 last few days: `./history`; averages, extremes and the long run: `./statistics`.
+
+### Weather
+
+The `weather` entity's `state.json` is the weather now. What is coming is one call from its
+directory, with no `--help` first: `./get_forecasts --type daily` gives a row per day
+(`temperature` is its high, `templow` its low) and `--type hourly` a row per hour, for "will it
+rain this afternoon".
 
 ### Alarms & reminders
 

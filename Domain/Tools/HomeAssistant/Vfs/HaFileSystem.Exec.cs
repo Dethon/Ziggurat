@@ -120,7 +120,7 @@ public sealed partial class HaFileSystem
             var stdout = new JsonObject { ["ok"] = true, ["changed"] = changed };
             if (result.Response is not null)
             {
-                stdout["response"] = result.Response.DeepClone();
+                stdout["response"] = HaDateTimeText.Stamped(result.Response, catalog.HomeZone);
             }
             return done(0, stdout.ToJsonString(), "");
         }

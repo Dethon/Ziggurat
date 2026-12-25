@@ -48,6 +48,10 @@ public class WebSearchTool
         );
 
         var result = await searchClient.SearchAsync(searchQuery, ct);
+        var withoutQuotes = result.Results.Count == 0
+            ? await SearchWithoutQuotesAsync(searchClient, searchQuery, ct)
+            : null;
+        result = withoutQuotes ?? result;
 
         if (result.Results.Count == 0)
         {
@@ -74,7 +78,7 @@ public class WebSearchTool
             });
         }
 
-        return new JsonObject
+        var answer = new JsonObject
         {
             ["status"] = "success",
             // Where the model reads it: at the moment the snippet tempts it to answer. The same
@@ -88,6 +92,29 @@ public class WebSearchTool
             ["searchEngine"] = result.SearchEngine,
             ["searchTime"] = result.SearchTimeSeconds
         };
+
+        if (withoutQuotes is not null)
+        {
+            answer["withoutQuotes"] = "Nothing matches the quoted words exactly; these results are for "
+                                      + "the same words without the quotes.";
+        }
+
+        return answer;
     }
 
+    // Quotes ask for the exact words, and a phrase no page spells that way finds nothing: a third of
+    // production's quoted searches, against none of the plain ones. Null when there were no quotes to
+    // drop or the words find nothing without them either.
+    private static async Task<WebSearchResult?> SearchWithoutQuotesAsync(
+        IWebSearchClient searchClient, WebSearchQuery query, CancellationToken ct)
+    {
+        var words = query.Query.Replace("\"", "").Trim();
+        if (words.Length == 0 || words == query.Query.Trim())
+        {
+            return null;
+        }
+
+        var result = await searchClient.SearchAsync(query with { Query = words }, ct);
+        return result.Results.Count == 0 ? null : result;
+    }
 }

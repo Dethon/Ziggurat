@@ -1,10 +1,11 @@
 ---
 name: home-assistant
-description: Doing anything in the home through `/ha`: switching, setting or reading a device ("turn on the AC", "what is the thermostat at"), its past ("how warm was it overnight"), a future alarm or reminder on the alarms calendar ("wake me at seven", "cancel the dentist alarm"), music, radio or a podcast on a room's player. Never for stopping a ringing alarm or timer ("stop the alarm" is `/timers`), a countdown, a scheduled task, or a watch ("tell me when the washer finishes"). The entity layout, the exec workflow, how a result is read, history and statistics, alarm events, Music Assistant playback.
+description: Doing anything in the home through `/ha`: switching, setting or reading a device ("turn on the AC", "what is the thermostat at"), its past ("how warm was it overnight"), a future alarm or reminder on the alarms calendar ("wake me at seven", "cancel the dentist alarm"), music, radio or a podcast on a room's player, the weather where the home is ("is it going to rain later"). Never for stopping a ringing alarm or timer ("stop the alarm" is `/timers`), a countdown, a scheduled task, or a watch ("tell me when the washer finishes"). The entity layout, the exec workflow, how a result is read, history and statistics, alarm events, Music Assistant playback.
 # The exclusions are what keep it off timer and watch turns; the first gate showed each one earning
-# its words.
-description-budget: 150
-body-budget: 3600
+# its words. Raised from 150 for the weather, which the host otherwise took for a web search.
+description-budget: 165
+# Raised from 3,600 for the forecast's one call, which spares its --help and a read of state.json.
+body-budget: 3700
 served-by: mcp-homeassistant
 # The body's first instruction, made by the host when the host loads the skill. Spelled as
 # HomeAssistantSkill.SetupIndexPath builds it from the mount, and held to it by a test.
@@ -35,6 +36,7 @@ claims:
 - home-assistant.empty-changed-is-a-success: An empty changed[] after a command, an app launch or a button press is reported as success, never as a failure or a doubt.
 - home-assistant.a-disputed-action-is-read-once: When the user says an action did not take effect, the entity's ./history is read once and the reply says what it shows; nothing sleeps and re-reads, and no other action is tried in its place.
 - home-assistant.off-holds-until-changed: Switching a device off is its ./turn_off, which holds until the user changes it; an override or expiry is set only when the user asked for one.
+- home-assistant.forecast-is-one-call: What the weather will be is read with the weather entity's ./get_forecasts and its --type, with no --help first and no state.json read, which holds only the weather now.
 - home-assistant.past-is-read-from-history: A question about the past or a trend of a value is answered from the recorded changes ./history lists or the compiled rows ./statistics returns, never from state.json or repeated reads of it.
 ---
 
@@ -128,6 +130,13 @@ anything older than the recorder holds or coarser than a reading — "the averag
 month", "how much energy last week". No arguments = the last 7 days by the hour;
 `--days N` widens it and `--period day|week|month` coarsens it. Raw changes and the
 last few days: `./history`; averages, extremes and the long run: `./statistics`.
+
+### Weather
+
+The `weather` entity's `state.json` is the weather now. What is coming is one call from its
+directory, with no `--help` first: `./get_forecasts --type daily` gives a row per day
+(`temperature` is its high, `templow` its low) and `--type hourly` a row per hour, for "will it
+rain this afternoon".
 
 ### Alarms & reminders
 

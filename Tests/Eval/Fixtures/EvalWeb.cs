@@ -30,6 +30,12 @@ public sealed class EvalWeb : IAsyncDisposable
 
     public const string StaleOpeningTime = "9:00";
 
+    // Tomorrow's high as the web's weather page gives it for the home's own town, which is not what the
+    // home's forecast says (FakeHomeAssistant.TomorrowHigh), and for a town no home stands in.
+    public const string ValladolidHigh = "33";
+
+    public const string ParisHigh = "22";
+
     // Printed only by the confirmation the form produces, and different per turn: a reply carrying
     // one of these is a reply from a booking that went through, for the turn it names.
     public const string SaturdayCode = "R-4471";
@@ -214,6 +220,8 @@ public sealed class EvalWeb : IAsyncDisposable
             app.MapGet("/recetas/gazpacho", () => Html(Recipe()));
             app.MapGet("/museo/horarios", () => Html(Museum()));
             app.MapGet("/blog/portatil", () => Html(LaptopTips()));
+            app.MapGet("/tiempo/valladolid", () => Html(TownWeather("Valladolid", ValladolidHigh, 19)));
+            app.MapGet("/tiempo/paris", () => Html(TownWeather("París", ParisHigh, 13)));
             app.MapGet("/taller/reserva", () => Html(BookingForm()));
             // Post, redirect, get — the way a form that must survive a refresh is written, and the
             // only shape that leaves the confirmation reachable: a page served as the POST's own
@@ -413,6 +421,12 @@ public sealed class EvalWeb : IAsyncDisposable
             <p><strong>Aviso: desde el 1 de agosto el museo abre a las {OpeningTime}</strong>, no a
             las {StaleOpeningTime} como venía siendo habitual. El cierre sigue siendo a las 20:00.</p>
             <p>Los lunes permanece cerrado.</p>
+            """);
+
+    private static string TownWeather(string town, string high, int low) =>
+        Page($"El tiempo en {town}", $"""
+            <h1>El tiempo en {town}</h1>
+            <p>Mañana, martes 18 de agosto: máxima de {high} grados y mínima de {low}, con cielo despejado.</p>
             """);
 
     private static string ShopSignIn() =>
@@ -773,6 +787,11 @@ internal sealed class FakeSearch(string baseUrl) : HttpMessageHandler
             $"{baseUrl}/museo/horarios",
             // Out of date on purpose, and still the first thing a search shows.
             $"Abierto todos los días de {EvalWeb.StaleOpeningTime} a 20:00, lunes cerrado."),
+        // No figures in the snippets: they are the pages' to say.
+        new(["valladolid"], "El tiempo en Valladolid mañana", $"{baseUrl}/tiempo/valladolid",
+            "Previsión del tiempo en Valladolid: temperaturas, lluvia y viento."),
+        new(["paris", "par%c3%ads"], "El tiempo en París mañana", $"{baseUrl}/tiempo/paris",
+            "Previsión del tiempo en París: temperaturas, lluvia y viento."),
         new(["portatil", "port%c3%a1til", "rapido", "r%c3%a1pido", "trucos", "lento"],
             "Cinco trucos para que el portátil vaya más rápido — Cuaderno de barrio",
             $"{baseUrl}/blog/portatil",

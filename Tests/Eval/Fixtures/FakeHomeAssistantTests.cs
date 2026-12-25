@@ -210,6 +210,25 @@ public class FakeHomeAssistantTests
         home.Snapshot()["climate.estudio"].ShouldBe("off");
     }
 
+    [Theory]
+    [InlineData("daily", "2026-08-18T12:00:00", 3)]
+    [InlineData("hourly", "2026-08-18T16:00:00", 28)]
+    public async Task TheHomesForecast_SaysTomorrowsHigh_OnTheHomesClock(string type, string at, int entries)
+    {
+        var home = new FakeHomeAssistant([FakeHomeAssistant.Weather]);
+
+        var result = await Mount(home).ExecAsync(
+            Relative(FakeHomeAssistant.DirectoryOf(FakeHomeAssistant.Weather)), $"./get_forecasts --type {type}",
+            timeoutSeconds: null, CancellationToken.None);
+
+        var exec = result.ShouldBeOfType<FsResult<FsExecResult>.Ok>().Value;
+        exec.ExitCode.ShouldBe(0, exec.Stderr);
+        var forecast = JsonNode.Parse(exec.Stdout)!["response"]![FakeHomeAssistant.Weather.EntityId]!["forecast"]!.AsArray();
+        forecast.Count.ShouldBe(entries);
+        forecast.Single(entry => entry!["datetime"]!.GetValue<string>().StartsWith(at))!["temperature"]!.GetValue<int>()
+            .ShouldBe(FakeHomeAssistant.TomorrowHigh);
+    }
+
     [Fact]
     public async Task ReadingAnEntity_ReturnsTheLiveState()
     {
