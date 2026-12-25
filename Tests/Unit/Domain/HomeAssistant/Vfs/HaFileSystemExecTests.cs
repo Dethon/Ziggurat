@@ -49,6 +49,35 @@ public class HaFileSystemExecTests
         client.LastCall.ShouldBeNull();
     }
 
+    // The skill says every instant the mount shows is on the home's clock, and what a service answered
+    // was the one that was not: an hourly forecast read two hours early in summer.
+    [Fact]
+    public async Task Exec_WhatAServiceAnswers_SaysItsInstantsOnTheHomesClock()
+    {
+        var client = new FakeHaClient
+        {
+            States = { Entity("weather.home", "sunny") },
+            Services = { Service("weather", "get_forecasts", AnyEntityTarget()) },
+            TimeZone = "Europe/Madrid",
+            CallHandler = (_, _, _, _) => new HaServiceCallResult
+            {
+                ChangedEntities = [],
+                Response = JsonNode.Parse(
+                    """{"weather.home":{"forecast":[{"datetime":"2026-08-18T10:00:00+00:00","temperature":26},{"datetime":"2026-08-18T11:00:00Z","condition":"2026-08-18"}]}}""")
+            }
+        };
+        var fs = new HaFileSystem(new HaCatalogProvider(() => client, new FakeTimeProvider()), () => client);
+
+        var result = await fs.ExecAsync("entities/weather/home", "./get_forecasts", null, CancellationToken.None);
+
+        var stdout = result.ShouldBeOfType<FsResult<FsExecResult>.Ok>().Value.Stdout;
+        var forecast = JsonNode.Parse(stdout)!["response"]!["weather.home"]!["forecast"]!.AsArray();
+        forecast[0]!["datetime"]!.GetValue<string>().ShouldBe("2026-08-18T12:00:00+02:00");
+        forecast[0]!["temperature"]!.GetValue<int>().ShouldBe(26);
+        forecast[1]!["datetime"]!.GetValue<string>().ShouldBe("2026-08-18T13:00:00+02:00");
+        forecast[1]!["condition"]!.GetValue<string>().ShouldBe("2026-08-18");
+    }
+
     // `./turn_on` is the spelling taught, because a real shell needs it once exec runs in the
     // sandbox; the bare name is the one a listing shows. Both run the one action.
     [Theory]
