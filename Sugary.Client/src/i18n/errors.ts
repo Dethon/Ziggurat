@@ -2,6 +2,7 @@
 export const en = {
   errorOffline: "No connection. Check your signal and try again.",
   errorNotConfigured: "The AI model isn't set up on the server yet.",
+  errorHouseholdUnreadable: "Your household couldn't be checked just now. Try again in a moment.",
   errorUnreadable: "The estimate didn't come back. Try again, or count it by hand.",
   errorTimeout: "The estimate took too long. Try again, or count this meal by hand.",
   errorMediaRefused: "That photo or clip couldn't be used. Take it again, or describe the meal.",
@@ -38,6 +39,7 @@ export const en = {
 export const es: typeof en = {
   errorOffline: "Sin conexión. Comprueba la cobertura e inténtalo de nuevo.",
   errorNotConfigured: "El modelo de IA aún no está configurado en el servidor.",
+  errorHouseholdUnreadable: "Ahora mismo no se ha podido consultar tu hogar. Prueba otra vez en un momento.",
   errorUnreadable: "La estimación no ha llegado. Inténtalo de nuevo o cuenta esta comida a mano.",
   errorTimeout: "La estimación ha tardado demasiado. Inténtalo de nuevo o cuenta esta comida a mano.",
   errorMediaRefused: "No se ha podido usar esa foto o ese vídeo. Vuelve a hacerlo o describe la comida.",
