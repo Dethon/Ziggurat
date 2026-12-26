@@ -1,6 +1,7 @@
 using Domain.Contracts;
 using Domain.Security;
 using Domain.Tools.HomeAssistant.Vfs;
+using Domain.Tools.Watches;
 
 namespace McpServerHomeAssistant.Services;
 

@@ -368,7 +368,8 @@ public sealed class SugaryWatchFileSystem(
                 "Fix the field named and write the file again; the glucose-watches skill lists the shape.");
         }
 
-        if ((existing?.AgentId ?? _caller?.AgentId) is not { } agentId)
+        if (WatchDelegation.Resolve(spec, WatchSpec.OrNone(GlucoseWatchSpec.Parse, existing?.Spec ?? ""), existing?.AgentId, _caller)
+            is not { } resolved)
         {
             return Fail<T>(ToolError.Codes.InvalidArgument,
                 "This call carries no conversation context, so the watch has no creating agent to run its prompts.",
@@ -380,13 +381,7 @@ public sealed class SugaryWatchFileSystem(
             return new FsResult<T>.Err(refused);
         }
 
-        // Where a fire is delivered and who it runs as, when the file names neither: the caller's own,
-        // as a home watch takes them, and a replace naming none keeps the watch's own. A call no turn
-        // makes (a built app's page) answers nowhere, so its watch names none and its fire takes the
-        // delivery default.
-        var deliverTo = spec.DeliverTo
-                        ?? existing?.DeliverTo
-                        ?? WatchDelegation.OriginDelivery(_caller?.AnswersAt);
+        // Who a fire runs as when the file names nobody: the watch's own on a replace, the writer on a new one.
         var userId = spec.UserId ?? existing?.UserId ?? writer.UserId;
         if (userId != writer.UserId && userId != subject && userId != existing?.UserId)
         {
@@ -397,7 +392,7 @@ public sealed class SugaryWatchFileSystem(
                 + (subject == writer.UserId ? "." : $", or name the person it watches ({subject})."));
         }
 
-        spec = spec with { DeliverTo = deliverTo, UserId = userId };
+        spec = spec with { DeliverTo = resolved.DeliverTo, UserId = userId };
 
         if (await ValidateTargetsAsync(writer, spec, ct) is { } badTarget)
         {
@@ -409,11 +404,11 @@ public sealed class SugaryWatchFileSystem(
             Id = id,
             SubjectUserId = subject,
             WriterUserId = existing?.WriterUserId ?? writer.UserId,
-            AgentId = agentId,
+            AgentId = resolved.AgentId,
             Spec = (spec with { Triggers = [.. spec.Triggers.Select(t => t with { Person = null })] }).ToJson(),
             Enabled = spec.Enabled,
             Once = spec.Once,
-            DeliverTo = deliverTo,
+            DeliverTo = resolved.DeliverTo,
             UserId = userId,
             // Every write replaces it: the last writer's turn is who the prompts run as, and a write the
             // agent signed nothing for leaves the watch nobody's.

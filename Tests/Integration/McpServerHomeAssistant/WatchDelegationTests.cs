@@ -94,7 +94,7 @@ public class WatchDelegationTests : IAsyncLifetime
     {
         var watches = _home.Services.GetRequiredService<HaWatches>();
         var spec = HaWatchSpec.Parse(_watch);
-        var forged = TestDelegations.Forged(_fran, ChannelIds.SignalR, WatchDelegation.OfWrite(Path, _watch, null, "jonas", null)!);
+        var forged = TestDelegations.Forged(_fran, ChannelIds.SignalR, DelegatedWrites.Of(HaWatchFileSystem.Name, Path, _watch, null, TurnOf(_fran), TimeZoneInfo.Utc)!);
         await watches.WriteAsync(WatchId, spec, "jonas", null, forged, CancellationToken.None);
 
         var fire = await FireAsync();
@@ -109,7 +109,7 @@ public class WatchDelegationTests : IAsyncLifetime
     public async Task AWatchWhoseKeyWasLost_FiresAsItsWriterAgain_OnceRedelegated()
     {
         var watches = _home.Services.GetRequiredService<HaWatches>();
-        var lost = TestDelegations.Forged(_fran, ChannelIds.SignalR, WatchDelegation.OfWrite(Path, _watch, null, "jonas", null)!);
+        var lost = TestDelegations.Forged(_fran, ChannelIds.SignalR, DelegatedWrites.Of(HaWatchFileSystem.Name, Path, _watch, null, TurnOf(_fran), TimeZoneInfo.Utc)!);
         await watches.WriteAsync(WatchId, HaWatchSpec.Parse(_watch), "jonas", null, lost, CancellationToken.None);
         var keys = TestSigningKeys.Store(TestSigningKeys.Agent);
         var output = new StringWriter();

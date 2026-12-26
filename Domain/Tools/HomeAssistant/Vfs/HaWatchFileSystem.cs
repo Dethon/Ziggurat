@@ -276,27 +276,16 @@ public sealed class HaWatchFileSystem(
         }
 
         var caller = _caller;
-        var agentId = existing?.Meta.AgentId ?? caller?.AgentId;
-        if (agentId is null)
+        if (WatchDelegation.Resolve(spec, existing?.Spec, existing?.AgentId, caller) is not { } resolved)
         {
             return FsError.Fail<T>(ToolError.Codes.InvalidArgument,
                 "This call carries no conversation context, so the watch has no creating agent to run its prompts.",
                 "Call from an agent turn; a watch is created by the agent that will answer its fires.");
         }
 
-        // "Warn me" is answered where it was asked. The model is never told which channel a turn
-        // came from — only voice decorates the turn with its room — so a file that names no
-        // delivery takes the caller's own origin: the speaking satellite on voice, Telegram on
-        // Telegram, the chat on the chat. Naming one is how the user sends the answer elsewhere.
-        // A replace that names none keeps the watch's own: "below 65, not 70" said on Telegram
-        // must not move a warning that was asked for on voice. A call no turn makes (a built app's page)
-        // answers nowhere, so its watch names none and its fire takes the delivery default.
-        if (spec.DeliverTo is null)
-        {
-            spec = spec with { DeliverTo = existing?.Meta.DeliverTo ?? WatchDelegation.OriginDelivery(caller?.AnswersAt) };
-        }
+        spec = spec with { DeliverTo = resolved.DeliverTo };
 
-        // The same rule for who the fire is for: the model is not told who is asking either, and a
+        // The delivery's rule for who the fire is for: the model is not told who is asking either, and a
         // fire attributed to nobody runs as the sender label the callback stamps on it — memory read
         // and written under a phantom user. A replace naming none keeps the watch's own, as above.
         if (spec.UserId is null)
@@ -312,7 +301,7 @@ public sealed class HaWatchFileSystem(
         HaWatch written;
         try
         {
-            written = await _watches.WriteAsync(watchId, spec, agentId, existing, _delegation, ct);
+            written = await _watches.WriteAsync(watchId, spec, resolved.AgentId, existing, _delegation, ct);
         }
         catch (HomeAssistantConfigRejectedException ex)
         {

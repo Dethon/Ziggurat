@@ -4,6 +4,7 @@ using Domain.Security;
 using Domain.Security.Signing;
 using Domain.Tools.HomeAssistant.Vfs;
 using Domain.Tools.Sugary.Watches;
+using Domain.Tools.Watches;
 using Shouldly;
 
 namespace Tests.Unit.Domain.Tools.Watches;

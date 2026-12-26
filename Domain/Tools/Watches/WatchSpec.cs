@@ -50,6 +50,19 @@ public abstract record WatchSpec
         }.ToJsonString(_json);
     }
 
+    // The text as `parse` reads it, or null where it is no watch.
+    public static TSpec? OrNone<TSpec>(Func<string, TSpec> parse, string text) where TSpec : WatchSpec
+    {
+        try
+        {
+            return parse(text);
+        }
+        catch (WatchSpecException)
+        {
+            return null;
+        }
+    }
+
     // The text as a file of the keeper's: `lists` reads the three lists off it, given its name.
     protected static TSpec Read<TSpec>(string content, Func<string, JsonObject, TSpec> lists) where TSpec : WatchSpec
     {

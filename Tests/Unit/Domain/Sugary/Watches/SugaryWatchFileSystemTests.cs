@@ -590,7 +590,8 @@ public class SugaryWatchFileSystemTests
 
     private static string DelegationOf(string person, string id, string content) =>
         TestDelegations.For(new Account(Household, person), "signalr",
-            GlucoseWatchDelegation.OfWrite($"{id}/watch.json", content, null, "jonas", new ReplyTarget("signalr", "conversation-1"))!);
+            DelegatedWrites.Of(SugaryWatchFileSystem.Name, $"{id}/watch.json", content, null,
+                new ConversationContext("jonas", "conversation-1", person, new ReplyTarget("signalr", "conversation-1")), TimeZoneInfo.Utc)!);
 
     private async Task<IReadOnlyList<string>> Ids(string reader) =>
         Ok(await Mount(reader).GlobAsync("", "*/", CancellationToken.None)).Entries.Select(e => e.TrimEnd('/')).ToList();

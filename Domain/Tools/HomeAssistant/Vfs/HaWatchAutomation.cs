@@ -86,8 +86,10 @@ public sealed record HaWatchMetadata(
 
 // One watch as the home holds it: the file the agent wrote, the metadata beside it, and the
 // automation entity's state — null until Home Assistant has loaded the entity.
-public sealed record HaWatch(string Id, HaWatchSpec Spec, HaWatchMetadata Meta, HaAutomationState? State)
+public sealed record HaWatch(string Id, HaWatchSpec Spec, HaWatchMetadata Meta, HaAutomationState? State) : IKeptWatch<HaWatchSpec>
 {
+    public string AgentId => Meta.AgentId;
+
     public bool Enabled => State?.IsOn ?? true;
 
     // Spent is "fired and turned itself off", never "paused": the guide tells the agent to remove
