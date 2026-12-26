@@ -84,9 +84,14 @@ public sealed partial record PageConversation
             return (drawn, Unwritten);
         }
 
-        // An outlined history does not say what was thought, so a held turn's is not known by its words.
-        var left = known.Without(WithoutWordsOf(page, writing));
-        left = held.Contains(written.Count) ? left with { Reasoning = null } : left;
+        // An id tells the page's messages from this one, so words are asked only where there is none to go by:
+        // a message without one, and a held turn, whose messages the history keeps under others. A reply often
+        // begins with words an earlier one says too. An outlined history does not say what was thought, so a
+        // held turn's is not known by its words.
+        var isHeld = held.Contains(written.Count);
+        var left = known.Without(WithoutWordsOf(
+            page.Where(m => isHeld || writing.MessageId is null || m.MessageId is null), writing));
+        left = isHeld ? left with { Reasoning = null } : left;
 
         if (!left.HasContent)
         {
@@ -131,7 +136,7 @@ public sealed partial record PageConversation
             .ToHashSet();
     }
 
-    private static ChatMessageModel WithoutWordsOf(IReadOnlyList<ChatMessageModel> page, ChatMessageModel message)
+    private static ChatMessageModel WithoutWordsOf(IEnumerable<ChatMessageModel> page, ChatMessageModel message)
     {
         var said = page
             .Where(m => m.Role == "assistant" && !string.IsNullOrEmpty(m.Content))

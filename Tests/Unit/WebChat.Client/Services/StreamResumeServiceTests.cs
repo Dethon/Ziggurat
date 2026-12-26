@@ -521,6 +521,35 @@ public sealed class StreamResumeServiceTests : IDisposable
         messages[1].Tools.ShouldNotBeNull().Single().HasAnswered.ShouldBeTrue();
     }
 
+    // The first words of a reply are often words an earlier one says too. Taken for that one's, they were
+    // left off, and the reply was drawn from the middle of its first sentence.
+    [Fact]
+    public async Task TryResumeStreamAsync_AReplyBeginningWithWordsAnEarlierOneSaid_KeepsThem()
+    {
+        var topic = CreateTopic(topicId: "topic-1");
+        _dispatcher.Dispatch(new MessagesLoaded("topic-1",
+        [
+            new ChatMessageModel { Role = "user", Content = "Cuenta.", EntryId = "e1", IsKept = true },
+            new ChatMessageModel { Role = "assistant", Content = "Había una vez.", MessageId = "msg-0", EntryId = "e2", IsKept = true },
+            new ChatMessageModel { Role = "user", Content = "Otra.", CorrelationId = "c2" }
+        ]));
+        _messagingService.SetStreamState("topic-1", new StreamState(
+            true,
+            [
+                new ChatStreamMessage { Content = "Otra.", UserMessage = new UserMessageInfo("ana", null, "Ana", "c2") },
+                new ChatStreamMessage { Content = "Había", MessageId = "msg-1", SequenceNumber = 1 }
+            ],
+            "msg-1", "Otra.", "ana"));
+        _messagingService.EnqueueMessages(
+            new ChatStreamMessage { Content = " dos.", MessageId = "msg-1" },
+            new ChatStreamMessage { IsComplete = true, MessageId = "msg-1" });
+
+        await _resumeService.TryResumeStreamAsync(topic);
+        await (_topicStreams.Snapshot("topic-1").Completion ?? Task.CompletedTask);
+
+        _messagesStore.State.MessagesByTopic["topic-1"][^1].Content.ShouldBe("Había dos.");
+    }
+
     // A hub older than this page has no such read. Its refusal says nothing about the cards and must
     // not end the resume: the running reply would be drawn as over.
     [Fact]
