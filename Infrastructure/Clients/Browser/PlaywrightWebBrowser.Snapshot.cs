@@ -126,12 +126,12 @@ public partial class PlaywrightWebBrowser
     private static IReadOnlyList<string> Renumbered(
         PageBefore before, IReadOnlyList<string> afterLines, IReadOnlyCollection<string> added)
     {
-        var standing = afterLines.Select(RefIn).OfType<string>().ToHashSet();
+        var standing = afterLines.Select(SnapshotLine.RefOf).OfType<string>().ToHashSet();
         var held = before.RefsByLine.SelectMany(refs => refs).ToHashSet();
         return
         [
             .. afterLines.Except(added).Where(line =>
-                RefIn(line) is { } now
+                SnapshotLine.RefOf(line) is { } now
                 && !held.Contains(now)
                 && before.RefsByLine[Compared(line)].Any(old => !standing.Contains(old)))
         ];
@@ -170,17 +170,15 @@ public partial class PlaywrightWebBrowser
     // A line as two captures are compared: without its ref, and without where the keyboard is, which every
     // click moves and the answer says apart.
     internal static string Compared(string line)
-        => System.Text.RegularExpressions.Regex.Replace(line, $@"\s*\[ref=e-\d+\]|{FocusedMark.Replace("[", @"\[")}$", "");
+    {
+        var said = SnapshotLine.WithoutRef(line);
+        return said.EndsWith(FocusedMark, StringComparison.Ordinal) ? said[..^FocusedMark.Length] : said;
+    }
 
     private const string FocusedMark = " [focused]";
 
     private static string? FocusedLine(IEnumerable<string> lines) =>
         lines.FirstOrDefault(line => line.EndsWith(FocusedMark, StringComparison.Ordinal));
-
-    private static string? RefIn(string? line) =>
-        System.Text.RegularExpressions.Regex.Match(line ?? "", @"\[ref=(e-\d+)\]") is { Success: true } match
-            ? match.Groups[1].Value
-            : null;
 
     // Words a page writes into an element with no role are in no tree line, so the diff says them itself.
     private const int MaxTextLines = 15;
@@ -203,7 +201,7 @@ public partial class PlaywrightWebBrowser
         var afterLines = afterSnapshot.Split('\n');
         var afterCounts = CountLines(afterLines.Select(Compared));
 
-        var actedLine = actedRef is null ? null : afterLines.FirstOrDefault(l => l.Contains($"[ref={actedRef}]"));
+        var actedLine = actedRef is null ? null : afterLines.FirstOrDefault(line => SnapshotLine.RefOf(line) == actedRef);
 
         var removed = before.TreeLines
             .SelectMany(kv =>
@@ -227,7 +225,7 @@ public partial class PlaywrightWebBrowser
 
         // Where the next key goes, when it is not what was acted on: a Tab, or a page that moves it on its own.
         var focusedLine = FocusedLine(afterLines);
-        if (focusedLine is not null && focusedLine != actedLine && RefIn(focusedLine) != before.FocusedRef)
+        if (focusedLine is not null && focusedLine != actedLine && SnapshotLine.RefOf(focusedLine) != before.FocusedRef)
         {
             sb.AppendLine($"[focus on: {focusedLine.TrimStart()[..^FocusedMark.Length]}]");
         }

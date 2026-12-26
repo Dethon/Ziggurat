@@ -179,9 +179,9 @@ public partial class PlaywrightWebBrowser
             CountLines(lines.Select(Compared)),
             CountLines(TextLines(await _snapshotService.VisibleTextAsync(page, actedIn))),
             actedIn,
-            RefIn(FocusedLine(lines)),
-            lines.Where(line => RefIn(line) is { } held && held != AccessibilitySnapshotService.Unnumbered)
-                .ToLookup(Compared, line => RefIn(line)!));
+            SnapshotLine.RefOf(FocusedLine(lines)),
+            lines.Where(line => SnapshotLine.RefOf(line) is { } held && held != AccessibilitySnapshotService.Unnumbered)
+                .ToLookup(Compared, line => SnapshotLine.RefOf(line)!));
     }
 
     private bool IsAPersons(TabWorkContext ctx) => !ReferenceEquals(ctx.Context, _anonymous);

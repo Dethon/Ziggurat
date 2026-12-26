@@ -111,6 +111,6 @@ internal static partial class PageLooks
         }
     }
 
-    [GeneratedRegex("""^\s*- (?:button|link|tab|menuitem)(?<name> ")?""", RegexOptions.Multiline)]
+    [GeneratedRegex("""^\s*- (?:button|link|tab|menuitem)(?=[ :]|$)(?<name> ")?""", RegexOptions.Multiline)]
     private static partial Regex ControlPattern();
 }

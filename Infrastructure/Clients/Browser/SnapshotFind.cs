@@ -7,9 +7,6 @@ namespace Infrastructure.Clients.Browser;
 // selector from, only the names a snapshot gave things.
 public static class SnapshotFind
 {
-    private const string RefOpen = " [ref=";
-    private const string NumberOpen = RefOpen + ElementRef.Prefix;
-
     public static string Lines(string snapshot, string sought) => Lines(snapshot, line => Says(line, sought));
 
     // The lines numbered from this one on: what a capture found that no listing had told.
@@ -51,23 +48,16 @@ public static class SnapshotFind
         return string.Join('\n', lines.Where((_, i) => keep[i]));
     }
 
-    public static int RefCount(string snapshot) => snapshot.Split(RefOpen).Length - 1;
+    public static int RefCount(string snapshot) => snapshot.Split('\n').Count(line => SnapshotLine.RefOf(line) is not null);
 
     // By what the line says of its element, never by the ref's own digits.
-    private static bool Says(string line, string sought)
-    {
-        var at = line.IndexOf(RefOpen, StringComparison.Ordinal);
-        var close = at < 0 ? -1 : line.IndexOf(']', at);
-        var said = close < 0 ? line : line[..at] + line[(close + 1)..];
-        return said.Contains(sought, StringComparison.OrdinalIgnoreCase);
-    }
+    private static bool Says(string line, string sought) =>
+        SnapshotLine.WithoutRef(line).Contains(sought, StringComparison.OrdinalIgnoreCase);
 
-    private static int? NumberOf(string line)
-    {
-        var at = line.IndexOf(NumberOpen, StringComparison.Ordinal);
-        var close = at < 0 ? -1 : line.IndexOf(']', at);
-        return close > 0 && int.TryParse(line.AsSpan((at + NumberOpen.Length)..close), out var number) ? number : null;
-    }
+    private static int? NumberOf(string line) =>
+        SnapshotLine.RefOf(line) is { } held && int.TryParse(held.AsSpan(ElementRef.Prefix.Length), out var number)
+            ? number
+            : null;
 
     private static int Indent(string line) => line.Length - line.TrimStart(' ').Length;
 }
