@@ -57,6 +57,7 @@ public sealed class CheckRecord
     {
         private readonly CheckRecord _record;
         private readonly ConcurrentQueue<object> _kept = new();
+        private readonly ConcurrentDictionary<(string Path, int Status), byte> _listed = new();
         private volatile string? _settings;
 
         internal Viewport(CheckRecord record, int ordinal) =>
@@ -78,12 +79,25 @@ public sealed class CheckRecord
         // The entries of one kind so far, by the report's own records.
         public IReadOnlyList<T> Listed<T>(int max) => [.. _kept.OfType<T>().Take(max)];
 
+        // Whether what a call there was answered with that status is told by its entries, not as a request's.
+        public bool Lists(string path, int status) => _listed.ContainsKey((path, status));
+
         // The awaited calls it is answering now, once each is kept or given up on; one arriving after this is asked is
         // not waited for.
         public Task AnsweredAsync() =>
             Task.WhenAll(_record._answering.Where(call => call.Key.Awaited && call.Key.Viewport == this).Select(call => call.Value));
 
         internal void Keep(object entry) => _kept.Enqueue(entry);
+
+        internal void Keep(string path, int status, IReadOnlyList<object> entries)
+        {
+            foreach (var entry in entries)
+            {
+                Keep(entry);
+            }
+
+            _listed[(path, status)] = 0;
+        }
     }
 
     public sealed class Arrival : IDisposable
@@ -101,14 +115,6 @@ public sealed class CheckRecord
         public Viewport Viewport { get; }
 
         internal bool Awaited { get; }
-
-        public void Keep(object? entry)
-        {
-            if (entry is not null)
-            {
-                Viewport.Keep(entry);
-            }
-        }
 
         public void Dispose()
         {

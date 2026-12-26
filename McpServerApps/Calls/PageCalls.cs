@@ -99,7 +99,11 @@ public sealed class PageCalls(IEnumerable<IPageCallKind> kinds, BuiltAppStore st
               ?? unread
               ?? call.Mocked?.Invoke(asked, arrival.Viewport)
               ?? await call.Answer(asked, ct);
-        arrival.Keep(call.Listed?.Invoke(asked, answer));
+        if (call.Listed?.Invoke(asked, answer) is { } listed)
+        {
+            arrival.Viewport.Keep(call.Path, answer.Status, listed);
+        }
+
         return answer;
     }
 

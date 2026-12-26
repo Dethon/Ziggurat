@@ -27,11 +27,11 @@ public sealed class NotificationRequests(
 
     IReadOnlyList<PageCall> IPageCallKind.Calls =>
     [
-        // How things stand, which a page asks before anything is on: withheld nowhere, and nothing for a check to list.
+        // How things stand, which a page asks before anything is on: withheld nowhere, and no change for a check to list.
         Stand(AppNotifications.Operations.Status, StatusAsync,
             viewport => !notifier.Available ? AppNotifications.Statuses.Unavailable : OnOrOff(viewport.NotificationsOn)) with
         {
-            Withheld = null, Listed = null, Awaited = false
+            Withheld = null, Listed = (_, _) => [], Awaited = false
         },
         Stand(AppNotifications.Operations.Enable, EnableAsync, viewport => OnOrOff(viewport.NotificationsOn = true)),
         Stand(AppNotifications.Operations.Disable, DisableAsync, viewport => OnOrOff(viewport.NotificationsOn = false)),
@@ -57,7 +57,7 @@ public sealed class NotificationRequests(
             Withheld = Withheld,
             Answer = answer,
             Mocked = mocked,
-            Listed = (asked, answered) => Entry(operation, asked.Said as AppNotification, answered.Refusal),
+            Listed = (asked, answered) => [Entry(operation, asked.Said as AppNotification, answered.Refusal)],
             Awaited = true
         };
 

@@ -57,8 +57,9 @@ internal sealed record PageCall
     // A check's, answered so before anything of it is looked at, counted or kept.
     public OriginAnswer? Unheard { get; init; }
 
-    // What a check lists of one, as it was asked and answered: none where the answer is no more than a request's.
-    public Func<PageRequest, OriginAnswer, object?>? Listed { get; init; }
+    // What a check's report lists of one, as it was asked and answered (its own records). One failed that it lists
+    // nothing for (null) is a failed request there, as the browser saw it.
+    public Func<PageRequest, OriginAnswer, IReadOnlyList<object>?>? Listed { get; init; }
 
     // Whether an assertion's `apps.writes()` waits for one being answered: what it reads is what these did.
     public bool Awaited { get; init; }

@@ -18,7 +18,6 @@ namespace McpServerApps.Checks;
 //   AppChecks.cs             the run: slot, deadline, browser, report
 //   AppChecks.Viewport.cs    one viewport's page and the icon
 //   AppChecks.ViewportRun.cs what one viewport saw
-//   AppChecks.Answers.cs     reading the page's answered requests (writes, refused reads, failed asks)
 //   AppChecks.Assertions.cs  the app's assertion files, run in the page
 //   AppChecks.Parallel.cs    or each in a page of its own, several at once
 //   CheckSlots.cs            the concurrency limits
@@ -158,7 +157,7 @@ public sealed partial class AppChecks(
             await using var closing = stopped.Token.Register(() => _ = browser.CloseAsync());
             foreach (var viewport in request.Viewports)
             {
-                var seen = new ViewportRun(viewport, record.Begin());
+                var seen = new ViewportRun(viewport, record.Begin(), preview.Origin);
                 viewports.Add(seen);
                 if (request.Parallel is null)
                 {
@@ -230,4 +229,8 @@ public sealed partial class AppChecks(
         Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https"
             ? uri.GetLeftPart(UriPartial.Authority)
             : "";
+
+    // Its path as the server reads it, or null for an address elsewhere.
+    private static string? PathOn(string url, string origin) =>
+        string.Equals(OriginOf(url), origin, StringComparison.OrdinalIgnoreCase) ? Uri.UnescapeDataString(new Uri(url).AbsolutePath) : null;
 }

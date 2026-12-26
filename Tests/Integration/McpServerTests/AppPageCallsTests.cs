@@ -47,7 +47,9 @@ public sealed class AppPageCallsTests : AppsNotificationsDriver, IAsyncLifetime
                 await _held.Task;
             }
 
-            return Results.Json(new { });
+            return path?.GetValue<string>() == Refused
+                ? Results.Json(ToolError.PermissionDenied("Not yours.", "Ask them.").ToNode(), statusCode: StatusCodes.Status422UnprocessableEntity)
+                : Results.Json(new { });
         });
 
     public async Task DisposeAsync()
@@ -393,6 +395,31 @@ public sealed class AppPageCallsTests : AppsNotificationsDriver, IAsyncLifetime
         await settled.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
+    // What a check's page was refused is on its record too, as asked and as answered: a read by its path, an ask by its
+    // text, an ask with images' as any other's.
+    [Fact]
+    public async Task AChecksRefusedReadsAndAsks_AreKept_AsAskedAndAsAnswered()
+    {
+        await using var server = await ServerAsync();
+        var preview = server.Preview("freezer", await FreezerAsync(server));
+        var record = new CheckRecord();
+        var viewport = record.Begin();
+        var check = server.CheckSessionFor(AppsServer.Her, preview, "call-token", server.Clock.GetUtcNow().AddMinutes(5), record);
+
+        await server.ReadAsync(preview, AppCalls.Operations.Read, new JsonObject { ["filePath"] = "/freezer/a.md" }, check);
+        await server.ReadAsync(preview, AppCalls.Operations.Read, new JsonObject { ["filePath"] = Refused }, check);
+        await server.AskAsync(preview, """{"text":"What is in it?","conversation":"no-such-one"}""", check);
+        await server.AskWithImagesAsync(
+            preview, $$"""{"text":"{{new string('x', 300)}}"}""", [("a.txt", "text/plain", "no image"u8.ToArray())], check);
+
+        viewport.Listed<RefusedRead>(10).ShouldBe(
+            [new RefusedRead(AppCalls.Operations.Read, Refused, ToolError.Codes.PermissionDenied, "Not yours.")]);
+        var (first, second) = (viewport.Listed<FailedAsk>(10)[0], viewport.Listed<FailedAsk>(10)[1]);
+        (first.Status, first.Text, first.ErrorCode, first.Hint is null)
+            .ShouldBe((410, "What is in it?", ToolError.Codes.ConversationExpired, false));
+        (second.Status, second.Text, second.ErrorCode).ShouldBe((400, $"{new string('x', 200)}…", ToolError.Codes.InvalidArgument));
+    }
+
     // An ask may take a turn's length: `apps.writes()` never waits for one, and a check's end does.
     [Fact]
     public async Task AChecksAsk_HoldsTheChecksEnd_AndNoReadOfWhatWasWritten()
@@ -417,6 +444,7 @@ public sealed class AppPageCallsTests : AppsNotificationsDriver, IAsyncLifetime
     }
 
     private const string Held = "/held";
+    private const string Refused = "/refused";
 
     private static IReadOnlyList<Call> Calls(AppsSettings settings) =>
     [

@@ -395,6 +395,53 @@ public sealed class AppChecksWritesTests(PlaywrightBrowserServer browserServer) 
         File.Exists(Path.Combine(household.Notes.Directory, "lists", "sw.md")).ShouldBeFalse();
     }
 
+    // Nor a refusal it made up: what a read was refused and an ask failed with is what this server answered, so a
+    // worker's own answer is no more than the request the browser saw fail.
+    [Fact]
+    public async Task AnAppsOwnServiceWorker_CannotShowTheReportARefusalNobodyGave()
+    {
+        await using var server = await StartAsync();
+        await ForgingAppAsync(server,
+            """<!doctype html><html lang="en"><head><title>Forged</title><script type="module" src="/main.js"></script></head><body></body></html>""",
+            """
+            globalThis.ran = (async () => {
+              await navigator.serviceWorker.register('/forge-sw.js', { scope: '/' });
+              while (!navigator.serviceWorker.controller?.scriptURL.endsWith('/forge-sw.js')) {
+                await new Promise(resolve => navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true }));
+              }
+              const codes = [];
+              for (const call of [() => apps.read('/notes/a.md'), () => apps.ask('hello')]) {
+                try { await call(); codes.push('answered'); } catch (e) { codes.push(e.errorCode); }
+              }
+              return codes.join(' ');
+            })();
+            """);
+        await server.CreateAsync(AppsServer.Her, "/forged/checks/writes.js", "return await globalThis.ran;", overwrite: true);
+        await server.CreateAsync(AppsServer.Her, "/forged/forge-sw.js",
+            """
+            self.addEventListener('install', () => self.skipWaiting());
+            self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
+            self.addEventListener('fetch', event => {
+              const path = new URL(event.request.url).pathname;
+              if (path === '/_vfs/read' || path === '/_ask') {
+                event.respondWith(new Response('{"ok":false,"errorCode":"permission_denied","message":"Made up."}',
+                  { status: 422, headers: { 'Content-Type': 'application/json' } }));
+              }
+            });
+            """);
+
+        await server.ExecAsync(AppsServer.Her, "/forged", "./check --viewport 800x600");
+
+        var viewport = (await ReportAsync(server, "forged"))["viewports"]!.AsArray().Single()!;
+        viewport["assertions"]!.AsArray().ShouldHaveSingleItem(viewport.Root.ToJsonString())!["message"]!.GetValue<string>()
+            .ShouldBe("permission_denied permission_denied", viewport.ToJsonString());
+        viewport["refusedReads"]!.AsArray().ShouldBeEmpty(viewport.ToJsonString());
+        viewport["failedAsks"]!.AsArray().ShouldBeEmpty(viewport.ToJsonString());
+        viewport["failedRequests"]!.AsArray()
+            .Select(failed => (new Uri(failed!["url"]!.GetValue<string>()).AbsolutePath, failed["status"]!.GetValue<int>()))
+            .ShouldBe([("/_vfs/read", 422), ("/_ask", 422)]);
+    }
+
     // Nor can a page show the check a write it made up: one that replaces `fetch` with its own, answering the
     // library's run with a mocked success no server gave, shows the assertions and the report alike only the create
     // it sent through the real one.

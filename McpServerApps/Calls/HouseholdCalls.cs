@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Domain.Apps;
 using Domain.Tools;
 using Domain.Tools.FileSystem;
+using McpServerApps.Checks;
 using McpServerApps.Serving;
 using McpServerApps.Settings;
 using Microsoft.AspNetCore.Http;
@@ -47,7 +48,10 @@ public sealed class HouseholdCalls(AgentCalls agent, AppsSettings settings, Time
         Shape = Arguments,
         Malformed = _malformed,
         Unchecked = Unchecked("reader", "nothing was read", "Read again in a moment."),
-        Answer = (asked, ct) => ForwardedAsync(operation, asked, ct)
+        Answer = (asked, ct) => ForwardedAsync(operation, asked, ct),
+        Listed = (asked, answer) => answer.Status == StatusCodes.Status422UnprocessableEntity
+            ? [new RefusedRead(operation, PathOf(asked.Said as JsonObject), answer.Refusal?.ErrorCode, answer.Refusal?.Message)]
+            : null
     };
 
     private PageCall Write(string operation) => new()
@@ -66,7 +70,7 @@ public sealed class HouseholdCalls(AgentCalls agent, AppsSettings settings, Time
         },
         Rate = _writes,
         Answer = (asked, ct) => ForwardedAsync(operation, asked, ct),
-        Listed = (asked, answer) => Written(operation, asked, answer),
+        Listed = (asked, answer) => Written(operation, asked, answer) is { } write ? [write] : null,
         Awaited = true
     };
 
@@ -88,6 +92,12 @@ public sealed class HouseholdCalls(AgentCalls agent, AppsSettings settings, Time
 
     // An argument named twice is refused here, not only when one is read.
     private static JsonObject? Arguments(byte[] body) => body.Length == 0 ? [] : Parsed(body, _strict) as JsonObject;
+
+    // By whichever of a read's arguments names it.
+    private static string? PathOf(JsonObject? arguments) =>
+        new[] { AppCalls.Arguments.FilePath, AppCalls.Arguments.BasePath, AppCalls.Arguments.Path, AppCalls.Arguments.DirectoryPath }
+            .Select(name => arguments?[name] is JsonValue value && value.TryGetValue<string>(out var path) ? path : null)
+            .FirstOrDefault(path => path is not null);
 
     // A write's answer as the check lists it: under 400 a write answered (mocked where the answer says so); 400 to
     // 499 with the tools' envelope a write refused, its code and message as the taxonomy reads them (the rate's 429

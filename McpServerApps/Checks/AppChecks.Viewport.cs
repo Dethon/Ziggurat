@@ -71,21 +71,7 @@ public sealed partial class AppChecks
                 : failed.Failure));
         page.Response += (_, response) =>
         {
-            // A POST alone: a navigation there is answered with the app's own index, which is no write.
-            if (response.Request.Method == HttpMethods.Post && IsAwaited(response.Url, origin))
-            {
-                seen.Answers.Enqueue(WrittenAsync(response, seen));
-            }
-            else if (response.Status == StatusCodes.Status422UnprocessableEntity && IsOn(response.Url, origin, $"{AppCalls.OriginPath}/"))
-            {
-                seen.EnvelopeUrls.Enqueue(response.Url);
-                seen.Refusals.Enqueue(RefusedAsync(response));
-            }
-            else if (response.Status >= 400 && IsOn(response.Url, origin, AppAsks.OriginPath))
-            {
-                seen.FailedAsks.Enqueue(FailedAskAsync(response, seen));
-            }
-            else if (response.Status >= 400)
+            if (response.Status >= 400)
             {
                 seen.Failed.Enqueue(new FailedRequest(response.Request.Method, response.Url, response.Status, null));
             }
@@ -97,7 +83,7 @@ public sealed partial class AppChecks
         cdp.Event("Network.requestWillBeSent").OnEvent += (_, sent) =>
         {
             if (sent?.GetProperty("request") is { } request && request.GetProperty("method").GetString() == HttpMethods.Post
-                && request.GetProperty("url").GetString() is { } at && IsAwaited(at, origin))
+                && PathOn(request.GetProperty("url").GetString()!, origin) is { } path && calls.Awaits(path))
             {
                 seen.Sent(sent.Value.GetProperty("requestId").GetString()!);
             }
@@ -196,19 +182,16 @@ public sealed partial class AppChecks
             }
         }
 
-        await FinishAsync(opened, seen);
+        Finish(opened, seen);
     }
 
-    private static async Task FinishAsync(OpenPage opened, ViewportRun seen)
+    private static void Finish(OpenPage opened, ViewportRun seen)
     {
         if (!opened.OnPreview)
         {
             seen.Error = $"{LeftThePreview}; nothing it showed after that is kept";
         }
 
-        await Task.WhenAll(seen.Refusals);
-        await Task.WhenAll(seen.FailedAsks);
-        await Task.WhenAll(seen.Answers);
         seen.Finished = true;
     }
 

@@ -24,13 +24,13 @@ public sealed partial class AppChecks
                 {
                     // A record and a session of its own: a record keeps what arrives under the one page open now.
                     var record = new CheckRecord(request.Settings, request.Refuse);
-                    var page = seen.Apart[assertion.Index] = new ViewportRun(seen.Viewport, record.Begin());
+                    var page = seen.Apart[assertion.Index] = new ViewportRun(seen.Viewport, record.Begin(), preview.Origin);
                     var session = openSession(record);
                     try
                     {
                         await using var opened = await OpenAsync(browser, page, preview, session, stopped);
                         await AssertAsync(opened, page, assertion.Item, stopped);
-                        await FinishAsync(opened, page);
+                        Finish(opened, page);
                     }
                     finally
                     {

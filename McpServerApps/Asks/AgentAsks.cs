@@ -1,4 +1,6 @@
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Domain.Apps;
 using Domain.Contracts;
 using Domain.DTOs.Channel;
@@ -54,7 +56,8 @@ public sealed class AgentAsks(
             Malformed = InvalidAsk($"An ask's body is one JSON object of at most {MaxBodyBytes} bytes."),
             Form = (MaxFormBytes, InvalidAsk(FormShape)),
             Unchecked = PageCall.Alike("nothing was asked", "Ask again in a moment."),
-            Answer = AskAsync
+            Answer = AskAsync,
+            Listed = (asked, answer) => Failed(asked, answer) is { } failed ? [failed] : null
         }
     ];
 
@@ -216,8 +219,12 @@ public sealed class AgentAsks(
             TurnReply.TimedOut => OriginAnswer.Envelope(StatusCodes.Status504GatewayTimeout, AppAsks.TimedOut(wait)),
             _ => throw new InvalidOperationException($"A turn's reply is answered, failed, unanswered, unheard or timed out: {reply}.")
         };
-        // What a check lists of an ask: what its turn wrote nowhere, as the agent said it, whatever the page is told.
-        asked.Check?.Keep(askWrites.Count > 0 ? new CheckAskWrites(answered.Status, AppChecks.ClippedAsk(ask.Text), askWrites) : null);
+        // What its turn wrote nowhere, as the agent said it, is listed whatever the page is told.
+        if (askWrites.Count > 0)
+        {
+            asked.Check?.Viewport.Keep(new CheckAskWrites(answered.Status, Clipped(ask.Text), askWrites));
+        }
+
         return answered;
     }
 
@@ -250,7 +257,7 @@ public sealed class AgentAsks(
             images.Add(new AppAskUpload(file.FileName, buffer.ToArray()));
         }
 
-        return (System.Text.Encoding.UTF8.GetBytes(json), images);
+        return (Encoding.UTF8.GetBytes(json), images);
     }
 
     // In the order sent, so the references keep the order of the images.
@@ -266,6 +273,43 @@ public sealed class AgentAsks(
 
         return kept;
     }
+
+    // An ask a check lists failed, however it did: the page may well have shown it as a sentence.
+    private static FailedAsk? Failed(PageRequest asked, OriginAnswer answer)
+    {
+        if (answer.Refusal is not { } failed)
+        {
+            return null;
+        }
+
+        var body = JsonNode.Parse(answer.Body);
+        return new FailedAsk(answer.Status, Clipped(TextOf(asked)), failed.ErrorCode, failed.Message, failed.Hint,
+            body?[AppAsks.ReplyField]?.GetValue<string>(), body?[AppAsks.FailureField]?.GetValue<string>());
+    }
+
+    // As it was sent, whether or not it was an ask.
+    private static string? TextOf(PageRequest asked)
+    {
+        try
+        {
+            using var ask = JsonDocument.Parse(asked.Form is { } form ? form[AppAsks.AskField].ToString() : Encoding.UTF8.GetString(asked.Body));
+            return ask.RootElement.ValueKind == JsonValueKind.Object && ask.RootElement.TryGetProperty(_textField, out var text)
+                   && text.ValueKind == JsonValueKind.String
+                ? text.GetString()
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    // AppAskRequest's wire name.
+    private static readonly string _textField = JsonNamingPolicy.CamelCase.ConvertName(nameof(AppAskRequest.Text));
+
+    private const int MaxListedText = 200;
+
+    private static string? Clipped(string? text) => text is { Length: > MaxListedText } ? $"{text[..MaxListedText]}…" : text;
 
     private static TimeSpan Min(TimeSpan one, TimeSpan other) => one <= other ? one : other;
 
