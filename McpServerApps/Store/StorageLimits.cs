@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Domain.Contracts;
 using Domain.DTOs.Household;
+using Domain.Exceptions;
 using McpServerApps.Settings;
 using Microsoft.Extensions.Logging;
 
@@ -30,12 +31,12 @@ public sealed class StorageLimits(AppsSettings settings, TimeProvider clock, ILo
         {
             return (await household.AppStorageAsync(ct)).BytesOf(app.Id, settings.Quotas.BytesPerRepository);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (AccountsUnansweredException ex)
         {
             logger.LogWarning(ex, "Could not read household {Household}'s app storage for app {App}; the deployment's limit stands",
                 app.HouseholdId, app.Id);
             // A refusal is at once, and of the one call's proof.
-            if (ex is not HouseholdConfigRefusedException)
+            if (ex is AccountsUnavailableException)
             {
                 _askAgainAt[app.HouseholdId] = clock.GetUtcNow() + _unasked;
             }

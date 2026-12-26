@@ -58,9 +58,15 @@ internal sealed class ChatGptPlanHandler(
             answer = await AskAsync(connection => ChatGptPlanWire.AsPlan(body, model, connection, sessionId, Sessions.Now), cancellationToken);
         }
         catch (Exception ex) when (openRouterAnswers && !cancellationToken.IsCancellationRequested
-                                   && ex is HttpRequestException or SocketException or IOException or OperationCanceledException)
+                                   && ex is HttpRequestException or SocketException or IOException or OperationCanceledException
+                                       or AccountsUnavailableException)
         {
             answer = new PlanAnswer(null, $"it could not be reached ({ex.GetType().Name})");
+        }
+        // As a handler says it could not send, which is what the client in front of it asks again after.
+        catch (AccountsUnavailableException ex)
+        {
+            throw new HttpRequestException(ex.Message, ex);
         }
 
         if (answer.Failure is null)

@@ -1,8 +1,13 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using Domain.Contracts;
 using Domain.DTOs.Channel;
+using Domain.DTOs.Household;
 using McpServerSugary.Channel;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Moq;
 using Shouldly;
 using Tests.Integration.Fixtures;
 
@@ -73,6 +78,41 @@ public class SugaryAppAccessTests
         var browser = server.Forwarded(SugaryServer.Her, assertion);
 
         (await browser.GetAsync("/api/meals")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+    }
+
+    // Nobody can say who uses Sugary while the accounts service takes too long to: asked for again in a moment,
+    // which is not an error of Sugary's own nor Sugary being off for them.
+    [Fact]
+    public async Task WhileTheHouseholdsPeopleCannotBeRead_ARequestIsToTryAgain()
+    {
+        await using var households = AccountsAway.SilentHouseholds();
+        await using var server = await SugaryServer.StartAsync(
+            services: s => s.Replace(ServiceDescriptor.Singleton<IHouseholdConfiguration>(households)));
+
+        await ShouldBeUnreadableAsync(await server.As(SugaryServer.Her).GetAsync("/api/meals"));
+    }
+
+    // A route that reads the day needs the household's zone, which is asked for on its own and may go unanswered
+    // where who uses Sugary was still known.
+    [Fact]
+    public async Task WhileTheHouseholdsZoneCannotBeRead_ARouteOnItsDayIsToTryAgain()
+    {
+        var households = new Mock<IHouseholdConfiguration>();
+        households.Setup(h => h.SugaryPeopleAsync(It.IsAny<string>(), It.IsAny<HouseholdProof>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HouseholdSugaryPeople([]));
+        households.Setup(h => h.SettingsAsync(It.IsAny<string>(), It.IsAny<HouseholdProof>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(AccountsAway.Failure());
+        await using var server = await SugaryServer.StartAsync(
+            services: s => s.Replace(ServiceDescriptor.Singleton(households.Object)));
+
+        await ShouldBeUnreadableAsync(await server.As(SugaryServer.Her).GetAsync("/api/glucose/cycle"));
+    }
+
+    private static async Task ShouldBeUnreadableAsync(HttpResponseMessage response)
+    {
+        var body = await response.Content.ReadAsStringAsync();
+        response.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable, body);
+        JsonNode.Parse(body)!["code"]!.GetValue<string>().ShouldBe("accounts-unavailable");
     }
 
     // Who the request is from is what was signed; plain headers naming someone else change nothing.

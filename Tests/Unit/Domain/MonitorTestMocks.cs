@@ -85,7 +85,7 @@ internal static class MonitorTestMocks
         var provider = new Mock<IAgentDefinitionProvider>();
         provider
             .Setup(p => p.ForHouseholdAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new HttpRequestException("the accounts service is down"));
+            .ThrowsAsync(AccountsAway.Failure());
         return provider.Object;
     }
 }

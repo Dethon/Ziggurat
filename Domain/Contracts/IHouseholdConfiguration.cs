@@ -1,4 +1,5 @@
 using Domain.DTOs.Household;
+using Domain.Exceptions;
 
 namespace Domain.Contracts;
 
@@ -11,8 +12,10 @@ namespace Domain.Contracts;
 // that is not the expected one is refused. What is cached is keyed by the expected household, which
 // the server has already verified itself.
 //
-// Throws HouseholdConfigRefusedException for an answer the service refused, and an HttpRequestException
-// for one it could not give, so a reader never mistakes an outage for a household with nothing set.
+// Not answered, it throws one of the two kinds of AccountsUnansweredException and nothing else: a
+// HouseholdConfigRefusedException where the service refused, an AccountsUnavailableException where it could
+// not be asked just now, a timeout included. So a reader never mistakes either for a household with nothing
+// set, nor an outage for a refusal.
 public interface IHouseholdConfiguration
 {
     // The agent's view, named by id: for a turn, the household of the identity it verified; for work
@@ -107,8 +110,9 @@ public sealed record HouseholdProof
     }
 }
 
+// The service answered, and would not say: asked the same way again it says the same.
 public sealed class HouseholdConfigRefusedException(HouseholdConfigRefused refusal)
-    : Exception($"The accounts service refused the household configuration ({refusal.Reason}): {refusal.Detail}")
+    : AccountsUnansweredException($"The accounts service refused the household configuration ({refusal.Reason}): {refusal.Detail}")
 {
     public HouseholdConfigRefused Refusal { get; } = refusal;
 }

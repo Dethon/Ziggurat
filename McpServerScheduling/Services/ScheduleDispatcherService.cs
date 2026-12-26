@@ -1,6 +1,6 @@
-using System.Net.Sockets;
 using Domain.Contracts;
 using Domain.DTOs;
+using Domain.Exceptions;
 using Mcp.Hosting;
 using McpServerScheduling.Settings;
 using Microsoft.Extensions.Hosting;
@@ -136,7 +136,7 @@ public sealed class ScheduleDispatcherService(
                 schedule.Id, ex.Refusal.Reason);
             return timeProvider.LocalTimeZone;
         }
-        catch (Exception ex) when (ex is HttpRequestException or SocketException or TaskCanceledException && !ct.IsCancellationRequested)
+        catch (AccountsUnavailableException ex)
         {
             logger.LogWarning(ex, "Could not read schedule {ScheduleId}'s household zone; leaving it due", schedule.Id);
             return null;

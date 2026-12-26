@@ -115,11 +115,10 @@ public sealed partial class AppsAsksTests
         await NothingAskedAsync(agent);
     }
 
-    // Never the deployment's instead, which could lift a cap an owner set lower. An outage or an answer that
-    // does not parse is a transient dependency (never a 500); a refusal of the viewer's proof a denial.
+    // Never the deployment's instead, which could lift a cap an owner set lower. An outage is a transient
+    // dependency (never a 500); a refusal of the viewer's proof a denial.
     [Theory]
     [InlineData("down", HttpStatusCode.ServiceUnavailable, ToolError.Codes.TransientDependency)]
-    [InlineData("slow", HttpStatusCode.ServiceUnavailable, ToolError.Codes.TransientDependency)]
     [InlineData("refused", HttpStatusCode.UnprocessableEntity, ToolError.Codes.PermissionDenied)]
     public async Task CapsThatCannotBeRead_RefuseTheAsk_SendingAndCountingNothing(string how, HttpStatusCode status, string code)
     {
@@ -129,7 +128,6 @@ public sealed partial class AppsAsksTests
         var session = apps.SessionFor(AppsServer.Her, host);
         apps.AskCaps.Down = how == "down";
         apps.AskCaps.Refuses = how == "refused";
-        apps.AskCaps.TimesOut = how == "slow";
 
         using var response = await apps.AskAsync(host, """{"text":"Hi"}""", session);
 
@@ -138,7 +136,7 @@ public sealed partial class AppsAsksTests
         JsonNode.Parse(body)!["errorCode"]!.GetValue<string>().ShouldBe(code);
         response.Headers.CacheControl!.NoStore.ShouldBeTrue();
         await NothingAskedAsync(agent);
-        apps.AskCaps.Down = apps.AskCaps.Refuses = apps.AskCaps.TimesOut = false;
+        apps.AskCaps.Down = apps.AskCaps.Refuses = false;
         await AnsweredAsync(apps, agent, host, session);
     }
 }

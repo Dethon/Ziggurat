@@ -1,10 +1,10 @@
-using System.Net.Sockets;
 using Domain.Agents;
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Metrics;
 using Domain.DTOs.Metrics.Enums;
+using Domain.Exceptions;
 using Domain.Extensions;
 using Domain.Memory;
 using Domain.Metrics;
@@ -265,8 +265,7 @@ public class MemoryRecallHook(
         {
             return await agentDefinitionProvider.GetByIdAsync(agentId, account?.TenantId, account, ct);
         }
-        catch (Exception ex) when (ex is HttpRequestException or SocketException or HouseholdConfigRefusedException
-                                       or TaskCanceledException && !ct.IsCancellationRequested)
+        catch (AccountsUnansweredException ex)
         {
             logger.LogWarning(ex, "Could not read agent {AgentId}; recalling as for an unknown agent", agentId);
             return null;

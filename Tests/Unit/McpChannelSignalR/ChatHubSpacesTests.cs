@@ -123,6 +123,17 @@ public sealed class ChatHubSpacesTests : IAsyncLifetime
         spaces.ShouldBe([Space("default", 1), Space("kitchen", 2, "jonas")]);
     }
 
+    // Said as what could not be read, which is what the page shows, and not as an error of the hub's.
+    [Fact]
+    public async Task WhileTheAccountsServiceCannotBeAsked_TheSpacesAreSaidToBeUnreadable()
+    {
+        _households.Down = true;
+        var connection = await ConnectAsync();
+
+        (await Should.ThrowAsync<HubException>(() => connection.InvokeAsync<IReadOnlyList<HouseholdSpace>>("GetSpaces"))).Message
+            .ShouldContain("spaces could not be read right now");
+    }
+
     // Another household's space is no space of this one: refused in the words for a space that does
     // not exist, so naming it tells the namer nothing of it.
     [Fact]

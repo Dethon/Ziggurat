@@ -42,6 +42,9 @@ public class ToolBoundaryErrorMappingTests
         { Http(HttpStatusCode.BadRequest), ToolError.Codes.InvalidArgument },
         { Http(HttpStatusCode.BadGateway), ToolError.Codes.TransientDependency },
         { new HttpRequestException("no route to host"), ToolError.Codes.TransientDependency },
+        // Whatever kept the accounts service from being asked: the credential it turns down is this host's, and
+        // no concern of the caller's.
+        { new AccountsUnavailableException("away", Http(HttpStatusCode.Unauthorized)), ToolError.Codes.TransientDependency },
         { new InvalidOperationException("something else"), ToolError.Codes.InternalError }
     };
 

@@ -175,6 +175,7 @@ public static class ToolError
         // The voice hub answered with an error status: the status says what kind, as an HTTP one's does.
         VoiceHubRejectedException hub => FromStatus(hub.StatusCode),
         VoiceHubUnavailableException => Codes.TransientDependency,
+        AccountsUnavailableException => Codes.TransientDependency,
         TimeoutException => Codes.Timeout,
         // An HttpClient timeout arrives as a cancellation with nobody behind it. A caller's real
         // hang-up never reaches a mapping — the call-tool filter rethrows it as the abort it is.

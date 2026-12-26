@@ -1,7 +1,7 @@
-using System.Net.Sockets;
 using Domain.Contracts;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Household;
+using Domain.Exceptions;
 
 namespace McpChannelTelegram.Services;
 
@@ -38,8 +38,7 @@ public sealed class ChatAgents(IChatAgentChoices choices, IHouseholdConfiguratio
         {
             agents = await households.AgentNamesAsync(household, HouseholdProof.OfAssertion(person.Assertion), ct);
         }
-        catch (Exception ex) when (ex is HttpRequestException or SocketException or HouseholdConfigRefusedException or TaskCanceledException
-                                   && !ct.IsCancellationRequested)
+        catch (AccountsUnansweredException ex)
         {
             logger.LogWarning(ex, "Could not read the agents of household {Household} for Telegram chat {ChatId}", household, chatId);
             agents = null;

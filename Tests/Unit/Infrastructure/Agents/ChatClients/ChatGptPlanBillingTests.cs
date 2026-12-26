@@ -319,11 +319,22 @@ public sealed class ChatGptPlanBillingTests
     [InlineData(false)]
     public async Task NoTokenToBeHad_IsAskedOfOpenRouter(bool unreachable)
     {
-        _tokens.Answer = _ => unreachable ? throw new HttpRequestException("away") : null;
+        _tokens.Answer = _ => unreachable ? throw AccountsAway.Failure() : null;
 
         (await SayAsync(Client())).ShouldBe("ok");
 
         _wire.Hosts.ShouldBe(["openrouter.test"]);
+    }
+
+    // Nothing else pays for the call: it is made again, as one whose connection failed is.
+    [Fact]
+    public async Task NoTokenToBeHadJustNow_AndNothingElseToPay_IsAskedAgain()
+    {
+        _tokens.Answer = asked => asked == 1 ? throw AccountsAway.Failure() : new ChatGptPlanToken("connection-1", "token", 3600);
+
+        (await SayAsync(Client(key: false))).ShouldBe("ok");
+
+        _wire.Hosts.ShouldBe(["openai.test"]);
     }
 
     [Fact]

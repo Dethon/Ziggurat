@@ -538,7 +538,7 @@ public class MemoryExtractionWorkerTests
     public async Task ProcessRequestAsync_ForAHouseholdThatCannotBeRead_AsksNoModelAndReportsAFailure()
     {
         _agentDefinitionProvider.Setup(p => p.ForHouseholdAsync(Household, It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new HttpRequestException("accounts away"));
+            .ThrowsAsync(AccountsAway.Failure());
         var published = Recording();
 
         await _worker.ProcessRequestAsync(Current("hola") with { TenantId = Household }, CancellationToken.None);

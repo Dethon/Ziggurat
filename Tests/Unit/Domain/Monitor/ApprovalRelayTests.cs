@@ -386,7 +386,7 @@ public class ApprovalRelayTests
         public bool Unreadable { get; set; }
 
         public Task<AccountStanding> StandingAsync(Account account, CancellationToken ct) =>
-            Unreadable ? Task.FromException<AccountStanding>(new HttpRequestException("accounts down")) : Task.FromResult(Now);
+            Unreadable ? Task.FromException<AccountStanding>(AccountsAway.Failure()) : Task.FromResult(Now);
     }
 }
 

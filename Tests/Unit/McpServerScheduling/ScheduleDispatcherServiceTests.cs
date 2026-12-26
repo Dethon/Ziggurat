@@ -1,6 +1,7 @@
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
+using Domain.DTOs.Household;
 using Infrastructure.Validation;
 using Mcp.Hosting;
 using McpServerScheduling.Services;
@@ -162,6 +163,27 @@ public class ScheduleDispatcherServiceTests
     private static Schedule OneShot() =>
         new() { Id = "once", TenantId = "home", AgentId = "jack", Prompt = "p", RunAt = DateTime.UtcNow, CreatedAt = DateTime.UtcNow };
 
+    // The next run is reckoned on its household's clock. Not known just now, the schedule is left due and nothing is
+    // fired; refused, it never will be known, and the server's own clock is what is left.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DispatchDueAsync_ZoneNotAnswered_LeavesItDueOnAnOutage_AndTakesTheServersOnARefusal(bool outage)
+    {
+        var store = StoreWithDue(Recurring() with { Delegation = "a delegation" });
+        var households = new Mock<IHouseholdConfiguration>();
+        households.Setup(h => h.SettingsAsync("home", It.IsAny<HouseholdProof>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(outage
+                ? AccountsAway.Failure()
+                : new HouseholdConfigRefusedException(new HouseholdConfigRefused(HouseholdConfigRefusal.Unproven, "expired")));
+        var emitter = Probe(delivers: true);
+
+        await BuildDispatcher(store.Object, emitter, new CronValidator(), households: households.Object)
+            .DispatchDueAsync(CancellationToken.None);
+
+        emitter.Received().Count.ShouldBe(outage ? 0 : 1);
+    }
+
     private static Schedule Recurring() =>
         new() { Id = "daily", TenantId = "home", AgentId = "jonas", Prompt = "p", CronExpression = "0 8 * * *", CreatedAt = DateTime.UtcNow };
 
@@ -184,14 +206,15 @@ public class ScheduleDispatcherServiceTests
         ChannelInboxProbe emitter,
         ICronValidator? cron = null,
         TimeProvider? clock = null,
-        CapturingLoggerProvider? logs = null) =>
+        CapturingLoggerProvider? logs = null,
+        IHouseholdConfiguration? households = null) =>
         new(
             store,
             cron ?? new Mock<ICronValidator>().Object,
             emitter.Emitter,
-            // These schedules delegate nothing, so no household is asked about: a fire's zone from its
+            // Most of these schedules delegate nothing, so no household is asked about: a fire's zone from its
             // household is seam 4's (CallHouseholdTests).
-            new Mock<IHouseholdConfiguration>(MockBehavior.Strict).Object,
+            households ?? new Mock<IHouseholdConfiguration>(MockBehavior.Strict).Object,
             new SchedulingSettings { RedisConnectionString = "x", Delivery = new DeliverySettings { DefaultDeliverTo = ["signalr"] } },
             logs is null
                 ? new Mock<ILogger<ScheduleDispatcherService>>().Object

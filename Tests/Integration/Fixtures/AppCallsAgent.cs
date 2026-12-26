@@ -450,12 +450,12 @@ public sealed class AgentHouseholds : IHouseholdConfiguration
 
     public Task<AgentHouseholdConfig> ForAgentAsync(string householdId, CancellationToken ct) =>
         Unreadable
-            ? Task.FromException<AgentHouseholdConfig>(new HttpRequestException("the accounts service is down"))
+            ? Task.FromException<AgentHouseholdConfig>(AccountsAway.Failure())
             : Task.FromResult(_households[householdId]);
 
     public Task<HouseholdSettings> SettingsAsync(string householdId, HouseholdProof proof, CancellationToken ct) =>
         Unreadable
-            ? Task.FromException<HouseholdSettings>(new HttpRequestException("the accounts service is down"))
+            ? Task.FromException<HouseholdSettings>(AccountsAway.Failure())
             : Task.FromResult(_households[householdId].Settings);
 
     public Task<IdealistaKeys?> IdealistaKeysAsync(string householdId, HouseholdProof proof, CancellationToken ct) =>

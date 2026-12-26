@@ -167,10 +167,10 @@ public class TimerFileSystemJourneyTests
     public async Task ATimerWhoseHouseholdsZoneCannotBeRead_IsNotArmed()
     {
         var mount = BuildMount();
-        var household = new ZonedHousehold(Home, "America/New_York") { Failure = new HttpRequestException("accounts is away") };
+        var household = new ZonedHousehold(Home, "America/New_York") { Failure = AccountsAway.Failure() };
         var fs = mount.As(PersonOf(_fran) with { Household = household });
 
-        await Should.ThrowAsync<HttpRequestException>(
+        await Should.ThrowAsync<AccountsUnavailableException>(
             () => fs.CreateAsync("/pasta/timer.json", PastaSpec, false, true, CancellationToken.None));
         var armed = await mount.Store.GetAsync(Home, "pasta", CancellationToken.None);
         household.Failure = null;

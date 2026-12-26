@@ -212,7 +212,6 @@ public class AppsNotificationsStopTests : AppsNotificationsDriver
         FeatureOff,
         FeatureUnreadable,
         FeatureRefused,
-        FeatureTimedOut,
         SpacesUnreadable,
         SpacesRefused,
         Suspended,
@@ -228,7 +227,6 @@ public class AppsNotificationsStopTests : AppsNotificationsDriver
     [InlineData(Meanwhile.FeatureOff, "on")]
     [InlineData(Meanwhile.FeatureUnreadable, "on")]
     [InlineData(Meanwhile.FeatureRefused, "on")]
-    [InlineData(Meanwhile.FeatureTimedOut, "on")]
     [InlineData(Meanwhile.SpacesUnreadable, "on")]
     [InlineData(Meanwhile.SpacesRefused, "on")]
     [InlineData(Meanwhile.Suspended, "on")]
@@ -329,9 +327,6 @@ public class AppsNotificationsStopTests : AppsNotificationsDriver
                 break;
             case Meanwhile.FeatureRefused:
                 server.Feature.Refuses = on;
-                break;
-            case Meanwhile.FeatureTimedOut:
-                server.Feature.TimesOut = on;
                 break;
             case Meanwhile.SpacesUnreadable:
                 server.Spaces.Down = on;

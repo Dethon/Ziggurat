@@ -1,7 +1,7 @@
-using System.Net.Sockets;
 using Domain.Agents;
 using Domain.Apps;
 using Domain.Contracts;
+using Domain.Exceptions;
 using McpServerApps.Store;
 
 namespace McpServerApps.Asks;
@@ -49,8 +49,7 @@ public sealed class AskModels(IAgentCatalog registered)
                 offered = [.. offered.Where(id => access?.Serves(id) != false)];
             }
         }
-        catch (Exception ex) when (ex is HttpRequestException or SocketException or HouseholdConfigRefusedException
-                                   || (ex is OperationCanceledException && !ct.IsCancellationRequested))
+        catch (AccountsUnansweredException)
         {
             if (offered.Contains(model, StringComparer.OrdinalIgnoreCase))
             {
