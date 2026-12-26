@@ -503,7 +503,7 @@ public sealed class ChatHubSignedInTests : IAsyncLifetime
                 _asked.Add((userId, sessionId));
                 if (Fails)
                 {
-                    return Task.FromException<ResolvedAccount?>(new HttpRequestException("accounts unreachable"));
+                    return Task.FromException<ResolvedAccount?>(AccountsAway.Failure());
                 }
 
                 if (Revoked.Contains(sessionId))

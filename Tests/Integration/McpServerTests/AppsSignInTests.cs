@@ -272,10 +272,10 @@ public class AppsSignInTests(RedisFixture redis) : IClassFixture<RedisFixture>
         private sealed class Calls(Interruptible outage, IAppSignIns inner) : IAppSignIns
         {
             public Task<ResolvedAccount?> RedeemAsync(string code, string origin, CancellationToken ct) =>
-                outage.Down ? throw new HttpRequestException("the accounts service is down") : inner.RedeemAsync(code, origin, ct);
+                outage.Down ? throw AccountsAway.Failure() : inner.RedeemAsync(code, origin, ct);
 
             public Task<ResolvedAccount?> RenewAsync(string userId, string sessionId, CancellationToken ct) =>
-                outage.Down ? throw new HttpRequestException("the accounts service is down") : inner.RenewAsync(userId, sessionId, ct);
+                outage.Down ? throw AccountsAway.Failure() : inner.RenewAsync(userId, sessionId, ct);
         }
     }
 

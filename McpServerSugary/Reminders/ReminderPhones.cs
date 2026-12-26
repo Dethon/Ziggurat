@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Domain.Contracts;
+using Domain.Exceptions;
 using Infrastructure.Clients.Push;
 using McpServerSugary.Store;
 using Microsoft.EntityFrameworkCore;
@@ -74,7 +75,7 @@ public sealed class ReminderPhones(IPushMessageSender push, ILogger<ReminderPhon
             db.PushSubscriptions.Remove(phone);
             return false;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (AccountsUnavailableException ex)
         {
             logger.LogWarning(ex, "Could not ask whether the session behind a phone of {UserId} lives; not told", phone.UserId);
             return false;

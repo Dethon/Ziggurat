@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using Domain.Contracts;
+using Domain.DTOs.Channel;
 using Domain.DTOs.Household;
 using Domain.Exceptions;
 using Infrastructure.Clients.Accounts;
@@ -31,7 +32,19 @@ public sealed class AccountsAwayTests : IDisposable
         ["whom Sugary is off for"] = (http, ct) => Configuration(http).SugaryOffAsync(ct),
         ["the Lemonade boxes"] = (http, ct) => Configuration(http).LemonadeBoxesAsync(ct),
         ["the households' people"] = (http, ct) => Configuration(http).PeopleAsync(ct),
-        ["the ChatGPT plan's token"] = (http, ct) => Configuration(http).ChatGptPlanTokenAsync(Household, null, ct)
+        ["the ChatGPT plan's token"] = (http, ct) => Configuration(http).ChatGptPlanTokenAsync(Household, null, ct),
+        ["whose an identity is"] = (http, ct) => Accounts(http).ResolveAsync(ChannelIds.Telegram, "1", ct),
+        ["the guest"] = (http, ct) => Accounts(http).GuestAsync(ChannelIds.Voice, ct),
+        ["a session"] = (http, ct) => Accounts(http).SessionAsync("ana", "phone", ct),
+        ["an app sign-in"] = (http, ct) => Accounts(http).RedeemAsync("code", "https://app.example", ct),
+        ["a renewal"] = (http, ct) => Accounts(http).RenewAsync("ana", "phone", ct),
+        ["a start code"] = (http, ct) => Accounts(http).RedeemStartAsync(1, "code", ct),
+        ["a web link"] = (http, ct) => Accounts(http).MintWebLinkAsync(1, ct),
+        ["a group's code"] = (http, ct) => Accounts(http).BindGroupAsync(-1, "code", ct),
+        ["a group's household"] = (http, ct) => Accounts(http).GroupTenantAsync(-1, ct),
+        ["a person's Telegram"] = (http, ct) => Accounts(http).TelegramIdOfAsync(new Account(Household, "ana"), ct),
+        ["a tunnel's credential"] = (http, ct) => Tunnels(http).VerifyAsync("presented", "homeassistant", ct),
+        ["who holds a server"] = (http, ct) => Tunnels(http).HoldersAsync("homeassistant", ct)
     };
 
     private readonly WireMockServer _accounts = WireMockServer.Start();
@@ -40,6 +53,10 @@ public sealed class AccountsAwayTests : IDisposable
 
     private static HouseholdConfigurationClient Configuration(HttpClient http) =>
         new(http, Credential, () => "the agent's token", redis: null, TimeProvider.System, TimeSpan.FromMinutes(1));
+
+    private static AccountsResolverClient Accounts(HttpClient http) => new(http, Credential);
+
+    private static TunnelCredentialClient Tunnels(HttpClient http) => new(http, Credential);
 
     public void Dispose() => _accounts.Dispose();
 
@@ -51,8 +68,8 @@ public sealed class AccountsAwayTests : IDisposable
     {
         foreach (var status in (HttpStatusCode[])
                  [
-                     HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden, HttpStatusCode.InternalServerError,
-                     HttpStatusCode.BadGateway, HttpStatusCode.ServiceUnavailable
+                     HttpStatusCode.Unauthorized, HttpStatusCode.InternalServerError, HttpStatusCode.BadGateway,
+                     HttpStatusCode.ServiceUnavailable
                  ])
         {
             await AwayAsync(question, Answering((int)status, "Try later."));
@@ -64,7 +81,7 @@ public sealed class AccountsAwayTests : IDisposable
     [MemberData(nameof(Questions))]
     public async Task AnAnswerThatDoesNotRead_IsTheServiceNotBeingThere(string question)
     {
-        foreach (var body in (string[])["<html>Bad gateway</html>", "", "null", "[]", """{ "householdId": """])
+        foreach (var body in (string[])["<html>Bad gateway</html>", "", "null", "42", """{ "householdId": """])
         {
             await AwayAsync(question, Answering(200, body));
         }
@@ -121,6 +138,11 @@ public sealed class AccountsAwayTests : IDisposable
 
         refused.Refusal.Reason.ShouldBe(reason);
     }
+
+    // A tunnel's refusal is a 404 with its reason; one without is no word of the service's about the credential.
+    [Fact]
+    public async Task ATunnelRefusedWithNoReason_IsTheServiceNotBeingThere() =>
+        await AwayAsync("a tunnel's credential", Answering(404, "<html>Not found</html>"));
 
     private static async Task AwayAsync(string question, HttpClient http)
     {

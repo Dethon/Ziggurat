@@ -1,6 +1,7 @@
 using Domain.Contracts;
 using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
+using Domain.Exceptions;
 using Domain.Security;
 using McpChannelSignalR.Services;
 using Microsoft.AspNetCore.SignalR;
@@ -121,7 +122,7 @@ internal sealed class SignedInConnectionFilter(
         {
             return new SessionRead(true, await sessions.SessionAsync(account.UserId, sessionId, ct));
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (AccountsUnavailableException ex)
         {
             logger.LogWarning(ex, "Could not read the session of account {UserId}; its turns carry the id", account.UserId);
             return default;

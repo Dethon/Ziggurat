@@ -98,6 +98,23 @@ public class TelegramApprovalOfferTests : IDisposable
         (await approval.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe("approved");
     }
 
+    // Which private chat is theirs could not be asked just now, which costs the second copy and not the question.
+    [Fact]
+    public async Task WhileTheAccountsServiceCannotBeAsked_AGroupsApprovalIsAskedInTheGroupAlone()
+    {
+        _harness.Accounts.Unreachable = true;
+
+        var approval = RequestApprovalTool.RunAsync(Group, ApprovalMode.Request, _buy, TurnIn(Group, _alice), _services);
+
+        await Eventually.Until(() => _harness.Sent.Any(s => s.ReplyMarkup is not null), "the group's keyboard to be sent");
+        await Eventually.Settle();
+        approval.IsFaulted.ShouldBeFalse(approval.Exception?.ToString());
+        _harness.Accounts.Unreachable = false;
+        await _harness.TapAsync(TelegramPollingHarness.AliceId, "tool_approve");
+        (await approval.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe("approved");
+        _harness.Sent.Count(s => s.ReplyMarkup is not null).ShouldBe(1);
+    }
+
     // nabu asked aloud; the person taps on Telegram, in their private chat with the bot.
     [Fact]
     public async Task AnOfferedApproval_IsSentToTheAskersPrivateChat_AndAnsweredByTheirTapAlone()

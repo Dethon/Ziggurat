@@ -230,7 +230,7 @@ public sealed class PersonTurnsTests : IDisposable
         {
             if (Fails)
             {
-                throw new HttpRequestException("the accounts service is not answering");
+                throw AccountsAway.Failure();
             }
 
             var account = new Account("home", userId);

@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using Domain.Contracts;
 using Domain.DTOs.Metrics;
 using Domain.DTOs.Tunnel;
+using Domain.Exceptions;
 using Domain.Metrics;
 using Domain.Security;
 using Domain.Security.Signing;
@@ -258,7 +259,7 @@ public sealed class TunnelRelay(
         {
             return await accounts.VerifyAsync(presented, claimed, ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (AccountsUnavailableException ex)
         {
             logger.LogWarning(ex, "A tunnel claiming {ServerName} could not be verified: the accounts service did not answer", claimed);
             return null;

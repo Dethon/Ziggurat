@@ -1,5 +1,6 @@
 using Domain.Contracts;
 using Domain.DTOs.Channel;
+using Domain.Exceptions;
 using Microsoft.Extensions.Logging;
 
 namespace McpServerSugary.Glucose;
@@ -55,7 +56,7 @@ public sealed class SugaryOff(
 
             return new Now(off.Households.ToHashSet(StringComparer.Ordinal), (off.People ?? []).ToHashSet());
         }
-        catch (Exception ex) when (!ct.IsCancellationRequested)
+        catch (AccountsUnansweredException ex)
         {
             if (Failed())
             {

@@ -22,14 +22,11 @@ internal sealed class AccountsWire(HttpClient http, string credential)
             return await http.SendAsync(request, ct);
         }, ct);
 
-    // What was answered, never null.
-    public static Task<T> ReadAsync<T>(HttpResponseMessage response, CancellationToken ct) =>
-        JudgedAsync(async () =>
-        {
-            await ThrowIfFailedAsync(response, ct);
-            return await response.Content.ReadFromJsonAsync<T>(JsonSerializerOptions.Web, ct)
-                   ?? throw new JsonException("it answered null");
-        }, ct);
+    public static async Task<T> ReadAsync<T>(HttpResponseMessage response, CancellationToken ct)
+    {
+        await HeardAsync(response, ct);
+        return await BodyAsync<T>(response, ct);
+    }
 
     // An answer that says nothing but that it was heard.
     public static Task HeardAsync(HttpResponseMessage response, CancellationToken ct) =>
@@ -38,6 +35,11 @@ internal sealed class AccountsWire(HttpClient http, string credential)
             await ThrowIfFailedAsync(response, ct);
             return true;
         }, ct);
+
+    // What was answered under whatever status, for a client whose refusals say something. Never null.
+    public static Task<T> BodyAsync<T>(HttpResponseMessage response, CancellationToken ct) =>
+        JudgedAsync(async () => await response.Content.ReadFromJsonAsync<T>(JsonSerializerOptions.Web, ct)
+                                ?? throw new JsonException("it answered null"), ct);
 
     // With what the service said of it, for whoever reads the log: a master key gone is no restart to wait out.
     private static async Task ThrowIfFailedAsync(HttpResponseMessage response, CancellationToken ct)

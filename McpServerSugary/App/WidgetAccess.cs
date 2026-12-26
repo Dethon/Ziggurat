@@ -7,7 +7,6 @@ using McpServerSugary.Store;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 
 namespace McpServerSugary.App;
 
@@ -16,12 +15,11 @@ namespace McpServerSugary.App;
 // session that made it, and SugaryAccess decides as it does for the app. The log read is the one the row
 // names, never one the address names, so nothing added to the address widens it.
 //
-// A session that ended ends the token for good. An outage shows nothing and keeps it, and a suspended
-// household reads nothing until it is resumed: neither is the person signing out.
+// A session that ended ends the token for good. An outage shows nothing (the 503 of SugaryApp) and keeps it,
+// and a suspended household reads nothing until it is resumed: neither is the person signing out.
 internal static class WidgetAccess
 {
     public const string Suspended = "household-suspended";
-    public const string Unavailable = "accounts-unavailable";
 
     public static string NewToken() => Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
 
@@ -47,18 +45,7 @@ internal static class WidgetAccess
             return Results.NotFound();
         }
 
-        ResolvedAccount? session;
-        try
-        {
-            session = await services.GetRequiredService<ISessionAccounts>().SessionAsync(row.UserId, row.SessionId, ct);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(WidgetAccess))
-                .LogWarning(ex, "Could not ask whether the session behind a widget of {UserId} lives", row.UserId);
-            return Refuse(StatusCodes.Status503ServiceUnavailable, Unavailable, "Try again in a moment.");
-        }
-
+        var session = await services.GetRequiredService<ISessionAccounts>().SessionAsync(row.UserId, row.SessionId, ct);
         if (session is null || session.Account != new Account(row.TenantId, row.UserId))
         {
             await db.WidgetTokens.IgnoreQueryFilters().Where(t => t.Hash == hash).ExecuteDeleteAsync(ct);

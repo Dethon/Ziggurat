@@ -168,7 +168,7 @@ internal sealed class FakeTelegramAccounts : IAccountResolver, ITelegramAccounts
     {
         if (Unreachable)
         {
-            throw new HttpRequestException("the accounts service is down");
+            throw AccountsAway.Failure();
         }
     }
 

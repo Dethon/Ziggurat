@@ -60,6 +60,6 @@ public class DelegatedWorkspacesTests
 
     [Fact]
     public async Task WhereNobodyCanSayWhoHoldsAServer_TheAnswerIsUnknown() =>
-        (await Over([Channel("scheduling", ChannelHousehold.Every, [])], accountsDown: new HttpRequestException("accounts"))
+        (await Over([Channel("scheduling", ChannelHousehold.Every, [])], accountsDown: AccountsAway.Failure())
             .OfAsync(Home, CancellationToken.None)).ShouldBeNull();
 }

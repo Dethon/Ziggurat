@@ -40,9 +40,10 @@ public class SugaryWidgetApiTests
 
         public Task<ResolvedAccount?> SessionAsync(string userId, string sessionId, CancellationToken ct)
         {
+            // The real client's word of one that takes too long.
             if (Down)
             {
-                throw new HttpRequestException("The accounts service could not answer");
+                return new AccountsResolverClient(AccountsAway.Silent(), "credential").SessionAsync(userId, sessionId, ct);
             }
 
             if (Ended)
@@ -264,6 +265,7 @@ public class SugaryWidgetApiTests
         var after = await NowAsync(server, token);
 
         during.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+        (await during.Content.ReadFromJsonAsync<JsonNode>())!["code"]!.GetValue<string>().ShouldBe("accounts-unavailable");
         after.StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 

@@ -1,7 +1,7 @@
-using System.Net.Sockets;
 using System.Text.Json;
 using Domain.Contracts;
 using Domain.DTOs.Channel;
+using Domain.Exceptions;
 using Domain.Security.Signing;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
@@ -41,7 +41,7 @@ public sealed class DelegatedWorkspaces(
                 return null;
             }
         }
-        catch (Exception ex) when (ex is HttpRequestException or SocketException)
+        catch (AccountsUnavailableException)
         {
             return null;
         }
