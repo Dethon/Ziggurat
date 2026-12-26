@@ -23,8 +23,8 @@ internal static partial class BotWalls
     // More text than this and the page is a page, whatever it embeds.
     private const int WallTextLength = 1500;
 
-    // A storefront's lone button is its gate only on a page that says no more than the gate does: one that
-    // summed up an order says what is in it.
+    // A storefront's lone button is its gate only on a page that says no more than the gate does, and only where it
+    // asks for something: one that summed up an order says what is in it, and one that places it posts.
     private const int GateTextLength = 500;
 
     private const string AmazonsForm = "/errors/validateCaptcha";
@@ -52,7 +52,8 @@ internal static partial class BotWalls
                 cloudflare: [...document.scripts].some(s => !s.src && s.textContent.includes('_cf_chl_opt')),
                 forms: [...document.querySelectorAll('form')].map(form => ({
                     action: form.getAttribute('action') || '',
-                    onlyAButton: !!form.querySelector(button) && !form.querySelector(field)
+                    onlyAButton: !!form.querySelector(button) && !form.querySelector(field),
+                    posts: (form.getAttribute('method') || '').toLowerCase() === 'post'
                 }))
             };
         }
@@ -76,7 +77,7 @@ internal static partial class BotWalls
     }
 
     // OnlyAButton: nothing in it to type, choose or read off a picture.
-    internal sealed record Form(string Action, bool OnlyAButton);
+    internal sealed record Form(string Action, bool OnlyAButton, bool Posts = false);
 
     internal static StandingWall? Classify(Probe page)
     {
@@ -144,7 +145,7 @@ internal static partial class BotWalls
                 : Told("Amazon", BotWallKind.Person);
         }
 
-        return page.Forms is [{ OnlyAButton: true }] && page.Length < GateTextLength && IsAmazons(page.Url)
+        return page.Forms is [{ OnlyAButton: true, Posts: false }] && page.Length < GateTextLength && IsAmazons(page.Url)
             ? Told("Amazon", BotWallKind.Button) with { Button = "form" }
             : null;
     }

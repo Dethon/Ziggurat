@@ -55,7 +55,32 @@ public class ClickThroughGateTests(IsolatedSessionBrowserFixture fixture)
         }
     }
 
-    // On an Amazon storefront the shape is the gate, whatever its form posts to.
+    // Browsing the home page itself: the gate's answer is at the address it stood at, which read as a press that did
+    // nothing, and the page behind was told as the gate still standing.
+    [SkippableFact]
+    public async Task AGateWhoseAnswerIsAtItsOwnAddress_IsPassedToo()
+    {
+        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
+
+        var shop = new Shop(gateEveryVisit: false, gate: GatePage.Replace("<form ",
+            "<form onsubmit=\"fetch('/errors/validateCaptcha').then(() => location.reload()); return false\" "));
+        var host = await shop.ServeAsync(fixture);
+        var sessionId = $"test-{Guid.NewGuid():N}";
+        try
+        {
+            var result = await Browse(sessionId, $"{host}/dp/X");
+
+            var seen = $"{shop}, at {result.Url}: {result.Content}";
+            result.Content.ShouldNotBeNull().ShouldContain("Temporarily out of stock.", customMessage: seen);
+            result.Wall.ShouldBeNull(seen);
+        }
+        finally
+        {
+            await fixture.Browser.CloseSessionAsync(sessionId);
+        }
+    }
+
+    // On an Amazon storefront the shape is the gate, whatever its form asks for.
     [SkippableFact]
     public async Task OnAnAmazonStorefront_TheShapeIsTheGateWhateverItsFormPostsTo()
     {

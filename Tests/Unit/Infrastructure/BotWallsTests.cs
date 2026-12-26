@@ -89,6 +89,8 @@ public class BotWallsTests
         BotWalls.Form alone = new("/subscribe", OnlyAButton: true);
 
         BotWalls.Classify(Page(Continue, 200, forms: [alone])).ShouldBeNull();
+        // The gate only asks; a step that confirms something posts it.
+        BotWalls.Classify(Page("Confirm", 200, url: Storefront, forms: [alone with { Posts = true }])).ShouldBeNull();
         BotWalls.Classify(Page("Your order: a lamp", 200, url: Storefront, forms: [alone], length: 900)).ShouldBeNull();
         BotWalls.Classify(Page(Continue, 200, url: Storefront, forms: [alone, new("/s", OnlyAButton: false)])).ShouldBeNull();
         BotWalls.Classify(Page(Continue, 200, url: "https://amazon.shop.test/", forms: [alone])).ShouldBeNull();

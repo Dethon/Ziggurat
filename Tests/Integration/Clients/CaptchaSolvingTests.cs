@@ -80,6 +80,7 @@ public class CaptchaSolvingTests(IsolatedSessionBrowserFixture fixture) : IAsync
         {
             "/captcha" or "/order" when !solved => (403, Wall("/captcha/?cid=1&hash=2&t=fe")),
             "/ban" => (403, Wall("/captcha/?cid=1&t=bv")),
+            "/moves" => (200, "<!doctype html><html><body><script>location.replace('/captcha')</script></body></html>"),
             "/gone" => (404, Shop.Replace("All our lamps are in stock.", "We have no such page.")),
             _ => (200, Shop)
         };
@@ -114,6 +115,19 @@ public class CaptchaSolvingTests(IsolatedSessionBrowserFixture fixture) : IAsync
 
         read.Wall.ShouldBe(new BotWall("DataDome", BotWallKind.Person));
         read.ErrorMessage.ShouldNotBeNull().ShouldContain("out of credit");
+        _solver.Asked.Count.ShouldBe(1);
+    }
+
+    // The captcha's status is not the page's answer, which would be a page that sent itself onto an error and is
+    // asked for once more: the solver would be, too.
+    [SkippableFact]
+    public async Task ACaptchaAPageSentItselfOnto_IsNotPaidForAgainOnceItFailed()
+    {
+        _solver.Refuses = "out of credit";
+
+        var read = await BrowseAsync("/moves");
+
+        read.Wall.ShouldBe(new BotWall("DataDome", BotWallKind.Person));
         _solver.Asked.Count.ShouldBe(1);
     }
 

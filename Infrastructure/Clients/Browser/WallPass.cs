@@ -17,7 +17,7 @@ internal sealed class WallPass(ICaptchaSolver? solver, float navigationTimeoutMs
     public async Task<(AsksLeft? Next, bool Reload, string? Why)> TryAsync(
         BoundedPage page, StandingWall wall, AsksLeft left, CancellationToken ct) => wall switch
         {
-            { Button: { } form } when left.AfterAButton && await PressAsync(page, form) =>
+            { Button: { } form } when left.AfterAButton && await PressAsync(page, form, ct) =>
                 (left with { AfterAButton = false }, false, null),
             { CaptchaUrl: { } captcha } when left.AfterACaptcha > 0 && solver is not null =>
                 await SolveAsync(page, captcha, ct) is { } why
@@ -26,25 +26,36 @@ internal sealed class WallPass(ICaptchaSolver? solver, float navigationTimeoutMs
             _ => (null, false, null)
         };
 
-    // False when the press or its navigation fails: the browse then reads the wall as it stands.
-    private async Task<bool> PressAsync(BoundedPage page, string form)
+    // False when the press itself fails: the browse then reads the wall as it stands. Once pressed the page is asked
+    // for again whatever the answer: at the wall's own address, or never there, it does not say the wall still stands.
+    private async Task<bool> PressAsync(BoundedPage page, string form, CancellationToken ct)
     {
-        var before = page.Url;
+        var answered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void onNavigated(object? sender, IFrame frame)
+        {
+            if (frame.ParentFrame is null)
+            {
+                answered.TrySetResult();
+            }
+        }
+
+        // Before the press: a wait begun after it races the navigation.
+        page.Playwright.FrameNavigated += onNavigated;
         try
         {
-            // Listening before the press: a wait begun after it races the navigation.
-            var navigated = page.Playwright.WaitForURLAsync(url => url != before,
-                new() { Timeout = navigationTimeoutMs, WaitUntil = WaitUntilState.Commit });
-            _ = navigated.ContinueWith(static t => t.Exception, TaskContinuationOptions.OnlyOnFaulted);
-
             await page.Main.Locator($"{form} button, {form} input[type='submit']")
                 .First.ClickAsync();
-            await navigated;
+            await Task.WhenAny(answered.Task, Task.Delay(TimeSpan.FromMilliseconds(navigationTimeoutMs), page.Time, ct));
+            ct.ThrowIfCancellationRequested();
             return true;
         }
         catch (Exception ex) when (ex is PlaywrightException or TimeoutException)
         {
             return false;
+        }
+        finally
+        {
+            page.Playwright.FrameNavigated -= onNavigated;
         }
     }
 

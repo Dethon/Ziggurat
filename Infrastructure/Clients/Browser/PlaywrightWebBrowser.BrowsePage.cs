@@ -135,8 +135,9 @@ public partial class PlaywrightWebBrowser
         var landing = await arrival.SettleAsync(ct);
 
         // A bot check (Reddit) refuses its own script's follow-up while setting what lets the next visit through,
-        // so a page that moved itself onto an error is asked for once more.
-        if (left is { AfterAnError: true } && MovedItselfOntoAnError(request.Url, arrival.Response, landing))
+        // so a page that moved itself onto an error is asked for once more. Not one a wall stands on: its status is
+        // the wall's, and whatever gets past one was tried.
+        if (wall is null && left is { AfterAnError: true } && MovedItselfOntoAnError(request.Url, arrival.Response, landing))
         {
             return await BrowsePageAsync(request, ctx, left with { AfterAnError = false }, ct);
         }
