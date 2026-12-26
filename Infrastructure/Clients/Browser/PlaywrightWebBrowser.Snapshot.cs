@@ -139,6 +139,9 @@ public partial class PlaywrightWebBrowser
 
     private const int MaxRenumberedLines = 40;
 
+    // A page that lists nothing has no line, not one that is empty.
+    private static string[] LinesOf(string snapshot) => snapshot.Length == 0 ? [] : snapshot.Split('\n');
+
     private static Dictionary<string, int> CountLines(IEnumerable<string> lines) =>
         lines.GroupBy(line => line).ToDictionary(group => group.Key, group => group.Count());
 
@@ -198,7 +201,7 @@ public partial class PlaywrightWebBrowser
         PageBefore before, string afterSnapshot, IReadOnlyList<string> afterText, string? actedRef,
         string gesture)
     {
-        var afterLines = afterSnapshot.Split('\n');
+        var afterLines = LinesOf(afterSnapshot);
         var afterCounts = CountLines(afterLines.Select(Compared));
 
         var actedLine = actedRef is null ? null : afterLines.FirstOrDefault(line => SnapshotLine.RefOf(line) == actedRef);

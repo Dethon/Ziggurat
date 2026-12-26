@@ -166,7 +166,7 @@ public partial class PlaywrightWebBrowser
     private async Task<PageBefore> PageBeforeAsync(BoundedPage page, string sessionId, BoundedFrame actedIn)
     {
         var captured = await _snapshotService.CaptureAsync(page, null, sessionId, preserveRefs: true);
-        var lines = captured.Snapshot.Split('\n');
+        var lines = LinesOf(captured.Snapshot);
         return new PageBefore(
             CountLines(lines.Select(Compared)),
             CountLines(TextLines(await AccessibilitySnapshotService.VisibleTextAsync(page, actedIn))),

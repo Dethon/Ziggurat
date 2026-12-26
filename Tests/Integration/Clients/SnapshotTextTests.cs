@@ -371,6 +371,36 @@ public class SnapshotTextTests(IsolatedSessionBrowserFixture fixture)
             return Task.CompletedTask;
         });
 
+    // Nothing listed is no line at all, on either side of a change.
+    [Trait("Category", "External")]
+    [SkippableFact]
+    public Task APageThatListsNothing_ChangesFromNothing_AndToNothing() => WithPageAsync("words", async (sessionId, whole) =>
+    {
+        whole.Snapshot.ShouldBeEmpty();
+        await fixture.Browser.EvaluateOnSessionAsync(sessionId,
+            """
+            () => {
+                document.onkeydown = () => {
+                    document.body.innerHTML = document.querySelector('button') ? '' : '<button>Here</button>';
+                };
+            }
+            """);
+        var aKey = new WebActionRequest(sessionId, Action: WebActionType.Press, Value: "a");
+
+        (await fixture.Browser.ActionAsync(aKey)).Snapshot.ShouldBe(
+            """
+            [Press a on the page]
+
+            + - button "Here" [ref=e-1]
+            """);
+        (await fixture.Browser.ActionAsync(aKey)).Snapshot.ShouldBe(
+            """
+            [Press a on the page]
+
+            - - button "Here"
+            """);
+    });
+
     // Far past what a reader of nested JSON takes, and past what a browser nests of its own from markup.
     [Trait("Category", "External")]
     [SkippableFact]
