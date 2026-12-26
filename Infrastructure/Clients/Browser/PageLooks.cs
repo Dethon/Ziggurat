@@ -59,7 +59,8 @@ internal static class PageLooks
         }
 
         var controls = snapshot.Nodes.Where(node => node.Role is "button" or "link" or "tab" or "menuitem").ToList();
-        var unnamed = controls.Count(control => control.Name is null);
+        // A form's own button may be an input, which says what it is by its value.
+        var unnamed = controls.Count(control => control.Name is null && string.IsNullOrEmpty(control.Value));
         return unnamed >= MinUnnamed && unnamed >= controls.Count * UnnamedShare
             ? new PageLook(PageLookReason.Unnamed, unnamed)
             : null;

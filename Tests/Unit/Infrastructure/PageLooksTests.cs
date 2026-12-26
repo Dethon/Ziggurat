@@ -19,6 +19,11 @@ public class PageLooksTests
         (await LookAsync([new(0, "button"), new(0, "link"), new(1, "menuitem")]))
             .ShouldBe(new PageLook(PageLookReason.Unnamed, 3));
 
+        // A form's own button is an input that says what it is by its value; one of blanks says nothing.
+        (await LookAsync([.. Enumerable.Repeat(Unnamed("button") with { Value = "Send" }, 4)])).ShouldBeNull();
+        (await LookAsync([.. Enumerable.Repeat(Unnamed("button") with { Value = "" }, 4)]))
+            .ShouldBe(new PageLook(PageLookReason.Unnamed, 4));
+
         // An odd icon is on most pages, and among many named controls three are odd ones.
         (await LookAsync([Unnamed("button"), Unnamed("link"), _export])).ShouldBeNull();
         (await LookAsync([Unnamed("button"), Unnamed("link"), Unnamed("tab"), .. Enumerable.Repeat(_export, 7)])).ShouldBeNull();
