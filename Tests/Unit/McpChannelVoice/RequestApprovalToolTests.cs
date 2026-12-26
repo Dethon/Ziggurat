@@ -23,14 +23,14 @@ namespace Tests.Unit.McpChannelVoice;
 
 public class RequestApprovalToolTests : IDisposable
 {
-    private SatelliteSession _session;
+    private readonly SatelliteSession _session;
     private readonly SatelliteSessionRegistry _sessions = new();
     private readonly ReplyTextAccumulator _accumulator = new();
     private readonly Mock<ITextToSpeech> _tts = new();
     private readonly Mock<ISpeechToText> _stt = new();
     private readonly RecordingMetricsPublisher _metrics = new();
-    // The word list alone, as a deployment with no TypeSafe key reads: the tests of the capture
-    // and the turn are about the answer's audio, not its meaning.
+    // The word list alone, as a deployment with no TypeSafe key reads. What came of the audio is
+    // SpokenQuestion's, and tested there.
     private IApprovalReader _reader = new JudgedApprovalReader(
         StubJudge.Absent(AbsenceReason.Unconfigured), new ApprovalJudgmentSettings(), TimeProvider.System);
     private readonly CancellationTokenSource _pump = new();
@@ -42,8 +42,21 @@ public class RequestApprovalToolTests : IDisposable
 
     public RequestApprovalToolTests()
     {
-        _session = new SatelliteSession("kitchen-01",
-            new SatelliteConfig { Identity = "household", Room = "Kitchen" });
+        var voice = new VoiceSettings { FollowUp = new FollowUpSettings { PlaybackTailMs = 0, WindowMs = 2000 } };
+        var wyoming = new WyomingClientSettings
+        {
+            SilenceRmsThreshold = 500,
+            TrailingSilenceMs = 200,
+            MaxUtteranceMs = 3000,
+            MinSpeechMs = 100
+        };
+        var gates = new SilenceGateFactory(voice, wyoming, TimeProvider.System);
+        _session = new SatelliteSession(
+            "kitchen-01",
+            new SatelliteConfig { Identity = "household", Room = "Kitchen" },
+            // On a clock nobody moves, so one frame says it is streaming for as long as a test takes.
+            mic: new Microphone("kitchen-01", gates, new FakeTimeProvider()));
+        _session.Mic.Feed(Silent());
         _sessions.Register(_session);
 
         _pumpTask = _session.Playback.RunAsync(async (_, _) => await Task.Yield(), _pump.Token);
@@ -59,40 +72,7 @@ public class RequestApprovalToolTests : IDisposable
         _tts.Setup(t => t.SynthesizeAsync(It.IsAny<string>(), It.IsAny<SynthesisOptions>(), It.IsAny<CancellationToken>()))
             .Returns(Audio());
 
-        _services = BuildServices(
-            new VoiceSettings { FollowUp = new FollowUpSettings { PlaybackTailMs = 0, WindowMs = 2000 } },
-            new WyomingClientSettings
-            {
-                SilenceRmsThreshold = 500,
-                TrailingSilenceMs = 200,
-                MaxUtteranceMs = 3000,
-                MinSpeechMs = 100
-            });
-    }
-
-    private IServiceProvider BuildServices(
-        VoiceSettings voice, WyomingClientSettings wyoming, Action<SilenceGateFactory>? seedRoomNoise = null)
-    {
-        var gates = new SilenceGateFactory(voice, wyoming, TimeProvider.System);
-        seedRoomNoise?.Invoke(gates);
-        return BuildServices(voice, wyoming, gates);
-    }
-
-    private IServiceProvider BuildServices(
-        VoiceSettings voice, WyomingClientSettings wyoming, SilenceGateFactory gates,
-        TimeProvider? time = null)
-    {
-        // A capture pays back into the room-noise memory of the factory that supplied its gate, so
-        // a test running against its own factory listens on a microphone built over that factory.
-        // The playback queue is carried over, because the pump is already running on it.
-        _session = new SatelliteSession(
-            _session.SatelliteId, _session.Config, _session.Playback,
-            // On a clock nobody moves, so one frame says it is streaming for as long as a test takes.
-            new Microphone(_session.SatelliteId, gates, new FakeTimeProvider()));
-        _session.Mic.Feed(Silent());
-        _sessions.Register(_session);
-
-        return new ServiceCollection()
+        _services = new ServiceCollection()
             .AddSingleton(_sessions)
             .AddSingleton(_accumulator)
             .AddSingleton(_manager)
@@ -109,7 +89,7 @@ public class RequestApprovalToolTests : IDisposable
             .AddSingleton<ReplySpeaker>()
             .AddSingleton<SpokenQuestion>()
             .AddSingleton<ILogger<SpokenQuestion>>(NullLogger<SpokenQuestion>.Instance)
-            .AddSingleton(time ?? TimeProvider.System)
+            .AddSingleton(TimeProvider.System)
             .BuildServiceProvider();
     }
 
@@ -138,33 +118,6 @@ public class RequestApprovalToolTests : IDisposable
 
     private static AudioChunk Silent() =>
         new() { Data = new byte[3200], Format = AudioFormat.WyomingStandard };
-
-    // The tool queues its question synchronously, before its first await, so a job queued once
-    // McpRun has returned its task sits behind the question in the same FIFO queue: when THIS
-    // outcome arrives, the question has been heard. That is the same signal the tool itself waits
-    // on before opening the mic, so the wait is on an outcome rather than on a flag flipping.
-    private async Task PromptHeardThenMicOpenAsync()
-    {
-        var behindThePrompt = _session.Playback.Enqueue(new PlaybackJob(
-            Label: "after-the-prompt",
-            Kind: PlaybackKind.Announce,
-            Priority: AnnouncePriority.Normal,
-            Audio: Audio()));
-        (await behindThePrompt.Completed.WaitAsync(TimeSpan.FromSeconds(10)))
-            .Kind.ShouldBe(PlaybackOutcomeKind.Drained);
-
-        // The tool opens the mic from its own continuation on that outcome, so this is the handoff
-        // between two continuations of the same signal, not a poll for something unrelated.
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
-        while (!_session.Mic.IsOpen)
-        {
-            if (DateTime.UtcNow > deadline)
-            {
-                throw new TimeoutException("the confirmation prompt never opened its mic");
-            }
-            await Task.Delay(5);
-        }
-    }
 
     // Whenever the tool opens a capture, feed one speech-then-silence answer into it.
     // Five silent chunks (500 ms) — not three — because the capture opens with no
@@ -261,106 +214,6 @@ public class RequestApprovalToolTests : IDisposable
             Times.Once);
     }
 
-    // A word as short as "sí" is too little to tell a voice by: what the verifier cannot judge is the
-    // asker's, who was recognised at that satellite a moment ago.
-    [Theory]
-    [InlineData(SpeakerDecision.Skipped)]
-    public async Task RequestMode_AnAnswerTooShortToJudge_IsTheAskers(SpeakerDecision decision)
-    {
-        _stt.Setup(s => s.TranscribeAsync(It.IsAny<IAsyncEnumerable<AudioChunk>>(), It.IsAny<TranscriptionOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TranscriptionResult { Text = "sí", Confidence = 0.9 });
-        _verifier.Answer = new SpeakerVerification(decision);
-        using var feed = new CancellationTokenSource();
-        _ = FeedAnswersAsync(feed.Token);
-
-        var result = await RequestApprovalTool.RunAsync(
-            _conversationId, ApprovalMode.Request, [MakeRequest()], caller: JudgmentCaller.None, _services,
-            asker: _fran);
-
-        await feed.CancelAsync();
-        result.ShouldBe("approved");
-    }
-
-    // The voice guest is nobody, so whoever answers aloud answers.
-    [Fact]
-    public async Task RequestMode_AGuestsQuestion_IsAnsweredByWhoeverAnswersAloud()
-    {
-        _stt.Setup(s => s.TranscribeAsync(It.IsAny<IAsyncEnumerable<AudioChunk>>(), It.IsAny<TranscriptionOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TranscriptionResult { Text = "sí, claro", Confidence = 0.9 });
-        _verifier.Answer = new SpeakerVerification(SpeakerDecision.Rejected, 0.1);
-        using var feed = new CancellationTokenSource();
-        _ = FeedAnswersAsync(feed.Token);
-
-        var result = await RequestApprovalTool.RunAsync(
-            _conversationId, ApprovalMode.Request, [MakeRequest()], caller: JudgmentCaller.None, _services);
-
-        await feed.CancelAsync();
-        result.ShouldBe("approved");
-    }
-
-    // Answered on Telegram while nabu still listens: the agent calls the question off and the
-    // satellite stops asking, its microphone closed.
-    [Fact]
-    public async Task RequestMode_CalledOffWhileListening_StopsAskingAndClosesTheMic()
-    {
-        using var calledOff = new CancellationTokenSource();
-
-        var run = RequestApprovalTool.RunAsync(
-            _conversationId, ApprovalMode.Request, [MakeRequest()], caller: JudgmentCaller.None, _services,
-            calledOff.Token, asker: _fran);
-        await PromptHeardThenMicOpenAsync();
-        await calledOff.CancelAsync();
-
-        await Should.ThrowAsync<OperationCanceledException>(run);
-        _session.Mic.IsOpen.ShouldBeFalse();
-    }
-
-    // An answer given in an audible room: the capture opens on the background itself (the prompt has
-    // just finished playing), the user speaks over it, then stops.
-    private Task FeedAnswerOverBackgroundAsync(CancellationToken ct) => Task.Run(async () =>
-    {
-        while (!ct.IsCancellationRequested)
-        {
-            if (_session.Mic.IsOpen)
-            {
-                foreach (var _ in Enumerable.Range(0, 5))
-                { _session.Mic.Feed(Level(4000)); }   // the room, which the capture has to open on top of
-                _session.Mic.Feed(Level(12_000));     // "sí, la de las tres"
-                _session.Mic.Feed(Level(12_000));
-                _session.Mic.Feed(Level(0));
-                _session.Mic.Feed(Level(0));
-                await Task.Delay(60, ct);
-            }
-            else
-            {
-                await Task.Delay(10, ct);
-            }
-        }
-    }, ct);
-
-    // Constant-amplitude S16LE: for a flat signal the RMS is the amplitude itself.
-    private static AudioChunk Level(short amplitude)
-    {
-        var pcm = new byte[3200];
-        for (var i = 0; i < pcm.Length; i += 2)
-        {
-            pcm[i] = (byte)(amplitude & 0xFF);
-            pcm[i + 1] = (byte)(amplitude >> 8);
-        }
-        return new AudioChunk { Data = pcm, Format = AudioFormat.WyomingStandard };
-    }
-
-    // DemoteMarginDb above EnterMarginDb is what makes the capture-level accept bar bite: an answer
-    // whose peak does not stand clear of the floor is thrown away rather than transcribed.
-    private static WyomingClientSettings AudibleRoomSettings() => new()
-    {
-        SilenceRmsThreshold = 500,
-        TrailingSilenceMs = 200,
-        MaxUtteranceMs = 3000,
-        MinSpeechMs = 100,
-        DemoteMarginDb = 20
-    };
-
     // A prompt nobody answers: the mic hears only the room for its whole window.
     private Task FeedRoomToneAsync(CancellationToken ct) => Task.Run(async () =>
     {
@@ -368,7 +221,7 @@ public class RequestApprovalToolTests : IDisposable
         {
             if (_session.Mic.IsOpen)
             {
-                _session.Mic.Feed(Level(90));
+                _session.Mic.Feed(Silent());
                 await Task.Delay(10, ct);
             }
             else
@@ -378,144 +231,35 @@ public class RequestApprovalToolTests : IDisposable
         }
     }, ct);
 
-    private static double FloorOfNextGateFor(SilenceGateFactory gates, SatelliteSession session)
-    {
-        var next = gates.Create(session.SatelliteId, session.Config);
-        // One loud frame, so the gate's own measurement is well above anything remembered — what is
-        // left is whatever the memory caps it to.
-        var chunk = Level(4000);
-        next.Process(chunk.Data.Span, chunk.Format.SampleRateHz,
-            chunk.Format.SampleWidthBytes, chunk.Format.Channels);
-        return next.FloorRms;
-    }
-
+    // The question was heard, and met with silence twice: whoever it was put to let it pass, which is as
+    // good as a no.
     [Fact]
-    public async Task RequestMode_AnswerCapture_PaysBackIntoTheRoomMemoryAndAnchorsNoTurn()
+    public async Task RequestMode_HeardAndMetWithSilenceTwice_IsRejected()
     {
-        // The two halves of what makes an approval mic an approval mic. It listens through the
-        // microphone, so closing pays back into the room-noise memory — a satellite used mostly for
-        // confirmations still learns what its room sounds like. And it is not a turn: marking a turn
-        // start or a speech end here would report this prompt's latency against the turn actually in
-        // flight, so a job queued afterwards must still find both anchors unset.
-        _stt.Setup(s => s.TranscribeAsync(It.IsAny<IAsyncEnumerable<AudioChunk>>(), It.IsAny<TranscriptionOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TranscriptionResult { Text = "sí, claro", Confidence = 0.9 });
-        var voice = new VoiceSettings { FollowUp = new FollowUpSettings { PlaybackTailMs = 0, WindowMs = 500 } };
-        var wyoming = new WyomingClientSettings
-        {
-            SilenceRmsThreshold = 500,
-            TrailingSilenceMs = 200,
-            MaxUtteranceMs = 3000,
-            MinSpeechMs = 100
-        };
-        var gates = new SilenceGateFactory(voice, wyoming, TimeProvider.System);
-        var services = BuildServices(voice, wyoming, gates);
-
         using var feed = new CancellationTokenSource();
-        var feeder = FeedRoomToneAsync(feed.Token);
-
-        (await RequestApprovalTool.RunAsync(
-            _conversationId, ApprovalMode.Request, [MakeRequest()], caller: JudgmentCaller.None, services)).ShouldBe("rejected");
-        await feed.CancelAsync();
-
-        FloorOfNextGateFor(gates, _session).ShouldBe(90, tolerance: 5);
-
-        FirstAudioTiming? timing = null;
-        var probe = _session.Playback.Enqueue(new PlaybackJob(
-            Label: "after-the-approval",
-            Kind: PlaybackKind.Announce,
-            Priority: AnnouncePriority.Normal,
-            Audio: Audio(),
-            OnFirstAudio: t => { timing = t; return Task.CompletedTask; }));
-        (await probe.Completed.WaitAsync(TimeSpan.FromSeconds(10)))
-            .Kind.ShouldBe(PlaybackOutcomeKind.Drained);
-
-        timing.ShouldNotBeNull();
-        timing.SinceTurnStart.ShouldBeNull();
-        timing.SinceSpeechEnd.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task RequestMode_AnswerCaptureAbortedByArbiter_LeavesNoRoomReading()
-    {
-        // Arbitration took the turn away mid-answer, so this capture never established what silence
-        // sounded like. Recording it would cap every later capture with a measurement that was never
-        // made. The arbiter already re-armed this satellite via pause-satellite: the partial audio is
-        // not an answer (were it transcribed, this setup would wrongly approve), and there is no one
-        // left here to re-prompt.
-        _stt.Setup(s => s.TranscribeAsync(It.IsAny<IAsyncEnumerable<AudioChunk>>(), It.IsAny<TranscriptionOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TranscriptionResult { Text = "sí, claro", Confidence = 0.9 });
-        var voice = new VoiceSettings { FollowUp = new FollowUpSettings { PlaybackTailMs = 0, WindowMs = 2000 } };
-        var wyoming = new WyomingClientSettings
-        {
-            SilenceRmsThreshold = 500,
-            TrailingSilenceMs = 200,
-            MaxUtteranceMs = 3000,
-            MinSpeechMs = 100
-        };
-        var gates = new SilenceGateFactory(voice, wyoming, TimeProvider.System);
-        var services = BuildServices(voice, wyoming, gates);
-
-        var run = RequestApprovalTool.RunAsync(
-            _conversationId, ApprovalMode.Request, [MakeRequest()], caller: JudgmentCaller.None, services);
-
-        await PromptHeardThenMicOpenAsync();
-        _session.Mic.Feed(Level(90));
-        _session.Mic.TryAbort().ShouldBeTrue();
-
-        (await run).ShouldBe(ChannelProtocol.NoAnswer);
-        _stt.Verify(
-            s => s.TranscribeAsync(It.IsAny<IAsyncEnumerable<AudioChunk>>(), It.IsAny<TranscriptionOptions>(), It.IsAny<CancellationToken>()),
-            Times.Never);
-        _tts.Verify(
-            t => t.SynthesizeAsync(It.IsAny<string>(), It.IsAny<SynthesisOptions>(), It.IsAny<CancellationToken>()),
-            Times.Once);
-
-        // Uncapped: the next gate reads its own measurement of the loud frame, not a remembered one.
-        FloorOfNextGateFor(gates, _session).ShouldBeGreaterThan(1000);
-    }
-
-    [Fact]
-    public async Task RequestMode_NoRoomSample_DiscardsTheAnswerAgainstAnInflatedFloor()
-    {
-        // The capture measures its background from its own first frames, which here are the room the
-        // user is already talking over. The floor freezes 10 dB under their voice, the answer fails
-        // the accept bar, and a "sí" the satellite plainly heard is discarded.
-        _stt.Setup(s => s.TranscribeAsync(It.IsAny<IAsyncEnumerable<AudioChunk>>(), It.IsAny<TranscriptionOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TranscriptionResult { Text = "sí, claro", Confidence = 0.9 });
-        var services = BuildServices(
-            new VoiceSettings { FollowUp = new FollowUpSettings { PlaybackTailMs = 0, WindowMs = 2000 } },
-            AudibleRoomSettings());
-
-        using var feed = new CancellationTokenSource();
-        var feeder = FeedAnswerOverBackgroundAsync(feed.Token);
+        _ = FeedRoomToneAsync(feed.Token);
 
         var result = await RequestApprovalTool.RunAsync(
-            _conversationId, ApprovalMode.Request, [MakeRequest()], caller: JudgmentCaller.None, services);
+            _conversationId, ApprovalMode.Request, [MakeRequest()], caller: JudgmentCaller.None, _services);
 
         await feed.CancelAsync();
         result.ShouldBe("rejected");
+        Spoken().Count.ShouldBe(2);
     }
 
+    // Nobody could be asked, which is nobody's no: the question is left to wherever else its asker is
+    // offered it.
     [Fact]
-    public async Task RequestMode_WithARecordedRoomSample_HearsTheAnswer()
+    public async Task RequestMode_AQuestionNobodyHeard_IsNoAnswer_AndIsNotAskedAgain()
     {
-        // Same room, same answer — but this satellite has produced a room reading recently, exactly
-        // as the wake turn the user is answering did. Capping the floor with it keeps the answer.
-        _stt.Setup(s => s.TranscribeAsync(It.IsAny<IAsyncEnumerable<AudioChunk>>(), It.IsAny<TranscriptionOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TranscriptionResult { Text = "sí, claro", Confidence = 0.9 });
-        var services = BuildServices(
-            new VoiceSettings { FollowUp = new FollowUpSettings { PlaybackTailMs = 0, WindowMs = 2000 } },
-            AudibleRoomSettings(),
-            gates => gates.RecordRoomLevel("kitchen-01", 200));
-
-        using var feed = new CancellationTokenSource();
-        var feeder = FeedAnswerOverBackgroundAsync(feed.Token);
+        _tts.Setup(t => t.SynthesizeAsync(It.IsAny<string>(), It.IsAny<SynthesisOptions>(), It.IsAny<CancellationToken>()))
+            .Returns(PlaybackFakes.ThrowingAudio());
 
         var result = await RequestApprovalTool.RunAsync(
-            _conversationId, ApprovalMode.Request, [MakeRequest()], caller: JudgmentCaller.None, services);
+            _conversationId, ApprovalMode.Request, [MakeRequest()], caller: JudgmentCaller.None, _services);
 
-        await feed.CancelAsync();
-        result.ShouldBe("approved");
+        result.ShouldBe(ChannelProtocol.NoAnswer);
+        Spoken().Count.ShouldBe(1);
     }
 
     [Fact]
@@ -566,7 +310,7 @@ public class RequestApprovalToolTests : IDisposable
         var conversationId = await _manager.GetOrCreateAsync(session, "agent-1", default);
         _accumulator.Append(conversationId, "Dame un momento");
         _tts.Setup(t => t.SynthesizeAsync("Dame un momento", It.IsAny<SynthesisOptions>(), It.IsAny<CancellationToken>()))
-            .Returns(ThrowingAudio());
+            .Returns(PlaybackFakes.ThrowingAudio());
 
         var seen = new TaskCompletionSource<PlaybackJob>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var pump = new CancellationTokenSource();
@@ -597,85 +341,6 @@ public class RequestApprovalToolTests : IDisposable
         }
     }
 
-    private static async IAsyncEnumerable<AudioChunk> ThrowingAudio()
-    {
-        await Task.Yield();
-        throw new InvalidOperationException("Wyoming TTS error: piper crashed");
-#pragma warning disable CS0162
-        yield break;
-#pragma warning restore CS0162
-    }
-
-    [Fact]
-    public async Task RequestMode_OpenAnswerCapture_IsVisibleAsArbitrationHolder()
-    {
-        _stt.Setup(s => s.TranscribeAsync(It.IsAny<IAsyncEnumerable<AudioChunk>>(), It.IsAny<TranscriptionOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TranscriptionResult { Text = "sí, claro", Confidence = 0.9 });
-
-        var run = RequestApprovalTool.RunAsync(
-            _conversationId, ApprovalMode.Request, [MakeRequest()], caller: JudgmentCaller.None, _services);
-
-        await PromptHeardThenMicOpenAsync();
-
-        // The approval mic is an open capture like any wake turn's: Rule B must be able to ask
-        // it, retrospectively, what it heard during another satellite's wake-word span —
-        // otherwise a leaked "ok nabu" during an approval wakes the other room unarbitrated.
-        _session.Mic.Activity.ShouldNotBeNull();
-
-        using var feed = new CancellationTokenSource();
-        var feeder = FeedAnswersAsync(feed.Token);
-        (await run).ShouldBe("approved");
-        await feed.CancelAsync();
-    }
-
-    [Fact]
-    public async Task RequestMode_EchoGuardTail_WaitsOnTheInjectedClockNotTheWall()
-    {
-        // The echo guard between the prompt finishing and the answer mic opening is a timed wait
-        // like FollowUpConversation's identical one, so it runs on the injected TimeProvider — a
-        // two-minute tail on the injected clock must cost this test nothing on the wall.
-        var fake = new FakeTimeProvider(DateTimeOffset.UtcNow);
-        var voice = new VoiceSettings
-        { FollowUp = new FollowUpSettings { PlaybackTailMs = 120_000, WindowMs = 2000 } };
-        var wyoming = new WyomingClientSettings
-        {
-            SilenceRmsThreshold = 500,
-            TrailingSilenceMs = 200,
-            MaxUtteranceMs = 3000,
-            MinSpeechMs = 100
-        };
-        var services = BuildServices(
-            voice, wyoming, new SilenceGateFactory(voice, wyoming, TimeProvider.System), fake);
-
-        var run = RequestApprovalTool.RunAsync(
-            _conversationId, ApprovalMode.Request, [MakeRequest()], caller: JudgmentCaller.None, services);
-
-        // The prompt has been heard once a job queued behind it drains (same FIFO queue).
-        var behindThePrompt = _session.Playback.Enqueue(new PlaybackJob(
-            Label: "after-the-prompt",
-            Kind: PlaybackKind.Announce,
-            Priority: AnnouncePriority.Normal,
-            Audio: Audio()));
-        (await behindThePrompt.Completed.WaitAsync(TimeSpan.FromSeconds(10)))
-            .Kind.ShouldBe(PlaybackOutcomeKind.Drained);
-
-        // Advancing repeatedly instead of once, so the advance cannot land before the tool has
-        // registered its delay on the fake clock.
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
-        while (!_session.Mic.IsOpen)
-        {
-            if (DateTime.UtcNow > deadline)
-            {
-                throw new TimeoutException("the echo guard never elapsed on the injected clock");
-            }
-            fake.Advance(TimeSpan.FromMilliseconds(120_000));
-            await Task.Delay(20);
-        }
-
-        _session.Mic.TryAbort().ShouldBeTrue();
-        (await run).ShouldBe(ChannelProtocol.NoAnswer);
-    }
-
     [Fact]
     public async Task McpRun_UnknownConversation_IsNoAnswer()
     {
@@ -683,72 +348,6 @@ public class RequestApprovalToolTests : IDisposable
             "ghost-01:999", ApprovalMode.Request, [MakeRequest()], caller: JudgmentCaller.None, _services);
 
         result.ShouldBe(ChannelProtocol.NoAnswer);
-    }
-
-    [Fact]
-    public async Task RequestMode_UsesPerSatelliteGateOverride_NotGlobalSettings()
-    {
-        // Global RMS threshold is 500; this satellite's Gate override raises it far above
-        // the "Loud" answer level. The capture must be built from session.Config (like
-        // WyomingSatelliteHost does) rather than global wyoming.* settings alone — otherwise
-        // this satellite's answer is wrongly heard as speech and gets approved.
-        var session = new SatelliteSession("loud-room-01",
-            new SatelliteConfig
-            {
-                Identity = "household",
-                Room = "Loud Room",
-                Gate = new GateSettings { SilenceRmsThreshold = 50_000 }
-            });
-        session.Mic.Feed(Silent());
-        _sessions.Register(session);
-
-        using var pump = new CancellationTokenSource();
-        var pumpTask = session.Playback.RunAsync(async (_, _) => await Task.Yield(), pump.Token);
-        try
-        {
-            var conversationId = await _manager.GetOrCreateAsync(session, "agent-1", default);
-
-            _stt.Setup(s => s.TranscribeAsync(It.IsAny<IAsyncEnumerable<AudioChunk>>(), It.IsAny<TranscriptionOptions>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new TranscriptionResult { Text = "sí, claro", Confidence = 0.9 });
-
-            using var feed = new CancellationTokenSource();
-            var feeder = Task.Run(async () =>
-            {
-                while (!feed.IsCancellationRequested)
-                {
-                    if (session.Mic.IsOpen)
-                    {
-                        session.Mic.Feed(Loud());
-                        session.Mic.Feed(Loud());
-                        session.Mic.Feed(Silent());
-                        session.Mic.Feed(Silent());
-                        session.Mic.Feed(Silent());
-                        await Task.Delay(60, feed.Token);
-                    }
-                    else
-                    {
-                        await Task.Delay(10, feed.Token);
-                    }
-                }
-            }, feed.Token);
-
-            var result = await RequestApprovalTool.RunAsync(
-                conversationId, ApprovalMode.Request, [MakeRequest()], caller: JudgmentCaller.None, _services);
-
-            await feed.CancelAsync();
-
-            // Under the fix the raised per-satellite threshold means "Loud" never
-            // classifies as speech, so the capture times out with no speech and the
-            // approval is declined instead of being transcribed and approved.
-            result.ShouldBe("rejected");
-        }
-        finally
-        {
-            pump.Cancel();
-            try
-            { await pumpTask; }
-            catch { /* OCE on teardown */ }
-        }
     }
 
     // The answer is read for what it means, not by the word list at the call site: a reader that
