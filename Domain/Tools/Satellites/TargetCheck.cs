@@ -139,26 +139,21 @@ public sealed record TargetCheck
     };
 
     // The refusal of the file, null where the target is reached: `field` is how the mount names the target, `undone`
-    // what was not kept for it, and `advice` what the mount's caller can do about each reach.
+    // what was not kept for it, and `advice` what the mount's caller can do about each reach. The roster is the
+    // household's rooms, so it is the hint's: a message is kept with the metrics the operator reads.
     public ToolErrorResult? Refusal(string field, string undone, Func<TargetReach, string> advice)
     {
-        if (Reach == TargetReach.Reached)
+        var message = Reach switch
         {
-            return null;
-        }
-
-        var known = Roster is null ? "" : $"Known satellites: {Roster}.";
-        return Reach switch
-        {
-            TargetReach.NamesNothing => Refused(
-                $"{field} must name satellites: {{satelliteId | satelliteIds | room | all}}.", $"{known} {advice(Reach)}".TrimStart()),
-            TargetReach.UnknownSatellites => Refused($"{field} names unknown satellite(s): {About}. {known}", advice(Reach)),
-            TargetReach.ReachesNone => Refused($"{field} {About} matches no satellite. {known}", advice(Reach)),
-            TargetReach.HubAway => Refused(
-                $"The voice hub is not answering ({About}), so {field} cannot be checked. {undone}", advice(Reach)),
-            _ => Refused($"The voice hub answered {About}, so {field} cannot be checked. {undone}", advice(Reach))
+            TargetReach.Reached => null,
+            TargetReach.NamesNothing => $"{field} must name satellites: {{satelliteId | satelliteIds | room | all}}.",
+            TargetReach.UnknownSatellites => $"{field} names unknown satellite(s): {About}.",
+            TargetReach.ReachesNone => $"{field} {About} matches no satellite.",
+            TargetReach.HubAway => $"The voice hub is not answering ({About}), so {field} cannot be checked. {undone}",
+            _ => $"The voice hub answered {About}, so {field} cannot be checked. {undone}"
         };
-
-        ToolErrorResult Refused(string message, string hint) => ToolError.Result(ErrorCode, message, hint);
+        return message is null
+            ? null
+            : ToolError.Result(ErrorCode, message, (Roster is null ? "" : $"Known satellites: {Roster}. ") + advice(Reach));
     }
 }

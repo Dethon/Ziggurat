@@ -343,8 +343,9 @@ public sealed class AppWritesApiTests
         };
 
         await JsonAsync(agent.CallAsync(AppCalls.Operations.Create, kitchen, timer("oven", "kitchen-01"), _her));
-        await RefusedAsync(agent.CallAsync(AppCalls.Operations.Create, kitchen, timer("hob", "garage-01"), _her),
-            ToolError.Codes.NotFound, "kitchen-01");
+        var refused = await RefusedAsync(agent.CallAsync(AppCalls.Operations.Create, kitchen, timer("hob", "garage-01"), _her),
+            ToolError.Codes.NotFound, "garage-01");
+        refused["hint"]!.GetValue<string>().ShouldContain("kitchen-01");
         var listed = await JsonAsync(agent.CallAsync(AppCalls.Operations.Glob, kitchen,
             new JsonObject { ["basePath"] = "/timers", ["pattern"] = "*/" }, _her));
 

@@ -489,11 +489,11 @@ public class SugaryWatchFileSystemTests
         var refused = Error(await Mount(Tradaly).CreateAsync("nowhere/watch.json", Announcing("""{"room":"attic"}"""), false, true, CancellationToken.None));
         refused.ErrorCode.ShouldBe(ToolError.Codes.NotFound);
         refused.Message.ShouldContain("effects[0].target");
-        refused.Message.ShouldContain("kitchen");
-        refused.Message.ShouldContain("office");
         _store.Stored(Household, "nowhere").ShouldBeNull();
 
-        refused.Hint.ShouldNotBeNull().ShouldContain("leave target out");
+        refused.Hint.ShouldNotBeNull().ShouldContain("kitchen");
+        refused.Hint.ShouldContain("office");
+        refused.Hint.ShouldContain("leave target out");
     }
 
     [Fact]

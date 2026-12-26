@@ -472,8 +472,7 @@ public class TimerFileSystemJourneyTests
         // and name the satellites so the agent can retry with a real one.
         var err = result.ShouldBeOfType<FsResult<FsCreateResult>.Err>();
         err.Error.ErrorCode.ShouldBe(ToolError.Codes.NotFound);
-        err.Error.Message.ShouldContain("kitchen-01");
-        err.Error.Message.ShouldContain("Kitchen");
+        err.Error.Hint.ShouldNotBeNull().ShouldContain("kitchen-01 (room \"Kitchen\")");
         (await store.ListAsync(Home)).ShouldBeEmpty();
     }
 

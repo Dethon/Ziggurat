@@ -54,8 +54,9 @@ public class TargetCheckTests
         refused.ErrorCode.ShouldBe(code);
         refused.Message.ShouldStartWith("target");
         refused.Message.ShouldContain(says);
-        $"{refused.Message} {refused.Hint}".ShouldContain(Known);
-        refused.Hint.ShouldNotBeNull().ShouldContain($"[{reach}]");
+        // The household's rooms go in the hint: a message is kept with the metrics, which the operator reads.
+        refused.Message.ShouldNotContain("office-01");
+        refused.Hint.ShouldBe($"{Known} [{reach}]");
     }
 
     [Theory]
@@ -95,7 +96,7 @@ public class TargetCheckTests
     {
         var refused = Refused(await CheckAsync(new FakeSatellites(), """{"all": true}"""));
 
-        $"{refused.Message} {refused.Hint}".ShouldContain("Known satellites: none.");
+        refused.Hint.ShouldNotBeNull().ShouldStartWith("Known satellites: none.");
     }
 
     // A file of several announcements asks who is there once, and the refusal is of the first that is wrong.

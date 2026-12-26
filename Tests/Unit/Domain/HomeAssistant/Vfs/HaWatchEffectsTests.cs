@@ -300,8 +300,8 @@ public class HaWatchAnnounceTargetTests
 
         error.ErrorCode.ShouldBe("not_found");
         error.Message.ShouldContain("fran_s_office");
-        error.Message.ShouldContain("""FRAN-OFFICE-01 (room "Fran's office")""");
-        error.Hint.ShouldNotBeNull().ShouldContain("Home Assistant area");
+        error.Hint.ShouldNotBeNull().ShouldContain("""FRAN-OFFICE-01 (room "Fran's office")""");
+        error.Hint.ShouldContain("Home Assistant area");
         client.UpsertedAutomations.ShouldBeEmpty();
     }
 
