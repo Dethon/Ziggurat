@@ -58,8 +58,7 @@ public sealed class TurnOnLine(IReadOnlyList<ChatMessage> line, IReadOnlyList<Ch
         {
             TurnEnding.HandedBack => new TurnNotKept("its message was handed back"),
             TurnEnding.Cleared => new TurnNotKept("its conversation was cleared"),
-            TurnEnding.Stopped when line.Count > 0 && !EndsWhereRead(since) =>
-                new TurnNotKept("its conversation moved on or gone"),
+            TurnEnding.Stopped when line.Count > 0 && !Holds(since) => new TurnNotKept("its conversation is gone"),
             TurnEnding.Stopped { Whole: null } => Kept(SaidSoFar(), added, at),
             TurnEnding.Stopped { Whole: { } reply } => Kept(Whole(reply), added, at),
             TurnEnding.Answered { Reply: var reply } => Kept(Whole(reply), added, at),
@@ -71,8 +70,10 @@ public sealed class TurnOnLine(IReadOnlyList<ChatMessage> line, IReadOnlyList<Ch
         };
     }
 
-    private bool EndsWhereRead(IReadOnlyList<ChatMessage> since) =>
-        since.Count == 1 && (line[^1].GetEntryId() is not { } name || since[0].GetEntryId() == name);
+    // Whether the line still holds what the turn read of it, whatever another writer added since: a delete or a
+    // clear stops the reply and removes the conversation at once, and a stop kept after that would bring it back.
+    private bool Holds(IReadOnlyList<ChatMessage> since) =>
+        since.Count > 0 && (line[^1].GetEntryId() is not { } name || since[0].GetEntryId() == name);
 
     private TurnKept Kept(IReadOnlyList<ChatMessage> reply, IReadOnlyList<ChatMessage> added, DateTimeOffset at)
     {

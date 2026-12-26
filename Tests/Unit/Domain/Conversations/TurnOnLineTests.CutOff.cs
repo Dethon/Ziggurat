@@ -133,6 +133,40 @@ public partial class TurnOnLineTests
         _line.ShouldBeEmpty();
     }
 
+    // Another writer may have added to the line while it ran: a schedule's group delivers into the conversation the
+    // person types in. The stopped words are on their page all the same, so they go after what was added.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AStoppedTurn_WhoseLineAnotherAddedToMeanwhile_IsKeptAfterIt(bool keptBeforeNames)
+    {
+        _line.AddRange(keptBeforeNames
+            ? [Said("earlier"), new ChatMessage(ChatRole.Assistant, "answered")]
+            : [Named(ChatRole.User, "earlier", "u0"), Named(ChatRole.Assistant, "answered", "a0")]);
+
+        Take(
+            new TurnEnding.Stopped(), [Said("hola")], meanwhile: () => _line.Add(Named(ChatRole.Assistant, "the oven is on", "f1")),
+            streamed: [Streamed(new TextContent("Once upon "))]);
+
+        _line.Select(m => (m.Text, m.IsInterrupted())).ShouldBe(
+            [("earlier", false), ("answered", false), ("the oven is on", false), ("hola", false), ("Once upon ", true)]);
+    }
+
+    // Removed and begun anew by another meanwhile: as long as it was, and another line.
+    [Fact]
+    public void AStoppedTurn_WhoseLineIsAnotherByNow_IsNotKept()
+    {
+        Take(Answered("answered"), Said("earlier"));
+
+        Take(new TurnEnding.Stopped(), [Said("hola")], meanwhile: () =>
+        {
+            _line.Clear();
+            _line.AddRange([Named(ChatRole.User, "anew", "u9"), Named(ChatRole.Assistant, "yes", "a9"), Named(ChatRole.User, "go on", "u10")]);
+        });
+
+        _line.Select(m => m.Text).ShouldBe(["anew", "yes", "go on"]);
+    }
+
     // What its group let go of: a message a stop handed back, which would be the person's twice, and a
     // conversation a clear discarded, which it would bring back.
     [Theory]
