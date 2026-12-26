@@ -197,7 +197,7 @@ internal sealed class PlaywrightImageProbe(BoundedPage page, TimeSpan? patience 
                 await response.DisposeAsync();
             }
         }
-        catch (PlaywrightException)
+        catch (Exception ex) when (ex is PlaywrightException or TimeoutException)
         {
             return null;
         }
