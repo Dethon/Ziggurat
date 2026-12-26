@@ -92,6 +92,13 @@ public partial class PlaywrightWebBrowser
     {
         var page = ctx.Page;
         var html = await PageReads.ContentAsync(page, _sessions.Time);
+
+        // A new document has no mark of an earlier reading.
+        if (arrival.Response is null && ReadMarkOf(html) is not null)
+        {
+            arrival.KeptItsDocument();
+        }
+
         var captchaRetries = 0;
         // Its challenge is always a refusal: a page that answered fine carries DataDome's script as any other's.
         while (mayReload && arrival.Response is not { Ok: true } && ContainsCaptcha(html) && captchaRetries < MaxCaptchaRetries)

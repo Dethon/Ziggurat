@@ -68,8 +68,8 @@ public sealed class TabWorkContext
 
     internal TimeProvider Time => _manager.Time;
 
-    // Whether another document stands where the work began, where that is known: from the start of a load and of a
-    // window that opened, else once the tab's arrival has looked (PageArrival).
+    // Whether another document stands where the work began, where that is known: a load and a window that opened
+    // begin as one, and the tab's arrival says what it found (PageArrival).
     internal bool? Replaced { get; set; }
 
     internal Landing Landing => new(UrlBefore, BrowserSessionManager.SafeUrl(_tab.Page), Replaced);

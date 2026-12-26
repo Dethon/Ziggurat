@@ -13,7 +13,7 @@ public partial class BrowserSessionManager
     // An existence check, not a wait (the element was in the agent's snapshot); long enough for a re-render.
     public const int RefResolutionTimeoutMs = 2_000;
 
-    // Its document is a new one from the start: even a same-URL re-browse reloads the DOM.
+    // Its document is a new one unless the work finds otherwise: a same-URL re-browse reloads the DOM.
     public async Task<TabOutcome<T>> BrowseAsync<T>(
         string sessionId,
         string url,

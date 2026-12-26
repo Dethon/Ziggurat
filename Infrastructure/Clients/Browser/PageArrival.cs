@@ -61,6 +61,10 @@ internal sealed class PageArrival : IDisposable
     // Whoever moved the tab waited for the answer itself, and it never came: nothing waits for it a second time.
     public void GiveUp() => _stalled = true;
 
+    // The load moved only within the document it found, or was never answered: what stood there still does, and so
+    // do its refs.
+    public void KeptItsDocument() => _tab.Replaced = false;
+
     // Each page the tab sends itself to, until it stays on one. As it stands then: not yet still.
     public async Task<Landing> FollowAsync(CancellationToken ct)
     {
@@ -154,6 +158,11 @@ internal sealed class PageArrival : IDisposable
             await _watch.UnsayLeavingAsync();
             _stalled = true;
             return false;
+        }
+
+        if (_mark is null)
+        {
+            _tab.Replaced = true;
         }
 
         await PageSettling.ReadyAsync(_tab.Page);
