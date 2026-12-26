@@ -332,6 +332,8 @@ internal sealed class ToolLoopRun : IAsyncDisposable
                 .ReturnsAsync((string key) => (long)(Snapshot(key)?.Length ?? 0));
             store.Setup(s => s.GetTailMessagesAsync(It.IsAny<string>(), It.IsAny<int>()))
                 .ReturnsAsync((string key, int count) => Snapshot(key)?.TakeLast(count).ToArray());
+            store.Setup(s => s.GetMessagesFromAsync(It.IsAny<string>(), It.IsAny<int>()))
+                .ReturnsAsync((string key, int index) => [.. (Snapshot(key) ?? []).Skip(index)]);
             store.Setup(s => s.AppendMessagesAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<ChatMessage>>()))
                 .Returns((string key, IReadOnlyList<ChatMessage> messages) =>
                 {

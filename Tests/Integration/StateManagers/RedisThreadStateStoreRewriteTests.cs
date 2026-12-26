@@ -280,16 +280,14 @@ public class RedisThreadStateStoreRewriteTests(TopicSearchFixture redis) : IClas
         });
         var session = await agent.CreateSessionAsync();
         session.StateBag.SetValue(RedisChatMessageStore.StateKey, Key);
-        history.BeginCollecting(session);
 
         // Stopped once the second model call has begun: the first call's result is in, the second call is not.
         using var stop = new CancellationTokenSource();
         try
         {
-            await foreach (var update in agent.RunStreamingAsync(
-                               [new ChatMessage(ChatRole.User, "look it up")], session, cancellationToken: stop.Token))
+            await foreach (var update in history.Keeping(session, agent.RunStreamingAsync(
+                               [new ChatMessage(ChatRole.User, "look it up")], session, cancellationToken: stop.Token)))
             {
-                history.Collect(session, update);
                 if (update.Contents.OfType<TextReasoningContent>().Any())
                 {
                     await stop.CancelAsync();

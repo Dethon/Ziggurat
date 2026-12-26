@@ -1,10 +1,8 @@
-using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using Domain.Agents;
 using Domain.Contracts;
 using Domain.Conversations;
 using Domain.DTOs.Metrics.Enums;
-using Domain.Extensions;
 using Domain.Metrics;
 using Infrastructure.Metrics;
 using Microsoft.Agents.AI;
@@ -13,11 +11,14 @@ using Microsoft.Extensions.Logging;
 
 namespace Infrastructure.Agents.ChatClients;
 
+// The agent framework's history provider over the conversations kept in Redis: it reads the line as a turn
+// starts and writes what the turn leaves as it ends. What that is, is TurnOnLine's.
 public sealed class RedisChatMessageStore(
     IThreadStateStore store,
     IMetricsPublisher? metricsPublisher = null,
     string? conversationId = null,
-    ILogger? logger = null) : ChatHistoryProvider
+    ILogger? logger = null,
+    TimeProvider? time = null) : ChatHistoryProvider
 {
     internal const string StateKey = "ChatHistoryProviderState";
 
@@ -40,59 +41,39 @@ public sealed class RedisChatMessageStore(
 
     private readonly SemaphoreSlim _lock = new(1, 1);
     private readonly IMetricsPublisher _metricsPublisher = metricsPublisher ?? NoOpMetricsPublisher.Instance;
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
 
-    // What this turn's history read returned, by session, for the context providers that run
-    // after it on the same turn: the framework hands them the caller's messages alone, and the
-    // skills provider needs the history to know what is already loaded. Reading the thread twice
-    // per turn is the cost this avoids; weakly keyed, so a session that ends takes its entry.
-    private readonly ConditionalWeakTable<AgentSession, IReadOnlyList<ChatMessage>> _lastProvided = [];
+    // The turn a session is running, from its history read to its end. Weakly keyed, so a turn whose run failed
+    // before it reached the model, which the framework never says ended, goes with its session.
+    private readonly ConditionalWeakTable<AgentSession, UnderWay> _underWay = [];
 
-    // The failed turn this turn retries, by session, so it can take its place without reading the conversation
-    // again.
-    private readonly ConditionalWeakTable<AgentSession, FailedRetry?> _retry = [];
-
-    // What this turn's request said of the line it was read against, by session: a reroll's message is
-    // the one the line ends on, and a message whose name the line already holds elsewhere is a new one.
-    private readonly ConditionalWeakTable<AgentSession, Rerun> _rerun = [];
-
-    // How the line ended when this session last read it, by session: a stopped turn is kept only on the line it
-    // read, never on one that was removed under it.
-    private readonly ConditionalWeakTable<AgentSession, LineRead> _lineRead = [];
-
-    private sealed record LineRead(int Count, string? LastEntryId);
-
-    // What this turn's reply has streamed so far, by session, so a turn the person stops keeps what was
-    // said before the stop. Fed by whoever reads the reply (McpAgent), since the framework hands a
-    // cancelled turn's history provider nothing of it.
-    private readonly ConditionalWeakTable<AgentSession, List<AgentResponseUpdate>> _streamed = [];
-
-    // The turn's handle from its conversation group, by session, which is told how the turn ended and says
-    // which stopped one the group let go of.
-    private readonly ConditionalWeakTable<AgentSession, TurnSteering> _turns = [];
-
-    public void BeginCollecting(AgentSession session, TurnSteering? turn = null)
+    private sealed class UnderWay(TurnSteering handle)
     {
-        _streamed.AddOrUpdate(session, []);
-        if (turn is null)
+        public TurnSteering Handle => handle;
+
+        public TurnOnLine? Turn { get; set; }
+    }
+
+    // A reply as it passes to its reader: what it streams is its turn's, so a turn that is stopped or fails keeps
+    // what was said before that, of which the framework hands a history provider nothing. The handle is the
+    // conversation group's, told how the turn ended.
+    public async IAsyncEnumerable<AgentResponseUpdate> Keeping(
+        AgentSession session, IAsyncEnumerable<AgentResponseUpdate> reply, TurnSteering? handle = null,
+        [EnumeratorCancellation] CancellationToken ct = default)
+    {
+        var underWay = new UnderWay(handle ?? new TurnSteering());
+        _underWay.AddOrUpdate(session, underWay);
+        await foreach (var update in reply.WithCancellation(ct))
         {
-            _turns.Remove(session);
-        }
-        else
-        {
-            _turns.AddOrUpdate(session, turn);
+            underWay.Turn?.Stream(update);
+            yield return update;
         }
     }
 
-    public void Collect(AgentSession session, AgentResponseUpdate update)
-    {
-        if (_streamed.TryGetValue(session, out var updates))
-        {
-            updates.Add(update);
-        }
-    }
-
+    // What the turn under way read, for the context providers that run after its history read: the framework hands
+    // them the caller's messages alone, and the skills provider needs the history to know what is already loaded.
     public IReadOnlyList<ChatMessage> LastProvided(AgentSession? session) =>
-        session is not null && _lastProvided.TryGetValue(session, out var messages) ? messages : [];
+        session is not null && _underWay.TryGetValue(session, out var underWay) ? underWay.Turn?.AsRead() ?? [] : [];
 
     // The conversation as the model reads it, for a caller that needs it before the turn runs. A
     // session with no key yet has no history, and asking must not mint one.
@@ -122,332 +103,78 @@ public sealed class RedisChatMessageStore(
 
         // Before the read: a rewrite made after it would be written over by this turn's append.
         await store.MarkTurnInFlightAsync(redisKey, _turnInFlightExpiry);
-        var stored = await store.GetMessagesAsync(redisKey) ?? [];
-        var retry = FailedTurns.RetriedBy([.. context.RequestMessages], stored);
-        _retry.AddOrUpdate(context.Session, retry);
-
-        // A reroll's message is the one the line ends on, and the request carries it again: read once.
-        _lineRead.AddOrUpdate(context.Session, new LineRead(stored.Length, stored.LastOrDefault()?.GetEntryId()));
-        var rerun = Rerun.Of(stored, context.RequestMessages);
-        _rerun.AddOrUpdate(context.Session, rerun);
-        // A retry of a failed turn's last messages answers the whole of it: the person's earlier words in it,
-        // hidden from the model while the turn stood failed, are read again before what was sent.
-        IReadOnlyList<ChatMessage> messages =
-        [
-            .. FailedTurns.LeftOut(rerun.TrailingId is null ? stored : stored.SkipLast(1)),
-            .. retry?.Earlier.Select(FailedTurns.Answered) ?? []
-        ];
-        _lastProvided.AddOrUpdate(context.Session, messages);
-        return messages;
+        var turn = new TurnOnLine(await store.GetMessagesAsync(redisKey) ?? [], [.. context.RequestMessages]);
+        _underWay.GetValue(context.Session, _ => new UnderWay(new TurnSteering())).Turn = turn;
+        return turn.AsRead();
     }
 
-    // A turn that failed is kept too — the person's message and what they were told — so the
-    // conversation they come back to shows both, rather than a message that was never there. One that
-    // failed after it said or did something keeps that as a stopped turn does, the error after it. A
-    // turn the person stopped is not a failure. The base's filters still decide which of the request's
-    // messages are new.
-    protected override ValueTask InvokedCoreAsync(InvokedContext context, CancellationToken cancellationToken = default)
+    // Overridden whole, not the base's StoreChatHistoryAsync: the base keeps nothing of a turn that failed.
+    protected override async ValueTask InvokedCoreAsync(InvokedContext context, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(context.Session);
-        var handle = _turns.TryGetValue(context.Session, out var turn) ? turn : new TurnSteering();
-        var ending = handle.End(
+        if (!_underWay.TryGetValue(context.Session, out var underWay) || underWay.Turn is not { } turn)
+        {
+            throw new InvalidOperationException("A turn ended that never read its conversation.");
+        }
+
+        _underWay.Remove(context.Session);
+        var ending = underWay.Handle.End(
             TurnEnding.Of(context.ResponseMessages, context.InvokeException, cancellationToken.IsCancellationRequested));
-        logger?.LogDebug("A turn of conversation {ConversationId} reached the history: {Ending}", conversationId,
-            ending.GetType().Name);
-        return ending switch
-        {
-            // Said as far as it got: kept, marked interrupted, and read.
-            TurnEnding.Stopped { Whole: var whole } => KeepStoppedAsync(context, context.Session, whole),
-            TurnEnding.HandedBack => NotKeptAsync(context.Session, "its message was handed back"),
-            TurnEnding.Cleared => NotKeptAsync(context.Session, "its conversation was cleared"),
-            // What it said and did before it failed stands, as a stopped turn's does: its tools ran, and the
-            // model carries on from them (Continue) rather than run them again. The error alone is failed.
-            TurnEnding.Failed { Told: var told } => KeepAsync(
-                context, [.. Said(context.Session), FailedTurns.Failed(new ChatMessage(ChatRole.Assistant, told))]),
-            TurnEnding.Answered { Reply: var reply } => KeepAsync(context, reply),
-            _ => throw new UnreachableException()
-        };
-    }
-
-#pragma warning disable MAAI001 // the framework's own context, rebuilt with what the turn leaves as its reply
-    // Not on the turn's token, which a stop cancels: what is kept is kept all the same.
-    private ValueTask KeepAsync(InvokedContext context, IReadOnlyList<ChatMessage> reply) =>
-        base.InvokedCoreAsync(
-            new InvokedContext(context.Agent, context.Session, context.RequestMessages, reply), CancellationToken.None);
-#pragma warning restore MAAI001
-
-    protected override async ValueTask StoreChatHistoryAsync(
-        InvokedContext context,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(context.Session);
         var redisKey = ResolveRedisKey(context.Session);
-        var replied = WithErrorsBeside(LostThought.LeftOut(context.ResponseMessages ?? []));
-
-        // ToChatResponse does not preserve AdditionalProperties on ChatMessage objects,
-        // so response messages arrive without timestamps. Stamp them before persisting.
-        var now = DateTimeOffset.UtcNow;
-        foreach (var message in replied.Where(x => x.GetTimestamp() is null))
-        {
-            message.SetTimestamp(now);
-        }
-
-        // A reply that ran out of room to say more was cut off as surely as one the person stopped.
-        if (CutOffByTheLimit(context.Session))
-        {
-            replied.LastOrDefault(m => m.Role == ChatRole.Assistant && !string.IsNullOrEmpty(m.Text))
-                ?.MarkInterrupted();
-        }
-
-        // Each reply message keeps the model its turn ran on, which the turn's message carries.
-        var model = context.RequestMessages.LastOrDefault(m => m.Role == ChatRole.User)?.GetModel();
-        foreach (var message in replied.Where(x => x.GetModel() is null))
-        {
-            message.SetModel(model);
-        }
-
-        // Failed with nothing said: the person's messages are the failed turn's too. With something said
-        // they were answered as far as it got, and only the error is failed.
-        var failed = replied.Count > 0 && replied.All(m => m.IsFailedTurn());
-        var rerun = _rerun.TryGetValue(context.Session, out var read) ? read : Rerun.None;
-
-        // A name the line already holds elsewhere is not this message's, and a legacy one is nobody's: it
-        // is kept under a new one.
-        foreach (var taken in context.RequestMessages.Where(m =>
-                     m.GetEntryId() is { } id && (rerun.Taken.Contains(id) || HistoryEntries.IsLegacy(id))))
-        {
-            taken.SetEntryId(Guid.NewGuid().ToString("N"));
-        }
-
-        // A reroll's message is on the line already. Answered, it stays where it is; failed, it is taken
-        // off and kept again marked as the failed turn it was, in its place and under its name.
-        var rerunFailed = failed && rerun.TrailingId is not null;
-
-        // The same words sent again after a failed turn are its retry, which takes its place: the
-        // conversation keeps what was said once, as the person's screen does after retrying. A page retries
-        // a failed turn by its last message, so a turn of several (steers that went in together) is retried
-        // by the last of them, and its earlier ones are kept again, ahead of it, as the turn's.
-        // Copied here and not as they were read: the framework marks what it reads as history.
-        var retry = _retry.TryGetValue(context.Session, out var retried) ? retried : null;
-        var requests = (retry?.Earlier.Select(FailedTurns.Answered) ?? [])
-            .Concat(context.RequestMessages.Where(m => rerunFailed || !rerun.Ends(m)));
-        var newMessages = (failed ? requests.Select(FailedTurns.Failed) : requests)
-            .Concat(replied)
-            .ToArray();
-        var replaced = (retry?.Replaces ?? 0) + (rerunFailed ? 1 : 0);
-
-        // A retry keeps the names of the messages it replaces, so whatever was kept under them — the
-        // versions of a reroll that failed — is still found by them.
-        var retriedIds = new Queue<string>(retry?.Names ?? []);
-        foreach (var message in newMessages.Where(m => m.GetEntryId() is null))
-        {
-            message.SetEntryId(message.Role == ChatRole.User && retriedIds.TryDequeue(out var kept)
-                ? kept
-                : Guid.NewGuid().ToString("N"));
-        }
-
-        // The lock serializes concurrent same-conversation turns through the one-time
-        // legacy migration in AppendMessagesAsync and preserves per-turn message ordering.
-        using var latency = _metricsPublisher.MeasureLatency(LatencyStage.HistoryStore, conversationId);
-        await _lock.WaitAsync(cancellationToken);
         try
         {
-            if (replaced > 0)
-            {
-                await store.DropTailAsync(redisKey, replaced);
-                _retry.Remove(context.Session);
-            }
+            using var latency = _metricsPublisher.MeasureLatency(LatencyStage.HistoryStore, conversationId);
 
-            await store.AppendMessagesAsync(redisKey, newMessages);
-            logger?.LogDebug("Conversation {ConversationId} kept {Count} message(s), {Replaced} replaced",
-                conversationId, newMessages.Length, replaced);
+            // The request comes back with the history before it and what the context providers added after it.
+            await KeepAsync(redisKey, turn, ending,
+            [
+                .. context.RequestMessages.Where(m =>
+                    m.GetAgentRequestMessageSourceType() == AgentRequestMessageSourceType.AIContextProvider)
+            ]);
         }
         finally
         {
-            _lock.Release();
             await store.ClearTurnInFlightAsync(redisKey);
         }
     }
 
-    // Messages no run took (the conversation group's: stopped before their turn started, or a turn that
-    // could not be set up), at the end of the line. Failed, each is marked so, and what the person was told
-    // follows, as a failed turn is kept, so the retry of its last message takes its place. Kept wherever the line
-    // moved to since (a fire's group delivering into the conversation, an edit from the page): the messages are
-    // on the person's page all the same. A conversation deleted meanwhile is the thread store's to refuse, and
-    // a cleared one the group's.
-    public async Task KeepUnansweredAsync(AgentSession session, IReadOnlyList<ChatMessage> messages, TurnEnding ending)
+    // Messages no run took (the conversation group's: stopped before their turn started, or a turn that could
+    // not be set up), at the end of the line wherever it moved to since: they are on the person's page all the
+    // same. A conversation deleted meanwhile is the thread store's to refuse, and a cleared one the group's.
+    public Task KeepUnansweredAsync(AgentSession session, IReadOnlyList<ChatMessage> messages, TurnEnding ending) =>
+        KeepAsync(ResolveRedisKey(session), new TurnOnLine([], messages), ending, []);
+
+    // Never on the turn's token: a stop cancels it, and nobody else keeps the turn once it ended here.
+    private async Task KeepAsync(string redisKey, TurnOnLine turn, TurnEnding ending, IReadOnlyList<ChatMessage> added)
     {
-        if (messages.Count == 0)
-        {
-            return;
-        }
-
-        var redisKey = ResolveRedisKey(session);
-        var told = ending is TurnEnding.Failed failure ? new ChatMessage(ChatRole.Assistant, failure.Told) : null;
-        told?.SetTimestamp(DateTimeOffset.UtcNow);
-        told?.MarkFailedTurn();
-        ChatMessage[] kept = told is null ? [.. messages] : [.. messages.Select(FailedTurns.Failed), told];
-        foreach (var message in kept.Where(m => m.GetEntryId() is null))
-        {
-            message.SetEntryId(Guid.NewGuid().ToString("N"));
-        }
-
+        // The lock serializes concurrent same-conversation turns through the one-time
+        // legacy migration in AppendMessagesAsync and preserves per-turn message ordering.
         await _lock.WaitAsync();
         try
         {
-            await store.AppendMessagesAsync(redisKey, kept);
+            IReadOnlyList<ChatMessage> since = turn.LastRead is { } last ? await store.GetMessagesFromAsync(redisKey, last) : [];
+            switch (turn.End(ending, added, since, _time.GetUtcNow()))
+            {
+                case TurnKept { Drop: var drop, Append: var append }:
+                    if (drop > 0)
+                    {
+                        await store.DropTailAsync(redisKey, drop);
+                    }
+
+                    await store.AppendMessagesAsync(redisKey, append);
+                    logger?.LogDebug("Conversation {ConversationId} kept {Count} message(s) of a turn {Ending}, {Replaced} replaced",
+                        conversationId, append.Count, ending.GetType().Name, drop);
+                    break;
+                // Said, since nothing else is: the person sees their stopped words vanish from the conversation.
+                case TurnNotKept { Why: var why }:
+                    logger?.LogInformation("A stopped turn of conversation {ConversationId} was not kept: {Why}",
+                        conversationId, why);
+                    break;
+            }
         }
         finally
         {
             _lock.Release();
         }
-    }
-
-    // Whole: the turn's own answer when it ended before the stop reached it; otherwise what streamed is kept.
-    private async ValueTask KeepStoppedAsync(InvokedContext context, AgentSession session, IReadOnlyList<ChatMessage>? whole)
-    {
-        var said = whole ?? Said(session);
-        _streamed.Remove(session);
-        await (await StillTheLineReadAsync(session)
-            ? KeepAsync(context, said)
-            : NotKeptAsync(session, "its conversation moved on or gone"));
-    }
-
-    // Said, since nothing else is: the person sees their stopped words vanish from the conversation.
-    private async ValueTask NotKeptAsync(AgentSession session, string why)
-    {
-        logger?.LogInformation("A stopped turn of conversation {ConversationId} was not kept: {Why}", conversationId, why);
-        await ClearTurnInFlightAsync(session);
-    }
-
-    // A stop is kept only while the line ends where the turn read it. A first turn's has no line to compare: a
-    // conversation deleted under it is the thread store's to refuse, and a cleared one is told by its group.
-    private async Task<bool> StillTheLineReadAsync(AgentSession session)
-    {
-        if (!TryGetStateKey(session, out var key) || !_lineRead.TryGetValue(session, out var read) || read.Count == 0)
-        {
-            return true;
-        }
-
-        var tail = await store.GetTailMessagesAsync(key!, 1);
-        return await store.GetMessageCountAsync(key!) == read.Count
-               && (read.LastEntryId is null || tail?.LastOrDefault()?.GetEntryId() == read.LastEntryId);
-    }
-
-    private async ValueTask ClearTurnInFlightAsync(AgentSession session)
-    {
-        if (TryGetStateKey(session, out var key))
-        {
-            await store.ClearTurnInFlightAsync(key!);
-        }
-    }
-
-    // Whether the turn's last model call ended for its output limit, as the streamed updates said.
-    private bool CutOffByTheLimit(AgentSession session)
-    {
-        if (!_streamed.TryGetValue(session, out var updates))
-        {
-            return false;
-        }
-
-        _streamed.Remove(session);
-        return updates.Select(u => (u.RawRepresentation as ChatResponseUpdate)?.FinishReason)
-            .LastOrDefault(reason => reason is not null) == ChatFinishReason.Length;
-    }
-
-    // What a stopped reply had said: its text and every tool call that got its result. Reasoning goes
-    // unless it led to a call that is kept, and a call with no answer goes too, since no model can
-    // continue from it. Its last text is marked interrupted, where the page says the reply was stopped;
-    // stopped while it worked, before a word, the last result it got is, or nothing would say the turn
-    // can be carried on (Continuation).
-    private IReadOnlyList<ChatMessage> Said(AgentSession session)
-    {
-        if (!_streamed.TryGetValue(session, out var updates) || updates.Count == 0)
-        {
-            return [];
-        }
-
-        _streamed.Remove(session);
-        var messages = updates.ToAgentResponse().Messages;
-        var answered = messages.SelectMany(m => m.Contents).OfType<FunctionResultContent>()
-            .Select(r => r.CallId).ToHashSet();
-        var kept = WithErrorsBeside(messages
-            .Select(m =>
-            {
-                var copy = m.Clone();
-                var kept = m.Contents.Where(c => c is not FunctionCallContent call || answered.Contains(call.CallId)).ToList();
-
-                // Reasoning stays beside a call it led to, which a provider may refuse without it.
-                copy.Contents = kept.Any(c => c is FunctionCallContent) ? kept : [.. kept.Where(c => c is not TextReasoningContent)];
-                return copy;
-            })
-            .Where(m => m.Contents.Count > 0 && (m.Role != ChatRole.Assistant || m.Contents.Any(c => c is not TextContent t || t.Text.Length > 0))));
-
-        (kept.LastOrDefault(m => m.Role == ChatRole.Assistant && !string.IsNullOrEmpty(m.Text)) ?? kept.LastOrDefault())
-            ?.MarkInterrupted();
-        return kept;
-    }
-
-    // An error the turn went on past (TemporaryError) comes under a message of its own where the answer it
-    // ended had said nothing. Kept as one it would be a message of the reply that nobody is shown, and the
-    // reply's last where the turn was stopped there: so it is kept on the message before it, beside the
-    // result it came after, or on the next where it is the reply's first. Alone, it is no reply.
-    private static IReadOnlyList<ChatMessage> WithErrorsBeside(IEnumerable<ChatMessage> messages)
-    {
-        List<ChatMessage> beside = [];
-        List<AIContent> first = [];
-
-        // A loop: where an error goes depends on what is kept before it.
-        foreach (var message in messages)
-        {
-            if (message.Contents.Count == 0 || message.Contents.Any(c => c is not ErrorContent))
-            {
-                beside.Add(first.Count == 0 ? message : Holding(message, [.. first, .. message.Contents]));
-                first.Clear();
-            }
-            else if (beside is [.., var before])
-            {
-                beside[^1] = Holding(before, [.. before.Contents, .. message.Contents]);
-            }
-            else
-            {
-                first.AddRange(message.Contents);
-            }
-        }
-
-        return beside;
-    }
-
-    private static ChatMessage Holding(ChatMessage message, IList<AIContent> contents)
-    {
-        var copy = message.Clone();
-        copy.Contents = contents;
-        return copy;
-    }
-
-    // A request's messages read against the line: the one it ends on that the request carries again (a
-    // reroll), and the names the line holds elsewhere, which a request's message cannot take.
-    private sealed record Rerun(string? TrailingId, IReadOnlySet<string> Taken)
-    {
-        public static readonly Rerun None = new(null, new HashSet<string>());
-
-        public static Rerun Of(IReadOnlyList<ChatMessage> stored, IEnumerable<ChatMessage> requests)
-        {
-            var asked = requests.Select(m => m.GetEntryId()).OfType<string>().ToHashSet();
-            if (asked.Count == 0)
-            {
-                return None;
-            }
-
-            // Only a person's message is answered again: a name that is a reply's hides nothing from the model.
-            var trailing = stored.LastOrDefault() is { Role: var role } end && role == ChatRole.User
-                           && end.GetEntryId() is { } last && asked.Contains(last)
-                ? last
-                : null;
-            var held = stored.Select(m => m.GetEntryId()).OfType<string>().Where(id => id != trailing).ToHashSet();
-            return new Rerun(trailing, asked.Where(held.Contains).ToHashSet());
-        }
-
-        public bool Ends(ChatMessage request) => TrailingId is not null && request.GetEntryId() == TrailingId;
     }
 }

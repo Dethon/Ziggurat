@@ -158,6 +158,9 @@ public sealed partial class RedisThreadStateStore(
             : values.Select(v => JsonSerializer.Deserialize<ChatMessage>(v.ToString())!).ToArray();
     }
 
+    public async Task<ChatMessage[]> GetMessagesFromAsync(string key, int index) =>
+        [.. (await _db.ListRangeAsync(key, index)).Select(v => JsonSerializer.Deserialize<ChatMessage>(v.ToString())!)];
+
     public async Task SetMessagesAsync(string key, ChatMessage[] messages)
     {
         await _db.KeyDeleteAsync(key);

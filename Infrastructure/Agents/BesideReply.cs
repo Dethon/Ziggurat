@@ -23,9 +23,6 @@ internal sealed class BesideReply
     // the reply is over.
     public void Say(AgentResponseUpdate update) => _said.Writer.TryWrite(update);
 
-    // No part of the reply: kept in its history, the model would read it as its own.
-    public static bool IsBeside(AgentResponseUpdate update) => update.Contents is [BesideReplyContent];
-
     public async IAsyncEnumerable<AgentResponseUpdate> Read(
         Func<CancellationToken, IAsyncEnumerable<AgentResponseUpdate>> reply,
         [EnumeratorCancellation] CancellationToken ct)

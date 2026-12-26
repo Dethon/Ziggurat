@@ -140,6 +140,20 @@ public partial class TurnsKeptInRedisTests(RedisFixture redis) : IClassFixture<R
         (await LineAsync()).Select(m => m.Text).ShouldBe(deleted ? [] : ["Hola"]);
     }
 
+    // Wherever the line moved to since: a schedule's group delivers into the conversation a person types in.
+    [Fact]
+    public async Task MessagesNoRunTook_GoAfterWhateverTheLineHolds()
+    {
+        await RunAsync(new Model([new TextContent("ok")]), "Hola");
+        var history = new RedisChatMessageStore(NewStore());
+        var session = await SessionAsync(new Model().AsAIAgent(new ChatClientAgentOptions { ChatHistoryProvider = history }));
+        await NewStore().AppendMessagesAsync(Key, [new ChatMessage(ChatRole.Assistant, "the oven is on")]);
+
+        await history.KeepUnansweredAsync(session, [new ChatMessage(ChatRole.User, "and in red")], new TurnEnding.Stopped());
+
+        (await LineAsync()).Select(m => m.Text).ShouldBe(["Hola", "ok", "the oven is on", "and in red"]);
+    }
+
     private static string Masked(string raw) => NamesAndTimes().Replace(raw, m => $"\"{m.Groups[1].Value}\":\"{(m.Groups[2].Success ? "(now)" : "(new)")}\"");
 
     [GeneratedRegex("""
@@ -174,12 +188,10 @@ public partial class TurnsKeptInRedisTests(RedisFixture redis) : IClassFixture<R
         var message = new ChatMessage(ChatRole.User, text);
         message.SetSenderId("sender-1");
         message.SetModel("the/model");
-        history.BeginCollecting(session);
         try
         {
-            await foreach (var update in agent.RunStreamingAsync([message], session, cancellationToken: stop.Token))
+            await foreach (var update in history.Keeping(session, agent.RunStreamingAsync([message], session, cancellationToken: stop.Token)))
             {
-                history.Collect(session, update);
                 if (stopping is not null && !stop.IsCancellationRequested)
                 {
                     await stopping();

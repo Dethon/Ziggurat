@@ -25,6 +25,9 @@ public interface IThreadStateStore
     Task<ChatMessage[]?> GetMessagesAsync(string key);
     Task<long> GetMessageCountAsync(string key);
     Task<ChatMessage[]?> GetTailMessagesAsync(string key, int maxCount);
+
+    // The line from the message at a place on: what a turn that read up to there finds of it as it ends.
+    Task<ChatMessage[]> GetMessagesFromAsync(string key, int index);
     Task SetMessagesAsync(string key, ChatMessage[] messages);
     Task AppendMessagesAsync(string key, IReadOnlyList<ChatMessage> messages);
 

@@ -80,6 +80,21 @@ public partial class RedisThreadStateStoreTests(RedisFixture redisFixture) : ICl
         tail.Select(m => m.Text).ShouldBe(["m7", "m8", "m9"]);
     }
 
+    [Theory]
+    [InlineData(2, "m2")]
+    [InlineData(1, "m1,m2")]
+    [InlineData(3, "")]
+    public async Task GetMessagesFromAsync_IsTheLineFromThatPlaceOn_NothingWhereItNoLongerReaches(int index, string held)
+    {
+        var key = $"thread-{Guid.NewGuid():N}";
+        var store = NewStore();
+        await store.AppendMessagesAsync(key, [.. Enumerable.Range(0, 3).Select(i => new ChatMessage(ChatRole.User, $"m{i}"))]);
+
+        var from = await store.GetMessagesFromAsync(key, index);
+
+        string.Join(',', from.Select(m => m.Text)).ShouldBe(held);
+    }
+
     private static async Task<IEnumerable<string>> ListedAsync(
         RedisThreadStateStore store, string agentId, bool archived = false) =>
         (await store.GetTopicPageAsync(agentId, "default", _anyone, null, 10, archived)).Topics.Select(t => t.TopicId);
