@@ -43,7 +43,7 @@ public sealed class OpenTopicEffect : IDisposable
         // A new conversation asked for is nothing to come back to until its first message opens it.
         _newAsked = dispatcher.RegisterHandler<CreateNewTopic>(_ =>
             _memory.RememberAsync(_space.State.CurrentSlug, null).AsTask().LogFaults(logger, nameof(CreateNewTopic)));
-        // One left with its agent or its space, or taken away, is not come back to either.
+        // Nor is one left with its agent or its space, or taken away, what the window opens on again.
         _left = openConversation.Left.Where(left => left.TopicId is not null).Subscribe(left =>
             _memory.RememberAsync(left.Space, null).AsTask().LogFaults(logger, nameof(OpenConversation)));
         _loaded = dispatcher.RegisterHandler<TopicsLoaded>(action =>

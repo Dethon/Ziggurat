@@ -134,7 +134,7 @@ public sealed class SendReplyTool
         {
             try
             {
-                await SendAsync(text, mode);
+                await send(text, mode);
             }
             catch (RequestException ex)
             {
@@ -144,7 +144,7 @@ public sealed class SendReplyTool
 
         failed?.Throw();
 
-        async Task SendAsync(string text, ParseMode mode)
+        async Task send(string text, ParseMode mode)
         {
             try
             {
