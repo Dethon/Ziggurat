@@ -106,6 +106,7 @@ public class RequestApprovalToolTests : IDisposable
             .AddSingleton<ILogger<ReplySpeaker>>(NullLogger<ReplySpeaker>.Instance)
             .AddSingleton<ReplySpeaker>()
             .AddSingleton<SpokenQuestion>()
+            .AddSingleton<ILogger<SpokenQuestion>>(NullLogger<SpokenQuestion>.Instance)
             .AddSingleton(time ?? TimeProvider.System)
             .BuildServiceProvider();
     }

@@ -19,7 +19,8 @@ public abstract record SpokenAnswer
     // The question was heard, and nobody said anything.
     public sealed record Silence : SpokenAnswer;
 
-    // Nobody can be said to have been asked.
+    // Nobody can be said to have been asked: the question was not heard to the end, or nothing could be
+    // heard of an answer to it.
     public sealed record Unheard : SpokenAnswer;
 }
 
@@ -35,6 +36,7 @@ public sealed class SpokenQuestion(
     SilenceGateFactory gates,
     VoiceSettings settings,
     TimeProvider time,
+    ILogger<SpokenQuestion> logger,
     ISpeakerVerifier? voices = null)
 {
     // language is the question's own, stated rather than left to be told from its letters. asker is
@@ -51,6 +53,9 @@ public sealed class SpokenQuestion(
         return await ListenAsync(session, asker, ct);
     }
 
+    // Whether it was heard to the end, which is what makes a silence after it the person's. One cut
+    // short by an alarm or an alert being dismissed was not, and is not said again: saying it would cut
+    // the alarm's next ring in turn.
     private async Task<bool> SayAsync(SatelliteSession session, string question, string language, CancellationToken ct)
     {
         var ticket = session.Playback.Enqueue(new PlaybackJob(
@@ -59,16 +64,18 @@ public sealed class SpokenQuestion(
             Priority: AnnouncePriority.High,
             Audio: tts.SynthesizeAsync(
                 question, new SynthesisOptions { Voice = session.ResolveVoice(settings), Language = language }, default)));
-        if (ticket.Refused is not null)
-        {
-            // The satellite went away between session resolution and the enqueue.
-            return false;
-        }
 
         // The token is this caller's own reason to stop waiting — the question called off — not a
-        // guard against hanging: the queue settles every job it is handed, teardown included.
-        await ticket.Completed.WaitAsync(ct);
-        return true;
+        // guard against hanging: the queue settles every job it is handed, refused and torn down alike.
+        var outcome = await ticket.Completed.WaitAsync(ct);
+        if (outcome is { Kind: PlaybackOutcomeKind.Drained, ChunksWritten: > 0 })
+        {
+            return true;
+        }
+
+        logger.LogWarning("A question on {Id} was not heard: its playback ended {Outcome} after {Chunks} chunk(s)",
+            session.SatelliteId, outcome.Kind, outcome.ChunksWritten);
+        return false;
     }
 
     private async Task<SpokenAnswer> ListenAsync(SatelliteSession session, Account? asker, CancellationToken ct)
