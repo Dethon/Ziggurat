@@ -121,27 +121,27 @@ public sealed class HaWatchFileSystem(
         var dirs = ids.Where(scope.Matches).Select(id => id + "/");
         var files = scope.DirsOnly
             ? []
-            : ids.SelectMany(id => new[] { $"{id}/{HaWatchPath.WatchFileName}", $"{id}/{HaWatchPath.StatusFileName}" })
+            : ids.SelectMany(id => new[] { $"{id}/{WatchPath.WatchFileName}", $"{id}/{WatchPath.StatusFileName}" })
                 .Where(scope.Matches);
         return dirs.Concat(files).OrderBy(p => p, StringComparer.Ordinal).ToList();
     }
 
     public override async Task<FsResult<FsInfoResult>> InfoAsync(string path, CancellationToken ct)
     {
-        var node = HaWatchPath.Parse(path);
+        var node = WatchPath.Parse(path);
         var (exists, isDir) = node.Kind switch
         {
-            HaWatchKind.Root => (true, true),
-            HaWatchKind.Unknown => (false, false),
-            _ => (HaWatchAutomation.IsValidWatchId(node.WatchId) && await _watches.GetAsync(node.WatchId!, ct) is not null,
-                node.Kind == HaWatchKind.WatchDir)
+            WatchNodeKind.Root => (true, true),
+            WatchNodeKind.Unknown => (false, false),
+            _ => (WatchPath.IsValidId(node.Id) && await _watches.GetAsync(node.Id!, ct) is not null,
+                node.Kind == WatchNodeKind.WatchDir)
         };
         return new FsResult<FsInfoResult>.Ok(new FsInfoResult { Exists = exists, Path = path, IsDirectory = exists ? isDir : null });
     }
 
     public override async Task<FsResult<FsReadResult>> ReadAsync(string path, int? offset, int? limit, CancellationToken ct) =>
         (await RenderAsync(path, ct)).TryGetValue(out var text, out var error)
-            ? HaReadResult.Numbered(path, text, offset, limit)
+            ? NumberedRead.Of(path, text, offset, limit)
             : new FsResult<FsReadResult>.Err(error);
 
     // The rendered file as it is, with no line numbers: what a sandbox command reads through the
@@ -159,41 +159,41 @@ public sealed class HaWatchFileSystem(
 
     private async Task<FsResult<string>> RenderAsync(string path, CancellationToken ct)
     {
-        var node = HaWatchPath.Parse(path);
-        if (node.Kind is not (HaWatchKind.WatchFile or HaWatchKind.WatchStatusFile)
-            || !HaWatchAutomation.IsValidWatchId(node.WatchId)
-            || await _watches.GetAsync(node.WatchId!, ct) is not { } watch)
+        var node = WatchPath.Parse(path);
+        if (node.Kind is not (WatchNodeKind.WatchFile or WatchNodeKind.StatusFile)
+            || !WatchPath.IsValidId(node.Id)
+            || await _watches.GetAsync(node.Id!, ct) is not { } watch)
         {
             return NotFound<string>(path);
         }
 
-        return new FsResult<string>.Ok(node.Kind == HaWatchKind.WatchFile
+        return new FsResult<string>.Ok(node.Kind == WatchNodeKind.WatchFile
             ? watch.Spec.ToJson()
             : HaWatches.RenderStatus(watch, (await catalogProvider.GetAsync(ct)).HomeZone));
     }
 
     public override async Task<FsResult<FsCreateResult>> CreateAsync(string path, string content, bool overwrite, bool createDirectories, CancellationToken ct)
     {
-        var node = HaWatchPath.Parse(path);
-        if (node.Kind != HaWatchKind.WatchFile)
+        var node = WatchPath.Parse(path);
+        if (node.Kind != WatchNodeKind.WatchFile)
         {
             return RefuseWrite<FsCreateResult>(node, path, "created");
         }
-        if (!HaWatchAutomation.IsValidWatchId(node.WatchId))
+        if (!WatchPath.IsValidId(node.Id))
         {
-            return InvalidWatchId<FsCreateResult>(node.WatchId);
+            return InvalidWatchId<FsCreateResult>(node.Id);
         }
 
-        var existing = await _watches.GetAsync(node.WatchId!, ct);
+        var existing = await _watches.GetAsync(node.Id!, ct);
         if (existing is not null && !overwrite)
         {
             return FsError.Fail<FsCreateResult>(
                 ToolError.Codes.AlreadyExists,
-                $"Watch '{node.WatchId}' already exists.",
+                $"Watch '{node.Id}' already exists.",
                 "Pass overwrite=true to replace it in place (same id, never a second watch), or fs_edit its watch.json.");
         }
 
-        return await WriteWatchAsync(node.WatchId!, content, existing, ct, note => new FsCreateResult
+        return await WriteWatchAsync(node.Id!, content, existing, ct, note => new FsCreateResult
         {
             Status = existing is null ? "created" : "replaced",
             FilePath = path,
@@ -205,12 +205,12 @@ public sealed class HaWatchFileSystem(
 
     public override async Task<FsResult<FsEditResult>> EditAsync(string path, IReadOnlyList<TextEdit> edits, CancellationToken ct)
     {
-        var node = HaWatchPath.Parse(path);
-        if (node.Kind != HaWatchKind.WatchFile)
+        var node = WatchPath.Parse(path);
+        if (node.Kind != WatchNodeKind.WatchFile)
         {
             return RefuseWrite<FsEditResult>(node, path, "edited");
         }
-        if (!HaWatchAutomation.IsValidWatchId(node.WatchId) || await _watches.GetAsync(node.WatchId!, ct) is not { } existing)
+        if (!WatchPath.IsValidId(node.Id) || await _watches.GetAsync(node.Id!, ct) is not { } existing)
         {
             return NotFound<FsEditResult>(path);
         }
@@ -221,7 +221,7 @@ public sealed class HaWatchFileSystem(
             return new FsResult<FsEditResult>.Err(unmatched);
         }
 
-        return await WriteWatchAsync(node.WatchId!, applied.Text, existing, ct, note => new FsEditResult
+        return await WriteWatchAsync(node.Id!, applied.Text, existing, ct, note => new FsEditResult
         {
             Status = "edited",
             FilePath = path,
@@ -233,19 +233,19 @@ public sealed class HaWatchFileSystem(
 
     public override async Task<FsResult<FsRemoveResult>> DeleteAsync(string path, CancellationToken ct)
     {
-        var node = HaWatchPath.Parse(path);
-        if (node.Kind is not (HaWatchKind.WatchDir or HaWatchKind.WatchFile))
+        var node = WatchPath.Parse(path);
+        if (node.Kind is not (WatchNodeKind.WatchDir or WatchNodeKind.WatchFile))
         {
             return RefuseWrite<FsRemoveResult>(node, path, "deleted");
         }
-        if (!HaWatchAutomation.IsValidWatchId(node.WatchId) || await _watches.GetAsync(node.WatchId!, ct) is null)
+        if (!WatchPath.IsValidId(node.Id) || await _watches.GetAsync(node.Id!, ct) is null)
         {
             return NotFound<FsRemoveResult>(path);
         }
 
         try
         {
-            await _watches.DeleteAsync(node.WatchId!, ct);
+            await _watches.DeleteAsync(node.Id!, ct);
         }
         catch (HomeAssistantException ex)
         {
@@ -371,8 +371,8 @@ public sealed class HaWatchFileSystem(
 
     // A write anywhere but a watch file is refused by name, and the refusal says where writing is
     // possible instead.
-    private static FsResult<T> RefuseWrite<T>(HaWatchNode node, string path, string verb) where T : class =>
-        node.Kind is HaWatchKind.WatchStatusFile
+    private static FsResult<T> RefuseWrite<T>(WatchNode node, string path, string verb) where T : class =>
+        node.Kind is WatchNodeKind.StatusFile
             ? FsError.Fail<T>(ToolError.Codes.UnsupportedOperation,
                 $"{path} is read-only: status.json is rendered from the automation; the watch is changed through /watchers/<id>/watch.json.",
                 "Write or edit the watch.json beside it instead.")

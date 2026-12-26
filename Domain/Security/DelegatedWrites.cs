@@ -5,6 +5,7 @@ using Domain.Tools.FileSystem;
 using Domain.Tools.HomeAssistant.Vfs;
 using Domain.Tools.Scheduling.Vfs;
 using Domain.Tools.Sugary.Watches;
+using Domain.Tools.Watches;
 
 namespace Domain.Security;
 
@@ -22,7 +23,7 @@ public static class DelegatedWrites
     public static bool Delegates(string filesystem, string path) => filesystem switch
     {
         ScheduleFileSystem.Name => SchedulePath.Parse(path).Kind is ScheduleNodeKind.ScheduleFile or ScheduleNodeKind.ScheduleDir,
-        HaWatchFileSystem.Name or SugaryWatchFileSystem.Name => HaWatchPath.Parse(path).Kind == HaWatchKind.WatchFile,
+        HaWatchFileSystem.Name or SugaryWatchFileSystem.Name => WatchPath.Parse(path).Kind == WatchNodeKind.WatchFile,
         _ => false
     };
 
@@ -66,7 +67,7 @@ public static class DelegatedWrites
     // they answer the model with, and a watch.json under numbers parses as nothing, so an edit or a
     // replace would describe no watch and its fires would act for nobody.
     public static string FileText(string filesystem, string read) =>
-        filesystem is HaWatchFileSystem.Name or SugaryWatchFileSystem.Name ? HaReadResult.Unnumbered(read) : read;
+        filesystem is HaWatchFileSystem.Name or SugaryWatchFileSystem.Name ? NumberedRead.TextOf(read) : read;
 
     // The file a move carries to its new name: a schedule directory's schedule.json. Watches do not move.
     public static string? MovedFile(string filesystem, string sourcePath) =>

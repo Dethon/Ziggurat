@@ -118,12 +118,6 @@ public static class HaWatchAutomation
 
     public static string WatchId(string automationId) => automationId[IdPrefix.Length..];
 
-    // A watch id is a path segment and an automation id at once: a descriptive slug, nothing that
-    // needs escaping in either place.
-    public static bool IsValidWatchId(string? id) =>
-        !string.IsNullOrEmpty(id) && id.Length <= 80
-        && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
-
     public static JsonObject Render(string watchId, HaWatchSpec spec, HaWatchMetadata meta)
     {
         var prompts = spec.Once ? spec.Effects.OfType<HaPromptEffect>().Count() : 0;

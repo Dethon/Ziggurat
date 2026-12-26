@@ -1,12 +1,12 @@
 using Domain.DTOs.FileSystem;
 
-namespace Domain.Tools.HomeAssistant.Vfs;
+namespace Domain.Tools.FileSystem;
 
-// Line-numbered read result matching the Sandbox/Vault file_read shape, for the home's rendered
-// files and its watches alike.
-public static class HaReadResult
+// Line-numbered read result matching the Sandbox/Vault file_read shape, for the files a mount renders
+// from a record: the home's, and every watch.
+public static class NumberedRead
 {
-    public static FsResult<FsReadResult> Numbered(string filePath, string text, int? offset, int? limit)
+    public static FsResult<FsReadResult> Of(string filePath, string text, int? offset, int? limit)
     {
         var allLines = text.Split('\n');
         var start = Math.Clamp((offset ?? 1) - 1, 0, allLines.Length);
@@ -27,7 +27,7 @@ public static class HaReadResult
 
     // The text a numbered read was rendered from: each line's "<n>: " taken off where every line carries
     // its own number in order from the first; any other text is answered as it is.
-    public static string Unnumbered(string content)
+    public static string TextOf(string content)
     {
         var lines = content.Split('\n');
         var prefixes = lines.Select((_, i) => $"{i + 1}: ").ToList();

@@ -7,7 +7,7 @@ using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.Security;
 using Domain.Tools;
-using Domain.Tools.HomeAssistant.Vfs;
+using Domain.Tools.FileSystem;
 using McpServerScheduling.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
@@ -141,7 +141,7 @@ public sealed class AppWritesLaterTurnsTests(McpSchedulingServerFixture scheduli
         var read = await OkAsync(agent.CallAsync(AppCalls.Operations.Read, door,
             new JsonObject { ["filePath"] = "/watchers/front-door/watch.json" }, _her));
 
-        JsonNode.Parse(HaReadResult.Unnumbered(read["content"]!.GetValue<string>()))!["deliverTo"].ShouldBeNull();
+        JsonNode.Parse(NumberedRead.TextOf(read["content"]!.GetValue<string>()))!["deliverTo"].ShouldBeNull();
         var fire = await home.FireAsync(new
         {
             watchId = "front-door",

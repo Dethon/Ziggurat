@@ -123,7 +123,7 @@ public sealed class SugaryWatchFileSystem(
         var dirs = ids.Where(scope.Matches).Select(id => id + "/");
         var files = scope.DirsOnly
             ? []
-            : ids.SelectMany(id => new[] { $"{id}/{Watchers.WatchFileName}", $"{id}/{Watchers.StatusFileName}" })
+            : ids.SelectMany(id => new[] { $"{id}/{WatchPath.WatchFileName}", $"{id}/{WatchPath.StatusFileName}" })
                 .Where(scope.Matches);
         return dirs.Concat(files).OrderBy(p => p, StringComparer.Ordinal).ToList();
     }
@@ -135,16 +135,16 @@ public sealed class SugaryWatchFileSystem(
             return Nobody<FsInfoResult>();
         }
 
-        var node = HaWatchPath.Parse(path);
-        if (node.Kind is HaWatchKind.Root or HaWatchKind.Unknown)
+        var node = WatchPath.Parse(path);
+        if (node.Kind is WatchNodeKind.Root or WatchNodeKind.Unknown)
         {
-            var root = node.Kind == HaWatchKind.Root;
+            var root = node.Kind == WatchNodeKind.Root;
             return new FsResult<FsInfoResult>.Ok(new FsInfoResult { Exists = root, Path = path, IsDirectory = root ? true : null });
         }
 
         // An id somebody else keeps out of this reader's view is said to be taken and nothing more, so the
         // union refuses a home watch under it as this mount refuses a glucose one (UnionFileSystem).
-        var stored = HaWatchAutomation.IsValidWatchId(node.WatchId) ? await watches.FindAsync(reader, node.WatchId!, ct) : null;
+        var stored = WatchPath.IsValidId(node.Id) ? await watches.FindAsync(reader, node.Id!, ct) : null;
         if (stored is not null && !(await PeopleAsync(reader, ct)).Sees(stored))
         {
             return new FsResult<FsInfoResult>.Ok(new FsInfoResult { Exists = false, Path = path, Hidden = true });
@@ -153,13 +153,13 @@ public sealed class SugaryWatchFileSystem(
         var exists = stored is not null;
         return new FsResult<FsInfoResult>.Ok(new FsInfoResult
         {
-            Exists = exists, Path = path, IsDirectory = exists ? node.Kind == HaWatchKind.WatchDir : null
+            Exists = exists, Path = path, IsDirectory = exists ? node.Kind == WatchNodeKind.WatchDir : null
         });
     }
 
     public override async Task<FsResult<FsReadResult>> ReadAsync(string path, int? offset, int? limit, CancellationToken ct) =>
         (await RenderAsync(path, ct)).TryGetValue(out var text, out var error)
-            ? HaReadResult.Numbered(path, text, offset, limit)
+            ? NumberedRead.Of(path, text, offset, limit)
             : new FsResult<FsReadResult>.Err(error);
 
     // The rendered file as it is, with no line numbers: what a sandbox command reads through the bridge.
@@ -188,21 +188,21 @@ public sealed class SugaryWatchFileSystem(
             return Nobody<string>();
         }
 
-        var node = HaWatchPath.Parse(path);
-        if (node.Kind is not (HaWatchKind.WatchFile or HaWatchKind.WatchStatusFile))
+        var node = WatchPath.Parse(path);
+        if (node.Kind is not (WatchNodeKind.WatchFile or WatchNodeKind.StatusFile))
         {
-            return node.Kind is HaWatchKind.WatchDir or HaWatchKind.Root
+            return node.Kind is WatchNodeKind.WatchDir or WatchNodeKind.Root
                 ? Invalid<string>($"'{path}' is a directory; glob it to see its files.")
                 : NotFound<string>(path);
         }
 
         var people = await PeopleAsync(reader, ct);
-        if (await VisibleAsync(reader, node.WatchId, people, ct) is not { } watch)
+        if (await VisibleAsync(reader, node.Id, people, ct) is not { } watch)
         {
             return NotFound<string>(path);
         }
 
-        return new FsResult<string>.Ok(node.Kind == HaWatchKind.WatchFile
+        return new FsResult<string>.Ok(node.Kind == WatchNodeKind.WatchFile
             ? WatchFor(watch, people).ToJson()
             : await StatusAsync(reader, watch, people, ct));
     }
@@ -255,36 +255,36 @@ public sealed class SugaryWatchFileSystem(
             return Nobody<FsCreateResult>();
         }
 
-        var node = HaWatchPath.Parse(path);
-        if (node.Kind != HaWatchKind.WatchFile)
+        var node = WatchPath.Parse(path);
+        if (node.Kind != WatchNodeKind.WatchFile)
         {
             return RefuseWrite<FsCreateResult>(node, path, "created");
         }
 
-        if (!HaWatchAutomation.IsValidWatchId(node.WatchId))
+        if (!WatchPath.IsValidId(node.Id))
         {
-            return InvalidWatchId<FsCreateResult>(node.WatchId);
+            return InvalidWatchId<FsCreateResult>(node.Id);
         }
 
         var people = await PeopleAsync(reader, ct);
-        var existing = await watches.FindAsync(reader, node.WatchId!, ct);
+        var existing = await watches.FindAsync(reader, node.Id!, ct);
         if (existing is not null && !people.Sees(existing))
         {
             // An id is the household's: one somebody else keeps is taken, whatever overwrite says, and
             // nothing more about it is said.
             return Fail<FsCreateResult>(ToolError.Codes.AlreadyExists,
-                $"The household already has a watch '{node.WatchId}' that is not this person's to see.",
+                $"The household already has a watch '{node.Id}' that is not this person's to see.",
                 "Choose another id for this watch.");
         }
 
         if (existing is not null && !overwrite)
         {
             return Fail<FsCreateResult>(ToolError.Codes.AlreadyExists,
-                $"Watch '{node.WatchId}' already exists.",
+                $"Watch '{node.Id}' already exists.",
                 "Pass overwrite=true to replace it in place (same id, never a second watch), or fs_edit its watch.json.");
         }
 
-        return await WriteAsync(reader, people, node.WatchId!, content, existing, ct, () => new FsCreateResult
+        return await WriteAsync(reader, people, node.Id!, content, existing, ct, () => new FsCreateResult
         {
             Status = existing is null ? "created" : "replaced",
             FilePath = path,
@@ -300,14 +300,14 @@ public sealed class SugaryWatchFileSystem(
             return Nobody<FsEditResult>();
         }
 
-        var node = HaWatchPath.Parse(path);
-        if (node.Kind != HaWatchKind.WatchFile)
+        var node = WatchPath.Parse(path);
+        if (node.Kind != WatchNodeKind.WatchFile)
         {
             return RefuseWrite<FsEditResult>(node, path, "edited");
         }
 
         var people = await PeopleAsync(reader, ct);
-        if (await VisibleAsync(reader, node.WatchId, people, ct) is not { } existing)
+        if (await VisibleAsync(reader, node.Id, people, ct) is not { } existing)
         {
             return NotFound<FsEditResult>(path);
         }
@@ -318,7 +318,7 @@ public sealed class SugaryWatchFileSystem(
             return new FsResult<FsEditResult>.Err(unmatched);
         }
 
-        return await WriteAsync(reader, people, node.WatchId!, applied.Text, existing, ct, () => new FsEditResult
+        return await WriteAsync(reader, people, node.Id!, applied.Text, existing, ct, () => new FsEditResult
         {
             Status = "edited",
             FilePath = path,
@@ -334,13 +334,13 @@ public sealed class SugaryWatchFileSystem(
             return Nobody<FsRemoveResult>();
         }
 
-        var node = HaWatchPath.Parse(path);
-        if (node.Kind is not (HaWatchKind.WatchDir or HaWatchKind.WatchFile))
+        var node = WatchPath.Parse(path);
+        if (node.Kind is not (WatchNodeKind.WatchDir or WatchNodeKind.WatchFile))
         {
             return RefuseWrite<FsRemoveResult>(node, path, "deleted");
         }
 
-        if (await VisibleAsync(reader, node.WatchId, ct) is null || !await watches.RemoveAsync(reader, node.WatchId!, ct))
+        if (await VisibleAsync(reader, node.Id, ct) is null || !await watches.RemoveAsync(reader, node.Id!, ct))
         {
             return NotFound<FsRemoveResult>(path);
         }
@@ -519,7 +519,7 @@ public sealed class SugaryWatchFileSystem(
         await VisibleAsync(reader, id, await PeopleAsync(reader, ct), ct);
 
     private async Task<StoredGlucoseWatch?> VisibleAsync(Account reader, string? id, People people, CancellationToken ct) =>
-        HaWatchAutomation.IsValidWatchId(id) && await watches.FindAsync(reader, id!, ct) is { } watch && people.Sees(watch)
+        WatchPath.IsValidId(id) && await watches.FindAsync(reader, id!, ct) is { } watch && people.Sees(watch)
             ? watch
             : null;
 
@@ -540,8 +540,8 @@ public sealed class SugaryWatchFileSystem(
         FsError.Invalid<T>(
             $"'{id}' is not a valid watch id: use a descriptive slug of letters, digits, '-' and '_' (e.g. laura-low-at-night).");
 
-    private static FsResult<T> RefuseWrite<T>(HaWatchNode node, string path, string verb) where T : class =>
-        node.Kind is HaWatchKind.WatchStatusFile
+    private static FsResult<T> RefuseWrite<T>(WatchNode node, string path, string verb) where T : class =>
+        node.Kind is WatchNodeKind.StatusFile
             ? Fail<T>(ToolError.Codes.UnsupportedOperation,
                 $"{path} is read-only: status.json is rendered from the watch; the watch is changed through /watchers/<id>/watch.json.",
                 "Write or edit the watch.json beside it instead.")

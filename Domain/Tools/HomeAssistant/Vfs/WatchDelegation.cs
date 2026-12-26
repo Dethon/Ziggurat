@@ -1,5 +1,6 @@
 using Domain.DTOs.Channel;
 using Domain.Security;
+using Domain.Tools.Watches;
 
 namespace Domain.Tools.HomeAssistant.Vfs;
 
@@ -20,8 +21,8 @@ public static class WatchDelegation
     // to write anyway.
     public static DelegatedObject? OfWrite(string path, string text, string? existing, string agentId, ReplyTarget? origin)
     {
-        var node = HaWatchPath.Parse(path);
-        if (node.Kind != HaWatchKind.WatchFile || !HaWatchAutomation.IsValidWatchId(node.WatchId)
+        var node = WatchPath.Parse(path);
+        if (node.Kind != WatchNodeKind.WatchFile || !WatchPath.IsValidId(node.Id)
             || TryParse(text) is not { } spec)
         {
             return null;
@@ -30,7 +31,7 @@ public static class WatchDelegation
         var deliverTo = spec.DeliverTo
                         ?? (existing is null ? null : TryParse(existing)?.DeliverTo)
                         ?? OriginDelivery(origin);
-        return Describe(node.WatchId!, agentId, PromptsOf(spec.Effects), deliverTo);
+        return Describe(node.Id!, agentId, PromptsOf(spec.Effects), deliverTo);
     }
 
     // What any watch does as far as the agent is concerned, whoever keeps it: a home watch and a glucose

@@ -3,6 +3,7 @@ using Domain.DTOs.Sugary;
 using Domain.Security;
 using Domain.Security.Signing;
 using Domain.Tools.HomeAssistant.Vfs;
+using Domain.Tools.Watches;
 
 namespace Domain.Tools.Sugary.Watches;
 
@@ -30,8 +31,8 @@ public static class GlucoseWatchDelegation
     // path names no watch or the text is not one, which the mount refuses to write anyway.
     public static DelegatedObject? OfWrite(string path, string text, string? existing, string agentId, ReplyTarget? origin)
     {
-        var node = HaWatchPath.Parse(path);
-        if (node.Kind != HaWatchKind.WatchFile || !HaWatchAutomation.IsValidWatchId(node.WatchId)
+        var node = WatchPath.Parse(path);
+        if (node.Kind != WatchNodeKind.WatchFile || !WatchPath.IsValidId(node.Id)
             || TryParse(text) is not { } spec)
         {
             return null;
@@ -40,7 +41,7 @@ public static class GlucoseWatchDelegation
         var deliverTo = spec.DeliverTo
                         ?? (existing is null ? null : TryParse(existing)?.DeliverTo)
                         ?? WatchDelegation.OriginDelivery(origin);
-        return WatchDelegation.Describe(node.WatchId!, agentId, PromptsOf(spec), deliverTo);
+        return WatchDelegation.Describe(node.Id!, agentId, PromptsOf(spec), deliverTo);
     }
 
     // The delegation a write carried, if it is the writer's own for this very watch; anything else would
