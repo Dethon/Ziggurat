@@ -55,6 +55,9 @@ public sealed class FakeTopicService(CallRecorder? recorder = null) : ITopicServ
 
     public Exception? ThrowOnDeleteFrom { get; set; }
 
+    // Holds the answer of every history read open, so a test can change the page underneath the round trip.
+    public TaskCompletionSource? HistoryGate { get; set; }
+
     // Answers given before the history SetHistory holds, one per read: what a read made too early saw.
     public Queue<List<ChatHistoryMessage>> HistoryAnswers { get; } = new();
 
@@ -434,8 +437,19 @@ public sealed class FakeTopicService(CallRecorder? recorder = null) : ITopicServ
         string agentId, long chatId, long threadId, IReadOnlyList<string> entryIds) =>
         Task.FromResult(HubResult<IReadOnlyList<EntrySteps>>.Answered([]));
 
-    public Task<HubResult<IReadOnlyList<ChatHistoryMessage>>> GetHistoryAsync(
+    public async Task<HubResult<IReadOnlyList<ChatHistoryMessage>>> GetHistoryAsync(
         string agentId, long chatId, long threadId)
+    {
+        var answer = await AnswerHistoryAsync(chatId, threadId);
+        if (HistoryGate is not null)
+        {
+            await HistoryGate.Task;
+        }
+
+        return answer;
+    }
+
+    private Task<HubResult<IReadOnlyList<ChatHistoryMessage>>> AnswerHistoryAsync(long chatId, long threadId)
     {
         recorder?.Record($"history:{chatId}:{threadId}");
 

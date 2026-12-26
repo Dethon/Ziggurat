@@ -550,6 +550,32 @@ public sealed class StreamResumeServiceTests : IDisposable
         _messagesStore.State.MessagesByTopic["topic-1"][^1].Content.ShouldBe("Había dos.");
     }
 
+    // The person can send while the resume reads the conversation: the send reads it too, and draws the
+    // message on it. The resume's own read, back later, holds nothing of that message.
+    [Fact]
+    public async Task TryResumeStreamAsync_AMessageSentWhileItReadTheConversation_StaysOnThePage()
+    {
+        var topic = CreateTopic(topicId: "topic-1");
+        _dispatcher.Dispatch(new ConversationRestored("topic-1", [new ChatMessageModel { Role = "user", Content = "as kept" }]));
+        _topicService.SetHistory(topic.ChatId, topic.ThreadId,
+            new ChatHistoryMessage(null, "user", "earlier", null, null, EntryId: "e1"));
+        _topicService.HistoryGate = new TaskCompletionSource();
+        _messagingService.SetStreamState("topic-1", new StreamState(
+            true, [new ChatStreamMessage { Content = "Somebody's reply", MessageId = "msg-1" }], "msg-1", null, null));
+        var resuming = _resumeService.TryResumeStreamAsync(topic);
+        _dispatcher.Dispatch(new MessagesLoaded("topic-1",
+        [
+            new ChatMessageModel { Role = "user", Content = "earlier", EntryId = "e1", IsKept = true },
+            new ChatMessageModel { Role = "user", Content = "sent meanwhile", CorrelationId = "c2" }
+        ]));
+
+        _topicService.HistoryGate.SetResult();
+        await resuming;
+        await (_topicStreams.Snapshot("topic-1").Completion ?? Task.CompletedTask);
+
+        _messagesStore.State.MessagesByTopic["topic-1"].Select(m => m.Content).ShouldContain("sent meanwhile");
+    }
+
     // A hub older than this page has no such read. Its refusal says nothing about the cards and must
     // not end the resume: the running reply would be drawn as over.
     [Fact]

@@ -23,8 +23,11 @@ public sealed partial record PageConversation
     // separate bubbles.
     private (IReadOnlyList<ChatMessageModel> Messages, ChatMessageModel Live) TakenUp(ReplyResumed a)
     {
-        IReadOnlyList<ChatMessageModel> page =
-            a.History is null ? Messages : [.. a.History.Select(kept => kept.ToChatMessageModel())];
+        // The read is what the page goes on from only while it has nothing newer: a send made during it reads the
+        // conversation too, and draws on that a message this read knows nothing of.
+        IReadOnlyList<ChatMessageModel> page = a.History is { } read && (a.WasAway || !IsLoaded)
+            ? [.. read.Select(kept => kept.ToChatMessageModel())]
+            : Messages;
         var (written, writing) = Streamed(a.State.BufferedMessages);
         var held = HeldTurns([.. written, writing], page);
         var known = KnownSteps.Of(page);
