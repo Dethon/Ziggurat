@@ -125,44 +125,6 @@ public class AppsViewerSettingsTests : AppsNotificationsDriver
         await ShouldBeAsync(answer, HttpStatusCode.BadRequest, "invalid_argument");
     }
 
-    // Whoever may not open the app, another app's page, and what is no operation all get the one answer.
-    [Fact]
-    public async Task AnybodyElse_GetsTheOneNotFound_AndSavesNothing()
-    {
-        var (server, id) = await PublishedAsync();
-        await using var _ = server;
-        var host = server.Published("freezer", id);
-        var hers = server.SessionFor(AppsServer.Her, host);
-        var his = server.SessionFor(AppsServer.Him, host);
-
-        HttpResponseMessage[] answers =
-        [
-            await SetAsync(server, host, "1", session: null),
-            await SetAsync(server, host, "1", his),
-            await server.PostAsync(host, "/_settings/set", "1", hers, origin: $"https://{server.Published("other", "abc123")}"),
-            await server.PostAsync(host, "/_settings/remove", "{}", hers),
-            await server.PostAsync(host, "/_settings/", "{}", hers)
-        ];
-
-        answers.ShouldAllBe(answer => answer.StatusCode == HttpStatusCode.NotFound);
-        File.Exists(server.Store.ViewerSettingsFile((await server.Store.FindAsync(id, CancellationToken.None))!)).ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task APageSavingInALoop_IsStopped_AndMayStillRead()
-    {
-        var (server, id) = await PublishedAsync(s => s with { ViewerSettings = s.ViewerSettings with { PerSessionPerMinute = 2 } });
-        await using var _ = server;
-        var host = server.Published("freezer", id);
-        var hers = server.SessionFor(AppsServer.Her, host);
-        await SetAsync(server, host, "1", hers);
-        await SetAsync(server, host, "2", hers);
-
-        await ShouldBeAsync(await SetAsync(server, host, "3", hers), HttpStatusCode.TooManyRequests, "rate_limited");
-
-        (await ValueAsync(server, host, hers)).ShouldBe("2");
-    }
-
     // Beside the repository: in nothing the app's author lists, reads, publishes or spends, and never cached.
     [Fact]
     public async Task TheyAreInNothingOfTheApps_AndAnsweredUncached()

@@ -9,6 +9,9 @@ using Domain.Tools;
 using McpServerApps.Checks;
 using McpServerApps.Settings;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Tests.Integration.Fixtures;
 
@@ -59,7 +62,8 @@ public sealed class AppPageCallsTests : AppsNotificationsDriver, IAsyncLifetime
     }
 
     // Every app shares one domain, so a sibling app's page can make its viewer's browser post here with this origin's
-    // cookie. Whoever may not make a call learns nothing by trying: not whether the app is there, nor that it was.
+    // cookie. Whoever may not make a call learns nothing by trying: not whether the app is there, nor that it was, nor
+    // what a call takes. It is the answer a page they may not open gets too.
     [Fact]
     public async Task ACallByWhoeverMayNotOpenTheApp_OrFromAnotherOriginsPage_IsAnsweredAsOneOfAnAppThatIsNotThere()
     {
@@ -86,10 +90,15 @@ public sealed class AppPageCallsTests : AppsNotificationsDriver, IAsyncLifetime
             ($"freezer.{AppsServer.AppsDomain}", null, null)
         ];
 
+        var unknown = await AnswerOfAsync(server.GetAsync(published, "/missing.css", server.SessionFor(AppsServer.Him, published)));
+        unknown.ShouldStartWith("404 ");
+
         foreach (var call in _calls)
         {
-            var unknown = await AnswerOfAsync(server.PostAsync(nowhere, call.Path, call.Body, server.SessionFor(AppsServer.Her, nowhere)));
-            unknown.ShouldStartWith("404 ");
+            (await AnswerOfAsync(server.PostAsync(nowhere, call.Path, call.Body, server.SessionFor(AppsServer.Her, nowhere))))
+                .ShouldBe(unknown, call.Path);
+            (await AnswerOfAsync(server.PostAsync(published, call.Path, "[", server.SessionFor(AppsServer.Him, published))))
+                .ShouldBe(unknown, call.Path);
             foreach (var (host, session, origin) in refused)
             {
                 (await AnswerOfAsync(server.PostAsync(host, call.Path, call.Body, session, origin)))
@@ -135,6 +144,22 @@ public sealed class AppPageCallsTests : AppsNotificationsDriver, IAsyncLifetime
 
         _forwarded.ShouldBeEmpty();
         answer.ShouldBe(await AnswerOfAsync(server.PostAsync(nowhere, path, "{}", server.SessionFor(AppsServer.Her, nowhere))));
+    }
+
+    // Only a POST is a call: a browser going to one's address opens a page of the app's, which has none there.
+    [Fact]
+    public async Task ACallsPath_IsNoPage()
+    {
+        await using var server = await ServerAsync();
+        var host = server.Published("freezer", await FreezerAsync(server));
+
+        foreach (var call in _calls)
+        {
+            (await server.GetAsync(host, call.Path, server.SessionFor(AppsServer.Her, host))).StatusCode
+                .ShouldBe(HttpStatusCode.NotFound, call.Path);
+        }
+
+        _forwarded.ShouldBeEmpty();
     }
 
     // Who is asking is settled before whether the app is there: while they cannot be checked, each call is told so of
@@ -285,18 +310,20 @@ public sealed class AppPageCallsTests : AppsNotificationsDriver, IAsyncLifetime
         viewport.Listed<AppWriteEntry>(10).ShouldHaveSingleItem().ErrorCode.ShouldBe(ToolError.Codes.InvalidArgument);
     }
 
-    // One broken loop is one session, and what it spends of one kind of call it spends of no other. A check's is each
-    // viewport's own, so a page behaves as it would at any one size, and a check's reports are counted nowhere.
+    // One broken loop is one session, which is told how many it may make and may again once the minute is out, and what
+    // it spends of one kind of call it spends of no other. A check's is each viewport's own, so a page behaves as it
+    // would at any one size, and a check's reports are counted nowhere.
     [Fact]
     public async Task ACountedCall_IsRefusedPastItsMinute_CountedForEachKindAndSession_AndInACheckForEachViewport()
     {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
         await using var server = await ServerAsync(s => s with
         {
             Writes = s.Writes with { PerSessionPerMinute = 2 },
             Notifications = s.Notifications with { PerSessionPerMinute = 2 },
             ViewerSettings = s.ViewerSettings with { PerSessionPerMinute = 2 },
             Errors = s.Errors with { PerSessionPerMinute = 2 }
-        });
+        }, clock);
         var id = await FreezerAsync(server);
         var (host, preview) = (server.Published("freezer", id), server.Preview("freezer", id));
         var record = new CheckRecord();
@@ -333,6 +360,21 @@ public sealed class AppPageCallsTests : AppsNotificationsDriver, IAsyncLifetime
         {
             (await server.PostAsync(host, call.Path, call.Body, session)).StatusCode.ShouldNotBe(HttpStatusCode.TooManyRequests, call.Path);
         }
+
+        _forwarded.Clear();
+        foreach (var call in kinds.Select(kind => kind[0]))
+        {
+            using var past = await server.PostAsync(host, call.Path, call.Body, session);
+            if (call.Path != AppErrors.OriginPath)
+            {
+                await ShouldBeAsync(past, HttpStatusCode.TooManyRequests, ToolError.Codes.RateLimited);
+                (await past.Content.ReadAsStringAsync()).ShouldContain(" 2 ", customMessage: call.Path);
+            }
+        }
+
+        _forwarded.ShouldBeEmpty();
+        clock.Advance(TimeSpan.FromMinutes(1));
+        (await threeOfEachAsync(host, session)).ShouldBe(viewers);
     }
 
     // `--refuse`: as a household that does not answer, before anything is forwarded, asked, told, kept or counted.
@@ -355,6 +397,9 @@ public sealed class AppPageCallsTests : AppsNotificationsDriver, IAsyncLifetime
 
         (await server.PostAsync(preview, AppErrors.OriginPath, "{}", check)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
         _forwarded.ShouldBeEmpty();
+        // The settings are the one kind with no place of their own in the report: refused, they are failed requests.
+        _calls.Where(call => !viewport.Lists(call.Path, 422)).Select(call => call.Kind).Distinct()
+            .ShouldBe([AppErrors.Kinds.Settings, null]);
         viewport.NotificationsOn.ShouldBeFalse();
         viewport.Settings.ShouldBeNull();
         viewport.Listed<AppWriteEntry>(100).Select(write => (write.Operation, write.Path!, write.ErrorCode!)).ShouldBe(
@@ -485,8 +530,9 @@ public sealed class AppPageCallsTests : AppsNotificationsDriver, IAsyncLifetime
         new(AppErrors.OriginPath, """{"kind":"error","message":"m","route":"/"}""", null, 16 * 1024)
     ];
 
-    private Task<AppsServer> ServerAsync(Func<AppsSettings, AppsSettings>? configure = null) =>
-        StartAsync(s => (configure ?? (x => x))(s with { AgentUrl = _agent.Address }));
+    private Task<AppsServer> ServerAsync(Func<AppsSettings, AppsSettings>? configure = null, TimeProvider? clock = null) =>
+        StartAsync(s => (configure ?? (x => x))(s with { AgentUrl = _agent.Address }),
+            services: services => services.Replace(ServiceDescriptor.Singleton(clock ?? TimeProvider.System)));
 
     // Her published app, which may ask its assistant.
     private static async Task<string> FreezerAsync(AppsServer server)

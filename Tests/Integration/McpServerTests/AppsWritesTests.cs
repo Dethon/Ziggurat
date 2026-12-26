@@ -3,9 +3,6 @@ using System.Text.Json.Nodes;
 using Domain.Apps;
 using Domain.DTOs;
 using Domain.Tools;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Tests.Integration.Fixtures;
 
@@ -169,94 +166,6 @@ public sealed class AppsWritesTests : IAsyncLifetime
         tree["exitCode"]!.GetValue<int>().ShouldBe(0);
         File.Exists(Path.Combine(_notes.Directory, "lists/todo.md")).ShouldBeFalse();
         _ha.Ran.Count.ShouldBe(1);
-    }
-
-    // Nobody signed in, a signed-in person who may not open the app, and another origin's page are each
-    // answered the one 404 a page gets, byte for byte: nothing is forwarded, and nothing runs.
-    [Fact]
-    public async Task ARunByNobodyByAStrangerOrFromAnotherOrigin_IsTheOne404()
-    {
-        var host = _apps.Published("lights", _id);
-        var page = await _apps.GetAsync(host, "/missing.css", _apps.SessionFor(AppsServer.Him, host));
-
-        using var signedOut = await _apps.ReadAsync(host, AppCalls.Operations.Run, _turnOn, session: null);
-        using var stranger = await _apps.ReadAsync(host, AppCalls.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Him, host));
-        using var foreign = await _apps.ReadAsync(host, AppCalls.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Her, host),
-            origin: $"https://other-abc123.{AppsServer.AppsDomain}");
-
-        foreach (var answer in new[] { signedOut, stranger, foreign })
-        {
-            answer.StatusCode.ShouldBe(HttpStatusCode.NotFound);
-            (await answer.Content.ReadAsStringAsync()).ShouldBe(await page.Content.ReadAsStringAsync());
-        }
-
-        _ha.Ran.ShouldBeEmpty();
-    }
-
-    // One broken loop cannot flood the household: a session past its writes a minute is answered 429
-    // `rate_limited` (retryable: its minute frees it), naming the limit, and nothing is forwarded until its minute is out. Reads are not
-    // counted, and another session has a minute of its own.
-    [Fact]
-    public async Task ASessionPastItsWritesAMinute_IsAnswered429_AndNothingIsForwarded()
-    {
-        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
-        await using var apps = await AppsServer.StartAsync(
-            s => s with { AgentUrl = _agent.Address, Writes = s.Writes with { PerSessionPerMinute = 2 } },
-            services => services.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock)));
-        var host = apps.Published("lights", await PublishedLightsAsync(apps));
-        var session = apps.SessionFor(AppsServer.Her, host);
-        var read = new JsonObject { ["filePath"] = "/notes/lists/shopping.md" };
-
-        var answers = new List<HttpStatusCode>();
-        foreach (var operation in new[] { AppCalls.Operations.Run, AppCalls.Operations.Read, AppCalls.Operations.Run, AppCalls.Operations.Read })
-        {
-            using var answer = await apps.ReadAsync(host, operation, operation == AppCalls.Operations.Run ? _turnOn : read, session);
-            answers.Add(answer.StatusCode);
-        }
-
-        using var past = await apps.ReadAsync(host, AppCalls.Operations.Run, _turnOn, session);
-        using var pastCreate = await apps.ReadAsync(host, AppCalls.Operations.Create,
-            new JsonObject { ["filePath"] = "/notes/lists/loop.md", ["content"] = "loop\n" }, session);
-        using var stillRead = await apps.ReadAsync(host, AppCalls.Operations.Read, read, session);
-        using var another = await apps.ReadAsync(host, AppCalls.Operations.Run, _turnOn, apps.SessionFor(AppsServer.Her, host));
-        clock.Advance(TimeSpan.FromMinutes(1));
-        using var nextMinute = await apps.ReadAsync(host, AppCalls.Operations.Run, _turnOn, session);
-
-        answers.ShouldAllBe(status => status == HttpStatusCode.OK);
-        foreach (var refused in new[] { past, pastCreate })
-        {
-            refused.StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
-            refused.Headers.CacheControl!.NoStore.ShouldBeTrue();
-            var envelope = JsonNode.Parse(await refused.Content.ReadAsStringAsync())!;
-            envelope["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.RateLimited);
-            envelope["retryable"]!.GetValue<bool>().ShouldBeTrue();
-            envelope["message"]!.GetValue<string>().ShouldContain("2 writes a minute");
-        }
-
-        stillRead.StatusCode.ShouldBe(HttpStatusCode.OK);
-        another.StatusCode.ShouldBe(HttpStatusCode.OK);
-        nextMinute.StatusCode.ShouldBe(HttpStatusCode.OK);
-        File.Exists(Path.Combine(_notes.Directory, "lists/loop.md")).ShouldBeFalse();
-        _ha.Ran.Count.ShouldBe(4);
-    }
-
-    // A check's session counts the same, so a check shows the agent an app that writes too often: past
-    // the limit its write is the same 429, before the agent is asked anything.
-    [Fact]
-    public async Task AChecksSession_CountsItsWritesToo()
-    {
-        await using var apps = await AppsServer.StartAsync(
-            s => s with { AgentUrl = _agent.Address, Writes = s.Writes with { PerSessionPerMinute = 1 } });
-        var host = apps.Preview("lights", await PublishedLightsAsync(apps));
-        var check = apps.CheckSessionFor(AppsServer.Her, host, "call-token", apps.Clock.GetUtcNow().AddSeconds(30));
-
-        using var first = await apps.ReadAsync(host, AppCalls.Operations.Run, _turnOn, check);
-        using var second = await apps.ReadAsync(host, AppCalls.Operations.Run, _turnOn, check);
-
-        first.StatusCode.ShouldNotBe(HttpStatusCode.TooManyRequests);
-        second.StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
-        JsonNode.Parse(await second.Content.ReadAsStringAsync())!["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.RateLimited);
-        _ha.Ran.ShouldBeEmpty();
     }
 
     private static async Task<JsonNode> OkAsync(Task<HttpResponseMessage> sent)

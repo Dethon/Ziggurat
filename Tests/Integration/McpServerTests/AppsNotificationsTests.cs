@@ -440,38 +440,6 @@ public class AppsNotificationsTests : AppsNotificationsDriver
         Encoding.UTF8.GetByteCount(pushed).ShouldBeLessThanOrEqualTo(4096 - 103);
     }
 
-    // Only a page of the origin itself, for its signed-in viewer, and only these operations: anything else
-    // is the one 404, byte for byte.
-    [Fact]
-    public async Task AnybodyElsesPage_AndAnythingElse_IsTheOne404()
-    {
-        var (server, id) = await PublishedAsync();
-        await using var _ = server;
-        var host = server.Published("freezer", id);
-        var hers = server.SessionFor(AppsServer.Her, host);
-        var nowhere = $"freezer-zzzzzz.{AppsServer.AppsDomain}";
-        var unknown = await (await server.NotifyAsync(nowhere, AppNotifications.Operations.Status, [], hers)).Content.ReadAsStringAsync();
-
-        HttpResponseMessage[] refused =
-        [
-            await server.NotifyAsync(host, AppNotifications.Operations.Status, [], hers, $"https://other-abc123.{AppsServer.AppsDomain}"),
-            await server.NotifyAsync(host, AppNotifications.Operations.Status, [], session: null),
-            await server.NotifyAsync(host, AppNotifications.Operations.Status, [], server.SessionFor(AppsServer.Him, host)),
-            await server.NotifyAsync(
-                host, AppNotifications.Operations.Enable, [], server.SessionFor(AppsServer.Him, host)),
-            await server.NotifyAsync(host, "devices", [], hers),
-            await server.NotifyAsync(host, "", [], hers),
-            await server.GetAsync(host, $"{AppNotifications.OriginPath}/{AppNotifications.Operations.Status}", hers)
-        ];
-
-        refused.Select(answer => answer.StatusCode).ShouldAllBe(status => status == HttpStatusCode.NotFound);
-        (await Task.WhenAll(refused.SkipLast(1).Select(answer => answer.Content.ReadAsStringAsync())))
-            .ShouldAllBe(body => body == unknown);
-        var served = await server.NotifyAsync(host, AppNotifications.Operations.Status, [], hers);
-        served.StatusCode.ShouldBe(HttpStatusCode.OK);
-        served.Headers.CacheControl.ShouldNotBeNull().NoStore.ShouldBeTrue();
-    }
-
     [Fact]
     public async Task OnThePreview_NotificationsWaitForThePublishedApp()
     {

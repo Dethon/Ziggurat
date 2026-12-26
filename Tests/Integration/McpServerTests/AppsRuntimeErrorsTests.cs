@@ -52,35 +52,6 @@ public sealed class AppsRuntimeErrorsTests : IAsyncLifetime
         DateTimeOffset.Parse(entry["time"]!.GetValue<string>()).ShouldBe(_apps.Clock.GetUtcNow(), TimeSpan.FromMinutes(1));
     }
 
-    // Only a signed-in viewer of that app reports, and only on it, from a page of this very origin: nobody,
-    // a member who may not open the app, a session of another of her apps, and another origin's page (sibling
-    // apps share the apps domain, so this origin's cookie rides along) are the one 404 a page gets, and
-    // nothing is kept anywhere.
-    [Fact]
-    public async Task AReportByNobodyByAStrangerFromAnotherAppsSessionOrAnotherOriginsPage_IsTheOne404_AndKeptNowhere()
-    {
-        var other = AppsServer.IdIn(await _apps.AppAsync(AppsServer.Her, "meals", name: "Meals"));
-        await _apps.CreateAsync(AppsServer.Her, "/meals/index.html", "<h1>Meals</h1>");
-        await _apps.ExecAsync(AppsServer.Her, "/meals", "./publish");
-        var host = _apps.Published("glucose", _id);
-        var page = await _apps.GetAsync(host, "/missing.css", _apps.SessionFor(AppsServer.Him, host));
-
-        using var signedOut = await _apps.ReportAsync(host, Uncaught, session: null);
-        using var stranger = await _apps.ReportAsync(host, Uncaught, _apps.SessionFor(AppsServer.Him, host));
-        using var otherApps = await _apps.ReportAsync(host, Uncaught, _apps.SessionFor(AppsServer.Her, _apps.Published("meals", other)));
-        using var foreign = await _apps.ReportAsync(host, Uncaught, _apps.SessionFor(AppsServer.Her, host),
-            origin: $"https://other-abc123.{AppsServer.AppsDomain}");
-
-        foreach (var answer in new[] { signedOut, stranger, otherApps })
-        {
-            answer.StatusCode.ShouldBe(HttpStatusCode.NotFound);
-            (await answer.Content.ReadAsStringAsync()).ShouldBe(await page.Content.ReadAsStringAsync());
-        }
-
-        foreign.StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        (await _apps.GlobAsync(AppsServer.Her, "**/errors")).ShouldBeEmpty();
-    }
-
     // The shape is the server's, never the page's: a field it does not name, a kind it does not know, an
     // oversized message or stack, a route carrying a query, or a body past the cap is refused whole.
     private static readonly string[] _outsideTheShape =
@@ -313,37 +284,6 @@ public sealed class AppsRuntimeErrorsTests : IAsyncLifetime
         }
 
         (await EntriesAsync(apps)).Select(e => e["message"]!.GetValue<string>()).ShouldBe(["error 5", "error 4", "error 3"]);
-    }
-
-    // One broken loop cannot flood the server: a session past its reports a minute is answered 429 and
-    // its reports are dropped until the minute is out.
-    [Fact]
-    public async Task ASessionPastItsReportsAMinute_IsAnswered429_AndDropped()
-    {
-        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.Parse("2026-11-25T10:00:00Z"));
-        await using var apps = await AppsServer.StartAsync(
-            s => s with { Errors = s.Errors with { PerSessionPerMinute = 2 } },
-            services => services.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock)));
-        var id = AppsServer.IdIn(await apps.AppAsync(AppsServer.Her, "glucose"));
-        var host = apps.Preview("glucose", id);
-        var session = apps.SessionFor(AppsServer.Her, host);
-        var another = apps.SessionFor(AppsServer.Her, host);
-
-        var answers = new List<HttpStatusCode>();
-        foreach (var n in Enumerable.Range(1, 3))
-        {
-            using var reported = await apps.ReportAsync(host, $$"""{"kind":"error","message":"loop {{n}}","route":"/"}""", session);
-            answers.Add(reported.StatusCode);
-        }
-
-        using var otherSession = await apps.ReportAsync(host, """{"kind":"error","message":"elsewhere","route":"/"}""", another);
-        clock.Advance(TimeSpan.FromMinutes(1));
-        using var nextMinute = await apps.ReportAsync(host, """{"kind":"error","message":"loop 4","route":"/"}""", session);
-
-        answers.ShouldBe([HttpStatusCode.NoContent, HttpStatusCode.NoContent, HttpStatusCode.TooManyRequests]);
-        otherSession.StatusCode.ShouldBe(HttpStatusCode.NoContent);
-        nextMinute.StatusCode.ShouldBe(HttpStatusCode.NoContent);
-        (await EntriesAsync(apps)).Select(e => e["message"]!.GetValue<string>()).ShouldBe(["loop 4", "elsewhere", "loop 2", "loop 1"]);
     }
 
     // The errors are the server's: listed beside the app's files, read like any text file, never written,

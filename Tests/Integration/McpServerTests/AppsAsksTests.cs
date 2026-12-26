@@ -181,26 +181,4 @@ public sealed partial class AppsAsksTests : IAsyncLifetime
         envelope["message"]!.GetValue<string>().ShouldContain($"the instructions asks/other.md {words}");
         await NothingAskedAsync();
     }
-
-    // Nobody signed in, a person who may not open the app, and another origin's page: nothing is sent for them.
-    [Fact]
-    public async Task AnAskByAnyoneWhoMayNotOpenTheApp_IsTheOne404_WhateverItsBody()
-    {
-        var host = _apps.Published("glucose", _id);
-        var page = await _apps.GetAsync(host, "/missing.css", _apps.SessionFor(AppsServer.Him, host));
-
-        using var signedOut = await _apps.AskAsync(host, """{"text":"Hi"}""", session: null);
-        using var stranger = await _apps.AskAsync(host, """{"text":"Hi"}""", _apps.SessionFor(AppsServer.Him, host));
-        using var strangerMalformed = await _apps.AskAsync(host, "not json", _apps.SessionFor(AppsServer.Him, host));
-        using var foreign = await _apps.AskAsync(host, """{"text":"Hi"}""", _apps.SessionFor(AppsServer.Her, host),
-            origin: $"https://other-abc123.{AppsServer.AppsDomain}");
-
-        foreach (var answer in new[] { signedOut, stranger, strangerMalformed, foreign })
-        {
-            answer.StatusCode.ShouldBe(HttpStatusCode.NotFound);
-            (await answer.Content.ReadAsStringAsync()).ShouldBe(await page.Content.ReadAsStringAsync());
-        }
-
-        await NothingAskedAsync();
-    }
 }

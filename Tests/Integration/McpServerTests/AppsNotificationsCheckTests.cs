@@ -116,29 +116,6 @@ public class AppsNotificationsCheckTests : AppsNotificationsDriver
         await ShouldHaveDoneNothingAsync(server);
     }
 
-    // The page's limit is each viewport's own, so a page behaves the same at every size, and a person's day
-    // is not touched.
-    [Fact]
-    public async Task APagesMinute_IsCountedPerViewport_AndNobodysDayIsSpent()
-    {
-        await using var server = await CheckedAsync(
-            """
-            await apps.notifications.enable();
-            const codes = [];
-            for (let i = 0; i < 3; i++) {
-              try { codes.push((await apps.notify({ title: `n${i}` })).devices); } catch (error) { codes.push(error.errorCode); }
-            }
-            return codes.join(' ');
-            """,
-            s => s with { Notifications = s.Notifications with { PerSessionPerMinute = 2, PerViewerPerDay = 1 } });
-
-        var (exit, stdout, viewports) = await CheckAsync(server, "--viewport 800x600 --viewport 390x844");
-
-        exit.ShouldBe(0, stdout);
-        viewports.Select(v => v!["assertions"]![0]!["message"]!.GetValue<string>()).ShouldBe(["1 1 rate_limited", "1 1 rate_limited"]);
-        await ShouldHaveDoneNothingAsync(server);
-    }
-
     // What a deployment without keys answers everybody, it answers a check: an app's page for that is seen.
     [Fact]
     public async Task WithoutPushKeys_ACheckSeesThemUnavailable()
