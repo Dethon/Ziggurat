@@ -214,6 +214,41 @@ public partial class TurnOnLineTests
             [("user", "Hola", false), ("assistant", "", false), ("tool", "", false), ("assistant", "answer", false)]);
     }
 
+    // Another writer added to the line as the retry ran (a schedule's group delivering into the conversation): what
+    // it takes off the line's end would be that writer's. So the failed turn stays where it is, hidden from the
+    // model, and the retry goes after, under names of its own.
+    [Fact]
+    public void ARetryWhoseLineAnotherAddedToMeanwhile_TakesNothingOffIt()
+    {
+        Take(new TurnEnding.Failed(Refusal), [Said("in blue"), Said("and in red")]);
+
+        Take(Answered("Both it is."), [Said("and in red")], meanwhile: AnotherAdds);
+
+        _dropped.ShouldBeEmpty();
+        _line.Select(m => (m.Text, m.IsFailedTurn())).ShouldBe(
+        [
+            ("in blue", true), ("and in red", true), (Refusal, true), ("the oven is on", false),
+            ("in blue", false), ("and in red", false), ("Both it is.", false)
+        ]);
+        _line.Select(m => m.GetEntryId()).ShouldBeUnique();
+    }
+
+    // The same of a reroll that failed, whose message is on the line behind what was added.
+    [Fact]
+    public void AFailedRerollWhoseLineAnotherAddedToMeanwhile_TakesNothingOffIt()
+    {
+        EndsOnAMessageToReroll();
+
+        Take(new TurnEnding.Failed(Refusal), [Named(ChatRole.User, "hola", "u1")], meanwhile: AnotherAdds);
+
+        _dropped.ShouldBeEmpty();
+        _line.Skip(2).Select(m => (m.Text, m.IsFailedTurn())).ShouldBe(
+            [("hola", false), ("the oven is on", false), ("hola", true), (Refusal, true)]);
+        _line.Select(m => m.GetEntryId()).ShouldBeUnique();
+    }
+
+    private void AnotherAdds() => _line.Add(Named(ChatRole.Assistant, "the oven is on", "f1"));
+
     private void FailsAfterItsWords() =>
         Take(new TurnEnding.Failed(Refusal), Said("Hola"), Streamed(new TextContent("Once upon ")));
 }

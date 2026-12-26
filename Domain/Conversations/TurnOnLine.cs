@@ -59,13 +59,13 @@ public sealed class TurnOnLine(IReadOnlyList<ChatMessage> line, IReadOnlyList<Ch
             TurnEnding.HandedBack => new TurnNotKept("its message was handed back"),
             TurnEnding.Cleared => new TurnNotKept("its conversation was cleared"),
             TurnEnding.Stopped when line.Count > 0 && !Holds(since) => new TurnNotKept("its conversation is gone"),
-            TurnEnding.Stopped { Whole: null } => Kept(SaidSoFar(), added, at),
-            TurnEnding.Stopped { Whole: { } reply } => Kept(Whole(reply), added, at),
-            TurnEnding.Answered { Reply: var reply } => Kept(Whole(reply), added, at),
+            TurnEnding.Stopped { Whole: null } => Kept(SaidSoFar(), added, since, at),
+            TurnEnding.Stopped { Whole: { } reply } => Kept(Whole(reply), added, since, at),
+            TurnEnding.Answered { Reply: var reply } => Kept(Whole(reply), added, since, at),
             // What it said and did before it failed stands, as a stopped turn's does: its tools ran, and the
             // model carries on from them (Continue) rather than run them again. The error alone is failed.
             TurnEnding.Failed { Told: var told } => Kept(
-                [.. SaidSoFar(), FailedTurns.Failed(new ChatMessage(ChatRole.Assistant, told))], added, at),
+                [.. SaidSoFar(), FailedTurns.Failed(new ChatMessage(ChatRole.Assistant, told))], added, since, at),
             _ => throw new ArgumentOutOfRangeException(nameof(ending), ending, null)
         };
     }
@@ -75,7 +75,8 @@ public sealed class TurnOnLine(IReadOnlyList<ChatMessage> line, IReadOnlyList<Ch
     private bool Holds(IReadOnlyList<ChatMessage> since) =>
         since.Count > 0 && (line[^1].GetEntryId() is not { } name || since[0].GetEntryId() == name);
 
-    private TurnKept Kept(IReadOnlyList<ChatMessage> reply, IReadOnlyList<ChatMessage> added, DateTimeOffset at)
+    private TurnKept Kept(
+        IReadOnlyList<ChatMessage> reply, IReadOnlyList<ChatMessage> added, IReadOnlyList<ChatMessage> since, DateTimeOffset at)
     {
         // Failed with nothing said: the person's messages are the failed turn's too. With something said they
         // were answered as far as it got.
@@ -83,9 +84,12 @@ public sealed class TurnOnLine(IReadOnlyList<ChatMessage> line, IReadOnlyList<Ch
 
         // A message rerolled is on the line already. Answered, it stays where it is; failed, it is taken off and
         // kept again marked as the failed turn it was, in its place and under its name. A failed turn retried is
-        // taken off whole: the conversation keeps what was said once, as the person's screen does.
+        // taken off whole: the conversation keeps what was said once, as the person's screen does. Neither where
+        // another writer added to the line since, whose messages its end now is: there the turn goes after them.
         var asked = failed ? request : request.Where(m => _again is null || m.GetEntryId() != _again);
-        var drop = (_retry?.Replaces ?? 0) + (failed && _again is not null ? 1 : 0);
+        var drop = Holds(since) && since.Count == 1
+            ? (_retry?.Replaces ?? 0) + (failed && _again is not null ? 1 : 0)
+            : 0;
         IEnumerable<ChatMessage> words =
             [.. _retry?.Earlier.Select(FailedTurns.Answered) ?? [], .. asked.Concat(added).Select(m => m.Copied())];
 
@@ -106,7 +110,7 @@ public sealed class TurnOnLine(IReadOnlyList<ChatMessage> line, IReadOnlyList<Ch
     private IReadOnlyList<ChatMessage> Named(IReadOnlyList<ChatMessage> kept, int drop)
     {
         var held = line.SkipLast(drop).Select(m => m.GetEntryId()).ToHashSet();
-        var replaced = new Queue<string>(_retry?.Names ?? []);
+        var replaced = new Queue<string>(drop > 0 ? _retry?.Names ?? [] : []);
         foreach (var message in kept.Where(
                      m => m.GetEntryId() is not { } name || HistoryEntries.IsLegacy(name) || held.Contains(name)))
         {
