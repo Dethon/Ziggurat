@@ -193,6 +193,35 @@ public class PrinterQueueFileSystemTests : IDisposable
         Encoding.UTF8.GetString(_printer.Submissions[^1].Document).ShouldBe("first half, second half");
     }
 
+    // Taken off the queue, or printed and gone, while the rest of it was still being copied in: a later part
+    // written on its own is a document of zeros up to where it starts, and it would print.
+    [Fact]
+    public async Task WriteBlob_OfTheRestOfADocumentNoLongerQueued_IsRefused()
+    {
+        var fs = Build();
+        await WriteAsync(fs, "note.txt", "first half, ", overwrite: true);
+        await fs.DeleteAsync("note.txt", CancellationToken.None);
+
+        (await WriteAsync(fs, "note.txt", "second half", overwrite: true, offset: 12))
+            .ShouldBeOfType<FsResult<FsBlobWriteResult>.Err>().Error.ErrorCode.ShouldBe("invalid_argument");
+
+        (await _spool.ListAsync(CancellationToken.None)).ShouldBeEmpty();
+    }
+
+    // Another document put in its place while it was being copied in: the two are not mixed.
+    [Fact]
+    public async Task WriteBlob_OfTheRestOfADocumentReplacedMeanwhile_IsRefused()
+    {
+        var fs = Build();
+        await WriteAsync(fs, "note.txt", "first half, ", overwrite: true);
+        await fs.CreateAsync("note.txt", "another", overwrite: true, true, CancellationToken.None);
+
+        (await WriteAsync(fs, "note.txt", "second half", overwrite: true, offset: 12))
+            .ShouldBeOfType<FsResult<FsBlobWriteResult>.Err>().Error.ErrorCode.ShouldBe("invalid_argument");
+
+        Encoding.UTF8.GetString((await _spool.ReadAllBytesAsync("note.txt", CancellationToken.None))!).ShouldBe("another");
+    }
+
     [Fact]
     public async Task WriteBlob_OverAQueuedDocument_RequiresOverwrite()
     {

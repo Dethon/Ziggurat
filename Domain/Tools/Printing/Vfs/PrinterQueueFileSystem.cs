@@ -128,9 +128,19 @@ public sealed class PrinterQueueFileSystem(
         }
 
         using var _ = await gate.AcquireAsync(ct);
-        if (offset == 0 && !overwrite && await spool.GetAsync(fileName, ct) is not null)
+        var queued = await spool.GetAsync(fileName, ct);
+        if (offset == 0 && !overwrite && queued is not null)
         {
             return AlreadyQueued<FsBlobWriteResult>(fileName);
+        }
+
+        // The queue is free between two parts of one document, so it may have been removed, or printed and
+        // gone, or replaced: a part written where nothing leads up to it would print.
+        if (offset != 0 && queued?.SizeBytes != offset)
+        {
+            return Invalid<FsBlobWriteResult>(
+                $"offset {offset} does not continue '{fileName}' ({(queued is null ? "no longer queued" : $"{queued.SizeBytes} bytes queued")}): "
+                + "copy the document in again from its start.");
         }
 
         // A later chunk too: writes that went quiet past the debounce had their first part submitted, and
