@@ -43,6 +43,8 @@ public sealed class SpokenQuestionTests : IAsyncDisposable
             "kitchen-01",
             new SatelliteConfig { Identity = "household", Room = "Kitchen" },
             mic: new Microphone("kitchen-01", _gates, _clock));
+        // Streaming, as a satellite is from its wake until the hub ends the conversation.
+        Send(0, 1);
         _playing = _session.Playback.RunAsync((_, _) => Task.CompletedTask, _pump.Token);
     }
 
@@ -106,6 +108,18 @@ public sealed class SpokenQuestionTests : IAsyncDisposable
 
         (await asked.WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Silence());
         _speech.Transcribed.ShouldBeEmpty();
+    }
+
+    // The conversation is over for the satellite: it was told to listen for its wake word again, so it would
+    // say the question and send back no answer to it.
+    [Fact]
+    public async Task ASatelliteThatIsNotStreaming_IsNotAskedAloud()
+    {
+        _session.Mic.ForceEnd();
+
+        (await AskAsync().WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Unheard());
+
+        _speech.Said.ShouldBeEmpty();
     }
 
     // Nobody heard a question that was not said to the end, so nobody is listened for: a silence after it

@@ -210,6 +210,30 @@ public class MicrophoneTests
         (await capture.Completed.WaitAsync(_patience)).ShouldBe(CaptureOutcome.Lost);
     }
 
+    [Fact]
+    public void IsStreaming_IsWhetherTheSatelliteIsSending_AndNotWhetherAnybodyListens()
+    {
+        var clock = new ArmedClock();
+        var mic = NewMic(Gates(), clock);
+        mic.IsStreaming.ShouldBeFalse();
+
+        Feed(mic, 90, times: 1);
+        mic.IsStreaming.ShouldBeTrue();
+
+        // It said so itself.
+        mic.ForceEnd();
+        mic.IsStreaming.ShouldBeFalse();
+
+        // It said nothing, and its frames stopped.
+        Feed(mic, 90, times: 1);
+        clock.Advance(Microphone.FrameGap);
+        mic.IsStreaming.ShouldBeFalse();
+
+        Feed(mic, 90, times: 1);
+        mic.Disconnect();
+        mic.IsStreaming.ShouldBeFalse();
+    }
+
     // The link drops while a question is still being said: its listening opens on a satellite that is gone.
     [Fact]
     public async Task Open_OnceTheLinkIsGone_IsLostAtOnce()

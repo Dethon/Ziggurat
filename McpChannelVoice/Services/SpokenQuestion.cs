@@ -45,6 +45,14 @@ public sealed class SpokenQuestion(
     public async Task<SpokenAnswer> AskAsync(
         SatelliteSession session, string question, string language, Account? asker, CancellationToken ct)
     {
+        // The satellite went back to waiting for its wake word: it would say the question, and send no
+        // answer to it.
+        if (!session.Mic.IsStreaming)
+        {
+            logger.LogInformation("A question on {Id} was not asked: the satellite is not streaming", session.SatelliteId);
+            return new SpokenAnswer.Unheard();
+        }
+
         if (!await SayAsync(session, question, language, ct))
         {
             return new SpokenAnswer.Unheard();

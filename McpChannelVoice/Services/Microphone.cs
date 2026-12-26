@@ -21,12 +21,12 @@ public sealed class Microphone(string satelliteId, SilenceGateFactory gates, Tim
 {
     // How long without a frame says the satellite is not sending. One that streams sends every 80 ms or
     // so; this is past what a bad moment of the Wi-Fi holds back. A liveness backstop, so a constant.
-    internal static readonly TimeSpan FrameGap = TimeSpan.FromSeconds(5);
+    public static readonly TimeSpan FrameGap = TimeSpan.FromSeconds(5);
 
-    private const long NoFrameYet = long.MinValue;
+    private const long NotStreaming = long.MinValue;
 
     private readonly Lock _gate = new();
-    private long _lastFrameAt = NoFrameYet;
+    private long _lastFrameAt = NotStreaming;
     private volatile UtteranceCapture? _capture;
     private bool _linkGone;
 
@@ -110,8 +110,16 @@ public sealed class Microphone(string satelliteId, SilenceGateFactory gates, Tim
             open = _capture;
         }
 
+        Volatile.Write(ref _lastFrameAt, NotStreaming);
+
         open?.Lose();
     }
+
+    // Whether the satellite is sending what it hears, listened to or not: from its wake until the hub
+    // ends the conversation. One that is not would never send an answer. Read off the frames themselves,
+    // because a foreign satellite may not say it stopped.
+    public bool IsStreaming =>
+        Volatile.Read(ref _lastFrameAt) is var last and not NotStreaming && time.GetElapsedTime(last) < FrameGap;
 
     // An observation point with no production caller: it says whether this satellite is listening,
     // and it sits on the thing being observed.
@@ -123,7 +131,12 @@ public sealed class Microphone(string satelliteId, SilenceGateFactory gates, Tim
         _capture?.Feed(chunk);
     }
 
-    public void ForceEnd() => _capture?.ForceEnd();
+    // The satellite ended its own stream.
+    public void ForceEnd()
+    {
+        Volatile.Write(ref _lastFrameAt, NotStreaming);
+        _capture?.ForceEnd();
+    }
 
     // What the open capture has been hearing. Arbitration's Rule B asks this of a satellite that
     // did not claim the wake, to find out whether it heard the same utterance.
