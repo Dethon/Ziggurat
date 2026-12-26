@@ -8,7 +8,7 @@ namespace Tests.Integration.Clients;
 // The honestly browser-dependent claims of the tab pool: real pages side by side, each holding its
 // own DOM while the other is browsed. Everything here observes the pool the way the model would —
 // through walls and results — never by reaching past the browser contract.
-[Collection(PlaywrightCollections.IsolatedSessionsB)]
+[Collection(PlaywrightCollections.IsolatedSessionsF)]
 public class BrowseTabsTests(IsolatedSessionBrowserFixture fixture)
 {
     // Two blank anchors chosen for being different origins, not for what they say: served by a route rather

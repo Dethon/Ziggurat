@@ -9,7 +9,7 @@ namespace Tests.Integration.Clients;
 // Back is one more way to arrive at a page. It answered the moment the document was there: a page that sent
 // itself on was told as where it had been, one still being drawn as an empty one, and neither a check in the
 // page's place nor the server's refusal was said at all.
-[Collection(PlaywrightCollections.IsolatedSessionsF)]
+[Collection(PlaywrightCollections.IsolatedSessionsH)]
 public class BackArrivalTests(IsolatedSessionBrowserFixture fixture)
 {
     private const string Lamps = "<main><h1>Lamps</h1><p>All our lamps are in stock.</p></main>";

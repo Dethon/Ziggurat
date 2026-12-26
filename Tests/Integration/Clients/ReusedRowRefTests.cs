@@ -8,7 +8,7 @@ namespace Tests.Integration.Clients;
 
 // A list drawn by index keeps its row elements and writes the next item into them. After a delete the button
 // that was B's is C's: the ref still named the element, and a second click deleted what nobody had named.
-[Collection(PlaywrightCollections.IsolatedSessionsF)]
+[Collection(PlaywrightCollections.IsolatedSessionsH)]
 public class ReusedRowRefTests(IsolatedSessionBrowserFixture fixture)
 {
     // Rows of one control each, drawn by index; `press` is what the control does to its item.
