@@ -78,7 +78,8 @@ public sealed class MainFrameNavigationWatchTests
     {
         using var watch = new MainFrameNavigationWatch(_page.Object);
 
-        watch.ExpectNextCommit();
+        SaysItIsLeaving();
+        (await watch.IsLeavingAsync()).ShouldBeTrue();
         watch.InFlight.ShouldBeTrue();
         var waiting = watch.WaitAsync(TimeSpan.FromMinutes(5), CancellationToken.None);
         Requested("https://site.test/thread?solution=1");
@@ -88,12 +89,16 @@ public sealed class MainFrameNavigationWatchTests
         watch.InFlight.ShouldBeFalse();
     }
 
+    private void SaysItIsLeaving() =>
+        _page.Setup(p => p.EvaluateAsync<bool>(It.IsAny<string>(), It.IsAny<object?>())).ReturnsAsync(true);
+
     [Fact]
     public async Task AnExpectedCommitWithNoRequestSeen_StillEndsTheFlight()
     {
         using var watch = new MainFrameNavigationWatch(_page.Object);
 
-        watch.ExpectNextCommit();
+        SaysItIsLeaving();
+        (await watch.IsLeavingAsync()).ShouldBeTrue();
         var waiting = watch.WaitAsync(TimeSpan.FromMinutes(5), CancellationToken.None);
         Committed("https://site.test/elsewhere");
 

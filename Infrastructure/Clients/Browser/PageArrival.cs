@@ -53,10 +53,21 @@ internal sealed class PageArrival : IDisposable
     // Asked for and not answered yet.
     public bool IsUnderWay => _watch.InFlight;
 
-    // What the load that moved the tab was answered with, where there was one and the page has not left it since.
-    public IResponse? Response { get; set; }
+    // What the load that moved the tab was answered with, where there was one and it says anything of what stands.
+    public IResponse? Response { get; private set; }
 
     public Landing Landing => _tab.Landing with { Stalled = _stalled, Wall = _wall, HttpStatus = _httpStatus };
+
+    // Whoever moved the tab was given its answer, and what is answered is a new document. Null for a move within the
+    // one there, which asks for nothing.
+    public void Answered(IResponse? response)
+    {
+        Response = response;
+        if (response is not null)
+        {
+            _tab.Replaced = true;
+        }
+    }
 
     // Whoever moved the tab waited for the answer itself, and it never came: nothing waits for it a second time.
     public void GiveUp() => _stalled = true;
@@ -119,6 +130,7 @@ internal sealed class PageArrival : IDisposable
         {
             // The page behind the check, under the same address: what the check answered says nothing of it.
             Response = null;
+            _tab.Replaced = true;
             await PageSettling.ReadyAsync(_tab.Page);
         }
 

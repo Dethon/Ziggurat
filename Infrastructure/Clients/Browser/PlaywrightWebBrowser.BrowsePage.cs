@@ -16,11 +16,11 @@ public partial class PlaywrightWebBrowser
         bool loaded;
         try
         {
-            arrival.Response = await page.GotoAsync(request.Url, new PageGotoOptions
+            arrival.Answered(await page.GotoAsync(request.Url, new PageGotoOptions
             {
                 WaitUntil = WaitUntilState.Commit,
                 Timeout = _navigationTimeoutMs
-            });
+            }));
             loaded = await IsLoadedAsync(page, arrival.Response);
         }
         catch (PlaywrightException ex) when (ex.Message.Contains(DownloadStarting, StringComparison.Ordinal))
@@ -128,8 +128,8 @@ public partial class PlaywrightWebBrowser
 
             // The reload's response replaces the challenge's 403, or the envelope reports an http error over
             // the content the solve unlocked.
-            arrival.Response = await page.ReloadAsync(new PageReloadOptions
-            { WaitUntil = WaitUntilState.DOMContentLoaded, Timeout = _navigationTimeoutMs }) ?? arrival.Response;
+            arrival.Answered(await page.ReloadAsync(new PageReloadOptions
+            { WaitUntil = WaitUntilState.DOMContentLoaded, Timeout = _navigationTimeoutMs }) ?? arrival.Response);
             html = await PageReads.ContentAsync(page, _sessions.Time);
             captchaRetries++;
         }

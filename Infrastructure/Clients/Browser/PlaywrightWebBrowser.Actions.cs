@@ -199,11 +199,11 @@ public partial class PlaywrightWebBrowser
         ctx.LeftByAction = true;
         try
         {
-            arrival.Response = await ctx.Page.GoBackAsync(new()
+            arrival.Answered(await ctx.Page.GoBackAsync(new()
             {
                 WaitUntil = WaitUntilState.Commit,
                 Timeout = (float)_gestureNavigationDeadline.TotalMilliseconds
-            });
+            }));
         }
         catch (TimeoutException)
         {

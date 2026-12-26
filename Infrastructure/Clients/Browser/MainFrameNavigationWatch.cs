@@ -140,14 +140,6 @@ internal sealed class MainFrameNavigationWatch : IDisposable
     // The page says it is leaving before any request has been seen: Firefox stops parsing a page whose script
     // navigates and asks for the next document only later, and in between the page is complete with nothing in
     // flight. Until the next main-frame commit, or a failure of the request it makes, the flight is on.
-    public void ExpectNextCommit()
-    {
-        lock (_lock)
-        {
-            Expect();
-        }
-    }
-
     private void Expect()
     {
         if (_arrived.Task.IsCompleted)
