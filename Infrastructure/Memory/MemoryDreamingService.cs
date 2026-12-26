@@ -16,7 +16,6 @@ public record MemoryDreamingOptions
     public double DecayFactor { get; init; } = 0.9;
     public double DecayFloor { get; init; } = 0.1;
     public MemoryCategory[] DecayExemptCategories { get; init; } = [MemoryCategory.Instruction];
-    public int MaxRetries { get; init; } = 2;
     public int MaxMergePasses { get; init; } = 3;
 }
 
@@ -228,23 +227,26 @@ public class MemoryDreamingService(
         // The value matters as much as the comparer: what is kept is the stored id, because these
         // go on to DeleteAsync, which is a lookup by key — handed the model's spelling it would
         // remove nothing, leaving the sources of a merge alive beside the memory that replaced them.
-        var storedIds = activeMemories
+        var stored = activeMemories
             .DistinctBy(m => m.Id, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(m => m.Id, m => m.Id, StringComparer.OrdinalIgnoreCase);
+            .ToDictionary(m => m.Id, StringComparer.OrdinalIgnoreCase);
         var mergedCount = 0;
 
         foreach (var decision in consolidation.Decisions)
         {
-            var validSourceIds = decision.SourceIds
-                .Select(id => storedIds.GetValueOrDefault(id))
-                .OfType<string>()
-                .Distinct(StringComparer.Ordinal)
+            // Oldest first, by what the store says: which of two is the older is not the model's to tell.
+            var sources = decision.SourceIds
+                .Select(id => stored.GetValueOrDefault(id))
+                .OfType<MemoryEntry>()
+                .DistinctBy(m => m.Id)
+                .OrderBy(m => m.CreatedAt)
                 .ToList();
+            var validSourceIds = sources.Select(m => m.Id).ToList();
 
             // An id that names no memory is still dropped — a model can invent one, and ignoring
             // case is not the same as accepting anything. Saying which one is what stops the next
             // mismatch of this kind from going unnoticed for as long as the casing did.
-            var unplaceable = decision.SourceIds.Where(id => !storedIds.ContainsKey(id)).ToList();
+            var unplaceable = decision.SourceIds.Where(id => !stored.ContainsKey(id)).ToList();
             if (unplaceable.Count > 0)
             {
                 logger.LogWarning(
@@ -283,7 +285,7 @@ public class MemoryDreamingService(
             switch (decision.Action)
             {
                 case MergeAction.Merge:
-                    await ApplyMergeAsync(userId, decision with { SourceIds = validSourceIds }, metrics, ct);
+                    await ApplyMergeAsync(userId, decision with { SourceIds = validSourceIds }, sources[^1].CreatedAt, metrics, ct);
                     mergedCount++;
                     break;
 
@@ -302,7 +304,9 @@ public class MemoryDreamingService(
         return await store.GetByUserIdAsync(userId, ct);
     }
 
-    private async Task ApplyMergeAsync(string userId, MergeDecision decision, IMetricsPublisher metrics, CancellationToken ct)
+    // As old as the newest of what it merged: a correction learned since is newer still, and wins over it.
+    private async Task ApplyMergeAsync(
+        string userId, MergeDecision decision, DateTimeOffset learnedAt, IMetricsPublisher metrics, CancellationToken ct)
     {
         var embedding = await embeddingService.GenerateEmbeddingAsync(decision.MergedContent!, ct);
         metrics.RecordEmbedded(1);
@@ -317,11 +321,11 @@ public class MemoryDreamingService(
             Confidence = 0.9,
             Embedding = embedding,
             Tags = decision.Tags ?? [],
-            CreatedAt = DateTimeOffset.UtcNow,
+            CreatedAt = learnedAt,
             LastAccessedAt = DateTimeOffset.UtcNow
         };
 
-        var stored = await store.StoreAsync(merged, ct);
+        await store.StoreAsync(merged, ct);
 
         foreach (var sourceId in decision.SourceIds)
         {

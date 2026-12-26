@@ -254,9 +254,6 @@ public class MemoryExtractionWorkerTests
             .Setup(e => e.GenerateEmbeddingAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([0.1f]);
         _store
-            .Setup(s => s.SearchAsync("user1", It.IsAny<float[]>(), null, It.IsAny<IEnumerable<MemoryCategory>>(), 3, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
-        _store
             .Setup(s => s.StoreAsync(It.IsAny<MemoryEntry>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((MemoryEntry m, CancellationToken _) => m);
     }
@@ -300,28 +297,28 @@ public class MemoryExtractionWorkerTests
         _store.Verify(s => s.StoreAsync(It.Is<MemoryEntry>(m => m.Content == "dropped"), It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    // The dedup is unchanged and runs after: a kept candidate that duplicates a stored memory is
-    // still not written, and StoredCount keeps meaning what was written.
+    // A correction reads closer to what it corrects than a repeat does ("woken at 7:00" and "at 7:30" measure 0.99
+    // on the deployment's model, two ways to say one thing 0.84), so closeness drops nothing here: a repeat waits
+    // for the night's merge.
     [Fact]
-    public async Task ProcessRequestAsync_TheDedupStillRunsAfterTheCheck()
+    public async Task ProcessRequestAsync_WhatReadsLikeAMemoryAlreadyKept_IsStoredAllTheSame()
     {
-        ExtractorReturns(Fact("Trabaja en Globex"));
+        ExtractorReturns(Fact("Prefers to be woken at 7:30"));
         _store
-            .Setup(s => s.SearchAsync("user1", It.IsAny<float[]>(), null, It.IsAny<IEnumerable<MemoryCategory>>(), 3, It.IsAny<CancellationToken>()))
+            .Setup(s => s.SearchAsync(It.IsAny<string>(), It.IsAny<float[]>(), It.IsAny<string?>(), It.IsAny<IEnumerable<MemoryCategory>?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([new MemorySearchResult(new MemoryEntry
             {
-                Id = "mem_existing", UserId = "user1", Category = MemoryCategory.Fact, Content = "Works at Globex",
-                Importance = 0.8, Confidence = 0.9, CreatedAt = DateTimeOffset.UtcNow, LastAccessedAt = DateTimeOffset.UtcNow
-            }, 0.95)]);
+                Id = "mem_existing", UserId = "user1", Category = MemoryCategory.Fact, Content = "Prefers to be woken at 7:00",
+                Importance = 1, Confidence = 0.9, CreatedAt = DateTimeOffset.UtcNow, LastAccessedAt = DateTimeOffset.UtcNow
+            }, 0.99) { Similarity = 0.99 }]);
         var published = Recording();
         var worker = Worker(Verifying(_ => Verified(0.9)));
 
-        await worker.ProcessRequestAsync(Current("trabajo en Globex"), CancellationToken.None);
+        await worker.ProcessRequestAsync(Current("despiértame a las 7:30"), CancellationToken.None);
 
-        _store.Verify(s => s.StoreAsync(It.IsAny<MemoryEntry>(), It.IsAny<CancellationToken>()), Times.Never);
-        var evt = published.OfType<MemoryExtractionEvent>().ShouldHaveSingleItem();
-        evt.DroppedCount.ShouldBe(0);
-        evt.StoredCount.ShouldBe(0);
+        _store.Verify(s => s.StoreAsync(
+            It.Is<MemoryEntry>(m => m.Content == "Prefers to be woken at 7:30"), It.IsAny<CancellationToken>()), Times.Once);
+        published.OfType<MemoryExtractionEvent>().ShouldHaveSingleItem().StoredCount.ShouldBe(1);
     }
 
     [Fact]
@@ -394,12 +391,6 @@ public class MemoryExtractionWorkerTests
         _embeddingService
             .Setup(e => e.GenerateEmbeddingAsync(candidate.Content, It.IsAny<CancellationToken>()))
             .ReturnsAsync(embedding);
-
-        _store
-            .Setup(s => s.SearchAsync("user1", embedding, null,
-                It.Is<IEnumerable<MemoryCategory>>(c => c.Contains(MemoryCategory.Fact)),
-                3, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
 
         _store
             .Setup(s => s.StoreAsync(It.IsAny<MemoryEntry>(), It.IsAny<CancellationToken>()))

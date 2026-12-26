@@ -15,7 +15,6 @@ namespace Infrastructure.Memory;
 
 public record MemoryExtractionOptions
 {
-    public double SimilarityThreshold { get; init; } = 0.85;
     public int MaxCandidatesPerMessage { get; init; } = 5;
     public int MaxRetries { get; init; } = 2;
     public int WindowMixedTurns { get; init; } = 6;
@@ -87,7 +86,7 @@ public class MemoryExtractionWorker(
             candidateCount = extraction.Candidates.Count;
 
             // Each candidate is checked and then stored, in parallel across candidates as the
-            // store fan-out always was. The embedding dedup runs after the check, unchanged.
+            // store fan-out always was.
             await Task.WhenAll(
                 extraction.Candidates.Take(options.MaxCandidatesPerMessage)
                     .Select(c => VerifyThenStoreAsync(request, judging, extraction.Window, c, outcomes, ct)));
@@ -222,7 +221,6 @@ public class MemoryExtractionWorker(
     private enum CandidateOutcome
     {
         Dropped,
-        Duplicate,
         Stored
     }
 
@@ -316,31 +314,19 @@ public class MemoryExtractionWorker(
             return CandidateOutcome.Dropped;
         }
 
-        return await StoreIfNovelAsync(
-                metricsPublisher.ForHousehold(request.TenantId), request.UserId, candidate, request.ConversationId, ct)
-            ? CandidateOutcome.Stored
-            : CandidateOutcome.Duplicate;
+        await StoreAsync(
+            metricsPublisher.ForHousehold(request.TenantId), request.UserId, candidate, request.ConversationId, ct);
+        return CandidateOutcome.Stored;
     }
 
-    private async Task<bool> StoreIfNovelAsync(
+    // Whatever is remembered already: a repeat is the night's to merge (MemoryDreamingService), since closeness
+    // cannot tell it from a correction, which reads closer still.
+    private async Task StoreAsync(
         IMetricsPublisher metrics, string userId, ExtractionCandidate candidate, string? conversationId,
         CancellationToken ct)
     {
         var embedding = await embeddingService.GenerateEmbeddingAsync(candidate.Content, ct);
         metrics.RecordEmbedded(1, conversationId);
-
-        var similar = await store.SearchAsync(
-            userId, queryEmbedding: embedding, categories: [candidate.Category], limit: 3, ct: ct);
-
-        var bestMatch = similar.FirstOrDefault(s => s.Relevance > options.SimilarityThreshold);
-
-        if (bestMatch is not null)
-        {
-            logger.LogDebug(
-                "Skipping duplicate memory for user {UserId}: {Content} (similar to {ExistingId}, relevance {Relevance:F2})",
-                userId, candidate.Content, bestMatch.Memory.Id, bestMatch.Relevance);
-            return false;
-        }
 
         var memory = new MemoryEntry
         {
@@ -359,6 +345,5 @@ public class MemoryExtractionWorker(
         };
 
         await store.StoreAsync(memory, ct);
-        return true;
     }
 }

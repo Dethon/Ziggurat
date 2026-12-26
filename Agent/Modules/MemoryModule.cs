@@ -72,7 +72,6 @@ public static class MemoryModule
 
             var extractionOptions = new MemoryExtractionOptions
             {
-                SimilarityThreshold = memoryConfig.GetValue("Extraction:SimilarityThreshold", 0.85),
                 MaxCandidatesPerMessage = memoryConfig.GetValue("Extraction:MaxCandidatesPerMessage", 5),
                 WindowMixedTurns = memoryConfig.GetValue("Extraction:WindowMixedTurns", 6)
             };

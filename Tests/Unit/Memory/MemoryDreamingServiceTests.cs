@@ -687,6 +687,50 @@ public class MemoryDreamingServiceTests
         _store.Verify(s => s.DeleteAsync("user1", "mem_valencia", It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    // Which of the two is the older is in the store, and the model that was told to name it first may not have.
+    [Fact]
+    public async Task RunDreamingForUserAsync_ASupersedeNamedNewestFirst_StillDropsTheOlder()
+    {
+        var madrid = MakeMemory("mem_madrid", "user1", MemoryCategory.Fact, 0.7, _now.AddDays(-10), _now.AddDays(-1));
+        var valencia = MakeMemory("mem_valencia", "user1", MemoryCategory.Fact, 0.9, _now.AddDays(-1), _now.AddDays(-1));
+
+        _store
+            .Setup(s => s.GetByUserIdAsync("user1", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<MemoryEntry> { madrid, valencia });
+
+        _consolidator
+            .SetupSequence(c => c.ConsolidateAsync(It.IsAny<IReadOnlyList<MemoryEntry>>(), It.IsAny<ModelPayer>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Unvetted(new MergeDecision(["mem_valencia", "mem_madrid"], MergeAction.SupersedeOlder)))
+            .ReturnsAsync(Consolidation.Empty);
+
+        await _service.RunDreamingForUserAsync("user1", _now, ModelPayer.Deployment, CancellationToken.None);
+
+        _store.Verify(s => s.DeleteAsync("user1", "mem_madrid", It.IsAny<CancellationToken>()), Times.Once);
+        _store.Verify(s => s.DeleteAsync("user1", "mem_valencia", It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // Dated the night it was merged, an old fact would win over the correction learned since.
+    [Fact]
+    public async Task RunDreamingForUserAsync_AMerge_IsAsOldAsTheNewestOfWhatItMerged()
+    {
+        var m1 = MakeMemory("mem_1", "user1", MemoryCategory.Fact, 0.7, _now.AddDays(-10), _now.AddDays(-10));
+        var m2 = MakeMemory("mem_2", "user1", MemoryCategory.Fact, 0.8, _now.AddDays(-5), _now.AddDays(-5));
+
+        _store
+            .Setup(s => s.GetByUserIdAsync("user1", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<MemoryEntry> { m1, m2 });
+
+        _consolidator
+            .SetupSequence(c => c.ConsolidateAsync(It.IsAny<IReadOnlyList<MemoryEntry>>(), It.IsAny<ModelPayer>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Unvetted(new MergeDecision(["mem_2", "mem_1"], MergeAction.Merge, "Lives in Madrid", MemoryCategory.Fact, 0.8, [])))
+            .ReturnsAsync(Consolidation.Empty);
+
+        await _service.RunDreamingForUserAsync("user1", _now, ModelPayer.Deployment, CancellationToken.None);
+
+        _store.Verify(s => s.StoreAsync(
+            It.Is<MemoryEntry>(m => m.CreatedAt == m2.CreatedAt), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     // A model's blank answer cannot erase what it was given, whether or not the pair judgment
     // vouched for the pair.
     [Theory]
