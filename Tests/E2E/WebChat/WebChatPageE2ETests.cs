@@ -73,6 +73,26 @@ public class WebChatPageE2ETests(WebChatE2EFixture fixture)
         (await send.GetAttributeAsync("aria-label")).ShouldNotBeNullOrEmpty();
 
         await AssertASlashOffersTheCommandsAsync(page);
+        await AssertEnterIsTheNewLineOnceTheKeyboardIsAPhonesAsync(page, field);
+    }
+
+    // A tablet taken off its keyboard while the page is open: Enter is asked of the device as it is, by the field
+    // and by the app alike.
+    private static async Task AssertEnterIsTheNewLineOnceTheKeyboardIsAPhonesAsync(IPage page, ILocator field)
+    {
+        await field.FillAsync("one");
+        await page.EvaluateAsync(
+            """
+            () => {
+              const asked = window.matchMedia.bind(window);
+              window.matchMedia = query => query.includes('pointer: coarse') ? { matches: true } : asked(query);
+            }
+            """);
+
+        await field.PressAsync("Enter");
+        await field.PressSequentiallyAsync("two");
+
+        await Assertions.Expect(field).ToHaveValueAsync("one\ntwo");
     }
 
     private static async Task AssertTheWelcomeIsStillAsync(IPage page)

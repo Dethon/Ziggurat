@@ -64,6 +64,12 @@ function spacePage(path) {
     return trimmed === '' ? '/default' : trimmed;
 }
 
+// The proxy serves other pages on WebChat's own address, which a tap must leave be: a handoff's live view opens once,
+// so a window moved away from it has lost the login or the page the agent is waiting on.
+function isWebChats(url) {
+    return url.origin === self.location.origin && !/^\/(browse|accounts)\//.test(url.pathname);
+}
+
 self.addEventListener('notificationclick', event => {
     event.notification.close();
     const url = event.notification.data?.url ?? '/';
@@ -76,7 +82,7 @@ self.addEventListener('notificationclick', event => {
 
     event.waitUntil(
         self.clients.matchAll({ type: 'window' }).then(clients => {
-            const existing = clients.find(c => new URL(c.url).origin === self.location.origin);
+            const existing = clients.find(c => isWebChats(new URL(c.url)));
             if (existing) return existing.navigate(url).then(c => c.focus());
             return self.clients.openWindow(url);
         })

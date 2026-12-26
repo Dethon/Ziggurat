@@ -50,5 +50,5 @@ public class ChatInputLogicTests
     [InlineData("a", false, false, false)]
     public void SendsOnEnter_OnlyWhereAKeyboardHasAnotherWayToANewLine(
         string key, bool shift, bool touchKeyboard, bool expected) =>
-        ChatInputLogic.SendsOnEnter(key, shift, touchKeyboard).ShouldBe(expected);
+        ChatInputLogic.SendsOnEnter(key, shift, () => touchKeyboard).ShouldBe(expected);
 }

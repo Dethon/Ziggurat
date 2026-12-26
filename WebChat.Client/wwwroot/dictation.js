@@ -8,7 +8,7 @@
 // posted from here with a ticket .NET hands over, and only the words come back.
 //
 // Geometry mirrors the hearth sheet's proven numbers: 8 px before a direction is committed, latch
-// at 56 px of upward travel, discard at 96 px toward the textarea, 24 px of tap slop.
+// at 56 px of upward travel, discard at 96 px toward the textarea.
 
 window.dictation = {
     _ref: null,
@@ -139,9 +139,9 @@ window.dictation = {
         d._releasePointer();
         const run = d._run;
         if (!run || run.latched || run.ending) return;
-        // Below the tap slop a drifting press is still a hold, so only the clock decides whether
-        // this was a mis-tap: the press's own two events', which say when the finger went down and
-        // came up, not when a busy page got round to its handlers, which made a tap a hold.
+        // However far it drifted, only the clock decides whether this was a mis-tap: the press's own two
+        // events', which say when the finger went down and came up, not when a busy page got round to its
+        // handlers, which made a tap a hold.
         const held = Math.round(e.timeStamp - run.press.at);
         d._note('release', held + 'ms, ' + (held < d._limits.minMs ? 'a tap' : 'a hold'));
         if (e.timeStamp - run.press.at < d._limits.minMs) {

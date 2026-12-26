@@ -33,7 +33,6 @@
     private long _lastHandedStamp;
     private string? _readOnlyNote;
     private string? _heldSend;
-    private bool _touchKeyboard;
     private int _commandHighlight;
     private string? _commandsPutAwayFor;
 
@@ -107,7 +106,6 @@
         if (firstRender)
         {
             await Js.InvokeVoidAsync("chatInput.bindFileDrops", _composerRef);
-            _touchKeyboard = await Js.InvokeAsync<bool>("chatInput.enterAddsALine");
             // The microphone element is always in the markup, only hidden when the control is
             // Send, so the browser registers against it once and never loses its listeners to a
             // keystroke.
@@ -233,6 +231,10 @@
         Dispatcher.Dispatch(new SendMessage(_topicId, message));
     }
 
+    // Asked at the key, as the page's own listener asks it: a tablet gains and loses its keyboard while the page
+    // is open, and the two disagreeing leaves Enter neither sending nor writing a line.
+    private bool EnterAddsALine() => ((IJSInProcessRuntime)Js).Invoke<bool>("chatInput.enterAddsALine");
+
     private void HandleKeyDown(KeyboardEventArgs e)
     {
         if (HandleCommandKey(e))
@@ -240,7 +242,7 @@
             return;
         }
 
-        if (ChatInputLogic.SendsOnEnter(e.Key, e.ShiftKey, _touchKeyboard))
+        if (ChatInputLogic.SendsOnEnter(e.Key, e.ShiftKey, EnterAddsALine))
         {
             HandleSubmit();
         }
