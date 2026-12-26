@@ -39,8 +39,9 @@ public sealed partial class ChatHub
         if (stored is not null)
         {
             RequireMayRenameOrDelete(stored);
-            var renamed = stored with { Name = topic.Name };
-            await threadStore.SaveTopicAsync(renamed, keepTtl: true);
+            var renamed = await threadStore.SetTopicNameAsync(
+                              SignedIn.TenantId, topic.AgentId, topic.ChatId, topic.TopicId, topic.Name)
+                          ?? throw new HubException(NoSuchConversation);
 
             var heardIn = HeardIn(renamed.SpaceSlug);
             await hubSender.SendToTopicAsync(renamed, heardIn, "OnTopicChanged",
@@ -75,8 +76,8 @@ public sealed partial class ChatHub
             throw new HubException("Only the person whose conversation this is can share it or stop sharing it.");
         }
 
-        var changed = stored with { Shared = shared };
-        await threadStore.SaveTopicAsync(changed, keepTtl: true);
+        var changed = await threadStore.SetTopicSharedAsync(SignedIn.TenantId, agentId, chatId, topicId, shared)
+                      ?? throw new HubException(NoSuchConversation);
         streamService.AudienceChanged(topicId);
         var heardIn = HeardIn(changed.SpaceSlug);
         await hubSender.SendToGroupAsync(

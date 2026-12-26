@@ -6,9 +6,11 @@ using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Shouldly;
 using Telegram.Bot;
+using Telegram.Bot.Exceptions;
 using Telegram.Bot.Requests;
 using Telegram.Bot.Requests.Abstractions;
 using Telegram.Bot.Types;
+using Telegram.Bot.Types.Enums;
 
 namespace Tests.Unit.McpChannelTelegram;
 
@@ -64,6 +66,70 @@ public class SendReplyToolTests
         _botClient.Verify(b => b.SendRequest(
             It.IsAny<SendMessageRequest>(),
             It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // Refused for its Markdown, nothing was sent: it goes as plain text.
+    [Fact]
+    public async Task McpRun_MarkdownTelegramRefuses_IsSentAsPlainText()
+    {
+        var sent = Failing(new ApiRequestException("Bad Request: can't parse entities: unclosed *", 400));
+
+        await SendReplyTool.McpRun("100:100", "2 * 3", ReplyContentType.Text, true, "msg-1", _services);
+
+        sent.Select(r => r.ParseMode).ShouldBe([ParseMode.Markdown, ParseMode.None]);
+    }
+
+    // Never reached Telegram, so a second try says it once.
+    [Fact]
+    public async Task McpRun_AConnectionThatNeverOpened_IsTriedAgain()
+    {
+        var sent = Failing(new RequestException(
+            "Exception during making request", new HttpRequestException(HttpRequestError.ConnectionError)));
+
+        await SendReplyTool.McpRun("100:100", "hola", ReplyContentType.Text, true, "msg-1", _services);
+
+        sent.Count.ShouldBe(2);
+    }
+
+    // Timed out or cut off on the way back, the message may be in the chat already: sent again, it is there twice.
+    [Fact]
+    public async Task McpRun_AnAnswerThatNeverCame_IsNotSentTwice()
+    {
+        var sent = Failing(new RequestException("Bot API Request timed out", new TaskCanceledException()));
+
+        await Should.ThrowAsync<RequestException>(
+            () => SendReplyTool.McpRun("100:100", "hola", ReplyContentType.Text, true, "msg-1", _services));
+
+        sent.ShouldHaveSingleItem();
+    }
+
+    // One part of a long reply that may or may not have arrived is no reason to keep the rest, or why the reply
+    // failed, from the person.
+    [Theory]
+    [InlineData(ReplyContentType.StreamComplete)]
+    [InlineData(ReplyContentType.Error)]
+    public async Task McpRun_AnAnswerThatNeverCame_LosesOnlyWhatItWasFor(ReplyContentType end)
+    {
+        var sent = Failing(new RequestException("Bot API Request timed out", new TaskCanceledException()));
+        _accumulator.Append("100:100", $"{new string('a', 4000)}\n{new string('b', 4000)}");
+
+        await Should.ThrowAsync<RequestException>(
+            () => SendReplyTool.McpRun("100:100", "something broke", end, true, "msg-1", _services));
+
+        sent.Select(r => r.Text.Trim()[..1]).ShouldBe(end is ReplyContentType.Error ? ["a", "b", "⚠"] : ["a", "b"]);
+    }
+
+    // What was asked of Telegram, whose first answer is the failure.
+    private List<SendMessageRequest> Failing(Exception first)
+    {
+        List<SendMessageRequest> sent = [];
+        _botClient.Setup(b => b.SendRequest(It.IsAny<SendMessageRequest>(), It.IsAny<CancellationToken>()))
+            .Returns((IRequest<Message> request, CancellationToken _) =>
+            {
+                sent.Add((SendMessageRequest)request);
+                return sent.Count == 1 ? Task.FromException<Message>(first) : Task.FromResult(new Message());
+            });
+        return sent;
     }
 
     // A Telegram tool should never receive another channel's address; when it does, the error

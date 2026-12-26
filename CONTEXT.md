@@ -228,6 +228,13 @@ that arrives is a message it shows already, where a new one goes, and whether wh
 what is shown or goes on from it. It is a copy: the conversation itself is the agent's.
 _Avoid_: message list, message cache, message pipeline
 
+**Open conversation** (chat client only):
+The conversation on screen, of one agent in one space. A new one is open before anything of it exists,
+and stays the same one when its first words or file make a topic of it. It is left when another takes
+its place, when the agent or the space changes, or when it is deleted, and a microphone open for it
+closes with it.
+_Avoid_: current topic, active chat, selected conversation
+
 ## Chat attachments
 
 **Attachment**:
@@ -603,6 +610,14 @@ keeps a few and quietly lets go of the one longest untouched, so a tab closing i
 ordinary housekeeping rather than an error, and asking again is how it comes back.
 _Avoid_: window, page slot, browser tab
 
+**Bot wall**:
+What a site puts in a page's place to tell people from programs, known by whoever made it and by
+what gets past it: some clear themselves, some are one button to press, some are a person's to
+answer, and some have already refused. It is not the page, so what it says is never read as the
+page's words, nor its status as the page's answer. Only a page that may be asked for again is taken
+past one; a wall an action led to is told as it stands.
+_Avoid_: captcha page, gate, challenge, block page
+
 **Element ref**:
 A short handle standing for one thing on the page a person could act on. It is issued
 by the snapshot that found it, finds its way back to the tab that stamped it, and is
@@ -927,6 +942,13 @@ A model a person may pick for a conversation in place of the agent's own, from t
 agent offers. Each turn carries the pick, which changes nothing about the agent, and a model
 outside the list is never honoured.
 _Avoid_: model override, selectable model, alternative model
+
+**Side request**:
+A model asked something on a person's behalf with no turn behind it: what a conversation holds worth
+remembering, what a night makes of a person's memories. Whoever pays for that person's turns pays for
+it, its cost is listed under them, and it ends in an answer or in a failure somebody is told of, never
+in an empty answer.
+_Avoid_: background call, helper call, utility prompt
 
 **Lemonade chat host**:
 A machine on the local network running Lemonade that serves chat models, reached by

@@ -187,7 +187,7 @@ public class TopicSearchDocumentsTests(TopicSearchFixture redis) : IClassFixture
     // A rename must not keep a conversation findable past the history it describes: the document
     // ages on the conversation's own writes alone.
     [Fact]
-    public async Task SaveTopicAsync_KeepingTheTtl_DoesNotExtendTheSearchDocumentsLife()
+    public async Task SetTopicNameAsync_DoesNotExtendTheSearchDocumentsLife()
     {
         var store = NewStore();
         await store.SaveTopicAsync(Topic("t-keepdoc", 780, "Quince jelly"));
@@ -195,7 +195,7 @@ public class TopicSearchDocumentsTests(TopicSearchFixture redis) : IClassFixture
         var docKey = $"topicdoc@home:{_agentId}:780:t-keepdoc";
         await db.KeyExpireAsync(docKey, TimeSpan.FromDays(10));
 
-        await store.SaveTopicAsync(Topic("t-keepdoc", 780, "Quince jelly renamed"), keepTtl: true);
+        await store.SetTopicNameAsync("home", _agentId, 780, "t-keepdoc", "Quince jelly renamed");
 
         // Redis keeps an expiry as an instant on its own clock, which a container's clock correction
         // can move by a second either way; what a refresh would have set is the archive horizon, months
@@ -203,6 +203,41 @@ public class TopicSearchDocumentsTests(TopicSearchFixture redis) : IClassFixture
         var ttl = await db.KeyTimeToLiveAsync(docKey);
         ttl.ShouldNotBeNull();
         ttl.Value.ShouldBeLessThan(TimeSpan.FromDays(11));
+    }
+
+    // A rename and a reply cross: each writes the document once its own change is kept, in either order, from the
+    // topic as it was at that change.
+    [Fact]
+    public async Task WriteAsync_OfATopicAsItWas_TakesBackNeitherItsNameNorItsLastWrite()
+    {
+        var store = NewStore();
+        var asItWas = Topic("t-crossed", 785, "Medlar jam");
+        await store.SaveTopicAsync(asItWas);
+        await store.SetTopicNameAsync("home", _agentId, 785, "t-crossed", "Medlar jam, «tested»");
+        await store.AppendMessagesAsync(HistoryKey(785), [new ChatMessage(ChatRole.Assistant, "set overnight")]);
+        var db = redis.Connection.GetDatabase();
+        var docKey = $"topicdoc@home:{_agentId}:785:t-crossed";
+        var lastWrite = await db.HashGetAsync(docKey, "score");
+
+        await new TopicSearchDocuments(redis.Connection, TimeSpan.FromDays(30)).WriteAsync(asItWas, "said late");
+
+        (await db.HashGetAsync(docKey, "name")).ToString().ShouldBe("Medlar jam, «tested»");
+        (await db.HashGetAsync(docKey, "score")).ShouldBe(lastWrite);
+        (await db.HashGetAsync(docKey, "text")).ToString().ShouldContain("said late");
+    }
+
+    // Nor does what was still being written of a conversation outlive its deletion.
+    [Fact]
+    public async Task WriteAsync_OfATopicDeletedMeanwhile_WritesNothing()
+    {
+        var store = NewStore();
+        var asItWas = Topic("t-late", 786, "Sorrel soup");
+        await store.SaveTopicAsync(asItWas);
+        await store.DeleteTopicAsync("home", _agentId, 786, "t-late");
+
+        await new TopicSearchDocuments(redis.Connection, TimeSpan.FromDays(30)).WriteAsync(asItWas, "said late");
+
+        (await redis.Connection.GetDatabase().KeyExistsAsync($"topicdoc@home:{_agentId}:786:t-late")).ShouldBeFalse();
     }
 
     // Purge takes what a topic is searched by with it, on the same clock and refreshed by the

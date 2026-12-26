@@ -18,8 +18,8 @@ public class ConversationFactoryTests
         var clock = new FakeTimeProvider(now);
         var store = new Mock<IThreadStateStore>();
         TopicMetadata? saved = null;
-        store.Setup(s => s.SaveTopicAsync(It.IsAny<TopicMetadata>(), It.IsAny<bool>()))
-            .Callback<TopicMetadata, bool>((t, _) => saved = t)
+        store.Setup(s => s.SaveTopicAsync(It.IsAny<TopicMetadata>()))
+            .Callback<TopicMetadata>(t => saved = t)
             .Returns(Task.CompletedTask);
 
         var sut = new ConversationFactory(store.Object, clock);
@@ -89,8 +89,8 @@ public class ConversationFactoryTests
     {
         var saved = new List<TopicMetadata>();
         var store = new Mock<IThreadStateStore>();
-        store.Setup(s => s.SaveTopicAsync(It.IsAny<TopicMetadata>(), It.IsAny<bool>()))
-            .Callback<TopicMetadata, bool>((t, _) => saved.Add(t))
+        store.Setup(s => s.SaveTopicAsync(It.IsAny<TopicMetadata>()))
+            .Callback<TopicMetadata>(t => saved.Add(t))
             .Returns(Task.CompletedTask);
         return (new ConversationFactory(store.Object, new FakeTimeProvider()), saved);
     }

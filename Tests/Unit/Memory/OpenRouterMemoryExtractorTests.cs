@@ -1,9 +1,9 @@
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.Extensions;
+using Infrastructure.Agents.ChatClients;
 using Infrastructure.Memory;
 using Microsoft.Extensions.AI;
-using Microsoft.Extensions.Logging;
 using Moq;
 using Shouldly;
 
@@ -18,9 +18,8 @@ public class OpenRouterMemoryExtractorTests
     public OpenRouterMemoryExtractorTests()
     {
         _extractor = new OpenRouterMemoryExtractor(
-            _chatClient.Object,
-            _store.Object,
-            Mock.Of<ILogger<OpenRouterMemoryExtractor>>());
+            new SideRequests(_ => _chatClient.Object),
+            _store.Object);
     }
 
     [Fact]
@@ -150,7 +149,7 @@ public class OpenRouterMemoryExtractorTests
     }
 
     [Fact]
-    public async Task ExtractAsync_WithMalformedJson_ReturnsEmpty()
+    public async Task ExtractAsync_WithMalformedJson_IsAskedOnceMore_AndIsNoEmptyAnswer()
     {
         _store.Setup(s => s.GetProfileAsync("user1", It.IsAny<CancellationToken>()))
             .ReturnsAsync((PersonalityProfile?)null);
@@ -161,10 +160,12 @@ public class OpenRouterMemoryExtractorTests
             It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ChatResponse(new ChatMessage(ChatRole.Assistant, "not json at all")));
 
-        var result = await _extractor.ExtractAsync(
+        await Should.ThrowAsync<UnreadableAnswerException>(() => _extractor.ExtractAsync(
             [new ChatMessage(ChatRole.User, "Hello")],
-            "user1", null, ModelPayer.Deployment, CancellationToken.None);
-        result.ShouldBeEmpty();
+            "user1", null, ModelPayer.Deployment, CancellationToken.None));
+
+        _chatClient.Verify(c => c.GetResponseAsync(
+            It.IsAny<IEnumerable<ChatMessage>>(), It.IsAny<ChatOptions>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 
     // The request names whom it is billed to, account and agent, since no agent's publisher sends it.

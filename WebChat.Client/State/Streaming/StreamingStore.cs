@@ -18,6 +18,11 @@ public record StreamChunk(
     IReadOnlyList<ToolCallStep>? Tools,
     string? MessageId) : IAction;
 
+// A message of a reply said more, whole as far as it has got and wherever it is drawn: the live buffer
+// (StreamChunk) holds one only while the page has none for it. TopicStreams tells it once each time, and again
+// for each message of a reply taken up after an interruption, for whoever follows a reply rather than draws it.
+public record ReplyGrew(string TopicId, ChatMessageModel Message) : IAction;
+
 public record StreamCompleted(string TopicId) : IAction;
 
 public record ResetStreamingContent(string TopicId) : IAction;

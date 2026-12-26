@@ -30,6 +30,22 @@ public class WebBrowseToolTests
         seen.ForUrl.ShouldBe("https://landed.test/final");
     }
 
+    // A refusal carries no words of its own: told as an empty listing, it reads as a page with nothing on it.
+    [Fact]
+    public async Task ASnapshotTheBrowserRefused_IsSaidSo_NotListedAsEmpty()
+    {
+        SetUpNavigate(Result("https://a.test/"));
+        _browser
+            .Setup(b => b.SnapshotAsync(It.IsAny<SnapshotRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SnapshotResult("s", "https://a.test/", null, 0, null) { Refusal = SnapshotRefusal.InvalidSelector });
+
+        var result = await new TestableWebBrowseTool(_browser.Object).RunAsync(snapshot: true);
+
+        result.Envelope["snapshotError"]!.GetValue<string>().ShouldContain("is not a CSS selector");
+        result.Envelope["refCount"].ShouldBeNull();
+        result.Snapshot.ShouldBeNull();
+    }
+
     [Fact]
     public async Task ATruncatedPage_NamesTheOffsetTheNextWindowStartsAt()
     {
@@ -77,6 +93,7 @@ public class WebBrowseToolTests
     [Theory]
     [InlineData(BotWallKind.Person, "captcha_required", "person's to answer")]
     [InlineData(BotWallKind.Refused, "blocked", "Do not retry")]
+    [InlineData(BotWallKind.Button, "click_through", "Click it with web_action")]
     public async Task ACheckInThePagesPlace_IsReportedAsOne_WithWhatToDo(BotWallKind kind, string status, string advice)
     {
         SetUpNavigate(Result("https://a.test/") with { HttpStatus = 403, Wall = new BotWall("Cloudflare", kind) });

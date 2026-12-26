@@ -52,14 +52,12 @@ public static class MemoryModule
                 .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
 
             services.AddSingleton<IMemoryExtractor>(sp => new OpenRouterMemoryExtractor(
-                PaidClients(config, sp, memoryConfig["Extraction:Model"] ?? "z-ai/glm-4.7-flash").For,
-                sp.GetRequiredService<IMemoryStore>(),
-                sp.GetRequiredService<ILogger<OpenRouterMemoryExtractor>>()));
+                SideRequestsTo(config, sp, memoryConfig["Extraction:Model"] ?? "z-ai/glm-4.7-flash"),
+                sp.GetRequiredService<IMemoryStore>()));
 
             services.AddSingleton<IMemoryConsolidator>(sp => new OpenRouterMemoryConsolidator(
-                PaidClients(config, sp, memoryConfig["Dreaming:Model"] ?? "z-ai/glm-4.7-flash").For,
-                sp.GetRequiredService<MemoryJudge>(),
-                sp.GetRequiredService<ILogger<OpenRouterMemoryConsolidator>>()));
+                SideRequestsTo(config, sp, memoryConfig["Dreaming:Model"] ?? "z-ai/glm-4.7-flash"),
+                sp.GetRequiredService<MemoryJudge>()));
 
             var recallOptions = new MemoryRecallOptions
             {
@@ -72,7 +70,6 @@ public static class MemoryModule
 
             var extractionOptions = new MemoryExtractionOptions
             {
-                SimilarityThreshold = memoryConfig.GetValue("Extraction:SimilarityThreshold", 0.85),
                 MaxCandidatesPerMessage = memoryConfig.GetValue("Extraction:MaxCandidatesPerMessage", 5),
                 WindowMixedTurns = memoryConfig.GetValue("Extraction:WindowMixedTurns", 6)
             };
@@ -104,17 +101,20 @@ public static class MemoryModule
         }
     }
 
-    // A memory model's client per payer (PaidChatClients), on the deployment's settings and key.
-    private static PaidChatClients PaidClients(IConfiguration config, IServiceProvider sp, string model)
+    // What asks a memory model, on the deployment's settings and with its key for a payer that names none.
+    private static SideRequests SideRequestsTo(IConfiguration config, IServiceProvider sp, string model)
     {
         var openRouterConfig = config.GetSection("openRouter");
         var providerRouting = openRouterConfig.GetSection("providerRouting").Get<ProviderRouting>();
-        return new PaidChatClients(
+        var clients = new PaidChatClients(
             openRouterConfig["apiUrl"]!, openRouterConfig["apiKey"]!, model,
             sp.GetRequiredService<IMetricsPublisher>(),
             openRouterConfig.GetValue<int?>("maxContextTokens"),
             providerRouting,
             plans: sp.GetService<ChatGptPlanSessions>(),
-            configured: [.. (config.GetSection("patchableModels").Get<PatchableModel[]>() ?? []).Select(m => m.Id)]);
+            configured: [.. (config.GetSection("patchableModels").Get<PatchableModel[]>() ?? []).Select(m => m.Id)],
+            reports: sp.GetService<IHouseholdKeyReports>(),
+            logger: sp.GetService<ILogger<RefusedKeyReportingChatClient>>());
+        return new SideRequests(clients.For, sp.GetRequiredService<ILogger<SideRequests>>());
     }
 }

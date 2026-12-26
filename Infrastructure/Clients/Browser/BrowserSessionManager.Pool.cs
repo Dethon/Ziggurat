@@ -21,9 +21,14 @@ public partial class BrowserSessionManager
 
             if (session.FindByUrl(url, context) is { } match)
             {
-                // So a later closed wall names the URL the model most recently used.
-                match.RequestedUrl = url;
-                Touch(session, match);
+                // One in the person's hands refuses the browse, which is then no move of the agent's.
+                if (match.Lending is null)
+                {
+                    // So a later closed wall names the URL the model most recently used.
+                    match.RequestedUrl = url;
+                    Touch(session, match);
+                }
+
                 return new TabAcquisition(session, match, Reused: true);
             }
 

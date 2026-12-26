@@ -54,7 +54,7 @@ public sealed partial class AppChecks
         {
             Finished = loaded.Finished && apart.All(page => page is { Finished: true }),
             Error = loaded.Error ?? pages.Select(page => page.Error).FirstOrDefault(error => error is not null),
-            Console = all(page => page.Console),
+            Console = ConsoleEntry.Kept(everyOne(page => page.Console), MaxEntries),
             FailedRequests = all(page => page.FailedRequests),
             PolicyViolations = all(page => page.PolicyViolations),
             RefusedReads = all(page => page.RefusedReads),
@@ -66,8 +66,10 @@ public sealed partial class AppChecks
             Running = [.. pages.SelectMany(page => page.Running)]
         };
 
-        IReadOnlyList<T> all<T>(Func<ViewportReport, IReadOnlyList<T>> of) =>
-            [.. of(loaded).Concat(pages.SelectMany(page => Beyond(of(page), of(loaded)))).Take(MaxEntries)];
+        IReadOnlyList<T> all<T>(Func<ViewportReport, IReadOnlyList<T>> of) => [.. everyOne(of).Take(MaxEntries)];
+
+        IEnumerable<T> everyOne<T>(Func<ViewportReport, IReadOnlyList<T>> of) =>
+            of(loaded).Concat(pages.SelectMany(page => Beyond(of(page), of(loaded))));
     }
 
     // Compared as the report writes them: an entry's lists are equal by what they hold.

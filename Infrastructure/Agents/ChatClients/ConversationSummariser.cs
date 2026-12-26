@@ -151,7 +151,8 @@ internal sealed class ConversationSummariser(
         }
     }
 
-    // The conversation's own summary, asked of the model that holds it: the request as it would have
+    // The conversation's own summary, asked of the model that holds it, and where the provider counts it as longer than
+    // that, of what of it fits, as an answer is: the request as it would have
     // gone, so the prompt cached of it is read rather than paid for again, with the ask as its last
     // message and no call allowed. It says why where none came, or none that is one: refused,
     // unreachable, timed out, broken off, cut short, empty or too short.
@@ -172,6 +173,7 @@ internal sealed class ConversationSummariser(
         asked.ToolMode = ChatToolMode.None;
         asked.ResponseFormat = null;
         var overloads = new AnswerSoFar(maxRetries);
+        var cut = false;
         try
         {
             for (var ask = 0; ; ask++)
@@ -184,6 +186,14 @@ internal sealed class ConversationSummariser(
                             [.. sent, new ChatMessage(ChatRole.User, CompactionPrompt.Ask)],
                             shape.WithExactReasoningEffort(asked, request.Model), ct)
                         .ToListAsync(ct);
+                }
+                catch (ClientResultException ex) when (
+                    !cut && ContextOverflow.TryRead(ex) is { } refused
+                    && request.Conversation.CutTo(refused, of) is { } fitting)
+                {
+                    cut = true;
+                    sent = request.OnTheWire(request.WithNotes(fitting));
+                    continue;
                 }
                 catch (IOException) when (AsksAgain && ask == 0 && !ct.IsCancellationRequested)
                 {

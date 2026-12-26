@@ -3,16 +3,17 @@ using WebChat.Client.Contracts;
 using WebChat.Client.Models;
 using WebChat.Client.State.AgentSettings;
 using WebChat.Client.State.Messages;
-using WebChat.Client.State.Space;
 
 namespace WebChat.Client.State.Topics;
 
 // Starts a conversation from what it opens with: the person's words, or a file picked before any were
-// typed. It is shown, open and empty, only once the hub holds it.
+// typed. It is shown, open and empty, only once the hub holds it, and only to a person still where they asked
+// for it: a start takes as long as the connection does, and opened over what they went on to it took the voice
+// mode turned on there with it.
 public sealed class NewConversation(
     IDispatcher dispatcher,
     TopicsStore topicsStore,
-    SpaceStore spaceStore,
+    OpenConversation openConversation,
     AgentSettingsStore agentSettingsStore,
     IChatSessionService sessionService,
     ITopicService topicService,
@@ -22,36 +23,52 @@ public sealed class NewConversation(
     private const int Attempts = 6;
     private const int LongestName = 50;
 
-    public Task<ConversationStart> StartWithWordsAsync(string words) =>
-        StartAsync(NamedAfter(words), nameFromFile: false);
+    // asked: what was open when they were sent or the file was picked, whose agent and space it is for.
+    public Task<ConversationStart> StartWithWordsAsync(string words, OpenConversation.Place asked) =>
+        StartAsync(asked, NamedAfter(words), nameFromFile: false);
 
-    public Task<ConversationStart> StartWithFileAsync(string fileName) =>
-        StartAsync(fileName, nameFromFile: true);
+    public Task<ConversationStart> StartWithFileAsync(string fileName, OpenConversation.Place asked) =>
+        StartAsync(asked, fileName, nameFromFile: true);
 
     public static string NamedAfter(string words) =>
         words.Length > LongestName ? words[..LongestName] + "..." : words;
 
-    private async Task<ConversationStart> StartAsync(string name, bool nameFromFile)
+    private async Task<ConversationStart> StartAsync(OpenConversation.Place asked, string name, bool nameFromFile)
     {
         // None is picked only while the hub has yet to list them.
-        if (topicsStore.State.SelectedAgentId is not { } agentId)
+        if (asked.AgentId is not { } agentId)
         {
             return new ConversationStart.NotLive();
         }
 
-        var start = await BeginAsync(Compose(agentId, name, nameFromFile));
+        var start = await BeginAsync(Compose(asked.Space, agentId, name, nameFromFile));
         if (start is ConversationStart.Started { Topic: var topic })
         {
-            dispatcher.Dispatch(new AddTopic(topic));
-            dispatcher.Dispatch(new SelectTopic(topic.TopicId));
-            dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
-            TopicListMoves.ToTheStartersOwn(topic, topicsStore.State, dispatcher);
+            Show(topic, asked);
         }
 
         return start;
     }
 
-    private StoredTopic Compose(string agentId, string name, bool nameFromFile)
+    // The list on screen is its space's alone.
+    private void Show(StoredTopic topic, OpenConversation.Place asked)
+    {
+        var stillThere = openConversation.Shown == asked;
+        if (openConversation.Shown.Space == asked.Space)
+        {
+            dispatcher.Dispatch(new AddTopic(topic));
+        }
+
+        if (stillThere)
+        {
+            dispatcher.Dispatch(new SelectTopic(topic.TopicId, Begun: true));
+            TopicListMoves.ToTheStartersOwn(topic, topicsStore.State, dispatcher);
+        }
+
+        dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
+    }
+
+    private StoredTopic Compose(string space, string agentId, string name, bool nameFromFile)
     {
         var state = topicsStore.State;
         var topicId = ConversationIdGenerator.NewTopicId();
@@ -65,7 +82,7 @@ public sealed class NewConversation(
             Name = name,
             NameFromFile = nameFromFile,
             CreatedAt = timeProvider.GetUtcNow().UtcDateTime,
-            SpaceSlug = spaceStore.State.CurrentSlug,
+            SpaceSlug = space,
 
             // The starter's own, private, as the hub saves it whatever the browser sends: so the
             // list judges its row by whose it is (TopicsState.Lists) before the server says so.

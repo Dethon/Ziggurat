@@ -65,12 +65,12 @@ public sealed class AppActions(
 
     // The publish itself runs one at a time per household; what of it waits on an owner is asked after, of
     // the household's spaces, so no other publish waits on the accounts service.
-    private async Task<FsResult<FsExecResult>> PublishAsync(BuiltApp app, string cwd, Caller caller, CancellationToken ct)
+    private async Task<FsResult<FsExecResult>> PublishAsync(BuiltApp asked, string cwd, Caller caller, CancellationToken ct)
     {
         // Judged before the household's turn, as what waits on an owner is asked after it: the model may
         // need the accounts service's word. The turn publishes only the model that was judged.
-        var judged = await JudgedModelAsync(app, caller, ct);
-        var (result, served) = await store.OneAtATimeAsync(app.HouseholdId, async () =>
+        var judged = await JudgedModelAsync(asked, caller, ct);
+        var (result, served) = await store.OneAtATimeAsync(asked, async app =>
         {
             var repository = store.Repository(app);
             var manifestPath = Path.Combine(repository.WorkTree, AppManifest.FileName);
@@ -141,10 +141,10 @@ public sealed class AppActions(
                 ? $"nothing changed since {commit!.Short}; serving it at {link}\n"
                 : $"published {commit!.Short}; the app is served at {link}\n") + met + await StandingAsync(app, repository, head, ct), "", 0),
                 (AppManifest?)manifest);
-        }, ct);
+        }, () => (FsError.NotFound<FsExecResult>(cwd), null), ct);
 
         return served is not null && result is FsResult<FsExecResult>.Ok { Value: var answer }
-            ? new FsResult<FsExecResult>.Ok(answer with { Stdout = answer.Stdout + await WaitingOnAnOwnerAsync(app, served, caller.Household, ct) })
+            ? new FsResult<FsExecResult>.Ok(answer with { Stdout = answer.Stdout + await WaitingOnAnOwnerAsync(asked, served, caller.Household, ct) })
             : result;
     }
 
@@ -407,9 +407,9 @@ public sealed class AppActions(
     // A rollback is the way back to a version that worked, so it serves what was published whatever a
     // publish would now refuse, and says so of a model the agent no longer offers.
     private async Task<FsResult<FsExecResult>> RollbackAsync(
-        BuiltApp app, string cwd, string revision, Caller caller, CancellationToken ct)
+        BuiltApp asked, string cwd, string revision, Caller caller, CancellationToken ct)
     {
-        var (result, rolled) = await store.OneAtATimeAsync(app.HouseholdId, async () =>
+        var (result, rolled) = await store.OneAtATimeAsync(asked, async app =>
         {
             if (await store.Repository(app).ResolveAsync(revision, ct) is not { } commit)
             {
@@ -421,7 +421,7 @@ public sealed class AppActions(
             return (Exec(cwd,
                 $"serving {commit.Short} ({commit.Subject}) at {BuiltAppId.Link(app.Slug, app.Id, appsDomain)}; "
                 + $"history is unchanged, and ./{Publish} serves the working tree again\n", "", 0), (BuiltApp?)serving);
-        }, ct);
+        }, () => (FsError.NotFound<FsExecResult>(cwd), null), ct);
 
         return rolled is not null && result is FsResult<FsExecResult>.Ok { Value: var answer }
             ? new FsResult<FsExecResult>.Ok(answer with { Stdout = answer.Stdout + await NoLongerOfferedAsync(rolled, caller, ct) })

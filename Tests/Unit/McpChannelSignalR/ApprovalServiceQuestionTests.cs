@@ -54,7 +54,7 @@ public class ApprovalServiceQuestionTests : IDisposable
     public async Task AskQuestionAsync_InATopic_WritesTheCardOnItsStream_UnderTheIdOfTheMessageLastWritten()
     {
         _sessionService.StartSession("topic1", "agent1", 100, 200);
-        var (channel, _) = _streamService.GetOrCreateStream("topic1", "prompt", "fran", CancellationToken.None);
+        var channel = _streamService.GetOrCreateStream("topic1", "prompt", "fran");
         await _streamService.WriteMessageAsync("topic1", new ChatStreamMessage { Content = "Let me ask.", MessageId = "m1" });
         var reader = channel.Subscribe();
         var asking = Question(text: "Which jam?", choices: ["Plum", "Fig"]);
@@ -76,7 +76,7 @@ public class ApprovalServiceQuestionTests : IDisposable
     public void AskQuestionAsync_LeavesNothingInTheStreamsBacklog()
     {
         _sessionService.StartSession("topic1", "agent1", 100, 200);
-        _streamService.GetOrCreateStream("topic1", "prompt", "fran", CancellationToken.None);
+        _streamService.GetOrCreateStream("topic1", "prompt", "fran");
 
         _ = _sut.AskQuestionAsync(Question(), _fran);
 
@@ -88,7 +88,7 @@ public class ApprovalServiceQuestionTests : IDisposable
     public async Task AnswerQuestionAsync_IsTheCallsAnswer_AndTakesTheCardOffEveryPage()
     {
         _sessionService.StartSession("topic1", "agent1", 100, 200);
-        _streamService.GetOrCreateStream("topic1", "prompt", "fran", CancellationToken.None);
+        _streamService.GetOrCreateStream("topic1", "prompt", "fran");
         var asking = Question();
         var asked = _sut.AskQuestionAsync(asking, _fran);
 
@@ -110,7 +110,7 @@ public class ApprovalServiceQuestionTests : IDisposable
     public async Task TwoQuestionsAndAnApproval_WaitAtOnce_EachAnsweredByItsOwnId()
     {
         _sessionService.StartSession("topic1", "agent1", 100, 200);
-        _streamService.GetOrCreateStream("topic1", "prompt", "fran", CancellationToken.None);
+        _streamService.GetOrCreateStream("topic1", "prompt", "fran");
         var first = Question(text: "Which jam?");
         var second = Question(text: "How many jars?");
         var jam = _sut.AskQuestionAsync(first, _fran);
@@ -159,7 +159,7 @@ public class ApprovalServiceQuestionTests : IDisposable
     public async Task AskQuestionAsync_ItsTurnCalledOff_TakesTheCardDown()
     {
         _sessionService.StartSession("topic1", "agent1", 100, 200);
-        _streamService.GetOrCreateStream("topic1", "prompt", "fran", CancellationToken.None);
+        _streamService.GetOrCreateStream("topic1", "prompt", "fran");
         using var calledOff = new CancellationTokenSource();
         var asking = Question();
         var asked = _sut.AskQuestionAsync(asking, _fran, calledOff.Token);
@@ -167,7 +167,7 @@ public class ApprovalServiceQuestionTests : IDisposable
         await calledOff.CancelAsync();
 
         await Should.ThrowAsync<OperationCanceledException>(asked);
-        _sut.IsQuestionPending(asking.QuestionId).ShouldBeFalse();
+        _sut.WaitingQuestions().ShouldBeEmpty();
         _hubSender.Verify(sender => sender.SendAsync(
                 "OnQuestionResolved",
                 new QuestionResolvedNotification("topic1", asking.QuestionId, null),
@@ -184,7 +184,7 @@ public class ApprovalServiceQuestionTests : IDisposable
     public async Task CancelPendingForTopicAsync_AnswersItsQuestionsWithNobodysAnswer(bool sessionEndedFirst)
     {
         _sessionService.StartSession("topic1", "agent1", 100, 200);
-        _streamService.GetOrCreateStream("topic1", "prompt", "fran", CancellationToken.None);
+        _streamService.GetOrCreateStream("topic1", "prompt", "fran");
         var asking = Question();
         var asked = _sut.AskQuestionAsync(asking, _fran);
         if (sessionEndedFirst)
@@ -195,7 +195,7 @@ public class ApprovalServiceQuestionTests : IDisposable
         await _sut.CancelPendingForTopicAsync("topic1");
 
         (await asked).Answer.ShouldBeNull();
-        _sut.IsQuestionPending(asking.QuestionId).ShouldBeFalse();
+        _sut.WaitingQuestions().ShouldBeEmpty();
         _hubSender.Verify(sender => sender.SendAsync(
                 "OnQuestionResolved",
                 new QuestionResolvedNotification("topic1", asking.QuestionId, null),
@@ -210,14 +210,14 @@ public class ApprovalServiceQuestionTests : IDisposable
     public async Task CallOffForTopicAsync_TakesItsQuestionsOffEveryPage_AndLeavesTheirCallsToTheTurnsCancel()
     {
         _sessionService.StartSession("topic1", "agent1", 100, 200);
-        _streamService.GetOrCreateStream("topic1", "prompt", "fran", CancellationToken.None);
+        _streamService.GetOrCreateStream("topic1", "prompt", "fran");
         using var turn = new CancellationTokenSource();
         var asking = Question();
         var asked = _sut.AskQuestionAsync(asking, _fran, turn.Token);
 
         await _sut.CallOffForTopicAsync("topic1");
 
-        _sut.IsQuestionPending(asking.QuestionId).ShouldBeFalse();
+        _sut.WaitingQuestions().ShouldBeEmpty();
         (await _sut.AnswerQuestionAsync(asking.QuestionId, "Fig")).ShouldBeFalse();
         await Eventually.Settle();
         asked.IsCompleted.ShouldBeFalse();
@@ -251,7 +251,7 @@ public class ApprovalServiceQuestionTests : IDisposable
     public async Task AskQuestionAsync_PushesItsAskersDevicesWithTheConversation()
     {
         _sessionService.StartSession("topic1", "agent1", 100, 200, spaceSlug: "kitchen", topicName: "Preserves");
-        _streamService.GetOrCreateStream("topic1", "prompt", "fran", CancellationToken.None);
+        _streamService.GetOrCreateStream("topic1", "prompt", "fran");
 
         _ = _sut.AskQuestionAsync(Question(text: "Which jam?"), _fran);
 

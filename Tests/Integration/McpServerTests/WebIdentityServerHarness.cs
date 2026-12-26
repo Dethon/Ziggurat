@@ -190,10 +190,6 @@ internal sealed class WebIdentityServerHarness : IAsyncDisposable
                 "Example", "content", 7, false, null, null, null, null));
         }
 
-        public Task<BrowseResult> GetCurrentPageAsync(string sessionId, CancellationToken ct = default)
-            => Task.FromResult(new BrowseResult(
-                sessionId, "", BrowseStatus.SessionNotFound, null, null, 0, false, null, null, null, null));
-
         public Task<SnapshotResult> SnapshotAsync(SnapshotRequest request, CancellationToken ct = default)
         {
             Snapshots.Enqueue(request);
@@ -211,7 +207,5 @@ internal sealed class WebIdentityServerHarness : IAsyncDisposable
 
         public Task<ScreenshotResult> ScreenshotAsync(ScreenshotRequest request, CancellationToken ct = default) =>
             Task.FromResult(new ScreenshotResult(request.SessionId, ScreenshotStatus.SessionNotFound));
-
-        public Task CloseSessionAsync(string sessionId, CancellationToken ct = default) => Task.CompletedTask;
     }
 }

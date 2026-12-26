@@ -115,7 +115,6 @@ public class WebBrowseTool(IWebBrowser browser)
                 { Wall: { } wall } => BotWallAdvice.StatusOf(wall),
                 { HttpStatus: 404 } => "not_found",
                 { HttpStatus: >= 400 } => "http_error",
-                { Status: BrowseStatus.CaptchaRequired } => "captcha_required",
                 { Status: BrowseStatus.Partial } => "partial",
                 _ => "success"
             },
@@ -232,7 +231,11 @@ public class WebBrowseTool(IWebBrowser browser)
             // wrong-target answer.
             var snapshotResult = await browser.SnapshotAsync(
                 new SnapshotRequest(sessionId, selector, ForUrl: result.Url, Person: person), ct);
-            if (snapshotResult.ErrorMessage is null)
+            if (WebSnapshotTool.RefusalOf(snapshotResult, selector) is { } refused)
+            {
+                envelope["snapshotError"] = refused["message"]!.GetValue<string>();
+            }
+            else
             {
                 envelope["refCount"] = snapshotResult.RefCount;
                 snapshotBody = snapshotResult.Snapshot ?? string.Empty;
@@ -240,10 +243,6 @@ public class WebBrowseTool(IWebBrowser browser)
                 {
                     envelope["lookHint"] = PageLookAdvice.HintOf(look);
                 }
-            }
-            else
-            {
-                envelope["snapshotError"] = snapshotResult.ErrorMessage;
             }
         }
 

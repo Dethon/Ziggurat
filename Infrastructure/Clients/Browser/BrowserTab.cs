@@ -24,6 +24,10 @@ internal class BrowserTab(IPage page, string requestedUrl, IBrowserContext conte
     // asking for it again means loading it, is of the page before they touched it.
     internal bool GivenBack { get; set; }
 
+    // Its page stopped answering, which is what closed the tab: said again to whatever asks for it afterwards,
+    // since "closed, browse it again" sends the model straight back to it.
+    internal bool Hung { get; set; }
+
     // Named while the tab is in the person's hands (web_handoff): nothing the agent calls reaches it, and it is
     // not evicted, until they give it back. A window it opens meanwhile is theirs under the same name.
     internal string? Lending { get; set; }

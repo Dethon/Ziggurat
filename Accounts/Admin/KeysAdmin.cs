@@ -283,10 +283,10 @@ public sealed class KeysAdmin(
             _ => ServerConnection.Offline
         };
 
-    // A key OpenRouter refused in a turn: marked rejected at once, then put to OpenRouter again, whose
+    // A key OpenRouter refused in use: marked rejected at once, then put to OpenRouter again, whose
     // fresh answer stands — a key it takes again works, and one it could not be asked about stays
-    // rejected, since a turn just saw it refused. The household's key is the one saved now: a key the
-    // owner replaced since the turn began is checked, not the one that failed.
+    // rejected, since it was just seen refused. The household's key is the one saved now: a key the
+    // owner replaced since is checked, not the one that failed.
     public async Task<KeyState?> InUseRejectedAsync(string householdId, CancellationToken ct)
     {
         if (await store.ReadAsync(householdId, HouseholdSections.KeysSchema, ct) is not { OpenRouter: { } key })
@@ -296,7 +296,7 @@ public sealed class KeysAdmin(
 
         var slot = KeySlot.OpenRouter;
         await checks.RecordAsync(householdId, slot.Name, slot.Material(key), KeyState.Rejected,
-            "OpenRouter refused it during a turn", ct);
+            "OpenRouter refused it in use", ct);
         switch (await openRouter.ProbeAsync(key, ct))
         {
             case KeyProbeOutcome.Working:

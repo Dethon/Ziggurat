@@ -40,6 +40,19 @@ internal sealed class TopicSearchDocuments(IConnectionMultiplexer redis, TimeSpa
     // longer than this is out of scope.
     private const int MaxTiedHits = 256;
 
+    // The name is read off the record here and the score only ever grows: a rename and a reply may cross, each with
+    // the topic as it was at its own change, and whichever writes last must take nothing back. A topic deleted
+    // meanwhile is not written again.
+    private const string WriteScript =
+        """
+        local json = redis.call('GET', KEYS[2])
+        if not json then return end
+        redis.call('HSET', KEYS[1], 'name', cjson.decode(json)['Name'], unpack(ARGV, 3))
+        local score = redis.call('HGET', KEYS[1], 'score')
+        if not score or tonumber(ARGV[1]) > tonumber(score) then redis.call('HSET', KEYS[1], 'score', ARGV[1]) end
+        if ARGV[2] ~= '' then redis.call('PEXPIRE', KEYS[1], ARGV[2]) end
+        """;
+
     private readonly IDatabase _db = redis.GetDatabase();
     private readonly SearchCommands _ft = redis.GetDatabase().FT();
     private int _indexState;
@@ -68,26 +81,22 @@ internal sealed class TopicSearchDocuments(IConnectionMultiplexer redis, TimeSpa
                 ? Append(await _db.HashGetAsync(key, "text"), appendedText)
                 : (string?)null;
 
-        HashEntry[] entries =
-        [
-            new("household", RedisThreadStateStore.HouseholdOf(topic)),
-            new("topicId", topic.TopicId),
-            new("chatId", topic.ChatId),
-            new("agentId", topic.AgentId),
-            new("space", topic.SpaceSlug),
-            new("name", topic.Name),
-            new("score", RedisThreadStateStore.LastWriteScore(topic)),
-            .. text is null ? Array.Empty<HashEntry>() : [new HashEntry("text", text)]
-        ];
-
-        await _db.HashSetAsync(key, entries);
-
         // A rename keeps the clock still: the document expires with the conversation it
         // describes, so only the conversation's own writes push that back.
-        if (!keepTtl)
-        {
-            await _db.KeyExpireAsync(key, expiration);
-        }
+        var household = RedisThreadStateStore.HouseholdOf(topic);
+        await _db.ScriptEvaluateAsync(
+            WriteScript,
+            [key, RedisThreadStateStore.TopicKey(household, topic.AgentId, topic.ChatId, topic.TopicId)],
+            [
+                RedisThreadStateStore.LastWriteScore(topic),
+                keepTtl ? "" : (long)expiration.TotalMilliseconds,
+                "household", household,
+                "topicId", topic.TopicId,
+                "chatId", topic.ChatId,
+                "agentId", topic.AgentId,
+                "space", topic.SpaceSlug,
+                .. text is null ? Array.Empty<RedisValue>() : ["text", text]
+            ]);
     }
 
     public async Task DeleteAsync(TopicMetadata topic)

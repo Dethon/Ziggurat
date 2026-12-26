@@ -11,10 +11,9 @@ public record MemoryExtractionEvent : MetricEvent
     // and the page shows them as unrecorded rather than guessing.
     public string? Outcome { get; init; }
 
-    // Candidates the check refused to store. Dropped plus stored plus what the embedding dedup
-    // declined is the number of candidates actually considered, which is the extractor's answer
-    // capped at MaxCandidatesPerMessage — so on a turn over the cap it is less than CandidateCount,
-    // and the remainder is the tail nothing looked at rather than a dedup decision.
+    // Candidates the check refused to store. Dropped plus stored is the number of candidates actually
+    // considered, which is the extractor's answer capped at MaxCandidatesPerMessage: on a turn over the cap it is
+    // less than CandidateCount, and the remainder is the tail nothing looked at.
     public int DroppedCount { get; init; }
 }
 

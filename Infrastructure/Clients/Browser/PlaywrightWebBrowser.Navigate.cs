@@ -75,7 +75,7 @@ public partial class PlaywrightWebBrowser
             async ctx =>
             {
                 await jitter;
-                return await BrowsePageAsync(request, ctx, ct);
+                return await BrowsePageAsync(request, ctx, new AsksLeft(), ct);
             }, ct);
 
         return outcome switch
@@ -94,37 +94,6 @@ public partial class PlaywrightWebBrowser
             _ => CreateErrorResult(request.SessionId, request.Url,
                 $"Unexpected tab outcome: {outcome.GetType().Name}")
         };
-    }
-
-    public async Task<BrowseResult> GetCurrentPageAsync(string sessionId, CancellationToken ct = default)
-    {
-        try
-        {
-            // Nothing is judged, so nobody is asked.
-            var outcome = await _sessions.OnCurrentTabAsync(sessionId, StampPolicy.None,
-                ctx => ReadAsItStandsAsync(
-                    new BrowseRequest(SessionId: sessionId, Url: ctx.UrlBefore) { Caller = JudgmentCaller.None }, ctx, ct),
-                ct);
-
-            return outcome switch
-            {
-                TabOutcome<BrowseResult>.Ran ran => ran.Result,
-                TabOutcome<BrowseResult>.Closed closed => CreateErrorResult(sessionId, closed.Url,
-                    $"That tab has been closed. Browse {closed.Url} again."),
-                TabOutcome<BrowseResult>.Unresponsive hung => CreateErrorResult(sessionId, hung.Url,
-                    UnresponsiveMessage(hung.Url)) with
-                { Failure = BrowseFailure.Unresponsive },
-                TabOutcome<BrowseResult>.WithThePerson theirs => CreateErrorResult(sessionId, theirs.Url,
-                    WithThePersonMessage(theirs.Url)) with
-                { Failure = BrowseFailure.WithThePerson },
-                _ => new BrowseResult(sessionId, "", BrowseStatus.SessionNotFound,
-                    null, null, 0, false, null, null, null, "No active browser session found")
-            };
-        }
-        catch (Exception ex)
-        {
-            return CreateErrorResult(sessionId, "", $"Error: {ex.Message}");
-        }
     }
 
     // No navigation, overlay pass or restamp: a later window lists pictures by the refs the load stamped.

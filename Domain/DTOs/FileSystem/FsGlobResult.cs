@@ -25,6 +25,10 @@ public sealed record FsGlobResult
     // on every backend without actions, so their answers are unchanged.
     public IReadOnlyList<string>? Executables { get; init; }
 
+    // The entries that are a view rendered when read, with no bytes of their own, spelled as they are in Entries: a
+    // transfer leaves them behind. Null (left off the wire) on every backend without one.
+    public IReadOnlyList<string>? Rendered { get; init; }
+
     // What this answer leaves out that a reader would otherwise take as absent - a part of the
     // mount that could not be asked this time. Null (left off the wire) whenever the answer is whole.
     public string? Note { get; init; }

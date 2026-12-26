@@ -224,6 +224,26 @@ public sealed class AppChecksLimitsTests(PlaywrightBrowserServer browserServer) 
     // A page that never finishes is stopped at the check's deadline, its browser closed, and the report
     // and the answer both say so. The deadline is the checks' clock's, moved past it once the assertion is
     // waiting: three real seconds were less than a loaded machine took to open the browser.
+    // A page that logs on every row fills what a report keeps before the error that breaks it.
+    [Fact]
+    public async Task AnErrorPastWhatAReportKeepsOfTheConsole_IsInIt()
+    {
+        await using var server = await StartAsync();
+        await server.AppAsync(AppsServer.Her, "glucose");
+        await server.CreateAsync(AppsServer.Her, "/glucose/index.html",
+            """<!doctype html><html lang="en"><head><title>Glucose</title><script type="module" src="/main.js"></script></head><body><p>Glucose</p></body></html>""");
+        await server.CreateAsync(AppsServer.Her, "/glucose/main.js",
+            "for (let i = 0; i < 250; i++) console.log(`row ${i}`); throw new Error('the chart never drew');");
+
+        var checkedApp = await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600");
+
+        checkedApp["stdout"]!.GetValue<string>().ShouldContain("800x600: 1 console errors");
+        var console = (await ReportAsync(server, "glucose"))["viewports"]![0]!["console"]!.AsArray();
+        console.Count.ShouldBe(200);
+        console[0]!["text"]!.GetValue<string>().ShouldBe("row 0");
+        console[^1]!["text"]!.GetValue<string>().ShouldContain("the chart never drew");
+    }
+
     [Fact]
     public async Task ACheckPastItsDeadline_IsStopped_AndItsReportSaysSo()
     {

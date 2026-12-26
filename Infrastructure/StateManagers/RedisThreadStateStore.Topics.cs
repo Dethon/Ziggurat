@@ -10,23 +10,21 @@ namespace Infrastructure.StateManagers;
 
 public sealed partial class RedisThreadStateStore
 {
-    public async Task SaveTopicAsync(TopicMetadata topic, bool keepTtl = false)
+    public async Task SaveTopicAsync(TopicMetadata topic)
     {
         var json = JsonSerializer.Serialize(topic);
         var household = HouseholdOf(topic);
         await _db.StringSetAsync(
-            TopicKey(household, topic.AgentId, topic.ChatId, topic.TopicId), json,
-            expiry: keepTtl ? null : _expiration, keepTtl: keepTtl);
+            TopicKey(household, topic.AgentId, topic.ChatId, topic.TopicId), json, _expiration);
 
         await _db.StringSetAsync(
-            ConversationKey(topic.AgentId, topic.ChatId, topic.ThreadId), Holder(household, topic.TopicId),
-            expiry: keepTtl ? null : _expiration, keepTtl: keepTtl);
+            ConversationKey(topic.AgentId, topic.ChatId, topic.ThreadId), Holder(household, topic.TopicId), _expiration);
 
         // Made, or made again: whatever was deleted under this id before, this one is kept.
         await _db.KeyDeleteAsync(DeletedKey(new AgentKey($"{topic.ChatId}:{topic.ThreadId}", topic.AgentId).ToString()));
 
         await IndexAsync(topic);
-        await _searchDocuments.WriteAsync(topic, keepTtl: keepTtl);
+        await _searchDocuments.WriteAsync(topic);
     }
 
     public async Task DeleteTopicAsync(string tenantId, string agentId, long chatId, string topicId)
@@ -155,29 +153,45 @@ public sealed partial class RedisThreadStateStore
         await _db.ScriptEvaluateAsync(TopicRecordScripts.MarkRead, [TopicKey(tenantId, agentId, chatId, topicId)], [userId]);
     }
 
-    // The pick goes in as JSON and is decoded inside the script, so the record keeps it as an object.
-    public async Task<TopicMetadata?> SetTopicConfigAsync(
-        string tenantId, string agentId, long chatId, string topicId, AgentConfigPatch? configPatch)
-    {
-        var result = await _db.ScriptEvaluateAsync(
-            TopicRecordScripts.Configure,
-            [TopicKey(tenantId, agentId, chatId, topicId)],
-            [configPatch is null ? "" : JsonSerializer.Serialize(configPatch)]);
-        return result.IsNull ? null : JsonSerializer.Deserialize<TopicMetadata>(result.ToString());
-    }
+    public Task<TopicMetadata?> SetTopicConfigAsync(
+        string tenantId, string agentId, long chatId, string topicId, AgentConfigPatch? configPatch) =>
+        SetAsync(TopicKey(tenantId, agentId, chatId, topicId), nameof(TopicMetadata.ConfigPatch), configPatch);
+
+    public async Task<TopicMetadata?> SetTopicNameAsync(
+        string tenantId, string agentId, long chatId, string topicId, string name) =>
+        await SearchedAsync(await SetAsync(TopicKey(tenantId, agentId, chatId, topicId), nameof(TopicMetadata.Name), name));
+
+    public async Task<TopicMetadata?> SetTopicSharedAsync(
+        string tenantId, string agentId, long chatId, string topicId, bool shared) =>
+        await SearchedAsync(await SetAsync(TopicKey(tenantId, agentId, chatId, topicId), nameof(TopicMetadata.Shared), shared));
 
     public async Task<TopicMetadata?> SetTopicArchivedAsync(
         string tenantId, string agentId, long chatId, string topicId, bool archived)
     {
-        var result = await _db.ScriptEvaluateAsync(
-            TopicRecordScripts.Archive, [TopicKey(tenantId, agentId, chatId, topicId)], [archived ? "1" : "0"]);
-        if (result.IsNull)
+        var topic = await SetAsync(TopicKey(tenantId, agentId, chatId, topicId), nameof(TopicMetadata.ArchivedByHand), archived);
+        if (topic is not null)
         {
-            return null;
+            await PlaceAsync(topic, RedisValue.EmptyString);
         }
 
-        var topic = JsonSerializer.Deserialize<TopicMetadata>(result.ToString())!;
-        await PlaceAsync(topic, RedisValue.EmptyString);
+        return topic;
+    }
+
+    private async Task<TopicMetadata?> SetAsync(string topicKey, string field, object? value)
+    {
+        var result = await _db.ScriptEvaluateAsync(
+            TopicRecordScripts.Set, [topicKey], [field, value is null ? "" : JsonSerializer.Serialize(value)]);
+        return result.IsNull ? null : JsonSerializer.Deserialize<TopicMetadata>(result.ToString());
+    }
+
+    // What a search finds it by, and as whom, after a change of either.
+    private async Task<TopicMetadata?> SearchedAsync(TopicMetadata? topic)
+    {
+        if (topic is not null)
+        {
+            await _searchDocuments.WriteAsync(topic, keepTtl: true);
+        }
+
         return topic;
     }
 

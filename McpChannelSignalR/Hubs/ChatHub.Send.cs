@@ -173,8 +173,8 @@ public sealed partial class ChatHub
         var conversationId = session.Identity.ConversationId;
 
         // What a joining page draws as the person's message; Continue's ask is hidden.
-        var (broadcastChannel, linkedToken, opened, stream) =
-            streamService.OpenOrHold(topicId, continuation ? "" : message, userId, SignedIn.Account, cancellationToken);
+        var (broadcastChannel, opened, stream) =
+            streamService.OpenOrHold(topicId, continuation ? "" : message, userId, SignedIn.Account);
 
         // Subscribe before emitting so no early reply chunks are lost.
         var (subscription, carried) = streamService.Join(topicId, broadcastChannel);
@@ -190,7 +190,7 @@ public sealed partial class ChatHub
                 yield return new ChatStreamMessage { Error = refusal, RefusedSend = true };
             }
 
-            await foreach (var chunk in FollowAsync(topicId, carried, subscription, linkedToken, cancellationToken))
+            await foreach (var chunk in FollowAsync(topicId, carried, subscription, cancellationToken))
             {
                 yield return chunk;
             }
@@ -203,7 +203,7 @@ public sealed partial class ChatHub
         {
             await AnswerRefusedAsync(topicId, conversationId, refused);
             await foreach (var refusalChunk in
-                subscription.ReadAllAsync(linkedToken).IgnoreCancellation(cancellationToken))
+                subscription.ReadAllAsync(cancellationToken).IgnoreCancellation(cancellationToken))
             {
                 yield return refusalChunk;
             }
@@ -218,7 +218,7 @@ public sealed partial class ChatHub
         {
             await ForgetIfNeverUsedAsync(session.AgentId, session.Identity.ChatId, topicId);
             await foreach (var unvouchedChunk in
-                subscription.ReadAllAsync(linkedToken).IgnoreCancellation(cancellationToken))
+                subscription.ReadAllAsync(cancellationToken).IgnoreCancellation(cancellationToken))
             {
                 yield return unvouchedChunk;
             }
@@ -246,7 +246,7 @@ public sealed partial class ChatHub
         await hubSender.TellTurnStartedAsync(
             threadStore, await threadStore.TopicOfAsync(session), topicId, sender.SpaceSlug);
 
-        await foreach (var chunk in FollowAsync(topicId, carried, subscription, linkedToken, cancellationToken))
+        await foreach (var chunk in FollowAsync(topicId, carried, subscription, cancellationToken))
         {
             yield return chunk;
         }
@@ -257,7 +257,6 @@ public sealed partial class ChatHub
         string topicId,
         IReadOnlyList<ChatStreamMessage> carried,
         System.Threading.Channels.ChannelReader<ChatStreamMessage> subscription,
-        CancellationToken linkedToken,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         // An approval it carried is the other person's, shown to them where it was asked.
@@ -266,9 +265,7 @@ public sealed partial class ChatHub
             yield return earlier;
         }
 
-        // The stream's token is its opener's; a wire that joined it ends with its own caller too.
-        using var reading = CancellationTokenSource.CreateLinkedTokenSource(linkedToken, cancellationToken);
-        await foreach (var msg in WhileTheyMaySee(topicId, subscription.ReadAllAsync(reading.Token))
+        await foreach (var msg in WhileTheyMaySee(topicId, subscription.ReadAllAsync(cancellationToken))
                            .IgnoreCancellation(cancellationToken))
         {
             yield return msg;

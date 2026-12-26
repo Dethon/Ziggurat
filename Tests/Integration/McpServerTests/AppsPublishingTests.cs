@@ -2,7 +2,10 @@ using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Domain.DTOs.FileSystem;
 using Domain.DTOs.WebChat;
+using Domain.Tools;
+using McpServerApps.Vfs;
 using Shouldly;
 using Tests.Integration.Fixtures;
 
@@ -83,6 +86,46 @@ public class AppsPublishingTests
 
     // A revision is the model's text: only a commit of this app is served, and nothing it writes
     // reaches git as an option.
+    // A call reads the app and then waits its household's turn, which a rename may have first: what it read is
+    // not what it writes back.
+    [Theory]
+    [InlineData("publish")]
+    [InlineData("rollback")]
+    public async Task AnAppRenamedWhileAnActionWaited_KeepsItsNewName(string action)
+    {
+        await using var server = await AppsServer.StartAsync();
+        await server.AppAsync(AppsServer.Her, "glucose");
+        await server.ExecAsync(AppsServer.Her, "/glucose", "./publish");
+        var read = (await server.Store.ListAsync(AppsServer.Her.TenantId, AppsServer.Her, CancellationToken.None)).ShouldHaveSingleItem();
+        var first = read.PublishedCommit.ShouldNotBeNull();
+        await server.CreateAsync(AppsServer.Her, "/glucose/index.html", "<h1>Two</h1>");
+        await server.CallAsync("fs_move", new Dictionary<string, object?> { ["sourcePath"] = "/glucose", ["destinationPath"] = "/sugar" },
+            AppsServer.TurnOf(AppsServer.Her));
+
+        var result = await server.Actions.RunAsync(
+            read, "/glucose", action, action == "rollback" ? [first] : [], new AppActions.Caller("jonas", null, null), CancellationToken.None);
+
+        result.ShouldBeOfType<FsResult<FsExecResult>.Ok>().Value.Stdout.ShouldContain("https://sugar-");
+        var now = (await server.Store.FindAsync(read.Id, CancellationToken.None)).ShouldNotBeNull();
+        now.Slug.ShouldBe("sugar");
+        (now.PublishedCommit == first).ShouldBe(action == "rollback");
+    }
+
+    // And one deleted meanwhile is not brought back half-made.
+    [Fact]
+    public async Task AnAppDeletedWhileAPublishWaited_IsSaidToBeGone()
+    {
+        await using var server = await AppsServer.StartAsync();
+        await server.AppAsync(AppsServer.Her, "glucose");
+        var read = (await server.Store.ListAsync(AppsServer.Her.TenantId, AppsServer.Her, CancellationToken.None)).ShouldHaveSingleItem();
+        await server.Store.DeleteAsync(read);
+
+        var result = await server.Actions.RunAsync(
+            read, "/glucose", "publish", [], new AppActions.Caller("jonas", null, null), CancellationToken.None);
+
+        result.ShouldBeOfType<FsResult<FsExecResult>.Err>().Error.ErrorCode.ShouldBe(ToolError.Codes.NotFound);
+    }
+
     [Theory]
     [InlineData("--output=/tmp/x")]
     [InlineData("deadbeef")]

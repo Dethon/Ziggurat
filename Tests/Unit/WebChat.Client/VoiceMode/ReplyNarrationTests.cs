@@ -49,8 +49,8 @@ public sealed class ReplyNarrationTests
     {
         _sut.Heard("m1", "Buscando.").ShouldBeEmpty();
 
-        _sut.Heard("m1", "Buscando.", toolsBegan: true).ShouldBe(["Buscando."]);
-        _sut.Heard("m1", "Buscando.", toolsBegan: true).ShouldBeEmpty();
+        _sut.Heard("m1", "Buscando.", hasTools: true).ShouldBe(["Buscando."]);
+        _sut.Heard("m1", "Buscando.", hasTools: true).ShouldBeEmpty();
     }
 
     // After its tools the reply carries on as another message, whose text starts over.
@@ -63,14 +63,46 @@ public sealed class ReplyNarrationTests
         _sut.Ended().ShouldBe(["Veintiún"]);
     }
 
-    // The page closes off a bubble mid-reply and the same message's text starts again from empty.
+    // A message with no id is known only by its text, so text that starts over is another one.
     [Fact]
-    public void TextThatStartsOverUnderTheSameMessage_IsNotMistakenForWhatWasSaid()
+    public void TextThatStartsOver_UnderNoId_IsAnotherMessage()
     {
-        _sut.Heard("m1", "Mañana lloverá por la tarde. Lleva");
+        _sut.Heard(null, "Mañana lloverá por la tarde. Lleva");
 
-        _sut.Heard("m1", "paraguas").ShouldBe(["Lleva"]);
+        _sut.Heard(null, "paraguas").ShouldBe(["Lleva"]);
         _sut.Ended().ShouldBe(["paraguas"]);
+    }
+
+    [Fact]
+    public void AMessageNamedAsItIsWritten_IsTheSameMessage()
+    {
+        _sut.Heard(null, "Mañana lloverá por la tarde. ");
+
+        _sut.Heard("m1", "Mañana lloverá por la tarde. Lleva paraguas").ShouldBeEmpty();
+        _sut.Ended().ShouldBe(["Lleva paraguas"]);
+    }
+
+    // A reply taken up after an interruption is told from its first message on.
+    [Fact]
+    public void WhatWasSaid_IsNotSaidAgain_WhenTheReplyIsToldFromItsStart()
+    {
+        _sut.Heard("m1", "Buscando.", hasTools: true);
+        _sut.Heard("m2", "Un mom");
+
+        _sut.Heard("m1", "Buscando.", hasTools: true).ShouldBeEmpty();
+        _sut.Heard("m2", "Un momento").ShouldBeEmpty();
+        _sut.Ended().ShouldBe(["Un momento"]);
+    }
+
+    // Come back to after another, as a reply is that a person's message was drawn in the middle of.
+    [Fact]
+    public void AMessageComeBackTo_GoesOnFromWhereItWas()
+    {
+        _sut.Heard("m1", "Mañana lloverá por la tarde. ");
+        _sut.Heard("m2", "También el jueves");
+
+        _sut.Heard("m1", "Mañana lloverá por la tarde. Lleva paraguas").ShouldBe(["También el jueves"]);
+        _sut.Ended().ShouldBe(["Lleva paraguas"]);
     }
 
     [Fact]

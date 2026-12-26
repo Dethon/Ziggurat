@@ -134,6 +134,38 @@ public class WebPageHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtur
         (await person.PostAsync($"{second}/claim", null)).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
+    // The wall names the page they are on by then, which is the address the agent asks with.
+    [Fact]
+    public async Task AskedAgainWhereThePersonHasGoneOn_ThePageTheyAreOnIsHandedOver()
+    {
+        var first = PathOf(await HandOverAsync(FromTelegram(Fran)));
+        _browser.PersonGoesTo("https://shop.test/pay/confirm");
+
+        var second = PathOf(await HandOverAsync(FromTelegram(Fran), url: "https://shop.test/pay/confirm"));
+
+        using var person = NewBrowser();
+        (await person.PostAsync($"{first}/claim", null)).StatusCode.ShouldBe(HttpStatusCode.Gone);
+        (await person.PostAsync($"{second}/claim", null)).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    // Forgetting makes their context again, which closes every page open in it: the one they are paying on too.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ALoginIsNotForgotten_WhileAPageOfTheirContextIsInTheirHands(bool asPerson)
+    {
+        _browser.SessionPages[("jonas:conv-1", Url)] = asPerson;
+        await HandOverAsync(FromTelegram(Fran));
+        var logins = Envelope(await _server.CallAsync("web_logins", [], FromTelegram(Fran)));
+        using var person = NewBrowser();
+        (await person.PostAsync($"{PathOf(logins)}/claim", null)).EnsureSuccessStatusCode();
+
+        var forgotten = await person.PostAsync(
+            $"{_pages}/logins/forget", new StringContent("""{"site":"shop.test"}""", Encoding.UTF8, "application/json"));
+
+        forgotten.StatusCode.ShouldBe(asPerson ? HttpStatusCode.Conflict : HttpStatusCode.NoContent);
+    }
+
     [Fact]
     public async Task ALinkNobodyOpens_GivesThePageBack_AndWakesNobody()
     {

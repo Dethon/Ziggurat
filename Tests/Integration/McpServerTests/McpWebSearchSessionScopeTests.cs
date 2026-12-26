@@ -261,10 +261,6 @@ public class McpWebSearchSessionScopeTests : IClassFixture<McpWebSearchSessionSc
                 "Example", "content", 7, false, null, null, null, null));
         }
 
-        public Task<BrowseResult> GetCurrentPageAsync(string sessionId, CancellationToken ct = default)
-            => Task.FromResult(new BrowseResult(
-                sessionId, "", BrowseStatus.SessionNotFound, null, null, 0, false, null, null, null, null));
-
         public Task<SnapshotResult> SnapshotAsync(SnapshotRequest request, CancellationToken ct = default)
         {
             SnapshotSessionIds.Add(request.SessionId);
@@ -294,7 +290,5 @@ public class McpWebSearchSessionScopeTests : IClassFixture<McpWebSearchSessionSc
                 Screens = 3
             });
         }
-
-        public Task CloseSessionAsync(string sessionId, CancellationToken ct = default) => Task.CompletedTask;
     }
 }

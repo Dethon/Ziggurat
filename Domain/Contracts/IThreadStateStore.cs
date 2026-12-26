@@ -84,10 +84,16 @@ public interface IThreadStateStore
     // those it removed that still hold topics.
     Task<IReadOnlyList<string>> SpacesHoldingTopicsAsync(string tenantId);
 
-    // keepTtl is for writes that are not the conversation's own: a rename must not push the purge
-    // horizon back, or search returns a topic whose transcript expired months before its record.
-    Task SaveTopicAsync(TopicMetadata topic, bool keepTtl = false);
+    // A whole topic, for one being made: written over one that is there, it would take back what the store learned
+    // of it since the caller read it. One that is there is changed a field at a time, by the four below.
+    Task SaveTopicAsync(TopicMetadata topic);
     Task DeleteTopicAsync(string tenantId, string agentId, long chatId, string topicId);
+
+    // Its name, and whether its household's people see it. No writes to the conversation either: a rename must not
+    // push the purge horizon back, or search returns a topic whose transcript expired months before its record.
+    // Both answer the topic as it now stands, null for one that is gone.
+    Task<TopicMetadata?> SetTopicNameAsync(string tenantId, string agentId, long chatId, string topicId, string name);
+    Task<TopicMetadata?> SetTopicSharedAsync(string tenantId, string agentId, long chatId, string topicId, bool shared);
 
     // Archives a topic before its age would, or takes that back; whatever is next written to it takes
     // it back too. Not a write itself: its last write, and so its place among the archived rows and

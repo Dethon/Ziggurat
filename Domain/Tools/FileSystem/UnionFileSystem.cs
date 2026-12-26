@@ -139,6 +139,7 @@ public sealed class UnionFileSystem : IFileSystemBackend, ICallerBoundBackend
         var entries = listed.SelectMany(g => g.Entries).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
         var kept = entries.Take(GlobFilesTool.FileResultCap).ToList();
         var executables = listed.SelectMany(g => g.Executables ?? []).Intersect(kept, StringComparer.Ordinal).ToList();
+        var rendered = listed.SelectMany(g => g.Rendered ?? []).Intersect(kept, StringComparer.Ordinal).ToList();
         var notes = listed.Select(g => g.Note).OfType<string>().ToList();
 
         return new FsResult<FsGlobResult>.Ok(new FsGlobResult
@@ -149,6 +150,7 @@ public sealed class UnionFileSystem : IFileSystemBackend, ICallerBoundBackend
             EntriesScanned = listed.Sum(g => g.EntriesScanned),
             BudgetReached = listed.Any(g => g.BudgetReached),
             Executables = executables.Count == 0 ? null : executables,
+            Rendered = rendered.Count == 0 ? null : rendered,
             Note = notes.Count == 0 ? null : string.Join(" ", notes),
             Unavailable = unavailable.Count == 0 ? null : unavailable
         });
@@ -160,7 +162,8 @@ public sealed class UnionFileSystem : IFileSystemBackend, ICallerBoundBackend
         var answers = await AskAllAsync(m =>
             m.Backend.SearchAsync(query, regex, path, directoryPath, filePattern, maxResults, contextLines, outputMode, ct));
         var found = answers.Where(a => a.Value is not null).Select(a => a.Value!).ToList();
-        if (found.Count == 0)
+        var unavailable = answers.Where(a => a.Unavailable).Select(a => a.Member.Name).ToList();
+        if (found.Count == 0 && unavailable.Count == 0)
         {
             return new FsResult<FsSearchResult>.Err(answers.First(a => a.Error is not null).Error!);
         }
@@ -176,15 +179,26 @@ public sealed class UnionFileSystem : IFileSystemBackend, ICallerBoundBackend
         {
             Query = query,
             Regex = regex,
-            Path = found[0].Path,
+            Path = found.FirstOrDefault()?.Path ?? path ?? directoryPath ?? "",
             FilesSearched = found.Sum(s => s.FilesSearched),
             FilesWithMatches = kept.Count,
             TotalMatches = kept.Sum(r => r.Matches),
             Truncated = found.Any(s => s.Truncated) || kept.Count < counted.Count,
             EntriesScanned = found.Sum(s => s.EntriesScanned),
             BudgetReached = found.Any(s => s.BudgetReached),
-            Results = [.. kept.Select(r => r.Result)]
+            Results = [.. kept.Select(r => r.Result)],
+            Unavailable = unavailable.Count == 0 ? null : unavailable
         });
+    }
+
+    // Beside whatever the answer already hints: a filesystem sharing the mount point that did not answer is not one
+    // that holds nothing.
+    internal static void SayAway(JsonNode answer, IReadOnlyList<string> away, string what)
+    {
+        var said = answer["hint"]?.GetValue<string>();
+        answer["hint"] = (said is null ? "" : said + " ")
+            + $"{string.Join(", ", away)} did not answer, so whatever it holds is missing from this {what}: "
+            + "say that part could not be read right now, never that it has nothing.";
     }
 
     public async Task<FsResult<FsInfoResult>> InfoAsync(string path, CancellationToken ct) =>

@@ -160,11 +160,6 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
             return envelope(0, EmptyFileNote);
         }
 
-        if (stated > ceiling)
-        {
-            return envelope(stated, OverCeilingNote(stated.Value, exact: true, ceiling));
-        }
-
         var callId = support.CurrentCallId();
         var conversationId = support.CurrentConversationId();
         var refusal = (support.Inputs().Images, support.Store, callId, conversationId) switch
@@ -178,6 +173,11 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
         if (refusal is not null)
         {
             return envelope(stated, refusal);
+        }
+
+        if (stated > ceiling)
+        {
+            return envelope(stated, OverCeilingNote(stated.Value, exact: true, ceiling));
         }
 
         var read = await MountBytes.ReadCappedAsync(resolution, ceiling, "an image", ct);

@@ -234,7 +234,11 @@ public static partial class AppOriginFiles
 
         {{AppLibrary.JsonOf}}
 
-          const clip = (text, length) => typeof text === 'string' && text.length > 0 ? text.slice(0, length) : undefined;
+          // A cut can fall inside a character (an emoji is two units), and the server refuses a body spelling half of one.
+          const clip = (text, length) => {
+            const cut = typeof text === 'string' && text.length > 0 ? text.slice(0, length) : undefined;
+            return cut?.toWellFormed?.() ?? cut;
+          };
           const reported = new WeakSet();
           const seen = new Set();
           let minute = 0;
@@ -313,16 +317,23 @@ public static partial class AppOriginFiles
             : { ok: false, errorCode: 'transient_dependency', retryable: true,
                 message: `The request was not answered (HTTP ${status}).`, hint: 'Try again in a moment.' };
 
+          // One that never reached the server fails as the call it was, for the page to tell like any other; one the
+          // page stopped itself (an ask's signal) is passed on as the abort it is.
+          const unreached = { ok: false, errorCode: 'transient_dependency', retryable: true,
+            message: 'The request did not reach the server.', hint: 'This device may be offline. Try again in a moment.' };
+          const post = (url, init, failedWith) =>
+            fetch(url, { method: 'POST', credentials: 'same-origin', cache: 'no-store', ...init })
+              .catch(error => { throw init.signal?.aborted ? error : failedWith(unreached); });
+          const asJson = body => ({ headers: { 'Content-Type': 'application/json' }, body });
+
           const send = async (operation, path, args) => {
-            const response = await fetch(`{{AppCalls.OriginPath}}/${operation}`, {
-              method: 'POST', credentials: 'same-origin', cache: 'no-store',
-              headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(args)
-            });
+            const refusedWith = envelope => refused(operation, path, envelope, destinationOf(operation, args));
+            const response = await post(`{{AppCalls.OriginPath}}/${operation}`, asJson(JSON.stringify(args)), refusedWith);
             if (response.ok) {
               return response;
             }
             const envelope = await response.json().catch(() => null);
-            throw refused(operation, path, envelope?.ok === false ? envelope : unanswered(response.status), destinationOf(operation, args));
+            throw refusedWith(envelope?.ok === false ? envelope : unanswered(response.status));
           };
           const json = async (operation, path, args) => (await send(operation, path, args)).json();
 
@@ -356,10 +367,7 @@ public static partial class AppOriginFiles
                 form.append('{{AppAsks.FilesField}}', file, file.name || 'image');
               }
             }
-            const response = await fetch('{{AppAsks.OriginPath}}', {
-              method: 'POST', credentials: 'same-origin', cache: 'no-store', signal,
-              ...(form ? { body: form } : { headers: { 'Content-Type': 'application/json' }, body: json })
-            });
+            const response = await post('{{AppAsks.OriginPath}}', { signal, ...(form ? { body: form } : asJson(json)) }, failed);
             if (response.ok) {
               return response.json();
             }
@@ -387,10 +395,7 @@ public static partial class AppOriginFiles
           };
 
           const about = async (operation, body = {}) => {
-            const response = await fetch(`{{AppNotifications.OriginPath}}/${operation}`, {
-              method: 'POST', credentials: 'same-origin', cache: 'no-store',
-              headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
-            });
+            const response = await post(`{{AppNotifications.OriginPath}}/${operation}`, asJson(JSON.stringify(body)), unnotified);
             const answer = await response.json().catch(() => null);
             if (response.ok && answer) {
               return answer;
@@ -411,15 +416,13 @@ public static partial class AppOriginFiles
           };
 
           const picked = async (operation, json) => {
-            const response = await fetch(`{{AppViewerSettings.OriginPath}}/${operation}`, {
-              method: 'POST', credentials: 'same-origin', cache: 'no-store',
-              headers: { 'Content-Type': 'application/json' }, body: json ?? ''
-            });
+            const unsettledWith = envelope => unsettled(`settings.${operation}`, envelope);
+            const response = await post(`{{AppViewerSettings.OriginPath}}/${operation}`, asJson(json ?? ''), unsettledWith);
             const answer = await response.json().catch(() => null);
             if (response.ok && answer) {
               return answer;
             }
-            throw unsettled(`settings.${operation}`, answer?.ok === false ? answer : untold(response.status));
+            throw unsettledWith(answer?.ok === false ? answer : untold(response.status));
           };
 
           const stands = async operation => (await about(operation)).{{AppNotifications.StatusField}};

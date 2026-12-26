@@ -69,6 +69,39 @@ public class ApprovalCallbackRouterTests
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    // Whoever may answer is asked of the accounts service, and the question can run out meanwhile. It was turned
+    // down then: a tap told "Approved" is told of something that never ran.
+    [Fact]
+    public async Task HandleCallbackQueryAsync_ApprovalThatRanOutDuringTheTap_AnswersExpired()
+    {
+        using var cts = new CancellationTokenSource();
+        var asked = new TaskCompletionSource();
+        var answered = new TaskCompletionSource<bool>();
+        var (approvalId, resultTask) = _sut.RegisterApproval(
+            TimeSpan.FromSeconds(30),
+            (_, _) =>
+            {
+                asked.SetResult();
+                return answered.Task;
+            },
+            cts.Token);
+        _sut.Shown(approvalId, _botClient.Object, 100, 7);
+
+        var tap = _sut.HandleCallbackQueryAsync(_botClient.Object, CreateCallbackQuery($"tool_approve:{approvalId}"), CancellationToken.None);
+        await asked.Task;
+        await cts.CancelAsync();
+        (await resultTask).ShouldBe("denied");
+        answered.SetResult(true);
+
+        (await tap).ShouldBeTrue();
+        _botClient.Verify(b => b.SendRequest(
+            It.Is<Telegram.Bot.Requests.AnswerCallbackQueryRequest>(r => r.Text!.Contains("expired")),
+            It.IsAny<CancellationToken>()), Times.Once);
+        _botClient.Verify(b => b.SendRequest(
+            It.Is<Telegram.Bot.Requests.EditMessageTextRequest>(r => r.Text!.Contains("Approved")),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     [Fact]
     public async Task HandleCallbackQueryAsync_ExpiredApproval_AnswersExpired()
     {

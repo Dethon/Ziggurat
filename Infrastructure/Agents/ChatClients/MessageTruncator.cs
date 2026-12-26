@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Domain.Agents;
 using Domain.DTOs.Channel;
+using Domain.Extensions;
 using Microsoft.Extensions.AI;
 
 namespace Infrastructure.Agents.ChatClients;
@@ -108,7 +109,7 @@ internal static class MessageTruncator
 
         var lastUserIndex = LastIndexOfRole(messages, ChatRole.User);
         var pinned = Enumerable.Range(0, messages.Count)
-            .Where(i => messages[i].Role == ChatRole.System || i == lastUserIndex)
+            .Where(i => messages[i].Role == ChatRole.System || i == lastUserIndex || messages[i].IsSummary())
             .ToHashSet();
 
         var groups = BuildDropGroups(messages, pinned);

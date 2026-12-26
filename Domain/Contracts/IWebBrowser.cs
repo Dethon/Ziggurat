@@ -6,10 +6,8 @@ namespace Domain.Contracts;
 public interface IWebBrowser
 {
     Task<BrowseResult> NavigateAsync(BrowseRequest request, CancellationToken ct = default);
-    Task<BrowseResult> GetCurrentPageAsync(string sessionId, CancellationToken ct = default);
     Task<SnapshotResult> SnapshotAsync(SnapshotRequest request, CancellationToken ct = default);
     Task<WebActionResult> ActionAsync(WebActionRequest request, CancellationToken ct = default);
-    Task CloseSessionAsync(string sessionId, CancellationToken ct = default);
 
     Task<ImageFetchResult> FetchImagesAsync(ImageFetchRequest request, CancellationToken ct = default);
 
@@ -207,6 +205,10 @@ public enum BotWallKind
     // The browser's own script answers it. Never told: it is waited out, or turns out to want a person.
     Clearing,
 
+    // One button and nothing to answer. A browse presses it and asks for its page again; what an action led to
+    // is never asked for again, so there it is told.
+    Button,
+
     // A captcha, a box to tick: a person's to answer.
     Person,
 
@@ -245,7 +247,6 @@ public enum BrowseStatus
     Partial,
     Error,
     SessionNotFound,
-    CaptchaRequired,
 
     // A browse as a person whose remembered logins the server cannot open — no key, or the wrong
     // one. Refused rather than browsed logged out, and not worth retrying.
@@ -410,6 +411,9 @@ public enum WebActionStatus
 
     // The ref's tab is gone -- evicted at the cap. RefUrl names the page to browse again.
     RefClosed,
+
+    // The same for a gesture that named no ref, on the tab last touched. Url names the page.
+    TabClosed,
 
     // The page stopped answering, so its tab was closed: browsing it again tends to hang the same way.
     Unresponsive,

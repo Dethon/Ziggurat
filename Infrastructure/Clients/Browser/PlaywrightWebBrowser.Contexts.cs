@@ -27,7 +27,7 @@ public partial class PlaywrightWebBrowser
     {
         if (person is null)
         {
-            return _anonymous!;
+            return _anonymous ?? throw ConnectionAway();
         }
 
         Task<IBrowserContext> made;
@@ -43,6 +43,10 @@ public partial class PlaywrightWebBrowser
 
         return await made;
     }
+
+    // Another call is replacing the connection: told as the closed connection it is, the caller's own retry waits
+    // for the new one.
+    private static PlaywrightException ConnectionAway() => new("Connection closed: it is being replaced.");
 
     // The person's context where one stands: asking for a page of theirs never makes one, or opens their logins.
     private async Task<IBrowserContext?> OpenContextOfAsync(string person)
@@ -63,7 +67,7 @@ public partial class PlaywrightWebBrowser
     private async Task<IBrowserContext> NewPersonContextAsync(string person, string? storageState)
     {
         storageState ??= personStates is null ? null : (await personStates.LoadAsync(person))?.StorageState;
-        var context = await NewContextAsync(_browser!, storageState);
+        var context = await NewContextAsync(_browser ?? throw ConnectionAway(), storageState);
         context.RequestFinished += (_, request) =>
         {
             try

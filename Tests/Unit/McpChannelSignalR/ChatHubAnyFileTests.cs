@@ -109,8 +109,8 @@ public sealed class ChatHubAnyFileTests : IDisposable
     [Fact]
     public async Task AnEnqueuedFileTheModelCannotRead_IsQueued()
     {
-        _streamService.GetOrCreateStream(TopicId, "hola", "fran", CancellationToken.None);
-        _streamService.TryIncrementPending(TopicId);
+        _streamService.GetOrCreateStream(TopicId, "hola", "fran");
+        _streamService.Hold(TopicId);
 
         await _hub.EnqueueMessage(TopicId, "look", null, null, [_photo]);
 

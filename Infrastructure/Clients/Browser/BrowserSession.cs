@@ -218,7 +218,7 @@ public class BrowserSession(string sessionId, DateTimeOffset createdAt)
                     => new RefRouting.Routed(entry.Tab),
                 { State: RefRangeState.Superseded } when _tabs.Contains(entry.Tab)
                     => new RefRouting.Superseded(entry.Url, CurrentUrlIfMoved(entry)),
-                _ => new RefRouting.Closed(entry.Url)
+                _ => new RefRouting.Closed(entry.Url, entry.Tab.Hung)
             };
         }
     }

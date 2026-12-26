@@ -123,12 +123,13 @@ public static class HouseholdSpacesAdmin
 
     private static readonly IReadOnlyDictionary<string, string> _bySlug = new Dictionary<string, string> { ["spaces"] = "slug" };
 
+    // Strict, as a stored section is read: a misspelt field is refused rather than dropped.
     private static SpacesSection? Section(JsonObject document)
     {
         document.Remove(SectionSchema.VersionProperty);
         try
         {
-            return document.Deserialize<SpacesSection>(new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            return document.Deserialize<SpacesSection>(SectionSchema.Json);
         }
         catch (JsonException)
         {

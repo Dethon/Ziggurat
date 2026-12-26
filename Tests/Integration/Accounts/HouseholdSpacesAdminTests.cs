@@ -8,6 +8,7 @@ using Domain.Contracts;
 using Domain.DTOs.Admin;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Household;
+using Domain.DTOs.WebChat;
 using Domain.Security.Signing;
 using Infrastructure.Clients.Accounts;
 using Microsoft.Extensions.DependencyInjection;
@@ -137,6 +138,23 @@ public sealed class HouseholdSpacesAdminTests(RedisFixture redis) : IClassFixtur
 
         refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await refused.Content.ReadFromJsonAsync<AdminRefusal>())!.Problems.ShouldNotBeEmpty();
+        (await SpacesAsync(admin)).Spaces.ShouldBe([HouseholdSpace.Default]);
+    }
+
+    // Dropped, a misspelt field would be answered as saved.
+    [Fact]
+    public async Task ASpaceWithAFieldNoSpaceHas_IsRefused_AndNothingChanges()
+    {
+        await using var server = await StartAsync();
+        var (_, ana) = await server.SeedHouseholdAsync("Casa", "Ana");
+        var admin = server.Admin(await server.MintSessionAsync(ana));
+
+        var refused = await admin.PutAsync(AdminProtocol.Spaces, new
+        {
+            spaces = new[] { new { slug = SpaceConfig.DefaultSlug, name = "Main", accentColour = "#2a9d8f" } }
+        });
+
+        refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await SpacesAsync(admin)).Spaces.ShouldBe([HouseholdSpace.Default]);
     }
 

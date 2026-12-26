@@ -40,6 +40,17 @@ public class PlaywrightWebBrowserTests : IAsyncLifetime
         result.ErrorMessage!.ShouldContain(expectedErrorSubstring);
     }
 
+    // Asked for while another call is replacing the connection: one the reconnect answers, never a null context.
+    [Theory]
+    [InlineData(null)]
+    [InlineData("fran")]
+    public async Task ContextForAsync_WithTheConnectionAway_FailsAsAClosedConnectionDoes(string? person)
+    {
+        var failure = await Should.ThrowAsync<PlaywrightException>(() => _browser.ContextForAsync(person));
+
+        BrowserSessionManager.IsConnectionClosed(failure).ShouldBeTrue();
+    }
+
     [Fact]
     public async Task GetCurrentPageAsync_WithNoSession_ReturnsSessionNotFound()
     {
@@ -451,8 +462,8 @@ public class PlaywrightWebBrowserTests : IAsyncLifetime
 
         var result = await browser.ActionAsync(new WebActionRequest("s", null, WebActionType.Back));
 
-        result.Status.ShouldBe(WebActionStatus.RefClosed);
-        result.RefUrl.ShouldBe("https://a.test/");
+        result.Status.ShouldBe(WebActionStatus.TabClosed);
+        result.Url.ShouldBe("https://a.test/");
     }
 
     [Fact]
@@ -507,22 +518,6 @@ public class PlaywrightWebBrowserTests : IAsyncLifetime
 
         await browser.NavigateAsync(new BrowseRequest(SessionId: sessionId, Url: url) { Caller = JudgmentCaller.None });
         return (browser, page);
-    }
-
-    // A DataDome loader must still be detected, but the probe used to be a bare "dd.js" substring
-    // test, which matches any content-hashed bundle whose name happens to end in "dd" — github.com
-    // ships marketing-navigation-ece1017251744ddd.js, and that alone made the whole site report
-    // CaptchaRequired and return no content on every browse.
-    [Theory]
-    [InlineData("""<script src="/dd.js"></script>""", true)]
-    [InlineData("""<img src="https://geo.captcha-delivery.com/captcha/?initialCid=x">""", true)]
-    [InlineData("""<script>window.datadome = {};</script>""", true)]
-    [InlineData(
-        """<script src="/assets/marketing-navigation-ece1017251744ddd.js" fetchpriority="low"></script>""",
-        false)]
-    public void ContainsCaptcha_MatchesDataDomeLoaderButNotHashedBundleNames(string html, bool expected)
-    {
-        PlaywrightWebBrowser.ContainsCaptcha(html).ShouldBe(expected);
     }
 
     // JSON-LD allows "@type" to be either a string or an array of strings, and Shopify-style

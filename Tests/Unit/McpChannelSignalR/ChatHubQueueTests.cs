@@ -231,6 +231,28 @@ public sealed partial class ChatHubQueueTests : IAsyncLifetime
         martaWire.Said().ShouldBe(franWire.Said());
     }
 
+    // A send's wire ends with the page that made it, or with the stream: not with the page that opened the stream.
+    [Fact]
+    public async Task AWireThatJoinedARunningStream_OutlivesThePageThatOpenedIt()
+    {
+        var fran = HubFor(new SignedInCaller());
+        var marta = HubFor(CallerAs("marta", "session-2"), "Marta");
+        using var closing = new CancellationTokenSource();
+        var franWire = Read(fran.SendMessage(TopicId, "first", "c-1", null, null, closing.Token));
+        await AgentWasSentAsync("first");
+        var martaWire = Read(marta.SendMessage(TopicId, "racing", "c-2", null, null, CancellationToken.None));
+        await Eventually.Until(() => martaWire.Said().Contains("user: first"), "marta's wire is handed what the stream carried");
+
+        await closing.CancelAsync();
+        await franWire.Ended;
+        await FinishTurnAsync("answer one");
+        await AgentWasSentAsync("racing");
+        await FinishTurnAsync("answer two");
+
+        await martaWire.Ended;
+        martaWire.Said().ShouldBe(["user: first", "agent: answer one", "user: racing", "agent: answer two"]);
+    }
+
     [Fact]
     public async Task AMessageRefusedAsItIsQueued_IsAnsweredToItsSender_AndLeavesTheRunningTurnAlone()
     {

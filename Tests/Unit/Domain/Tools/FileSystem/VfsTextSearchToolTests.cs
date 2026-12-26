@@ -52,6 +52,19 @@ public class VfsTextSearchToolTests
             VfsTextSearchOutputMode.FilesOnly, It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    [Fact]
+    public async Task RunAsync_APartThatDidNotAnswer_IsSaidToBeUnread()
+    {
+        _registry.Setup(r => r.Resolve("/watches")).Returns(Resolved(_backend.Object, ""));
+        _backend.Setup(b => b.SearchAsync("api", false, null, "", null, 50, 1,
+                VfsTextSearchOutputMode.Content, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Found("porch/watch.json").Map(found => found with { Unavailable = ["sugary-watches"] }));
+
+        var result = await _tool.RunAsync("api", "/watches");
+
+        result["hint"]!.GetValue<string>().ShouldStartWith("sugary-watches did not answer");
+    }
+
     // What a mount cannot say is searched as the directory it most often is, and the mount's own answer stands: one
     // with no file_info, a path that is not there, a mount's root, which is asked nothing.
     [Theory]

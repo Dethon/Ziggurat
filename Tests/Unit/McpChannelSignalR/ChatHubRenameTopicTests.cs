@@ -63,6 +63,7 @@ public class ChatHubRenameTopicTests
     {
         var stored = Stored(shared: true);
         _store.Setup(s => s.GetTopicAsync("home", "jonas", ChatId, TopicId)).ReturnsAsync(stored);
+        _store.Setup(s => s.SetTopicNameAsync("home", "jonas", ChatId, TopicId, "Cena del sábado")).ReturnsAsync(stored with { Name = "Cena del sábado" });
 
         await _hub.SaveTopic(stored with { Name = "Cena del sábado" });
 
@@ -78,6 +79,7 @@ public class ChatHubRenameTopicTests
     {
         var stored = Stored(shared: false);
         _store.Setup(s => s.GetTopicAsync("home", "jonas", ChatId, TopicId)).ReturnsAsync(stored);
+        _store.Setup(s => s.SetTopicNameAsync("home", "jonas", ChatId, TopicId, "Mío")).ReturnsAsync(stored with { Name = "Mío" });
 
         await _hub.SaveTopic(stored with { Name = "Mío" });
 

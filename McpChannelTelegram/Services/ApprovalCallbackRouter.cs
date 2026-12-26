@@ -182,11 +182,7 @@ public sealed class ApprovalCallbackRouter
 
         if (!_pending.TryGetValue(approvalId, out var waiter))
         {
-            await botClient.AnswerCallbackQuery(
-                callbackQuery.Id,
-                "This approval request has expired.",
-                cancellationToken: cancellationToken);
-            return true;
+            return await ExpiredAsync(botClient, callbackQuery, cancellationToken);
         }
 
         // Everyone in a group chat sees the keyboard; only the people the approval was put to may
@@ -201,7 +197,11 @@ public sealed class ApprovalCallbackRouter
             return true;
         }
 
-        waiter.SetResult(result);
+        // Settled while the tapper was being looked up: what it came to is said already, and this tap is no part of it.
+        if (!waiter.SetResult(result))
+        {
+            return await ExpiredAsync(botClient, callbackQuery, cancellationToken);
+        }
 
         if (waiter.AlertText is { } alertText)
         {
@@ -224,6 +224,14 @@ public sealed class ApprovalCallbackRouter
 
         // Every copy of the question — the group's and the asker's private chat's — says what it was.
         await EditAllAsync(waiter, $"{icon} {responseText}", cancellationToken);
+        return true;
+    }
+
+    private static async Task<bool> ExpiredAsync(
+        ITelegramBotClient botClient, CallbackQuery callbackQuery, CancellationToken cancellationToken)
+    {
+        await botClient.AnswerCallbackQuery(
+            callbackQuery.Id, "This approval request has expired.", cancellationToken: cancellationToken);
         return true;
     }
 
@@ -364,7 +372,8 @@ public sealed class ApprovalCallbackRouter
 
         public void Shown(ShownMessage message) => _shown.TryAdd((message.ChatId, message.MessageId), message);
 
-        public void SetResult(string result) => _tcs.TrySetResult(result);
+        // False where it was settled, or ran out, before.
+        public bool SetResult(string result) => _tcs.TrySetResult(result);
 
         public void Dispose()
         {

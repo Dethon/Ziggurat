@@ -224,7 +224,7 @@ public partial class RedisThreadStateStoreTests
 
         var archived = await store.SetTopicArchivedAsync("home", agent, chatId, "t-kept", archived: true);
         archived.ShouldNotBeNull().ChatId.ShouldBe(chatId);
-        await store.SaveTopicAsync(archived with { Name = "Renamed" }, keepTtl: true);
+        await store.SetTopicNameAsync("home", agent, chatId, "t-kept", "Renamed");
         await store.MarkTopicReadAsync("home", agent, chatId, "t-kept", _anyone.UserId);
         var entryId = (await store.GetHistoryAsync(agent, chatId, 0))[0].EntryId!;
         (await store.RewriteAsync(HistoryKey(agent, chatId), new CutFrom(entryId, entryId))).ShouldBeOfType<Rewritten>();
@@ -425,20 +425,40 @@ public partial class RedisThreadStateStoreTests
     }
 
     [Fact]
-    public async Task SaveTopicAsync_KeepingTheTtl_DoesNotExtendTheTopicsLife()
+    public async Task SetTopicNameAsync_DoesNotExtendTheTopicsLife()
     {
         var store = NewStore();
         await store.SaveTopicAsync(Topic("t-rename", 681, "agent-keep", DateTimeOffset.UtcNow));
         var db = redisFixture.Connection.GetDatabase();
         await db.KeyExpireAsync("topic@home:agent-keep:681:t-rename", TimeSpan.FromDays(10));
 
-        var renamed = (await store.GetTopicAsync("home", "agent-keep", 681, "t-rename"))! with { Name = "Renamed" };
-        await store.SaveTopicAsync(renamed, keepTtl: true);
+        await store.SetTopicNameAsync("home", "agent-keep", 681, "t-rename", "Renamed");
 
         var ttl = await db.KeyTimeToLiveAsync("topic@home:agent-keep:681:t-rename");
         ttl.ShouldNotBeNull();
         ttl.Value.ShouldBeLessThanOrEqualTo(TimeSpan.FromDays(10));
         (await store.GetTopicAsync("home", "agent-keep", 681, "t-rename"))!.Name.ShouldBe("Renamed");
+    }
+
+    // A reply can land between the page asking and the store being told: saved whole, the topic went back to what it
+    // was before the reply, unread count, place in the list and purge date with it.
+    [Fact]
+    public async Task ANameOrASharing_TouchesNothingElseOfTheRecord()
+    {
+        var store = NewStore();
+        const string agent = "agent-fields";
+        const long chatId = 6917529027641081861;
+        await store.SaveTopicAsync(Topic("t-fields", chatId, agent, DateTimeOffset.UtcNow));
+        await store.AppendMessagesAsync(HistoryKey(agent, chatId), [new ChatMessage(ChatRole.User, "hello")]);
+        var before = (await store.GetTopicAsync("home", agent, chatId, "t-fields")).ShouldNotBeNull();
+
+        var renamed = await store.SetTopicNameAsync("home", agent, chatId, "t-fields", "Cena del \"sábado\" 7/3");
+        var shared = await store.SetTopicSharedAsync("home", agent, chatId, "t-fields", true);
+
+        renamed.ShouldBe(before with { Name = "Cena del \"sábado\" 7/3" });
+        shared.ShouldBe(renamed! with { Shared = true });
+        (await store.GetTopicAsync("home", agent, chatId, "t-fields")).ShouldBe(shared);
+        (await store.SetTopicNameAsync("home", agent, chatId, "t-never", "x")).ShouldBeNull();
     }
 
     [Fact]

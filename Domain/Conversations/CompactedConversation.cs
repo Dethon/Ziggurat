@@ -78,13 +78,15 @@ public static class CompactedConversation
         var covered = messages.Take(end + 1).ToList();
         var turn = compaction!.AfterCallId is null ? -1 : covered.FindLastIndex(Transcript.StartsPersonsTurn);
         var words = PersonsWords(covered.Where((_, at) => at != turn));
+        var summary = new ChatMessage(ChatRole.User, words.Count > 0
+            ? CompactionPrompt.SummarisedAfterWords(compaction.Summary)
+            : CompactionPrompt.Summarised(compaction.Summary));
+        summary.MarkSummary();
         return
         [
             .. covered.Where(m => m.Role == ChatRole.System),
             .. words,
-            new ChatMessage(ChatRole.User, words.Count > 0
-                ? CompactionPrompt.SummarisedAfterWords(compaction.Summary)
-                : CompactionPrompt.Summarised(compaction.Summary)),
+            summary,
             .. turn >= 0 ? [covered[turn]] : Array.Empty<ChatMessage>(),
             .. messages.Skip(end + 1)
         ];

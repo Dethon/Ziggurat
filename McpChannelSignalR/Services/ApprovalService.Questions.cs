@@ -89,8 +89,6 @@ public sealed partial class ApprovalService
     public string? TopicOfQuestion(string questionId) =>
         _pendingQuestions.TryGetValue(questionId, out var context) ? TopicOf(context) : null;
 
-    public bool IsQuestionPending(string questionId) => _pendingQuestions.ContainsKey(questionId);
-
     // Whose question it is: the one account that may answer it. Null for a turn acting for nobody.
     public Account? AskerOfQuestion(string questionId) =>
         _pendingQuestions.TryGetValue(questionId, out var context) ? context.Asker : null;

@@ -16,6 +16,8 @@ namespace Tests.Integration.Channels;
 // how the agent learns, before it starts its next turn, not to run a steer its sender has back.
 public class McpChannelConnectionReplyReceiptTests
 {
+    private const string Refused = "conv-refused";
+
     private sealed record ProbeSettings(string Name) : IMcpHostSettings
     {
         public McpGateSettings Mcp => McpTestSecret.Gate;
@@ -25,7 +27,8 @@ public class McpChannelConnectionReplyReceiptTests
     // the turn's end drew two steers together, which it is answered with.
     private sealed class StoppedStreams : IStreamService
     {
-        public Task WriteReplyAsync(SendReplyParams p) => Task.CompletedTask;
+        public Task WriteReplyAsync(SendReplyParams p) =>
+            p.ConversationId == Refused ? throw new InvalidOperationException("no such conversation") : Task.CompletedTask;
 
         public ReplyReceipt ReceiptFor(SendReplyParams p) => p switch
         {
@@ -76,5 +79,25 @@ public class McpChannelConnectionReplyReceiptTests
 
         receipt.SteeredTogether.ShouldBe(["steer-1", "steer-2"]);
         receipt.ReturnedTurnKeys.ShouldBeEmpty();
+    }
+
+    // Refused by the channel, the reply is on nobody's screen: read as an answer that names nothing, it was
+    // counted as delivered.
+    [Fact]
+    public async Task AReplyTheChannelRefuses_IsNoReceipt()
+    {
+        await using var server = await InMemoryMcpServer.StartAsync(services => services
+            .AddSingleton<IStreamService, StoppedStreams>()
+            .AddToolServer(new ProbeSettings("probe"))
+            .WithTools<SendReplyTool>());
+        await using var connection = new McpChannelConnection("signalr", mcpSecret: McpTestSecret.Value, callTokens: McpTestSecret.CallTokens);
+        await connection.ConnectAsync(server.Endpoint, CancellationToken.None);
+
+        var refused = await Should.ThrowAsync<InvalidOperationException>(() => connection.SendReplyAsync(new SendReplyParams
+        {
+            ConversationId = Refused, Content = "hola", ContentType = ReplyContentType.Text, IsComplete = false
+        }, CancellationToken.None));
+
+        refused.Message.ShouldContain("signalr");
     }
 }

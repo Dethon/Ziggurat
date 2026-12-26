@@ -84,6 +84,7 @@ public class TabWallAnswerTests
 
         Code(answer).ShouldBe(ToolError.Codes.NotFound, answer.ToJsonString());
         answer["hint"]!.GetValue<string>().ShouldContain($"Browse {Url} again");
+        answer["message"]!.GetValue<string>().ShouldNotContain("That ref", customMessage: "no ref was named");
     }
 
     [Theory]
@@ -112,6 +113,29 @@ public class TabWallAnswerTests
         note.ShouldContain("stopped responding");
         note.ShouldContain("another source");
         note.ShouldNotContain($"Browse {Url} again");
+    }
+
+    // The tab was closed because its page hung: "browse it again", said by the next call, sends the model straight
+    // back to it.
+    [Fact]
+    public async Task WhatIsAskedOfAPageThatHungBefore_IsToldItHung_NotToBrowseItAgain()
+    {
+        await using var browser = await BrowserOnAPageAsync(page =>
+        {
+            var closed = false;
+            page.SetupGet(p => p.IsClosed).Returns(() => closed);
+            page.Setup(p => p.CloseAsync(It.IsAny<PageCloseOptions?>())).Callback(() => closed = true).Returns(Task.CompletedTask);
+            page.Setup(p => p.MainFrame.EvaluateAsync<It.IsAnyType>(It.IsAny<string>(), It.IsAny<object?>()))
+                .Throws(new PageUnresponsiveException(Url));
+        });
+
+        var notes = (await new Images(browser).ViewAsync("i-1", "i-2")).Notes;
+        var next = await CallAsync("web_snapshot", browser);
+
+        notes.Count.ShouldBe(2);
+        notes.ShouldAllBe(note => note.Contains("another source") && !note.Contains($"Browse {Url} again"));
+        next["message"]!.GetValue<string>().ShouldContain("stopped responding");
+        next["hint"]!.GetValue<string>().ShouldContain("another source");
     }
 
     private static string Code(JsonNode answer) => answer["errorCode"]?.GetValue<string>() ?? "none";
@@ -172,7 +196,7 @@ public class TabWallAnswerTests
 
     private sealed class Images(IWebBrowser browser) : ViewImageTool(browser)
     {
-        public Task<ViewImageToolResult> ViewAsync(string imageRef) =>
-            RunAsync("s", [imageRef], modelAcceptsImages: true, CancellationToken.None);
+        public Task<ViewImageToolResult> ViewAsync(params string[] imageRefs) =>
+            RunAsync("s", imageRefs, modelAcceptsImages: true, CancellationToken.None);
     }
 }

@@ -177,6 +177,17 @@ public class ViewImageToolTests
     }
 
     [Fact]
+    public async Task APictureOnAPageInThePersonsHands_NamesThePage()
+    {
+        _browser
+            .Setup(b => b.FetchImagesAsync(It.IsAny<ImageFetchRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ImageFetchResult("s",
+                [new FetchedImage("i-7", null, null, ImageFetchStatus.WithThePerson, Url: "https://shop.test/pay")]));
+
+        (await RunAsync(["i-7"])).Notes.ShouldHaveSingleItem().ShouldContain("https://shop.test/pay");
+    }
+
+    [Fact]
     public async Task EveryRefusal_ReadsDifferentlyFromEveryOther()
     {
         // The whole point of eight sentences rather than one: a model can tell a retryable failure

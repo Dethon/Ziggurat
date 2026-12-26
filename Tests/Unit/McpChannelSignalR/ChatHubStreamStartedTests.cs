@@ -159,8 +159,8 @@ public class ChatHubStreamStartedTests
     public async Task ASendJoiningAStreamAlreadyRunning_IsHandedWhatItCarriedFirst()
     {
         GivenTheTopic(owner: "marta", shared: true);
-        _streamService.GetOrCreateStream(TopicId, "vino", "carlos", CancellationToken.None);
-        _streamService.TryIncrementPending(TopicId);
+        _streamService.GetOrCreateStream(TopicId, "vino", "carlos");
+        _streamService.Hold(TopicId);
         await _streamService.WriteMessageAsync(TopicId, new ChatStreamMessage
         {
             Content = "vino", UserMessage = new UserMessageInfo("carlos", DateTimeOffset.UtcNow, "Carlos")
@@ -189,8 +189,8 @@ public class ChatHubStreamStartedTests
     public async Task AResumedStream_StartsWithThePeoplesMessagesItCarried()
     {
         GivenTheTopic(owner: "marta", shared: true);
-        _streamService.GetOrCreateStream(TopicId, "vino", "carlos", CancellationToken.None);
-        _streamService.TryIncrementPending(TopicId);
+        _streamService.GetOrCreateStream(TopicId, "vino", "carlos");
+        _streamService.Hold(TopicId);
         await _streamService.WriteMessageAsync(TopicId, new ChatStreamMessage
         {
             Content = "vino", UserMessage = new UserMessageInfo("carlos", DateTimeOffset.UtcNow, "Carlos")
@@ -210,8 +210,8 @@ public class ChatHubStreamStartedTests
     public async Task AResumedStream_StartsWithWhatTheStreamCarriedSinceThePageReadItsState()
     {
         GivenTheTopic(owner: "marta", shared: true);
-        _streamService.GetOrCreateStream(TopicId, "cocido", "marta", CancellationToken.None);
-        _streamService.TryIncrementPending(TopicId);
+        _streamService.GetOrCreateStream(TopicId, "cocido", "marta");
+        _streamService.Hold(TopicId);
         await _streamService.WriteMessageAsync(TopicId, new ChatStreamMessage { Content = "Se llam", MessageId = "m1" });
         var seen = StreamSeen.Of(_streamService.GetStreamState(TopicId)!.BufferedMessages);
         await _streamService.WriteMessageAsync(TopicId, new ChatStreamMessage { Content = "aron vuelcos", MessageId = "m1" });
@@ -228,8 +228,8 @@ public class ChatHubStreamStartedTests
     public async Task AResumedStream_CarriesTheQuestionsTheTopicStillWaitsOn()
     {
         GivenTheTopic(owner: "marta", shared: true);
-        _streamService.GetOrCreateStream(TopicId, "mermelada", "marta", CancellationToken.None);
-        _streamService.TryIncrementPending(TopicId);
+        _streamService.GetOrCreateStream(TopicId, "mermelada", "marta");
+        _streamService.Hold(TopicId);
         await _streamService.WriteMessageAsync(TopicId, new ChatStreamMessage { Content = "Una duda.", MessageId = "m1" });
         var seen = StreamSeen.Of(_streamService.GetStreamState(TopicId)!.BufferedMessages);
         const string conversationId = "7:42";

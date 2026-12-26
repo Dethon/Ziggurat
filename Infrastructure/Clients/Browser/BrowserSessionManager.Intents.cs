@@ -78,7 +78,7 @@ public partial class BrowserSessionManager
 
             if (tab.Page.IsClosed)
             {
-                return new TabOutcome<T>.Closed(tab.RequestedUrl);
+                return Gone<T>(tab.RequestedUrl, tab.Hung);
             }
 
             return await run(session, tab);
@@ -109,7 +109,7 @@ public partial class BrowserSessionManager
         using var tabLock = await LockTabAsync(tab, ct);
         if (tab.Page.IsClosed)
         {
-            return new TabOutcome<T>.Closed(tab.RequestedUrl);
+            return Gone<T>(tab.RequestedUrl, tab.Hung);
         }
 
         // Re-navigated while this call queued.
@@ -157,7 +157,7 @@ public partial class BrowserSessionManager
         using var tabLock = await LockTabAsync(tab, ct);
         if (tab.Page.IsClosed)
         {
-            return new TabOutcome<T>.Closed(tab.RequestedUrl);
+            return Gone<T>(tab.RequestedUrl, tab.Hung);
         }
 
         // A restamp or re-browse that finished while this call queued already superseded the ref; running anyway
@@ -168,7 +168,10 @@ public partial class BrowserSessionManager
     private static TabOutcome<T>? StaleWallOf<T>(RefRouting routing) => routing switch
     {
         RefRouting.Superseded superseded => new TabOutcome<T>.Superseded(superseded.Url, superseded.CurrentUrl),
-        RefRouting.Closed closed => new TabOutcome<T>.Closed(closed.Url),
+        RefRouting.Closed closed => Gone<T>(closed.Url, closed.Hung),
         _ => null
     };
+
+    private static TabOutcome<T> Gone<T>(string url, bool hung) =>
+        hung ? new TabOutcome<T>.Unresponsive(url) : new TabOutcome<T>.Closed(url);
 }

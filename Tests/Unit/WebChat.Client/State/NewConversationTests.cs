@@ -46,7 +46,7 @@ public sealed class NewConversationTests
     {
         await using var client = await ReadyAsync();
 
-        var started = await client.Service<NewConversation>().StartWithWordsAsync(words);
+        var started = await client.Service<NewConversation>().StartWithWordsAsync(words, client.Service<OpenConversation>().Shown);
 
         var topic = started.ShouldBeOfType<ConversationStart.Started>().Topic;
         (topic.Name, topic.NameFromFile).ShouldBe((name, false));
@@ -58,7 +58,7 @@ public sealed class NewConversationTests
     {
         await using var client = await ReadyAsync();
 
-        var started = await client.Service<NewConversation>().StartWithFileAsync("notes.txt");
+        var started = await client.Service<NewConversation>().StartWithFileAsync("notes.txt", client.Service<OpenConversation>().Shown);
 
         var topic = started.ShouldBeOfType<ConversationStart.Started>().Topic;
         (topic.Name, topic.NameFromFile).ShouldBe(("notes.txt", true));
@@ -168,8 +168,8 @@ public sealed class NewConversationTests
 
     private static Task<ConversationStart> StartAsync(ScriptedChatClient client, bool byFile) =>
         byFile
-            ? client.Service<NewConversation>().StartWithFileAsync("notes.txt")
-            : client.Service<NewConversation>().StartWithWordsAsync("hello");
+            ? client.Service<NewConversation>().StartWithFileAsync("notes.txt", client.Service<OpenConversation>().Shown)
+            : client.Service<NewConversation>().StartWithWordsAsync("hello", client.Service<OpenConversation>().Shown);
 
     private static void ShouldShowNone(ScriptedChatClient client)
     {

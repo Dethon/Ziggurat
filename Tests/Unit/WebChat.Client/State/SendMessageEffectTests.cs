@@ -54,14 +54,16 @@ public sealed class SendMessageEffectTests : IDisposable
         _dispatcher.Dispatch(new ConnectionConnected());
         _mockStreamingService = new Mock<IStreamingService>();
 
+        var open = new OpenConversation(_dispatcher, _topicsStore, _spaceStore);
         _effect = new SendMessageEffect(
             _dispatcher,
             _topicsStore,
             _messagesStore,
             _sessionService,
             new NewConversation(
-                _dispatcher, _topicsStore, _spaceStore, new AgentSettingsStore(_dispatcher),
+                _dispatcher, _topicsStore, open, new AgentSettingsStore(_dispatcher),
                 _sessionService, _topicService, _liveConnection, _time),
+            open,
             _mockStreamingService.Object,
             new TopicStreams(_dispatcher, _messagesStore),
             _topicService,

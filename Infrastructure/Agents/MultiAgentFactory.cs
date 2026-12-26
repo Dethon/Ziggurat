@@ -52,15 +52,12 @@ public sealed class MultiAgentFactory(
     // Absent in a host that borrows no plan's tokens (a test, the eval), which no plan then pays.
     private readonly ChatGptPlanSessions? _plans = serviceProvider?.GetService<ChatGptPlanSessions>();
 
-    private ChatGptPlanPayment? PaymentOf(ModelPayer payer) => ChatGptPlanPayment.Of(payer, _plans, OpenRouterPays(payer.Key));
+    private PayerFunds FundsOf(ModelPayer payer) => PayerFunds.Of(payer, openRouterConfig.ApiKey, _plans);
+
+    private ModelAccess AccessOf(ModelPayer payer) => FundsOf(payer).Access;
 
     private TurnInputs InputsOf(ModelPayer payer, LemonadeHost? lemonade) => new(
-        AccessOf(payer), serviceProvider?.GetService<IModelCapabilityCatalog>(), lemonade, WritesSoundDown(payer.Key));
-
-    private ModelAccess AccessOf(ModelPayer payer) => new(OpenRouterPays(payer.Key), _plans is null ? null : payer.Plan);
-
-    // On the household's key, or the deployment's where a payer names none; its .env may leave that empty.
-    private bool OpenRouterPays(ModelKey? key) => key is not null || !string.IsNullOrWhiteSpace(openRouterConfig.ApiKey);
+        AccessOf(payer), serviceProvider?.GetService<IModelCapabilityCatalog>(), lemonade, WritesSoundDown(payer));
 
     private static ILemonadeModelSource LemonadeModelsOf(IServiceProvider? serviceProvider) =>
         serviceProvider?.GetService<ILemonadeModelSource>() ?? FixedLemonadeModelSource.None;
@@ -266,7 +263,7 @@ public sealed class MultiAgentFactory(
     {
         // Asked per call: a turn may run on another model, and a plan be left alone for a while, when OpenRouter
         // answers instead.
-        var (inputs, plan) = (InputsOf(spec.Payer, spec.Lemonade), PaymentOf(spec.Payer));
+        var (inputs, plan) = (InputsOf(spec.Payer, spec.Lemonade), FundsOf(spec.Payer).Plan);
         string model() => FunctionInvokingChatClient.CurrentContext?.Options?.ModelId ?? spec.Model;
         ModelInputs shown() => inputs.Of(model(), plan);
 
@@ -296,8 +293,8 @@ public sealed class MultiAgentFactory(
 
     // Wherever there is a key, an owner's who keeps OpenRouter from answering for OpenAI's models included: it
     // stands in for no plan, which takes no sound (user's decision, 2026-12-24).
-    private bool WritesSoundDown(ModelKey? key) =>
-        openRouterConfig.SoundListening is { Model.Length: > 0 } && OpenRouterPays(key);
+    private bool WritesSoundDown(ModelPayer payer) =>
+        openRouterConfig.SoundListening is { Model.Length: > 0 } && AccessOf(payer).OpenRouter;
 
     // OpenRouter alone, whatever pays for the turn: a plan takes no sound. Its request is billed to the turn's
     // person and counted with the conversation, and is no round of it.
@@ -313,7 +310,7 @@ public sealed class MultiAgentFactory(
             transportHandler: serviceProvider?.GetService<ModelTransport>()?.Handler,
             counted: CountOf(spec.OwnHistory) is { } counted ? counted with { OwnRounds = false } : null,
             logger: loggerFactory?.CreateLogger<OpenRouterChatClient>()),
-        spec.Key, spec.TenantId);
+        spec.Payer);
 
     // The built app whose ask the tool call in flight is part of, which its turn's own message says.
     private static string? AppAsking() =>
@@ -323,16 +320,6 @@ public sealed class MultiAgentFactory(
         history is not null && serviceProvider?.GetService<IConversationUsages>() is { } usages
             ? ConversationCount.Of(usages, history)
             : null;
-
-    // The smaller of the agent's window and the one the box loaded the model with; a model whose
-    // window the box did not report fits the agent's, as an OpenRouter turn does.
-    private static int? LemonadeWindow(string model, int? agentWindow, LemonadeHost? lemonade) =>
-        (agentWindow, lemonade?.ModelOf(model)?.ContextWindow) switch
-        {
-            ({ } agent, { } discovered) => Math.Min(agent, discovered),
-            (var agent, null) => agent,
-            (null, var discovered) => discovered
-        };
 
     // The OpenRouter client is built exactly as before. With a Lemonade box for the turn's household it
     // is one side of a routing client, the other being a client for that box; without one it is the
@@ -360,6 +347,7 @@ public sealed class MultiAgentFactory(
         var readImageStore = serviceProvider?.GetService<IReadImageStore>();
 
         var payer = new ModelPayer(keyHousehold, key, plan);
+        var funds = FundsOf(payer);
         var inputs = InputsOf(payer, lemonade);
 
         // A box's requests are its conversation's as OpenRouter's are.
@@ -367,11 +355,11 @@ public sealed class MultiAgentFactory(
 
         IChatClient openRouter = new OpenRouterChatClient(
             openRouterConfig.ApiUrl,
-            key?.Reveal() ?? openRouterConfig.ApiKey,
+            funds.Key,
             model,
-            effectiveContext,
-            effectivePublisher,
-            sessionId,
+            metricsPublisher: effectivePublisher,
+            sessionId: sessionId,
+            contextWindowFor: m => openRouterConfig.ContextTokensFor(m, effectiveContext),
             providerRouting: providerRouting,
             transportHandler: transportHandler ?? serviceProvider?.GetService<ModelTransport>()?.Handler,
             attachmentSource: attachmentSource,
@@ -379,7 +367,7 @@ public sealed class MultiAgentFactory(
             readImageStore: readImageStore,
             inputs: inputs,
             turnZone: turnZone,
-            chatGptPlan: PaymentOf(payer),
+            chatGptPlan: funds.Plan,
             modelOwnEfforts: m => openRouterConfig.ModelEfforts?.GetValueOrDefault(m) ?? [],
             summaries: history is { } own && serviceProvider?.GetService<IConversationCompactions>() is { } kept
                 ? new ConversationSummaries(kept, own, openRouterConfig.CompactAtTokensFor)
@@ -390,7 +378,7 @@ public sealed class MultiAgentFactory(
             counted: counted,
             logger: loggerFactory?.CreateLogger<OpenRouterChatClient>());
 
-        openRouter = ReportingARefusedKey(openRouter, key, keyHousehold);
+        openRouter = ReportingARefusedKey(openRouter, payer);
 
         if (lemonade?.Options is not { IsConfigured: true } host)
         {
@@ -406,7 +394,7 @@ public sealed class MultiAgentFactory(
             mediaLimits: openRouterConfig.MediaLimits,
             readImageStore: readImageStore,
             inputs: inputs,
-            contextWindowFor: model => LemonadeWindow(model, effectiveContext, lemonade),
+            contextWindowFor: model => OpenRouterConfig.Smaller(effectiveContext, lemonade.ModelOf(model)?.ContextWindow),
             turnZone: turnZone,
             answerWithin: openRouterConfig.LemonadeAnswerTimeout,
             counted: counted);
@@ -414,13 +402,11 @@ public sealed class MultiAgentFactory(
         return new HostRoutingChatClient(openRouter, onTheBox);
     }
 
-    // A household's own key that OpenRouter refuses is the owner's to fix, so their keys page is told; the
-    // deployment's key is the operator's, and the box has a key of its own.
-    private IChatClient ReportingARefusedKey(IChatClient openRouter, ModelKey? key, string? household) =>
-        key is not null && household is not null && serviceProvider?.GetService<IHouseholdKeyReports>() is { } reports
-            ? new RefusedKeyReportingChatClient(
-                openRouter, household, reports, loggerFactory?.CreateLogger<RefusedKeyReportingChatClient>())
-            : openRouter;
+    // The box has a key of its own, so its client is not among what this goes around.
+    private IChatClient ReportingARefusedKey(IChatClient openRouter, ModelPayer payer) =>
+        RefusedKeyReportingChatClient.Around(
+            openRouter, payer, serviceProvider?.GetService<IHouseholdKeyReports>(),
+            loggerFactory?.CreateLogger<RefusedKeyReportingChatClient>());
 }
 
 public record OpenRouterConfig
@@ -435,6 +421,19 @@ public record OpenRouterConfig
     public IReadOnlyDictionary<string, int>? ModelCompactAtTokens { get; init; }
     public int? CompactAtTokensFor(string model) =>
         ModelCompactAtTokens is { } own && own.TryGetValue(model, out var size) ? size : CompactAtTokens;
+
+    // What a model holds, by id, where the settings say (PatchableModel.ContextTokens).
+    public IReadOnlyDictionary<string, int>? ModelContextTokens { get; init; }
+    public int? ContextTokensFor(string model, int? agentWindow) =>
+        Smaller(agentWindow, ModelContextTokens is { } own && own.TryGetValue(model, out var size) ? size : null);
+
+    // Of the agent's window and the model's, each null where none was said.
+    public static int? Smaller(int? agentWindow, int? modelWindow) =>
+        (agentWindow, modelWindow) switch
+        {
+            ({ } agent, { } model) => Math.Min(agent, model),
+            _ => agentWindow ?? modelWindow
+        };
 
     // How long a hosted model may go without saying anything of a summary (ConversationSummaries.AnswerWithin).
     public TimeSpan SummaryAnswerTimeout { get; init; } = ConversationSummaries.DefaultAnswerWithin;

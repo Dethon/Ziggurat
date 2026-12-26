@@ -114,7 +114,7 @@ public static class HandoffEndpoints
                 }))
                 : Results.Unauthorized());
 
-        app.MapPost("/logins/forget", async (HttpContext http, LoginsPages pages, PersonLogins logins) =>
+        app.MapPost("/logins/forget", async (HttpContext http, LoginsPages pages, LoginHandoffs handoffs) =>
         {
             if (pages.PersonOf(http.Request.Cookies[LoginsCookie]) is not { } person)
             {
@@ -127,7 +127,7 @@ public static class HandoffEndpoints
                 return Results.BadRequest();
             }
 
-            return await logins.ForgetAsync(person, login)
+            return await handoffs.ForgetLoginAsync(person, login)
                 ? Results.NoContent()
                 : Results.Conflict();
         });

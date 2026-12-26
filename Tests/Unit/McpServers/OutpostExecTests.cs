@@ -156,18 +156,51 @@ public sealed class OutpostExecTests : IDisposable
         Directory.EnumerateFileSystemEntries(_workingDirectory).ShouldBeEmpty();
     }
 
-    private static IReadOnlyList<string> RegisteredFileSystemTools(bool exec)
+    // The credential opens the machine's tunnel, and a command's output is a model's to read.
+    [Fact]
+    public async Task ACommand_IsNotHandedTheCredential_AndIsHandedTheRest()
+    {
+        // Unique per run, so planting them in this process cannot reach any other test.
+        var (secret, other) = ($"PLANTED_{Guid.NewGuid():N}", $"PLANTED_{Guid.NewGuid():N}");
+        Environment.SetEnvironmentVariable(secret, Credential);
+        Environment.SetEnvironmentVariable(other, "kept");
+        try
+        {
+            using var provider = Outpost(exec: true, workingDirectory: _workingDirectory);
+
+            var result = await provider.GetRequiredService<ICommandRunner>()
+                .RunAsync(_workingDirectory, "env", null, null, null, CancellationToken.None);
+
+            var said = result.ToNode()["stdout"]!.GetValue<string>();
+            said.ShouldNotContain(Credential);
+            said.ShouldContain($"{other}=kept");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(secret, null);
+            Environment.SetEnvironmentVariable(other, null);
+        }
+    }
+
+    private const string Credential = "minted-for-outpost-laptop";
+
+    private static ServiceProvider Outpost(bool exec, string workingDirectory = "/home/someone/project")
     {
         var services = new ServiceCollection();
         services.ConfigureMcp(new OutpostSettings
         {
             Name = "laptop",
-            WorkingDirectory = "/home/someone/project",
+            WorkingDirectory = workingDirectory,
             Exec = exec,
             Hub = "https://assistants.example",
-            Credential = "minted-for-outpost-laptop"
+            Credential = Credential
         });
-        using var provider = services.BuildServiceProvider();
+        return services.BuildServiceProvider();
+    }
+
+    private static IReadOnlyList<string> RegisteredFileSystemTools(bool exec)
+    {
+        using var provider = Outpost(exec);
 
         return
         [

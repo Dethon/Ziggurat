@@ -10,8 +10,8 @@ public record BashRunnerOptions
     public required int OutputCapBytes { get; init; }
 
     // Exactly what a command's environment holds, or null to inherit the server's. The sandbox
-    // sets it (CommandEnvironment.Minimal); an outpost leaves it null, because there the command
-    // runs on its operator's own machine as its operator, in the environment they started it with.
+    // sets it (CommandEnvironment.Minimal); an outpost gives what its operator started it with, less its
+    // own credential, because there the command runs on their own machine as them.
     public IReadOnlyDictionary<string, string>? Environment { get; init; }
 
     // The sandbox's workspaces, for the runner with no launcher to mount one: it goes to the

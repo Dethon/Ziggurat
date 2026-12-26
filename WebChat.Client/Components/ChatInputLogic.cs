@@ -19,8 +19,8 @@ public static class ChatInputLogic
 
     // Enter sends only where there is another way to a new line. A phone's keyboard has no Shift to
     // hold, so there Enter is the new line and Send is the button under the thumb.
-    public static bool SendsOnEnter(string key, bool shift, bool touchKeyboard) =>
-        key == "Enter" && !shift && !touchKeyboard;
+    public static bool SendsOnEnter(string key, bool shift, Func<bool> enterAddsALine) =>
+        key == "Enter" && !shift && !enterAddsALine();
 
     // What the composer says in a topic the viewer may read and not write in — another person's
     // private one, seen by whoever sees all conversations — rather than taking a message the hub

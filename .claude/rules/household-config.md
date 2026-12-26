@@ -13,7 +13,8 @@ paths:
   - "Infrastructure/Clients/Accounts/HouseholdConfigurationClient.cs"
   - "Infrastructure/Clients/Accounts/AccountsWire.cs"
   - "Infrastructure/Agents/HouseholdAgentSource.cs"
-  - "Infrastructure/Memory/PaidChatClients.cs"
+  - "Infrastructure/Agents/ChatClients/PaidChatClients.cs"
+  - "Infrastructure/Agents/ChatClients/PayerFunds.cs"
   - "Mcp.Hosting/CallHousehold.cs"
 ---
 

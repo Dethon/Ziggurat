@@ -312,7 +312,7 @@ public static class BrowsePagePolicy
                 forget.disabled = true;
                 const answer = await fetch(pages + '/logins/forget', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ site: s.site }) });
                 if (answer.ok) load();
-                else if (answer.status === 409) { forget.disabled = false; alertNote(row, 'Finish or leave the login you have open first.'); }
+                else if (answer.status === 409) { forget.disabled = false; alertNote(row, 'Finish or leave the login or page you have open first.'); }
                 else say('This page has run out', 'Ask the agent for a fresh link to your logins.');
               });
               row.append(text, forget); list.append(row);

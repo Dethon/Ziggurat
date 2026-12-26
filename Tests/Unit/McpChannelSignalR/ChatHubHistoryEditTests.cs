@@ -129,7 +129,7 @@ public sealed class ChatHubHistoryEditTests : IDisposable
     public async Task DeleteFrom_WhileTheTopicStreams_IsRefused()
     {
         Holds(Topic());
-        _streamService.GetOrCreateStream(TopicId, "hola", "fran", CancellationToken.None);
+        _streamService.GetOrCreateStream(TopicId, "hola", "fran");
 
         var refused = await Should.ThrowAsync<HubException>(() => _hub.DeleteFrom("jonas", TopicId, _identity.ChatId, "e2", "e4"));
 
@@ -221,8 +221,8 @@ public sealed class ChatHubHistoryEditTests : IDisposable
         var hub = HubAs(new ForwardedAccount("fran", "home", ["member", "sees-all"], SessionId: "session-1"));
         _store.Setup(s => s.GetMessagesAsync(Key)).ReturnsAsync([Stamped(ChatRole.User, "hola", "u1"), Stamped(ChatRole.Assistant, "buenas", "a1")]);
         TopicMetadata? saved = null;
-        _store.Setup(s => s.SaveTopicAsync(It.IsAny<TopicMetadata>(), It.IsAny<bool>()))
-            .Callback<TopicMetadata, bool>((t, _) => saved = t).Returns(Task.CompletedTask);
+        _store.Setup(s => s.SaveTopicAsync(It.IsAny<TopicMetadata>()))
+            .Callback<TopicMetadata>(t => saved = t).Returns(Task.CompletedTask);
         IReadOnlyList<ChatMessage>? copied = null;
         string? copiedTo = null;
         _store.Setup(s => s.AppendMessagesAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<ChatMessage>>()))
@@ -280,8 +280,8 @@ public sealed class ChatHubHistoryEditTests : IDisposable
         Holds(Topic() with { ConfigPatch = pick });
         _store.Setup(s => s.GetMessagesAsync(Key)).ReturnsAsync([Stamped(ChatRole.User, "hola", "u1"), Stamped(ChatRole.Assistant, "buenas", "a1")]);
         TopicMetadata? saved = null;
-        _store.Setup(s => s.SaveTopicAsync(It.IsAny<TopicMetadata>(), It.IsAny<bool>()))
-            .Callback<TopicMetadata, bool>((t, _) => saved = t).Returns(Task.CompletedTask);
+        _store.Setup(s => s.SaveTopicAsync(It.IsAny<TopicMetadata>()))
+            .Callback<TopicMetadata>(t => saved = t).Returns(Task.CompletedTask);
 
         await _hub.Fork("jonas", TopicId, _identity.ChatId, "a1");
 

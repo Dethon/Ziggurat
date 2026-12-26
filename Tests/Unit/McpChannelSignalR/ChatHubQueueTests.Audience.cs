@@ -64,9 +64,6 @@ public sealed partial class ChatHubQueueTests
     public async Task TheQueue_IsToldToTheAudienceTheTopicHasAsItChanges_ShareAndUnshareIncluded()
     {
         GivenTheTopic(owner: "fran", shared: false);
-        _store.Setup(s => s.SaveTopicAsync(It.IsAny<TopicMetadata>(), It.IsAny<bool>()))
-            .Callback((TopicMetadata saved, bool _) => GivenTheTopic(owner: "fran", shared: saved.Shared))
-            .Returns(Task.CompletedTask);
         var told = TellsOfTheQueue();
         var fran = HubFor(new SignedInCaller());
         var wire = Read(fran.SendMessage(TopicId, "first", "c-1", null, null, CancellationToken.None));
@@ -186,6 +183,12 @@ public sealed partial class ChatHubQueueTests
     {
         _store.Setup(s => s.GetTopicAsync("home", "jack", 7, TopicId))
             .ReturnsAsync(await _store.Object.GetTopicByChatIdAndThreadIdAsync("jack", 7, 42));
+        _store.Setup(s => s.SetTopicSharedAsync("home", "jack", 7, TopicId, shared))
+            .Returns(() =>
+            {
+                GivenTheTopic(owner: "fran", shared);
+                return _store.Object.GetTopicByChatIdAndThreadIdAsync("jack", 7, 42);
+            });
         await owner.SetTopicShared("jack", 7, TopicId, shared);
     }
 

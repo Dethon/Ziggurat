@@ -35,6 +35,7 @@ public static class ChatMessageExtensions
     private const string ContinuationKey = "Continuation";
     private const string SpokenKey = "Spoken";
     private const string CompactionKey = "Compaction";
+    private const string SummaryKey = "Summary";
 
     extension(ChatMessage message)
     {
@@ -131,6 +132,16 @@ public static class ChatMessageExtensions
         {
             message.AdditionalProperties ??= [];
             message.AdditionalProperties[CompactionKey] = true;
+        }
+
+        // The summary a conversation is read through (CompactedConversation), which stands for all it covers and
+        // is never cut to make room: what is cut of it is in no later summary either.
+        public bool IsSummary() => message.AdditionalProperties?.GetValueOrDefault(SummaryKey) is true;
+
+        public void MarkSummary()
+        {
+            message.AdditionalProperties ??= [];
+            message.AdditionalProperties[SummaryKey] = true;
         }
 
         // The message's own name in its conversation, given as it is stored: how a page addresses one

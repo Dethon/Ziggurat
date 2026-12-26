@@ -78,7 +78,7 @@ public class ChatHubCancelTopicTests : IDisposable
     public async Task CancelTopic_WithItsAgentTold_TakesThePromptDown_AndAnswersNothingForAnybody()
     {
         await AgentPollsAsync();
-        _streamService.GetOrCreateStream(TopicId, "prompt", "fran", CancellationToken.None);
+        _streamService.GetOrCreateStream(TopicId, "prompt", "fran");
         IReadOnlyList<ToolApprovalRequest> requests =
             [new ToolApprovalRequest("msg-1", "mcp__server__tool", new Dictionary<string, object?>())];
         var approvalTask = _approvalService.RequestApprovalAsync(
@@ -96,7 +96,7 @@ public class ChatHubCancelTopicTests : IDisposable
     public async Task CancelTopic_WithItsAgentTold_TakesTheQuestionDown_AndAnswersNothingForAnybody()
     {
         await AgentPollsAsync();
-        _streamService.GetOrCreateStream(TopicId, "prompt", "fran", CancellationToken.None);
+        _streamService.GetOrCreateStream(TopicId, "prompt", "fran");
         var asked = _approvalService.AskQuestionAsync(new AskQuestionParams
         {
             QuestionId = Guid.NewGuid().ToString("N"), ConversationId = "7:42", Question = "Which jam?"
@@ -113,7 +113,7 @@ public class ChatHubCancelTopicTests : IDisposable
     [Fact]
     public async Task CancelTopic_WithNoAgentToTell_EndsThePromptTheCancelledTurnWasWaitingOn()
     {
-        _streamService.GetOrCreateStream(TopicId, "prompt", "fran", CancellationToken.None);
+        _streamService.GetOrCreateStream(TopicId, "prompt", "fran");
 
         IReadOnlyList<ToolApprovalRequest> requests =
             [new ToolApprovalRequest("msg-1", "mcp__server__tool", new Dictionary<string, object?>())];
@@ -133,7 +133,7 @@ public class ChatHubCancelTopicTests : IDisposable
     [Fact]
     public async Task CancelTopic_WithNoAgentToTell_EndsTheQuestionTheCancelledTurnWasWaitingOn()
     {
-        _streamService.GetOrCreateStream(TopicId, "prompt", "fran", CancellationToken.None);
+        _streamService.GetOrCreateStream(TopicId, "prompt", "fran");
         var asked = _approvalService.AskQuestionAsync(new AskQuestionParams
         {
             QuestionId = Guid.NewGuid().ToString("N"), ConversationId = "7:42", Question = "Which jam?"

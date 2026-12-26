@@ -30,7 +30,8 @@ paths:
 
 - **It never steers the overlay judge**: a control's name is cut and escaped, one acting on the person's own data (delete, pay, buy) is never offered, and the click is by index. Change a judge question's wording only with `ModalJudgeJevTests` green, an armed eval.
 - **A page's question is never a yes nobody gave**: a `confirm` or `prompt` is cancelled and told until the action is repeated with `acceptDialog`. A failed action tells them too.
-- **A bot check is told by its vendor's own marks, on a page that says little else**, never by words an article could use; the document alone is asked, since a page's globals are what a check watches. DataDome's script on a page that answered fine is not its captcha.
+- **A bot check is told by its vendor's own marks, on a page that says little else**, never by words an article could use; the document alone is asked, since a page's globals are what a check watches. DataDome's tag (`js.datadome.co`) is on every page of a site it guards, its "not found" too, and is no wall.
+- **`BotWalls` alone says a wall stands, and `WallPass` alone gets past one**: only for a browse that may ask for its page again. A solve costs money, so one is never asked over a ban, nor over what an action led to, whose button is told and never pressed (user's decision, 2026-12-26).
 - A page suggests only a file's name, never where it goes. **Only a file of the conversation's `/web` is ever given to a page**: the server holds the sealed logins' key and every other conversation's files.
 
 ## Answers

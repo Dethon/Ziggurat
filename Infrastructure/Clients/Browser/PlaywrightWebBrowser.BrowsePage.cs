@@ -8,19 +8,25 @@ namespace Infrastructure.Clients.Browser;
 public partial class PlaywrightWebBrowser
 {
     private async Task<BrowseResult> BrowsePageAsync(
-        BrowseRequest request, TabWorkContext ctx, CancellationToken ct, bool mayAskAgain = true,
-        bool mayPassGate = true)
+        BrowseRequest request, TabWorkContext ctx, AsksLeft left, CancellationToken ct, bool reload = false)
     {
         var page = ctx.Page;
         using var arrival = PageArrival.AtNewPage(ctx, _selfNavigationDeadline);
         bool loaded;
         try
         {
-            arrival.Answered(await page.Playwright.GotoAsync(request.Url, new PageGotoOptions
-            {
-                WaitUntil = WaitUntilState.Commit,
-                Timeout = _navigationTimeoutMs
-            }));
+            // To the address a tab is at already, with a fragment, a load is a move within the page there.
+            arrival.Answered(reload
+                ? await page.Playwright.ReloadAsync(new PageReloadOptions
+                {
+                    WaitUntil = WaitUntilState.Commit,
+                    Timeout = _navigationTimeoutMs
+                })
+                : await page.Playwright.GotoAsync(request.Url, new PageGotoOptions
+                {
+                    WaitUntil = WaitUntilState.Commit,
+                    Timeout = _navigationTimeoutMs
+                }));
             loaded = await IsLoadedAsync(page, arrival.Response);
         }
         catch (PlaywrightException ex) when (ex.Message.Contains(DownloadStarting, StringComparison.Ordinal))
@@ -49,8 +55,7 @@ public partial class PlaywrightWebBrowser
             arrival.GiveUp();
         }
 
-        return await ReadLoadedPageAsync(
-            request, ctx, arrival, loaded, mayAskAgain, mayPassGate, mayReload: true, ct);
+        return await ReadLoadedPageAsync(request, ctx, arrival, loaded, left, ct);
     }
 
     private static bool IsTimeout(Exception ex) =>
@@ -75,77 +80,40 @@ public partial class PlaywrightWebBrowser
     }
 
     // The page an action left the tab on, read without asking the site for it again: reloading a posted form's
-    // answer posts the form again, which is a second order. So nothing that loads applies — neither retry of
-    // the address, nor the reload after a captcha solve: a gate, an error or a challenge standing there is what
-    // the action led to, and is read as it stands.
+    // answer posts the form again, which is a second order. So nothing is left to ask with: a wall or an error
+    // standing there is what the action led to, and is read as it stands.
     private async Task<BrowseResult> ReadPageInPlaceAsync(BrowseRequest request, TabWorkContext ctx, CancellationToken ct)
     {
         using var arrival = PageArrival.AtNewPage(ctx, _selfNavigationDeadline);
         await PageSettling.ReadyAsync(ctx.Page);
-        return await ReadLoadedPageAsync(
-            request, ctx, arrival, loaded: true, mayAskAgain: false, mayPassGate: false, mayReload: false, ct);
+        return await ReadLoadedPageAsync(request, ctx, arrival, loaded: true, left: null, ct);
     }
 
     private async Task<BrowseResult> ReadLoadedPageAsync(
-        BrowseRequest request, TabWorkContext ctx, PageArrival arrival, bool loaded, bool mayAskAgain,
-        bool mayPassGate, bool mayReload, CancellationToken ct)
+        BrowseRequest request, TabWorkContext ctx, PageArrival arrival, bool loaded, AsksLeft? left, CancellationToken ct)
     {
         var page = ctx.Page;
+
+        // Before the overlays: a check's own controls are not an overlay's.
+        var (wall, _) = await arrival.PastTheWallAsync(ct);
+        string? stillStands = null;
+        if (left is not null && wall is not null)
+        {
+            var passed = await _wallPass.TryAsync(page, wall, left, ct);
+            if (passed.Next is { } next)
+            {
+                return await BrowsePageAsync(request, ctx, next, ct, passed.Reload);
+            }
+
+            stillStands = passed.Why;
+        }
+
         var html = await page.ContentAsync();
 
         // A new document has no mark of an earlier reading.
         if (arrival.Response is null && ReadMarkOf(html) is not null)
         {
             arrival.KeptItsDocument();
-        }
-
-        var captchaRetries = 0;
-        // Its challenge is always a refusal: a page that answered fine carries DataDome's script as any other's.
-        while (mayReload && captchaRetries < MaxCaptchaRetries && ContainsCaptcha(html)
-               && await PageArrival.SettledStatusAsync(page, arrival.Response) is not (>= 200 and < 300))
-        {
-            var captchaResult = await TrySolveCaptchaAsync(page, request.Url, html, ct);
-            if (!captchaResult.Solved)
-            {
-                return new BrowseResult(
-                    SessionId: request.SessionId,
-                    Url: page.Url,
-                    Status: BrowseStatus.CaptchaRequired,
-                    Title: null,
-                    Content: captchaResult.Message,
-                    ContentLength: 0,
-                    Truncated: false,
-                    Metadata: null,
-                    StructuredData: null,
-                    DismissedModals: null,
-                    ErrorMessage: captchaResult.Message
-                )
-                {
-                    Wall = (await BotWalls.SettleAsync(page, TimeSpan.Zero, ct)).Wall
-                           ?? new BotWall("DataDome", BotWallKind.Person)
-                };
-            }
-
-            // The reload's response replaces the challenge's 403, or the envelope reports an http error over
-            // the content the solve unlocked.
-            arrival.Answered(await page.Playwright.ReloadAsync(new PageReloadOptions
-            { WaitUntil = WaitUntilState.DOMContentLoaded, Timeout = _navigationTimeoutMs }) ?? arrival.Response);
-            html = await page.ContentAsync();
-            captchaRetries++;
-        }
-
-        // A passed gate lands elsewhere (the shop's home page), so the page is asked for again, once: a gate
-        // that comes back is what the browse reports.
-        if (mayPassGate && ClickThroughGateForm(html, page.Url) is { } gate && await PassClickThroughGateAsync(page, gate))
-        {
-            return await BrowsePageAsync(request, ctx, ct, mayAskAgain, mayPassGate: false);
-        }
-
-        // Before the overlays: a check's own controls are not an overlay's.
-        var (wall, cleared) = await arrival.PastTheWallAsync(ct);
-        if (cleared)
-        {
-            html = await page.ContentAsync();
         }
 
         // One event per detected overlay, whatever became of it: the count is of walls, not of browses.
@@ -167,10 +135,11 @@ public partial class PlaywrightWebBrowser
         var landing = await arrival.SettleAsync(ct);
 
         // A bot check (Reddit) refuses its own script's follow-up while setting what lets the next visit through,
-        // so a page that moved itself onto an error is asked for once more.
-        if (mayAskAgain && MovedItselfOntoAnError(request.Url, arrival.Response, landing))
+        // so a page that moved itself onto an error is asked for once more. Not one a wall stands on: its status is
+        // the wall's, and whatever gets past one was tried.
+        if (wall is null && left is { AfterAnError: true } && MovedItselfOntoAnError(request.Url, arrival.Response, landing))
         {
-            return await BrowsePageAsync(request, ctx, ct, mayAskAgain: false, mayPassGate);
+            return await BrowsePageAsync(request, ctx, left with { AfterAnError = false }, ct);
         }
 
         // After the scroll and the stability wait, so lazy-loaded images are measured and stamped.
@@ -183,12 +152,9 @@ public partial class PlaywrightWebBrowser
             ? BrowseStatus.Success
             : BrowseStatus.Partial;
 
-        var errorMessage = processed.ErrorMessage;
-        if (!loaded)
-        {
-            var timeoutMsg = "Page did not fully load (DOMContentLoaded timeout). Content may be incomplete.";
-            errorMessage = string.IsNullOrEmpty(errorMessage) ? timeoutMsg : $"{timeoutMsg} {errorMessage}";
-        }
+        var unloaded = loaded ? null : "Page did not fully load (DOMContentLoaded timeout). Content may be incomplete.";
+        var errorMessage = string.Join(
+            ' ', new[] { stillStands, unloaded, processed.ErrorMessage }.Where(said => !string.IsNullOrEmpty(said)));
 
         return new BrowseResult(
             SessionId: request.SessionId,
@@ -201,7 +167,7 @@ public partial class PlaywrightWebBrowser
             Metadata: processed.Metadata,
             StructuredData: structuredData.Count > 0 ? structuredData : null,
             DismissedModals: dismissedModals,
-            ErrorMessage: errorMessage
+            ErrorMessage: errorMessage.Length > 0 ? errorMessage : null
         )
         {
             ImageCount = processed.ImageCount,

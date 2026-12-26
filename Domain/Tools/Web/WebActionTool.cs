@@ -247,6 +247,10 @@ public class WebActionTool(IWebBrowser browser)
                     ToolError.Codes.NotFound,
                     $"Browse {result.RefUrl} again and act with the refs it lists.",
                     $"That ref belonged to {result.RefUrl}, whose tab has since been closed."),
+                WebActionStatus.TabClosed => (
+                    ToolError.Codes.NotFound,
+                    $"Browse {result.Url} again and act on the page as it opens.",
+                    $"The page last in front, {result.Url}, has since been closed."),
                 WebActionStatus.Unresponsive => (
                     ToolError.Codes.UnsupportedOperation, WebBrowseTool.AnotherSource, null),
                 _ => (ToolError.Codes.InternalError, null, null)

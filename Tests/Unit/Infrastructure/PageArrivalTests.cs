@@ -50,5 +50,5 @@ public class PageArrivalTests
         })).ShouldBeTrue();
 
     private static BotWalls.Probe Probe(string text, bool cloudflare) =>
-        new("https://site.test/shop", text, text.Length, 200, [], [], [], cloudflare);
+        new("https://site.test/shop", text, text.Length, 200, [], [], [], cloudflare, []);
 }

@@ -1,5 +1,5 @@
+using System.ComponentModel;
 using System.Diagnostics;
-using System.Text;
 using Domain.Channels;
 using Domain.Contracts;
 using Domain.DTOs.FileSystem;
@@ -13,6 +13,13 @@ namespace Infrastructure.Clients.Bash;
 // fixtures and the outpost — and both resolve and report the working directory the same way.
 public class BashRunner(BashRunnerOptions options) : ICommandRunner, IKeptConversations
 {
+    // What a command's processes are known by once they have left its shell's tree.
+    private const string StartedBy = "ZIGGURAT_COMMAND";
+    private const int MaxKillPasses = 5;
+
+    // The sandbox launcher's own (DRAIN_AFTER_KILL, sandbox-runtime/src/unit.rs), kept in step by hand.
+    private static readonly TimeSpan _drainAfterKill = TimeSpan.FromSeconds(2);
+
     private readonly CommandCwd _cwd = new(options.ContainerRoot);
 
     public async Task<FsResult<FsExecResult>> RunAsync(
@@ -42,6 +49,8 @@ public class BashRunner(BashRunnerOptions options) : ICommandRunner, IKeptConver
         {
             ArgumentList = { "-lc", command },
             WorkingDirectory = cwd,
+            // Given and closed at once: the server's own is the terminal an outpost's operator started it in.
+            RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
@@ -63,44 +72,37 @@ public class BashRunner(BashRunnerOptions options) : ICommandRunner, IKeptConver
             }
         }
 
+        var mark = Guid.NewGuid().ToString("N");
+        psi.Environment[StartedBy] = mark;
+
         using var process = new Process { StartInfo = psi };
         var sw = Stopwatch.StartNew();
         process.Start();
+        process.StandardInput.Close();
+        using var standardOutput = process.StandardOutput;
+        using var standardError = process.StandardError;
 
-        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeoutCts.CancelAfter(effectiveTimeout);
+        using var reading = new CancellationTokenSource();
+        var stdoutTask = ReadCappedAsync(standardOutput.BaseStream, options.OutputCapBytes, reading.Token);
+        var stderrTask = ReadCappedAsync(standardError.BaseStream, options.OutputCapBytes, reading.Token);
 
-        var stdoutTask = ReadCappedAsync(process.StandardOutput.BaseStream, options.OutputCapBytes, ct);
-        var stderrTask = ReadCappedAsync(process.StandardError.BaseStream, options.OutputCapBytes, ct);
-
+        // The streams end the call, not the shell's exit: output something it left running still writes belongs to
+        // the call, and the deadline still bounds it.
+        var ended = Task.WhenAll(process.WaitForExitAsync(CancellationToken.None), stdoutTask, stderrTask);
         var timedOut = false;
         try
         {
-            await process.WaitForExitAsync(timeoutCts.Token);
+            await ended.WaitAsync(effectiveTimeout, ct);
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        catch (Exception ex) when (ex is TimeoutException or OperationCanceledException)
         {
-            timedOut = true;
-            try
-            { process.Kill(entireProcessTree: true); }
-            catch { /* already exited */ }
-            await process.WaitForExitAsync(CancellationToken.None);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            try
-            { process.Kill(entireProcessTree: true); }
-            catch { /* already exited */ }
-            try
-            { await process.WaitForExitAsync(CancellationToken.None); }
-            catch { /* best-effort */ }
-            try
-            { await stdoutTask; }
-            catch { /* drain reader before process disposal */ }
-            try
-            { await stderrTask; }
-            catch { /* drain reader before process disposal */ }
-            throw;
+            timedOut = ex is TimeoutException;
+            Kill(process, mark);
+            // What the kill could not find may hold the streams open still, and is not waited for.
+            await Task.WhenAny(ended, Task.Delay(_drainAfterKill, CancellationToken.None));
+            await reading.CancelAsync();
+            await ended;
+            ct.ThrowIfCancellationRequested();
         }
 
         var stdout = await stdoutTask;
@@ -116,6 +118,50 @@ public class BashRunner(BashRunnerOptions options) : ICommandRunner, IKeptConver
             DurationMs = sw.ElapsedMilliseconds,
             Cwd = own?.Spelled(_cwd.ToRootRelative(cwd)) ?? _cwd.ToRootRelative(cwd)
         });
+    }
+
+    // The shell's tree, and whatever has left it for a parent of its own: that still carries the mark in the
+    // environment it was started with. Asked again until none is found, since one may start another meanwhile.
+    private static void Kill(Process shell, string mark)
+    {
+        Try(() => shell.Kill(entireProcessTree: true));
+
+        var marked = $"{StartedBy}={mark}";
+        for (var pass = 0; pass < MaxKillPasses; pass++)
+        {
+            var left = Process.GetProcesses().Where(process => Carries(process.Id, marked)).ToList();
+            if (left.Count == 0)
+            {
+                return;
+            }
+
+            left.ForEach(process => Try(process.Kill));
+        }
+    }
+
+    // Another person's process does not say, and one that is gone has nothing to.
+    private static bool Carries(int pid, string marked)
+    {
+        try
+        {
+            return File.ReadAllText($"/proc/{pid}/environ").Split('\0').Contains(marked);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private static void Try(Action kill)
+    {
+        try
+        {
+            kill();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or AggregateException)
+        {
+            // Already gone.
+        }
     }
 
     private static async Task<CappedOutput> ReadCappedAsync(Stream stream, int capBytes, CancellationToken ct)

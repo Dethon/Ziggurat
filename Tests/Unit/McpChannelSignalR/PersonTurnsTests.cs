@@ -159,8 +159,8 @@ public sealed class PersonTurnsTests : IDisposable
     private async Task<System.Threading.Channels.ChannelReader<ChatStreamMessage>> OpenStreamAsync()
     {
         await _inbox.ReceiveAsync(Subscriber, TimeSpan.Zero, CancellationToken.None);
-        var (channel, _) = _streamService.GetOrCreateStream(TopicId, "first", "fran", CancellationToken.None);
-        _streamService.TryIncrementPending(TopicId).ShouldBeTrue();
+        var channel = _streamService.GetOrCreateStream(TopicId, "first", "fran");
+        _streamService.Hold(TopicId).ShouldNotBeNull();
         return channel.Subscribe();
     }
 

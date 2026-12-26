@@ -347,6 +347,21 @@ public class PrinterQueueFileSystemTests : IDisposable
         search.Results[0].File.ShouldBe("/a.txt");
     }
 
+    [Theory]
+    [InlineData("a.txt", null, new[] { "/a.txt" })]
+    [InlineData("/a.txt", null, new[] { "/a.txt" })]
+    [InlineData(null, "/", new[] { "/a.txt", "/b.txt" })]
+    [InlineData(null, "elsewhere", new string[0])]
+    public async Task Search_ReadsOnlyWhatItsPathNames(string? path, string? directoryPath, string[] found)
+    {
+        var fs = Build();
+        await fs.CreateAsync("a.txt", "the quick brown fox", false, true, CancellationToken.None);
+        await fs.CreateAsync("b.txt", "a quick dog", false, true, CancellationToken.None);
+
+        (await fs.SearchAsync("quick", false, path, directoryPath, null, 50, 0, VfsTextSearchOutputMode.Content, CancellationToken.None))
+            .ShouldBeOfType<FsResult<FsSearchResult>.Ok>().Value.Results.Select(r => r.File).ShouldBe(found, ignoreOrder: true);
+    }
+
     // filePattern is the second caller-supplied pattern in a search, and it was compiled with no
     // match timeout at all — on this mount the names it runs against are the caller's own file
     // names, so `*a*a*a…b` over a long one backtracks past any deadline and stalls the turn. It

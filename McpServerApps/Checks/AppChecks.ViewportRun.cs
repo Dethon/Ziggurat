@@ -79,11 +79,9 @@ public sealed partial class AppChecks
                 Settled = Settled,
                 Finished = Finished,
                 Error = Error,
-                Console =
-                [
-                    .. Console.Where(entry => entry is not { Type: "error", Location: { } at }
-                                              || !listed.Any(url => at.StartsWith(url, StringComparison.Ordinal))).Take(MaxEntries)
-                ],
+                Console = ConsoleEntry.Kept(
+                    Console.Where(entry => entry is not { Type: "error", Location: { } at }
+                                           || !listed.Any(url => at.StartsWith(url, StringComparison.Ordinal))), MaxEntries),
                 FailedRequests = [.. failed[false].Take(MaxEntries)],
                 PolicyViolations = [.. Violations.Take(MaxEntries)],
                 RefusedReads = did.Listed<RefusedRead>(MaxEntries),

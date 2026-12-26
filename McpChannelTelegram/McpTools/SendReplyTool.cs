@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
@@ -7,6 +8,7 @@ using Domain.Tools.Ask;
 using McpChannelTelegram.Services;
 using ModelContextProtocol.Server;
 using Telegram.Bot;
+using Telegram.Bot.Exceptions;
 using Telegram.Bot.Types.Enums;
 
 namespace McpChannelTelegram.McpTools;
@@ -53,12 +55,7 @@ public sealed class SendReplyTool
                 return "ok";
 
             case ReplyContentType.Error:
-                await SendAccumulatedAsync(botClient, accumulator, p.ConversationId, chatId, threadId);
-                await botClient.SendMessage(
-                    chatId,
-                    $"⚠️ {p.Content}",
-                    messageThreadId: threadId,
-                    cancellationToken: CancellationToken.None);
+                await SendAccumulatedAsync(botClient, accumulator, p.ConversationId, chatId, threadId, $"⚠️ {p.Content}");
                 return "ok";
 
             case ReplyContentType.StreamComplete:
@@ -109,33 +106,55 @@ public sealed class SendReplyTool
         }
     }
 
+    // Telegram refused it, most often for its Markdown, or was never reached. After any other failure the message may
+    // be in the chat already, where a second would be a repeat, or would only be refused again.
+    private static bool NeverSent(RequestException ex) => ex is
+        ApiRequestException { ErrorCode: 400 } or
+        {
+            InnerException: HttpRequestException
+            {
+                HttpRequestError: HttpRequestError.ConnectionError or HttpRequestError.NameResolutionError
+                    or HttpRequestError.SecureConnectionError
+            }
+        };
+
+    // Each part has its own try, `thenAsIs` last and with no Markdown: whatever becomes of one, the ones after it are
+    // still the person's to read. The first failure is thrown at the end, so the reply is not counted delivered.
     private static async Task SendAccumulatedAsync(
         ITelegramBotClient botClient,
         MessageAccumulator accumulator,
         string conversationId,
         long chatId,
-        int? threadId)
+        int? threadId,
+        string? thenAsIs = null)
     {
-        var chunks = accumulator.Flush(conversationId);
-        foreach (var chunk in chunks)
+        var parts = accumulator.Flush(conversationId).Select(text => (Text: text, Mode: ParseMode.Markdown));
+        ExceptionDispatchInfo? failed = null;
+        foreach (var (text, mode) in thenAsIs is null ? parts : parts.Append((thenAsIs, ParseMode.None)))
+        {
+            try
+            {
+                await send(text, mode);
+            }
+            catch (RequestException ex)
+            {
+                failed ??= ExceptionDispatchInfo.Capture(ex);
+            }
+        }
+
+        failed?.Throw();
+
+        async Task send(string text, ParseMode mode)
         {
             try
             {
                 await botClient.SendMessage(
-                    chatId,
-                    chunk,
-                    ParseMode.Markdown,
-                    messageThreadId: threadId,
-                    cancellationToken: CancellationToken.None);
+                    chatId, text, mode, messageThreadId: threadId, cancellationToken: CancellationToken.None);
             }
-            catch
+            catch (RequestException ex) when (mode is not ParseMode.None && NeverSent(ex))
             {
-                // Markdown parse failure — retry as plain text
                 await botClient.SendMessage(
-                    chatId,
-                    chunk,
-                    messageThreadId: threadId,
-                    cancellationToken: CancellationToken.None);
+                    chatId, text, messageThreadId: threadId, cancellationToken: CancellationToken.None);
             }
         }
     }

@@ -1,3 +1,4 @@
+using Domain.DTOs.Channel;
 using Shouldly;
 using Tests.Unit.WebChat.Client.Fixtures;
 using WebChat.Client.Components;
@@ -70,15 +71,45 @@ public sealed class ComposerDictationFailureTests
     }
 
     // Words meant for one conversation must never surface in another.
-    [Fact]
-    public async Task SwitchingTopicMidDictation_StopsTheMicrophone()
+    [Theory]
+    [MemberData(nameof(WaysOfLeaving.All), MemberType = typeof(WaysOfLeaving))]
+    public async Task LeavingTheConversationMidDictation_StopsTheMicrophone(string way)
     {
         await using var client = await StartAsync();
 
-        client.Dispatcher.Dispatch(new DictationStarted());
-        client.Dispatcher.Dispatch(new SelectTopic("topic-2"));
+        client.Dispatcher.Dispatch(new DictationLatched());
+        client.LeaveBy(way);
 
         await TestChat.Eventually(() => client.Dictation.Discards == 1);
+    }
+
+    // Over, and its words on their way back: they would land in the composer of whatever is on screen by then.
+    [Theory]
+    [MemberData(nameof(WaysOfLeaving.All), MemberType = typeof(WaysOfLeaving))]
+    public async Task LeavingTheConversation_WhileItsWordsAreOnTheirWay_ThrowsThemAway(string way)
+    {
+        await using var client = await StartAsync();
+        client.Dispatcher.Dispatch(new DictationLatched());
+        client.Dispatcher.Dispatch(new DictationEnded());
+
+        client.LeaveBy(way);
+
+        await TestChat.Eventually(() => client.Dictation.Discards == 1);
+    }
+
+    // A file picked while the words are being said starts the conversation they are meant for.
+    [Fact]
+    public async Task TheConversationStartedByAFileMidDictation_IsTheOneTheWordsAreFor()
+    {
+        await using var client = await StartAsync();
+        client.Dispatcher.Dispatch(new CreateNewTopic());
+        client.Dispatcher.Dispatch(new DictationLatched());
+
+        (await client.Service<NewConversation>().StartWithFileAsync("notes.txt", client.Service<OpenConversation>().Shown))
+            .ShouldBeOfType<ConversationStart.Started>();
+
+        await Eventually.Settle();
+        client.Dictation.Discards.ShouldBe(0);
     }
 
     [Fact]
@@ -122,6 +153,9 @@ public sealed class ComposerDictationFailureTests
     {
         var client = new ScriptedChatClient();
         await client.ConnectAsync();
+        client.Dispatcher.Dispatch(new SetAgents(
+            [new AgentCatalogEntry("agent-1", "Agent One", null), new AgentCatalogEntry("agent-2", "Agent Two", null)]));
+        client.Dispatcher.Dispatch(new SelectAgent("agent-1"));
         client.Dispatcher.Dispatch(new AddTopic(new StoredTopic
         {
             TopicId = "topic-1",

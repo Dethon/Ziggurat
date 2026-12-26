@@ -50,6 +50,8 @@ public static class InjectorModule
                 .ToDictionary(m => m.Id, m => m.Efforts!, StringComparer.OrdinalIgnoreCase),
             ModelCompactAtTokens = settings.PatchableModels.Where(m => m.CompactAtTokens is not null)
                 .ToDictionary(m => m.Id, m => m.CompactAtTokens!.Value, StringComparer.OrdinalIgnoreCase),
+            ModelContextTokens = settings.PatchableModels.Where(m => m.ContextTokens is not null)
+                .ToDictionary(m => m.Id, m => m.ContextTokens!.Value, StringComparer.OrdinalIgnoreCase),
             MediaLimits = settings.Attachments.Limits,
             MaxInlineImageBytes = settings.ReadImages.MaxInlineBytes,
             SoundListening = settings.SoundListening,

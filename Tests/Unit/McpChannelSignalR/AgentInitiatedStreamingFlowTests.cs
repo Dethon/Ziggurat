@@ -39,14 +39,13 @@ public class AgentInitiatedStreamingFlowTests
             "jack", string.Empty, "fran", services,
             initialPrompt: "[download-complete] film.mkv", address: null, existingConversationId: "7:42");
 
-        var subscription = streamService.SubscribeToStream("topic-1", CancellationToken.None);
-        subscription.ShouldNotBeNull();
+        var subscription = streamService.Join("topic-1").ShouldNotBeNull().Live;
 
         await SendReplyTool.McpRun("7:42", "Your download finished: film.mkv", ReplyContentType.Text, false, "m1", services);
         await SendReplyTool.McpRun("7:42", string.Empty, ReplyContentType.StreamComplete, true, null, services);
 
         var received = new List<ChatStreamMessage>();
-        await foreach (var msg in subscription)
+        await foreach (var msg in subscription.ReadAllAsync())
         {
             received.Add(msg);
         }

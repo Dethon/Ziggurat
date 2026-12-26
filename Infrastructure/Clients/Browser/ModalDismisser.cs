@@ -31,15 +31,6 @@ public partial class ModalDismisser(ModalJudge? judge = null, ILogger? logger = 
 
     private const int ModalPollIntervalMs = 75;
 
-    public async Task<IReadOnlyList<ModalDismissed>> DismissModalsAsync(
-        BoundedPage page,
-        JudgmentCaller caller,
-        CancellationToken ct) =>
-        (await DismissAsync(page, caller, ct))
-            .Select(outcome => outcome.Dismissed)
-            .OfType<ModalDismissed>()
-            .ToList();
-
     // One outcome per overlay the last pass detected. caller (the browsing turn) only ever reaches the judge.
     public async Task<IReadOnlyList<ModalOverlayOutcome>> DismissAsync(
         BoundedPage page,

@@ -1,3 +1,4 @@
+using Domain.DTOs.Channel;
 using Shouldly;
 using Tests.Unit.WebChat.Client.Fixtures;
 using WebChat.Client.Contracts;
@@ -29,7 +30,8 @@ public sealed class OpenTopicEffectTests : IDisposable
         _topics = new TopicsStore(_dispatcher);
         _space = new SpaceStore(_dispatcher);
         _messages = new MessagesStore(_dispatcher);
-        _effect = new OpenTopicEffect(_dispatcher, _topics, _messages, _space, _memory, _launch, new RecordingLogger<OpenTopicEffect>());
+        _effect = new OpenTopicEffect(_dispatcher, _topics, _messages, _space, _memory, _launch,
+            new OpenConversation(_dispatcher, _topics, _space), new RecordingLogger<OpenTopicEffect>());
     }
 
     [Fact]
@@ -51,6 +53,20 @@ public sealed class OpenTopicEffectTests : IDisposable
         await TestChat.Eventually(() => _memory.Remembered.GetValueOrDefault("default") == "topic-2");
 
         _dispatcher.Dispatch(new CreateNewTopic());
+
+        await TestChat.Eventually(() => !_memory.Remembered.ContainsKey("default"));
+    }
+
+    // Left by any other way, the window opened it again on the next load: the person had gone on from it.
+    [Fact]
+    public async Task AnotherAgentChosen_ForgetsTheConversationLeft()
+    {
+        _dispatcher.Dispatch(new SetAgents([Agent("agent-1"), Agent("agent-2")]));
+        _dispatcher.Dispatch(new SelectAgent("agent-1"));
+        _dispatcher.Dispatch(new SelectTopic("topic-2"));
+        await TestChat.Eventually(() => _memory.Remembered.GetValueOrDefault("default") == "topic-2");
+
+        _dispatcher.Dispatch(new SelectAgent("agent-2"));
 
         await TestChat.Eventually(() => !_memory.Remembered.ContainsKey("default"));
     }
@@ -169,6 +185,8 @@ public sealed class OpenTopicEffectTests : IDisposable
         _topics.State.SelectedTopicId.ShouldBeNull();
         _launch.Spent.ShouldBe(1);
     }
+
+    private static AgentCatalogEntry Agent(string id) => new(id, id, null);
 
     private static StoredTopic Topic(string id) => StoredTopic.FromMetadata(TestChat.Topic(id));
 

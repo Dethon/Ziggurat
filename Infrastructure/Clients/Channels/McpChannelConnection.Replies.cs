@@ -26,7 +26,7 @@ public sealed partial class McpChannelConnection
         }
     }
 
-    private static async Task<ReplyReceipt> SendReplyAsync(McpClient client, SendReplyParams reply, CancellationToken ct)
+    private async Task<ReplyReceipt> SendReplyAsync(McpClient client, SendReplyParams reply, CancellationToken ct)
     {
         // Hand-built (channels.md); ContentType.ToString() is the JsonStringEnumConverter spelling.
         var result = await client.CallToolAsync(
@@ -42,7 +42,13 @@ public sealed partial class McpChannelConnection
                 ["agentInitiated"] = reply.AgentInitiated
             },
             cancellationToken: ct);
-        return ReplyReceipt.Parse(result.Content.OfType<TextContentBlock>().FirstOrDefault()?.Text);
+        var said = result.Content.OfType<TextContentBlock>().FirstOrDefault()?.Text;
+
+        // A refusal comes back as IsError, not a throw (the channel's call-tool error filter), and is no receipt:
+        // the reply is on nobody's screen.
+        return result.IsError == true
+            ? throw new InvalidOperationException($"{ChannelProtocol.SendReplyTool} was refused by {ChannelId}: {said}")
+            : ReplyReceipt.Parse(said);
     }
 
     // Counted before it is sent, so its client is not let go of under it. A client just let go of has been

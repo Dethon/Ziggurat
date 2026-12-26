@@ -64,19 +64,22 @@ public class VfsTextSearchTool(IVirtualFileSystemRegistry registry)
     private static JsonNode WithHint(FsResult<FsSearchResult> result)
     {
         var node = result.ToNode();
-        if (result is not FsResult<FsSearchResult>.Ok { Value.BudgetReached: true } ok)
+        if (result is FsResult<FsSearchResult>.Ok { Value: { BudgetReached: true } search })
         {
-            return node;
+            node["hint"] = search.FilesSearched == 0
+                ? $"The walk enumerated {search.EntriesScanned:N0} entries and read none of them before stopping: "
+                  + "filePattern excluded every file it met. Widen filePattern, or give the path where "
+                  + "the files are."
+                : $"The walk stopped after {search.EntriesScanned:N0} entries and {search.FilesSearched:N0} files "
+                  + "read, before the tree ended, so matches deeper in it are not here: give a "
+                  + "narrower path, or tighten filePattern, for the rest.";
         }
 
-        var search = ok.Value;
-        node["hint"] = search.FilesSearched == 0
-            ? $"The walk enumerated {search.EntriesScanned:N0} entries and read none of them before stopping: "
-              + "filePattern excluded every file it met. Widen filePattern, or give the path where "
-              + "the files are."
-            : $"The walk stopped after {search.EntriesScanned:N0} entries and {search.FilesSearched:N0} files "
-              + "read, before the tree ended, so matches deeper in it are not here: give a "
-              + "narrower path, or tighten filePattern, for the rest.";
+        if (result is FsResult<FsSearchResult>.Ok { Value.Unavailable: { Count: > 0 } away })
+        {
+            UnionFileSystem.SayAway(node, away, "search");
+        }
+
         return node;
     }
 

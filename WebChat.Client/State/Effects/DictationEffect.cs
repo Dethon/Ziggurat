@@ -22,10 +22,6 @@ namespace WebChat.Client.State.Effects;
 // buy nothing and cost the frame.
 public sealed class DictationEffect : IDisposable
 {
-    // How long a ticket asked for while the connection was coming back waits for it: the press's own
-    // recording runs meanwhile, so most of it is time nobody waits on, and past it the person is told.
-    public static readonly TimeSpan LiveAgainWithin = TimeSpan.FromSeconds(15);
-
     private readonly Dispatcher _dispatcher;
     private readonly ComposerStore _composerStore;
     private readonly SpaceStore _spaceStore;
@@ -33,13 +29,12 @@ public sealed class DictationEffect : IDisposable
     private readonly IAttachmentService _attachmentService;
     private readonly AttachmentEndpointResolver _endpoints;
     private readonly IDictationBridge _bridge;
-    private readonly ConnectionStore _connectionStore;
-    private readonly TimeProvider _clock;
+    private readonly AskAcrossRenewal _hub;
     private readonly ILogger<DictationEffect> _logger;
 
     private readonly IDisposable _stopRegistration;
     private readonly IDisposable _discardRegistration;
-    private readonly IDisposable _topicRegistration;
+    private readonly IDisposable _leftSubscription;
     private readonly IDisposable _limitsRegistration;
     private readonly IDisposable _speechRegistration;
     private readonly IDisposable _liveAgainSubscription;
@@ -55,7 +50,8 @@ public sealed class DictationEffect : IDisposable
         AttachmentEndpointResolver endpoints,
         IDictationBridge bridge,
         ConnectionStore connectionStore,
-        TimeProvider clock,
+        AskAcrossRenewal hub,
+        OpenConversation openConversation,
         ILogger<DictationEffect> logger)
     {
         _dispatcher = dispatcher;
@@ -65,8 +61,7 @@ public sealed class DictationEffect : IDisposable
         _attachmentService = attachmentService;
         _endpoints = endpoints;
         _bridge = bridge;
-        _connectionStore = connectionStore;
-        _clock = clock;
+        _hub = hub;
         _logger = logger;
 
         _stopRegistration = dispatcher.RegisterHandler<StopDictation>(
@@ -74,9 +69,9 @@ public sealed class DictationEffect : IDisposable
         _discardRegistration = dispatcher.RegisterHandler<DiscardDictation>(
             _ => _bridge.DiscardAsync().LogFaults(_logger, nameof(DiscardDictation)));
 
-        // Words meant for one conversation must never surface in another, so leaving the topic
-        // stops the microphone rather than letting the recording outlive the screen it started on.
-        _topicRegistration = dispatcher.RegisterHandler<SelectTopic>(_ => DiscardIfRecording());
+        // Words meant for one conversation must never surface in another, so leaving it throws away a dictation
+        // still being said, and one whose words are on their way back.
+        _leftSubscription = openConversation.Left.Subscribe(_ => DiscardWhatIsUnderWay());
 
         // The limits need a live connection, so they can land after the first render registered
         // the microphone with the defaults. Changing the cap must never need a client deploy, and
@@ -114,30 +109,6 @@ public sealed class DictationEffect : IDisposable
         }
     }
 
-    // Whether the connection became live again since the epoch the failed call was made in, within
-    // LiveAgainWithin.
-    private async Task<bool> LiveAgainAsync(int epoch)
-    {
-        var live = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var watching = _connectionStore.StateObservable
-            .Subscribe(state =>
-            {
-                if (state.Status == ConnectionStatus.Connected && state.Epoch > epoch)
-                {
-                    live.TrySetResult();
-                }
-            });
-        try
-        {
-            await live.Task.WaitAsync(LiveAgainWithin, _clock);
-            return true;
-        }
-        catch (TimeoutException)
-        {
-            return false;
-        }
-    }
-
     public async Task RegisterAsync(ElementReference microphone)
     {
         _self ??= DotNetObjectReference.Create(this);
@@ -152,15 +123,7 @@ public sealed class DictationEffect : IDisposable
     {
         try
         {
-            var epoch = _connectionStore.State.Epoch;
-            var ticket = await _dictationService.CreateTicketAsync();
-            // A press that lands while the connection is coming back still records, so its words are
-            // not lost to a reconnect over long before the person lets go: once live again, ask again.
-            if (!ticket.IsLive && await LiveAgainAsync(epoch))
-            {
-                ticket = await _dictationService.CreateTicketAsync();
-            }
-
+            var ticket = await _hub.AskAsync(_dictationService.CreateTicketAsync);
             if (ticket is not { IsLive: true, Value: not null })
             {
                 return null;
@@ -213,7 +176,7 @@ public sealed class DictationEffect : IDisposable
     {
         _stopRegistration.Dispose();
         _discardRegistration.Dispose();
-        _topicRegistration.Dispose();
+        _leftSubscription.Dispose();
         _limitsRegistration.Dispose();
         _speechRegistration.Dispose();
         _liveAgainSubscription.Dispose();
@@ -221,9 +184,9 @@ public sealed class DictationEffect : IDisposable
         _self?.Dispose();
     }
 
-    private void DiscardIfRecording()
+    private void DiscardWhatIsUnderWay()
     {
-        if (_composerStore.State.Dictation.IsRecording)
+        if (_composerStore.State.Dictation.Status is not DictationStatus.Idle)
         {
             _dispatcher.Dispatch(new DiscardDictation());
         }

@@ -1,48 +1,26 @@
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.Memory;
 using Domain.Prompts;
+using Infrastructure.Agents.ChatClients;
 using Microsoft.Extensions.AI;
-using Microsoft.Extensions.Logging;
 
 namespace Infrastructure.Memory;
 
-// Its model is asked through the payer's own client (PaidChatClients): on the household's key, counted
-// under it.
-public class OpenRouterMemoryConsolidator(
-    Func<ModelPayer, IChatClient> chatClients,
-    MemoryJudge judge,
-    ILogger<OpenRouterMemoryConsolidator> logger) : IMemoryConsolidator
+public class OpenRouterMemoryConsolidator(SideRequests requests, MemoryJudge judge) : IMemoryConsolidator
 {
-    // One client for everybody, as a test drives it.
-    public OpenRouterMemoryConsolidator(IChatClient chatClient, MemoryJudge judge, ILogger<OpenRouterMemoryConsolidator> logger)
-        : this(_ => chatClient, judge, logger)
-    {
-    }
-
     private const double ClusterSimilarityThreshold = 0.60;
 
-    private static readonly JsonSerializerOptions _jsonOptions = new()
-    {
-        PropertyNameCaseInsensitive = true,
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower) }
-    };
+    private static readonly SideQuestion<ConsolidationResponseDto> _whatToMerge =
+        new(MemoryPrompts.ConsolidationSystemPrompt, JsonNamingPolicy.SnakeCaseLower);
 
-    private static readonly ChatOptions _consolidationChatOptions = new()
-    {
-        Instructions = MemoryPrompts.ConsolidationSystemPrompt,
-        ResponseFormat = ChatResponseFormat.ForJsonSchema<ConsolidationResponseDto>(
-            serializerOptions: _jsonOptions)
-    };
-
-    private static readonly ChatOptions _profileSynthesisChatOptions = new()
-    {
-        Instructions = MemoryPrompts.ProfileSynthesisSystemPrompt,
-        ResponseFormat = ChatResponseFormat.ForJsonSchema<ProfileDto>(
-            serializerOptions: _jsonOptions)
-    };
+    // One with nothing said of the person is what every turn would then read in the place of who they are.
+    private static readonly SideQuestion<ProfileDto> _whoTheyAre =
+        new(MemoryPrompts.ProfileSynthesisSystemPrompt, JsonNamingPolicy.SnakeCaseLower)
+        {
+            Answers = profile => !string.IsNullOrWhiteSpace(profile.Summary)
+        };
 
     public async Task<Consolidation> ConsolidateAsync(
         IReadOnlyList<MemoryEntry> memories, ModelPayer payer, CancellationToken ct)
@@ -54,6 +32,7 @@ public class OpenRouterMemoryConsolidator(
 
         var decisions = new List<MergeDecision>();
         var groups = new List<IReadOnlySet<string>>();
+        var failures = new List<Exception>();
 
         // Cosine proposes; the pair judgment disposes. Only memories it links — the same fact,
         // or one updating the other — reach the merge model together, and only those groups may
@@ -72,12 +51,25 @@ public class OpenRouterMemoryConsolidator(
 
             foreach (var group in groupsToMerge)
             {
-                decisions.AddRange(await ConsolidateClusterAsync(group, payer, ct));
-                groups.Add(group.Select(m => m.Id).ToHashSet(StringComparer.Ordinal));
+                try
+                {
+                    decisions.AddRange(await ConsolidateClusterAsync(group, payer, ct));
+                    groups.Add(group.Select(m => m.Id).ToHashSet(StringComparer.Ordinal));
+                }
+                catch (Exception ex) when (!ct.IsCancellationRequested)
+                {
+                    failures.Add(ex);
+
+                    // Refused, or with nobody to answer, the others would go the same way, each after its own wait.
+                    if (ex is not UnreadableAnswerException)
+                    {
+                        return new Consolidation(decisions, groups) { Failures = failures };
+                    }
+                }
             }
         }
 
-        return new Consolidation(decisions, groups);
+        return new Consolidation(decisions, groups) { Failures = failures };
     }
 
     private static MemoryJudgmentContext Context(IReadOnlyList<MemoryEntry> cluster, ModelPayer payer) =>
@@ -141,13 +133,17 @@ public class OpenRouterMemoryConsolidator(
         var summary = string.Join("\n", ordered.Select(m =>
             $"- [{m.Id}] ({m.Category.ToString().ToLowerInvariant()}) {m.Content} (importance: {m.Importance:F1}, created: {m.CreatedAt:yyyy-MM-dd})"));
 
-        var messages = new List<ChatMessage>
-        {
-            new(ChatRole.User, summary)
-        };
-
-        var response = await chatClients(payer).GetResponseAsync(messages, _consolidationChatOptions, ct);
-        return ParseMergeDecisions(response.Text);
+        var answer = await requests.AskAsync(
+            new SideAsker(payer, cluster[0].UserId), _whatToMerge, new ChatMessage(ChatRole.User, summary), ct);
+        return answer.Decisions?
+            .Select(d => new MergeDecision(
+                d.SourceIds ?? [],
+                d.Action,
+                d.MergedContent,
+                d.Category,
+                d.Importance,
+                d.Tags))
+            .ToList() ?? [];
     }
 
     private static IReadOnlyList<IReadOnlyList<MemoryEntry>> BuildClusters(IReadOnlyList<MemoryEntry> memories)
@@ -248,105 +244,29 @@ public class OpenRouterMemoryConsolidator(
         var summary = string.Join("\n", memories.Select(m =>
             $"- ({m.Category.ToString().ToLowerInvariant()}) {m.Content} (importance: {m.Importance:F1})"));
 
-        var messages = new List<ChatMessage>
+        var profile = await requests.AskAsync(
+            new SideAsker(payer, userId), _whoTheyAre, new ChatMessage(ChatRole.User, summary), ct);
+        return new PersonalityProfile
         {
-            new(ChatRole.User, summary)
+            UserId = userId,
+            Summary = profile.Summary!,
+            CommunicationStyle = profile.CommunicationStyle is null ? null : new CommunicationStyle
+            {
+                Preference = profile.CommunicationStyle.Preference,
+                Avoidances = profile.CommunicationStyle.Avoidances ?? [],
+                Appreciated = profile.CommunicationStyle.Appreciated ?? []
+            },
+            TechnicalContext = profile.TechnicalContext is null ? null : new TechnicalContext
+            {
+                Expertise = profile.TechnicalContext.Expertise ?? [],
+                Learning = profile.TechnicalContext.Learning ?? []
+            },
+            InteractionGuidelines = profile.InteractionGuidelines ?? [],
+            ActiveProjects = profile.ActiveProjects ?? [],
+            Confidence = Math.Min(1.0, (double)memories.Count / 20),
+            BasedOnMemoryCount = memories.Count,
+            LastUpdated = DateTimeOffset.UtcNow
         };
-
-        var response = await chatClients(payer).GetResponseAsync(messages, _profileSynthesisChatOptions, ct);
-        return ParseProfile(userId, memories.Count, response.Text);
-    }
-
-    private IReadOnlyList<MergeDecision> ParseMergeDecisions(string responseText)
-    {
-        try
-        {
-            var json = StripCodeFences(responseText);
-            var wrapper = JsonSerializer.Deserialize<ConsolidationResponseDto>(json, _jsonOptions);
-
-            return wrapper?.Decisions?
-                .Select(d => new MergeDecision(
-                    d.SourceIds ?? [],
-                    d.Action,
-                    d.MergedContent,
-                    d.Category,
-                    d.Importance,
-                    d.Tags))
-                .ToList() ?? [];
-        }
-        catch (JsonException ex)
-        {
-            logger.LogWarning(ex, "Failed to parse consolidation response: {Response}",
-                responseText.Length > 200 ? responseText[..200] : responseText);
-            return [];
-        }
-    }
-
-    private PersonalityProfile ParseProfile(string userId, int memoryCount, string responseText)
-    {
-        try
-        {
-            var json = StripCodeFences(responseText);
-            var dto = JsonSerializer.Deserialize<ProfileDto>(json, _jsonOptions);
-            if (dto is null)
-            {
-                return EmptyProfile(userId, memoryCount);
-            }
-
-
-            return new PersonalityProfile
-            {
-                UserId = userId,
-                Summary = dto.Summary ?? string.Empty,
-                CommunicationStyle = dto.CommunicationStyle is null ? null : new CommunicationStyle
-                {
-                    Preference = dto.CommunicationStyle.Preference,
-                    Avoidances = dto.CommunicationStyle.Avoidances ?? [],
-                    Appreciated = dto.CommunicationStyle.Appreciated ?? []
-                },
-                TechnicalContext = dto.TechnicalContext is null ? null : new TechnicalContext
-                {
-                    Expertise = dto.TechnicalContext.Expertise ?? [],
-                    Learning = dto.TechnicalContext.Learning ?? []
-                },
-                InteractionGuidelines = dto.InteractionGuidelines ?? [],
-                ActiveProjects = dto.ActiveProjects ?? [],
-                Confidence = Math.Min(1.0, (double)memoryCount / 20),
-                BasedOnMemoryCount = memoryCount,
-                LastUpdated = DateTimeOffset.UtcNow
-            };
-        }
-        catch (JsonException ex)
-        {
-            logger.LogWarning(ex, "Failed to parse profile synthesis response: {Response}",
-                responseText.Length > 200 ? responseText[..200] : responseText);
-            return EmptyProfile(userId, memoryCount);
-        }
-    }
-
-    private static PersonalityProfile EmptyProfile(string userId, int memoryCount) => new()
-    {
-        UserId = userId,
-        Summary = string.Empty,
-        Confidence = Math.Min(1.0, (double)memoryCount / 20),
-        BasedOnMemoryCount = memoryCount,
-        LastUpdated = DateTimeOffset.UtcNow
-    };
-
-    private static string StripCodeFences(string text)
-    {
-        var json = text.Trim();
-        if (!json.StartsWith("```"))
-        {
-            return json;
-        }
-
-
-        var firstNewline = json.IndexOf('\n');
-        var lastFence = json.LastIndexOf("```");
-        return firstNewline >= 0 && lastFence > firstNewline
-            ? json[(firstNewline + 1)..lastFence].Trim()
-            : json;
     }
 
     private sealed record ConsolidationResponseDto

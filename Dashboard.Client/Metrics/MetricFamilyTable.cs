@@ -15,7 +15,7 @@ using Domain.DTOs.Metrics.Enums;
 namespace Dashboard.Client.Metrics;
 
 // The one place a metric family is declared. Nothing enforces that a new family is added here, so a
-// missing one shows up as a gap in a seven-entry list rather than as a compiler error; that is the
+// missing one shows up as a gap in this list rather than as a compiler error; that is the
 // price recorded in docs/adr/0007-a-metric-family-is-named-not-typed.md.
 public sealed class MetricFamilyTable
 {

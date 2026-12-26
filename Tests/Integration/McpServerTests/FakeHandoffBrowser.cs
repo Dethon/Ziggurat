@@ -40,7 +40,7 @@ internal sealed class FakeHandoffBrowser : IHandoffBrowser, IPersonContexts
         return Task.CompletedTask;
     }
 
-    public sealed record Opened(string Id, string Person, string Url);
+    public sealed record Opened(string Id, string Person, string Url, (string Session, bool AsPerson)? Lent = null);
 
     private readonly ConcurrentDictionary<string, Opened> _open = new();
     private readonly ConcurrentQueue<Opened> _opened = new();
@@ -82,15 +82,30 @@ internal sealed class FakeHandoffBrowser : IHandoffBrowser, IPersonContexts
             return Task.FromResult<HandedPage?>(null);
         }
 
-        var page = new Opened(Guid.NewGuid().ToString("N"), person, url);
+        SessionPages.TryRemove((sessionId, url), out _);
+        var page = new Opened(Guid.NewGuid().ToString("N"), person, url, (sessionId, asPerson));
         _open[page.Id] = page;
         return Task.FromResult<HandedPage?>(new HandedPage(page.Id, asPerson));
     }
 
+    // The person follows a link on the page they were handed.
+    public void PersonGoesTo(string url)
+    {
+        var handed = _open.Values.Single(open => open.Lent is not null);
+        _open[handed.Id] = handed with { Url = url };
+    }
+
+    public IReadOnlyList<string> HandoffUrls(string handoffId) =>
+        _open.GetValueOrDefault(handoffId) is { } open ? [open.Url] : [];
+
     public Task CloseHandoffAsync(string handoffId, bool finished = false)
     {
         GivenBack.Enqueue((handoffId, finished));
-        _open.TryRemove(handoffId, out _);
+        if (_open.TryRemove(handoffId, out var closed) && closed.Lent is { } lent)
+        {
+            SessionPages[(lent.Session, closed.Url)] = lent.AsPerson;
+        }
+
         return Task.CompletedTask;
     }
 

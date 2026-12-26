@@ -37,8 +37,8 @@ public class ChatHubUnsharedStreamTests
             NullLogger<StreamService>.Instance);
         _store.Setup(s => s.GetTopicByChatIdAndThreadIdAsync("jonas", ChatId, ThreadId)).ReturnsAsync(() => _topic);
         _store.Setup(s => s.GetTopicAsync("home", "jonas", ChatId, TopicId)).ReturnsAsync(() => _topic);
-        _store.Setup(s => s.SaveTopicAsync(It.IsAny<TopicMetadata>(), It.IsAny<bool>()))
-            .Callback<TopicMetadata, bool>((saved, _) => _topic = saved).Returns(Task.CompletedTask);
+        _store.Setup(s => s.SetTopicSharedAsync("home", "jonas", ChatId, TopicId, It.IsAny<bool>()))
+            .ReturnsAsync((string _, string _, long _, string _, bool shared) => _topic = _topic with { Shared = shared });
         _sessions.StartSession(TopicId, "jonas", ChatId, ThreadId, "default", "Cena");
     }
 
@@ -64,8 +64,8 @@ public class ChatHubUnsharedStreamTests
     [Fact]
     public async Task ATopicMadePrivateWhileItsReplyStreams_StopsReachingTheOthersPage()
     {
-        _streams.GetOrCreateStream(TopicId, "vino", "ana", CancellationToken.None);
-        _streams.TryIncrementPending(TopicId);
+        _streams.GetOrCreateStream(TopicId, "vino", "ana");
+        _streams.Hold(TopicId);
         await _streams.WriteMessageAsync(TopicId, new ChatStreamMessage
         {
             Content = "vino", UserMessage = new UserMessageInfo("ana", DateTimeOffset.UtcNow, "Ana")

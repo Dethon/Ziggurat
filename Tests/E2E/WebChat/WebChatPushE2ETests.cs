@@ -57,27 +57,35 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
     }
 
     // A tap cannot be made here, so the worker's own handler is run with one: an app's opens a window of its
-    // own and leaves WebChat's be, and WebChat's own still moves the window that is open.
+    // own and leaves WebChat's be, and WebChat's own still moves the window that is open. A login or a page handed
+    // over, and an account's page, are windows on the same address that are no window of WebChat's: a handoff opens
+    // once, so one moved away from is lost.
     [SkippableFact]
-    public async Task ATap_OpensAnAppInAWindowOfItsOwn_AndMovesWebChatsOnlyForItsOwn()
+    public async Task ATap_OpensAnAppInAWindowOfItsOwn_AndMovesOnlyAWindowOfWebChats()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
         await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
 
-        (await tapAsync(new { url = "https://freezer-abc123.apps.example/today", app = (string?)"abc123" }))
+        (await tapAsync(new { url = "https://freezer-abc123.apps.example/today", app = (string?)"abc123" }, "/"))
             .ShouldBe(["close", "open https://freezer-abc123.apps.example/today"]);
-        (await tapAsync(new { url = "/elsewhere", app = (string?)null })).ShouldBe(["close", "navigate /elsewhere"]);
+        (await tapAsync(new { url = "/elsewhere", app = (string?)null }, "/browse/handoff/h1", "/accounts/account", "/kitchen"))
+            .ShouldBe(["close", "navigate /kitchen to /elsewhere"]);
+        (await tapAsync(new { url = "/elsewhere", app = (string?)null }, "/browse/handoff/h1", "/accounts/account"))
+            .ShouldBe(["close", "open /elsewhere"]);
 
-        Task<string[]> tapAsync(object data) => page.EvaluateAsync<string[]>(
+        Task<string[]> tapAsync(object data, params string[] open) => page.EvaluateAsync<string[]>(
             """
-            async data => {
+            async ({ data, open }) => {
               const happened = [], handlers = {}, waits = [];
-              const window = { url: location.href, focus: async () => window,
-                               navigate: async url => { happened.push(`navigate ${url}`); return window; } };
+              const windows = open.map(path => {
+                const window = { url: new URL(path, location.href).href, focus: async () => window,
+                                 navigate: async url => { happened.push(`navigate ${path} to ${url}`); return window; } };
+                return window;
+              });
               const self = {
                 location, registration: {}, addEventListener: (type, handler) => { handlers[type] = handler; },
-                clients: { matchAll: async () => [window], openWindow: async url => { happened.push(`open ${url}`); } }
+                clients: { matchAll: async () => windows, openWindow: async url => { happened.push(`open ${url}`); } }
               };
               new Function('self', await (await fetch('/push-handler.js')).text())(self);
               handlers.notificationclick({
@@ -87,7 +95,7 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
               return happened;
             }
             """,
-            data);
+            new { data, open });
     }
 
     // A notification stayed in the tray after its conversation was read, to be swiped away by hand. A

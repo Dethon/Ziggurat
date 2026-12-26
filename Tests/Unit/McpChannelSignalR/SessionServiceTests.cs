@@ -9,7 +9,7 @@ public class SessionServiceTests
     private readonly SessionService _sut = new();
 
     [Fact]
-    public void StartSession_StoresTheSessionAndMapsItsChatAndConversation()
+    public void StartSession_StoresTheSessionAndMapsItsConversation()
     {
         _sut.StartSession("topic1", "agent1", 100, 200);
 
@@ -17,7 +17,6 @@ public class SessionServiceTests
         session!.AgentId.ShouldBe("agent1");
         session.ChatId.ShouldBe(100);
         session.ThreadId.ShouldBe(200);
-        _sut.GetTopicIdByChatId(100).ShouldBe("topic1");
         _sut.GetTopicIdByConversationId("100:200").ShouldBe("topic1");
     }
 
@@ -28,7 +27,6 @@ public class SessionServiceTests
         _sut.EndSession("topic1");
 
         _sut.TryGetSession("topic1", out _).ShouldBeFalse();
-        _sut.GetTopicIdByChatId(100).ShouldBeNull();
         _sut.GetTopicIdByConversationId("100:200").ShouldBeNull();
     }
 

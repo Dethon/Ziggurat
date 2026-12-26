@@ -405,6 +405,113 @@ public class MemoryDreamingServiceTests
         dreamingEvent.ProfileRegenerated.ShouldBeFalse();
     }
 
+    // The night's steps are worth something each: a merge that could not be asked for is no reason to leave
+    // what a person never comes back to as important as it was, nor their profile a night behind.
+    [Fact]
+    public async Task RunDreamingForUserAsync_AMergeThatFails_StillDecaysAndProfiles_AndIsTold()
+    {
+        var published = Publishing();
+        _store.Setup(s => s.GetByUserIdAsync("user1", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([MakeMemory("old", "user1", MemoryCategory.Fact, 0.8, _now.AddDays(-60), _now.AddDays(-60))]);
+        _consolidator
+            .Setup(c => c.ConsolidateAsync(It.IsAny<IReadOnlyList<MemoryEntry>>(), It.IsAny<ModelPayer>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Consolidation.Empty with { Failures = [new HttpRequestException("lost")] });
+
+        await _service.RunDreamingForUserAsync("user1", _now, new ModelPayer(Casa, null), CancellationToken.None);
+
+        _store.Verify(s => s.UpdateImportanceAsync("user1", "old", 0.72, It.IsAny<CancellationToken>()), Times.Once);
+        _store.Verify(s => s.SaveProfileAsync(It.IsAny<PersonalityProfile>(), It.IsAny<CancellationToken>()), Times.Once);
+        var told = published.OfType<ErrorEvent>().ShouldHaveSingleItem();
+        (told.Service, told.TenantId).ShouldBe(("memory", Casa));
+        told.Message.ShouldContain("lost");
+        published.OfType<MemoryDreamingEvent>().ShouldHaveSingleItem().DecayedCount.ShouldBe(1);
+    }
+
+    // The merge was decided and could not be written: what embeds its text was away.
+    [Fact]
+    public async Task RunDreamingForUserAsync_AMergeThatCannotBeWritten_StillProfiles_AndIsTold()
+    {
+        var published = Publishing();
+        _store.Setup(s => s.GetByUserIdAsync("user1", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+            [
+                MakeMemory("mem_1", "user1", MemoryCategory.Fact, 0.8, _now, _now),
+                MakeMemory("mem_2", "user1", MemoryCategory.Fact, 0.8, _now, _now)
+            ]);
+        _consolidator
+            .Setup(c => c.ConsolidateAsync(It.IsAny<IReadOnlyList<MemoryEntry>>(), It.IsAny<ModelPayer>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Consolidation(
+                [new MergeDecision(["mem_1", "mem_2"], MergeAction.Merge, "Merged")], [new HashSet<string> { "mem_1", "mem_2" }]));
+        _embeddingService.Setup(e => e.GenerateEmbeddingAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new HttpRequestException("lost"));
+
+        await _service.RunDreamingForUserAsync("user1", _now, ModelPayer.Deployment, CancellationToken.None);
+
+        _store.Verify(s => s.DeleteAsync("user1", It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _store.Verify(s => s.SaveProfileAsync(It.IsAny<PersonalityProfile>(), It.IsAny<CancellationToken>()), Times.Once);
+        published.OfType<ErrorEvent>().ShouldHaveSingleItem().Message.ShouldContain("lost");
+    }
+
+    [Fact]
+    public async Task RunDreamingForUserAsync_AProfileThatCouldNotBeWritten_LeavesTheOldOne_AndIsTold()
+    {
+        var published = Publishing();
+        _store.Setup(s => s.GetByUserIdAsync("user1", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([MakeMemory("m1", "user1", MemoryCategory.Fact, 0.8, _now, _now)]);
+        _consolidator
+            .Setup(c => c.SynthesizeProfileAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<MemoryEntry>>(), It.IsAny<ModelPayer>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new HttpRequestException("lost"));
+
+        await _service.RunDreamingForUserAsync("user1", _now, ModelPayer.Deployment, CancellationToken.None);
+
+        _store.Verify(s => s.SaveProfileAsync(It.IsAny<PersonalityProfile>(), It.IsAny<CancellationToken>()), Times.Never);
+        published.OfType<ErrorEvent>().ShouldHaveSingleItem().Message.ShouldContain("lost");
+        published.OfType<MemoryDreamingEvent>().ShouldHaveSingleItem().ProfileRegenerated.ShouldBeFalse();
+    }
+
+    // A night that did not happen was a line in a log nobody reads: one person's, one household's, everybody's.
+    [Theory]
+    [InlineData("person")]
+    [InlineData("household")]
+    [InlineData("everybody")]
+    public async Task RunDreamingAsync_ANightThatDidNotHappen_IsTold_AndThrowsNothing(string whose)
+    {
+        var published = Publishing();
+        _store.Setup(s => s.GetAllUserIdsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(["fran", "luis"]);
+        foreach (var person in new[] { "fran", "luis" })
+        {
+            _store.Setup(s => s.GetByUserIdAsync(person, It.IsAny<CancellationToken>()))
+                .ReturnsAsync([MakeMemory($"mem_{person}", person, MemoryCategory.Fact, 0.9, _now, _now)]);
+        }
+
+        InHousehold(Home, isHome: true, key: null, "fran");
+        InHousehold(Casa, isHome: false, key: "casa-key", "luis");
+        switch (whose)
+        {
+            case "person":
+                _store.Setup(s => s.GetByUserIdAsync("fran", It.IsAny<CancellationToken>())).ThrowsAsync(new TimeoutException("redis"));
+                break;
+            case "household":
+                _agents.Setup(a => a.ForHouseholdAsync(Home, It.IsAny<CancellationToken>())).ThrowsAsync(AccountsAway.Failure());
+                break;
+            default:
+                _store.Setup(s => s.GetAllUserIdsAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new TimeoutException("redis"));
+                break;
+        }
+
+        await _service.RunDreamingAsync(_now, CancellationToken.None);
+
+        published.OfType<ErrorEvent>().ShouldHaveSingleItem().Service.ShouldBe("memory");
+        published.OfType<MemoryDreamingEvent>().Select(e => e.UserId).ShouldBe(whose == "everybody" ? [] : ["luis"]);
+    }
+
+    private List<MetricEvent> Publishing()
+    {
+        var published = new List<MetricEvent>();
+        _metricsPublisher.Setup(p => p.Publish(It.IsAny<MetricEvent>())).Callback<MetricEvent>(published.Add);
+        return published;
+    }
+
     // Memory is keyed by account, and one person's memories from every channel sit under one id:
     // a run dreams for each account the store names, each over its own memories.
     [Fact]
@@ -685,6 +792,50 @@ public class MemoryDreamingServiceTests
 
         _store.Verify(s => s.DeleteAsync("user1", "mem_madrid", It.IsAny<CancellationToken>()), Times.Once);
         _store.Verify(s => s.DeleteAsync("user1", "mem_valencia", It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // Which of the two is the older is in the store, and the model that was told to name it first may not have.
+    [Fact]
+    public async Task RunDreamingForUserAsync_ASupersedeNamedNewestFirst_StillDropsTheOlder()
+    {
+        var madrid = MakeMemory("mem_madrid", "user1", MemoryCategory.Fact, 0.7, _now.AddDays(-10), _now.AddDays(-1));
+        var valencia = MakeMemory("mem_valencia", "user1", MemoryCategory.Fact, 0.9, _now.AddDays(-1), _now.AddDays(-1));
+
+        _store
+            .Setup(s => s.GetByUserIdAsync("user1", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<MemoryEntry> { madrid, valencia });
+
+        _consolidator
+            .SetupSequence(c => c.ConsolidateAsync(It.IsAny<IReadOnlyList<MemoryEntry>>(), It.IsAny<ModelPayer>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Unvetted(new MergeDecision(["mem_valencia", "mem_madrid"], MergeAction.SupersedeOlder)))
+            .ReturnsAsync(Consolidation.Empty);
+
+        await _service.RunDreamingForUserAsync("user1", _now, ModelPayer.Deployment, CancellationToken.None);
+
+        _store.Verify(s => s.DeleteAsync("user1", "mem_madrid", It.IsAny<CancellationToken>()), Times.Once);
+        _store.Verify(s => s.DeleteAsync("user1", "mem_valencia", It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // Dated the night it was merged, an old fact would win over the correction learned since.
+    [Fact]
+    public async Task RunDreamingForUserAsync_AMerge_IsAsOldAsTheNewestOfWhatItMerged()
+    {
+        var m1 = MakeMemory("mem_1", "user1", MemoryCategory.Fact, 0.7, _now.AddDays(-10), _now.AddDays(-10));
+        var m2 = MakeMemory("mem_2", "user1", MemoryCategory.Fact, 0.8, _now.AddDays(-5), _now.AddDays(-5));
+
+        _store
+            .Setup(s => s.GetByUserIdAsync("user1", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<MemoryEntry> { m1, m2 });
+
+        _consolidator
+            .SetupSequence(c => c.ConsolidateAsync(It.IsAny<IReadOnlyList<MemoryEntry>>(), It.IsAny<ModelPayer>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Unvetted(new MergeDecision(["mem_2", "mem_1"], MergeAction.Merge, "Lives in Madrid", MemoryCategory.Fact, 0.8, [])))
+            .ReturnsAsync(Consolidation.Empty);
+
+        await _service.RunDreamingForUserAsync("user1", _now, ModelPayer.Deployment, CancellationToken.None);
+
+        _store.Verify(s => s.StoreAsync(
+            It.Is<MemoryEntry>(m => m.CreatedAt == m2.CreatedAt), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     // A model's blank answer cannot erase what it was given, whether or not the pair judgment

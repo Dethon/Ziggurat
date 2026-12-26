@@ -26,6 +26,8 @@ public partial class PlaywrightWebBrowser
                 TabOutcome<WebActionResult>.Superseded superseded => new WebActionResult(
                     request.SessionId, WebActionStatus.RefSuperseded,
                     superseded.CurrentUrl, false, null, null, RefUrl: superseded.Url),
+                TabOutcome<WebActionResult>.Closed closed when request.Ref is null => new WebActionResult(
+                    request.SessionId, WebActionStatus.TabClosed, closed.Url, false, null, null),
                 TabOutcome<WebActionResult>.Closed closed => new WebActionResult(
                     request.SessionId, WebActionStatus.RefClosed,
                     null, false, null, null, RefUrl: closed.Url),

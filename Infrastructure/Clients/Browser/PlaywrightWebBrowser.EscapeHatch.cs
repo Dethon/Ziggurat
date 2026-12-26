@@ -1,3 +1,5 @@
+using Domain.Contracts;
+using Domain.Judgments;
 using Microsoft.Playwright;
 
 namespace Infrastructure.Clients.Browser;
@@ -6,6 +8,21 @@ namespace Infrastructure.Clients.Browser;
 // session bookkeeping of its own. A test's script may wait as long as it likes: it is asked of Playwright itself.
 public partial class PlaywrightWebBrowser
 {
+    // The current page read as it stands: no navigation, no overlay pass, and nobody's judgment.
+    internal async Task<BrowseResult> GetCurrentPageAsync(string sessionId, CancellationToken ct = default)
+    {
+        var outcome = await _sessions.OnCurrentTabAsync(sessionId, StampPolicy.None,
+            ctx => ReadAsItStandsAsync(
+                new BrowseRequest(SessionId: sessionId, Url: ctx.UrlBefore) { Caller = JudgmentCaller.None }, ctx, ct),
+            ct);
+        return outcome is TabOutcome<BrowseResult>.Ran ran
+            ? ran.Result
+            : new BrowseResult(sessionId, "", BrowseStatus.SessionNotFound,
+                null, null, 0, false, null, null, null, $"No page to read: {outcome}");
+    }
+
+    internal Task CloseSessionAsync(string sessionId) => _sessions.CloseAsync(sessionId);
+
     public async Task EvaluateOnSessionAsync(string sessionId, string script)
     {
         await EvaluateOnSessionAsync<object?>(sessionId, script);

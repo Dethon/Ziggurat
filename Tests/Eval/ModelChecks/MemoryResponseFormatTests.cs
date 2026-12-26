@@ -3,6 +3,7 @@ using Domain.Contracts;
 using Domain.DTOs;
 using Domain.Judgments;
 using Domain.Memory;
+using Infrastructure.Agents.ChatClients;
 using Infrastructure.Judgments;
 using Infrastructure.Memory;
 using Infrastructure.Metrics;
@@ -59,9 +60,9 @@ public class MemoryExtractionResponseFormatTests : IAsyncLifetime
 
         var logs = CapturingLoggerProvider.ForLevel(LogLevel.Warning);
         var logger = LoggerFactory.Create(builder => builder.AddProvider(logs))
-            .CreateLogger<OpenRouterMemoryExtractor>();
+            .CreateLogger<SideRequests>();
 
-        return (new OpenRouterMemoryExtractor(chatClient, store.Object, logger), logs.Messages);
+        return (new OpenRouterMemoryExtractor(new SideRequests(_ => chatClient, logger), store.Object), logs.Messages);
     }
 
     [SkippableFact]
@@ -183,9 +184,9 @@ public class MemoryConsolidationResponseFormatTests : IAsyncLifetime
 
         var logs = CapturingLoggerProvider.ForLevel(LogLevel.Warning);
         var logger = LoggerFactory.Create(builder => builder.AddProvider(logs))
-            .CreateLogger<OpenRouterMemoryConsolidator>();
+            .CreateLogger<SideRequests>();
 
-        return (new OpenRouterMemoryConsolidator(chatClient, LiveMemoryJudge.Create(), logger), logs.Messages);
+        return (new OpenRouterMemoryConsolidator(new SideRequests(_ => chatClient, logger), LiveMemoryJudge.Create()), logs.Messages);
     }
 
     private static MemoryEntry CreateMemory(string id, string content,
@@ -306,9 +307,9 @@ public class MemoryProfileSynthesisResponseFormatTests : IAsyncLifetime
 
         var logs = CapturingLoggerProvider.ForLevel(LogLevel.Warning);
         var logger = LoggerFactory.Create(builder => builder.AddProvider(logs))
-            .CreateLogger<OpenRouterMemoryConsolidator>();
+            .CreateLogger<SideRequests>();
 
-        return (new OpenRouterMemoryConsolidator(chatClient, LiveMemoryJudge.Create(), logger), logs.Messages);
+        return (new OpenRouterMemoryConsolidator(new SideRequests(_ => chatClient, logger), LiveMemoryJudge.Create()), logs.Messages);
     }
 
     private static MemoryEntry CreateMemory(string id, string content,

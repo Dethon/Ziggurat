@@ -8,7 +8,6 @@ namespace McpChannelSignalR.Services;
 public sealed class SessionService : ISessionService
 {
     private readonly ConcurrentDictionary<string, ChannelSession> _sessions = new();
-    private readonly ConcurrentDictionary<long, string> _chatToTopic = new();
     private readonly ConcurrentDictionary<string, string> _conversationToTopic = new();
 
     public Task<string> CreateConversationAsync(CreateConversationParams p)
@@ -23,7 +22,6 @@ public sealed class SessionService : ISessionService
     {
         var session = new ChannelSession(agentId, chatId, threadId, spaceSlug, topicName);
         _sessions[topicId] = session;
-        _chatToTopic[chatId] = topicId;
         _conversationToTopic[session.Identity.ConversationId] = topicId;
         return true;
     }
@@ -40,14 +38,8 @@ public sealed class SessionService : ISessionService
             return;
         }
 
-        // Only while they still name this topic: a conversation another agent's copy now holds keeps it.
-        _chatToTopic.TryRemove(KeyValuePair.Create(session.ChatId, topicId));
+        // Only while it still names this topic: a conversation another agent's copy now holds keeps it.
         _conversationToTopic.TryRemove(KeyValuePair.Create(session.Identity.ConversationId, topicId));
-    }
-
-    public string? GetTopicIdByChatId(long chatId)
-    {
-        return _chatToTopic.GetValueOrDefault(chatId);
     }
 
     public string? GetTopicIdByConversationId(string conversationId)
@@ -60,5 +52,4 @@ public sealed class SessionService : ISessionService
         var topicId = GetTopicIdByConversationId(conversationId);
         return topicId is not null && _sessions.TryGetValue(topicId, out var session) ? session : null;
     }
-
 }

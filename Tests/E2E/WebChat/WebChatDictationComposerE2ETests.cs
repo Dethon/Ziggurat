@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Domain.DTOs.WebChat;
 using Microsoft.Playwright;
 using Shouldly;
 using Tests.E2E.Fixtures;
@@ -48,6 +49,23 @@ public sealed class WebChatDictationComposerE2ETests(WebChatE2EFixture fixture) 
             await Task.Delay(1_000);
             await Assertions.Expect(page.Locator("textarea.chat-input")).ToHaveValueAsync("");
 
+            // Nor do the words of one thrown away once it was over, while they were on their way: what leaving its
+            // conversation does then.
+            var released = new TaskCompletionSource();
+            await page.RouteAsync($"**{DictationEndpointPaths.Transcriptions}*", async route =>
+            {
+                await released.Task;
+                await route.ContinueAsync();
+            });
+            await page.RunAndWaitForRequestAsync(
+                () => DictateAsync(cdp, page, HoldMs), sent => sent.Url.Contains(DictationEndpointPaths.Transcriptions));
+            await page.EvaluateAsync("() => window.dictation.discard()");
+            await page.RunAndWaitForResponseAsync(
+                () => Task.Run(released.SetResult), answer => answer.Url.Contains(DictationEndpointPaths.Transcriptions));
+            await page.UnrouteAsync($"**{DictationEndpointPaths.Transcriptions}*");
+            await Task.Delay(500);
+            await Assertions.Expect(page.Locator("textarea.chat-input")).ToHaveValueAsync("");
+
             Fixture.Transcript = "un dictado enganchado";
             mic = await PressableMicAsync(page);
             var lift = page.Locator("[data-testid=dictation-lift]");
@@ -91,6 +109,50 @@ public sealed class WebChatDictationComposerE2ETests(WebChatE2EFixture fixture) 
             // The stop button finishes the dictation; it never sends.
             await Assertions.Expect(page.Locator(".chat-message.user")).ToHaveCountAsync(0);
         });
+    }
+
+    // The strip takes the field and the clip off the page and puts new ones back: the field has to be as tall as
+    // the words put in it, which no typing sized, and a pasted picture has to reach the clip that is there now.
+    [SkippableFact]
+    public async Task AfterADictation_TheFieldShowsAllItsWords_AndAPastedPictureIsAttached()
+    {
+        Skip.If(string.IsNullOrEmpty(Fixture.WebChatUrl), "WebChat stack not available");
+        Fixture.TranscriptionStatus = 200;
+        Fixture.Transcript = string.Join(' ', Enumerable.Repeat("unas palabras dictadas", 4));
+
+        await OnATouchScreenAsync(async page =>
+        {
+            var cdp = await page.Context.NewCDPSessionAsync(page);
+            var field = page.Locator("textarea.chat-input");
+            var empty = (await field.BoundingBoxAsync()).ShouldNotBeNull().Height;
+
+            await DictateAsync(cdp, page, HoldMs);
+            await ExpectDictatedAsync(page, Fixture.Transcript);
+
+            await Assertions.Expect(field).ToHaveJSPropertyAsync("scrollTop", 0);
+            await page.WaitForFunctionAsync(
+                "() => { const f = document.querySelector('textarea.chat-input'); return f.scrollHeight <= f.clientHeight + 1; }",
+                null, new PageWaitForFunctionOptions { Timeout = 5_000 });
+            (await field.BoundingBoxAsync()).ShouldNotBeNull().Height.ShouldBeGreaterThan(empty * 1.5f);
+
+            await page.EvaluateAsync(
+                """
+                () => {
+                    const clipboardData = new DataTransfer();
+                    clipboardData.items.add(new File([new Uint8Array([137, 80, 78, 71])], 'pasted.png', { type: 'image/png' }));
+                    document.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+                }
+                """);
+            await Assertions.Expect(page.Locator(".composer-attachment")).ToContainTextAsync("pasted.png",
+                new LocatorAssertionsToContainTextOptions { Timeout = 5_000 });
+
+            // Emptied again, it is one line again.
+            await page.Locator(".attachment-remove").ClickAsync();
+            await field.FillAsync("");
+            await page.WaitForFunctionAsync(
+                "h => document.querySelector('textarea.chat-input').getBoundingClientRect().height <= h + 1",
+                empty, new PageWaitForFunctionOptions { Timeout = 5_000 });
+        }, size: (390, 844));
     }
 
     // The two ways a dictation that recorded fine can still end in words nobody gets, one page

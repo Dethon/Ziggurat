@@ -112,6 +112,7 @@ public static class AccountsApp
 
     public static WebApplication MapAccounts(this WebApplication app)
     {
+        ChangesRunToTheirEnd(app);
         AdminApi.UseGate(app);
         var accounts = app.MapGroup(PathBase);
         SessionCheck.Map(accounts);
@@ -125,4 +126,17 @@ public static class AccountsApp
         InternalApi.Map(accounts);
         return app;
     }
+
+    // A change is saved, then told to whoever keeps what it changed, then recorded: stopped between two of them
+    // because its page went away, it would stand untold. Before the routes, which bind the request's token.
+    private static void ChangesRunToTheirEnd(IApplicationBuilder app) =>
+        app.Use((http, next) =>
+        {
+            if (!HttpMethods.IsGet(http.Request.Method) && !HttpMethods.IsHead(http.Request.Method))
+            {
+                http.RequestAborted = CancellationToken.None;
+            }
+
+            return next(http);
+        });
 }

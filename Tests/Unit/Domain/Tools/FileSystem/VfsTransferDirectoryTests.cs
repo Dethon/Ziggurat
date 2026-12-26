@@ -105,6 +105,41 @@ public class VfsTransferDirectoryTests
             Times.Never);
     }
 
+    // A finished download's status.json is rendered when it is read and has no bytes to stream: read as a file that
+    // failed, it left every move of a download off the mount half done, the source never removed.
+    [Fact]
+    public async Task MoveAsync_CrossFsWithARenderedEntry_LeavesItBehind_AndCompletes()
+    {
+        var src = new Mock<IFileSystemBackend>().HoldingDirectory("downloads/42");
+        src.Setup(b => b.GlobAsync("downloads/42", "**/*", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new FsResult<FsGlobResult>.Ok(new FsGlobResult
+            {
+                Entries = ["downloads/42/film.mkv", "downloads/42/status.json"], Truncated = false, Total = 2,
+                Rendered = ["downloads/42/status.json"]
+            }));
+        src.Setup(b => b.ReadChunksAsync("downloads/42/film.mkv", It.IsAny<CancellationToken>()))
+            .Returns(AsyncEnumerableTestHelpers.ToAsyncEnumerable(Encoding.UTF8.GetBytes("film")));
+        src.Setup(b => b.MoveOutCheckAsync("downloads/42", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(FsMoveOutCheckResult.Allow("downloads/42"));
+        src.Setup(b => b.DeleteAsync("downloads/42", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new FsResult<FsRemoveResult>.Ok(new FsRemoveResult { Status = "ok", Message = "", OriginalPath = "downloads/42", TrashPath = "" }));
+
+        var dst = new Mock<IFileSystemBackend>();
+        dst.Setup(b => b.WriteChunksAsync(
+                It.IsAny<string>(), It.IsAny<IAsyncEnumerable<ReadOnlyMemory<byte>>>(),
+                It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(4L);
+
+        var result = await TransferToolDriver.MoveAsync(
+            new FileSystemResolution(src.Object, "downloads/42", "/media"), new FileSystemResolution(dst.Object, "film", "/sandbox"),
+            "/media/downloads/42", "/sandbox/film", overwrite: false, createDirectories: true, ct: CancellationToken.None);
+
+        result["status"]!.GetValue<string>().ShouldBe("ok");
+        result["summary"]!["transferred"]!.GetValue<int>().ShouldBe(1);
+        result["summary"]!["skipped"]!.GetValue<int>().ShouldBe(1);
+        src.Verify(b => b.DeleteAsync("downloads/42", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Fact]
     public async Task MoveAsync_CrossFsMoveAllSucceed_DeletesSourceRootNotPerFile()
     {

@@ -20,7 +20,7 @@ public interface IDictationBridge
     // Ends the recording and asks for the words: the latched stop button, and nothing else.
     Task StopAsync();
 
-    // Throws the recording away: the trash button, Escape, and leaving the topic.
+    // Throws the dictation away, over or not: the trash button, Escape, and leaving the topic.
     Task DiscardAsync();
 
     Task DisposeAsync();
