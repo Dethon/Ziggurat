@@ -23,7 +23,7 @@ public sealed class InitializationEffect : IDisposable
     private readonly IStreamResumeService _streamResumeService;
     private readonly IPushSubscriptionService _pushNotificationService;
     private readonly SpaceStore _spaceStore;
-    private readonly TopicsStore _topicsStore;
+    private readonly TopicListReader _topicList;
     private readonly TopicStreams _topicStreams;
     private readonly ILaunchLink _launch;
     private readonly ILogger<InitializationEffect> _logger;
@@ -47,14 +47,14 @@ public sealed class InitializationEffect : IDisposable
         IStreamResumeService streamResumeService,
         IPushSubscriptionService pushNotificationService,
         SpaceStore spaceStore,
-        TopicsStore topicsStore,
+        TopicListReader topicList,
         TopicStreams topicStreams,
         ILaunchLink launch,
         ILogger<InitializationEffect> logger,
         TimeProvider timeProvider)
     {
         _launch = launch;
-        _topicsStore = topicsStore;
+        _topicList = topicList;
         _topicStreams = topicStreams;
         _timeProvider = timeProvider;
         _dispatcher = dispatcher;
@@ -255,23 +255,9 @@ public sealed class InitializationEffect : IDisposable
                             ?? await SpaceAgent.ChooseAsync(_localStorage, agents, _spaceStore.State);
         _dispatcher.Dispatch(new SelectAgent(agentToSelect.Id, Picked: false));
 
-        // Asked under the list's filter, and dropped if the filter changed under the round trip: the
-        // filter's own first page (TopicPagingEffect) is then the list.
-        var filter = _topicsStore.State.Filter;
-        var asked = _topicsStore.State.Removals;
-        var firstPage = await _topicService.GetTopicPageAsync(
-            agentToSelect.Id, _spaceStore.State.CurrentSlug, filter: filter);
-        if (firstPage.IsLive && _topicsStore.State.Filter == filter)
-        {
-            var topics = _topicsStore.State.Removals.LeaveOf(firstPage.Value!, asked);
-            _dispatcher.Dispatch(new TopicsLoaded(topics, firstPage.Value!.NextCursor));
-
-            // No history and no per-topic sweep. Opening the client costs one page of rows and
-            // nothing per conversation: the badge and the preview a row needs are on the row, the
-            // transcript is fetched when a conversation is opened, and the page itself says which
-            // replies are in flight.
-            TopicPageStreams.ResumeReported(topics, firstPage.Value.LiveTopicIds, _streamResumeService, _logger);
-        }
+        // Whichever list is on screen by now: a page drawn from its last visit can have been turned to the
+        // archive, a search or another person's before the hub answered anything.
+        await _topicList.ReadFromTopAsync();
 
         // The device's copy may show one the page does not say.
         TopicPageStreams.ResumeAwaitingTheirWire(_topicStreams, _streamResumeService, _logger);
