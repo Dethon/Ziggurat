@@ -3,6 +3,7 @@ using Domain.Conversations;
 using Domain.DTOs;
 using Domain.Extensions;
 using Domain.Prompts;
+using Infrastructure.Agents.ChatClients;
 using Microsoft.Extensions.AI;
 using Shouldly;
 
@@ -59,6 +60,29 @@ public class CompactedConversationTests
 
         read.Select(m => m.Text).ShouldBe(
             ["rules", "hola", "make it blue", CompactionPrompt.SummarisedAfterWords("what was done"), "no, green"]);
+    }
+
+    // Cut to a smaller model's window, a conversation lost the summary of everything before it, and the next
+    // summary, asked of what was left, was kept in its place: what the first one said was gone for good.
+    [Fact]
+    public void ASummary_IsNeverCutToMakeRoom()
+    {
+        List<ChatMessage> line =
+        [
+            new(ChatRole.System, "rules"), Person("make it blue"), Calls("c1"), Results("c1"),
+            .. Enumerable.Range(0, 20).SelectMany(i => new[]
+            {
+                new ChatMessage(ChatRole.Assistant, new string('x', 4_000)), Person($"and then {i}")
+            })
+        ];
+
+        var kept = MessageTruncator.Truncate(
+            CompactedConversation.AsRead(line, ConversationCompaction.AfterCall("c1", "what was done")), 5_000,
+            out var dropped, out _, out _, out _);
+
+        dropped.ShouldBeGreaterThan(3);
+        kept.ShouldContain(m => m.Text.Contains("what was done"));
+        kept[^1].Text.ShouldBe("and then 19");
     }
 
     // Copies of what was said and nothing else: the host's, as every note before the turn is, so nothing
