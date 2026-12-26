@@ -1,4 +1,6 @@
+using System.Text;
 using Domain.Apps;
+using McpServerApps.Background;
 using McpServerApps.Checks;
 using McpServerApps.Serving;
 using McpServerApps.Settings;
@@ -118,14 +120,15 @@ public sealed class PageCalls(IEnumerable<IPageCallKind> kinds, BuiltAppStore st
         Uri.TryCreate(request.Headers.Origin.ToString(), UriKind.Absolute, out var origin)
         && string.Equals(origin.Authority, request.Host.Value, StringComparison.OrdinalIgnoreCase);
 
-    // What it says, or what one past its bound or of another shape is answered.
+    // What it says, or what one past its bound or of another shape is answered, one spelling half a character among
+    // them: a string cut through an emoji, which no text here holds, so whatever read it would throw.
     private static async Task<(PageRequest Asked, OriginAnswer? Unread)> ReadAsync(
         PageCall call, HttpRequest request, PageRequest asked, CancellationToken ct)
     {
         if (call.Form is { } takes && request.HasFormContentType)
         {
             return await FormAsync(request, takes.MaxBytes, call.MaxBytes, ct) is { } form
-                ? (asked with { Form = form }, null)
+                ? (asked with { Form = form }, form.SelectMany(field => field.Value).OfType<string>().Any(HalfCharacters.In) ? takes.Malformed : null)
                 : (asked, takes.Malformed);
         }
 
@@ -134,8 +137,14 @@ public sealed class PageCalls(IEnumerable<IPageCallKind> kinds, BuiltAppStore st
             return (asked, call.Malformed);
         }
 
+        asked = asked with { Body = body };
+        if (HalfCharacters.In(Encoding.UTF8.GetString(body)))
+        {
+            return (asked, call.Malformed);
+        }
+
         var said = call.Shape?.Invoke(body);
-        return (asked with { Body = body, Said = said }, call.Shape is not null && said is null ? call.Malformed : null);
+        return (asked with { Said = said }, call.Shape is not null && said is null ? call.Malformed : null);
     }
 
     // Null for one longer than max: a body larger is never held.

@@ -7,6 +7,7 @@ using Domain.DTOs.Channel;
 using Domain.Security;
 using Domain.Tools;
 using Mcp.Hosting;
+using McpServerApps.Background;
 using McpServerApps.Calls;
 using McpServerApps.Checks;
 using McpServerApps.Serving;
@@ -292,7 +293,8 @@ public sealed class AgentAsks(
     {
         try
         {
-            using var ask = JsonDocument.Parse(asked.Form is { } form ? form[AppAsks.AskField].ToString() : Encoding.UTF8.GetString(asked.Body));
+            using var ask = JsonDocument.Parse(HalfCharacters.Replaced(
+                asked.Form is { } form ? form[AppAsks.AskField].ToString() : Encoding.UTF8.GetString(asked.Body)));
             return ask.RootElement.ValueKind == JsonValueKind.Object && ask.RootElement.TryGetProperty(_textField, out var text)
                    && text.ValueKind == JsonValueKind.String
                 ? text.GetString()

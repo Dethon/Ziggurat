@@ -243,6 +243,26 @@ public sealed class AppPageCallsTests : AppsNotificationsDriver, IAsyncLifetime
         }
     }
 
+    // A string a page cut through an emoji spells half a character, which no text here holds: refused as malformed, as
+    // what is remembered and what a script says are, before anything reads it.
+    [Fact]
+    public async Task ABodySpellingHalfACharacter_IsRefused_AndForwardedNowhere()
+    {
+        await using var server = await ServerAsync();
+        var host = server.Published("freezer", await FreezerAsync(server));
+
+        foreach (var call in _calls.Where(call => call.Body.EndsWith("\"}", StringComparison.Ordinal)))
+        {
+            using var answer = await server.PostAsync(
+                host, call.Path, $"{call.Body[..^2]}\\ud83c\"}}", server.SessionFor(AppsServer.Her, host));
+            answer.StatusCode.ShouldBe(HttpStatusCode.BadRequest, call.Path);
+        }
+
+        using var form = await server.AskWithImagesAsync(host, """{"text":"\ud83c"}""", [], server.SessionFor(AppsServer.Her, host));
+        await ShouldBeAsync(form, HttpStatusCode.BadRequest, ToolError.Codes.InvalidArgument);
+        _forwarded.ShouldBeEmpty();
+    }
+
     // A body naming one thing twice is two: neither is forwarded, and a check lists it refused.
     [Fact]
     public async Task ABodyNamingAnArgumentTwice_IsRefused_AndForwardedNowhere()
@@ -411,6 +431,7 @@ public sealed class AppPageCallsTests : AppsNotificationsDriver, IAsyncLifetime
         await server.AskAsync(preview, """{"text":"What is in it?","conversation":"no-such-one"}""", check);
         await server.AskWithImagesAsync(
             preview, $$"""{"text":"{{new string('x', 300)}}"}""", [("a.txt", "text/plain", "no image"u8.ToArray())], check);
+        await server.AskAsync(preview, """{"text":"Cut \ud83c"}""", check);
 
         viewport.Listed<RefusedRead>(10).ShouldBe(
             [new RefusedRead(AppCalls.Operations.Read, Refused, ToolError.Codes.PermissionDenied, "Not yours.")]);
@@ -418,6 +439,8 @@ public sealed class AppPageCallsTests : AppsNotificationsDriver, IAsyncLifetime
         (first.Status, first.Text, first.ErrorCode, first.Hint is null)
             .ShouldBe((410, "What is in it?", ToolError.Codes.ConversationExpired, false));
         (second.Status, second.Text, second.ErrorCode).ShouldBe((400, $"{new string('x', 200)}…", ToolError.Codes.InvalidArgument));
+        var cut = viewport.Listed<FailedAsk>(10)[2];
+        (cut.Status, cut.Text, cut.ErrorCode).ShouldBe((400, "Cut \ufffd", ToolError.Codes.InvalidArgument));
     }
 
     // An ask may take a turn's length: `apps.writes()` never waits for one, and a check's end does.
