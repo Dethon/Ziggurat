@@ -18,8 +18,7 @@ const SAID: Record<Asking, Partial<Record<number, StringKey>>> = {
   },
   label: { 400: "labelRefused", 502: "labelNoAnswer", 504: "labelTimeout" },
   product: { 400: "productBadCode", 502: "productNoAnswer", 504: "productNoAnswer" },
-  // 409: somebody — or her other phone — changed the same field since the sheet opened.
-  save: { 400: "errorNotSaved", 409: "errorChangedElsewhere" },
+  save: { 400: "errorNotSaved" },
   // 409: a food a recipe still uses, deleted from a pantry that had not heard of the recipe.
   deleteFood: { 409: "foodInRecipe" },
   load: {},

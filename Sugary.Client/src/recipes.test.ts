@@ -135,25 +135,25 @@ describe("a recipe being written", () => {
   });
 
   it("is a recipe to save once it has a name, every amount and what the pot makes", () => {
-    const draft = { name: " Lentejas ", rows, byWeight: true, yieldText: "1800" };
+    const draft = { name: " Lentejas ", rows, byWeight: true, cooked: "1800", servings: "" };
     expect(readDraft(draft)).toEqual({
       recipe: { name: "Lentejas", cookedGrams: 1800, servings: null, ingredients: [{ foodId: "Lentejas", amount: 300 }] },
       counted: true,
       valid: true,
     });
-    expect(readDraft({ ...draft, byWeight: false, yieldText: "4" }).recipe).toMatchObject({ cookedGrams: null, servings: 4 });
+    expect(readDraft({ ...draft, byWeight: false, servings: "4" }).recipe).toMatchObject({ cookedGrams: null, servings: 4 });
     expect(readDraft({ ...draft, name: " " }).valid).toBe(false);
-    expect(readDraft({ ...draft, yieldText: "0" }).valid).toBe(false);
+    expect(readDraft({ ...draft, cooked: "0" }).valid).toBe(false);
     expect(readDraft({ ...draft, rows: [] })).toMatchObject({ counted: false, valid: false });
   });
 
   it("is not counted while an amount is still being typed", () => {
-    const draft = readDraft({ name: "Lentejas", rows: [...rows, { key: "b", foodId: "Leche", amount: "" }], byWeight: true, yieldText: "1800" });
+    const draft = readDraft({ name: "Lentejas", rows: [...rows, { key: "b", foodId: "Leche", amount: "" }], byWeight: true, cooked: "1800", servings: "" });
     expect(draft).toMatchObject({ counted: false, valid: false });
   });
 
   it("shows what a helping carries before it is saved", () => {
-    const { recipe: unsaved } = readDraft({ name: "Lentejas", rows, byWeight: false, yieldText: "4" });
+    const { recipe: unsaved } = readDraft({ name: "Lentejas", rows, byWeight: false, cooked: "", servings: "4" });
     expect(asFood(unsaved, foods)).toMatchObject({ portionCarbs: 36 });
   });
 });

@@ -7,7 +7,7 @@ import { formatDay, formatTime, formatUnits, rationCount } from "../../format";
 import { attachedDoses, dayKey, dayUnits, insulinBelow, onPeriod, type Day } from "../../log";
 import { mealNames } from "../../meal";
 import { useSettings } from "../../settings";
-import type { BloodReading, Dose, Exercise, GlucoseUnit, Period } from "../../types";
+import type { BloodReading, Dose, Exercise, GlucoseUnit, Meal, Period } from "../../types";
 import { BloodRow, DoseRow, ExerciseRow, MealInsulin, Row } from "./rows";
 
 // One day of the Log: its totals, whether it was a period day, and its entries, each opening its sheet.
@@ -28,7 +28,7 @@ export function DaySection({
   now: Date;
   unit: GlucoseUnit | null;
   readOnly: boolean;
-  onMeal: (id: string) => void;
+  onMeal: (meal: Meal) => void;
   onDose: (dose: Dose) => void;
   onBlood: (reading: BloodReading) => void;
   onExercise: (session: Exercise) => void;
@@ -96,7 +96,7 @@ export function DaySection({
           const carbs = shownTotal(meal.items);
           return (
             <li key={meal.id}>
-              <Row className="meal-row" onOpen={() => onMeal(meal.id)}>
+              <Row className="meal-row" onOpen={() => onMeal(meal)}>
                 <MealThumb meal={meal} />
                 <span className="item-text">
                   <span className="item-name">{mealNames(meal)}</span>

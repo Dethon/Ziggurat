@@ -1,4 +1,4 @@
-import { asDayNote, kept } from "./days";
+import { asDayNote, emptyDay } from "./days";
 import type {
   BloodReading,
   CyclePhases,
@@ -44,6 +44,8 @@ export class ApiError extends Error {
     message: string,
     // The problem's own code, where the route words its refusals by one (the glucose link's).
     readonly code: string | null = null,
+    // The record as it is now, on a save refused because it changed elsewhere (the server's StaleEdits).
+    readonly current: unknown = null,
   ) {
     super(message);
   }
@@ -99,7 +101,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (!response.ok) {
     const problem = await response.json().catch(() => null);
-    throw new ApiError(response.status, problem?.detail ?? problem?.title ?? "", typeof problem?.code === "string" ? problem.code : null);
+    throw new ApiError(
+      response.status,
+      problem?.detail ?? problem?.title ?? "",
+      typeof problem?.code === "string" ? problem.code : null,
+      problem?.current ?? null,
+    );
   }
   return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
 }
@@ -281,7 +288,9 @@ export const api = {
   // A day with nothing said is deleted; the server then answers with nothing. Always sends its
   // symptoms, if none an empty list: a save without them changes only the words (an older app's).
   setDayNote: (day: string, entry: DayEntry, loaded: DayEntry) =>
-    request<DayNote | undefined>(`/day-notes/${day}`, json("PUT", { ...kept(entry), loaded: kept(loaded) })),
+    request<DayNote | undefined>(`/day-notes/${day}`, json("PUT", { ...entry, loaded })).then((saved) =>
+      saved ? asDayNote(saved) : emptyDay(day),
+    ),
 
   foods: () => request<Food[]>("/foods"),
   createFood: (food: SaveFood) => request<Food>("/foods", json("POST", food)),

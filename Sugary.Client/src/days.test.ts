@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asDayNote, FLOWS, nothingSaid, SYMPTOMS, sameDay, toggled } from "./days";
+import { asDayNote, FLOWS, nothingSaid, SYMPTOMS, toggled } from "./days";
 
 describe("what a day says", () => {
   it("knows the server's flows and symptoms, in its order", () => {
@@ -16,11 +16,6 @@ describe("what a day says", () => {
     expect(nothingSaid({ text: "  ", flow: null, symptoms: [] })).toBe(true);
     expect(nothingSaid({ text: "", flow: "spotting", symptoms: [] })).toBe(false);
     expect(nothingSaid({ text: "", flow: null, symptoms: ["acne"] })).toBe(false);
-  });
-
-  it("compares two days as kept: words trimmed, symptoms in order", () => {
-    expect(sameDay({ text: " tired ", flow: null, symptoms: ["nausea", "cramps"] }, { text: "tired", flow: null, symptoms: ["cramps", "nausea"] })).toBe(true);
-    expect(sameDay({ text: "tired", flow: "light", symptoms: [] }, { text: "tired", flow: null, symptoms: [] })).toBe(false);
   });
 
   // A server from before flow and symptoms answers words alone.

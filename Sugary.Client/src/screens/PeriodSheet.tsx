@@ -1,13 +1,15 @@
-import { useId, useState } from "react";
+import { useId } from "react";
 import { api } from "../api";
 import { Icon } from "../components/Icon";
 import { Sheet } from "../components/Sheet";
+import { SheetError } from "../components/SheetError";
 import { MAX_PERIOD_DAYS, periodProblem, refusedBecause, type PeriodProblem } from "../cycle";
-import { useEdited } from "../edited";
+import type { After } from "../edit";
+import { useEdit } from "../editing";
 import { errorMessage } from "../errors";
-import { openedPeriod, overRecord, useShown } from "../stale";
 import { formatDays } from "../format";
 import type { Language, Translate } from "../i18n";
+import { periodFields, periodRecord } from "../records";
 import { useSettings } from "../settings";
 import type { Period, SavePeriod } from "../types";
 
@@ -18,7 +20,8 @@ export function problemText(problem: PeriodProblem, t: Translate, language: Lang
 }
 
 // A period started or ended on another day than today, or one she recorded opened to change or
-// delete. A new one starts from the days it was opened with; an open one from what she recorded.
+// delete. `initial` is the days it opens on: a new one's, or a recorded one's with a day already changed
+// in it, as ending the one still going is offered with today as its end.
 export function PeriodSheet({
   period,
   initial,
@@ -26,6 +29,8 @@ export function PeriodSheet({
   today,
   onClose,
   onSaved,
+  onElsewhere,
+  onRead,
   onDelete,
 }: {
   period?: Period;
@@ -35,41 +40,28 @@ export function PeriodSheet({
   today: string;
   onClose: () => void;
   onSaved: (period: Period) => void;
+  onElsewhere: After<Period>["elsewhere"];
+  // Her periods read again, to say what a refused one clashes with.
+  onRead: (periods: Period[]) => void;
   onDelete?: (period: Period) => void;
 }) {
   const { t, language } = useSettings();
-  const [start, setStart] = useState(initial.start);
-  const [end, setEnd] = useState(initial.end ?? today);
-  const [ongoing, setOngoing] = useState(initial.end === null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const days = periodFields(initial, today);
+  const edit = useEdit(periodRecord(today), period ? { record: period, over: days } : { blank: days, create: api.createPeriod });
+  const { start, end, ongoing } = edit.fields;
   const formId = useId();
-  const chosenEnd = ongoing ? null : end;
+  const values = { start, end: ongoing ? null : end };
   const others = periods.filter((other) => other.id !== period?.id);
-  const problem = start ? periodProblem(start, chosenEnd, today, others) : null;
-  const values = { start, end: chosenEnd };
-  // A recorded period is saved again only once its days changed.
-  const edited = useEdited(values);
-  const shown = useShown(values);
-  const ready = start !== "" && (ongoing || end !== "") && problem === null && (!period || edited);
+  const problem = start ? periodProblem(start, values.end, today, others) : null;
+  const ready = edit.canSave && start !== "" && (ongoing || end !== "") && problem === null;
 
-  async function save() {
-    if (!ready) {
-      return;
+  // Refused over a period this page had not heard of: said under the days once it has.
+  async function said(failure: unknown) {
+    const refused = await refusedBecause(values, period?.id, today, api.periods);
+    if (refused) {
+      onRead(refused.periods);
     }
-    setBusy(true);
-    setError(null);
-    try {
-      onSaved(
-        await (period
-          ? api.updatePeriod(period.id, overRecord(openedPeriod(period), shown, values), openedPeriod(period))
-          : api.createPeriod(values)),
-      );
-    } catch (failure) {
-      const refused = await refusedBecause(values, period?.id, today, api.periods);
-      setError(refused?.problem ? problemText(refused.problem, t, language) : errorMessage(failure, t, "save"));
-      setBusy(false);
-    }
+    return refused?.problem ? null : errorMessage(failure, t, "save");
   }
 
   return (
@@ -77,7 +69,7 @@ export function PeriodSheet({
       title={t(period ? "periodEditTitle" : "periodTitle")}
       onClose={onClose}
       footer={
-        <button type="submit" form={formId} className="button button-primary button-big" disabled={busy || !ready}>
+        <button type="submit" form={formId} className="button button-primary button-big" disabled={!ready}>
           {t("savePeriod")}
         </button>
       }
@@ -87,15 +79,17 @@ export function PeriodSheet({
         className="sheet-form"
         onSubmit={(event) => {
           event.preventDefault();
-          void save();
+          if (ready) {
+            void edit.save({ saved: onSaved, elsewhere: onElsewhere, said });
+          }
         }}
       >
         <label className="field">
           <span className="field-label">{t("periodStart")}</span>
-          <input type="date" required value={start} max={today} onChange={(event) => setStart(event.target.value)} />
+          <input type="date" required value={start} max={today} onChange={(event) => edit.set({ start: event.target.value })} />
         </label>
         <label className="check">
-          <input type="checkbox" checked={ongoing} onChange={(event) => setOngoing(event.target.checked)} />
+          <input type="checkbox" checked={ongoing} onChange={(event) => edit.set({ ongoing: event.target.checked })} />
           <span>{t("periodOngoing")}</span>
         </label>
         {!ongoing && (
@@ -107,7 +101,7 @@ export function PeriodSheet({
               value={end}
               min={start || undefined}
               max={today}
-              onChange={(event) => setEnd(event.target.value)}
+              onChange={(event) => edit.set({ end: event.target.value })}
             />
           </label>
         )}
@@ -116,13 +110,14 @@ export function PeriodSheet({
             {problemText(problem, t, language)}
           </p>
         )}
-        {error && (
-          <p className="notice notice-error" role="alert">
-            <Icon name="alert" size={18} /> <span>{error}</span>
-          </p>
-        )}
+        <SheetError text={edit.error} />
         {period && onDelete && (
-          <button type="button" className="button button-quiet danger" disabled={busy} onClick={() => onDelete(period)}>
+          <button
+            type="button"
+            className="button button-quiet danger"
+            disabled={edit.busy || edit.gone}
+            onClick={() => onDelete(edit.record ?? period)}
+          >
             <Icon name="trash" size={20} />
             {t("deletePeriod")}
           </button>

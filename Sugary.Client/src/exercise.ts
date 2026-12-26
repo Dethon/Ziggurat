@@ -84,7 +84,7 @@ export function endsLater(startedAt: string, minutes: number, now = new Date()):
   return Date.parse(startedAt) + minutes * MINUTE > now.getTime() + FUTURE_SLACK_MINUTES * MINUTE;
 }
 
-// A deleted session as it is saved again when she undoes the deletion.
+// A session as a save sends it, exactly as recorded: beside a change of it, and to undo its deletion.
 export function restored({ kind, name, startedAt, endedAt, note }: Exercise): SaveExercise {
   return { kind, name, startedAt, endedAt, note };
 }

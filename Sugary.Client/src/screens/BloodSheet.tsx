@@ -1,13 +1,14 @@
 import { useEffect, useId, useState } from "react";
 import { api } from "../api";
-import { bloodBounds, inFuture, MAX_NOTE, readBlood, restoredReading, typedBlood } from "../blood";
+import { bloodBounds, inFuture, MAX_NOTE, readBlood } from "../blood";
 import { Icon } from "../components/Icon";
 import { Sheet } from "../components/Sheet";
-import { useEdited } from "../edited";
-import { errorMessage } from "../errors";
+import { SheetError } from "../components/SheetError";
+import type { After } from "../edit";
+import { useEdit } from "../editing";
 import { toLocalInput } from "../format";
 import { UNIT_LABEL } from "../glucose";
-import { overRecord, useShown } from "../stale";
+import { bloodRecord } from "../records";
 import { useSettings } from "../settings";
 import type { BloodReading, GlucoseUnit } from "../types";
 
@@ -19,6 +20,7 @@ export function BloodSheet({
   unit: known,
   onClose,
   onSaved,
+  onElsewhere,
   onDelete,
 }: {
   reading?: BloodReading;
@@ -26,13 +28,13 @@ export function BloodSheet({
   unit?: GlucoseUnit;
   onClose: () => void;
   onSaved: (reading: BloodReading) => void;
+  onElsewhere: After<BloodReading>["elsewhere"];
   onDelete?: (reading: BloodReading) => void;
 }) {
   const { t } = useSettings();
   const [unit, setUnit] = useState<GlucoseUnit | "unreadable" | null>(known ?? null);
   const formId = useId();
   const [ready, setReady] = useState(false);
-  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (known) {
@@ -53,7 +55,7 @@ export function BloodSheet({
       title={t(reading ? "bloodEditTitle" : "bloodTitle")}
       onClose={onClose}
       footer={
-        <button type="submit" form={formId} className="button button-primary button-big" disabled={busy || !ready}>
+        <button type="submit" form={formId} className="button button-primary button-big" disabled={!ready}>
           {t("bloodSave")}
         </button>
       }
@@ -68,10 +70,9 @@ export function BloodSheet({
             formId={formId}
             reading={reading}
             unit={unit}
-            busy={busy}
-            onBusy={setBusy}
             onReady={setReady}
             onSaved={onSaved}
+            onElsewhere={onElsewhere}
             onDelete={onDelete}
           />
         )
@@ -84,65 +85,35 @@ function BloodForm({
   formId,
   reading,
   unit,
-  busy,
-  onBusy,
   onReady,
   onSaved,
+  onElsewhere,
   onDelete,
 }: {
   formId: string;
   reading?: BloodReading;
   unit: GlucoseUnit;
-  busy: boolean;
-  onBusy: (busy: boolean) => void;
   onReady: (ready: boolean) => void;
   onSaved: (reading: BloodReading) => void;
+  onElsewhere: After<BloodReading>["elsewhere"];
   onDelete?: (reading: BloodReading) => void;
 }) {
   const { t } = useSettings();
-  const [value, setValue] = useState(() => (reading ? typedBlood(reading.mgPerDl, unit) : ""));
-  const [when, setWhen] = useState(() => toLocalInput(reading?.measuredAt ?? new Date().toISOString()));
-  const [note, setNote] = useState(reading?.note ?? "");
-  const [error, setError] = useState<string | null>(null);
+  const edit = useEdit(
+    bloodRecord(unit),
+    reading
+      ? { record: reading }
+      : { blank: { value: "", when: toLocalInput(new Date().toISOString()), note: "" }, create: api.createBloodReading },
+  );
+  const { value, when, note } = edit.fields;
   const valueId = useId();
   const read = readBlood(value, unit);
   // Said once she has typed something, not while the field is still empty.
   const problem = typeof read === "string" && value.trim() !== "" ? t(read, bloodBounds(unit)) : null;
-  const values = {
-    mgPerDl: typeof read === "number" ? read : null,
-    measuredAt: when ? new Date(when).toISOString() : null,
-    note: note.trim() || null,
-  };
-  // A recorded reading is saved again only once something about it changed.
-  const edited = useEdited(values);
-  const shown = useShown(values);
   const later = !!when && inFuture(new Date(when).toISOString());
-  const ready = typeof read === "number" && !!when && !later && (!reading || edited);
+  const ready = edit.canSave && typeof read === "number" && !!when && !later;
 
   useEffect(() => onReady(ready), [ready, onReady]);
-
-  async function save() {
-    if (!ready || typeof read !== "number" || !when) {
-      return;
-    }
-    onBusy(true);
-    setError(null);
-    const saving = { ...values, mgPerDl: read, measuredAt: new Date(when).toISOString() };
-    try {
-      onSaved(
-        await (reading
-          ? api.updateBloodReading(
-              reading.id,
-              overRecord(restoredReading(reading), shown as typeof saving, saving),
-              restoredReading(reading),
-            )
-          : api.createBloodReading(saving)),
-      );
-    } catch (failure) {
-      setError(errorMessage(failure, t, "save"));
-      onBusy(false);
-    }
-  }
 
   return (
     <form
@@ -150,7 +121,9 @@ function BloodForm({
       className="sheet-form"
       onSubmit={(event) => {
         event.preventDefault();
-        void save();
+        if (ready) {
+          void edit.save({ saved: onSaved, elsewhere: onElsewhere });
+        }
       }}
     >
       <p className="muted small">{t("bloodHint")}</p>
@@ -164,7 +137,7 @@ function BloodForm({
           autoComplete="off"
           value={value}
           aria-invalid={problem !== null}
-          onChange={(event) => setValue(event.target.value)}
+          onChange={(event) => edit.set({ value: event.target.value })}
         />
         {problem && (
           <span className="field-problem" role="alert">
@@ -179,7 +152,7 @@ function BloodForm({
           required
           value={when}
           aria-invalid={later}
-          onChange={(event) => setWhen(event.target.value)}
+          onChange={(event) => edit.set({ when: event.target.value })}
         />
         {later && (
           <span className="field-problem" role="alert">
@@ -193,16 +166,17 @@ function BloodForm({
           value={note}
           maxLength={MAX_NOTE}
           placeholder={t("bloodNotePlaceholder")}
-          onChange={(event) => setNote(event.target.value)}
+          onChange={(event) => edit.set({ note: event.target.value })}
         />
       </label>
-      {error && (
-        <p className="notice notice-error" role="alert">
-          <Icon name="alert" size={18} /> <span>{error}</span>
-        </p>
-      )}
+      <SheetError text={edit.error} />
       {reading && onDelete && (
-        <button type="button" className="button button-quiet danger" disabled={busy} onClick={() => onDelete(reading)}>
+        <button
+          type="button"
+          className="button button-quiet danger"
+          disabled={edit.busy || edit.gone}
+          onClick={() => onDelete(edit.record ?? reading)}
+        >
           <Icon name="trash" size={20} />
           {t("bloodDelete")}
         </button>

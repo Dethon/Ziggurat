@@ -7,14 +7,16 @@ import { CycleTrends } from "../components/CycleTrends";
 import { CycleGlucose } from "../components/CycleGlucose";
 import { PeriodReminder } from "../components/PeriodReminder";
 import { Fold } from "../components/Fold";
+import { emptyDay, nothingSaid } from "../days";
+import { changeNow } from "../edit";
 import { errorMessage } from "../errors";
-import { openedPeriod } from "../stale";
 import { formatDays } from "../format";
 import { useMinute } from "../clock";
+import { periodRecord } from "../records";
 import { useSettings } from "../settings";
 import { useToast } from "../toast";
 import type { CyclePhases, DayNote, Period, SavePeriod } from "../types";
-import { DaySheet, NOTHING } from "./DaySheet";
+import { DaySheet } from "./DaySheet";
 import { PeriodSheet, problemText } from "./PeriodSheet";
 
 // Past this day of a period, the status asks whether it is still going: an end she forgot to note
@@ -43,17 +45,19 @@ export function CycleScreen({ readOnly = false }: { readOnly?: boolean }) {
   const thisYear = today.slice(0, 4);
   const [month, setMonth] = useState(() => today.slice(0, 7));
 
+  const loadPhases = useCallback(() => api.cyclePhases().then(setPhases, () => setPhases(null)), []);
+
   const load = useCallback(async () => {
     try {
       const [recorded, written] = await Promise.all([api.periods(), api.dayNotes()]);
       setPeriods(recorded);
       setNotes(written);
       setError(null);
-      api.cyclePhases().then(setPhases, () => setPhases(null));
+      void loadPhases();
     } catch (failure) {
       setError(errorMessage(failure, t));
     }
-  }, [t]);
+  }, [t, loadPhases]);
 
   useEffect(() => {
     void load();
@@ -66,25 +70,50 @@ export function CycleScreen({ readOnly = false }: { readOnly?: boolean }) {
   const late = daysLate(expected, today);
   const cycles = trends(all);
 
-  // One tap records today; the rules are asked first so a clash is said in her language.
-  async function quick(values: SavePeriod, period?: Period) {
+  // A day or a period as the server last answered it, saved here or changed from another phone: put in
+  // place rather than all read again, which would take away the page's word of a refusal.
+  const putDay = (day: DayNote) =>
+    setNotes((current) => [...current.filter((note) => note.day !== day.day), ...(nothingSaid(day) ? [] : [day])]);
+
+  function putPeriod(id: string, period: Period | null) {
+    setPeriods((current) => [...(current ?? []).filter((other) => other.id !== id), ...(period ? [period] : [])]);
+    void loadPhases();
+  }
+  const periodElsewhere = (now: Period | null, was: Period) => putPeriod(was.id, now);
+
+  function periodSaved(period: Period) {
+    setSheet(null);
+    setOpenDay(null);
+    setError(null);
+    putPeriod(period.id, period);
+    toast({ text: t("periodSaved") });
+  }
+
+  // One tap records today, or a day from its sheet; the rules are asked first so a clash is said in her
+  // language. What to say of it, or null once saved.
+  async function quick(values: SavePeriod, period?: Period): Promise<string | null> {
     const problem = periodProblem(values.start, values.end, today, all.filter((other) => other.id !== period?.id));
     if (problem) {
-      setError(problemText(problem, t, language));
-      return;
+      return problemText(problem, t, language);
     }
-    setBusy(true);
-    try {
-      await (period ? api.updatePeriod(period.id, values, openedPeriod(period)) : api.createPeriod(values));
-      setOpenDay(null);
-      toast({ text: t("periodSaved") });
-      await load();
-    } catch (failure) {
+
+    async function said(failure: unknown) {
       const refused = await refusedBecause(values, period?.id, today, api.periods);
       if (refused) {
         setPeriods(refused.periods);
       }
-      setError(refused?.problem ? problemText(refused.problem, t, language) : errorMessage(failure, t, "save"));
+      return refused?.problem ? problemText(refused.problem, t, language) : errorMessage(failure, t, "save");
+    }
+
+    setBusy(true);
+    try {
+      if (period) {
+        return await changeNow(periodRecord(today), period, values, t, { saved: periodSaved, elsewhere: periodElsewhere, said });
+      }
+      periodSaved(await api.createPeriod(values));
+      return null;
+    } catch (failure) {
+      return await said(failure);
     } finally {
       setBusy(false);
     }
@@ -155,7 +184,7 @@ export function CycleScreen({ readOnly = false }: { readOnly?: boolean }) {
                     type="button"
                     className="button button-primary"
                     disabled={busy}
-                    onClick={() => void quick({ start: status.period.start, end: today }, status.period)}
+                    onClick={async () => setError(await quick({ start: status.period.start, end: today }, status.period))}
                   >
                     {t("periodEndToday")}
                   </button>
@@ -170,7 +199,7 @@ export function CycleScreen({ readOnly = false }: { readOnly?: boolean }) {
               ) : (
                 status.kind !== "period" && (
                   <div className="cycle-actions">
-                    <button type="button" className="button button-primary" disabled={busy} onClick={() => void quick({ start: today, end: null })}>
+                    <button type="button" className="button button-primary" disabled={busy} onClick={async () => setError(await quick({ start: today, end: null }))}>
                       {t("periodStartToday")}
                     </button>
                     <button type="button" className="button button-quiet" onClick={() => setSheet({ initial: { start: today, end: null } })}>
@@ -305,19 +334,18 @@ export function CycleScreen({ readOnly = false }: { readOnly?: boolean }) {
 
       {openDay && (
         <DaySheet
-          day={openDay}
           readOnly={readOnly}
-          note={notes.find((note) => note.day === openDay) ?? NOTHING}
+          note={notes.find((note) => note.day === openDay) ?? emptyDay(openDay)}
           periods={all}
           today={today}
           onClose={() => setOpenDay(null)}
-          onNoteSaved={(entry) => {
-            setNotes((current) => [...current.filter((note) => note.day !== openDay), ...(entry ? [{ ...entry, day: openDay }] : [])]);
+          onSaved={(saved) => {
+            putDay(saved);
             setOpenDay(null);
-            toast({ text: t(entry ? "daySaved" : "dayCleared") });
+            toast({ text: t(nothingSaid(saved) ? "dayCleared" : "daySaved") });
           }}
-          onStale={() => void load()}
-          onPeriod={(values, period) => void quick(values, period)}
+          onElsewhere={(now, was) => putDay(now ?? emptyDay(was.day))}
+          onPeriod={quick}
           onOpenPeriod={(period, initial) => {
             setOpenDay(null);
             setSheet({ period, initial });
@@ -332,11 +360,9 @@ export function CycleScreen({ readOnly = false }: { readOnly?: boolean }) {
           periods={all}
           today={today}
           onClose={() => setSheet(null)}
-          onSaved={() => {
-            setSheet(null);
-            toast({ text: t("periodSaved") });
-            void load();
-          }}
+          onSaved={periodSaved}
+          onElsewhere={periodElsewhere}
+          onRead={setPeriods}
           onDelete={(period) => void remove(period)}
         />
       )}

@@ -23,6 +23,8 @@ export function toggled(symptoms: readonly Symptom[], symptom: Symptom): Symptom
   return symptoms.includes(symptom) ? ordered(symptoms.filter((s) => s !== symptom)) : ordered([...symptoms, symptom]);
 }
 
+export const emptyDay = (day: string): DayNote => ({ day, text: "", flow: null, symptoms: [] });
+
 // Saving such a day deletes it: there is never a day with nothing said.
 export function nothingSaid(entry: DayEntry): boolean {
   return entry.text.trim() === "" && entry.flow === null && entry.symptoms.length === 0;
@@ -31,10 +33,6 @@ export function nothingSaid(entry: DayEntry): boolean {
 // As the server keeps it, so a sheet left as shown is no change.
 export function kept(entry: DayEntry): DayEntry {
   return { text: entry.text.trim(), flow: entry.flow, symptoms: ordered(entry.symptoms) };
-}
-
-export function sameDay(a: DayEntry, b: DayEntry): boolean {
-  return JSON.stringify(kept(a)) === JSON.stringify(kept(b));
 }
 
 export function asDayNote(answer: { day: string; text: string; flow?: Flow | null; symptoms?: Symptom[] }): DayNote {

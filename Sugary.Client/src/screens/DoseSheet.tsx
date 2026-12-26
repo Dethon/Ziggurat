@@ -3,15 +3,16 @@ import { api } from "../api";
 import { Icon } from "../components/Icon";
 import { MealThumb } from "../components/MealThumb";
 import { Sheet } from "../components/Sheet";
+import { SheetError } from "../components/SheetError";
 import { UnitsControl } from "../components/UnitsControl";
 import { doseStart, linkable, MAX_NOTE, MAX_UNITS, readUnits } from "../dose";
-import { useEdited } from "../edited";
-import { errorMessage } from "../errors";
-import { openedDose, overRecord, useShown } from "../stale";
+import type { After } from "../edit";
+import { useEdit } from "../editing";
 import { formatGrams, shownTotal } from "../carbs";
 import { localDay } from "../cycle";
-import { formatShortDay, formatTime, formatUnits, toLocalInput } from "../format";
+import { formatShortDay, formatTime, toLocalInput } from "../format";
 import { mealNames } from "../meal";
+import { doseRecord } from "../records";
 import { useSettings } from "../settings";
 import type { Dose, DoseKind, Meal } from "../types";
 
@@ -29,6 +30,7 @@ export function DoseSheet({
   meals,
   onClose,
   onSaved,
+  onElsewhere,
   onDelete,
 }: {
   dose?: Dose;
@@ -38,55 +40,30 @@ export function DoseSheet({
   meals: readonly Meal[];
   onClose: () => void;
   onSaved: (dose: Dose) => void;
+  onElsewhere: After<Dose>["elsewhere"];
   onDelete?: (dose: Dose) => void;
 }) {
   const { t, language } = useSettings();
-  const [units, setUnits] = useState(() => (dose ? formatUnits(dose.units, language) : ""));
-  const [kind, setKind] = useState<DoseKind>(dose?.kind ?? "rapid");
   const [start] = useState(() => doseStart(forMeal, new Date()));
-  const [when, setWhen] = useState(() => toLocalInput(dose?.takenAt ?? start.takenAt));
-  const [note, setNote] = useState(dose?.note ?? "");
-  const [mealIds, setMealIds] = useState<string[]>(() => (dose ? dose.mealIds : start.mealIds));
-  const [linked] = useState(() => (dose ? dose.mealIds : start.mealIds));
+  const edit = useEdit(
+    doseRecord(language),
+    dose
+      ? { record: dose }
+      : {
+          blank: { units: "", kind: "rapid", when: toLocalInput(start.takenAt), note: "", mealIds: start.mealIds },
+          create: api.createDose,
+        },
+  );
+  const { units, kind, when, note, mealIds } = edit.fields;
+  const linked = edit.record?.mealIds ?? start.mealIds;
   // Follows the time field, so changing when the dose was taken offers the meals around then.
   const offered = useMemo(() => linkable(meals, when ? new Date(when) : new Date(), linked), [meals, when, linked]);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const formId = useId();
   const unitsId = useId();
   const read = readUnits(units);
   // Said once she has typed something, not while the field is still empty.
   const problem = typeof read === "string" && units.trim() !== "" ? t(read, { max: MAX_UNITS }) : null;
-  const values = {
-    takenAt: when ? new Date(when).toISOString() : null,
-    units: read,
-    kind,
-    note: note.trim() || null,
-    mealIds,
-  };
-  // A recorded dose is saved again only once something about it changed.
-  const edited = useEdited(values);
-  const shown = useShown(values);
-  const ready = typeof read === "number" && !!when && (!dose || edited);
-
-  async function save() {
-    if (!ready || typeof read !== "number" || !when) {
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    const saving = { ...values, units: read, takenAt: new Date(when).toISOString() };
-    try {
-      onSaved(
-        await (dose
-          ? api.updateDose(dose.id, overRecord(openedDose(dose), shown as typeof saving, saving), openedDose(dose))
-          : api.createDose(saving)),
-      );
-    } catch (failure) {
-      setError(errorMessage(failure, t, "save"));
-      setBusy(false);
-    }
-  }
+  const ready = edit.canSave && typeof read === "number" && !!when;
 
   return (
     <Sheet
@@ -97,7 +74,7 @@ export function DoseSheet({
           type="submit"
           form={formId}
           className="button button-primary button-big"
-          disabled={busy || !ready}
+          disabled={!ready}
         >
           {t("saveDose")}
         </button>
@@ -108,7 +85,9 @@ export function DoseSheet({
         className="sheet-form"
         onSubmit={(event) => {
           event.preventDefault();
-          void save();
+          if (ready) {
+            void edit.save({ saved: onSaved, elsewhere: onElsewhere });
+          }
         }}
       >
         <p className="muted small">{t("doseRecordHint")}</p>
@@ -116,7 +95,7 @@ export function DoseSheet({
           <label className="field-label" htmlFor={unitsId}>
             {t("doseUnits")}
           </label>
-          <UnitsControl id={unitsId} text={units} invalid={problem !== null} onChange={setUnits} />
+          <UnitsControl id={unitsId} text={units} invalid={problem !== null} onChange={(units) => edit.set({ units })} />
           {problem && (
             <span className="field-problem" role="alert">
               {problem}
@@ -132,7 +111,7 @@ export function DoseSheet({
                 type="button"
                 className={`segment dose-kind dose-kind-${option.kind}${kind === option.kind ? " segment-on" : ""}`}
                 aria-pressed={kind === option.kind}
-                onClick={() => setKind(option.kind)}
+                onClick={() => edit.set({ kind: option.kind })}
               >
                 <Icon name={option.icon} size={20} />
                 <span className="dose-kind-text">
@@ -145,17 +124,15 @@ export function DoseSheet({
         </fieldset>
         <label className="field">
           <span className="field-label">{t("when")}</span>
-          <input type="datetime-local" required value={when} onChange={(event) => setWhen(event.target.value)} />
+          <input type="datetime-local" required value={when} onChange={(event) => edit.set({ when: event.target.value })} />
         </label>
         {offered.length > 0 && (
           <MealChoice
             meals={offered}
             chosen={mealIds}
             takenAt={when}
-            onToggle={(id) =>
-              setMealIds((current) => (current.includes(id) ? current.filter((m) => m !== id) : [...current, id]))
-            }
-            onNone={() => setMealIds([])}
+            onToggle={(id) => edit.set({ mealIds: mealIds.includes(id) ? mealIds.filter((m) => m !== id) : [...mealIds, id] })}
+            onNone={() => edit.set({ mealIds: [] })}
           />
         )}
         <label className="field">
@@ -164,16 +141,17 @@ export function DoseSheet({
             value={note}
             maxLength={MAX_NOTE}
             placeholder={t("doseNotePlaceholder")}
-            onChange={(event) => setNote(event.target.value)}
+            onChange={(event) => edit.set({ note: event.target.value })}
           />
         </label>
-        {error && (
-          <p className="notice notice-error" role="alert">
-            <Icon name="alert" size={18} /> <span>{error}</span>
-          </p>
-        )}
+        <SheetError text={edit.error} />
         {dose && onDelete && (
-          <button type="button" className="button button-quiet danger" disabled={busy} onClick={() => onDelete(dose)}>
+          <button
+            type="button"
+            className="button button-quiet danger"
+            disabled={edit.busy || edit.gone}
+            onClick={() => onDelete(edit.record ?? dose)}
+          >
             <Icon name="trash" size={20} />
             {t("deleteDose")}
           </button>

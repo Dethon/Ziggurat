@@ -7,11 +7,12 @@ import { Icon } from "../components/Icon";
 import { CakeStand } from "../components/Illustrations";
 import { restoredReading } from "../blood";
 import { restored } from "../dose";
+import { changeNow } from "../edit";
 import { canStopNow, duration, restored as restoredSession, running, sessionMinutes, sessionName, startNow } from "../exercise";
 import { errorMessage } from "../errors";
-import { openedExercise } from "../stale";
 import { byDay, matches, pendingOutcomes, timeline, withDose, withoutDose } from "../log";
 import { useMinute } from "../clock";
+import { exerciseRecord, mealRecord } from "../records";
 import { useSettings } from "../settings";
 import { useToast } from "../toast";
 import type { BloodReading, Dose, Exercise, GlucoseUnit, Meal, Outcome, Period } from "../types";
@@ -22,7 +23,6 @@ import { DaySection } from "./log/DaySection";
 import { MealSheet } from "./log/MealSheet";
 import { MealView } from "./log/MealView";
 import { PendingSection } from "./log/PendingSection";
-import { asSaved } from "./log/recorded";
 import { RecordSection, RunningCard, type Shortcut } from "./log/RecordSection";
 
 const PAGE = 50;
@@ -32,6 +32,8 @@ function startOfDay(iso: string): string {
   const date = new Date(iso);
   return new Date(date.getFullYear(), date.getMonth(), date.getDate()).toISOString();
 }
+
+const withoutId = <T extends { id: string }>(list: readonly T[], id: string): T[] => list.filter((one) => one.id !== id);
 
 // `estimates` and `labels` say whether the server estimates a meal and reads a label yet, as on the
 // meal screen. `readOnly` is somebody else's log.
@@ -62,8 +64,8 @@ export function LogScreen({
   const [doseSheet, setDoseSheet] = useState<Dose | "new" | null>(null);
   const [more, setMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // The meal open in its sheet, read from the list so a dose changed from the sheet shows in it.
-  const [openId, setOpenId] = useState<string | null>(null);
+  // The meal open in its sheet, drawn from the list so a dose changed from the sheet shows in it.
+  const [openMeal, setOpenMeal] = useState<Meal | null>(null);
   const [query, setQuery] = useState("");
   const now = new Date(useMinute());
 
@@ -101,30 +103,6 @@ export function LogScreen({
     api.glucoseNow().then((now) => setUnit(now.unit), () => {});
   }, [loadPage]);
 
-  async function record(meal: Meal, outcome: Outcome) {
-    const was = meal.outcome;
-    const put = (next: Outcome, from: Outcome) => {
-      setMeals((current) => current?.map((m) => (m.id === meal.id ? { ...m, outcome: next } : m)) ?? null);
-      loaded.current = loaded.current.map((m) => (m.id === meal.id ? { ...m, outcome: next } : m));
-      return api.updateMeal(meal.id, asSaved(meal, next), asSaved(meal, from));
-    };
-    try {
-      await put(outcome, was);
-      onChanged();
-      toast({
-        text: t("outcomeNoted", { outcome: t(`outcome_${outcome}`) }),
-        action: {
-          label: t("undo"),
-          run: () => void put(was, outcome).then(onChanged, (failure) => setError(errorMessage(failure, t, "save"))),
-        },
-      });
-    } catch (failure) {
-      setMeals((current) => current?.map((m) => (m.id === meal.id ? { ...m, outcome: was } : m)) ?? null);
-      loaded.current = loaded.current.map((m) => (m.id === meal.id ? { ...m, outcome: was } : m));
-      setError(errorMessage(failure, t, "save"));
-    }
-  }
-
   // A dose saved or deleted moves on or off the meal it is linked to, so the meal's insulin shows
   // without a reload.
   function relink(change: (meals: Meal[]) => Meal[]) {
@@ -132,10 +110,61 @@ export function LogScreen({
     setMeals(loaded.current);
   }
 
+  // Shown as noted at once, and as it was again if that could not be saved.
+  async function note(meal: Meal, outcome: Outcome, noted: (saved: Meal) => void = () => {}) {
+    const show = (outcome: Outcome) => relink((current) => current.map((m) => (m.id === meal.id ? { ...m, outcome } : m)));
+    show(outcome);
+    setError(
+      await changeNow(mealRecord, meal, { outcome }, t, {
+        saved: (saved) => {
+          relink((current) => current.map((m) => (m.id === saved.id ? saved : m)));
+          onChanged();
+          noted(saved);
+        },
+        elsewhere: mealElsewhere,
+        said: (failure) => {
+          show(meal.outcome);
+          return errorMessage(failure, t, "save");
+        },
+      }),
+    );
+  }
+
+  const record = (meal: Meal, outcome: Outcome) =>
+    note(meal, outcome, (saved) =>
+      toast({
+        text: t("outcomeNoted", { outcome: t(`outcome_${outcome}`) }),
+        action: { label: t("undo"), run: () => void note(saved, meal.outcome) },
+      }),
+    );
+
+  // What another phone did to something of this list, learnt as a save of it was refused.
+  function mealElsewhere(now: Meal | null, was: Meal) {
+    relink((current) => (now ? current.map((m) => (m.id === now.id ? now : m)) : withoutId(current, was.id)));
+    onChanged();
+  }
+  const doseElsewhere = (now: Dose | null, was: Dose) => (now ? putDose(now) : dropDose(was.id));
+  const sessionElsewhere = (now: Exercise | null, was: Exercise) => (now ? putSession(now) : dropSession(was.id));
+  const readingElsewhere = (now: BloodReading | null, was: BloodReading) => (now ? putReading(now) : dropReading(was.id));
+
+  function putDose(dose: Dose) {
+    setDoses((current) => [dose, ...withoutId(current, dose.id)]);
+    relink((current) => withDose(current, dose));
+  }
+
+  function dropDose(id: string) {
+    setDoses((current) => withoutId(current, id));
+    relink((current) => withoutDose(current, id));
+  }
+
+  const putSession = (session: Exercise) => setSessions((current) => [session, ...withoutId(current, session.id)]);
+  const dropSession = (id: string) => setSessions((current) => withoutId(current, id));
+  const putReading = (reading: BloodReading) => setReadings((current) => [reading, ...withoutId(current, reading.id)]);
+  const dropReading = (id: string) => setReadings((current) => withoutId(current, id));
+
   function doseSaved(dose: Dose) {
     setDoseSheet(null);
-    setDoses((current) => [dose, ...current.filter((d) => d.id !== dose.id)]);
-    relink((current) => withDose(current, dose));
+    putDose(dose);
     toast({ text: t("doseSaved") });
   }
 
@@ -145,20 +174,13 @@ export function LogScreen({
     try {
       await api.deleteDose(dose.id);
       setDoseSheet(null);
-      setDoses((current) => current.filter((d) => d.id !== dose.id));
-      relink((current) => withoutDose(current, dose.id));
+      dropDose(dose.id);
       toast({
         text: t("doseDeleted"),
         action: {
           label: t("undo"),
           run: () =>
-            void api.createDose(restored(dose)).then(
-              (back) => {
-                setDoses((current) => [back, ...current]);
-                relink((current) => withDose(current, back));
-              },
-              (failure) => setError(errorMessage(failure, t, "save")),
-            ),
+            void api.createDose(restored(dose)).then(putDose, (failure) => setError(errorMessage(failure, t, "save"))),
         },
       });
     } catch (failure) {
@@ -170,14 +192,14 @@ export function LogScreen({
   async function startExercise(kind: Shortcut) {
     try {
       const started = await api.createExercise(startNow(kind));
-      setSessions((current) => [started, ...current]);
+      putSession(started);
       toast({
         text: t("exerciseStarted", { kind: sessionName(started, t) }),
         action: {
           label: t("undo"),
           run: () =>
             void api.deleteExercise(started.id).then(
-              () => setSessions((current) => current.filter((s) => s.id !== started.id)),
+              () => dropSession(started.id),
               (failure) => setError(errorMessage(failure, t, "save")),
             ),
         },
@@ -194,31 +216,27 @@ export function LogScreen({
       setExerciseSheet({ mode: "edit", session });
       return;
     }
-    try {
-      const stopped = await api.updateExercise(
-        session.id,
-        { ...openedExercise(session), endedAt: new Date().toISOString() },
-        openedExercise(session),
-      );
-      setSessions((current) => current.map((s) => (s.id === stopped.id ? stopped : s)));
-      toast({
-        text: t("exerciseStopped", {
-          kind: sessionName(stopped, t),
-          duration: duration(sessionMinutes(stopped) ?? 0, t),
-        }),
-      });
-    } catch (failure) {
-      setError(errorMessage(failure, t, "save"));
-    }
+    setError(
+      await changeNow(exerciseRecord, session, { endedAt: new Date().toISOString() }, t, {
+        saved: (stopped) => {
+          putSession(stopped);
+          toast({
+            text: t("exerciseStopped", {
+              kind: sessionName(stopped, t),
+              duration: duration(sessionMinutes(stopped) ?? 0, t),
+            }),
+          });
+        },
+        elsewhere: sessionElsewhere,
+      }),
+    );
   }
-
-  const putSession = (session: Exercise) => setSessions((current) => [session, ...current.filter((s) => s.id !== session.id)]);
 
   async function removeExercise(session: Exercise) {
     try {
       await api.deleteExercise(session.id);
       setExerciseSheet(null);
-      setSessions((current) => current.filter((s) => s.id !== session.id));
+      dropSession(session.id);
       toast({
         text: t("exerciseDeleted"),
         action: {
@@ -233,9 +251,6 @@ export function LogScreen({
     }
   }
 
-  const putReading = (reading: BloodReading) =>
-    setReadings((current) => [reading, ...current.filter((r) => r.id !== reading.id)]);
-
   function readingSaved(reading: BloodReading) {
     setBloodSheet(null);
     putReading(reading);
@@ -246,7 +261,7 @@ export function LogScreen({
     try {
       await api.deleteBloodReading(reading.id);
       setBloodSheet(null);
-      setReadings((current) => current.filter((r) => r.id !== reading.id));
+      dropReading(reading.id);
       toast({
         text: t("bloodDeleted"),
         action: {
@@ -269,7 +284,8 @@ export function LogScreen({
   // A search looks through meals by their foods; doses have none, so they step aside while it runs.
   const days = byDay(timeline(shown, searching ? [] : doses, searching ? [] : sessions, searching ? [] : readings));
   const empty = meals?.length === 0 && doses.length === 0 && sessions.length === 0 && readings.length === 0;
-  const open = openId === null ? null : (meals?.find((meal) => meal.id === openId) ?? null);
+  // One deleted elsewhere is off the list, and still on the sheet, which says so.
+  const open = openMeal && (meals?.find((meal) => meal.id === openMeal.id) ?? openMeal);
 
   return (
     <div className="screen">
@@ -319,7 +335,7 @@ export function LogScreen({
           )}
 
           {pending.length > 0 && !readOnly && (
-            <PendingSection pending={pending} onOpen={setOpenId} onRecord={(meal, outcome) => void record(meal, outcome)} />
+            <PendingSection pending={pending} onOpen={setOpenMeal} onRecord={(meal, outcome) => void record(meal, outcome)} />
           )}
         </div>
 
@@ -343,7 +359,7 @@ export function LogScreen({
               now={now}
               unit={unit}
               readOnly={readOnly}
-              onMeal={setOpenId}
+              onMeal={setOpenMeal}
               onDose={setDoseSheet}
               onBlood={setBloodSheet}
               onExercise={(session) => setExerciseSheet({ mode: "edit", session })}
@@ -364,6 +380,7 @@ export function LogScreen({
           meals={meals ?? []}
           onClose={() => setDoseSheet(null)}
           onSaved={doseSaved}
+          onElsewhere={doseElsewhere}
           onDelete={(dose) => void removeDose(dose)}
         />
       )}
@@ -374,6 +391,7 @@ export function LogScreen({
           unit={unit ?? undefined}
           onClose={() => setBloodSheet(null)}
           onSaved={readingSaved}
+          onElsewhere={readingElsewhere}
           onDelete={(reading) => void removeReading(reading)}
         />
       )}
@@ -387,11 +405,12 @@ export function LogScreen({
             putSession(session);
             toast({ text: how === "started" ? t("exerciseStarted", { kind: sessionName(session, t) }) : t("exerciseSaved") });
           }}
+          onElsewhere={sessionElsewhere}
           onDelete={(session) => void removeExercise(session)}
         />
       )}
 
-      {open && readOnly && <MealView meal={open} meals={meals ?? []} doses={doses} onClose={() => setOpenId(null)} />}
+      {open && readOnly && <MealView meal={open} meals={meals ?? []} doses={doses} onClose={() => setOpenMeal(null)} />}
       {open && !readOnly && (
         <MealSheet
           meal={open}
@@ -400,10 +419,12 @@ export function LogScreen({
           meals={meals ?? []}
           doses={doses}
           onDoseSaved={doseSaved}
+          onDoseElsewhere={doseElsewhere}
           onDoseDelete={(dose) => void removeDose(dose)}
-          onClose={() => setOpenId(null)}
+          onClose={() => setOpenMeal(null)}
+          onElsewhere={mealElsewhere}
           onChanged={() => {
-            setOpenId(null);
+            setOpenMeal(null);
             onChanged();
             void loadPage(0);
           }}

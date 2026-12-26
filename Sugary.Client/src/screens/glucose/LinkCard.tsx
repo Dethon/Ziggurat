@@ -78,7 +78,7 @@ export function LinkCard({ now, onChanged }: { now: GlucoseNow; onChanged: () =>
             </button>
           )
         )}
-        <RangeForm key={`${link.unit}:${link.targetLow}:${link.targetHigh}`} link={link} onSaved={onChanged} />
+        <RangeForm link={link} onChanged={onChanged} />
         <button type="button" className="button button-quiet danger" onClick={() => void unlink()}>
           <Icon name="trash" size={20} />
           {t("glucoseUnlink")}
@@ -145,7 +145,7 @@ export function LinkCard({ now, onChanged }: { now: GlucoseNow; onChanged: () =>
               </button>
             )
           )}
-          <RangeForm key={`${link.unit}:${link.targetLow}:${link.targetHigh}`} link={link} onSaved={onChanged} />
+          <RangeForm link={link} onChanged={onChanged} />
         </>
       )}
 

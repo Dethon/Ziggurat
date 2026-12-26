@@ -72,6 +72,7 @@ export function FoodsScreen({
           estimates={estimates}
           usedBy={editing.food ? usedIn(recipes ?? [], editing.food.id).map((recipe) => recipe.name) : []}
           onOpen={(food) => setEditing({ food, already: true })}
+          onElsewhere={() => void reload()}
           onClose={() => setEditing(null)}
           onDone={() => {
             setEditing(null);
@@ -95,6 +96,7 @@ export function FoodsScreen({
             setCooking(null);
             void reload();
           }}
+          onElsewhere={() => void reload()}
         />
       )}
       {adding?.kind === "food" && <AmountSheet food={adding.food} onClose={() => setAdding(null)} onAdd={addToMeal} />}

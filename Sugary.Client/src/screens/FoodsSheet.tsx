@@ -7,16 +7,16 @@ import { Jar } from "../components/Illustrations";
 import { ProductFinder, type Found } from "../components/ProductFinder";
 import { ShareChips } from "../components/ShareChips";
 import { Sheet } from "../components/Sheet";
-import { useEdited } from "../edited";
+import { SheetError } from "../components/SheetError";
+import { useEdit } from "../editing";
 import { errorMessage } from "../errors";
-import { countedByPortion, fromEstimated, fromPack, originOf, search, sourceFor, type Origin } from "../foods";
+import { countedByPortion, fromEstimated, fromPack, search, type Origin } from "../foods";
 import { bindUnits } from "../meal";
 import { usePantry } from "../pantry";
 import { asFood, describeRecipe, helping, shelf, usedIn, type ShelfEntry } from "../recipes";
-import { useSaving } from "../saving";
+import { blankFood, foodRecord, type FoodFields } from "../records";
 import { useSettings } from "../settings";
-import { openedFood } from "../stale";
-import type { DraftItem, EstimatedFood, Food, Recipe, SaveFood, Unit } from "../types";
+import type { DraftItem, Food, Recipe } from "../types";
 import { FoodEstimateSheet } from "./FoodEstimateSheet";
 
 type View =
@@ -69,6 +69,7 @@ export function FoodsSheet({
         usedBy={view.food ? usedIn(recipes ?? [], view.food.id).map((recipe) => recipe.name) : []}
         onOpen={(food) => setView({ kind: "edit", food, already: true })}
         onDone={backToList}
+        onElsewhere={() => void reload()}
         onClose={onClose}
         onBack={backToList}
       />
@@ -328,6 +329,7 @@ export function FoodSheet({
   usedBy = [],
   onOpen,
   onDone,
+  onElsewhere,
   onClose,
   onBack,
 }: {
@@ -340,21 +342,16 @@ export function FoodSheet({
   onOpen: (food: Food) => void;
   // With the food as saved, or nothing once it is deleted.
   onDone: (saved: Food | null) => void;
+  // One of hers was found changed, or deleted, from another phone.
+  onElsewhere: () => void;
   onClose: () => void;
   onBack?: () => void;
 }) {
   const { t } = useSettings();
   const formId = useId();
   const [confirm, confirming] = useConfirm();
-  const [name, setName] = useState(food?.name ?? "");
-  const [byWeight, setByWeight] = useState(food === null || food.carbsPer100g !== null);
-  const [unit, setUnit] = useState<Unit>(food?.unit ?? "g");
-  const [density, setDensity] = useState(food?.carbsPer100g?.toString() ?? "");
-  const [portion, setPortion] = useState(food?.portionGrams?.toString() ?? "");
-  const [portionCarbs, setPortionCarbs] = useState(food?.portionCarbs?.toString() ?? "");
-  const { busy, error, setError, run } = useSaving(t);
-  // Where the numbers came from, which a pack read into a new food replaces.
-  const [origin, setOrigin] = useState(() => originOf(food));
+  const edit = useEdit(foodRecord, food ? { record: food } : { blank: blankFood, create: api.createFood });
+  const { name, byWeight, unit, density, portion, portionCarbs, origin } = edit.fields;
   // Which way of filling a new food in is open: a pack, or the model.
   const [filling, setFilling] = useState<"pack" | "estimate" | null>(null);
   // What the label reading or the model had to say about the numbers, beside them.
@@ -367,58 +364,22 @@ export function FoodSheet({
     name.trim() !== "" &&
     (byWeight ? per100 !== null && per100 <= 100 && (portion.trim() === "" || (usual !== null && usual > 0)) : fixed !== null);
 
-  const next: SaveFood = {
-    name: name.trim(),
-    carbsPer100g: byWeight ? per100 : null,
-    unit: byWeight ? unit : "g",
-    portionGrams: byWeight ? usual : null,
-    portionCarbs: byWeight ? null : fixed,
-    barcode: origin.barcode,
-    source: sourceFor(origin, byWeight, per100, fixed),
-  };
-  // One of hers is saved again only once something about it changed.
-  const edited = useEdited(next);
-  const save = () => run(() => (food ? api.updateFood(food.id, next, openedFood(food)) : api.createFood(next)), onDone);
+  function fill(fields: Partial<FoodFields>, note: string | null) {
+    edit.set(fields);
+    setPackNote(note);
+    setFilling(null);
+  }
 
-  async function fromFound(found: Found) {
-    setError(null);
-    if (found.food.foodId) {
-      try {
-        const kept = (await api.foods()).find((f) => f.id === found.food.foodId);
-        if (kept) {
-          onOpen(kept);
-          return;
-        }
-      } catch (failure) {
+  // The pack as a food she keeps already, which opens instead, or its numbers.
+  const fromFound = ({ food: pack, source, barcode }: Found) =>
+    edit.run(
+      async () => (pack.foodId ? (await api.foods()).find((f) => f.id === pack.foodId) : undefined),
+      (kept) => (kept ? onOpen(kept) : fill({ byWeight: true, ...fromPack(pack, source, barcode ?? null) }, pack.note)),
+      (failure) => {
         setFilling(null);
-        setError(errorMessage(failure, t));
-        return;
-      }
-    }
-    const pack = fromPack(found.food, found.source, found.barcode ?? null);
-    setName(pack.name);
-    setByWeight(true);
-    setUnit(pack.unit);
-    setDensity(pack.density);
-    setPortion(pack.portion);
-    setOrigin(pack.origin);
-    setPackNote(found.food.note);
-    setFilling(null);
-  }
-
-  function fromModel(estimated: EstimatedFood) {
-    setError(null);
-    const worked = fromEstimated(estimated);
-    setName(worked.name);
-    setByWeight(worked.byWeight);
-    setUnit(worked.unit);
-    setDensity(worked.density);
-    setPortion(worked.portion);
-    setPortionCarbs(worked.portionCarbs);
-    setOrigin(worked.origin);
-    setPackNote(estimated.note);
-    setFilling(null);
-  }
+        return errorMessage(failure, t);
+      },
+    );
 
   if (filling === "pack") {
     return (
@@ -429,7 +390,7 @@ export function FoodSheet({
   }
 
   if (filling === "estimate") {
-    return <FoodEstimateSheet onEstimated={fromModel} onClose={onClose} onBack={() => setFilling(null)} />;
+    return <FoodEstimateSheet onEstimated={(estimated) => fill(fromEstimated(estimated), estimated.note)} onClose={onClose} onBack={() => setFilling(null)} />;
   }
 
   return (
@@ -438,7 +399,7 @@ export function FoodSheet({
       onClose={onClose}
       onBack={onBack}
       footer={
-        <button type="submit" form={formId} className="button button-primary button-big" disabled={busy || !valid || (food !== null && !edited)}>
+        <button type="submit" form={formId} className="button button-primary button-big" disabled={!edit.canSave || !valid}>
           {t("foodSave")}
         </button>
       }
@@ -449,7 +410,7 @@ export function FoodSheet({
         onSubmit={(event) => {
           event.preventDefault();
           if (valid) {
-            void save();
+            void edit.save({ saved: onDone, elsewhere: onElsewhere });
           }
         }}
       >
@@ -480,7 +441,7 @@ export function FoodSheet({
         )}
         <label className="field">
           <span className="field-label">{t("name")}</span>
-          <input value={name} autoFocus={food === null} onChange={(event) => setName(event.target.value)} />
+          <input value={name} autoFocus={food === null} onChange={(event) => edit.set({ name: event.target.value })} />
         </label>
 
         <div className="field">
@@ -494,7 +455,7 @@ export function FoodSheet({
                 type="button"
                 className={byWeight === weight ? "segment segment-on" : "segment"}
                 aria-pressed={byWeight === weight}
-                onClick={() => setByWeight(weight)}
+                onClick={() => edit.set({ byWeight: weight })}
               >
                 {t(weight ? "foodByWeight" : "foodByPortion")}
               </button>
@@ -516,7 +477,7 @@ export function FoodSheet({
                     type="button"
                     className={unit === option ? "segment segment-on" : "segment"}
                     aria-pressed={unit === option}
-                    onClick={() => setUnit(option)}
+                    onClick={() => edit.set({ unit: option })}
                   >
                     {option}
                   </button>
@@ -525,25 +486,21 @@ export function FoodSheet({
             </div>
             <label className="field">
               <span className="field-label">{t("foodCarbsPer100", { unit })}</span>
-              <input inputMode="decimal" value={density} onChange={(event) => setDensity(event.target.value)} />
+              <input inputMode="decimal" value={density} onChange={(event) => edit.set({ density: event.target.value })} />
             </label>
             <label className="field">
               <span className="field-label">{t("foodUsualAmount", { unit })}</span>
-              <input inputMode="decimal" value={portion} onChange={(event) => setPortion(event.target.value)} />
+              <input inputMode="decimal" value={portion} onChange={(event) => edit.set({ portion: event.target.value })} />
             </label>
           </>
         ) : (
           <label className="field">
             <span className="field-label">{t("foodPortionCarbs")}</span>
-            <input inputMode="decimal" value={portionCarbs} onChange={(event) => setPortionCarbs(event.target.value)} />
+            <input inputMode="decimal" value={portionCarbs} onChange={(event) => edit.set({ portionCarbs: event.target.value })} />
           </label>
         )}
 
-        {error && (
-          <p className="notice notice-error" role="alert">
-            <Icon name="alert" size={18} /> <span>{error}</span>
-          </p>
-        )}
+        <SheetError text={edit.error} />
         {food && usedBy.length > 0 && (
           <p className="muted small provenance-line">
             <Icon name="pot" size={18} />
@@ -554,10 +511,14 @@ export function FoodSheet({
           <button
             type="button"
             className="button button-quiet danger"
-            disabled={busy || usedBy.length > 0}
+            disabled={edit.busy || edit.gone || usedBy.length > 0}
             onClick={async () => {
               if (await confirm({ title: t("foodDeleteTitle"), body: t("foodDeleteBody"), confirm: t("foodDelete") })) {
-                void run(() => api.deleteFood(food.id), () => onDone(null), "deleteFood");
+                void edit.run(
+                  () => api.deleteFood(food.id),
+                  () => onDone(null),
+                  (failure) => errorMessage(failure, t, "deleteFood"),
+                );
               }
             }}
           >
