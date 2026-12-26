@@ -93,6 +93,7 @@ public class WebBrowseToolTests
     [Theory]
     [InlineData(BotWallKind.Person, "captcha_required", "person's to answer")]
     [InlineData(BotWallKind.Refused, "blocked", "Do not retry")]
+    [InlineData(BotWallKind.Button, "click_through", "Click it with web_action")]
     public async Task ACheckInThePagesPlace_IsReportedAsOne_WithWhatToDo(BotWallKind kind, string status, string advice)
     {
         SetUpNavigate(Result("https://a.test/") with { HttpStatus = 403, Wall = new BotWall("Cloudflare", kind) });

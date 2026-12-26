@@ -19,7 +19,7 @@ internal sealed class PageArrival : IDisposable
     private string? _mark;
     private int _hops;
     private bool _stalled;
-    private BotWall? _wall;
+    private StandingWall? _wall;
     private int? _httpStatus;
 
     // patience: how long each page the tab is sent on to is given to answer.
@@ -56,7 +56,7 @@ internal sealed class PageArrival : IDisposable
     // What the load that moved the tab was answered with, where there was one and it says anything of what stands.
     public IResponse? Response { get; private set; }
 
-    public Landing Landing => _tab.Landing with { Stalled = _stalled, Wall = _wall, HttpStatus = _httpStatus };
+    public Landing Landing => _tab.Landing with { Stalled = _stalled, Wall = _wall?.Told, HttpStatus = _httpStatus };
 
     // Whoever moved the tab was given its answer, and what is answered is a new document. Null for a move within the
     // one there, which asks for nothing.
@@ -118,7 +118,7 @@ internal sealed class PageArrival : IDisposable
 
     // The check standing in the page's place, once one that clears itself had its time; Cleared where one did, and
     // the document read before is gone. One found standing is not asked of again.
-    public async Task<(BotWall? Wall, bool Cleared)> PastTheWallAsync(CancellationToken ct)
+    public async Task<(StandingWall? Wall, bool Cleared)> PastTheWallAsync(CancellationToken ct)
     {
         if (_wall is not null)
         {

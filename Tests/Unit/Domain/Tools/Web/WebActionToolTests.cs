@@ -340,6 +340,18 @@ public class WebActionToolTests
         envelope.AsObject().ContainsKey("httpHint").ShouldBeFalse();
     }
 
+    // Its button is on the page and the model's to press; what the action was for may not have been done.
+    [Fact]
+    public async Task AnActionThatLedToAGate_SaysItsButtonGetsPastIt()
+    {
+        var envelope = await RunAsync(new WebActionResult(
+            "s", WebActionStatus.Success, "https://shop.test/errors", true, "- button \"Continue\" [ref=e-1]", null)
+        { HttpStatus = 200, Wall = new BotWall("Amazon", BotWallKind.Button) });
+
+        envelope["wall"]!.GetValue<string>().ShouldBe("click_through");
+        envelope["wallHint"]!.GetValue<string>().ShouldContain("Amazon");
+    }
+
     // A block says what kind it is: a disabled button is not a slow one, and trying again changes nothing.
     [Theory]
     [InlineData(WebActionStatus.NotActionable, "unsupported_operation")]

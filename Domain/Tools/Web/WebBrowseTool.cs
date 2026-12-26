@@ -115,7 +115,6 @@ public class WebBrowseTool(IWebBrowser browser)
                 { Wall: { } wall } => BotWallAdvice.StatusOf(wall),
                 { HttpStatus: 404 } => "not_found",
                 { HttpStatus: >= 400 } => "http_error",
-                { Status: BrowseStatus.CaptchaRequired } => "captcha_required",
                 { Status: BrowseStatus.Partial } => "partial",
                 _ => "success"
             },

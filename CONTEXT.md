@@ -610,6 +610,14 @@ keeps a few and quietly lets go of the one longest untouched, so a tab closing i
 ordinary housekeeping rather than an error, and asking again is how it comes back.
 _Avoid_: window, page slot, browser tab
 
+**Bot wall**:
+What a site puts in a page's place to tell people from programs, known by whoever made it and by
+what gets past it: some clear themselves, some are one button to press, some are a person's to
+answer, and some have already refused. It is not the page, so what it says is never read as the
+page's words, nor its status as the page's answer. Only a page that may be asked for again is taken
+past one; a wall an action led to is told as it stands.
+_Avoid_: captcha page, gate, challenge, block page
+
 **Element ref**:
 A short handle standing for one thing on the page a person could act on. It is issued
 by the snapshot that found it, finds its way back to the tab that stamped it, and is

@@ -12,7 +12,6 @@ namespace Infrastructure.Clients.Browser;
 //   PlaywrightWebBrowser.Navigate.cs     web_browse's entry, later windows, the error envelopes
 //   PlaywrightWebBrowser.BrowsePage.cs   loading one page: commit, captcha, gate, overlays, re-ask
 //   PlaywrightWebBrowser.PageContent.cs  stamping images, marking frames and the read, JSON-LD
-//   PlaywrightWebBrowser.Gates.cs        DataDome captchas and Amazon's click-through gate
 //   PlaywrightWebBrowser.Snapshot.cs     web_snapshot, numbered captures
 //   PlaywrightWebBrowser.Actions.cs      web_action: its entry and what each action answers, back, popups
 //   PlaywrightWebBrowser.Gestures.cs     the one run a gesture has, and waiting for what it led to
@@ -23,7 +22,7 @@ namespace Infrastructure.Clients.Browser;
 //   PlaywrightWebBrowser.Connection.cs   connecting, and reconnecting a dropped connection
 //   PlaywrightWebBrowser.EscapeHatch.cs  what tests arrange and read pages through
 // Beside it: PageArrival, which every way of getting to a page goes through, over MainFrameNavigationWatch,
-// PageSettling and BotWalls.
+// PageSettling and BotWalls, and WallPass, which gets a browse past what stands in its page's place.
 public partial class PlaywrightWebBrowser(
     ICaptchaSolver? captchaSolver = null,
     string? wsEndpoint = null,
@@ -68,12 +67,14 @@ public partial class PlaywrightWebBrowser(
     // caller already re-established.
     private long _connectionGeneration;
     public const string DefaultTimeZone = "Europe/Madrid";
-    private const int MaxCaptchaRetries = 2;
 
     // Playwright times navigation steps by the system clock, so a test names its own; every other wait here
     // goes by the sessions' clock.
     private readonly float _navigationTimeoutMs =
         (float)(navigationDeadline ?? TimeSpan.FromSeconds(30)).TotalMilliseconds;
+
+    private readonly WallPass _wallPass =
+        new(captchaSolver, (float)(navigationDeadline ?? TimeSpan.FromSeconds(30)).TotalMilliseconds);
 
     // For the page a gesture asked for, apart from a browse's own load: a test that waits this one out still has
     // to open its page first, and a loaded machine takes longer over that than the wait it wants short.

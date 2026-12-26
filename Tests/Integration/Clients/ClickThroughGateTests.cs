@@ -94,7 +94,36 @@ public class ClickThroughGateTests(IsolatedSessionBrowserFixture fixture)
             var result = await Browse(sessionId, $"{host}/dp/X");
 
             result.Content.ShouldNotBeNull().ShouldContain("seguir comprando", Case.Insensitive);
+            result.Wall.ShouldBe(new BotWall("Amazon", BotWallKind.Button));
             shop.Validations.ShouldBe(1, shop.ToString());
+        }
+        finally
+        {
+            await fixture.Browser.CloseSessionAsync(sessionId);
+        }
+    }
+
+    // A click that lands on the gate read as one that opened an ordinary page. What it was to do may not have
+    // happened and the answer is the home page, so it is told, and pressing it is the model's to decide.
+    [SkippableFact]
+    public async Task AGateAnActionLedTo_IsToldAndNeverPressed()
+    {
+        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
+
+        var shop = new Shop(gateEveryVisit: true);
+        var host = await shop.ServeAsync(fixture);
+        var sessionId = $"test-{Guid.NewGuid():N}";
+        try
+        {
+            await Browse(sessionId, $"{host}/deals");
+            var snapshot = (await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId))).Snapshot;
+
+            var clicked = await fixture.Browser.ActionAsync(
+                new WebActionRequest(sessionId, SnapshotRefs.RefOf(snapshot, "Screen protector")));
+
+            clicked.Wall.ShouldBe(new BotWall("Amazon", BotWallKind.Button));
+            clicked.Snapshot.ShouldNotBeNull().ShouldContain("Seguir comprando");
+            shop.Submissions.ShouldBe(0, shop.ToString());
         }
         finally
         {
@@ -115,9 +144,10 @@ public class ClickThroughGateTests(IsolatedSessionBrowserFixture fixture)
         var sessionId = $"test-{Guid.NewGuid():N}";
         try
         {
-            await Browse(sessionId, $"{host}/dp/X");
+            var result = await Browse(sessionId, $"{host}/dp/X");
 
             shop.Validations.ShouldBe(0, shop.ToString());
+            result.Wall.ShouldBe(new BotWall("Amazon", BotWallKind.Person));
         }
         finally
         {
@@ -188,6 +218,11 @@ public class ClickThroughGateTests(IsolatedSessionBrowserFixture fixture)
                 {
                     Interlocked.Increment(ref _productAsks);
                     return Fulfill(route, gateEveryVisit || Validations == 0 ? gate : ProductPage);
+                }
+
+                if (path == "/deals")
+                {
+                    return Fulfill(route, HomePage.Replace("</body>", "<a href=\"dp/X\">Screen protector</a></body>"));
                 }
 
                 return route.FulfillAsync(new() { Status = 404, ContentType = "text/plain", Body = "" });

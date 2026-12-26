@@ -75,7 +75,7 @@ public partial class PlaywrightWebBrowser
             async ctx =>
             {
                 await jitter;
-                return await BrowsePageAsync(request, ctx, ct);
+                return await BrowsePageAsync(request, ctx, new AsksLeft(), ct);
             }, ct);
 
         return outcome switch

@@ -205,6 +205,10 @@ public enum BotWallKind
     // The browser's own script answers it. Never told: it is waited out, or turns out to want a person.
     Clearing,
 
+    // One button and nothing to answer. A browse presses it and asks for its page again; what an action led to
+    // is never asked for again, so there it is told.
+    Button,
+
     // A captcha, a box to tick: a person's to answer.
     Person,
 
@@ -243,7 +247,6 @@ public enum BrowseStatus
     Partial,
     Error,
     SessionNotFound,
-    CaptchaRequired,
 
     // A browse as a person whose remembered logins the server cannot open — no key, or the wrong
     // one. Refused rather than browsed logged out, and not worth retrying.

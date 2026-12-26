@@ -520,22 +520,6 @@ public class PlaywrightWebBrowserTests : IAsyncLifetime
         return (browser, page);
     }
 
-    // A DataDome loader must still be detected, but the probe used to be a bare "dd.js" substring
-    // test, which matches any content-hashed bundle whose name happens to end in "dd" — github.com
-    // ships marketing-navigation-ece1017251744ddd.js, and that alone made the whole site report
-    // CaptchaRequired and return no content on every browse.
-    [Theory]
-    [InlineData("""<script src="/dd.js"></script>""", true)]
-    [InlineData("""<img src="https://geo.captcha-delivery.com/captcha/?initialCid=x">""", true)]
-    [InlineData("""<script>window.datadome = {};</script>""", true)]
-    [InlineData(
-        """<script src="/assets/marketing-navigation-ece1017251744ddd.js" fetchpriority="low"></script>""",
-        false)]
-    public void ContainsCaptcha_MatchesDataDomeLoaderButNotHashedBundleNames(string html, bool expected)
-    {
-        PlaywrightWebBrowser.ContainsCaptcha(html).ShouldBe(expected);
-    }
-
     // JSON-LD allows "@type" to be either a string or an array of strings, and Shopify-style
     // product pages routinely ship the array form (@graph[0] on gpufanreplacement.com is
     // ["Organization","Brand"]). Calling GetString() on that element throws
