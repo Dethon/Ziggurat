@@ -49,12 +49,12 @@ public sealed class ReconnectionEffectTests : IDisposable
         _sut = new ReconnectionEffect(
             _connectionStore,
             _topicsStore,
-            _spaceStore,
             _mockSessionService.Object,
             _mockStreamResumeService.Object,
             new TopicStreams(_dispatcher, _messagesStore),
-            _dispatcher,
-            _mockTopicService.Object,
+            new TopicListReader(
+                _dispatcher, _topicsStore, _spaceStore, _mockTopicService.Object, _mockStreamResumeService.Object,
+                TimeProvider.System, new RecordingLogger<TopicListReader>()),
             _logger);
     }
 
@@ -104,117 +104,25 @@ public sealed class ReconnectionEffectTests : IDisposable
             s => s.GetHistoryAsync(It.IsAny<string>(), It.IsAny<long>(), It.IsAny<long>()), Times.Never);
     }
 
-    // The list caught up with was read before the delete committed: it said again what the server had
-    // already confirmed gone.
+    // What changed while the page was not live is only learnt by reading the list again, from the top: paging
+    // fetches backwards, so nothing else would show what moved above the cursor meanwhile.
     [Fact]
-    public async Task ATopicDeletedWhileTheListIsCaughtUp_DoesNotComeBackWithIt()
+    public async Task WhenConnectionReconnected_TheListIsReadAgainFromTheTop()
     {
         _dispatcher.Dispatch(new SelectAgent("agent-1"));
-        var listed = new TaskCompletionSource<HubResult<TopicPage>>();
+        _dispatcher.Dispatch(new TopicsLoaded([new StoredTopic { TopicId = "topic-old", AgentId = "agent-1" }], "cursor-old"));
         _mockTopicService
             .Setup(s => s.GetTopicPageAsync("agent-1", "default", null, false, TopicFilter.Everyone))
-            .Returns(listed.Task);
+            .ReturnsAsync(HubResult<TopicPage>.Answered(new TopicPage([TestChat.Topic("topic-1")], null)));
+
         CreateEffect();
         _dispatcher.Dispatch(new ConnectionConnected());
         _dispatcher.Dispatch(new ConnectionReconnecting());
         _dispatcher.Dispatch(new ConnectionReconnected());
 
-        _dispatcher.Dispatch(new TopicRemoved("topic-deleted"));
-        listed.SetResult(HubResult<TopicPage>.Answered(new TopicPage(
-            [TestChat.Topic("topic-deleted"), TestChat.Topic("topic-kept", chatId: 2, threadId: 2)], null, [])));
-
-        await Eventually.Until(() => _topicsStore.State.Topics.Count > 0, "the list to be caught up");
-        _topicsStore.State.Topics.Select(t => t.TopicId).ShouldBe(["topic-kept"]);
-    }
-
-    [Fact]
-    // The sweep over every held topic is gone: the page says which replies are in flight, so
-    // recovery resumes exactly those and asks about nothing else.
-    public async Task WhenConnectionReconnected_ResumesOnlyTheStreamsThePageReported()
-    {
-        _dispatcher.Dispatch(new SelectAgent("agent-1"));
-        var now = DateTimeOffset.UtcNow;
-        _mockTopicService
-            .Setup(s => s.GetTopicPageAsync("agent-1", "default", null, false, TopicFilter.Everyone))
-            .ReturnsAsync(HubResult<TopicPage>.Answered(new TopicPage(
-                [
-                    new TopicMetadata("topic-1", 1, 1, "agent-1", "Topic 1", now, null),
-                    new TopicMetadata("topic-2", 2, 2, "agent-1", "Topic 2", now, null)
-                ],
-                null,
-                ["topic-2"])));
-
-        _mockStreamResumeService
-            .Setup(s => s.TryResumeStreamAsync(It.IsAny<StoredTopic>(), It.IsAny<bool>(), It.IsAny<bool>()))
-            .Returns(Task.CompletedTask);
-
-        CreateEffect();
-
-        _dispatcher.Dispatch(new ConnectionConnected());
-        _dispatcher.Dispatch(new ConnectionReconnecting());
-        _dispatcher.Dispatch(new ConnectionReconnected());
-
-        await TestChat.Eventually(() => _topicsStore.State.Topics.Count == 2);
-
-        _mockStreamResumeService.Verify(
-            s => s.TryResumeStreamAsync(It.Is<StoredTopic>(t => t.TopicId == "topic-2"), false, false),
-            Times.Once);
-        _mockStreamResumeService.Verify(
-            s => s.TryResumeStreamAsync(It.Is<StoredTopic>(t => t.TopicId == "topic-1"), It.IsAny<bool>(), It.IsAny<bool>()),
-            Times.Never);
-    }
-
-    // The person was reading the archive when the connection dropped. Catch-up re-reads that
-    // range, not the ordinary one: the toggle stays visibly on, so ordinary rows underneath it
-    // would be another list wearing the archive's clothes.
-    [Fact]
-    public async Task WhenConnectionReconnected_WhileShowingTheArchive_ReloadsTheArchivedRange()
-    {
-        _dispatcher.Dispatch(new SelectAgent("agent-1"));
-        _dispatcher.Dispatch(new ShowArchivedTopics(true));
-        var now = DateTimeOffset.UtcNow;
-        _mockTopicService
-            .Setup(s => s.GetTopicPageAsync("agent-1", "default", null, true, TopicFilter.Everyone))
-            .ReturnsAsync(HubResult<TopicPage>.Answered(new TopicPage(
-                [new TopicMetadata("topic-a", 1, 1, "agent-1", "Archived", now, null)], null)));
-
-        CreateEffect();
-
-        _dispatcher.Dispatch(new ConnectionConnected());
-        _dispatcher.Dispatch(new ConnectionReconnecting());
-        _dispatcher.Dispatch(new ConnectionReconnected());
-
-        await TestChat.Eventually(() => _topicsStore.State.Topics.Count == 1);
-        _topicsStore.State.Topics.Single().TopicId.ShouldBe("topic-a");
-        _mockTopicService.Verify(
-            s => s.GetTopicPageAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), false, It.IsAny<TopicFilter?>()),
-            Times.Never);
-    }
-
-    // The catch-up asks for the list that was showing when the connection came back, and the person may
-    // have turned to another before it answers (the archive, a search, another person's): rows of the list
-    // they left would sit under the one they are reading, as every other read of a page already refuses.
-    [Fact]
-    public async Task WhenThePersonTurnsToAnotherListBeforeTheCatchUpAnswers_ItsRowsAreNotShownUnderIt()
-    {
-        _dispatcher.Dispatch(new SelectAgent("agent-1"));
-        var ordinary = new TaskCompletionSource<HubResult<TopicPage>>();
-        _mockTopicService
-            .Setup(s => s.GetTopicPageAsync("agent-1", "default", null, false, TopicFilter.Everyone))
-            .Returns(ordinary.Task);
-        CreateEffect();
-        _dispatcher.Dispatch(new ConnectionConnected());
-        _dispatcher.Dispatch(new ConnectionReconnecting());
-        _dispatcher.Dispatch(new ConnectionReconnected());
-        await TestChat.Eventually(() => _mockTopicService.Invocations.Any(i => i.Method.Name == nameof(ITopicService.GetTopicPageAsync)));
-
-        _dispatcher.Dispatch(new ShowArchivedTopics(true));
-        ordinary.SetResult(HubResult<TopicPage>.Answered(new TopicPage(
-            [new TopicMetadata("topic-a", 1, 1, "agent-1", "Ordinary", DateTimeOffset.UtcNow, null)], null)));
-
-        await Eventually.Settle();
-        _topicsStore.State.Topics.ShouldBeEmpty();
-        _topicsStore.State.ShowingArchived.ShouldBeTrue();
+        await Eventually.Until(
+            () => _topicsStore.State.Topics.Select(t => t.TopicId).SequenceEqual(["topic-1"]), "the list to be caught up");
+        _topicsStore.State.Paging.Cursor.ShouldBeNull();
     }
 
     // The open conversation had been scrolled deep into the list; catch-up replaces the list

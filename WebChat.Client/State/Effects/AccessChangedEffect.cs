@@ -14,19 +14,20 @@ public sealed class AccessChangedEffect : IDisposable
 {
     private readonly IDisposable _registration;
 
-    public AccessChangedEffect(Dispatcher dispatcher, IChatLiveConnection connection, ILogger<AccessChangedEffect> logger)
+    public AccessChangedEffect(
+        Dispatcher dispatcher, IChatLiveConnection connection, TopicListReader list, ILogger<AccessChangedEffect> logger)
     {
         _registration = dispatcher.RegisterHandler<AccessChanged>(_ =>
-            RenewAsync(dispatcher, connection).LogFaults(logger, nameof(AccessChanged)));
+            RenewAsync(dispatcher, connection, list).LogFaults(logger, nameof(AccessChanged)));
     }
 
-    private static async Task RenewAsync(Dispatcher dispatcher, IChatLiveConnection connection)
+    private static async Task RenewAsync(Dispatcher dispatcher, IChatLiveConnection connection, TopicListReader list)
     {
         await connection.RenewAsync();
 
         // Who they are now as well: whether they see all decides whose topics the list offers.
         dispatcher.Dispatch(new LoadSignedIn());
-        dispatcher.Dispatch(new ReloadTopics());
+        await list.ReadFromTopAsync();
     }
 
     public void Dispose() => _registration.Dispose();
