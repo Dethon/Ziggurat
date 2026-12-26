@@ -161,6 +161,26 @@ public class RedisChatMessageStoreTests
         }
     }
 
+    // A schedule delivering between a retry's look at the line and its trim: what the line ends on then is the
+    // schedule's, so the line is looked at again and the retry goes after it.
+    [Fact]
+    public async Task ALineAddedToAsARetryIsWrittenDown_LosesNothing_AndTheRetryGoesAfter()
+    {
+        ChatMessage refused = FailedTurns.Failed(new ChatMessage(ChatRole.Assistant, "refused"));
+        _store.Setup(s => s.GetMessagesAsync(Key))
+            .ReturnsAsync([FailedTurns.Failed(new ChatMessage(ChatRole.User, "Hi")), refused]);
+        _store.SetupSequence(s => s.GetMessagesFromAsync(Key, 1))
+            .ReturnsAsync([refused])
+            .ReturnsAsync([refused, new ChatMessage(ChatRole.Assistant, "Time to stretch")]);
+        _store.Setup(s => s.DropTailAsync(Key, 2, 2)).ReturnsAsync(false);
+
+        await EndAsync(new RedisChatMessageStore(_store.Object), [new ChatMessage(ChatRole.Assistant, "Hello")]);
+
+        _kept.Select(m => m.Text).ShouldBe(["Hi", "Hello"]);
+        _store.Verify(s => s.GetMessagesFromAsync(Key, 1), Times.Exactly(2));
+        _store.Verify(s => s.DropTailAsync(Key, It.IsAny<int>(), It.IsAny<int>()), Times.Once);
+    }
+
     // A turn as the framework tells the store of it: its history asked for, then its end.
     private static async Task EndAsync(
         RedisChatMessageStore store, IEnumerable<ChatMessage> reply, CancellationToken ct = default)

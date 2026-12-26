@@ -152,15 +152,9 @@ public sealed class RedisChatMessageStore(
         await _lock.WaitAsync();
         try
         {
-            IReadOnlyList<ChatMessage> since = turn.LastRead is { } last ? await store.GetMessagesFromAsync(redisKey, last) : [];
-            switch (turn.End(ending, added, since, _time.GetUtcNow()))
+            switch (await TakenOffAsync(redisKey, turn, ending, added))
             {
                 case TurnKept { Drop: var drop, Append: var append }:
-                    if (drop > 0)
-                    {
-                        await store.DropTailAsync(redisKey, drop);
-                    }
-
                     await store.AppendMessagesAsync(redisKey, append);
                     logger?.LogDebug("Conversation {ConversationId} kept {Count} message(s) of a turn {Ending}, {Replaced} replaced",
                         conversationId, append.Count, ending.GetType().Name, drop);
@@ -176,5 +170,25 @@ public sealed class RedisChatMessageStore(
         {
             _lock.Release();
         }
+    }
+
+    // What the turn leaves, with what it replaces off the line already. A schedule may deliver between the look at
+    // the line and the trim, which then takes nothing: the line is looked at again, and holds more than the turn
+    // read, of which a turn never takes any.
+    private async Task<TurnOutcome> TakenOffAsync(
+        string redisKey, TurnOnLine turn, TurnEnding ending, IReadOnlyList<ChatMessage> added)
+    {
+        if (turn.LastRead is not { } last)
+        {
+            return turn.End(ending, added, [], _time.GetUtcNow());
+        }
+
+        TurnOutcome outcome;
+        do
+        {
+            outcome = turn.End(ending, added, await store.GetMessagesFromAsync(redisKey, last), _time.GetUtcNow());
+        } while (outcome is TurnKept { Drop: > 0 and var drop } && !await store.DropTailAsync(redisKey, drop, last + 1));
+
+        return outcome;
     }
 }

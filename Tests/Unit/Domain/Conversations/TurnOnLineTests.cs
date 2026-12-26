@@ -76,15 +76,6 @@ public partial class TurnOnLineTests
         _line[1].Text.ShouldBe("Hello");
     }
 
-    [Fact]
-    public void ATurnEndsOnce()
-    {
-        var turn = new TurnOnLine([], [Said("Hola")]);
-        turn.End(Answered("answer"), [], [], _at);
-
-        Should.Throw<InvalidOperationException>(() => turn.End(new TurnEnding.Stopped(), [], [], _at));
-    }
-
     // Every message a turn keeps has a name of its own: how a page names one message to reroll, edit, delete or
     // fork from, since the provider's MessageId is one id per model call and a person's message has none.
     [Fact]

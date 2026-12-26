@@ -267,24 +267,32 @@ public sealed partial class RedisThreadStateStore(
             .ToDictionary(g => g.Key, g => g.Last().Value);
     }
 
-    public async Task DropTailAsync(string key, int count)
+    public async Task<bool> DropTailAsync(string key, int count, int lineLength)
     {
         if (count <= 0 || await GetTailMessagesAsync(key, count) is not { } dropped)
         {
-            return;
+            return true;
         }
 
-        await _db.ListTrimAsync(key, 0, -(dropped.Length + 1));
+        var trim = _db.CreateTransaction();
+        trim.AddCondition(Condition.ListLengthEqual(key, lineLength));
+        _ = trim.ListTrimAsync(key, 0, -(dropped.Length + 1));
+        if (!await trim.ExecuteAsync())
+        {
+            return false;
+        }
+
         if (AgentKey.ChatConversationParts(key) is not { } parts
             || await HolderAsync(parts.AgentId, parts.ChatId, parts.ThreadId) is not (var household, var topicId))
         {
-            return;
+            return true;
         }
 
         await _db.ScriptEvaluateAsync(
             TopicRecordScripts.Uncount,
             [TopicKey(household, parts.AgentId, parts.ChatId, topicId)],
             [ChatHistoryProjection.Shown(dropped)]);
+        return true;
     }
 
     public async Task<bool> ExistsAsync(string key, CancellationToken ct = default)

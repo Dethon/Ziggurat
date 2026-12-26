@@ -344,18 +344,19 @@ internal sealed class ToolLoopRun : IAsyncDisposable
 
                     return Task.CompletedTask;
                 });
-            store.Setup(s => s.DropTailAsync(It.IsAny<string>(), It.IsAny<int>()))
-                .Returns((string key, int count) =>
+            store.Setup(s => s.DropTailAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>()))
+                .ReturnsAsync((string key, int count, int lineLength) =>
                 {
                     lock (_lines)
                     {
-                        if (_lines.TryGetValue(key, out var line))
+                        if (!_lines.TryGetValue(key, out var line) || line.Count != lineLength)
                         {
-                            line.RemoveRange(line.Count - count, count);
+                            return false;
                         }
-                    }
 
-                    return Task.CompletedTask;
+                        line.RemoveRange(line.Count - count, count);
+                        return true;
+                    }
                 });
             store.Setup(s => s.ClearAsync(It.IsAny<AgentKey>()))
                 .Returns((AgentKey key) =>

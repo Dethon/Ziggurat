@@ -13,7 +13,7 @@ public sealed record TurnKept(int Drop, IReadOnlyList<ChatMessage> Append) : Tur
 public sealed record TurnNotKept(string Why) : TurnOutcome;
 
 // One turn against its conversation's line: opened on the line as read and the request it was read for, fed what
-// its reply streams, and ended once with how it ended. The request may be the retry of the failed turn the line
+// its reply streams, and told how it ended. The request may be the retry of the failed turn the line
 // ends on (FailedTurns.RetriedBy), or a reroll: the message the line ends on, carried again under its name.
 // It works on copies: the framework writes into the messages it is handed.
 public sealed class TurnOnLine(IReadOnlyList<ChatMessage> line, IReadOnlyList<ChatMessage> request)
@@ -28,7 +28,6 @@ public sealed class TurnOnLine(IReadOnlyList<ChatMessage> line, IReadOnlyList<Ch
             : null;
 
     private readonly List<AgentResponseUpdate> _streamed = [];
-    private bool _ended;
 
     // The place on the line of the last message the turn read; none where there was none.
     public int? LastRead => line.Count == 0 ? null : line.Count - 1;
@@ -44,17 +43,11 @@ public sealed class TurnOnLine(IReadOnlyList<ChatMessage> line, IReadOnlyList<Ch
     public void Stream(AgentResponseUpdate update) => _streamed.Add(update);
 
     // Added: what the run put after the request that the turn keeps with it (a skill loaded ahead of the answer).
-    // Since: the line as it now is, from the last message the turn read (LastRead) on.
+    // Since: the line as it now is, from the last message the turn read (LastRead) on. It changes nothing, so a
+    // line that moved on before it was written is answered for again.
     public TurnOutcome End(
-        TurnEnding ending, IReadOnlyList<ChatMessage> added, IReadOnlyList<ChatMessage> since, DateTimeOffset at)
-    {
-        if (_ended)
-        {
-            throw new InvalidOperationException("A turn ends once.");
-        }
-
-        _ended = true;
-        return ending switch
+        TurnEnding ending, IReadOnlyList<ChatMessage> added, IReadOnlyList<ChatMessage> since, DateTimeOffset at) =>
+        ending switch
         {
             TurnEnding.HandedBack => new TurnNotKept("its message was handed back"),
             TurnEnding.Cleared => new TurnNotKept("its conversation was cleared"),
@@ -68,7 +61,6 @@ public sealed class TurnOnLine(IReadOnlyList<ChatMessage> line, IReadOnlyList<Ch
                 [.. SaidSoFar(), FailedTurns.Failed(new ChatMessage(ChatRole.Assistant, told))], added, since, at),
             _ => throw new ArgumentOutOfRangeException(nameof(ending), ending, null)
         };
-    }
 
     // Whether the line still holds what the turn read of it, whatever another writer added since: a delete or a
     // clear stops the reply and removes the conversation at once, and a stop kept after that would bring it back.

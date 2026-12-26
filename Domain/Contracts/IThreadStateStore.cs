@@ -32,8 +32,9 @@ public interface IThreadStateStore
     Task AppendMessagesAsync(string key, IReadOnlyList<ChatMessage> messages);
 
     // The last count messages taken off the conversation, and off its topic's count: a failed turn
-    // that a retry of it replaces.
-    Task DropTailAsync(string key, int count);
+    // that a retry of it replaces. Only while the line is as long as the turn found it: false, and nothing
+    // taken, where another writer has added to it since, whose messages its end now is.
+    Task<bool> DropTailAsync(string key, int count, int lineLength);
     Task<bool> ExistsAsync(string key, CancellationToken ct = default);
 
     // A worker's runs are kept under the conversation that ran them (WorkerRunKey) and are that
