@@ -1,7 +1,9 @@
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Accounts.Links;
+using Accounts.Store;
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.Admin;
@@ -10,6 +12,12 @@ using Domain.DTOs.Household;
 using Domain.Security;
 using Infrastructure.Agents;
 using Infrastructure.Clients.Accounts;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Tests.Integration.Fixtures;
 
@@ -330,6 +338,69 @@ public sealed class HouseholdMembersAdminTests(RedisFixture redis) : IClassFixtu
         (await MembersAsync(admin)).Members.Single(m => m.Id == laura).ReadsSugaryLogs.ShouldBeFalse();
     }
 
+    // An owner who leaves the page while it saves still made the change: it is told and recorded like any other.
+    [Fact]
+    public async Task AChangeWhosePageLeftWhileItSaved_IsStillToldAndRecorded()
+    {
+        var leaving = new PageLeavingAsItSaves();
+        await using var server = await StartAsync(services => services
+            .AddSingleton<IStartupFilter>(leaving)
+            .ConfigureDbContext<AccountsDbContext>(options => options.AddInterceptors(leaving)));
+        var fran = await server.MintOperatorAsync("Fran");
+        var admin = server.Admin(await server.MintSessionAsync(fran.UserId));
+        var laura = await server.SeedMemberAsync("Laura");
+        var heard = new System.Collections.Concurrent.ConcurrentBag<HouseholdConfigSaved>();
+        await redis.Connection.GetSubscriber().SubscribeAsync(
+            StackExchange.Redis.RedisChannel.Literal(HouseholdConfigProtocol.SavedChannel),
+            (_, message) => heard.Add(System.Text.Json.JsonSerializer.Deserialize<HouseholdConfigSaved>(
+                message.ToString(), System.Text.Json.JsonSerializerOptions.Web)!));
+        leaving.Armed = true;
+
+        await Should.ThrowAsync<HttpRequestException>(() => EditAsync(admin, laura, new MemberEdit(Role: AdminMember.Owner, SeesAll: true)));
+
+        await Eventually.Until(
+            () => heard.Contains(new HouseholdConfigSaved(fran.TenantId, HouseholdConfigProtocol.PeopleChanged)),
+            "the change to be announced");
+        await Eventually.Until(async () => (await ChangesAsync(admin)).Count == 1, "the change to be recorded");
+        (await ChangesAsync(admin)).ShouldHaveSingleItem().Summary.ShouldBe($"Changed member {laura}'s role, sees all conversations");
+    }
+
+    // The connection a change came on, closed once the first of what it writes has stood.
+    private sealed class PageLeavingAsItSaves : DbCommandInterceptor, IStartupFilter
+    {
+        private readonly TaskCompletionSource _left = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private HttpContext? _page;
+
+        public bool Armed { get; set; }
+
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use((http, pipeline) =>
+            {
+                if (Armed && HttpMethods.IsPut(http.Request.Method))
+                {
+                    _page = http;
+                    http.RequestAborted.Register(_left.SetResult);
+                }
+
+                return pipeline(http);
+            });
+            next(app);
+        };
+
+        public override async ValueTask<int> NonQueryExecutedAsync(
+            DbCommand command, CommandExecutedEventData eventData, int result, CancellationToken cancellationToken = default)
+        {
+            if (_page is not null)
+            {
+                _page.Abort();
+                await _left.Task;
+            }
+
+            return result;
+        }
+    }
+
     // Sugary is on for a member only once an owner says so (user's decision, 2026-11-19): somebody new
     // starts without it; the change is saved alone, listed, recorded by what changed, and announced as
     // the people changing so Sugary's reader drops what it kept.
@@ -431,7 +502,7 @@ public sealed class HouseholdMembersAdminTests(RedisFixture redis) : IClassFixtu
             .StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
-    private Task<AccountsServer> StartAsync() =>
+    private Task<AccountsServer> StartAsync(Action<IServiceCollection>? services = null) =>
         AccountsServer.StartAsync(s => s with
         {
             Callers = new Dictionary<string, string>
@@ -442,7 +513,7 @@ public sealed class HouseholdMembersAdminTests(RedisFixture redis) : IClassFixtu
                 ["mcp-channel-voice"] = VoiceCredential
             },
             Redis = new() { ConnectionString = redis.ConnectionString }
-        });
+        }, services: services);
 
     // The agent's own reader of the household's configuration, keeping what it read for longer than
     // any test runs: only an announcement makes it read again.
