@@ -161,12 +161,35 @@ public class TimerFileSystemJourneyTests
         created.Note.ShouldBe("It rings at 06:05:00, the household's time (America/New_York), in 300 seconds.");
     }
 
+    // The answer names the household's zone, so a call that cannot read it fails; a timer armed by then would
+    // ring all the same, and asking again, as such a failure says to, would be told it exists already.
+    [Fact]
+    public async Task ATimerWhoseHouseholdsZoneCannotBeRead_IsNotArmed()
+    {
+        var mount = BuildMount();
+        var household = new ZonedHousehold(Home, "America/New_York") { Failure = new HttpRequestException("accounts is away") };
+        var fs = mount.As(PersonOf(_fran) with { Household = household });
+
+        await Should.ThrowAsync<HttpRequestException>(
+            () => fs.CreateAsync("/pasta/timer.json", PastaSpec, false, true, CancellationToken.None));
+        var armed = await mount.Store.GetAsync(Home, "pasta", CancellationToken.None);
+        household.Failure = null;
+        var again = await fs.CreateAsync("/pasta/timer.json", PastaSpec, false, true, CancellationToken.None);
+
+        armed.ShouldBeNull();
+        again.ShouldBeOfType<FsResult<FsCreateResult>.Ok>();
+    }
+
     private sealed class ZonedHousehold(string id, string zone) : ICallHousehold
     {
         public string Id => id;
 
+        public Exception? Failure { get; set; }
+
         public Task<HouseholdSettings> SettingsAsync(CancellationToken ct) =>
-            Task.FromResult(new HouseholdSettings { Name = "Casa", TimeZone = zone });
+            Failure is { } failure
+                ? Task.FromException<HouseholdSettings>(failure)
+                : Task.FromResult(new HouseholdSettings { Name = "Casa", TimeZone = zone });
 
         public Task<IdealistaKeys?> IdealistaKeysAsync(CancellationToken ct) => Task.FromResult<IdealistaKeys?>(null);
 
