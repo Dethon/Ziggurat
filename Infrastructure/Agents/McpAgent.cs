@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Domain.Agents;
 using Domain.Contracts;
+using Domain.Conversations;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Metrics.Enums;
@@ -142,9 +143,8 @@ public sealed class McpAgent : DisposableAgent
     public override Task<IReadOnlyList<ChatMessage>> GetHistoryAsync(AgentSession thread, CancellationToken ct) =>
         _history.ReadAsync(thread);
 
-    public override Task KeepUnansweredAsync(
-        AgentSession thread, IReadOnlyList<ChatMessage> messages, string? failedWith, CancellationToken ct) =>
-        _history.KeepUnansweredAsync(thread, messages, failedWith);
+    public override Task KeepUnansweredAsync(AgentSession thread, IReadOnlyList<ChatMessage> messages, TurnEnding ending) =>
+        _history.KeepUnansweredAsync(thread, messages, ending);
 
     public override async ValueTask DisposeAsync()
     {

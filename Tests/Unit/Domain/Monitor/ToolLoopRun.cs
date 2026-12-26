@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Domain.Agents;
 using Domain.Contracts;
+using Domain.Conversations;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.Monitor;
@@ -268,8 +269,8 @@ internal sealed class ToolLoopRun : IAsyncDisposable
             inner.GetHistoryAsync(thread, ct);
 
         public override Task KeepUnansweredAsync(
-            AgentSession thread, IReadOnlyList<ChatMessage> messages, string? failedWith, CancellationToken ct) =>
-            inner.KeepUnansweredAsync(thread, messages, failedWith, ct);
+            AgentSession thread, IReadOnlyList<ChatMessage> messages, TurnEnding ending) =>
+            inner.KeepUnansweredAsync(thread, messages, ending);
 
         protected override ValueTask<AgentSession> CreateSessionCoreAsync(CancellationToken cancellationToken = default) =>
             inner.CreateSessionAsync(cancellationToken);

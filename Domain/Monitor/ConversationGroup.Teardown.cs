@@ -1,4 +1,5 @@
 using Domain.Contracts;
+using Domain.Conversations;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Microsoft.Extensions.AI;
@@ -37,7 +38,7 @@ internal sealed partial class ConversationGroup
 
         try
         {
-            await state.Agent.KeepUnansweredAsync(state.Thread, [.. drawn.Select(PersonsMessageOf)], null, CancellationToken.None);
+            await state.Agent.KeepUnansweredAsync(state.Thread, [.. drawn.Select(PersonsMessageOf)], new TurnEnding.Stopped());
         }
         catch (Exception ex)
         {
@@ -52,6 +53,9 @@ internal sealed partial class ConversationGroup
     private bool DrawnAtStop(AdmittedTurn turn) =>
         _drawnBefore is { } before && turn.Order < before && turn.Channel.ChannelId == _stoppedOn
         && turn.Message is { Origin: null, Continuation: false, RerunOf: null } && !IsReturned(turn);
+
+    // What a stopped turn is where nothing of it is kept.
+    private TurnEnding? LetGoOf(AdmittedTurn turn) => IsReturned(turn) ? new TurnEnding.HandedBack() : null;
 
     // Built as the first turn would have, only to keep what it said; the warmup the stop cancelled is observed.
     private async Task<GroupState?> EstablishedToKeepAsync(AdmittedTurn first)
@@ -122,7 +126,7 @@ internal sealed partial class ConversationGroup
             try
             {
                 await state.Agent.KeepUnansweredAsync(
-                    state.Thread, [.. together.Select(PersonsMessageOf)], told, CancellationToken.None);
+                    state.Thread, [.. together.Select(PersonsMessageOf)], new TurnEnding.Failed(told));
             }
             catch (Exception ex)
             {

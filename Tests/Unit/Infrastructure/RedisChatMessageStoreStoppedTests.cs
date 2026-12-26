@@ -178,7 +178,7 @@ public class RedisChatMessageStoreStoppedTests
                 break;
         }
 
-        await history.KeepUnansweredAsync(session, [new ChatMessage(ChatRole.User, "and in red")], null);
+        await history.KeepUnansweredAsync(session, [new ChatMessage(ChatRole.User, "and in red")], new TurnEnding.Stopped());
 
         _stored.Select(m => m.Text).ShouldBe(meanwhile switch
         {
@@ -199,7 +199,7 @@ public class RedisChatMessageStoreStoppedTests
             .Returns(Task.CompletedTask);
         var (history, session) = await SessionAsync(topicKey);
 
-        await history.KeepUnansweredAsync(session, [new ChatMessage(ChatRole.User, "hola")], null);
+        await history.KeepUnansweredAsync(session, [new ChatMessage(ChatRole.User, "hola")], new TurnEnding.Stopped());
 
         _stored.ShouldBeEmpty();
     }

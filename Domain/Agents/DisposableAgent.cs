@@ -1,4 +1,5 @@
 using Domain.Contracts;
+using Domain.Conversations;
 using Domain.DTOs;
 using Domain.Prompts;
 using Microsoft.Agents.AI;
@@ -37,11 +38,9 @@ public abstract class DisposableAgent : AIAgent, IAsyncDisposable
     public virtual Task<IReadOnlyList<ChatMessage>> GetHistoryAsync(AgentSession thread, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<ChatMessage>>([]);
 
-    // A person's messages no run took, kept at the end of the conversation: stopped before their turn
-    // started (no answer), or, with `failedWith`, a turn that could not be set up — each marked failed,
-    // then what the person was told, as a failed turn is kept. Nothing for an agent that keeps no history.
-    public virtual Task KeepUnansweredAsync(
-        AgentSession thread, IReadOnlyList<ChatMessage> messages, string? failedWith, CancellationToken ct) =>
+    // A person's messages no run took, kept at the end of the conversation as a turn that ended so is:
+    // stopped before their turn started, or failed to be set up. Nothing for an agent that keeps no history.
+    public virtual Task KeepUnansweredAsync(AgentSession thread, IReadOnlyList<ChatMessage> messages, TurnEnding ending) =>
         Task.CompletedTask;
 
     // Who pays for the model calls made for this agent's turns — the household it was built for and

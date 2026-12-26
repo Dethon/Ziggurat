@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Domain.Agents;
 using Domain.Contracts;
+using Domain.Conversations;
 using Domain.DTOs;
 using Domain.Prompts;
 using Microsoft.Agents.AI;
@@ -53,8 +54,7 @@ internal sealed class FakeAiAgent : DisposableAgent
     // What the conversation group kept of messages no run took, each keep its messages' texts.
     public ConcurrentQueue<IReadOnlyList<string>> Kept { get; } = new();
 
-    public override Task KeepUnansweredAsync(
-        AgentSession thread, IReadOnlyList<ChatMessage> messages, string? failedWith, CancellationToken ct)
+    public override Task KeepUnansweredAsync(AgentSession thread, IReadOnlyList<ChatMessage> messages, TurnEnding ending)
     {
         Kept.Enqueue([.. messages.Select(m => m.Text)]);
         return Task.CompletedTask;

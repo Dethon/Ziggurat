@@ -1,9 +1,9 @@
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using Domain.Agents;
 using Domain.Contracts;
 using Domain.Conversations;
 using Domain.DTOs.Metrics.Enums;
-using Domain.Exceptions;
 using Domain.Extensions;
 using Domain.Metrics;
 using Infrastructure.Metrics;
@@ -67,8 +67,8 @@ public sealed class RedisChatMessageStore(
     // cancelled turn's history provider nothing of it.
     private readonly ConditionalWeakTable<AgentSession, List<AgentResponseUpdate>> _streamed = [];
 
-    // The turn's handle from its conversation group, by session, which says whether a stopped turn's
-    // message was handed back to its sender, so nothing of it is kept.
+    // The turn's handle from its conversation group, by session, which is told how the turn ended and says
+    // which stopped one the group let go of.
     private readonly ConditionalWeakTable<AgentSession, TurnSteering> _turns = [];
 
     public void BeginCollecting(AgentSession session, TurnSteering? turn = null)
@@ -149,55 +149,32 @@ public sealed class RedisChatMessageStore(
     // messages are new.
     protected override ValueTask InvokedCoreAsync(InvokedContext context, CancellationToken cancellationToken = default)
     {
-        if (context.Session is not null && _turns.TryGetValue(context.Session, out var settled))
+        ArgumentNullException.ThrowIfNull(context.Session);
+        var handle = _turns.TryGetValue(context.Session, out var turn) ? turn : new TurnSteering();
+        var ending = handle.End(
+            TurnEnding.Of(context.ResponseMessages, context.InvokeException, cancellationToken.IsCancellationRequested));
+        logger?.LogDebug("A turn of conversation {ConversationId} reached the history: {Ending}", conversationId,
+            ending.GetType().Name);
+        return ending switch
         {
-            settled.Settle();
-        }
-
-        logger?.LogDebug("A turn of conversation {ConversationId} reached the history: {Outcome}", conversationId,
-            context.InvokeException switch
-            {
-                null => "answered",
-                OperationCanceledException => "stopped",
-                var other => $"failed ({other.GetType().Name})"
-            });
-
-        // A turn the person stopped was said as far as it got: kept, marked interrupted, and read. A stream the
-        // stop tore down may say so as a broken connection rather than a cancellation; the token says which.
-        if (context.InvokeException is OperationCanceledException
-            || context.InvokeException is not null && cancellationToken.IsCancellationRequested)
-        {
-            if (context.Session is null)
-            {
-                return default;
-            }
-
-            return KeepStoppedAsync(context, context.Session, reply: null);
-        }
-
-        // A stop that lands as the last word arrives finds a reply that ended: nothing threw, but the token the
-        // write would wait on is cancelled, and once in a loaded run the turn was kept nowhere. It is a whole
-        // reply, kept whole, under a stopped turn's refusals: handed back, or its conversation gone.
-        if (context.InvokeException is null && cancellationToken.IsCancellationRequested && context.Session is not null)
-        {
-            return KeepStoppedAsync(context, context.Session, reply: context.ResponseMessages ?? []);
-        }
-
-        if (context.InvokeException is not { } failure)
-        {
-            return base.InvokedCoreAsync(context, cancellationToken);
-        }
-
-        // What it said and did before it failed stands, as a stopped turn's does: its tools ran, and the
-        // model carries on from them (Continue) rather than run them again. The error alone is failed.
-        var told = new ChatMessage(ChatRole.Assistant, TurnFailure.Answer(failure));
-        told.MarkFailedTurn();
-        IReadOnlyList<ChatMessage> said = context.Session is null ? [] : Said(context.Session);
-#pragma warning disable MAAI001 // the framework's own context, rebuilt with the answer the failure gave
-        return base.InvokedCoreAsync(
-            new InvokedContext(context.Agent, context.Session, context.RequestMessages, [.. said, told]), cancellationToken);
-#pragma warning restore MAAI001
+            // Said as far as it got: kept, marked interrupted, and read.
+            TurnEnding.Stopped { Whole: var whole } => KeepStoppedAsync(context, context.Session, whole),
+            TurnEnding.HandedBack => NotKeptAsync(context.Session, "its message was handed back"),
+            // What it said and did before it failed stands, as a stopped turn's does: its tools ran, and the
+            // model carries on from them (Continue) rather than run them again. The error alone is failed.
+            TurnEnding.Failed { Told: var told } => KeepAsync(
+                context, [.. Said(context.Session), FailedTurns.Failed(new ChatMessage(ChatRole.Assistant, told))]),
+            TurnEnding.Answered { Reply: var reply } => KeepAsync(context, reply),
+            _ => throw new UnreachableException()
+        };
     }
+
+#pragma warning disable MAAI001 // the framework's own context, rebuilt with what the turn leaves as its reply
+    // Not on the turn's token, which a stop cancels: what is kept is kept all the same.
+    private ValueTask KeepAsync(InvokedContext context, IReadOnlyList<ChatMessage> reply) =>
+        base.InvokedCoreAsync(
+            new InvokedContext(context.Agent, context.Session, context.RequestMessages, reply), CancellationToken.None);
+#pragma warning restore MAAI001
 
     protected override async ValueTask StoreChatHistoryAsync(
         InvokedContext context,
@@ -272,8 +249,7 @@ public sealed class RedisChatMessageStore(
         // The lock serializes concurrent same-conversation turns through the one-time
         // legacy migration in AppendMessagesAsync and preserves per-turn message ordering.
         using var latency = _metricsPublisher.MeasureLatency(LatencyStage.HistoryStore, conversationId);
-        // Not on the turn's token: a stop may land by now, and the turn is settled, so nobody else keeps it.
-        await _lock.WaitAsync(CancellationToken.None);
+        await _lock.WaitAsync(cancellationToken);
         try
         {
             if (replaced > 0)
@@ -308,7 +284,7 @@ public sealed class RedisChatMessageStore(
     // follows, as a failed turn is kept, so the retry of its last message takes its place. Kept only while the
     // conversation is still there (StillThereAsync): a delete or a clear during the stop's teardown removed
     // it, which these would otherwise bring back.
-    public async Task KeepUnansweredAsync(AgentSession session, IReadOnlyList<ChatMessage> messages, string? failedWith)
+    public async Task KeepUnansweredAsync(AgentSession session, IReadOnlyList<ChatMessage> messages, TurnEnding ending)
     {
         if (messages.Count == 0)
         {
@@ -316,7 +292,7 @@ public sealed class RedisChatMessageStore(
         }
 
         var redisKey = ResolveRedisKey(session);
-        var told = failedWith is null ? null : new ChatMessage(ChatRole.Assistant, failedWith);
+        var told = ending is TurnEnding.Failed failure ? new ChatMessage(ChatRole.Assistant, failure.Told) : null;
         told?.SetTimestamp(DateTimeOffset.UtcNow);
         told?.MarkFailedTurn();
         ChatMessage[] kept = told is null ? [.. messages] : [.. messages.Select(FailedTurns.Failed), told];
@@ -342,30 +318,21 @@ public sealed class RedisChatMessageStore(
         }
     }
 
-    // reply: the turn's own answer when it ended before the stop reached it; otherwise what streamed is kept.
-    private async ValueTask KeepStoppedAsync(
-        InvokedContext context, AgentSession session, IEnumerable<ChatMessage>? reply)
+    // Whole: the turn's own answer when it ended before the stop reached it; otherwise what streamed is kept.
+    private async ValueTask KeepStoppedAsync(InvokedContext context, AgentSession session, IReadOnlyList<ChatMessage>? whole)
     {
-        IReadOnlyList<ChatMessage> said = reply is null ? Said(session) : [.. reply];
+        var said = whole ?? Said(session);
         _streamed.Remove(session);
+        await (await StillTheLineReadAsync(session)
+            ? KeepAsync(context, said)
+            : NotKeptAsync(session, "its conversation moved on or gone"));
+    }
 
-        // A turn whose message the channel handed back to its sender is theirs to send again, not kept.
-        var notKept = _turns.TryGetValue(session, out var turn) && turn.IsReturned ? "its message was handed back"
-            : !await StillTheLineReadAsync(session) ? "its conversation moved on or gone"
-            : null;
-        if (notKept is not null)
-        {
-            // Said, since nothing else is: the person sees their stopped words vanish from the conversation.
-            logger?.LogInformation("A stopped turn of conversation {ConversationId} was not kept: {Why}", conversationId, notKept);
-            await ClearTurnInFlightAsync(session);
-            return;
-        }
-
-#pragma warning disable MAAI001 // the framework's own context, rebuilt with what the stopped reply said
-        // Not the turn's token, which the stop cancelled: what was said is kept all the same.
-        await base.InvokedCoreAsync(
-            new InvokedContext(context.Agent, session, context.RequestMessages, said), CancellationToken.None);
-#pragma warning restore MAAI001
+    // Said, since nothing else is: the person sees their stopped words vanish from the conversation.
+    private async ValueTask NotKeptAsync(AgentSession session, string why)
+    {
+        logger?.LogInformation("A stopped turn of conversation {ConversationId} was not kept: {Why}", conversationId, why);
+        await ClearTurnInFlightAsync(session);
     }
 
     // A delete or a clear stops the reply and removes the conversation at once, so the stop is kept only

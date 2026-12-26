@@ -260,7 +260,7 @@ internal sealed partial class ConversationGroup(
                     break;
                 }
 
-                var steering = new TurnSteering(x.Message.TurnKey, _returnedTurnKeys.ContainsKey);
+                var steering = new TurnSteering(() => LetGoOf(x));
                 _running = new RunningTurn(x.Person, steering);
                 IAsyncEnumerable<TurnUpdate> turn;
                 try
@@ -315,10 +315,11 @@ internal sealed partial class ConversationGroup(
 
                 _running = null;
                 logger.LogDebug(
-                    "Turn of conversation {ConversationId} ended: cancelled {Cancelled}, stopped {Stopped}, settled by the history {Settled}",
-                    agentKey.ConversationId, _turnCt.IsCancellationRequested, _stopped, steering.IsSettled);
+                    "Turn of conversation {ConversationId} ended: cancelled {Cancelled}, stopped {Stopped}, by the history {Ending}",
+                    agentKey.ConversationId, _turnCt.IsCancellationRequested, _stopped,
+                    steering.Ending?.GetType().Name ?? "never reached");
 
-                if (_turnCt.IsCancellationRequested && !steering.IsSettled)
+                if (_turnCt.IsCancellationRequested && steering.Ending is null)
                 {
                     unsettled.AddRange(together);
                 }
