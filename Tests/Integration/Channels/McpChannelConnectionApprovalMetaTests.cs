@@ -70,6 +70,21 @@ public class McpChannelConnectionApprovalMetaTests
         result.ShouldBeNull();
     }
 
+    // Telegram refusing the message, a satellite's speech server down: the channel failed to ask, and its
+    // failure is nobody's refusal. Read as one, it told every other channel the question was answered.
+    [Fact]
+    public async Task AChannelThatFailedToAsk_IsNoAnswer()
+    {
+        var (server, connection) = await ConnectAsync();
+        await using var _ = server;
+        await using var __ = connection;
+
+        var result = await connection.AskApprovalAsync(
+            ApprovalAsk.For("conv-fails", _call, null), CancellationToken.None);
+
+        result.ShouldBeNull();
+    }
+
     [Fact]
     public async Task AnOffer_NamesItsAskerToTheChannel_AndASettleNamesTheAnswer()
     {
@@ -130,6 +145,8 @@ public class McpChannelConnectionApprovalMetaTests
             {
                 case "conv-unshown":
                     return ChannelProtocol.NoAnswer;
+                case "conv-fails":
+                    throw new InvalidOperationException("the message could not be sent");
                 case "conv-waits":
                     try
                     {

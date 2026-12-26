@@ -50,8 +50,9 @@ public interface IChannelConnection : IHouseholdChannel
     Task<ReplyReceipt> SendReplyAsync(SendReplyParams reply, CancellationToken ct);
 
     // The question put where the turn asked it. Null is "nobody could be asked here" — no live
-    // session to show it in, no satellite to speak it on — which leaves it to wherever else it was
-    // offered; an answer, a refusal or a time-out is this channel's to give and ends the question.
+    // session to show it in, no satellite to speak it on, a channel that failed to put it — which
+    // leaves it to wherever else it was offered; an answer, a refusal or a time-out is this
+    // channel's to give and ends the question.
     Task<ToolApprovalResult?> AskApprovalAsync(ApprovalAsk ask, CancellationToken ct);
 
     // The same question offered to its asker somewhere other than where the turn asked it. Null is
