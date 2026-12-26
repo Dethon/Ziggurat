@@ -83,13 +83,15 @@ public sealed record SnapshotNode(int Depth, string Role, string? Name = null)
     // Whether the keyboard is in it.
     public bool Focused { get; init; }
 
-    // Our own word on what is listed around it, and nothing of the page's: no element is listed as one.
-    public static SnapshotNode Note(int depth, string words) => new(depth, "note") { Value = words };
+    private const string NoteRole = "note";
 
-    public string Line => string.Concat(
+    // Our own word on what is listed around it, and nothing of the page's: no element is listed under this role.
+    public static SnapshotNode Note(int depth, string words) => new(depth, NoteRole) { Value = words };
+
+    public string Line => $"{new string(' ', Depth * 2)}- {Said}";
+
+    private string Said => string.Concat(
     [
-        new string(' ', Depth * 2),
-        "- ",
         Role,
         Name is null ? "" : $" \"{Name.Replace("\"", "\\\"")}\"",
         Ref is { } number ? $" [ref={ElementRef.For(number)}]" : "",
@@ -98,6 +100,9 @@ public sealed record SnapshotNode(int Depth, string Role, string? Name = null)
         Focused ? " [focused]" : ""
     ]);
 
-    // By what its line says of it, never by its ref's own digits.
-    public bool Says(string sought) => (this with { Ref = null }).Line.Contains(sought, StringComparison.OrdinalIgnoreCase);
+    // By its name, its role, its value or a state, each also as a listing has it, and never by its ref's own digits.
+    public bool Says(string sought) =>
+        Role != NoteRole
+        && new[] { (this with { Ref = null }).Said, Name }
+            .Any(words => words?.Contains(sought, StringComparison.OrdinalIgnoreCase) is true);
 }

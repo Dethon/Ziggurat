@@ -107,6 +107,31 @@ public class PageSnapshotTests
     public void ARoleOrAState_IsSomethingANodeSays_AndItsRefsDigitsAreNot(string sought, int refs) =>
         _shop.Saying(sought).RefCount.ShouldBe(refs);
 
+    // A name is found as the page writes it and as a listing does, and what only a listing writes around it is of
+    // no element: a dash stood for every line there is, and a word of our own note for a control.
+    [Fact]
+    public void WhatIsSought_IsOfAnElement_AndNotOfItsListing()
+    {
+        var page = new PageSnapshot(
+        [
+            new(0, "iframe", "Crowd"),
+            new(1, "button", "Say \"hi\"") { Ref = 1, State = ["disabled"] },
+            new(1, "textbox", "City") { Ref = 2, Value = "Aix-en-Provence" },
+            SnapshotNode.Note(1, "only this frame's first controls are numbered")
+        ]);
+
+        page.Saying("say \"hi\"").RefCount.ShouldBe(1);
+        page.Saying("button \"Say \\\"hi\\\"\" [disabled]").RefCount.ShouldBe(1);
+        page.Saying("-").Text.ShouldBe(
+            """
+            - iframe "Crowd"
+              - textbox "City" [ref=e-2]: Aix-en-Provence
+            """);
+        page.Saying("numbered").Nodes.ShouldBeEmpty();
+        // With a region that was asked for, the note on it is told.
+        page.Saying("crowd").Text.ShouldBe(page.Text);
+    }
+
     [Fact]
     public void WhatIsNumberedFromOneOn_IsKeptUnderEverythingItSitsIn() =>
         _shop.NumberedFrom(4).Text.ShouldBe(
