@@ -31,7 +31,31 @@ public partial class PlaywrightWebBrowser
             }
         }
 
+        if (arrival.Landing is { NewDocument: false, AddressMoved: false } && await IsWindowStalledAsync(ctx, watch))
+        {
+            arrival.GiveUp();
+        }
+
         return await arrival.SettleAsync(ct);
+    }
+
+    // The wait for a window the gesture asked for is the wait for its first page: the browser offers it only then.
+    // True where that never answered.
+    private async Task<bool> IsWindowStalledAsync(TabWorkContext ctx, GestureWatch watch)
+    {
+        if (watch.WindowDropped is not { } dropped || await ctx.WaitForPopupAsync(_gestureNavigationDeadline, dropped))
+        {
+            return false;
+        }
+
+        if (!dropped.IsCompleted)
+        {
+            return true;
+        }
+
+        // A window whose address was refused is offered blank, just after.
+        await ctx.WaitForPopupAsync(_popupGrace);
+        return false;
     }
 
     // The answers to what the gesture's page has asked, and where it goes with them. False where it has asked

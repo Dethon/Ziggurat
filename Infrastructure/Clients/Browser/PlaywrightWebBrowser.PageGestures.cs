@@ -62,7 +62,7 @@ public partial class PlaywrightWebBrowser
         }
 
         var before = await PageBeforeAsync(page, request.SessionId, page.MainFrame);
-        using var watch = new GestureWatch(page);
+        using var watch = new GestureWatch(page, ctx.Context);
         using var arrival = await PageArrival.FromKnownPageAsync(ctx, _gestureNavigationDeadline);
         if (request.AcceptDialog)
         {

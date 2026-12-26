@@ -49,4 +49,40 @@ public class PopupArrivalTests(IsolatedSessionBrowserFixture fixture)
             opened.Snapshot.ShouldNotBeNull().ShouldContain("Taking you to your bank");
             opened.Note.ShouldNotBeNull().ShouldContain("has not answered");
         }, StalledSite.Deadline);
+
+    // The browser tells of a window only once its first page answers: until then the click looked like one that
+    // did nothing, and was answered so a second and a half on.
+    [Trait("Category", "External")]
+    [SkippableFact]
+    public Task AWindowSlowToAnswer_IsWaitedFor() => OpenedAsync(
+        (_, _) => new("<h1>Your bank</h1>", After: TimeSpan.FromSeconds(4)),
+        (site, opened) =>
+        {
+            opened.Url.ShouldBe($"{site}/window");
+            opened.PageText.ShouldNotBeNull().Text.ShouldContain("Your bank");
+            opened.Note.ShouldBeNull();
+        });
+
+    [Trait("Category", "External")]
+    [SkippableFact]
+    public Task AWindowThatNeverAnswers_LeavesThePageThatOpenedIt_AndSaysSo() => OpenedAsync(
+        (_, _) => null,
+        (site, opened) =>
+        {
+            opened.Url.ShouldBe($"{site}/shop");
+            opened.NavigationOccurred.ShouldBeFalse();
+            opened.Note.ShouldNotBeNull().ShouldContain("has not answered");
+            opened.Look.ShouldBeNull();
+        }, StalledSite.Deadline);
+
+    // A server with nothing to show: the browser drops the window, and nobody is still to answer.
+    [Trait("Category", "External")]
+    [SkippableFact]
+    public Task AWindowThatComesToNothing_IsNoStalledOne() => OpenedAsync(
+        (_, _) => new("", 204),
+        (site, opened) =>
+        {
+            opened.Url.ShouldBe($"{site}/shop");
+            opened.Note.ShouldBeNull();
+        });
 }

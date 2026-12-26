@@ -59,7 +59,7 @@ public partial class PlaywrightWebBrowser
                 ? await GetNearbyHtmlAsync(target)
                 : null;
 
-            using var watch = new GestureWatch(page);
+            using var watch = new GestureWatch(page, ctx.Context);
             using var arrival = await PageArrival.FromKnownPageAsync(ctx, _gestureNavigationDeadline);
 
             if (request.AcceptDialog)
