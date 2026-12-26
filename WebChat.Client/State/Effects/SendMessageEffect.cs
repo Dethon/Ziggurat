@@ -9,7 +9,6 @@ using WebChat.Client.State.AgentSettings;
 using WebChat.Client.State.Composer;
 using WebChat.Client.State.Connection;
 using WebChat.Client.State.Messages;
-using WebChat.Client.State.Pipeline;
 using WebChat.Client.State.Space;
 using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Toast;
@@ -32,7 +31,6 @@ public sealed class SendMessageEffect : IDisposable
     private readonly ConnectionStore _connectionStore;
     private readonly TimeProvider _timeProvider;
     private readonly UserIdentityStore _userIdentityStore;
-    private readonly IMessagePipeline _pipeline;
     private readonly ComposerStore _composerStore;
     private readonly SpaceStore _spaceStore;
     private readonly AgentSettingsStore _agentSettingsStore;
@@ -56,7 +54,6 @@ public sealed class SendMessageEffect : IDisposable
         IChatLiveConnection liveConnection,
         ConnectionStore connectionStore,
         UserIdentityStore userIdentityStore,
-        IMessagePipeline pipeline,
         ComposerStore composerStore,
         SpaceStore spaceStore,
         AgentSettingsStore agentSettingsStore,
@@ -75,7 +72,6 @@ public sealed class SendMessageEffect : IDisposable
         _connectionStore = connectionStore;
         _timeProvider = timeProvider;
         _userIdentityStore = userIdentityStore;
-        _pipeline = pipeline;
         _composerStore = composerStore;
         _spaceStore = spaceStore;
         _agentSettingsStore = agentSettingsStore;
@@ -267,7 +263,7 @@ public sealed class SendMessageEffect : IDisposable
             // The app opens on the device's copy of the last conversation, and the person may type at
             // once. What they send goes onto the conversation as the hub has it: sent onto the copy,
             // the copy could not be replaced after without taking the message off the page.
-            if (_messagesStore.State.RestoredTopics.Contains(topic.TopicId))
+            if (_messagesStore.State.For(topic.TopicId).IsTheDevicesCopy)
             {
                 var history = await _topicService.GetHistoryAsync(topic.AgentId, topic.ChatId, topic.ThreadId);
                 if (!history.IsLive)
@@ -277,9 +273,9 @@ public sealed class SendMessageEffect : IDisposable
                     return;
                 }
 
-                if (_messagesStore.State.RestoredTopics.Contains(topic.TopicId))
+                if (_messagesStore.State.For(topic.TopicId).IsTheDevicesCopy)
                 {
-                    _pipeline.LoadHistory(topic.TopicId, history.Value!);
+                    _dispatcher.Dispatch(MessagesLoaded.Of(topic.TopicId, history.Value!));
                 }
             }
         }
@@ -298,17 +294,15 @@ public sealed class SendMessageEffect : IDisposable
         // Nothing to close on a topic with no reply in flight.
         _topicStreams.FinalizeCurrent(topic.TopicId);
 
-        // Submit user message through pipeline (handles correlation tracking and AddMessage dispatch)
-        var correlationId = _pipeline.SubmitUserMessage(
-            topic.TopicId, action.Message, senderId,
-            attached.Count == 0 ? null : attached);
+        var sent = MessageSent.Of(topic.TopicId, action.Message, senderId, attached);
+        _dispatcher.Dispatch(sent);
 
         // Delegate to streaming service (handles stream reuse internally). Awaited so a fault
         // opening the send lands in the catch above; the call returns once the stream is open,
         // not when the reply completes.
         await (action.Spoken
-            ? _streamingService.SendSpokenAsync(topic, action.Message, correlationId)
-            : _streamingService.SendMessageAsync(topic, action.Message, correlationId, action.Attachments));
+            ? _streamingService.SendSpokenAsync(topic, action.Message, sent.SentAs)
+            : _streamingService.SendMessageAsync(topic, action.Message, sent.SentAs, action.Attachments));
     }
 
     // Whether the hub has the new topic: true once started and saved, false if it refused to start it, null

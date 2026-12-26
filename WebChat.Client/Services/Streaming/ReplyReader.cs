@@ -1,12 +1,11 @@
 using Domain.DTOs.WebChat;
 using WebChat.Client.Contracts;
+using WebChat.Client.Extensions;
 using WebChat.Client.Models;
 using WebChat.Client.State;
 using WebChat.Client.State.Approval;
 using WebChat.Client.State.Messages;
-using WebChat.Client.State.Pipeline;
 using WebChat.Client.State.Question;
-using WebChat.Client.State.Toast;
 
 namespace WebChat.Client.Services.Streaming;
 
@@ -14,7 +13,6 @@ namespace WebChat.Client.Services.Streaming;
 internal sealed class ReplyReader(
     IDispatcher dispatcher,
     MessagesStore messagesStore,
-    IMessagePipeline pipeline,
     ReplyErrors errors,
     ReplySettling settling)
 {
@@ -66,15 +64,15 @@ internal sealed class ReplyReader(
                 {
                     if (!TransientErrorFilter.IsTransientErrorMessage(chunk.Error))
                     {
-                        errors.ShowOnce(topic.TopicId, chunk.Error);
+                        errors.Show(topic.TopicId, chunk.Error);
                     }
 
                     continue;
                 }
 
-                if (chunk.UserMessage is { } sent)
+                if (chunk.UserMessage is not null)
                 {
-                    DrawPersonsMessage(topic.TopicId, chunk, sent, lease);
+                    DrawPersonsMessage(topic.TopicId, chunk.ToChatMessageModel(), lease);
                     continue;
                 }
 
@@ -88,8 +86,7 @@ internal sealed class ReplyReader(
         }
         catch (Exception ex) when (!TransientErrorFilter.IsTransientException(ex))
         {
-            dispatcher.Dispatch(new ShowError(ex.Message));
-            dispatcher.Dispatch(new AddMessage(topic.TopicId, ReplyErrors.MessageOf(ex.Message)));
+            errors.Show(topic.TopicId, ex.Message);
         }
         catch
         {
@@ -115,42 +112,20 @@ internal sealed class ReplyReader(
         }
     }
 
-    // A user message closes off the assistant content written so far; what follows it is
-    // mostly a new response, and the rest of the same one where the message came in beside
-    // a reply still being written (a fire's). The page that sent it shows it already; anybody else's —
-    // another person in a shared topic, this person on another device — sent at the
-    // same moment as this page's own reaches the page here and nowhere else. One the page
-    // shows already (a resumed wire opens with the messages its stream carried, which
-    // the stream's state drew) is no new message, and closes nothing: taking it as one
-    // cut the reply shown so far from the rest of it.
-    private void DrawPersonsMessage(string topicId, ChatStreamMessage chunk, UserMessageInfo sent, StreamLease lease)
+    // A person's message closes off the assistant content written so far; what follows it is mostly a new
+    // response, and the rest of the same one where the message came in beside a reply still being written (a
+    // fire's). One the page shows already (its own send, or a message the stream's state drew before the wire
+    // opened with it again) is no new message, and closes nothing: taking it as one cut the reply shown so far
+    // from the rest of it.
+    private void DrawPersonsMessage(string topicId, ChatMessageModel said, StreamLease lease)
     {
-        // One this page queued is known by its own id alone: the same words loaded with
-        // the history are an earlier message, never this one.
-        var mine = pipeline.WasSentByThisClient(sent.CorrelationId);
-        var page = messagesStore.State.MessagesByTopic.GetValueOrDefault(topicId, []);
-        var shown = pipeline.WasQueuedByThisClient(sent.CorrelationId)
-            ? page.Any(m => m.CorrelationId == sent.CorrelationId)
-            : BufferRebuildUtility.IsShown(page, sent.SenderId, chunk.Content ?? "", sent.CorrelationId);
-        if (!mine && shown)
+        if (messagesStore.State.For(topicId).ShowsPersonsMessage(said))
         {
             return;
         }
 
         lease.CloseOffBubble();
-        if (!mine)
-        {
-            dispatcher.Dispatch(new AddMessage(topicId, new ChatMessageModel
-            {
-                Role = "user",
-                Content = chunk.Content ?? "",
-                CorrelationId = sent.CorrelationId,
-                SenderId = sent.SenderId,
-                SenderName = sent.SenderName,
-                Timestamp = sent.Timestamp,
-                Attachments = chunk.Attachments
-            }));
-        }
+        dispatcher.Dispatch(new PersonsMessageStreamed(topicId, said));
     }
 
     private void DrawReply(string topicId, ChatStreamMessage chunk, StreamLease lease, Dictionary<string, ChatMessageModel> stash)

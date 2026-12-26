@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using WebChat.Client.Models;
 using WebChat.Client.Services.Streaming;
@@ -24,33 +23,7 @@ public sealed class MessagePipelineTests
         _messagesStore = new MessagesStore(_dispatcher);
         _streamingStore = new StreamingStore(_dispatcher);
         _topicStreams = new TopicStreams(_dispatcher, _messagesStore);
-        _pipeline = new MessagePipeline(
-            _dispatcher,
-            _messagesStore,
-            _topicStreams,
-            NullLogger<MessagePipeline>.Instance);
-    }
-
-    [Fact]
-    public void SubmitUserMessage_DispatchesAddMessage()
-    {
-        _pipeline.SubmitUserMessage("topic-1", "Hello", "user-1");
-
-        var messages = _messagesStore.State.MessagesByTopic.GetValueOrDefault("topic-1");
-        messages.ShouldNotBeNull();
-        messages.Count.ShouldBe(1);
-        messages[0].Role.ShouldBe("user");
-        messages[0].Content.ShouldBe("Hello");
-        messages[0].SenderId.ShouldBe("user-1");
-    }
-
-    [Fact]
-    public void WasSentByThisClient_DistinguishesTrackedFromUnknownCorrelationIds()
-    {
-        var correlationId = _pipeline.SubmitUserMessage("topic-1", "Hello", "user-1");
-
-        _pipeline.WasSentByThisClient(correlationId).ShouldBeTrue();
-        _pipeline.WasSentByThisClient("unknown-id").ShouldBeFalse();
+        _pipeline = new MessagePipeline(_dispatcher, _topicStreams);
     }
 
     [Fact]

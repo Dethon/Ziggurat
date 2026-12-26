@@ -1,5 +1,4 @@
 using Domain.DTOs.Channel;
-using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Tests.Unit.WebChat.Client.Fixtures;
 using WebChat.Client.Models;
@@ -9,7 +8,6 @@ using WebChat.Client.State.AgentSettings;
 using WebChat.Client.State.Approval;
 using WebChat.Client.State.Composer;
 using WebChat.Client.State.Messages;
-using WebChat.Client.State.Pipeline;
 using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Toast;
 using WebChat.Client.State.Topics;
@@ -56,7 +54,6 @@ public sealed partial class StreamingServiceTests : IDisposable
             _agentSettingsStore,
             new ComposerStore(_dispatcher),
             _topicStreams,
-            new MessagePipeline(_dispatcher, _messagesStore, _topicStreams, NullLogger<MessagePipeline>.Instance),
             _pageVisibility);
     }
 

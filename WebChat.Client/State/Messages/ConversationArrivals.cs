@@ -1,4 +1,6 @@
+using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
+using WebChat.Client.Extensions;
 using WebChat.Client.Models;
 
 namespace WebChat.Client.State.Messages;
@@ -9,19 +11,53 @@ namespace WebChat.Client.State.Messages;
 public abstract record ConversationArrival(string TopicId) : IAction;
 
 // The conversation as the hub keeps it, read whole.
-public sealed record MessagesLoaded(string TopicId, IReadOnlyList<ChatMessageModel> Messages) : ConversationArrival(TopicId);
+public sealed record MessagesLoaded(string TopicId, IReadOnlyList<ChatMessageModel> Messages) : ConversationArrival(TopicId)
+{
+    public static MessagesLoaded Of(string topicId, IEnumerable<ChatHistoryMessage> history) =>
+        new(topicId, [.. history.Select(kept => kept.ToChatMessageModel())]);
+}
 
 // A conversation opened before the hub could be asked for it, drawn as this device last kept it.
 public sealed record ConversationRestored(string TopicId, IReadOnlyList<ChatMessageModel> Messages) : ConversationArrival(TopicId);
 
 public sealed record AddMessage(string TopicId, ChatMessageModel Message, string? StreamMessageId = null) : ConversationArrival(TopicId);
 
-// A message drawn right under the person's own message the page sent with that correlation id, or at the
-// end when the page shows none: a refusal read off a send's own wire is that send's, and another member's
-// turn may have been drawn after it meanwhile.
-public sealed record AddMessageUnder(string TopicId, string CorrelationId, ChatMessageModel Message) : ConversationArrival(TopicId);
-
 public sealed record UpdateMessage(string TopicId, string MessageId, ChatMessageModel Message) : ConversationArrival(TopicId);
+
+// A message the person sends from this page, on its way to the hub: named here, since the stream and
+// whatever refuses it speak of it by that name.
+public sealed record MessageSent(string TopicId, ChatMessageModel Message) : ConversationArrival(TopicId)
+{
+    public static MessageSent Of(
+        string topicId, string content, string? senderId, IReadOnlyList<AttachmentReference>? attachments) =>
+        new(topicId, new ChatMessageModel
+        {
+            Role = "user",
+            Content = content,
+            CorrelationId = Guid.NewGuid().ToString("N"),
+            SenderId = senderId,
+            Timestamp = DateTimeOffset.UtcNow,
+            Attachments = attachments is { Count: > 0 } ? attachments : null
+        });
+
+    public string SentAs => Message.CorrelationId!;
+}
+
+// A message the person sends from this page behind a reply still running: it waits in the hub's queue and is
+// drawn by nobody now. The hub writes it on the stream as its turn starts, under this name.
+public sealed record MessageQueued(string TopicId, string SentAs) : ConversationArrival(TopicId)
+{
+    public static MessageQueued Of(string topicId) => new(topicId, Guid.NewGuid().ToString("N"));
+}
+
+// A person's message off the topic's stream. The page that sent it shows it already; anybody else's —
+// another person's in a shared topic, this person's on another device — reaches the page here and nowhere else.
+public sealed record PersonsMessageStreamed(string TopicId, ChatMessageModel Message) : ConversationArrival(TopicId);
+
+// What went wrong with a reply, or with the send that asked for one. SentAs: the send whose own wire said so,
+// where another member's turn may have been drawn after that send's message meanwhile.
+public sealed record ReplyFailed(string TopicId, string Error, DateTimeOffset At, string? SentAs = null)
+    : ConversationArrival(TopicId);
 
 // The history read once a streamed turn was stored, naming the messages the stream drew. Revision: the
 // conversation's as the read was asked for; with nothing taken away since, the turns no wire brought here

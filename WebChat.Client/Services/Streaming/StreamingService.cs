@@ -7,7 +7,6 @@ using WebChat.Client.State;
 using WebChat.Client.State.AgentSettings;
 using WebChat.Client.State.Composer;
 using WebChat.Client.State.Messages;
-using WebChat.Client.State.Pipeline;
 using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Toast;
 using WebChat.Client.State.Topics;
@@ -23,7 +22,6 @@ public sealed class StreamingService(
     AgentSettingsStore agentSettingsStore,
     ComposerStore composerStore,
     TopicStreams topicStreams,
-    IMessagePipeline pipeline,
     IPageVisibility pageVisibility) : IStreamingService
 {
     // Serialises deciding whether to open a stream and opening it. TopicStreams answers who
@@ -32,8 +30,8 @@ public sealed class StreamingService(
     private readonly SemaphoreSlim _streamLock = new(1, 1);
 
     private readonly ReplyReader _reader = new(
-        dispatcher, messagesStore, pipeline,
-        new ReplyErrors(dispatcher, messagesStore),
+        dispatcher, messagesStore,
+        new ReplyErrors(dispatcher),
         new ReplySettling(dispatcher, topicService, topicsStore, messagesStore, pageVisibility));
 
     public Task SendMessageAsync(
@@ -89,7 +87,9 @@ public sealed class StreamingService(
             var seen = topicStreams.Snapshot(topic.TopicId);
             if (seen.HasStream)
             {
-                var queued = await EnqueueAsync(outgoing with { CorrelationId = pipeline.QueueUserMessage() });
+                var waiting = MessageQueued.Of(topic.TopicId);
+                dispatcher.Dispatch(waiting);
+                var queued = await EnqueueAsync(outgoing with { CorrelationId = waiting.SentAs });
                 if (queued is null)
                 {
                     // Nothing was drawn for it, so its words go back where they were typed; its
@@ -108,9 +108,9 @@ public sealed class StreamingService(
             // Nothing to queue behind: the reply this page showed is over, and is closed off before
             // the message is drawn under it.
             topicStreams.FinalizeCurrent(topic.TopicId);
-            var correlationId = pipeline.SubmitUserMessage(
-                topic.TopicId, message, senderId, outgoing.Attachments is { Count: > 0 } references ? references : null);
-            await StartNewStreamAsync(outgoing with { CorrelationId = correlationId }, seen);
+            var sent = MessageSent.Of(topic.TopicId, message, senderId, outgoing.Attachments);
+            dispatcher.Dispatch(sent);
+            await StartNewStreamAsync(outgoing with { CorrelationId = sent.SentAs }, seen);
         }
         finally
         {
@@ -335,7 +335,7 @@ public sealed class StreamingService(
                 }
                 else if (chunk.Error is { } error && !TransientErrorFilter.IsTransientErrorMessage(error))
                 {
-                    _reader.Errors.ShowUnder(topic.TopicId, sent.CorrelationId, error);
+                    _reader.Errors.Show(topic.TopicId, error, sent.CorrelationId);
                 }
                 else if (chunk is { UserMessage: null, ApprovalRequest: null, Question: null, MessageId: not null }
                          && (!string.IsNullOrEmpty(chunk.Content) || !string.IsNullOrEmpty(chunk.Reasoning)

@@ -1,5 +1,7 @@
 using Domain.DTOs.WebChat;
+using WebChat.Client.Extensions;
 using WebChat.Client.Models;
+using WebChat.Client.State.Messages;
 
 namespace WebChat.Client.Services.Streaming;
 
@@ -62,7 +64,7 @@ public static class BufferRebuildUtility
             if (turn.Role == "user")
             {
                 carriedAPersonsMessage = true;
-                shown = Shown(existingHistory.Skip(anchor + 1), turn.SenderId, turn.Content, turn.CorrelationId)
+                shown = PageConversation.Shown(existingHistory.Skip(anchor + 1), turn)
                         ?? (turn.CorrelationId is null ? null : existingHistory.LastOrDefault(m => m.CorrelationId == turn.CorrelationId));
                 fresh = shown is null ? turn : null;
             }
@@ -117,9 +119,10 @@ public static class BufferRebuildUtility
             .ToList();
 
         // A buffer that kept no user message (past its ceiling it lets go of the oldest) still names its prompt.
-        if (!carriedAPersonsMessage && !string.IsNullOrEmpty(currentPrompt) && !IsShown(existingHistory, currentSenderId, currentPrompt))
+        var prompt = new ChatMessageModel { Role = "user", Content = currentPrompt ?? "", SenderId = currentSenderId };
+        if (!carriedAPersonsMessage && prompt.HasContent && PageConversation.Shown(existingHistory, prompt) is null)
         {
-            merged.Add(new ChatMessageModel { Role = "user", Content = currentPrompt, SenderId = currentSenderId });
+            merged.Add(prompt);
         }
 
         if (firstAnchor < 0)
@@ -146,30 +149,6 @@ public static class BufferRebuildUtility
             .ToHashSet();
     }
 
-    // How far back a page is looked through for a message a stream carried: a stream carries only
-    // the turns sent while it ran, and the persisted history ends with them.
-    private const int ShownWindow = 4;
-
-    // Whether the page already shows this person's message: the stream's copy of a message the page
-    // drew when it was sent, or loaded with the history, is not a new one. A message drawn from a send
-    // carries that send's id, so it is the one shown exactly when the ids match — the same words sent
-    // again ("ok", twice) are a message of their own. One loaded with the history carries none, and
-    // is matched by who sent it and its words among the page's last few.
-    public static bool IsShown(
-        IReadOnlyList<ChatMessageModel> page, string? senderId, string content, string? correlationId = null) =>
-        Shown(page, senderId, content, correlationId) is not null;
-
-    private static ChatMessageModel? Shown(
-        IEnumerable<ChatMessageModel> page, string? senderId, string content, string? correlationId)
-    {
-        var shown = page.ToList();
-        return (correlationId is null ? null : shown.LastOrDefault(m => m.CorrelationId == correlationId))
-               ?? shown.Where(m => m.Role == "user")
-                   .TakeLast(ShownWindow)
-                   .LastOrDefault(m => (m.CorrelationId is null || correlationId is null) && m.Content == content
-                                       && (m.SenderId == senderId || m.SenderId is null || senderId is null));
-    }
-
     internal static (List<ChatMessageModel> CompletedTurns, ChatMessageModel StreamingMessage) RebuildFromBuffer(
         IReadOnlyList<ChatStreamMessage> bufferedMessages)
     {
@@ -191,16 +170,7 @@ public static class BufferRebuildUtility
             {
                 currentAssistantMessage = FinalizeAssistantTurn(completedTurns, currentAssistantMessage);
 
-                completedTurns.Add(new ChatMessageModel
-                {
-                    Role = "user",
-                    Content = msg.Content ?? "",
-                    CorrelationId = msg.UserMessage.CorrelationId,
-                    SenderId = msg.UserMessage.SenderId,
-                    SenderName = msg.UserMessage.SenderName,
-                    Timestamp = msg.UserMessage.Timestamp,
-                    Attachments = msg.Attachments
-                });
+                completedTurns.Add(msg.ToChatMessageModel());
                 continue;
             }
 

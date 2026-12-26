@@ -3,7 +3,6 @@ using WebChat.Client.Extensions;
 using WebChat.Client.Services.Streaming;
 using WebChat.Client.State.Approval;
 using WebChat.Client.State.Messages;
-using WebChat.Client.State.Pipeline;
 using WebChat.Client.State.Question;
 using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Toast;
@@ -17,7 +16,6 @@ public sealed class TopicDeleteEffect : IDisposable
     private readonly TopicStreams _topicStreams;
     private readonly IChatMessagingService _messagingService;
     private readonly ITopicService _topicService;
-    private readonly IMessagePipeline _pipeline;
     private readonly ILogger<TopicDeleteEffect> _logger;
     private readonly IDisposable _removeTopicRegistration;
 
@@ -26,14 +24,12 @@ public sealed class TopicDeleteEffect : IDisposable
         TopicStreams topicStreams,
         IChatMessagingService messagingService,
         ITopicService topicService,
-        IMessagePipeline pipeline,
         ILogger<TopicDeleteEffect> logger)
     {
         _dispatcher = dispatcher;
         _topicStreams = topicStreams;
         _messagingService = messagingService;
         _topicService = topicService;
-        _pipeline = pipeline;
         _logger = logger;
 
         _removeTopicRegistration = dispatcher.RegisterHandler<RemoveTopic>(action =>
@@ -78,8 +74,7 @@ public sealed class TopicDeleteEffect : IDisposable
 
         _dispatcher.Dispatch(new TopicRemoved(topicId));
 
-        // Clear cached messages so re-created topics reload from server; the same action drops
-        // the topic's finalized message ids, which is all the pipeline ever tracked.
+        // Clear cached messages so re-created topics reload from server.
         _dispatcher.Dispatch(new ClearMessages(topicId));
 
         // A deleted conversation has nothing pending. Approvals are held per conversation, so

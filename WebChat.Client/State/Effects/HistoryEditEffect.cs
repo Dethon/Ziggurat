@@ -164,7 +164,7 @@ public sealed class HistoryEditEffect : IDisposable
             }
         }
 
-        if (!_messagesStore.State.LoadedTopics.Contains(topicId))
+        if (!_messagesStore.State.For(topicId).IsLoaded)
         {
             lock (_changedBeforeRead)
             {
@@ -290,7 +290,7 @@ public sealed class HistoryEditEffect : IDisposable
             return false;
         }
 
-        _dispatcher.Dispatch(new MessagesLoaded(topicId, [.. history.Value!.Select(h => h.ToChatMessageModel())]));
+        _dispatcher.Dispatch(MessagesLoaded.Of(topicId, history.Value!));
         return true;
     }
 

@@ -55,17 +55,14 @@ public sealed class StreamResumeServiceTests : IDisposable
             _agentSettingsStore,
             new ComposerStore(_dispatcher),
             _topicStreams,
-            new MessagePipeline(_dispatcher, _messagesStore, _topicStreams, NullLogger<MessagePipeline>.Instance),
             new FakePageVisibility());
-        var pipeline = new MessagePipeline(_dispatcher, _messagesStore, _topicStreams,
-            NullLogger<MessagePipeline>.Instance);
         _resumeService = new StreamResumeService(
             _messagingService,
             _topicService,
             _approvalService,
             streamingService,
             _dispatcher,
-            pipeline,
+            new MessagePipeline(_dispatcher, _topicStreams),
             _topicStreams,
             _topicsStore,
             _messagesStore,

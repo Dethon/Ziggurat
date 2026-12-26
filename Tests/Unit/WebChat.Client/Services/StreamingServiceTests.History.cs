@@ -1,11 +1,7 @@
 using Domain.DTOs.WebChat;
-using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using WebChat.Client.Models;
-using WebChat.Client.Services.Streaming;
-using WebChat.Client.State.Composer;
 using WebChat.Client.State.Messages;
-using WebChat.Client.State.Pipeline;
 using WebChat.Client.State.Topics;
 
 namespace Tests.Unit.WebChat.Client.Services;
@@ -173,15 +169,13 @@ public sealed partial class StreamingServiceTests
     {
         var topic = CreateTopic();
         _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
-        var pipeline = new MessagePipeline(_dispatcher, _messagesStore, _topicStreams, NullLogger<MessagePipeline>.Instance);
-        var service = new StreamingService(_messagingService, _dispatcher, _topicService, _topicsStore, _messagesStore,
-            _agentSettingsStore, new ComposerStore(_dispatcher), _topicStreams, pipeline, _pageVisibility);
-        var mine = pipeline.SubmitUserMessage(topic.TopicId, "hola", "ana");
+        var sent = MessageSent.Of(topic.TopicId, "hola", "ana", null);
+        _dispatcher.Dispatch(sent);
         _messagingService.EnqueueMessages(
-            new ChatStreamMessage { Content = "hola", UserMessage = new UserMessageInfo("ana", DateTimeOffset.UtcNow, "Ana", mine) },
+            new ChatStreamMessage { Content = "hola", UserMessage = new UserMessageInfo("ana", DateTimeOffset.UtcNow, "Ana", sent.SentAs) },
             new ChatStreamMessage { Content = "Hola.", MessageId = "m1" });
 
-        await service.SendMessageAsync(topic, "hola", mine);
+        await _service.SendMessageAsync(topic, "hola", sent.SentAs);
         await DrainAsync(topic);
 
         MessagesFor(topic.TopicId).Select(m => m.Role).ShouldBe(["user", "assistant"]);

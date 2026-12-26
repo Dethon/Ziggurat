@@ -81,7 +81,7 @@ public sealed class StreamResumeService(
 
         // A turn over before this page asked about it — a reply in milliseconds — left nothing to follow,
         // and no wire will bring it here.
-        if (resume is Resume.NothingInFlight && toldOfATurn && !wasAway && pipeline.MessagesFor(topic.TopicId) is not null)
+        if (resume is Resume.NothingInFlight && toldOfATurn && !wasAway && messagesStore.State.For(topic.TopicId).IsHeld)
         {
             await streamingService.CatchUpWithHistoryAsync(topic);
         }
@@ -95,7 +95,7 @@ public sealed class StreamResumeService(
     }
 
     // What the page shows of the conversation is the device's copy from the last visit.
-    private bool ShowsTheDevicesCopy(string topicId) => messagesStore.State.RestoredTopics.Contains(topicId);
+    private bool ShowsTheDevicesCopy(string topicId) => messagesStore.State.For(topicId).IsTheDevicesCopy;
 
     // wasAway: the page lost its wire, a reply's or the connection. What it shows of the conversation is then
     // as old as that — a half-written message, a reply that ended since, turns it never heard of — and so
@@ -133,7 +133,7 @@ public sealed class StreamResumeService(
         }
 
         IReadOnlyList<ChatHistoryMessage>? history = null;
-        if (showsAnOldOne() || pipeline.MessagesFor(topic.TopicId) is null)
+        if (showsAnOldOne() || !messagesStore.State.For(topic.TopicId).IsHeld)
         {
             var read = await topicService.GetHistoryAsync(topic.AgentId, topic.ChatId, topic.ThreadId);
             if (!read.IsLive)
@@ -149,7 +149,7 @@ public sealed class StreamResumeService(
         {
             if (showsAnOldOne())
             {
-                pipeline.LoadHistory(topic.TopicId, history!);
+                dispatcher.Dispatch(MessagesLoaded.Of(topic.TopicId, history!));
             }
 
             return Resume.NothingInFlight;
@@ -170,7 +170,7 @@ public sealed class StreamResumeService(
         var replacesAnOldOne = history is not null && showsAnOldOne();
         if (history is not null && !replacesAnOldOne)
         {
-            pipeline.LoadHistory(topic.TopicId, history);
+            dispatcher.Dispatch(MessagesLoaded.Of(topic.TopicId, history));
         }
 
         // So is what waits behind the reply, which this page may have been away for. Not awaited: the
@@ -185,7 +185,7 @@ public sealed class StreamResumeService(
         // Single rebuild: buffer + history → merged result
         var existingHistory = replacesAnOldOne
             ? history!.Select(kept => kept.ToChatMessageModel()).ToList()
-            : pipeline.MessagesFor(topic.TopicId) ?? [];
+            : messagesStore.State.For(topic.TopicId).Messages;
         var result = BufferRebuildUtility.ResumeFromBuffer(
             state!.BufferedMessages, existingHistory, state.CurrentPrompt, state.CurrentSenderId);
 
