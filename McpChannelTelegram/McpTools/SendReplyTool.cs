@@ -7,6 +7,7 @@ using Domain.Tools.Ask;
 using McpChannelTelegram.Services;
 using ModelContextProtocol.Server;
 using Telegram.Bot;
+using Telegram.Bot.Exceptions;
 using Telegram.Bot.Types.Enums;
 
 namespace McpChannelTelegram.McpTools;
@@ -109,6 +110,18 @@ public sealed class SendReplyTool
         }
     }
 
+    // Telegram refused it, most often for its Markdown, or was never reached. After any other failure the message may
+    // be in the chat already, and sent again it would be there twice.
+    private static bool NeverSent(RequestException ex) => ex is
+        ApiRequestException { ErrorCode: 400 } or
+        {
+            InnerException: HttpRequestException
+            {
+                HttpRequestError: HttpRequestError.ConnectionError or HttpRequestError.NameResolutionError
+                    or HttpRequestError.SecureConnectionError
+            }
+        };
+
     private static async Task SendAccumulatedAsync(
         ITelegramBotClient botClient,
         MessageAccumulator accumulator,
@@ -128,9 +141,8 @@ public sealed class SendReplyTool
                     messageThreadId: threadId,
                     cancellationToken: CancellationToken.None);
             }
-            catch
+            catch (RequestException ex) when (NeverSent(ex))
             {
-                // Markdown parse failure — retry as plain text
                 await botClient.SendMessage(
                     chatId,
                     chunk,
