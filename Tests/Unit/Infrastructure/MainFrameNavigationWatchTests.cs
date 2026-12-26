@@ -100,4 +100,21 @@ public sealed class MainFrameNavigationWatchTests
         await waiting.WaitAsync(TimeSpan.FromSeconds(10));
         watch.InFlight.ShouldBeFalse();
     }
+
+    // A watch begun on a page already under way (a window, once its click is done) may read that the page is
+    // leaving as it leaves: the commit it would then wait for has been.
+    [Fact]
+    public async Task APageThatLeftWhileItWasBeingAsked_IsThereAlready()
+    {
+        using var watch = new MainFrameNavigationWatch(_page.Object);
+        _page.Setup(p => p.EvaluateAsync<bool>(It.IsAny<string>(), It.IsAny<object?>())).ReturnsAsync(() =>
+        {
+            Committed("https://site.test/bank");
+            return true;
+        });
+
+        (await watch.IsLeavingAsync()).ShouldBeTrue();
+
+        watch.InFlight.ShouldBeFalse();
+    }
 }

@@ -13,7 +13,7 @@ public partial class BrowserSessionManager
     // An existence check, not a wait (the element was in the agent's snapshot); long enough for a re-render.
     public const int RefResolutionTimeoutMs = 2_000;
 
-    // Always supersedes the tab's refs: even a same-URL re-browse reloads the DOM.
+    // Its document is a new one from the start: even a same-URL re-browse reloads the DOM.
     public async Task<TabOutcome<T>> BrowseAsync<T>(
         string sessionId,
         string url,
@@ -40,7 +40,7 @@ public partial class BrowserSessionManager
                 // quiet commit into a session nothing routes to, never a thrown key.
                 return await RunOnLockedTabAsync(
                     acquisition.Session, acquisition.Tab,
-                    StampPolicy.Restamp(RefNamespace.Image), supersedeAlways: true, work, ct);
+                    StampPolicy.Restamp(RefNamespace.Image), replaced: true, work, ct);
             }
         }
 
@@ -54,7 +54,7 @@ public partial class BrowserSessionManager
         Func<TabWorkContext, Task<T>> work,
         CancellationToken ct = default) =>
         OnLockedCurrentTabAsync(
-            sessionId, (session, tab) => RunOnLockedTabAsync(session, tab, stamping, supersedeAlways: false, work, ct), ct);
+            sessionId, (session, tab) => RunOnLockedTabAsync(session, tab, stamping, replaced: null, work, ct), ct);
 
     private async Task<TabOutcome<T>> OnLockedCurrentTabAsync<T>(
         string sessionId, Func<BrowserSession, BrowserTab, Task<TabOutcome<T>>> run, CancellationToken ct)
@@ -118,7 +118,7 @@ public partial class BrowserSessionManager
             return new TabOutcome<T>.AddressedTabGone(url);
         }
 
-        return await RunOnLockedTabAsync(session, tab, stamping, supersedeAlways: false, work, ct);
+        return await RunOnLockedTabAsync(session, tab, stamping, replaced: null, work, ct);
     }
 
     // On the tab that stamped the ref, or the routing wall answers before any DOM is asked.
@@ -145,7 +145,7 @@ public partial class BrowserSessionManager
             return lateWall;
         }
 
-        return await RunOnLockedTabAsync(session!, tab, stamping, supersedeAlways: false, work, ct);
+        return await RunOnLockedTabAsync(session!, tab, stamping, replaced: null, work, ct);
     }
 
     // A restamp or re-browse that finished while this call queued already superseded the ref; running anyway

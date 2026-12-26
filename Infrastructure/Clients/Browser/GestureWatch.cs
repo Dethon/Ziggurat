@@ -2,9 +2,8 @@ using Microsoft.Playwright;
 
 namespace Infrastructure.Clients.Browser;
 
-// What a gesture set going, watched from before it: the navigation it started, and the requests a page's
-// script made for it, whose answer is what sends a page on or redraws it (a "pay" that asks first and
-// leaves after). Nobody says beforehand that a click will navigate, so the action finds out here.
+// What a page's script asks for on a gesture, watched from before it: the answer is what sends a page on or
+// redraws it (a "pay" that asks first and leaves after).
 internal sealed class GestureWatch : IDisposable
 {
     private readonly IPage _page;
@@ -18,13 +17,10 @@ internal sealed class GestureWatch : IDisposable
     public GestureWatch(IPage page)
     {
         _page = page;
-        Navigation = new MainFrameNavigationWatch(page);
         _page.Request += OnRequest;
         _page.RequestFinished += OnRequestDone;
         _page.RequestFailed += OnRequestDone;
     }
-
-    public MainFrameNavigationWatch Navigation { get; }
 
     // Done once the page's script has asked for anything since the watch began.
     public Task Asked => _everAsked.Task;
@@ -61,7 +57,6 @@ internal sealed class GestureWatch : IDisposable
         _page.Request -= OnRequest;
         _page.RequestFinished -= OnRequestDone;
         _page.RequestFailed -= OnRequestDone;
-        Navigation.Dispose();
     }
 
     // A script's own requests only: a picture or a stylesheet the gesture revealed changes nothing to wait for.

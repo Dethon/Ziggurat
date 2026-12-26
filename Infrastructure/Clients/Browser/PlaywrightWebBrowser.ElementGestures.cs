@@ -12,7 +12,8 @@ public partial class PlaywrightWebBrowser
     internal const float GestureTimeoutMs = 5_000;
 
     // A non-null ShortCircuit is a refusal decided before or during the act; null, the answer phase decides.
-    private sealed record ElementActOutcome(WebActionResult? ShortCircuit, PageBefore? Before);
+    private sealed record ElementActOutcome(
+        WebActionResult? ShortCircuit, PageBefore? Before = null, Landing? Landing = null);
 
     private async Task<ElementActOutcome> ActOnElementAsync(
         WebActionRequest request, TabWorkContext ctx, CancellationToken ct)
@@ -38,7 +39,7 @@ public partial class PlaywrightWebBrowser
                     request.SessionId, WebActionStatus.ElementNotFound,
                     page.Url, false, null,
                     $"Element {request.Ref} is no longer on the page — the page has changed since the " +
-                    "snapshot was taken."), null);
+                    "snapshot was taken."));
             }
 
             var endTarget = request is { Action: WebActionType.Drag, EndRef: { Length: > 0 } endRef }
@@ -50,7 +51,7 @@ public partial class PlaywrightWebBrowser
                     request.SessionId, WebActionStatus.ElementNotFound,
                     page.Url, false, null,
                     $"Element {reused} is another item's now: the page drew its list again in the same places. "
-                    + "Nothing was done."), null);
+                    + "Nothing was done."));
             }
 
             var before = await PageBeforeAsync(page, request.SessionId, target.Frame);
@@ -58,9 +59,8 @@ public partial class PlaywrightWebBrowser
                 ? await GetNearbyHtmlAsync(target)
                 : null;
 
-            // Listening before the gesture: a watch begun after it races the navigation.
             using var watch = new GestureWatch(page);
-            await MarkDocumentAsync(page);
+            using var arrival = await PageArrival.FromKnownPageAsync(ctx, _gestureNavigationDeadline);
 
             if (request.AcceptDialog)
             {
@@ -73,18 +73,17 @@ public partial class PlaywrightWebBrowser
             {
                 if (await GestureAsync(request, page, target, endTarget) is { } refusal)
                 {
-                    return new ElementActOutcome(refusal, null);
+                    return new ElementActOutcome(refusal);
                 }
             }
-            catch (TimeoutException) when (watch.Navigation.InFlight)
+            catch (TimeoutException) when (arrival.IsUnderWay)
             {
                 // The gesture landed: it is the page it asked for that has not answered, which the settle
                 // waits out. Told as a blocked element, the next move was a forced click.
             }
 
-            await SettleAfterGestureAsync(request, ctx, watch, nearbyBefore, target, ct);
-
-            return new ElementActOutcome(null, before);
+            return new ElementActOutcome(
+                null, before, await SettleAfterGestureAsync(request, ctx, arrival, watch, nearbyBefore, target, ct));
         }
         catch (Exception ex) when (BrowserSessionManager.IsConnectionClosed(ex))
         {
@@ -98,7 +97,7 @@ public partial class PlaywrightWebBrowser
             return new ElementActOutcome(new WebActionResult(
                 request.SessionId, block.Status,
                 page.Url, false, null, block.Message)
-            { Hint = block.Hint, Dialogs = ctx.TakeDialogs() }, null);
+            { Hint = block.Hint, Dialogs = ctx.TakeDialogs() });
         }
         catch (PlaywrightException ex)
         {
@@ -107,7 +106,7 @@ public partial class PlaywrightWebBrowser
                 : WebActionStatus.Error;
             return new ElementActOutcome(new WebActionResult(
                 request.SessionId, status,
-                page.Url, false, null, ex.Message), null);
+                page.Url, false, null, ex.Message));
         }
     }
 

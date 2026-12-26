@@ -25,6 +25,7 @@ public sealed class TabWorkContext
         StampPolicy stamping,
         string urlBefore,
         long startedAt,
+        bool? replaced,
         CancellationToken ct)
     {
         _manager = manager;
@@ -33,6 +34,7 @@ public sealed class TabWorkContext
         _stamping = stamping;
         UrlBefore = urlBefore;
         StartedAt = startedAt;
+        Replaced = replaced;
         _ct = ct;
     }
 
@@ -64,20 +66,18 @@ public sealed class TabWorkContext
     // Whose cookies the tab carries, for life.
     internal IBrowserContext Context => _tab.Context;
 
-    // Whether another document stands where the work began, when the work could tell: a form posted to its
-    // own address replaces the document under one url, and a link within the page moves the url under one
-    // document. Null falls back to the address, the only sign an unmarked page gives.
-    internal bool? DocumentReplaced { get; set; }
+    internal TimeProvider Time => _manager.Time;
 
-    // The gesture started a navigation that had not answered when its wait ran out.
-    internal bool NavigationStalled { get; set; }
+    // Whether another document stands where the work began, where that is known: from the start of a load and of a
+    // window that opened, else once the tab's arrival has looked (PageArrival).
+    internal bool? Replaced { get; set; }
 
-    internal bool NewDocument => DocumentReplaced ?? BrowserSessionManager.SafeUrl(_tab.Page) != UrlBefore;
+    internal Landing Landing => new(UrlBefore, BrowserSessionManager.SafeUrl(_tab.Page), Replaced);
 
     // Augment (keep existing refs, number only what appeared) rather than restamp. Latched on first read, so
     // the capture and the lease's supersede flag answer "is this the document the refs were stamped on" the
     // same way.
-    public bool AugmentRefs => _augment ??= _stamping is StampPolicy.Augmenting && !NewDocument;
+    public bool AugmentRefs => _augment ??= _stamping is StampPolicy.Augmenting && !Landing.RefsDied;
 
     // The script answers how many refs it wrote; the count is committed after the work.
     public async Task StampAsync(Func<int, Task<int>> stamp)

@@ -58,7 +58,7 @@ public partial class BrowserSessionManager
         }
 
         var startedAt = Touch(session, tab);
-        var ctx = new TabWorkContext(this, session, tab, stamping, SafeUrl(tab.Page), startedAt, ct);
+        var ctx = new TabWorkContext(this, session, tab, stamping, SafeUrl(tab.Page), startedAt, replaced: null, ct);
         try
         {
             T? result;
@@ -83,7 +83,7 @@ public partial class BrowserSessionManager
                         // The popup replaces the acting tab's answer, never its bookkeeping (an act
                         // that moved the tab must still unmake its refs). Committed first, so the
                         // popup's own tail touches last and stays current.
-                        CommitTail(session, tab, ctx, supersedeAlways: false);
+                        CommitTail(session, tab, ctx);
                         if (await AnswerFromPopupAsync(session, popupTab, popup, ct) is { } popupOutcome)
                         {
                             return popupOutcome;
@@ -109,7 +109,7 @@ public partial class BrowserSessionManager
                 return new TabOutcome<T>.Closed(tab.RequestedUrl);
             }
 
-            CommitTail(session, tab, ctx, supersedeAlways: false);
+            CommitTail(session, tab, ctx);
             return new TabOutcome<T>.Ran(result);
         }
         finally
@@ -132,7 +132,8 @@ public partial class BrowserSessionManager
         }
 
         var ctx = new TabWorkContext(
-            this, session, popupTab, popup.Stamping, SafeUrl(popupTab.Page), popupTab.LastTouch, ct);
+            this, session, popupTab, popup.Stamping, SafeUrl(popupTab.Page), popupTab.LastTouch,
+            replaced: true, ct);
         try
         {
             T result;
@@ -157,7 +158,7 @@ public partial class BrowserSessionManager
                 return null;
             }
 
-            CommitTail(session, popupTab, ctx, supersedeAlways: false);
+            CommitTail(session, popupTab, ctx);
             return new TabOutcome<T>.Ran(result, PopupAnswered: true);
         }
         finally

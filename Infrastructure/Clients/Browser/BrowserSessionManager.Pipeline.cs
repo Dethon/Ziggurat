@@ -10,7 +10,7 @@ public partial class BrowserSessionManager
         BrowserSession session,
         BrowserTab tab,
         StampPolicy stamping,
-        bool supersedeAlways,
+        bool? replaced,
         Func<TabWorkContext, Task<T>> work,
         CancellationToken ct)
     {
@@ -20,7 +20,7 @@ public partial class BrowserSessionManager
         }
 
         var startedAt = Touch(session, tab);
-        var ctx = new TabWorkContext(this, session, tab, stamping, SafeUrl(tab.Page), startedAt, ct);
+        var ctx = new TabWorkContext(this, session, tab, stamping, SafeUrl(tab.Page), startedAt, replaced, ct);
         try
         {
             T result;
@@ -44,7 +44,7 @@ public partial class BrowserSessionManager
                 return new TabOutcome<T>.Closed(tab.RequestedUrl);
             }
 
-            CommitTail(session, tab, ctx, supersedeAlways);
+            CommitTail(session, tab, ctx);
             return new TabOutcome<T>.Ran(result);
         }
         finally
@@ -108,18 +108,17 @@ public partial class BrowserSessionManager
         }
     }
 
-    private void CommitTail(BrowserSession session, BrowserTab tab, TabWorkContext ctx, bool supersedeAlways)
+    private void CommitTail(BrowserSession session, BrowserTab tab, TabWorkContext ctx)
     {
-        var finalUrl = SafeUrl(tab.Page);
+        var landing = ctx.Landing;
 
-        // Other intents supersede only for a new document: a re-render, or a move within the page, keeps refs
-        // (ADR-0034). Before the commit registers the work's fresh range, so a restamp never kills its own numbers.
-        if (supersedeAlways || (ctx.DocumentReplaced ?? finalUrl != ctx.UrlBefore))
+        // Before the commit registers the work's fresh range, so a restamp never kills its own numbers.
+        if (landing.RefsDied)
         {
             session.SupersedeRangesOf(tab);
         }
 
-        NoteFinalUrl(session, tab, finalUrl, ctx.StartedAt);
+        NoteFinalUrl(session, tab, landing.At, ctx.StartedAt);
         ctx.CommitLease();
     }
 

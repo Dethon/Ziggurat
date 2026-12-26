@@ -11,7 +11,6 @@ namespace Infrastructure.Clients.Browser;
 //   PlaywrightWebBrowser.cs              fields, handoff forwarding, teardown
 //   PlaywrightWebBrowser.Navigate.cs     web_browse's entry, later windows, the error envelopes
 //   PlaywrightWebBrowser.BrowsePage.cs   loading one page: commit, captcha, gate, overlays, re-ask
-//   PlaywrightWebBrowser.Settling.cs     waiting for a page to stop changing or finish leaving
 //   PlaywrightWebBrowser.PageContent.cs  stamping images, marking frames and the read, JSON-LD
 //   PlaywrightWebBrowser.Gates.cs        DataDome captchas and Amazon's click-through gate
 //   PlaywrightWebBrowser.Snapshot.cs     web_snapshot, numbered captures, the action diff
@@ -23,6 +22,8 @@ namespace Infrastructure.Clients.Browser;
 //   PlaywrightWebBrowser.Contexts.cs     the anonymous and per-person contexts, their state
 //   PlaywrightWebBrowser.Connection.cs   connecting, and reconnecting a dropped connection
 //   PlaywrightWebBrowser.EscapeHatch.cs  what tests arrange and read pages through
+// Beside it: PageArrival, which every way of getting to a page goes through, over MainFrameNavigationWatch,
+// PageSettling and BotWalls.
 public partial class PlaywrightWebBrowser(
     ICaptchaSolver? captchaSolver = null,
     string? wsEndpoint = null,
@@ -68,7 +69,6 @@ public partial class PlaywrightWebBrowser(
     private long _connectionGeneration;
     public const string DefaultTimeZone = "Europe/Madrid";
     private const int MaxCaptchaRetries = 2;
-    private const int MaxFollowedNavigations = 3;
 
     // Playwright times navigation steps by the system clock, so a test names its own; every other wait here
     // goes by the sessions' clock.

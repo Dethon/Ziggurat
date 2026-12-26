@@ -16,16 +16,17 @@ public partial class PlaywrightWebBrowser
             request.SessionId,
             StampPolicy.AugmentUnlessNavigated(RefNamespace.Element),
             act: async ctx => (acted = await ActOnPageAsync(request, ctx, ct)).ShortCircuit,
-            answer: async ctx => await NotedAsync(request, acted!, await AnswerFromActedTabAsync(request, ctx, acted!.Before!)),
+            answer: async ctx => await NotedAsync(request, acted!, await AnswerFromActedTabAsync(request, ctx, acted!.Before!, acted.Landing!)),
             popup: new PopupAnswer<WebActionResult>(
                 StampPolicy.Restamp(RefNamespace.Element),
-                async ctx => await NotedAsync(request, acted!, await AnswerFromPopupAsync(request.SessionId, ctx))),
+                async ctx => await NotedAsync(request, acted!, await AnswerFromPopupAsync(request.SessionId, ctx, ct))),
             ct);
     }
 
     // A non-null ShortCircuit is a refusal decided before or during the act. Hit is what stood at the point acted on.
     private sealed record PageActOutcome(
-        WebActionResult? ShortCircuit, PageBefore? Before = null, string? Note = null, UnderPoint? Hit = null)
+        WebActionResult? ShortCircuit, PageBefore? Before = null, Landing? Landing = null, string? Note = null,
+        UnderPoint? Hit = null)
     {
         public static implicit operator PageActOutcome(WebActionResult refusal) => new(refusal);
     }
@@ -62,7 +63,7 @@ public partial class PlaywrightWebBrowser
 
         var before = await PageBeforeAsync(page, request.SessionId, page.MainFrame);
         using var watch = new GestureWatch(page);
-        await MarkDocumentAsync(page);
+        using var arrival = await PageArrival.FromKnownPageAsync(ctx, _gestureNavigationDeadline);
         if (request.AcceptDialog)
         {
             ctx.AcceptDialogs(null);
@@ -137,15 +138,15 @@ public partial class PlaywrightWebBrowser
 
                 break;
             default:
-                await WaitForDomStabilityAsync(page, ct);
+                await PageSettling.StillAsync(page, ct);
                 break;
         }
 
-        await SettleAfterGestureAsync(
-            request, ctx, watch, null,
+        var landing = await SettleAfterGestureAsync(
+            request, ctx, arrival, watch, null,
             new AccessibilitySnapshotService.RefTarget(page.MainFrame, page.Locator("body"), "body"), ct);
 
-        return new PageActOutcome(null, before, note, hit);
+        return new PageActOutcome(null, before, landing, note, hit);
     }
 
     private static string At(WebActionRequest request, PagePoint point) => request.EndPoint is { } end
