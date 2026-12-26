@@ -73,8 +73,8 @@ public sealed partial class RedisThreadStateStore(
         var raw = await _db.ListRangeAsync(key);
         var fields = await _db.HashGetAllAsync(VersionsKey(key));
         return (raw, new ConversationHistory(
-            [.. raw.Select(v => JsonSerializer.Deserialize<ChatMessage>(v.ToString())!)],
-            fields.ToDictionary(f => f.Name.ToString(), f => JsonSerializer.Deserialize<SlotVersions>(f.Value.ToString())!)));
+            [.. raw.Select(Read)],
+            fields.ToDictionary(f => f.Name.ToString(), f => JsonSerializer.Deserialize<SlotVersions>(f.Value.ToString(), ConversationJson.Options)!)));
     }
 
     public async Task<RewriteOutcome> RewriteAsync(string key, HistoryRewrite rewrite)
@@ -111,7 +111,7 @@ public sealed partial class RedisThreadStateStore(
         {
             _ = transaction.HashSetAsync(versionsKey,
             [
-                .. after.Versions.Select(v => new HashEntry(v.Key, JsonSerializer.Serialize(v.Value)))
+                .. after.Versions.Select(v => new HashEntry(v.Key, JsonSerializer.Serialize(v.Value, ConversationJson.Options)))
             ]);
             _ = transaction.KeyExpireAsync(versionsKey, _expiration);
         }
@@ -142,7 +142,7 @@ public sealed partial class RedisThreadStateStore(
         var values = await _db.ListRangeAsync(key);
         return values.Length == 0
             ? null
-            : values.Select(v => JsonSerializer.Deserialize<ChatMessage>(v.ToString())!).ToArray();
+            : values.Select(Read).ToArray();
     }
 
     public async Task<long> GetMessageCountAsync(string key)
@@ -155,11 +155,11 @@ public sealed partial class RedisThreadStateStore(
         var values = await _db.ListRangeAsync(key, -maxCount, -1);
         return values.Length == 0
             ? null
-            : values.Select(v => JsonSerializer.Deserialize<ChatMessage>(v.ToString())!).ToArray();
+            : values.Select(Read).ToArray();
     }
 
     public async Task<ChatMessage[]> GetMessagesFromAsync(string key, int index) =>
-        [.. (await _db.ListRangeAsync(key, index)).Select(v => JsonSerializer.Deserialize<ChatMessage>(v.ToString())!)];
+        [.. (await _db.ListRangeAsync(key, index)).Select(Read)];
 
     public async Task SetMessagesAsync(string key, ChatMessage[] messages)
     {
@@ -262,7 +262,7 @@ public sealed partial class RedisThreadStateStore(
             Marks: (await FindAsync(run.ToString(), CancellationToken.None))?.Marks)));
         return runs
             .SelectMany(run => WorkerSteps.ByCall(
-                [.. run.Line.Select(v => JsonSerializer.Deserialize<ChatMessage>(v.ToString())!)], run.Marks))
+                [.. run.Line.Select(Read)], run.Marks))
             .GroupBy(part => part.Key)
             .ToDictionary(g => g.Key, g => g.Last().Value);
     }
@@ -327,5 +327,8 @@ public sealed partial class RedisThreadStateStore(
     }
 
     private static RedisValue[] Serialize(IReadOnlyList<ChatMessage> messages) =>
-        messages.Select(m => (RedisValue)JsonSerializer.Serialize(m)).ToArray();
+        messages.Select(m => (RedisValue)JsonSerializer.Serialize(m, ConversationJson.Options)).ToArray();
+
+    private static ChatMessage Read(RedisValue message) =>
+        JsonSerializer.Deserialize<ChatMessage>(message.ToString(), ConversationJson.Options)!;
 }
