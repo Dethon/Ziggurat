@@ -14,7 +14,18 @@
          proxy hands on unchecked and the dashboard's gate serves only for a client file. As a route it
          was 401 to the signed-in operator too, and Android would not install the app. -->
     <link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials" />
-    <link href="css/app.css" rel="stylesheet" />
+    <!-- One stylesheet per area: the order is the cascade, so a file overrides those above it. -->
+    <link href="css/theme.css" rel="stylesheet" />
+    <link href="css/base.css" rel="stylesheet" />
+    <link href="css/layout.css" rel="stylesheet" />
+    <link href="css/controls.css" rel="stylesheet" />
+    <link href="css/cards.css" rel="stylesheet" />
+    <link href="css/tables.css" rel="stylesheet" />
+    <link href="css/badges.css" rel="stylesheet" />
+    <link href="css/overview.css" rel="stylesheet" />
+    <link href="css/memory.css" rel="stylesheet" />
+    <link href="css/households.css" rel="stylesheet" />
+    <link href="css/responsive.css" rel="stylesheet" />
 </head>
 <body>
     <div id="app">

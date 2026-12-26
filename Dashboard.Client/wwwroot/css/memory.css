@@ -1,0 +1,34 @@
+.tab-bar {
+    display: flex;
+    gap: 0.25rem;
+    margin: -0.35rem 0 0.9rem;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+.tab-bar::-webkit-scrollbar { display: none; }
+
+.tab {
+    height: 32px;
+    display: inline-flex;
+    align-items: center;
+    padding: 0 0.85rem;
+    border-radius: 8px;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: var(--text-muted);
+    background: none;
+    border: none;
+    white-space: nowrap;
+    transition: background 0.15s, color 0.15s;
+}
+.tab:hover { color: var(--text); background: var(--surface-hover); }
+.tab.tab-active { color: var(--text); background: var(--surface-3); box-shadow: inset 0 0 0 1px var(--border-strong); }
+
+/* The memory page's figures, named for what they count. */
+.stored-count, .outcome-extracted, .verdict-kept { color: var(--accent-green); }
+.dropped-count, .refused-count, .verdict-dropped { color: var(--accent-yellow); }
+.merged-count { color: var(--accent-pink); }
+.decayed-count, .outcome-failed { color: var(--accent-red); }
+.outcome-gated, .verdict-gated { color: var(--accent-blue); }
+.verdict-absent { color: var(--text-subtle); }
+.judgment-scores, .refused-ids { font-family: var(--mono); font-size: 0.75rem; color: var(--text-muted); }

@@ -1,7 +1,7 @@
 namespace Dashboard.Client.Components;
 
 // The charts' colours, written once. ApexCharts draws them into SVG attributes, where the stylesheet's
-// custom properties do not reach, so they are spelled here to match app.css's tokens.
+// custom properties do not reach, so they are spelled here to match theme.css's tokens.
 public static class ChartTheme
 {
     public const string Text = "#94a3b8";

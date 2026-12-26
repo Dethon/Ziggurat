@@ -1,0 +1,93 @@
+.households-page input {
+    height: 36px;
+    background: var(--surface-2);
+    color: var(--text);
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    padding: 0 0.75rem;
+    font-size: 0.875rem;
+    min-width: 15rem;
+    transition: border-color 0.15s;
+}
+.households-page input:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+
+.households-page button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    height: 32px;
+    padding: 0 0.85rem;
+    border-radius: 8px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    white-space: nowrap;
+    transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.households-page button:hover:not(:disabled) { background: var(--surface-3); }
+.households-page button:disabled { opacity: 0.5; cursor: default; }
+.households-page button[type=submit] { height: 36px; background: var(--primary); border-color: var(--primary); color: #0b1220; }
+.households-page button[type=submit]:hover:not(:disabled) { background: #7cb5fb; }
+.households-page button.danger { color: var(--accent-red); border-color: rgba(248, 113, 113, 0.35); background: rgba(248, 113, 113, 0.08); }
+.households-page button.danger:hover:not(:disabled) { background: rgba(248, 113, 113, 0.16); }
+.households-page button.quiet { height: 24px; width: 24px; padding: 0; border: none; background: none; color: var(--text-subtle); }
+.households-page button.quiet:hover:not(:disabled) { color: var(--primary); background: var(--primary-soft); }
+
+.new-household { display: flex; gap: 0.9rem; flex-wrap: wrap; align-items: flex-end; }
+.new-household label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.78rem; font-weight: 500; color: var(--text-muted); }
+
+.notice {
+    background: rgba(248, 113, 113, 0.08);
+    border: 1px solid rgba(248, 113, 113, 0.3);
+    color: #fca5a5;
+    border-radius: var(--radius);
+    padding: 0.75rem 1rem;
+    font-size: 0.85rem;
+}
+.notice ul { margin: 0.4rem 0 0 1.2rem; }
+
+.minted-link {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    align-items: center;
+    background: rgba(52, 211, 153, 0.07);
+    border: 1px solid rgba(52, 211, 153, 0.3);
+    border-radius: var(--radius);
+    padding: 0.85rem 1rem;
+    font-size: 0.85rem;
+}
+.minted-link p { flex-basis: 100%; }
+.minted-link input { flex: 1; font-family: var(--mono); font-size: 0.8rem; min-width: 0; }
+.minted-link button.quiet { width: auto; padding: 0 0.75rem; height: 32px; border: 1px solid var(--border-strong); color: var(--text); }
+
+.tbl-households { --cols: minmax(0, 1.1fr) minmax(0, 1.3fr) minmax(0, 1.1fr) minmax(0, 1.5fr) 110px 130px minmax(0, 1.4fr); max-height: none; }
+.tbl-households .table-row { align-items: start; padding-top: 0.75rem; padding-bottom: 0.75rem; }
+.tbl-households .table-row > span { white-space: normal; overflow-wrap: anywhere; }
+.household-name { font-weight: 600; }
+.owners { display: flex; flex-wrap: wrap; gap: 0.25rem 0.6rem; }
+.owner { display: inline-flex; align-items: center; gap: 0.15rem; }
+.tag {
+    display: inline-flex;
+    align-items: center;
+    height: 18px;
+    margin-left: 0.4rem;
+    padding: 0 0.45rem;
+    border-radius: 999px;
+    font-size: 0.66rem;
+    font-weight: 650;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--accent-purple);
+    background: rgba(167, 139, 250, 0.14);
+    vertical-align: 1px;
+}
+.status, .apps-feature { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+.status .running, .apps-feature .running { color: var(--accent-green); font-weight: 500; }
+.apps-feature .off { color: var(--text-muted); }
+.status .suspended { color: var(--accent-red); font-weight: 500; }
+.status .confirm { flex-basis: 100%; color: var(--text-muted); font-size: 0.78rem; }
+.tbl-households .table-row > span:first-child { color: var(--text); }

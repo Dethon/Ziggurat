@@ -1,0 +1,47 @@
+:root {
+    color-scheme: dark;
+
+    --bg: #0b0f17;
+    --surface: #111723;
+    --surface-2: #161d2c;
+    --surface-3: #1c2537;
+    --surface-hover: rgba(148, 163, 184, 0.06);
+    --border: rgba(148, 163, 184, 0.12);
+    --border-strong: rgba(148, 163, 184, 0.22);
+
+    --text: #e2e8f0;
+    --text-muted: #94a3b8;
+    --text-subtle: #64748b;
+
+    --primary: #60a5fa;
+    --primary-soft: rgba(96, 165, 250, 0.14);
+    --primary-border: rgba(96, 165, 250, 0.38);
+
+    --accent-blue: #60a5fa;
+    --accent-green: #34d399;
+    --accent-purple: #a78bfa;
+    --accent-red: #f87171;
+    --accent-yellow: #fbbf24;
+    --accent-pink: #f472b6;
+
+    /* The names the pages were written against, kept so a figure's colour still resolves. */
+    --bg-primary: var(--bg);
+    --bg-secondary: var(--surface-2);
+    --bg-card: var(--surface);
+    --text-primary: var(--text);
+    --text-secondary: var(--text-muted);
+
+    --radius-sm: 6px;
+    --radius: 10px;
+    --radius-lg: 14px;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.18);
+
+    --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+
+    --sidebar-width: 232px;
+    --topbar-height: 56px;
+    --tabbar-height: 64px;
+    --gutter: 2rem;
+    --time-col: 130px;
+}

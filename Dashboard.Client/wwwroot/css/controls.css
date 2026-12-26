@@ -1,0 +1,128 @@
+/* ---------- Selects ---------- */
+.select-wrap { position: relative; display: inline-flex; align-items: center; min-width: 0; max-width: 100%; }
+
+.select-wrap select {
+    appearance: none;
+    -webkit-appearance: none;
+    height: 32px;
+    padding: 0 2rem 0 0.75rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    color: var(--text);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    cursor: pointer;
+    min-width: 0;
+    max-width: 100%;
+    text-overflow: ellipsis;
+    transition: border-color 0.15s, background 0.15s;
+}
+
+.select-wrap select:hover { border-color: var(--primary-border); }
+.select-wrap select:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.select-wrap option { background: var(--surface-2); color: var(--text); }
+
+.select-chevron {
+    position: absolute;
+    right: 0.55rem;
+    width: 16px;
+    height: 16px;
+    color: var(--text-muted);
+    pointer-events: none;
+}
+
+.household-picker { display: inline-flex; align-items: center; gap: 0.6rem; min-width: 0; }
+.household-picker-label { font-size: 0.8125rem; color: var(--text-muted); white-space: nowrap; }
+.household-picker select { max-width: 280px; }
+
+/* ---------- Page header and controls ---------- */
+.page-header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 1rem 1.5rem;
+}
+
+.page-title { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
+
+.page-header h2 {
+    font-size: 1.5rem;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+}
+
+.page-description { color: var(--text-muted); font-size: 0.875rem; }
+
+.toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.9rem 1.5rem;
+    padding: 0.85rem 1rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+}
+
+.pill-selector { display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; max-width: 100%; }
+
+.pill-label {
+    font-size: 0.68rem;
+    font-weight: 600;
+    color: var(--text-subtle);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+}
+
+/* A segmented control: never wider than its row; on a narrow screen it scrolls within itself. */
+.pill-group {
+    display: inline-flex;
+    gap: 2px;
+    padding: 3px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+.pill-group::-webkit-scrollbar { display: none; }
+
+.pill {
+    height: 26px;
+    padding: 0 0.75rem;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    white-space: nowrap;
+    transition: background 0.15s, color 0.15s;
+}
+
+.pill:hover:not(.disabled):not(.active) { color: var(--text); background: var(--surface-hover); }
+.pill.active { background: var(--surface-3); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 0 0 1px var(--border-strong); }
+.pill.disabled { opacity: 0.35; cursor: not-allowed; }
+
+/* ---------- Buttons ---------- */
+.btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    height: 34px;
+    padding: 0 0.9rem;
+    border-radius: 8px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    white-space: nowrap;
+    transition: background 0.15s, border-color 0.15s;
+}
+.btn:hover { background: var(--surface-3); color: var(--text); }
