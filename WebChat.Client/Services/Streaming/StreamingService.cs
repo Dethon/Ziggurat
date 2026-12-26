@@ -383,7 +383,7 @@ public sealed class StreamingService(
 
         var current = topicStreams.Snapshot(topicId).CurrentMessageId;
         var missed = said.GroupBy(chunk => chunk.MessageId!)
-            .Where(message => message.Key != current && !messagesStore.State.IsFinalized(topicId, message.Key))
+            .Where(message => message.Key != current && !messagesStore.State.For(topicId).Shows(message.Key))
             .ToList();
         missed.ForEach(message => dispatcher.Dispatch(new AddMessage(
             topicId,

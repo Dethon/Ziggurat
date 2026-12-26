@@ -175,7 +175,7 @@ internal sealed class ReplyReader(
         }
 
         var messageId = chunk.MessageId ?? lease.CurrentMessageId;
-        var committed = messagesStore.State.IsFinalized(topicId, messageId);
+        var committed = messagesStore.State.For(topicId).Shows(messageId);
 
         // For an already-committed MessageId revisited mid-stream, update its bubble in
         // place; the live streaming buffer is only used for the current uncommitted
@@ -201,7 +201,7 @@ internal sealed class ReplyReader(
     private ChatMessageModel? Resumed(string topicId, Dictionary<string, ChatMessageModel> stash, string? messageId) =>
         messageId is null ? null
         : stash.GetValueOrDefault(messageId)
-          ?? (messagesStore.State.IsFinalized(topicId, messageId)
+          ?? (messagesStore.State.For(topicId).Shows(messageId)
               ? messagesStore.State.MessagesByTopic.GetValueOrDefault(topicId, []).LastOrDefault(m => m.MessageId == messageId)
               : null);
 }

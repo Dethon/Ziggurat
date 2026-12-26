@@ -47,7 +47,7 @@ public class MessagesStoreTests : IDisposable
             new() { Role = "assistant", Content = "Test", MessageId = "msg-1" }
         };
         _dispatcher.Dispatch(new MessagesLoaded("topic-1", messages));
-        _store.State.FinalizedMessageIdsByTopic.ContainsKey("topic-1").ShouldBeTrue();
+        _store.State.For("topic-1").Shows("msg-1").ShouldBeTrue();
         _store.State.LoadedTopics.Contains("topic-1").ShouldBeTrue();
 
         // Act
@@ -55,7 +55,7 @@ public class MessagesStoreTests : IDisposable
 
         // Assert
         _store.State.MessagesByTopic.ContainsKey("topic-1").ShouldBeFalse();
-        _store.State.FinalizedMessageIdsByTopic.ContainsKey("topic-1").ShouldBeFalse();
+        _store.State.For("topic-1").Shows("msg-1").ShouldBeFalse();
         _store.State.LoadedTopics.Contains("topic-1").ShouldBeFalse();
     }
 
@@ -63,7 +63,7 @@ public class MessagesStoreTests : IDisposable
     public void ClearAllMessages_RemovesAllTopicMessages()
     {
         // Arrange
-        _dispatcher.Dispatch(new MessagesLoaded("topic-1", [new ChatMessageModel { Content = "msg1" }]));
+        _dispatcher.Dispatch(new MessagesLoaded("topic-1", [new ChatMessageModel { Content = "msg1", MessageId = "msg-1" }]));
         _dispatcher.Dispatch(new MessagesLoaded("topic-2", [new ChatMessageModel { Content = "msg2" }]));
 
         // Act
@@ -72,7 +72,7 @@ public class MessagesStoreTests : IDisposable
         // Assert
         _store.State.MessagesByTopic.ShouldBeEmpty();
         _store.State.LoadedTopics.ShouldBeEmpty();
-        _store.State.FinalizedMessageIdsByTopic.ShouldBeEmpty();
+        _store.State.For("topic-1").Shows("msg-1").ShouldBeFalse();
     }
 
     [Fact]

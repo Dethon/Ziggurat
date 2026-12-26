@@ -551,7 +551,7 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
             return;
         }
 
-        if (messagesStore.State.IsFinalized(topicId, messageId))
+        if (messagesStore.State.For(topicId).Shows(messageId))
         {
             dispatcher.Dispatch(new UpdateMessage(topicId, messageId!, message));
             return;

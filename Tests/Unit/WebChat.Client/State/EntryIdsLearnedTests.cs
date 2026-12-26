@@ -90,12 +90,12 @@ public class EntryIdsLearnedTests : IDisposable
             History("assistant", "OK", "e4", "r1"),
             History("user", "mine", "e5"),
             History("assistant", "OK", "e6", "r2")
-        ], _store.State.Revision));
+        ], _store.State.For("t").Revision));
 
         var messages = _store.State.MessagesByTopic["t"];
         messages.Select(m => m.Content).ShouldBe(["earlier", "old answer", "Ana's", "OK", "mine", "OK", "mine again"]);
         messages.Select(m => m.EntryId).ShouldBe(["e1", "e2", "e3", "e4", "e5", "e6", null]);
-        _store.State.IsFinalized("t", "r1").ShouldBeTrue();
+        _store.State.For("t").Shows("r1").ShouldBeTrue();
     }
 
     // A reply the page drew and could not name is no missed turn: only a person's message the page never
@@ -113,7 +113,7 @@ public class EntryIdsLearnedTests : IDisposable
         [
             History("user", "hola", "e1"),
             History("assistant", "buenas, y más", "e2", "r1")
-        ], _store.State.Revision));
+        ], _store.State.For("t").Revision));
 
         _store.State.MessagesByTopic["t"].Select(m => m.Content).ShouldBe(["hola", "buenas, y m"]);
     }
@@ -136,7 +136,7 @@ public class EntryIdsLearnedTests : IDisposable
             History("assistant", "Sure", "e2", "r1"),
             History("user", "mine", "e3"),
             History("assistant", "OK", "e4", "r2")
-        ], _store.State.Revision));
+        ], _store.State.For("t").Revision));
 
         _store.State.MessagesByTopic["t"].Select(m => m.Content).ShouldBe(["Ana's", "Sure", "mine", "OK"]);
     }
@@ -159,7 +159,7 @@ public class EntryIdsLearnedTests : IDisposable
         [
             History("user", "hola", "e1"),
             History("assistant", "Done", "e2", "r2") with { Steps = [new TurnStep(Tool: answered)] }
-        ], _store.State.Revision));
+        ], _store.State.For("t").Revision));
 
         var messages = _store.State.MessagesByTopic["t"];
         messages.Select(m => m.Content).ShouldBe(["hola", "", "Done"]);
@@ -181,7 +181,7 @@ public class EntryIdsLearnedTests : IDisposable
         [
             History("user", "hola", "e1"),
             History("assistant", "", "e2", "r1") with { IsInterrupted = true }
-        ], _store.State.Revision));
+        ], _store.State.For("t").Revision));
 
         var messages = _store.State.MessagesByTopic["t"];
         messages.Select(m => m.EntryId).ShouldBe(["e1", "e2"]);
@@ -202,7 +202,7 @@ public class EntryIdsLearnedTests : IDisposable
         [
             History("user", "hola", "e1"),
             new ChatHistoryMessage(null, "assistant", "It failed", null, null, IsError: true, EntryId: "e2")
-        ], _store.State.Revision));
+        ], _store.State.For("t").Revision));
 
         _store.State.MessagesByTopic["t"].Select(m => m.Content).ShouldBe(["hola", "It failed"]);
     }
@@ -219,7 +219,7 @@ public class EntryIdsLearnedTests : IDisposable
             new ChatMessageModel { Role = "user", Content = "gone", EntryId = "e3" },
             new ChatMessageModel { Role = "assistant", Content = "gone too", MessageId = "r1", EntryId = "e4" }
         ]));
-        var asked = _store.State.Revision;
+        var asked = _store.State.For("t").Revision;
 
         _dispatcher.Dispatch(new MessagesLoaded("t",
         [
@@ -235,6 +235,20 @@ public class EntryIdsLearnedTests : IDisposable
         ], asked));
 
         _store.State.MessagesByTopic["t"].Select(m => m.Content).ShouldBe(["keep", "kept"]);
+    }
+
+    // Another conversation read meanwhile takes nothing off this one, so what this one missed still goes in.
+    [Fact]
+    public void AReadDuringWhichAnotherConversationWasRead_StillPutsInWhatWasMissed()
+    {
+        _dispatcher.Dispatch(new MessagesLoaded("t", [new ChatMessageModel { Role = "user", Content = "mine", EntryId = "e1" }]));
+        var asked = _store.State.For("t").Revision;
+
+        _dispatcher.Dispatch(new MessagesLoaded("another", []));
+        _dispatcher.Dispatch(new EntryIdsLearned("t",
+            [History("user", "mine", "e1"), History("user", "Ana's", "e2"), History("assistant", "OK", "e3", "r1")], asked));
+
+        _store.State.MessagesByTopic["t"].Select(m => m.EntryId).ShouldBe(["e1", "e2", "e3"]);
     }
 
     // The same words said twice are two messages: the later bubble takes the later entry.

@@ -4,18 +4,43 @@ using WebChat.Client.Models;
 
 namespace WebChat.Client.State.Messages;
 
-// The page's bubbles read against the history once a streamed turn is kept: each bubble the history
-// holds takes what the store knows of it — its entry id, the versions it begins, the tools its turn
-// called — and keeps what only the stream showed (reasoning, tool calls drawn as they ran, the page's
-// own send). The page's order and its bubbles stay as they are: two people's turns in a shared topic
-// are drawn in the order they streamed, not the order they were kept, and a bubble drawn twice (one
-// provider id on two) breaks the next resume's rebuild. A bubble is found by its entry id, a reply by
-// the provider's id the stream grouped it by, anything else by role and words, nearest after the last
-// found first. A bubble the history does not hold (an error that was only shown) stays as it was. The
-// "No reply" line is the history's alone: it goes, unless the history ends on one.
-public static class EntryIdNaming
+// What the page drew, read against the history that has kept it since.
+public sealed partial record PageConversation
 {
-    public static IReadOnlyList<ChatMessageModel> Apply(
+    // Nothing the page drew waits for the agent to keep it. A call drawn last with nothing said under it is a
+    // reply whose words this page never got (it ended while the page was taking it up again): it still waits,
+    // however much is named.
+    public bool AllItDrewIsKept =>
+        Messages.LastOrDefault() is not
+        { Role: "assistant", EntryId: null, IsError: false, NoReply: false, Tools.Count: > 0, Content: null or "" }
+        && Messages.All(m => m.EntryId is not null || m.IsError || m.NoReply
+                             || (string.IsNullOrEmpty(m.Content) && m.Attachments is not { Count: > 0 }));
+
+    // A history read in the moment between a reply's end and its keeping lacks the reply: drawn, it would take
+    // it off the page.
+    public bool DrewAReplyMissingFrom(IReadOnlyList<ChatHistoryMessage> history)
+    {
+        var kept = history.Select(h => h.MessageId).OfType<string>().ToHashSet();
+        return Messages.Any(m =>
+            m is { Role: "assistant", EntryId: null, IsError: false, Content.Length: > 0, MessageId: { } drawn }
+            && !kept.Contains(drawn));
+    }
+
+    private IReadOnlyList<ChatMessageModel> Named(EntryIdsLearned a)
+    {
+        var named = Named(Messages, a.History);
+        return a.Revision == Revision ? WithMissedTurns(named, a.History) : named;
+    }
+
+    // Each bubble the history holds takes what the store knows of it — its entry id, the versions it begins,
+    // the tools its turn called — and keeps what only the stream showed (reasoning, tool calls drawn as they
+    // ran, the page's own send). The page's order and its bubbles stay as they are: two people's turns in a
+    // shared topic are drawn in the order they streamed, not the order they were kept, and a bubble drawn
+    // twice would leave two with one provider id. A bubble is found by its entry id, a reply by the provider's
+    // id the stream grouped it by, anything else by role and words, nearest after the last found first. A
+    // bubble the history does not hold (an error that was only shown) stays as it was. The "No reply" line is
+    // the history's alone: it goes, unless the history ends on one.
+    private static IReadOnlyList<ChatMessageModel> Named(
         IReadOnlyList<ChatMessageModel> messages, IReadOnlyList<ChatHistoryMessage> history)
     {
         var used = new HashSet<int>();
@@ -23,7 +48,7 @@ public static class EntryIdNaming
         List<ChatMessageModel> result = [];
         foreach (var message in messages.Where(m => !m.NoReply))
         {
-            var at = Find(message, history, used, last);
+            var at = PlaceIn(history, message, used, last);
             if (at < 0)
             {
                 result.Add(message);
@@ -57,7 +82,7 @@ public static class EntryIdNaming
     // the reply ended), a reply comes in only by an id no bubble carries, never an error, which is never
     // named. So a reply the page drew and could not name is never drawn twice, and nothing the page shows
     // is taken away or moved.
-    public static IReadOnlyList<ChatMessageModel> WithMissedTurns(
+    private static IReadOnlyList<ChatMessageModel> WithMissedTurns(
         IReadOnlyList<ChatMessageModel> messages, IReadOnlyList<ChatHistoryMessage> history)
     {
         var shown = messages.Select(m => m.EntryId).OfType<string>().ToHashSet();
@@ -106,7 +131,7 @@ public static class EntryIdNaming
             .TakeWhile(m => m.Role != "user")
             .Any(m => m.Role == "assistant" && !m.IsError && (m.EntryId is not null || !string.IsNullOrEmpty(m.Content)));
 
-    private static int Find(ChatMessageModel message, IReadOnlyList<ChatHistoryMessage> history, HashSet<int> used, int last)
+    private static int PlaceIn(IReadOnlyList<ChatHistoryMessage> history, ChatMessageModel message, HashSet<int> used, int last)
     {
         var free = Enumerable.Range(0, history.Count).Where(i => !used.Contains(i) && !history[i].NoReply).ToList();
         if (message.EntryId is { } named)

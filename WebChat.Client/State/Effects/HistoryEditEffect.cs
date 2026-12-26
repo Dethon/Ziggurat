@@ -285,10 +285,7 @@ public sealed class HistoryEditEffect : IDisposable
             return true;
         }
 
-        var kept = history.Value!.Select(h => h.MessageId).OfType<string>().ToHashSet();
-        if (unlessItLacksAReplyDrawn && _messagesStore.State.MessagesByTopic.GetValueOrDefault(topicId, [])
-                .Any(m => m is { Role: "assistant", EntryId: null, IsError: false, Content.Length: > 0, MessageId: { } drawn }
-                          && !kept.Contains(drawn)))
+        if (unlessItLacksAReplyDrawn && _messagesStore.State.For(topicId).DrewAReplyMissingFrom(history.Value!))
         {
             return false;
         }

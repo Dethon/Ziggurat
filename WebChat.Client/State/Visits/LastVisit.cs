@@ -49,9 +49,6 @@ public record PageVisible : IAction;
 // picks and say when the hub cannot be reached, none of which a page reading its own storage has done.
 public record LastVisitRestored(LastVisit Visit, KeptConversation? Open) : IAction;
 
-// A conversation opened before the hub could be asked for it, drawn as it was last kept.
-public record ConversationRestored(string TopicId, IReadOnlyList<ChatMessageModel> Messages) : IAction;
-
 // Source-generated: the client is trimmed when published, and a shape only a serializer constructs is
 // one the trimmer may take the constructor of.
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
