@@ -45,172 +45,34 @@ public sealed class NotLiveUserActionTests
         client.Dispatcher.Dispatch(new SetAgents([new AgentCatalogEntry("agent-1", "Agent One", null)]));
         client.Dispatcher.Dispatch(new SelectAgent("agent-1"));
 
-        LoseTheServer(client);
+        client.LoseTheServer();
         client.Dispatcher.Dispatch(new SendMessage(null, "hello"));
-        await GiveUpRebuildingAsync(client);
+        await client.GiveUpRebuildingAsync();
 
         await TestChat.Eventually(() => client.Toasts.State.Toasts.Count == 1);
         client.Topics.State.Topics.ShouldBeEmpty();
         await TestChat.Eventually(() => client.Composer.State.Handed?.Text == "hello");
+        client.Factory.Created.SelectMany(c => c.Calls).ShouldNotContain(c => c.MethodName == "SendMessage");
     }
 
-    // A new topic is the hub's only once SaveTopic reaches it: no other call saves one. A save a renewal
-    // cut off left the row on screen over a conversation no list would ever hold again, so the topic
-    // is shown only once it is saved, and a send that could not save it gives its words back.
+    // Waited out and made again (NewConversationTests), a start the connection's renewal cut off is none of the
+    // person's business: their words go out in the one conversation it left.
     [Fact]
-    public async Task ANewConversation_WhoseSaveIsCutOff_ShowsNoTopicAndGivesItsWordsBack()
+    public async Task ANewConversation_WhoseSaveARenewalCutOff_IsSentItsWordsWithoutAWordOfIt()
     {
         await using var client = new ScriptedChatClient();
         await client.ConnectAsync();
         client.Dispatcher.Dispatch(new SetAgents([new AgentCatalogEntry("agent-1", "Agent One", null)]));
         client.Dispatcher.Dispatch(new SelectAgent("agent-1"));
-        CutOffTheSave(client, andTheServerIsLost: true);
-
-        client.Dispatcher.Dispatch(new SendMessage(null, "hello"));
-        await GiveUpRebuildingAsync(client);
-
-        await TestChat.Eventually(() => client.Composer.State.Handed?.Text == "hello");
-        client.Topics.State.Topics.ShouldBeEmpty();
-        client.Transport.Calls.ShouldNotContain(c => c.MethodName == "SendMessage");
-    }
-
-    [Fact]
-    public async Task AFilePickedIntoNoConversation_WhoseSaveIsCutOff_StartsNoTopic()
-    {
-        await using var client = new ScriptedChatClient();
-        await client.ConnectAsync();
-        client.Dispatcher.Dispatch(new SetAgents([new AgentCatalogEntry("agent-1", "Agent One", null)]));
-        client.Dispatcher.Dispatch(new SelectAgent("agent-1"));
-        CutOffTheSave(client, andTheServerIsLost: true);
-
-        var starting = StartByAFileAsync(client);
-        await GiveUpRebuildingAsync(client);
-
-        (await starting).ShouldBeNull();
-        client.Topics.State.Topics.ShouldBeEmpty();
-    }
-
-    // Started by a file or by words, a conversation is started one way: a renewal that cut the save off left
-    // the file refused over a conversation the hub may have had.
-    [Fact]
-    public async Task AFilePickedIntoNoConversation_WhoseSaveARenewalCutOff_StartsItsTopicOnceLive()
-    {
-        await using var client = new ScriptedChatClient();
-        var renewed = await client.ConnectAsync();
-        client.Dispatcher.Dispatch(new SetAgents([new AgentCatalogEntry("agent-1", "Agent One", null)]));
-        client.Dispatcher.Dispatch(new SelectAgent("agent-1"));
-        CutOffTheSave(client);
-
-        var started = await StartByAFileAsync(client);
-
-        client.Topics.State.Topics.ShouldHaveSingleItem().TopicId.ShouldBe(started);
-        renewed.Calls.Concat(client.Transport.Calls)
-            .Where(c => c.MethodName == "SaveTopic")
-            .Select(c => ((TopicMetadata)c.Arguments[0]!).TopicId)
-            .ShouldBe([started, started]);
-    }
-
-    private static Task<string?> StartByAFileAsync(ScriptedChatClient client) =>
-        client.Service<global::WebChat.Client.State.Composer.ComposerTopic>()
-            .EnsureAsync(null, [new PickedFile("notes.txt", "text/plain", 5, _ => Task.FromResult<Stream>(new MemoryStream()))]);
-
-    // A renewal cut the save off after the hub had it, so the person was told it had not gone through over a
-    // conversation already saved, and sending again made a second. Starting and saving a topic whose id the
-    // client chose are the same made once or twice, so both are made again once the connection is back, and
-    // the words go out in that one conversation.
-    [Fact]
-    public async Task ANewConversation_WhoseSaveARenewalCutOff_IsSavedAgainOnceLive_AndItsWordsGoOutInIt()
-    {
-        await using var client = new ScriptedChatClient();
-        var renewed = await client.ConnectAsync();
-        client.Dispatcher.Dispatch(new SetAgents([new AgentCatalogEntry("agent-1", "Agent One", null)]));
-        client.Dispatcher.Dispatch(new SelectAgent("agent-1"));
-        CutOffTheSave(client);
-
-        client.Dispatcher.Dispatch(new SendMessage(null, "hello"));
-
-        await TestChat.Eventually(() => client.Transport != renewed
-            && client.Transport.Calls.Any(c => c.MethodName == "SendMessage"));
-        var saved = renewed.Calls.Concat(client.Transport.Calls)
-            .Where(c => c.MethodName == "SaveTopic")
-            .Select(c => ((TopicMetadata)c.Arguments[0]!).TopicId)
-            .ToList();
-        saved.Count.ShouldBe(2);
-        saved.Distinct().ShouldHaveSingleItem();
-        client.Topics.State.Topics.ShouldHaveSingleItem().TopicId.ShouldBe(saved[0]);
-        client.Composer.State.Handed.ShouldBeNull();
-        client.Toasts.State.Toasts.ShouldBeEmpty();
-    }
-
-    // Access changes come in bursts (an owner saving several people, a sibling test making three), and each
-    // renews the connection: the save made again once live was cut off by the next renewal, and the words
-    // were handed back over a conversation the hub may have held, where sending again made a second. It is
-    // made again for as long as the connection keeps coming back.
-    [Fact]
-    public async Task ANewConversation_WhoseSaveTwoRenewalsInARowCutOff_IsSavedOnceLive_AndItsWordsGoOutInIt()
-    {
-        await using var client = new ScriptedChatClient();
-        await client.ConnectAsync();
-        client.Dispatcher.Dispatch(new SetAgents([new AgentCatalogEntry("agent-1", "Agent One", null)]));
-        client.Dispatcher.Dispatch(new SelectAgent("agent-1"));
-        CutOffTheSave(client);
-        var ordinary = client.Factory.CreateBehavior;
-        client.Factory.CreateBehavior = () =>
-        {
-            client.Factory.CreateBehavior = ordinary;
-            var cutOffAgain = ordinary();
-            CutOffTheSave(client, on: cutOffAgain);
-            return cutOffAgain;
-        };
+        client.CutOffTheSaveByRenewals(1);
 
         client.Dispatcher.Dispatch(new SendMessage(null, "hello"));
 
         await TestChat.Eventually(() => client.Transport.Calls.Any(c => c.MethodName == "SendMessage"));
-        var saved = client.Factory.Created.SelectMany(c => c.Calls)
-            .Where(c => c.MethodName == "SaveTopic")
-            .Select(c => ((TopicMetadata)c.Arguments[0]!).TopicId)
-            .ToList();
-        saved.Count.ShouldBe(3);
-        saved.Distinct().ShouldHaveSingleItem();
-        client.Topics.State.Topics.ShouldHaveSingleItem().TopicId.ShouldBe(saved[0]);
+        client.Transport.Calls.Single(c => c.MethodName == "SendMessage").Arguments[0]
+            .ShouldBe(client.Topics.State.Topics.ShouldHaveSingleItem().TopicId);
         client.Composer.State.Handed.ShouldBeNull();
         client.Toasts.State.Toasts.ShouldBeEmpty();
-    }
-
-    // The renewal starts as the save goes out: the connection stops being live and the call fails on the wire.
-    private static void CutOffTheSave(
-        ScriptedChatClient client, bool andTheServerIsLost = false, FakeHubConnection? on = null) =>
-        (on ?? client.Transport).Answer("SaveTopic", _ =>
-        {
-            if (andTheServerIsLost)
-            {
-                LoseTheServer(client);
-            }
-            else
-            {
-                client.GoNotLive();
-            }
-
-            throw new IOException("the connection was renewed");
-        });
-
-    // Not live, and no new connection starts: what giving the words back is for.
-    private static void LoseTheServer(ScriptedChatClient client)
-    {
-        client.GoNotLive();
-        client.Factory.CreateBehavior = () => new FakeHubConnection
-        {
-            StartBehavior = _ => throw new HttpRequestException("unreachable")
-        };
-    }
-
-    // The rebuild gives up only after its retries, each parked on the fixture's clock.
-    private static async Task GiveUpRebuildingAsync(ScriptedChatClient client)
-    {
-        var retry = TimeSpan.FromMilliseconds(500);
-        await client.Clock.AdvancePastAsync(retry);
-        await client.Clock.AdvancePastAsync(retry, previously: 1);
-        await client.Clock.AdvancePastAsync(retry, previously: 2);
     }
 
     [Fact]
@@ -301,30 +163,6 @@ public sealed class NotLiveUserActionTests
         client.Topics.State.Topics.ShouldBeEmpty();
         client.Toasts.State.Toasts.ShouldBeEmpty();
         transport.Calls.ShouldNotContain(c => c.MethodName == "SaveTopic" || c.MethodName == "SendMessage");
-    }
-
-    // A connection that keeps coming back only to be cut off is given up on, not tried for good.
-    [Fact]
-    public async Task ANewConversation_WhoseSaveEveryRenewalCutsOff_GivesItsWordsBack()
-    {
-        await using var client = new ScriptedChatClient();
-        await client.ConnectAsync();
-        client.Dispatcher.Dispatch(new SetAgents([new AgentCatalogEntry("agent-1", "Agent One", null)]));
-        client.Dispatcher.Dispatch(new SelectAgent("agent-1"));
-        CutOffTheSave(client);
-        var ordinary = client.Factory.CreateBehavior;
-        client.Factory.CreateBehavior = () =>
-        {
-            var cutOffAgain = ordinary();
-            CutOffTheSave(client, on: cutOffAgain);
-            return cutOffAgain;
-        };
-
-        client.Dispatcher.Dispatch(new SendMessage(null, "hello"));
-
-        await TestChat.Eventually(() => client.Composer.State.Handed?.Text == "hello");
-        client.Factory.Created.SelectMany(c => c.Calls).Count(c => c.MethodName == "SaveTopic").ShouldBe(6);
-        client.Topics.State.Topics.ShouldBeEmpty();
     }
 
     // The second half of the same defect: the send goes through the enqueue call, and a false
@@ -555,9 +393,9 @@ public sealed class NotLiveUserActionTests
         client.Dispatcher.Dispatch(new TopicsLoaded([StoredTopic.FromMetadata(TestChat.Topic("topic-1"))]));
 
         // The tap waits out one rebuild before it says anything, so the server has to stay lost.
-        LoseTheServer(client);
+        client.LoseTheServer();
         client.Dispatcher.Dispatch(new SelectTopic("topic-1"));
-        await GiveUpRebuildingAsync(client);
+        await client.GiveUpRebuildingAsync();
 
         await TestChat.Eventually(() => client.Toasts.State.Toasts.Count == 1);
         client.Messages.State.MessagesByTopic.ShouldNotContainKey("topic-1");

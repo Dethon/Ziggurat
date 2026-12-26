@@ -1,15 +1,11 @@
-using Domain.Conversations;
-using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
 using WebChat.Client.Contracts;
 using WebChat.Client.Extensions;
 using WebChat.Client.Models;
 using WebChat.Client.Services.Streaming;
-using WebChat.Client.State.AgentSettings;
 using WebChat.Client.State.Composer;
 using WebChat.Client.State.Connection;
 using WebChat.Client.State.Messages;
-using WebChat.Client.State.Space;
 using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Toast;
 using WebChat.Client.State.Topics;
@@ -23,6 +19,7 @@ public sealed class SendMessageEffect : IDisposable
     private readonly TopicsStore _topicsStore;
     private readonly MessagesStore _messagesStore;
     private readonly IChatSessionService _sessionService;
+    private readonly NewConversation _newConversation;
     private readonly IStreamingService _streamingService;
     private readonly TopicStreams _topicStreams;
     private readonly ITopicService _topicService;
@@ -32,8 +29,6 @@ public sealed class SendMessageEffect : IDisposable
     private readonly TimeProvider _timeProvider;
     private readonly UserIdentityStore _userIdentityStore;
     private readonly ComposerStore _composerStore;
-    private readonly SpaceStore _spaceStore;
-    private readonly AgentSettingsStore _agentSettingsStore;
     private readonly ILogger<SendMessageEffect> _logger;
     private readonly IDisposable _sendMessageRegistration;
     private readonly IDisposable _cancelStreamingRegistration;
@@ -47,6 +42,7 @@ public sealed class SendMessageEffect : IDisposable
         TopicsStore topicsStore,
         MessagesStore messagesStore,
         IChatSessionService sessionService,
+        NewConversation newConversation,
         IStreamingService streamingService,
         TopicStreams topicStreams,
         ITopicService topicService,
@@ -55,8 +51,6 @@ public sealed class SendMessageEffect : IDisposable
         ConnectionStore connectionStore,
         UserIdentityStore userIdentityStore,
         ComposerStore composerStore,
-        SpaceStore spaceStore,
-        AgentSettingsStore agentSettingsStore,
         TimeProvider timeProvider,
         ILogger<SendMessageEffect> logger)
     {
@@ -64,6 +58,7 @@ public sealed class SendMessageEffect : IDisposable
         _topicsStore = topicsStore;
         _messagesStore = messagesStore;
         _sessionService = sessionService;
+        _newConversation = newConversation;
         _streamingService = streamingService;
         _topicStreams = topicStreams;
         _topicService = topicService;
@@ -73,8 +68,6 @@ public sealed class SendMessageEffect : IDisposable
         _timeProvider = timeProvider;
         _userIdentityStore = userIdentityStore;
         _composerStore = composerStore;
-        _spaceStore = spaceStore;
-        _agentSettingsStore = agentSettingsStore;
         _logger = logger;
 
         _sendMessageRegistration = dispatcher.RegisterHandler<SendMessage>(action =>
@@ -175,9 +168,6 @@ public sealed class SendMessageEffect : IDisposable
 
     private async Task SendAsync(SendMessage action)
     {
-        var state = _topicsStore.State;
-        StoredTopic topic;
-
         // Read before the send, which is what clears the composer: the bubble the person sees
         // has to carry what they attached. A retry brings its own, because the message it is
         // re-sending emptied the composer when it first went out.
@@ -186,82 +176,12 @@ public sealed class SendMessageEffect : IDisposable
                 ComposerSelectors.Ready(_composerStore.State.For(action.TopicId)))
             ?? [];
 
-        if (string.IsNullOrEmpty(action.TopicId))
+        var conversation = string.IsNullOrEmpty(action.TopicId)
+            ? await StartConversationAsync(action)
+            : await OpenConversationAsync(action, action.TopicId);
+        if (conversation is not { } topic)
         {
-            var topicName = TopicName(action.Message, attached);
-            var topicId = ConversationIdGenerator.NewTopicId();
-            var identity = ConversationIdGenerator.CreateFor(topicId);
-            topic = new StoredTopic
-            {
-                TopicId = topicId,
-                ChatId = identity.ChatId,
-                ThreadId = identity.ThreadId,
-                AgentId = state.SelectedAgentId!,
-                Name = topicName,
-                CreatedAt = DateTime.UtcNow,
-                SpaceSlug = _spaceStore.State.CurrentSlug,
-
-                // The starter's own, private, as the hub saves it whatever the browser sends: so the
-                // list judges its row by whose it is (TopicsState.Lists) before the server says so.
-                OwnerId = state.Viewer?.UserId,
-                TenantId = state.Viewer?.TenantId,
-
-                // Begun on the last pick; from here on the pick is the conversation's own.
-                ConfigPatch = AgentSettingsSelectors.GetConfigPatch(
-                    _agentSettingsStore.State, state.Agents, state.SelectedAgentId!, topic: null)
-            };
-
-            var begun = await NewConversation.BeginAsync(topic, _sessionService, _topicService, _liveConnection);
-
-            // Three outcomes, not two. A server that refuses is live and has answered, and
-            // stays as silent as it is today; a call that could not be made says so once.
-            if (begun is null)
-            {
-                _dispatcher.Dispatch(new ShowError(NotLiveToast.Message));
-                GiveBack(action);
-                return;
-            }
-
-            if (begun is false)
-            {
-                return;
-            }
-
-            _dispatcher.Dispatch(new AddTopic(topic));
-            _dispatcher.Dispatch(new SelectTopic(topic.TopicId));
-            _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
-            TopicListMoves.ToTheStartersOwn(topic, _topicsStore.State, _dispatcher);
-        }
-        else
-        {
-            topic = state.Find(action.TopicId)
-                    ?? throw new InvalidOperationException($"No topic {action.TopicId} to send in.");
-            RenameFromOpeningText(topic, action.Message, attached);
-
-            if (!await HasSessionAsync(topic))
-            {
-                GiveBack(action);
-                return;
-            }
-
-            // The app opens on the device's copy of the last conversation, and the person may type at
-            // once. What they send goes onto the conversation as the hub has it: sent onto the copy,
-            // the copy could not be replaced after without taking the message off the page.
-            if (_messagesStore.State.For(topic.TopicId).IsTheDevicesCopy)
-            {
-                var history = await _topicService.GetHistoryAsync(topic.AgentId, topic.ChatId, topic.ThreadId);
-                if (!history.IsLive)
-                {
-                    _dispatcher.Dispatch(new ShowError(NotLiveToast.Message));
-                    GiveBack(action);
-                    return;
-                }
-
-                if (_messagesStore.State.For(topic.TopicId).IsTheDevicesCopy)
-                {
-                    _dispatcher.Dispatch(MessagesLoaded.Of(topic.TopicId, history.Value!));
-                }
-            }
+            return;
         }
 
         var senderId = _userIdentityStore.State.SignedIn?.UserId;
@@ -289,6 +209,63 @@ public sealed class SendMessageEffect : IDisposable
             : _streamingService.SendMessageAsync(topic, action.Message, sent.SentAs, action.Attachments));
     }
 
+    // Null when none was started, and the words went nowhere.
+    private async Task<StoredTopic?> StartConversationAsync(SendMessage action)
+    {
+        var start = await _newConversation.StartWithWordsAsync(action.Message);
+
+        // A server that refuses is live and has answered, and stays as silent as it is today; a start
+        // that could not be made says so once.
+        if (start is ConversationStart.NotLive)
+        {
+            _dispatcher.Dispatch(new ShowError(NotLiveToast.Message));
+            GiveBack(action);
+        }
+
+        return (start as ConversationStart.Started)?.Topic;
+    }
+
+    // Null when it could not be asked for: the person was told, and has their words back.
+    private async Task<StoredTopic?> OpenConversationAsync(SendMessage action, string topicId)
+    {
+        var topic = _topicsStore.State.Find(topicId)
+                    ?? throw new InvalidOperationException($"No topic {topicId} to send in.");
+        RenameFromOpeningText(topic, action.Message);
+
+        if (await HasSessionAsync(topic) && await HasTheHubsCopyAsync(topic))
+        {
+            return topic;
+        }
+
+        GiveBack(action);
+        return null;
+    }
+
+    // The app opens on the device's copy of the last conversation, and the person may type at
+    // once. What they send goes onto the conversation as the hub has it: sent onto the copy,
+    // the copy could not be replaced after without taking the message off the page.
+    private async Task<bool> HasTheHubsCopyAsync(StoredTopic topic)
+    {
+        if (!_messagesStore.State.For(topic.TopicId).IsTheDevicesCopy)
+        {
+            return true;
+        }
+
+        var history = await _topicService.GetHistoryAsync(topic.AgentId, topic.ChatId, topic.ThreadId);
+        if (!history.IsLive)
+        {
+            _dispatcher.Dispatch(new ShowError(NotLiveToast.Message));
+            return false;
+        }
+
+        if (_messagesStore.State.For(topic.TopicId).IsTheDevicesCopy)
+        {
+            _dispatcher.Dispatch(MessagesLoaded.Of(topic.TopicId, history.Value!));
+        }
+
+        return true;
+    }
+
     // The send took the words out of the composer, and a session that could not be started sent them
     // nowhere: they go back where they were typed, files and all, as a stop's returned messages do (a
     // renewal of the connection, which anybody's access changing in the household starts, lost them).
@@ -304,25 +281,14 @@ public sealed class SendMessageEffect : IDisposable
     // Bounded to the opening turn by two conditions, not one: the marker is gone the moment the
     // rename lands, and an empty transcript keeps a send that races a history load from renaming
     // a conversation already under way.
-    private void RenameFromOpeningText(
-        StoredTopic topic, string message, IReadOnlyList<AttachmentReference> attached)
+    private void RenameFromOpeningText(StoredTopic topic, string message)
     {
         var opening = _messagesStore.State.MessagesByTopic.GetValueOrDefault(topic.TopicId, []).Count == 0;
 
         if (topic.NameFromFile && opening && !string.IsNullOrWhiteSpace(message))
         {
-            _dispatcher.Dispatch(new RenameTopic(topic.TopicId, TopicName(message, attached)));
+            _dispatcher.Dispatch(new RenameTopic(topic.TopicId, NewConversation.NamedAfter(message)));
         }
-    }
-
-    // A message with attachments and no text is a normal thing to send, so the conversation is
-    // named after the first file rather than after nothing.
-    private static string TopicName(string message, IReadOnlyList<AttachmentReference> attached)
-    {
-        var source = string.IsNullOrWhiteSpace(message)
-            ? attached.FirstOrDefault()?.FileName ?? TopicsState.NewConversationName
-            : message;
-        return source.Length > 50 ? source[..50] + "..." : source;
     }
 
     // The message is shown already: nothing is drawn for it, and the reply streams in under it.

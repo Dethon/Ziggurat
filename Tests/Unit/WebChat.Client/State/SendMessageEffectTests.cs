@@ -31,7 +31,7 @@ public sealed class SendMessageEffectTests : IDisposable
     private readonly SpaceStore _spaceStore;
     private readonly UserIdentityStore _userIdentityStore;
     private readonly ToastStore _toastStore;
-    private readonly Mock<IChatSessionService> _mockSessionService;
+    private readonly FakeChatSessionService _sessionService = new();
     private readonly Mock<IStreamingService> _mockStreamingService;
     private readonly RecordingLogger<SendMessageEffect> _logger = new();
     private readonly FakeChatLiveConnection _liveConnection = new();
@@ -52,14 +52,16 @@ public sealed class SendMessageEffectTests : IDisposable
         _connectionStore = new ConnectionStore(_dispatcher);
         _composerStore = new ComposerStore(_dispatcher);
         _dispatcher.Dispatch(new ConnectionConnected());
-        _mockSessionService = new Mock<IChatSessionService>();
         _mockStreamingService = new Mock<IStreamingService>();
 
         _effect = new SendMessageEffect(
             _dispatcher,
             _topicsStore,
             _messagesStore,
-            _mockSessionService.Object,
+            _sessionService,
+            new NewConversation(
+                _dispatcher, _topicsStore, _spaceStore, new AgentSettingsStore(_dispatcher),
+                _sessionService, _topicService, _liveConnection, _time),
             _mockStreamingService.Object,
             new TopicStreams(_dispatcher, _messagesStore),
             _topicService,
@@ -68,8 +70,6 @@ public sealed class SendMessageEffectTests : IDisposable
             _connectionStore,
             _userIdentityStore,
             _composerStore,
-            _spaceStore,
-            new AgentSettingsStore(_dispatcher),
             _time,
             _logger);
     }
@@ -317,46 +317,6 @@ public sealed class SendMessageEffectTests : IDisposable
         var entry = await _logger.WaitForEntryAsync();
         entry.Exception.ShouldBeOfType<InvalidOperationException>().Message.ShouldBe("send faulted");
         _toastStore.State.Toasts.Count.ShouldBe(1);
-    }
-
-    // A conversation started while the list shows another person's is the starter's own: it is theirs
-    // from the start, and the list moves to theirs, once the server holds it, so it is listed there.
-    [Fact]
-    public async Task ANewConversation_StartedWhileListingAnotherPersons_IsOwnAndMovesTheListToMine()
-    {
-        _dispatcher.Dispatch(new SignedIn(new SignedInPerson("olga", "Olga", null, "home", ["member", "sees-all"])));
-        _dispatcher.Dispatch(new SelectAgent("jonas"));
-        _dispatcher.Dispatch(new FilterTopics(TopicFilter.Of("fran")));
-        StoredTopic? started = null;
-        _mockSessionService.Setup(s => s.StartSessionAsync(It.IsAny<StoredTopic>()))
-            .Callback<StoredTopic>(topic => started = topic)
-            .ReturnsAsync(SessionStart.Started);
-        var chosen = new List<TopicFilter>();
-        using var _ = _dispatcher.RegisterHandler<ChooseTopicFilter>(action => chosen.Add(action.Filter));
-
-        _dispatcher.Dispatch(new SendMessage(null, "hello"));
-
-        await Tests.Eventually.Until(() => chosen.Count > 0, "the list to move to the starter's own");
-        chosen.ShouldBe([TopicFilter.Mine]);
-        (started!.OwnerId, started.TenantId).ShouldBe(("olga", "home"));
-    }
-
-    [Fact]
-    public async Task ANewConversation_StartedWhileListingTheStartersOwn_LeavesTheListAsItIs()
-    {
-        _dispatcher.Dispatch(new SignedIn(new SignedInPerson("olga", "Olga", null, "home", ["member", "sees-all"])));
-        _dispatcher.Dispatch(new SelectAgent("jonas"));
-        _dispatcher.Dispatch(new FilterTopics(TopicFilter.Mine));
-        _mockSessionService.Setup(s => s.StartSessionAsync(It.IsAny<StoredTopic>()))
-            .ReturnsAsync(SessionStart.Started);
-        var chosen = new List<TopicFilter>();
-        using var _ = _dispatcher.RegisterHandler<ChooseTopicFilter>(action => chosen.Add(action.Filter));
-
-        _dispatcher.Dispatch(new SendMessage(null, "hello"));
-
-        await Tests.Eventually.Until(() => _topicsStore.State.Topics.Count == 1, "the new conversation's row");
-        await Tests.Eventually.Settle();
-        chosen.ShouldBeEmpty();
     }
 
     // A send made while the connection is being rebuilt is the person's, made once: it waits for the

@@ -140,6 +140,53 @@ public sealed class ScriptedChatClient : IAsyncDisposable
 
     public void GoLive() => Transport.State = HubConnectionState.Connected;
 
+    // Not live, and no new connection starts: what telling the person is for.
+    public void LoseTheServer()
+    {
+        GoNotLive();
+        Factory.CreateBehavior = () => new FakeHubConnection
+        {
+            StartBehavior = _ => throw new HttpRequestException("unreachable")
+        };
+    }
+
+    // The rebuild gives up only after its retries, each parked on the clock.
+    public async Task GiveUpRebuildingAsync()
+    {
+        var retry = TimeSpan.FromMilliseconds(500);
+        await Clock.AdvancePastAsync(retry);
+        await Clock.AdvancePastAsync(retry, previously: 1);
+        await Clock.AdvancePastAsync(retry, previously: 2);
+    }
+
+    // As the save goes out the connection stops being live, and the call fails on the wire.
+    public void CutOffTheSave(Action andThen) => CutOffTheSave(Transport, andThen);
+
+    // Each of this many connections in a row, from the one held now, is renewed as the save goes out on it.
+    public void CutOffTheSaveByRenewals(int renewals)
+    {
+        CutOffTheSave(Transport, GoNotLive);
+        var ordinary = Factory.CreateBehavior;
+        var left = renewals - 1;
+        Factory.CreateBehavior = () =>
+        {
+            var connection = ordinary();
+            if (left-- > 0)
+            {
+                CutOffTheSave(connection, GoNotLive);
+            }
+
+            return connection;
+        };
+    }
+
+    private static void CutOffTheSave(FakeHubConnection on, Action andThen) =>
+        on.Answer("SaveTopic", _ =>
+        {
+            andThen();
+            throw new IOException("the connection was renewed");
+        });
+
     private ServiceCollection BuildRegistrations()
     {
         var services = new ServiceCollection();

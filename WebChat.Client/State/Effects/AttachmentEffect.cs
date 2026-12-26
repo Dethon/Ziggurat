@@ -5,6 +5,7 @@ using WebChat.Client.Extensions;
 using WebChat.Client.Models;
 using WebChat.Client.State.Composer;
 using WebChat.Client.State.Toast;
+using WebChat.Client.State.Topics;
 
 namespace WebChat.Client.State.Effects;
 
@@ -15,7 +16,9 @@ public sealed class AttachmentEffect : IDisposable
 {
     private readonly Dispatcher _dispatcher;
     private readonly ComposerStore _composerStore;
-    private readonly ComposerTopic _composerTopic;
+    private readonly TopicsStore _topicsStore;
+    private readonly IChatSessionService _sessionService;
+    private readonly NewConversation _newConversation;
     private readonly IAttachmentService _attachmentService;
     private readonly IAttachmentUploader _uploader;
     private readonly IChatLiveConnection _liveConnection;
@@ -35,7 +38,9 @@ public sealed class AttachmentEffect : IDisposable
     public AttachmentEffect(
         Dispatcher dispatcher,
         ComposerStore composerStore,
-        ComposerTopic composerTopic,
+        TopicsStore topicsStore,
+        IChatSessionService sessionService,
+        NewConversation newConversation,
         IAttachmentService attachmentService,
         IAttachmentUploader uploader,
         IChatLiveConnection liveConnection,
@@ -43,7 +48,9 @@ public sealed class AttachmentEffect : IDisposable
     {
         _dispatcher = dispatcher;
         _composerStore = composerStore;
-        _composerTopic = composerTopic;
+        _topicsStore = topicsStore;
+        _sessionService = sessionService;
+        _newConversation = newConversation;
         _attachmentService = attachmentService;
         _uploader = uploader;
         _liveConnection = liveConnection;
@@ -93,8 +100,7 @@ public sealed class AttachmentEffect : IDisposable
         }
 
         var limits = await EnsureLimitsAsync();
-        var topicId = await _composerTopic.EnsureAsync(action.TopicId, action.Files);
-        if (topicId is null)
+        if (await TopicToAttachToAsync(action) is not { } topicId)
         {
             _dispatcher.Dispatch(new ShowError(NotLiveToast.Message));
             return;
@@ -111,6 +117,24 @@ public sealed class AttachmentEffect : IDisposable
         // person is being spared, and each file reports its own progress.
         await Task.WhenAll(action.Files.Select(file =>
             AttachOneAsync(topicId, ticket.Token, file, limits)));
+    }
+
+    // An upload ticket is scoped to a topic with a session, so attaching needs one. Picking a file into a
+    // composer with no conversation selected is a person starting a conversation with a file rather than a
+    // sentence, so it is started here, one step earlier than a send would. Null when there is none to attach to.
+    private async Task<string?> TopicToAttachToAsync(AttachFiles action)
+    {
+        if (string.IsNullOrEmpty(action.TopicId))
+        {
+            return await _newConversation.StartWithFileAsync(action.Files[0].FileName) is ConversationStart.Started started
+                ? started.Topic.TopicId
+                : null;
+        }
+
+        return _topicsStore.State.Find(action.TopicId) is { } topic
+               && await _sessionService.EnsureCurrentAsync(topic) == SessionStart.Started
+            ? topic.TopicId
+            : null;
     }
 
     private async Task AttachOneAsync(

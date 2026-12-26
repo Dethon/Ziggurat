@@ -21,7 +21,7 @@ public sealed record TopicsState
     public bool SelectionRestored { get; init; }
 
     // A conversation asked for and not begun: nothing of it exists until its first message or file,
-    // which is what starts and saves one (SendMessageEffect, ComposerTopic), so it is no topic, only
+    // which is what starts and saves one (NewConversation), so it is no topic, only
     // the open place the list and the header show one in. Opening another conversation, or another
     // agent, leaves nothing behind.
     public bool NewConversationOpen { get; init; }

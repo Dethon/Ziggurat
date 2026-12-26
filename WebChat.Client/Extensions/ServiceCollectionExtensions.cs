@@ -50,7 +50,7 @@ public static class ServiceCollectionExtensions
             services.AddScoped<VoiceModeStore>();
             services.AddScoped<QueueStore>();
             services.AddScoped<UsageStore>();
-            services.AddScoped<ComposerTopic>();
+            services.AddScoped<NewConversation>();
 
             services.AddScoped<RenderCoordinator>();
 
