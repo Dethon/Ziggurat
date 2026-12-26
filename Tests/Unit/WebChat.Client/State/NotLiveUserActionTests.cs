@@ -2,10 +2,13 @@ using System.Net.WebSockets;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
+using Microsoft.AspNetCore.SignalR;
 using Shouldly;
 using Tests.Unit.WebChat.Client.Fixtures;
 using WebChat.Client.Models;
+using WebChat.Client.State;
 using WebChat.Client.State.Approval;
+using WebChat.Client.State.Composer;
 using WebChat.Client.State.Effects;
 using WebChat.Client.State.Messages;
 using WebChat.Client.State.Question;
@@ -126,7 +129,7 @@ public sealed class NotLiveUserActionTests
     }
 
     // Refused is an answer, and not that the hub could not be reached: what was asked is asked of the hub all
-    // the same, which says why on the reply.
+    // the same, which says why.
     [Fact]
     public async Task AConversationTheHubRefusesASession_IsStillAskedWhatWasAsked()
     {
@@ -146,6 +149,73 @@ public sealed class NotLiveUserActionTests
 
         client.Toasts.State.Toasts.ShouldBeEmpty();
     }
+
+    // A refusal the hub words itself was told as a server out of reach, and the words were lost: they are not
+    // drawn yet, so nothing of them was left on the page.
+    [Theory]
+    [InlineData("SaveTopic", null)]
+    [InlineData("StartSession", "topic-2")]
+    [InlineData("GetHistoryOutline", "topic-2")]
+    public async Task AMessage_RefusedBeforeItIsDrawn_GoesBackToTheComposer_InTheHubsWords(string refusing, string? topicId)
+    {
+        await using var client = new ScriptedChatClient();
+        var transport = await client.ConnectAsync();
+        SeedTopic(client);
+        client.Dispatcher.Dispatch(new TopicsLoaded([StoredTopic.FromMetadata(TestChat.Topic("topic-2"))]));
+        client.Dispatcher.Dispatch(new ConversationRestored("topic-2", [new ChatMessageModel { Role = "assistant", Content = "as kept" }]));
+        transport.Answer(refusing, _ => throw Refused(refusing));
+
+        client.Dispatcher.Dispatch(new SendMessage(topicId, "hello"));
+
+        await TestChat.Eventually(() => client.Composer.State.Handed?.Text == "hello");
+        client.Toasts.State.Toasts.ShouldHaveSingleItem().Message.ShouldBe(TopicRefusals.NoSuchConversation);
+        client.Topics.State.Topics.ShouldHaveSingleItem().TopicId.ShouldBe("topic-2");
+        transport.Calls.ShouldNotContain(c => c.MethodName == "SendMessage");
+    }
+
+    // A conversation unshared as the person wrote in it: the message was drawn, and stood there as sent.
+    [Fact]
+    public async Task AMessage_RefusedAsItIsSent_IsTakenOffThePageAndGivenBack_FilesAndAll()
+    {
+        await using var client = new ScriptedChatClient();
+        var transport = await client.ConnectAsync();
+        SeedTopic(client);
+        client.Dispatcher.Dispatch(new AttachFiles("topic-1",
+            [new PickedFile("notes.txt", "text/plain", 5, _ => Task.FromResult<Stream>(new MemoryStream()))]));
+        await TestChat.Eventually(() => client.Composer.State.For("topic-1").Any(a => a.Status == AttachmentStatus.Ready));
+        transport.Answer("SendMessage", _ => throw Refused("SendMessage"));
+
+        client.Dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
+
+        await TestChat.Eventually(() => client.Composer.State.Handed?.Text == "hello");
+        client.Toasts.State.Toasts.ShouldHaveSingleItem().Message.ShouldBe(TopicRefusals.NoSuchConversation);
+        client.Messages.State.MessagesByTopic["topic-1"].ShouldBeEmpty();
+        client.Composer.State.For("topic-1").ShouldHaveSingleItem().FileName.ShouldBe("notes.txt");
+    }
+
+    // Nothing of theirs was drawn or typed for it, so there is only the refusal to tell, which nothing did.
+    [Theory]
+    [InlineData("StartSession")]
+    [InlineData("SendRerun")]
+    [InlineData("SendContinue")]
+    public async Task ARerunAndAContinue_TheHubRefuses_AreToldInItsWords(string refusing)
+    {
+        await using var client = new ScriptedChatClient();
+        var transport = await client.ConnectAsync();
+        SeedTopic(client);
+        transport.Answer(refusing, _ => throw Refused(refusing));
+
+        client.Dispatcher.Dispatch<IAction>(refusing == "SendContinue"
+            ? new ContinueReply("topic-1")
+            : new SendRerun("topic-1", "hello", [], "u1", null));
+
+        await TestChat.Eventually(() => client.Toasts.State.Toasts.Count == 1);
+        client.Toasts.State.Toasts.Single().Message.ShouldBe(TopicRefusals.NoSuchConversation);
+        client.Composer.State.Handed.ShouldBeNull();
+    }
+
+    private static HubException Refused(string method) =>
+        new($"An unexpected error occurred invoking '{method}' on the server. HubException: {TopicRefusals.NoSuchConversation}");
 
     [Fact]
     public async Task ANewConversationTheHubRefuses_StartsNoTopicAndSaysNothing()

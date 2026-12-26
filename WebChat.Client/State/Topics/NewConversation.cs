@@ -110,7 +110,8 @@ public sealed class NewConversation(
 }
 
 // What came of starting a conversation: the hub holds it and it is on screen, the hub answered no, or it
-// could not be asked and the connection did not come back.
+// could not be asked and the connection did not come back. A refusal the hub words itself is thrown, as
+// any hub call's is (HubException).
 public abstract record ConversationStart
 {
     public sealed record Started(StoredTopic Topic) : ConversationStart;

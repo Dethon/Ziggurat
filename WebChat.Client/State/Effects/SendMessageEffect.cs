@@ -1,6 +1,8 @@
 using Domain.DTOs.WebChat;
+using Microsoft.AspNetCore.SignalR;
 using WebChat.Client.Contracts;
 using WebChat.Client.Extensions;
+using WebChat.Client.Helpers;
 using WebChat.Client.Models;
 using WebChat.Client.Services.Streaming;
 using WebChat.Client.State.Composer;
@@ -176,10 +178,7 @@ public sealed class SendMessageEffect : IDisposable
                 ComposerSelectors.Ready(_composerStore.State.For(action.TopicId)))
             ?? [];
 
-        var conversation = string.IsNullOrEmpty(action.TopicId)
-            ? await StartConversationAsync(action)
-            : await OpenConversationAsync(action, action.TopicId);
-        if (conversation is not { } topic)
+        if (await ConversationForAsync(action) is not { } topic)
         {
             return;
         }
@@ -209,7 +208,24 @@ public sealed class SendMessageEffect : IDisposable
             : _streamingService.SendMessageAsync(topic, action.Message, sent.SentAs, action.Attachments));
     }
 
-    // Null when none was started, and the words went nowhere.
+    // Null when the words went nowhere. Nothing is drawn for them yet, so they go back where the hub
+    // refuses the conversation as where it could not be asked.
+    private async Task<StoredTopic?> ConversationForAsync(SendMessage action)
+    {
+        try
+        {
+            return string.IsNullOrEmpty(action.TopicId)
+                ? await StartConversationAsync(action)
+                : await OpenConversationAsync(action, action.TopicId);
+        }
+        catch (HubException refused)
+        {
+            _dispatcher.Dispatch(new ShowError(HubRefusal.MessageOf(refused)));
+            GiveBack(action);
+            return null;
+        }
+    }
+
     private async Task<StoredTopic?> StartConversationAsync(SendMessage action)
     {
         var start = await _newConversation.StartWithWordsAsync(action.Message);
@@ -225,7 +241,6 @@ public sealed class SendMessageEffect : IDisposable
         return (start as ConversationStart.Started)?.Topic;
     }
 
-    // Null when it could not be asked for: the person was told, and has their words back.
     private async Task<StoredTopic?> OpenConversationAsync(SendMessage action, string topicId)
     {
         var topic = _topicsStore.State.Find(topicId)
@@ -292,25 +307,30 @@ public sealed class SendMessageEffect : IDisposable
     }
 
     // The message is shown already: nothing is drawn for it, and the reply streams in under it.
-    private async Task HandleSendRerunAsync(SendRerun action)
-    {
-        if (_topicsStore.State.Find(action.TopicId) is { } topic && await HasSessionAsync(topic))
-        {
-            await _streamingService.RerunAsync(topic, action.Message, action.RerunOf, action.ConfigPatch, action.Attachments);
-        }
-    }
+    private Task HandleSendRerunAsync(SendRerun action) =>
+        AskAgainAsync(action.TopicId, topic =>
+            _streamingService.RerunAsync(topic, action.Message, action.RerunOf, action.ConfigPatch, action.Attachments));
 
     // Continue's ask is hidden, so nothing is drawn for it: the reply streams on under the one it carries on.
-    private async Task HandleContinueAsync(string topicId)
+    private Task HandleContinueAsync(string topicId) => AskAgainAsync(topicId, _streamingService.ContinueAsync);
+
+    private async Task AskAgainAsync(string topicId, Func<StoredTopic, Task> ask)
     {
-        if (_topicsStore.State.Find(topicId) is { } topic && await HasSessionAsync(topic))
+        try
         {
-            await _streamingService.ContinueAsync(topic);
+            if (_topicsStore.State.Find(topicId) is { } topic && await HasSessionAsync(topic))
+            {
+                await ask(topic);
+            }
+        }
+        catch (HubException refused)
+        {
+            _dispatcher.Dispatch(new ShowError(HubRefusal.MessageOf(refused)));
         }
     }
 
     // False, and the person told, where the hub could not be asked. A refusal is gone on from: what is
-    // then asked of the hub is refused in its own words, on the reply.
+    // then asked of the hub is refused in its own words.
     private async Task<bool> HasSessionAsync(StoredTopic topic)
     {
         if (await _sessionService.EnsureCurrentAsync(topic) != SessionStart.NotLive)
