@@ -1,5 +1,6 @@
 using System.ClientModel;
 using System.Runtime.CompilerServices;
+using Domain.DTOs;
 using Domain.Exceptions;
 using Domain.Monitor;
 using Microsoft.Extensions.AI;
@@ -7,10 +8,10 @@ using Microsoft.Extensions.Logging;
 
 namespace Infrastructure.Agents.ChatClients;
 
-// Around the OpenRouter client of a turn sent on a household's own key: a call OpenRouter answers 401
+// Around the OpenRouter client of whatever is sent on a household's own key, a turn or a side request: a call OpenRouter answers 401
 // — the key itself refused — is said to the accounts service, which marks the key rejected on the
-// owner's keys page and asks OpenRouter about it again. Said once per client and never waited for:
-// the report is a courtesy to the owner. Nothing of the key travels; the service checks the key it
+// owner's keys page and asks OpenRouter about it again. Said once for as long as the key stays refused
+// and never waited for: the report is a courtesy to the owner. Nothing of the key travels; the service checks the key it
 // holds now. The call fails as a refusal the person is told in words an owner can act on — the key
 // refused, or (402) the household's account out of credit — rather than as the provider's status
 // line, which read "HTTP 401 (: ) User not found." in the chat.
@@ -20,12 +21,21 @@ public sealed class RefusedKeyReportingChatClient(
 {
     private int _reported;
 
+    // The deployment's key is the operator's, so nothing sent with it is told.
+    public static IChatClient Around(
+        IChatClient openRouter, ModelPayer payer, IHouseholdKeyReports? reports, ILogger? logger = null) =>
+        payer is { Key: not null, TenantId: { } household } && reports is not null
+            ? new RefusedKeyReportingChatClient(openRouter, household, reports, logger)
+            : openRouter;
+
     public override async Task<ChatResponse> GetResponseAsync(
         IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
     {
         try
         {
-            return await base.GetResponseAsync(messages, options, cancellationToken);
+            var response = await base.GetResponseAsync(messages, options, cancellationToken);
+            Answered();
+            return response;
         }
         catch (ClientResultException ex) when (Refusal(ex) is { } answer)
         {
@@ -53,6 +63,7 @@ public sealed class RefusedKeyReportingChatClient(
 
             if (!more)
             {
+                Answered();
                 yield break;
             }
 
@@ -76,6 +87,9 @@ public sealed class RefusedKeyReportingChatClient(
 
         return new TurnRefusedException(answer, ex);
     }
+
+    // One kept for the process outlives a key put right without being changed.
+    private void Answered() => Volatile.Write(ref _reported, 0);
 
     private void Report()
     {

@@ -18,7 +18,8 @@ internal sealed class RequestLedger(
     string model,
     int? maxContextTokens)
 {
-    private readonly string _sender = asking?.GetSenderId() ?? "unknown";
+    // A side request names whose it is and no sender, which the model would be told.
+    private readonly string _sender = asking?.GetSenderId() ?? asking?.GetAccountId() ?? "unknown";
     private readonly string? _account = asking?.GetAccountId();
     private readonly string? _agent = asking?.GetAgentId();
     private readonly string? _channel = asking?.GetConversationContext()?.Origin.ChannelId;

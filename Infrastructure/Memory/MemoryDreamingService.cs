@@ -61,7 +61,23 @@ public class MemoryDreamingService(
     // is one the operator suspended, nor a member an owner disabled: the view read for the key says
     // both, as it does for the household's turns. A person the store names who is in no household is
     // nobody's to pay for, so is left alone. Whoever is skipped keeps their memories as they are.
+    //
+    // Whatever goes wrong is told and the rest of the night goes on: a throw out of a hosted service stops
+    // the agent.
     public async Task RunDreamingAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        try
+        {
+            await DreamAsync(now, ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            logger.LogError(ex, "Dreaming failed; nobody more is dreamt for tonight");
+            Tell(metricsPublisher, "Dreaming failed", ex);
+        }
+    }
+
+    private async Task DreamAsync(DateTimeOffset now, CancellationToken ct)
     {
         var userIds = (await store.GetAllUserIdsAsync(ct)).ToHashSet(StringComparer.Ordinal);
         if (await WalkAsync(ct) is not { } walk)
@@ -86,9 +102,10 @@ public class MemoryDreamingService(
                 {
                     await RunDreamingForUserAsync(userId, now, dreamable.Payer, ct);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (!ct.IsCancellationRequested)
                 {
                     logger.LogError(ex, "Dreaming failed for user {UserId}", userId);
+                    Tell(metricsPublisher.ForHousehold(dreamable.Payer.TenantId), "Dreaming failed for a person", ex);
                 }
             }
         }
@@ -101,8 +118,7 @@ public class MemoryDreamingService(
     }
 
     // Every household and its people, or none tonight: with the accounts service away nobody's household
-    // is known, so nobody can be paid for — and an outage at the tick must not stop the agent, which a
-    // throw out of a hosted service does.
+    // is known, so nobody can be paid for.
     private async Task<IReadOnlyList<HouseholdMembers>?> WalkAsync(CancellationToken ct)
     {
         try
@@ -112,12 +128,7 @@ public class MemoryDreamingService(
         catch (AccountsUnansweredException ex)
         {
             logger.LogError(ex, "Could not read the households and their people; nobody is dreamt for tonight");
-            metricsPublisher.Publish(new ErrorEvent
-            {
-                Service = "memory",
-                ErrorType = ex.GetType().Name,
-                Message = "Dreaming skipped: the households and their people could not be read"
-            });
+            Tell(metricsPublisher, "Dreaming skipped: the households and their people could not be read", ex);
             return null;
         }
     }
@@ -143,9 +154,18 @@ public class MemoryDreamingService(
         catch (AccountsUnansweredException ex)
         {
             logger.LogError(ex, "Could not read household {Household}; its people are not dreamt for tonight", householdId);
+            Tell(metricsPublisher.ForHousehold(householdId), "Dreaming skipped: the household could not be read", ex);
             return null;
         }
     }
+
+    // On the error page, where a night that did not happen is seen.
+    private static void Tell(IMetricsPublisher metrics, string what, Exception ex) => metrics.Publish(new ErrorEvent
+    {
+        Service = "memory",
+        ErrorType = ex.GetType().Name,
+        Message = $"{what}: {ex.Message}"
+    });
 
     public async Task RunDreamingForUserAsync(string userId, DateTimeOffset now, ModelPayer payer, CancellationToken ct)
     {
@@ -173,22 +193,37 @@ public class MemoryDreamingService(
         }
 
         var decayedCount = await DecayAsync(userId, activeMemories, now, ct);
-
-        var profile = await consolidator.SynthesizeProfileAsync(userId, activeMemories, payer, ct);
-        await store.SaveProfileAsync(profile, ct);
+        var profiled = await ProfileAsync(userId, activeMemories, payer, metrics, ct);
 
         metrics.Publish(new MemoryDreamingEvent
         {
             MergedCount = mergedCount,
             DecayedCount = decayedCount,
-            ProfileRegenerated = true,
+            ProfileRegenerated = profiled,
             UserId = userId,
             RefusedMerges = refused
         });
 
         logger.LogInformation(
-            "Dreaming complete for {UserId}: {Merged} merged, {Refused} refused, {Decayed} decayed, profile regenerated",
-            userId, mergedCount, refused.Count, decayedCount);
+            "Dreaming complete for {UserId}: {Merged} merged, {Refused} refused, {Decayed} decayed, profile {Outcome}",
+            userId, mergedCount, refused.Count, decayedCount, profiled ? "regenerated" : "left as it was");
+    }
+
+    // The old profile stands where a new one could not be written.
+    private async Task<bool> ProfileAsync(
+        string userId, IReadOnlyList<MemoryEntry> memories, ModelPayer payer, IMetricsPublisher metrics, CancellationToken ct)
+    {
+        try
+        {
+            await store.SaveProfileAsync(await consolidator.SynthesizeProfileAsync(userId, memories, payer, ct), ct);
+            return true;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            logger.LogError(ex, "Dreaming left the profile of {UserId} as it was", userId);
+            Tell(metrics, "Dreaming could not write a profile", ex);
+            return false;
+        }
     }
 
     private async Task RemoveOrphanedProfileAsync(string userId, IMetricsPublisher metrics, CancellationToken ct)
@@ -215,6 +250,12 @@ public class MemoryDreamingService(
         CancellationToken ct)
     {
         var consolidation = await consolidator.ConsolidateAsync(activeMemories, payer, ct);
+        foreach (var failure in consolidation.Failures)
+        {
+            logger.LogError(failure, "Dreaming for {UserId}: some memories could not be asked about", userId);
+            Tell(metrics, "Dreaming could not merge some memories", failure);
+        }
+
         var refused = new List<IReadOnlyList<string>>();
 
         // Keyed without case, and resolving to the id the store holds rather than the one that came
@@ -282,17 +323,26 @@ public class MemoryDreamingService(
                 continue;
             }
 
-            switch (decision.Action)
+            try
             {
-                case MergeAction.Merge:
-                    await ApplyMergeAsync(userId, decision with { SourceIds = validSourceIds }, sources[^1].CreatedAt, metrics, ct);
-                    mergedCount++;
-                    break;
+                switch (decision.Action)
+                {
+                    case MergeAction.Merge:
+                        await ApplyMergeAsync(userId, decision with { SourceIds = validSourceIds }, sources[^1].CreatedAt, metrics, ct);
+                        break;
 
-                case MergeAction.SupersedeOlder:
-                    await store.DeleteAsync(userId, validSourceIds[0], ct);
-                    mergedCount++;
-                    break;
+                    case MergeAction.SupersedeOlder:
+                        await store.DeleteAsync(userId, validSourceIds[0], ct);
+                        break;
+                }
+
+                mergedCount++;
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                logger.LogError(ex, "Dreaming for {UserId}: a merge of {SourceIds} was not written",
+                    userId, string.Join(", ", validSourceIds));
+                Tell(metrics, "Dreaming could not write a merge", ex);
             }
         }
 

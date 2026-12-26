@@ -5,8 +5,11 @@ using Domain.DTOs.Channel;
 using Domain.DTOs.Household;
 using Domain.DTOs.Metrics;
 using Domain.DTOs.Metrics.Enums;
+using Domain.Exceptions;
 using Domain.Judgments;
 using Domain.Memory;
+using Domain.Monitor;
+using Infrastructure.Agents.ChatClients;
 using Infrastructure.Memory;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -618,6 +621,33 @@ public class MemoryExtractionWorkerTests
         errorEvent.ErrorType.ShouldBe(nameof(HttpRequestException));
         errorEvent.Message.ShouldContain("Connection refused");
         // And the memory page sees a failed turn beside it, not nothing.
+        published.OfType<MemoryExtractionEvent>().ShouldHaveSingleItem().Outcome.ShouldBe(MemoryExtractionOutcomes.Failed);
+    }
+
+    // Asked again it is refused again, and an unreadable answer was asked for again already.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ProcessRequestAsync_WhatAnotherAskCannotMend_IsAskedOnce_AndTold(bool refused)
+    {
+        _threadStateStore.Setup(s => s.GetMessagesAsync("thread-key-5"))
+            .ReturnsAsync([new ChatMessage(ChatRole.User, "Some message")]);
+        _extractor
+            .Setup(e => e.ExtractAsync(
+                It.IsAny<IReadOnlyList<ChatMessage>>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<ModelPayer>(),
+                It.IsAny<CancellationToken>()))
+            .ThrowsAsync(refused ? new TurnRefusedException(RefusalAnswers.KeyRefused) : new UnreadableAnswerException(cutShort: false));
+        var published = new List<MetricEvent>();
+        _metricsPublisher.Setup(p => p.Publish(It.IsAny<MetricEvent>())).Callback<MetricEvent>(published.Add);
+
+        await _worker.ProcessRequestAsync(
+            new MemoryExtractionRequest("user3", "thread-key-5", Anchor(0), null, null) { FallbackContent = "Some message" },
+            CancellationToken.None);
+
+        _extractor.Verify(e => e.ExtractAsync(
+            It.IsAny<IReadOnlyList<ChatMessage>>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<ModelPayer>(),
+            It.IsAny<CancellationToken>()), Times.Once);
+        published.OfType<ErrorEvent>().ShouldHaveSingleItem();
         published.OfType<MemoryExtractionEvent>().ShouldHaveSingleItem().Outcome.ShouldBe(MemoryExtractionOutcomes.Failed);
     }
 

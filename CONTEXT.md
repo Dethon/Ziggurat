@@ -943,6 +943,13 @@ agent offers. Each turn carries the pick, which changes nothing about the agent,
 outside the list is never honoured.
 _Avoid_: model override, selectable model, alternative model
 
+**Side request**:
+A model asked something on a person's behalf with no turn behind it: what a conversation holds worth
+remembering, what a night makes of a person's memories. Whoever pays for that person's turns pays for
+it, its cost is listed under them, and it ends in an answer or in a failure somebody is told of, never
+in an empty answer.
+_Avoid_: background call, helper call, utility prompt
+
 **Lemonade chat host**:
 A machine on the local network running Lemonade that serves chat models, reached by
 an address that is configuration and nothing else. It is neither the deployment's

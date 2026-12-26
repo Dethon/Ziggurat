@@ -7,6 +7,7 @@ using Domain.Exceptions;
 using Domain.Extensions;
 using Domain.Memory;
 using Domain.Metrics;
+using Infrastructure.Agents.ChatClients;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -282,7 +283,7 @@ public class MemoryExtractionWorker(
             {
                 return Extraction.Of(await extractor.ExtractAsync(window, userId, agentId, payer, ct), window);
             }
-            catch (Exception ex) when (attempt < options.MaxRetries)
+            catch (Exception ex) when (attempt < options.MaxRetries && WorthAnother(ex, ct))
             {
                 logger.LogWarning(ex, "Extraction attempt {Attempt} failed for user {UserId}, retrying",
                     attempt + 1, userId);
@@ -291,6 +292,10 @@ public class MemoryExtractionWorker(
 
         throw new UnreachableException("The last attempt either returned or threw");
     }
+
+    // A refused key is refused again, and an answer that could not be read was asked for again already.
+    private static bool WorthAnother(Exception ex, CancellationToken ct) =>
+        ex is not (TurnRefusedException or UnreadableAnswerException) && !IsCancellation(ex, ct);
 
     private async Task VerifyThenStoreAsync(
         MemoryExtractionRequest request, MemoryJudgmentContext judging, IReadOnlyList<ChatMessage> window,

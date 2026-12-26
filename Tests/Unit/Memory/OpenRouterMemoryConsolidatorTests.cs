@@ -1,10 +1,12 @@
 using Domain.Contracts;
 using Domain.DTOs;
+using Domain.Exceptions;
 using Domain.Judgments;
 using Domain.Memory;
+using Domain.Monitor;
+using Infrastructure.Agents.ChatClients;
 using Infrastructure.Memory;
 using Microsoft.Extensions.AI;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Shouldly;
@@ -27,9 +29,8 @@ public class OpenRouterMemoryConsolidatorTests
     private OpenRouterMemoryConsolidator Consolidator(
         IJudge judge, MemoryJudgmentSettings? settings = null, bool enabled = true) =>
         new(
-            _chatClient.Object,
-            new MemoryJudge(judge, settings ?? new MemoryJudgmentSettings { Enabled = enabled }, new FakeTimeProvider()),
-            Mock.Of<ILogger<OpenRouterMemoryConsolidator>>());
+            new SideRequests(_ => _chatClient.Object),
+            new MemoryJudge(judge, settings ?? new MemoryJudgmentSettings { Enabled = enabled }, new FakeTimeProvider()));
 
     private static JudgmentOutcome Relations(params (string Pair, string Relation)[] answers) =>
         new JudgmentOutcome.Answered(new Judgment(
@@ -206,6 +207,86 @@ public class OpenRouterMemoryConsolidatorTests
         result[0].Category.ShouldBe(MemoryCategory.Fact);
         result[0].Importance.ShouldBe(0.85);
         result[0].Tags.ShouldBe(new[] { "work" });
+    }
+
+    private void Answering(params string[] answers)
+    {
+        var asked = 0;
+        _chatClient.Setup(c => c.GetResponseAsync(
+                It.IsAny<IEnumerable<ChatMessage>>(), It.IsAny<ChatOptions>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new ChatResponse(new ChatMessage(ChatRole.Assistant, answers[Math.Min(asked++, answers.Length - 1)])));
+    }
+
+    private void Asked(int times) => _chatClient.Verify(c => c.GetResponseAsync(
+        It.IsAny<IEnumerable<ChatMessage>>(), It.IsAny<ChatOptions>(), It.IsAny<CancellationToken>()), Times.Exactly(times));
+
+    // An empty profile in the place of the person's own is what every turn then reads of them, until a night
+    // that goes well.
+    [Theory]
+    [InlineData("I cannot help with that.")]
+    [InlineData("")]
+    [InlineData("""{"summary": "A senior .NET dev""")]
+    [InlineData("""{"summary": " "}""")]
+    [InlineData("{}")]
+    public async Task SynthesizeProfileAsync_AnAnswerThatIsNoProfile_IsAskedForOnceMore_AndNeverAnEmptyOne(string answer)
+    {
+        MemoryEntry[] memories = [CreateMemory("mem_1", "Works at Contoso")];
+
+        Answering(answer, """{"summary": "Works at Contoso."}""");
+        (await _consolidator.SynthesizeProfileAsync("user1", memories, ModelPayer.Deployment, CancellationToken.None))
+            .Summary.ShouldBe("Works at Contoso.");
+        Asked(2);
+
+        _chatClient.Invocations.Clear();
+        Answering(answer);
+        await Should.ThrowAsync<UnreadableAnswerException>(() =>
+            _consolidator.SynthesizeProfileAsync("user1", memories, ModelPayer.Deployment, CancellationToken.None));
+        Asked(2);
+    }
+
+    // The others were paid for and answered: what they decided stands, and what failed is told beside it.
+    [Fact]
+    public async Task ConsolidateAsync_OneClusterThatFails_LosesNoOther()
+    {
+        var consolidator = Consolidator(StubJudge.Absent(AbsenceReason.Unconfigured));
+        _chatClient.Setup(c => c.GetResponseAsync(
+                It.Is<IEnumerable<ChatMessage>>(m => m.Single().Text.Contains("mem_a")), It.IsAny<ChatOptions>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new HttpRequestException("lost"));
+        _chatClient.Setup(c => c.GetResponseAsync(
+                It.Is<IEnumerable<ChatMessage>>(m => m.Single().Text.Contains("mem_c")), It.IsAny<ChatOptions>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ChatResponse(new ChatMessage(ChatRole.Assistant,
+                """{"decisions": [{"sourceIds": ["mem_c", "mem_d"], "action": "supersede_older"}]}""")));
+
+        var pass = await consolidator.ConsolidateAsync(
+        [
+            CreateMemory("mem_a", "Works at Contoso", embedding: [1.0f, 0.0f]),
+            CreateMemory("mem_b", "Works for Contoso", embedding: [0.99f, 0.01f]),
+            CreateMemory("mem_c", "Lives in Madrid", embedding: [0.0f, 1.0f]),
+            CreateMemory("mem_d", "Lives in Valencia", embedding: [0.01f, 0.99f])
+        ], ModelPayer.Deployment, CancellationToken.None);
+
+        pass.Decisions.ShouldHaveSingleItem().SourceIds.ShouldBe(["mem_c", "mem_d"]);
+        pass.Failures.ShouldHaveSingleItem().ShouldBeOfType<HttpRequestException>();
+    }
+
+    // Every other cluster would be refused as this one was.
+    [Fact]
+    public async Task ConsolidateAsync_ARefusal_EndsThePass()
+    {
+        _chatClient.Setup(c => c.GetResponseAsync(
+                It.IsAny<IEnumerable<ChatMessage>>(), It.IsAny<ChatOptions>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TurnRefusedException(RefusalAnswers.KeyRefused));
+
+        var pass = await _consolidator.ConsolidateAsync(
+        [
+            CreateMemory("mem_a", "Works at Contoso", embedding: [1.0f, 0.0f]),
+            CreateMemory("mem_b", "Works for Contoso", embedding: [0.99f, 0.01f]),
+            CreateMemory("mem_c", "Lives in Madrid", embedding: [0.0f, 1.0f]),
+            CreateMemory("mem_d", "Lives in Valencia", embedding: [0.01f, 0.99f])
+        ], ModelPayer.Deployment, CancellationToken.None);
+
+        pass.Failures.ShouldHaveSingleItem().ShouldBeOfType<TurnRefusedException>();
+        Asked(1);
     }
 
     [Fact]
