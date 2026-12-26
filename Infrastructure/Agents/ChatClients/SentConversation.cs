@@ -73,6 +73,30 @@ internal sealed class SentConversation(
         return Dropped > droppedBefore ? bounded : null;
     }
 
+    // What to ask a summary of instead of `asked`, refused as longer than the model holds; null where nothing of it
+    // can be cut.
+    public IReadOnlyList<ChatMessage>? CutTo(ContextOverflow refused, IReadOnlyList<ChatMessage> asked)
+    {
+        if (ReferenceEquals(asked, Kept))
+        {
+            return CutTo(refused) is null ? null : Kept;
+        }
+
+        // The turns before this one, weighed apart from it.
+        var counted = Fitted(asked, null, Density).Tokens;
+        var fitted = Fitted(asked, Math.Min(window ?? refused.MaxTokens, refused.MaxTokens),
+            Density.CountedAs(refused.CountedTokens, counted, asked, asked));
+        return fitted.Dropped > 0 ? fitted.Kept : null;
+    }
+
+    private (IReadOnlyList<ChatMessage> Kept, int Dropped, int Tokens) Fitted(
+        IReadOnlyList<ChatMessage> messages, int? limit, TokenDensity by)
+    {
+        var kept = MessageTruncator.Truncate(
+            messages, limit, out var dropped, out _, out var tokens, out _, fixedOverheadTokens: fixedOverhead, density: by);
+        return (kept, dropped, tokens);
+    }
+
     // What a summary written now, unasked, would be asked of and end on, and the call a reader is
     // shown it on; null where none is due.
     public async Task<UnaskedSummary?> UnaskedSummaryAsync()

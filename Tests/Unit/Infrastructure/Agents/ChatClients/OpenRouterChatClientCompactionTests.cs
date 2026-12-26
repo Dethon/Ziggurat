@@ -603,6 +603,24 @@ public class OpenRouterChatClientCompactionTests
         (await _kept.FindAsync(_conversation.ToString(), default)).ShouldBeNull();
     }
 
+    // Past what its model holds, the ask is refused as an answer would be: it is cut to what the provider counted
+    // and asked again, or the one way out of a conversation too long is refused for its length every time.
+    [Fact]
+    public async Task ASummaryAsk_RefusedAsTooLong_IsCutToWhatTheModelHolds_AndAskedAgain()
+    {
+        var wire = new Wire(
+            (Func<HttpResponseMessage>)(() => Refused("prompt is too long: 3000 tokens > 2500 maximum")), Said(_summary));
+
+        var answer = Answer(
+            await Client(wire, compactAt: null).GetStreamingResponseAsync(ATwiceWorkedConversation(), AtAFixedEffort()).ToListAsync());
+
+        answer.ShouldStartWith("Conversation summarised");
+        wire.Bodies.Count.ShouldBe(2);
+        Calls(wire.Bodies[0], "function_call_output").ShouldBe(["c1", "c2"]);
+        Calls(wire.Bodies[1], "function_call_output").ShouldBe(["c2"]);
+        Texts(wire.Bodies[1])[^1].ShouldBe(CompactionPrompt.Ask);
+    }
+
     // The message a summary ended with was edited away, or its turn never kept: the conversation is read
     // whole, as with a round that is gone.
     [Fact]
@@ -619,6 +637,15 @@ public class OpenRouterChatClientCompactionTests
 
     private static List<ChatMessage> AConversationAskedForItsSummary() =>
         [.. AWorkedTurn(), new(ChatRole.Assistant, "Done."), ASummaryAsk("ask-1")];
+
+    private static List<ChatMessage> ATwiceWorkedConversation() =>
+    [
+        .. AWorkedTurn(), new(ChatRole.Assistant, "Done."),
+        new(ChatRole.User, "now the walk cycle"),
+        new(ChatRole.Assistant, [new FunctionCallContent("c2", "look")]),
+        new(ChatRole.Tool, [new FunctionResultContent("c2", new string('y', 4_000))]),
+        new(ChatRole.Assistant, "Walks."), ASummaryAsk("ask-1")
+    ];
 
     // As the conversation group hands it over: marked, and named before it is kept.
     private static ChatMessage ASummaryAsk(string entryId)
@@ -746,6 +773,11 @@ public class OpenRouterChatClientCompactionTests
 
         """;
 
+    private static HttpResponseMessage Refused(string message) => new(HttpStatusCode.BadRequest)
+    {
+        Content = new StringContent($$$"""{"error":{"message":"{{{message}}}","code":400}}""", Encoding.UTF8, "application/json")
+    };
+
     // Each request answered with the next of what it was given: an event stream to say, null for a
     // refusal, a failure to throw. The last one answers any request after it.
     private sealed class Wire(params object?[] answers) : HttpMessageHandler
@@ -759,10 +791,8 @@ public class OpenRouterChatClientCompactionTests
             {
                 string said => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(said, Encoding.UTF8, "text/event-stream") },
                 Func<Exception> failure => throw failure(),
-                _ => new HttpResponseMessage(HttpStatusCode.BadRequest)
-                {
-                    Content = new StringContent("""{"error":{"message":"tool_choice none is not taken here","code":400}}""", Encoding.UTF8, "application/json")
-                }
+                Func<HttpResponseMessage> answer => answer(),
+                _ => Refused("tool_choice none is not taken here")
             };
         }
     }
