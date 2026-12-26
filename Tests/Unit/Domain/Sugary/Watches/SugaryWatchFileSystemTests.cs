@@ -180,6 +180,23 @@ public class SugaryWatchFileSystemTests
             .ErrorCode.ShouldBe(ToolError.Codes.InvalidArgument);
     }
 
+    // Text that is nearly there is answered with what stands in its place, so the next edit copies that
+    // instead of reading the file again; text that is nowhere near is sent back to the file.
+    [Theory]
+    [InlineData("\"BELOW\": 70", "The closest text is at line", "\"below\": 70")]
+    [InlineData("no such words at all", "Read the file again", "exact text")]
+    public async Task AnEditWhoseTextIsNotInTheFile_IsToldWhatTheFileSaysThere(string sought, string where, string says)
+    {
+        await CreateAsync(Tradaly, "low", LowWatch);
+
+        var error = Error(await Union(Tradaly).EditAsync("low/watch.json", [new TextEdit(sought, "x")], CancellationToken.None));
+
+        error.ErrorCode.ShouldBe(ToolError.Codes.InvalidArgument);
+        error.Hint.ShouldNotBeNull().ShouldContain("rendered from the stored watch");
+        error.Hint.ShouldContain(where);
+        error.Hint.ShouldContain(says);
+    }
+
     [Fact]
     public async Task StatusJson_IsReadOnly()
     {

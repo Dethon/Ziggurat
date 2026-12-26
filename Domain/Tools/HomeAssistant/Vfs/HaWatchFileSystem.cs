@@ -216,12 +216,10 @@ public sealed class HaWatchFileSystem(
             return NotFound<FsEditResult>(path);
         }
 
-        if (!TextEdits.Apply(existing.Spec.ToJson(), edits).TryGetValue(out var applied, out var unmatched))
+        if (!TextEdits.Apply(existing.Spec.ToJson(), edits, "The file is rendered from the automation, so its spelling is the mount's.")
+                .TryGetValue(out var applied, out var unmatched))
         {
-            return new FsResult<FsEditResult>.Err(unmatched with
-            {
-                Hint = "Read the current watch.json and use its exact text; the file is rendered from the automation, so the spelling is the mount's."
-            });
+            return new FsResult<FsEditResult>.Err(unmatched);
         }
 
         return await WriteWatchAsync(node.WatchId!, applied.Text, existing, ct, note => new FsEditResult

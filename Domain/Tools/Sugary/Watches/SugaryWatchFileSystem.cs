@@ -312,12 +312,10 @@ public sealed class SugaryWatchFileSystem(
             return NotFound<FsEditResult>(path);
         }
 
-        if (!TextEdits.Apply(WatchFor(existing, people).ToJson(), edits).TryGetValue(out var applied, out var unmatched))
+        if (!TextEdits.Apply(WatchFor(existing, people).ToJson(), edits, "The file is rendered from the stored watch, so its spelling is the mount's.")
+                .TryGetValue(out var applied, out var unmatched))
         {
-            return new FsResult<FsEditResult>.Err(unmatched with
-            {
-                Hint = "Read the current watch.json and use its exact text; the file is rendered from the stored watch, so the spelling is the mount's."
-            });
+            return new FsResult<FsEditResult>.Err(unmatched);
         }
 
         return await WriteAsync(reader, people, node.WatchId!, applied.Text, existing, ct, () => new FsEditResult

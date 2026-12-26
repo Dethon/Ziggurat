@@ -224,6 +224,22 @@ public class HaWatchesTests
         client.UpsertedAutomations.Count.ShouldBe(1);
     }
 
+    // Text that is nearly there is answered with what stands in its place, so the next edit copies that
+    // instead of reading the file again.
+    [Fact]
+    public async Task Edit_TextThatIsNearlyInTheFile_IsToldWhatTheFileSaysThere()
+    {
+        var fs = Build(out _);
+        await Ok(Create(fs, "blinds-when-hot", BlindsWatch));
+
+        var error = await Err(fs.EditAsync("blinds-when-hot/watch.json",
+            [new TextEdit("\"ABOVE\": 27", "\"above\": 29")], CancellationToken.None));
+
+        error.Hint.ShouldNotBeNull().ShouldContain("rendered from the automation");
+        error.Hint.ShouldContain("The closest text is at line");
+        error.Hint.ShouldContain("\"above\": 27");
+    }
+
     [Fact]
     public async Task Edit_AWatchThatDoesNotExist_IsNotFound()
     {

@@ -16,7 +16,9 @@ public static class TextEdits
         public int Total => Details.Sum(d => d.OccurrencesReplaced);
     }
 
-    public static FsResult<Applied> Apply(string text, IReadOnlyList<TextEdit> edits)
+    // `spelling` says whose the text is, for a file whose record was written by somebody else's words: told beside
+    // what the file says there, or the file is to be read again where nothing in it is close.
+    public static FsResult<Applied> Apply(string text, IReadOnlyList<TextEdit> edits, string? spelling = null)
     {
         var details = new List<FsEditDetail>();
         foreach (var edit in edits)
@@ -24,10 +26,11 @@ public static class TextEdits
             var count = Count(text, edit.OldString);
             if (count == 0)
             {
+                var closest = ClosestText.Hint(text, edit.OldString, afterOtherEdits: details.Count > 0);
                 return FsError.Fail<Applied>(
                     ToolError.Codes.InvalidArgument,
                     $"Text not found: '{edit.OldString}'",
-                    ClosestText.Hint(text, edit.OldString, afterOtherEdits: details.Count > 0));
+                    spelling is null ? closest : $"{spelling} {closest ?? "Read the file again and use its exact text."}");
             }
 
             var replaced = edit.ReplaceAll ? count : 1;
