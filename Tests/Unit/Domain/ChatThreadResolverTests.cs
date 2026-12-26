@@ -139,12 +139,37 @@ public class ChatThreadResolverTests
         }
 
         var next = resolver.Resolve(key);
-        next.Predecessor.IsCompleted.ShouldBeFalse();
+        next.Predecessor.ShouldBe(first);
 
         first.End();
-        await next.Predecessor.WaitAsync(TimeSpan.FromSeconds(60));
-        resolver.Cancel(key, next);
-        next.End();
-        await Eventually.Until(() => resolver.Resolve(key).Predecessor.IsCompleted, "the ended group to be forgotten");
+        await Eventually.Until(
+            () =>
+            {
+                var after = resolver.Resolve(new AgentKey("1:1"));
+                resolver.Cancel(key, after);
+                after.End();
+                return after.Predecessor is null;
+            },
+            "the ended group to be forgotten");
+    }
+
+    // A clear is told to every group of the conversation still at work: the one it stops, and one a stop let go
+    // of before it that is still tearing down, whether or not another took its place meanwhile.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ClearAsync_IsToldToTheGroupItStops_AndToThoseStillEnding(bool followed)
+    {
+        var resolver = new ChatThreadResolver();
+        var key = new AgentKey("1:1");
+        var stopped = resolver.Resolve(key);
+        resolver.Cancel(key, stopped);
+        var live = followed ? resolver.Resolve(key) : null;
+
+        await resolver.ClearAsync(key);
+
+        stopped.IsCleared.ShouldBeTrue();
+        (live?.IsCleared ?? true).ShouldBeTrue();
+        resolver.Resolve(key).IsCleared.ShouldBeFalse();
     }
 }

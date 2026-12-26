@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using Domain.Agents;
+using Domain.Conversations;
 using Domain.DTOs;
 using Domain.Extensions;
 using Infrastructure.Agents.ChatClients;
@@ -18,7 +19,9 @@ namespace Tests.Integration.StateManagers;
 [Trait("Category", "Integration")]
 public partial class TurnsKeptInRedisTests(RedisFixture redis) : IClassFixture<RedisFixture>
 {
-    private readonly string _key = new AgentKey($"{Random.Shared.NextInt64(1_000_000, 9_000_000)}:7", "jonas").ToString();
+    private readonly AgentKey _conversation = new($"{Random.Shared.NextInt64(1_000_000, 9_000_000)}:7", "jonas");
+
+    private string Key => _conversation.ToString();
 
     private IDatabase Db => redis.Connection.GetDatabase();
 
@@ -48,7 +51,7 @@ public partial class TurnsKeptInRedisTests(RedisFixture redis) : IClassFixture<R
             """{"AuthorName":null,"CreatedAt":null,"Role":"user","Contents":[{"$type":"text","Text":"Otra","Annotations":null,"AdditionalProperties":null}],"MessageId":null,"AdditionalProperties":{"SenderId":"sender-1","Model":"the/model","FailedTurn":true,"EntryId":"kept-name"}}""",
             """{"AuthorName":null,"CreatedAt":null,"Role":"assistant","Contents":[{"$type":"text","Text":"An error occurred: the provider fell over","Annotations":null,"AdditionalProperties":null}],"MessageId":null,"AdditionalProperties":{"FailedTurn":true,"Timestamp":"2026-12-26T10:44:19.9589058+00:00","Model":"the/model","EntryId":"1d009fbb37bd42afb57de4905942d5fc"}}"""
         ];
-        await Db.ListRightPushAsync(_key, [.. before.Concat(failed).Select(raw => (RedisValue)raw)]);
+        await Db.ListRightPushAsync(Key, [.. before.Concat(failed).Select(raw => (RedisValue)raw)]);
         var model = new Model(
             [new TextReasoningContent("hm"), new FunctionCallContent("c2", "lookup", new Dictionary<string, object?> { ["q"] = "b" })],
             [new TextContent("Found it.")]);
@@ -56,7 +59,7 @@ public partial class TurnsKeptInRedisTests(RedisFixture redis) : IClassFixture<R
         await RunAsync(model, "Otra", new PreloadedSkill());
 
         model.Asked[0].Select(m => m.Text).ShouldBe(["Hola", "", "", "Once upon", "Otra", "", ""]);
-        var line = (await Db.ListRangeAsync(_key)).Select(raw => raw.ToString()).ToList();
+        var line = (await Db.ListRangeAsync(Key)).Select(raw => raw.ToString()).ToList();
         line.Take(before.Length).ShouldBe(before);
         line.Skip(before.Length).Select(Masked).ShouldBe(
         [
@@ -75,7 +78,7 @@ public partial class TurnsKeptInRedisTests(RedisFixture redis) : IClassFixture<R
     public async Task TheEarlierWordsOfARetriedTurn_AreKeptAsTheyWereKept()
     {
         var earlier = Failed(ChatRole.User, "in blue", "u1");
-        await NewStore().AppendMessagesAsync(_key,
+        await NewStore().AppendMessagesAsync(Key,
             [earlier, Failed(ChatRole.User, "and in red", "u2"), Failed(ChatRole.Assistant, "An error occurred: down", "e1")]);
         var model = new Model([new TextContent("Both it is.")]);
 
@@ -96,13 +99,45 @@ public partial class TurnsKeptInRedisTests(RedisFixture redis) : IClassFixture<R
         TimeSpan? left = null;
         var model = new Model([new TextContent("Hi.")])
         {
-            WhenAsked = async () => left = await Db.KeyTimeToLiveAsync(RedisThreadStateStore.TurnInFlightKey(_key))
+            WhenAsked = async () => left = await Db.KeyTimeToLiveAsync(RedisThreadStateStore.TurnInFlightKey(Key))
         };
 
         await RunAsync(model, "Hola");
 
         left.ShouldNotBeNull().ShouldBeInRange(TimeSpan.FromHours(1), TimeSpan.FromHours(2));
-        (await Db.KeyExistsAsync(RedisThreadStateStore.TurnInFlightKey(_key))).ShouldBeFalse();
+        (await Db.KeyExistsAsync(RedisThreadStateStore.TurnInFlightKey(Key))).ShouldBeFalse();
+    }
+
+    // A channel that keeps no topics (Telegram) has nothing to say a conversation is there but its line, which
+    // a first turn has not written yet. A deleted one is told by the mark its deletion leaves, topic or not.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFirstTurnStopped_OnAConversationNoTopicHolds_IsKept_UnlessItWasDeletedMeanwhile(bool deleted)
+    {
+        await RunAsync(
+            new Model([new TextContent("Once upon ")]), "Hola",
+            stopping: () => deleted ? NewStore().DeleteAsync(_conversation) : Task.CompletedTask);
+
+        (await LineAsync()).Select(m => m.Text).ShouldBe(deleted ? [] : ["Hola", "Once upon "]);
+        (await Db.KeyExistsAsync(RedisThreadStateStore.TurnInFlightKey(Key))).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFirstMessageNoRunTook_OnAConversationNoTopicHolds_IsKept_UnlessItWasDeletedMeanwhile(bool deleted)
+    {
+        var history = new RedisChatMessageStore(NewStore());
+        var session = await SessionAsync(new Model().AsAIAgent(new ChatClientAgentOptions { ChatHistoryProvider = history }));
+        if (deleted)
+        {
+            await NewStore().DeleteAsync(_conversation);
+        }
+
+        await history.KeepUnansweredAsync(session, [new ChatMessage(ChatRole.User, "Hola")], new TurnEnding.Stopped());
+
+        (await LineAsync()).Select(m => m.Text).ShouldBe(deleted ? [] : ["Hola"]);
     }
 
     private static string Masked(string raw) => NamesAndTimes().Replace(raw, m => $"\"{m.Groups[1].Value}\":\"{(m.Groups[2].Success ? "(now)" : "(new)")}\"");
@@ -112,7 +147,7 @@ public partial class TurnsKeptInRedisTests(RedisFixture redis) : IClassFixture<R
                     """)]
     private static partial Regex NamesAndTimes();
 
-    private async Task<IReadOnlyList<ChatMessage>> LineAsync() => await NewStore().GetMessagesAsync(_key) ?? [];
+    private async Task<IReadOnlyList<ChatMessage>> LineAsync() => await NewStore().GetMessagesAsync(Key) ?? [];
 
     private static ChatMessage Failed(ChatRole role, string text, string entryId)
     {
@@ -122,8 +157,12 @@ public partial class TurnsKeptInRedisTests(RedisFixture redis) : IClassFixture<R
         return message;
     }
 
-    private async Task RunAsync(Model model, string text, params AIContextProvider[] beside)
+    private Task RunAsync(Model model, string text, params AIContextProvider[] beside) => RunAsync(model, text, null, beside);
+
+    // Stopped, where `stopping` is given, once the model said its first words, with what it does done by then.
+    private async Task RunAsync(Model model, string text, Func<Task>? stopping, params AIContextProvider[] beside)
     {
+        using var stop = new CancellationTokenSource();
         var history = new RedisChatMessageStore(NewStore());
         var agent = model.AsAIAgent(new ChatClientAgentOptions
         {
@@ -131,16 +170,33 @@ public partial class TurnsKeptInRedisTests(RedisFixture redis) : IClassFixture<R
             AIContextProviders = beside,
             ChatOptions = new ChatOptions { Tools = [AIFunctionFactory.Create(() => "found", "lookup")] }
         });
-        var session = await agent.CreateSessionAsync();
-        session.StateBag.SetValue(RedisChatMessageStore.StateKey, _key);
+        var session = await SessionAsync(agent);
         var message = new ChatMessage(ChatRole.User, text);
         message.SetSenderId("sender-1");
         message.SetModel("the/model");
         history.BeginCollecting(session);
-        await foreach (var update in agent.RunStreamingAsync([message], session))
+        try
         {
-            history.Collect(session, update);
+            await foreach (var update in agent.RunStreamingAsync([message], session, cancellationToken: stop.Token))
+            {
+                history.Collect(session, update);
+                if (stopping is not null && !stop.IsCancellationRequested)
+                {
+                    await stopping();
+                    await stop.CancelAsync();
+                }
+            }
         }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+        }
+    }
+
+    private async Task<AgentSession> SessionAsync(AIAgent agent)
+    {
+        var session = await agent.CreateSessionAsync();
+        session.StateBag.SetValue(RedisChatMessageStore.StateKey, Key);
+        return session;
     }
 
     // A skill loaded ahead of the answer, as SkillsProvider hands the pair a load leaves.
@@ -178,6 +234,7 @@ public partial class TurnsKeptInRedisTests(RedisFixture redis) : IClassFixture<R
             if (round < rounds.Length)
             {
                 yield return new ChatResponseUpdate(ChatRole.Assistant, [.. rounds[round]]) { MessageId = $"m{round}" };
+                cancellationToken.ThrowIfCancellationRequested();
             }
         }
 

@@ -26,10 +26,7 @@ internal sealed partial class ConversationGroup
         AdmittedTurn x, IReadOnlyList<AdmittedTurn> messages, TurnSteering steering)
     {
         // The group before may still be keeping the turn its stop cut: go on from there, never before it.
-        if (_context is { Predecessor.IsCompleted: false } context)
-        {
-            await context.Predecessor.WaitAsync(_turnCt);
-        }
+        await PredecessorEnded.WaitAsync(_turnCt);
 
         var state = _state is { } established ? await RebuildIfStaleAsync(established) : await EnsureEstablishedAsync(x);
         var targets = await ResolveTurnTargetsAsync(x, state);

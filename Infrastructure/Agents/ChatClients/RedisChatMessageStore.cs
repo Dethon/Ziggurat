@@ -55,9 +55,8 @@ public sealed class RedisChatMessageStore(
     // the one the line ends on, and a message whose name the line already holds elsewhere is a new one.
     private readonly ConditionalWeakTable<AgentSession, Rerun> _rerun = [];
 
-    // How the line ended when this session last read it or wrote to it, by session: a stopped turn, or
-    // messages no run took, are kept only on the line it left, never on one a delete or a clear removed
-    // under it.
+    // How the line ended when this session last read it, by session: a stopped turn is kept only on the line it
+    // read, never on one that was removed under it.
     private readonly ConditionalWeakTable<AgentSession, LineRead> _lineRead = [];
 
     private sealed record LineRead(int Count, string? LastEntryId);
@@ -160,6 +159,7 @@ public sealed class RedisChatMessageStore(
             // Said as far as it got: kept, marked interrupted, and read.
             TurnEnding.Stopped { Whole: var whole } => KeepStoppedAsync(context, context.Session, whole),
             TurnEnding.HandedBack => NotKeptAsync(context.Session, "its message was handed back"),
+            TurnEnding.Cleared => NotKeptAsync(context.Session, "its conversation was cleared"),
             // What it said and did before it failed stands, as a stopped turn's does: its tools ran, and the
             // model carries on from them (Continue) rather than run them again. The error alone is failed.
             TurnEnding.Failed { Told: var told } => KeepAsync(
@@ -259,7 +259,6 @@ public sealed class RedisChatMessageStore(
             }
 
             await store.AppendMessagesAsync(redisKey, newMessages);
-            Wrote(context.Session, replaced, newMessages);
             logger?.LogDebug("Conversation {ConversationId} kept {Count} message(s), {Replaced} replaced",
                 conversationId, newMessages.Length, replaced);
         }
@@ -270,20 +269,12 @@ public sealed class RedisChatMessageStore(
         }
     }
 
-    // The line as this session leaves it: what it read, less the tail it dropped, then what it appended.
-    private void Wrote(AgentSession session, int dropped, IReadOnlyList<ChatMessage> appended)
-    {
-        if (_lineRead.TryGetValue(session, out var read) && appended.Count > 0)
-        {
-            _lineRead.AddOrUpdate(session, new LineRead(read.Count - dropped + appended.Count, appended[^1].GetEntryId()));
-        }
-    }
-
     // Messages no run took (the conversation group's: stopped before their turn started, or a turn that
     // could not be set up), at the end of the line. Failed, each is marked so, and what the person was told
-    // follows, as a failed turn is kept, so the retry of its last message takes its place. Kept only while the
-    // conversation is still there (StillThereAsync): a delete or a clear during the stop's teardown removed
-    // it, which these would otherwise bring back.
+    // follows, as a failed turn is kept, so the retry of its last message takes its place. Kept wherever the line
+    // moved to since (a fire's group delivering into the conversation, an edit from the page): the messages are
+    // on the person's page all the same. A conversation deleted meanwhile is the thread store's to refuse, and
+    // a cleared one the group's.
     public async Task KeepUnansweredAsync(AgentSession session, IReadOnlyList<ChatMessage> messages, TurnEnding ending)
     {
         if (messages.Count == 0)
@@ -304,13 +295,7 @@ public sealed class RedisChatMessageStore(
         await _lock.WaitAsync();
         try
         {
-            if (!await StillThereAsync(session))
-            {
-                return;
-            }
-
             await store.AppendMessagesAsync(redisKey, kept);
-            Wrote(session, 0, kept);
         }
         finally
         {
@@ -335,42 +320,18 @@ public sealed class RedisChatMessageStore(
         await ClearTurnInFlightAsync(session);
     }
 
-    // A delete or a clear stops the reply and removes the conversation at once, so the stop is kept only
-    // while the line ends where the turn read it — and a first turn's, or one nothing read, only while its
-    // topic still holds it.
+    // A stop is kept only while the line ends where the turn read it. A first turn's has no line to compare: a
+    // conversation deleted under it is the thread store's to refuse, and a cleared one is told by its group.
     private async Task<bool> StillTheLineReadAsync(AgentSession session)
     {
-        if (!TryGetStateKey(session, out var key))
+        if (!TryGetStateKey(session, out var key) || !_lineRead.TryGetValue(session, out var read) || read.Count == 0)
         {
             return true;
-        }
-
-        if (!_lineRead.TryGetValue(session, out var read) || read.Count == 0)
-        {
-            return AgentKey.ChatConversationParts(key!) is not { } parts
-                   || await store.GetTopicByChatIdAndThreadIdAsync(parts.AgentId, parts.ChatId, parts.ThreadId) is not null;
         }
 
         var tail = await store.GetTailMessagesAsync(key!, 1);
         return await store.GetMessageCountAsync(key!) == read.Count
                && (read.LastEntryId is null || tail?.LastOrDefault()?.GetEntryId() == read.LastEntryId);
-    }
-
-    // The question a stopped turn's keep asks, asked of the conversation rather than of its last line: a
-    // topic's conversation is there while its topic is, any other while a line this session left non-empty
-    // still holds something. Not whether the line moved since — another writer may have moved it (a fire's
-    // group delivering into the conversation, an edit from the page), and the messages kept here are on the
-    // person's page all the same.
-    private async Task<bool> StillThereAsync(AgentSession session)
-    {
-        if (!TryGetStateKey(session, out var key))
-        {
-            return true;
-        }
-
-        return AgentKey.ChatConversationParts(key!) is { } parts
-            ? await store.GetTopicByChatIdAndThreadIdAsync(parts.AgentId, parts.ChatId, parts.ThreadId) is not null
-            : !_lineRead.TryGetValue(session, out var read) || read.Count == 0 || await store.GetMessageCountAsync(key!) > 0;
     }
 
     private async ValueTask ClearTurnInFlightAsync(AgentSession session)

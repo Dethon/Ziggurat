@@ -886,4 +886,33 @@ public class ChatMonitorSteeringTests
         var cut = new[] { "user: look it up", "assistant: call look_up#call-1", "tool: result call-1 = 42" };
         run.StoredLine().ShouldBe(handedBack ? cut : [.. cut, "user: the other one"]);
     }
+
+    // A clear discards the conversation whole, its first turn too, which has no line yet to be missing from:
+    // kept as a stopped turn is, it would bring back what the person just cleared. So does one that comes while
+    // a stop before it is still tearing down, of the turn it stopped and of what the hub drew behind it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AClearDuringTheFirstTurn_KeepsNothing_AStopStillTearingDownIncluded(bool stoppedFirst)
+    {
+        var lookUp = LocalTool.HeldPastAStop("look_up", "42");
+        await using var run = new ToolLoopRun(new ScriptedModel([lookUp.Call("call-1")]), [lookUp]);
+
+        run.Send("look it up");
+        await lookUp.Started;
+        run.Send("the other one", turnKey: "queued-1");
+        await run.AdmittedSoFarAsync();
+        if (stoppedFirst)
+        {
+            run.Stop(returned: []);
+            await run.CancelHeardAsync();
+        }
+
+        run.Clear();
+        await run.ClearedAsync();
+        lookUp.Finish();
+        await run.FinishAsync();
+
+        run.StoredLine().ShouldBeEmpty();
+    }
 }

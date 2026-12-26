@@ -334,7 +334,7 @@ internal sealed partial class ConversationGroup(
             finally
             {
                 // Ended only after the group before it, so a group waiting on this one waits on all before it.
-                await AfterPredecessorAsync();
+                await PredecessorEnded;
                 _context?.End();
             }
         }
@@ -362,27 +362,11 @@ internal sealed partial class ConversationGroup(
             }
 
             // What this group keeps goes after what the group before it keeps.
-            await AfterPredecessorAsync();
+            await PredecessorEnded;
             await KeepDrawnAsync(unstarted, unsettled);
         }
     }
 
     // The group before this one on the conversation has ended and kept what it keeps.
-    private async Task AfterPredecessorAsync()
-    {
-        if (_context is not { Predecessor.IsCompleted: false } context)
-        {
-            return;
-        }
-
-        try
-        {
-            await context.Predecessor;
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "The group before this one on conversation {ConversationId} ended in error",
-                agentKey.ConversationId);
-        }
-    }
+    private Task PredecessorEnded => _context?.Predecessor?.Ended ?? Task.CompletedTask;
 }

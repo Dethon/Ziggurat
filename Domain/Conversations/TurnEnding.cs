@@ -23,6 +23,9 @@ public abstract record TurnEnding
     // Stopped, its message given back to its sender: theirs to send again.
     public sealed record HandedBack : TurnEnding;
 
+    // Stopped by the clear that discarded its conversation: it goes with it.
+    public sealed record Cleared : TurnEnding;
+
     // What a run reached its history with. A stream the stop tore down may say so as a broken connection rather
     // than a cancellation: whether the turn was stopped says which.
     public static TurnEnding Of(IEnumerable<ChatMessage>? reply, Exception? failure, bool stopped) => failure switch
