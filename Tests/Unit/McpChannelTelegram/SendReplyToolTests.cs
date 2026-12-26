@@ -103,6 +103,22 @@ public class SendReplyToolTests
         sent.ShouldHaveSingleItem();
     }
 
+    // One part of a long reply that may or may not have arrived is no reason to keep the rest, or why the reply
+    // failed, from the person.
+    [Theory]
+    [InlineData(ReplyContentType.StreamComplete)]
+    [InlineData(ReplyContentType.Error)]
+    public async Task McpRun_AnAnswerThatNeverCame_LosesOnlyWhatItWasFor(ReplyContentType end)
+    {
+        var sent = Failing(new RequestException("Bot API Request timed out", new TaskCanceledException()));
+        _accumulator.Append("100:100", $"{new string('a', 4000)}\n{new string('b', 4000)}");
+
+        await Should.ThrowAsync<RequestException>(
+            () => SendReplyTool.McpRun("100:100", "something broke", end, true, "msg-1", _services));
+
+        sent.Select(r => r.Text.Trim()[..1]).ShouldBe(end is ReplyContentType.Error ? ["a", "b", "⚠"] : ["a", "b"]);
+    }
+
     // What was asked of Telegram, whose first answer is the failure.
     private List<SendMessageRequest> Failing(Exception first)
     {
