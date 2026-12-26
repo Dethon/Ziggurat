@@ -58,7 +58,7 @@ public sealed class AgentSelectionEffect : IDisposable
         _spaceValidatedRegistration = dispatcher.RegisterHandler<SpaceValidated>(
             _ => OpenSpaceOnItsAgentAsync().LogFaults(_logger, nameof(SpaceValidated)));
         _reloadTopicsRegistration = dispatcher.RegisterHandler<ReloadTopics>(
-            _ => LoadTopicsForAgentAsync(topicsStore.State.SelectedAgentId).LogFaults(_logger, nameof(ReloadTopics)));
+            _ => LoadListAsync().LogFaults(_logger, nameof(ReloadTopics)));
     }
 
     private async Task OpenSpaceOnItsAgentAsync()
@@ -77,7 +77,7 @@ public sealed class AgentSelectionEffect : IDisposable
         }
 
         // The same agent in another space is another list of conversations.
-        await LoadTopicsForAgentAsync(agent.Id);
+        await LoadListAsync();
     }
 
     public async Task HandleAgentChangedAsync(string? agentId, bool picked = true)
@@ -98,37 +98,40 @@ public sealed class AgentSelectionEffect : IDisposable
             await _localStorage.SetAsync(SpaceAgent.PickKeyOf(_spaceStore.State.CurrentSlug), agentId ?? "");
         }
 
-        await LoadTopicsForAgentAsync(agentId);
+        await LoadListAsync();
     }
 
-    private async Task LoadTopicsForAgentAsync(string? agentId)
+    // The list the state says is showing, from the top: an agent and a space just opened start on their ordinary
+    // one, and what an access change reads again is what the person is reading, the archive or a search too.
+    private async Task LoadListAsync()
     {
-        if (string.IsNullOrEmpty(agentId))
+        if (CurrentRange() is not { } range)
         {
             _dispatcher.Dispatch(new TopicsLoaded([]));
             return;
         }
 
-        var spaceSlug = _spaceStore.State.CurrentSlug;
-        var filter = _topicsStore.State.Filter;
-        var firstPage = await _topicService.GetTopicPageAsync(agentId, spaceSlug, filter: filter);
+        var asked = _topicsStore.State.Removals;
+        var firstPage = await range.FetchPageAsync(_topicService, cursor: null);
 
         // Not live is not an empty list. Storing it as one is what empties the sidebar when a
         // resuming phone switches agents mid-rebuild; the epoch reloads it a moment later. A page
-        // asked under a filter the person has since changed is another list's.
-        if (!firstPage.IsLive || _topicsStore.State.Filter != filter)
+        // asked for a list the person has since left is another list's.
+        if (!firstPage.IsLive || range != CurrentRange())
         {
             return;
         }
 
-        var topics = firstPage.Value!.Topics.Select(StoredTopic.FromMetadata).ToList();
-        _dispatcher.Dispatch(new TopicsLoaded(topics, firstPage.Value.NextCursor));
+        var topics = _topicsStore.State.Removals.LeaveOf(firstPage.Value!, asked);
+        _dispatcher.Dispatch(new TopicsLoaded(topics, firstPage.Value!.NextCursor));
 
         // Switching agent costs a page of rows and nothing per conversation. A transcript is
         // fetched when its conversation is opened, and the page says which of its replies are
         // in flight rather than being asked about each in turn.
         TopicPageStreams.ResumeReported(topics, firstPage.Value.LiveTopicIds, _streamResumeService, _logger);
     }
+
+    private TopicRange? CurrentRange() => TopicRange.Of(_topicsStore.State, _spaceStore.State.CurrentSlug);
 
     public void Dispose()
     {

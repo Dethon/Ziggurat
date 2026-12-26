@@ -258,12 +258,13 @@ public sealed class InitializationEffect : IDisposable
         // Asked under the list's filter, and dropped if the filter changed under the round trip: the
         // filter's own first page (TopicPagingEffect) is then the list.
         var filter = _topicsStore.State.Filter;
+        var asked = _topicsStore.State.Removals;
         var firstPage = await _topicService.GetTopicPageAsync(
             agentToSelect.Id, _spaceStore.State.CurrentSlug, filter: filter);
         if (firstPage.IsLive && _topicsStore.State.Filter == filter)
         {
-            var topics = firstPage.Value!.Topics.Select(StoredTopic.FromMetadata).ToList();
-            _dispatcher.Dispatch(new TopicsLoaded(topics, firstPage.Value.NextCursor));
+            var topics = _topicsStore.State.Removals.LeaveOf(firstPage.Value!, asked);
+            _dispatcher.Dispatch(new TopicsLoaded(topics, firstPage.Value!.NextCursor));
 
             // No history and no per-topic sweep. Opening the client costs one page of rows and
             // nothing per conversation: the badge and the preview a row needs are on the row, the

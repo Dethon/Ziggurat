@@ -33,17 +33,6 @@ public sealed class TopicPagingEffect : IDisposable
     private int _askedWhileFetching;
     private TopicRange? _firstPageInFlight;
 
-    // A delete is not a range change, so the range stamp cannot see it: a page read before the
-    // delete committed and landing after would resurrect the row the server has already
-    // confirmed gone. So would one read before the topic was archived out of the list. Each
-    // removal is numbered so a landing page can drop exactly the rows gone since it was asked
-    // for — a later answer that still carries the topic is the server's own word that it
-    // belongs there.
-    private long _removals;
-    private readonly Dictionary<string, long> _removedAt = [];
-    private readonly IDisposable _removedRegistration;
-    private readonly IDisposable _updatedRegistration;
-
     public TopicPagingEffect(
         Dispatcher dispatcher,
         TopicsStore topicsStore,
@@ -83,15 +72,6 @@ public sealed class TopicPagingEffect : IDisposable
         // is answered nothing here, and catches up as it becomes live (ReconnectionEffect).
         _seenAgainRegistration = dispatcher.RegisterHandler<PageVisible>(
             _ => RefreshTopAsync().LogFaults(_logger, nameof(PageVisible)));
-        _removedRegistration = dispatcher.RegisterHandler<TopicRemoved>(
-            action => _removedAt[action.TopicId] = ++_removals);
-        _updatedRegistration = dispatcher.RegisterHandler<UpdateTopic>(action =>
-        {
-            if (_topicsStore.State.Excludes(action.Topic))
-            {
-                _removedAt[action.Topic.TopicId] = ++_removals;
-            }
-        });
     }
 
     // New activity, merged in rather than replacing the list. Only the ordinary list is refreshed
@@ -105,7 +85,7 @@ public sealed class TopicPagingEffect : IDisposable
             return;
         }
 
-        var asked = _removals;
+        var asked = _topicsStore.State.Removals;
         var page = await range.FetchPageAsync(_topicService, cursor: null);
 
         if (!page.IsLive || range != CurrentRange())
@@ -115,9 +95,7 @@ public sealed class TopicPagingEffect : IDisposable
 
         // Upserted one by one, so a row already held gains the new copy in place instead of a
         // second row, and the cursor the person has paged down to survives.
-        page.Value!.Topics
-            .Select(StoredTopic.FromMetadata)
-            .Where(topic => !RemovedSince(topic, asked))
+        _topicsStore.State.Removals.LeaveOf(page.Value!, asked)
             .ToList()
             .ForEach(topic => _dispatcher.Dispatch(new UpdateTopic(topic)));
     }
@@ -137,7 +115,7 @@ public sealed class TopicPagingEffect : IDisposable
         _firstPageInFlight = range;
         try
         {
-            var asked = _removals;
+            var asked = _topicsStore.State.Removals;
             var page = await range.FetchPageAsync(_topicService, cursor: null);
 
             if (!page.IsLive || range != CurrentRange())
@@ -145,10 +123,7 @@ public sealed class TopicPagingEffect : IDisposable
                 return;
             }
 
-            var topics = page.Value!.Topics
-                .Select(StoredTopic.FromMetadata)
-                .Where(topic => !RemovedSince(topic, asked))
-                .ToList();
+            var topics = _topicsStore.State.Removals.LeaveOf(page.Value!, asked);
             _dispatcher.Dispatch(new TopicsLoaded(topics, page.Value.NextCursor));
             TopicPageStreams.ResumeReported(topics, page.Value.LiveTopicIds, _streamResumeService, _logger);
         }
@@ -178,7 +153,7 @@ public sealed class TopicPagingEffect : IDisposable
         }
 
         Volatile.Write(ref _askedWhileFetching, 0);
-        var asked = _removals;
+        var asked = _topicsStore.State.Removals;
         HubResult<TopicPage> page;
         try
         {
@@ -213,10 +188,7 @@ public sealed class TopicPagingEffect : IDisposable
             return;
         }
 
-        var topics = page.Value!.Topics
-            .Select(StoredTopic.FromMetadata)
-            .Where(topic => !RemovedSince(topic, asked))
-            .ToList();
+        var topics = _topicsStore.State.Removals.LeaveOf(page.Value!, asked);
         _dispatcher.Dispatch(new TopicsPageAppended(topics, page.Value.NextCursor));
 
         // A reply in flight on a topic further down the list is reported when that page is
@@ -229,9 +201,6 @@ public sealed class TopicPagingEffect : IDisposable
     private TopicRange? CurrentRange() =>
         TopicRange.Of(_topicsStore.State, _spaceStore.State.CurrentSlug);
 
-    private bool RemovedSince(StoredTopic topic, long asked) =>
-        _removedAt.TryGetValue(topic.TopicId, out var removal) && removal > asked;
-
     public void Dispose()
     {
         _loadMoreRegistration.Dispose();
@@ -240,8 +209,6 @@ public sealed class TopicPagingEffect : IDisposable
         _searchRegistration.Dispose();
         _refreshRegistration.Dispose();
         _seenAgainRegistration.Dispose();
-        _removedRegistration.Dispose();
-        _updatedRegistration.Dispose();
         _searchDebounce?.Dispose();
     }
 }

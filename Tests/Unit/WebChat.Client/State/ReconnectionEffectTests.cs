@@ -104,6 +104,29 @@ public sealed class ReconnectionEffectTests : IDisposable
             s => s.GetHistoryAsync(It.IsAny<string>(), It.IsAny<long>(), It.IsAny<long>()), Times.Never);
     }
 
+    // The list caught up with was read before the delete committed: it said again what the server had
+    // already confirmed gone.
+    [Fact]
+    public async Task ATopicDeletedWhileTheListIsCaughtUp_DoesNotComeBackWithIt()
+    {
+        _dispatcher.Dispatch(new SelectAgent("agent-1"));
+        var listed = new TaskCompletionSource<HubResult<TopicPage>>();
+        _mockTopicService
+            .Setup(s => s.GetTopicPageAsync("agent-1", "default", null, false, TopicFilter.Everyone))
+            .Returns(listed.Task);
+        CreateEffect();
+        _dispatcher.Dispatch(new ConnectionConnected());
+        _dispatcher.Dispatch(new ConnectionReconnecting());
+        _dispatcher.Dispatch(new ConnectionReconnected());
+
+        _dispatcher.Dispatch(new TopicRemoved("topic-deleted"));
+        listed.SetResult(HubResult<TopicPage>.Answered(new TopicPage(
+            [TestChat.Topic("topic-deleted"), TestChat.Topic("topic-kept", chatId: 2, threadId: 2)], null, [])));
+
+        await Eventually.Until(() => _topicsStore.State.Topics.Count > 0, "the list to be caught up");
+        _topicsStore.State.Topics.Select(t => t.TopicId).ShouldBe(["topic-kept"]);
+    }
+
     [Fact]
     // The sweep over every held topic is gone: the page says which replies are in flight, so
     // recovery resumes exactly those and asks about nothing else.

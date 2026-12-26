@@ -62,6 +62,7 @@ public sealed class ReconnectionEffect : IDisposable
             // The first page, not everything that was held. A bump that happened while the
             // client was not live is covered by exactly this: paging only ever fetches
             // backwards, so becoming live starts the list again from the top.
+            var asked = topicsStore.State.Removals;
             var firstPage = await range.FetchPageAsync(_topicService, cursor: null);
 
             // Catch-up can land in the next interruption. Storing a not-live answer would
@@ -70,8 +71,8 @@ public sealed class ReconnectionEffect : IDisposable
             // its own rows, and these would sit under it.
             if (firstPage.IsLive && range == TopicRange.Of(topicsStore.State, spaceStore.State.CurrentSlug))
             {
-                var topics = firstPage.Value!.Topics.Select(StoredTopic.FromMetadata).ToList();
-                _dispatcher.Dispatch(new TopicsLoaded(topics, firstPage.Value.NextCursor));
+                var topics = topicsStore.State.Removals.LeaveOf(firstPage.Value!, asked);
+                _dispatcher.Dispatch(new TopicsLoaded(topics, firstPage.Value!.NextCursor));
 
                 // The page says which replies are in flight, so recovery resumes those and asks
                 // about nothing else.

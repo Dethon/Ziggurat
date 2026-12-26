@@ -2,6 +2,7 @@ using Domain.DTOs.Channel;
 using Domain.DTOs.Household;
 using Domain.DTOs.WebChat;
 using WebChat.Client.Models;
+using WebChat.Client.State.Space;
 using WebChat.Client.State.UserIdentity;
 using WebChat.Client.State.Visits;
 
@@ -193,6 +194,7 @@ public sealed class TopicsStore : IDisposable
         TopicRemoved a => state with
         {
             Paging = state.Paging.Remove(a.TopicId),
+            Removals = state.Removals.With(a.TopicId),
             SelectedTopicId = state.SelectedTopicId == a.TopicId ? null : state.SelectedTopicId,
             SelectedTopic = state.SelectedTopicId == a.TopicId ? null : state.SelectedTopic
         },
@@ -239,6 +241,9 @@ public sealed class TopicsStore : IDisposable
             ShowingArchived = false
         },
 
+        // Another space's list is a clean ordinary view for the same reason, on the agent already shown too.
+        SpaceValidated => state with { SearchQuery = "", ShowingArchived = false },
+
         CreateNewTopic => state with
         {
             SelectedTopicId = null,
@@ -255,6 +260,7 @@ public sealed class TopicsStore : IDisposable
         return state with
         {
             Paging = paging,
+            Removals = state.Excludes(topic) ? state.Removals.With(topic.TopicId) : state.Removals,
 
             // The row's copy where there is one: the fresher of the two, which news need not be.
             SelectedTopic = state.SelectedTopicId == topic.TopicId

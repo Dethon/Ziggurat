@@ -24,11 +24,12 @@ public sealed class NotLiveReadTests
     {
         await using var client = new ScriptedChatClient();
         await client.ConnectAsync();
-        await SelectFirstAgentAsync(client);
+        SelectFirstAgent(client);
         client.Dispatcher.Dispatch(new TopicsLoaded([StoredTopicOne()]));
 
         client.GoNotLive();
-        await client.Service<AgentSelectionEffect>().HandleAgentChangedAsync("agent-2");
+        client.Dispatcher.Dispatch(new SelectAgent("agent-2"));
+        await Eventually.Settle();
 
         client.Topics.State.Topics.Select(topic => topic.TopicId).ShouldBe(["topic-1"]);
         client.Toasts.State.Toasts.ShouldBeEmpty();
@@ -39,12 +40,12 @@ public sealed class NotLiveReadTests
     {
         await using var client = new ScriptedChatClient();
         await client.ConnectAsync();
-        await SelectFirstAgentAsync(client);
+        SelectFirstAgent(client);
         client.Dispatcher.Dispatch(new TopicsLoaded([StoredTopicOne()]));
 
-        await client.Service<AgentSelectionEffect>().HandleAgentChangedAsync("agent-2");
+        client.Dispatcher.Dispatch(new SelectAgent("agent-2"));
 
-        client.Topics.State.Topics.ShouldBeEmpty();
+        await Eventually.Until(() => client.Topics.State.Topics.Count == 0, "the empty list to be drawn");
     }
 
     // Opening a conversation is now the only thing that fetches a transcript, so it is where a
@@ -54,7 +55,7 @@ public sealed class NotLiveReadTests
     {
         await using var client = new ScriptedChatClient();
         var transport = await client.ConnectAsync();
-        await SelectFirstAgentAsync(client);
+        SelectFirstAgent(client);
         client.Dispatcher.Dispatch(new TopicsLoaded([StoredTopicOne()]));
         client.Dispatcher.Dispatch(new MessagesLoaded("topic-1", [Message("m-1", "still here")]));
         transport.Answer("GetHistoryOutline", _ =>
@@ -71,10 +72,10 @@ public sealed class NotLiveReadTests
 
     // The first selection belongs to first load, so the effect only reloads from the second
     // one on. Priming it is what makes the switch under test a switch.
-    private static async Task SelectFirstAgentAsync(ScriptedChatClient client)
+    private static void SelectFirstAgent(ScriptedChatClient client)
     {
         client.Dispatcher.Dispatch(new SetAgents([_agentOne, _agentTwo]));
-        await client.Service<AgentSelectionEffect>().HandleAgentChangedAsync("agent-1");
+        client.Dispatcher.Dispatch(new SelectAgent("agent-1"));
     }
 
     private static StoredTopic StoredTopicOne() => StoredTopic.FromMetadata(TestChat.Topic("topic-1"));

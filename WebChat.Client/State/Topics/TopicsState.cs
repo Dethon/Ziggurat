@@ -82,6 +82,9 @@ public sealed record TopicsState
         };
     }
 
+    // What left the list for good, so a page asked for before does not bring it back (TopicRemovals).
+    public TopicRemovals Removals { get; init; } = TopicRemovals.None;
+
     // The agent this page was on when the household removed it, named until the person picks another
     // or opens a conversation: its conversations went with it, and what they write now goes elsewhere.
     public string? RemovedAgentName { get; init; }

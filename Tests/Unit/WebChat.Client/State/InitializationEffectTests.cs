@@ -102,6 +102,25 @@ public sealed class InitializationEffectTests : IDisposable
         ]);
     }
 
+    // A page drawn from the device's copy can be deleted from before the hub's own list has answered.
+    [Fact]
+    public async Task HandleInitializeAsync_ATopicDeletedWhileTheFirstPageIsOnItsWay_DoesNotComeBackWithIt()
+    {
+        _topicService.WithSpace("default");
+        _agentService.Agents = [_agentOne];
+        _topicService.SeedTopic(TestChat.Topic("topic-deleted"));
+        _topicService.SeedTopic(TestChat.Topic("topic-kept", chatId: 2, threadId: 2));
+        _topicService.PageGate = new TaskCompletionSource();
+        var loading = _effect.HandleInitializeAsync();
+        await Tests.Eventually.Until(() => _calls.Calls.Contains("topics:agent-1"), "the first page to be asked for");
+
+        _dispatcher.Dispatch(new TopicRemoved("topic-deleted"));
+        _topicService.PageGate.SetResult();
+        await loading;
+
+        _topicsStore.State.Topics.Select(t => t.TopicId).ShouldBe(["topic-kept"]);
+    }
+
     [Fact]
     public async Task HandleInitializeAsync_PushSubscriptionHangs_StillFinishesTheRest()
     {
