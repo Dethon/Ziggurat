@@ -31,7 +31,6 @@ public sealed partial class StreamService(
     }
 
     private readonly ConcurrentDictionary<string, LiveStream> _streams = new();
-    private readonly ConcurrentDictionary<string, CancellationTokenSource> _cancellationTokens = new();
     private readonly ConcurrentDictionary<string, string> _currentPrompts = new();
     private readonly ConcurrentDictionary<string, string> _currentSenderIds = new();
     private readonly ReplyPush _push = new(threadStore, pushNotificationService, logger);
@@ -129,12 +128,6 @@ public sealed partial class StreamService(
         foreach (var stream in _streams.Values)
         {
             stream.Channel.Complete();
-        }
-
-        foreach (var cts in _cancellationTokens.Values)
-        {
-            cts.Cancel();
-            cts.Dispose();
         }
     }
 }

@@ -8,15 +8,13 @@ namespace McpChannelSignalR.Services;
 public sealed partial class StreamService
 {
     // A held place keeps the running stream from ending during admission; Enqueue or Release gives it up.
-    public (BroadcastChannel<ChatStreamMessage> Channel, CancellationToken Token, bool Opened, StreamKey Stream) OpenOrHold(
-        string topicId, string prompt, string senderId, Account person, CancellationToken parentToken)
+    public (BroadcastChannel<ChatStreamMessage> Channel, bool Opened, StreamKey Stream) OpenOrHold(
+        string topicId, string prompt, string senderId, Account person)
     {
         lock (_streamLock)
         {
             var opened = !_streams.ContainsKey(topicId);
-            var (channel, token) = opened
-                ? GetOrCreateStream(topicId, prompt, senderId, parentToken)
-                : (_streams[topicId].Channel, TokenOf(topicId, parentToken));
+            var channel = opened ? GetOrCreateStream(topicId, prompt, senderId) : _streams[topicId].Channel;
             var running = RunningOf(topicId)!;
             if (opened)
             {
@@ -24,7 +22,7 @@ public sealed partial class StreamService
             }
 
             running.AddPending();
-            return (channel, token, opened, running.Stream);
+            return (channel, opened, running.Stream);
         }
     }
 
@@ -40,18 +38,6 @@ public sealed partial class StreamService
             running.AddPending();
             return running.Stream;
         }
-    }
-
-    private CancellationToken TokenOf(string topicId, CancellationToken parentToken)
-    {
-        if (_cancellationTokens.TryGetValue(topicId, out var existing))
-        {
-            return existing.Token;
-        }
-
-        var linked = CancellationTokenSource.CreateLinkedTokenSource(parentToken);
-        _cancellationTokens[topicId] = linked;
-        return linked.Token;
     }
 
     // If a stop took the held stream meanwhile, handed back with the rest of it; a stream opened since is no part of it.

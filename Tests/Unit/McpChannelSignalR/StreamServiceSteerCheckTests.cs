@@ -108,7 +108,7 @@ public sealed class StreamServiceSteerCheckTests : IDisposable
 
     // A person's turn running on the topic, whose own it is.
     private void Open(string topic) =>
-        _streams.OpenOrHold(topic, "first", _fran.UserId, _fran, CancellationToken.None);
+        _streams.OpenOrHold(topic, "first", _fran.UserId, _fran);
 
     private static SenderSnapshot Sender(string topic, long chat, long thread) =>
         new(topic, "session-1", new Principal(ChannelIds.SignalR, _fran.UserId, _fran), "Fran",

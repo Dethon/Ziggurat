@@ -157,7 +157,7 @@ public sealed class ChatHubTopicTests : IDisposable
     {
         _store.Setup(s => s.GetTopicPageAsync("jack", "kitchen", It.IsAny<TopicViewer>(), null, 2, false, It.IsAny<IReadOnlyList<string>?>(), It.IsAny<TopicFilter?>()))
             .ReturnsAsync(new TopicPage([Topic("busy"), Topic("quiet")], null));
-        _streamService.GetOrCreateStream("busy", "prompt", "fran", CancellationToken.None);
+        _streamService.GetOrCreateStream("busy", "prompt", "fran");
 
         var page = await _hub.GetTopicPage("jack", "kitchen");
 

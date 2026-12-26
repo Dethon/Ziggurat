@@ -8,11 +8,7 @@ namespace McpChannelSignalR.Services;
 public sealed partial class StreamService
 {
     // Under the lock, or a concurrent CompleteStream could hand back a completed channel.
-    public (BroadcastChannel<ChatStreamMessage> Channel, CancellationToken Token) GetOrCreateStream(
-        string topicId,
-        string currentPrompt,
-        string? currentSenderId,
-        CancellationToken parentToken)
+    public BroadcastChannel<ChatStreamMessage> GetOrCreateStream(string topicId, string currentPrompt, string? currentSenderId)
     {
         lock (_streamLock)
         {
@@ -32,14 +28,7 @@ public sealed partial class StreamService
                     _currentSenderIds[topicId] = currentSenderId;
                 }
 
-                if (_cancellationTokens.TryGetValue(topicId, out var existingCts))
-                {
-                    return (existing.Channel, existingCts.Token);
-                }
-
-                var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(parentToken);
-                _cancellationTokens[topicId] = linkedCts;
-                return (existing.Channel, linkedCts.Token);
+                return existing.Channel;
             }
 
             var opened = LiveStream.Open();
@@ -52,10 +41,7 @@ public sealed partial class StreamService
                 _currentSenderIds[topicId] = currentSenderId;
             }
 
-            var cts = CancellationTokenSource.CreateLinkedTokenSource(parentToken);
-            _cancellationTokens[topicId] = cts;
-
-            return (opened.Channel, cts.Token);
+            return opened.Channel;
         }
     }
 
@@ -82,16 +68,6 @@ public sealed partial class StreamService
             var (live, carried) = Join(topicId, stream.Channel);
             return (live, seen?.Since(carried) ?? carried);
         }
-    }
-
-    public IAsyncEnumerable<ChatStreamMessage>? SubscribeToStream(
-        string topicId,
-        CancellationToken cancellationToken)
-    {
-        // ReSharper disable once InconsistentlySynchronizedField
-        return !_streams.TryGetValue(topicId, out var stream)
-            ? null
-            : stream.Channel.Subscribe().ReadAllAsync(cancellationToken);
     }
 
     public Task WriteMessageAsync(
@@ -155,12 +131,6 @@ public sealed partial class StreamService
     {
         lock (_streamLock)
         {
-            if (_cancellationTokens.TryRemove(topicId, out var cts))
-            {
-                cts.Cancel();
-                cts.Dispose();
-            }
-
             CloseStream(topicId);
         }
     }
@@ -184,7 +154,7 @@ public sealed partial class StreamService
         lock (_streamLock)
         {
             var opened = !_streams.ContainsKey(topicId);
-            GetOrCreateStream(topicId, prompt, sender, CancellationToken.None);
+            GetOrCreateStream(topicId, prompt, sender);
             var running = RunningOf(topicId)!;
             if (opened)
             {
@@ -192,20 +162,6 @@ public sealed partial class StreamService
             }
 
             running.AddPending();
-        }
-    }
-
-    public bool TryIncrementPending(string topicId)
-    {
-        lock (_streamLock)
-        {
-            if (!_streams.ContainsKey(topicId))
-            {
-                return false;
-            }
-
-            RunningOf(topicId)!.AddPending();
-            return true;
         }
     }
 
@@ -251,11 +207,6 @@ public sealed partial class StreamService
 
             topic.Running = null;
             DropIfEmpty(topicId, topic);
-        }
-
-        if (_cancellationTokens.TryRemove(topicId, out var cts))
-        {
-            cts.Dispose();
         }
     }
 }

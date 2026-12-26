@@ -26,16 +26,6 @@ public sealed class RenderCoordinator : IDisposable
     }
 
 
-    public IObservable<bool> CreateIsStreamingObservable(string topicId)
-    {
-        ArgumentNullException.ThrowIfNull(topicId);
-
-        return _streamingStore.StateObservable
-            .Select(state => state.StreamingTopics.Contains(topicId))
-            .Sample(_renderInterval)
-            .DistinctUntilChanged();
-    }
-
     public void Dispose()
     {
         // RenderCoordinator does not own any subscriptions - callers own their subscriptions.

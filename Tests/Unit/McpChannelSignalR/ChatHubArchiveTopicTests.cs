@@ -113,7 +113,7 @@ public class ChatHubArchiveTopicTests
     public async Task SetTopicArchived_WhileAReplyIsWritten_IsRefused()
     {
         GivenStored();
-        _streams.GetOrCreateStream(TopicId, "hi", "fran", CancellationToken.None);
+        _streams.GetOrCreateStream(TopicId, "hi", "fran");
 
         var refused = await Should.ThrowAsync<HubException>(() => _hub.SetTopicArchived("jonas", ChatId, TopicId, true));
 

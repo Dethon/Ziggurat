@@ -129,7 +129,7 @@ public sealed class ChatHubHistoryEditTests : IDisposable
     public async Task DeleteFrom_WhileTheTopicStreams_IsRefused()
     {
         Holds(Topic());
-        _streamService.GetOrCreateStream(TopicId, "hola", "fran", CancellationToken.None);
+        _streamService.GetOrCreateStream(TopicId, "hola", "fran");
 
         var refused = await Should.ThrowAsync<HubException>(() => _hub.DeleteFrom("jonas", TopicId, _identity.ChatId, "e2", "e4"));
 

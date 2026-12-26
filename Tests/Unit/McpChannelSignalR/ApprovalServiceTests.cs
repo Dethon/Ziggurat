@@ -52,7 +52,7 @@ public class ApprovalServiceTests : IDisposable
     public void RequestApprovalAsync_KeepsTheQuestionUnderItsOwnId_AndNamesItsAsker()
     {
         _sessionService.StartSession("topic1", "agent1", 100, 200);
-        _streamService.GetOrCreateStream("topic1", "prompt", "user1", CancellationToken.None);
+        _streamService.GetOrCreateStream("topic1", "prompt", "user1");
         var approvalId = Guid.NewGuid().ToString("N");
 
         _ = _sut.RequestApprovalAsync(
@@ -75,7 +75,7 @@ public class ApprovalServiceTests : IDisposable
     public async Task RequestApprovalAsync_InATopic_PushesItsAskersDevicesWithTheConversation()
     {
         _sessionService.StartSession("topic1", "agent1", 100, 200, spaceSlug: "kitchen", topicName: "Groceries");
-        _streamService.GetOrCreateStream("topic1", "prompt", "fran", CancellationToken.None);
+        _streamService.GetOrCreateStream("topic1", "prompt", "fran");
 
         _ = _sut.RequestApprovalAsync(
             new RequestApprovalParams
@@ -98,7 +98,7 @@ public class ApprovalServiceTests : IDisposable
     public async Task RequestApprovalAsync_InATopicForNobody_PushesNothing()
     {
         _sessionService.StartSession("topic1", "agent1", 100, 200, spaceSlug: "kitchen");
-        _streamService.GetOrCreateStream("topic1", "prompt", "user1", CancellationToken.None);
+        _streamService.GetOrCreateStream("topic1", "prompt", "user1");
 
         _ = _sut.RequestApprovalAsync(
             new RequestApprovalParams
@@ -117,7 +117,7 @@ public class ApprovalServiceTests : IDisposable
     public async Task SettleApprovalAsync_ApprovedElsewhere_LetsTheCallThroughAndSaysAnsweredElsewhere()
     {
         _sessionService.StartSession("topic1", "agent1", 100, 200);
-        var (channel, _) = _streamService.GetOrCreateStream("topic1", "prompt", "user1", CancellationToken.None);
+        var channel = _streamService.GetOrCreateStream("topic1", "prompt", "user1");
         var reader = channel.Subscribe();
         var approvalId = Guid.NewGuid().ToString("N");
         var asked = _sut.RequestApprovalAsync(
@@ -144,7 +144,7 @@ public class ApprovalServiceTests : IDisposable
     public async Task RequestApprovalAsync_CalledOff_TakesTheCardDown()
     {
         _sessionService.StartSession("topic1", "agent1", 100, 200);
-        _streamService.GetOrCreateStream("topic1", "prompt", "user1", CancellationToken.None);
+        _streamService.GetOrCreateStream("topic1", "prompt", "user1");
         using var calledOff = new CancellationTokenSource();
         var approvalId = Guid.NewGuid().ToString("N");
         var asked = _sut.RequestApprovalAsync(
@@ -229,7 +229,7 @@ public class ApprovalServiceTests : IDisposable
     public void RequestApprovalAsync_MintsAFullGuidAsTheApprovalId()
     {
         _sessionService.StartSession("topic1", "agent1", 100, 200);
-        _streamService.GetOrCreateStream("topic1", "prompt", "user1", CancellationToken.None);
+        _streamService.GetOrCreateStream("topic1", "prompt", "user1");
 
         IReadOnlyList<ToolApprovalRequest> requests =
             [new ToolApprovalRequest("msg-1", "mcp__server__tool", new Dictionary<string, object?>())];
@@ -249,7 +249,7 @@ public class ApprovalServiceTests : IDisposable
     public async Task RequestApprovalAsync_Answered_WritesNothingBesideTheCard()
     {
         _sessionService.StartSession("topic1", "agent1", 100, 200);
-        var (channel, _) = _streamService.GetOrCreateStream("topic1", "prompt", "user1", CancellationToken.None);
+        var channel = _streamService.GetOrCreateStream("topic1", "prompt", "user1");
         var reader = channel.Subscribe();
 
         IReadOnlyList<ToolApprovalRequest> requests =
@@ -297,7 +297,7 @@ public class ApprovalServiceTests : IDisposable
     public async Task CallOffForTopicAsync_TakesThePromptOffEveryBrowser_AndLeavesItsCallToItsTurnsCancel()
     {
         _sessionService.StartSession("topic1", "agent1", 100, 200);
-        _streamService.GetOrCreateStream("topic1", "prompt", "user1", CancellationToken.None);
+        _streamService.GetOrCreateStream("topic1", "prompt", "user1");
         using var turn = new CancellationTokenSource();
         IReadOnlyList<ToolApprovalRequest> requests =
             [new ToolApprovalRequest("msg-1", "tool", new Dictionary<string, object?>())];
@@ -331,7 +331,7 @@ public class ApprovalServiceTests : IDisposable
     public async Task CancelPendingForTopicAsync_TakesThePromptOffEveryBrowser()
     {
         _sessionService.StartSession("topic1", "agent1", 100, 200);
-        _streamService.GetOrCreateStream("topic1", "prompt", "user1", CancellationToken.None);
+        _streamService.GetOrCreateStream("topic1", "prompt", "user1");
 
         IReadOnlyList<ToolApprovalRequest> requests =
             [new ToolApprovalRequest("msg-1", "tool", new Dictionary<string, object?>())];
@@ -358,7 +358,7 @@ public class ApprovalServiceTests : IDisposable
     public async Task RespondToApprovalAsync_Approved_PushesOnlyTheDismissal()
     {
         _sessionService.StartSession("topic1", "agent1", 100, 200);
-        _streamService.GetOrCreateStream("topic1", "prompt", "user1", CancellationToken.None);
+        _streamService.GetOrCreateStream("topic1", "prompt", "user1");
 
         IReadOnlyList<ToolApprovalRequest> requests =
             [new ToolApprovalRequest("msg-1", "mcp__server__search", new Dictionary<string, object?>())];

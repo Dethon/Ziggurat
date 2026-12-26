@@ -88,8 +88,8 @@ public class ChatHubNotLiveTests
             HubParts.News(_streamService, new Mock<IThreadStateStore>().Object, new Mock<IHubNotificationSender>().Object),
             NullLogger<QueueDispatcher>.Instance);
         await dispatcher.StartAsync(CancellationToken.None);
-        var (channel, _) = _streamService.GetOrCreateStream(TopicId, "hola", "fran", CancellationToken.None);
-        _streamService.TryIncrementPending(TopicId);
+        var channel = _streamService.GetOrCreateStream(TopicId, "hola", "fran");
+        _streamService.Hold(TopicId);
         var subscription = channel.Subscribe();
 
         // True, not false: false is the client's signal to open a *second* stream, which would send

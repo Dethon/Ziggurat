@@ -64,8 +64,8 @@ public class ChatHubUnsharedStreamTests
     [Fact]
     public async Task ATopicMadePrivateWhileItsReplyStreams_StopsReachingTheOthersPage()
     {
-        _streams.GetOrCreateStream(TopicId, "vino", "ana", CancellationToken.None);
-        _streams.TryIncrementPending(TopicId);
+        _streams.GetOrCreateStream(TopicId, "vino", "ana");
+        _streams.Hold(TopicId);
         await _streams.WriteMessageAsync(TopicId, new ChatStreamMessage
         {
             Content = "vino", UserMessage = new UserMessageInfo("ana", DateTimeOffset.UtcNow, "Ana")

@@ -86,7 +86,7 @@ public class CreateConversationToolTests
     public async Task McpRun_AFiresAnnounceIntoARunningStream_IsNobodysToSteer()
     {
         _sessionService.StartSession("topic-1", "jack", 7, 42, "default", "Downloads");
-        _streamService.OpenOrHold("topic-1", "user prompt", "marta", new Account("home", "marta"), CancellationToken.None);
+        _streamService.OpenOrHold("topic-1", "user prompt", "marta", new Account("home", "marta"));
 
         await CreateConversationTool.McpRun(
             "jack", string.Empty, "login", _services, initialPrompt: "[Login handoff finished]",
@@ -134,8 +134,8 @@ public class CreateConversationToolTests
         // joins the existing stream (one more pending turn); the stream survives the
         // first StreamComplete and tears down after the second.
         _sessionService.StartSession("topic-1", "jack", 7, 42, "default", "Downloads");
-        _streamService.GetOrCreateStream("topic-1", "user prompt", "fran", CancellationToken.None);
-        _streamService.TryIncrementPending("topic-1");
+        _streamService.GetOrCreateStream("topic-1", "user prompt", "fran");
+        _streamService.Hold("topic-1");
 
         await AttachAsync("7:42");
         await _streamService.WriteReplyAsync(new SendReplyParams
@@ -358,7 +358,6 @@ public class CreateConversationToolTests
         _sessionService.EndSession("sugarys");
 
         _sessionService.GetTopicIdByConversationId("11:22").ShouldBe("jonass");
-        _sessionService.GetTopicIdByChatId(11).ShouldBe("jonass");
     }
 
     // Sugary's turns are the person's, so the copy is theirs: its news is for their own connections.

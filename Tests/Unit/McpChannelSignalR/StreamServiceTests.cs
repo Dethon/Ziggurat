@@ -31,11 +31,11 @@ public class StreamServiceTests : IDisposable
     [Fact]
     public void GetOrCreateStream_CreatesAndReusesStream()
     {
-        var (channel1, _) = _sut.GetOrCreateStream("topic1", "prompt", "user1", CancellationToken.None);
+        var channel1 = _sut.GetOrCreateStream("topic1", "prompt", "user1");
         channel1.ShouldNotBeNull();
         _sut.IsStreaming("topic1").ShouldBeTrue();
 
-        var (channel2, _) = _sut.GetOrCreateStream("topic1", "p2", "u1", CancellationToken.None);
+        var channel2 = _sut.GetOrCreateStream("topic1", "p2", "u1");
         channel1.ShouldBeSameAs(channel2);
     }
 
@@ -46,7 +46,7 @@ public class StreamServiceTests : IDisposable
     public async Task WriteReplyAsync_AToolStep_IsWrittenAsThatStep(ReplyContentType kind)
     {
         _sessionService.StartSession("topic1", "agent1", 100, 200);
-        var (channel, _) = _sut.GetOrCreateStream("topic1", "prompt", "user1", CancellationToken.None);
+        var channel = _sut.GetOrCreateStream("topic1", "prompt", "user1");
         var reader = channel.Subscribe();
         var step = new ToolCallStep { CallId = "c1", Name = "mcp__x__glob", Arguments = "{}" };
 
@@ -100,7 +100,7 @@ public class StreamServiceTests : IDisposable
     public async Task WriteReplyAsync_StreamComplete_CompletesStream()
     {
         _sessionService.StartSession("topic1", "agent1", 100, 200);
-        _sut.GetOrCreateStream("topic1", "prompt", "user1", CancellationToken.None);
+        _sut.GetOrCreateStream("topic1", "prompt", "user1");
 
         await _sut.WriteReplyAsync(new SendReplyParams
         { ConversationId = "100:200", Content = "", ContentType = ReplyContentType.StreamComplete, IsComplete = true });
@@ -109,23 +109,24 @@ public class StreamServiceTests : IDisposable
     }
 
     [Fact]
-    public void CancelStream_CancelsTokenAndCleansUp()
+    public async Task CancelStream_EndsItsReadersAndCleansUp()
     {
-        var (_, token) = _sut.GetOrCreateStream("topic1", "prompt", "user1", CancellationToken.None);
+        _sut.GetOrCreateStream("topic1", "prompt", "user1");
+        var reader = _sut.Join("topic1")!.Value.Live;
 
         _sut.CancelStream("topic1");
 
-        token.IsCancellationRequested.ShouldBeTrue();
+        (await reader.WaitToReadAsync()).ShouldBeFalse();
         _sut.IsStreaming("topic1").ShouldBeFalse();
     }
 
     [Fact]
-    public void TryIncrementPending_ReturnsBasedOnStreamExistence()
+    public void Hold_IsOfAStreamThatRuns()
     {
-        _sut.TryIncrementPending("nonexistent").ShouldBeFalse();
+        _sut.Hold("nonexistent").ShouldBeNull();
 
-        _sut.GetOrCreateStream("topic1", "prompt", "user1", CancellationToken.None);
-        _sut.TryIncrementPending("topic1").ShouldBeTrue();
+        _sut.GetOrCreateStream("topic1", "prompt", "user1");
+        _sut.Hold("topic1").ShouldNotBeNull();
     }
 
     // A stop comes while the agent is still writing. A piece written as the stream ended brought its buffer
@@ -151,7 +152,7 @@ public class StreamServiceTests : IDisposable
 
         foreach (var topic in Enumerable.Range(0, tries).Select(i => $"topic-{i}"))
         {
-            _sut.GetOrCreateStream(topic, "prompt", "user1", CancellationToken.None);
+            _sut.GetOrCreateStream(topic, "prompt", "user1");
             opened.Writer.TryWrite(topic);
             SpinWait.SpinUntil(() => _sut.GetStreamState(topic)!.BufferedMessages.Count > 0);
             _sut.CancelStream(topic);
@@ -166,7 +167,7 @@ public class StreamServiceTests : IDisposable
     [Fact]
     public void GetStreamState_ActiveStream_ReturnsState()
     {
-        _sut.GetOrCreateStream("topic1", "my prompt", "user1", CancellationToken.None);
+        _sut.GetOrCreateStream("topic1", "my prompt", "user1");
 
         var state = _sut.GetStreamState("topic1");
         state.ShouldNotBeNull();
@@ -183,7 +184,7 @@ public class StreamServiceTests : IDisposable
         _threadStore.Setup(s => s.GetTopicByChatIdAndThreadIdAsync("agent1", 100, 200, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TopicMetadata("topic1", 100, 200, "agent1", "Apartment search", DateTimeOffset.UtcNow, null,
                 SpaceSlug: "myspace", OwnerId: "fran", TenantId: "home"));
-        _sut.GetOrCreateStream("topic1", "prompt", "fran", CancellationToken.None);
+        _sut.GetOrCreateStream("topic1", "prompt", "fran");
 
         await _sut.WriteReplyAsync(new SendReplyParams
         { ConversationId = "100:200", Content = "", ContentType = ReplyContentType.StreamComplete, IsComplete = true });
@@ -203,7 +204,7 @@ public class StreamServiceTests : IDisposable
     public async Task WriteReplyAsync_StreamCompleteOnAConversationNoHouseholdHolds_PushesToNobody()
     {
         _sessionService.StartSession("topic1", "agent1", 100, 200, spaceSlug: "myspace", topicName: "Apartment search");
-        _sut.GetOrCreateStream("topic1", "prompt", "user1", CancellationToken.None);
+        _sut.GetOrCreateStream("topic1", "prompt", "user1");
 
         await _sut.WriteReplyAsync(new SendReplyParams
         { ConversationId = "100:200", Content = "", ContentType = ReplyContentType.StreamComplete, IsComplete = true });
@@ -217,7 +218,7 @@ public class StreamServiceTests : IDisposable
     {
         _sessionService.StartSession("topic1", "agent1", 100, 200, spaceSlug: "myspace");
         HoldsASharedTopic();
-        _sut.GetOrCreateStream("topic1", "prompt", "user1", CancellationToken.None);
+        _sut.GetOrCreateStream("topic1", "prompt", "user1");
 
         await _sut.WriteReplyAsync(new SendReplyParams
         { ConversationId = "100:200", Content = "", ContentType = ReplyContentType.StreamComplete, IsComplete = true });
@@ -239,7 +240,7 @@ public class StreamServiceTests : IDisposable
     {
         _sessionService.StartSession("topic1", "agent1", 100, 200, spaceSlug: "myspace", topicName: "Apartment search");
         HoldsASharedTopic();
-        _sut.GetOrCreateStream("topic1", "prompt", "user1", CancellationToken.None);
+        _sut.GetOrCreateStream("topic1", "prompt", "user1");
 
         await Reply("Let me look.", "msg-1");
         await _sut.WriteReplyAsync(new SendReplyParams
@@ -262,7 +263,7 @@ public class StreamServiceTests : IDisposable
     {
         _sessionService.StartSession("topic1", "agent1", 100, 200, spaceSlug: "myspace", topicName: "Apartment search");
         HoldsASharedTopic();
-        _sut.GetOrCreateStream("topic1", "prompt", "user1", CancellationToken.None);
+        _sut.GetOrCreateStream("topic1", "prompt", "user1");
 
         await Reply(string.Join(' ', Enumerable.Repeat("flat", 100)), "msg-1");
         await _sut.WriteReplyAsync(new SendReplyParams
@@ -288,9 +289,9 @@ public class StreamServiceTests : IDisposable
     {
         // Arrange: simulate two messages on the same topic (message1 then enqueued message2)
         _sessionService.StartSession("topic1", "agent1", 100, 200);
-        var (channel, _) = _sut.GetOrCreateStream("topic1", "prompt1", "user1", CancellationToken.None);
-        _sut.TryIncrementPending("topic1"); // message 1
-        _sut.TryIncrementPending("topic1"); // message 2 (enqueued)
+        var channel = _sut.GetOrCreateStream("topic1", "prompt1", "user1");
+        _sut.Hold("topic1"); // message 1
+        _sut.Hold("topic1"); // message 2 (enqueued)
 
         var reader = channel.Subscribe();
 
@@ -325,9 +326,9 @@ public class StreamServiceTests : IDisposable
     {
         // Arrange: two pending messages
         _sessionService.StartSession("topic1", "agent1", 100, 200);
-        _sut.GetOrCreateStream("topic1", "prompt1", "user1", CancellationToken.None);
-        _sut.TryIncrementPending("topic1"); // message 1
-        _sut.TryIncrementPending("topic1"); // message 2
+        _sut.GetOrCreateStream("topic1", "prompt1", "user1");
+        _sut.Hold("topic1"); // message 1
+        _sut.Hold("topic1"); // message 2
 
         // Act: both agents complete
         await _sut.WriteReplyAsync(new SendReplyParams
