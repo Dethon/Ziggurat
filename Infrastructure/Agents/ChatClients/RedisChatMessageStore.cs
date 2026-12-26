@@ -275,7 +275,8 @@ public sealed class RedisChatMessageStore(
         // The lock serializes concurrent same-conversation turns through the one-time
         // legacy migration in AppendMessagesAsync and preserves per-turn message ordering.
         using var latency = _metricsPublisher.MeasureLatency(LatencyStage.HistoryStore, conversationId);
-        await _lock.WaitAsync(cancellationToken);
+        // Not on the turn's token: a stop may land by now, and the turn is settled, so nobody else keeps it.
+        await _lock.WaitAsync(CancellationToken.None);
         try
         {
             if (replaced > 0)

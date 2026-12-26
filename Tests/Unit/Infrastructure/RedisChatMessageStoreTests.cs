@@ -146,6 +146,32 @@ public class RedisChatMessageStoreTests
         saved[1].Text.ShouldBe("Hello");
     }
 
+    // A stop that lands once the turn was taken as answered, as it is written down, finds it settled: nobody
+    // else keeps it, so the write waits on nothing the stop cancels.
+    [Fact]
+    public async Task AStopAsAnAnsweredTurnIsWrittenDown_DoesNotLoseIt()
+    {
+        IReadOnlyList<ChatMessage>? saved = null;
+        var line = new Mock<IThreadStateStore>();
+        line.Setup(s => s.AppendMessagesAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<ChatMessage>>()))
+            .Callback<string, IReadOnlyList<ChatMessage>>((_, kept) => saved = kept)
+            .Returns(Task.CompletedTask);
+        using var stop = new CancellationTokenSource();
+
+        await new RedisChatMessageStore(line.Object).InvokedAsync(
+            new ChatHistoryProvider.InvokedContext(
+                new Mock<AIAgent>().Object, CreateSessionWithKey("test-key"), [new ChatMessage(ChatRole.User, "Hi")], replyReadAsTheStopLands()),
+            stop.Token);
+
+        saved!.Select(m => m.Text).ShouldBe(["Hi", "Hello"]);
+
+        IEnumerable<ChatMessage> replyReadAsTheStopLands()
+        {
+            stop.Cancel();
+            yield return new ChatMessage(ChatRole.Assistant, "Hello");
+        }
+    }
+
     private static AgentSession CreateSessionWithKey(string key)
     {
         var session = new Mock<AgentSession>().Object;
