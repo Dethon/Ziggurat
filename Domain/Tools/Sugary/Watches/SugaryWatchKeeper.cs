@@ -121,7 +121,7 @@ public sealed class SugaryWatchKeeper(
 
         var writer = people.Reader;
         var existing = write.Replaces?.Stored;
-        if (!SubjectOf(write.Spec, writer, people, existing).TryGetValue(out var subject, out var refused))
+        if (!SubjectOf(write.Spec, people, existing).TryGetValue(out var subject, out var refused))
         {
             return new FsResult<WatchWritten>.Err(refused);
         }
@@ -184,9 +184,11 @@ public sealed class SugaryWatchKeeper(
     private static string RemovedMeanwhile(string id) => $"Watch '{id}' was removed by another write a moment ago.";
 
     // Whose sensor the watch watches: every trigger must name the same person. A trigger naming nobody
-    // is the watch's own subject on a replace, the writer's own sensor on a new one.
-    private static FsResult<string> SubjectOf(GlucoseWatchSpec spec, Account writer, WatchedPeople people, StoredGlucoseWatch? existing)
+    // is the watch's own subject on a replace, the writer's own sensor on a new one. Who the household's people
+    // are is said in the hint alone: a message is kept with the metrics the operator reads.
+    private static FsResult<string> SubjectOf(GlucoseWatchSpec spec, WatchedPeople people, StoredGlucoseWatch? existing)
     {
+        var writer = people.Reader;
         var subjects = new List<(int Index, string UserId)>();
         foreach (var (trigger, index) in spec.Triggers.Select((t, i) => (t, i)))
         {
@@ -210,9 +212,9 @@ public sealed class SugaryWatchKeeper(
             if (people.Named(person) is not { } named)
             {
                 return FsError.Fail<string>(ToolError.Codes.InvalidArgument,
-                    $"triggers[{index}].person '{person}' names nobody. The people whose glucose can be watched are: "
-                    + string.Join(", ", people.Folders.DefaultIfEmpty("none")) + ".",
-                    "Leave person out for this person's own sensor.");
+                    $"triggers[{index}].person '{person}' names nobody.",
+                    $"The people whose glucose can be watched are: {string.Join(", ", people.Folders.DefaultIfEmpty("none"))}. "
+                    + "Leave person out for this person's own sensor.");
             }
 
             subjects.Add((index, named));
@@ -221,10 +223,10 @@ public sealed class SugaryWatchKeeper(
         if (subjects.Select(s => s.UserId).Distinct(StringComparer.Ordinal).Count() > 1)
         {
             return FsError.Fail<string>(ToolError.Codes.InvalidArgument,
-                "The triggers name more than one person's sensor ("
-                + string.Join(", ", subjects.Select(s => $"triggers[{s.Index}]: {people.PersonOf(s.UserId) ?? "this person"}"))
-                + "): a glucose watch watches one person.",
-                "Write one watch for each person.");
+                $"{string.Join(", ", subjects.Select(s => $"triggers[{s.Index}]"))} name more than one person's sensor: "
+                + "a glucose watch watches one person.",
+                string.Join(", ", subjects.Select(s => $"triggers[{s.Index}]: {people.PersonOf(s.UserId) ?? "this person"}"))
+                + ". Write one watch for each person.");
         }
 
         var subject = subjects[0].UserId;

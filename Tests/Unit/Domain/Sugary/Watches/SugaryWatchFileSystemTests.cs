@@ -270,6 +270,7 @@ public class SugaryWatchFileSystemTests
         stored.WriterUserId.ShouldBe(Dethon);
     }
 
+    // Who is there is the hint's: a message is kept with the metrics, which the operator reads.
     [Fact]
     public async Task APersonNobodyGoesBy_IsRefusedNamingWhoIsThere()
     {
@@ -277,7 +278,8 @@ public class SugaryWatchFileSystemTests
 
         refused.ErrorCode.ShouldBe(ToolError.Codes.InvalidArgument);
         refused.Message.ShouldContain("triggers[0].person 'laura'");
-        refused.Message.ShouldContain("tradaly");
+        refused.Message.ShouldNotContain("tradaly");
+        refused.Hint.ShouldNotBeNull().ShouldContain("tradaly");
     }
 
     // Her own folder name is her own sensor, with or without the grant.
@@ -300,6 +302,8 @@ public class SugaryWatchFileSystemTests
         refused.ErrorCode.ShouldBe(ToolError.Codes.InvalidArgument);
         refused.Message.ShouldContain("triggers[1]");
         refused.Message.ShouldContain("one person");
+        refused.Message.ShouldNotContain("tradaly");
+        refused.Hint.ShouldNotBeNull().ShouldContain("triggers[1]: tradaly");
     }
 
     [Fact]
@@ -345,7 +349,7 @@ public class SugaryWatchFileSystemTests
 
         var refused = Error(await Union(Dethon).CreateAsync("her-low/watch.json", LowFor("tradaly"), false, true, CancellationToken.None));
 
-        refused.Message.ShouldContain("are: dani.");
+        refused.Hint.ShouldNotBeNull().ShouldContain("are: dani.");
         _store.Stored(Household, "her-low").ShouldBeNull();
     }
 

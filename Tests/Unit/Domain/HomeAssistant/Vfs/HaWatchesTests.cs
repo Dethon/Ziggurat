@@ -43,7 +43,6 @@ public class HaWatchesTests
         };
         var local = client;
         var time = new FakeTimeProvider(_now);
-        var provider = new HaCatalogProvider(() => local, time);
         return HaWatchMount.Over(() => local, time,
             caller: agentId is null ? null : new ConversationContext(agentId, "conv-1", "fran", origin ?? new ReplyTarget("telegram", "conv-1")));
     }
