@@ -88,7 +88,7 @@ public sealed class AppErrorReports(AppErrorLog log, AppsSettings settings, Time
         {
             Service = ServiceName,
             ErrorType = AppErrors.ErrorType,
-            Message = $"{label}: {report.Kind}: {entry.Message ?? entry.Name ?? entry.Ask?.Envelope.ErrorCode ?? entry.Write?.Envelope.ErrorCode ?? entry.Notify?.Envelope.ErrorCode ?? entry.Settings?.Envelope.ErrorCode}"
+            Message = $"{label}: {report.Kind}: {entry.Message ?? entry.Name ?? entry.Read?.Envelope.ErrorCode ?? entry.Ask?.Envelope.ErrorCode ?? entry.Write?.Envelope.ErrorCode ?? entry.Notify?.Envelope.ErrorCode ?? entry.Settings?.Envelope.ErrorCode}"
         });
 
         return _kept;
@@ -109,7 +109,7 @@ public sealed class AppErrorReports(AppErrorLog log, AppsSettings settings, Time
 
         return entry with
         {
-            Name = report is { Ask: null, Write: null, Notify: null, Settings: null } ? AppErrorReduction.NameOf(report.Message) : null,
+            Name = report is { Read: null, Ask: null, Write: null, Notify: null, Settings: null } ? AppErrorReduction.NameOf(report.Message) : null,
             Message = null,
             Stack = null,
             Frames = frames,

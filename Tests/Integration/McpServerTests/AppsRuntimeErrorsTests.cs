@@ -472,6 +472,8 @@ public sealed class AppsRuntimeErrorsTests : IAsyncLifetime
         entries[1]["route"]!.GetValue<string>().ShouldBe("/");
         entries[2]["route"]!.GetValue<string>().ShouldBe("/index.html");
         entries[2]["read"]!.ToJsonString().ShouldBe("""{"operation":"query","path":"/sugary","envelope":{"errorCode":"permission_denied","retryable":false}}""");
+        entries[2]["name"].ShouldBeNull();
+        metrics.Published.OfType<ErrorEvent>().ElementAt(2).Message.ShouldBe($"glucose-{id}: read: permission_denied");
         entries[3]["read"]!["path"].ShouldBeNull();
         // An ask's report is its code alone: no error type read off the page's words, nothing it asked or got back.
         entries[4]["name"].ShouldBeNull();

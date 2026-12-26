@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Domain.Apps;
 using Microsoft.Playwright;
 using Shouldly;
 using Tests.Integration.Fixtures;
@@ -450,6 +451,51 @@ public class AppsServingInABrowserTests
         entries.ShouldAllBe(e => e["route"]!.GetValue<string>() == "/today" && e["viewer"]!.GetValue<string>() == AppsServer.Her.UserId);
         string.Join("\n", entries).ShouldNotContain("her lentils");
         violations.ShouldBeEmpty();
+    }
+
+    // Offline, a call never reaches the server: the page's own handling of a refused one is what a person sees, so it
+    // is told as one, whichever call it was. An ask the page stopped itself is no failure of anybody's.
+    [Fact]
+    public async Task ACallMadeOffline_FailsAsOneTheHouseholdDidNotAnswer_AndAReportCutInsideAnEmojiIsKept()
+    {
+        await using var server = await AppsServer.StartAsync(s => s with { AppsDomain = LocalAppsDomain });
+        var id = AppsServer.IdIn(await server.AppAsync(AppsServer.Her, "glucose"));
+        await server.CreateAsync(AppsServer.Her, "/glucose/index.html", "<!doctype html><title>Glucose</title><h1>Glucose</h1>");
+        await server.ExecAsync(AppsServer.Her, "/glucose", "./publish");
+        var host = server.Published("glucose", id);
+        var origin = $"http://{host}:{server.Settings.Listeners.Pages}";
+        await using var browser = await SharedChromium.LeaseAsync();
+        var context = await browser.NewContextAsync();
+        var page = await context.NewPageAsync();
+        await SetAppCookieAsync(page, origin, server.SessionFor(AppsServer.Her, host));
+        await page.GotoAsync(origin + "/");
+
+        // Cut at the length a report's message may have, which falls between an emoji's two halves.
+        await page.EvaluateAsync(
+            "length => { setTimeout(() => { throw new Error('x'.repeat(length - 'Error: '.length - 1) + '🍲 and more'); }, 0); }",
+            AppErrorReport.MaxMessage);
+        await Eventually.Until(async () => (await ErrorsAsync(server)).Count == 1, "the cut report to be kept");
+
+        await context.SetOfflineAsync(true);
+        var failures = await page.EvaluateAsync<string[]>(
+            """
+            async () => {
+              const told = call => call.then(() => 'answered', e => `${e.name} ${e.errorCode} ${e.retryable}`);
+              const stop = new AbortController();
+              const stopped = apps.ask('hello', { signal: stop.signal });
+              stop.abort();
+              return Promise.all([
+                told(apps.read('/vault/a.md')), told(apps.create('/vault/a.md', 'x')), told(apps.ask('hello')),
+                told(apps.notify({ title: 'x' })), told(apps.settings.get()), told(stopped)
+              ]);
+            }
+            """);
+
+        failures.ShouldBe(
+        [
+            "ReadError transient_dependency true", "ReadError transient_dependency true", "AskError transient_dependency true",
+            "NotificationError transient_dependency true", "CallError transient_dependency true", "AbortError undefined undefined"
+        ]);
     }
 
     // What was checked is what runs: a published page loads from a CDN only the packages, at the versions,

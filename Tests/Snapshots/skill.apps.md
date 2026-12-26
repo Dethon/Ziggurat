@@ -52,7 +52,7 @@ Every page has `apps` as a global (an unbundled module may `import apps from '/_
 - `apps.blob(path)` → a `Blob` of the file as it is: `JSON.parse(await (await apps.blob(path)).text())` reads a JSON file.
 - `apps.glob(basePath, pattern)` → `{entries, truncated}`; `apps.info(path)`; `apps.search(query, {directoryPath})` → `{results, totalMatches}`.
 
-A refused read throws `apps.ReadError`, carrying `errorCode`, `message`, `hint` and `path`. Show it in the page as a sentence: `permission_denied` is a read this viewer or this app is not granted, `transient_dependency` a household server offline, `authentication` a lost sign-in (reloading signs in again). Only reads and writes you would make unasked are served; one needing approval is always refused.
+A refused read throws `apps.ReadError`, carrying `errorCode`, `message`, `hint` and `path`. Show it in the page as a sentence: `permission_denied` is a read this viewer or this app is not granted, `transient_dependency` a household server or this device offline, `authentication` a lost sign-in (reloading signs in again). Only reads and writes you would make unasked are served; one needing approval is always refused.
 
 ### Writing the household
 
