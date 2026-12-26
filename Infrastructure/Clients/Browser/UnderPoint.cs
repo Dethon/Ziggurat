@@ -51,7 +51,11 @@ internal sealed class UnderPoint
     private readonly IElementHandle _element;
     private readonly string _name;
 
-    private UnderPoint(IElementHandle element, string name) => (_element, _name) = (element, name);
+    private UnderPoint(IFrame frame, IElementHandle element, string name) =>
+        (Frame, _element, _name) = (frame, element, name);
+
+    // The document it is in.
+    public IFrame Frame { get; }
 
     // Null off the screen.
     public static async Task<UnderPoint?> AtAsync(IPage page, PagePoint point)
@@ -61,6 +65,7 @@ internal sealed class UnderPoint
             return null;
         }
 
+        var holder = page.MainFrame;
         double x = point.X, y = point.Y;
         for (var depth = 0; depth < MaxFrameDepth && await element.ContentFrameAsync() is { } frame; depth++)
         {
@@ -71,10 +76,10 @@ internal sealed class UnderPoint
                 break;
             }
 
-            element = inner;
+            (holder, element) = (frame, inner);
         }
 
-        return new UnderPoint(element, await element.EvaluateAsync<string?>(NameScript) ?? "nothing");
+        return new UnderPoint(holder, element, await element.EvaluateAsync<string?>(NameScript) ?? "nothing");
     }
 
     // As it is now where it still stands, else as it was when it was found.
@@ -84,12 +89,14 @@ internal sealed class UnderPoint
         {
             return await _element.EvaluateAsync<string?>(NameScript) ?? _name;
         }
-        catch (PlaywrightException ex) when (!BrowserSessionManager.IsConnectionClosed(ex))
+        catch (PlaywrightException)
         {
-            // Its document went with the gesture.
+            // Its document went with the gesture, or its whole page did as it opened another.
             return _name;
         }
     }
+
+    public Task<string> AroundAsync() => Surroundings.OfAsync(_element);
 
     private static async Task<IElementHandle?> HandleAsync(IFrame frame, double x, double y) =>
         (await frame.EvaluateHandleAsync(AtScript, new[] { x, y })).AsElement();

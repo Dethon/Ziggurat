@@ -1,10 +1,11 @@
+using Domain.Agents;
 using Domain.Contracts;
 
 namespace Domain.Tools.FileSystem;
 
 // What file_read needs in order to show the model an image, in one record because every part of it
 // is answered per turn rather than per tool set: which conversation and tool call the bytes are
-// keyed by, whether the model this turn actually resolved to accepts images, and where the bytes go.
+// keyed by, what the model this turn actually resolved to may be shown, and where the bytes go.
 //
 // Every per-turn part is a delegate rather than a value for the same reason FeatureConfig's
 // conversation context is: a tool set is built once per session and a turn can override the model,
@@ -28,7 +29,8 @@ public sealed record ReadImageSupport
 
     public Func<string?> CurrentConversationId { get; init; } = () => null;
 
-    public Func<bool> ModelAcceptsImages { get; init; } = () => true;
+    // What the turn's model may be shown.
+    public Func<ModelInputs> Inputs { get; init; } = () => ModelInputs.Everything();
 
     public Func<long> MaxBytes { get; init; } = () => DefaultMaxBytes;
 
@@ -36,22 +38,16 @@ public sealed record ReadImageSupport
     // file it reads; a host with none answers that it cannot show videos.
     public IMediaReader? Videos { get; init; }
 
-    public Func<bool> ModelAcceptsVideo { get; init; } = () => true;
-
     // An audio file the same way, through a reader of its own with a longer window.
     public IMediaReader? Audio { get; init; }
-
-    public Func<bool> ModelAcceptsAudio { get; init; } = () => true;
 
     // Who writes sound down for a turn whose model is not played it; null where nobody may be asked.
     public Func<ISoundListener?> Listener { get; init; } = () => null;
 
     // Whether the turn's model can be given a sound at all, played or written down.
-    public bool GivesSound() => ModelAcceptsAudio() || Listener() is not null;
+    public bool GivesSound() => Inputs().Audio || Listener() is not null;
 
     // A PDF is sent as it is, once a reader has checked it opens and counted its pages; a host with none
     // answers that it cannot show PDFs.
     public IDocumentReader? Documents { get; init; }
-
-    public Func<bool> ModelAcceptsDocuments { get; init; } = () => true;
 }

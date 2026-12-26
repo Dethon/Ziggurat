@@ -3,7 +3,7 @@ using Microsoft.Playwright;
 
 namespace Infrastructure.Clients.Browser;
 
-// web_action on the element a ref names: found, checked that it is still the one named, and gestured at.
+// web_action aimed at the element a ref names: found, checked that it is still the one named, and gestured at.
 public partial class PlaywrightWebBrowser
 {
     // How long a gesture waits for its element to be ready (shown, enabled, still, uncovered). A cover that
@@ -11,117 +11,67 @@ public partial class PlaywrightWebBrowser
     // the context's 15 s was all dead wait before "Operation timed out."
     internal const float GestureTimeoutMs = 5_000;
 
-    // A non-null ShortCircuit is a refusal decided before or during the act; null, the answer phase decides.
-    private sealed record ElementActOutcome(WebActionResult? ShortCircuit, PageBefore? Before);
-
-    private async Task<ElementActOutcome> ActOnElementAsync(
-        WebActionRequest request, TabWorkContext ctx, CancellationToken ct)
+    private async Task<(Aim? Aim, WebActionResult? Refusal)> AimAtRefAsync(WebActionRequest request, TabWorkContext ctx)
     {
         var page = ctx.Page;
+        var target = await AccessibilitySnapshotService.FindRefAsync(page, request.Ref!);
         try
         {
-            var target = await AccessibilitySnapshotService.FindRefAsync(page, request.Ref!);
-            var locator = target.Locator;
-            try
-            {
-                await locator.WaitForAsync(
-                    new()
-                    {
-                        State = WaitForSelectorState.Visible,
-                        Timeout = BrowserSessionManager.RefResolutionTimeoutMs
-                    });
-            }
-            catch (TimeoutException)
-            {
-                // Stale, not slow: no extra waiting brings it back, so fail fast and name the recovery.
-                return new ElementActOutcome(new WebActionResult(
-                    request.SessionId, WebActionStatus.ElementNotFound,
-                    page.Url, false, null,
-                    $"Element {request.Ref} is no longer on the page — the page has changed since the " +
-                    "snapshot was taken."), null);
-            }
-
-            var endTarget = request is { Action: WebActionType.Drag, EndRef: { Length: > 0 } endRef }
-                ? await AccessibilitySnapshotService.FindRefAsync(page, endRef)
-                : null;
-            if (await ReusedAsync((request.Ref!, target), (request.EndRef, endTarget)) is { } reused)
-            {
-                return new ElementActOutcome(new WebActionResult(
-                    request.SessionId, WebActionStatus.ElementNotFound,
-                    page.Url, false, null,
-                    $"Element {reused} is another item's now: the page drew its list again in the same places. "
-                    + "Nothing was done."), null);
-            }
-
-            var before = await PageBeforeAsync(page, request.SessionId, target.Frame);
-            var nearbyBefore = request.Action is WebActionType.Click or WebActionType.Hold
-                ? await GetNearbyHtmlAsync(target)
-                : null;
-
-            // Listening before the gesture: a watch begun after it races the navigation.
-            using var watch = new GestureWatch(page);
-            await MarkDocumentAsync(page);
-
-            if (request.AcceptDialog)
-            {
-                ctx.AcceptDialogs(request.Value);
-            }
-
-            // Before the gesture: one that navigated and then timed out still left a page nobody has read.
-            ctx.LeftByAction = true;
-            if (await GestureAsync(request, page, watch, target, endTarget) is { } refusal)
-            {
-                return new ElementActOutcome(refusal, null);
-            }
-
-            await SettleAfterGestureAsync(request, ctx, watch, nearbyBefore, target, ct);
-
-            return new ElementActOutcome(null, before);
-        }
-        catch (Exception ex) when (BrowserSessionManager.IsConnectionClosed(ex))
-        {
-            // The module tells this tab's death apart from the connection's.
-            throw;
+            await target.Locator.WaitForAsync(
+                new()
+                {
+                    State = WaitForSelectorState.Visible,
+                    Timeout = BrowserSessionManager.RefResolutionTimeoutMs
+                });
         }
         catch (TimeoutException)
         {
-            var block = await GestureBlock.DescribeAsync(
-                await AccessibilitySnapshotService.FindRefAsync(page, request.Ref!), request.Ref!);
-            return new ElementActOutcome(new WebActionResult(
-                request.SessionId, block.Status,
-                page.Url, false, null, block.Message)
-            { Hint = block.Hint, Dialogs = ctx.TakeDialogs() }, null);
+            // Stale, not slow: no extra waiting brings it back, so fail fast and name the recovery.
+            return (null, new WebActionResult(
+                request.SessionId, WebActionStatus.ElementNotFound,
+                page.Url, false, null,
+                $"Element {request.Ref} is no longer on the page — the page has changed since the " +
+                "snapshot was taken."));
         }
-        catch (PlaywrightException ex)
+
+        var endTarget = request is { Action: WebActionType.Drag, EndRef: { Length: > 0 } endRef }
+            ? await AccessibilitySnapshotService.FindRefAsync(page, endRef)
+            : null;
+        if (await ReusedAsync((request.Ref!, target), (request.EndRef, endTarget)) is { } reused)
         {
-            var status = ex.Message.Contains("not found") || ex.Message.Contains("no element")
-                ? WebActionStatus.ElementNotFound
-                : WebActionStatus.Error;
-            return new ElementActOutcome(new WebActionResult(
-                request.SessionId, status,
-                page.Url, false, null, ex.Message), null);
+            return (null, new WebActionResult(
+                request.SessionId, WebActionStatus.ElementNotFound,
+                page.Url, false, null,
+                $"Element {reused} is another item's now: the page drew its list again in the same places. "
+                + "Nothing was done."));
         }
+
+        return (new Aim(target.Frame, () => DoToElementAsync(request, page, target, endTarget))
+        {
+            AroundAsync = () => Surroundings.OfAsync(target),
+            WhyBlockedAsync = async () =>
+            {
+                var block = await GestureBlock.DescribeAsync(
+                    await AccessibilitySnapshotService.FindRefAsync(page, request.Ref!), request.Ref!);
+                return new WebActionResult(request.SessionId, block.Status, page.Url, false, null, block.Message)
+                {
+                    Hint = block.Hint,
+                    Dialogs = ctx.TakeDialogs()
+                };
+            }
+        }, null);
     }
 
     // Does what the action names to its element, and answers a refusal where it can be done to none.
-    private async Task<WebActionResult?> GestureAsync(
-        WebActionRequest request, IPage page, GestureWatch watch,
+    private async Task<WebActionResult?> DoToElementAsync(
+        WebActionRequest request, IPage page,
         AccessibilitySnapshotService.RefTarget target, AccessibilitySnapshotService.RefTarget? endTarget)
     {
         var locator = target.Locator;
         switch (request.Action)
         {
             case WebActionType.Click:
-                try
-                {
-                    await locator.ClickAsync(new() { Force = request.Force, Timeout = GestureTimeoutMs });
-                }
-                catch (TimeoutException) when (watch.Navigation.InFlight)
-                {
-                    // The click landed: it is the page it asked for that has not answered, which the
-                    // settle waits out. Told as a blocked element, the next move was a forced click.
-                }
-
+                await locator.ClickAsync(new() { Force = request.Force, Timeout = GestureTimeoutMs });
                 break;
             case WebActionType.Hold:
                 if (GestureValues.HoldMs(request.Value) is not { } heldMs)

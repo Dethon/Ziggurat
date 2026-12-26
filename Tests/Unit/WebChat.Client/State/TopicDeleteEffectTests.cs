@@ -1,5 +1,4 @@
 using Domain.DTOs.WebChat;
-using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Tests.Unit.WebChat.Client.Fixtures;
 using WebChat.Client.Models;
@@ -8,7 +7,6 @@ using WebChat.Client.State;
 using WebChat.Client.State.Approval;
 using WebChat.Client.State.Effects;
 using WebChat.Client.State.Messages;
-using WebChat.Client.State.Pipeline;
 using WebChat.Client.State.Question;
 using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Toast;
@@ -41,17 +39,12 @@ public sealed class TopicDeleteEffectTests : IDisposable
         _toastStore = new ToastStore(_dispatcher);
         _topicService = new FakeTopicService(_calls);
 
-        var pipeline = new MessagePipeline(
-            _dispatcher, _messagesStore, new TopicStreams(_dispatcher, _messagesStore),
-            NullLogger<MessagePipeline>.Instance);
-
         _topicStreams = new TopicStreams(_dispatcher, _messagesStore);
         _effect = new TopicDeleteEffect(
             _dispatcher,
             _topicStreams,
             _messagingService,
             _topicService,
-            pipeline,
             _logger);
     }
 
@@ -192,8 +185,7 @@ public sealed class TopicDeleteEffectTests : IDisposable
     };
 
     private StreamLease GivenAReplyInFlight(string topicId) =>
-        _topicStreams.TryOpen(
-            topicId, new ChatMessageModel { Role = "assistant" }, null, _ => _running.Task)!;
+        _topicStreams.TryOpen(topicId, _ => _running.Task)!;
 
     private void GivenTopicWithMessages(string topicId)
     {

@@ -4,7 +4,6 @@ using WebChat.Client.Extensions;
 using WebChat.Client.Models;
 using WebChat.Client.State.Connection;
 using WebChat.Client.State.Messages;
-using WebChat.Client.State.Pipeline;
 using WebChat.Client.State.Toast;
 using WebChat.Client.State.Topics;
 using WebChat.Client.State.Visits;
@@ -19,7 +18,6 @@ public sealed class TopicSelectionEffect : IDisposable
     private readonly IChatSessionService _sessionService;
     private readonly ITopicService _topicService;
     private readonly IStreamResumeService _streamResumeService;
-    private readonly IMessagePipeline _pipeline;
     private readonly ILastVisitStorage _lastVisit;
     private readonly IChatLiveConnection _liveConnection;
     private readonly IPageVisibility _pageVisibility;
@@ -33,7 +31,6 @@ public sealed class TopicSelectionEffect : IDisposable
         IChatSessionService sessionService,
         ITopicService topicService,
         IStreamResumeService streamResumeService,
-        IMessagePipeline pipeline,
         ILastVisitStorage lastVisit,
         IChatLiveConnection liveConnection,
         IPageVisibility pageVisibility,
@@ -46,7 +43,6 @@ public sealed class TopicSelectionEffect : IDisposable
         _sessionService = sessionService;
         _topicService = topicService;
         _streamResumeService = streamResumeService;
-        _pipeline = pipeline;
         _lastVisit = lastVisit;
         _liveConnection = liveConnection;
         _pageVisibility = pageVisibility;
@@ -85,9 +81,7 @@ public sealed class TopicSelectionEffect : IDisposable
         }
 
         // Messages drawn from the device's copy are not the hub's: the topic is opened as one never opened.
-        var hasMessages = _messagesStore.State.MessagesByTopic.ContainsKey(topicId)
-                          && !IsTheKeptCopy(topicId);
-        if (!hasMessages)
+        if (!_messagesStore.State.For(topicId).IsHeld)
         {
             await DrawWhatWasKeptAsync(topicId);
 
@@ -125,7 +119,7 @@ public sealed class TopicSelectionEffect : IDisposable
                 // Re-check after async work - SendMessageEffect might have added messages.
                 if (history.IsLive && ShowsNothing(topicId))
                 {
-                    _pipeline.LoadHistory(topicId, history.Value!);
+                    _dispatcher.Dispatch(MessagesLoaded.Of(topicId, history.Value!));
                 }
             }
         }
@@ -137,14 +131,14 @@ public sealed class TopicSelectionEffect : IDisposable
         await MarkTopicAsReadAsync(topic);
     }
 
-    private bool IsTheKeptCopy(string topicId) => _messagesStore.State.RestoredTopics.Contains(topicId);
+    private bool IsTheKeptCopy(string topicId) => _messagesStore.State.For(topicId).IsTheDevicesCopy;
 
     private bool ShowsNothing(string topicId) =>
-        !IsTheKeptCopy(topicId) && _messagesStore.State.MessagesByTopic.GetValueOrDefault(topicId, []).Count == 0;
+        _messagesStore.State.For(topicId) is { IsTheDevicesCopy: false, Messages.Count: 0 };
 
     private async Task DrawWhatWasKeptAsync(string topicId)
     {
-        if (_messagesStore.State.MessagesByTopic.ContainsKey(topicId)
+        if (_messagesStore.State.For(topicId).IsDrawn
             || LastVisitJson.ReadConversation(await _lastVisit.ReadAsync(KeptConversation.KeyOf(topicId))) is not { } kept)
         {
             return;

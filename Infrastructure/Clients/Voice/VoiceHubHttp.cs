@@ -7,9 +7,9 @@ namespace Infrastructure.Clients.Voice;
 
 // Shared send path for the three hub adapters: connection failures and request timeouts become the
 // typed VoiceHubUnavailableException so callers can fail closed with a retryable error instead of
-// leaking a raw HTTP exception. An error *status* is deliberately not mapped — that is the hub
-// answering (e.g. a token mismatch), which retrying will not fix — but for a gateway's, which is the
-// relay saying a household's hub cannot be reached.
+// leaking a raw HTTP exception. An error status is the hub answering (e.g. a token mismatch), so it
+// is typed apart, as VoiceHubRejectedException — but for a gateway's, which is the relay saying a
+// household's hub cannot be reached.
 public static class VoiceHubHttp
 {
     // The named client carrying the hub base address and fail-fast timeout (configured by the
@@ -58,6 +58,15 @@ public static class VoiceHubHttp
                 var reason = await response.Content.ReadAsStringAsync(ct);
                 throw new VoiceHubUnavailableException(
                     $"The voice hub is unreachable: {(reason.Length > 0 ? reason : response.ReasonPhrase)}");
+            }
+        }
+
+        if (!response.IsSuccessStatusCode)
+        {
+            using (response)
+            {
+                throw new VoiceHubRejectedException((int)response.StatusCode,
+                    $"The voice hub answered {(int)response.StatusCode} ({response.ReasonPhrase}).");
             }
         }
 

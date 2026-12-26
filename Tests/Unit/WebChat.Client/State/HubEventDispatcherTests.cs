@@ -3,13 +3,10 @@ using Moq;
 using Shouldly;
 using WebChat.Client.Contracts;
 using WebChat.Client.Models;
-using WebChat.Client.Services.Streaming;
 using WebChat.Client.State;
 using WebChat.Client.State.Alert;
 using WebChat.Client.State.Approval;
 using WebChat.Client.State.Hub;
-using WebChat.Client.State.Messages;
-using WebChat.Client.State.Pipeline;
 using WebChat.Client.State.Question;
 using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Topics;
@@ -21,40 +18,21 @@ public sealed class HubEventDispatcherTests : IDisposable
 {
     private readonly Mock<IDispatcher> _mockDispatcher;
     private readonly Dispatcher _realDispatcher;
-    private readonly TopicsStore _topicsStore;
-    private readonly MessagesStore _messagesStore;
-    private readonly StreamingStore _streamingStore;
-    private readonly TopicStreams _topicStreams;
     private readonly UserIdentityStore _identityStore;
-    private readonly TaskCompletionSource _running = new();
     private readonly HubEventDispatcher _sut;
 
     public HubEventDispatcherTests()
     {
         _mockDispatcher = new Mock<IDispatcher>();
         _realDispatcher = new Dispatcher();
-        _topicsStore = new TopicsStore(_realDispatcher);
-        _messagesStore = new MessagesStore(_realDispatcher);
-        _streamingStore = new StreamingStore(_realDispatcher);
-        // The module writes into the real stores so a push can be asserted by what it left
-        // behind; the mock stays on the dispatcher the type under test uses directly.
-        _topicStreams = new TopicStreams(_realDispatcher, _messagesStore);
-        var mockPipeline = new Mock<IMessagePipeline>();
         _identityStore = new UserIdentityStore(_realDispatcher);
         _sut = new HubEventDispatcher(
             _mockDispatcher.Object,
-            _topicsStore,
-            _topicStreams,
-            mockPipeline.Object,
             _identityStore);
     }
 
     public void Dispose()
     {
-        _running.TrySetResult();
-        _topicsStore.Dispose();
-        _messagesStore.Dispose();
-        _streamingStore.Dispose();
         _identityStore.Dispose();
     }
 
@@ -220,16 +198,11 @@ public sealed class HubEventDispatcherTests : IDisposable
     // Taking the prompt off screen is all the push does. What the approval let through comes down
     // the topic's stream with the rest of the reply, so this must add nothing of its own.
     [Fact]
-    public void HandleApprovalResolved_AddsNothingToTheReplyInFlight()
+    public void HandleApprovalResolved_TakesThePromptDown_AndDoesNothingElse()
     {
-        GivenAReplyInFlight("topic-1", "msg-being-written");
-
         _sut.HandleApprovalResolved(new ApprovalResolvedNotification("topic-1", "approval-123"));
 
-        _streamingStore.State.StreamingByTopic["topic-1"].HasContent.ShouldBeFalse();
+        _mockDispatcher.Verify(d => d.Dispatch(It.Is<ApprovalResolved>(a => a.ApprovalId == "approval-123")), Times.Once);
+        _mockDispatcher.VerifyNoOtherCalls();
     }
-
-    private void GivenAReplyInFlight(string topicId, string? currentMessageId = null) =>
-        _topicStreams.TryOpen(
-            topicId, new ChatMessageModel { Role = "assistant" }, currentMessageId, _ => _running.Task);
 }

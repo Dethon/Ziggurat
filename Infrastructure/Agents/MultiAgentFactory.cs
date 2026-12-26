@@ -52,6 +52,11 @@ public sealed class MultiAgentFactory(
     // Absent in a host that borrows no plan's tokens (a test, the eval), which no plan then pays.
     private readonly ChatGptPlanSessions? _plans = serviceProvider?.GetService<ChatGptPlanSessions>();
 
+    private ChatGptPlanPayment? PaymentOf(ModelPayer payer) => ChatGptPlanPayment.Of(payer, _plans, OpenRouterPays(payer.Key));
+
+    private TurnInputs InputsOf(ModelPayer payer, LemonadeHost? lemonade) => new(
+        AccessOf(payer), serviceProvider?.GetService<IModelCapabilityCatalog>(), lemonade, WritesSoundDown(payer.Key));
+
     private ModelAccess AccessOf(ModelPayer payer) => new(OpenRouterPays(payer.Key), _plans is null ? null : payer.Plan);
 
     // On the household's key, or the deployment's where a payer names none; its .env may leave that empty.
@@ -259,10 +264,11 @@ public sealed class MultiAgentFactory(
     // underneath it.
     internal ReadImageSupport BuildReadImageSupport(AgentSpec spec, IMetricsPublisher publisher)
     {
-        // The plan that pays, asked per call: it may be paused for a while, and OpenRouter answers meanwhile.
-        var plan = ChatGptPlanPayment.Of(spec.Payer, _plans, OpenRouterPays(spec.Key));
+        // Asked per call: a turn may run on another model, and a plan be left alone for a while, when OpenRouter
+        // answers instead.
+        var (inputs, plan) = (InputsOf(spec.Payer, spec.Lemonade), PaymentOf(spec.Payer));
         string model() => FunctionInvokingChatClient.CurrentContext?.Options?.ModelId ?? spec.Model;
-        bool byPlan() => plan?.Takes(model()) == true;
+        ModelInputs shown() => inputs.Of(model(), plan);
 
         return new ReadImageSupport
         {
@@ -275,21 +281,16 @@ public sealed class MultiAgentFactory(
             // that carries no context (a harness, a benchmark) then refuses instead of storing
             // bytes under a key no send will ever ask for.
             CurrentConversationId = () => ConversationContextMeta.Current?.ConversationId,
-            ModelAcceptsImages = () => Accepts(model(), AttachmentKind.Image, spec.Lemonade),
+            Inputs = shown,
             MaxBytes = () => openRouterConfig.MaxInlineImageBytesFor(model()),
             Videos = serviceProvider?.GetService<MediaReaders>()?.Video,
-            ModelAcceptsVideo = () =>
-                !byPlan() && TakesSoundAndVideo(model(), spec.Payer) && Accepts(model(), AttachmentKind.Video, spec.Lemonade),
             Audio = serviceProvider?.GetService<MediaReaders>()?.Audio,
-            ModelAcceptsAudio = () => !byPlan() && AcceptsAudio(model(), spec.Payer),
-            // A turn on the household's own box sends nothing of it anywhere else, as no judgment is asked for one.
-            Listener = () => !LemonadeModelId.IsLemonade(model()) && WritesSoundDown(spec.Key)
+            Listener = () => shown().SoundWrittenDown
                 ? new SoundListener(
                     openRouterConfig.SoundListening, () => CreateListeningClient(spec, publisher),
                     loggerFactory?.CreateLogger<SoundListener>())
                 : null,
-            Documents = serviceProvider?.GetService<IDocumentReader>(),
-            ModelAcceptsDocuments = () => Accepts(model(), AttachmentKind.Document, spec.Lemonade)
+            Documents = serviceProvider?.GetService<IDocumentReader>()
         };
     }
 
@@ -323,44 +324,15 @@ public sealed class MultiAgentFactory(
             ? ConversationCount.Of(usages, history)
             : null;
 
-    // Audio is no attachment kind, so it is asked on its own; a Lemonade model is sent none, since its
-    // client speaks no audio part.
-    private bool AcceptsAudio(string model, ModelPayer payer) =>
-        !LemonadeModelId.IsLemonade(model)
-        && TakesSoundAndVideo(model, payer)
-        && (serviceProvider?.GetService<IModelCapabilityCatalog>() is not { } catalog || catalog.AcceptsAudio(model));
-
-    // A ChatGPT plan takes neither, so a hosted model is sent them only where OpenRouter can be.
-    private bool TakesSoundAndVideo(string model, ModelPayer payer) =>
-        LemonadeModelId.IsLemonade(model) || AccessOf(payer).OpenRouterServes(model);
-
-    // Permissive wherever the catalogue is silent, the same rule AttachmentCapability states: model
-    // capability is discovered from the provider, and a lookup that has not answered yet must not
-    // remove the feature from everyone. A Lemonade model is answered by the box that has it.
-    private bool Accepts(string model, AttachmentKind kind, LemonadeHost? lemonade)
-    {
-        if (LemonadeModelId.IsLemonade(model))
-        {
-            return LemonadeModelOf(model, lemonade)?.AcceptedAttachmentKinds.Contains(kind) ?? true;
-        }
-
-        return serviceProvider?.GetService<IModelCapabilityCatalog>() is not { } catalog
-               || catalog.GetAcceptedAttachmentKinds(model).Contains(kind);
-    }
-
     // The smaller of the agent's window and the one the box loaded the model with; a model whose
     // window the box did not report fits the agent's, as an OpenRouter turn does.
     private static int? LemonadeWindow(string model, int? agentWindow, LemonadeHost? lemonade) =>
-        (agentWindow, LemonadeModelOf(model, lemonade)?.ContextWindow) switch
+        (agentWindow, lemonade?.ModelOf(model)?.ContextWindow) switch
         {
             ({ } agent, { } discovered) => Math.Min(agent, discovered),
             (var agent, null) => agent,
             (null, var discovered) => discovered
         };
-
-    private static LemonadeModel? LemonadeModelOf(string model, LemonadeHost? lemonade) =>
-        (lemonade?.Models.Current ?? []).FirstOrDefault(m =>
-            string.Equals(LemonadeModelId.Namespaced(m.Id), model, StringComparison.OrdinalIgnoreCase));
 
     // The OpenRouter client is built exactly as before. With a Lemonade box for the turn's household it
     // is one side of a routing client, the other being a client for that box; without one it is the
@@ -382,13 +354,13 @@ public sealed class MultiAgentFactory(
         // simply reaches the model with no bytes put back.
         var attachmentSource = serviceProvider?.GetService<IAttachmentSource>();
         // The other half of the same pass: the tool writes the bytes here and this send reads
-        // them back, so both ends have to be handed the one store or neither works. The
-        // capability lookups ride along, because the send must not put an image or a video part
-        // in front of a patched model that cannot take it — the wire rejects the whole request.
+        // them back, so both ends have to be handed the one store or neither works. What a model may
+        // be shown rides along, because the send must not put an image or a video part in front of a
+        // patched model that cannot take it — the wire rejects the whole request.
         var readImageStore = serviceProvider?.GetService<IReadImageStore>();
 
         var payer = new ModelPayer(keyHousehold, key, plan);
-        var payment = ChatGptPlanPayment.Of(payer, _plans, OpenRouterPays(key));
+        var inputs = InputsOf(payer, lemonade);
 
         // A box's requests are its conversation's as OpenRouter's are.
         var counted = CountOf(history);
@@ -405,12 +377,9 @@ public sealed class MultiAgentFactory(
             attachmentSource: attachmentSource,
             mediaLimits: openRouterConfig.MediaLimits,
             readImageStore: readImageStore,
-            modelAcceptsImages: m => Accepts(m, AttachmentKind.Image, lemonade),
-            modelAcceptsVideo: m => TakesSoundAndVideo(m, payer) && Accepts(m, AttachmentKind.Video, lemonade),
+            inputs: inputs,
             turnZone: turnZone,
-            modelAcceptsDocuments: m => Accepts(m, AttachmentKind.Document, lemonade),
-            modelAcceptsAudio: m => AcceptsAudio(m, payer),
-            chatGptPlan: payment,
+            chatGptPlan: PaymentOf(payer),
             modelOwnEfforts: m => openRouterConfig.ModelEfforts?.GetValueOrDefault(m) ?? [],
             summaries: history is { } own && serviceProvider?.GetService<IConversationCompactions>() is { } kept
                 ? new ConversationSummaries(kept, own, openRouterConfig.CompactAtTokensFor)
@@ -419,8 +388,7 @@ public sealed class MultiAgentFactory(
                 }
                 : null,
             counted: counted,
-            logger: loggerFactory?.CreateLogger<OpenRouterChatClient>(),
-            soundWrittenDown: WritesSoundDown(key));
+            logger: loggerFactory?.CreateLogger<OpenRouterChatClient>());
 
         openRouter = ReportingARefusedKey(openRouter, key, keyHousehold);
 
@@ -437,11 +405,9 @@ public sealed class MultiAgentFactory(
             attachmentSource: attachmentSource,
             mediaLimits: openRouterConfig.MediaLimits,
             readImageStore: readImageStore,
-            modelAcceptsImages: m => Accepts(m, AttachmentKind.Image, lemonade),
+            inputs: inputs,
             contextWindowFor: model => LemonadeWindow(model, effectiveContext, lemonade),
-            modelAcceptsVideo: m => Accepts(m, AttachmentKind.Video, lemonade),
             turnZone: turnZone,
-            modelAcceptsDocuments: m => Accepts(m, AttachmentKind.Document, lemonade),
             answerWithin: openRouterConfig.LemonadeAnswerTimeout,
             counted: counted);
 

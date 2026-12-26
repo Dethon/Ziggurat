@@ -35,11 +35,7 @@ public sealed class OpenRouterChatClient : IChatClient
     private readonly TimeZoneInfo? _turnZone;
     private readonly IAttachmentSource? _attachmentSource;
     private readonly IReadImageStore? _readImageStore;
-    private readonly Func<string, bool> _modelAcceptsImages;
-    private readonly Func<string, bool> _modelAcceptsVideo;
-    private readonly Func<string, bool> _modelAcceptsAudio;
-    private readonly Func<string, bool> _modelAcceptsDocuments;
-    private readonly bool _soundWrittenDown;
+    private readonly TurnInputs _inputs;
     private readonly MediaLimits _mediaLimits;
     private readonly int _maxRetries;
     private readonly OpenRouterRequestOptions _shape;
@@ -61,23 +57,18 @@ public sealed class OpenRouterChatClient : IChatClient
         IAttachmentSource? attachmentSource = null,
         MediaLimits? mediaLimits = null,
         IReadImageStore? readImageStore = null,
-        Func<string, bool>? modelAcceptsImages = null,
+        TurnInputs? inputs = null,
         Func<string, int?>? contextWindowFor = null,
         int? maxRetries = null,
-        Func<string, bool>? modelAcceptsVideo = null,
         TimeZoneInfo? turnZone = null,
-        Func<string, bool>? modelAcceptsDocuments = null,
-        Func<string, bool>? modelAcceptsAudio = null,
         TimeSpan? answerWithin = null,
         ChatGptPlanPayment? chatGptPlan = null,
         Func<string, IReadOnlyList<string>>? modelOwnEfforts = null,
         ConversationSummaries? summaries = null,
         ConversationCount? counted = null,
-        ILogger? logger = null,
-        bool soundWrittenDown = false)
+        ILogger? logger = null)
     {
         _model = model;
-        _soundWrittenDown = soundWrittenDown;
         _shape = new OpenRouterRequestOptions(modelOwnEfforts ?? (_ => []));
         _summaries = summaries;
         _counted = counted;
@@ -88,10 +79,7 @@ public sealed class OpenRouterChatClient : IChatClient
         _turnZone = turnZone;
         _attachmentSource = attachmentSource;
         _readImageStore = readImageStore is null ? null : new ForgetOnceReadImageStore(readImageStore);
-        _modelAcceptsImages = modelAcceptsImages ?? (_ => true);
-        _modelAcceptsVideo = modelAcceptsVideo ?? (_ => true);
-        _modelAcceptsAudio = modelAcceptsAudio ?? (_ => true);
-        _modelAcceptsDocuments = modelAcceptsDocuments ?? (_ => true);
+        _inputs = inputs ?? TurnInputs.Permissive;
         _mediaLimits = mediaLimits ?? MediaLimits.Default;
         _maxRetries = maxRetries ?? OpenRouterRetryPolicy.DefaultMaxRetries;
         _summariser = summaries is null
@@ -134,17 +122,12 @@ public sealed class OpenRouterChatClient : IChatClient
         IAttachmentSource? attachmentSource = null,
         MediaLimits? mediaLimits = null,
         IReadImageStore? readImageStore = null,
-        Func<string, bool>? modelAcceptsImages = null,
+        TurnInputs? inputs = null,
         Func<string, int?>? contextWindowFor = null,
-        Func<string, bool>? modelAcceptsVideo = null,
         TimeZoneInfo? turnZone = null,
-        int? maxRetries = null,
-        Func<string, bool>? modelAcceptsDocuments = null,
-        Func<string, bool>? modelAcceptsAudio = null,
-        bool soundWrittenDown = false)
+        int? maxRetries = null)
     {
         _model = model;
-        _soundWrittenDown = soundWrittenDown;
         _shape = new OpenRouterRequestOptions(_ => []);
         _contextWindowFor = contextWindowFor ?? (_ => maxContextTokens);
         _metricsPublisher = metricsPublisher ?? NoOpMetricsPublisher.Instance;
@@ -152,10 +135,7 @@ public sealed class OpenRouterChatClient : IChatClient
         _turnZone = turnZone;
         _attachmentSource = attachmentSource;
         _readImageStore = readImageStore is null ? null : new ForgetOnceReadImageStore(readImageStore);
-        _modelAcceptsImages = modelAcceptsImages ?? (_ => true);
-        _modelAcceptsVideo = modelAcceptsVideo ?? (_ => true);
-        _modelAcceptsAudio = modelAcceptsAudio ?? (_ => true);
-        _modelAcceptsDocuments = modelAcceptsDocuments ?? (_ => true);
+        _inputs = inputs ?? TurnInputs.Permissive;
         _mediaLimits = mediaLimits ?? MediaLimits.Default;
         _maxRetries = maxRetries ?? OpenRouterRetryPolicy.DefaultMaxRetries;
         _host = new OpenRouterHost(innerClient, innerClient);
@@ -227,21 +207,10 @@ public sealed class OpenRouterChatClient : IChatClient
         // and a concurrent turn has nothing shared to overwrite. Resolved before hydration,
         // because whether an image part may travel at all depends on it: the wire rejects a
         // request carrying an image the model cannot take rather than stripping it. Whether a clip
-        // or its stills go is the same question asked about video.
+        // or its stills go is the same question asked about video. It is asked of the host this request is
+        // for: one made again without the plan may be shown more.
         var effectiveModel = options?.ModelId ?? _model;
-        // A plan takes neither sound nor video. One read while OpenRouter answered is left out of what the plan
-        // is sent, never a reason to ask OpenRouter instead: the conversation is cached with the plan, and
-        // read anew there a long one costs more than the clip is worth.
-        var plan = host == _host ? _chatGptPlan : null;
-        var byPlan = plan?.Takes(effectiveModel) == true;
-        var inputs = new ModelInputs(
-            effectiveModel,
-            _modelAcceptsImages(effectiveModel),
-            !byPlan && _modelAcceptsVideo(effectiveModel),
-            _modelAcceptsDocuments(effectiveModel),
-            !byPlan && _modelAcceptsAudio(effectiveModel),
-            OnChatGptPlan: _planSocket is not null && plan?.TakesOnItsLine(effectiveModel) == true,
-            SoundWrittenDown: _soundWrittenDown);
+        var inputs = _inputs.Of(effectiveModel, host == _host ? _chatGptPlan : null, hasLine: _planSocket is not null);
 
         // The conversation reaches this send on the turn's own options, the way MCP tool metadata
         // already does: a chat client is built per model from DI, so there is nothing per
@@ -266,9 +235,8 @@ public sealed class OpenRouterChatClient : IChatClient
                 _attachmentSource,
                 turnContext,
                 new ReadImageContext(
-                    _readImageStore, turnContext?.ConversationId, inputs.Images, inputs.Video, inputs.Audio, inputs.Documents,
-                    MessageTruncator.DocumentPagesWithin(maxContextTokens, fixedOverhead) ?? int.MaxValue,
-                    inputs.SoundWrittenDown),
+                    _readImageStore, turnContext?.ConversationId,
+                    MessageTruncator.DocumentPagesWithin(maxContextTokens, fixedOverhead) ?? int.MaxValue),
                 _mediaLimits,
                 ct,
                 inputs));

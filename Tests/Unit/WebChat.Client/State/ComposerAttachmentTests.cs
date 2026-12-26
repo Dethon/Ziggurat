@@ -7,7 +7,6 @@ using WebChat.Client.Models;
 using WebChat.Client.State.AgentSettings;
 using WebChat.Client.State.Composer;
 using WebChat.Client.State.Messages;
-using WebChat.Client.State.Pipeline;
 using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Topics;
 
@@ -269,14 +268,14 @@ public sealed class ComposerAttachmentTests
     {
         await using var client = await StartAsync();
 
-        client.Service<IMessagePipeline>().LoadHistory("topic-1", [
+        client.Dispatcher.Dispatch(MessagesLoaded.Of("topic-1", [
             new ChatHistoryMessage(
                 "msg-1", "user", "", "fran", DateTimeOffset.UtcNow,
                 [new AttachmentReference
                 {
                     Id = "7-42/abc", FileName = "photo.png", MediaType = "image/png", SizeBytes = 4
                 }])
-        ]);
+        ]));
 
         var loaded = client.Messages.State.MessagesByTopic["topic-1"].ShouldHaveSingleItem();
         loaded.Attachments.ShouldNotBeNull();

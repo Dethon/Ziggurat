@@ -120,7 +120,7 @@ public sealed partial class HaFileSystem(
 
     public override async Task<FsResult<FsReadResult>> ReadAsync(string path, int? offset, int? limit, CancellationToken ct) =>
         (await RenderAsync(path, ct)).TryGetValue(out var text, out var error)
-            ? HaReadResult.Numbered(path, text, offset, limit)
+            ? NumberedRead.Of(path, text, offset, limit)
             : new FsResult<FsReadResult>.Err(error);
 
     // The rendered file as it is, with no line numbers: what a sandbox command reads through the

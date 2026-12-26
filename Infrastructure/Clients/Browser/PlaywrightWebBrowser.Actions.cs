@@ -3,8 +3,8 @@ using Microsoft.Playwright;
 
 namespace Infrastructure.Clients.Browser;
 
-// web_action: a gesture on the element a ref names, or back on the current tab, answered by a diff or, when
-// the tab navigated or a popup opened, a fresh snapshot.
+// web_action's entry, and what it answers: a diff, or a fresh snapshot where the tab navigated, went back or opened
+// a window.
 public partial class PlaywrightWebBrowser
 {
     public async Task<WebActionResult> ActionAsync(WebActionRequest request, CancellationToken ct = default)
@@ -15,12 +15,9 @@ public partial class PlaywrightWebBrowser
             var outcome = request switch
             {
                 { Action: WebActionType.Back } => await _sessions.OnCurrentTabAsync(
-                    request.SessionId, StampPolicy.Restamp(RefNamespace.Element),
-                    ctx => ExecuteBackAsync(request, ctx), ct),
-                { Ref: null or "" } => await _sessions.OnCurrentTabAsync(
                     request.SessionId, StampPolicy.AugmentUnlessNavigated(RefNamespace.Element),
-                    ctx => ExecutePageGestureAsync(request, ctx, ct), ct),
-                _ => await ExecuteElementActionAsync(request, ct)
+                    ctx => BackAsync(request.SessionId, ctx, ct), ct),
+                _ => await ExecuteGestureAsync(request, ct)
             };
 
             return outcome switch
@@ -33,7 +30,7 @@ public partial class PlaywrightWebBrowser
                     request.SessionId, WebActionStatus.RefClosed,
                     null, false, null, null, RefUrl: closed.Url),
                 TabOutcome<WebActionResult>.Unresponsive hung => new WebActionResult(
-                    request.SessionId, WebActionStatus.Error,
+                    request.SessionId, WebActionStatus.Unresponsive,
                     hung.Url, false, null, UnresponsiveMessage(hung.Url)),
                 TabOutcome<WebActionResult>.WithThePerson theirs => new WebActionResult(
                     request.SessionId, WebActionStatus.WithThePerson,
@@ -55,11 +52,7 @@ public partial class PlaywrightWebBrowser
         }
         catch (PlaywrightException ex)
         {
-            var status = ex.Message.Contains("not found") || ex.Message.Contains("no element")
-                ? WebActionStatus.ElementNotFound
-                : WebActionStatus.Error;
-            return new WebActionResult(request.SessionId, status,
-                null, false, null, ex.Message);
+            return Failed(request, null, ex);
         }
         catch (Exception ex)
         {
@@ -68,27 +61,12 @@ public partial class PlaywrightWebBrowser
         }
     }
 
-    private async Task<TabOutcome<WebActionResult>> ExecuteElementActionAsync(
-        WebActionRequest request, CancellationToken ct)
-    {
-        PageBefore? before = null;
-        return await _sessions.OnRefAsync(
-            request.SessionId, request.Ref!,
-            StampPolicy.AugmentUnlessNavigated(RefNamespace.Element),
-            act: async ctx =>
-            {
-                var acted = await ActOnElementAsync(request, ctx, ct);
-                before = acted.Before;
-                return acted.ShortCircuit is { Status: WebActionStatus.ElementNotFound } gone
-                    ? await WithWhatIsNewAsync(gone, ctx)
-                    : acted.ShortCircuit;
-            },
-            answer: ctx => AnswerFromActedTabAsync(request, ctx, before!),
-            popup: new PopupAnswer<WebActionResult>(
-                StampPolicy.Restamp(RefNamespace.Element),
-                ctx => AnswerFromPopupAsync(request.SessionId, ctx)),
-            ct);
-    }
+    private static WebActionResult Failed(WebActionRequest request, string? url, PlaywrightException ex) => new(
+        request.SessionId,
+        ex.Message.Contains("not found") || ex.Message.Contains("no element")
+            ? WebActionStatus.ElementNotFound
+            : WebActionStatus.Error,
+        url, false, null, ex.Message);
 
     private const int MaxNewLinesLength = 4_000;
 
@@ -134,19 +112,18 @@ public partial class PlaywrightWebBrowser
         "The page this led to has not answered, so what is listed is the page as it still stands. The site may be "
         + "slow or down: do not repeat the action; browse the address again later, or use another source.";
 
+    // What the gesture led to, or what it changed on the page it stayed on.
     private async Task<WebActionResult> AnswerFromActedTabAsync(
-        WebActionRequest request, TabWorkContext ctx, PageBefore before)
+        WebActionRequest request, TabWorkContext ctx, PageBefore before, Landing landing)
     {
-        var page = ctx.Page;
-        // A move within the page (a fragment) is the same page, and its diff says what the move showed.
-        var navigationOccurred = ctx.DocumentReplaced is true
-                                 || WithoutFragment(page.Url) != WithoutFragment(ctx.UrlBefore);
-        var wall = ctx.DocumentReplaced is true ? await PastTheWallAsync(ctx) : null;
+        if (landing.Navigated)
+        {
+            // A diff of a new page would repeat all of it as removed and added.
+            return await AnswerFromLandingAsync(request.SessionId, ctx, landing);
+        }
 
         var after = await CaptureNumberedAsync(request.SessionId, ctx, null);
-
-        // A diff of a new page would repeat all of it as removed and added.
-        var onRef = !string.IsNullOrEmpty(request.Ref);
+        var onRef = IsOnRef(request);
         var gesture = (onRef, request.Value) switch
         {
             (true, _) => $"{request.Action} on {request.Ref}",
@@ -154,49 +131,44 @@ public partial class PlaywrightWebBrowser
             (false, { Length: > 0 } value) => $"{request.Action} {value} on the page",
             _ => $"{request.Action} on the page"
         };
-        var snapshot = navigationOccurred
-            ? after
-            : BuildSnapshotDiff(
-                before, after, TextLines(await _snapshotService.VisibleTextAsync(page, before.ActedIn)),
-                onRef ? request.Ref : null, gesture);
-        var dialogs = ctx.TakeDialogs();
-        var downloads = await ctx.TakeDownloadsAsync();
-        var look = navigationOccurred switch
+        var changes = BuildSnapshotDiff(
+            before, after, TextLines(await _snapshotService.VisibleTextAsync(ctx.Page, before.ActedIn)),
+            onRef ? request.Ref : null, gesture);
+        var answer = await AnswerAsync(request.SessionId, ctx, landing, changes);
+        return answer with
         {
-            true => wall is null ? await PageLooks.OfAsync(page, after) : null,
-            false => dialogs.Count == 0 && downloads.Count == 0 && !ctx.NavigationStalled
-                     && ShouldHaveChanged(request.Action, snapshot, after)
+            Look = answer.Dialogs.Count == 0 && answer.Downloads.Count == 0 && !landing.Stalled
+                   && ShouldHaveChanged(request.Action, changes, after)
                 ? new PageLook(PageLookReason.NothingChanged)
                 : null
         };
-
-        return new WebActionResult(request.SessionId, WebActionStatus.Success,
-            page.Url, navigationOccurred, snapshot, null)
-        {
-            Note = ctx.NavigationStalled ? StalledNavigationNote : null,
-            Look = look,
-            AsPerson = IsAPersons(ctx),
-            Dialogs = dialogs,
-            Downloads = downloads,
-            PageText = navigationOccurred ? await PageOpenings.OfAsync(page) : null,
-            // Of the document, so a move within one (pushState) has none of its own to tell.
-            HttpStatus = ctx.DocumentReplaced is true ? await SettledStatusAsync(page, null) : null,
-            Wall = wall
-        };
     }
 
-    // The check standing in the page's place, once one that clears itself had its time.
-    private async Task<BotWall?> PastTheWallAsync(TabWorkContext ctx)
+    // The page an action came to stand on, told from its start: with what it says, and what stands in its place.
+    private async Task<WebActionResult> AnswerFromLandingAsync(string sessionId, TabWorkContext ctx, Landing landing)
     {
-        var (wall, cleared) = await BotWalls.SettleAsync(ctx.Page, BotWalls.Patience, _sessions.Time, CancellationToken.None);
-        if (cleared)
-        {
-            await WaitForReadyStateAsync(ctx.Page);
-            await WaitForDomStabilityAsync(ctx.Page);
-        }
-
-        return wall;
+        var snapshot = await CaptureNumberedAsync(sessionId, ctx, null);
+        var answer = await AnswerAsync(sessionId, ctx, landing, snapshot);
+        return landing.Navigated
+            ? answer with
+            {
+                Look = landing.Wall is null ? await PageLooks.OfAsync(ctx.Page, snapshot) : null,
+                PageText = await PageOpenings.OfAsync(ctx.Page),
+                HttpStatus = landing.HttpStatus,
+                Wall = landing.Wall
+            }
+            : answer;
     }
+
+    private async Task<WebActionResult> AnswerAsync(
+        string sessionId, TabWorkContext ctx, Landing landing, string snapshot) =>
+        new(sessionId, WebActionStatus.Success, ctx.Page.Url, landing.Navigated, snapshot, null)
+        {
+            Note = landing.Stalled ? StalledNavigationNote : null,
+            AsPerson = IsAPersons(ctx),
+            Dialogs = ctx.TakeDialogs(),
+            Downloads = await ctx.TakeDownloadsAsync()
+        };
 
     // preserveRefs: a locator depends on the data-ref attributes a capture would clear.
     private async Task<PageBefore> PageBeforeAsync(IPage page, string sessionId, IFrame actedIn)
@@ -212,51 +184,32 @@ public partial class PlaywrightWebBrowser
                 .ToLookup(Compared, line => RefIn(line)!));
     }
 
-    private static string WithoutFragment(string url) => url.Split('#', 2)[0];
-
     private bool IsAPersons(TabWorkContext ctx) => !ReferenceEquals(ctx.Context, _anonymous);
 
-    private async Task<WebActionResult> AnswerFromPopupAsync(string sessionId, TabWorkContext ctx)
+    private async Task<WebActionResult> AnswerFromPopupAsync(string sessionId, TabWorkContext ctx, CancellationToken ct)
     {
-        try
-        {
-            await ctx.Page.WaitForLoadStateAsync(LoadState.DOMContentLoaded,
-                new() { Timeout = 10_000 });
-        }
-        catch (Exception ex) when (ex is TimeoutException or PlaywrightException)
-        {
-            // A slow popup still answers with whatever has rendered; the snapshot says the rest.
-        }
-
-        var wall = await PastTheWallAsync(ctx);
-        var snapshot = await CaptureNumberedAsync(sessionId, ctx, null);
+        using var arrival = PageArrival.AtNewPage(ctx, _gestureNavigationDeadline);
         ctx.LeftByAction = true;
-
-        return new WebActionResult(sessionId, WebActionStatus.Success,
-            ctx.Page.Url, true, snapshot, null)
-        {
-            Look = wall is null ? await PageLooks.OfAsync(ctx.Page, snapshot) : null,
-            AsPerson = IsAPersons(ctx),
-            Dialogs = ctx.TakeDialogs(),
-            Downloads = await ctx.TakeDownloadsAsync(),
-            PageText = await PageOpenings.OfAsync(ctx.Page),
-            HttpStatus = await SettledStatusAsync(ctx.Page, null),
-            Wall = wall
-        };
+        return await AnswerFromLandingAsync(sessionId, ctx, await arrival.SettleAsync(ct));
     }
 
-    private async Task<WebActionResult> ExecuteBackAsync(WebActionRequest request, TabWorkContext ctx)
+    private async Task<WebActionResult> BackAsync(string sessionId, TabWorkContext ctx, CancellationToken ct)
     {
-        var page = ctx.Page;
+        using var arrival = await PageArrival.FromKnownPageAsync(ctx, _gestureNavigationDeadline);
         ctx.LeftByAction = true;
-        await page.GoBackAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        try
+        {
+            arrival.Answered(await ctx.Page.GoBackAsync(new()
+            {
+                WaitUntil = WaitUntilState.Commit,
+                Timeout = (float)_gestureNavigationDeadline.TotalMilliseconds
+            }));
+        }
+        catch (TimeoutException)
+        {
+            arrival.GiveUp();
+        }
 
-        // A back with no history leaves the URL unmoved, so the tab's other refs stay; the restamp still
-        // renumbers the elements.
-        var snapshot = await CaptureNumberedAsync(request.SessionId, ctx, null);
-
-        return new WebActionResult(request.SessionId, WebActionStatus.Success,
-            page.Url, page.Url != ctx.UrlBefore, snapshot, null)
-        { AsPerson = IsAPersons(ctx), Dialogs = ctx.TakeDialogs() };
+        return await AnswerFromLandingAsync(sessionId, ctx, await arrival.SettleAsync(ct));
     }
 }

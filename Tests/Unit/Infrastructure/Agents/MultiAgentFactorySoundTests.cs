@@ -29,23 +29,36 @@ public sealed class MultiAgentFactorySoundTests
         Mock.Of<IChatGptPlanTokens>(), new ChatGptPlanOptions { ApiUrl = "https://openai.test/v1/" }, new FakeTimeProvider());
 
     [Fact]
-    public void AModelThatHears_IsPlayedSoundThroughOpenRouter() =>
-        Support(Spec(plan: null)).ModelAcceptsAudio().ShouldBeTrue();
-
-    [Fact]
-    public void TheSameModel_IsPlayedNoneWhileThePlanAnswers()
+    public void AModelThatHears_IsPlayedNoneWhileThePlanAnswers()
     {
         var support = Support(Spec(new ChatGptPlan("connection-1", [new("gpt-6.3-astra")])));
 
-        support.ModelAcceptsAudio().ShouldBeFalse();
+        support.Inputs().Audio.ShouldBeFalse();
 
         _plans.Pause("connection-1", "wait");
-        support.ModelAcceptsAudio().ShouldBeTrue();
+        support.Inputs().Audio.ShouldBeTrue();
     }
 
-    [Fact]
-    public void AModelThePlanDoesNotServe_IsPlayedSound() =>
-        Support(Spec(new ChatGptPlan("connection-1", [new("gpt-6-luna")]))).ModelAcceptsAudio().ShouldBeTrue();
+    // The send names a recording the plan is not played, and says it can be had written down where a read of it
+    // would be.
+    [Theory]
+    [InlineData("openai/hears", "To have what is heard in it written down, read its sandbox copy")]
+    [InlineData("", "cannot read this kind of file directly")]
+    public async Task TheSend_OffersToHaveASoundWrittenDown_WhereTheReadHasWhoToAsk(string listens, string said)
+    {
+        var plan = new ChatGptPlan("connection-1", [new("gpt-6.3-astra")]);
+        _services.Setup(sp => sp.GetService(typeof(IAttachmentSource))).Returns(Mock.Of<IAttachmentSource>());
+        var recording = new ChatMessage(ChatRole.User, "what is said in it?");
+        recording.SetAttachments([new AttachmentReference { Id = "note", FileName = "note.mp3", MediaType = "audio/mpeg", SizeBytes = 4 }]);
+        recording.SetAttachmentChannelId("signalr");
+        recording.SetSandboxPaths(["/sandbox/note.mp3"]);
+
+        using var client = Factory(listens: listens).CreateChatClient(Astra, transportHandler: _wire, keyHousehold: Household, plan: plan);
+        await client.GetResponseAsync([recording]);
+
+        _wire.Bodies.ShouldHaveSingleItem()["input"]!.ToJsonString().ShouldContain(said);
+        (Support(Spec(plan), listens: listens).Listener() is not null).ShouldBe(listens.Length > 0);
+    }
 
     // The sound goes to OpenRouter alone, on the household's key: the conversation stays with the plan, and
     // the request is counted as its own and as no round of it.
@@ -80,10 +93,10 @@ public sealed class MultiAgentFactorySoundTests
         _services.Setup(sp => sp.GetService(typeof(ModelTransport))).Returns(new ModelTransport(_wire));
         var support = Support(Spec(new ChatGptPlan("connection-1", [new("gpt-6.3-astra")]) { AllowsOpenRouter = false }));
 
-        support.ModelAcceptsAudio().ShouldBeFalse();
+        support.Inputs().Audio.ShouldBeFalse();
         _plans.Pause("connection-1", "wait");
-        support.ModelAcceptsAudio().ShouldBeFalse();
-        support.ModelAcceptsVideo().ShouldBeFalse();
+        support.Inputs().Audio.ShouldBeFalse();
+        support.Inputs().Video.ShouldBeFalse();
 
         (await support.Listener()!.WriteDownAsync([1, 2, 3], 0, default)).ShouldNotBeNullOrEmpty();
         _wire.Bodies.ShouldHaveSingleItem()["model"]!.GetValue<string>().ShouldBe("openai/hears");
@@ -139,19 +152,21 @@ public sealed class MultiAgentFactorySoundTests
     private readonly Mock<IServiceProvider> _services = new();
     private readonly RecordingResponsesHandler _wire = new();
 
-    private ReadImageSupport Support(AgentSpec spec, string apiKey = "key", string listens = "openai/hears", IMetricsPublisher? publisher = null)
+    private ReadImageSupport Support(AgentSpec spec, string apiKey = "key", string listens = "openai/hears", IMetricsPublisher? publisher = null) =>
+        Factory(apiKey, listens).BuildReadImageSupport(spec, publisher ?? NoOpMetricsPublisher.Instance);
+
+    private MultiAgentFactory Factory(string apiKey = "key", string listens = "openai/hears")
     {
         _services.Setup(sp => sp.GetService(typeof(ChatGptPlanSessions))).Returns(_plans);
         return new MultiAgentFactory(
-                _services.Object,
-                Mock.Of<IAgentDefinitionProvider>(),
-                new OpenRouterConfig
-                {
-                    ApiUrl = "http://openrouter.invalid/api/v1", ApiKey = apiKey,
-                    SoundListening = new SoundListeningSettings { Model = listens, MaxOutputTokens = 700 }
-                },
-                Mock.Of<IDomainToolRegistry>())
-            .BuildReadImageSupport(spec, publisher ?? NoOpMetricsPublisher.Instance);
+            _services.Object,
+            Mock.Of<IAgentDefinitionProvider>(),
+            new OpenRouterConfig
+            {
+                ApiUrl = "http://openrouter.invalid/api/v1", ApiKey = apiKey,
+                SoundListening = new SoundListeningSettings { Model = listens, MaxOutputTokens = 700 }
+            },
+            Mock.Of<IDomainToolRegistry>());
     }
 
     private static AgentSpec Spec(ChatGptPlan? plan, string model = Astra) => new()

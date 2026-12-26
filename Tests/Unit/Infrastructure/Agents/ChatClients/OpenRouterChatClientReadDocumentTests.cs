@@ -170,7 +170,7 @@ public class OpenRouterChatClientReadDocumentTests
             transportHandler: recording,
             readImageStore: _store,
             mediaLimits: new MediaLimits { ReadDocumentPages = maxDocumentPages ?? MediaLimits.Default.ReadDocumentPages },
-            modelAcceptsDocuments: _ => acceptsDocuments,
+            inputs: ModelThat.Takes(documents: acceptsDocuments),
             maxContextTokens: maxContextTokens);
         var options = new ChatOptions
         {

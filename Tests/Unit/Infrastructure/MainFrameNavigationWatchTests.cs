@@ -78,7 +78,8 @@ public sealed class MainFrameNavigationWatchTests
     {
         using var watch = new MainFrameNavigationWatch(_page.Object);
 
-        watch.ExpectNextCommit();
+        SaysItIsLeaving();
+        (await watch.IsLeavingAsync()).ShouldBeTrue();
         watch.InFlight.ShouldBeTrue();
         var waiting = watch.WaitAsync(TimeSpan.FromMinutes(5), CancellationToken.None);
         Requested("https://site.test/thread?solution=1");
@@ -88,16 +89,37 @@ public sealed class MainFrameNavigationWatchTests
         watch.InFlight.ShouldBeFalse();
     }
 
+    private void SaysItIsLeaving() =>
+        _page.Setup(p => p.EvaluateAsync<bool>(It.IsAny<string>(), It.IsAny<object?>())).ReturnsAsync(true);
+
     [Fact]
     public async Task AnExpectedCommitWithNoRequestSeen_StillEndsTheFlight()
     {
         using var watch = new MainFrameNavigationWatch(_page.Object);
 
-        watch.ExpectNextCommit();
+        SaysItIsLeaving();
+        (await watch.IsLeavingAsync()).ShouldBeTrue();
         var waiting = watch.WaitAsync(TimeSpan.FromMinutes(5), CancellationToken.None);
         Committed("https://site.test/elsewhere");
 
         await waiting.WaitAsync(TimeSpan.FromSeconds(10));
+        watch.InFlight.ShouldBeFalse();
+    }
+
+    // A watch begun on a page already under way (a window, once its click is done) may read that the page is
+    // leaving as it leaves: the commit it would then wait for has been.
+    [Fact]
+    public async Task APageThatLeftWhileItWasBeingAsked_IsThereAlready()
+    {
+        using var watch = new MainFrameNavigationWatch(_page.Object);
+        _page.Setup(p => p.EvaluateAsync<bool>(It.IsAny<string>(), It.IsAny<object?>())).ReturnsAsync(() =>
+        {
+            Committed("https://site.test/bank");
+            return true;
+        });
+
+        (await watch.IsLeavingAsync()).ShouldBeTrue();
+
         watch.InFlight.ShouldBeFalse();
     }
 }

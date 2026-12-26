@@ -1,3 +1,4 @@
+using System.Reactive.Linq;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Tests.Unit.WebChat.Client.Fixtures;
@@ -293,6 +294,25 @@ public sealed class TopicPagingEffectTests : IDisposable
 
         _topicsStore.State.Topics.Select(t => t.TopicId)
             .ShouldBe(["topic-5", "topic-4", "topic-3", "topic-2"]);
+    }
+
+    // Drawn with the page that just landed, a list still too short to scroll asks for the next at once.
+    // Swallowed as an ask of the fetch it came from, nothing asked again until something else drew the list.
+    [Fact]
+    public async Task AListStillShortOnceAPageLands_AsksForTheNext()
+    {
+        SeedTopics(6);
+        _dispatcher.Dispatch(new SelectAgent("agent-1"));
+        await LoadFirstPageAsync();
+        using var drawn = _topicsStore.StateObservable
+            .Select(state => state.Topics.Count)
+            .DistinctUntilChanged()
+            .Skip(1)
+            .Subscribe(_ => _dispatcher.Dispatch(new LoadMoreTopics()));
+
+        await _effect.LoadNextPageAsync();
+
+        await Eventually.Until(() => _topicsStore.State.Topics.Count == 6, "the list to be filled to its end");
     }
 
     // An ordinary page still on the wire when the archive opens belongs to the range no longer

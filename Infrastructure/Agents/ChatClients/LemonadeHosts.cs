@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Domain.Agents;
 using Domain.Contracts;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Household;
@@ -12,7 +13,12 @@ namespace Infrastructure.Agents.ChatClients;
 // transport onto its kit's tunnel, which its turns go through instead of the shared pool.
 public sealed record HouseholdLemonadeTarget(string Household, LemonadeHost Box);
 
-public sealed record LemonadeHost(LemonadeChatHostOptions Options, ILemonadeModelSource Models, HttpMessageHandler? Transport = null);
+public sealed record LemonadeHost(LemonadeChatHostOptions Options, ILemonadeModelSource Models, HttpMessageHandler? Transport = null)
+{
+    // What the box says just now of a model named as everywhere else (LemonadeModelId); null for one it has not listed.
+    public LemonadeModel? ModelOf(string model) =>
+        Models.Current.FirstOrDefault(m => LemonadeModelId.Namespaced(m.Id).Equals(model, StringComparison.OrdinalIgnoreCase));
+}
 
 // Which Lemonade box a household's turns may run on, and the models each household is offered. A box
 // is a household's own (its keys section, set on its Keys page); the home with none of its own runs on

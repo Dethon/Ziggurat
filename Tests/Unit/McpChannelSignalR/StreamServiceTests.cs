@@ -1,3 +1,4 @@
+using System.Threading.Channels;
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
@@ -125,6 +126,41 @@ public class StreamServiceTests : IDisposable
 
         _sut.GetOrCreateStream("topic1", "prompt", "user1", CancellationToken.None);
         _sut.TryIncrementPending("topic1").ShouldBeTrue();
+    }
+
+    // A stop comes while the agent is still writing. A piece written as the stream ended brought its buffer
+    // back with no stream to it, and a page opening the topic drew a reply in flight that nothing would end.
+    // The window is a few instructions wide, so it is tried many times, each on a topic of its own.
+    [Fact]
+    public async Task AStreamStoppedWhileItIsWrittenTo_LeavesNothingBehind()
+    {
+        const int tries = 20_000;
+        var written = 0;
+        var opened = Channel.CreateUnbounded<string>();
+        var writer = Task.Run(async () =>
+        {
+            await foreach (var topic in opened.Reader.ReadAllAsync())
+            {
+                while (_sut.IsStreaming(topic))
+                {
+                    await _sut.WriteMessageAsync(topic, new ChatStreamMessage { Content = "a", MessageId = "m1" });
+                    written++;
+                }
+            }
+        });
+
+        foreach (var topic in Enumerable.Range(0, tries).Select(i => $"topic-{i}"))
+        {
+            _sut.GetOrCreateStream(topic, "prompt", "user1", CancellationToken.None);
+            opened.Writer.TryWrite(topic);
+            SpinWait.SpinUntil(() => _sut.GetStreamState(topic)!.BufferedMessages.Count > 0);
+            _sut.CancelStream(topic);
+        }
+
+        opened.Writer.Complete();
+        await writer;
+        written.ShouldBeGreaterThan(tries);
+        Enumerable.Range(0, tries).Count(i => _sut.GetStreamState($"topic-{i}") is not null).ShouldBe(0);
     }
 
     [Fact]

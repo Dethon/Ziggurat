@@ -1,0 +1,134 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Domain.Tools.Watches;
+
+// A watch.json that is none. It names the field it refused, because the agent fixes the file from the
+// message in the same turn.
+public sealed class WatchSpecException(string message) : Exception(message);
+
+// What the agent writes to `/watchers/<id>/watch.json`, whoever keeps the watch: a human name, when it
+// fires, what it then does in order, and who for. The triggers, the conditions and the effects are the
+// keeper's own to know; the rest of the file is one shape.
+public abstract record WatchSpec
+{
+    private static readonly string[] _fields =
+        ["name", "triggers", "conditions", "effects", "once", "enabled", "deliverTo", "userId"];
+
+    private static readonly JsonSerializerOptions _json = new() { WriteIndented = true };
+
+    // A field given twice is refused by name: whichever was meant, the other would be dropped unsaid.
+    private static readonly JsonDocumentOptions _once = new() { AllowDuplicateProperties = false };
+
+    public required string Name { get; init; }
+    public bool Once { get; init; }
+    public bool Enabled { get; init; } = true;
+    public IReadOnlyList<string>? DeliverTo { get; init; }
+    public string? UserId { get; init; }
+
+    // What the watch asks its agent when it fires, in the order the effects are written.
+    public abstract IReadOnlyList<string> Prompts { get; }
+
+    // The keeper's three lists as the file writes them: what the `lists` of Read reads back.
+    protected abstract (JsonArray Triggers, JsonArray Conditions, JsonArray Effects) Lists();
+
+    // The file as the agent reads it back: every field it may write, in the order the guide lists
+    // them, with the optional ones present as null so an edit can find them.
+    public string ToJson()
+    {
+        var (triggers, conditions, effects) = Lists();
+        return new JsonObject
+        {
+            ["name"] = Name,
+            ["triggers"] = triggers,
+            ["conditions"] = conditions,
+            ["effects"] = effects,
+            ["once"] = Once,
+            ["enabled"] = Enabled,
+            ["deliverTo"] = DeliverTo is null ? null : new JsonArray([.. DeliverTo.Select(d => (JsonNode)d)]),
+            ["userId"] = UserId
+        }.ToJsonString(_json);
+    }
+
+    // The text as `parse` reads it, or null where it is no watch.
+    public static TSpec? OrNone<TSpec>(Func<string, TSpec> parse, string text) where TSpec : WatchSpec
+    {
+        try
+        {
+            return parse(text);
+        }
+        catch (WatchSpecException)
+        {
+            return null;
+        }
+    }
+
+    // The text as a file of the keeper's: `lists` reads the three lists off it, given its name.
+    protected static TSpec Read<TSpec>(string content, Func<string, JsonObject, TSpec> lists) where TSpec : WatchSpec
+    {
+        JsonNode? root;
+        try
+        {
+            root = JsonNode.Parse(content, documentOptions: _once);
+        }
+        catch (JsonException ex)
+        {
+            throw new WatchSpecException($"watch.json is not valid JSON: {ex.Message}");
+        }
+
+        if (root is not JsonObject watch)
+        {
+            throw new WatchSpecException("watch.json must be a JSON object");
+        }
+
+        if (watch.Select(field => field.Key).FirstOrDefault(key => !_fields.Contains(key, StringComparer.Ordinal)) is { } unknown)
+        {
+            throw new WatchSpecException($"unknown field '{unknown}'; the fields are {string.Join(", ", _fields)}");
+        }
+
+        var name = watch["name"] is JsonValue value && value.TryGetValue<string>(out var text) && !string.IsNullOrWhiteSpace(text)
+            ? text
+            : throw new WatchSpecException("name is required");
+
+        return lists(name, watch) with
+        {
+            Once = Flag(watch, "once", false),
+            Enabled = Flag(watch, "enabled", true),
+            DeliverTo = watch["deliverTo"] switch
+            {
+                null or JsonArray { Count: 0 } => null,
+                JsonArray targets when targets.All(t => t is JsonValue v && v.TryGetValue<string>(out _)) =>
+                    [.. targets.Select(t => t!.GetValue<string>())],
+                _ => throw new WatchSpecException("deliverTo must be a list of channel ids, e.g. [\"telegram\"] or [\"voice:office-01\"]")
+            },
+            UserId = watch["userId"] switch
+            {
+                null => null,
+                JsonValue user when user.TryGetValue<string>(out var id) => id,
+                _ => throw new WatchSpecException("userId must be a string")
+            }
+        };
+    }
+
+    // A list the file cannot do without; `of` says what it holds to a file that gives none.
+    protected static JsonArray ListOf(JsonObject watch, string field, string of) =>
+        watch[field] is JsonArray { Count: > 0 } list
+            ? list
+            : throw new WatchSpecException($"{field} must be a non-empty list{of}");
+
+    protected static JsonArray? OptionalListOf(JsonObject watch, string field, string what) =>
+        watch[field] switch
+        {
+            null or JsonArray { Count: 0 } => null,
+            JsonArray list => list,
+            _ => throw new WatchSpecException($"{field} must be {what}")
+        };
+
+    private static bool Flag(JsonObject watch, string field, bool fallback) =>
+        watch[field] switch
+        {
+            null => fallback,
+            JsonValue value when value.TryGetValue<bool>(out var flag) => flag,
+            _ => throw new WatchSpecException($"{field} must be true or false")
+        };
+}

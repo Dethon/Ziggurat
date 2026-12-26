@@ -15,19 +15,24 @@ namespace Tests.Integration.Clients;
 [Collection(PlaywrightCollections.IsolatedSessionsB)]
 public class StalledNavigationActionTests(IsolatedSessionBrowserFixture fixture)
 {
+    // Whichever gesture asked for the page: each of them waits for what it set going.
     [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task ANavigationThatNeverAnswers_IsWaitedForOnce()
+    [SkippableTheory]
+    [InlineData("Go nowhere", WebActionType.Click, null)]
+    [InlineData("Go nowhere", WebActionType.Hold, "1")]
+    [InlineData("Go nowhere", WebActionType.Press, "Enter")]
+    [InlineData("Where to", WebActionType.Select, "nowhere")]
+    public async Task ANavigationThatNeverAnswers_IsWaitedForOnce(string element, WebActionType action, string? value)
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
         await StalledSite.WithPageAsync(fixture, () => { }, async (browser, sessionId, snapshot) =>
         {
             var watch = Stopwatch.StartNew();
-            var gone = await browser.ActionAsync(new WebActionRequest(sessionId, RefOf(snapshot, "Go nowhere")));
+            var gone = await browser.ActionAsync(new WebActionRequest(sessionId, RefOf(snapshot, element), action, value));
             watch.Stop();
 
-            // The click landed: what did not answer is the page it asked for, and the answer says so.
+            // The gesture landed: what did not answer is the page it asked for, and the answer says so.
             gone.Status.ShouldBe(WebActionStatus.Success, gone.ErrorMessage);
             gone.NavigationOccurred.ShouldBeFalse();
             gone.Note.ShouldNotBeNull().ShouldContain("has not answered");
@@ -47,6 +52,7 @@ internal static class StalledSite
         """
         <!doctype html><html><body>
         <a href="/never">Go nowhere</a>
+        <select aria-label="Where to" onchange="location.href = '/never'"><option>here</option><option>nowhere</option></select>
         <button onclick="document.getElementById('said').textContent = 'Pressed'">Plain</button>
         <a id="file" href="/export">File</a>
         <p id="said"></p>

@@ -15,6 +15,7 @@ internal sealed class MainFrameNavigationWatch : IDisposable
     private IRequest? _pending;
     private bool _expecting;
     private bool _endedInAFile;
+    private int _commits;
     private TaskCompletionSource _arrived = NewSignal();
 
     public MainFrameNavigationWatch(IPage page)
@@ -24,19 +25,6 @@ internal sealed class MainFrameNavigationWatch : IDisposable
         _page.RequestFailed += OnRequestFailed;
         _page.FrameNavigated += OnFrameNavigated;
         _page.Download += OnDownload;
-    }
-
-    // The navigation in flight ended in a file handed over: no document follows it, and the one on screen,
-    // which said it was leaving, stays.
-    public bool EndedInAFile
-    {
-        get
-        {
-            lock (_lock)
-            {
-                return _endedInAFile;
-            }
-        }
     }
 
     public bool InFlight
@@ -71,21 +59,95 @@ internal sealed class MainFrameNavigationWatch : IDisposable
         return ReferenceEquals(first, arrived);
     }
 
-    // The page says it is leaving (BrowserScripts.LeavingMark) before any request has been seen:
-    // Firefox stops parsing a page whose script navigates and asks for the next document only later,
-    // and in between the page is complete with nothing in flight. Until the next main-frame commit,
-    // or a failure of the request it makes, the flight is on.
-    public void ExpectNextCommit()
+    // Marks a document once its own script starts a navigation to another: the Navigation API's navigate
+    // event, else beforeunload. In every page of a context, ahead of its own scripts; the next document starts
+    // unmarked.
+    public const string LeavingMark = """
+        (() => {
+          const mark = () => { document.__zigguratLeaving = true; };
+          if (window.navigation) {
+            window.navigation.addEventListener('navigate', e => { if (!e.destination.sameDocument) mark(); });
+          } else {
+            window.addEventListener('beforeunload', mark);
+          }
+        })();
+        """;
+
+    // For a script that starts a watch over a page: what it said of leaving before is not waited on.
+    public const string Unsaid = "document.__zigguratLeaving = false;";
+
+    // A request seen, or a page saying it is leaving before its request was, which is then waited out to the next
+    // commit. A page that cannot be asked is left to the requests.
+    public async Task<bool> IsLeavingAsync()
     {
+        int commits;
+        bool endedInAFile;
         lock (_lock)
         {
-            if (_arrived.Task.IsCompleted)
+            if (_pending is not null || _expecting)
             {
-                _arrived = NewSignal();
+                return true;
             }
 
-            _expecting = true;
+            (commits, endedInAFile) = (_commits, _endedInAFile);
         }
+
+        try
+        {
+            if (endedInAFile)
+            {
+                // No document follows a file handed over: the one on screen, which said it was leaving, stays.
+                await UnsayLeavingAsync();
+                return false;
+            }
+
+            if (!await _page.EvaluateAsync<bool>("() => !!document.__zigguratLeaving"))
+            {
+                return false;
+            }
+        }
+        catch (PlaywrightException)
+        {
+            return false;
+        }
+
+        // A page that said so and has gone since, before its answer was read, is there already.
+        lock (_lock)
+        {
+            if (_commits == commits)
+            {
+                Expect();
+            }
+        }
+
+        return true;
+    }
+
+    // The document said it was leaving and did not (its navigation ended in a file, was never answered, or
+    // was started and dropped by the page): unsaid, or every later call waits on it.
+    public async Task UnsayLeavingAsync()
+    {
+        try
+        {
+            await _page.EvaluateAsync($"() => {{ {Unsaid} }}");
+        }
+        catch (PlaywrightException ex) when (!BrowserSessionManager.IsConnectionClosed(ex))
+        {
+            // Between two documents: the next one starts unmarked.
+        }
+    }
+
+    // The page says it is leaving before any request has been seen: Firefox stops parsing a page whose script
+    // navigates and asks for the next document only later, and in between the page is complete with nothing in
+    // flight. Until the next main-frame commit, or a failure of the request it makes, the flight is on.
+    private void Expect()
+    {
+        if (_arrived.Task.IsCompleted)
+        {
+            _arrived = NewSignal();
+        }
+
+        _expecting = true;
     }
 
     public void Dispose()
@@ -151,6 +213,7 @@ internal sealed class MainFrameNavigationWatch : IDisposable
 
         lock (_lock)
         {
+            _commits++;
             if (_pending is null ? _expecting : SameDocument(_pending.Url, frame.Url))
             {
                 Arrive();
@@ -159,9 +222,8 @@ internal sealed class MainFrameNavigationWatch : IDisposable
     }
 
     private static bool SameDocument(string requested, string committed) =>
-        string.Equals(WithoutFragment(requested), WithoutFragment(committed), StringComparison.Ordinal);
-
-    private static string WithoutFragment(string url) => url.Split('#', 2)[0];
+        string.Equals(
+            Landing.WithoutFragment(requested), Landing.WithoutFragment(committed), StringComparison.Ordinal);
 
     private void Arrive()
     {

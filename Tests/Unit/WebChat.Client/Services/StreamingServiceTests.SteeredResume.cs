@@ -8,7 +8,6 @@ using Tests.Unit.WebChat.Client.Fixtures;
 using WebChat.Client.Components.Chat;
 using WebChat.Client.Extensions;
 using WebChat.Client.Models;
-using WebChat.Client.Services.Streaming;
 using WebChat.Client.State.Messages;
 
 namespace Tests.Unit.WebChat.Client.Services;
@@ -104,6 +103,13 @@ public sealed partial class StreamingServiceTests
         .Select(r => $"{r.Role}: {r.Content} [{string.Join(' ', (r.Activity ?? []).Select(s =>
             s.Tool is { } tool ? $"{tool.CallId}:{(tool.Name is not null && tool.HasAnswered ? "answered" : "open")}" : s.Text![..Math.Min(20, s.Text!.Length)]))}]"));
 
+    // The hub's state of a stream that wrote this much.
+    private static ReplyResumed Back(StoredTopic topic, StreamBuffer buffer, IReadOnlyList<Wrote> written) => new(
+        topic.TopicId,
+        new StreamState(
+            true, buffer.GetAll(), buffer.GetAll()[^1].MessageId ?? "",
+            written.Last(w => w.Chunk.UserMessage is not null).Chunk.Content, "ana"));
+
     // What a page coming back draws is what a page that never left drew, wherever in the reply it comes
     // back: the history as it stood then (every turn that had ended) and the hub's buffer of the stream,
     // rebuilt, against the same stream read live to that point.
@@ -131,13 +137,14 @@ public sealed partial class StreamingServiceTests
             var buffer = new StreamBuffer();
             written.Select((w, i) => w.Chunk with { SequenceNumber = i + 1 }).ToList().ForEach(buffer.Add);
 
-            var back = BufferRebuildUtility.ResumeFromBuffer(
-                buffer.GetAll(), history, written.Last(w => w.Chunk.UserMessage is not null).Chunk.Content, "ana");
-            var streaming = back.StreamingMessage;
+            var shown = PageConversation.Nothing.Take(new MessagesLoaded(topic.TopicId, history));
+            var resumed = Back(topic, buffer, written);
+            var streaming = shown.LeftToTheLiveBuffer(resumed);
+            var merged = shown.Take(resumed).Messages;
             IReadOnlyList<ChatMessageModel> page = streaming.HasContent
-                && (streaming.MessageId is null || back.MergedMessages.All(m => m.MessageId != streaming.MessageId))
-                ? [.. back.MergedMessages, streaming]
-                : back.MergedMessages;
+                && (streaming.MessageId is null || merged.All(m => m.MessageId != streaming.MessageId))
+                ? [.. merged, streaming]
+                : merged;
             if (Drawn(page) != expected)
             {
                 differences.Add($"--- after chunk {k} ---\nstayed:\n{expected}\ncame back:\n{Drawn(page)}");
@@ -170,15 +177,12 @@ public sealed partial class StreamingServiceTests
                 .ToList();
             var buffer = new StreamBuffer();
             written.Select((w, i) => w.Chunk with { SequenceNumber = i + 1 }).ToList().ForEach(buffer.Add);
-            var back = BufferRebuildUtility.ResumeFromBuffer(
-                buffer.GetAll(), history, written.Last(w => w.Chunk.UserMessage is not null).Chunk.Content, "ana");
 
             using var returned = new StreamingServiceTests();
             var topic = returned.CreateTopic();
-            returned._dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, back.MergedMessages));
+            returned._dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, history));
             returned._messagingService.EnqueueMessages([.. reply.Skip(k).Select(w => w.Chunk)]);
-            await returned.ResumeAndDrainAsync(
-                topic, back.StreamingMessage, written.LastOrDefault(w => w.Chunk.UserMessage is null)?.Chunk.MessageId ?? topic.TopicId);
+            await returned.ResumeAndDrainAsync(topic, Back(topic, buffer, written));
             var drawn = Drawn(returned.MessagesFor(topic.TopicId));
             if (drawn != expected)
             {

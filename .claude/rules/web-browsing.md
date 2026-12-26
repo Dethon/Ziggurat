@@ -18,8 +18,9 @@ paths:
 - **Tabs are invisible**: no handles or lists in any envelope or prompt; refs carry all routing.
 - **A ref is one element's for the document's life, and its number is never reused within a session.** `web_snapshot` and `web_action` augment, never restamp (47 of 58 failed production actions named a renumbered ref); only a new document draws all new numbers. An element that came to stand for another item is numbered anew (`RefScripts`).
 - **A stale ref is refused with what took its place**, never remapped, never acted on by likeness.
-- **A new document is told by its mark, never by the address** (`DocumentMark`): a form posted to its own address is a new page under one url, `pushState` the opposite.
-- **Nobody says beforehand that a gesture navigates** (`GestureWatch`): no `waitForNavigation` flag comes back. A navigation that never answers is waited for once.
+- **Every way a tab gets to a page goes through `PageArrival`** (a browse, a gesture, back, a window a click opened), and "it navigated" is its `Landing` alone: follow, wait or tell a wall there, never in one route.
+- **A new document is told by its mark, never by the address**: a form posted to its own address is a new page under one url, `pushState` the opposite.
+- **Nobody says beforehand that a gesture navigates**: no `waitForNavigation` flag comes back. A navigation that never answers is waited for once.
 - **A page an action led to is read in place, never loaded again**: a posted form's answer is gone on a reload.
 - **Every page read goes through `PageReads`**: `page.content()` and evaluate have no timeout of their own. `Browsing:WorkDeadlineMinutes` stays above the slowest browse that ends on its own (two captcha solves make 6 minutes).
 - A script that goes from a ref to its element uses `RefScripts.Deep`: `document.querySelector` does not look into shadow roots.

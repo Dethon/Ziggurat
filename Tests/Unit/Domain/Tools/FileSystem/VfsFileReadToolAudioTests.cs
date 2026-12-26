@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Domain.Agents;
 using Domain.Contracts;
 using Domain.DTOs.FileSystem;
 using Domain.Tools.FileSystem;
@@ -132,7 +133,7 @@ public class VfsFileReadToolAudioTests
     public void AnythingElse_IsNoAudio(string path) => AudioFileKinds.MediaTypeFor(path).ShouldBeNull();
 
     private VfsFileReadTool Tool(bool hears = true, ISoundListener? listener = null) =>
-        new(_registry.Object, Support() with { ModelAcceptsAudio = () => hears, Listener = () => listener });
+        new(_registry.Object, Support() with { Inputs = () => ModelInputs.Everything() with { Audio = hears }, Listener = () => listener });
 
     private ReadImageSupport Support() => new()
     {

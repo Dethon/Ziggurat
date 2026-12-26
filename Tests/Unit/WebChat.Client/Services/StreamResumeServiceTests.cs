@@ -11,7 +11,6 @@ using WebChat.Client.State.AgentSettings;
 using WebChat.Client.State.Approval;
 using WebChat.Client.State.Composer;
 using WebChat.Client.State.Messages;
-using WebChat.Client.State.Pipeline;
 using WebChat.Client.State.Question;
 using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Toast;
@@ -55,17 +54,13 @@ public sealed class StreamResumeServiceTests : IDisposable
             _agentSettingsStore,
             new ComposerStore(_dispatcher),
             _topicStreams,
-            new MessagePipeline(_dispatcher, _messagesStore, _topicStreams, NullLogger<MessagePipeline>.Instance),
             new FakePageVisibility());
-        var pipeline = new MessagePipeline(_dispatcher, _messagesStore, _topicStreams,
-            NullLogger<MessagePipeline>.Instance);
         _resumeService = new StreamResumeService(
             _messagingService,
             _topicService,
             _approvalService,
             streamingService,
             _dispatcher,
-            pipeline,
             _topicStreams,
             _topicsStore,
             _messagesStore,
@@ -106,7 +101,7 @@ public sealed class StreamResumeServiceTests : IDisposable
     public async Task TryResumeStreamAsync_ATopicAlreadyStreaming_ProcessesNoBuffer()
     {
         var topic = CreateTopic(topicId: "topic-1");
-        _topicStreams.TryOpen("topic-1", new ChatMessageModel { Role = "assistant" }, null, _ => _running.Task);
+        _topicStreams.TryOpen("topic-1", _ => _running.Task);
         _messagingService.SetStreamState("topic-1", new StreamState(
             true,
             [new ChatStreamMessage { Content = "buffered" }],
@@ -453,6 +448,132 @@ public sealed class StreamResumeServiceTests : IDisposable
         await (_topicStreams.Snapshot("topic-1").Completion ?? Task.CompletedTask);
 
         _messagesStore.State.MessagesByTopic["topic-1"].Select(m => m.Content).ShouldBe(["Cuenta.", "Había una vez."]);
+    }
+
+    // The page can hold the half of a message its last reader drew before it broke off, and the stream has
+    // all of it: the rest goes on the bubble. Drawn as a message of its own, only what the wire brought after
+    // the resume was left of it.
+    [Fact]
+    public async Task TryResumeStreamAsync_TheMessageBeingWrittenIsHalfOnThePage_GoesOnInItsBubble()
+    {
+        var topic = CreateTopic(topicId: "topic-1");
+        _dispatcher.Dispatch(new MessagesLoaded("topic-1",
+        [
+            new ChatMessageModel { Role = "user", Content = "Cuenta.", CorrelationId = "c1" },
+            new ChatMessageModel { Role = "assistant", Content = "Había una ", MessageId = "msg-1" }
+        ]));
+        _messagingService.SetStreamState("topic-1", new StreamState(
+            true,
+            [
+                new ChatStreamMessage { Content = "Cuenta.", UserMessage = new UserMessageInfo("ana", null, "Ana", "c1") },
+                new ChatStreamMessage { Content = "Había una vez ", MessageId = "msg-1", SequenceNumber = 1 }
+            ],
+            "msg-1", "Cuenta.", "ana"));
+        _messagingService.EnqueueMessages(
+            new ChatStreamMessage { Content = "en Cádiz.", MessageId = "msg-1" },
+            new ChatStreamMessage { IsComplete = true, MessageId = "msg-1" });
+        _messagingService.SetBlockUntilComplete(true);
+
+        await _resumeService.TryResumeStreamAsync(topic);
+
+        _messagesStore.State.MessagesByTopic["topic-1"].Select(m => m.Content).ShouldBe(["Cuenta.", "Había una vez "]);
+        _streamingStore.State.StreamingByTopic["topic-1"].HasContent.ShouldBeFalse();
+
+        var ended = _topicStreams.Snapshot("topic-1").Completion ?? Task.CompletedTask;
+        _messagingService.UnblockCompletion();
+        await ended;
+
+        _messagesStore.State.MessagesByTopic["topic-1"].Select(m => m.Content)
+            .ShouldBe(["Cuenta.", "Había una vez en Cádiz."]);
+    }
+
+    // The same half, of a message the reply has left behind since: the next one is being written.
+    [Fact]
+    public async Task TryResumeStreamAsync_AMessageHalfOnThePageAndFinishedSince_IsDrawnWhole()
+    {
+        var topic = CreateTopic(topicId: "topic-1");
+        _dispatcher.Dispatch(new MessagesLoaded("topic-1",
+        [
+            new ChatMessageModel { Role = "user", Content = "Cuenta.", CorrelationId = "c1" },
+            new ChatMessageModel { Role = "assistant", Content = "Había una ", MessageId = "msg-1", Tools = [TestTools.Call("t1")] }
+        ]));
+        _messagingService.SetStreamState("topic-1", new StreamState(
+            true,
+            [
+                new ChatStreamMessage { Content = "Cuenta.", UserMessage = new UserMessageInfo("ana", null, "Ana", "c1") },
+                new ChatStreamMessage
+                {
+                    Content = "Había una vez.", MessageId = "msg-1", SequenceNumber = 1,
+                    Tools = [TestTools.Call("t1").Merge(TestTools.Answer("t1"))]
+                },
+                new ChatStreamMessage { Content = "Y otra", MessageId = "msg-2", SequenceNumber = 2 }
+            ],
+            "msg-2", "Cuenta.", "ana"));
+        _messagingService.EnqueueMessages(
+            new ChatStreamMessage { Content = " vez.", MessageId = "msg-2" },
+            new ChatStreamMessage { IsComplete = true, MessageId = "msg-2" });
+
+        await _resumeService.TryResumeStreamAsync(topic);
+        await (_topicStreams.Snapshot("topic-1").Completion ?? Task.CompletedTask);
+
+        var messages = _messagesStore.State.MessagesByTopic["topic-1"];
+        messages.Select(m => m.Content).ShouldBe(["Cuenta.", "Había una vez.", "Y otra vez."]);
+        messages[1].Tools.ShouldNotBeNull().Single().HasAnswered.ShouldBeTrue();
+    }
+
+    // The first words of a reply are often words an earlier one says too. Taken for that one's, they were
+    // left off, and the reply was drawn from the middle of its first sentence.
+    [Fact]
+    public async Task TryResumeStreamAsync_AReplyBeginningWithWordsAnEarlierOneSaid_KeepsThem()
+    {
+        var topic = CreateTopic(topicId: "topic-1");
+        _dispatcher.Dispatch(new MessagesLoaded("topic-1",
+        [
+            new ChatMessageModel { Role = "user", Content = "Cuenta.", EntryId = "e1", IsKept = true },
+            new ChatMessageModel { Role = "assistant", Content = "Había una vez.", MessageId = "msg-0", EntryId = "e2", IsKept = true },
+            new ChatMessageModel { Role = "user", Content = "Otra.", CorrelationId = "c2" }
+        ]));
+        _messagingService.SetStreamState("topic-1", new StreamState(
+            true,
+            [
+                new ChatStreamMessage { Content = "Otra.", UserMessage = new UserMessageInfo("ana", null, "Ana", "c2") },
+                new ChatStreamMessage { Content = "Había", MessageId = "msg-1", SequenceNumber = 1 }
+            ],
+            "msg-1", "Otra.", "ana"));
+        _messagingService.EnqueueMessages(
+            new ChatStreamMessage { Content = " dos.", MessageId = "msg-1" },
+            new ChatStreamMessage { IsComplete = true, MessageId = "msg-1" });
+
+        await _resumeService.TryResumeStreamAsync(topic);
+        await (_topicStreams.Snapshot("topic-1").Completion ?? Task.CompletedTask);
+
+        _messagesStore.State.MessagesByTopic["topic-1"][^1].Content.ShouldBe("Había dos.");
+    }
+
+    // The person can send while the resume reads the conversation: the send reads it too, and draws the
+    // message on it. The resume's own read, back later, holds nothing of that message.
+    [Fact]
+    public async Task TryResumeStreamAsync_AMessageSentWhileItReadTheConversation_StaysOnThePage()
+    {
+        var topic = CreateTopic(topicId: "topic-1");
+        _dispatcher.Dispatch(new ConversationRestored("topic-1", [new ChatMessageModel { Role = "user", Content = "as kept" }]));
+        _topicService.SetHistory(topic.ChatId, topic.ThreadId,
+            new ChatHistoryMessage(null, "user", "earlier", null, null, EntryId: "e1"));
+        _topicService.HistoryGate = new TaskCompletionSource();
+        _messagingService.SetStreamState("topic-1", new StreamState(
+            true, [new ChatStreamMessage { Content = "Somebody's reply", MessageId = "msg-1" }], "msg-1", null, null));
+        var resuming = _resumeService.TryResumeStreamAsync(topic);
+        _dispatcher.Dispatch(new MessagesLoaded("topic-1",
+        [
+            new ChatMessageModel { Role = "user", Content = "earlier", EntryId = "e1", IsKept = true },
+            new ChatMessageModel { Role = "user", Content = "sent meanwhile", CorrelationId = "c2" }
+        ]));
+
+        _topicService.HistoryGate.SetResult();
+        await resuming;
+        await (_topicStreams.Snapshot("topic-1").Completion ?? Task.CompletedTask);
+
+        _messagesStore.State.MessagesByTopic["topic-1"].Select(m => m.Content).ShouldContain("sent meanwhile");
     }
 
     // A hub older than this page has no such read. Its refusal says nothing about the cards and must

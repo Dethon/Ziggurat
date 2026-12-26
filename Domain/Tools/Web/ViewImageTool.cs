@@ -150,6 +150,8 @@ public class ViewImageTool(IWebBrowser browser)
         ImageFetchStatus.RefClosed =>
             $"{image.Ref} belonged to {image.Url}, whose tab has since been closed. Browse "
             + $"{image.Url} again to list its images anew.",
+        ImageFetchStatus.Unresponsive =>
+            $"{image.Ref} is on {image.Url}, which stopped responding, so its tab was closed. {WebBrowseTool.AnotherSource}",
         ImageFetchStatus.WithThePerson =>
             $"{image.Ref} is on a page that is in the person's hands. Leave it to them: you are woken when they give it back.",
         _ =>

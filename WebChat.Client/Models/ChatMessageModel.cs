@@ -72,6 +72,23 @@ public record ChatMessageModel
     // renders one, so a reload costs the same whether or not files were sent.
     public IReadOnlyList<AttachmentReference>? Attachments { get; init; }
 
+    // The message with more of it written: its words go on, and a call's answer folds into its call. Words that
+    // are the history's are all there (IsKept).
+    public ChatMessageModel Then(ChatMessageModel more) => this with
+    {
+        Content = IsKept ? Content : Content + more.Content,
+        Reasoning = IsKept || string.IsNullOrEmpty(more.Reasoning) ? Reasoning : Reasoning + more.Reasoning,
+        Tools = more.Tools is { Count: > 0 } calls ? ToolCallStep.Upsert(Tools, calls) : Tools,
+        MessageId = more.MessageId ?? MessageId,
+        Timestamp = more.Timestamp ?? Timestamp
+    };
+
+    // Whether there is anything to draw that was not there before: a message's end marker adds nothing.
+    public bool SaysMoreThan(ChatMessageModel before) =>
+        Content.Length > before.Content.Length
+        || (Reasoning?.Length ?? 0) > (before.Reasoning?.Length ?? 0)
+        || StreamSeen.ToolProgress(Tools) > StreamSeen.ToolProgress(before.Tools);
+
     public bool HasContent =>
         !string.IsNullOrEmpty(Content) ||
         Tools is { Count: > 0 } ||

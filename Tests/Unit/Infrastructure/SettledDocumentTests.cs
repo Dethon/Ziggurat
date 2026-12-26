@@ -19,7 +19,7 @@ public class SettledDocumentTests
     {
         var page = Page(Followed, navigationStatus: 403);
 
-        (await PlaywrightWebBrowser.SettledStatusAsync(page.Object, response: null)).ShouldBe(403);
+        (await PageArrival.SettledStatusAsync(page.Object, response: null)).ShouldBe(403);
     }
 
     [Theory]
@@ -32,7 +32,9 @@ public class SettledDocumentTests
     {
         IResponse? response = committed is { } status ? Response(Asked, status) : null;
 
-        PlaywrightWebBrowser.MovedItselfOntoAnError(Asked, response, landed, settled).ShouldBe(again);
+        PlaywrightWebBrowser.MovedItselfOntoAnError(
+                Asked, response, new Landing(Asked, landed, Replaced: true) { HttpStatus = settled })
+            .ShouldBe(again);
     }
 
     private static Mock<IPage> Page(string url, int? navigationStatus)

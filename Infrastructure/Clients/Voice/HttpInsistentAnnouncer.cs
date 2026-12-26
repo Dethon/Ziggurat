@@ -17,8 +17,7 @@ public sealed class HttpInsistentAnnouncer(IHttpClientFactory httpClientFactory,
         };
         VoiceHubHttp.Address(message, token, household);
 
-        var response = await VoiceHubHttp.SendAsync(httpClientFactory, message, ct);
-        response.EnsureSuccessStatusCode();
+        using var response = await VoiceHubHttp.SendAsync(httpClientFactory, message, ct);
         return await response.Content.ReadFromJsonAsync<AnnounceResponse>(ct)
             ?? throw new InvalidOperationException("Voice hub returned an empty announce response.");
     }

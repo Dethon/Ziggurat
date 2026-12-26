@@ -70,7 +70,7 @@ public sealed class TurnLayoutTests
 
     // What a page holds of a reply that ended while it was taking it up again: the call it drew, unanswered,
     // and under it the reply as the conversation kept it, the call answered among its steps
-    // (EntryIdNaming.WithMissedTurns). One group, the call drawn once and answered, above the answer.
+    // (PageConversation.WithMissedTurns). One group, the call drawn once and answered, above the answer.
     [Fact]
     public void ACallDrawnUnanswered_AndTheKeptReplyHoldingItsAnswer_AreOneCallAnswered()
     {

@@ -6,7 +6,7 @@ using Tests.Integration.Fixtures;
 
 namespace Tests.Integration.Clients;
 
-// WaitForDomStabilityAsync runs on every navigation and is pure waiting, so its schedule is a
+// PageSettling.StillAsync runs on every navigation and is pure waiting, so its schedule is a
 // straight latency/coverage trade. It used to sleep before its first reading, which made three
 // sleeps — a hard 600ms floor — the price of even a fully static page, while capping total patience
 // at 1200ms for a page still rendering. These tests pin both ends: a settled page must clear fast,
@@ -34,7 +34,7 @@ public class DomStabilityWaitTests(QuietBrowserFixture fixture) : IAsyncLifetime
 
     [Trait("Category", "External")]
     [SkippableFact]
-    public async Task WaitForDomStabilityAsync_SettledPage_ReturnsWellUnderTheOldFloor()
+    public async Task StillAsync_SettledPage_ReturnsWellUnderTheOldFloor()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WsEndpoint), "Camoufox WebSocket endpoint unknown.");
 
@@ -46,9 +46,9 @@ public class DomStabilityWaitTests(QuietBrowserFixture fixture) : IAsyncLifetime
         // which is three stable readings here.
         var (current, old) = await LatencyBudget.FastestOfEachAsync(
             () => TimeSettledWaitAsync(
-                page => PlaywrightWebBrowser.WaitForDomStabilityAsync(page, CancellationToken.None)),
+                page => PageSettling.StillAsync(page, CancellationToken.None)),
             () => TimeSettledWaitAsync(
-                page => PlaywrightWebBrowser.WaitForDomStabilityAsync(
+                page => PageSettling.StillAsync(
                     page, CancellationToken.None, stableCountRequired: 3, intervalsMs: [200, 200, 200, 200, 200, 200])));
 
         // The old schedule costs 200ms more sleep and one more reading than the new one whatever the
@@ -76,7 +76,7 @@ public class DomStabilityWaitTests(QuietBrowserFixture fixture) : IAsyncLifetime
     // must not buy it by giving up on pages that are still rendering.
     [Trait("Category", "External")]
     [SkippableFact]
-    public async Task WaitForDomStabilityAsync_PageStillRendering_WaitsUntilItSettles()
+    public async Task StillAsync_PageStillRendering_WaitsUntilItSettles()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WsEndpoint), "Camoufox WebSocket endpoint unknown.");
 
@@ -96,7 +96,7 @@ public class DomStabilityWaitTests(QuietBrowserFixture fixture) : IAsyncLifetime
             }
             """);
 
-        await PlaywrightWebBrowser.WaitForDomStabilityAsync(page, CancellationToken.None);
+        await PageSettling.StillAsync(page, CancellationToken.None);
 
         // All six late rows land by ~900ms. If the wait returned early the page would still be
         // mutating and the caller would serialise a partial DOM.
@@ -107,7 +107,7 @@ public class DomStabilityWaitTests(QuietBrowserFixture fixture) : IAsyncLifetime
     // it. What gets extracted is the text, so the wait has to see this.
     [Trait("Category", "External")]
     [SkippableFact]
-    public async Task WaitForDomStabilityAsync_TextRewrittenInPlace_IsTreatedAsStillRendering()
+    public async Task StillAsync_TextRewrittenInPlace_IsTreatedAsStillRendering()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WsEndpoint), "Camoufox WebSocket endpoint unknown.");
 
@@ -124,7 +124,7 @@ public class DomStabilityWaitTests(QuietBrowserFixture fixture) : IAsyncLifetime
             }
             """);
 
-        await PlaywrightWebBrowser.WaitForDomStabilityAsync(page, CancellationToken.None);
+        await PageSettling.StillAsync(page, CancellationToken.None);
 
         (await page.Locator("#slot").TextContentAsync())
             .ShouldBe(string.Concat(Enumerable.Repeat("loaded article body ", 5)));
@@ -135,7 +135,7 @@ public class DomStabilityWaitTests(QuietBrowserFixture fixture) : IAsyncLifetime
     // waiting it out to the cap bought nothing, because none of it reaches the extracted markdown.
     [Trait("Category", "External")]
     [SkippableFact]
-    public async Task WaitForDomStabilityAsync_OnlyCosmeticChurn_SettlesWithoutWaitingOutTheCap()
+    public async Task StillAsync_OnlyCosmeticChurn_SettlesWithoutWaitingOutTheCap()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WsEndpoint), "Camoufox WebSocket endpoint unknown.");
 
@@ -181,7 +181,7 @@ public class DomStabilityWaitTests(QuietBrowserFixture fixture) : IAsyncLifetime
         await page.EvaluateAsync(churn);
 
         var sw = Stopwatch.StartNew();
-        await PlaywrightWebBrowser.WaitForDomStabilityAsync(page, CancellationToken.None);
+        await PageSettling.StillAsync(page, CancellationToken.None);
         sw.Stop();
 
         await page.CloseAsync();

@@ -177,16 +177,24 @@ public abstract class FileSystemBackendBase : IFileSystemBackend
         var from = Math.Max(offset, 0);
         var take = Math.Max(length, 0);
         long total = 0;
-        await foreach (var chunk in ReadChunksAsync(path, ct))
+        try
         {
-            var chunkStart = total;
-            total += chunk.Length;
-            var copyFrom = Math.Clamp(from - chunkStart, 0, chunk.Length);
-            var copyTo = Math.Clamp(from + take - chunkStart, 0, chunk.Length);
-            if (copyTo > copyFrom)
+            await foreach (var chunk in ReadChunksAsync(path, ct))
             {
-                window.AddRange(chunk[(int)copyFrom..(int)copyTo].ToArray());
+                var chunkStart = total;
+                total += chunk.Length;
+                var copyFrom = Math.Clamp(from - chunkStart, 0, chunk.Length);
+                var copyTo = Math.Clamp(from + take - chunkStart, 0, chunk.Length);
+                if (copyTo > copyFrom)
+                {
+                    window.AddRange(chunk[(int)copyFrom..(int)copyTo].ToArray());
+                }
             }
+        }
+        catch (FileSystemOperationException refused)
+        {
+            // The stream has no envelope to refuse with, and this does.
+            return new FsResult<FsBlobReadResult>.Err(refused.Error);
         }
 
         return new FsResult<FsBlobReadResult>.Ok(new FsBlobReadResult

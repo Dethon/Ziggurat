@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Domain.Contracts;
+using Domain.Tools.Watches;
 
 namespace Domain.Tools.HomeAssistant.Vfs;
 
@@ -76,7 +77,7 @@ public sealed record HaWatchMetadata(
                 watch["enabled"]?.GetValue<bool>() ?? true,
                 watch["delegation"]?.GetValue<string>());
         }
-        catch (Exception ex) when (ex is JsonException or HaWatchSpecException or InvalidOperationException or FormatException)
+        catch (Exception ex) when (ex is JsonException or WatchSpecException or InvalidOperationException or FormatException)
         {
             return null;
         }
@@ -85,8 +86,14 @@ public sealed record HaWatchMetadata(
 
 // One watch as the home holds it: the file the agent wrote, the metadata beside it, and the
 // automation entity's state — null until Home Assistant has loaded the entity.
-public sealed record HaWatch(string Id, HaWatchSpec Spec, HaWatchMetadata Meta, HaAutomationState? State)
+public sealed record HaWatch(string Id, HaWatchSpec Spec, HaWatchMetadata Meta, HaAutomationState? State) : IKeptWatch<HaWatchSpec>
 {
+    public string AgentId => Meta.AgentId;
+
+    public IReadOnlyList<string>? DeliverTo => Meta.DeliverTo;
+
+    public string? UserId => Meta.UserId;
+
     public bool Enabled => State?.IsOn ?? true;
 
     // Spent is "fired and turned itself off", never "paused": the guide tells the agent to remove
@@ -117,12 +124,6 @@ public static class HaWatchAutomation
         automationId is not null && automationId.StartsWith(IdPrefix, StringComparison.Ordinal);
 
     public static string WatchId(string automationId) => automationId[IdPrefix.Length..];
-
-    // A watch id is a path segment and an automation id at once: a descriptive slug, nothing that
-    // needs escaping in either place.
-    public static bool IsValidWatchId(string? id) =>
-        !string.IsNullOrEmpty(id) && id.Length <= 80
-        && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
 
     public static JsonObject Render(string watchId, HaWatchSpec spec, HaWatchMetadata meta)
     {

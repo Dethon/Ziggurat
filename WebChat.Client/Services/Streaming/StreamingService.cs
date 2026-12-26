@@ -2,12 +2,12 @@ using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
 using Microsoft.AspNetCore.SignalR;
 using WebChat.Client.Contracts;
+using WebChat.Client.Extensions;
 using WebChat.Client.Models;
 using WebChat.Client.State;
 using WebChat.Client.State.AgentSettings;
 using WebChat.Client.State.Composer;
 using WebChat.Client.State.Messages;
-using WebChat.Client.State.Pipeline;
 using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Toast;
 using WebChat.Client.State.Topics;
@@ -23,7 +23,6 @@ public sealed class StreamingService(
     AgentSettingsStore agentSettingsStore,
     ComposerStore composerStore,
     TopicStreams topicStreams,
-    IMessagePipeline pipeline,
     IPageVisibility pageVisibility) : IStreamingService
 {
     // Serialises deciding whether to open a stream and opening it. TopicStreams answers who
@@ -32,8 +31,8 @@ public sealed class StreamingService(
     private readonly SemaphoreSlim _streamLock = new(1, 1);
 
     private readonly ReplyReader _reader = new(
-        dispatcher, messagesStore, pipeline,
-        new ReplyErrors(dispatcher, messagesStore),
+        dispatcher, messagesStore,
+        new ReplyErrors(dispatcher),
         new ReplySettling(dispatcher, topicService, topicsStore, messagesStore, pageVisibility));
 
     public Task SendMessageAsync(
@@ -89,7 +88,9 @@ public sealed class StreamingService(
             var seen = topicStreams.Snapshot(topic.TopicId);
             if (seen.HasStream)
             {
-                var queued = await EnqueueAsync(outgoing with { CorrelationId = pipeline.QueueUserMessage() });
+                var waiting = MessageQueued.Of(topic.TopicId);
+                dispatcher.Dispatch(waiting);
+                var queued = await EnqueueAsync(outgoing with { CorrelationId = waiting.SentAs });
                 if (queued is null)
                 {
                     // Nothing was drawn for it, so its words go back where they were typed; its
@@ -108,9 +109,9 @@ public sealed class StreamingService(
             // Nothing to queue behind: the reply this page showed is over, and is closed off before
             // the message is drawn under it.
             topicStreams.FinalizeCurrent(topic.TopicId);
-            var correlationId = pipeline.SubmitUserMessage(
-                topic.TopicId, message, senderId, outgoing.Attachments is { Count: > 0 } references ? references : null);
-            await StartNewStreamAsync(outgoing with { CorrelationId = correlationId }, seen);
+            var sent = MessageSent.Of(topic.TopicId, message, senderId, outgoing.Attachments);
+            dispatcher.Dispatch(sent);
+            await StartNewStreamAsync(outgoing with { CorrelationId = sent.SentAs }, seen);
         }
         finally
         {
@@ -255,12 +256,6 @@ public sealed class StreamingService(
         }
     }
 
-    // The lease already holds the topic, so there is nothing left to decide here and no lock to
-    // take: the resume that was granted it is the only one that can get this far.
-    public bool TryShowResumedStream(
-        StreamLease lease, ChatMessageModel streamingMessage, string? startMessageId, bool drawn = false) =>
-        topicStreams.TryShowResumed(lease, streamingMessage, startMessageId, drawn);
-
     // Opening the stream is what waits for the reply's next chunk, so it happens after the
     // reply is already showing. Recovery the user never asked for: nothing is said when it
     // cannot be opened — the caller ends the stream, which keeps what was shown as a message.
@@ -306,8 +301,6 @@ public sealed class StreamingService(
         // resume, and the hub's OnStreamStarted for this very send starts another.
         var opened = topicStreams.TryOpen(
             topic.TopicId,
-            new ChatMessageModel { Role = "assistant" },
-            currentMessageId: null,
             lease => _reader.ReadAsync(topic, chunks, lease, refusal => GiveBack(outgoing, refusal)));
         if (opened is null)
         {
@@ -323,7 +316,7 @@ public sealed class StreamingService(
     private async Task ShowWhatTheHolderMissesAsync(
         StoredTopic topic, IAsyncEnumerable<ChatStreamMessage> chunks, Outgoing sent, Task? holderEnded)
     {
-        var said = new List<ChatStreamMessage>();
+        var said = new List<ChatMessageModel>();
         dispatcher.Dispatch(new SendReadsItsOwnWire(topic.TopicId));
         try
         {
@@ -335,13 +328,12 @@ public sealed class StreamingService(
                 }
                 else if (chunk.Error is { } error && !TransientErrorFilter.IsTransientErrorMessage(error))
                 {
-                    _reader.Errors.ShowUnder(topic.TopicId, sent.CorrelationId, error);
+                    _reader.Errors.Show(topic.TopicId, error, sent.CorrelationId);
                 }
-                else if (chunk is { UserMessage: null, ApprovalRequest: null, Question: null, MessageId: not null }
-                         && (!string.IsNullOrEmpty(chunk.Content) || !string.IsNullOrEmpty(chunk.Reasoning)
-                             || chunk.Tools is { Count: > 0 }))
+                else if (chunk is { UserMessage: null, ApprovalRequest: null, Question: null }
+                         && chunk.ToChatMessageModel() is { MessageId: not null, HasContent: true } piece)
                 {
-                    said.Add(chunk);
+                    said.Add(piece);
                 }
             }
         }
@@ -352,44 +344,35 @@ public sealed class StreamingService(
             return;
         }
 
-        dispatcher.Dispatch(new ReplyReadOffTheSendsWire(
-            topic.TopicId,
-            [
-                .. said.GroupBy(chunk => chunk.MessageId!).Select(message =>
-                    message.Aggregate(new ChatMessageModel { Role = "assistant" }, BufferRebuildUtility.AccumulateChunk))
-            ]));
-        if (said.Count == 0 || holderEnded is null)
+        IReadOnlyList<ChatMessageModel> reply =
+            [.. said.GroupBy(piece => piece.MessageId).Select(message => message.Aggregate((written, more) => written.Then(more)))];
+        dispatcher.Dispatch(new ReplyReadOffTheSendsWire(topic.TopicId, reply));
+        if (reply.Count == 0 || holderEnded is null)
         {
             return;
         }
 
         await holderEnded;
-        if (ShowMissedReply(topic.TopicId, said))
+        if (ShowMissedReply(topic.TopicId, reply))
         {
             // The holder named what it drew as it ended, before this was drawn.
             await _reader.Settling.LearnEntryIdsAsync(topic);
         }
     }
 
-    // What the holder never drew of this wire's reply, message by message: a message it showed is
-    // finalized under its id, and one still streaming under a newer holder is that holder's to show.
-    private bool ShowMissedReply(string topicId, IReadOnlyList<ChatStreamMessage> said)
+    // What the holder never drew of this wire's reply. A message still streaming under a newer holder is that
+    // holder's to show.
+    private bool ShowMissedReply(string topicId, IReadOnlyList<ChatMessageModel> reply)
     {
-        if (topicsStore.State.Topics.All(t => t.TopicId != topicId)
-            || messagesStore.State.MessagesByTopic.GetValueOrDefault(topicId) is null)
+        if (topicsStore.State.Topics.All(t => t.TopicId != topicId))
         {
             return false;
         }
 
-        var current = topicStreams.Snapshot(topicId).CurrentMessageId;
-        var missed = said.GroupBy(chunk => chunk.MessageId!)
-            .Where(message => message.Key != current && !messagesStore.State.IsFinalized(topicId, message.Key))
-            .ToList();
-        missed.ForEach(message => dispatcher.Dispatch(new AddMessage(
-            topicId,
-            message.Aggregate(new ChatMessageModel { Role = "assistant" }, BufferRebuildUtility.AccumulateChunk),
-            message.Key)));
-        return missed.Count > 0;
+        var beingWritten = topicStreams.Snapshot(topicId).CurrentMessageId;
+        var shown = messagesStore.State.For(topicId).Messages;
+        dispatcher.Dispatch(new ReplyMissed(topicId, [.. reply.Where(m => m.MessageId != beingWritten)]));
+        return !ReferenceEquals(messagesStore.State.For(topicId).Messages, shown);
     }
 
     // A send the hub refused as it queued it was never taken: drawn as sent before the page knew a reply

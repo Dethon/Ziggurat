@@ -156,8 +156,10 @@ public sealed class TopicStreamFlowTests
         await TestChat.Eventually(() =>
             client.Streaming.State.StreamingByTopic.GetValueOrDefault("topic-1")?.Content == "thinking");
 
-        transport.Raise("OnUserMessage", new UserMessageNotification(
-            "topic-1", "and one more thing", "someone-else", DateTimeOffset.UnixEpoch));
+        reply.Write(new ChatStreamMessage
+        {
+            Content = "and one more thing", UserMessage = new UserMessageInfo("someone-else", DateTimeOffset.UnixEpoch)
+        });
 
         await TestChat.Eventually(() => AssistantMessages(client).Any(m => m.Content == "thinking"));
         client.Streaming.State.StreamingByTopic["topic-1"].HasContent.ShouldBeFalse();
@@ -180,14 +182,43 @@ public sealed class TopicStreamFlowTests
             client.Streaming.State.StreamingByTopic.GetValueOrDefault("topic-1")?.Content == "thinking");
         var replyEnding = client.Service<TopicStreams>().Snapshot("topic-1").Completion!;
 
-        transport.Raise("OnUserMessage", new UserMessageNotification(
-            "topic-1", "and one more thing", "someone-else", DateTimeOffset.UnixEpoch));
+        reply.Write(new ChatStreamMessage
+        {
+            Content = "and one more thing", UserMessage = new UserMessageInfo("someone-else", DateTimeOffset.UnixEpoch)
+        });
         await TestChat.Eventually(() => AssistantMessages(client).Any(m => m.Content == "thinking"));
         reply.Write(new ChatStreamMessage { Content = " and the rest", MessageId = "m-1" });
         reply.Release();
 
         await replyEnding;
         AssistantMessages(client).ShouldHaveSingleItem().Content.ShouldBe("thinking and the rest");
+    }
+
+    // The same where the agent says something else first, and only then comes back to that message.
+    [Fact]
+    public async Task AnotherPersonsMessage_MidReply_IsNoReasonToSayTheFirstHalfTwice()
+    {
+        await using var client = new ScriptedChatClient();
+        var transport = await client.ConnectAsync();
+        SeedTopic(client);
+        client.Dispatcher.Dispatch(new SelectTopic("topic-1"));
+        var reply = new GatedChatStream();
+        transport.Answer("SendMessage", _ => reply.Chunks());
+        client.Dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
+        await TestChat.Eventually(() => client.Service<TopicStreams>().Snapshot("topic-1").HasStream);
+        var replyEnding = client.Service<TopicStreams>().Snapshot("topic-1").Completion!;
+
+        reply.Write(new ChatStreamMessage { Content = " hard", MessageId = "m-1" });
+        reply.Write(new ChatStreamMessage
+        {
+            Content = "and one more thing", UserMessage = new UserMessageInfo("someone-else", DateTimeOffset.UnixEpoch)
+        });
+        reply.Write(new ChatStreamMessage { Content = "of that too", MessageId = "m-2" });
+        reply.Write(new ChatStreamMessage { Content = " and the rest", MessageId = "m-1" });
+        reply.Release();
+
+        await replyEnding;
+        AssistantMessages(client).Select(m => m.Content).ShouldBe(["thinking hard and the rest", "of that too"]);
     }
 
     // A flaky network can push the same start twice. The topic is claimed before the resume

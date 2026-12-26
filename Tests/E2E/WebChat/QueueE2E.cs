@@ -49,6 +49,9 @@ public static class QueueE2E
         try
         {
             await row.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
+
+            // Gone again is a row that never came: the device's copy lists it until the hub's list replaces it.
+            await row.DispatchEventAsync("click");
         }
         catch (TimeoutException ex)
         {
@@ -58,7 +61,6 @@ public static class QueueE2E
                 $"{ex.Message}\n--- the rows listed ---\n{listed}\n--- what the page saw go wrong ---\n{await PageHistory.DescribeAsync(page)}\n{await DrawnAndAfreshAsync(page)}", ex);
         }
 
-        await row.DispatchEventAsync("click");
         await DrawnFromTheHubAsync(page);
     }
 

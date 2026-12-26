@@ -28,6 +28,7 @@ using ModelContextProtocol.Server;
 using Moq;
 using Shouldly;
 using Tests.Integration.McpServers;
+using Tests.Unit.Domain.HomeAssistant.Vfs;
 
 namespace Tests.Unit.Infrastructure;
 
@@ -349,8 +350,7 @@ public class FileSystemServerConformanceTests
                 Mock.Of<IPrintSpool>(), Mock.Of<IPrinterClient>(), new PrintQueueGate(), "text,jpeg"),
             ["ha"] = new HaFileSystem(
                 new HaCatalogProvider(Mock.Of<IHomeAssistantClient>), Mock.Of<IHomeAssistantClient>),
-            ["ha-watches"] = new HaWatchFileSystem(
-                new HaCatalogProvider(Mock.Of<IHomeAssistantClient>), Mock.Of<IHomeAssistantClient>),
+            ["ha-watches"] = HaWatchMount.Over(Mock.Of<IHomeAssistantClient>),
             ["media"] = new MediaLibraryDiskFileSystem(
                 Mock.Of<IFileSystemClient>(), new LibraryPathConfig("/media"),
                 new DownloadsOverlay(
@@ -367,8 +367,8 @@ public class FileSystemServerConformanceTests
             ["outpost"] = new OutpostFileSystem(
                 "outpost", Mock.Of<IFileSystemClient>(), "/home/someone/project", [".py"]),
             ["sugary"] = new SugaryFileSystem(Mock.Of<ISugaryLog>(), TimeZoneInfo.Utc, Mock.Of<ITableEngine>(), new ReadSnapshots(TimeProvider.System)),
-            ["sugary-watches"] = new SugaryWatchFileSystem(
-                Mock.Of<IGlucoseWatches>(), Mock.Of<IHouseholdVoices>(), TimeZoneInfo.Utc, TimeProvider.System),
+            ["sugary-watches"] = new SugaryWatchFileSystem(new SugaryWatchKeeper(
+                Mock.Of<IGlucoseWatches>(), Mock.Of<IHouseholdVoices>(), TimeZoneInfo.Utc, TimeProvider.System)),
             ["apps"] = AppsMount(),
             ["web"] = new WebFilesFileSystem(new WebFileAreas("/web-files", 1024), Mock.Of<IFileSystemClient>())
         };

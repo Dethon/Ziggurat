@@ -12,7 +12,6 @@ public interface IHubEventDispatcher
     void HandleQuestionResolved(QuestionResolvedNotification notification);
     void HandleAlertOffered(AlertOfferedNotification notification);
     void HandleAlertSettled(AlertSettledNotification notification);
-    void HandleUserMessage(UserMessageNotification notification);
     void HandleAgentsUpdated(AgentsUpdatedNotification notification);
 
     void HandleAccessChanged(AccessChangedNotification notification);

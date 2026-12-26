@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Sugary;
 using Domain.Tools.Sugary.Watches;
+using Domain.Tools.Watches;
 using McpServerSugary.Store;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -178,7 +179,7 @@ public sealed class GlucoseWatchEngine(
         {
             spec = GlucoseWatchSpec.Parse(watch.Spec);
         }
-        catch (GlucoseWatchSpecException ex)
+        catch (WatchSpecException ex)
         {
             logger.LogWarning("Glucose watch {WatchId} of household {HouseholdId} no longer reads ({Reason}); not judged",
                 watch.Id, watch.TenantId, ex.Message);

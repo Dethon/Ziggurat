@@ -113,7 +113,7 @@ public class SandboxFileSystem(
     private VfsBridgeGrant? _bridge;
 
     // A shallow copy with the caller's own swapped in, so the view keeps every dependency the mount
-    // was built with, as HaWatchFileSystem's caller view does. Each conversation's files and commands
+    // was built with, as WatchFileSystem's caller view does. Each conversation's files and commands
     // are its own, so a call that names none has nowhere to act and gets no view: thrown as the
     // refusal the registrar answers every file tool with, rather than served from a place all such
     // calls would share.

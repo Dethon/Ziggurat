@@ -11,6 +11,7 @@ using McpServerHomeAssistant.Modules;
 using Shouldly;
 using Tests.Eval.Harness;
 using Tests.Integration.Fixtures;
+using Tests.Unit.Domain.HomeAssistant.Vfs;
 
 namespace Tests.Eval.Fixtures;
 
@@ -524,7 +525,7 @@ public class FakeHomeAssistantTests
     {
         IHomeAssistantClient client() => new HomeAssistantClient(
             new HttpClient(home) { BaseAddress = new Uri("http://home-assistant.eval") }, FakeHomeAssistant.Token);
-        return new HaWatchFileSystem(new HaCatalogProvider(client), client);
+        return HaWatchMount.Over(client);
     }
 
     // The backend is handed mount-relative paths; the `/ha` prefix a scenario asserts on is the

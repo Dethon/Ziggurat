@@ -74,6 +74,7 @@ public class UnionFileSystemTests
 
     [Theory]
     [InlineData("not json at all")]
+    [InlineData("""{"triggers":[{"trigger":"glucose","trigger":"state"}]}""")]
     [InlineData("""{"other":1}""")]
     [InlineData("""{"triggers":[]}""")]
     public async Task ContentWithNothingAtThePointer_GoesToTheFallback(string content)

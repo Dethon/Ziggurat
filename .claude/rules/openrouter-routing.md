@@ -8,6 +8,7 @@ paths:
   - "Infrastructure/Agents/ChatClients/AnswerSoFar.cs"
   - "Infrastructure/Agents/ChatClients/ConversationSummar*.cs"
   - "Infrastructure/Agents/ChatClients/ModelRequest.cs"
+  - "Infrastructure/Agents/ChatClients/TurnInputs.cs"
   - "Infrastructure/Agents/ChatClients/SentConversation.cs"
   - "Infrastructure/Agents/ChatClients/PersistentReasoning.cs"
   - "Infrastructure/Agents/ChatClients/LeadingInstructions.cs"

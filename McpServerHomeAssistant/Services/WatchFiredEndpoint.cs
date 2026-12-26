@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Domain.DTOs.Channel;
 using Domain.Tools.HomeAssistant.Vfs;
+using Domain.Tools.Watches;
 using Mcp.Hosting;
 using McpServerHomeAssistant.Settings;
 using Microsoft.AspNetCore.Builder;

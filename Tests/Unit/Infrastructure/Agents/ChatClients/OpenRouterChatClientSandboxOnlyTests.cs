@@ -350,11 +350,7 @@ public class OpenRouterChatClientSandboxOnlyTests
         var sut = new OpenRouterChatClient(
             _innerClient.Object, "test-model",
             attachmentSource: _source,
-            modelAcceptsImages: _ => acceptsImages,
-            modelAcceptsAudio: _ => acceptsAudio,
-            modelAcceptsDocuments: _ => acceptsDocuments,
-            soundWrittenDown: soundWrittenDown,
-            modelAcceptsVideo: _ => acceptsVideo);
+            inputs: ModelThat.Takes(acceptsImages, acceptsVideo, acceptsDocuments, acceptsAudio, soundWrittenDown));
 
         await foreach (var _ in sut.GetStreamingResponseAsync(messages))
         {

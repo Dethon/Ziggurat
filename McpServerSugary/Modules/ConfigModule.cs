@@ -43,9 +43,10 @@ public static class ConfigModule
                 sp.GetRequiredService<IReadSnapshots>()))
             // Her glucose watches, at /watchers beside the home's, kept for the household.
             .AddSingleton<IGlucoseWatches, SqliteGlucoseWatches>()
-            .AddSingleton(sp => new SugaryWatchFileSystem(
+            .AddSingleton(sp => new SugaryWatchKeeper(
                 sp.GetRequiredService<IGlucoseWatches>(), sp.GetRequiredService<IHouseholdVoices>(), homeZone,
                 sp.GetRequiredService<TimeProvider>()))
+            .AddSingleton<SugaryWatchFileSystem>()
             .AddSingleton(sp => new HomeCalendar(sp.GetRequiredService<TimeProvider>(), homeZone))
             .AddHostedService<SugaryDatabaseMigrator>()
             // Her glucose, from the LibreLinkUp follower account she links: one client, keeping each

@@ -12,11 +12,13 @@ paths:
   - "Infrastructure/Agents/SoundListener.cs"
   - "Infrastructure/Agents/Mcp/McpImageLift.cs"
   - "Infrastructure/Agents/ChatClients/MediaInputParts.cs"
+  - "Infrastructure/Agents/ChatClients/TurnInputs.cs"
   - "Infrastructure/**/*ReadImageStore.cs"
 ---
 
 # `file_read` of pictures, videos, recordings and PDFs
 
+- **`TurnInputs` is the one answer to what a turn's model may be shown**: `file_read` asks it at the read and every send asks it again, naming the household's plan only where the request goes to it first.
 - **Every byte-free refusal precedes the first byte.** Only a video or a recording is re-encoded; a picture or PDF is sent as it is (`docs/adr/0029`). Hydration is onto a throwaway copy of the request.
 - **Limits are `attachments`, by the model's vendor (`byVendor`), each at or under what its hosts were seen to take** (2026-12-23). Past one the oldest leave view together, down to half of it (`MediaInView`), decided off the conversation alone: a swap re-bills everything after it uncached (user's decision, 2026-11-27). Room a vendor has is no reason to raise one: every megabyte is waited for on every round. A plan's socket has room of its own (`onChatGptPlan`); its 1,500 pictures are unprobed past 300.
 - `documentReading.maxSourceBytes` stays at or under every vendor's `maxPictureBytesPerRequest`, and one read of frames fits every vendor's limits, or a read is out of view on its next send.

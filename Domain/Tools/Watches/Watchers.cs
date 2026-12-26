@@ -7,6 +7,4 @@ public static class Watchers
 {
     public const string MountPoint = "/watchers";
     public const string RouteBy = "/triggers/*/trigger";
-    public const string WatchFileName = "watch.json";
-    public const string StatusFileName = "status.json";
 }

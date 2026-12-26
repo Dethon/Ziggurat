@@ -1,10 +1,8 @@
 using Domain.DTOs.WebChat;
 using WebChat.Client.Models;
-using WebChat.Client.Services.Streaming;
 using WebChat.Client.State.Alert;
 using WebChat.Client.State.Approval;
 using WebChat.Client.State.Messages;
-using WebChat.Client.State.Pipeline;
 using WebChat.Client.State.Question;
 using WebChat.Client.State.Queue;
 using WebChat.Client.State.Streaming;
@@ -15,9 +13,6 @@ namespace WebChat.Client.State.Hub;
 
 public sealed class HubEventDispatcher(
     IDispatcher dispatcher,
-    TopicsStore topicsStore,
-    TopicStreams topicStreams,
-    IMessagePipeline pipeline,
     UserIdentityStore identityStore) : IHubEventDispatcher
 {
     public void HandleHistoryChanged(HistoryChangedNotification notification) =>
@@ -126,34 +121,4 @@ public sealed class HubEventDispatcher(
 
     public void HandleAccessChanged(AccessChangedNotification notification) =>
         dispatcher.Dispatch(new AccessChanged());
-
-    public void HandleUserMessage(UserMessageNotification notification)
-    {
-        var currentTopic = topicsStore.State.SelectedTopicId;
-        if (currentTopic != notification.TopicId)
-        {
-            return;
-        }
-
-        // Skip if this message was sent by this browser instance
-        // (we already added it locally in SendMessageEffect)
-        if (pipeline.WasSentByThisClient(notification.CorrelationId))
-        {
-            return;
-        }
-
-        // This is the authoritative place to add OTHER users' messages because we have the
-        // correlationId to check whether this client sent it — stream chunks do not carry one.
-        // The agent's half-written text is closed off first so the two do not merge into one
-        // bubble; on a topic with no reply in flight that does nothing.
-        topicStreams.FinalizeCurrent(notification.TopicId);
-
-        dispatcher.Dispatch(new AddMessage(notification.TopicId, new ChatMessageModel
-        {
-            Role = "user",
-            Content = notification.Content,
-            SenderId = notification.SenderId,
-            Timestamp = notification.Timestamp
-        }));
-    }
 }

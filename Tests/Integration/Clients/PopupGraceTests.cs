@@ -12,8 +12,11 @@ namespace Tests.Integration.Clients;
 [Collection(PlaywrightCollections.Timing)]
 public class PopupGraceTests(QuietBrowserFixture fixture)
 {
-    [SkippableFact]
-    public async Task AClickThatOpensANewTab_AnswersFromThePopup()
+    // Where the button has no ref to be clicked by (a drawn one), its place on the screen is what is clicked.
+    [SkippableTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AClickThatOpensANewTab_AnswersFromThePopup(bool atAPoint)
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
@@ -38,8 +41,9 @@ public class PopupGraceTests(QuietBrowserFixture fixture)
                     .Match(snapshot.Snapshot!, @"button ""Open elsewhere"" \[ref=(e-\d+)\]").Groups[1].Value;
                 buttonRef.ShouldNotBeNullOrEmpty();
 
-                var result = await fixture.Browser.ActionAsync(new WebActionRequest(
-                    sessionId, buttonRef, WebActionType.Click));
+                var result = await fixture.Browser.ActionAsync(atAPoint
+                    ? new WebActionRequest(sessionId) { Point = await PointOfAsync(sessionId, "open") }
+                    : new WebActionRequest(sessionId, buttonRef, WebActionType.Click));
 
                 result.Status.ShouldBe(WebActionStatus.Success);
                 if (!result.NavigationOccurred)
@@ -51,6 +55,10 @@ public class PopupGraceTests(QuietBrowserFixture fixture)
                 // diff of the page left behind.
                 result.Url.ShouldNotBeNull().ShouldContain("hermetic-other.test");
                 result.Snapshot.ShouldNotBeNull();
+                if (atAPoint)
+                {
+                    result.Note.ShouldNotBeNull().ShouldContain("Open elsewhere");
+                }
 
                 // The popup joined the pool as the tab the next ref-less call addresses…
                 (await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId)))
@@ -69,6 +77,13 @@ public class PopupGraceTests(QuietBrowserFixture fixture)
         });
 
         answered.ShouldBeTrue("no click answered from the popup it opened");
+    }
+
+    private async Task<PagePoint> PointOfAsync(string sessionId, string id)
+    {
+        var at = await fixture.Browser.EvaluateOnSessionAsync<int[]>(sessionId,
+            $"() => {{ const r = document.getElementById('{id}').getBoundingClientRect(); return [Math.round(r.x + 5), Math.round(r.y + 5)]; }}");
+        return new PagePoint(at[0], at[1]);
     }
 
     private async Task BrowseAsync(string sessionId, string url)

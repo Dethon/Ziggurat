@@ -2,32 +2,47 @@ using Microsoft.Playwright;
 
 namespace Infrastructure.Clients.Browser;
 
-// What a gesture set going, watched from before it: the navigation it started, and the requests a page's
-// script made for it, whose answer is what sends a page on or redraws it (a "pay" that asks first and
-// leaves after). Nobody says beforehand that a click will navigate, so the action finds out here.
+// What a gesture asked for, watched from before it: what the page's script asks, whose answer is what sends a page
+// on or redraws it (a "pay" that asks first and leaves after), and a window, which is no popup until it answers.
 internal sealed class GestureWatch : IDisposable
 {
     private readonly IPage _page;
+    private readonly IBrowserContext _context;
     private readonly Lock _lock = new();
     private readonly HashSet<IRequest> _asked = [];
 
     // Asked and already answered is still asked: what the answer draws is waited for.
     private readonly TaskCompletionSource _everAsked = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private TaskCompletionSource _answered = Settled();
+    private IRequest? _window;
+    private TaskCompletionSource? _windowDropped;
 
-    public GestureWatch(IPage page)
+    public GestureWatch(IPage page, IBrowserContext context)
     {
         _page = page;
-        Navigation = new MainFrameNavigationWatch(page);
+        _context = context;
         _page.Request += OnRequest;
         _page.RequestFinished += OnRequestDone;
         _page.RequestFailed += OnRequestDone;
+        _context.Request += OnContextRequest;
+        _context.RequestFailed += OnContextRequestFailed;
     }
-
-    public MainFrameNavigationWatch Navigation { get; }
 
     // Done once the page's script has asked for anything since the watch began.
     public Task Asked => _everAsked.Task;
+
+    // Null where the gesture asked for no window; else done once the browser gives up its address, which a refused
+    // one and one answered with nothing to show come to.
+    public Task? WindowDropped
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _windowDropped?.Task;
+            }
+        }
+    }
 
     // Until everything asked since the watch began is answered, or the grace is up: a request that stays open
     // (a stream, a long poll) is a page's own business and is not waited out.
@@ -61,7 +76,8 @@ internal sealed class GestureWatch : IDisposable
         _page.Request -= OnRequest;
         _page.RequestFinished -= OnRequestDone;
         _page.RequestFailed -= OnRequestDone;
-        Navigation.Dispose();
+        _context.Request -= OnContextRequest;
+        _context.RequestFailed -= OnContextRequestFailed;
     }
 
     // A script's own requests only: a picture or a stylesheet the gesture revealed changes nothing to wait for.
@@ -94,6 +110,54 @@ internal sealed class GestureWatch : IDisposable
             }
         }
     }
+
+    // The request of a page the browser has not told of, sent from the site acted on. A link that names no referrer
+    // cannot be told from another tab's, and is left to the popup's grace. A redirect is a request of its own.
+    private void OnContextRequest(object? sender, IRequest request)
+    {
+        if (!request.IsNavigationRequest || HasPage(request)
+            || SiteOf(request.Headers.GetValueOrDefault("referer")) is not { } site
+            || !_page.Frames.Any(frame => SiteOf(frame.Url) == site))
+        {
+            return;
+        }
+
+        lock (_lock)
+        {
+            _window = request;
+            if (_windowDropped is null or { Task.IsCompleted: true })
+            {
+                _windowDropped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+        }
+    }
+
+    private void OnContextRequestFailed(object? sender, IRequest request)
+    {
+        lock (_lock)
+        {
+            if (ReferenceEquals(request, _window))
+            {
+                _windowDropped?.TrySetResult();
+            }
+        }
+    }
+
+    // Playwright throws for the frame of a page it has not made yet.
+    private static bool HasPage(IRequest request)
+    {
+        try
+        {
+            return request.Frame is not null;
+        }
+        catch (PlaywrightException)
+        {
+            return false;
+        }
+    }
+
+    private static string? SiteOf(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.GetLeftPart(UriPartial.Authority) : null;
 
     private static TaskCompletionSource Settled()
     {

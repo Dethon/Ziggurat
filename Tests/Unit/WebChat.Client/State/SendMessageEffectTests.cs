@@ -1,6 +1,5 @@
 using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
-using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Tests.Unit.WebChat.Client.Fixtures;
@@ -13,7 +12,6 @@ using WebChat.Client.State.Composer;
 using WebChat.Client.State.Connection;
 using WebChat.Client.State.Effects;
 using WebChat.Client.State.Messages;
-using WebChat.Client.State.Pipeline;
 using WebChat.Client.State.Space;
 using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Toast;
@@ -57,10 +55,6 @@ public sealed class SendMessageEffectTests : IDisposable
         _mockSessionService = new Mock<IChatSessionService>();
         _mockStreamingService = new Mock<IStreamingService>();
 
-        var pipeline = new MessagePipeline(
-            _dispatcher, _messagesStore, new TopicStreams(_dispatcher, _messagesStore),
-            NullLogger<MessagePipeline>.Instance);
-
         _effect = new SendMessageEffect(
             _dispatcher,
             _topicsStore,
@@ -73,7 +67,6 @@ public sealed class SendMessageEffectTests : IDisposable
             _liveConnection,
             _connectionStore,
             _userIdentityStore,
-            pipeline,
             _composerStore,
             _spaceStore,
             new AgentSettingsStore(_dispatcher),

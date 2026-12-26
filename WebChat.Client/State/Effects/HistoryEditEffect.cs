@@ -66,7 +66,9 @@ public sealed class HistoryEditEffect : IDisposable
             dispatcher.RegisterHandler<HistoryChanged>(a =>
                 HandleHistoryChangedAsync(a.TopicId).LogFaults(_logger, nameof(HistoryChanged))),
             dispatcher.RegisterHandler<MessagesLoaded>(a =>
-                ReadAgainIfChangedBeforeAsync(a.TopicId).LogFaults(_logger, nameof(MessagesLoaded)))
+                ReadAgainIfChangedBeforeAsync(a.TopicId).LogFaults(_logger, nameof(MessagesLoaded))),
+            dispatcher.RegisterHandler<ReplyResumed>(a =>
+                ReadAgainIfChangedBeforeAsync(a.TopicId).LogFaults(_logger, nameof(ReplyResumed)))
         ];
     }
 
@@ -164,7 +166,7 @@ public sealed class HistoryEditEffect : IDisposable
             }
         }
 
-        if (!_messagesStore.State.LoadedTopics.Contains(topicId))
+        if (!_messagesStore.State.For(topicId).IsLoaded)
         {
             lock (_changedBeforeRead)
             {
@@ -285,15 +287,12 @@ public sealed class HistoryEditEffect : IDisposable
             return true;
         }
 
-        var kept = history.Value!.Select(h => h.MessageId).OfType<string>().ToHashSet();
-        if (unlessItLacksAReplyDrawn && _messagesStore.State.MessagesByTopic.GetValueOrDefault(topicId, [])
-                .Any(m => m is { Role: "assistant", EntryId: null, IsError: false, Content.Length: > 0, MessageId: { } drawn }
-                          && !kept.Contains(drawn)))
+        if (unlessItLacksAReplyDrawn && _messagesStore.State.For(topicId).DrewAReplyMissingFrom(history.Value!))
         {
             return false;
         }
 
-        _dispatcher.Dispatch(new MessagesLoaded(topicId, [.. history.Value!.Select(h => h.ToChatMessageModel())]));
+        _dispatcher.Dispatch(MessagesLoaded.Of(topicId, history.Value!));
         return true;
     }
 

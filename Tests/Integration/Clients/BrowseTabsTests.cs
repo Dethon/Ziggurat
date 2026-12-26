@@ -80,6 +80,39 @@ public class BrowseTabsTests(IsolatedSessionBrowserFixture fixture)
         }
     }
 
+    // An address that names a part of its page, asked for again, moves within the document and loads nothing. Taken
+    // for a new page it killed refs whose elements stood where they were, and as a look keeps the refs it finds,
+    // every snapshot after it listed the dead ones again.
+    [Trait("Category", "External")]
+    [SkippableFact]
+    public async Task ABrowseThatOnlyMovesWithinItsPage_LeavesTheRefsThereActing()
+    {
+        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
+
+        var sessionId = $"test-{Guid.NewGuid():N}";
+        var part = $"{HermeticPage.AnchorUrl}#lamps";
+        try
+        {
+            await BrowseAsync(sessionId, part);
+            await HermeticPage.InjectAsync(
+                fixture.Browser, sessionId, """<button id="lamps" onclick="this.textContent = 'Pressed'">Press</button>""");
+            var first = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId));
+
+            await BrowseAsync(sessionId, part);
+
+            var again = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId));
+            var press = SnapshotRefs.RefOf(again.Snapshot, "Press");
+            press.ShouldBe(SnapshotRefs.RefOf(first.Snapshot, "Press"));
+            var pressed = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, press));
+            pressed.Status.ShouldBe(WebActionStatus.Success, $"{pressed.ErrorMessage} {pressed.RefUrl}");
+            pressed.Snapshot.ShouldNotBeNull().ShouldContain("Pressed");
+        }
+        finally
+        {
+            await fixture.Browser.CloseSessionAsync(sessionId);
+        }
+    }
+
     private async Task BrowseAsync(string sessionId, string url)
     {
         await HermeticPage.EnsureRouteAsync(fixture.Browser);

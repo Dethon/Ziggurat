@@ -12,19 +12,16 @@ public partial class PlaywrightWebBrowser
         bool mayPassGate = true)
     {
         var page = ctx.Page;
-        var navigationTimedOut = false;
-        IResponse? response = null;
-
-        // Before the goto: a page's inline script can send it on before GotoAsync returns.
-        using var selfNavigation = new MainFrameNavigationWatch(page);
-
+        using var arrival = PageArrival.AtNewPage(ctx, _selfNavigationDeadline);
+        bool loaded;
         try
         {
-            response = await page.GotoAsync(request.Url, new PageGotoOptions
+            arrival.Answered(await page.GotoAsync(request.Url, new PageGotoOptions
             {
                 WaitUntil = WaitUntilState.Commit,
                 Timeout = _navigationTimeoutMs
-            });
+            }));
+            loaded = await IsLoadedAsync(page, arrival.Response);
         }
         catch (PlaywrightException ex) when (ex.Message.Contains(DownloadStarting, StringComparison.Ordinal))
         {
@@ -36,68 +33,45 @@ public partial class PlaywrightWebBrowser
                 Downloads = await ctx.TakeDownloadsAsync(_downloadEventGrace)
             };
         }
-        catch (PlaywrightException ex) when (ex.Message.Contains("Timeout", StringComparison.OrdinalIgnoreCase))
+        catch (Exception ex) when (IsTimeout(ex))
         {
-            var currentUrl = page.Url;
-            if (!string.IsNullOrEmpty(currentUrl) && currentUrl != "about:blank")
-            {
-                navigationTimedOut = true;
-            }
-            else
+            if (page.Url is null or "" or "about:blank")
             {
                 await PageReads.EnsureAnsweringAsync(page, _sessions.Time);
                 throw;
             }
-        }
-        catch (TimeoutException)
-        {
-            var currentUrl = page.Url;
-            if (!string.IsNullOrEmpty(currentUrl) && currentUrl != "about:blank")
-            {
-                navigationTimedOut = true;
-            }
-            else
-            {
-                await PageReads.EnsureAnsweringAsync(page, _sessions.Time);
-                throw;
-            }
+
+            loaded = false;
         }
 
-        // Camoufox never reports DOMContentLoaded for an image document, so it waits for its image to decode.
-        var committedType = response?.Headers.GetValueOrDefault("content-type")?.Split(';')[0].Trim();
-        if (!navigationTimedOut)
+        if (!loaded)
         {
-            try
-            {
-                if (committedType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) is true)
-                {
-                    await page.WaitForFunctionAsync(
-                        "() => { const i = document.querySelector('img'); return !!i && i.complete && i.naturalWidth > 0; }",
-                        null,
-                        new() { Timeout = _navigationTimeoutMs });
-                }
-                else
-                {
-                    // The state, not the event: Playwright can miss a DOMContentLoaded fired before it listened
-                    // (a fresh context's first page) and wait out its timeout on a complete document.
-                    await page.WaitForFunctionAsync(
-                        "() => document.readyState === 'interactive' || document.readyState === 'complete'",
-                        null,
-                        new() { Timeout = _navigationTimeoutMs });
-                }
-            }
-            catch (TimeoutException)
-            {
-                navigationTimedOut = true;
-            }
-            catch (PlaywrightException ex) when (ex.Message.Contains("Timeout", StringComparison.OrdinalIgnoreCase))
-            {
-                navigationTimedOut = true;
-            }
+            arrival.GiveUp();
         }
 
         return await ReadLoadedPageAsync(
-            request, ctx, response, navigationTimedOut, selfNavigation, mayAskAgain, mayPassGate, mayReload: true, ct);
+            request, ctx, arrival, loaded, mayAskAgain, mayPassGate, mayReload: true, ct);
+    }
+
+    private static bool IsTimeout(Exception ex) =>
+        ex is TimeoutException
+        || (ex is PlaywrightException && ex.Message.Contains("Timeout", StringComparison.OrdinalIgnoreCase));
+
+    // Whether the committed document came in time. Camoufox never reports DOMContentLoaded for an image document,
+    // so that waits for its image to decode.
+    private async Task<bool> IsLoadedAsync(IPage page, IResponse? response)
+    {
+        var committedType = response?.Headers.GetValueOrDefault("content-type")?.Split(';')[0].Trim();
+        if (committedType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) is not true)
+        {
+            return await PageSettling.ReadyAsync(page, TimeSpan.FromMilliseconds(_navigationTimeoutMs));
+        }
+
+        await page.WaitForFunctionAsync(
+            "() => { const i = document.querySelector('img'); return !!i && i.complete && i.naturalWidth > 0; }",
+            null,
+            new() { Timeout = _navigationTimeoutMs });
+        return true;
     }
 
     // The page an action left the tab on, read without asking the site for it again: reloading a posted form's
@@ -106,23 +80,29 @@ public partial class PlaywrightWebBrowser
     // the action led to, and is read as it stands.
     private async Task<BrowseResult> ReadPageInPlaceAsync(BrowseRequest request, TabWorkContext ctx, CancellationToken ct)
     {
-        using var selfNavigation = new MainFrameNavigationWatch(ctx.Page);
-        await WaitForReadyStateAsync(ctx.Page);
+        using var arrival = PageArrival.AtNewPage(ctx, _selfNavigationDeadline);
+        await PageSettling.ReadyAsync(ctx.Page);
         return await ReadLoadedPageAsync(
-            request, ctx, response: null, navigationTimedOut: false, selfNavigation,
-            mayAskAgain: false, mayPassGate: false, mayReload: false, ct);
+            request, ctx, arrival, loaded: true, mayAskAgain: false, mayPassGate: false, mayReload: false, ct);
     }
 
     private async Task<BrowseResult> ReadLoadedPageAsync(
-        BrowseRequest request, TabWorkContext ctx, IResponse? response, bool navigationTimedOut,
-        MainFrameNavigationWatch selfNavigation, bool mayAskAgain, bool mayPassGate, bool mayReload,
-        CancellationToken ct)
+        BrowseRequest request, TabWorkContext ctx, PageArrival arrival, bool loaded, bool mayAskAgain,
+        bool mayPassGate, bool mayReload, CancellationToken ct)
     {
         var page = ctx.Page;
         var html = await PageReads.ContentAsync(page, _sessions.Time);
+
+        // A new document has no mark of an earlier reading.
+        if (arrival.Response is null && ReadMarkOf(html) is not null)
+        {
+            arrival.KeptItsDocument();
+        }
+
         var captchaRetries = 0;
         // Its challenge is always a refusal: a page that answered fine carries DataDome's script as any other's.
-        while (mayReload && response is not { Ok: true } && ContainsCaptcha(html) && captchaRetries < MaxCaptchaRetries)
+        while (mayReload && captchaRetries < MaxCaptchaRetries && ContainsCaptcha(html)
+               && await PageArrival.SettledStatusAsync(page, arrival.Response) is not (>= 200 and < 300))
         {
             var captchaResult = await TrySolveCaptchaAsync(page, request.Url, html, ct);
             if (!captchaResult.Solved)
@@ -148,9 +128,8 @@ public partial class PlaywrightWebBrowser
 
             // The reload's response replaces the challenge's 403, or the envelope reports an http error over
             // the content the solve unlocked.
-            var reloaded = await page.ReloadAsync(new PageReloadOptions
-            { WaitUntil = WaitUntilState.DOMContentLoaded, Timeout = _navigationTimeoutMs });
-            response = reloaded ?? response;
+            arrival.Answered(await page.ReloadAsync(new PageReloadOptions
+            { WaitUntil = WaitUntilState.DOMContentLoaded, Timeout = _navigationTimeoutMs }) ?? arrival.Response);
             html = await PageReads.ContentAsync(page, _sessions.Time);
             captchaRetries++;
         }
@@ -162,17 +141,14 @@ public partial class PlaywrightWebBrowser
             return await BrowsePageAsync(request, ctx, ct, mayAskAgain, mayPassGate: false);
         }
 
-        var (wall, cleared) = await BotWalls.SettleAsync(page, BotWalls.Patience, _sessions.Time, ct);
+        // Before the overlays: a check's own controls are not an overlay's.
+        var (wall, cleared) = await arrival.PastTheWallAsync(ct);
         if (cleared)
         {
-            // The page behind the check, under the same address: what the check answered says nothing of it.
-            response = null;
-            await WaitForReadyStateAsync(page);
             html = await PageReads.ContentAsync(page, _sessions.Time);
         }
 
-        // One event per detected overlay, whatever became of it: the count is of walls, not of browses. A
-        // check's own controls are not an overlay's.
+        // One event per detected overlay, whatever became of it: the count is of walls, not of browses.
         var overlays = wall is null ? await _modalDismisser.DismissAsync(page, request.Caller, ct) : [];
         foreach (var overlay in overlays)
         {
@@ -188,41 +164,13 @@ public partial class PlaywrightWebBrowser
             await ScrollToLoadAsync(page, request.ScrollSteps, ct);
         }
 
-        await WaitForDomStabilityAsync(page, ct: ct);
-
-        // A settled-looking page may already have sent itself on (a slow bot check): read now, the browse would
-        // extract the check. Firefox can show it complete with nothing in flight, hence LeavingMark.
-        for (var followed = 0; !navigationTimedOut && followed < MaxFollowedNavigations && await IsLeavingAsync(page, selfNavigation); followed++)
-        {
-            if (!await selfNavigation.WaitAsync(_selfNavigationDeadline, ct))
-            {
-                // Never answered: what is on screen is read, and nothing waits for it a second time.
-                await UnsayLeavingAsync(page);
-                break;
-            }
-
-            await WaitForReadyStateAsync(page);
-            await WaitForDomStabilityAsync(page, ct: ct);
-        }
+        var landing = await arrival.SettleAsync(ct);
 
         // A bot check (Reddit) refuses its own script's follow-up while setting what lets the next visit through,
         // so a page that moved itself onto an error is asked for once more.
-        var settledStatus = await SettledStatusAsync(page, response);
-        if (mayAskAgain && MovedItselfOntoAnError(request.Url, response, page.Url, settledStatus))
+        if (mayAskAgain && MovedItselfOntoAnError(request.Url, arrival.Response, landing))
         {
             return await BrowsePageAsync(request, ctx, ct, mayAskAgain: false, mayPassGate);
-        }
-
-        // One the page's own script moved it to, after it was first looked at.
-        if (wall is null)
-        {
-            (wall, cleared) = await BotWalls.SettleAsync(page, BotWalls.Patience, _sessions.Time, ct);
-            if (cleared)
-            {
-                await WaitForReadyStateAsync(page);
-                await WaitForDomStabilityAsync(page, ct: ct);
-                settledStatus = await SettledStatusAsync(page, null);
-            }
         }
 
         // After the scroll and the stability wait, so lazy-loaded images are measured and stamped.
@@ -231,12 +179,12 @@ public partial class PlaywrightWebBrowser
         html = await PageReads.ContentAsync(page, _sessions.Time);
         var processed = await HtmlProcessor.ProcessAsync(request, html, ct, AddressOf(page));
 
-        var status = navigationTimedOut || processed.IsPartial
-            ? BrowseStatus.Partial
-            : BrowseStatus.Success;
+        var status = loaded && !processed.IsPartial
+            ? BrowseStatus.Success
+            : BrowseStatus.Partial;
 
         var errorMessage = processed.ErrorMessage;
-        if (navigationTimedOut)
+        if (!loaded)
         {
             var timeoutMsg = "Page did not fully load (DOMContentLoaded timeout). Content may be incomplete.";
             errorMessage = string.IsNullOrEmpty(errorMessage) ? timeoutMsg : $"{timeoutMsg} {errorMessage}";
@@ -259,35 +207,26 @@ public partial class PlaywrightWebBrowser
             ImageCount = processed.ImageCount,
             ImagesBeyondWindow = processed.ImagesBeyondWindow,
             NextOffset = processed.NextOffset,
-            HttpStatus = settledStatus,
-            Wall = wall,
+            HttpStatus = landing.HttpStatus,
+            Wall = landing.Wall,
             Dialogs = ctx.TakeDialogs()
         };
     }
 
-    // The committed response's status, unless the page has since navigated itself on or the goto gave no
-    // response: then only the page can say, and one that cannot (an image document, a torn-down context)
-    // keeps the commit's.
-    internal static async Task<int?> SettledStatusAsync(IPage page, IResponse? response)
+    private static async Task ScrollToLoadAsync(IPage page, int scrollSteps, CancellationToken ct)
     {
-        if (response is not null && page.Url == response.Url)
+        for (var i = 1; i <= scrollSteps; i++)
         {
-            return response.Status;
+            ct.ThrowIfCancellationRequested();
+            await page.EvaluateAsync($"() => window.scrollTo(0, document.body.scrollHeight * {i} / {scrollSteps})");
+            await Task.Delay(200, ct);
         }
 
-        try
-        {
-            return await page.EvaluateAsync<int?>(
-                "() => performance.getEntriesByType('navigation')[0]?.responseStatus || null") ?? response?.Status;
-        }
-        catch (PlaywrightException)
-        {
-            return response?.Status;
-        }
+        await page.EvaluateAsync("() => window.scrollTo(0, 0)");
     }
 
     // The committed document answered fine and the settled one did not. With no committed response (a script
     // sent the page on first), a page at another address than asked moved itself there (SettledDocumentTests).
-    internal static bool MovedItselfOntoAnError(string asked, IResponse? committed, string landed, int? settled) =>
-        settled >= 400 && (committed is { Status: < 400 } || committed is null && landed != asked);
+    internal static bool MovedItselfOntoAnError(string asked, IResponse? committed, Landing landing) =>
+        landing.HttpStatus >= 400 && (committed is { Status: < 400 } || (committed is null && landing.At != asked));
 }

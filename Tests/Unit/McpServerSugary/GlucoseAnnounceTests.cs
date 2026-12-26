@@ -159,7 +159,7 @@ public class GlucoseAnnounceTests
     [Fact]
     public async Task AVoiceServerAnsweringWrongly_RangNothingAndThrowsNothing()
     {
-        _voices.Throw = new HttpRequestException("404: no matching satellites");
+        _voices.Throw = new VoiceHubRejectedException(404, "The voice hub answered 404 (Not Found).");
 
         (await Announce().RingAsync(Fired(), Effect("""{"room": "Attic"}"""), Report(), CancellationToken.None))
             .ShouldBeFalse();

@@ -5,13 +5,22 @@ namespace Infrastructure.Clients.Browser;
 // The shared pipeline under an already-held tab lock, and the deadline every work runs within.
 public partial class BrowserSessionManager
 {
-    // A page that died along the way answers the closed wall over anything the work said.
-    private async Task<TabOutcome<T>> RunOnLockedTabAsync<T>(
+    private Task<TabOutcome<T>> RunOnLockedTabAsync<T>(
         BrowserSession session,
         BrowserTab tab,
         StampPolicy stamping,
-        bool supersedeAlways,
+        bool? replaced,
         Func<TabWorkContext, Task<T>> work,
+        CancellationToken ct) =>
+        OnTouchedTabAsync(
+            session, tab, stamping, replaced, ctx => RunPhaseAsync(tab, ctx, () => work(ctx), ct), ct);
+
+    private async Task<TabOutcome<T>> OnTouchedTabAsync<T>(
+        BrowserSession session,
+        BrowserTab tab,
+        StampPolicy stamping,
+        bool? replaced,
+        Func<TabWorkContext, Task<TabOutcome<T>>> run,
         CancellationToken ct)
     {
         if (tab.Lending is not null)
@@ -19,24 +28,22 @@ public partial class BrowserSessionManager
             return new TabOutcome<T>.WithThePerson(SafeUrl(tab.Page));
         }
 
-        var startedAt = Touch(session, tab);
-        var ctx = new TabWorkContext(this, session, tab, stamping, SafeUrl(tab.Page), startedAt, ct);
+        return await CommittedAsync(
+            session, tab,
+            new TabWorkContext(this, session, tab, stamping, SafeUrl(tab.Page), Touch(session, tab), replaced, ct), run);
+    }
+
+    // What the work did to the tab is written down where it finished on it. A page that died along the way answers
+    // the closed wall over anything the work said; an answer from a popup is not this tab's.
+    private async Task<TabOutcome<T>> CommittedAsync<T>(
+        BrowserSession session, BrowserTab tab, TabWorkContext ctx, Func<TabWorkContext, Task<TabOutcome<T>>> run)
+    {
         try
         {
-            T result;
-            try
+            var outcome = await run(ctx);
+            if (outcome is not TabOutcome<T>.Ran { PopupAnswered: false })
             {
-                var done = await WithinDeadlineAsync(tab, ctx, () => work(ctx), ct);
-                if (!done.Finished)
-                {
-                    return new TabOutcome<T>.Unresponsive(tab.RequestedUrl);
-                }
-
-                result = done.Result;
-            }
-            catch (Exception ex) when (IsConnectionClosed(ex) && tab.Page.IsClosed)
-            {
-                return new TabOutcome<T>.Closed(tab.RequestedUrl);
+                return outcome;
             }
 
             if (tab.Page.IsClosed)
@@ -44,12 +51,27 @@ public partial class BrowserSessionManager
                 return new TabOutcome<T>.Closed(tab.RequestedUrl);
             }
 
-            CommitTail(session, tab, ctx, supersedeAlways);
-            return new TabOutcome<T>.Ran(result);
+            CommitTail(session, tab, ctx);
+            return outcome;
         }
         finally
         {
             ctx.End();
+        }
+    }
+
+    // One phase of a work, bounded on its own, so a wedge closes the page that wedged.
+    private async Task<TabOutcome<T>> RunPhaseAsync<T>(
+        BrowserTab tab, TabWorkContext ctx, Func<Task<T>> run, CancellationToken ct)
+    {
+        try
+        {
+            var (finished, result) = await WithinDeadlineAsync(tab, ctx, run, ct);
+            return finished ? new TabOutcome<T>.Ran(result) : new TabOutcome<T>.Unresponsive(tab.RequestedUrl);
+        }
+        catch (Exception ex) when (IsConnectionClosed(ex) && tab.Page.IsClosed)
+        {
+            return new TabOutcome<T>.Closed(tab.RequestedUrl);
         }
     }
 
@@ -108,18 +130,17 @@ public partial class BrowserSessionManager
         }
     }
 
-    private void CommitTail(BrowserSession session, BrowserTab tab, TabWorkContext ctx, bool supersedeAlways)
+    private void CommitTail(BrowserSession session, BrowserTab tab, TabWorkContext ctx)
     {
-        var finalUrl = SafeUrl(tab.Page);
+        var landing = ctx.Landing;
 
-        // Other intents supersede only for a new document: a re-render, or a move within the page, keeps refs
-        // (ADR-0034). Before the commit registers the work's fresh range, so a restamp never kills its own numbers.
-        if (supersedeAlways || (ctx.DocumentReplaced ?? finalUrl != ctx.UrlBefore))
+        // Before the commit registers the work's fresh range, so a restamp never kills its own numbers.
+        if (landing.RefsDied)
         {
             session.SupersedeRangesOf(tab);
         }
 
-        NoteFinalUrl(session, tab, finalUrl, ctx.StartedAt);
+        NoteFinalUrl(session, tab, landing.At, ctx.StartedAt);
         ctx.CommitLease();
     }
 

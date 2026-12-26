@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using Domain.Contracts;
 using Domain.Tools.HomeAssistant.Vfs;
+using Domain.Tools.Satellites;
 using Domain.Tools.Watches;
 
 namespace Domain.Prompts;
@@ -93,7 +94,7 @@ public class HomeAssistantSetupSummary(
             var roster = await satellites.GetAllAsync(ct);
             return roster.Count == 0
                 ? null
-                : "voice satellites: " + string.Join(", ", roster.Select(s => $"{s.Id} (room \"{s.Room}\")"))
+                : $"voice satellites: {TargetCheck.Describe(roster)}"
                   + " — an announce target is one of these rooms or ids, never a Home Assistant area.";
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

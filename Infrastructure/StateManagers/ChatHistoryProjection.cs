@@ -48,7 +48,7 @@ internal static class ChatHistoryProjection
         List<string> calling = [];
 
         // That result goes by the id its calls streamed under, so the live page's bubble keeps its name
-        // (EntryIdNaming) and rewrites from it are not taken for stale.
+        // (PageConversation) and rewrites from it are not taken for stale.
         var wordlessIds = new Dictionary<ChatMessage, string?>(ReferenceEqualityComparer.Instance);
         string? callingId = null;
         bool saysSomething(ChatMessage m) => m.Role == ChatRole.Assistant && !string.IsNullOrWhiteSpace(TextOf(m));

@@ -19,7 +19,6 @@ using WebChat.Client.State.Connection;
 using WebChat.Client.State.Effects;
 using WebChat.Client.State.Hub;
 using WebChat.Client.State.Messages;
-using WebChat.Client.State.Pipeline;
 using WebChat.Client.State.Question;
 using WebChat.Client.State.Queue;
 using WebChat.Client.State.Space;
@@ -173,7 +172,6 @@ public sealed class ScriptedChatClient : IAsyncDisposable
         services.AddScoped<IStreamingService, StreamingService>();
         services.AddScoped<StreamResumeService>();
         services.AddScoped<IStreamResumeService>(sp => sp.GetRequiredService<StreamResumeService>());
-        services.AddScoped<IMessagePipeline, MessagePipeline>();
 
         // Substituted last so they win: only the browser and the transport are fake.
         services.AddScoped<IHubConnectionFactory>(_ => Factory);

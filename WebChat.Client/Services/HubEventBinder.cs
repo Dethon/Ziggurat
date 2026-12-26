@@ -30,8 +30,6 @@ public sealed class HubEventBinder(IHubEventDispatcher hubEventDispatcher) : IHu
                 "OnAlertOffered", hubEventDispatcher.HandleAlertOffered),
             connection.On<AlertSettledNotification>(
                 "OnAlertSettled", hubEventDispatcher.HandleAlertSettled),
-            connection.On<UserMessageNotification>(
-                "OnUserMessage", hubEventDispatcher.HandleUserMessage),
             connection.On<AgentsUpdatedNotification>(
                 "OnAgentsUpdated", hubEventDispatcher.HandleAgentsUpdated),
             connection.On<AccessChangedNotification>(

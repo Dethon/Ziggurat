@@ -7,4 +7,6 @@ namespace Domain.Exceptions;
 public sealed class VoiceHubRejectedException(int statusCode, string message) : Exception(message)
 {
     public int StatusCode { get; } = statusCode;
+
+    public bool TokenRefused => StatusCode is 401 or 403;
 }

@@ -81,7 +81,7 @@ public class RelayedCallsTests(RedisFixture redis) : IClassFixture<RedisFixture>
 
         var error = created.ShouldBeOfType<FsResult<FsCreateResult>.Err>().Error;
         error.ErrorCode.ShouldBe(ToolError.Codes.NotFound);
-        error.Message.ShouldContain("kitchen-01");
+        error.Hint.ShouldNotBeNull().ShouldContain("kitchen-01");
     }
 
     [Fact]

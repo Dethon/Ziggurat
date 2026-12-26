@@ -12,7 +12,6 @@ using WebChat.Client.State.Alert;
 using WebChat.Client.State.Approval;
 using WebChat.Client.State.Effects;
 using WebChat.Client.State.Hub;
-using WebChat.Client.State.Pipeline;
 
 namespace Tests.Unit.WebChat.Client.Extensions;
 
@@ -109,7 +108,6 @@ public sealed class WebChatLiveConnectionRegistrationTests
         services.AddScoped<IStreamingService, StreamingService>();
         services.AddScoped<StreamResumeService>();
         services.AddScoped<IStreamResumeService>(sp => sp.GetRequiredService<StreamResumeService>());
-        services.AddScoped<IMessagePipeline, MessagePipeline>();
 
         services.AddScoped<PushNotificationService>();
         services.AddScoped<IPushSubscriptionService>(sp => sp.GetRequiredService<PushNotificationService>());

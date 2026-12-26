@@ -6,7 +6,6 @@ using Domain.DTOs.FileSystem;
 using Domain.DTOs.Household;
 using Domain.DTOs.Sugary;
 using Domain.DTOs.Voice;
-using Domain.Exceptions;
 using Domain.Security;
 using Domain.Security.Signing;
 using Domain.Tools;
@@ -19,6 +18,7 @@ using Moq;
 using Shouldly;
 using Tests.Unit.Domain.HomeAssistant.Vfs;
 using Tests.Unit.Domain.Tools.FileSystem;
+using Tests.Unit.Domain.Tools.Satellites;
 
 namespace Tests.Unit.Domain.Sugary.Watches;
 
@@ -36,7 +36,7 @@ public class SugaryWatchFileSystemTests
 
     private readonly InMemoryGlucoseWatches _store = new();
     private readonly FakeTimeProvider _time = new(_now);
-    private readonly Mock<ISatelliteCatalog> _satellites = new();
+    private FakeSatellites _satellites = new(new SatelliteDescriptor("kitchen-01", "kitchen"), new SatelliteDescriptor("office-01", "office"));
     private readonly Mock<IHouseholdVoices> _voices = new();
 
     private readonly EntryMount _home = new("ha-watches", new Dictionary<string, string>
@@ -54,14 +54,8 @@ public class SugaryWatchFileSystemTests
 
     public SugaryWatchFileSystemTests()
     {
-        IReadOnlyList<SatelliteDescriptor> roster = [new("kitchen-01", "kitchen"), new("office-01", "office")];
-        _satellites.Setup(s => s.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync(roster);
-        _satellites.Setup(s => s.ResolveAsync(It.IsAny<AnnounceTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((AnnounceTarget t, CancellationToken _) => roster
-                .Where(s => t.All == true || s.Room == t.Room || s.Id == t.SatelliteId || (t.SatelliteIds?.Contains(s.Id) ?? false))
-                .Select(s => s.Id).ToList());
         _voices.Setup(v => v.For(Household)).Returns(
-            new HouseholdVoice(Mock.Of<IInsistentAnnouncer>(), Mock.Of<IAlertDismisser>(), _satellites.Object));
+            () => new HouseholdVoice(Mock.Of<IInsistentAnnouncer>(), Mock.Of<IAlertDismisser>(), _satellites));
     }
 
     private const string LowWatch = """
@@ -180,6 +174,23 @@ public class SugaryWatchFileSystemTests
             .ErrorCode.ShouldBe(ToolError.Codes.InvalidArgument);
     }
 
+    // Text that is nearly there is answered with what stands in its place, so the next edit copies that
+    // instead of reading the file again; text that is nowhere near is sent back to the file.
+    [Theory]
+    [InlineData("\"BELOW\": 70", "The closest text is at line", "\"below\": 70")]
+    [InlineData("no such words at all", "Read the file again", "exact text")]
+    public async Task AnEditWhoseTextIsNotInTheFile_IsToldWhatTheFileSaysThere(string sought, string where, string says)
+    {
+        await CreateAsync(Tradaly, "low", LowWatch);
+
+        var error = Error(await Union(Tradaly).EditAsync("low/watch.json", [new TextEdit(sought, "x")], CancellationToken.None));
+
+        error.ErrorCode.ShouldBe(ToolError.Codes.InvalidArgument);
+        error.Hint.ShouldNotBeNull().ShouldContain("rendered from the stored watch");
+        error.Hint.ShouldContain(where);
+        error.Hint.ShouldContain(says);
+    }
+
     [Fact]
     public async Task StatusJson_IsReadOnly()
     {
@@ -221,7 +232,7 @@ public class SugaryWatchFileSystemTests
     public async Task ACallNamingNobody_IsRefusedEverywhere()
     {
         await CreateAsync(Tradaly, "low", LowWatch);
-        var nobody = new SugaryWatchFileSystem(_store, _voices.Object, TimeZoneInfo.Utc, _time).For(FileSystemCaller.Nobody);
+        var nobody = new SugaryWatchFileSystem(new SugaryWatchKeeper(_store, _voices.Object, TimeZoneInfo.Utc, _time)).For(FileSystemCaller.Nobody);
 
         Error(await nobody.GlobAsync("", "*", CancellationToken.None)).ErrorCode.ShouldBe(ToolError.Codes.PermissionDenied);
         Error(await nobody.ReadAsync("low/watch.json", null, null, CancellationToken.None)).ErrorCode.ShouldBe(ToolError.Codes.PermissionDenied);
@@ -259,6 +270,7 @@ public class SugaryWatchFileSystemTests
         stored.WriterUserId.ShouldBe(Dethon);
     }
 
+    // Who is there is the hint's: a message is kept with the metrics, which the operator reads.
     [Fact]
     public async Task APersonNobodyGoesBy_IsRefusedNamingWhoIsThere()
     {
@@ -266,7 +278,8 @@ public class SugaryWatchFileSystemTests
 
         refused.ErrorCode.ShouldBe(ToolError.Codes.InvalidArgument);
         refused.Message.ShouldContain("triggers[0].person 'laura'");
-        refused.Message.ShouldContain("tradaly");
+        refused.Message.ShouldNotContain("tradaly");
+        refused.Hint.ShouldNotBeNull().ShouldContain("tradaly");
     }
 
     // Her own folder name is her own sensor, with or without the grant.
@@ -289,6 +302,8 @@ public class SugaryWatchFileSystemTests
         refused.ErrorCode.ShouldBe(ToolError.Codes.InvalidArgument);
         refused.Message.ShouldContain("triggers[1]");
         refused.Message.ShouldContain("one person");
+        refused.Message.ShouldNotContain("tradaly");
+        refused.Hint.ShouldNotBeNull().ShouldContain("triggers[1]: tradaly");
     }
 
     [Fact]
@@ -334,7 +349,7 @@ public class SugaryWatchFileSystemTests
 
         var refused = Error(await Union(Dethon).CreateAsync("her-low/watch.json", LowFor("tradaly"), false, true, CancellationToken.None));
 
-        refused.Message.ShouldContain("are: dani.");
+        refused.Hint.ShouldNotBeNull().ShouldContain("are: dani.");
         _store.Stored(Household, "her-low").ShouldBeNull();
     }
 
@@ -392,7 +407,7 @@ public class SugaryWatchFileSystemTests
     {
         var client = new FakeHaClient();
         var time = new FakeTimeProvider(_now);
-        var home = new HaWatchFileSystem(new HaCatalogProvider(() => client, time), () => client, timeProvider: time,
+        var home = HaWatchMount.Over(() => client, time,
             caller: new ConversationContext("jonas", "conversation-1", Tradaly, new ReplyTarget("signalr", "conversation-1")));
         var union = new UnionFileSystem(
         [
@@ -454,6 +469,22 @@ public class SugaryWatchFileSystemTests
         _store.Stored(Household, "low")!.SubjectUserId.ShouldBe(Tradaly);
     }
 
+    // A watch a later version no longer reads is still its people's to see, to write again and to remove.
+    [Fact]
+    public async Task AStoredWatchThatNoLongerReads_IsListedReplacedAndRemoved()
+    {
+        await CreateAsync(Tradaly, "low", LowWatch.Replace("\"name\":\"Low\"", "\"name\":\"Low\",\"deliverTo\":[\"telegram\"]"));
+        _store.Put(Household, _store.Stored(Household, "low")! with { Spec = """{"name":"Low"}""" });
+
+        (await Ids(Tradaly)).ShouldBe(["low"]);
+        Ok(await Mount(Tradaly).InfoAsync("low", CancellationToken.None)).Exists.ShouldBeTrue();
+        Ok(await Mount(Tradaly).CreateAsync("low/watch.json", LowWatch, true, true, CancellationToken.None)).Status.ShouldBe("replaced");
+        _store.Stored(Household, "low")!.DeliverTo.ShouldBe(["telegram"]);
+
+        _store.Put(Household, _store.Stored(Household, "low")! with { Spec = """{"name":"Low"}""" });
+        Ok(await Mount(Tradaly).DeleteAsync("low", CancellationToken.None));
+    }
+
     // A one-shot that fired stays spent while written off, and a write turning it on arms it again.
     [Fact]
     public async Task ASpentOneShot_IsArmedAgainOnlyByAWriteTurningItOn()
@@ -478,12 +509,11 @@ public class SugaryWatchFileSystemTests
         var refused = Error(await Mount(Tradaly).CreateAsync("nowhere/watch.json", Announcing("""{"room":"attic"}"""), false, true, CancellationToken.None));
         refused.ErrorCode.ShouldBe(ToolError.Codes.NotFound);
         refused.Message.ShouldContain("effects[0].target");
-        refused.Message.ShouldContain("kitchen");
-        refused.Message.ShouldContain("office");
         _store.Stored(Household, "nowhere").ShouldBeNull();
 
-        Error(await Mount(Tradaly).CreateAsync("ghost/watch.json", Announcing("""{"satelliteId":"ghost-01"}"""), false, true, CancellationToken.None))
-            .Message.ShouldContain("ghost-01");
+        refused.Hint.ShouldNotBeNull().ShouldContain("kitchen");
+        refused.Hint.ShouldContain("office");
+        refused.Hint.ShouldContain("leave target out");
     }
 
     [Fact]
@@ -499,8 +529,7 @@ public class SugaryWatchFileSystemTests
     [Fact]
     public async Task AVoiceServerNotAnswering_RefusesATargetedAnnouncement_SayingToLeaveTheTargetOut()
     {
-        _satellites.Setup(s => s.GetAllAsync(It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new VoiceHubUnavailableException("connection refused"));
+        _satellites = FakeSatellites.Away();
 
         var refused = Error(await Mount(Tradaly).CreateAsync("low/watch.json", Announcing("""{"room":"kitchen"}"""), false, true, CancellationToken.None));
 
@@ -581,7 +610,8 @@ public class SugaryWatchFileSystemTests
 
     private static string DelegationOf(string person, string id, string content) =>
         TestDelegations.For(new Account(Household, person), "signalr",
-            GlucoseWatchDelegation.OfWrite($"{id}/watch.json", content, null, "jonas", new ReplyTarget("signalr", "conversation-1"))!);
+            DelegatedWrites.Of(SugaryWatchFileSystem.Name, $"{id}/watch.json", content, null,
+                new ConversationContext("jonas", "conversation-1", person, new ReplyTarget("signalr", "conversation-1")), TimeZoneInfo.Utc)!);
 
     private async Task<IReadOnlyList<string>> Ids(string reader) =>
         Ok(await Mount(reader).GlobAsync("", "*/", CancellationToken.None)).Entries.Select(e => e.TrimEnd('/')).ToList();
@@ -605,7 +635,7 @@ public class SugaryWatchFileSystemTests
         new UnionFileSystem.Member("ha-watches", new FileSystemUnion(Watchers.RouteBy, [], Fallback: true), _home),
         new UnionFileSystem.Member(SugaryWatchFileSystem.Name, new FileSystemUnion(Watchers.RouteBy, [.. GlucoseTrigger.Kinds]),
             caller is null
-                ? new SugaryWatchFileSystem(_store, _voices.Object, TimeZoneInfo.Utc, _time).For(FileSystemCaller.Nobody)
+                ? new SugaryWatchFileSystem(new SugaryWatchKeeper(_store, _voices.Object, TimeZoneInfo.Utc, _time)).For(FileSystemCaller.Nobody)
                 : Mount(caller))
     ]);
 
@@ -616,7 +646,7 @@ public class SugaryWatchFileSystemTests
         household.Setup(h => h.SettingsAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new HouseholdSettings { Name = "Casa", TimeZone = "UTC" });
         household.Setup(h => h.SugaryPeopleAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => _people);
-        var mount = new SugaryWatchFileSystem(_store, _voices.Object, TimeZoneInfo.Utc, _time);
+        var mount = new SugaryWatchFileSystem(new SugaryWatchKeeper(_store, _voices.Object, TimeZoneInfo.Utc, _time));
         var conversation = page
             ? ConversationContext.OutsideATurnOf("jonas", IdentityClaims.Person(reader, Household, AppChannels.Apps, ["member"]))
             : new ConversationContext("jonas", "conversation-1", reader, new ReplyTarget("signalr", "conversation-1"),

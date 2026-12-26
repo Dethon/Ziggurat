@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Domain.Agents;
 using Domain.Contracts;
 using Domain.DTOs.FileSystem;
 using Domain.Tools.FileSystem;
@@ -333,7 +334,7 @@ public class VfsFileReadToolVideoTests
     public async Task AVideoFileHoldingOnlySound_ToAModelThatDoesNotHear_IsToldSo()
     {
         _reader.Answer = new MediaReading.Heard(new MediaReading.Made(90, 0, 90, [1, 2, 3], []));
-        var tool = new VfsFileReadTool(_registry.Object, Support() with { ModelAcceptsAudio = () => false });
+        var tool = new VfsFileReadTool(_registry.Object, Support() with { Inputs = () => ModelInputs.Everything() with { Audio = false } });
 
         var envelope = FsAudioReadResult.TryRead(await tool.RunAsync(VideoPath)).ShouldNotBeNull();
 
@@ -374,10 +375,8 @@ public class VfsFileReadToolVideoTests
         bool acceptsVideo = true, bool acceptsImages = true, bool hears = true, ISoundListener? listener = null) =>
         new(_registry.Object, Support() with
         {
-            ModelAcceptsAudio = () => hears,
-            Listener = () => listener,
-            ModelAcceptsVideo = () => acceptsVideo,
-            ModelAcceptsImages = () => acceptsImages
+            Inputs = () => ModelInputs.Everything() with { Images = acceptsImages, Video = acceptsVideo, Audio = hears },
+            Listener = () => listener
         });
 
     private ReadImageSupport Support() => new()

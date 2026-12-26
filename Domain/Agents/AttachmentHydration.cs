@@ -56,7 +56,7 @@ public static class AttachmentHydration
 
         // The vendor's page budget, or the model's window where that is smaller: what is past it is past it
         // whichever said so.
-        var takes = inputs ?? ModelInputs.Everything("The model");
+        var takes = inputs ?? ModelInputs.Everything();
         var own = limits.For(takes.Model, takes.OnChatGptPlan);
         own = own with { ReadDocumentPages = Math.Min(own.ReadDocumentPages, readImages.MaxDocumentPages) };
         IReadOnlySet<(int Message, string? CallId)> pastFor(MediaLimits most) => MediaInView.Past(
@@ -68,7 +68,7 @@ public static class AttachmentHydration
         var pictures = messages.SelectMany((message, index) => UnitsOf(message, index, imageReads[index], takes, own))
             .Sum(unit => unit.Count);
         own = own with { EdgeAmongMany = pictures > own.ManyPictures ? own.EdgeAmongMany : int.MaxValue };
-        readImages = readImages with { Limits = own };
+        readImages = readImages with { Inputs = takes, Limits = own };
 
         // A later turn may run on a vendor's model with room for what this one has none for, so the bytes
         // of a read go only once it is past every vendor's limits. Only newer pictures are ever added, so
