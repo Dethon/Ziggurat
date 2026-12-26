@@ -6,13 +6,22 @@ public sealed class BroadcastChannel<T>
 {
     private readonly List<Channel<T>> _subscribers = [];
     private readonly Lock _lock = new();
+    private bool _completed;
 
     public ChannelReader<T> Subscribe()
     {
         var channel = Channel.CreateUnbounded<T>();
         lock (_lock)
         {
-            _subscribers.Add(channel);
+            // Whoever joins what is over has nobody left to end it.
+            if (_completed)
+            {
+                channel.Writer.TryComplete();
+            }
+            else
+            {
+                _subscribers.Add(channel);
+            }
         }
 
         return channel.Reader;
@@ -46,6 +55,7 @@ public sealed class BroadcastChannel<T>
     {
         lock (_lock)
         {
+            _completed = true;
             foreach (var s in _subscribers)
             {
                 s.Writer.TryComplete();

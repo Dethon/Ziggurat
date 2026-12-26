@@ -40,4 +40,14 @@ public class BroadcastChannelTests
 
         reader.Completion.IsCompleted.ShouldBeTrue();
     }
+
+    // A send and a stop may cross: nobody is left to end a wire that joined a moment too late.
+    [Fact]
+    public void Subscribe_ToWhatIsOver_EndsAtOnce()
+    {
+        var sut = new BroadcastChannel<string>();
+        sut.Complete();
+
+        sut.Subscribe().Completion.IsCompleted.ShouldBeTrue();
+    }
 }
