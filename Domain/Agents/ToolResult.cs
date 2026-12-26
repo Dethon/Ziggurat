@@ -25,10 +25,16 @@ public sealed class ToolResult
     // One or the other: what it says, in the parts it came in, or the JSON it is.
     private readonly IReadOnlyList<AIContent> _parts = [];
     private readonly JsonElement? _own;
+    private readonly bool _refused;
+    private readonly Lazy<JsonNode?> _json;
 
     private ToolResult(string callId, object? answer)
     {
         _callId = callId;
+        _json = new Lazy<JsonNode?>(() =>
+            _own is { } own ? Parsed(own.GetRawText())
+            : Text.TrimStart() is ['{', ..] or ['[', ..] ? Parsed(Text)
+            : null);
         switch (answer)
         {
             case null or JsonElement { ValueKind: JsonValueKind.Null }:
@@ -45,6 +51,11 @@ public sealed class ToolResult
             case IEnumerable<AIContent> parts:
                 _parts = [.. parts];
                 break;
+            // The client hands a server's refusal over as the protocol's own result, and the model is sent that JSON.
+            case JsonElement refusal when Says(refusal, "isError"):
+                _refused = true;
+                _parts = [.. WordsOf(refusal)];
+                break;
             default:
                 _own = answer as JsonElement? ?? JsonSerializer.SerializeToElement(answer, AIJsonUtilities.DefaultOptions);
                 break;
@@ -59,36 +70,24 @@ public sealed class ToolResult
         : string.Join(BetweenBlocks, _parts.Select(Said));
 
     // The JSON it is, or its words are; null where they are any other words.
-    public JsonNode? Json
-    {
-        get
-        {
-            var text = _own?.GetRawText() ?? Text;
-            if (_own is null && text.TrimStart() is not (['{', ..] or ['[', ..]))
-            {
-                return null;
-            }
+    public JsonNode? Json => _json.Value;
 
-            try
-            {
-                return JsonNode.Parse(text, documentOptions: _eachFieldOnce);
-            }
-            catch (JsonException)
-            {
-                return null;
-            }
-        }
-    }
+    // Why the call failed, or null: what its envelope says, whoever's tool wrote it, or else what the server
+    // refused it with.
+    public ToolFailure? Failure =>
+        !_refused ? ToolFailure.Of(Json)
+        : _parts.Select(part => ToolFailure.Of(Parsed(Said(part)))).FirstOrDefault(failure => failure is not null)
+          ?? new ToolFailure(null, Text, Hinted: false);
 
     // What it shows the model, in order. Each envelope is strict about its own shape, so no other tool's answer
     // passes for one, and one that says its picture was not shown is none: the tool refused, and why has not changed.
     internal IReadOnlyList<ReadImageReference> Shown => field ??= _own is { } json
-        ? Says(json, "shown") ? [.. FileRead(NodeOf(json)) is { } file ? [file] : PagePictures()] : []
-        : _parts.All(IsWords) ? [.. PagePictures()] : [];
+        ? Says(json, "shown") ? [.. FileRead(Json) is { } file ? [file] : PagePictures()] : []
+        : !_refused && _parts.All(IsWords) ? [.. PagePictures()] : [];
 
     // The file it put in front of the person, or null: nothing of it is shown to the model.
     internal FsShownFileResult? ForThePerson =>
-        _own is { } json && Says(json, "shownToPerson") ? FsShownFileResult.TryRead(NodeOf(json)) : null;
+        _own is { } json && Says(json, "shownToPerson") ? FsShownFileResult.TryRead(Json) : null;
 
     // An MCP server's answer as the conversation holds it. What the server said in several blocks is one text:
     // the shape the evals measured the model reading, and the one its pictures are counted in.
@@ -159,7 +158,27 @@ public sealed class ToolResult
     private static bool Says(JsonElement json, string shown) =>
         json.ValueKind == JsonValueKind.Object && json.TryGetProperty(shown, out var said) && said.ValueKind == JsonValueKind.True;
 
-    private static JsonNode? NodeOf(JsonElement json) => JsonSerializer.SerializeToNode(json);
+    private static IEnumerable<AIContent> WordsOf(JsonElement refusal) =>
+        refusal.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.Array
+            ? content.EnumerateArray().Select(block => new TextContent(StringOf(block, "text") ?? $"[{StringOf(block, "mimeType") ?? "other content"}]"))
+            : [];
+
+    private static string? StringOf(JsonElement json, string field) =>
+        json.ValueKind == JsonValueKind.Object && json.TryGetProperty(field, out var said) && said.ValueKind == JsonValueKind.String
+            ? said.GetString()
+            : null;
+
+    private static JsonNode? Parsed(string text)
+    {
+        try
+        {
+            return JsonNode.Parse(text, documentOptions: _eachFieldOnce);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 
     private ReadImageReference? FileRead(JsonNode? envelope)
     {
@@ -211,20 +230,8 @@ public sealed class ToolResult
             .Select(paragraph => paragraph.Trim())
             .Where(paragraph => paragraph.StartsWith('{'))
             .Index()
-            .Select(paragraph => (Number: paragraph.Index, Envelope: PageEnvelope(paragraph.Item)!))
+            .Select(paragraph => (Number: paragraph.Index, Envelope: PageImageResult.TryRead(Parsed(paragraph.Item))!))
             .Where(paragraph => paragraph.Envelope is not null);
-
-    private static PageImageResult? PageEnvelope(string paragraph)
-    {
-        try
-        {
-            return PageImageResult.TryRead(JsonNode.Parse(paragraph));
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
 
     // As view_image writes one, so it is read as any other.
     private static string Announcing(DataContent picture) =>

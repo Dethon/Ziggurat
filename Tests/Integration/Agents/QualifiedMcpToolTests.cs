@@ -2,8 +2,10 @@ using System.Reflection;
 using System.Text.Json;
 using Domain.Agents;
 using Domain.Contracts;
+using Domain.Conversations;
 using Domain.DTOs.Channel;
 using Domain.DTOs.FileSystem;
+using Domain.DTOs.WebChat;
 using Infrastructure.Agents.Mcp;
 using Microsoft.Extensions.AI;
 using ModelContextProtocol.Client;
@@ -74,6 +76,15 @@ public class QualifiedMcpToolTests(MetaEchoServerFixture fixture) : IClassFixtur
         picture.Bytes.ShouldBe(MetaEchoTool.Picture);
         ToolResult.Of(new FunctionResultContent("call-1", result)).Shown.ShouldHaveSingleItem().Key.ShouldBe(key);
         JsonSerializer.Serialize(result).ShouldNotContain(Convert.ToBase64String(MetaEchoTool.Picture));
+    }
+
+    // The client hands a refusal over as the protocol's own result, in JSON, where any other answer is its words.
+    [Fact]
+    public async Task ARefusal_IsDrawnAsAFailedCall_InTheServersWords()
+    {
+        var step = ToolSteps.Result(new FunctionResultContent("call-1", await CallAsync("refuse", _inConversation)));
+
+        (step.Outcome, step.Result).ShouldBe((ToolCallOutcome.Failed, "no \"such\" page"));
     }
 
     // Nothing to key the bytes under: stored, they would rest where no send looks.

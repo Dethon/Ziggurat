@@ -35,6 +35,7 @@ public class ToolResultTests
         kept.Json?.ToJsonString().ShouldBe(live.Json?.ToJsonString());
         kept.Shown.Select(s => s with { Window = null }).ShouldBe(live.Shown.Select(s => s with { Window = null }));
         kept.ForThePerson.ShouldBe(live.ForThePerson);
+        kept.Failure.ShouldBe(live.Failure);
         return live;
     }
 
@@ -87,6 +88,53 @@ public class ToolResultTests
         Read(twice).Shown.ShouldBeEmpty();
         ToolSteps.Result(new FunctionResultContent(CallId, twice)).Result.ShouldBe(twice);
     }
+
+    // A server's refusal reaches here as the protocol's result in JSON, with its words, an envelope or not, inside.
+    [Theory]
+    [InlineData("the agent's own tool")]
+    [InlineData("a node")]
+    [InlineData("a server's")]
+    [InlineData("a server's, with a body")]
+    public void AFailedCall_IsSaidByItsEnvelope_WhoeverAnsweredIt(string shape)
+    {
+        const string envelope = """{"ok":false,"errorCode":"not_found","message":"No such file","retryable":false,"hint":"Look at b.md"}""";
+
+        var read = Read(shape switch
+        {
+            "the agent's own tool" => JsonSerializer.Deserialize<JsonElement>(envelope),
+            "a node" => JsonNode.Parse(envelope),
+            "a server's" => Refused(envelope),
+            _ => Refused(envelope, "what was there")
+        });
+
+        read.Failure.ShouldBe(new ToolFailure("not_found", "No such file", Hinted: true));
+        read.Text.ShouldStartWith("""{"ok":false""");
+    }
+
+    [Fact]
+    public void AServersRefusalInItsOwnWords_IsThoseWords()
+    {
+        var read = Read(Refused("no \"such\" page", "try later"));
+
+        read.Text.ShouldBe("no \"such\" page\n\ntry later");
+        read.Json.ShouldBeNull();
+        read.Failure.ShouldBe(new ToolFailure(null, read.Text, Hinted: false));
+    }
+
+    // It goes to the model as the JSON it came in, so a picture it announces is none that can be put back into it.
+    [Fact]
+    public void ARefusal_ShowsNothing() => Read(Refused(PageEnvelope("A photo"))).Shown.ShouldBeEmpty();
+
+    [Fact]
+    public void AnAnswer_IsNoFailure()
+    {
+        Read("no such file").Failure.ShouldBeNull();
+        Read(Own(new { ok = true })).Failure.ShouldBeNull();
+        Read(null).Failure.ShouldBeNull();
+    }
+
+    private static JsonElement Refused(params string[] words) => JsonSerializer.SerializeToElement(
+        new CallToolResult { IsError = true, Content = [.. words.Select(text => new TextContentBlock { Text = text })] }, McpJsonUtilities.DefaultOptions);
 
     [Fact]
     public void AFileReadOffAMount_IsOneThing_UnderItsCallAlone()

@@ -23,7 +23,7 @@ public static class ToolSteps
         CallId = call.CallId,
         Name = call.Name,
         Arguments = Shape(JsonSerializer.SerializeToNode(call.Arguments ?? new Dictionary<string, object?>(),
-            AIJsonUtilities.DefaultOptions)) ?? "{}"
+            AIJsonUtilities.DefaultOptions)!)
     };
 
     // A call as its group draws it folded, its detail left out until the group is opened. The model's question
@@ -34,7 +34,7 @@ public static class ToolSteps
     public static ToolCallStep ResultOutline(FunctionResultContent result) => new()
     {
         CallId = result.CallId,
-        Outcome = result.Exception is null ? OutcomeOf(NodeOf(result)) : ToolCallOutcome.Failed
+        Outcome = result.Exception is null ? OutcomeOf(ToolResult.Of(result)) : ToolCallOutcome.Failed
     };
 
     public static ToolCallStep Result(FunctionResultContent result)
@@ -49,48 +49,28 @@ public static class ToolSteps
             };
         }
 
-        var node = NodeOf(result);
+        var answer = ToolResult.Of(result);
         return new ToolCallStep
         {
             CallId = result.CallId,
-            Result = Shape(node) ?? "",
-            Outcome = OutcomeOf(node)
+            Result = answer.Json is { } json ? Shape(json) : Cut(answer.Text, MaxTextLength),
+            Outcome = OutcomeOf(answer)
         };
     }
 
     public static string Reasoning(string text) => Cut(text, MaxReasoningLength);
 
-    private static JsonNode NodeOf(FunctionResultContent result)
-    {
-        var answer = ToolResult.Of(result);
-        return answer.Json ?? JsonValue.Create(answer.Text);
-    }
+    private static ToolCallOutcome OutcomeOf(ToolResult answer) =>
+        ApprovalRejection.Declined(answer.Text) ? ToolCallOutcome.Declined
+        : answer.Failure is not null ? ToolCallOutcome.Failed
+        : ToolCallOutcome.Done;
 
-    private static ToolCallOutcome OutcomeOf(JsonNode? node) => node switch
-    {
-        JsonValue value when value.TryGetValue<string>(out var text) && ApprovalRejection.Declined(text)
-            => ToolCallOutcome.Declined,
-        JsonObject envelope when envelope["ok"] is JsonValue ok && ok.TryGetValue<bool>(out var fine) && !fine
-            => ToolCallOutcome.Failed,
-        _ => ToolCallOutcome.Done
-    };
-
-    // Text stays text; anything else stays JSON, tightened step by step — fewer items of each list, shorter
-    // strings — until it fits, and cut at the ceiling only when even the tightest does not.
+    // JSON stays JSON, tightened step by step — fewer items of each list, shorter strings — until it fits, and
+    // cut at the ceiling only when even the tightest does not.
     private static readonly (int Items, int Chars)[] _tightenings = [(int.MaxValue, MaxStringLength), (50, 1000), (20, 400), (8, 160)];
 
-    private static string? Shape(JsonNode? node)
+    private static string Shape(JsonNode node)
     {
-        if (node is null)
-        {
-            return null;
-        }
-
-        if (node is JsonValue value && value.TryGetValue<string>(out var text))
-        {
-            return Cut(text, MaxTextLength);
-        }
-
         var tightest = "";
         foreach (var (items, chars) in _tightenings)
         {
