@@ -10,7 +10,7 @@ namespace Tests.Integration.Clients;
 // page — a posted form's answer is gone by then, and on amazon.es (2026-12-09) the reload of the page
 // a "buy now" click led to came back as a sign-in page, read as the order not having gone through.
 // A page a browse has already read still loads afresh.
-[Collection(PlaywrightCollections.IsolatedSessionsF)]
+[Collection(PlaywrightCollections.IsolatedSessionsH)]
 public class ReadsWhereAnActionLeftTheTabTests(IsolatedSessionBrowserFixture fixture)
 {
     [SkippableFact]

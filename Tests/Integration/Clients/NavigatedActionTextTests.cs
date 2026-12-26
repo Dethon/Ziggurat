@@ -10,7 +10,7 @@ namespace Tests.Integration.Clients;
 // A click that led to a new page answered with its controls alone, so what the page said (the order
 // went through, the search found nothing) cost a second call every time. The answer now opens with
 // what the page says.
-[Collection(PlaywrightCollections.IsolatedSessionsB)]
+[Collection(PlaywrightCollections.IsolatedSessionsF)]
 public class NavigatedActionTextTests(IsolatedSessionBrowserFixture fixture)
 {
     private const string Site = "https://navigated-text.test";

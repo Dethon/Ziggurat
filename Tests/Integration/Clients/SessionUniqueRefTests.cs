@@ -8,7 +8,7 @@ namespace Tests.Integration.Clients;
 
 // The browser-dependent half of session-unique numbering: a real page restamped by a real second
 // pass hands out numbers above everything the first pass issued, in both namespaces.
-[Collection(PlaywrightCollections.IsolatedSessionsB)]
+[Collection(PlaywrightCollections.IsolatedSessionsF)]
 public partial class SessionUniqueRefTests(IsolatedSessionBrowserFixture fixture)
 {
     // A ref is the element's for as long as its document stands: a second look at the page hands

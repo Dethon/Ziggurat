@@ -179,6 +179,9 @@ public class PlaywrightIsolatedSessionsFCollection : ICollectionFixture<Isolated
 [CollectionDefinition(PlaywrightCollections.IsolatedSessionsG)]
 public class PlaywrightIsolatedSessionsGCollection : ICollectionFixture<IsolatedSessionBrowserFixture>;
 
+[CollectionDefinition(PlaywrightCollections.IsolatedSessionsH)]
+public class PlaywrightIsolatedSessionsHCollection : ICollectionFixture<IsolatedSessionBrowserFixture>;
+
 public static class PlaywrightCollections
 {
     public const string SharedBrowser = "PlaywrightWebBrowserIntegration";
@@ -190,10 +193,11 @@ public static class PlaywrightCollections
     public const string IsolatedSessionsE = "Playwright.IsolatedSessions.E";
     public const string IsolatedSessionsF = "Playwright.IsolatedSessions.F";
     public const string IsolatedSessionsG = "Playwright.IsolatedSessions.G";
+    public const string IsolatedSessionsH = "Playwright.IsolatedSessions.H";
 
     public static readonly IReadOnlyList<string> IsolatedSessionLanes =
     [
         IsolatedSessionsA, IsolatedSessionsB, IsolatedSessionsC, IsolatedSessionsD, IsolatedSessionsE,
-        IsolatedSessionsF, IsolatedSessionsG
+        IsolatedSessionsF, IsolatedSessionsG, IsolatedSessionsH
     ];
 }
