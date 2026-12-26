@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using Domain.Contracts;
 using Domain.DTOs.Channel;
+using Domain.DTOs.Metrics;
+using Domain.DTOs.Metrics.Enums;
 using Domain.DTOs.Voice;
 using McpChannelVoice.Services.Stt;
 using McpChannelVoice.Services.Verification;
@@ -38,9 +40,14 @@ public sealed class SpokenQuestion(
     SilenceGateFactory gates,
     VoiceSettings settings,
     TimeProvider time,
+    IMetricsPublisher metrics,
     ILogger<SpokenQuestion> logger,
     ISpeakerVerifier? voices = null)
 {
+    // From being queued to being heard to the end, the wait behind an alarm's ring included. Past any
+    // question there is to say: what it bounds is a speech server that never answers.
+    public static readonly TimeSpan SayWithin = TimeSpan.FromSeconds(60);
+
     // One question at a time on a satellite. The calls of one message are asked about at once, and a
     // question cuts in on whatever is being said, another question included.
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _lines = new();
@@ -85,15 +92,19 @@ public sealed class SpokenQuestion(
     // the alarm's next ring in turn.
     private async Task<bool> SayAsync(SatelliteSession session, string question, string language, CancellationToken ct)
     {
+        using var deadline = new CancellationTokenSource(SayWithin, time);
         var ticket = session.Playback.Enqueue(new PlaybackJob(
             Label: $"question:{session.SatelliteId}",
             Kind: PlaybackKind.Approval,
             Priority: AnnouncePriority.High,
             Audio: tts.SynthesizeAsync(
-                question, new SynthesisOptions { Voice = session.ResolveVoice(settings), Language = language }, default)));
+                question,
+                new SynthesisOptions { Voice = session.ResolveVoice(settings), Language = language },
+                deadline.Token)));
 
         // The token is this caller's own reason to stop waiting — the question called off — not a
-        // guard against hanging: the queue settles every job it is handed, refused and torn down alike.
+        // guard against hanging: the queue settles every job it is handed, refused and torn down alike,
+        // once its audio ends, which the deadline sees to.
         var outcome = await ticket.Completed.WaitAsync(ct);
         if (outcome is { Kind: PlaybackOutcomeKind.Drained, ChunksWritten: > 0 })
         {
@@ -142,10 +153,12 @@ public sealed class SpokenQuestion(
 
         return outcome switch
         {
-            // The arbiter gave the turn to another satellite and already re-armed this one, so there
-            // is no one left here to ask again.
-            CaptureOutcome.Abandoned => new SpokenAnswer.Unheard(),
+            // Taken by the arbiter or by a wake, which own the satellite now, or lost with it: there is no
+            // one left here to ask again.
+            CaptureOutcome.Abandoned or CaptureOutcome.Lost => new SpokenAnswer.Unheard(),
             CaptureOutcome.NoSpeech => new SpokenAnswer.Silence(),
+            // The turn's own time ran out and its satellite was told to stop, before the person had theirs.
+            CaptureOutcome.Ended when stats is { EndReason: CaptureStats.Forced, SpeechMs: 0 } => new SpokenAnswer.Unheard(),
             _ => await UnderstandAsync(session, capture, stats, asker, ct)
         };
     }
@@ -153,17 +166,26 @@ public sealed class SpokenQuestion(
     private async Task<SpokenAnswer> UnderstandAsync(
         SatelliteSession session, UtteranceCapture capture, CaptureStats stats, Account? asker, CancellationToken ct)
     {
-        SpeakerVerification? voice = asker is null || voices is null
-            ? null
-            : await voices.VerifyAsync(capture.BufferedAudio, stats.SpeechMs, session.Config, ct);
-        if (asker is not null && voice is { } heard && IsAnothers(heard, asker))
+        try
         {
-            return new SpokenAnswer.AnotherVoice();
-        }
+            SpeakerVerification? voice = asker is null || voices is null
+                ? null
+                : await voices.VerifyAsync(capture.BufferedAudio, stats.SpeechMs, session.Config, ct);
+            if (asker is not null && voice is { } heard && IsAnothers(heard, asker))
+            {
+                return new SpokenAnswer.AnotherVoice();
+            }
 
-        var options = TranscriptionOptionsFactory.Create(session.SatelliteId, session.Config, voice, stats);
-        var result = await stt.TranscribeAsync(capture.Audio, options, ct);
-        return new SpokenAnswer.Heard(result.Text ?? string.Empty);
+            var options = TranscriptionOptionsFactory.Create(session.SatelliteId, session.Config, voice, stats);
+            var result = await stt.TranscribeAsync(capture.Audio, options, ct);
+            return new SpokenAnswer.Heard(result.Text ?? string.Empty);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            logger.LogError(ex, "The answer to a question on {Id} could not be written down", session.SatelliteId);
+            metrics.Publish(new VoiceEvent { Metric = VoiceMetric.SttError, Error = ex.Message }.About(session));
+            return new SpokenAnswer.Unheard();
+        }
     }
 
     // Conclusively another enrolled person's, or a voice nobody enrolled. One too short to judge, or a

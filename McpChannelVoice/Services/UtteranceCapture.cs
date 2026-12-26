@@ -24,7 +24,11 @@ public enum CaptureOutcome
 // remembered level is never re-derived from itself.
 public readonly record struct CaptureStats(
     double PeakRms, double FloorRms, long SpeechMs, string? EndReason, double TrailingRms = 0,
-    long TrailingSilenceMs = 0, double MeasuredFloorRms = 0);
+    long TrailingSilenceMs = 0, double MeasuredFloorRms = 0)
+{
+    // The end reason where the satellite ended its own stream; the gate names its own.
+    public const string Forced = "forced";
+}
 
 // A pause in an open capture's speech, long enough that the gate may yet end the utterance on it:
 // the audio up to that moment and the gate's statistics as they stood. Compared by identity — a
@@ -153,7 +157,7 @@ public sealed class UtteranceCapture(
     public bool Lose(string? because = null) => End(CaptureOutcome.Lost, because);
 
     // The satellite ended its own stream. A late audio-stop never relabels a natural end.
-    public void ForceEnd() => End(CaptureOutcome.Ended, "forced");
+    public void ForceEnd() => End(CaptureOutcome.Ended, CaptureStats.Forced);
 
     private bool End(CaptureOutcome outcome, string? cutOffBy = null)
     {

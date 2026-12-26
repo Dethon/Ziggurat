@@ -1,6 +1,8 @@
 using System.Runtime.CompilerServices;
 using Domain.Contracts;
 using Domain.DTOs.Channel;
+using Domain.DTOs.Metrics;
+using Domain.DTOs.Metrics.Enums;
 using Domain.DTOs.Voice;
 using McpChannelVoice.Services;
 using McpChannelVoice.Services.Verification;
@@ -23,6 +25,7 @@ public sealed class SpokenQuestionTests : IAsyncDisposable
     private readonly ArmedClock _clock = new();
     private readonly FakeSpeech _speech = new();
     private readonly ScriptedSpeakerVerifier _voices = new();
+    private readonly RecordingMetricsPublisher _metrics = new();
     private readonly CancellationTokenSource _pump = new();
     private readonly SatelliteSession _session;
     private readonly SilenceGateFactory _gates;
@@ -64,7 +67,7 @@ public sealed class SpokenQuestionTests : IAsyncDisposable
     }
 
     private SpokenQuestion Question(VoiceSettings settings) =>
-        new(_speech, _speech, _gates, settings, _clock, NullLogger<SpokenQuestion>.Instance, _voices);
+        new(_speech, _speech, _gates, settings, _clock, _metrics, NullLogger<SpokenQuestion>.Instance, _voices);
 
     private Task<SpokenAnswer> AskAsync(string question = Download, Account? asker = null, CancellationToken ct = default) =>
         _sut.AskAsync(_session, question, "es", asker, ct);
@@ -241,6 +244,51 @@ public sealed class SpokenQuestionTests : IAsyncDisposable
         (await AskAsync().WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Unheard());
     }
 
+    // A speech server that takes the text and never answers held the question, and the turn, for good.
+    [Fact]
+    public async Task ASpeechServerThatNeverAnswers_IsUnheard()
+    {
+        var said = new GatedAudio();
+        _speech.Audio = said.Play;
+
+        var asked = AskAsync();
+        await said.Started.WaitAsync(_patience);
+        await _clock.AdvancePastAsync(SpokenQuestion.SayWithin);
+
+        (await asked.WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Unheard());
+    }
+
+    // The words are lost, not refused: somebody may have said yes.
+    [Fact]
+    public async Task AnAnswerThatCouldNotBeWrittenDown_IsUnheard()
+    {
+        _speech.TranscriptionFailure = new HttpRequestException("the speech server is down");
+
+        var asked = AskAsync();
+        await ListeningAsync();
+        SaySomething();
+
+        (await asked.WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Unheard());
+        var error = _metrics.Published.OfType<VoiceEvent>().ShouldHaveSingleItem();
+        error.Metric.ShouldBe(VoiceMetric.SttError);
+        error.SatelliteId.ShouldBe("kitchen-01");
+    }
+
+    // The turn's own time ran out as it listened, and the satellite was told the conversation is over: the
+    // person had not their time to answer, so that is no silence of theirs, and there are no words in it.
+    [Fact]
+    public async Task ASatelliteThatStopsStreamingBeforeAnybodySpoke_IsUnheard()
+    {
+        var asked = AskAsync();
+        await ListeningAsync();
+        Send(0, 3);
+
+        _session.Mic.ForceEnd();
+
+        (await asked.WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Unheard());
+        _speech.Transcribed.ShouldBeEmpty();
+    }
+
     // An alarm, or an alert being dismissed, cuts whatever is being said. What was cut is not said again:
     // it would cut the alarm's next ring in turn.
     [Fact]
@@ -295,6 +343,7 @@ public sealed class SpokenQuestionTests : IAsyncDisposable
         public List<TranscriptionOptions> Transcribed { get; } = [];
         public Func<CancellationToken, IAsyncEnumerable<AudioChunk>> Audio { get; set; } = _ => PlaybackFakes.Audio();
         public string Transcript { get; set; } = "sí";
+        public Exception? TranscriptionFailure { get; set; }
 
         public IAsyncEnumerable<AudioChunk> SynthesizeAsync(string text, SynthesisOptions options, CancellationToken ct)
         {
@@ -306,7 +355,9 @@ public sealed class SpokenQuestionTests : IAsyncDisposable
             IAsyncEnumerable<AudioChunk> audio, TranscriptionOptions options, CancellationToken ct)
         {
             Transcribed.Add(options);
-            return Task.FromResult(new TranscriptionResult { Text = Transcript, Confidence = 0.9 });
+            return TranscriptionFailure is { } failure
+                ? Task.FromException<TranscriptionResult>(failure)
+                : Task.FromResult(new TranscriptionResult { Text = Transcript, Confidence = 0.9 });
         }
     }
 }
