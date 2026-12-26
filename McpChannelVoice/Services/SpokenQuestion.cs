@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Domain.Contracts;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Voice;
@@ -40,26 +41,43 @@ public sealed class SpokenQuestion(
     ILogger<SpokenQuestion> logger,
     ISpeakerVerifier? voices = null)
 {
+    // One question at a time on a satellite. The calls of one message are asked about at once, and a
+    // question cuts in on whatever is being said, another question included.
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _lines = new();
+
     // language is the question's own, stated rather than left to be told from its letters. asker is
     // whose answer counts; with none, whoever answers aloud answers. Being called off ends the wait
     // for the question to be heard and the open microphone alike.
     public async Task<SpokenAnswer> AskAsync(
         SatelliteSession session, string question, string language, Account? asker, CancellationToken ct)
     {
-        // The satellite went back to waiting for its wake word: it would say the question, and send no
-        // answer to it.
-        if (!session.Mic.IsStreaming)
+        var line = _lines.GetOrAdd(session.SatelliteId, _ => new SemaphoreSlim(1, 1));
+        await line.WaitAsync(ct);
+        try
         {
-            logger.LogInformation("A question on {Id} was not asked: the satellite is not streaming", session.SatelliteId);
-            return new SpokenAnswer.Unheard();
+            return CanBeAnswered(session) && await SayAsync(session, question, language, ct)
+                ? await ListenAsync(session, asker, ct)
+                : new SpokenAnswer.Unheard();
+        }
+        finally
+        {
+            line.Release();
+        }
+    }
+
+    // Asked before anything is said. A satellite that went back to waiting for its wake word would say the
+    // question and send no answer to it; one listening to somebody already is on a later turn than this
+    // question's, and they are not talked over.
+    private bool CanBeAnswered(SatelliteSession session)
+    {
+        if (session.Mic is { IsStreaming: true, IsOpen: false })
+        {
+            return true;
         }
 
-        if (!await SayAsync(session, question, language, ct))
-        {
-            return new SpokenAnswer.Unheard();
-        }
-
-        return await ListenAsync(session, asker, ct);
+        logger.LogInformation("A question on {Id} was not asked: the satellite is {State}",
+            session.SatelliteId, session.Mic.IsStreaming ? "listening to somebody already" : "not streaming");
+        return false;
     }
 
     // Whether it was heard to the end, which is what makes a silence after it the person's. One cut
@@ -95,7 +113,7 @@ public sealed class SpokenQuestion(
             await Task.Delay(TimeSpan.FromMilliseconds(settings.FollowUp.PlaybackTailMs), time, ct);
         }
 
-        var capture = session.Mic.Open(
+        var capture = session.Mic.TryOpen(
             // The same gate the wake turn the person is answering was endpointed against, room-noise
             // cap included: a microphone that behaved differently from the one that heard them a
             // moment ago cut people off mid-answer.
@@ -103,6 +121,11 @@ public sealed class SpokenQuestion(
             // An open capture like any wake turn's: Rule B must be able to ask it what it heard
             // during another satellite's wake-word span.
             new ChunkHistory(time, settings.Arbitration.HistorySpan));
+        if (capture is null)
+        {
+            // A wake while the question was being said: the microphone is that turn's.
+            return new SpokenAnswer.Unheard();
+        }
 
         CaptureOutcome outcome;
         CaptureStats stats;

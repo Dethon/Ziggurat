@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Domain.Contracts;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Voice;
@@ -14,7 +15,8 @@ namespace Tests.Unit.McpChannelVoice;
 // server on both sides, the speaker verifier and the satellite's frames.
 public sealed class SpokenQuestionTests : IAsyncDisposable
 {
-    private const string Question = "¿Apruebas download? Di sí o no.";
+    private const string Download = "¿Apruebas download? Di sí o no.";
+    private const string Delete = "¿Apruebas delete? Di sí o no.";
     private static readonly Account _fran = new("home", "fran");
     private static readonly TimeSpan _patience = TimeSpan.FromSeconds(30);
 
@@ -25,12 +27,13 @@ public sealed class SpokenQuestionTests : IAsyncDisposable
     private readonly SatelliteSession _session;
     private readonly SilenceGateFactory _gates;
     private readonly Task _playing;
-    private VoiceSettings _settings = new() { FollowUp = new FollowUpSettings { PlaybackTailMs = 0, WindowMs = 2000 } };
+    private readonly SpokenQuestion _sut;
 
     public SpokenQuestionTests()
     {
+        var settings = new VoiceSettings { FollowUp = new FollowUpSettings { PlaybackTailMs = 0, WindowMs = 2000 } };
         _gates = new SilenceGateFactory(
-            _settings,
+            settings,
             new WyomingClientSettings
             {
                 SilenceRmsThreshold = 500,
@@ -50,6 +53,7 @@ public sealed class SpokenQuestionTests : IAsyncDisposable
             mic: new Microphone("kitchen-01", _gates, _clock));
         // Streaming, as a satellite is from its wake until the hub ends the conversation.
         Send(0, 1);
+        _sut = Question(settings);
         _playing = _session.Playback.RunAsync((_, _) => Task.CompletedTask, _pump.Token);
     }
 
@@ -59,9 +63,13 @@ public sealed class SpokenQuestionTests : IAsyncDisposable
         _pump.Dispose();
     }
 
-    private Task<SpokenAnswer> AskAsync(string question = Question, Account? asker = null, CancellationToken ct = default) =>
-        new SpokenQuestion(_speech, _speech, _gates, _settings, _clock, NullLogger<SpokenQuestion>.Instance, _voices)
-            .AskAsync(_session, question, "es", asker, ct);
+    private SpokenQuestion Question(VoiceSettings settings) =>
+        new(_speech, _speech, _gates, settings, _clock, NullLogger<SpokenQuestion>.Instance, _voices);
+
+    private Task<SpokenAnswer> AskAsync(string question = Download, Account? asker = null, CancellationToken ct = default) =>
+        _sut.AskAsync(_session, question, "es", asker, ct);
+
+    private UtteranceCapture OpenForATurn() => _session.Mic.Open(_gates.Create(_session.SatelliteId, _session.Config));
 
     private Task ListeningAsync() => Eventually.Until(() => _session.Mic.IsOpen, "the microphone to open for the answer");
 
@@ -100,7 +108,7 @@ public sealed class SpokenQuestionTests : IAsyncDisposable
         SaySomething();
 
         (await asked.WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Heard("sí, claro"));
-        _speech.Said.ShouldHaveSingleItem().ShouldBe((Question, "es"));
+        _speech.Said.ShouldHaveSingleItem().ShouldBe((Download, "es"));
         _session.Mic.IsOpen.ShouldBeFalse();
     }
 
@@ -113,6 +121,71 @@ public sealed class SpokenQuestionTests : IAsyncDisposable
 
         (await asked.WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Silence());
         _speech.Transcribed.ShouldBeEmpty();
+    }
+
+    // The calls of one message are asked about at once, and a question cuts in on whatever is being said: the
+    // second cut the first short, or took its microphone.
+    [Fact]
+    public async Task TwoAskedAtOnce_AreSaidAndAnsweredOneAfterTheOther()
+    {
+        var said = new GatedAudio();
+        _speech.Audio = said.Play;
+
+        var first = AskAsync();
+        await said.Started.WaitAsync(_patience);
+        var second = AskAsync(Delete);
+        said.Finish();
+        await ListeningAsync();
+        SaySomething();
+
+        (await first.WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Heard("sí"));
+        await Eventually.Until(() => _speech.Said.Count == 2, "the second to be said");
+        await ListeningAsync();
+        _speech.Transcript = "no";
+        SaySomething();
+        (await second.WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Heard("no"));
+        _speech.Said.Select(s => s.Text).ShouldBe([Download, Delete]);
+    }
+
+    // The question of a turn the person has moved on from. Taking the microphone from their new one would lose
+    // what they are saying, and leave the satellite streaming with nobody to end it.
+    [Fact]
+    public async Task APersonAlreadySpeakingToTheSatellite_IsNotAskedOverTheirOwnWords()
+    {
+        var theirs = OpenForATurn();
+
+        (await AskAsync().WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Unheard());
+
+        _speech.Said.ShouldBeEmpty();
+        theirs.Completed.IsCompleted.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task ATurnOpenedWhileTheQuestionIsSaid_KeepsTheMicrophone()
+    {
+        var said = new GatedAudio();
+        _speech.Audio = said.Play;
+
+        var asked = AskAsync();
+        await said.Started.WaitAsync(_patience);
+        var theirs = OpenForATurn();
+        said.Finish();
+
+        (await asked.WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Unheard());
+        theirs.Completed.IsCompleted.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task AWakeWhileItListens_TakesTheMicrophone()
+    {
+        var asked = AskAsync();
+        await ListeningAsync();
+
+        var theirs = OpenForATurn();
+
+        (await asked.WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Unheard());
+        _session.Mic.IsOpen.ShouldBeTrue();
+        theirs.Completed.IsCompleted.ShouldBeFalse();
     }
 
     // As anything said to this satellite is: in its language, with its own prompt, and drawn out of the
@@ -173,11 +246,11 @@ public sealed class SpokenQuestionTests : IAsyncDisposable
     [Fact]
     public async Task AQuestionCutShort_IsUnheard()
     {
-        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _speech.Audio = ct => EndlessAudio(started, ct);
+        var said = new GatedAudio();
+        _speech.Audio = said.Play;
 
         var asked = AskAsync();
-        await started.Task.WaitAsync(_patience);
+        await said.Started.WaitAsync(_patience);
         _session.Playback.PreemptCurrent();
 
         (await asked.WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Unheard());
@@ -186,23 +259,33 @@ public sealed class SpokenQuestionTests : IAsyncDisposable
     [Fact]
     public async Task ASatelliteGoneWhileItIsAsked_IsUnheard()
     {
-        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _speech.Audio = ct => EndlessAudio(started, ct);
+        var said = new GatedAudio();
+        _speech.Audio = said.Play;
 
         var asked = AskAsync();
-        await started.Task.WaitAsync(_patience);
+        await said.Started.WaitAsync(_patience);
         await _pump.StopAsync(_playing);
         _session.Playback.DiscardUnplayed();
 
         (await asked.WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Unheard());
     }
 
-    private static async IAsyncEnumerable<AudioChunk> EndlessAudio(
-        TaskCompletionSource started, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    // A question still being said until the test lets it finish.
+    private sealed class GatedAudio
     {
-        yield return PlaybackFakes.Chunk();
-        started.TrySetResult();
-        await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+        private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Started => _started.Task;
+
+        public void Finish() => _finished.TrySetResult();
+
+        public async IAsyncEnumerable<AudioChunk> Play([EnumeratorCancellation] CancellationToken ct)
+        {
+            yield return PlaybackFakes.Chunk();
+            _started.TrySetResult();
+            await _finished.Task.WaitAsync(ct);
+        }
     }
 
     // The household's speech server, both ways: what it was asked to say, and what it writes down.

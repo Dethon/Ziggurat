@@ -30,17 +30,38 @@ public sealed class Microphone(string satelliteId, SilenceGateFactory gates, Tim
     private volatile UtteranceCapture? _capture;
     private bool _linkGone;
 
+    // For a turn, which takes the microphone from whatever held it.
     public UtteranceCapture Open(
         SilenceGate gate, ChunkHistory? history = null, ICapturePauseListener? pauses = null)
     {
         var capture = new UtteranceCapture(gate, history, pauses);
+        Attach(capture, takesOver: true);
+        return capture;
+    }
+
+    // For a question asked in the middle of one, which takes it from nobody: a turn that lost its
+    // microphone writes no ending, and the question has none to write, so the satellite would stream on
+    // with nobody to stop it. Null where somebody is being listened to already.
+    public UtteranceCapture? TryOpen(SilenceGate gate, ChunkHistory? history = null)
+    {
+        var capture = new UtteranceCapture(gate, history);
+        return Attach(capture, takesOver: false) ? capture : null;
+    }
+
+    private bool Attach(UtteranceCapture capture, bool takesOver)
+    {
         UtteranceCapture? replaced;
         bool linkGone;
         lock (_gate)
         {
             replaced = _capture;
-            _capture = capture;
             linkGone = _linkGone;
+            if (replaced is not null && !takesOver)
+            {
+                return false;
+            }
+
+            _capture = capture;
         }
 
         replaced?.Abort();
@@ -50,7 +71,7 @@ public sealed class Microphone(string satelliteId, SilenceGateFactory gates, Tim
         }
 
         _ = LoseWhenFramesStopAsync(capture);
-        return capture;
+        return true;
     }
 
     // Counted from the opening where no frame came since: a wake opens its capture ahead of its audio.
@@ -121,8 +142,7 @@ public sealed class Microphone(string satelliteId, SilenceGateFactory gates, Tim
     public bool IsStreaming =>
         Volatile.Read(ref _lastFrameAt) is var last and not NotStreaming && time.GetElapsedTime(last) < FrameGap;
 
-    // An observation point with no production caller: it says whether this satellite is listening,
-    // and it sits on the thing being observed.
+    // Whether somebody is being listened to.
     public bool IsOpen => _capture is not null;
 
     public void Feed(AudioChunk chunk)
