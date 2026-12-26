@@ -537,7 +537,8 @@ public sealed class RedisChatMessageStore(
     // what its person said and what they were told — however many failed before it: a different message
     // sent after a failed turn leaves that turn where it is, and if it fails too, its own failure is the turn
     // a retry takes the place of. A turn that failed after it said something leaves its error alone failed,
-    // which the Continue that carries the turn on takes the place of.
+    // which the Continue that carries the turn on takes the place of. A skill loaded ahead of the answer, a call
+    // and its result between the words and the error, is the turn's.
     private sealed record FailedTail(IReadOnlyList<ChatMessage> Messages)
     {
         public static FailedTail? Of(IReadOnlyList<ChatMessage> stored)
@@ -545,8 +546,11 @@ public sealed class RedisChatMessageStore(
             var failed = stored.Reverse().TakeWhile(m => m.IsFailedTurn()).Reverse().ToList();
             return failed.Count == 0
                 ? null
-                : new FailedTail([.. failed.SkipLast(1).Reverse().TakeWhile(m => m.Role == ChatRole.User).Reverse(), failed[^1]]);
+                : new FailedTail([.. failed.SkipLast(1).Reverse().TakeWhile(m => !IsWhatWasTold(m)).Reverse(), failed[^1]]);
         }
+
+        private static bool IsWhatWasTold(ChatMessage message) =>
+            message.Role == ChatRole.Assistant && !message.Contents.Any(c => c is FunctionCallContent);
 
         // A request saying again what the turn's person said last in it — all of it, or its last messages,
         // as a page retries a turn of several by its last — retries it.
@@ -555,7 +559,8 @@ public sealed class RedisChatMessageStore(
             var said = Messages.Where(m => m.Role == ChatRole.User).ToList();
             if (said.Count == 0)
             {
-                return requests.Any() && requests.All(m => m.IsContinuation()) ? new FailedRetry(Messages.Count, [], []) : null;
+                var words = requests.Where(m => m.Role == ChatRole.User).ToList();
+                return words.Count > 0 && words.All(m => m.IsContinuation()) ? new FailedRetry(Messages.Count, [], []) : null;
             }
 
             var asked = SaidIn(requests);

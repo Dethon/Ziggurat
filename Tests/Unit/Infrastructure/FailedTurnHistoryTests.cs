@@ -181,6 +181,34 @@ public class FailedTurnHistoryTests
             [("Hola", false), ("Once upon ", false), (Continuation.Instruction, false), ("answer", false)]);
     }
 
+    // A skill loaded ahead of the answer stands between the words and the error: it is the failed turn's, and
+    // goes with it, or the retry stood beside the turn it retried and the conversation said the words twice.
+    [Fact]
+    public async Task ARetryOfATurnASkillWasLoadedInto_TakesTheWholeTurnsPlace()
+    {
+        await RunAsync(new ThrowingClient(new TurnRefusedException(Refusal)), "Hola", new PreloadedSkill());
+
+        await RunAsync(new RecordingClient(), "Hola", new PreloadedSkill());
+
+        _dropped.ShouldBe([4]);
+        _stored.Select(m => (m.Role.Value, m.Text, m.IsFailedTurn())).ShouldBe(
+            [("user", "Hola", false), ("assistant", "", false), ("tool", "", false), ("assistant", "answer", false)]);
+    }
+
+    // A skill loaded into the Continue is no word of anybody's: it carries the turn on all the same.
+    [Fact]
+    public async Task AContinueASkillWasLoadedInto_TakesTheErrorsPlace()
+    {
+        await RunCollectingAsync(new FailsAfter([new TextContent("Once upon ")]), "Hola");
+        var ask = new ChatMessage(ChatRole.User, Continuation.Instruction);
+        ask.MarkContinuation();
+
+        await RunAsync(new RecordingClient(), ask, new PreloadedSkill());
+
+        _dropped.ShouldBe([1]);
+        _stored.ShouldAllBe(m => !m.IsFailedTurn());
+    }
+
     // Anything else sent after it leaves the error where it is, as after any failed turn.
     [Fact]
     public async Task AnotherMessageAfterIt_LeavesTheErrorWhereItIs()
@@ -218,12 +246,13 @@ public class FailedTurnHistoryTests
         }
     }
 
-    private Task RunAsync(IChatClient client, string text) => RunAsync(client, new ChatMessage(ChatRole.User, text));
+    private Task RunAsync(IChatClient client, string text, params AIContextProvider[] beside) =>
+        RunAsync(client, new ChatMessage(ChatRole.User, text), beside);
 
-    private async Task RunAsync(IChatClient client, ChatMessage message)
+    private async Task RunAsync(IChatClient client, ChatMessage message, params AIContextProvider[] beside)
     {
         var history = new RedisChatMessageStore(_store.Object);
-        var agent = client.AsAIAgent(new ChatClientAgentOptions { ChatHistoryProvider = history });
+        var agent = client.AsAIAgent(new ChatClientAgentOptions { ChatHistoryProvider = history, AIContextProviders = beside });
         var session = await agent.CreateSessionAsync();
         session.StateBag.SetValue(RedisChatMessageStore.StateKey, Key);
         try
@@ -236,6 +265,21 @@ public class FailedTurnHistoryTests
         {
             // What the turn's caller is told is the reply's business; what is kept is the store's.
         }
+    }
+
+    // The pair a load leaves, as SkillsProvider hands it.
+    private sealed class PreloadedSkill : AIContextProvider
+    {
+        protected override ValueTask<AIContext> ProvideAIContextAsync(
+            InvokingContext context, CancellationToken cancellationToken = default) =>
+            new(new AIContext
+            {
+                Messages =
+                [
+                    new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("host-1", "load_skill")]),
+                    new ChatMessage(ChatRole.Tool, [new FunctionResultContent("host-1", "how to")])
+                ]
+            });
     }
 
     private sealed class ThrowingClient(Exception failure) : IChatClient
