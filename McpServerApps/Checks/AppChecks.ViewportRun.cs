@@ -1,10 +1,11 @@
 using System.Collections.Concurrent;
+using Domain.Apps;
 
 namespace McpServerApps.Checks;
 
 public sealed partial class AppChecks
 {
-    private sealed class ViewportRun(CheckViewport viewport, CheckWrites.ViewportWrites written)
+    private sealed class ViewportRun(CheckViewport viewport, CheckRecord.Viewport did)
     {
         public CheckViewport Viewport => viewport;
         public ConcurrentQueue<ConsoleEntry> Console { get; } = new();
@@ -42,8 +43,9 @@ public sealed partial class AppChecks
         public async Task<ListedWrites> WritesAsync(CancellationToken stopped)
         {
             await Task.WhenAll(_sent.Values.Select(sent => sent.Task)).WaitAsync(stopped);
-            await written.AnsweredAsync().WaitAsync(stopped);
-            return written.Listed(MaxEntries);
+            await did.AnsweredAsync().WaitAsync(stopped);
+            return new ListedWrites(did.Listed<AppWriteEntry>(MaxEntries), did.Listed<CheckAskWrites>(MaxEntries),
+                did.Listed<AppNotificationEntry>(MaxEntries));
         }
 
         // Addresses answered with the tools' envelope.
@@ -69,10 +71,8 @@ public sealed partial class AppChecks
         public ViewportReport Report() =>
             Apart.Length == 0 ? Own() : Together(Own(), [.. Apart.Select(page => page?.Own())]);
 
-        private ViewportReport Own()
-        {
-            var listed = written.Listed(MaxEntries);
-            return new ViewportReport
+        private ViewportReport Own() =>
+            new()
             {
                 Name = viewport.Name,
                 Width = viewport.Width,
@@ -90,13 +90,12 @@ public sealed partial class AppChecks
                 [
                     .. FailedAsks.Where(ask => ask.IsCompletedSuccessfully).Select(ask => ask.Result).OfType<FailedAsk>().Take(MaxEntries)
                 ],
-                Writes = listed.Writes,
-                AskWrites = listed.AskWrites,
-                Notifications = listed.Notifications,
+                Writes = did.Listed<AppWriteEntry>(MaxEntries),
+                AskWrites = did.Listed<CheckAskWrites>(MaxEntries),
+                Notifications = did.Listed<AppNotificationEntry>(MaxEntries),
                 Accessibility = Accessibility,
                 Assertions = [.. Assertions],
                 Running = Running is { } cut ? [cut] : []
             };
-        }
     }
 }

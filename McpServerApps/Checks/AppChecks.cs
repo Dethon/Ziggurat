@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Domain.Apps;
 using Domain.Tools;
 using McpServerApps.Background;
+using McpServerApps.Calls;
 using McpServerApps.Serving;
 using McpServerApps.Settings;
 using McpServerApps.Store;
@@ -24,7 +25,7 @@ namespace McpServerApps.Checks;
 //   CheckRuns.cs             each check's own folder, swept and published
 //   CheckPasses.cs           how each assertion file last came out, and on which of the app's code (AppCode.cs)
 public sealed partial class AppChecks(
-    AppsSettings settings, AppSessions sessions, BuiltAppStore store, BackgroundChecks background, CheckDriver driver,
+    AppsSettings settings, AppSessions sessions, PageCalls calls, BuiltAppStore store, BackgroundChecks background, CheckDriver driver,
     TimeProvider clock, ILogger<AppChecks> logger)
 {
     public const string LatestDirectory = "latest";
@@ -138,10 +139,10 @@ public sealed partial class AppChecks(
         var checks = store.ChecksDirectory(app);
         using var lease = _runs.Begin(checks);
         var run = lease.Path;
-        var writes = new CheckWrites(request.Settings);
-        string openSession(CheckWrites kept) => sessions.OpenCheck(
-            app.Author, new AppOrigin(app.Id, Preview: true), request.CallToken, request.Household, deadlineAt, kept, request.Refuse);
-        var session = openSession(writes);
+        var record = new CheckRecord(request.Settings, request.Refuse);
+        string openSession(CheckRecord kept) => sessions.OpenCheck(
+            app.Author, new AppOrigin(app.Id, Preview: true), request.CallToken, request.Household, deadlineAt, kept);
+        var session = openSession(record);
         var preview = new Preview(address + request.Path,
             new HashSet<string>([address, .. settings.Cdns, .. request.Manifest.Connect], StringComparer.OrdinalIgnoreCase));
         using var deadline = new CancellationTokenSource(Remaining(asked), clock);
@@ -157,7 +158,7 @@ public sealed partial class AppChecks(
             await using var closing = stopped.Token.Register(() => _ = browser.CloseAsync());
             foreach (var viewport in request.Viewports)
             {
-                var seen = new ViewportRun(viewport, writes.Begin());
+                var seen = new ViewportRun(viewport, record.Begin());
                 viewports.Add(seen);
                 if (request.Parallel is null)
                 {
@@ -193,10 +194,10 @@ public sealed partial class AppChecks(
             }
         }
 
-        // A write still being answered as its page closed (a worker's) is reported once answered, until the deadline.
+        // A call still being answered as its page closed (a worker's write) is reported once answered, until the deadline.
         try
         {
-            await writes.SettledAsync().WaitAsync(stopped.Token);
+            await record.SettledAsync().WaitAsync(stopped.Token);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {

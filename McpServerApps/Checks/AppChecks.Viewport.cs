@@ -72,7 +72,7 @@ public sealed partial class AppChecks
         page.Response += (_, response) =>
         {
             // A POST alone: a navigation there is answered with the app's own index, which is no write.
-            if (response.Request.Method == HttpMethods.Post && IsRecorded(response.Url, origin))
+            if (response.Request.Method == HttpMethods.Post && IsAwaited(response.Url, origin))
             {
                 seen.Answers.Enqueue(WrittenAsync(response, seen));
             }
@@ -97,7 +97,7 @@ public sealed partial class AppChecks
         cdp.Event("Network.requestWillBeSent").OnEvent += (_, sent) =>
         {
             if (sent?.GetProperty("request") is { } request && request.GetProperty("method").GetString() == HttpMethods.Post
-                && request.GetProperty("url").GetString() is { } at && IsRecorded(at, origin))
+                && request.GetProperty("url").GetString() is { } at && IsAwaited(at, origin))
             {
                 seen.Sent(sent.Value.GetProperty("requestId").GetString()!);
             }

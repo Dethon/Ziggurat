@@ -83,7 +83,7 @@ public sealed class AppViewers(
         context.Response.Headers.Location =
             $"{settings.PublicBaseUrl.TrimEnd('/')}{AppSignIn.Path}?{AppSignIn.ReturnUrlParameter}="
             + $"{Uri.EscapeDataString($"{target.Origin}{target.Path}")}&{AppSignIn.StateParameter}={state}";
-        await AnswerAsync(context, StatusCodes.Status302Found);
+        await AnswerAsync(context, OriginAnswer.Empty(StatusCodes.Status302Found));
         return true;
     }
 
@@ -104,7 +104,7 @@ public sealed class AppViewers(
             || !CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(started), Encoding.ASCII.GetBytes(state))
             || ReturnOf(request) is not { } target)
         {
-            await AnswerAsync(context, StatusCodes.Status400BadRequest, SignInRefused);
+            await AnswerAsync(context, _refused);
             return;
         }
 
@@ -116,19 +116,19 @@ public sealed class AppViewers(
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             logger.LogWarning(ex, "Could not redeem an app sign-in code");
-            await AnswerAsync(context, StatusCodes.Status503ServiceUnavailable, SignInUnchecked);
+            await AnswerAsync(context, Unchecked);
             return;
         }
 
         if (redeemed is null)
         {
-            await AnswerAsync(context, StatusCodes.Status400BadRequest, SignInRefused);
+            await AnswerAsync(context, _refused);
             return;
         }
 
         if (await verifier.VerifyAsync(redeemed.Assertion, AppChannels.Apps, ct) is not { SessionId: { } sessionId } person)
         {
-            await AnswerAsync(context, StatusCodes.Status503ServiceUnavailable, SignInUnchecked);
+            await AnswerAsync(context, Unchecked);
             return;
         }
 
@@ -139,7 +139,7 @@ public sealed class AppViewers(
         response.Cookies.Delete(StateCookieName, Cookie(TimeSpan.Zero));
         response.Cookies.Append(AppSessions.CookieName, token, Cookie(lifetime));
         response.Headers.Location = AppSignIn.SamePath(request.Query[AppSignIn.PathParameter].ToString());
-        await AnswerAsync(context, StatusCodes.Status303SeeOther);
+        await AnswerAsync(context, OriginAnswer.Empty(StatusCodes.Status303SeeOther));
     }
 
     // The origin as the browser named it: the Host the proxy passes on and the scheme it says the
@@ -164,24 +164,12 @@ public sealed class AppViewers(
         IsEssential = true
     };
 
-    public static Task AnswerAsync(HttpContext context, int status, string? page = null)
-    {
-        var response = context.Response;
-        response.StatusCode = status;
-        response.Headers.ContentSecurityPolicy = AppContentPolicy.Closed;
-        response.Headers.XContentTypeOptions = "nosniff";
-        response.Headers.CacheControl = "no-store";
-        response.Headers["Referrer-Policy"] = "no-referrer";
-        if (page is null)
-        {
-            return Task.CompletedTask;
-        }
+    private static Task AnswerAsync(HttpContext context, OriginAnswer answer) => answer.SendAsync(context, AppContentPolicy.Closed);
 
-        var body = Encoding.UTF8.GetBytes(page);
-        response.ContentType = "text/html; charset=utf-8";
-        response.ContentLength = body.Length;
-        return response.Body.WriteAsync(body, context.RequestAborted).AsTask();
-    }
+    private static readonly OriginAnswer _refused = OriginAnswer.Page(StatusCodes.Status400BadRequest, SignInRefused);
+
+    // Who is asking could not be checked just now, as a page says it.
+    public static readonly OriginAnswer Unchecked = OriginAnswer.Page(StatusCodes.Status503ServiceUnavailable, SignInUnchecked);
 
     // Plain and self-contained, as the closed policy loads nothing.
     private const string SignInRefused =
@@ -196,7 +184,7 @@ public sealed class AppViewers(
         </html>
         """;
 
-    public const string SignInUnchecked =
+    private const string SignInUnchecked =
         """
         <!doctype html>
         <html lang="en">

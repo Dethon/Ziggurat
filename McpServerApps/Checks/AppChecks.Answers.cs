@@ -1,12 +1,14 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Domain.Apps;
 using Domain.Tools;
+using McpServerApps.Serving;
 using Microsoft.Playwright;
 
 namespace McpServerApps.Checks;
 
-// What was written is CheckWrites' word, never these answers. Outside the tools' envelope, 400 or worse (no
+// What was written is CheckRecord's word, never these answers. Outside the tools' envelope, 400 or worse (no
 // session's 404, nobody answering) is a failed request.
 public sealed partial class AppChecks
 {
@@ -14,15 +16,11 @@ public sealed partial class AppChecks
         string.Equals(OriginOf(url), preview, StringComparison.OrdinalIgnoreCase)
         && new Uri(url).AbsolutePath.StartsWith(path, StringComparison.Ordinal);
 
-    // What CheckWrites records as it answers it: a write, or a word about notifications.
-    private static bool IsRecorded(string url, string preview) =>
-        IsOn(url, preview, $"{AppNotifications.OriginPath}/")
-        || (IsOn(url, preview, $"{AppCalls.OriginPath}/") && WriteOperation(url) is not null);
+    // One `apps.writes()` waits for: what it does is on the check's record as the server answers it.
+    private bool IsAwaited(string url, string preview) => IsOn(url, preview, "/") && calls.Awaits(new Uri(url).AbsolutePath);
 
-    private static string? WriteOperation(string url) =>
-        new Uri(url).AbsolutePath[(AppCalls.OriginPath.Length + 1)..] is var operation && AppCalls.Operations.IsWrite(operation)
-            ? operation
-            : null;
+    private static bool IsRefusal(int status, string? answer) =>
+        status < 500 && answer is not null && new OriginAnswer(status, null, Encoding.UTF8.GetBytes(answer)).Refusal is not null;
 
     // Under 400 its body is never waited for: a page need not read it.
     private static async Task WrittenAsync(IResponse response, ViewportRun seen)
@@ -32,7 +30,7 @@ public sealed partial class AppChecks
             return;
         }
 
-        if (CheckWrites.IsRefusal(response.Status, await AnswerAsync(response)))
+        if (IsRefusal(response.Status, await AnswerAsync(response)))
         {
             seen.EnvelopeUrls.Enqueue(response.Url);
         }

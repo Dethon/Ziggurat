@@ -68,13 +68,3 @@ public sealed class AgentCalls(HttpClient http, AppsSettings settings, ILogger<A
             ? ToolError.TransientDependency($"The household could not be reached just now: {why}. Nothing was written.", "Write again in a moment.")
             : ToolError.TransientDependency($"The household could not be read just now: {why}. Nothing was read.", "Read again in a moment."));
 }
-
-// What the origin answers a page's read or ask with, as it came from the agent: a body under its type, or
-// the tools' envelope.
-public sealed record OriginAnswer(int Status, string ContentType, byte[] Body)
-{
-    public static OriginAnswer Envelope(int status, ToolErrorResult error) => Json(status, error.ToNode());
-
-    public static OriginAnswer Json(int status, System.Text.Json.Nodes.JsonNode body) =>
-        new(status, "application/json; charset=utf-8", System.Text.Encoding.UTF8.GetBytes(body.ToJsonString()));
-}

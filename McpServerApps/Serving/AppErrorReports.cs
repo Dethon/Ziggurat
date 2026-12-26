@@ -3,14 +3,16 @@ using Domain.Contracts;
 using Domain.DTOs.Metrics;
 using Domain.Metrics;
 using Infrastructure.Metrics;
+using McpServerApps.Calls;
 using McpServerApps.Settings;
 using McpServerApps.Store;
 using Microsoft.AspNetCore.Http;
 
 namespace McpServerApps.Serving;
 
-// A runtime error reported by a page of an app its viewer may open (AppPages settled who and which app):
-// the page's word for what went wrong, held to AppErrorReport's shape; the server's for everything else.
+// A runtime error a page of the app reports (POST /_errors): the page's word for what went wrong, held to
+// AppErrorReport's shape; the server's for everything else, stamped with who reported it, on which origin, from which
+// browser and when, and kept on that app alone.
 //
 // - The author's own report keeps the page's text. Another member's keeps only what the server checks
 //   against what the origin serves (AppErrorReduction), since its page could write what it read about
@@ -23,40 +25,41 @@ namespace McpServerApps.Serving;
 //   out of the newest Errors:Kept, and no person met them.
 // - At most Errors:PerSessionPerMinute reports a session a minute: one broken loop is one session, and
 //   past it a report is answered 429 and kept nowhere until the minute is out. The client library holds
-//   itself well under that.
+//   itself well under that, and reads no more of an answer than its status.
 public sealed class AppErrorReports(AppErrorLog log, AppsSettings settings, TimeProvider clock, IMetricsPublisher? metrics = null)
+    : IPageCallKind
 {
     public const string ServiceName = "mcp-apps";
 
     private readonly IMetricsPublisher _metrics = metrics ?? NoOpMetricsPublisher.Instance;
 
-    private const int MaxBodyBytes = 16 * 1024;
     private const int MaxUserAgent = 500;
 
-    private readonly SessionMinutes _minutes = new(clock, settings.Errors.PerSessionPerMinute);
+    private static readonly OriginAnswer _kept = OriginAnswer.Empty(StatusCodes.Status204NoContent);
 
-    internal async Task ReportAsync(HttpContext context, BuiltApp app, AppSession session, ServedFiles served, CancellationToken ct)
+    private readonly SessionMinutes _minutes = new(
+        clock, settings.Errors.PerSessionPerMinute, OriginAnswer.Empty(StatusCodes.Status429TooManyRequests));
+
+    IReadOnlyList<PageCall> IPageCallKind.Calls =>
+    [
+        new()
+        {
+            Path = AppErrors.OriginPath,
+            Kind = null,
+            MaxBytes = 16 * 1024,
+            Shape = body => (AppErrorReport.Parse(body) as AppErrorReportParse.Valid)?.Report,
+            Malformed = OriginAnswer.Empty(StatusCodes.Status400BadRequest),
+            Unchecked = (AppViewers.Unchecked, OriginAnswer.Empty(StatusCodes.Status503ServiceUnavailable)),
+            Rate = _minutes,
+            Answer = ReportAsync,
+            Unheard = _kept,
+            Bare = true
+        }
+    ];
+
+    private async Task<OriginAnswer> ReportAsync(PageRequest asked, CancellationToken ct)
     {
-        var request = context.Request;
-        if (session.Proof is ViewerProof.CheckCall)
-        {
-            context.Response.StatusCode = StatusCodes.Status204NoContent;
-            return;
-        }
-
-        if (!_minutes.Admitted(request.Cookies[AppSessions.CookieName] ?? ""))
-        {
-            context.Response.StatusCode = StatusCodes.Status429TooManyRequests;
-            return;
-        }
-
-        if (await AppPages.BodyAsync(request, MaxBodyBytes, ct) is not { } body
-            || AppErrorReport.Parse(body) is not AppErrorReportParse.Valid { Report: var report })
-        {
-            context.Response.StatusCode = StatusCodes.Status400BadRequest;
-            return;
-        }
-
+        var (report, app, session, request) = ((AppErrorReport)asked.Said!, asked.App, asked.Session, asked.Http);
         var userAgent = request.Headers.UserAgent.ToString();
         var label = $"{app.Slug}-{app.Id}{(session.Origin.Preview ? AppOrigin.PreviewSuffix : "")}";
         var entry = new AppErrorEntry
@@ -77,7 +80,7 @@ public sealed class AppErrorReports(AppErrorLog log, AppsSettings settings, Time
         };
         if (session.Person != app.Author)
         {
-            entry = await ReducedAsync(entry, report, request.Host.Value ?? "", served, ct);
+            entry = await ReducedAsync(entry, report, request.Host.Value ?? "", asked.Served, ct);
         }
 
         await log.RecordAsync(app, entry, ct);
@@ -88,7 +91,7 @@ public sealed class AppErrorReports(AppErrorLog log, AppsSettings settings, Time
             Message = $"{label}: {report.Kind}: {entry.Message ?? entry.Name ?? entry.Ask?.Envelope.ErrorCode ?? entry.Write?.Envelope.ErrorCode ?? entry.Notify?.Envelope.ErrorCode ?? entry.Settings?.Envelope.ErrorCode}"
         });
 
-        context.Response.StatusCode = StatusCodes.Status204NoContent;
+        return _kept;
     }
 
     // Another member's report, kept as no more than the server checks against what the origin serves

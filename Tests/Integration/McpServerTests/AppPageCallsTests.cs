@@ -255,7 +255,7 @@ public sealed class AppPageCallsTests : AppsNotificationsDriver, IAsyncLifetime
         });
         var id = await FreezerAsync(server);
         var (host, preview) = (server.Published("freezer", id), server.Preview("freezer", id));
-        var record = new CheckWrites();
+        var record = new CheckRecord();
         var check = server.CheckSessionFor(AppsServer.Her, preview, "call-token", server.Clock.GetUtcNow().AddMinutes(5), record);
         // Each kind by one of its calls, and a write by two, which share the writes' minute.
         var kinds = _calls.GroupBy(call => call.Kind).Select(kind => kind.Where(call => _counted.Contains(call.Path)).ToList())
@@ -298,10 +298,9 @@ public sealed class AppPageCallsTests : AppsNotificationsDriver, IAsyncLifetime
         await using var server = await ServerAsync(s => s with { Writes = s.Writes with { PerSessionPerMinute = 1 } });
         var id = await FreezerAsync(server);
         var preview = server.Preview("freezer", id);
-        var record = new CheckWrites();
+        var record = new CheckRecord(refused: CheckRefusals.Kinds);
         var viewport = record.Begin();
-        var check = server.CheckSessionFor(
-            AppsServer.Her, preview, "call-token", server.Clock.GetUtcNow().AddMinutes(5), record, [.. CheckRefusals.Kinds]);
+        var check = server.CheckSessionFor(AppsServer.Her, preview, "call-token", server.Clock.GetUtcNow().AddMinutes(5), record);
 
         foreach (var call in _calls.Where(call => call.Kind is not null))
         {
@@ -314,10 +313,9 @@ public sealed class AppPageCallsTests : AppsNotificationsDriver, IAsyncLifetime
         _forwarded.ShouldBeEmpty();
         viewport.NotificationsOn.ShouldBeFalse();
         viewport.Settings.ShouldBeNull();
-        var listed = viewport.Listed(100);
-        listed.Writes.Select(write => (write.Operation, write.Path!, write.ErrorCode!)).ShouldBe(
+        viewport.Listed<AppWriteEntry>(100).Select(write => (write.Operation, write.Path!, write.ErrorCode!)).ShouldBe(
             AppCalls.Operations.Writes.Select(write => (write, "/freezer", ToolError.Codes.TransientDependency)));
-        listed.Notifications.Select(told => (told.Operation, told.ErrorCode!)).ShouldBe(
+        viewport.Listed<AppNotificationEntry>(100).Select(told => (told.Operation, told.ErrorCode!)).ShouldBe(
             AppNotifications.Operations.All.Skip(1).Select(told => (told, ToolError.Codes.TransientDependency)));
     }
 
@@ -335,15 +333,14 @@ public sealed class AppPageCallsTests : AppsNotificationsDriver, IAsyncLifetime
             WebPush = by == "a deployment without keys" ? new WebPushConfig() : Keys()
         });
         var preview = server.Preview("freezer", await FreezerAsync(server));
-        var record = new CheckWrites();
+        var record = new CheckRecord(refused: by == "the check" ? [AppErrors.Kinds.Notify] : []);
         var viewport = record.Begin();
-        var check = server.CheckSessionFor(AppsServer.Her, preview, "call-token", server.Clock.GetUtcNow().AddMinutes(5), record,
-            by == "the check" ? [AppErrors.Kinds.Notify] : []);
+        var check = server.CheckSessionFor(AppsServer.Her, preview, "call-token", server.Clock.GetUtcNow().AddMinutes(5), record);
 
         await server.PostAsync(preview, $"{AppNotifications.OriginPath}/{AppNotifications.Operations.Notify}",
             """{"title":"Freezer","body":"It is at -8 °C","path":"/today","tag":"freezer"}""", check);
 
-        var told = viewport.Listed(10).Notifications.ShouldHaveSingleItem();
+        var told = viewport.Listed<AppNotificationEntry>(10).ShouldHaveSingleItem();
         (told.ErrorCode, told.Title, told.Body, told.Path, told.Tag)
             .ShouldBe((errorCode, "Freezer", "It is at -8 °C", "/today", "freezer"));
     }
@@ -355,7 +352,7 @@ public sealed class AppPageCallsTests : AppsNotificationsDriver, IAsyncLifetime
     {
         await using var server = await ServerAsync();
         var preview = server.Preview("freezer", await FreezerAsync(server));
-        var record = new CheckWrites();
+        var record = new CheckRecord();
         var first = record.Begin();
         var check = server.CheckSessionFor(AppsServer.Her, preview, "call-token", server.Clock.GetUtcNow().AddMinutes(5), record);
 
@@ -368,8 +365,8 @@ public sealed class AppPageCallsTests : AppsNotificationsDriver, IAsyncLifetime
         _held.SetResult();
         (await writing).StatusCode.ShouldBe(HttpStatusCode.OK);
 
-        first.Listed(10).Writes.ShouldHaveSingleItem().Path.ShouldBe(Held);
-        second.Listed(10).Writes.ShouldBeEmpty();
+        first.Listed<AppWriteEntry>(10).ShouldHaveSingleItem().Path.ShouldBe(Held);
+        second.Listed<AppWriteEntry>(10).ShouldBeEmpty();
         await answered.WaitAsync(TimeSpan.FromSeconds(30));
         await settled.WaitAsync(TimeSpan.FromSeconds(30));
     }
@@ -381,7 +378,7 @@ public sealed class AppPageCallsTests : AppsNotificationsDriver, IAsyncLifetime
         await using var server = await ServerAsync();
         var agent = await server.AgentAsync();
         var preview = server.Preview("freezer", await FreezerAsync(server));
-        var record = new CheckWrites();
+        var record = new CheckRecord();
         var first = record.Begin();
         var check = server.CheckSessionFor(AppsServer.Her, preview, "call-token", server.Clock.GetUtcNow().AddMinutes(5), record);
 
@@ -393,7 +390,7 @@ public sealed class AppPageCallsTests : AppsNotificationsDriver, IAsyncLifetime
         await AskTurns.ReplyAsync(agent, turn, "Done.");
         (await asking).StatusCode.ShouldBe(HttpStatusCode.OK);
 
-        first.Listed(10).AskWrites.ShouldHaveSingleItem().Text.ShouldBe("Start the timer");
+        first.Listed<CheckAskWrites>(10).ShouldHaveSingleItem().Text.ShouldBe("Start the timer");
         await settled.WaitAsync(TimeSpan.FromSeconds(30));
     }
 

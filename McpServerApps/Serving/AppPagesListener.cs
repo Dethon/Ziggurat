@@ -1,3 +1,4 @@
+using McpServerApps.Calls;
 using McpServerApps.Settings;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -35,7 +36,7 @@ public static class AppPagesListenerExtensions
         public IServiceCollection AddAppPages(AppListeners listeners)
         {
             services.Insert(0, ServiceDescriptor.Singleton<IStartupFilter>(new AppPagesListener(listeners)));
-            return services.AddSingleton<AppAccess>().AddSingleton<AppPages>();
+            return services.AddSingleton<AppAccess>().AddSingleton<OriginAdmission>().AddSingleton<AppPages>().AddSingleton<PageCalls>();
         }
     }
 }

@@ -416,13 +416,12 @@ public sealed class AppsServer : IAsyncDisposable
 
     // A check's session for this person on that origin, as `./check` opens one, on its call token, reading the
     // household's configuration on that token (the stand-in reader believes any proof), until it ends. What its page
-    // does is kept on `record`, and the kinds of call named are refused as `--refuse` refuses them.
+    // does is kept on `record`.
     public string CheckSessionFor(
-        Account person, string host, string callToken, DateTimeOffset expiresAt, McpServerApps.Checks.CheckWrites? record = null,
-        params string[] refused) =>
+        Account person, string host, string callToken, DateTimeOffset expiresAt, McpServerApps.Checks.CheckRecord? record = null) =>
         Sessions.OpenCheck(person, AppOrigin.Parse(host, Settings.AppsDomain)!, callToken,
             Mcp.Hosting.CallHousehold.OfPerson(person.TenantId, callToken, _app.Services.GetRequiredService<IHouseholdConfiguration>()),
-            expiresAt, record ?? new McpServerApps.Checks.CheckWrites(), refused);
+            expiresAt, record ?? new McpServerApps.Checks.CheckRecord());
 
     // A chat-client turn of this person's on one of the household's agents, its principal as the hub
     // stamps it; the test transport signs the call for that person.
