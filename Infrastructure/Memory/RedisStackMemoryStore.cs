@@ -15,6 +15,17 @@ public class RedisStackMemoryStore : IMemoryStore
     private const string ProfilePrefix = "memory:profile:";
     private static readonly TimeSpan _defaultExpiry = TimeSpan.FromDays(365);
 
+    // One field of a memory that is still there, and what is added to how often it was read. In the store's own turn:
+    // read here and written back whole, a memory forgotten in between was there again, and the other of two updates undone.
+    private const string UpdateScript =
+        """
+        if redis.call('EXISTS', KEYS[1]) == 0 then return 0 end
+        redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])
+        redis.call('HINCRBY', KEYS[1], 'accessCount', ARGV[3])
+        redis.call('PEXPIRE', KEYS[1], ARGV[4])
+        return 1
+        """;
+
     private readonly IDatabase _db;
     private readonly SearchCommands _ft;
     private readonly IServer _server;
@@ -113,32 +124,12 @@ public class RedisStackMemoryStore : IMemoryStore
         return await _db.KeyDeleteAsync(MemoryKey(userId, memoryId));
     }
 
-    public async Task<bool> UpdateAccessAsync(string userId, string memoryId, CancellationToken ct = default)
-    {
-        var memory = await GetByIdAsync(userId, memoryId, ct);
-        if (memory is null)
-        {
-            return false;
-        }
+    public Task<bool> UpdateAccessAsync(string userId, string memoryId, CancellationToken ct = default) =>
+        UpdateAsync(userId, memoryId, "lastAccessedAt", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), reads: 1);
 
-        return await UpdateMemory(memory with
-        {
-            LastAccessedAt = DateTimeOffset.UtcNow,
-            AccessCount = memory.AccessCount + 1
-        }, ct);
-    }
-
-    public async Task<bool> UpdateImportanceAsync(string userId, string memoryId, double importance,
-        CancellationToken ct = default)
-    {
-        var memory = await GetByIdAsync(userId, memoryId, ct);
-        if (memory is null)
-        {
-            return false;
-        }
-
-        return await UpdateMemory(memory with { Importance = Math.Clamp(importance, 0, 1) }, ct);
-    }
+    public Task<bool> UpdateImportanceAsync(
+        string userId, string memoryId, double importance, CancellationToken ct = default) =>
+        UpdateAsync(userId, memoryId, "importance", Math.Clamp(importance, 0, 1), reads: 0);
 
     public async Task<PersonalityProfile?> GetProfileAsync(string userId, CancellationToken ct = default)
     {
@@ -176,11 +167,9 @@ public class RedisStackMemoryStore : IMemoryStore
         return userIds.ToList();
     }
 
-    private async Task<bool> UpdateMemory(MemoryEntry memory, CancellationToken ct)
-    {
-        await StoreAsync(memory, ct);
-        return true;
-    }
+    private async Task<bool> UpdateAsync(string userId, string memoryId, string field, RedisValue value, int reads) =>
+        (bool)await _db.ScriptEvaluateAsync(
+            UpdateScript, [MemoryKey(userId, memoryId)], [field, value, reads, (long)_defaultExpiry.TotalMilliseconds]);
 
     private async Task<IReadOnlyList<MemorySearchResult>> VectorSearchAsync(
         string userId,

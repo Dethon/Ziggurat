@@ -126,6 +126,41 @@ public class RedisMemoryStoreTests(MemorySearchFixture redisFixture) : IClassFix
         retrieved.LastAccessedAt.ShouldBeGreaterThan(originalAccessTime);
     }
 
+    // Recall stamps what it read while the person, or the night's dreaming, forgets it. The window is a round trip
+    // wide, so it is tried many times, each on a memory of its own.
+    [Fact]
+    public async Task AMemoryForgottenWhileItIsUpdated_StaysForgotten()
+    {
+        var store = CreateStore();
+        var userId = $"user_{Guid.NewGuid():N}";
+        var memories = Enumerable.Range(0, 200).Select(i => CreateMemory(userId, $"Memory {i}")).ToList();
+        await Task.WhenAll(memories.Select(m => store.StoreAsync(m)));
+
+        await Task.WhenAll(memories.SelectMany(m => new Task[]
+        {
+            store.UpdateAccessAsync(userId, m.Id), store.UpdateImportanceAsync(userId, m.Id, 0.5), store.DeleteAsync(userId, m.Id)
+        }));
+
+        (await store.GetByUserIdAsync(userId)).ShouldBeEmpty();
+    }
+
+    // Two updates at once each keep the other's.
+    [Fact]
+    public async Task AMemoryReadWhileItsImportanceChanges_KeepsBoth()
+    {
+        var store = CreateStore();
+        var userId = $"user_{Guid.NewGuid():N}";
+        var memories = Enumerable.Range(0, 100).Select(i => CreateMemory(userId, $"Memory {i}")).ToList();
+        await Task.WhenAll(memories.Select(m => store.StoreAsync(m)));
+
+        await Task.WhenAll(memories.SelectMany(m => new Task[]
+        {
+            store.UpdateAccessAsync(userId, m.Id), store.UpdateImportanceAsync(userId, m.Id, 0.25), store.UpdateAccessAsync(userId, m.Id)
+        }));
+
+        (await store.GetByUserIdAsync(userId)).Select(m => (m.AccessCount, m.Importance)).Distinct().ShouldBe([(2, 0.25)]);
+    }
+
     [Fact]
     public async Task UpdateImportanceAsync_ClampsToValidRange()
     {
