@@ -65,7 +65,7 @@ public sealed partial class AppsAsksTests
         byte[] image = what == "too large" ? [.. Png(1), .. new byte[apps.Settings.Asks.MaxImageBytes]] : Png(1);
         form.Add(new ByteArrayContent(image), AppAsks.FilesField, "photo.png");
 
-        using var response = await apps.AskAsync(host, form, session);
+        using var response = await apps.PostAsync(host, AppAsks.OriginPath, form, session);
 
         var body = await response.Content.ReadAsStringAsync();
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest, body);
