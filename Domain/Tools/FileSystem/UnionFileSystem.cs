@@ -393,6 +393,9 @@ public sealed class UnionFileSystem : IFileSystemBackend, ICallerBoundBackend
         };
     }
 
+    // One field given twice names two values, and picking either would route by the one not meant.
+    private static readonly JsonDocumentOptions _once = new() { AllowDuplicateProperties = false };
+
     // The values at a JSON pointer, `*` standing for every item of an array. Content that is not
     // JSON, or holds nothing there, has none. A value that is not a string is spelled as JSON, which
     // claims nothing a member names by word.
@@ -401,7 +404,7 @@ public sealed class UnionFileSystem : IFileSystemBackend, ICallerBoundBackend
         JsonNode? root;
         try
         {
-            root = JsonNode.Parse(content);
+            root = JsonNode.Parse(content, documentOptions: _once);
         }
         catch (JsonException)
         {

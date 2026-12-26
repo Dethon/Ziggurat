@@ -17,6 +17,9 @@ public abstract record WatchSpec
 
     private static readonly JsonSerializerOptions _json = new() { WriteIndented = true };
 
+    // A field given twice is refused by name: whichever was meant, the other would be dropped unsaid.
+    private static readonly JsonDocumentOptions _once = new() { AllowDuplicateProperties = false };
+
     public required string Name { get; init; }
     public bool Once { get; init; }
     public bool Enabled { get; init; } = true;
@@ -53,7 +56,7 @@ public abstract record WatchSpec
         JsonNode? root;
         try
         {
-            root = JsonNode.Parse(content);
+            root = JsonNode.Parse(content, documentOptions: _once);
         }
         catch (JsonException ex)
         {
