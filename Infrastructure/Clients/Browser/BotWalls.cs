@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Domain.Contracts;
-using Microsoft.Playwright;
 
 namespace Infrastructure.Clients.Browser;
 
@@ -132,42 +131,35 @@ internal static class BotWalls
     // The wall the page stands behind once whatever clears itself had its time, or null; Cleared where one did
     // and the document read before is gone. One still standing when its time is up wants a person after all.
     public static async Task<(BotWall? Wall, bool Cleared)> SettleAsync(
-        IPage page, TimeSpan patience, TimeProvider time, CancellationToken ct)
+        BoundedPage page, TimeSpan patience, CancellationToken ct)
     {
-        var began = time.GetTimestamp();
+        var began = page.Time.GetTimestamp();
         BotWall? clearing = null;
         while (true)
         {
-            var (read, wall) = await ReadAsync(page);
+            var (read, wall) = await ReadAsync(page).IfBetweenDocumentsAsync((false, null));
             if (read && wall is not { Kind: BotWallKind.Clearing })
             {
                 return (wall, Cleared: clearing is not null && wall is null);
             }
 
             clearing = wall ?? clearing;
-            if (time.GetElapsedTime(began) >= patience)
+            if (page.Time.GetElapsedTime(began) >= patience)
             {
                 return (clearing is null ? null : clearing with { Kind = BotWallKind.Person }, false);
             }
 
-            await Task.Delay(_pollInterval, time, ct);
+            await Task.Delay(_pollInterval, page.Time, ct);
         }
     }
 
     // Read is false for a page between two documents, which is a check being passed.
-    private static async Task<(bool Read, BotWall? Wall)> ReadAsync(IPage page)
+    private static async Task<(bool Read, BotWall? Wall)> ReadAsync(BoundedPage page)
     {
-        try
-        {
-            var probe = await page.EvaluateAsync<JsonElement>(ProbeScript);
-            return (true, probe.ValueKind == JsonValueKind.Object
-                          && probe.Deserialize<Probe>(JsonSerializerOptions.Web) is { } found
-                ? Classify(found)
-                : null);
-        }
-        catch (PlaywrightException ex) when (!BrowserSessionManager.IsConnectionClosed(ex))
-        {
-            return (false, null);
-        }
+        var probe = await page.EvaluateAsync<JsonElement>(ProbeScript);
+        return (true, probe.ValueKind == JsonValueKind.Object
+                      && probe.Deserialize<Probe>(JsonSerializerOptions.Web) is { } found
+            ? Classify(found)
+            : null);
     }
 }

@@ -26,7 +26,7 @@ public class SilentImageServerTests(IsolatedSessionBrowserFixture fixture)
         await page.GotoAsync("https://silent-image.test/", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
 
         var fetched = await ImageAcquisition
-            .FetchAsync(new PlaywrightImageProbe(page, patience: TimeSpan.FromMilliseconds(300)), "i-1")
+            .FetchAsync(new PlaywrightImageProbe(new(page, TimeProvider.System), patience: TimeSpan.FromMilliseconds(300)), "i-1")
             .WaitAsync(TimeSpan.FromMinutes(1));
 
         fetched.Status.ShouldBe(ImageFetchStatus.NeverLoaded);

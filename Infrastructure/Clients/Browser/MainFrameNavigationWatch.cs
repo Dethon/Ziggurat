@@ -10,8 +10,7 @@ namespace Infrastructure.Clients.Browser;
 // clears it like any other.
 internal sealed class MainFrameNavigationWatch : IDisposable
 {
-    private readonly IPage _page;
-    private readonly TimeProvider _time;
+    private readonly BoundedPage _page;
     private readonly Lock _lock = new();
     private IRequest? _pending;
     private bool _expecting;
@@ -19,14 +18,13 @@ internal sealed class MainFrameNavigationWatch : IDisposable
     private int _commits;
     private TaskCompletionSource _arrived = NewSignal();
 
-    public MainFrameNavigationWatch(IPage page, TimeProvider time)
+    public MainFrameNavigationWatch(BoundedPage page)
     {
         _page = page;
-        _time = time;
-        _page.Request += OnRequest;
-        _page.RequestFailed += OnRequestFailed;
-        _page.FrameNavigated += OnFrameNavigated;
-        _page.Download += OnDownload;
+        _page.Playwright.Request += OnRequest;
+        _page.Playwright.RequestFailed += OnRequestFailed;
+        _page.Playwright.FrameNavigated += OnFrameNavigated;
+        _page.Playwright.Download += OnDownload;
     }
 
     public bool InFlight
@@ -103,7 +101,7 @@ internal sealed class MainFrameNavigationWatch : IDisposable
                 return false;
             }
 
-            if (!await PageReads.EvaluateAsync<bool>(_page, "() => !!document.__zigguratLeaving", null, _time))
+            if (!await _page.EvaluateAsync<bool>("() => !!document.__zigguratLeaving"))
             {
                 return false;
             }
@@ -126,18 +124,10 @@ internal sealed class MainFrameNavigationWatch : IDisposable
     }
 
     // The document said it was leaving and did not (its navigation ended in a file, was never answered, or
-    // was started and dropped by the page): unsaid, or every later call waits on it.
-    public async Task UnsayLeavingAsync()
-    {
-        try
-        {
-            await PageReads.AnsweredAsync(_page, _page.EvaluateAsync($"() => {{ {Unsaid} }}"), _time);
-        }
-        catch (PlaywrightException ex) when (!BrowserSessionManager.IsConnectionClosed(ex))
-        {
-            // Between two documents: the next one starts unmarked.
-        }
-    }
+    // was started and dropped by the page): unsaid, or every later call waits on it. Between two documents there
+    // is nothing to unsay: the next one starts unmarked.
+    public Task UnsayLeavingAsync() =>
+        _page.EvaluateAsync<object?>($"() => {{ {Unsaid} }}").IfBetweenDocumentsAsync(null);
 
     // The page says it is leaving before any request has been seen: Firefox stops parsing a page whose script
     // navigates and asks for the next document only later, and in between the page is complete with nothing in
@@ -154,10 +144,10 @@ internal sealed class MainFrameNavigationWatch : IDisposable
 
     public void Dispose()
     {
-        _page.Request -= OnRequest;
-        _page.RequestFailed -= OnRequestFailed;
-        _page.FrameNavigated -= OnFrameNavigated;
-        _page.Download -= OnDownload;
+        _page.Playwright.Request -= OnRequest;
+        _page.Playwright.RequestFailed -= OnRequestFailed;
+        _page.Playwright.FrameNavigated -= OnFrameNavigated;
+        _page.Playwright.Download -= OnDownload;
     }
 
     private void OnRequest(object? sender, IRequest request)

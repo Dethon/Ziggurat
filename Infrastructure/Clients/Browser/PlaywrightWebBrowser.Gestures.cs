@@ -12,7 +12,7 @@ public partial class PlaywrightWebBrowser
 
     // What a gesture is aimed at, by what only that knows. Frame is the document it is done in, whose words the
     // answer compares; DoAsync does it, or refuses.
-    private sealed record Aim(IFrame Frame, Func<Task<WebActionResult?>> DoAsync)
+    private sealed record Aim(BoundedFrame Frame, Func<Task<WebActionResult?>> DoAsync)
     {
         // What is drawn around it. Null for the page itself, which is around everything.
         public Func<Task<string>>? AroundAsync { get; init; }
@@ -42,7 +42,8 @@ public partial class PlaywrightWebBrowser
         {
             (done, var refusal) = await TryGestureAsync(request, ctx, ct);
             return refusal is { Status: WebActionStatus.ElementNotFound } gone
-                ? await WithWhatIsNewAsync(gone, ctx)
+                // A page on its way somewhere else has nothing to list, and the refusal stands on its own.
+                ? await WithWhatIsNewAsync(gone, ctx).IfBetweenDocumentsAsync(gone)
                 : refusal;
         }
 
@@ -85,7 +86,7 @@ public partial class PlaywrightWebBrowser
             ? await aroundAsync()
             : null;
 
-        using var watch = new GestureWatch(ctx.Page, ctx.Context);
+        using var watch = new GestureWatch(ctx.Page.Playwright, ctx.Context);
         using var arrival = await PageArrival.FromKnownPageAsync(ctx, _gestureNavigationDeadline);
 
         if (request.AcceptDialog)

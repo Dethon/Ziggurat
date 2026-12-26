@@ -13,7 +13,7 @@ internal static class PageUploads
 
     // Null once given; otherwise why the element was given none.
     public static async Task<WebActionResult?> GiveAsync(
-        WebActionRequest request, IPage page, AccessibilitySnapshotService.RefTarget target, WebFileArea? area)
+        WebActionRequest request, BoundedPage page, AccessibilitySnapshotService.RefTarget target, WebFileArea? area)
     {
         if (area is null)
         {
@@ -37,8 +37,8 @@ internal static class PageUploads
 
         var files = found.Select(file => file.OnDisk!).ToList();
         // "field" for a file field that takes one, "fields" for one that takes several, else "".
-        var field = await target.Locator.EvaluateAsync<string>(
-            "el => el.matches('input[type=file]') ? (el.multiple ? 'fields' : 'field') : ''");
+        var field = await target.Frame.EvaluateAllAsync<string>(
+            target.Locator, "([el]) => el?.matches('input[type=file]') ? (el.multiple ? 'fields' : 'field') : ''");
         if (field.Length > 0)
         {
             if (files.Count > 1 && field == "field")
@@ -51,7 +51,7 @@ internal static class PageUploads
         }
 
         // Most sites hide the field and show a button of their own: the chooser its click opens takes the files.
-        var asked = page.WaitForFileChooserAsync(new() { Timeout = ChooserTimeoutMs });
+        var asked = page.Playwright.WaitForFileChooserAsync(new() { Timeout = ChooserTimeoutMs });
         try
         {
             await target.Locator.ClickAsync(new() { Force = request.Force, Timeout = PlaywrightWebBrowser.GestureTimeoutMs });

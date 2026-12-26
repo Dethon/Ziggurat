@@ -14,7 +14,7 @@ public class BrowserSessionManagerTests
 {
     private static Task<TabOutcome<IPage>> BrowseAsync(
         BrowserSessionManager manager, Mock<IBrowserContext> ctx, string sessionId, string url) =>
-        manager.BrowseAsync(sessionId, url, ctx.Object, cx => Task.FromResult(cx.Page));
+        manager.BrowseAsync(sessionId, url, ctx.Object, cx => Task.FromResult(cx.Page.Playwright));
 
     private static IPage RanOn(TabOutcome<IPage> outcome) =>
         outcome.ShouldBeOfType<TabOutcome<IPage>.Ran>().Result;
@@ -36,13 +36,13 @@ public class BrowserSessionManagerTests
     // Where a ref lands, observed as the model would: the wall, or the page the work ran on.
     private static Task<TabOutcome<IPage>> RouteAsync(
         BrowserSessionManager manager, string sessionId, string refString) =>
-        manager.OnRefAsync(sessionId, refString, StampPolicy.None, cx => Task.FromResult(cx.Page));
+        manager.OnRefAsync(sessionId, refString, StampPolicy.None, cx => Task.FromResult(cx.Page.Playwright));
 
     // The page a ref-less call lands on — the pool's idea of the current tab.
     private static async Task<IPage> CurrentPageAsync(BrowserSessionManager manager, string sessionId)
     {
         var outcome = await manager.OnCurrentTabAsync(
-            sessionId, StampPolicy.None, cx => Task.FromResult(cx.Page));
+            sessionId, StampPolicy.None, cx => Task.FromResult(cx.Page.Playwright));
         return RanOn(outcome);
     }
 
@@ -337,7 +337,7 @@ public class BrowserSessionManagerTests
 
         // It became the tab the next ref-less call addresses, and it answers by its URL.
         (await CurrentPageAsync(manager, "s1")).ShouldBeSameAs(popup.Mock.Object);
-        var byUrl = await manager.OnUrlAsync("s1", "https://popup.test/window", ctx.Object, StampPolicy.None, cx => Task.FromResult(cx.Page));
+        var byUrl = await manager.OnUrlAsync("s1", "https://popup.test/window", ctx.Object, StampPolicy.None, cx => Task.FromResult(cx.Page.Playwright));
         RanOn(byUrl).ShouldBeSameAs(popup.Mock.Object);
     }
 
@@ -423,7 +423,7 @@ public class BrowserSessionManagerTests
         outcome.ShouldBeOfType<TabOutcome<string>.Ran>().PopupAnswered.ShouldBeTrue();
 
         // The landed address is the one the popup is now known by.
-        var byUrl = await manager.OnUrlAsync("s1", "https://popup.test/landed", ctx.Object, StampPolicy.None, cx => Task.FromResult(cx.Page));
+        var byUrl = await manager.OnUrlAsync("s1", "https://popup.test/landed", ctx.Object, StampPolicy.None, cx => Task.FromResult(cx.Page.Playwright));
         RanOn(byUrl).ShouldBeSameAs(popup.Mock.Object);
     }
 
@@ -541,7 +541,7 @@ public class BrowserSessionManagerTests
         pages[1].Mock.Verify(p => p.CloseAsync(It.IsAny<PageCloseOptions?>()), Times.Once);
 
         manager.TakeBack("s1", lending, current: null);
-        RanOn(await manager.OnCurrentTabAsync("s1", StampPolicy.None, cx => Task.FromResult(cx.Page)))
+        RanOn(await manager.OnCurrentTabAsync("s1", StampPolicy.None, cx => Task.FromResult(cx.Page.Playwright)))
             .ShouldBeSameAs(pages[3].Mock.Object);
     }
 

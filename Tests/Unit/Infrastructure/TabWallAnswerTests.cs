@@ -27,7 +27,7 @@ public class TabWallAnswerTests
         {
             page.Setup(p => p.ContentAsync()).ThrowsAsync(new PageUnresponsiveException(Url));
             page.Setup(p => p.GoBackAsync(It.IsAny<PageGoBackOptions?>())).ThrowsAsync(new PageUnresponsiveException(Url));
-            page.Setup(p => p.EvaluateAsync<It.IsAnyType>(It.IsAny<string>(), It.IsAny<object?>()))
+            page.Setup(p => p.MainFrame.EvaluateAsync<It.IsAnyType>(It.IsAny<string>(), It.IsAny<object?>()))
                 .Throws(new PageUnresponsiveException(Url));
         });
 
@@ -41,6 +41,7 @@ public class TabWallAnswerTests
 
     // A page whose script holds its thread refuses nothing: every question put to it simply goes unanswered.
     [Theory]
+    [InlineData("web_browse")]
     [InlineData("web_snapshot")]
     [InlineData("web_action")]
     [InlineData("web_screenshot")]
@@ -48,13 +49,16 @@ public class TabWallAnswerTests
     {
         var clock = new ArmedClock();
         await using var browser = await BrowserOnAPageAsync(page =>
-            page.Setup(p => p.EvaluateAsync<It.IsAnyType>(It.IsAny<string>(), It.IsAny<object?>()))
-                .Returns(new InvocationFunc(NeverAnswered)), clock);
+        {
+            page.Setup(p => p.ContentAsync()).ReturnsAsync("<html><body>Read before it hung</body></html>");
+            page.Setup(p => p.MainFrame.EvaluateAsync<It.IsAnyType>(It.IsAny<string>(), It.IsAny<object?>()))
+                .Returns(new InvocationFunc(NeverAnswered));
+        }, clock);
 
         // Those the browse before it armed are its own.
-        var armed = clock.ArmedFor(PageReads.Deadline);
+        var armed = clock.ArmedFor(BoundedPage.Deadline);
         var call = CallAsync(tool, browser);
-        await clock.AdvancePastAsync(PageReads.Deadline, previously: armed);
+        await clock.AdvancePastAsync(BoundedPage.Deadline, previously: armed);
         var answer = await call.WaitAsync(TimeSpan.FromSeconds(30));
 
         Code(answer).ShouldBe(ToolError.Codes.UnsupportedOperation, answer.ToJsonString());
@@ -100,7 +104,7 @@ public class TabWallAnswerTests
     public async Task APictureOfAPageThatStoppedResponding_IsNotToBeBrowsedAgain()
     {
         await using var browser = await BrowserOnAPageAsync(page =>
-            page.Setup(p => p.EvaluateAsync<It.IsAnyType>(It.IsAny<string>(), It.IsAny<object?>()))
+            page.Setup(p => p.MainFrame.EvaluateAsync<It.IsAnyType>(It.IsAny<string>(), It.IsAny<object?>()))
                 .Throws(new PageUnresponsiveException(Url)));
 
         var note = (await new Images(browser).ViewAsync("i-1")).Notes.ShouldHaveSingleItem();

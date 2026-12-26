@@ -12,11 +12,9 @@ public partial class PlaywrightWebBrowser
     // on a picture too small to list, no tracking on a link) is done to the parsed copy (HtmlProcessor.StripNoise):
     // done to the page itself, every snapshot, action and screenshot after a browse ran on a page with its inline
     // styles, its icons and its embedded widgets gone, and a click followed a link the site had not written.
-    private static async Task<int> MarkForReadingAsync(IPage page, int startImageNumber)
-    {
-        try
-        {
-            return await page.EvaluateAsync<int>($$"""
+    // Best-effort: the content can still be processed without it.
+    private static Task<int> MarkForReadingAsync(BoundedPage page, int startImageNumber) =>
+        page.EvaluateAsync<int>($$"""
                 (startNumber) => {
                     const MIN_IMAGE_SIDE = {{PageImageEntry.MinRenderedSide}};
                     // Every box is read before any attribute is written: a write between reads forces a
@@ -73,17 +71,10 @@ public partial class PlaywrightWebBrowser
 
                     return stampedCount;
                 }
-            """, startImageNumber);
-        }
-        catch
-        {
-            // Best-effort: the content can still be processed without it.
-            return 0;
-        }
-    }
+            """, startImageNumber).IfBetweenDocumentsAsync(0);
 
     // The address the page's links are read against; null for one that has none yet.
-    private static Uri? AddressOf(IPage page) =>
+    private static Uri? AddressOf(BoundedPage page) =>
         Uri.TryCreate(page.Url, UriKind.Absolute, out var address) && address.Scheme is "http" or "https" ? address : null;
 
     internal static IReadOnlyList<StructuredData> ExtractStructuredData(string html)

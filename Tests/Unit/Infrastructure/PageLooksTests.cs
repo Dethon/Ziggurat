@@ -14,5 +14,6 @@ public class PageLooksTests
     [InlineData("- button [ref=e-1]\n- link [ref=e-2]\n- tab [ref=e-3]\n- button \"Export\" [ref=e-4]", PageLookReason.Unnamed)]
     [InlineData("- button\n- link\n- menuitem", PageLookReason.Unnamed)]
     public async Task APage_IsBetterSeen_ForItsControlsWithoutANameAlone(string snapshot, PageLookReason? reason) =>
-        ((await PageLooks.OfAsync(Mock.Of<IPage>(), snapshot))?.Reason).ShouldBe(reason);
+        ((await PageLooks.OfAsync(new BoundedPage(Mock.Of<IPage>(p => p.MainFrame == Mock.Of<IFrame>()), TimeProvider.System), snapshot))
+            ?.Reason).ShouldBe(reason);
 }

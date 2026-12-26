@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Domain.Contracts;
-using Microsoft.Playwright;
 
 namespace Infrastructure.Clients.Browser;
 
@@ -62,12 +61,8 @@ internal sealed record GestureBlock(string Message, string Hint, WebActionStatus
 
     public static async Task<GestureBlock> DescribeAsync(AccessibilitySnapshotService.RefTarget target, string @ref)
     {
-        JsonElement probe;
-        try
-        {
-            probe = await target.Frame.EvaluateAsync<JsonElement>(ProbeScript, target.Selector);
-        }
-        catch (Exception ex) when (ex is PlaywrightException or TimeoutException)
+        if (await target.Frame.EvaluateAsync<JsonElement?>(ProbeScript, target.Selector)
+                .IfBetweenDocumentsAsync(null) is not { } probe)
         {
             return Unknown(@ref);
         }

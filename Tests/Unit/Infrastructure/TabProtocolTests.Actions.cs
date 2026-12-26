@@ -86,7 +86,7 @@ public partial class TabProtocolTests
             answer: _ => Task.FromResult("from the acting tab"),
             popup: new PopupAnswer<string>(StampPolicy.Restamp(RefNamespace.Element), cx =>
             {
-                answeredFrom = cx.Page;
+                answeredFrom = cx.Page.Playwright;
                 return Task.FromResult("from the popup");
             }));
 
@@ -124,7 +124,7 @@ public partial class TabProtocolTests
         (await RouteAsync(manager, "s1", "e-1")).ShouldBeOfType<TabOutcome<IPage>.Superseded>();
 
         // The popup answered, so the popup — not the re-touched acting tab — stays current.
-        (await manager.OnCurrentTabAsync("s1", StampPolicy.None, cx => Task.FromResult(cx.Page)))
+        (await manager.OnCurrentTabAsync("s1", StampPolicy.None, cx => Task.FromResult(cx.Page.Playwright)))
             .ShouldBeOfType<TabOutcome<IPage>.Ran>().Result.ShouldBeSameAs(popupPage.Mock.Object);
     }
 

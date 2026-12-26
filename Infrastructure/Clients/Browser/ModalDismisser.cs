@@ -32,7 +32,7 @@ public partial class ModalDismisser(ModalJudge? judge = null, ILogger? logger = 
     private const int ModalPollIntervalMs = 75;
 
     public async Task<IReadOnlyList<ModalDismissed>> DismissModalsAsync(
-        IPage page,
+        BoundedPage page,
         JudgmentCaller caller,
         CancellationToken ct) =>
         (await DismissAsync(page, caller, ct))
@@ -42,7 +42,7 @@ public partial class ModalDismisser(ModalJudge? judge = null, ILogger? logger = 
 
     // One outcome per overlay the last pass detected. caller (the browsing turn) only ever reaches the judge.
     public async Task<IReadOnlyList<ModalOverlayOutcome>> DismissAsync(
-        IPage page,
+        BoundedPage page,
         JudgmentCaller caller,
         CancellationToken ct)
     {
@@ -77,7 +77,7 @@ public partial class ModalDismisser(ModalJudge? judge = null, ILogger? logger = 
     }
 
     private async Task<IReadOnlyList<ModalOverlayOutcome>> DismissInTurnAsync(
-        IPage page,
+        BoundedPage page,
         IReadOnlyList<ModalPattern> candidates,
         CancellationToken ct)
     {
@@ -101,7 +101,7 @@ public partial class ModalDismisser(ModalJudge? judge = null, ILogger? logger = 
     // still counts. One at a time: judged together, two kinds of one wall spent two judgments, and the first
     // click shifted the list the second was about to click into.
     private async Task<IReadOnlyList<ModalOverlayOutcome>> JudgeStandingOverlaysAsync(
-        IPage page,
+        BoundedPage page,
         IReadOnlyList<ModalOverlayOutcome> outcomes,
         JudgmentCaller caller,
         CancellationToken ct)
@@ -148,7 +148,7 @@ public partial class ModalDismisser(ModalJudge? judge = null, ILogger? logger = 
     // After a cheap path's dismissal: what closed something, plus a judgment for each overlay still on the
     // page, a separate wall that gets the judge as it would have had nothing been dismissed.
     private async Task<IReadOnlyList<ModalOverlayOutcome>> StillStandingAsync(
-        IPage page,
+        BoundedPage page,
         IReadOnlyList<ModalOverlayOutcome> outcomes,
         JudgmentCaller caller,
         CancellationToken ct)
@@ -170,22 +170,22 @@ public partial class ModalDismisser(ModalJudge? judge = null, ILogger? logger = 
     }
 
     // Brief wait for the close animation, then an Escape fallback for a sibling modal.
-    private async Task SettleAfterDismissalAsync(IPage page, CancellationToken ct)
+    private async Task SettleAfterDismissalAsync(BoundedPage page, CancellationToken ct)
     {
         await Task.Delay(150, ct);
         try
         {
             await TryEscapeKeyAsync(page, ct);
         }
-        catch
+        catch (Exception ex) when (ex is not PageUnresponsiveException)
         {
         }
     }
 
-    private async Task TryEscapeKeyAsync(IPage page, CancellationToken ct)
+    private async Task TryEscapeKeyAsync(BoundedPage page, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        await page.Keyboard.PressAsync("Escape");
+        await page.Playwright.Keyboard.PressAsync("Escape");
         await Task.Delay(200, ct);
     }
 

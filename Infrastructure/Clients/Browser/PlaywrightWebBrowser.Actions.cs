@@ -74,38 +74,30 @@ public partial class PlaywrightWebBrowser
     // thing meant is mostly there under a new number, and "call web_snapshot" was a turn spent to read it.
     private async Task<WebActionResult> WithWhatIsNewAsync(WebActionResult gone, TabWorkContext ctx)
     {
-        try
+        var first = 0;
+        var snapshot = "";
+        await ctx.StampAsync(async start =>
         {
-            var first = 0;
-            var snapshot = "";
-            await ctx.StampAsync(async start =>
-            {
-                first = start;
-                var captured = await _snapshotService.CaptureAsync(
-                    ctx.Page, null, gone.SessionId, startNumber: start, augmentRefs: ctx.AugmentRefs);
-                snapshot = captured.Snapshot;
-                return captured.Stamped;
-            });
+            first = start;
+            var captured = await _snapshotService.CaptureAsync(
+                ctx.Page, null, gone.SessionId, startNumber: start, augmentRefs: ctx.AugmentRefs);
+            snapshot = captured.Snapshot;
+            return captured.Stamped;
+        });
 
-            var drawn = SnapshotFind.NumberedFrom(snapshot, first);
-            if (drawn.Length == 0)
-            {
-                return gone with { Hint = "The page drew nothing new in its place. Call web_snapshot to see what it has now." };
-            }
-
-            var cut = drawn.Length > MaxNewLinesLength ? drawn.LastIndexOf('\n', MaxNewLinesLength) : -1;
-            return gone with
-            {
-                Snapshot = cut > 0 ? drawn[..cut] : drawn,
-                Hint = "newOnThePage is what the page has now that no listing has told you: act on the one meant by its ref there"
-                       + (cut > 0 ? ", or call web_snapshot for the rest of a long list." : ".")
-            };
-        }
-        catch (PlaywrightException ex) when (!IsConnectionClosed(ex))
+        var drawn = SnapshotFind.NumberedFrom(snapshot, first);
+        if (drawn.Length == 0)
         {
-            // On its way somewhere else: the refusal stands on its own.
-            return gone;
+            return gone with { Hint = "The page drew nothing new in its place. Call web_snapshot to see what it has now." };
         }
+
+        var cut = drawn.Length > MaxNewLinesLength ? drawn.LastIndexOf('\n', MaxNewLinesLength) : -1;
+        return gone with
+        {
+            Snapshot = cut > 0 ? drawn[..cut] : drawn,
+            Hint = "newOnThePage is what the page has now that no listing has told you: act on the one meant by its ref there"
+                   + (cut > 0 ? ", or call web_snapshot for the rest of a long list." : ".")
+        };
     }
 
     private const string StalledNavigationNote =
@@ -132,7 +124,7 @@ public partial class PlaywrightWebBrowser
             _ => $"{request.Action} on the page"
         };
         var changes = BuildSnapshotDiff(
-            before, after, TextLines(await _snapshotService.VisibleTextAsync(ctx.Page, before.ActedIn)),
+            before, after, TextLines(await AccessibilitySnapshotService.VisibleTextAsync(ctx.Page, before.ActedIn)),
             onRef ? request.Ref : null, gesture);
         var answer = await AnswerAsync(request.SessionId, ctx, landing, changes);
         return answer with
@@ -171,13 +163,13 @@ public partial class PlaywrightWebBrowser
         };
 
     // preserveRefs: a locator depends on the data-ref attributes a capture would clear.
-    private async Task<PageBefore> PageBeforeAsync(IPage page, string sessionId, IFrame actedIn)
+    private async Task<PageBefore> PageBeforeAsync(BoundedPage page, string sessionId, BoundedFrame actedIn)
     {
         var captured = await _snapshotService.CaptureAsync(page, null, sessionId, preserveRefs: true);
         var lines = captured.Snapshot.Split('\n');
         return new PageBefore(
             CountLines(lines.Select(Compared)),
-            CountLines(TextLines(await _snapshotService.VisibleTextAsync(page, actedIn))),
+            CountLines(TextLines(await AccessibilitySnapshotService.VisibleTextAsync(page, actedIn))),
             actedIn,
             SnapshotLine.RefOf(FocusedLine(lines)),
             lines.Where(line => SnapshotLine.RefOf(line) is { } held && held != AccessibilitySnapshotService.Unnumbered)
@@ -199,7 +191,7 @@ public partial class PlaywrightWebBrowser
         ctx.LeftByAction = true;
         try
         {
-            arrival.Answered(await ctx.Page.GoBackAsync(new()
+            arrival.Answered(await ctx.Page.Playwright.GoBackAsync(new()
             {
                 WaitUntil = WaitUntilState.Commit,
                 Timeout = (float)_gestureNavigationDeadline.TotalMilliseconds

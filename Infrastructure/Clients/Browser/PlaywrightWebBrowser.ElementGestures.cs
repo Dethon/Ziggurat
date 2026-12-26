@@ -14,8 +14,7 @@ public partial class PlaywrightWebBrowser
     private async Task<(Aim? Aim, WebActionResult? Refusal)> AimAtRefAsync(WebActionRequest request, TabWorkContext ctx)
     {
         var page = ctx.Page;
-        var target = await PageReads.AnsweredAsync(
-            page, AccessibilitySnapshotService.FindRefAsync(page, request.Ref!), ctx.Time);
+        var target = await AccessibilitySnapshotService.FindRefAsync(page, request.Ref!);
         try
         {
             await target.Locator.WaitForAsync(
@@ -36,10 +35,9 @@ public partial class PlaywrightWebBrowser
         }
 
         var endTarget = request is { Action: WebActionType.Drag, EndRef: { Length: > 0 } endRef }
-            ? await PageReads.AnsweredAsync(page, AccessibilitySnapshotService.FindRefAsync(page, endRef), ctx.Time)
+            ? await AccessibilitySnapshotService.FindRefAsync(page, endRef)
             : null;
-        if (await PageReads.AnsweredAsync(
-                page, ReusedAsync((request.Ref!, target), (request.EndRef, endTarget)), ctx.Time) is { } reused)
+        if (await ReusedAsync((request.Ref!, target), (request.EndRef, endTarget)) is { } reused)
         {
             return (null, new WebActionResult(
                 request.SessionId, WebActionStatus.ElementNotFound,
@@ -66,7 +64,7 @@ public partial class PlaywrightWebBrowser
 
     // Does what the action names to its element, and answers a refusal where it can be done to none.
     private async Task<WebActionResult?> DoToElementAsync(
-        WebActionRequest request, IPage page,
+        WebActionRequest request, BoundedPage page,
         AccessibilitySnapshotService.RefTarget target, AccessibilitySnapshotService.RefTarget? endTarget)
     {
         var locator = target.Locator;
@@ -130,7 +128,7 @@ public partial class PlaywrightWebBrowser
 
                 // The wheel turns whatever scrolls under the pointer, which is the pane the element is in.
                 await locator.HoverAsync(new() { Timeout = GestureTimeoutMs });
-                await page.Mouse.WheelAsync(0, turn * PageScroll.PaneWheelPx);
+                await page.Playwright.Mouse.WheelAsync(0, turn * PageScroll.PaneWheelPx);
                 break;
             case WebActionType.Upload:
                 if (await PageUploads.GiveAsync(request, page, target, _sessions.Files.AreaOf(request.SessionId)) is { } refusal)
@@ -145,7 +143,7 @@ public partial class PlaywrightWebBrowser
                     return ScreenPoints.OffTheScreen(request, page, end);
                 }
 
-                if (!await ScreenPoints.IsShownOnScreenAsync(page, locator))
+                if (!await ScreenPoints.IsShownOnScreenAsync(page, target))
                 {
                     return new WebActionResult(
                         request.SessionId, WebActionStatus.InvalidRequest, page.Url, false, null,

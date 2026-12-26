@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Domain.Contracts;
-using Microsoft.Playwright;
 
 namespace Infrastructure.Clients.Browser;
 
@@ -19,26 +18,23 @@ internal static class PageOpenings
         }
         """;
 
-    public static async Task<PageOpening?> OfAsync(IPage page)
+    // Null for a page on its way somewhere else again: the snapshot and the address still answer.
+    public static async Task<PageOpening?> OfAsync(BoundedPage page)
     {
-        try
+        if (await page.EvaluateAsync<JsonElement?>(PageOpeningScript).IfBetweenDocumentsAsync(null) is not { } read)
         {
-            var read = await page.EvaluateAsync<JsonElement>(PageOpeningScript);
-            var text = read.GetProperty("text").GetString() ?? "";
-            var title = read.GetProperty("title").GetString();
-            if (text.Length <= PageOpening.MaxLength)
-            {
-                return new PageOpening(title, text, false);
-            }
-
-            // Cut between words, where there is a gap to cut at.
-            var cut = text.LastIndexOfAny([' ', '\n'], PageOpening.MaxLength - 1);
-            return new PageOpening(title, text[..(cut > PageOpening.MaxLength / 2 ? cut : PageOpening.MaxLength)], true);
-        }
-        catch (PlaywrightException ex) when (!BrowserSessionManager.IsConnectionClosed(ex))
-        {
-            // On its way somewhere else again: the snapshot and the address still answer.
             return null;
         }
+
+        var text = read.GetProperty("text").GetString() ?? "";
+        var title = read.GetProperty("title").GetString();
+        if (text.Length <= PageOpening.MaxLength)
+        {
+            return new PageOpening(title, text, false);
+        }
+
+        // Cut between words, where there is a gap to cut at.
+        var cut = text.LastIndexOfAny([' ', '\n'], PageOpening.MaxLength - 1);
+        return new PageOpening(title, text[..(cut > PageOpening.MaxLength / 2 ? cut : PageOpening.MaxLength)], true);
     }
 }

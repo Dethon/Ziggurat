@@ -69,7 +69,7 @@ public class AccessibilitySnapshotRefContractTests(IsolatedSessionBrowserFixture
             "</body></html>");
 
         var service = new AccessibilitySnapshotService();
-        var result = await service.CaptureAsync(page, null, "ref-contract");
+        var result = await service.CaptureAsync(new(page, TimeProvider.System), null, "ref-contract");
 
         // Whatever the snapshot advertises, Playwright must agree it is visible.
         var unreachableIsVisibleToPlaywright =

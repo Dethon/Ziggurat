@@ -62,7 +62,7 @@ public partial class PlaywrightWebBrowser(
         downloadLimit: downloadLimit);
     private readonly ModalDismisser _modalDismisser = modalDismisser ?? new ModalDismisser();
     private readonly IMetricsPublisher _metricsPublisher = metricsPublisher ?? NoOpMetricsPublisher.Instance;
-    private readonly AccessibilitySnapshotService _snapshotService = new(clock: clock);
+    private readonly AccessibilitySnapshotService _snapshotService = new();
     private bool _initialized;
     // Bumped under _initLock, so a reconnect replaces only the connection that failed, never one another
     // caller already re-established.
@@ -96,7 +96,7 @@ public partial class PlaywrightWebBrowser(
 
     private PlaywrightHandoffTabs? _handoffTabs;
 
-    private PlaywrightHandoffTabs HandoffTabs => _handoffTabs ??= new PlaywrightHandoffTabs(ContextForAsync);
+    private PlaywrightHandoffTabs HandoffTabs => _handoffTabs ??= new PlaywrightHandoffTabs(ContextForAsync, _sessions.Time);
 
     public Task<string> OpenHandoffAsync(string person, string url, CancellationToken ct = default) =>
         ExecuteWithReconnectAsync(() => HandoffTabs.OpenAsync(person, url, ct));

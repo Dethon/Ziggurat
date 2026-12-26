@@ -125,7 +125,7 @@ public partial class TabProtocolTests
                 StampPolicy.Restamp(RefNamespace.Element), _ => Task.FromResult("from the popup")));
 
         var current = await manager.OnCurrentTabAsync(
-            "s1", StampPolicy.None, cx => Task.FromResult(cx.Page));
+            "s1", StampPolicy.None, cx => Task.FromResult(cx.Page.Playwright));
         current.ShouldBe(new TabOutcome<IPage>.Ran(popup.Mock.Object));
     }
 
@@ -153,7 +153,7 @@ public partial class TabProtocolTests
             popup: new PopupAnswer<string>(
                 StampPolicy.Restamp(RefNamespace.Element), _ => Task.FromResult("from the popup")));
 
-        (await manager.OnCurrentTabAsync("s1", StampPolicy.None, cx => Task.FromResult(cx.Page)))
+        (await manager.OnCurrentTabAsync("s1", StampPolicy.None, cx => Task.FromResult(cx.Page.Playwright)))
             .ShouldBe(new TabOutcome<IPage>.Ran(pages[0].Mock.Object));
     }
 
@@ -169,7 +169,7 @@ public partial class TabProtocolTests
 
         await manager.BrowseAsync("s1", "https://a.test/", ctx.Object, _ => Task.FromResult(true));
         var (release, holder) = await HoldCurrentTabAsync(manager, "s1");
-        var queued = manager.OnCurrentTabAsync("s1", StampPolicy.None, cx => Task.FromResult(cx.Page));
+        var queued = manager.OnCurrentTabAsync("s1", StampPolicy.None, cx => Task.FromResult(cx.Page.Playwright));
         await Eventually.Settle();
 
         pages[0].RaisePopup(popup);
@@ -177,7 +177,7 @@ public partial class TabProtocolTests
         await holder;
 
         (await queued).ShouldBe(new TabOutcome<IPage>.Ran(popup.Mock.Object));
-        (await manager.OnCurrentTabAsync("s1", StampPolicy.None, cx => Task.FromResult(cx.Page)))
+        (await manager.OnCurrentTabAsync("s1", StampPolicy.None, cx => Task.FromResult(cx.Page.Playwright)))
             .ShouldBe(new TabOutcome<IPage>.Ran(popup.Mock.Object));
     }
 
@@ -282,7 +282,7 @@ public partial class TabProtocolTests
         IPage? personRan = null;
         await manager.BrowseAsync("s1", "https://popup.test/window", person.Object, cx =>
         {
-            personRan = cx.Page;
+            personRan = cx.Page.Playwright;
             return Task.FromResult(true);
         });
         personRan.ShouldBeSameAs(popupPage.Mock.Object);
@@ -291,7 +291,7 @@ public partial class TabProtocolTests
         IPage? anonymousRan = null;
         await manager.BrowseAsync("s1", "https://popup.test/window", anonymous.Object, cx =>
         {
-            anonymousRan = cx.Page;
+            anonymousRan = cx.Page.Playwright;
             return Task.FromResult(true);
         });
         anonymousRan.ShouldNotBeSameAs(popupPage.Mock.Object);

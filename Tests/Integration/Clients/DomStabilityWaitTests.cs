@@ -46,10 +46,10 @@ public class DomStabilityWaitTests(QuietBrowserFixture fixture) : IAsyncLifetime
         // which is three stable readings here.
         var (current, old) = await LatencyBudget.FastestOfEachAsync(
             () => TimeSettledWaitAsync(
-                page => PageSettling.StillAsync(page, CancellationToken.None)),
+                page => PageSettling.StillAsync(new(page, TimeProvider.System), CancellationToken.None)),
             () => TimeSettledWaitAsync(
                 page => PageSettling.StillAsync(
-                    page, CancellationToken.None, stableCountRequired: 3, intervalsMs: [200, 200, 200, 200, 200, 200])));
+                    new(page, TimeProvider.System), CancellationToken.None, stableCountRequired: 3, intervalsMs: [200, 200, 200, 200, 200, 200])));
 
         // The old schedule costs 200ms more sleep and one more reading than the new one whatever the
         // load, so half of that is the margin: beside a second suite the fastest pair read 576 against
@@ -96,7 +96,7 @@ public class DomStabilityWaitTests(QuietBrowserFixture fixture) : IAsyncLifetime
             }
             """);
 
-        await PageSettling.StillAsync(page, CancellationToken.None);
+        await PageSettling.StillAsync(new(page, TimeProvider.System), CancellationToken.None);
 
         // All six late rows land by ~900ms. If the wait returned early the page would still be
         // mutating and the caller would serialise a partial DOM.
@@ -124,7 +124,7 @@ public class DomStabilityWaitTests(QuietBrowserFixture fixture) : IAsyncLifetime
             }
             """);
 
-        await PageSettling.StillAsync(page, CancellationToken.None);
+        await PageSettling.StillAsync(new(page, TimeProvider.System), CancellationToken.None);
 
         (await page.Locator("#slot").TextContentAsync())
             .ShouldBe(string.Concat(Enumerable.Repeat("loaded article body ", 5)));
@@ -181,7 +181,7 @@ public class DomStabilityWaitTests(QuietBrowserFixture fixture) : IAsyncLifetime
         await page.EvaluateAsync(churn);
 
         var sw = Stopwatch.StartNew();
-        await PageSettling.StillAsync(page, CancellationToken.None);
+        await PageSettling.StillAsync(new(page, TimeProvider.System), CancellationToken.None);
         sw.Stop();
 
         await page.CloseAsync();

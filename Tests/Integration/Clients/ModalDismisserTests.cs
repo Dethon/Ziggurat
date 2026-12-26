@@ -51,7 +51,7 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
 
             var dismisser = new ModalDismisser();
             var sw = Stopwatch.StartNew();
-            var result = await dismisser.DismissModalsAsync(page, JudgmentCaller.None, CancellationToken.None);
+            var result = await dismisser.DismissModalsAsync(new(page, TimeProvider.System), JudgmentCaller.None, CancellationToken.None);
             sw.Stop();
 
             result.ShouldBeEmpty();
@@ -97,7 +97,7 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
                 120);
 
             var dismisser = new ModalDismisser();
-            var result = await dismisser.DismissModalsAsync(page, JudgmentCaller.None, CancellationToken.None);
+            var result = await dismisser.DismissModalsAsync(new(page, TimeProvider.System), JudgmentCaller.None, CancellationToken.None);
             var dismissed = result.Any(r => r.Type == ModalType.CookieConsent)
                 && !await page.Locator("#late-banner").IsVisibleAsync();
             await page.CloseAsync();
@@ -130,7 +130,7 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
 
             var dismisser = new ModalDismisser();
             var sw = Stopwatch.StartNew();
-            var result = await dismisser.DismissModalsAsync(page, JudgmentCaller.None, CancellationToken.None);
+            var result = await dismisser.DismissModalsAsync(new(page, TimeProvider.System), JudgmentCaller.None, CancellationToken.None);
             sw.Stop();
 
             result.ShouldBeEmpty();
@@ -166,7 +166,7 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
                 "</div><p>Main content</p></body></html>");
 
             var dismisser = new ModalDismisser();
-            var result = await dismisser.DismissModalsAsync(page, JudgmentCaller.None, CancellationToken.None);
+            var result = await dismisser.DismissModalsAsync(new(page, TimeProvider.System), JudgmentCaller.None, CancellationToken.None);
             var gone = result.Any(r => r.Type == ModalType.Newsletter) && !await page.Locator("#signup").IsVisibleAsync();
             await page.CloseAsync();
             return gone;
@@ -198,7 +198,7 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
                 " const until = performance.now() + 1500; while (performance.now() < until) {}\">No thanks</button>" +
                 "</div><p>Main content</p></body></html>");
 
-            var result = await new ModalDismisser().DismissModalsAsync(page, JudgmentCaller.None, CancellationToken.None);
+            var result = await new ModalDismisser().DismissModalsAsync(new(page, TimeProvider.System), JudgmentCaller.None, CancellationToken.None);
 
             var held = result.Any(r => r.Type == ModalType.Newsletter) && !await page.Locator("#signup").IsVisibleAsync();
             await page.CloseAsync();
@@ -231,7 +231,7 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
                 "<button class='close' onclick=\"document.getElementById('wall').style.display='none'\">Close</button>" +
                 "</div><p>Main content</p></body></html>");
 
-            var result = await new ModalDismisser().DismissModalsAsync(page, JudgmentCaller.None, CancellationToken.None);
+            var result = await new ModalDismisser().DismissModalsAsync(new(page, TimeProvider.System), JudgmentCaller.None, CancellationToken.None);
 
             result.Count.ShouldBeLessThanOrEqualTo(1, string.Join(", ", result.Select(r => $"{r.Type} by {r.Selector}")));
             var held = result.Count == 1 && !await page.Locator("#wall").IsVisibleAsync();
@@ -268,7 +268,7 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
                 "</div><p>Main content</p></body></html>");
 
             var dismisser = new ModalDismisser();
-            var result = await dismisser.DismissModalsAsync(page, JudgmentCaller.None, CancellationToken.None);
+            var result = await dismisser.DismissModalsAsync(new(page, TimeProvider.System), JudgmentCaller.None, CancellationToken.None);
             var gone = result.Any(r => r.Type == ModalType.Newsletter) && !await page.Locator("#signup").IsVisibleAsync();
             await page.CloseAsync();
             return gone;
@@ -302,7 +302,7 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
                 "</div></body></html>");
 
             var dismisser = new ModalDismisser();
-            var result = await dismisser.DismissModalsAsync(page, JudgmentCaller.None, CancellationToken.None);
+            var result = await dismisser.DismissModalsAsync(new(page, TimeProvider.System), JudgmentCaller.None, CancellationToken.None);
             var dismissed = result.Any(r => r.Type == ModalType.CookieConsent)
                 && !await page.Locator("#cookie-banner").IsVisibleAsync();
             await page.CloseAsync();
@@ -338,7 +338,7 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
                 "</div><p>Main content</p></body></html>");
 
             var dismisser = new ModalDismisser();
-            var result = await dismisser.DismissModalsAsync(page, JudgmentCaller.None, CancellationToken.None);
+            var result = await dismisser.DismissModalsAsync(new(page, TimeProvider.System), JudgmentCaller.None, CancellationToken.None);
             var gone = result.Any(r => r.Type == ModalType.CookieConsent) && !await page.Locator("#cmp-wall").IsVisibleAsync();
             await page.CloseAsync();
             return gone;
@@ -370,7 +370,7 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
                 "</div><p>Main content</p></body></html>");
 
             var dismisser = new ModalDismisser();
-            var result = await dismisser.DismissModalsAsync(page, JudgmentCaller.None, CancellationToken.None);
+            var result = await dismisser.DismissModalsAsync(new(page, TimeProvider.System), JudgmentCaller.None, CancellationToken.None);
             var gone = result.Any(r => r.Type == ModalType.Newsletter) && !await page.Locator("#signup").IsVisibleAsync();
             await page.CloseAsync();
             return gone;
@@ -416,7 +416,7 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
                 """);
 
             var dismisser = new ModalDismisser();
-            var result = await dismisser.DismissModalsAsync(page, JudgmentCaller.None, CancellationToken.None);
+            var result = await dismisser.DismissModalsAsync(new(page, TimeProvider.System), JudgmentCaller.None, CancellationToken.None);
             var stillThere = await page.EvaluateAsync<bool>("() => !!document.getElementById('cmp-host').shadowRoot.getElementById('shadow-wall')");
             var gone = result.Any(r => r.Type == ModalType.CookieConsent) && !stillThere;
             await page.CloseAsync();
@@ -453,7 +453,7 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
             "</body></html>");
 
         var dismisser = new ModalDismisser();
-        var result = await dismisser.DismissModalsAsync(page, JudgmentCaller.None, CancellationToken.None);
+        var result = await dismisser.DismissModalsAsync(new(page, TimeProvider.System), JudgmentCaller.None, CancellationToken.None);
 
         result.ShouldBeEmpty();
         (await page.TitleAsync()).ShouldNotBe("CLICKED");

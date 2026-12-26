@@ -27,7 +27,7 @@ internal sealed class PageArrival : IDisposable
     {
         _tab = tab;
         _patience = patience;
-        _watch = new MainFrameNavigationWatch(tab.Page, tab.Time);
+        _watch = new MainFrameNavigationWatch(tab.Page);
     }
 
     // Whatever comes to stand there is to be read: a load, a window, a page nobody has read. Before the load: a
@@ -112,7 +112,7 @@ internal sealed class PageArrival : IDisposable
             await StandStillAsync(ct);
         }
 
-        _httpStatus = await SettledStatusAsync(_tab.Page, Response, _tab.Time);
+        _httpStatus = await SettledStatusAsync(_tab.Page, Response);
         return Landing;
     }
 
@@ -125,7 +125,7 @@ internal sealed class PageArrival : IDisposable
             return (_wall, false);
         }
 
-        (_wall, var cleared) = await BotWalls.SettleAsync(_tab.Page, BotWalls.Patience, _tab.Time, ct);
+        (_wall, var cleared) = await BotWalls.SettleAsync(_tab.Page, BotWalls.Patience, ct);
         if (cleared)
         {
             // The page behind the check, under the same address: what the check answered says nothing of it.
@@ -189,10 +189,8 @@ internal sealed class PageArrival : IDisposable
     {
         var mark = Guid.NewGuid().ToString("N");
         // What the page said of leaving before is not what moves it now, and is unsaid here.
-        await PageReads.AnsweredAsync(
-            _tab.Page,
-            _tab.Page.EvaluateAsync($"mark => {{ document.{DocumentMark} = mark; {MainFrameNavigationWatch.Unsaid} }}", mark),
-            _tab.Time);
+        await _tab.Page.EvaluateAsync(
+            $"mark => {{ document.{DocumentMark} = mark; {MainFrameNavigationWatch.Unsaid} }}", mark);
         _mark = mark;
     }
 
@@ -203,21 +201,14 @@ internal sealed class PageArrival : IDisposable
             return;
         }
 
-        try
-        {
-            _tab.Replaced = !await PageReads.EvaluateAsync<bool>(
-                _tab.Page, $"mark => document.{DocumentMark} === mark", _mark, _tab.Time);
-        }
-        catch (PlaywrightException ex) when (!BrowserSessionManager.IsConnectionClosed(ex))
-        {
-            // Between two documents: the one that follows is new.
-            _tab.Replaced = true;
-        }
+        // Between two documents, the one that follows is new.
+        _tab.Replaced = !await _tab.Page.EvaluateAsync<bool>($"mark => document.{DocumentMark} === mark", _mark)
+            .IfBetweenDocumentsAsync(false);
     }
 
     // The committed response's status, unless the page has since navigated itself on or the load gave no response:
     // then only the page can say, and one that cannot (an image document, a torn-down context) keeps the load's.
-    internal static async Task<int?> SettledStatusAsync(IPage page, IResponse? response, TimeProvider time)
+    internal static async Task<int?> SettledStatusAsync(BoundedPage page, IResponse? response)
     {
         if (response is not null && page.Url == response.Url)
         {
@@ -226,8 +217,8 @@ internal sealed class PageArrival : IDisposable
 
         try
         {
-            return await PageReads.EvaluateAsync<int?>(
-                page, "() => performance.getEntriesByType('navigation')[0]?.responseStatus || null", null, time) ?? response?.Status;
+            return await page.EvaluateAsync<int?>(
+                "() => performance.getEntriesByType('navigation')[0]?.responseStatus || null") ?? response?.Status;
         }
         catch (PlaywrightException)
         {

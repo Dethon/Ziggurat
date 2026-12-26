@@ -18,7 +18,7 @@ public partial class BrowserSessionManager : IAsyncDisposable
 {
     public const int DefaultTabCap = 3;
 
-    // The net under every work (web-browsing.md); a hung read is found far sooner by PageReads' own bound.
+    // The net under every work (web-browsing.md); a hung page is found far sooner by BoundedPage's own bound.
     public static readonly TimeSpan DefaultWorkDeadline = TimeSpan.FromMinutes(10);
 
     // Closing is a browser-level call that answers even for a page whose script holds its thread;

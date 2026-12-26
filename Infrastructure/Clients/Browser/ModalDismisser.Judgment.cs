@@ -10,25 +10,26 @@ namespace Infrastructure.Clients.Browser;
 public partial class ModalDismisser
 {
     private static async Task<ModalOverlayOutcome> TryJudgeSafeAsync(
-        IPage page, ModalPattern pattern, ModalJudge modalJudge, JudgmentCaller caller, CancellationToken ct)
+        BoundedPage page, ModalPattern pattern, ModalJudge modalJudge, JudgmentCaller caller, CancellationToken ct)
     {
         try
         {
             return await TryJudgeAsync(page, pattern, modalJudge, caller, ct);
         }
-        catch (Exception) when (!ct.IsCancellationRequested)
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is not PageUnresponsiveException)
         {
             return ModalOverlayOutcome.LeftStanding(pattern.Type);
         }
     }
 
     private static async Task<ModalOverlayOutcome> TryJudgeAsync(
-        IPage page, ModalPattern pattern, ModalJudge modalJudge, JudgmentCaller caller, CancellationToken ct)
+        BoundedPage page, ModalPattern pattern, ModalJudge modalJudge, JudgmentCaller caller, CancellationToken ct)
     {
         var urlBefore = page.Url;
         var containerSelector = pattern.ContainerSelector ?? "*";
-        var locator = page.Locator(containerSelector).Locator(ControlSelector);
-        var controls = await ListOverlayControlsAsync(locator, containerSelector, urlBefore, modalJudge.MaxControls);
+        var locator = page.Main.Locator(containerSelector).Locator(ControlSelector);
+        var controls = await ListOverlayControlsAsync(page, locator, containerSelector, urlBefore, modalJudge.MaxControls)
+            .IfBetweenDocumentsAsync([]);
         if (controls.Count == 0)
         {
             return ModalOverlayOutcome.LeftStanding(pattern.Type);
@@ -44,7 +45,7 @@ public partial class ModalDismisser
         // that index means the page moved.
         var control = controls.First(c => c.Index == pick.Index);
         var target = locator.Nth(control.Index);
-        if ((await AccessibleNamesAsync(target)).FirstOrDefault() != control.Name)
+        if ((await AccessibleNamesAsync(page, target)).FirstOrDefault() != control.Name)
         {
             return ModalOverlayOutcome.LeftStanding(pattern.Type, pick);
         }
@@ -80,54 +81,49 @@ public partial class ModalDismisser
     // Only controls inside a container that is itself an overlay (the container selectors also match content)
     // and not navigating away, so a judgment never clicks what the cheap steps could not.
     private static async Task<IReadOnlyList<ModalControl>> ListOverlayControlsAsync(
+        BoundedPage page,
         ILocator controls,
         string containerSelector,
         string urlBefore,
         int maxControls)
     {
-        try
-        {
-            var raw = await controls.EvaluateAllAsync<JsonElement>(
-                $$"""
-                (els, [containerSelector, currentUrl, maxControls]) => {
-                    const nameOf = {{ModalPageScripts.AccessibleNameJs}};
-                    const isOverlay = {{ModalPageScripts.OverlayPredicateJs}};
-                    const navigatesAway = {{ModalPageScripts.NavigatesAwayJs}};
-                    const inOverlay = el => {
-                        let c = el;
-                        while (c) {
-                            c = c.parentElement ?? c.getRootNode()?.host ?? null;
-                            if (c && c.matches && c.matches(containerSelector) && isOverlay(c)) return true;
-                        }
-                        return false;
-                    };
-                    const listed = [];
-                    for (let i = 0; i < els.length && listed.length < maxControls; i++) {
-                        const el = els[i];
-                        const r = el.getBoundingClientRect();
-                        if (r.width <= 0 || r.height <= 0) continue;
-                        if (getComputedStyle(el).visibility === 'hidden') continue;
-                        if (!inOverlay(el)) continue;
-                        if (navigatesAway(el, currentUrl)) continue;
-                        const name = nameOf(el);
-                        if (!name) continue;
-                        listed.push({ index: i, role: el.tagName.toLowerCase() === 'a' ? 'link' : 'button', name });
+        var raw = await page.Main.EvaluateAllAsync<JsonElement>(
+            controls,
+            $$"""
+            (els, [containerSelector, currentUrl, maxControls]) => {
+                const nameOf = {{ModalPageScripts.AccessibleNameJs}};
+                const isOverlay = {{ModalPageScripts.OverlayPredicateJs}};
+                const navigatesAway = {{ModalPageScripts.NavigatesAwayJs}};
+                const inOverlay = el => {
+                    let c = el;
+                    while (c) {
+                        c = c.parentElement ?? c.getRootNode()?.host ?? null;
+                        if (c && c.matches && c.matches(containerSelector) && isOverlay(c)) return true;
                     }
-                    return listed;
+                    return false;
+                };
+                const listed = [];
+                for (let i = 0; i < els.length && listed.length < maxControls; i++) {
+                    const el = els[i];
+                    const r = el.getBoundingClientRect();
+                    if (r.width <= 0 || r.height <= 0) continue;
+                    if (getComputedStyle(el).visibility === 'hidden') continue;
+                    if (!inOverlay(el)) continue;
+                    if (navigatesAway(el, currentUrl)) continue;
+                    const name = nameOf(el);
+                    if (!name) continue;
+                    listed.push({ index: i, role: el.tagName.toLowerCase() === 'a' ? 'link' : 'button', name });
                 }
-                """,
-                new object[] { containerSelector, urlBefore, maxControls });
+                return listed;
+            }
+            """,
+            new object[] { containerSelector, urlBefore, maxControls });
 
-            return raw.EnumerateArray()
-                .Select(entry => new ModalControl(
-                    entry.GetProperty("index").GetInt32(),
-                    entry.GetProperty("role").GetString() ?? "button",
-                    entry.GetProperty("name").GetString() ?? ""))
-                .ToList();
-        }
-        catch (PlaywrightException)
-        {
-            return [];
-        }
+        return raw.EnumerateArray()
+            .Select(entry => new ModalControl(
+                entry.GetProperty("index").GetInt32(),
+                entry.GetProperty("role").GetString() ?? "button",
+                entry.GetProperty("name").GetString() ?? ""))
+            .ToList();
     }
 }

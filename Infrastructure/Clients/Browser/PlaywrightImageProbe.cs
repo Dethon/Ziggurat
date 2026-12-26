@@ -14,7 +14,7 @@ namespace Infrastructure.Clients.Browser;
 // Bytes come back as base64 because the evaluate boundary carries text, not binary; each rung
 // answers one JSON object rather than a delimited string, because the strings a page offers are
 // somebody else's text and may carry any delimiter a hand-rolled shape would pick.
-internal sealed class PlaywrightImageProbe(IPage page, TimeSpan? patience = null) : IImagePageProbe
+internal sealed class PlaywrightImageProbe(BoundedPage page, TimeSpan? patience = null) : IImagePageProbe
 {
     // How long each in-page rung waits on the picture's server: the page is alive while it does, so the wait is
     // the script's to end, well inside what any question to a page is given.
@@ -177,7 +177,7 @@ internal sealed class PlaywrightImageProbe(IPage page, TimeSpan? patience = null
     {
         try
         {
-            var response = await page.Context.APIRequest.GetAsync(url, new() { Timeout = 10_000 });
+            var response = await page.Playwright.Context.APIRequest.GetAsync(url, new() { Timeout = 10_000 });
             try
             {
                 var mediaType = response.Headers.GetValueOrDefault("content-type");
@@ -210,7 +210,7 @@ internal sealed class PlaywrightImageProbe(IPage page, TimeSpan? patience = null
     {
         try
         {
-            return await page.Locator($"[{PageImageEntry.RefAttribute}='{imageRef}']")
+            return await page.Main.Locator($"[{PageImageEntry.RefAttribute}='{imageRef}']")
                 .ScreenshotAsync(new() { Type = ScreenshotType.Png, Timeout = 10_000 });
         }
         catch (Exception ex) when (ex is PlaywrightException or TimeoutException)

@@ -7,7 +7,7 @@ namespace Infrastructure.Clients.Browser;
 public partial class ModalDismisser
 {
     private async Task<ModalOverlayOutcome?> TryDismissPatternSafeAsync(
-        IPage page,
+        BoundedPage page,
         ModalPattern pattern,
         CancellationToken ct)
     {
@@ -15,7 +15,7 @@ public partial class ModalDismisser
         {
             return await TryDismissPatternAsync(page, pattern, ct);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not PageUnresponsiveException)
         {
             Passed(pattern, "the pass", $"threw {Said(ex)}");
             return null;
@@ -23,7 +23,7 @@ public partial class ModalDismisser
     }
 
     private async Task<ModalOverlayOutcome?> TryDismissPatternAsync(
-        IPage page,
+        BoundedPage page,
         ModalPattern pattern,
         CancellationToken ct)
     {
@@ -47,12 +47,12 @@ public partial class ModalDismisser
 
             try
             {
-                var button = page.Locator(buttonSelector).First;
+                var button = page.Main.Locator(buttonSelector).First;
 
                 if (probe.Outcome == ButtonProbeOutcome.Unsupported)
                 {
-                    if (!await IsCurrentlyVisibleAsync(button) ||
-                        await WouldCauseNavigationAsync(button, urlBefore))
+                    if (!await IsCurrentlyVisibleAsync(page, button) ||
+                        await WouldCauseNavigationAsync(page, button, urlBefore))
                     {
                         Passed(pattern, buttonSelector, "not visible, or would navigate");
                         continue;
@@ -73,7 +73,7 @@ public partial class ModalDismisser
                     ModalDismissalPath.Selector,
                     new ModalDismissed(pattern.Type, buttonSelector, buttonText?.Trim()));
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not PageUnresponsiveException)
             {
                 Passed(pattern, buttonSelector, $"threw {Said(ex)}");
             }
@@ -92,17 +92,9 @@ public partial class ModalDismisser
             {
                 while (resolved.Count <= upTo && resolved.Count < _textPatternRoles.Length)
                 {
-                    var locator = page.GetByRole(
+                    var locator = page.Playwright.GetByRole(
                         _textPatternRoles[resolved.Count], new PageGetByRoleOptions { NameRegex = nameRegex });
-                    try
-                    {
-                        resolved.Add((locator, await AccessibleNamesAsync(locator)));
-                    }
-                    catch
-                    {
-                        // A role that cannot be resolved contributes no candidates.
-                        resolved.Add((locator, []));
-                    }
+                    resolved.Add((locator, await AccessibleNamesAsync(page, locator)));
                 }
 
                 return resolved;
@@ -126,8 +118,8 @@ public partial class ModalDismisser
                     try
                     {
                         var candidate = locator.Nth(index);
-                        if (!await IsCurrentlyVisibleAsync(candidate) ||
-                            await WouldCauseNavigationAsync(candidate, urlBefore))
+                        if (!await IsCurrentlyVisibleAsync(page, candidate) ||
+                            await WouldCauseNavigationAsync(page, candidate, urlBefore))
                         {
                             Passed(pattern, named, "not visible, or would navigate");
                             continue;
@@ -144,7 +136,7 @@ public partial class ModalDismisser
                             ModalDismissalPath.Text,
                             new ModalDismissed(pattern.Type, $"text({textPattern})", textPattern));
                     }
-                    catch (Exception ex)
+                    catch (Exception ex) when (ex is not PageUnresponsiveException)
                     {
                         Passed(pattern, named, $"threw {Said(ex)}");
                     }

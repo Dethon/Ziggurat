@@ -52,21 +52,11 @@ internal static partial class PageLooks
         }
         """;
 
-    public static async Task<PageLook?> OfAsync(IPage page, string snapshot)
+    public static async Task<PageLook?> OfAsync(BoundedPage page, string snapshot)
     {
-        try
+        if (await DrawnShareAsync(page).WaitAsync(_deadline).IfBetweenDocumentsAsync(0) >= DrawnShare)
         {
-            if (await DrawnShareAsync(page).WaitAsync(_deadline) >= DrawnShare)
-            {
-                return new PageLook(PageLookReason.Drawn);
-            }
-        }
-        catch (TimeoutException)
-        {
-        }
-        catch (PlaywrightException ex) when (!BrowserSessionManager.IsConnectionClosed(ex))
-        {
-            // Between two documents.
+            return new PageLook(PageLookReason.Drawn);
         }
 
         var controls = ControlPattern().Matches(snapshot);
@@ -77,38 +67,31 @@ internal static partial class PageLooks
     }
 
     // A map put in a page is mostly a frame of the map's own site.
-    private static async Task<double> DrawnShareAsync(IPage page)
+    private static async Task<double> DrawnShareAsync(BoundedPage page)
     {
         var own = await page.EvaluateAsync<double>(DrawnShareScript);
-        if (own >= DrawnShare || page.ViewportSize is not { } screen)
+        if (own >= DrawnShare || page.Playwright.ViewportSize is not { } screen)
         {
             return own;
         }
 
-        var framed = await Task.WhenAll(page.MainFrame.ChildFrames
-            .Where(frame => !frame.IsDetached)
-            .Select(frame => FramedShareAsync(frame, screen)));
+        var framed = await Task.WhenAll(page.Frames
+            .Where(frame => frame.Parent is { IsMain: true })
+            .Select(frame => FramedShareAsync(frame, screen).IfBetweenDocumentsAsync(0)));
         return own + framed.Sum();
     }
 
-    private static async Task<double> FramedShareAsync(IFrame frame, PageViewportSizeResult screen)
+    private static async Task<double> FramedShareAsync(BoundedFrame frame, PageViewportSizeResult screen)
     {
-        try
-        {
-            if (await (await frame.FrameElementAsync()).BoundingBoxAsync() is not { } box)
-            {
-                return 0;
-            }
-
-            var width = Math.Min(box.X + box.Width, screen.Width) - Math.Max(box.X, 0);
-            var height = Math.Min(box.Y + box.Height, screen.Height) - Math.Max(box.Y, 0);
-            var share = width <= 0 || height <= 0 ? 0 : (double)width * height / (screen.Width * screen.Height);
-            return share < DrawnShare ? 0 : share * await frame.EvaluateAsync<double>(DrawnShareScript);
-        }
-        catch (PlaywrightException ex) when (!BrowserSessionManager.IsConnectionClosed(ex))
+        if (await (await frame.OwnerAsync()).BoxAsync() is not { } box)
         {
             return 0;
         }
+
+        var width = Math.Min(box.X + box.Width, screen.Width) - Math.Max(box.X, 0);
+        var height = Math.Min(box.Y + box.Height, screen.Height) - Math.Max(box.Y, 0);
+        var share = width <= 0 || height <= 0 ? 0 : (double)width * height / (screen.Width * screen.Height);
+        return share < DrawnShare ? 0 : share * await frame.EvaluateAsync<double>(DrawnShareScript);
     }
 
     [GeneratedRegex("""^\s*- (?:button|link|tab|menuitem)(?=[ :]|$)(?<name> ")?""", RegexOptions.Multiline)]

@@ -35,7 +35,7 @@ public class HungBeforeCommitBrowseTests(IsolatedSessionBrowserFixture fixture)
         {
             var browse = browser.NavigateAsync(
                 new BrowseRequest(sessionId, $"https://{hungHost}/search") { Caller = JudgmentCaller.None });
-            await clock.AdvancePastAsync(PageReads.Deadline);
+            await clock.AdvancePastAsync(BoundedPage.Deadline);
             var result = await browse.WaitAsync(TimeSpan.FromMinutes(1));
 
             result.Status.ShouldBe(BrowseStatus.Error, result.ErrorMessage);

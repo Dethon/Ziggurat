@@ -3,7 +3,7 @@ using Microsoft.Playwright;
 namespace Infrastructure.Clients.Browser;
 
 // The escape hatch: what tests arrange pages and read them through. Each rides a tab intent, so none keeps
-// session bookkeeping of its own.
+// session bookkeeping of its own. A test's script may wait as long as it likes: it is asked of Playwright itself.
 public partial class PlaywrightWebBrowser
 {
     public async Task EvaluateOnSessionAsync(string sessionId, string script)
@@ -14,7 +14,7 @@ public partial class PlaywrightWebBrowser
     internal async Task<T> EvaluateOnSessionAsync<T>(string sessionId, string script)
     {
         var outcome = await _sessions.OnCurrentTabAsync(sessionId, StampPolicy.None,
-            ctx => ctx.Page.EvaluateAsync<T>(script));
+            ctx => ctx.Page.Playwright.EvaluateAsync<T>(script));
         return outcome is TabOutcome<T>.Ran ran
             ? ran.Result
             : throw new InvalidOperationException($"Session '{sessionId}' not found");
@@ -48,7 +48,7 @@ public partial class PlaywrightWebBrowser
         var outcome = await _sessions.OnCurrentTabAsync(sessionId, StampPolicy.None,
             async ctx =>
             {
-                await ctx.Page.RouteAsync(url, handler);
+                await ctx.Page.Playwright.RouteAsync(url, handler);
                 return true;
             });
         if (outcome is not TabOutcome<bool>.Ran)

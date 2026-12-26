@@ -13,7 +13,7 @@ public partial class PlaywrightWebBrowser
         && (request.Action is WebActionType.Click or WebActionType.Hover or WebActionType.Hold
             || request is { Action: WebActionType.Drag, EndPoint: not null });
 
-    private static async Task<(Aim? Aim, WebActionResult? Refusal)> AimAtPointAsync(WebActionRequest request, IPage page)
+    private static async Task<(Aim? Aim, WebActionResult? Refusal)> AimAtPointAsync(WebActionRequest request, BoundedPage page)
     {
         var point = request.Point!;
         if (request.Action == WebActionType.Hold && GestureValues.HoldMs(request.Value) is null)
@@ -41,16 +41,16 @@ public partial class PlaywrightWebBrowser
         }, null);
     }
 
-    private static async Task<WebActionResult?> DoAtPointAsync(WebActionRequest request, IPage page, PagePoint point)
+    private static async Task<WebActionResult?> DoAtPointAsync(WebActionRequest request, BoundedPage page, PagePoint point)
     {
-        await page.Mouse.MoveAsync(point.X, point.Y);
+        await page.Playwright.Mouse.MoveAsync(point.X, point.Y);
         if (request.EndPoint is { } end)
         {
             await ScreenPoints.DragFromHereAsync(page, end);
         }
         else if (request.Action != WebActionType.Hover)
         {
-            await page.Mouse.ClickAsync(point.X, point.Y,
+            await page.Playwright.Mouse.ClickAsync(point.X, point.Y,
                 new() { Delay = request.Action == WebActionType.Hold ? GestureValues.HoldMs(request.Value) : null });
         }
 
@@ -60,7 +60,7 @@ public partial class PlaywrightWebBrowser
     private Aim AimAtThePage(WebActionRequest request, TabWorkContext ctx, CancellationToken ct)
     {
         string? note = null;
-        return new Aim(ctx.Page.MainFrame, async () =>
+        return new Aim(ctx.Page.Main, async () =>
         {
             (note, var refusal) = await DoToThePageAsync(request, ctx, ct);
             return refusal;
@@ -79,7 +79,7 @@ public partial class PlaywrightWebBrowser
             case WebActionType.Press:
                 try
                 {
-                    await page.Keyboard.PressAsync(request.Value ?? "Enter");
+                    await page.Playwright.Keyboard.PressAsync(request.Value ?? "Enter");
                     return default;
                 }
                 catch (PlaywrightException ex) when (GestureValues.IsNotAKey(ex))
@@ -124,27 +124,20 @@ public partial class PlaywrightWebBrowser
         "(words) => !!document.body && document.body.innerText.toLowerCase().includes(words)";
 
     // In any document of the page: a booking widget's "Confirmed" is in its frame.
-    private async Task<bool> SaysWithinAsync(IPage page, string words, TimeSpan limit, CancellationToken ct)
+    private async Task<bool> SaysWithinAsync(BoundedPage page, string words, TimeSpan limit, CancellationToken ct)
     {
         var sought = words.Trim().ToLowerInvariant();
         var began = _sessions.Time.GetTimestamp();
         while (true)
         {
-            var said = await Task.WhenAll(page.Frames.Where(frame => !frame.IsDetached).Select(async frame =>
+            // A document with no answer to give is asked again on the next round, and does not hold up one that says so.
+            await foreach (var says in Task.WhenEach(page.Frames.Prepend(page.Main)
+                               .Select(document => document.EvaluateAsync<bool>(SaysScript, sought).IfBetweenDocumentsAsync(false))))
             {
-                try
+                if (await says)
                 {
-                    return await frame.EvaluateAsync<bool>(SaysScript, sought);
+                    return true;
                 }
-                catch (PlaywrightException ex) when (!IsConnectionClosed(ex))
-                {
-                    // Between two documents: asked again on the next round.
-                    return false;
-                }
-            }));
-            if (said.Any(yes => yes))
-            {
-                return true;
             }
 
             if (_sessions.Time.GetElapsedTime(began) >= limit)
