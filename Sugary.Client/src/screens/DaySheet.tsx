@@ -37,6 +37,7 @@ export function DaySheet({
   periods: readonly Period[];
   today: string;
   onClose: () => void;
+  // The day as it was saved; closing is the sheet's own (onClose), which may go on to the day's period.
   onSaved: (note: DayNote) => void;
   onElsewhere: After<DayNote>["elsewhere"];
   // Save these days at once (start on this day, or end the ongoing period on it): what to say of it, or
@@ -52,6 +53,22 @@ export function DaySheet({
   const [periodRefused, setPeriodRefused] = useState<string | null>(null);
   const formId = useId();
   const action = dayAction(day, periods, today);
+
+  // Saved, or left for its period, the day closes this sheet, so what was typed of it is saved first; refused,
+  // she stays here and is told why.
+  function leaving(go: () => void) {
+    if (!edit.changed) {
+      go();
+      return;
+    }
+    void edit.save({
+      saved: (kept) => {
+        onSaved(kept);
+        go();
+      },
+      elsewhere: onElsewhere,
+    });
+  }
 
   if (readOnly) {
     return (
@@ -109,14 +126,14 @@ export function DaySheet({
         className="sheet-form"
         onSubmit={(event) => {
           event.preventDefault();
-          void edit.save({ saved: onSaved, elsewhere: onElsewhere });
+          leaving(onClose);
         }}
       >
         {action.kind === "open" ? (
           <button
             type="button"
             className="row-button period-in-day"
-            onClick={() => onOpenPeriod(action.period, { start: action.period.start, end: action.period.end })}
+            onClick={() => leaving(() => onOpenPeriod(action.period, { start: action.period.start, end: action.period.end }))}
           >
             <Icon name="drop" size={20} />
             <span>
@@ -133,15 +150,17 @@ export function DaySheet({
           <button
             type="button"
             className="button button-secondary"
-            onClick={async () => {
-              if (action.kind === "end") {
-                setPeriodRefused(await onPeriod({ start: action.period.start, end: day }, action.period));
-              } else if (action.ongoing) {
-                setPeriodRefused(await onPeriod({ start: day, end: null }));
-              } else {
-                onOpenPeriod(undefined, { start: day, end: day });
-              }
-            }}
+            onClick={() =>
+              leaving(async () => {
+                if (action.kind === "end") {
+                  setPeriodRefused(await onPeriod({ start: action.period.start, end: day }, action.period));
+                } else if (action.ongoing) {
+                  setPeriodRefused(await onPeriod({ start: day, end: null }));
+                } else {
+                  onOpenPeriod(undefined, { start: day, end: day });
+                }
+              })
+            }
           >
             <Icon name="drop" size={20} />
             {t(action.kind === "end" ? "periodEndThisDay" : "periodStartThisDay")}

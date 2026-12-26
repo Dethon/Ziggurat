@@ -104,6 +104,36 @@ public class SugaryTwoPhonesE2ETests(WebChatE2EFixture fixture)
         day["symptoms"]!.AsArray().Select(s => s!.GetValue<string>()).ShouldBe(["cramps", "headache"]);
     }
 
+    // The day goes before the period recorded from its sheet, so a day refused stops there: nothing is
+    // recorded behind a message about something else.
+    [SkippableFact]
+    public async Task APeriodRecordedFromADayTheOtherPhoneChanged_WaitsForTheDayToBeSeen()
+    {
+        Skip.If(string.IsNullOrEmpty(fixture.SugaryUrl), "Sugary stack not available");
+
+        var eva = await fixture.AccountForAsync(fixture.NextUserIndex());
+        using var api = ApiOf(eva);
+        var browser = (await fixture.CreatePageAsync()).Context.Browser!;
+        await using var phone = await PhoneAsync(browser, eva);
+        await using var tablet = await PhoneAsync(browser, eva);
+        var first = await TodaysSheetAsync(phone);
+        var second = await TodaysSheetAsync(tablet);
+        await TapAsync(first, "Light");
+        await SaveAsync(first, "Save");
+        await ClosedAsync(first);
+
+        await TapAsync(second, "Heavy");
+        await TapAsync(second, "My period started this day");
+        await PressedAsync(second, "Light", true);
+        await SaysItChangedAsync(second);
+        (await api.GetFromJsonAsync<JsonArray>("/api/periods"))!.ShouldBeEmpty();
+
+        await TapAsync(second, "My period started this day");
+        await ClosedAsync(second);
+        (await api.GetFromJsonAsync<JsonArray>("/api/periods"))!.ShouldHaveSingleItem();
+        (await api.GetFromJsonAsync<JsonArray>("/api/day-notes"))!.ShouldHaveSingleItem()!["flow"]!.GetValue<string>().ShouldBe("light");
+    }
+
     // A meal's note alone, changed on both phones. The first's save cut the meal's time to the minute, so
     // the dose taken with it, still at its second, was no longer drawn under it; and the second's refusal
     // told her to close and open the meal again, which opened the same old one to be refused again.

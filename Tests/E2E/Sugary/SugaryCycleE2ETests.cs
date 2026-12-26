@@ -55,6 +55,36 @@ public class SugaryCycleE2ETests(WebChatE2EFixture fixture)
         Assert.Contains("\"on\":true", await again.TextAsync());
     }
 
+    // The period buttons of a day leave its sheet, and took what was typed of the day with them, unsaved
+    // and unsaid.
+    [SkippableFact]
+    public async Task WhatWasTypedOfADay_IsKept_WhenItsPeriodIsRecordedFromTheSameSheet()
+    {
+        Skip.If(string.IsNullOrEmpty(fixture.SugaryUrl), "Sugary stack not available");
+
+        var person = await fixture.AccountForAsync(fixture.NextUserIndex());
+        var browser = (await fixture.CreatePageAsync()).Context.Browser!;
+        await using var phone = await browser.NewContextAsync(new BrowserNewContextOptions
+        {
+            ViewportSize = new ViewportSize { Width = 390, Height = 844 },
+            ServiceWorkers = ServiceWorkerPolicy.Block,
+            ExtraHTTPHeaders = Headers(person)
+        });
+        var page = await phone.NewPageAsync();
+        await page.GotoAsync($"{fixture.SugaryUrl}/#cycle");
+        await page.Locator(".calendar-day-today").ClickAsync(new LocatorClickOptions { Timeout = 60_000 });
+
+        var sheet = page.Locator("dialog[open]");
+        await sheet.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Heavy" }).ClickAsync();
+        await sheet.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "My period started this day" }).ClickAsync();
+        await Assertions.Expect(sheet).ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
+
+        var periods = await page.APIRequest.GetAsync($"{fixture.SugaryUrl}/api/periods");
+        Assert.Contains("\"end\":null", await periods.TextAsync());
+        var days = await page.APIRequest.GetAsync($"{fixture.SugaryUrl}/api/day-notes");
+        Assert.Contains("\"flow\":\"heavy\"", await days.TextAsync());
+    }
+
     private static Dictionary<string, string> Headers(Account person) => new()
     {
         [ForwardedAccount.UserHeader] = person.UserId,
