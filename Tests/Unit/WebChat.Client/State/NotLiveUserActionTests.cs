@@ -93,6 +93,36 @@ public sealed class NotLiveUserActionTests
         await TestChat.Eventually(() => client.Composer.State.Handed?.Text == "hello again");
     }
 
+    // A deploy restarts the hub, which holds its sessions in memory: the message held for the connection went
+    // out the moment it was back, ahead of the catch-up that starts the open conversation's session again,
+    // and was answered that there was no session.
+    [Fact]
+    public async Task AMessageHeldForTheConnection_StartsItsSessionOnTheNewOneBeforeItIsSent()
+    {
+        await using var client = new ScriptedChatClient();
+        var lost = await client.ConnectAsync();
+        SeedTopic(client);
+        client.Dispatcher.Dispatch(new SendMessage("topic-1", "first"));
+        await TestChat.Eventually(() => lost.Calls.Any(c => c.MethodName == "SendMessage"));
+        await TestChat.Eventually(() => client.Streaming.State.StreamingTopics.Count == 0);
+        var ordinary = client.Factory.CreateBehavior;
+        client.Factory.CreateBehavior = () =>
+        {
+            var restarted = ordinary();
+            restarted.Answer("GetTopicPageFiltered", new TaskCompletionSource<TopicPage>().Task);
+            return restarted;
+        };
+        client.GoNotLive();
+        await lost.RaiseReconnectingAsync(null);
+
+        client.Dispatcher.Dispatch(new SendMessage("topic-1", "second"));
+
+        await TestChat.Eventually(() => client.Transport != lost
+            && client.Transport.Calls.Any(c => c.MethodName == "SendMessage"));
+        client.Transport.Calls.Select(c => c.MethodName).Where(m => m is "StartSession" or "SendMessage")
+            .ShouldBe(["StartSession", "SendMessage"]);
+    }
+
     // Read from the hub before the words go onto the device's copy, so that read is part of the send.
     [Fact]
     public async Task AMessageOntoTheDevicesCopy_WhoseHistoryCouldNotBeRead_GoesBackToTheComposer()

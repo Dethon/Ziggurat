@@ -52,6 +52,22 @@ public sealed class ChatSessionServiceTests
         Started(transport).ShouldBe(["topic-1", "topic-1"]);
     }
 
+    // The hub holds its sessions in memory, so one that restarted under the page has none of them.
+    [Fact]
+    public async Task EnsureCurrent_OnAnotherConnection_StartsItAgain()
+    {
+        await using var client = new ScriptedChatClient();
+        await client.ConnectAsync();
+        var sessions = client.Service<IChatSessionService>();
+        await sessions.StartSessionAsync(_topic);
+
+        await client.LiveConnection.RenewAsync();
+        await sessions.EnsureCurrentAsync(_topic);
+        await sessions.EnsureCurrentAsync(_topic);
+
+        Started(client.Transport).ShouldBe(["topic-1"]);
+    }
+
     // Neither makes the session current, so the next to act in the conversation asks again.
     [Fact]
     public async Task EnsureCurrent_RefusedAndNotLive_AreToldApart_AndAreAskedAgain()
