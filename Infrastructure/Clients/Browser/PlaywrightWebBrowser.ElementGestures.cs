@@ -69,9 +69,17 @@ public partial class PlaywrightWebBrowser
 
             // Before the gesture: one that navigated and then timed out still left a page nobody has read.
             ctx.LeftByAction = true;
-            if (await GestureAsync(request, page, watch, target, endTarget) is { } refusal)
+            try
             {
-                return new ElementActOutcome(refusal, null);
+                if (await GestureAsync(request, page, target, endTarget) is { } refusal)
+                {
+                    return new ElementActOutcome(refusal, null);
+                }
+            }
+            catch (TimeoutException) when (watch.Navigation.InFlight)
+            {
+                // The gesture landed: it is the page it asked for that has not answered, which the settle
+                // waits out. Told as a blocked element, the next move was a forced click.
             }
 
             await SettleAfterGestureAsync(request, ctx, watch, nearbyBefore, target, ct);
@@ -105,23 +113,14 @@ public partial class PlaywrightWebBrowser
 
     // Does what the action names to its element, and answers a refusal where it can be done to none.
     private async Task<WebActionResult?> GestureAsync(
-        WebActionRequest request, IPage page, GestureWatch watch,
+        WebActionRequest request, IPage page,
         AccessibilitySnapshotService.RefTarget target, AccessibilitySnapshotService.RefTarget? endTarget)
     {
         var locator = target.Locator;
         switch (request.Action)
         {
             case WebActionType.Click:
-                try
-                {
-                    await locator.ClickAsync(new() { Force = request.Force, Timeout = GestureTimeoutMs });
-                }
-                catch (TimeoutException) when (watch.Navigation.InFlight)
-                {
-                    // The click landed: it is the page it asked for that has not answered, which the
-                    // settle waits out. Told as a blocked element, the next move was a forced click.
-                }
-
+                await locator.ClickAsync(new() { Force = request.Force, Timeout = GestureTimeoutMs });
                 break;
             case WebActionType.Hold:
                 if (GestureValues.HoldMs(request.Value) is not { } heldMs)
