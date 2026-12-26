@@ -19,7 +19,7 @@ public class MessagesStoreTests : IDisposable
     public void Dispose() => _store.Dispose();
 
     [Fact]
-    public void AddMessage_AppendsToExistingMessages()
+    public void ReplyWritten_AppendsToExistingMessages()
     {
         // Arrange
         var initialMessages = new List<ChatMessageModel>
@@ -29,7 +29,7 @@ public class MessagesStoreTests : IDisposable
         _dispatcher.Dispatch(new MessagesLoaded("topic-1", initialMessages));
 
         // Act
-        _dispatcher.Dispatch(new AddMessage("topic-1", new ChatMessageModel { Role = "assistant", Content = "Hi" }));
+        _dispatcher.Dispatch(new ReplyWritten("topic-1", new ChatMessageModel { Role = "assistant", Content = "Hi" }));
 
         // Assert
         var messages = _store.State.MessagesByTopic["topic-1"];

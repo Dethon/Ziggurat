@@ -3,6 +3,7 @@ using Domain.DTOs.WebChat;
 using Microsoft.AspNetCore.SignalR;
 using WebChat.Client.Contracts;
 using WebChat.Client.Extensions;
+using WebChat.Client.Models;
 using WebChat.Client.State.Connection;
 using WebChat.Client.State.Messages;
 using WebChat.Client.State.Streaming;
@@ -23,6 +24,7 @@ public sealed class ConversationUsageEffect : IDisposable
 {
     private readonly Dispatcher _dispatcher;
     private readonly TopicsStore _topics;
+    private readonly MessagesStore _messages;
     private readonly ITopicService _topicService;
     private readonly ILogger<ConversationUsageEffect> _logger;
     private readonly IDisposable _registrations;
@@ -37,11 +39,12 @@ public sealed class ConversationUsageEffect : IDisposable
     private readonly Dictionary<string, Dictionary<string, int>> _answered = [];
 
     public ConversationUsageEffect(
-        Dispatcher dispatcher, TopicsStore topics, ConnectionStore connection, ITopicService topicService,
-        ILogger<ConversationUsageEffect> logger)
+        Dispatcher dispatcher, TopicsStore topics, MessagesStore messages, ConnectionStore connection,
+        ITopicService topicService, ILogger<ConversationUsageEffect> logger)
     {
         _dispatcher = dispatcher;
         _topics = topics;
+        _messages = messages;
         _topicService = topicService;
         _logger = logger;
         _registrations = new CompositeDisposable(
@@ -50,8 +53,9 @@ public sealed class ConversationUsageEffect : IDisposable
             // second round that message has its bubble, and the rest are written there.
             dispatcher.RegisterHandler<StreamChunk>(chunk =>
                 ReadIfAnsweredMore(chunk.TopicId, chunk.MessageId, chunk.Tools, nameof(StreamChunk))),
-            dispatcher.RegisterHandler<UpdateMessage>(update =>
-                ReadIfAnsweredMore(update.TopicId, update.MessageId, update.Message.Tools, nameof(UpdateMessage))),
+            dispatcher.RegisterHandler<ReplyWritten>(written =>
+                ReadIfAnsweredMore(
+                    written.TopicId, written.Piece.MessageId, OnThePage(written)?.Tools, nameof(ReplyWritten))),
             dispatcher.RegisterHandler<StreamCompleted>(ended =>
             {
                 lock (_gate)
@@ -62,6 +66,10 @@ public sealed class ConversationUsageEffect : IDisposable
                 ReadIfShown(ended.TopicId, nameof(StreamCompleted));
             }));
     }
+
+    // Whole, where what was written is a piece of it.
+    private ChatMessageModel? OnThePage(ReplyWritten written) =>
+        _messages.State.For(written.TopicId).Messages.LastOrDefault(m => m.MessageId == written.Piece.MessageId);
 
     private void ReadIfAnsweredMore(string topicId, string? messageId, IReadOnlyList<ToolCallStep>? tools, string moment)
     {

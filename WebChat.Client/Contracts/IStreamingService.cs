@@ -29,10 +29,6 @@ public interface IStreamingService
         string? senderId,
         IReadOnlyList<AttachmentReference>? attachments = null);
 
-    // Two moments, deliberately apart. Showing takes what the server said the reply had
-    // written and puts it on screen; reading attaches to the wire, and that call does not
-    // come back until the reply's next chunk does. A caller that did them as one would show
-    // the reply only once the agent spoke again.
     // A reroll's turn, on a topic with no reply running: the message it ends on answered again.
     Task RerunAsync(
         StoredTopic topic,
@@ -44,10 +40,10 @@ public interface IStreamingService
     // Continue, on a topic with no reply running: the cut-off last reply carried on.
     Task ContinueAsync(StoredTopic topic);
 
-    // drawn: the page shows the message as one of its own already, and what the stream adds extends it.
-    bool TryShowResumedStream(
-        StreamLease lease, ChatMessageModel streamingMessage, string? startMessageId, bool drawn = false);
-
+    // The wire of a reply a resume already shows (TopicStreams.TryShowResumed). Two moments, deliberately
+    // apart: showing takes what the server said the reply had written and puts it on screen; reading attaches
+    // to the wire, and that call does not come back until the reply's next chunk does. A caller that did them
+    // as one would show the reply only once the agent spoke again.
     Task<bool> TryReadResumedStreamAsync(StreamLease lease, StoredTopic topic, StreamSeen? seen = null);
 
     // Reads the history and names what the page drew, putting in any turn no wire brought here.

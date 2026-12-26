@@ -32,11 +32,10 @@ public sealed class TopicStreamsTests : IDisposable
         _streamingStore.Dispose();
     }
 
-    private StreamLease Open(string topicId = "topic-1", string? currentMessageId = null) =>
-        _streams.TryOpen(topicId, Assistant(), currentMessageId, _ => _running.Task)!;
+    private StreamLease Open(string topicId = "topic-1") => _streams.TryOpen(topicId, _ => _running.Task)!;
 
-    private static ChatMessageModel Assistant(string content = "") =>
-        new() { Role = "assistant", Content = content };
+    private static ReplyResumed Resumed(params ChatStreamMessage[] buffer) =>
+        new("topic-1", new StreamState(true, buffer, buffer.LastOrDefault()?.MessageId ?? "", null, null));
 
     private static ChatStreamMessage Chunk(string content, string? messageId = "msg-1") =>
         new() { Content = content, MessageId = messageId };
@@ -54,10 +53,11 @@ public sealed class TopicStreamsTests : IDisposable
     {
         var first = Open();
 
-        var second = _streams.TryOpen("topic-1", Assistant(), null, _ => _running.Task);
+        var second = _streams.TryOpen("topic-1", _ => _running.Task);
 
         second.ShouldBeNull();
-        first.Append(Chunk("still mine")).Message.Content.ShouldBe("still mine");
+        first.Append(Chunk("still mine"));
+        Buffer()!.Content.ShouldBe("still mine");
     }
 
     [Fact]
@@ -77,66 +77,66 @@ public sealed class TopicStreamsTests : IDisposable
     #region A lease that still holds its topic
 
     [Fact]
-    public void Append_TheLeaseHoldsTheTopic_AccumulatesAndReturnsTheMessage()
+    public void Append_TheLeaseHoldsTheTopic_AccumulatesInTheLiveBuffer()
     {
         var lease = Open();
 
         lease.Append(Chunk("Hello"));
-        var append = lease.Append(Chunk(" world"));
+        lease.Append(Chunk(" world"));
 
-        append.Message.Content.ShouldBe("Hello world");
-        append.IsNew.ShouldBeTrue();
         Buffer()!.Content.ShouldBe("Hello world");
+        Messages().ShouldBeEmpty();
     }
 
     [Fact]
-    public void Append_AChunkThatAddsNothing_IsNotNew()
+    public void Append_AChunkThatAddsNothing_DrawsNothing()
     {
         var lease = Open();
+        var seen = new List<IAction>();
+        _dispatcher.RegisterCatchAll(seen.Add);
 
-        var append = lease.Append(new ChatStreamMessage { MessageId = "msg-1", IsComplete = true });
+        lease.Append(new ChatStreamMessage { MessageId = "msg-1", IsComplete = true });
 
-        append.IsNew.ShouldBeFalse();
+        seen.ShouldBeEmpty();
     }
 
     [Fact]
-    public void AppendToCommittedMessage_TheLeaseHoldsTheTopic_AccumulatesWithoutTouchingTheBuffer()
+    public void Append_ToAMessageThePageShows_IsDrawnThereWithoutTouchingTheBuffer()
     {
+        _dispatcher.Dispatch(new MessagesLoaded("topic-1",
+            [new ChatMessageModel { Role = "assistant", Content = "out ", MessageId = "msg-1" }]));
         var lease = Open();
 
-        var append = lease.AppendToCommittedMessage(Chunk("out of sight"));
+        lease.Append(Chunk("out of sight"));
 
-        append.Message.Content.ShouldBe("out of sight");
+        Messages().Single().Content.ShouldBe("out of sight");
         Buffer()!.HasContent.ShouldBeFalse();
     }
 
     [Fact]
-    public void StartMessage_TheLeaseHoldsTheTopic_CommitsTheOldMessageAndResetsTheBuffer()
+    public void Append_AnotherMessageBegins_KeepsTheOldOneOnThePageAndResetsTheBuffer()
     {
         var lease = Open();
         lease.Append(Chunk("first turn"));
 
-        var committed = lease.StartMessage("msg-2");
+        lease.Append(new ChatStreamMessage { MessageId = "msg-2", IsComplete = true });
 
-        committed!.Content.ShouldBe("first turn");
         Messages().Count.ShouldBe(1);
         Messages()[0].Content.ShouldBe("first turn");
         Buffer()!.HasContent.ShouldBeFalse();
-        lease.CurrentMessageId.ShouldBe("msg-2");
+        _streams.Snapshot("topic-1").CurrentMessageId.ShouldBe("msg-2");
     }
 
     [Fact]
-    public void StartMessage_AMessageThisStreamWroteBefore_ContinuesIt()
+    public void Append_AMessageThisStreamWroteBefore_ContinuesIt()
     {
         var lease = Open();
         lease.Append(Chunk("first part ", "msg-1"));
-        var stashed = lease.StartMessage("msg-2")!;
         lease.Append(Chunk("other message", "msg-2"));
 
-        lease.StartMessage("msg-1", stashed);
-        var append = lease.Append(Chunk("second part", "msg-1"));
+        lease.Append(Chunk("second part", "msg-1"));
 
-        append.Message.Content.ShouldBe("first part second part");
+        Messages().Select(m => m.Content).ShouldBe(["first part second part", "other message"]);
     }
 
     [Fact]
@@ -170,7 +170,6 @@ public sealed class TopicStreamsTests : IDisposable
         var lease = Open();
         lease.Append(Chunk("writing", "msg-1"));
 
-        lease.StartMessage("msg-2");
         lease.Append(new ChatStreamMessage { Tools = [TestTools.Call("search")], MessageId = "msg-2" });
         lease.Complete();
 
@@ -192,24 +191,24 @@ public sealed class TopicStreamsTests : IDisposable
         var current = Open();
         current.Append(Chunk("the newer reply"));
 
-        var append = stale.Append(Chunk("from the old stream"));
+        stale.Append(Chunk("from the old stream"));
 
-        append.IsNew.ShouldBeFalse();
         Buffer()!.Content.ShouldBe("the newer reply");
     }
 
     [Fact]
-    public void StartMessage_AStaleLease_DoesNothing()
+    public void Append_AStaleLeaseBeginningAnotherMessage_DoesNothing()
     {
         var stale = Open();
         stale.Complete();
         var current = Open();
         current.Append(Chunk("the newer reply"));
 
-        stale.StartMessage("msg-9").ShouldBeNull();
+        stale.Append(Chunk("from the old stream", "msg-9"));
 
+        Messages().ShouldBeEmpty();
         Buffer()!.Content.ShouldBe("the newer reply");
-        current.CurrentMessageId.ShouldBe("msg-1");
+        _streams.Snapshot("topic-1").CurrentMessageId.ShouldBe("msg-1");
     }
 
     // The late-cleanup bug the forget-by-value rule used to catch: a stream ends after the user
@@ -268,7 +267,10 @@ public sealed class TopicStreamsTests : IDisposable
         Messages().Single().Content.ShouldBe("as far as it got");
         _streams.Snapshot("topic-1").HasStream.ShouldBeFalse();
         _streamingStore.State.StreamingTopics.ShouldNotContain("topic-1");
-        lease.Append(Chunk(" and more")).IsNew.ShouldBeFalse();
+
+        lease.Append(Chunk(" and more"));
+        Messages().Single().Content.ShouldBe("as far as it got");
+        Buffer().ShouldBeNull();
     }
 
     #endregion
@@ -306,7 +308,7 @@ public sealed class TopicStreamsTests : IDisposable
     {
         _streams.TryBeginResume("topic-1");
 
-        _streams.TryOpen("topic-1", Assistant(), null, _ => _running.Task).ShouldBeNull();
+        _streams.TryOpen("topic-1", _ => _running.Task).ShouldBeNull();
     }
 
     [Fact]
@@ -314,12 +316,12 @@ public sealed class TopicStreamsTests : IDisposable
     {
         var lease = _streams.TryBeginResume("topic-1")!;
 
-        var upgraded = _streams.TryShowResumed(lease, Assistant("already written"), "msg-1");
+        var upgraded = _streams.TryShowResumed(lease, Resumed(Chunk("already written")));
 
         upgraded.ShouldBeTrue();
         _streams.Snapshot("topic-1").IsStreaming.ShouldBeTrue();
-        lease.Append(Chunk(" and the rest", "msg-1")).Message.Content
-            .ShouldBe("already written and the rest");
+        lease.Append(Chunk(" and the rest", "msg-1"));
+        Buffer()!.Content.ShouldBe("already written and the rest");
     }
 
     // Showing comes before the wire is open, so the topic is streaming with nothing reading it
@@ -330,11 +332,23 @@ public sealed class TopicStreamsTests : IDisposable
     {
         var lease = _streams.TryBeginResume("topic-1")!;
 
-        _streams.TryShowResumed(lease, Assistant("already written"), "msg-1");
-        _streams.PublishCurrent("topic-1");
+        _streams.TryShowResumed(lease, Resumed(Chunk("already written")));
 
-        _streams.TryOpen("topic-1", Assistant(), null, _ => _running.Task).ShouldBeNull();
+        _streams.TryOpen("topic-1", _ => _running.Task).ShouldBeNull();
         _streamingStore.State.StreamingByTopic["topic-1"].Content.ShouldBe("already written");
+        _streamingStore.State.StreamingByTopic["topic-1"].CurrentMessageId.ShouldBe("msg-1");
+    }
+
+    [Fact]
+    public void TryShowResumed_AReplyBetweenTwoMessages_ShowsWhatItWroteAndNothingLive()
+    {
+        var lease = _streams.TryBeginResume("topic-1")!;
+
+        _streams.TryShowResumed(lease, Resumed(
+            new ChatStreamMessage { Content = "Q1", UserMessage = new UserMessageInfo("ana", null) }));
+
+        Messages().ShouldHaveSingleItem().Content.ShouldBe("Q1");
+        Buffer()!.HasContent.ShouldBeFalse();
     }
 
     [Fact]
@@ -344,7 +358,7 @@ public sealed class TopicStreamsTests : IDisposable
         stale.Complete();
         Open();
 
-        _streams.TryShowResumed(stale, Assistant(), "msg-1").ShouldBeFalse();
+        _streams.TryShowResumed(stale, Resumed()).ShouldBeFalse();
     }
 
     [Fact]
@@ -365,7 +379,7 @@ public sealed class TopicStreamsTests : IDisposable
     [Fact]
     public void Snapshot_AStreamingTopic_CarriesTheTaskTheMessageAndTheMessageId()
     {
-        var lease = Open(currentMessageId: "msg-1");
+        var lease = Open();
         lease.Append(Chunk("partway", "msg-1"));
 
         var snapshot = _streams.Snapshot("topic-1");

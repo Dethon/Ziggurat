@@ -24,15 +24,7 @@ public sealed class StreamLease
     // stop button, or the topic being deleted.
     public Task Completion => _ended.Task;
 
-    public string? CurrentMessageId => _streams.CurrentMessageIdOf(this);
-
-    public StreamAppend Append(ChatStreamMessage chunk) => _streams.Append(this, chunk);
-
-    public StreamAppend AppendToCommittedMessage(ChatStreamMessage chunk) =>
-        _streams.AppendToCommittedMessage(this, chunk);
-
-    public ChatMessageModel? StartMessage(string? messageId, ChatMessageModel? resume = null) =>
-        _streams.StartMessage(this, messageId, resume);
+    public void Append(ChatStreamMessage chunk) => _streams.Append(this, chunk);
 
     // The bubble being written is closed off and the message is not over: more of it extends that bubble.
     public void CloseOffBubble() => _streams.CloseOffBubble(this);

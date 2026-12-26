@@ -2,18 +2,38 @@ using Domain.DTOs.WebChat;
 using Shouldly;
 using Tests.Unit.WebChat.Client.Fixtures;
 using WebChat.Client.Models;
-using WebChat.Client.Services.Streaming;
+using WebChat.Client.State.Messages;
 
 namespace Tests.Unit.WebChat.Client.State;
 
-public sealed class BufferRebuildUtilityTests
+// A reply in flight taken up from the hub's buffer of its stream, over what the page shows of the conversation.
+public sealed class PageConversationResumeTests
 {
-    #region RebuildFromBuffer
+    // What the page shows once it took the reply up, and the message still being written that it has none for.
+    public sealed record Resumed(IReadOnlyList<ChatMessageModel> MergedMessages, ChatMessageModel StreamingMessage);
+
+    private static Resumed Resume(
+        IReadOnlyList<ChatStreamMessage> buffer, IReadOnlyList<ChatMessageModel> page, string? prompt, string? senderId)
+    {
+        var shown = PageConversation.Nothing.Take(new MessagesLoaded("topic-1", page));
+        var resumed = new ReplyResumed("topic-1", new StreamState(true, buffer, "", prompt, senderId));
+        return new Resumed(shown.Take(resumed).Messages, shown.LeftToTheLiveBuffer(resumed));
+    }
+
+    // On an empty page what is drawn is the stream's own messages.
+    private static (IReadOnlyList<ChatMessageModel> CompletedTurns, ChatMessageModel StreamingMessage) Rebuild(
+        IReadOnlyList<ChatStreamMessage> buffer)
+    {
+        var resumed = Resume(buffer, [], null, null);
+        return (resumed.MergedMessages, resumed.StreamingMessage);
+    }
+
+    #region The stream's own messages
 
     public static IEnumerable<object[]> RebuildBasicStateCases =>
     [
         ["Empty buffer", new List<ChatStreamMessage>(),
-            new Action<List<ChatMessageModel>, ChatMessageModel>((completed, streaming) =>
+            new Action<IReadOnlyList<ChatMessageModel>, ChatMessageModel>((completed, streaming) =>
             {
                 completed.ShouldBeEmpty();
                 streaming.Role.ShouldBe("assistant");
@@ -26,7 +46,7 @@ public sealed class BufferRebuildUtilityTests
             new() { IsComplete = true, MessageId = "msg-a" },
             new() { Content = "B1", MessageId = "msg-b" },
             new() { Content = "B2", MessageId = "msg-b" }
-        }, new Action<List<ChatMessageModel>, ChatMessageModel>((completed, streaming) =>
+        }, new Action<IReadOnlyList<ChatMessageModel>, ChatMessageModel>((completed, streaming) =>
         {
             completed.Count.ShouldBe(1);
             completed[0].Content.ShouldBe("A1A2");
@@ -36,7 +56,7 @@ public sealed class BufferRebuildUtilityTests
         {
             new() { IsComplete = true, MessageId = "msg-1" },
             new() { Content = "Second turn", MessageId = "msg-2" }
-        }, new Action<List<ChatMessageModel>, ChatMessageModel>((completed, streaming) =>
+        }, new Action<IReadOnlyList<ChatMessageModel>, ChatMessageModel>((completed, streaming) =>
         {
             completed.ShouldBeEmpty();
             streaming.Content.ShouldBe("Second turn");
@@ -45,10 +65,10 @@ public sealed class BufferRebuildUtilityTests
 
     [Theory]
     [MemberData(nameof(RebuildBasicStateCases))]
-    public void RebuildFromBuffer_BasicStates(
-        string _, List<ChatStreamMessage> buffer, Action<List<ChatMessageModel>, ChatMessageModel> assert)
+    public void Rebuild_BasicStates(
+        string _, List<ChatStreamMessage> buffer, Action<IReadOnlyList<ChatMessageModel>, ChatMessageModel> assert)
     {
-        var (completedTurns, streamingMessage) = BufferRebuildUtility.RebuildFromBuffer(buffer);
+        var (completedTurns, streamingMessage) = Rebuild(buffer);
 
         assert(completedTurns, streamingMessage);
     }
@@ -78,10 +98,10 @@ public sealed class BufferRebuildUtilityTests
 
     [Theory]
     [MemberData(nameof(NonContentAccumulationCases))]
-    public void RebuildFromBuffer_AccumulatesNonContentFields(
+    public void Rebuild_AccumulatesNonContentFields(
         string _, List<ChatStreamMessage> buffer, Action<ChatMessageModel> assert)
     {
-        var (_, streamingMessage) = BufferRebuildUtility.RebuildFromBuffer(buffer);
+        var (_, streamingMessage) = Rebuild(buffer);
 
         assert(streamingMessage);
     }
@@ -117,16 +137,16 @@ public sealed class BufferRebuildUtilityTests
 
     [Theory]
     [MemberData(nameof(TimestampCases))]
-    public void RebuildFromBuffer_StreamingMessageTimestamp(
+    public void Rebuild_StreamingMessageTimestamp(
         string _, List<ChatStreamMessage> buffer, DateTimeOffset? expected)
     {
-        var (_, streamingMessage) = BufferRebuildUtility.RebuildFromBuffer(buffer);
+        var (_, streamingMessage) = Rebuild(buffer);
 
         streamingMessage.Timestamp.ShouldBe(expected);
     }
 
     [Fact]
-    public void RebuildFromBuffer_WithMixedMessages_PreservesChronologicalOrder()
+    public void Rebuild_WithMixedMessages_PreservesChronologicalOrder()
     {
         var buffer = new List<ChatStreamMessage>
         {
@@ -137,7 +157,7 @@ public sealed class BufferRebuildUtilityTests
             new() { Content = "Assistant response 2", MessageId = "msg-2", SequenceNumber = 5 }
         };
 
-        var (completedTurns, streamingMessage) = BufferRebuildUtility.RebuildFromBuffer(buffer);
+        var (completedTurns, streamingMessage) = Rebuild(buffer);
 
         completedTurns.Count.ShouldBe(3);
         completedTurns[0].Role.ShouldBe("user");
@@ -169,7 +189,7 @@ public sealed class BufferRebuildUtilityTests
                     Content = "Here is the answer", MessageId = "msg-1", IsComplete = true, SequenceNumber = 3
                 }
             },
-            new Action<List<ChatMessageModel>, ChatMessageModel>((completed, streaming) =>
+            new Action<IReadOnlyList<ChatMessageModel>, ChatMessageModel>((completed, streaming) =>
             {
                 completed.Count.ShouldBe(1);
                 completed[0].Reasoning.ShouldBe("Thinking...");
@@ -186,7 +206,7 @@ public sealed class BufferRebuildUtilityTests
                 new() { Tools = TestTools.Calls("tool1"), MessageId = "msg-1", IsComplete = true, SequenceNumber = 1 },
                 new() { Content = "partial answer", MessageId = "msg-1", SequenceNumber = 2 }
             },
-            new Action<List<ChatMessageModel>, ChatMessageModel>((completed, streaming) =>
+            new Action<IReadOnlyList<ChatMessageModel>, ChatMessageModel>((completed, streaming) =>
             {
                 completed.ShouldBeEmpty();
                 streaming.Tools!.Single().CallId.ShouldBe("tool1");
@@ -198,17 +218,17 @@ public sealed class BufferRebuildUtilityTests
 
     [Theory]
     [MemberData(nameof(SameMessageIdIsCompleteSplitCases))]
-    public void RebuildFromBuffer_SameMessageIdIsCompleteSplit(
-        string _, List<ChatStreamMessage> buffer, Action<List<ChatMessageModel>, ChatMessageModel> assert)
+    public void Rebuild_SameMessageIdIsCompleteSplit(
+        string _, List<ChatStreamMessage> buffer, Action<IReadOnlyList<ChatMessageModel>, ChatMessageModel> assert)
     {
-        var (completedTurns, streamingMessage) = BufferRebuildUtility.RebuildFromBuffer(buffer);
+        var (completedTurns, streamingMessage) = Rebuild(buffer);
 
         assert(completedTurns, streamingMessage);
     }
 
     #endregion
 
-    #region ResumeFromBuffer
+    #region Over what the page shows
 
     public static IEnumerable<object[]> ResumeEmptySideCases =>
     [
@@ -220,7 +240,7 @@ public sealed class BufferRebuildUtilityTests
                 new() { Role = "user", Content = "Q1", MessageId = "msg-1" },
                 new() { Role = "assistant", Content = "A1", MessageId = "msg-2" }
             },
-            new Action<BufferResumeResult>(result =>
+            new Action<Resumed>(result =>
             {
                 result.MergedMessages.Count.ShouldBe(2);
                 result.MergedMessages[0].Content.ShouldBe("Q1");
@@ -232,13 +252,13 @@ public sealed class BufferRebuildUtilityTests
 
     [Theory]
     [MemberData(nameof(ResumeEmptySideCases))]
-    public void ResumeFromBuffer_EmptySideBehaviour(
+    public void Resume_EmptySideBehaviour(
         string _,
         List<ChatStreamMessage> buffer,
         List<ChatMessageModel> history,
-        Action<BufferResumeResult> assert)
+        Action<Resumed> assert)
     {
-        var result = BufferRebuildUtility.ResumeFromBuffer(buffer, history, null, null);
+        var result = Resume(buffer, history, null, null);
 
         assert(result);
     }
@@ -247,7 +267,7 @@ public sealed class BufferRebuildUtilityTests
     // the buffered user message beside it does. A service's turn ("You finished logging in") drew
     // its notice with no time until a reload read it from history.
     [Fact]
-    public void ResumeFromBuffer_TheCurrentPrompt_KeepsTheTimeAndNameItWasSentWith()
+    public void Resume_TheCurrentPrompt_KeepsTheTimeAndNameItWasSentWith()
     {
         var sentAt = new DateTimeOffset(2026, 11, 3, 17, 18, 0, TimeSpan.Zero);
         var buffer = new List<ChatStreamMessage>
@@ -255,7 +275,7 @@ public sealed class BufferRebuildUtilityTests
             new() { Content = "[login finished]", UserMessage = new UserMessageInfo("login", sentAt, "Login"), SequenceNumber = 1 }
         };
 
-        var result = BufferRebuildUtility.ResumeFromBuffer(buffer, [], "[login finished]", "login");
+        var result = Resume(buffer, [], "[login finished]", "login");
 
         var prompt = result.MergedMessages.ShouldHaveSingleItem();
         prompt.Timestamp.ShouldBe(sentAt);
@@ -267,7 +287,7 @@ public sealed class BufferRebuildUtilityTests
     // one, so Ana, whose own message it was, never saw Carlos's until a reload. His was written first, and
     // is drawn first, as that reload would.
     [Fact]
-    public void ResumeFromBuffer_EveryMessageTheStreamCarried_IsDrawnOnceAndInItsOrder()
+    public void Resume_EveryMessageTheStreamCarried_IsDrawnOnceAndInItsOrder()
     {
         var buffer = new List<ChatStreamMessage>
         {
@@ -281,7 +301,7 @@ public sealed class BufferRebuildUtilityTests
             new() { Role = "user", Content = "Yo traigo el postre.", SenderId = "ana" }
         ];
 
-        var result = BufferRebuildUtility.ResumeFromBuffer(buffer, page, "Yo traigo el postre.", "ana");
+        var result = Resume(buffer, page, "Yo traigo el postre.", "ana");
 
         result.MergedMessages.Where(m => m.Role == "user").Select(m => (m.SenderId, m.Content)).ShouldBe(
             [("carlos", "Yo pongo el vino."), ("ana", "Yo traigo el postre.")]);
@@ -292,7 +312,7 @@ public sealed class BufferRebuildUtilityTests
     // on the stream alone. The answer was drawn under the reply it cut, as more of it, and the steer after
     // both.
     [Fact]
-    public void ResumeFromBuffer_ASteerAndWhatAnswersIt_AreDrawnAfterTheReplyItCut_InTheStreamsOrder()
+    public void Resume_ASteerAndWhatAnswersIt_AreDrawnAfterTheReplyItCut_InTheStreamsOrder()
     {
         var buffer = new List<ChatStreamMessage>
         {
@@ -311,7 +331,7 @@ public sealed class BufferRebuildUtilityTests
             new() { Role = "assistant", Content = "Building.", MessageId = "cut" }
         ];
 
-        var result = BufferRebuildUtility.ResumeFromBuffer(buffer, page, "And another before", "ana");
+        var result = Resume(buffer, page, "And another before", "ana");
 
         result.MergedMessages.Select(m => (m.Role, m.Content, m.CorrelationId)).ShouldBe(
         [
@@ -328,7 +348,7 @@ public sealed class BufferRebuildUtilityTests
     // A steer whose words an older message already said ("ok", again) is a new message where the stream
     // wrote it: taken for the old one, its answer was drawn under that one, far above the reply it cut.
     [Fact]
-    public void ResumeFromBuffer_ASteerSayingWhatAnOlderMessageSaid_IsDrawnWhereTheStreamWroteIt()
+    public void Resume_ASteerSayingWhatAnOlderMessageSaid_IsDrawnWhereTheStreamWroteIt()
     {
         var buffer = new List<ChatStreamMessage>
         {
@@ -347,7 +367,7 @@ public sealed class BufferRebuildUtilityTests
             new() { Role = "assistant", Content = "Building.", MessageId = "cut" }
         ];
 
-        var result = BufferRebuildUtility.ResumeFromBuffer(buffer, page, "ok", "ana");
+        var result = Resume(buffer, page, "ok", "ana");
 
         result.MergedMessages.Select(m => (m.Role, m.Content)).ShouldBe(
         [
@@ -363,7 +383,7 @@ public sealed class BufferRebuildUtilityTests
     // The same page, never reloaded: it drew the steer as the stream wrote it, then lost its wire. What the
     // stream carried since belongs under the steer it shows, not under the reply before it.
     [Fact]
-    public void ResumeFromBuffer_WhatFollowsAMessageThePageShows_IsDrawnUnderIt()
+    public void Resume_WhatFollowsAMessageThePageShows_IsDrawnUnderIt()
     {
         var buffer = new List<ChatStreamMessage>
         {
@@ -380,7 +400,7 @@ public sealed class BufferRebuildUtilityTests
             new() { Role = "user", Content = "Before you continue", SenderId = "ana", CorrelationId = "steer" }
         ];
 
-        var result = BufferRebuildUtility.ResumeFromBuffer(buffer, page, "Before you continue", "ana");
+        var result = Resume(buffer, page, "Before you continue", "ana");
 
         result.MergedMessages.Select(m => (m.Role, m.Content)).ShouldBe(
         [
@@ -394,7 +414,7 @@ public sealed class BufferRebuildUtilityTests
     // The same words sent again are a message of their own: the page shows the first "ok", the stream
     // carries the second.
     [Fact]
-    public void ResumeFromBuffer_TheSameWordsSentAgain_AreDrawnAgain()
+    public void Resume_TheSameWordsSentAgain_AreDrawnAgain()
     {
         var buffer = new List<ChatStreamMessage>
         {
@@ -402,7 +422,7 @@ public sealed class BufferRebuildUtilityTests
         };
         List<ChatMessageModel> page = [new() { Role = "user", Content = "ok", SenderId = "carlos", CorrelationId = "first" }];
 
-        var result = BufferRebuildUtility.ResumeFromBuffer(buffer, page, "ok", "carlos");
+        var result = Resume(buffer, page, "ok", "carlos");
 
         result.MergedMessages.Count(m => m.Role == "user").ShouldBe(2);
     }
@@ -432,7 +452,7 @@ public sealed class BufferRebuildUtilityTests
                     new() { Content = "New message", IsComplete = true, SequenceNumber = 2 },
                     new() { MessageId = "msg-4", Content = "A2", IsComplete = true, SequenceNumber = 3 }
                 },
-                new Action<BufferResumeResult>(result =>
+                new Action<Resumed>(result =>
                 {
                     result.MergedMessages.Count.ShouldBe(5);
                     result.MergedMessages[0].Content.ShouldBe("Q1");
@@ -451,7 +471,7 @@ public sealed class BufferRebuildUtilityTests
                     new() { Content = "Leading new", IsComplete = true, SequenceNumber = 1 },
                     new() { MessageId = "msg-2", Content = "A1", IsComplete = true, SequenceNumber = 2 }
                 },
-                new Action<BufferResumeResult>(result =>
+                new Action<Resumed>(result =>
                 {
                     result.MergedMessages.Count.ShouldBe(3);
                     result.MergedMessages[0].Content.ShouldBe("Q1");
@@ -468,7 +488,7 @@ public sealed class BufferRebuildUtilityTests
                     new() { Content = "New1", IsComplete = true, SequenceNumber = 1 },
                     new() { Content = "New2", IsComplete = true, SequenceNumber = 2 }
                 },
-                new Action<BufferResumeResult>(result =>
+                new Action<Resumed>(result =>
                 {
                     result.MergedMessages.Count.ShouldBe(4);
                     result.MergedMessages[2].Content.ShouldBe("New1");
@@ -480,13 +500,13 @@ public sealed class BufferRebuildUtilityTests
 
     [Theory]
     [MemberData(nameof(AnchorPositioningCases))]
-    public void ResumeFromBuffer_AnchorPositioning(
+    public void Resume_AnchorPositioning(
         string _,
         List<ChatMessageModel> history,
         List<ChatStreamMessage> buffer,
-        Action<BufferResumeResult> assert)
+        Action<Resumed> assert)
     {
-        var result = BufferRebuildUtility.ResumeFromBuffer(buffer, history, null, null);
+        var result = Resume(buffer, history, null, null);
 
         assert(result);
     }
@@ -494,7 +514,7 @@ public sealed class BufferRebuildUtilityTests
     // The history holds everything a kept turn did (its steps), so an anchor is drawn as the history has it
     // and the buffer's copy of its reasoning is not laid on top a second time.
     [Fact]
-    public void ResumeFromBuffer_AnAnchorIsDrawnAsTheHistoryHasIt()
+    public void Resume_AnAnchorIsDrawnAsTheHistoryHasIt()
     {
         var history = new List<ChatMessageModel>
         {
@@ -510,7 +530,7 @@ public sealed class BufferRebuildUtilityTests
             }
         };
 
-        var result = BufferRebuildUtility.ResumeFromBuffer(buffer, history, null, null);
+        var result = Resume(buffer, history, null, null);
 
         result.MergedMessages.ShouldHaveSingleItem().ShouldBe(history[0]);
     }
@@ -518,7 +538,7 @@ public sealed class BufferRebuildUtilityTests
     // A kept turn's calls are in the history under the reply they led to; the buffer still carries them
     // under the calling message's own id, which no bubble has. Drawn again, they would show twice.
     [Fact]
-    public void ResumeFromBuffer_CallsTheHistoryHolds_AreNotDrawnAgain()
+    public void Resume_CallsTheHistoryHolds_AreNotDrawnAgain()
     {
         var call = TestTools.Call("c1").Merge(TestTools.Answer("c1"));
         var history = new List<ChatMessageModel>
@@ -534,7 +554,7 @@ public sealed class BufferRebuildUtilityTests
             new() { MessageId = "msg-2", Content = "done", IsComplete = true, SequenceNumber = 3 }
         };
 
-        var result = BufferRebuildUtility.ResumeFromBuffer(buffer, history, null, null);
+        var result = Resume(buffer, history, null, null);
 
         result.MergedMessages.Count.ShouldBe(2);
         result.MergedMessages[1].Content.ShouldBe("done");
@@ -546,7 +566,7 @@ public sealed class BufferRebuildUtilityTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void ResumeFromBuffer_ATurnAnOutlinedHistoryHolds_IsNotDrawnAgain(bool closed)
+    public void Resume_ATurnAnOutlinedHistoryHolds_IsNotDrawnAgain(bool closed)
     {
         var ran = TestTools.Call("c1") with { Steps = [new WorkerStep(0, Reasoning: "looking")] };
         var history = new List<ChatMessageModel>
@@ -570,7 +590,7 @@ public sealed class BufferRebuildUtilityTests
             new() { MessageId = "msg-2", Tools = [ran.Merge(TestTools.Answer("c1"))], IsComplete = closed, SequenceNumber = 3 }
         };
 
-        var result = BufferRebuildUtility.ResumeFromBuffer(buffer, history, null, null);
+        var result = Resume(buffer, history, null, null);
 
         result.MergedMessages.ShouldBe(history);
         result.StreamingMessage.HasContent.ShouldBeFalse();
@@ -580,7 +600,7 @@ public sealed class BufferRebuildUtilityTests
     // the call's answer since. The answer is new — dropped as a call the page knows, the call would wait
     // for ever.
     [Fact]
-    public void ResumeFromBuffer_AnAnswerToACallThePageDrewUnanswered_IsDrawn()
+    public void Resume_AnAnswerToACallThePageDrewUnanswered_IsDrawn()
     {
         var page = new List<ChatMessageModel>
         {
@@ -593,7 +613,7 @@ public sealed class BufferRebuildUtilityTests
             new() { MessageId = "tool-1", Tools = [TestTools.Answer("c1")], SequenceNumber = 2 }
         };
 
-        var result = BufferRebuildUtility.ResumeFromBuffer(buffer, page, null, null);
+        var result = Resume(buffer, page, null, null);
 
         var drawn = result.MergedMessages.SelectMany(m => m.Tools ?? []).Concat(result.StreamingMessage.Tools ?? []);
         drawn.ShouldContain(t => t.CallId == "c1" && t.HasAnswered);
@@ -602,7 +622,7 @@ public sealed class BufferRebuildUtilityTests
     // A call that runs a worker is out for minutes, and moves on without answering: what its worker did
     // while the page was away is drawn when the page comes back, not when the call answers.
     [Fact]
-    public void ResumeFromBuffer_WhatAWorkerDidSinceThePageDrewItsCall_IsDrawn()
+    public void Resume_WhatAWorkerDidSinceThePageDrewItsCall_IsDrawn()
     {
         var page = new List<ChatMessageModel>
         {
@@ -628,14 +648,14 @@ public sealed class BufferRebuildUtilityTests
             }
         };
 
-        var result = BufferRebuildUtility.ResumeFromBuffer(buffer, page, null, null);
+        var result = Resume(buffer, page, null, null);
 
         var drawn = result.MergedMessages.SelectMany(m => m.Tools ?? []).Concat(result.StreamingMessage.Tools ?? []);
         drawn.ShouldContain(t => t.CallId == "c1" && t.Steps != null && t.Steps.Count == 2);
     }
 
     [Fact]
-    public void ResumeFromBuffer_StripsStreamingMessageContentAgainstHistory()
+    public void Resume_StripsStreamingMessageContentAgainstHistory()
     {
         var history = new List<ChatMessageModel>
         {
@@ -647,7 +667,7 @@ public sealed class BufferRebuildUtilityTests
             new() { Content = "Already known content", MessageId = "msg-1", SequenceNumber = 1 }
         };
 
-        var result = BufferRebuildUtility.ResumeFromBuffer(buffer, history, null, null);
+        var result = Resume(buffer, history, null, null);
 
         result.StreamingMessage.Content.ShouldBeEmpty();
     }
@@ -666,7 +686,7 @@ public sealed class BufferRebuildUtilityTests
             },
             "New question",
             (string?)"alice",
-            new Action<BufferResumeResult>(result =>
+            new Action<Resumed>(result =>
             {
                 result.MergedMessages.Count.ShouldBe(2);
                 result.MergedMessages[1].Role.ShouldBe("user");
@@ -680,7 +700,7 @@ public sealed class BufferRebuildUtilityTests
             new List<ChatStreamMessage>(),
             "Same prompt",
             (string?)null,
-            new Action<BufferResumeResult>(result =>
+            new Action<Resumed>(result =>
             {
                 var promptCount = result.MergedMessages
                     .Count(m => m is { Role: "user", Content: "Same prompt" });
@@ -700,7 +720,7 @@ public sealed class BufferRebuildUtilityTests
             },
             "User's question",
             (string?)"Bob",
-            new Action<BufferResumeResult>(result =>
+            new Action<Resumed>(result =>
             {
                 var promptCount = result.MergedMessages
                     .Count(m => m is { Role: "user", Content: "User's question" });
@@ -724,7 +744,7 @@ public sealed class BufferRebuildUtilityTests
             },
             "New question",
             (string?)"alice",
-            new Action<BufferResumeResult>(result =>
+            new Action<Resumed>(result =>
             {
                 result.MergedMessages.Count.ShouldBe(4);
                 result.MergedMessages[0].Content.ShouldBe("Q1");
@@ -739,15 +759,15 @@ public sealed class BufferRebuildUtilityTests
 
     [Theory]
     [MemberData(nameof(PromptHandlingCases))]
-    public void ResumeFromBuffer_PromptHandling(
+    public void Resume_PromptHandling(
         string _,
         List<ChatMessageModel> history,
         List<ChatStreamMessage> buffer,
         string? currentPrompt,
         string? currentSenderId,
-        Action<BufferResumeResult> assert)
+        Action<Resumed> assert)
     {
-        var result = BufferRebuildUtility.ResumeFromBuffer(buffer, history, currentPrompt, currentSenderId);
+        var result = Resume(buffer, history, currentPrompt, currentSenderId);
 
         assert(result);
     }
@@ -780,7 +800,7 @@ public sealed class BufferRebuildUtilityTests
             },
             "Second question",
             "alice",
-            new Action<BufferResumeResult>(result =>
+            new Action<Resumed>(result =>
             {
                 var firstQuestionCount = result.MergedMessages
                     .Count(m => m is { Role: "user", Content: "First question" });
@@ -796,15 +816,15 @@ public sealed class BufferRebuildUtilityTests
 
     [Theory]
     [MemberData(nameof(UserMessageDedupCases))]
-    public void ResumeFromBuffer_DoesNotDuplicateUserMessages(
+    public void Resume_DoesNotDuplicateUserMessages(
         string _,
         List<ChatMessageModel> history,
         List<ChatStreamMessage> buffer,
         string currentPrompt,
         string currentSenderId,
-        Action<BufferResumeResult> assert)
+        Action<Resumed> assert)
     {
-        var result = BufferRebuildUtility.ResumeFromBuffer(buffer, history, currentPrompt, currentSenderId);
+        var result = Resume(buffer, history, currentPrompt, currentSenderId);
 
         assert(result);
     }

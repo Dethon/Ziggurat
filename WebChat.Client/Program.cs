@@ -9,7 +9,6 @@ using WebChat.Client.State.Alert;
 using WebChat.Client.State.Approval;
 using WebChat.Client.State.Effects;
 using WebChat.Client.State.Hub;
-using WebChat.Client.State.Pipeline;
 using WebChat.Client.State.Question;
 using WebChat.Client.State.Usage;
 
@@ -58,7 +57,6 @@ builder.Services.AddScoped<TopicStreams>();
 builder.Services.AddScoped<IStreamingService, StreamingService>();
 builder.Services.AddScoped<StreamResumeService>();
 builder.Services.AddScoped<IStreamResumeService>(sp => sp.GetRequiredService<StreamResumeService>());
-builder.Services.AddScoped<IMessagePipeline, MessagePipeline>();
 
 builder.Services.AddScoped<PushNotificationService>();
 builder.Services.AddScoped<IPushSubscriptionService>(sp => sp.GetRequiredService<PushNotificationService>());

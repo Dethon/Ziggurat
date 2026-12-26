@@ -56,10 +56,7 @@ public sealed partial record PageConversation
     // not that: a resume that built on it would pass it off as read.
     public bool IsHeld => IsDrawn && !IsTheDevicesCopy;
 
-    public bool Shows(string? messageId) => Bubble(messageId) is not null;
-
-    private ChatMessageModel? Bubble(string? messageId) =>
-        messageId is null ? null : Messages.LastOrDefault(m => m.MessageId == messageId);
+    public bool Shows(string? messageId) => PlaceOf(Messages, messageId) >= 0;
 
     // How far back a page is looked through for a message a stream carried: a stream carries only
     // the turns sent while it ran, and the persisted history ends with them.
@@ -71,27 +68,40 @@ public sealed partial record PageConversation
     public bool ShowsPersonsMessage(ChatMessageModel said) =>
         said.CorrelationId is { } sentAs && Queued.Contains(sentAs)
             ? Messages.Any(m => m.CorrelationId == sentAs)
-            : Shown(Messages, said) is not null;
+            : PlaceOfPersons(Messages, said) >= 0;
 
     // A message drawn from a send carries that send's id, so it is the one shown exactly when the ids match —
     // the same words sent again ("ok", twice) are a message of their own. One loaded with the history carries
-    // none, and is matched by who sent it and its words among the page's last few.
-    internal static ChatMessageModel? Shown(IEnumerable<ChatMessageModel> page, ChatMessageModel said)
+    // none, and is matched by who sent it and its words among the page's last few, past the place after which
+    // it can be.
+    private static int PlaceOfPersons(IReadOnlyList<ChatMessageModel> page, ChatMessageModel said, int after = -1)
     {
-        var shown = page.ToList();
-        return (said.CorrelationId is null ? null : shown.LastOrDefault(m => m.CorrelationId == said.CorrelationId))
-               ?? shown.Where(m => m.Role == "user")
-                   .TakeLast(ShownWindow)
-                   .LastOrDefault(m => (m.CorrelationId is null || said.CorrelationId is null) && m.Content == said.Content
-                                       && (m.SenderId == said.SenderId || m.SenderId is null || said.SenderId is null));
+        var sentAs = said.CorrelationId is { } id ? Places(page, m => m.CorrelationId == id).LastOrDefault(-1) : -1;
+        return sentAs >= 0
+            ? sentAs
+            : Places(page, m => m.Role == "user")
+                .Where(at => at > after)
+                .TakeLast(ShownWindow)
+                .LastOrDefault(at => (page[at].CorrelationId is null || said.CorrelationId is null)
+                                     && page[at].Content == said.Content
+                                     && (page[at].SenderId == said.SenderId || page[at].SenderId is null || said.SenderId is null), -1);
     }
+
+    private static int PlaceOf(IReadOnlyList<ChatMessageModel> page, string? messageId) =>
+        string.IsNullOrEmpty(messageId) ? -1 : Places(page, m => m.MessageId == messageId).LastOrDefault(-1);
+
+    private static IEnumerable<int> Places(IReadOnlyList<ChatMessageModel> page, Func<ChatMessageModel, bool> of) =>
+        Enumerable.Range(0, page.Count).Where(at => of(page[at]));
 
     public PageConversation Take(ConversationArrival arrival) => arrival switch
     {
         MessagesLoaded a => this with { From = Source.TheHub, Messages = a.Messages, Revision = Revision + 1 },
         ConversationRestored a => IsDrawn ? this : this with { From = Source.TheDevice, Messages = a.Messages },
-        AddMessage a => Shows(a.StreamMessageId) ? this : Showing([.. Messages, a.Message]),
-        UpdateMessage a => Bubble(a.MessageId) is { } bubble ? Showing(Replaced(bubble, a.Message)) : this,
+        ReplyResumed a => this with { From = Source.TheHub, Messages = TakenUp(a).Messages, Revision = Revision + 1 },
+        ReplyWritten a => Written(a),
+        ReplyMissed a => IsDrawn && a.Messages.Where(m => !Shows(m.MessageId)).ToList() is { Count: > 0 } missed
+            ? Showing([.. Messages, .. missed])
+            : this,
         PersonsMessageStreamed a => ShowsPersonsMessage(a.Message) ? this : Showing([.. Messages, a.Message]),
         MessageSent a => Showing([.. Messages, a.Message]),
         MessageQueued a => this with { Queued = new HashSet<string>(Queued) { a.SentAs } },
@@ -120,8 +130,23 @@ public sealed partial record PageConversation
             ? this
             : this with { Messages = messages, Revision = Revision + 1 };
 
-    private IReadOnlyList<ChatMessageModel> Replaced(ChatMessageModel shown, ChatMessageModel by) =>
-        [.. Messages.Select(m => ReferenceEquals(m, shown) ? by : m)];
+    // A reply's message is one bubble however often the stream comes back to it: a call's answer comes under
+    // an id of its own between two of the model's messages, every round's under the same one, and a person's
+    // message drawn in the middle of a message closes its bubble off and not the message. What the wire says of
+    // a message from its first word is all of it, and so replaces what the page had of it from an earlier wire.
+    private PageConversation Written(ReplyWritten a)
+    {
+        var at = PlaceOf(Messages, a.Piece.MessageId);
+        if (at < 0)
+        {
+            return a.Piece.HasContent ? Showing([.. Messages, a.Piece]) : this;
+        }
+
+        var bubble = a.FromItsStart ? a.Piece : Messages[at].Then(a.Piece);
+        return a.FromItsStart || bubble.SaysMoreThan(Messages[at])
+            ? Showing([.. Messages.Take(at), bubble, .. Messages.Skip(at + 1)])
+            : this;
+    }
 
     // Right under the send it answers, and at the end when it is no send's or the page shows none. Said once
     // there: two readers of one topic can both carry the same answer.

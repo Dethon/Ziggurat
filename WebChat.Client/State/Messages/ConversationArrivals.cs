@@ -20,9 +20,20 @@ public sealed record MessagesLoaded(string TopicId, IReadOnlyList<ChatMessageMod
 // A conversation opened before the hub could be asked for it, drawn as this device last kept it.
 public sealed record ConversationRestored(string TopicId, IReadOnlyList<ChatMessageModel> Messages) : ConversationArrival(TopicId);
 
-public sealed record AddMessage(string TopicId, ChatMessageModel Message, string? StreamMessageId = null) : ConversationArrival(TopicId);
+// A reply in flight, as the hub says its stream stands: everything the stream carried so far, the message being
+// written last. History: the conversation as read beside it, where the page had to read it. WasAway: the page
+// heard nothing for a while, so what it shows is as old as that.
+public sealed record ReplyResumed(
+    string TopicId, StreamState State, IReadOnlyList<ChatHistoryMessage>? History = null, bool WasAway = false)
+    : ConversationArrival(TopicId);
 
-public sealed record UpdateMessage(string TopicId, string MessageId, ChatMessageModel Message) : ConversationArrival(TopicId);
+// More of one message of a reply, by the id its provider groups it by. FromItsStart: the wire says the message
+// from its first word, rather than going on from what was drawn of it.
+public sealed record ReplyWritten(string TopicId, ChatMessageModel Piece, bool FromItsStart = false) : ConversationArrival(TopicId);
+
+// A reply read whole off its own send's wire while another held the topic, for whatever of it the holder never
+// drew.
+public sealed record ReplyMissed(string TopicId, IReadOnlyList<ChatMessageModel> Messages) : ConversationArrival(TopicId);
 
 // A message the person sends from this page, on its way to the hub: named here, since the stream and
 // whatever refuses it speak of it by that name.

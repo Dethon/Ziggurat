@@ -22,15 +22,13 @@ public sealed partial class StreamingServiceTests
         var resumed = _topicStreams.TryBeginResume(topic.TopicId)!;
         var running = new TaskCompletionSource();
         _topicStreams.TryShowResumed(
-            resumed,
-            new ChatMessageModel { Role = "assistant", Content = "half written" },
-            "msg-1").ShouldBeTrue();
+            resumed, Resumed(topic, new ChatStreamMessage { Content = "half written", MessageId = "msg-1" })).ShouldBeTrue();
         _topicStreams.Read(resumed, _ => running.Task);
         _messagingService.LetTheSendAnswer();
         await send;
 
-        resumed.Append(new ChatStreamMessage { Content = " and the rest", MessageId = "msg-1" })
-            .Message.Content.ShouldBe("half written and the rest");
+        resumed.Append(new ChatStreamMessage { Content = " and the rest", MessageId = "msg-1" });
+        _streamingStore.State.StreamingByTopic[topic.TopicId].Content.ShouldBe("half written and the rest");
         resumed.Completion.IsCompleted.ShouldBeFalse();
         running.SetResult();
     }
@@ -49,7 +47,7 @@ public sealed partial class StreamingServiceTests
         var send = _service.SendMessageAsync(topic, "hello");
 
         var resumed = _topicStreams.TryBeginResume(topic.TopicId)!;
-        _topicStreams.TryShowResumed(resumed, new ChatMessageModel { Role = "assistant" }, null).ShouldBeTrue();
+        _topicStreams.TryShowResumed(resumed, Resumed(topic)).ShouldBeTrue();
         _topicStreams.Read(resumed, _ => Task.CompletedTask);
         _messagingService.LetTheSendAnswer();
         await send;
@@ -79,7 +77,7 @@ public sealed partial class StreamingServiceTests
         var send = _service.SendMessageAsync(topic, "hello");
 
         var resumed = _topicStreams.TryBeginResume(topic.TopicId)!;
-        _topicStreams.TryShowResumed(resumed, new ChatMessageModel { Role = "assistant" }, null).ShouldBeTrue();
+        _topicStreams.TryShowResumed(resumed, Resumed(topic)).ShouldBeTrue();
         _topicStreams.Read(resumed, _ => Task.CompletedTask);
         _messagingService.LetTheSendAnswer();
         await send;
@@ -109,7 +107,7 @@ public sealed partial class StreamingServiceTests
         var send = _service.SendMessageAsync(topic, "hello");
 
         var resumed = _topicStreams.TryBeginResume(topic.TopicId)!;
-        _topicStreams.TryShowResumed(resumed, new ChatMessageModel { Role = "assistant" }, null).ShouldBeTrue();
+        _topicStreams.TryShowResumed(resumed, Resumed(topic)).ShouldBeTrue();
         _topicStreams.Read(resumed, _ => Task.CompletedTask);
         _messagingService.LetTheSendAnswer();
         await send;
@@ -135,7 +133,8 @@ public sealed partial class StreamingServiceTests
             new ChatStreamMessage { Content = " y siguió.", MessageId = "msg-1" },
             new ChatStreamMessage { IsComplete = true, MessageId = "msg-1" });
 
-        await ResumeAndDrainAsync(topic, new ChatMessageModel { Role = "assistant", Content = "Empezó en Al-Ándalus" }, "msg-1");
+        await ResumeAndDrainAsync(
+            topic, Resumed(topic, new ChatStreamMessage { Content = "Empezó en Al-Ándalus", MessageId = "msg-1" }));
 
         MessagesFor(topic.TopicId).Select(m => (m.Role, m.Content)).ShouldBe(
             [("user", asked.Content), ("assistant", "Empezó en Al-Ándalus y siguió.")]);
@@ -164,7 +163,7 @@ public sealed partial class StreamingServiceTests
             new ChatStreamMessage { Content = "Yes", MessageId = "m2" },
             new ChatStreamMessage { IsComplete = true, MessageId = "m2" });
 
-        await ResumeAndDrainAsync(topic, new ChatMessageModel { Role = "assistant" }, "m1");
+        await ResumeAndDrainAsync(topic, Resumed(topic));
 
         MessagesFor(topic.TopicId).Select(m => m.Content).ShouldBe(["Ask me.", "", "You answered: Yes"]);
     }

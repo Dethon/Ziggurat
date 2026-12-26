@@ -1,4 +1,5 @@
 using Domain.DTOs.WebChat;
+using WebChat.Client.Extensions;
 using WebChat.Client.Models;
 using WebChat.Client.State;
 using WebChat.Client.State.Messages;
@@ -41,18 +42,15 @@ public sealed record TopicStreamSnapshot(
     public bool AwaitsItsWire { get; init; }
 }
 
-// What appending gives back: the assistant message accumulated so far, and whether this chunk
-// added anything to it. A caller that keeps its own copy of either is keeping a second truth.
-public readonly record struct StreamAppend(ChatMessageModel Message, bool IsNew)
-{
-    public static StreamAppend Nothing { get; } = new(new ChatMessageModel { Role = "assistant" }, false);
-}
-
 // A topic stream is a topic's one reply in flight, from the send or resume that opened it to
 // its single ending. This module holds one record per topic and is the only thing that moves a
 // topic between having no stream, resuming and streaming. It is also the only writer of the
 // streaming slice of state, which is the projection it publishes for rendering — see
 // docs/adr/0017.
+//
+// It keeps what the reply has written of a message only while the page has no message for it. One the page
+// shows is the page's (PageConversation), and what the wire adds to it goes there: the stream's own copy of a
+// message was a second one, and each time the two were joined the half one of them lacked was lost.
 //
 // A stream whose wire was lost (a phone's socket, dead when its page comes back) has not ended: the
 // reply goes on at the hub, and a page that drew it as over drew it live again a moment later. It stays
@@ -66,11 +64,7 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
 
     // Null means the topic already has a stream. The caller then holds nothing, and holding
     // nothing is the only way to be unable to open a second reply over a live one.
-    public StreamLease? TryOpen(
-        string topicId,
-        ChatMessageModel message,
-        string? currentMessageId,
-        Func<StreamLease, Task> run)
+    public StreamLease? TryOpen(string topicId, Func<StreamLease, Task> run)
     {
         StreamLease lease;
         lock (_lock)
@@ -85,8 +79,7 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
             {
                 Phase = TopicStreamPhase.Streaming,
                 Shown = true,
-                Message = message,
-                CurrentMessageId = currentMessageId
+                FromItsStart = true
             };
         }
 
@@ -172,17 +165,14 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
         }
     }
 
-    // The resume found a reply in progress: the same record becomes the stream, in place, with
-    // what the reply has written so far as its accumulator. This happens before the resume has
-    // a wire to read, because attaching to one waits for the reply's next chunk and between
-    // chunks — a tool call, a slow first token — that can be minutes away. What the server
-    // already said the reply had written is showable now.
-    //
-    // drawn: the page shows the message as one of its own already (a reply taken up after its wire was
-    // lost). It is then the half that has a bubble, and the accumulator starts empty after it.
-    public bool TryShowResumed(
-        StreamLease lease, ChatMessageModel message, string? currentMessageId, bool drawn = false)
+    // The resume found a reply in progress: the same record becomes the stream, in place, and the reply is
+    // drawn as far as the hub says it got, the message it is still writing in the live buffer where the page
+    // has none for it. This happens before the resume has a wire to read, because attaching to one waits for
+    // the reply's next chunk and between chunks — a tool call, a slow first token — that can be minutes away.
+    // What the server already said the reply had written is showable now.
+    public bool TryShowResumed(StreamLease lease, ReplyResumed resumed)
     {
+        var live = messagesStore.State.For(lease.TopicId).LeftToTheLiveBuffer(resumed);
         lock (_lock)
         {
             if (Held(lease) is not { Phase: TopicStreamPhase.Resuming } stream)
@@ -193,18 +183,17 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
             stream.Phase = TopicStreamPhase.Streaming;
             stream.Shown = true;
             stream.ToldOfAStart = false;
-            stream.CurrentMessageId = currentMessageId;
-            if (drawn && currentMessageId is not null)
-            {
-                stream.Committed[currentMessageId] = message;
-            }
-            else
-            {
-                stream.Message = message;
-            }
+            stream.Message = live;
+            stream.CurrentMessageId = live.MessageId;
         }
 
         dispatcher.Dispatch(new StreamStarted(lease.TopicId));
+        dispatcher.Dispatch(resumed);
+        if (live.HasContent)
+        {
+            Publish(lease.TopicId, live);
+        }
+
         return true;
     }
 
@@ -233,29 +222,8 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
     // nothing on a topic with no reply in flight, which is where "a chunk for an idle topic" is
     // answered, once.
 
-    // Shows the accumulator a resume rebuilt in the live buffer. Nothing to publish on a topic
-    // with no reply in flight, and nothing new to publish on one that has written nothing.
-    public void PublishCurrent(string topicId)
-    {
-        ChatMessageModel message;
-        string? messageId;
-        lock (_lock)
-        {
-            if (Streaming(topicId) is not { Message.HasContent: true } stream)
-            {
-                return;
-            }
-
-            message = stream.Message;
-            messageId = stream.CurrentMessageId;
-        }
-
-        Publish(topicId, new Grown(new StreamAppend(message, true), messageId));
-    }
-
-    // Closing off the half-written bubble does not end the message: the reply can carry on
-    // writing the same id. What is committed here leaves the accumulator, so the stream keeps
-    // it as the half that already has a bubble — an update for that message carries both.
+    // Closing off the half-written bubble does not end the message: the reply can carry on writing the same
+    // id, and goes on in the bubble it left.
     public void FinalizeCurrent(string topicId) => CloseOffBubble(topicId, reader: null);
 
     // The same, by the reader of the stream itself.
@@ -263,26 +231,13 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
 
     private void CloseOffBubble(string topicId, StreamLease? reader)
     {
-        ChatMessageModel finished;
-        string? messageId;
+        ReplyWritten? written;
         lock (_lock)
         {
-            if ((reader is null ? Streaming(topicId) : Streaming(Held(reader))) is not { Message.HasContent: true } stream)
-            {
-                return;
-            }
-
-            messageId = stream.CurrentMessageId;
-            finished = Whole(stream, messageId, stream.Message);
-            stream.Message = new ChatMessageModel { Role = "assistant" };
-            if (messageId is not null)
-            {
-                stream.Committed[messageId] = finished;
-            }
+            written = (reader is null ? Streaming(topicId) : Streaming(Held(reader)))?.TakeWritten();
         }
 
-        Commit(topicId, finished, messageId);
-        dispatcher.Dispatch(new ResetStreamingContent(topicId));
+        MoveToThePage(written);
     }
 
     // Ends the stream a caller saw earlier, and only that one. A caller that has been away —
@@ -318,67 +273,57 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
         Close(stream);
     }
 
-    internal StreamAppend Append(StreamLease lease, ChatStreamMessage chunk)
+    // What one chunk says. It is more of the message it names: another's id closes off the one being written,
+    // which the reply may come back to.
+    internal void Append(StreamLease lease, ChatStreamMessage chunk)
     {
-        Grown grown;
-        lock (_lock)
+        // A chunk with nothing this page draws and no id (a kind from after this page) is no message: read as
+        // one, it closed the message being written.
+        var piece = chunk.ToChatMessageModel();
+        if (piece is { MessageId: null, HasContent: false } && !chunk.IsComplete)
         {
-            grown = Grow(Streaming(Held(lease)), chunk);
+            return;
         }
 
-        Publish(lease.TopicId, grown);
-        return grown.Append;
-    }
-
-    // The current message already has a bubble of its own, so the accumulation stays out of the
-    // live buffer and the caller updates that bubble instead. Two live copies of one message is
-    // what the single-live-bubble look exists to avoid.
-    internal StreamAppend AppendToCommittedMessage(StreamLease lease, ChatStreamMessage chunk)
-    {
-        lock (_lock)
-        {
-            if (Streaming(Held(lease)) is not { } stream)
-            {
-                return StreamAppend.Nothing;
-            }
-
-            var grown = Grow(stream, chunk);
-            return grown.Append with { Message = Whole(stream, grown.MessageId, grown.Append.Message) };
-        }
-    }
-
-    // Another message begins. Returns the one this stream was writing, whole, so a caller that wants to
-    // come back to it can keep it; null when the lease is stale or nothing had been written of it.
-    internal ChatMessageModel? StartMessage(StreamLease lease, string? messageId, ChatMessageModel? resume)
-    {
-        ChatMessageModel? finished;
-        string? finishedId;
-        bool wasWriting;
+        var page = messagesStore.State.For(lease.TopicId);
+        ReplyWritten? finished = null;
+        ReplyWritten? onThePage = null;
+        ChatMessageModel? live = null;
+        var leavesTheBuffer = false;
         lock (_lock)
         {
             if (Streaming(Held(lease)) is not { } stream)
             {
-                return null;
+                return;
             }
 
-            finishedId = stream.CurrentMessageId;
-            wasWriting = stream.Message.HasContent;
+            if (stream.CurrentMessageId is { } current && piece.MessageId != current)
+            {
+                finished = stream.TakeWritten();
+                stream.CurrentMessageId = null;
+                stream.FromItsStart = false;
+            }
 
-            // The caller is handed the whole message to bring back later, so the stream stops
-            // keeping the half it committed — two keepers of one half would show it twice.
-            var half = finishedId is not null && stream.Committed.Remove(finishedId, out var shown) ? shown : null;
-            finished = !wasWriting ? half : half is null ? stream.Message : Joined(half, stream.Message);
-            stream.Message = resume ?? new ChatMessageModel { Role = "assistant" };
-            stream.CurrentMessageId = messageId;
+            stream.CurrentMessageId ??= piece.MessageId;
+            var before = stream.Message;
+            stream.Message = before.Then(piece);
+            if (page.Shows(stream.CurrentMessageId))
+            {
+                onThePage = stream.TakeWritten();
+                leavesTheBuffer = before.HasContent;
+            }
+            else if (stream.Message.SaysMoreThan(before))
+            {
+                live = stream.Message;
+            }
         }
 
-        if (wasWriting)
+        MoveToThePage(finished);
+        MoveToThePage(onThePage, leavesTheBuffer);
+        if (live is not null)
         {
-            Commit(lease.TopicId, finished!, finishedId);
-            dispatcher.Dispatch(new ResetStreamingContent(lease.TopicId));
+            Publish(lease.TopicId, live);
         }
-
-        return finished;
     }
 
     // True when a reply was reported started while this lease was a resume still asking.
@@ -404,8 +349,7 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
     internal void WireLost(StreamLease lease, StoredTopic topic)
     {
         TopicStream? stream;
-        ChatMessageModel written;
-        string? messageId;
+        ReplyWritten? written;
         lock (_lock)
         {
             stream = Held(lease);
@@ -419,10 +363,7 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
                 _byTopic.Remove(lease.TopicId);
             }
 
-            messageId = stream.CurrentMessageId;
-            written = Whole(stream, messageId, stream.Message);
-            stream.Message = new ChatMessageModel { Role = "assistant" };
-            stream.Committed.Clear();
+            written = stream.TakeWritten();
             stream.Stream = null;
             if (stream.Shown)
             {
@@ -437,16 +378,7 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
             return;
         }
 
-        Commit(lease.TopicId, written, messageId);
-        dispatcher.Dispatch(new ResetStreamingContent(lease.TopicId));
-    }
-
-    internal string? CurrentMessageIdOf(StreamLease lease)
-    {
-        lock (_lock)
-        {
-            return Held(lease)?.CurrentMessageId;
-        }
+        MoveToThePage(written);
     }
 
     private void Attach(StreamLease lease, Func<StreamLease, Task> run)
@@ -476,90 +408,34 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
         // ends a topic the projection still shows as streaming.
         if (stream.Shown)
         {
-            Commit(
-                stream.Lease.TopicId,
-                Whole(stream, stream.CurrentMessageId, stream.Message),
-                stream.CurrentMessageId);
+            if (stream.TakeWritten() is { } written)
+            {
+                dispatcher.Dispatch(written);
+            }
+
             dispatcher.Dispatch(new StreamCompleted(stream.Lease.TopicId));
         }
 
         stream.Lease.MarkEnded();
     }
 
-    private static Grown Grow(TopicStream? stream, ChatStreamMessage chunk)
+    // The page takes a message before it leaves the live buffer, so it is never on neither.
+    private void MoveToThePage(ReplyWritten? written, bool leavesTheBuffer = true)
     {
-        if (stream is null)
-        {
-            return new Grown(StreamAppend.Nothing, null);
-        }
-
-        var before = stream.Message;
-        var after = BufferRebuildUtility.AccumulateChunk(before, chunk);
-
-        stream.Message = after;
-        if (chunk.MessageId is not null)
-        {
-            stream.CurrentMessageId = chunk.MessageId;
-        }
-
-        var isNew =
-            after.Content.Length > before.Content.Length ||
-            (after.Reasoning?.Length ?? 0) > (before.Reasoning?.Length ?? 0) ||
-            StreamSeen.ToolProgress(after.Tools) > StreamSeen.ToolProgress(before.Tools);
-
-        return new Grown(new StreamAppend(after, isNew), stream.CurrentMessageId);
-    }
-
-    // A message the stream closed off mid-reply lives in two halves: the one that already has a
-    // bubble and the one the accumulator has written since. Anything that hands the message on
-    // as a whole — a commit, an update to the bubble — has to join them back together.
-    private static ChatMessageModel Whole(TopicStream stream, string? messageId, ChatMessageModel written) =>
-        messageId is not null && stream.Committed.TryGetValue(messageId, out var shown)
-            ? Joined(shown, written)
-            : written;
-
-    private static ChatMessageModel Joined(ChatMessageModel first, ChatMessageModel second) => first with
-    {
-        Content = first.IsKept ? first.Content : first.Content + second.Content,
-        Reasoning = first.IsKept ? first.Reasoning : Joined(first.Reasoning, second.Reasoning, ""),
-        Tools = second.Tools is null ? first.Tools : ToolCallStep.Upsert(first.Tools, second.Tools),
-        MessageId = second.MessageId ?? first.MessageId,
-        Timestamp = second.Timestamp ?? first.Timestamp
-    };
-
-    private static string? Joined(string? first, string? second, string separator) =>
-        string.IsNullOrEmpty(first) ? second
-            : string.IsNullOrEmpty(second) ? first
-                : first + separator + second;
-
-    private void Publish(string topicId, Grown grown)
-    {
-        if (!grown.Append.IsNew)
+        if (written is null)
         {
             return;
         }
 
-        var message = grown.Append.Message;
-        dispatcher.Dispatch(new StreamChunk(
-            topicId, message.Content, message.Reasoning, message.Tools, grown.MessageId));
+        dispatcher.Dispatch(written);
+        if (leavesTheBuffer)
+        {
+            dispatcher.Dispatch(new ResetStreamingContent(written.TopicId));
+        }
     }
 
-    private void Commit(string topicId, ChatMessageModel message, string? messageId)
-    {
-        if (!message.HasContent)
-        {
-            return;
-        }
-
-        if (messagesStore.State.For(topicId).Shows(messageId))
-        {
-            dispatcher.Dispatch(new UpdateMessage(topicId, messageId!, message));
-            return;
-        }
-
-        // AddMessage records the id, so the next read sees the message as committed.
-        dispatcher.Dispatch(new AddMessage(topicId, message, messageId));
-    }
+    private void Publish(string topicId, ChatMessageModel message) => dispatcher.Dispatch(new StreamChunk(
+        topicId, message.Content, message.Reasoning, message.Tools, message.MessageId));
 
     private TopicStream? Held(StreamLease lease) =>
         _byTopic.TryGetValue(lease.TopicId, out var stream) && ReferenceEquals(stream.Lease, lease)
@@ -571,10 +447,10 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
     private static TopicStream? Streaming(TopicStream? stream) =>
         stream is { Phase: TopicStreamPhase.Streaming } ? stream : null;
 
-    private readonly record struct Grown(StreamAppend Append, string? MessageId);
-
     private sealed class TopicStream(StreamLease lease)
     {
+        private static readonly ChatMessageModel _unwritten = new() { Role = "assistant" };
+
         public StreamLease Lease { get; } = lease;
 
         public TopicStreamPhase Phase { get; set; }
@@ -592,11 +468,26 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
         // A reply was reported started while this was a resume still asking (ToldOfAStartWhileResuming).
         public bool ToldOfAStart { get; set; }
 
-        public ChatMessageModel Message { get; set; } = new() { Role = "assistant" };
+        // What the reply has written of the message it is on, while the page has none for it.
+        public ChatMessageModel Message { get; set; } = _unwritten;
 
         public string? CurrentMessageId { get; set; }
 
-        // Per message id, the half this stream committed and took out of the accumulator.
-        public Dictionary<string, ChatMessageModel> Committed { get; } = [];
+        // The wire says the message it is on from its first word: the first message of a stream opened by a
+        // send. One a stream comes back to, or whose bubble was closed off, goes on from where it was.
+        public bool FromItsStart { get; set; }
+
+        public ReplyWritten? TakeWritten()
+        {
+            if (!Message.HasContent)
+            {
+                return null;
+            }
+
+            var written = new ReplyWritten(Lease.TopicId, Message, FromItsStart);
+            Message = _unwritten;
+            FromItsStart = false;
+            return written;
+        }
     }
 }

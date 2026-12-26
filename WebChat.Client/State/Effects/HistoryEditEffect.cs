@@ -66,7 +66,9 @@ public sealed class HistoryEditEffect : IDisposable
             dispatcher.RegisterHandler<HistoryChanged>(a =>
                 HandleHistoryChangedAsync(a.TopicId).LogFaults(_logger, nameof(HistoryChanged))),
             dispatcher.RegisterHandler<MessagesLoaded>(a =>
-                ReadAgainIfChangedBeforeAsync(a.TopicId).LogFaults(_logger, nameof(MessagesLoaded)))
+                ReadAgainIfChangedBeforeAsync(a.TopicId).LogFaults(_logger, nameof(MessagesLoaded))),
+            dispatcher.RegisterHandler<ReplyResumed>(a =>
+                ReadAgainIfChangedBeforeAsync(a.TopicId).LogFaults(_logger, nameof(ReplyResumed)))
         ];
     }
 

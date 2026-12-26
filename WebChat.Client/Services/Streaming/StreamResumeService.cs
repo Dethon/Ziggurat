@@ -6,7 +6,6 @@ using WebChat.Client.Models;
 using WebChat.Client.State;
 using WebChat.Client.State.Approval;
 using WebChat.Client.State.Messages;
-using WebChat.Client.State.Pipeline;
 using WebChat.Client.State.Question;
 using WebChat.Client.State.Queue;
 using WebChat.Client.State.Topics;
@@ -19,7 +18,6 @@ public sealed class StreamResumeService(
     IApprovalService approvalService,
     IStreamingService streamingService,
     IDispatcher dispatcher,
-    IMessagePipeline pipeline,
     TopicStreams topicStreams,
     TopicsStore topicsStore,
     MessagesStore messagesStore,
@@ -164,16 +162,7 @@ public sealed class StreamResumeService(
             dispatcher.Dispatch(new TopicApprovalsReconciled(topic.TopicId, pendingApproval.Value));
         }
 
-        // An old one is replaced by the conversation and its running reply in one step, below: drawn
-        // without the reply in between, every bubble of the reply was taken off the page and put back.
-        // Nothing from here on waits, so what the page shows now is what is drawn over.
-        var replacesAnOldOne = history is not null && showsAnOldOne();
-        if (history is not null && !replacesAnOldOne)
-        {
-            dispatcher.Dispatch(MessagesLoaded.Of(topic.TopicId, history));
-        }
-
-        // So is what waits behind the reply, which this page may have been away for. Not awaited: the
+        // What waits behind the reply is asked for too, which this page may have been away for. Not awaited: the
         // reply is shown first, and chips that cannot be read stay as they were. The topic on screen is
         // left to the open and the return to live, which ask already, so it is asked once; a topic
         // resumed behind it has nobody else to ask.
@@ -182,38 +171,14 @@ public sealed class StreamResumeService(
             CatchUpQueueAsync(topic.TopicId).LogFaults(logger, "queue catch-up");
         }
 
-        // Single rebuild: buffer + history → merged result
-        var existingHistory = replacesAnOldOne
-            ? history!.Select(kept => kept.ToChatMessageModel()).ToList()
-            : messagesStore.State.For(topic.TopicId).Messages;
-        var result = BufferRebuildUtility.ResumeFromBuffer(
-            state!.BufferedMessages, existingHistory, state.CurrentPrompt, state.CurrentSenderId);
-
-        // Upgrade the resume to a stream before replaying the buffer into it: the upgrade is
-        // what creates the live buffer the replay fills. It comes before opening the wire
-        // because opening it waits for the reply's next chunk, and the whole point of a resume
-        // is that a client joining mid-reply sees the reply now.
-        // Refused only to a lease that no longer holds the topic, which has nothing left to release.
-        // The message the reply is writing stays a message of the page's where an old one is replaced: it
-        // was one since the wire was lost or the copy was drawn, and moved to the live buffer it would
-        // leave the page until the buffer is next sampled.
-        // So does one the history already holds, read after the state: it ended in between.
-        var kept = result.MergedMessages.LastOrDefault(m => m.IsKept && m.MessageId == state.CurrentMessageId);
-        var writing = kept ?? result.StreamingMessage with { MessageId = state.CurrentMessageId };
-        var keepsItsMessage = kept is null && replacesAnOldOne && writing is { HasContent: true, MessageId: not null };
-        if (!streamingService.TryShowResumedStream(
-                lease, writing, state.CurrentMessageId, drawn: keepsItsMessage || kept is not null))
+        // The conversation and the reply are drawn in one step: drawn without the reply in between, every
+        // message of the reply was taken off the page and put back. It comes before opening the wire because
+        // opening it waits for the reply's next chunk, and the whole point of a resume is that a client joining
+        // mid-reply sees the reply now. Refused only to a lease that no longer holds the topic, which has
+        // nothing left to release.
+        if (!topicStreams.TryShowResumed(lease, new ReplyResumed(topic.TopicId, state!, history, wasAway)))
         {
             return Resume.HandedOver;
-        }
-
-        if (keepsItsMessage)
-        {
-            dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, [.. result.MergedMessages, writing]));
-        }
-        else
-        {
-            pipeline.ResumeFromBuffer(result, topic.TopicId);
         }
 
         // A wire that cannot be opened leaves the reply shown and waiting for one: what was just drawn

@@ -1,4 +1,5 @@
 using Domain.DTOs.Channel;
+using Domain.DTOs.WebChat;
 using Shouldly;
 using Tests.Unit.WebChat.Client.Fixtures;
 using WebChat.Client.Models;
@@ -93,8 +94,11 @@ public sealed partial class StreamingServiceTests : IDisposable
         await DrainAsync(topic);
     }
 
-    private async Task<bool> ResumeAndDrainAsync(
-        StoredTopic topic, ChatMessageModel streamingMessage, string startMessageId)
+    // The reply as the hub's state has it: what its stream carried so far.
+    private static ReplyResumed Resumed(StoredTopic topic, params ChatStreamMessage[] buffer) =>
+        new(topic.TopicId, new StreamState(true, buffer, buffer.LastOrDefault()?.MessageId ?? "", null, null));
+
+    private async Task<bool> ResumeAndDrainAsync(StoredTopic topic, ReplyResumed resumed)
     {
         var lease = _topicStreams.TryBeginResume(topic.TopicId);
         if (lease is null)
@@ -102,7 +106,7 @@ public sealed partial class StreamingServiceTests : IDisposable
             return false;
         }
 
-        _service.TryShowResumedStream(lease, streamingMessage, startMessageId);
+        _topicStreams.TryShowResumed(lease, resumed);
         var started = await _service.TryReadResumedStreamAsync(lease, topic);
         if (!started)
         {

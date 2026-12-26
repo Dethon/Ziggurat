@@ -11,7 +11,6 @@ using WebChat.Client.State.AgentSettings;
 using WebChat.Client.State.Approval;
 using WebChat.Client.State.Composer;
 using WebChat.Client.State.Messages;
-using WebChat.Client.State.Pipeline;
 using WebChat.Client.State.Question;
 using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Toast;
@@ -62,7 +61,6 @@ public sealed class StreamResumeServiceTests : IDisposable
             _approvalService,
             streamingService,
             _dispatcher,
-            new MessagePipeline(_dispatcher, _topicStreams),
             _topicStreams,
             _topicsStore,
             _messagesStore,
@@ -103,7 +101,7 @@ public sealed class StreamResumeServiceTests : IDisposable
     public async Task TryResumeStreamAsync_ATopicAlreadyStreaming_ProcessesNoBuffer()
     {
         var topic = CreateTopic(topicId: "topic-1");
-        _topicStreams.TryOpen("topic-1", new ChatMessageModel { Role = "assistant" }, null, _ => _running.Task);
+        _topicStreams.TryOpen("topic-1", _ => _running.Task);
         _messagingService.SetStreamState("topic-1", new StreamState(
             true,
             [new ChatStreamMessage { Content = "buffered" }],

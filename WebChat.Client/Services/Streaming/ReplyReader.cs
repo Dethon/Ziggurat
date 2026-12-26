@@ -26,15 +26,6 @@ internal sealed class ReplyReader(
         StreamLease lease,
         Action<string>? giveBack = null)
     {
-        // The stream can come back to a message it left: a tool call's answer comes under its own id
-        // between two of the model's messages, a message is closed off when a person's message is
-        // drawn and then carries on, and older agents raced tool-call text ahead of words. We keep the
-        // message we were writing under its MessageId so a revisit can continue appending, and
-        // we route late chunks for an already-committed MessageId through UpdateMessage
-        // (merging the bubble in place) instead of a fresh AddMessage that AddMessageWithDedup
-        // would drop. This is display state for a message, not state about the topic's stream,
-        // so it stays here.
-        var stash = new Dictionary<string, ChatMessageModel>();
         var wireLost = false;
 
         try
@@ -76,7 +67,7 @@ internal sealed class ReplyReader(
                     continue;
                 }
 
-                DrawReply(topic.TopicId, chunk, lease, stash);
+                lease.Append(chunk);
             }
         }
         catch (HubStreamLostException)
@@ -127,56 +118,4 @@ internal sealed class ReplyReader(
         lease.CloseOffBubble();
         dispatcher.Dispatch(new PersonsMessageStreamed(topicId, said));
     }
-
-    private void DrawReply(string topicId, ChatStreamMessage chunk, StreamLease lease, Dictionary<string, ChatMessageModel> stash)
-    {
-        // A chunk with nothing this page draws and no id (a kind from after this page) is no
-        // message: read as one, it closed the message being written, whose rest then replaced
-        // what it had said.
-        if (chunk is { MessageId: null, IsComplete: false, Tools: null or [] }
-            && string.IsNullOrEmpty(chunk.Content) && string.IsNullOrEmpty(chunk.Reasoning))
-        {
-            return;
-        }
-
-        var currentMessageId = lease.CurrentMessageId;
-        if (chunk.MessageId != currentMessageId && currentMessageId is not null)
-        {
-            var finished = lease.StartMessage(chunk.MessageId, Resumed(topicId, stash, chunk.MessageId));
-            if (finished is not null)
-            {
-                stash[currentMessageId] = finished;
-            }
-        }
-
-        var messageId = chunk.MessageId ?? lease.CurrentMessageId;
-        var committed = messagesStore.State.For(topicId).Shows(messageId);
-
-        // For an already-committed MessageId revisited mid-stream, update its bubble in
-        // place; the live streaming buffer is only used for the current uncommitted
-        // accumulator, preserving the single-live-bubble look in the contiguous case.
-        var append = committed
-            ? lease.AppendToCommittedMessage(chunk)
-            : lease.Append(chunk);
-
-        if (!append.IsNew)
-        {
-            return;
-        }
-
-        if (committed)
-        {
-            dispatcher.Dispatch(new UpdateMessage(topicId, messageId!, append.Message));
-        }
-    }
-
-    // What a message the stream comes back to already holds: as this reader last wrote it, else as the page
-    // drew it before this reader began (a resume's rebuild, a reload mid-turn). A turn's tool answers all come
-    // under one id, so started afresh, each new answer would replace every earlier one.
-    private ChatMessageModel? Resumed(string topicId, Dictionary<string, ChatMessageModel> stash, string? messageId) =>
-        messageId is null ? null
-        : stash.GetValueOrDefault(messageId)
-          ?? (messagesStore.State.For(topicId).Shows(messageId)
-              ? messagesStore.State.MessagesByTopic.GetValueOrDefault(topicId, []).LastOrDefault(m => m.MessageId == messageId)
-              : null);
 }

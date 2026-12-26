@@ -206,7 +206,7 @@ public sealed class LastVisitEffectTests : IDisposable
     {
         await ALiveVisitAsync();
         var topic = _topics.State.Find("topic-2")!;
-        _topicStreams.TryOpen(topic.TopicId, new ChatMessageModel { Role = "assistant" }, null, _ => Task.CompletedTask);
+        _topicStreams.TryOpen(topic.TopicId, _ => Task.CompletedTask);
         _dispatcher.Dispatch(new StreamChunk(topic.TopicId, "half a", null, null, "m-2"));
 
         _dispatcher.Dispatch(new PageHidden());

@@ -185,8 +185,7 @@ public sealed class TopicDeleteEffectTests : IDisposable
     };
 
     private StreamLease GivenAReplyInFlight(string topicId) =>
-        _topicStreams.TryOpen(
-            topicId, new ChatMessageModel { Role = "assistant" }, null, _ => _running.Task)!;
+        _topicStreams.TryOpen(topicId, _ => _running.Task)!;
 
     private void GivenTopicWithMessages(string topicId)
     {
