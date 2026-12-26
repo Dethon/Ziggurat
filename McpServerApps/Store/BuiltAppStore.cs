@@ -68,6 +68,12 @@ public sealed class BuiltAppStore(AppsSettings settings, TimeProvider clock)
         }
     }
 
+    // The same for what changes one app, handed its record as it stands once the turn comes: the caller's was read
+    // before the wait, and written back it would undo a rename or a publish that had the turn in between. `gone`
+    // answers for an app deleted in it.
+    public Task<T> OneAtATimeAsync<T>(BuiltApp app, Func<BuiltApp, Task<T>> work, Func<T> gone, CancellationToken ct) =>
+        OneAtATimeAsync(app.HouseholdId, async () => await FindAsync(app.Id, ct) is { } now ? await work(now) : gone(), ct);
+
     public async Task<IReadOnlyList<BuiltApp>> ListAsync(string householdId, CancellationToken ct)
     {
         var household = HouseholdDirectory(householdId);

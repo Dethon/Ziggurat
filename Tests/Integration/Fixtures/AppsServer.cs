@@ -13,11 +13,13 @@ using Domain.Security;
 using Domain.Security.Signing;
 using Infrastructure.Clients.Accounts;
 using Infrastructure.Clients.Channels;
+using McpServerApps.Asks;
 using McpServerApps.Checks;
 using McpServerApps.Modules;
 using McpServerApps.Serving;
 using McpServerApps.Settings;
 using McpServerApps.Store;
+using McpServerApps.Vfs;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
@@ -103,6 +105,11 @@ public sealed class AppsServer : IAsyncDisposable
 
     // The server's app sessions, which the app sign-in opens; a test may open its own.
     public AppSessions Sessions => _app.Services.GetRequiredService<AppSessions>();
+
+    // The mount's own, for a record a call read before it waited its turn.
+    public AppActions Actions => new(
+        Store, _app.Services.GetRequiredService<AppChecks>(), _app.Services.GetRequiredService<AskModels>(),
+        _app.Services.GetRequiredService<AppErrorLog>(), AppsDomain, maxScriptBytes: 1 << 20);
 
     public BuiltAppStore Store => _app.Services.GetRequiredService<BuiltAppStore>();
 

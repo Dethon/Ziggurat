@@ -152,7 +152,7 @@ public sealed partial class AppsFileSystem
     }
 
     private async Task<FsResult<FsMoveResult>> RenameAsync(
-        BuiltApp app, string slug, string sourcePath, string destinationPath, CancellationToken ct)
+        BuiltApp asked, string slug, string sourcePath, string destinationPath, CancellationToken ct)
     {
         if (!Slugs.IsValid(slug) || slug.Length > SlugLength)
         {
@@ -160,7 +160,7 @@ public sealed partial class AppsFileSystem
                 $"'{slug}' is no app slug: 1–{SlugLength} lowercase letters, digits and inner hyphens (it is part of the app's hostname).");
         }
 
-        return await store.OneAtATimeAsync(app.HouseholdId, async () =>
+        return await store.OneAtATimeAsync(asked, async app =>
         {
             if ((await store.ListAsync(app.HouseholdId, app.Author, ct)).Any(other => other.Slug == slug))
             {
@@ -175,6 +175,6 @@ public sealed partial class AppsFileSystem
                 Source = sourcePath,
                 Destination = destinationPath
             });
-        }, ct);
+        }, () => NotFound<FsMoveResult>(sourcePath), ct);
     }
 }
