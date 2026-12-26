@@ -341,7 +341,6 @@ export function CycleScreen({ readOnly = false }: { readOnly?: boolean }) {
           onClose={() => setOpenDay(null)}
           onSaved={(saved) => {
             putDay(saved);
-            setOpenDay(null);
             toast({ text: t(nothingSaid(saved) ? "dayCleared" : "daySaved") });
           }}
           onElsewhere={(now, was) => putDay(now ?? emptyDay(was.day))}
