@@ -377,8 +377,8 @@ internal static class AccessibilitySnapshotScripts
                 return result;
             }
 
-            // A name or a value is the page's to write, and the listing is read by its lines: whatever is
-            // written in one stays on its own.
+            // A name, a value and what a field takes are the page's to write, and the listing is read by its lines:
+            // whatever is written in one stays on its own.
             const oneLine = text => String(text).replace(/\s+/g, ' ').trim();
 
             function format(node, indent) {
@@ -400,7 +400,7 @@ internal static class AccessibilitySnapshotScripts
                 if (node.name) line += ' "' + oneLine(node.name).replace(/"/g, '\\"') + '"';
                 if (node.ref) line += ' [ref=' + node.ref + ']';
                 if (node.value) line += ': ' + oneLine(node.value);
-                for (const s of node.state) line += ' [' + s + ']';
+                for (const s of node.state) line += ' [' + s.replace(/[\r\n]+/g, ' ') + ']';
                 const cl = node.children.map(c => format(c, indent + 1)).filter(Boolean);
                 return cl.length > 0 ? line + '\n' + cl.join('\n') : line;
             }
