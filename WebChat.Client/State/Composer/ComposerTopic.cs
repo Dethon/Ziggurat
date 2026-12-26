@@ -71,18 +71,9 @@ public sealed class ComposerTopic(
 
     private async Task<string?> StartSessionIfNeededAsync(string topicId)
     {
-        if (sessionService.CurrentTopic?.TopicId == topicId)
-        {
-            return topicId;
-        }
-
-        var topic = topicsStore.State.Find(topicId);
-        if (topic is null)
-        {
-            return null;
-        }
-
-        var started = await sessionService.StartSessionAsync(topic);
-        return started is { IsLive: true, Value: true } ? topicId : null;
+        return topicsStore.State.Find(topicId) is { } topic
+               && await sessionService.EnsureCurrentAsync(topic) == SessionStart.Started
+            ? topicId
+            : null;
     }
 }

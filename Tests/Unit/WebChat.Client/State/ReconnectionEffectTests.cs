@@ -236,7 +236,7 @@ public sealed class ReconnectionEffectTests : IDisposable
                 [new TopicMetadata("topic-top", 9, 9, "agent-1", "Top", now, null)], null)));
         _mockSessionService
             .Setup(s => s.StartSessionAsync(It.IsAny<StoredTopic>()))
-            .ReturnsAsync(HubResult<bool>.Answered(true));
+            .ReturnsAsync(SessionStart.Started);
 
         CreateEffect();
 

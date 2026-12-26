@@ -34,16 +34,11 @@ public static class NewConversation
         StoredTopic topic, IChatSessionService sessionService, ITopicService topicService)
     {
         var started = await sessionService.StartSessionAsync(topic);
-        if (!started.IsLive)
+        return started switch
         {
-            return null;
-        }
-
-        if (!started.Value)
-        {
-            return false;
-        }
-
-        return (await topicService.SaveTopicAsync(topic.ToMetadata(), isNew: true)).IsLive ? true : null;
+            SessionStart.NotLive => null,
+            SessionStart.Refused => false,
+            _ => (await topicService.SaveTopicAsync(topic.ToMetadata(), isNew: true)).IsLive ? true : null
+        };
     }
 }

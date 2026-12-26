@@ -228,6 +228,105 @@ public sealed class NotLiveUserActionTests
         await TestChat.Eventually(() => client.Composer.State.Handed?.Text == "hello again");
     }
 
+    // Read from the hub before the words go onto the device's copy, so that read is part of the send.
+    [Fact]
+    public async Task AMessageOntoTheDevicesCopy_WhoseHistoryCouldNotBeRead_GoesBackToTheComposer()
+    {
+        await using var client = new ScriptedChatClient();
+        var transport = await client.ConnectAsync();
+        SeedTopic(client);
+        client.Dispatcher.Dispatch(new TopicsLoaded([StoredTopic.FromMetadata(TestChat.Topic("topic-2"))]));
+        client.Dispatcher.Dispatch(new ConversationRestored("topic-2", [new ChatMessageModel { Role = "assistant", Content = "as kept" }]));
+        transport.Answer("GetHistoryOutline", _ => throw new IOException("the connection was renewed"));
+
+        client.Dispatcher.Dispatch(new SendMessage("topic-2", "one more thing"));
+
+        await TestChat.Eventually(() => client.Composer.State.Handed?.Text == "one more thing");
+        client.Toasts.State.Toasts.ShouldHaveSingleItem().Message.ShouldBe(NotLiveToast.Message);
+        transport.Calls.ShouldNotContain(c => c.MethodName == "SendMessage");
+    }
+
+    [Fact]
+    public async Task ARerunAndAContinue_WhoseSessionCouldNotStart_SaySoAndAskNothing()
+    {
+        await using var client = new ScriptedChatClient();
+        var transport = await client.ConnectAsync();
+        SeedTopic(client);
+        client.GoNotLive();
+
+        client.Dispatcher.Dispatch(new SendRerun("topic-1", "hello", [], "u1", null));
+        await TestChat.Eventually(() => client.Toasts.State.Toasts.Count == 1);
+        client.Dispatcher.Dispatch(new DismissToast(client.Toasts.State.Toasts.Single().Id));
+        client.Dispatcher.Dispatch(new ContinueReply("topic-1"));
+        await TestChat.Eventually(() => client.Toasts.State.Toasts.Count == 1);
+
+        transport.Calls.ShouldNotContain(c => c.MethodName == "SendRerun" || c.MethodName == "SendContinue");
+    }
+
+    // Refused is an answer, and not that the hub could not be reached: what was asked is asked of the hub all
+    // the same, which says why on the reply.
+    [Fact]
+    public async Task AConversationTheHubRefusesASession_IsStillAskedWhatWasAsked()
+    {
+        await using var client = new ScriptedChatClient();
+        var transport = await client.ConnectAsync();
+        transport.Answer("StartSession", false);
+        SeedTopic(client);
+
+        client.Dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
+        await TestChat.Eventually(() => transport.Calls.Any(c => c.MethodName == "SendMessage"));
+        await TestChat.Eventually(() => client.Streaming.State.StreamingTopics.Count == 0);
+        client.Dispatcher.Dispatch(new SendRerun("topic-1", "hello", [], "u1", null));
+        await TestChat.Eventually(() => transport.Calls.Any(c => c.MethodName == "SendRerun"));
+        await TestChat.Eventually(() => client.Streaming.State.StreamingTopics.Count == 0);
+        client.Dispatcher.Dispatch(new ContinueReply("topic-1"));
+        await TestChat.Eventually(() => transport.Calls.Any(c => c.MethodName == "SendContinue"));
+
+        client.Toasts.State.Toasts.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ANewConversationTheHubRefuses_StartsNoTopicAndSaysNothing()
+    {
+        await using var client = new ScriptedChatClient();
+        var transport = await client.ConnectAsync();
+        client.Dispatcher.Dispatch(new SetAgents([new AgentCatalogEntry("agent-1", "Agent One", null)]));
+        client.Dispatcher.Dispatch(new SelectAgent("agent-1"));
+        transport.Answer("StartSession", false);
+
+        client.Dispatcher.Dispatch(new SendMessage(null, "hello"));
+
+        await TestChat.Eventually(() => transport.Calls.Any(c => c.MethodName == "StartSession"));
+        await Tests.Eventually.Settle();
+        client.Topics.State.Topics.ShouldBeEmpty();
+        client.Toasts.State.Toasts.ShouldBeEmpty();
+        transport.Calls.ShouldNotContain(c => c.MethodName == "SaveTopic" || c.MethodName == "SendMessage");
+    }
+
+    // A connection that keeps coming back only to be cut off is given up on, not tried for good.
+    [Fact]
+    public async Task ANewConversation_WhoseSaveEveryRenewalCutsOff_GivesItsWordsBack()
+    {
+        await using var client = new ScriptedChatClient();
+        await client.ConnectAsync();
+        client.Dispatcher.Dispatch(new SetAgents([new AgentCatalogEntry("agent-1", "Agent One", null)]));
+        client.Dispatcher.Dispatch(new SelectAgent("agent-1"));
+        CutOffTheSave(client);
+        var ordinary = client.Factory.CreateBehavior;
+        client.Factory.CreateBehavior = () =>
+        {
+            var cutOffAgain = ordinary();
+            CutOffTheSave(client, on: cutOffAgain);
+            return cutOffAgain;
+        };
+
+        client.Dispatcher.Dispatch(new SendMessage(null, "hello"));
+
+        await TestChat.Eventually(() => client.Composer.State.Handed?.Text == "hello");
+        client.Factory.Created.SelectMany(c => c.Calls).Count(c => c.MethodName == "SaveTopic").ShouldBe(6);
+        client.Topics.State.Topics.ShouldBeEmpty();
+    }
+
     // The second half of the same defect: the send goes through the enqueue call, and a false
     // from that means "there is no stream to enqueue onto". Not live must not read as false,
     // or the client opens a stream that has already failed and announces it.

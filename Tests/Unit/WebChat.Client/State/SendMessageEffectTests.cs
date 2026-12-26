@@ -81,7 +81,6 @@ public sealed class SendMessageEffectTests : IDisposable
     {
         var topic = new StoredTopic { TopicId = "topic-1", AgentId = "agent-1", ChatId = 1, ThreadId = 1, Name = "Test" };
         _dispatcher.Dispatch(new TopicsLoaded([topic]));
-        _mockSessionService.Setup(s => s.CurrentTopic).Returns(topic);
         _dispatcher.Dispatch(new MessagesLoaded("topic-1", [new ChatMessageModel { Role = "user", Content = "hola", EntryId = "u1" }]));
         var patch = new AgentConfigPatch { Model = "other/model" };
         var rerun = new TaskCompletionSource();
@@ -101,7 +100,6 @@ public sealed class SendMessageEffectTests : IDisposable
     {
         var topic = new StoredTopic { TopicId = "topic-1", AgentId = "agent-1", ChatId = 1, ThreadId = 1, Name = "Test" };
         _dispatcher.Dispatch(new TopicsLoaded([topic]));
-        _mockSessionService.Setup(s => s.CurrentTopic).Returns(topic);
         var asked = new TaskCompletionSource();
         _mockStreamingService.Setup(s => s.ContinueAsync(It.IsAny<StoredTopic>()))
             .Callback(() => asked.TrySetResult()).Returns(Task.CompletedTask);
@@ -120,7 +118,6 @@ public sealed class SendMessageEffectTests : IDisposable
         var topic = new StoredTopic { TopicId = "topic-1", AgentId = "agent-1", ChatId = 1, ThreadId = 1, Name = "Test" };
         _dispatcher.Dispatch(new TopicsLoaded([topic]));
         _dispatcher.Dispatch(new SelectTopic("topic-1"));
-        _mockSessionService.Setup(s => s.CurrentTopic).Returns(topic);
         _dispatcher.Dispatch(new ConversationRestored("topic-1", [new ChatMessageModel { Role = "assistant", Content = "as kept" }]));
         _topicService.SetHistory(1, 1, TestChat.HistoryMessage("m-1", "as the hub has it"));
 
@@ -141,7 +138,6 @@ public sealed class SendMessageEffectTests : IDisposable
         _dispatcher.Dispatch(new TopicsLoaded([topic]));
         _dispatcher.Dispatch(new SelectTopic("topic-1"));
         _dispatcher.Dispatch(new TopicsLoaded([]));
-        _mockSessionService.Setup(s => s.CurrentTopic).Returns(topic);
 
         _dispatcher.Dispatch(new SendMessage("topic-1", "one more thing"));
 
@@ -241,7 +237,6 @@ public sealed class SendMessageEffectTests : IDisposable
     {
         var topic = new StoredTopic { TopicId = "topic-1", AgentId = "agent-1", ChatId = 1, ThreadId = 1, Name = "Test" };
         _dispatcher.Dispatch(new TopicsLoaded([topic]));
-        _mockSessionService.Setup(s => s.CurrentTopic).Returns(topic);
         _dispatcher.Dispatch(new MessagesLoaded("topic-1",
         [
             new ChatMessageModel { Role = "user", Content = "a story", EntryId = "u1" },
@@ -259,7 +254,6 @@ public sealed class SendMessageEffectTests : IDisposable
         { TopicId = "topic-1", AgentId = "agent-1", ChatId = 1, ThreadId = 1, Name = "Test" };
         _dispatcher.Dispatch(new TopicsLoaded([topic]));
         _dispatcher.Dispatch(new SelectTopic("topic-1"));
-        _mockSessionService.Setup(s => s.CurrentTopic).Returns(topic);
         _dispatcher.Dispatch(new MessagesLoaded("topic-1",
         [
             new ChatMessageModel { Role = "user", Content = "no, the other one" },
@@ -284,10 +278,6 @@ public sealed class SendMessageEffectTests : IDisposable
         { TopicId = "topic-1", AgentId = "agent-1", ChatId = 1, ThreadId = 1, Name = "Test" };
         _dispatcher.Dispatch(new TopicsLoaded([topic]));
         _dispatcher.Dispatch(new SelectTopic("topic-1"));
-
-        _mockSessionService
-            .Setup(s => s.CurrentTopic)
-            .Returns(topic);
 
         var messages = new List<ChatMessageModel>
         {
@@ -318,7 +308,6 @@ public sealed class SendMessageEffectTests : IDisposable
         var topic = new StoredTopic
         { TopicId = "topic-1", AgentId = "agent-1", ChatId = 1, ThreadId = 1, Name = "Test" };
         _dispatcher.Dispatch(new TopicsLoaded([topic]));
-        _mockSessionService.Setup(s => s.CurrentTopic).Returns(topic);
         _mockStreamingService
             .Setup(s => s.SendMessageAsync(It.IsAny<StoredTopic>(), It.IsAny<string>(), It.IsAny<string?>()))
             .Returns(Task.FromException(new InvalidOperationException("send faulted")));
@@ -341,7 +330,7 @@ public sealed class SendMessageEffectTests : IDisposable
         StoredTopic? started = null;
         _mockSessionService.Setup(s => s.StartSessionAsync(It.IsAny<StoredTopic>()))
             .Callback<StoredTopic>(topic => started = topic)
-            .ReturnsAsync(HubResult<bool>.Answered(true));
+            .ReturnsAsync(SessionStart.Started);
         var chosen = new List<TopicFilter>();
         using var _ = _dispatcher.RegisterHandler<ChooseTopicFilter>(action => chosen.Add(action.Filter));
 
@@ -359,7 +348,7 @@ public sealed class SendMessageEffectTests : IDisposable
         _dispatcher.Dispatch(new SelectAgent("jonas"));
         _dispatcher.Dispatch(new FilterTopics(TopicFilter.Mine));
         _mockSessionService.Setup(s => s.StartSessionAsync(It.IsAny<StoredTopic>()))
-            .ReturnsAsync(HubResult<bool>.Answered(true));
+            .ReturnsAsync(SessionStart.Started);
         var chosen = new List<TopicFilter>();
         using var _ = _dispatcher.RegisterHandler<ChooseTopicFilter>(action => chosen.Add(action.Filter));
 
@@ -377,7 +366,6 @@ public sealed class SendMessageEffectTests : IDisposable
     {
         var topic = new StoredTopic { TopicId = "topic-1", AgentId = "agent-1", ChatId = 1, ThreadId = 1, Name = "Test" };
         _dispatcher.Dispatch(new TopicsLoaded([topic]));
-        _mockSessionService.Setup(s => s.CurrentTopic).Returns(topic);
         _dispatcher.Dispatch(new ConnectionClosed());
         var back = new TaskCompletionSource<bool>();
         _liveConnection.EnsureLive = () => back.Task;
@@ -401,7 +389,6 @@ public sealed class SendMessageEffectTests : IDisposable
     {
         var topic = new StoredTopic { TopicId = "topic-1", AgentId = "agent-1", ChatId = 1, ThreadId = 1, Name = "Test" };
         _dispatcher.Dispatch(new TopicsLoaded([topic]));
-        _mockSessionService.Setup(s => s.CurrentTopic).Returns(topic);
         _dispatcher.Dispatch(new ConnectionClosed());
 
         _dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
@@ -422,7 +409,6 @@ public sealed class SendMessageEffectTests : IDisposable
         var topic = new StoredTopic
         { TopicId = "topic-1", AgentId = "agent-1", ChatId = 1, ThreadId = 1, Name = "Test" };
         _dispatcher.Dispatch(new TopicsLoaded([topic]));
-        _mockSessionService.Setup(s => s.CurrentTopic).Returns(topic);
         _effect.Dispose();
 
         _dispatcher.Dispatch(new SendMessage("topic-1", "hello"));

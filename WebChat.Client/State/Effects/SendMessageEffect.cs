@@ -238,15 +238,10 @@ public sealed class SendMessageEffect : IDisposable
                     ?? throw new InvalidOperationException($"No topic {action.TopicId} to send in.");
             RenameFromOpeningText(topic, action.Message, attached);
 
-            if (_sessionService.CurrentTopic?.TopicId != topic.TopicId)
+            if (!await HasSessionAsync(topic))
             {
-                var started = await _sessionService.StartSessionAsync(topic);
-                if (!started.IsLive)
-                {
-                    _dispatcher.Dispatch(new ShowError(NotLiveToast.Message));
-                    GiveBack(action);
-                    return;
-                }
+                GiveBack(action);
+                return;
             }
 
             // The app opens on the device's copy of the last conversation, and the person may type at
@@ -333,37 +328,32 @@ public sealed class SendMessageEffect : IDisposable
     // The message is shown already: nothing is drawn for it, and the reply streams in under it.
     private async Task HandleSendRerunAsync(SendRerun action)
     {
-        if (_topicsStore.State.Find(action.TopicId) is not { } topic)
+        if (_topicsStore.State.Find(action.TopicId) is { } topic && await HasSessionAsync(topic))
         {
-            return;
+            await _streamingService.RerunAsync(topic, action.Message, action.RerunOf, action.ConfigPatch, action.Attachments);
         }
-
-        if (_sessionService.CurrentTopic?.TopicId != topic.TopicId
-            && !(await _sessionService.StartSessionAsync(topic)).IsLive)
-        {
-            _dispatcher.Dispatch(new ShowError(NotLiveToast.Message));
-            return;
-        }
-
-        await _streamingService.RerunAsync(topic, action.Message, action.RerunOf, action.ConfigPatch, action.Attachments);
     }
 
     // Continue's ask is hidden, so nothing is drawn for it: the reply streams on under the one it carries on.
     private async Task HandleContinueAsync(string topicId)
     {
-        if (_topicsStore.State.Find(topicId) is not { } topic)
+        if (_topicsStore.State.Find(topicId) is { } topic && await HasSessionAsync(topic))
         {
-            return;
+            await _streamingService.ContinueAsync(topic);
+        }
+    }
+
+    // False, and the person told, where the hub could not be asked. A refusal is gone on from: what is
+    // then asked of the hub is refused in its own words, on the reply.
+    private async Task<bool> HasSessionAsync(StoredTopic topic)
+    {
+        if (await _sessionService.EnsureCurrentAsync(topic) != SessionStart.NotLive)
+        {
+            return true;
         }
 
-        if (_sessionService.CurrentTopic?.TopicId != topic.TopicId
-            && !(await _sessionService.StartSessionAsync(topic)).IsLive)
-        {
-            _dispatcher.Dispatch(new ShowError(NotLiveToast.Message));
-            return;
-        }
-
-        await _streamingService.ContinueAsync(topic);
+        _dispatcher.Dispatch(new ShowError(NotLiveToast.Message));
+        return false;
     }
 
     private async Task HandleRetryLastMessageAsync(RetryLastMessage action)

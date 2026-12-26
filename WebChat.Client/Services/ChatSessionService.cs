@@ -5,27 +5,28 @@ namespace WebChat.Client.Services;
 
 public sealed class ChatSessionService(IChatLiveConnection liveConnection) : IChatSessionService
 {
-    public StoredTopic? CurrentTopic { get; private set; }
+    private string? _currentTopicId;
 
-    public event Action? OnSessionChanged;
-
-    public async Task<HubResult<bool>> StartSessionAsync(StoredTopic topic)
+    public async Task<SessionStart> StartSessionAsync(StoredTopic topic)
     {
-        var result = await liveConnection.InvokeAsync<bool>(
+        var started = await liveConnection.InvokeAsync<bool>(
             "StartSession", topic.AgentId, topic.TopicId, topic.ChatId, topic.ThreadId, topic.Name);
-
-        if (result is { IsLive: true, Value: true })
+        if (!started.IsLive)
         {
-            CurrentTopic = topic;
-            OnSessionChanged?.Invoke();
+            return SessionStart.NotLive;
         }
 
-        return result;
+        if (!started.Value)
+        {
+            return SessionStart.Refused;
+        }
+
+        _currentTopicId = topic.TopicId;
+        return SessionStart.Started;
     }
 
-    public void ClearSession()
-    {
-        CurrentTopic = null;
-        OnSessionChanged?.Invoke();
-    }
+    public async Task<SessionStart> EnsureCurrentAsync(StoredTopic topic) =>
+        _currentTopicId == topic.TopicId ? SessionStart.Started : await StartSessionAsync(topic);
+
+    public void ClearSession() => _currentTopicId = null;
 }
