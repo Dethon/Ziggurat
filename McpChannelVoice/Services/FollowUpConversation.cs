@@ -42,8 +42,8 @@ public sealed class FollowUpConversation(
     public Func<CancellationToken, Task> OnFollowUpWindow { get; init; } = _ => Task.CompletedTask;
 
     // Side effect (metric) when a capture ends without accepted speech — the window expired, the
-    // gate demoted a background-only capture, or the satellite stopped sending. Receives the rejected capture's gate
-    // stats so the host can publish them (rejection tuning needs field data).
+    // gate demoted a background-only capture, or the satellite stopped sending. Receives the
+    // rejected capture's gate stats so the host can publish them (rejection tuning needs field data).
     public Func<CaptureStats, CancellationToken, Task> OnSilenceTimeout { get; init; } =
         (_, _) => Task.CompletedTask;
 

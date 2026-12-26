@@ -442,9 +442,15 @@ _Avoid_: continuation, second turn
 **Capture**:
 The satellite's microphone while it is open, from the moment the hub starts listening
 to the moment it stops and says what the room sounded like. It knows nothing about
-turns: a wake turn and a follow-up turn each open one, and so does a question the
-agent asks mid-turn, which is not a turn at all.
+turns: a wake turn and a follow-up turn each open one, and so does a spoken question,
+which is not a turn at all. It always ends, once, whatever becomes of the satellite.
 _Avoid_: recording, mic session, utterance
+
+**Spoken question**:
+A question the agent asks aloud in the middle of a turn, such as an approval, and what
+came of it: an answer, somebody else's voice, silence, or that nobody can be said to
+have been asked. Only a question heard to its end can be met with silence.
+_Avoid_: approval prompt, voice prompt
 
 **Satellite identity**:
 Which satellite something is about, said once: the satellite itself, the room it is
