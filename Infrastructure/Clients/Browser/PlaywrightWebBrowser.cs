@@ -13,7 +13,7 @@ namespace Infrastructure.Clients.Browser;
 //   PlaywrightWebBrowser.BrowsePage.cs   loading one page: commit, captcha, gate, overlays, re-ask
 //   PlaywrightWebBrowser.PageContent.cs  stamping images, marking frames and the read, JSON-LD
 //   PlaywrightWebBrowser.Gates.cs        DataDome captchas and Amazon's click-through gate
-//   PlaywrightWebBrowser.Snapshot.cs     web_snapshot, numbered captures, the action diff
+//   PlaywrightWebBrowser.Snapshot.cs     web_snapshot, numbered captures
 //   PlaywrightWebBrowser.Actions.cs      web_action: its entry and what each action answers, back, popups
 //   PlaywrightWebBrowser.Gestures.cs     the one run a gesture has, and waiting for what it led to
 //   PlaywrightWebBrowser.ElementGestures.cs  aiming at the element a ref names, and what is done to it

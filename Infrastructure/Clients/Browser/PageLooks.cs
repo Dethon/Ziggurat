@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Domain.Contracts;
 using Microsoft.Playwright;
 
@@ -6,7 +5,7 @@ namespace Infrastructure.Clients.Browser;
 
 // Whether a page is one its snapshot leaves out much of: drawn over a good part of the screen, or worked by controls
 // that have no name. Only asked, never acted on, so a page that will not say is one that needs no look.
-internal static partial class PageLooks
+internal static class PageLooks
 {
     // Of the screen: a map one came to takes a fifth of a wide one, among the page's text; a small chart is not
     // what its page is for.
@@ -52,15 +51,15 @@ internal static partial class PageLooks
         }
         """;
 
-    public static async Task<PageLook?> OfAsync(BoundedPage page, string snapshot)
+    public static async Task<PageLook?> OfAsync(BoundedPage page, PageSnapshot snapshot)
     {
         if (await DrawnShareAsync(page).WaitAsync(_deadline).IfBetweenDocumentsAsync(0) >= DrawnShare)
         {
             return new PageLook(PageLookReason.Drawn);
         }
 
-        var controls = ControlPattern().Matches(snapshot);
-        var unnamed = controls.Count(control => !control.Groups["name"].Success);
+        var controls = snapshot.Nodes.Where(node => node.Role is "button" or "link" or "tab" or "menuitem").ToList();
+        var unnamed = controls.Count(control => control.Name is null);
         return unnamed >= MinUnnamed && unnamed >= controls.Count * UnnamedShare
             ? new PageLook(PageLookReason.Unnamed, unnamed)
             : null;
@@ -93,7 +92,4 @@ internal static partial class PageLooks
         var share = width <= 0 || height <= 0 ? 0 : (double)width * height / (screen.Width * screen.Height);
         return share < DrawnShare ? 0 : share * await frame.EvaluateAsync<double>(DrawnShareScript);
     }
-
-    [GeneratedRegex("""^\s*- (?:button|link|tab|menuitem)(?=[ :]|$)(?<name> ")?""", RegexOptions.Multiline)]
-    private static partial Regex ControlPattern();
 }

@@ -24,7 +24,7 @@ public partial class PlaywrightWebBrowser
         public Func<Task<string?>>? NoteAsync { get; init; }
     }
 
-    private sealed record Gestured(Aim Aim, PageBefore Before, Landing Landing);
+    private sealed record Gestured(Aim Aim, PageReading Before, Landing Landing);
 
     private async Task<TabOutcome<WebActionResult>> ExecuteGestureAsync(WebActionRequest request, CancellationToken ct)
     {
@@ -48,7 +48,7 @@ public partial class PlaywrightWebBrowser
         }
 
         async Task<WebActionResult> answerAsync(TabWorkContext ctx) => await NotedAsync(
-            done!.Aim, await AnswerFromActedTabAsync(request, ctx, done.Before, done.Landing));
+            done!.Aim, await AnswerFromActedTabAsync(request, ctx, done));
     }
 
     private static bool IsOnRef(WebActionRequest request) => !string.IsNullOrEmpty(request.Ref);
@@ -81,7 +81,7 @@ public partial class PlaywrightWebBrowser
             return (null, missed);
         }
 
-        var before = await PageBeforeAsync(ctx.Page, request.SessionId, aim.Frame);
+        var before = await PageBeforeAsync(ctx.Page, aim.Frame);
         var around = request.Action is WebActionType.Click or WebActionType.Hold && aim.AroundAsync is { } aroundAsync
             ? await aroundAsync()
             : null;

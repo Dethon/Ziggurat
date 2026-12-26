@@ -14,6 +14,9 @@ public sealed record PageSnapshot(IReadOnlyList<SnapshotNode> Nodes)
 
     public int RefCount => Nodes.Count(node => node.Ref is not null);
 
+    // Where the keyboard is, if on the page at all.
+    public SnapshotNode? Focused => Nodes.FirstOrDefault(node => node.Focused);
+
     // Each document under the frame that shows it, by where that frame stands among the nodes.
     public PageSnapshot WithFrames(IReadOnlyDictionary<int, PageSnapshot> documents) => new(
     [

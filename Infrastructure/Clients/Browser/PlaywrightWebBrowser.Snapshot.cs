@@ -1,9 +1,8 @@
 using Domain.Contracts;
-using Microsoft.Playwright;
 
 namespace Infrastructure.Clients.Browser;
 
-// web_snapshot, the numbered capture every snapshot-answering call stamps through, and web_action's diff.
+// web_snapshot, and the numbered capture every snapshot-answering call stamps through.
 public partial class PlaywrightWebBrowser
 {
     public async Task<SnapshotResult> SnapshotAsync(SnapshotRequest request, CancellationToken ct = default)
@@ -87,7 +86,7 @@ public partial class PlaywrightWebBrowser
             SelectorMatches = captured.Matched,
             // A part of the page was asked for by somebody who knows what is in it.
             Look = request is { Selector: null, Find: null, Near: null }
-                ? await PageLooks.OfAsync(ctx.Page, captured.Snapshot.Text)
+                ? await PageLooks.OfAsync(ctx.Page, captured.Snapshot)
                 : null
         };
     }
@@ -104,174 +103,5 @@ public partial class PlaywrightWebBrowser
             return numbered.Captured.Stamped;
         });
         return numbered;
-    }
-
-    // The page as it stood before a gesture, each line counted: its tree without refs, and its readable text.
-    // ActedIn is the document the gesture's element is in, whose words the diff reads beside the page's own.
-    internal sealed record PageBefore(
-        Dictionary<string, int> TreeLines, Dictionary<string, int> TextLines, BoundedFrame ActedIn, string? FocusedRef,
-        ILookup<string, string> RefsByLine);
-
-    // Lines that read as they did under another number: a control the page drew anew, or one that came to stand
-    // for the next item of its list. The diff's two sides cancel out, and nobody was told the number had gone.
-    private static IReadOnlyList<string> Renumbered(
-        PageBefore before, IReadOnlyList<string> afterLines, IReadOnlyCollection<string> added)
-    {
-        var standing = afterLines.Select(SnapshotLine.RefOf).OfType<string>().ToHashSet();
-        var held = before.RefsByLine.SelectMany(refs => refs).ToHashSet();
-        return
-        [
-            .. afterLines.Except(added).Where(line =>
-                SnapshotLine.RefOf(line) is { } now
-                && !held.Contains(now)
-                && before.RefsByLine[Compared(line)].Any(old => !standing.Contains(old)))
-        ];
-    }
-
-    private const int MaxRenumberedLines = 40;
-
-    // A page that lists nothing has no line, not one that is empty.
-    private static string[] LinesOf(string snapshot) => snapshot.Length == 0 ? [] : snapshot.Split('\n');
-
-    private static Dictionary<string, int> CountLines(IEnumerable<string> lines) =>
-        lines.GroupBy(line => line).ToDictionary(group => group.Key, group => group.Count());
-
-    private static IReadOnlyList<string> TextLines(string text) =>
-        [.. text.Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0)];
-
-    // Each line of `after` past the count `before` held of it, in the order the page gives them.
-    private static List<string> Surplus(
-        IEnumerable<string> after, IReadOnlyDictionary<string, int> before, Func<string, string> key)
-    {
-        var allowance = new Dictionary<string, int>(before);
-        var surplus = new List<string>();
-        foreach (var line in after)
-        {
-            var k = key(line);
-            if (allowance.GetValueOrDefault(k) > 0)
-            {
-                allowance[k]--;
-            }
-            else
-            {
-                surplus.Add(line);
-            }
-        }
-
-        return surplus;
-    }
-
-    // A line as two captures are compared: without its ref, and without where the keyboard is, which every
-    // click moves and the answer says apart.
-    internal static string Compared(string line)
-    {
-        var said = SnapshotLine.WithoutRef(line);
-        return said.EndsWith(FocusedMark, StringComparison.Ordinal) ? said[..^FocusedMark.Length] : said;
-    }
-
-    private const string FocusedMark = " [focused]";
-
-    private static string? FocusedLine(IEnumerable<string> lines) =>
-        lines.FirstOrDefault(line => line.EndsWith(FocusedMark, StringComparison.Ordinal));
-
-    // Words a page writes into an element with no role are in no tree line, so the diff says them itself.
-    private const int MaxTextLines = 15;
-    private const int MaxTextLineLength = 300;
-
-    private const string NoVisibleChanges = "[no visible changes]";
-
-    // A gesture made to change something that changed nothing told. The keyboard gone to a field is what a click on
-    // one is for.
-    private static bool ShouldHaveChanged(WebActionType action, string diff, string afterSnapshot) =>
-        action is WebActionType.Click or WebActionType.Hold or WebActionType.Drag
-        && diff.EndsWith(NoVisibleChanges, StringComparison.Ordinal)
-        && !System.Text.RegularExpressions.Regex.IsMatch(
-            FocusedLine(afterSnapshot.Split('\n')) ?? "", @"^\s*- (textbox|searchbox|combobox|spinbutton)\b");
-
-    private static string BuildSnapshotDiff(
-        PageBefore before, string afterSnapshot, IReadOnlyList<string> afterText, string? actedRef,
-        string gesture)
-    {
-        var afterLines = LinesOf(afterSnapshot);
-        var afterCounts = CountLines(afterLines.Select(Compared));
-
-        var actedLine = actedRef is null ? null : afterLines.FirstOrDefault(line => SnapshotLine.RefOf(line) == actedRef);
-
-        var removed = before.TreeLines
-            .SelectMany(kv =>
-                Enumerable.Repeat(kv.Key, Math.Max(0, kv.Value - afterCounts.GetValueOrDefault(kv.Key))))
-            .ToList();
-        var added = Surplus(afterLines, before.TreeLines, Compared);
-
-        // What an added line already names is told there, with its ref.
-        var appeared = Surplus(afterText, before.TextLines, line => line)
-            .Where(text => !added.Any(line => line.Contains($"\"{text.Replace("\"", "\\\"")}\"")))
-            .ToList();
-
-        var sb = new System.Text.StringBuilder();
-        sb.AppendLine($"[{gesture}]");
-        if (actedLine is not null)
-        {
-            sb.AppendLine($"[after: {actedLine.TrimStart()}]");
-        }
-
-        var renumbered = Renumbered(before, afterLines, added);
-
-        // Where the next key goes, when it is not what was acted on: a Tab, or a page that moves it on its own.
-        var focusedLine = FocusedLine(afterLines);
-        if (focusedLine is not null && focusedLine != actedLine && SnapshotLine.RefOf(focusedLine) != before.FocusedRef)
-        {
-            sb.AppendLine($"[focus on: {focusedLine.TrimStart()[..^FocusedMark.Length]}]");
-        }
-
-        if (removed.Count == 0 && added.Count == 0 && appeared.Count == 0 && renumbered.Count == 0)
-        {
-            sb.AppendLine(NoVisibleChanges);
-            return sb.ToString().TrimEnd();
-        }
-
-        sb.AppendLine();
-        foreach (var line in removed)
-        {
-            sb.Append("- ");
-            sb.AppendLine(line);
-        }
-        foreach (var line in added)
-        {
-            sb.Append("+ ");
-            sb.AppendLine(line);
-        }
-
-        if (renumbered.Count > 0)
-        {
-            sb.AppendLine("new refs, in place of the ones these had:");
-            foreach (var line in renumbered.Take(MaxRenumberedLines))
-            {
-                sb.Append("* ");
-                sb.AppendLine(line);
-            }
-
-            if (renumbered.Count > MaxRenumberedLines)
-            {
-                sb.AppendLine($"(and {renumbered.Count - MaxRenumberedLines} more: web_snapshot lists them)");
-            }
-        }
-
-        if (appeared.Count > 0)
-        {
-            sb.AppendLine("text appeared:");
-            foreach (var text in appeared.Take(MaxTextLines))
-            {
-                sb.Append("> ");
-                sb.AppendLine(text.Length > MaxTextLineLength ? text[..MaxTextLineLength] + "..." : text);
-            }
-
-            if (appeared.Count > MaxTextLines)
-            {
-                sb.AppendLine($"(and {appeared.Count - MaxTextLines} more lines: web_browse reads the page)");
-            }
-        }
-
-        return sb.ToString().TrimEnd();
     }
 }
