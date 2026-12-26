@@ -117,6 +117,14 @@ const json = (method: string, body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
+// A record of hers deleted. One gone already, from another of her phones, is as deleted as she asked.
+const remove = (path: string) =>
+  request<void>(path, { method: "DELETE" }).catch((failure) => {
+    if (!(failure instanceof ApiError && failure.status === 404)) {
+      throw failure;
+    }
+  });
+
 export interface EstimateInput {
   photos: Blob[];
   // A short film around the plate, as the phone recorded it. The server makes it small, drops its
@@ -209,7 +217,7 @@ export const api = {
   // `loaded` is what the sheet opened with: the server keeps whatever another phone changed since.
   updateMeal: (id: string, meal: SaveMeal, loaded: SaveMeal) =>
     request<Meal>(`/meals/${id}`, json("PUT", { ...meal, loaded })),
-  deleteMeal: (id: string) => request<void>(`/meals/${id}`, { method: "DELETE" }),
+  deleteMeal: (id: string) => remove(`/meals/${id}`),
   photoUrl: (id: string) => withPerson(`/api/meals/${id}/photo`),
   // The photo kept with a meal, to send with a correction of it.
   async mealPhoto(id: string): Promise<Blob> {
@@ -224,20 +232,20 @@ export const api = {
   createDose: (dose: SaveDose) => request<Dose>("/doses", json("POST", dose)),
   updateDose: (id: string, dose: SaveDose, loaded: SaveDose) =>
     request<Dose>(`/doses/${id}`, json("PUT", { ...dose, loaded })),
-  deleteDose: (id: string) => request<void>(`/doses/${id}`, { method: "DELETE" }),
+  deleteDose: (id: string) => remove(`/doses/${id}`),
 
   // By when each session started.
   allExercise: (from: string | null) => everyPage((skip) => pageOf<Exercise>("/exercise", from, skip, RECORD_PAGE)),
   createExercise: (session: SaveExercise) => request<Exercise>("/exercise", json("POST", session)),
   updateExercise: (id: string, session: SaveExercise, loaded: SaveExercise) =>
     request<Exercise>(`/exercise/${id}`, json("PUT", { ...session, loaded })),
-  deleteExercise: (id: string) => request<void>(`/exercise/${id}`, { method: "DELETE" }),
+  deleteExercise: (id: string) => remove(`/exercise/${id}`),
   allBloodReadings: (from: string | null) =>
     everyPage((skip) => pageOf<BloodReading>("/blood-readings", from, skip, RECORD_PAGE)),
   createBloodReading: (reading: SaveBloodReading) => request<BloodReading>("/blood-readings", json("POST", reading)),
   updateBloodReading: (id: string, reading: SaveBloodReading, loaded: SaveBloodReading) =>
     request<BloodReading>(`/blood-readings/${id}`, json("PUT", { ...reading, loaded })),
-  deleteBloodReading: (id: string) => request<void>(`/blood-readings/${id}`, { method: "DELETE" }),
+  deleteBloodReading: (id: string) => remove(`/blood-readings/${id}`),
 
   // What she called her other sessions, the latest first, for Otro to offer back.
   exerciseNames: () => request<string[]>("/exercise/names"),
@@ -247,7 +255,7 @@ export const api = {
   createPen: (pen: SavePen) => request<Pen>("/pens", json("POST", pen)),
   updatePen: (id: string, pen: SavePen, loaded: SavePen) =>
     request<Pen>(`/pens/${id}`, json("PUT", { ...pen, loaded })),
-  deletePen: (id: string) => request<void>(`/pens/${id}`, { method: "DELETE" }),
+  deletePen: (id: string) => remove(`/pens/${id}`),
   push: () => request<{ publicKey: string | null }>("/push"),
   savePushSubscription: (subscription: SavePushSubscription) =>
     request<void>("/push/subscription", json("PUT", subscription)),
@@ -259,12 +267,12 @@ export const api = {
   createMeasurement: (measurement: SaveMeasurement) => request<Measurement>("/measurements", json("POST", measurement)),
   updateMeasurement: (id: string, measurement: SaveMeasurement, loaded: SaveMeasurement) =>
     request<Measurement>(`/measurements/${id}`, json("PUT", { ...measurement, loaded })),
-  deleteMeasurement: (id: string) => request<void>(`/measurements/${id}`, { method: "DELETE" }),
+  deleteMeasurement: (id: string) => remove(`/measurements/${id}`),
   periods: () => request<Period[]>("/periods"),
   createPeriod: (period: SavePeriod) => request<Period>("/periods", json("POST", period)),
   updatePeriod: (id: string, period: SavePeriod, loaded: SavePeriod) =>
     request<Period>(`/periods/${id}`, json("PUT", { ...period, loaded })),
-  deletePeriod: (id: string) => request<void>(`/periods/${id}`, { method: "DELETE" }),
+  deletePeriod: (id: string) => remove(`/periods/${id}`),
   // Her newest reading with her link's state; then her curve over a window and a clinic's figures.
   widget: () => request<WidgetState>("/widget"),
   mintWidget: () => request<WidgetMinted>("/widget", { method: "PUT" }),
@@ -296,12 +304,12 @@ export const api = {
   createFood: (food: SaveFood) => request<Food>("/foods", json("POST", food)),
   updateFood: (id: string, food: SaveFood, loaded: SaveFood) =>
     request<Food>(`/foods/${id}`, json("PUT", { ...food, loaded })),
-  deleteFood: (id: string) => request<void>(`/foods/${id}`, { method: "DELETE" }),
+  deleteFood: (id: string) => remove(`/foods/${id}`),
   recipes: () => request<Recipe[]>("/recipes"),
   createRecipe: (recipe: SaveRecipe) => request<Recipe>("/recipes", json("POST", recipe)),
   updateRecipe: (id: string, recipe: SaveRecipe, loaded: SaveRecipe) =>
     request<Recipe>(`/recipes/${id}`, json("PUT", { ...recipe, loaded })),
-  deleteRecipe: (id: string) => request<void>(`/recipes/${id}`, { method: "DELETE" }),
+  deleteRecipe: (id: string) => remove(`/recipes/${id}`),
 
   // Each time carries its offset in the phone's own zone, so the file reads like the clock on the wall.
   exportUrl: (

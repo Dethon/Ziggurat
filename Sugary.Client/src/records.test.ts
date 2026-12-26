@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api, ApiError } from "./api";
 import { scaled } from "./carbs";
 import { openEdit, type Editable } from "./edit";
 import { toLocalInput } from "./format";
@@ -302,5 +303,34 @@ describe("a food's sheet", () => {
     answer = { status: 200, body: food };
     await edit.save({ saved: () => {}, elsewhere: () => {} });
     expect(asked!.body).toMatchObject({ carbsPer100g: 70.5, source: "manual", portionGrams: 30 });
+  });
+});
+
+describe("a record deleted", () => {
+  const deletes = [
+    api.deleteMeal,
+    api.deleteDose,
+    api.deleteExercise,
+    api.deleteBloodReading,
+    api.deletePen,
+    api.deletePeriod,
+    api.deleteMeasurement,
+    api.deleteFood,
+    api.deleteRecipe,
+  ];
+
+  // Deleted already from another phone: what she asked for is so, and was said to have failed.
+  it("is deleted when it was gone already", async () => {
+    vi.stubGlobal("fetch", async () => new Response(null, { status: 404 }));
+    for (const remove of deletes) {
+      await expect(remove("x1")).resolves.toBeUndefined();
+    }
+  });
+
+  it("is not when the server refuses", async () => {
+    vi.stubGlobal("fetch", async () => new Response(null, { status: 409 }));
+    for (const remove of deletes) {
+      await expect(remove("x1")).rejects.toBeInstanceOf(ApiError);
+    }
   });
 });
