@@ -1,7 +1,9 @@
+using System.Net.WebSockets;
 using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
 using Tests.Unit.WebChat.Client.Fixtures;
 using WebChat.Client.Models;
+using WebChat.Client.Services.Streaming;
 using WebChat.Client.State.Effects;
 using WebChat.Client.State.Messages;
 using WebChat.Client.State.Topics;
@@ -45,6 +47,14 @@ internal static class SpokenChat
         client.Service<VoiceModeEffect>().Heard(words);
         await TestChat.Eventually(() => client.Transport.Calls.Any(c => c.MethodName == "SendSpoken"));
         return reply;
+    }
+
+    // Until the page knows: a browser hears of a dead socket before it opens the next, and a connection back before
+    // the reply's reader has gone finds nothing to take up.
+    public static async Task LoseWireAsync(ScriptedChatClient client, GatedChatStream reply)
+    {
+        reply.Fault(new WebSocketException(WebSocketError.ConnectionClosedPrematurely));
+        await TestChat.Eventually(() => client.Service<TopicStreams>().Snapshot("topic-1").AwaitsItsWire);
     }
 
     public static VoiceModePhase Phase(ScriptedChatClient client) => client.Service<VoiceModeStore>().State.Phase;

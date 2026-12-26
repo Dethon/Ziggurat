@@ -1,9 +1,9 @@
-using System.Net.WebSockets;
 using Domain.DTOs.WebChat;
 using Shouldly;
 using Tests.Unit.WebChat.Client.Fixtures;
 using WebChat.Client.State.Connection;
 using WebChat.Client.State.Effects;
+using WebChat.Client.State.Messages;
 using WebChat.Client.State.Topics;
 using WebChat.Client.State.VoiceMode;
 using static Tests.Unit.WebChat.Client.VoiceMode.SpokenChat;
@@ -16,8 +16,6 @@ public sealed class VoiceModeInterruptionTests
 {
     private const string First = "Mañana lloverá por la tarde. ";
     private const string Rest = "Lleva paraguas y sal temprano de casa.";
-
-    private static readonly WebSocketException _socketDied = new(WebSocketError.ConnectionClosedPrematurely);
 
     // Somebody else's message closes the bubble off, and the rest of the reply is written on the page's own
     // copy of it, never on the live buffer again.
@@ -68,8 +66,7 @@ public sealed class VoiceModeInterruptionTests
         var reply = await AskedAsync(client, "qué tiempo hará");
         reply.Write(new ChatStreamMessage { MessageId = "m1", Content = First + "Lleva" });
         await TestChat.Eventually(() => client.Voice.Said.Count == 1);
-        reply.Fault(_socketDied);
-        await TestChat.Eventually(() => client.Transport.Calls.Count > 0 && Phase(client) == VoiceModePhase.Speaking);
+        await LoseWireAsync(client, reply);
         var resumed = new GatedChatStream { Opening = null };
         client.Transport.Answer("GetStreamState", new StreamState(
             true,
@@ -109,13 +106,38 @@ public sealed class VoiceModeInterruptionTests
             new ChatHistoryMessage(null, "user", "¿y yo?", null, null, EntryId: "e4"),
             new ChatHistoryMessage("m3", "assistant", "Tú también.", null, null, EntryId: "e5")
         ]);
-        reply.Fault(_socketDied);
+        await LoseWireAsync(client, reply);
 
         await client.Transport.RaiseReconnectingAsync(null);
         await client.Transport.RaiseReconnectedAsync("connection-2");
 
         await TestChat.Eventually(() => client.Voice.Calls.Contains("finish"));
         client.Voice.Said.ShouldBe([First.Trim(), Rest, "El jueves saldrá el sol."]);
+    }
+
+    // The conversation read again before its last turn was kept: the same words said earlier in it, and what
+    // answered them then, are no answer to these.
+    [Fact]
+    public async Task AReplyNotYetKeptOnceThePageIsBack_IsNotTheAnswerToTheSameWordsBefore()
+    {
+        await using var client = await StartAsync();
+        ChatHistoryMessage[] before =
+        [
+            new(null, "user", "sí", null, null, EntryId: "e1"),
+            new("m0", "assistant", "Apagada la luz del salón.", null, null, EntryId: "e2")
+        ];
+        client.Dispatcher.Dispatch(MessagesLoaded.Of("topic-1", before));
+        var reply = await AskedAsync(client, "sí");
+        reply.Write(new ChatStreamMessage { MessageId = "m1", Content = First });
+        await TestChat.Eventually(() => client.Voice.Said.Count == 1);
+        client.Transport.Answer("GetHistoryOutline", (IReadOnlyList<ChatHistoryMessage>)before);
+        await LoseWireAsync(client, reply);
+
+        await client.Transport.RaiseReconnectingAsync(null);
+        await client.Transport.RaiseReconnectedAsync("connection-2");
+
+        await TestChat.Eventually(() => client.Voice.Calls.Contains("finish"));
+        client.Voice.Said.ShouldBe([First.Trim()]);
     }
 
     // A connection renewed as the button was pressed is back in a moment.

@@ -51,8 +51,9 @@ public sealed class VoiceModeEffect : IDisposable
     private DotNetObjectReference<VoiceModeEffect>? _self;
     private VoiceModeOptions? _options;
 
-    // What was last heard, and what of the reply to it was said.
+    // What was last heard, the messages there were before it, and what of the reply to it was said.
     private string _asked = "";
+    private IReadOnlySet<string?> _before = new HashSet<string?>();
     private ReplyNarration? _narration;
     private bool _awaitingReply;
     private string? _ticket;
@@ -261,6 +262,7 @@ public sealed class VoiceModeEffect : IDisposable
         Show(VoiceModePhase.Thinking);
         _narration = new ReplyNarration(_options.FirstSegmentMinChars, _options.SegmentMinChars);
         _asked = text;
+        _before = OnThePage().Select(message => message.MessageId).ToHashSet();
         _awaitingReply = true;
         _replyBegan = false;
         _sendsWireOwed = false;
@@ -414,15 +416,19 @@ public sealed class VoiceModeEffect : IDisposable
 
     // The reply as the page shows it once it is over. One that ended while its wire was lost has an end nothing
     // told as it was written: the page read it with the conversation. A message without an id cannot be told
-    // from one already said.
+    // from one already said, and one from before the words were heard answered the same words said earlier.
     private IEnumerable<ChatMessageModel> ReplyOnThePage()
     {
-        var page = TopicId is { } topicId ? _messagesStore.State.For(topicId).Messages : [];
+        var page = OnThePage();
         var asked = page.ToList().FindLastIndex(m => m.Role == "user" && m.Content == _asked);
         return asked < 0
             ? []
-            : page.Skip(asked + 1).TakeWhile(m => m.Role != "user").Where(m => m is { MessageId: not null, IsError: false });
+            : page.Skip(asked + 1).TakeWhile(m => m.Role != "user")
+                .Where(m => m is { MessageId: not null, IsError: false } && !_before.Contains(m.MessageId));
     }
+
+    private IReadOnlyList<ChatMessageModel> OnThePage() =>
+        TopicId is { } topicId ? _messagesStore.State.For(topicId).Messages : [];
 
     // The reply never streamed on this page: it is said from the copy the send's own wire read.
     // One already being said as it is written is the same reply, and is left to its stream.
