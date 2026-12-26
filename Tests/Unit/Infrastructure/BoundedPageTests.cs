@@ -239,4 +239,25 @@ public class BoundedPageTests
         await Should.ThrowAsync<PlaywrightException>(new BoundedPage(page.Object, time).ContentAsync().WaitAsync(TimeSpan.FromSeconds(10)));
         page.Verify(p => p.ContentAsync(), Times.AtMost(4));
     }
+
+    // The next document can take the whole bound to come, and none of it was left for the read then: the browse
+    // ended in a refusal of the bound itself, an argument out of range.
+    [Fact]
+    public async Task APageWhoseNextDocumentNeverComes_RefusesTheRead()
+    {
+        var time = new FakeTimeProvider();
+        var page = new Mock<IPage>();
+        page.SetupGet(p => p.Url).Returns("https://leaving.test/");
+        page.Setup(p => p.ContentAsync()).ThrowsAsync(
+            new PlaywrightException("Unable to retrieve content because the page is navigating and changing the content."));
+        page.Setup(p => p.WaitForLoadStateAsync(LoadState.DOMContentLoaded, It.IsAny<PageWaitForLoadStateOptions>()))
+            .Returns((LoadState? _, PageWaitForLoadStateOptions options) =>
+            {
+                time.Advance(TimeSpan.FromMilliseconds(options.Timeout!.Value + 5));
+                return Task.FromException(new TimeoutException("Timeout exceeded."));
+            });
+
+        (await Should.ThrowAsync<PlaywrightException>(new BoundedPage(page.Object, time).ContentAsync().WaitAsync(TimeSpan.FromSeconds(10))))
+            .Message.ShouldContain("is navigating");
+    }
 }

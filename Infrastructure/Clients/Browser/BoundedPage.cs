@@ -47,13 +47,19 @@ public sealed class BoundedPage(IPage page, TimeProvider time)
         {
             try
             {
-                return await Main.AnsweredAsync(Playwright.ContentAsync(), Deadline - Time.GetElapsedTime(began));
+                return await Main.AnsweredAsync(Playwright.ContentAsync(), left());
             }
-            catch (PlaywrightException ex) when (IsNavigating(ex) && Time.GetElapsedTime(began) < Deadline)
+            catch (PlaywrightException ex) when (IsNavigating(ex) && left() > TimeSpan.Zero)
             {
-                await NextDocumentAsync(Deadline - Time.GetElapsedTime(began));
+                await NextDocumentAsync(left());
+                if (left() <= TimeSpan.Zero)
+                {
+                    throw;
+                }
             }
         }
+
+        TimeSpan left() => Deadline - Time.GetElapsedTime(began);
     }
 
     // Playwright's own words for a read that met a navigation: it makes the read once and does not try again.
