@@ -280,6 +280,33 @@ public sealed class AppPageCallsTests : AppsNotificationsDriver, IAsyncLifetime
             AppNotifications.Operations.All.Skip(1).Select(told => (told, ToolError.Codes.TransientDependency)));
     }
 
+    // A check lists what was refused as what was asked, and why, whatever refused it before it was looked at: a notify
+    // refused so was listed as nothing but its code, of a page sending several.
+    [Theory]
+    [InlineData("the check", ToolError.Codes.TransientDependency)]
+    [InlineData("the rate", ToolError.Codes.RateLimited)]
+    [InlineData("a deployment without keys", ToolError.Codes.UnsupportedOperation)]
+    public async Task ACallRefusedUnread_IsListedAsWhatWasAsked(string by, string errorCode)
+    {
+        await using var server = await ServerAsync(s => s with
+        {
+            Notifications = s.Notifications with { PerSessionPerMinute = by == "the rate" ? 0 : 10 },
+            WebPush = by == "a deployment without keys" ? new WebPushConfig() : Keys()
+        });
+        var preview = server.Preview("freezer", await FreezerAsync(server));
+        var record = new CheckWrites();
+        var viewport = record.Begin();
+        var check = server.CheckSessionFor(AppsServer.Her, preview, "call-token", server.Clock.GetUtcNow().AddMinutes(5), record,
+            by == "the check" ? [AppErrors.Kinds.Notify] : []);
+
+        await server.PostAsync(preview, $"{AppNotifications.OriginPath}/{AppNotifications.Operations.Notify}",
+            """{"title":"Freezer","body":"It is at -8 °C","path":"/today","tag":"freezer"}""", check);
+
+        var told = viewport.Listed(10).Notifications.ShouldHaveSingleItem();
+        (told.ErrorCode, told.Title, told.Body, told.Path, told.Tag)
+            .ShouldBe((errorCode, "Freezer", "It is at -8 °C", "/today", "freezer"));
+    }
+
     // What a check's page wrote is on its record before the page is answered, under the viewport it arrived in however
     // late it is answered; `apps.writes()` waits for one still being answered, and a check's end for every one.
     [Fact]

@@ -91,8 +91,10 @@ public sealed class NotificationRequests(
                 : Mocked(AppNotifications.StatusField, !notifier.Available ? AppNotifications.Statuses.Unavailable : OnOrOff(record.NotificationsOn));
         }
 
+        // Read before anything refuses it: what is listed says what was asked, whatever answered it.
         using var arrival = record.ArriveChange();
-        var (answer, said) = refuses ? (CheckRefusals.Answer(AppErrors.Kinds.Notify), null) : await MockAsync(operation, request, arrival, ct);
+        var said = operation == AppNotifications.Operations.Notify ? await ReadAsync<AppNotification>(request, ct) : null;
+        var answer = refuses ? CheckRefusals.Answer(AppErrors.Kinds.Notify) : await MockAsync(operation, request, arrival, said, ct);
         var refused = answer.Status >= 400 ? ToolErrorResult.FromEnvelope(JsonNode.Parse(answer.Body)) : null;
         arrival.Notified(new AppNotificationEntry
         {
@@ -108,39 +110,35 @@ public sealed class NotificationRequests(
         return answer;
     }
 
-    private async Task<(OriginAnswer Answer, AppNotification? Said)> MockAsync(
-        string operation, HttpRequest request, CheckWrites.Arrival arrival, CancellationToken ct)
+    private async Task<OriginAnswer> MockAsync(
+        string operation, HttpRequest request, CheckWrites.Arrival arrival, AppNotification? said, CancellationToken ct)
     {
         if (!notifier.Available)
         {
-            return (Refused(AppNotifications.Unavailable), null);
+            return Refused(AppNotifications.Unavailable);
         }
 
         if (operation != AppNotifications.Operations.Notify)
         {
             if (await ReadAsync<Nothing>(request, ct) is null)
             {
-                return (TakesNothing(operation), null);
+                return TakesNothing(operation);
             }
 
             arrival.NotificationsOn = operation == AppNotifications.Operations.Enable;
-            return (Mocked(AppNotifications.StatusField, OnOrOff(arrival.NotificationsOn)), null);
+            return Mocked(AppNotifications.StatusField, OnOrOff(arrival.NotificationsOn));
         }
 
         // Counted under its viewport, so a page behaves as it would at any one size.
         if (!_sent.Admitted($"{request.Cookies[AppSessions.CookieName]} viewport {arrival.Viewport}"))
         {
-            return (OriginAnswer.Envelope(StatusCodes.Status429TooManyRequests, AppNotifications.TooOften(_sent.Limit)), null);
+            return OriginAnswer.Envelope(StatusCodes.Status429TooManyRequests, AppNotifications.TooOften(_sent.Limit));
         }
 
-        if (await ReadAsync<AppNotification>(request, ct) is not { } notification)
-        {
-            return (Malformed(AppNotification.Takes), null);
-        }
-
-        return notification.Problems().ToList() is { Count: > 0 } problems ? (Malformed(string.Join(" ", problems)), notification)
-            : arrival.NotificationsOn ? (Mocked("devices", 1), notification)
-            : (Refused(AppNotifications.Off), notification);
+        return said is null ? Malformed(AppNotification.Takes)
+            : said.Problems().ToList() is { Count: > 0 } problems ? Malformed(string.Join(" ", problems))
+            : arrival.NotificationsOn ? Mocked("devices", 1)
+            : Refused(AppNotifications.Off);
     }
 
     // Devices that cannot be read now are not none: the choice is what is known.
