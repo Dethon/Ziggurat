@@ -211,18 +211,7 @@ public sealed class SendMessageEffect : IDisposable
                     _agentSettingsStore.State, state.Agents, state.SelectedAgentId!, topic: null)
             };
 
-            // A renewal (anybody's access changing in the household starts one) cuts a call off without
-            // saying whether the hub had it, and a save it had left a conversation the person was told had
-            // not gone through: sending again made a second. Starting and saving a topic whose id is chosen
-            // here are the same made once or twice (a second save is its owner naming it what it is), so
-            // they are made again once the connection is back; only one that does not come back gives up.
-            // More than once: access changes come in bursts, and the renewal after the one waited out cut the
-            // second try off as it had the first.
-            var begun = await BeginAsync(topic);
-            for (var again = 1; begun is null && again < BeginAttempts && await _liveConnection.EnsureLiveAsync(); again++)
-            {
-                begun = await BeginAsync(topic);
-            }
+            var begun = await NewConversation.BeginAsync(topic, _sessionService, _topicService, _liveConnection);
 
             // Three outcomes, not two. A server that refuses is live and has answered, and
             // stays as silent as it is today; a call that could not be made says so once.
@@ -303,28 +292,6 @@ public sealed class SendMessageEffect : IDisposable
         await (action.Spoken
             ? _streamingService.SendSpokenAsync(topic, action.Message, sent.SentAs)
             : _streamingService.SendMessageAsync(topic, action.Message, sent.SentAs, action.Attachments));
-    }
-
-    // Whether the hub has the new topic: true once started and saved, false if it refused to start it, null
-    // if a call could not be made. Saved before it is shown: no other call makes a new topic the hub's, so
-    // one shown over a save a renewal cut off was a row no list would hold again, its turn's words lost with
-    // it once the page reloaded.
-    private const int BeginAttempts = 6;
-
-    private async Task<bool?> BeginAsync(StoredTopic topic)
-    {
-        var started = await _sessionService.StartSessionAsync(topic);
-        if (!started.IsLive)
-        {
-            return null;
-        }
-
-        if (!started.Value)
-        {
-            return false;
-        }
-
-        return (await _topicService.SaveTopicAsync(topic.ToMetadata(), isNew: true)).IsLive ? true : null;
     }
 
     // The send took the words out of the composer, and a session that could not be started sent them

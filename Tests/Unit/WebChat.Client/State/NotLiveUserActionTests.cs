@@ -81,14 +81,38 @@ public sealed class NotLiveUserActionTests
         await client.ConnectAsync();
         client.Dispatcher.Dispatch(new SetAgents([new AgentCatalogEntry("agent-1", "Agent One", null)]));
         client.Dispatcher.Dispatch(new SelectAgent("agent-1"));
-        CutOffTheSave(client);
+        CutOffTheSave(client, andTheServerIsLost: true);
 
-        var started = await client.Service<global::WebChat.Client.State.Composer.ComposerTopic>()
-            .EnsureAsync(null, [new PickedFile("notes.txt", "text/plain", 5, _ => Task.FromResult<Stream>(new MemoryStream()))]);
+        var starting = StartByAFileAsync(client);
+        await GiveUpRebuildingAsync(client);
 
-        started.ShouldBeNull();
+        (await starting).ShouldBeNull();
         client.Topics.State.Topics.ShouldBeEmpty();
     }
+
+    // Started by a file or by words, a conversation is started one way: a renewal that cut the save off left
+    // the file refused over a conversation the hub may have had.
+    [Fact]
+    public async Task AFilePickedIntoNoConversation_WhoseSaveARenewalCutOff_StartsItsTopicOnceLive()
+    {
+        await using var client = new ScriptedChatClient();
+        var renewed = await client.ConnectAsync();
+        client.Dispatcher.Dispatch(new SetAgents([new AgentCatalogEntry("agent-1", "Agent One", null)]));
+        client.Dispatcher.Dispatch(new SelectAgent("agent-1"));
+        CutOffTheSave(client);
+
+        var started = await StartByAFileAsync(client);
+
+        client.Topics.State.Topics.ShouldHaveSingleItem().TopicId.ShouldBe(started);
+        renewed.Calls.Concat(client.Transport.Calls)
+            .Where(c => c.MethodName == "SaveTopic")
+            .Select(c => ((TopicMetadata)c.Arguments[0]!).TopicId)
+            .ShouldBe([started, started]);
+    }
+
+    private static Task<string?> StartByAFileAsync(ScriptedChatClient client) =>
+        client.Service<global::WebChat.Client.State.Composer.ComposerTopic>()
+            .EnsureAsync(null, [new PickedFile("notes.txt", "text/plain", 5, _ => Task.FromResult<Stream>(new MemoryStream()))]);
 
     // A renewal cut the save off after the hub had it, so the person was told it had not gone through over a
     // conversation already saved, and sending again made a second. Starting and saving a topic whose id the

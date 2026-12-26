@@ -21,10 +21,11 @@ public sealed class ComposerTopic(
     SpaceStore spaceStore,
     AgentSettingsStore agentSettingsStore,
     IChatSessionService sessionService,
-    ITopicService topicService)
+    ITopicService topicService,
+    IChatLiveConnection liveConnection)
 {
     // Null when there is nothing to attach to and nothing that could be started: no agent chosen,
-    // or a call that could not be made.
+    // or a hub that refused it or did not come back.
     public async Task<string?> EnsureAsync(string? topicId, IReadOnlyList<PickedFile> files)
     {
         if (!string.IsNullOrEmpty(topicId))
@@ -56,14 +57,7 @@ public sealed class ComposerTopic(
                 agentSettingsStore.State, state.Agents, state.SelectedAgentId, topic: null)
         };
 
-        var started = await sessionService.StartSessionAsync(topic);
-        if (!started.IsLive || !started.Value)
-        {
-            return null;
-        }
-
-        // Saved before it is shown, as the send path does (SendMessageEffect).
-        if (!(await topicService.SaveTopicAsync(topic.ToMetadata(), isNew: true)).IsLive)
+        if (await NewConversation.BeginAsync(topic, sessionService, topicService, liveConnection) is not true)
         {
             return null;
         }
