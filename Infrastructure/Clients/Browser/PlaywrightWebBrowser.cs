@@ -15,9 +15,9 @@ namespace Infrastructure.Clients.Browser;
 //   PlaywrightWebBrowser.Gates.cs        DataDome captchas and Amazon's click-through gate
 //   PlaywrightWebBrowser.Snapshot.cs     web_snapshot, numbered captures, the action diff
 //   PlaywrightWebBrowser.Actions.cs      web_action: its entry and what each action answers, back, popups
-//   PlaywrightWebBrowser.ElementGestures.cs  a gesture on the element a ref names
-//   PlaywrightWebBrowser.PageGestures.cs     a gesture on the page, or at a point of it
-//   PlaywrightWebBrowser.GestureSettling.cs  waiting for what a gesture led to
+//   PlaywrightWebBrowser.Gestures.cs     the one run a gesture has, and waiting for what it led to
+//   PlaywrightWebBrowser.ElementGestures.cs  aiming at the element a ref names, and what is done to it
+//   PlaywrightWebBrowser.PageGestures.cs     aiming at a point of the screen or at the page, and what is done there
 //   PlaywrightWebBrowser.Images.cs       view_image fetches, web_screenshot and its marks
 //   PlaywrightWebBrowser.Contexts.cs     the anonymous and per-person contexts, their state
 //   PlaywrightWebBrowser.Connection.cs   connecting, and reconnecting a dropped connection

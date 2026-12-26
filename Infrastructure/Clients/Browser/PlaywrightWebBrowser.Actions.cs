@@ -3,8 +3,8 @@ using Microsoft.Playwright;
 
 namespace Infrastructure.Clients.Browser;
 
-// web_action: a gesture on the element a ref names, or back on the current tab, answered by a diff or, when
-// the tab navigated or a popup opened, a fresh snapshot.
+// web_action's entry, and what it answers: a diff, or a fresh snapshot where the tab navigated, went back or opened
+// a window.
 public partial class PlaywrightWebBrowser
 {
     public async Task<WebActionResult> ActionAsync(WebActionRequest request, CancellationToken ct = default)
@@ -17,8 +17,7 @@ public partial class PlaywrightWebBrowser
                 { Action: WebActionType.Back } => await _sessions.OnCurrentTabAsync(
                     request.SessionId, StampPolicy.AugmentUnlessNavigated(RefNamespace.Element),
                     ctx => BackAsync(request.SessionId, ctx, ct), ct),
-                { Ref: null or "" } => await ExecutePageGestureAsync(request, ct),
-                _ => await ExecuteElementActionAsync(request, ct)
+                _ => await ExecuteGestureAsync(request, ct)
             };
 
             return outcome switch
@@ -53,11 +52,7 @@ public partial class PlaywrightWebBrowser
         }
         catch (PlaywrightException ex)
         {
-            var status = ex.Message.Contains("not found") || ex.Message.Contains("no element")
-                ? WebActionStatus.ElementNotFound
-                : WebActionStatus.Error;
-            return new WebActionResult(request.SessionId, status,
-                null, false, null, ex.Message);
+            return Failed(request, null, ex);
         }
         catch (Exception ex)
         {
@@ -66,26 +61,12 @@ public partial class PlaywrightWebBrowser
         }
     }
 
-    private async Task<TabOutcome<WebActionResult>> ExecuteElementActionAsync(
-        WebActionRequest request, CancellationToken ct)
-    {
-        ElementActOutcome? acted = null;
-        return await _sessions.OnRefAsync(
-            request.SessionId, request.Ref!,
-            StampPolicy.AugmentUnlessNavigated(RefNamespace.Element),
-            act: async ctx =>
-            {
-                acted = await ActOnElementAsync(request, ctx, ct);
-                return acted.ShortCircuit is { Status: WebActionStatus.ElementNotFound } gone
-                    ? await WithWhatIsNewAsync(gone, ctx)
-                    : acted.ShortCircuit;
-            },
-            answer: ctx => AnswerFromActedTabAsync(request, ctx, acted!.Before!, acted.Landing!),
-            popup: new PopupAnswer<WebActionResult>(
-                StampPolicy.Restamp(RefNamespace.Element),
-                ctx => AnswerFromPopupAsync(request.SessionId, ctx, ct)),
-            ct);
-    }
+    private static WebActionResult Failed(WebActionRequest request, string? url, PlaywrightException ex) => new(
+        request.SessionId,
+        ex.Message.Contains("not found") || ex.Message.Contains("no element")
+            ? WebActionStatus.ElementNotFound
+            : WebActionStatus.Error,
+        url, false, null, ex.Message);
 
     private const int MaxNewLinesLength = 4_000;
 
@@ -142,7 +123,7 @@ public partial class PlaywrightWebBrowser
         }
 
         var after = await CaptureNumberedAsync(request.SessionId, ctx, null);
-        var onRef = !string.IsNullOrEmpty(request.Ref);
+        var onRef = IsOnRef(request);
         var gesture = (onRef, request.Value) switch
         {
             (true, _) => $"{request.Action} on {request.Ref}",
