@@ -201,7 +201,7 @@ public class OpenRouterChatClientPictureCapTests
             _innerClient.Object, "test-model",
             attachmentSource: source ?? new StubAttachmentSource(),
             mediaLimits: maxPictures is { } most ? new MediaLimits { Pictures = most } : null,
-            modelAcceptsImages: _ => acceptsImages);
+            inputs: ModelThat.Takes(images: acceptsImages));
 
         await foreach (var _ in sut.GetStreamingResponseAsync(messages))
         {

@@ -234,8 +234,7 @@ public sealed class OpenRouterChatClientVideoTests
             transportHandler: wire,
             attachmentSource: new IdBytesAttachmentSource(),
             mediaLimits: mediaLimits,
-            modelAcceptsImages: m => _kinds[m].Contains(AttachmentKind.Image),
-            modelAcceptsVideo: m => _kinds[m].Contains(AttachmentKind.Video));
+            inputs: ModelThat.Takes(m => _kinds[m]));
         return new McpAgent(
             TestAgentSpec.Default with
             {

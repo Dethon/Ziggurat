@@ -288,10 +288,7 @@ public class OpenRouterChatClientReadVideoTests
                 PictureBytes = maxPictureBytes ?? MediaLimits.Default.PictureBytes,
                 ReadClipBytes = maxClipBytes ?? MediaLimits.Default.ReadClipBytes
             },
-            modelAcceptsImages: _ => acceptsImages,
-            modelAcceptsVideo: _ => acceptsVideo,
-            modelAcceptsAudio: _ => acceptsAudio,
-            soundWrittenDown: soundWrittenDown);
+            inputs: ModelThat.Takes(acceptsImages, acceptsVideo, audio: acceptsAudio, soundWrittenDown: soundWrittenDown));
         var options = new ChatOptions
         {
             AdditionalProperties = new AdditionalPropertiesDictionary

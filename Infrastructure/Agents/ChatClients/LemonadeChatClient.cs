@@ -39,11 +39,9 @@ public sealed class LemonadeChatClient : IChatClient
         IAttachmentSource? attachmentSource = null,
         MediaLimits? mediaLimits = null,
         IReadImageStore? readImageStore = null,
-        Func<string, bool>? modelAcceptsImages = null,
+        TurnInputs? inputs = null,
         Func<string, int?>? contextWindowFor = null,
-        Func<string, bool>? modelAcceptsVideo = null,
         TimeZoneInfo? turnZone = null,
-        Func<string, bool>? modelAcceptsDocuments = null,
         TimeSpan? answerWithin = null,
         ConversationCount? counted = null)
     {
@@ -67,16 +65,12 @@ public sealed class LemonadeChatClient : IChatClient
             attachmentSource: attachmentSource,
             mediaLimits: mediaLimits,
             readImageStore: readImageStore,
-            modelAcceptsImages: modelAcceptsImages,
+            inputs: inputs,
             contextWindowFor: contextWindowFor,
             // A timed-out turn is one the SDK would otherwise send again; the box must never see
             // a turn twice, so the wire's own failures are the only ones and each is thrown once.
             maxRetries: 0,
-            modelAcceptsVideo: modelAcceptsVideo,
             turnZone: turnZone,
-            modelAcceptsDocuments: modelAcceptsDocuments,
-            // The box's chat completions take no audio part, so a read recording is named, not sent.
-            modelAcceptsAudio: _ => false,
             answerWithin: answerWithin ?? DefaultAnswerWithin,
             counted: counted);
     }

@@ -435,7 +435,7 @@ public class OpenRouterChatClientReadImageTests
                 Pictures = maxPictures ?? MediaLimits.Default.Pictures,
                 PictureBytes = maxPictureBytes ?? MediaLimits.Default.PictureBytes
             },
-            modelAcceptsImages: _ => acceptsImages);
+            inputs: ModelThat.Takes(images: acceptsImages));
 
         await foreach (var _ in sut.GetStreamingResponseAsync(messages, Options(withContext)))
         {
