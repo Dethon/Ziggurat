@@ -23,6 +23,8 @@ public sealed class HouseholdCalls(AgentCalls agent, AppsSettings settings, Time
         ToolError.Result(ToolError.Codes.InvalidArgument,
             $"A read's or a write's body is one JSON object of its arguments, at most {AppCalls.MaxArgumentBytes} bytes."));
 
+    private static readonly JsonDocumentOptions _strict = new() { AllowDuplicateProperties = false };
+
     // What a write is answered while the author's published origin is open on an approval not read.
     private static readonly OriginAnswer _approvalUnreadable = OriginAnswer.Envelope(StatusCodes.Status503ServiceUnavailable,
         ToolError.TransientDependency(
@@ -84,7 +86,8 @@ public sealed class HouseholdCalls(AgentCalls agent, AppsSettings settings, Time
         return agent.CallAsync(operation, scope, (JsonObject)asked.Said!, asked.Session.Proof, ct);
     }
 
-    private static JsonObject? Arguments(byte[] body) => body.Length == 0 ? [] : Parsed(body) as JsonObject;
+    // An argument named twice is refused here, not only when one is read.
+    private static JsonObject? Arguments(byte[] body) => body.Length == 0 ? [] : Parsed(body, _strict) as JsonObject;
 
     // A write's answer as the check lists it: under 400 a write answered (mocked where the answer says so); 400 to
     // 499 with the tools' envelope a write refused, its code and message as the taxonomy reads them (the rate's 429
@@ -109,11 +112,11 @@ public sealed class HouseholdCalls(AgentCalls agent, AppsSettings settings, Time
         };
     }
 
-    private static JsonNode? Parsed(byte[] json)
+    private static JsonNode? Parsed(byte[] json, JsonDocumentOptions options = default)
     {
         try
         {
-            return JsonNode.Parse(json);
+            return JsonNode.Parse(json, documentOptions: options);
         }
         catch (JsonException)
         {

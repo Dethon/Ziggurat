@@ -241,6 +241,28 @@ public sealed class AppPageCallsTests : AppsNotificationsDriver, IAsyncLifetime
         }
     }
 
+    // A body naming one thing twice is two: neither is forwarded, and a check lists it refused.
+    [Fact]
+    public async Task ABodyNamingAnArgumentTwice_IsRefused_AndForwardedNowhere()
+    {
+        await using var server = await ServerAsync();
+        var id = await FreezerAsync(server);
+        var (host, preview) = (server.Published("freezer", id), server.Preview("freezer", id));
+        var record = new CheckRecord();
+        var viewport = record.Begin();
+        var check = server.CheckSessionFor(AppsServer.Her, preview, "call-token", server.Clock.GetUtcNow().AddMinutes(5), record);
+
+        foreach (var (on, session) in new[] { (host, server.SessionFor(AppsServer.Her, host)), (preview, check) })
+        {
+            using var answer = await server.PostAsync(
+                on, $"{AppCalls.OriginPath}/{AppCalls.Operations.Create}", """{"filePath":"/freezer/a.md","filePath":"/elsewhere/b.md"}""", session);
+            await ShouldBeAsync(answer, HttpStatusCode.BadRequest, ToolError.Codes.InvalidArgument);
+        }
+
+        _forwarded.ShouldBeEmpty();
+        viewport.Listed<AppWriteEntry>(10).ShouldHaveSingleItem().ErrorCode.ShouldBe(ToolError.Codes.InvalidArgument);
+    }
+
     // One broken loop is one session, and what it spends of one kind of call it spends of no other. A check's is each
     // viewport's own, so a page behaves as it would at any one size, and a check's reports are counted nowhere.
     [Fact]
