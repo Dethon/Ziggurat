@@ -218,9 +218,9 @@ public sealed partial class AppsFileSystem
                     return quota;
                 }
 
-                return new BlobWriteTool(store.Repository(entry.App).WorkTree)
-                    .Run(entry.Full, contentBase64, offset, overwrite, createDirectories)
-                    .Map(written => written with { Path = path });
+                var written = new BlobWriteTool(store.Repository(entry.App).WorkTree)
+                    .Run(entry.Full, contentBase64, offset, overwrite, createDirectories);
+                return AsAsked(written, entry.Full, path).Map(w => w with { Path = path });
             default:
                 return Invalid<FsBlobWriteResult>($"Write a file inside an app: /<slug>/<file> (got '{path}').");
         }

@@ -59,6 +59,12 @@ public sealed partial class AppsFileSystem
     internal static FsResult<T> Quota<T>(string limit, long value, string hint) where T : class =>
         Fail<T>(ToolError.Codes.PermissionDenied, $"Refused: the limit of {limit} is {value}, and this would pass it.", hint);
 
+    // The disk tools name a file as it was handed to them, which here is its place on the server's volume.
+    private static FsResult<T> AsAsked<T>(FsResult<T> answered, string full, string path) where T : class =>
+        answered is FsResult<T>.Err { Error: var error }
+            ? new FsResult<T>.Err(error with { Message = error.Message.Replace(full, path, StringComparison.Ordinal) })
+            : answered;
+
     private static FsResult<T>? WriteRefusal<T>(AppNode.Entry entry) where T : class
     {
         if (IsUnder(entry.Relative, "node_modules"))
