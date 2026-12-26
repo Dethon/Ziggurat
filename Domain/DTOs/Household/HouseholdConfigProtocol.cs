@@ -272,7 +272,11 @@ public enum HouseholdConfigRefusal
     SecretsUnavailable,
 
     // The agent asked for the token of a ChatGPT plan, and the household is signed in to none.
-    NoChatGptPlan
+    NoChatGptPlan,
+
+    // The agent's published keys could not be fetched, so a proof it signed could not be checked: a 503, as
+    // SecretsUnavailable is, since it says nothing of the proof.
+    KeysUnavailable
 }
 
 // Published on HouseholdConfigProtocol.SavedChannel when a section is saved, and when the household is

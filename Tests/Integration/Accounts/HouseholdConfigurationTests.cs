@@ -52,7 +52,7 @@ public partial class HouseholdConfigurationTests(RedisFixture redis) : IClassFix
 
     private const string BraveKey = "BSA-brave-key-of-the-household";
 
-    private Task<AccountsServer> StartAsync(string? masterKey = null, string? directory = null) =>
+    private Task<AccountsServer> StartAsync(string? masterKey = null, string? directory = null, string? agentKeysUrl = null) =>
         AccountsServer.StartAsync(s => s with
         {
             Callers = new Dictionary<string, string>
@@ -67,6 +67,7 @@ public partial class HouseholdConfigurationTests(RedisFixture redis) : IClassFix
                 ["mcp-apps"] = Apps
             },
             Redis = new() { ConnectionString = redis.ConnectionString },
+            AgentKeysUrl = agentKeysUrl ?? s.AgentKeysUrl,
             HouseholdConfig = new() { MasterKey = masterKey ?? AccountsServer.MasterKey }
         }, directory);
 
