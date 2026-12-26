@@ -10,15 +10,23 @@ namespace McpChannelVoice.Services;
 // turn semantics; a caller that is not opening a turn holds this instead, and cannot anchor one.
 //
 // Every capture it opens ends exactly once, and whoever opened it can wait on that alone: heard to an
-// end, closed, taken over by the next capture opened here, or lost with the satellite's link. A capture
-// is timed by the audio it is fed, so one nothing feeds any more would never end of itself.
+// end, closed, taken over by the next capture opened here, or lost because the satellite's link is gone
+// or it stopped sending. A capture is timed by the audio it is fed, so one nothing feeds any more would
+// never end of itself.
 //
 // Closing a capture and telling the room-noise memory what it measured are one act here, so a new
 // listening path cannot do the first and forget the second. A capture that only reads would let the
 // memory expire on a satellite used mostly for approvals.
-public sealed class Microphone(string satelliteId, SilenceGateFactory gates)
+public sealed class Microphone(string satelliteId, SilenceGateFactory gates, TimeProvider time)
 {
+    // How long without a frame says the satellite is not sending. One that streams sends every 80 ms or
+    // so; this is past what a bad moment of the Wi-Fi holds back. A liveness backstop, so a constant.
+    internal static readonly TimeSpan FrameGap = TimeSpan.FromSeconds(5);
+
+    private const long NoFrameYet = long.MinValue;
+
     private readonly Lock _gate = new();
+    private long _lastFrameAt = NoFrameYet;
     private volatile UtteranceCapture? _capture;
     private bool _linkGone;
 
@@ -41,7 +49,32 @@ public sealed class Microphone(string satelliteId, SilenceGateFactory gates)
             capture.Lose();
         }
 
+        _ = LoseWhenFramesStopAsync(capture);
         return capture;
+    }
+
+    // Counted from the opening where no frame came since: a wake opens its capture ahead of its audio.
+    private async Task LoseWhenFramesStopAsync(UtteranceCapture capture)
+    {
+        var openedAt = time.GetTimestamp();
+        while (!capture.Completed.IsCompleted)
+        {
+            var quiet = time.GetElapsedTime(Math.Max(openedAt, Volatile.Read(ref _lastFrameAt)));
+            if (quiet >= FrameGap)
+            {
+                capture.Lose("frames_stopped");
+                return;
+            }
+
+            try
+            {
+                await capture.Completed.WaitAsync(FrameGap - quiet, time);
+            }
+            catch (TimeoutException)
+            {
+                // Looked at again: a frame since then puts it off.
+            }
+        }
     }
 
     // Returns the gate statistics frozen at this instant. Feed keeps accepting frames until the
@@ -84,7 +117,11 @@ public sealed class Microphone(string satelliteId, SilenceGateFactory gates)
     // and it sits on the thing being observed.
     public bool IsOpen => _capture is not null;
 
-    public void Feed(AudioChunk chunk) => _capture?.Feed(chunk);
+    public void Feed(AudioChunk chunk)
+    {
+        Volatile.Write(ref _lastFrameAt, time.GetTimestamp());
+        _capture?.Feed(chunk);
+    }
 
     public void ForceEnd() => _capture?.ForceEnd();
 

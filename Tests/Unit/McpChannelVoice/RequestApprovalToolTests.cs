@@ -87,7 +87,7 @@ public class RequestApprovalToolTests : IDisposable
         // The playback queue is carried over, because the pump is already running on it.
         _session = new SatelliteSession(
             _session.SatelliteId, _session.Config, _session.Playback,
-            new Microphone(_session.SatelliteId, gates));
+            new Microphone(_session.SatelliteId, gates, time ?? TimeProvider.System));
         _sessions.Register(_session);
 
         return new ServiceCollection()

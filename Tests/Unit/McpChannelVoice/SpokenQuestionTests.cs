@@ -42,7 +42,7 @@ public sealed class SpokenQuestionTests : IAsyncDisposable
         _session = new SatelliteSession(
             "kitchen-01",
             new SatelliteConfig { Identity = "household", Room = "Kitchen" },
-            mic: new Microphone("kitchen-01", _gates));
+            mic: new Microphone("kitchen-01", _gates, _clock));
         _playing = _session.Playback.RunAsync((_, _) => Task.CompletedTask, _pump.Token);
     }
 
