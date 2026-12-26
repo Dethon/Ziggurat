@@ -12,6 +12,9 @@ namespace Tests.Unit.McpChannelSignalR.Fixtures;
 // answer it did not ask for.
 public sealed class HouseholdSpacesAccounts : IHouseholdConfiguration
 {
+    // Every read fails as one of an accounts service that cannot be asked does.
+    public bool Down { get; set; }
+
     public Dictionary<string, SpacesSection> Saved { get; } = [];
 
     public Dictionary<string, AgentsSection> SavedAgents { get; } = [];
@@ -43,8 +46,13 @@ public sealed class HouseholdSpacesAccounts : IHouseholdConfiguration
         return SavedPeople.GetValueOrDefault(householdId) ?? new HouseholdMemberNames([]);
     }
 
-    private static async Task RequireProvenAsync(string householdId, HouseholdProof proof, CancellationToken ct)
+    private async Task RequireProvenAsync(string householdId, HouseholdProof proof, CancellationToken ct)
     {
+        if (Down)
+        {
+            throw AccountsAway.Failure();
+        }
+
         var person = await TestAssertions.Verifier().VerifyAsync(proof.Assertion, ChannelIds.SignalR, ct)
                      ?? throw Refused("the proof is no assertion of anybody on signalr");
         if (person.TenantId != householdId)

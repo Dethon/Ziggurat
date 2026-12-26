@@ -1,75 +1,53 @@
-import { useId, useState } from "react";
+import { useId } from "react";
 import { api } from "../api";
 import { Icon } from "../components/Icon";
 import { Sheet } from "../components/Sheet";
-import { useEdited } from "../edited";
-import { errorMessage } from "../errors";
-import { BOUNDS, dayTaken, measurementProblem, parseValue } from "../profile";
+import { SheetError } from "../components/SheetError";
+import type { After } from "../edit";
+import { useEdit } from "../editing";
+import { BOUNDS, dayTaken, measurementProblem } from "../profile";
+import { measurementRecord } from "../records";
 import { useSettings } from "../settings";
-import { openedMeasurement, overRecord, useShown } from "../stale";
-import type { Measurement, MeasurementKind, SaveMeasurement } from "../types";
+import type { Measurement, MeasurementKind } from "../types";
 
 // A height or a weight: a new one, or one opened to correct or delete. The kind stays: a weight is
 // never corrected into a height.
 export function MeasurementSheet({
   measurement,
   kind,
-  initial,
   others,
   today,
   onClose,
   onSaved,
+  onElsewhere,
   onDelete,
 }: {
   measurement?: Measurement;
   kind: MeasurementKind;
-  initial: { on: string; value: string };
   others: readonly Measurement[];
   today: string;
   onClose: () => void;
   onSaved: () => void;
+  onElsewhere: After<Measurement>["elsewhere"];
   onDelete?: (measurement: Measurement) => void;
 }) {
-  const { t } = useSettings();
-  const [on, setOn] = useState(initial.on);
-  const [value, setValue] = useState(initial.value);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { t, language } = useSettings();
+  const edit = useEdit(
+    measurementRecord(language),
+    measurement ? { record: measurement } : { blank: { kind, on: today, value: "" }, create: api.createMeasurement },
+  );
+  const { on, value } = edit.fields;
   const formId = useId();
   const problem =
     measurementProblem(kind, value, on, today) ?? (dayTaken(others, kind, on, measurement?.id) ? "measurementDayTaken" : null);
-  const values: SaveMeasurement = { kind, on, value: parseValue(value) ?? 0 };
-  const edited = useEdited(values);
-  const shown = useShown(values);
-  const ready = problem === null && (!measurement || edited);
-
-  async function save() {
-    if (!ready) {
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      await (measurement
-        ? api.updateMeasurement(
-            measurement.id,
-            overRecord(openedMeasurement(measurement), shown, values),
-            openedMeasurement(measurement),
-          )
-        : api.createMeasurement(values));
-      onSaved();
-    } catch (failure) {
-      setError(errorMessage(failure, t, "save"));
-      setBusy(false);
-    }
-  }
+  const ready = edit.canSave && problem === null;
 
   return (
     <Sheet
       title={t(measurement ? `measurementEdit_${kind}` : `measurementAdd_${kind}`)}
       onClose={onClose}
       footer={
-        <button type="submit" form={formId} className="button button-primary button-big" disabled={busy || !ready}>
+        <button type="submit" form={formId} className="button button-primary button-big" disabled={!ready}>
           {t("saveMeasurement")}
         </button>
       }
@@ -79,7 +57,9 @@ export function MeasurementSheet({
         className="sheet-form"
         onSubmit={(event) => {
           event.preventDefault();
-          void save();
+          if (ready) {
+            void edit.save({ saved: onSaved, elsewhere: onElsewhere });
+          }
         }}
       >
         <label className="field">
@@ -90,25 +70,26 @@ export function MeasurementSheet({
             inputMode="decimal"
             autoComplete="off"
             value={value}
-            onChange={(event) => setValue(event.target.value)}
+            onChange={(event) => edit.set({ value: event.target.value })}
           />
         </label>
         <label className="field">
           <span className="field-label">{t("measurementOn")}</span>
-          <input type="date" required value={on} max={today} onChange={(event) => setOn(event.target.value)} />
+          <input type="date" required value={on} max={today} onChange={(event) => edit.set({ on: event.target.value })} />
         </label>
         {problem && (value !== "" || measurement) && (
           <p className="field-problem" role="alert">
             {t(problem, BOUNDS[kind])}
           </p>
         )}
-        {error && (
-          <p className="notice notice-error" role="alert">
-            <Icon name="alert" size={18} /> <span>{error}</span>
-          </p>
-        )}
+        <SheetError text={edit.error} />
         {measurement && onDelete && (
-          <button type="button" className="button button-quiet danger" disabled={busy} onClick={() => onDelete(measurement)}>
+          <button
+            type="button"
+            className="button button-quiet danger"
+            disabled={edit.busy || edit.gone}
+            onClick={() => onDelete(edit.record ?? measurement)}
+          >
             <Icon name="trash" size={20} />
             {t("deleteMeasurement")}
           </button>

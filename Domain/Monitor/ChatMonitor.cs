@@ -1,10 +1,10 @@
-using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using Domain.Agents;
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Metrics;
+using Domain.Exceptions;
 using Domain.Extensions;
 using Domain.Security;
 using Domain.Skills;
@@ -183,8 +183,7 @@ public class ChatMonitor(
         {
             return which(await agentDefinitions.ForHouseholdAsync(householdId, ct));
         }
-        catch (Exception ex) when (ex is HttpRequestException or SocketException or HouseholdConfigRefusedException
-                                       or TaskCanceledException && !ct.IsCancellationRequested)
+        catch (AccountsUnansweredException ex)
         {
             logger.LogWarning(ex, "Could not read the default agent of the household of {ConversationId}",
                 message.ConversationId);

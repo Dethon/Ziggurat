@@ -548,9 +548,6 @@ public sealed class StandInSpaces
 
     public volatile bool Refuses;
 
-    // Every read runs out of time, as the reader's HttpClient times out: a cancellation nobody asked for.
-    public volatile bool TimesOut;
-
     // The household shares this app as an app space (beside its default space), named so, an owner having
     // approved that reach (none: nothing).
     public void Share(string householdId, string appId, string name = "Glucose", AppReach? approved = null) =>
@@ -566,9 +563,8 @@ public sealed class StandInSpaces
     public void Unshare(string householdId) => _saved.TryRemove(householdId, out _);
 
     public SpacesSection Read(string householdId) =>
-        Down ? throw new HttpRequestException("the accounts service is down")
+        Down ? throw AccountsAway.Failure()
         : Refuses ? throw new HouseholdConfigRefusedException(new HouseholdConfigRefused(HouseholdConfigRefusal.Unproven, "a stand-in refusal"))
-        : TimesOut ? throw new TaskCanceledException("the accounts service took too long", new TimeoutException())
         : _saved.GetValueOrDefault(householdId) ?? new SpacesSection();
 }
 
@@ -580,7 +576,7 @@ public sealed class StandInAgentNames
     public volatile HouseholdPaying? Paying;
 }
 
-// Whether every household's apps feature is on; Down, Refuses and TimesOut as StandInSpaces' are.
+// Whether every household's apps feature is on; Down and Refuses as StandInSpaces' are.
 public sealed class StandInAppsFeature
 {
     public volatile bool On = true;
@@ -589,18 +585,15 @@ public sealed class StandInAppsFeature
 
     public volatile bool Refuses;
 
-    public volatile bool TimesOut;
-
     public AppsFeature Read(string householdId) =>
-        Down ? throw new HttpRequestException("the accounts service is down")
+        Down ? throw AccountsAway.Failure()
         : Refuses ? throw new HouseholdConfigRefusedException(new HouseholdConfigRefused(HouseholdConfigRefusal.Unproven, "a stand-in refusal"))
-        : TimesOut ? throw new TaskCanceledException("the accounts service took too long", new TimeoutException())
         : new AppsFeature(On);
 }
 
 // Each household's section of one kind (its app asks, its app storage), none set until a test sets one; Down
 // makes every read fail as an accounts service that cannot be asked does, Refuses as one that will not answer
-// this server does, TimesOut as the reader giving up on one too slow.
+// this server does.
 public sealed class StandInSection<T> where T : class, new()
 {
     private readonly ConcurrentDictionary<string, T> _saved = new(StringComparer.Ordinal);
@@ -608,9 +601,6 @@ public sealed class StandInSection<T> where T : class, new()
     public volatile bool Down;
 
     public volatile bool Refuses;
-
-    // Every read runs out of time, as the reader's HttpClient times out: a cancellation nobody asked for.
-    public volatile bool TimesOut;
 
     public void Set(string householdId, T section) => _saved[householdId] = section;
 
@@ -622,9 +612,8 @@ public sealed class StandInSection<T> where T : class, new()
     public T Read(string householdId)
     {
         Interlocked.Increment(ref _reads);
-        return Down ? throw new HttpRequestException("the accounts service is down")
+        return Down ? throw AccountsAway.Failure()
             : Refuses ? throw new HouseholdConfigRefusedException(new HouseholdConfigRefused(HouseholdConfigRefusal.Unproven, "a stand-in refusal"))
-            : TimesOut ? throw new TaskCanceledException("the accounts service took too long", new TimeoutException())
-            : _saved.GetValueOrDefault(householdId) ?? new T();
+                : _saved.GetValueOrDefault(householdId) ?? new T();
     }
 }

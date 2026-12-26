@@ -8,6 +8,7 @@ using Domain.Security;
 using Domain.Security.Signing;
 using Shouldly;
 using StackExchange.Redis;
+using Tests.Integration.Fixtures;
 
 namespace Tests.Integration.Accounts;
 
@@ -249,6 +250,33 @@ public partial class HouseholdConfigurationTests
         (await RefusalAsync(toIdealista, HttpStatusCode.BadRequest)).Reason.ShouldBe(HouseholdConfigRefusal.BadQuery);
         (await toIdealista.Content.ReadAsStringAsync()).ShouldNotContain(IdealistaKey);
         (await RefusalAsync(twoProofs, HttpStatusCode.BadRequest)).Reason.ShouldBe(HouseholdConfigRefusal.BadQuery);
+    }
+
+    // The agent's keys could not be fetched, as just after this service starts before the agent: nothing is known of
+    // a proof the agent signed, so the asker is told to come again and not that it holds a bad one. A schedule told
+    // the latter was fired on the server's clock instead of its household's.
+    [Fact]
+    public async Task WhileTheAgentsKeysCannotBeFetched_AProofItSignedIsUnchecked_AndNotRefused()
+    {
+        await using var server = await StartAsync(agentKeysUrl: DeadEnd.Url());
+        var (household, person) = await server.SeedHouseholdAsync("Casa", "Ana");
+        var webSearch = await server.MintTunnelCredentialAsync(household, HouseholdServerNames.WebSearch);
+        var schedule = TestDelegations.For(
+            new Account(household, person), "signalr", new DelegatedObject(DelegatedObject.Schedule, "nightly", "{}"));
+
+        foreach (var (credential, view, query) in new[]
+                 {
+                     (Agent, HouseholdConfigProtocol.AgentView, new HouseholdConfigQuery(household, AgentToken())),
+                     (Agent, HouseholdConfigProtocol.PeopleView, new HouseholdConfigQuery(CallToken: AgentToken())),
+                     (Idealista, HouseholdConfigProtocol.IdealistaView, new HouseholdConfigQuery(CallToken: CallToken("mcp-idealista", household, person))),
+                     (Scheduling, HouseholdConfigProtocol.SettingsView, new HouseholdConfigQuery(Delegation: schedule)),
+                     (webSearch.Credential, HouseholdConfigProtocol.BraveSearchView, new HouseholdConfigQuery(CallToken: WebSearchToken(household, household, person)))
+                 })
+        {
+            var response = await PostAsync(server, credential, view, query);
+
+            (await RefusalAsync(response, HttpStatusCode.ServiceUnavailable)).Reason.ShouldBe(HouseholdConfigRefusal.KeysUnavailable, view);
+        }
     }
 
     [Fact]

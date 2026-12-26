@@ -14,6 +14,7 @@ paths:
   - "Infrastructure/Agents/ChatClients/LeadingInstructions.cs"
   - "Infrastructure/Agents/ChatClients/HostRoutingChatClient.cs"
   - "Domain/Conversations/CompactedConversation.cs"
+  - "Domain/Conversations/ConversationJson.cs"
   - "Domain/Prompts/PersistentTurnNote.cs"
   - "Domain/DTOs/ChatGptPlan.cs"
   - "Domain/DTOs/ProviderRouting.cs"
@@ -23,7 +24,7 @@ paths:
 
 # Hosted models: routing, the ChatGPT plan, summaries
 
-**A request begins byte for byte as the last one did**: whatever rewrites, moves or restamps something already sent costs the cached prompt, and on a plan a whole upload. New host notes go last, or once where they stay.
+**A request begins byte for byte as the last one did**: whatever rewrites, moves or restamps something already sent costs the cached prompt, and on a plan a whole upload. New host notes go last, or once where they stay. Kept messages are written and read with `ConversationJson.Options` alone, or a tool's answer comes back in another shape.
 
 ## Routing
 

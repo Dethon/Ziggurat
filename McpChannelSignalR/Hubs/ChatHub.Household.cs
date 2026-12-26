@@ -1,8 +1,8 @@
-using System.Net.Sockets;
 using Domain.Contracts;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Household;
 using Domain.DTOs.WebChat;
+using Domain.Exceptions;
 using Infrastructure.Clients.Apps;
 using McpChannelSignalR.Services;
 using Microsoft.AspNetCore.Mvc;
@@ -76,7 +76,7 @@ public sealed partial class ChatHub
         {
             return await view(SignedIn.TenantId, HouseholdProof.OfAssertion(vouched.Assertion), ct);
         }
-        catch (Exception ex) when (ex is HttpRequestException or SocketException or HouseholdConfigRefusedException)
+        catch (AccountsUnansweredException ex)
         {
             logger.LogWarning(ex, "Could not read the {What} of household {TenantId}", what, SignedIn.TenantId);
             throw new HubException(refusal);

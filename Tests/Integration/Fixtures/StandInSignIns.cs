@@ -48,7 +48,7 @@ public sealed class StandInSignIns(TimeProvider clock) : IAppSignIns
         await (Renewing?.Invoke() ?? Task.CompletedTask);
         if (Down)
         {
-            throw new HttpRequestException("the accounts service is down");
+            throw AccountsAway.Failure();
         }
 
         var person = Names ?? _given.GetValueOrDefault(sessionId) ?? _people.Single(p => p.UserId == userId);

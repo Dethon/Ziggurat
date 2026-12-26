@@ -5,7 +5,7 @@ namespace Domain.Contracts;
 // What the Telegram bot asks the accounts service beyond whose an identity is (IAccountResolver),
 // with the same credential: a start parameter redeemed for the Telegram that sent it, a passkey link
 // for a linked person, a group bound by an owner's code, and which household a group is bound to.
-// An outage throws, as a resolution's does, so the bot never tells a person a code was refused when
+// An outage is thrown as a resolution's is, so the bot never tells a person a code was refused when
 // nobody answered.
 public interface ITelegramAccounts
 {

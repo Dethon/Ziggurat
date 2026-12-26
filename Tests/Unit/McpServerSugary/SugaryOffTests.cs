@@ -18,7 +18,7 @@ public class SugaryOffTests
     private readonly Mock<IHouseholdConfiguration> _configuration = new();
     private readonly Mock<ILogger<SugaryOff>> _logger = new();
     private int _asked;
-    private Exception? _failure = new HttpRequestException("accounts is away");
+    private Exception? _failure = AccountsAway.Failure();
 
     public SugaryOffTests() =>
         _configuration.Setup(c => c.SugaryOffAsync(It.IsAny<CancellationToken>()))

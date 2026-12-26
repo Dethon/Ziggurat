@@ -404,6 +404,6 @@ public class SugaryMealApiTests
         var clash = (JsonObject)opened.DeepClone();
         clash["outcome"] = "low";
         clash["loaded"] = opened.DeepClone();
-        (await other.PutAsJsonAsync($"/api/meals/{id}", clash)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        await (await other.PutAsJsonAsync($"/api/meals/{id}", clash)).ShouldBeRefusedWithAsync(merged);
     }
 }

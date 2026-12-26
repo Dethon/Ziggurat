@@ -17,7 +17,7 @@ Read `satellite/CLAUDE.md` before touching either side of the wire. All hub audi
 ## Approvals and alerts
 
 - **One deliberate asymmetry**: a sure yes from Jev over a word-list refusal re-asks; a sure no over a word-list yes declines. The word list alone decides when the judge fails.
-- **A spoken approval is its asker's**: a voice conclusively another enrolled person's is never taken. A question no satellite could put is `no_answer`, not `rejected`.
+- **A spoken approval is its asker's**: a voice conclusively another enrolled person's is never taken. A question no satellite could put, or whose answer was lost, is `no_answer`, not `rejected`.
 - **The wording is measured**: change a question or the spoken prompt only with `ApprovalReaderJevTests` (armed eval) green. The reader gets the question alone.
 - Only `PlaybackKind.Alarm` marks `alert: true`, derived by the playback queue; `AnnouncePriority.High` is deliberately not the marker (approval prompts share it).
 - **A local mute must never swallow a timer**: re-send `alert-hold` every ring round; `alert-release` only when this satellite's overlapping alerts reach zero.

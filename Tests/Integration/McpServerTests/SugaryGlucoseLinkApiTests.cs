@@ -444,13 +444,13 @@ public class SugaryGlucoseLinkApiTests
         var client = server.As(SugaryServer.Her);
         await client.PutAsJsonAsync("/api/glucose/link", Credentials());
         var loaded = new JsonObject { ["unit"] = "mgdl", ["targetLow"] = 70, ["targetHigh"] = 180 };
-        await client.PutAsJsonAsync("/api/glucose/settings",
-            new JsonObject { ["unit"] = "mgdl", ["targetLow"] = 75, ["targetHigh"] = 180, ["loaded"] = loaded.DeepClone() });
+        var asItIsNow = await ReadAsync(await client.PutAsJsonAsync("/api/glucose/settings",
+            new JsonObject { ["unit"] = "mgdl", ["targetLow"] = 75, ["targetHigh"] = 180, ["loaded"] = loaded.DeepClone() }));
 
         var saved = await client.PutAsJsonAsync("/api/glucose/settings",
             new JsonObject { ["unit"] = "mgdl", ["targetLow"] = 80, ["targetHigh"] = 180, ["loaded"] = loaded.DeepClone() });
 
-        saved.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        await saved.ShouldBeRefusedWithAsync(asItIsNow);
         (await RowOf(server, SugaryServer.Her))!.TargetLow.ShouldBe(75);
     }
 

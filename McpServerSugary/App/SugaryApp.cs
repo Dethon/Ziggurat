@@ -1,11 +1,13 @@
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Domain.Exceptions;
 using McpServerSugary.Settings;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 
 namespace McpServerSugary.App;
 
@@ -15,6 +17,8 @@ namespace McpServerSugary.App;
 // service's, once for every app of the deployment.
 public static class SugaryApp
 {
+    public const string AccountsUnavailable = "accounts-unavailable";
+
     public static IServiceCollection AddSugaryApp(this IServiceCollection services, SugarySettings settings)
     {
         services.TryAddSingleton(TimeProvider.System);
@@ -40,6 +44,25 @@ public static class SugaryApp
         var files = new StaticFileOptions { OnPrepareResponse = context => CacheRule(context.Context) };
         app.UseDefaultFiles();
         app.UseStaticFiles(files);
+
+        // The accounts service is asked who may use Sugary, whether a widget's session lives and what day it is
+        // at a household's home (SugaryAccess, WidgetAccess, HomeCalendar). Whichever it did not answer, the
+        // request is to be tried again: a 503 whose code tells it from the others.
+        app.Use(async (context, next) =>
+        {
+            try
+            {
+                await next(context);
+            }
+            catch (AccountsUnansweredException ex) when (!context.Response.HasStarted)
+            {
+                app.Logger.LogWarning(ex, "The accounts service did not answer for a {Method} request to Sugary", context.Request.Method);
+                await Results.Problem("Your household could not be read just now. Try again in a moment.",
+                        statusCode: StatusCodes.Status503ServiceUnavailable,
+                        extensions: new Dictionary<string, object?> { ["code"] = AccountsUnavailable })
+                    .ExecuteAsync(context);
+            }
+        });
 
         // Before any route binds its person, so a request naming nobody is told so plainly — a 401,
         // which is what sends the app to sign in — rather than a route's 400 for a missing parameter.

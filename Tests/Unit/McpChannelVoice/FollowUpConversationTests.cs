@@ -20,8 +20,10 @@ public class FollowUpConversationTests
         private readonly List<WakeAnnouncement?> _wakeAnnouncements = [];
 
         public readonly ArmedClock Time = new();
-        public readonly SatelliteSession Session = new(
-            "kitchen-01", new SatelliteConfig { Identity = "household", Room = "Kitchen" });
+        // The microphone's own clock, which only a test about a satellite gone quiet moves: the others leave
+        // captures open with nothing feeding them.
+        public readonly ArmedClock MicTime = new();
+        public readonly SatelliteSession Session;
         public bool DispatchResult = true;
         public bool IndicatorWritesThrow;
         public bool CaptureWasOpenAtListeningStarted;
@@ -50,7 +52,14 @@ public class FollowUpConversationTests
             }
         }
 
-        public Harness() =>
+        public Harness()
+        {
+            Session = new SatelliteSession(
+                "kitchen-01", new SatelliteConfig { Identity = "household", Room = "Kitchen" },
+                mic: new Microphone(
+                    "kitchen-01",
+                    new SilenceGateFactory(new VoiceSettings(), new WyomingClientSettings(), Time),
+                    MicTime));
             // The satellite's own control channel, which is where the indicator events land. Driving
             // them through the real writer is what makes their best-effort contract observable.
             Session.ControlWriter = (evt, _) =>
@@ -64,6 +73,7 @@ public class FollowUpConversationTests
                     ? throw new IOException("satellite write failed")
                     : Task.CompletedTask;
             };
+        }
 
         public FollowUpConversation Build(FollowUpSettings followUp) => new(followUp, Time)
         {
@@ -285,6 +295,27 @@ public class FollowUpConversationTests
         h.Rejected.ShouldHaveSingleItem().EndReason.ShouldBe("no_speech");
         // Only the accepted first capture fired voice-stopped; the silent follow-up adds none.
         h.Events.Count(e => e == "voice-stopped").ShouldBe(1);
+
+        await StopAsync(sut, run);
+    }
+
+    // The satellite stopped sending on a link that is up. Half a sentence is no command, and a loop still
+    // waiting would drop every wake after it; the ending re-arms the satellite.
+    [Fact]
+    public async Task SatelliteStopsSending_EndsWithoutDispatch_AndTheNextWakeIsHeard()
+    {
+        var h = new Harness();
+        var sut = h.Build(new FollowUpSettings { Enabled = true });
+        var run = sut.RunAsync(CancellationToken.None);
+
+        sut.OnWake(null);
+        await h.MicTime.AdvancePastAsync(Microphone.FrameGap);
+
+        await WaitForEventAsync(h, "end");
+        h.Dispatched.ShouldBeEmpty();
+        h.Events.ShouldNotContain("voice-stopped");
+        h.Rejected.ShouldHaveSingleItem().EndReason.ShouldBe("frames_stopped");
+        await WakeAgainAsync(sut, h, 2);
 
         await StopAsync(sut, run);
     }

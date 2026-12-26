@@ -57,7 +57,7 @@ public class AccountsResolverClientTests
         live.DisplayName.ShouldBe("Fran");
         (await server.VerifyAssertionAsync(live.Assertion)).Claims.ShouldNotBeNull().SessionId.ShouldBe(phone.Id);
         revoked.ShouldBeNull();
-        await Should.ThrowAsync<HttpRequestException>(
+        await Should.ThrowAsync<AccountsUnavailableException>(
             () => ClientFor(server, "wrong").SessionAsync(fran.UserId, phone.Id, CancellationToken.None));
     }
 
@@ -135,7 +135,7 @@ public class AccountsResolverClientTests
         await using var server = await StartAsync();
         var fran = await server.MintOperatorAsync("Fran");
 
-        await Should.ThrowAsync<HttpRequestException>(
+        await Should.ThrowAsync<AccountsUnavailableException>(
             () => ClientFor(server, "wrong").ResolveAsync("voice", fran.UserId, CancellationToken.None));
     }
 
@@ -264,11 +264,11 @@ public class AccountsResolverClientTests
         await using var server = await StartAsync();
         var client = ClientFor(server, "wrong");
 
-        await Should.ThrowAsync<HttpRequestException>(() => client.RedeemStartAsync(1, "code", CancellationToken.None));
-        await Should.ThrowAsync<HttpRequestException>(() => client.MintWebLinkAsync(1, CancellationToken.None));
-        await Should.ThrowAsync<HttpRequestException>(() => client.BindGroupAsync(-1, "code", CancellationToken.None));
-        await Should.ThrowAsync<HttpRequestException>(() => client.GroupTenantAsync(-1, CancellationToken.None));
-        await Should.ThrowAsync<HttpRequestException>(() =>
+        await Should.ThrowAsync<AccountsUnavailableException>(() => client.RedeemStartAsync(1, "code", CancellationToken.None));
+        await Should.ThrowAsync<AccountsUnavailableException>(() => client.MintWebLinkAsync(1, CancellationToken.None));
+        await Should.ThrowAsync<AccountsUnavailableException>(() => client.BindGroupAsync(-1, "code", CancellationToken.None));
+        await Should.ThrowAsync<AccountsUnavailableException>(() => client.GroupTenantAsync(-1, CancellationToken.None));
+        await Should.ThrowAsync<AccountsUnavailableException>(() =>
             client.TelegramIdOfAsync(new Account("home", "fran"), CancellationToken.None));
     }
 
@@ -301,8 +301,8 @@ public class AccountsResolverClientTests
         (await server.VerifyAssertionAsync(renewed.ShouldNotBeNull().Assertion)).Claims.ShouldNotBeNull().ChannelId
             .ShouldBe(AppChannels.Apps);
         revoked.ShouldBeNull();
-        await Should.ThrowAsync<HttpRequestException>(() => ClientFor(server, "wrong").RedeemAsync(code, origin, CancellationToken.None));
-        await Should.ThrowAsync<HttpRequestException>(() => ClientFor(server, "wrong").RenewAsync(fran.UserId, phone.Id, CancellationToken.None));
+        await Should.ThrowAsync<AccountsUnavailableException>(() => ClientFor(server, "wrong").RedeemAsync(code, origin, CancellationToken.None));
+        await Should.ThrowAsync<AccountsUnavailableException>(() => ClientFor(server, "wrong").RenewAsync(fran.UserId, phone.Id, CancellationToken.None));
     }
 
     private static Task<AccountsServer> StartAsync(Dictionary<string, string>? alsoCalling = null) =>

@@ -1,4 +1,3 @@
-using System.Net.Sockets;
 using Domain.Contracts;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Household;
@@ -24,14 +23,13 @@ namespace McpServerSugary.App;
 //
 // Somebody the view does not list is let through to their own log: the accounts service lists every
 // member not disabled, and a disabled one's session is refused before it gets here, so only a stand-in
-// with no people omits one. A view that cannot be read is 503, never taken for Sugary being off.
+// with no people omits one. A view that cannot be read is 503 (SugaryApp), never taken for Sugary being off.
 internal static class SugaryAccess
 {
     public const string PersonParameter = "person";
     public const string NotYours = "sugary-not-yours";
     public const string ReadOnly = "viewing-read-only";
     public const string NotGranted = "not-granted";
-    public const string Unreadable = "people-unreadable";
 
     // The household's, not a person's log: the pantry and what fills it.
     private static readonly string[] _household = ["/api/foods", "/api/recipes", "/api/products", "/api/labels", "/api/food-estimates"];
@@ -47,18 +45,8 @@ internal static class SugaryAccess
 
     public static async Task<IResult?> AdmitAsync(HttpContext http, Person person, string named, CancellationToken ct)
     {
-        IReadOnlyList<SugaryPerson> people;
-        try
-        {
-            people = (await CallHousehold.OfPerson(person.Account.TenantId, person.Assertion,
-                http.RequestServices.GetRequiredService<IHouseholdConfiguration>()).SugaryPeopleAsync(ct)).People;
-        }
-        catch (Exception ex) when (ex is HttpRequestException or SocketException or HouseholdConfigRefusedException)
-        {
-            return Refuse(StatusCodes.Status503ServiceUnavailable, Unreadable,
-                "Who uses Sugary could not be read just now. Try again in a moment.");
-        }
-
+        var people = (await CallHousehold.OfPerson(person.Account.TenantId, person.Assertion,
+            http.RequestServices.GetRequiredService<IHouseholdConfiguration>()).SugaryPeopleAsync(ct)).People;
         var me = people.FirstOrDefault(p => p.UserId == person.Account.UserId);
         var usesSugary = me?.UsesSugary ?? true;
         var granted = me?.ReadsEveryLog ?? false;

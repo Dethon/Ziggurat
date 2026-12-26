@@ -4,8 +4,8 @@ namespace Domain.Contracts;
 
 // How a channel server learns whose account the identity it saw is: the accounts service answers,
 // asked with the credential the server already holds. Null is an answer — nobody holds that
-// identity — and a call the service could not answer throws instead, so a caller never mistakes an
-// outage for a stranger. Every answer carries the service's assertion of the person, which is what
+// identity — and a service that could not be asked is an AccountsUnavailableException, so a caller never
+// mistakes an outage for a stranger. Every answer carries the service's assertion of the person, which is what
 // the agent believes about the turn the channel then starts. Somebody of a household the operator
 // suspended is neither a person nor nobody: HouseholdSuspendedException, and the channel tells them so.
 public interface IAccountResolver

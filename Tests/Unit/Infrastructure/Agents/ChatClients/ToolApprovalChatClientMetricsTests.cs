@@ -76,7 +76,7 @@ public class ToolApprovalChatClientMetricsTests
         captured.ShouldNotBeNull();
         captured.ToolName.ShouldBe("mcp__server__FailTool");
         captured.Success.ShouldBeFalse();
-        captured.Error.ShouldNotBeNullOrEmpty();
+        captured.Error.ShouldBe("boom");
         captured.DurationMs.ShouldBeGreaterThanOrEqualTo(0);
     }
 
@@ -136,7 +136,7 @@ public class ToolApprovalChatClientMetricsTests
         captured.ShouldNotBeNull();
         captured.ToolName.ShouldBe("mcp__server__FailTool");
         captured.Success.ShouldBeFalse();
-        captured.Error.ShouldNotBeNullOrEmpty();
+        captured.Error.ShouldBe("Connection refused");
     }
 
     [Fact]
@@ -238,16 +238,14 @@ public class ToolApprovalChatClientMetricsTests
     // An MCP tool's failure is its envelope inside `content`: what is kept of it is what is kept of an in-process
     // one, never the hint, which may hold what a file does and which the operator would read for every household.
     [Theory]
-    [InlineData("text")]
-    [InlineData("blocks")]
+    [InlineData("a server's")]
     [InlineData("in-process")]
     public async Task AFailure_IsKeptByItsCodeAndMessage_AndWhetherAHintWasGiven_NeverTheHint(string shape)
     {
         const string envelope = """{"ok":false,"errorCode":"not_found","message":"Path not found: a.md","retryable":false,"hint":"There is: secret plans.md"}""";
         var result = shape switch
         {
-            "text" => new JsonObject { ["isError"] = true, ["content"] = envelope },
-            "blocks" => new JsonObject { ["isError"] = true, ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = envelope }) },
+            "a server's" => new JsonObject { ["isError"] = true, ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = envelope }) },
             _ => JsonNode.Parse(envelope)!.AsObject()
         };
 

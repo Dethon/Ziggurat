@@ -156,7 +156,7 @@ public sealed class WyomingSatelliteHost(
                 : null),
             // The one gate factory, so every capture on this satellite — wake turn, follow-up and
             // approval answer — pays back into the same per-satellite room-noise memory.
-            new Microphone(id, gates));
+            new Microphone(id, gates, time));
         var followUp = voiceSettings.FollowUp with
         {
             Enabled = config.FollowUpEnabled ?? voiceSettings.FollowUp.Enabled

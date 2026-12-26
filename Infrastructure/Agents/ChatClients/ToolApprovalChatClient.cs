@@ -539,16 +539,16 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
         try
         {
             var result = await base.InvokeFunctionAsync(context, cancellationToken);
-            measured(DetectError(result));
+            measured(ToolResult.Of(new FunctionResultContent(context.CallContent.CallId, result)).Failure);
             return result;
         }
         catch (Exception ex)
         {
-            measured(new CallFailure(ToolError.CodeFor(ex), ex.Message, Hinted: false));
+            measured(new ToolFailure(ToolError.CodeFor(ex), ex.Message, Hinted: false));
             throw;
         }
 
-        void measured(CallFailure? failure)
+        void measured(ToolFailure? failure)
         {
             if (failure is not null)
             {
@@ -568,58 +568,6 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
             });
         }
     }
-
-    private sealed record CallFailure(string? Code, string? Message, bool Hinted);
-
-    // Both checks are required, not redundant:
-    //   - MCP tool results carry the envelope inside `content` AND have `isError:true` at the
-    //     protocol level (set by ToolResponse.Create(Exception/JsonNode) at the boundary).
-    //   - In-process Domain tool invocations return the envelope directly with no `isError`
-    //     wrapper, so we still need the `ok:false` check to catch those.
-    // Either way what is kept is the envelope's code and message alone: its hint may hold what a file does, and
-    // the operator reads these for every household. Content that is no envelope is kept as it came.
-    private static CallFailure? DetectError(object? result)
-    {
-        if (result is not JsonElement { ValueKind: JsonValueKind.Object } json)
-        {
-            return null;
-        }
-
-        if (json.TryGetProperty("isError", out var isError) && isError.ValueKind == JsonValueKind.True)
-        {
-            return json.TryGetProperty("content", out var content)
-                ? EnvelopeIn(content) ?? new CallFailure(null, content.ToString(), Hinted: false)
-                : new CallFailure(null, null, Hinted: false);
-        }
-
-        return EnvelopeOf(json);
-    }
-
-    private static CallFailure? EnvelopeOf(JsonElement json) =>
-        json.ValueKind == JsonValueKind.Object && json.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.False
-            ? new CallFailure(Text(json, "errorCode"), Text(json, "message"), Hinted: Text(json, "hint") is { Length: > 0 })
-            : null;
-
-    private static CallFailure? EnvelopeIn(JsonElement content)
-    {
-        var text = content.ValueKind == JsonValueKind.Array
-            ? content.EnumerateArray().Select(block => Text(block, "text")).FirstOrDefault(said => said is not null)
-            : content.ValueKind == JsonValueKind.String ? content.GetString() : null;
-        try
-        {
-            using var envelope = JsonDocument.Parse(text ?? "null");
-            return EnvelopeOf(envelope.RootElement);
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
-
-    private static string? Text(JsonElement json, string name) =>
-        json.ValueKind == JsonValueKind.Object && json.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
-            ? value.GetString()
-            : null;
 
     private static IReadOnlyDictionary<string, object?> ToReadOnlyDictionary(IDictionary<string, object?>? source)
     {

@@ -48,26 +48,15 @@ public sealed class HouseholdProofs
             return BadQuery("the agent names the household and presents its own token for the configuration, and nothing else");
         }
 
-        var verified = await _agent.VerifyAsync(query.CallToken, TokenAudiences.HouseholdConfiguration, ct);
-        return verified.IsVerified
-            ? new HouseholdProven.Household(query.HouseholdId)
-            : Unproven($"the agent's token for the configuration is {verified.Refusal}");
+        return await AgentsOwnAsync(query, ct) ?? (HouseholdProven)new HouseholdProven.Household(query.HouseholdId);
     }
 
     // The agent asking about every household at once (dreaming's walk) names none, and proves only that
     // it is the agent, as for its own view. Null when it did.
-    public async Task<HouseholdProven.Refused?> AgentItselfAsync(HouseholdConfigQuery query, CancellationToken ct)
-    {
-        if (query is not { HouseholdId: null, Assertion: null, Delegation: null })
-        {
-            return (HouseholdProven.Refused)BadQuery("asked about every household, the agent names none and presents its own token alone");
-        }
-
-        var verified = await _agent.VerifyAsync(query.CallToken, TokenAudiences.HouseholdConfiguration, ct);
-        return verified.IsVerified
-            ? null
-            : (HouseholdProven.Refused)Unproven($"the agent's token for the configuration is {verified.Refusal}");
-    }
+    public async Task<HouseholdProven.Refused?> AgentItselfAsync(HouseholdConfigQuery query, CancellationToken ct) =>
+        query is { HouseholdId: null, Assertion: null, Delegation: null }
+            ? await AgentsOwnAsync(query, ct)
+            : BadQuery("asked about every household, the agent names none and presents its own token alone");
 
     // `callers` are the names the presented credential matched that may read the view asked for.
     public async Task<HouseholdProven> SharedAsync(HouseholdConfigQuery query, IReadOnlyList<string> callers, CancellationToken ct)
@@ -88,17 +77,11 @@ public sealed class HouseholdProofs
             return BadQuery("only the scheduling server proves a household with a schedule's delegation");
         }
 
-        var (claims, refusal) = query switch
+        return query switch
         {
             { CallToken: { } token } => await CallTokenAsync(token, callers, ct),
             { Assertion: { } assertion } => await AssertionAsync(assertion, callers, ct),
             _ => await DelegationAsync(query.Delegation!, ct)
-        };
-        return claims switch
-        {
-            null => Unproven(refusal ?? "the proof does not verify"),
-            { IsNobody: true } or { TenantId.Length: 0 } => Unproven("the proof names nobody, so no household"),
-            _ => new HouseholdProven.Household(claims.TenantId)
         };
     }
 
@@ -116,14 +99,21 @@ public sealed class HouseholdProofs
             query.CallToken, TokenAudiences.CallTo(ServerAddress.Tunnelled(household, HouseholdServerNames.WebSearch)), ct);
         return verified switch
         {
-            { IsVerified: false } => Unproven($"the call token is {verified.Refusal}"),
+            { IsVerified: false } => NotVerified("the call token", verified.Refusal.Value),
             { Claims: { IsNobody: false } claims } when claims.TenantId == household => new HouseholdProven.Household(household),
             _ => Unproven("the call token acts for another household than the server's")
         };
     }
 
+    // Null for the agent's own token for the configuration.
+    private async Task<HouseholdProven.Refused?> AgentsOwnAsync(HouseholdConfigQuery query, CancellationToken ct)
+    {
+        var verified = await _agent.VerifyAsync(query.CallToken, TokenAudiences.HouseholdConfiguration, ct);
+        return verified.IsVerified ? null : NotVerified("the agent's token for the configuration", verified.Refusal.Value);
+    }
+
     // Signed for the server asking: a token the agent signed for another server is that server's.
-    private async Task<(IdentityClaims? Claims, string? Refusal)> CallTokenAsync(string token, IReadOnlyList<string> callers, CancellationToken ct)
+    private async Task<HouseholdProven> CallTokenAsync(string token, IReadOnlyList<string> callers, CancellationToken ct)
     {
         var refusal = TokenRefusal.WrongAudience;
         // A loop for the early return: the first of the asker's names the token was signed for is it.
@@ -132,44 +122,60 @@ public sealed class HouseholdProofs
             var verified = await _agent.VerifyAsync(token, TokenAudiences.CallTo(ServerAddress.Named(caller)), ct);
             if (verified.IsVerified)
             {
-                return (verified.Claims, null);
+                return HouseholdOf(verified.Claims);
             }
 
             refusal = verified.Refusal.Value;
         }
 
-        return (null, $"the call token is {refusal}");
+        return NotVerified("the call token", refusal);
     }
 
     // The agent signs one for whatever a person's turn writes; only a schedule's names a schedule's
     // household, so a watch's or a login's handed on by the scheduling server proves nothing here.
-    private async Task<(IdentityClaims? Claims, string? Refusal)> DelegationAsync(string delegation, CancellationToken ct)
+    private async Task<HouseholdProven> DelegationAsync(string delegation, CancellationToken ct)
     {
         var verified = await _agent.VerifyAsync<Delegation>(delegation, TokenAudiences.Delegation, ct);
         return verified switch
         {
-            { IsVerified: false } => (null, $"the delegation is {verified.Refusal}"),
-            { Claims.Kind: DelegatedObject.Schedule } => (verified.Claims, null),
-            _ => (null, $"the delegation is for a {verified.Claims.Kind}, not a schedule")
+            { IsVerified: false } => NotVerified("the delegation", verified.Refusal.Value),
+            { Claims.Kind: DelegatedObject.Schedule } => HouseholdOf(verified.Claims),
+            _ => Unproven($"the delegation is for a {verified.Claims.Kind}, not a schedule")
         };
     }
 
-    private async Task<(IdentityClaims? Claims, string? Refusal)> AssertionAsync(string assertion, IReadOnlyList<string> callers, CancellationToken ct)
+    private async Task<HouseholdProven> AssertionAsync(string assertion, IReadOnlyList<string> callers, CancellationToken ct)
     {
         var verified = await _accounts.VerifyAsync(assertion, TokenAudiences.Assertion, ct);
         if (!verified.IsVerified)
         {
-            return (null, $"the assertion is {verified.Refusal}");
+            return NotVerified("the assertion", verified.Refusal.Value);
         }
 
         return callers.Any(caller => InternalCallers.AssertionChannelOf(caller) == verified.Claims.ChannelId)
-            ? (verified.Claims, null)
-            : (null, $"the assertion is for the {verified.Claims.ChannelId} channel, which is not the asker's");
+            ? HouseholdOf(verified.Claims)
+            : Unproven($"the assertion is for the {verified.Claims.ChannelId} channel, which is not the asker's");
     }
 
-    private static HouseholdProven BadQuery(string detail) =>
-        new HouseholdProven.Refused(StatusCodes.Status400BadRequest, new HouseholdConfigRefused(HouseholdConfigRefusal.BadQuery, detail));
+    private static HouseholdProven HouseholdOf(IdentityClaims claims) =>
+        claims is { IsNobody: false, TenantId.Length: > 0 }
+            ? new HouseholdProven.Household(claims.TenantId)
+            : Unproven("the proof names nobody, so no household");
 
-    private static HouseholdProven Unproven(string detail) =>
-        new HouseholdProven.Refused(StatusCodes.Status404NotFound, new HouseholdConfigRefused(HouseholdConfigRefusal.Unproven, detail));
+    // A proof this service had no keys to check may be a good one: that is an outage of its own, and a reader told
+    // "unproven" goes on without the household's configuration as if it had none.
+    private static HouseholdProven.Refused NotVerified(string proof, TokenRefusal refusal) =>
+        refusal == TokenRefusal.KeysUnavailable
+            ? Refused(StatusCodes.Status503ServiceUnavailable, HouseholdConfigRefusal.KeysUnavailable,
+                $"the keys that check {proof} could not be fetched")
+            : Unproven($"{proof} is {refusal}");
+
+    private static HouseholdProven.Refused BadQuery(string detail) =>
+        Refused(StatusCodes.Status400BadRequest, HouseholdConfigRefusal.BadQuery, detail);
+
+    private static HouseholdProven.Refused Unproven(string detail) =>
+        Refused(StatusCodes.Status404NotFound, HouseholdConfigRefusal.Unproven, detail);
+
+    private static HouseholdProven.Refused Refused(int status, HouseholdConfigRefusal reason, string detail) =>
+        new(status, new HouseholdConfigRefused(reason, detail));
 }

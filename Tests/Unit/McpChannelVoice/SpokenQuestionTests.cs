@@ -1,0 +1,573 @@
+using System.Runtime.CompilerServices;
+using Domain.Contracts;
+using Domain.DTOs.Channel;
+using Domain.DTOs.Metrics;
+using Domain.DTOs.Metrics.Enums;
+using Domain.DTOs.Voice;
+using McpChannelVoice.Services;
+using McpChannelVoice.Services.Verification;
+using McpChannelVoice.Services.WyomingProtocol;
+using McpChannelVoice.Settings;
+using Microsoft.Extensions.Logging.Abstractions;
+using Shouldly;
+
+namespace Tests.Unit.McpChannelVoice;
+
+// A question put aloud, over the real playback queue, microphone and silence gate: what is faked is the
+// speech server on both sides, the speaker verifier, and the frames the satellite sends.
+public class SpokenQuestionTests
+{
+    private const string Download = "¿Apruebas download? Di sí o no.";
+    private const string Delete = "¿Apruebas delete? Di sí o no.";
+    private static readonly Account _fran = new("home", "fran");
+    private static readonly TimeSpan _patience = TimeSpan.FromSeconds(30);
+
+    private static SpeakerVerification Recognised(string who) =>
+        new(SpeakerDecision.Accepted, 0.8, who, IdentifiedSpeaker: who);
+
+    private sealed class Harness : IAsyncDisposable
+    {
+        private readonly CancellationTokenSource _pump = new();
+        private readonly Task _playing;
+        private readonly SpokenQuestion _sut;
+
+        public readonly ArmedClock Clock = new();
+        public readonly FakeSpeech Speech = new();
+        public readonly ScriptedSpeakerVerifier Voices = new();
+        public readonly RecordingMetricsPublisher Metrics = new();
+        public readonly SilenceGateFactory Gates;
+        public readonly SatelliteSession Session;
+
+        public Harness(int playbackTailMs = 0, double? demoteMarginDb = null, GateSettings? gate = null)
+        {
+            var settings = new VoiceSettings
+            {
+                FollowUp = new FollowUpSettings { PlaybackTailMs = playbackTailMs, WindowMs = 2000 }
+            };
+            Gates = new SilenceGateFactory(
+                settings,
+                new WyomingClientSettings
+                {
+                    SilenceRmsThreshold = 500,
+                    TrailingSilenceMs = 200,
+                    MaxUtteranceMs = 3000,
+                    MinSpeechMs = 100,
+                    DemoteMarginDb = demoteMarginDb
+                },
+                Clock);
+            Session = new SatelliteSession(
+                "kitchen-01",
+                new SatelliteConfig
+                {
+                    Identity = "household",
+                    Room = "Kitchen",
+                    Gate = gate,
+                    Stt = new SttOverrides { OpenAi = new OpenAiSttOverrides { Language = "es", Prompt = "Mi cocina" } }
+                },
+                mic: new Microphone("kitchen-01", Gates, Clock));
+            // Streaming, as a satellite is from its wake until the hub ends the conversation.
+            Send(0, 1);
+            _sut = new SpokenQuestion(
+                Speech, Speech, Gates, settings, Clock, Metrics, NullLogger<SpokenQuestion>.Instance, Voices);
+            _playing = Session.Playback.RunAsync((_, _) => Task.CompletedTask, _pump.Token);
+        }
+
+        public Task<SpokenAnswer> AskAsync(string question = Download, Account? asker = null, CancellationToken ct = default) =>
+            _sut.AskAsync(Session, question, "es", asker, ct);
+
+        public async Task<SpokenAnswer> AskAndHearAsync(Action answer, Account? asker = null)
+        {
+            var asked = AskAsync(asker: asker);
+            await ListeningAsync();
+            answer();
+            return await asked.WaitAsync(_patience);
+        }
+
+        public Task ListeningAsync() => Eventually.Until(() => Session.Mic.IsOpen, "the microphone to open for the answer");
+
+        // Constant-amplitude S16LE, for which the RMS is the amplitude itself; 100 ms a chunk.
+        public void Send(short level, int chunks)
+        {
+            foreach (var _ in Enumerable.Range(0, chunks))
+            {
+                Session.Mic.Feed(Level(level));
+            }
+        }
+
+        // The pause first, because the gate measures the room from the capture's first frames.
+        public void SaySomething()
+        {
+            Send(0, 1);
+            Send(8000, 3);
+            Send(0, 5);
+        }
+
+        // An answer in an audible room: the capture opens on the room itself, and the person speaks over it.
+        public void SaySomethingOverTheRoom()
+        {
+            Send(4000, 5);
+            Send(12_000, 2);
+            Send(0, 2);
+        }
+
+        public UtteranceCapture OpenForATurn() => Session.Mic.Open(Gates.Create(Session.SatelliteId, Session.Config));
+
+        // What the satellite's next capture takes the room to be, on one loud frame: far below it where the
+        // room-noise memory caps it, the frame's own level where nothing was remembered.
+        public double FloorOfTheNextCapture()
+        {
+            var next = Gates.Create(Session.SatelliteId, Session.Config);
+            var loud = Level(4000);
+            next.Process(
+                loud.Data.Span, loud.Format.SampleRateHz, loud.Format.SampleWidthBytes, loud.Format.Channels);
+            return next.FloorRms;
+        }
+
+        // What the drain does to the queue of a satellite that went away.
+        public async Task GoAwayAsync()
+        {
+            await _pump.StopAsync(_playing);
+            Session.Playback.DiscardUnplayed();
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await _pump.StopAsync(_playing);
+            _pump.Dispose();
+        }
+
+        private static AudioChunk Level(short level)
+        {
+            var pcm = new byte[3200];
+            for (var i = 0; i < pcm.Length; i += 2)
+            {
+                pcm[i] = (byte)(level & 0xFF);
+                pcm[i + 1] = (byte)(level >> 8);
+            }
+
+            return new AudioChunk { Data = pcm, Format = AudioFormat.WyomingStandard };
+        }
+    }
+
+    [Fact]
+    public async Task AnAnswer_IsHandedBackAsItWasWrittenDown()
+    {
+        await using var h = new Harness();
+        h.Speech.Transcript = "sí, claro";
+
+        (await h.AskAndHearAsync(h.SaySomething)).ShouldBe(new SpokenAnswer.Heard("sí, claro"));
+
+        h.Speech.Said.ShouldHaveSingleItem().ShouldBe((Download, "es"));
+        h.Session.Mic.IsOpen.ShouldBeFalse();
+    }
+
+    // As anything said to this satellite is: in its language, with its own prompt, and drawn out of the
+    // noise by the voice that was recognised.
+    [Fact]
+    public async Task AnAnswer_IsWrittenDownUnderTheSatellitesOwnSettings()
+    {
+        await using var h = new Harness();
+        h.Voices.Answer = Recognised("fran");
+
+        await h.AskAndHearAsync(h.SaySomething, asker: _fran);
+
+        var options = h.Speech.Transcribed.ShouldHaveSingleItem();
+        options.Language.ShouldBe("es");
+        options.PromptTemplate.ShouldBe("Mi cocina");
+        options.SatelliteId.ShouldBe("kitchen-01");
+        options.Room.ShouldBe("Kitchen");
+        options.TargetSpeaker.ShouldBe("fran");
+        options.NoiseFloorRms.ShouldNotBeNull();
+    }
+
+    // Another enrolled person's voice, or one nobody enrolled. What they said is not even written down.
+    [Theory]
+    [InlineData(SpeakerDecision.Accepted, "laura")]
+    [InlineData(SpeakerDecision.Rejected, null)]
+    public async Task AVoiceThatIsNotTheAskers_IsAnotherVoice(SpeakerDecision decision, string? who)
+    {
+        await using var h = new Harness();
+        h.Voices.Answer = new SpeakerVerification(decision, 0.8, who, IdentifiedSpeaker: who);
+
+        (await h.AskAndHearAsync(h.SaySomething, asker: _fran)).ShouldBe(new SpokenAnswer.AnotherVoice());
+
+        h.Speech.Transcribed.ShouldBeEmpty();
+    }
+
+    // A word as short as "sí" is too little to tell a voice by, and a doubtful match names nobody: both are
+    // the asker's, who was recognised at that satellite a moment ago.
+    [Theory]
+    [InlineData(SpeakerDecision.Skipped)]
+    [InlineData(SpeakerDecision.Unavailable)]
+    [InlineData(SpeakerDecision.Accepted)]
+    public async Task AVoiceNobodyCanTell_IsTheAskers(SpeakerDecision decision)
+    {
+        await using var h = new Harness();
+        h.Voices.Answer = new SpeakerVerification(decision);
+
+        (await h.AskAndHearAsync(h.SaySomething, asker: _fran)).ShouldBe(new SpokenAnswer.Heard("sí"));
+    }
+
+    // The voice guest is nobody, so whoever answers aloud answers.
+    [Fact]
+    public async Task AQuestionOfNobodys_IsAnsweredByWhoeverAnswersAloud()
+    {
+        await using var h = new Harness();
+        h.Voices.Answer = new SpeakerVerification(SpeakerDecision.Rejected, 0.1);
+
+        (await h.AskAndHearAsync(h.SaySomething)).ShouldBe(new SpokenAnswer.Heard("sí"));
+    }
+
+    // The two halves of what listening for an answer is. Closing the microphone pays what it measured into
+    // the room-noise memory, so a satellite used mostly for confirmations still learns its room. And it is
+    // no turn: a turn start or a speech end marked here would be reported against the turn in flight, so
+    // what is said next must still find both anchors unset.
+    [Fact]
+    public async Task NobodySayingAnything_IsSilence_WhichTeachesTheRoomAndAnchorsNoTurn()
+    {
+        await using var h = new Harness();
+
+        (await h.AskAndHearAsync(() => h.Send(90, 25))).ShouldBe(new SpokenAnswer.Silence());
+
+        h.Speech.Transcribed.ShouldBeEmpty();
+        h.FloorOfTheNextCapture().ShouldBe(90, tolerance: 5);
+        FirstAudioTiming? timing = null;
+        await h.Session.Playback.Enqueue(PlaybackFakes.Job("after", PlaybackKind.Announce) with
+        {
+            OnFirstAudio = t =>
+            {
+                timing = t;
+                return Task.CompletedTask;
+            }
+        }).Completed.WaitAsync(_patience);
+        timing.ShouldNotBeNull();
+        timing.SinceTurnStart.ShouldBeNull();
+        timing.SinceSpeechEnd.ShouldBeNull();
+    }
+
+    // The microphone measures the room from its own first frames, which are the room the person is already
+    // talking over: with nothing remembered of it the floor freezes 10 dB under their voice, and a "sí" the
+    // satellite plainly heard is discarded. What the wake turn learned a moment ago is what keeps it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnAnswerInAnAudibleRoom_IsHeardOnlyByWhatIsRememberedOfTheRoom(bool remembered)
+    {
+        await using var h = new Harness(demoteMarginDb: 20);
+        if (remembered)
+        {
+            h.Gates.RecordRoomLevel("kitchen-01", 200);
+        }
+
+        (await h.AskAndHearAsync(h.SaySomethingOverTheRoom))
+            .ShouldBe(remembered ? new SpokenAnswer.Heard("sí") : new SpokenAnswer.Silence());
+    }
+
+    // The gate is the satellite's own, as its wake turns' is: this one's bar stands above the answer.
+    [Fact]
+    public async Task AnAnswerUnderTheSatellitesOwnBar_IsSilence()
+    {
+        await using var h = new Harness(gate: new GateSettings { SilenceRmsThreshold = 50_000 });
+
+        (await h.AskAndHearAsync(() =>
+        {
+            h.SaySomething();
+            h.Send(0, 20);
+        })).ShouldBe(new SpokenAnswer.Silence());
+    }
+
+    [Fact]
+    public async Task TheEchoGuard_IsWaitedOutOnTheInjectedClock()
+    {
+        await using var h = new Harness(playbackTailMs: 400);
+
+        var asked = h.AskAsync();
+        await h.Clock.WaitForLiveAsync(TimeSpan.FromMilliseconds(400));
+        h.Session.Mic.IsOpen.ShouldBeFalse();
+        h.Clock.Advance(TimeSpan.FromMilliseconds(400));
+        await h.ListeningAsync();
+        h.SaySomething();
+
+        (await asked.WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Heard("sí"));
+    }
+
+    // Answered on Telegram while the satellite still listens.
+    [Fact]
+    public async Task CalledOffWhileListening_StopsAndClosesTheMicrophone()
+    {
+        await using var h = new Harness();
+        using var calledOff = new CancellationTokenSource();
+
+        var asked = h.AskAsync(ct: calledOff.Token);
+        await h.ListeningAsync();
+        await calledOff.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(asked);
+        h.Session.Mic.IsOpen.ShouldBeFalse();
+    }
+
+    // The calls of one message are asked about at once, and a question cuts in on whatever is being said: the
+    // second cut the first short, or took its microphone.
+    [Fact]
+    public async Task TwoAskedAtOnce_AreSaidAndAnsweredOneAfterTheOther()
+    {
+        await using var h = new Harness();
+        var said = h.Speech.SaysUntilLetGo();
+
+        var first = h.AskAsync();
+        await said.Started.WaitAsync(_patience);
+        var second = h.AskAsync(Delete);
+        said.Finish();
+        await h.ListeningAsync();
+        h.SaySomething();
+
+        (await first.WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Heard("sí"));
+        await Eventually.Until(() => h.Speech.Said.Count == 2, "the second to be said");
+        await h.ListeningAsync();
+        h.Speech.Transcript = "no";
+        h.SaySomething();
+        (await second.WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Heard("no"));
+        h.Speech.Said.Select(s => s.Text).ShouldBe([Download, Delete]);
+    }
+
+    // The conversation is over for the satellite: it was told to listen for its wake word again, so it would
+    // say the question and send back no answer to it.
+    [Fact]
+    public async Task ASatelliteThatIsNotStreaming_IsNotAskedAloud()
+    {
+        await using var h = new Harness();
+        h.Session.Mic.ForceEnd();
+
+        (await h.AskAsync().WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Unheard());
+
+        h.Speech.Said.ShouldBeEmpty();
+    }
+
+    // The question of a turn the person has moved on from. Taking the microphone from their new one would lose
+    // what they are saying, and leave the satellite streaming with nobody to end it.
+    [Fact]
+    public async Task APersonAlreadySpeakingToTheSatellite_IsNotAskedOverTheirOwnWords()
+    {
+        await using var h = new Harness();
+        var theirs = h.OpenForATurn();
+
+        (await h.AskAsync().WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Unheard());
+
+        h.Speech.Said.ShouldBeEmpty();
+        theirs.Completed.IsCompleted.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task ATurnOpenedWhileTheQuestionIsSaid_KeepsTheMicrophone()
+    {
+        await using var h = new Harness();
+        var said = h.Speech.SaysUntilLetGo();
+
+        var asked = h.AskAsync();
+        await said.Started.WaitAsync(_patience);
+        var theirs = h.OpenForATurn();
+        said.Finish();
+
+        (await asked.WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Unheard());
+        theirs.Completed.IsCompleted.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task AWakeWhileItListens_TakesTheMicrophone()
+    {
+        await using var h = new Harness();
+        var asked = h.AskAsync();
+        await h.ListeningAsync();
+
+        var theirs = h.OpenForATurn();
+
+        (await asked.WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Unheard());
+        h.Session.Mic.IsOpen.ShouldBeTrue();
+        theirs.Completed.IsCompleted.ShouldBeFalse();
+    }
+
+    // A listening microphone like any wake turn's: the arbiter can ask it what it heard during another
+    // satellite's wake word, and take it. It has re-armed the satellite by then, so what was heard is no
+    // answer, and it never established what silence sounds like here.
+    [Fact]
+    public async Task TheArbiterTakingTheAnswerAway_IsUnheard_AndTeachesNothingOfTheRoom()
+    {
+        await using var h = new Harness();
+        var asked = h.AskAsync();
+        await h.ListeningAsync();
+        h.Send(90, 1);
+
+        h.Session.Mic.Activity.ShouldNotBeNull();
+        h.Session.Mic.TryAbort().ShouldBeTrue();
+
+        (await asked.WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Unheard());
+        h.Speech.Transcribed.ShouldBeEmpty();
+        h.FloorOfTheNextCapture().ShouldBeGreaterThan(1000);
+    }
+
+    // Its link dropped, or its frames stopped on a link that is up.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ASatelliteLostWhileItListens_IsUnheard(bool linkDropped)
+    {
+        await using var h = new Harness();
+        var asked = h.AskAsync();
+        await h.ListeningAsync();
+
+        if (linkDropped)
+        {
+            h.Session.Mic.Disconnect();
+        }
+        else
+        {
+            await h.Clock.AdvancePastAsync(Microphone.FrameGap);
+        }
+
+        (await asked.WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Unheard());
+    }
+
+    // The turn's own time ran out as it listened, and the satellite was told the conversation is over: the
+    // person had not their time to answer, so that is no silence of theirs, and there are no words in it.
+    [Fact]
+    public async Task ASatelliteThatStopsStreamingBeforeAnybodySpoke_IsUnheard()
+    {
+        await using var h = new Harness();
+
+        (await h.AskAndHearAsync(() =>
+        {
+            h.Send(0, 3);
+            h.Session.Mic.ForceEnd();
+        })).ShouldBe(new SpokenAnswer.Unheard());
+
+        h.Speech.Transcribed.ShouldBeEmpty();
+    }
+
+    // The words are lost, not refused: somebody may have said yes.
+    [Fact]
+    public async Task AnAnswerThatCouldNotBeWrittenDown_IsUnheard()
+    {
+        await using var h = new Harness();
+        h.Speech.TranscriptionFailure = new HttpRequestException("the speech server is down");
+
+        (await h.AskAndHearAsync(h.SaySomething)).ShouldBe(new SpokenAnswer.Unheard());
+
+        var error = h.Metrics.Published.OfType<VoiceEvent>().ShouldHaveSingleItem();
+        error.Metric.ShouldBe(VoiceMetric.SttError);
+        error.SatelliteId.ShouldBe("kitchen-01");
+    }
+
+    // Nobody heard a question that was not said to the end, so nobody is listened for: a silence after it
+    // would be taken for the person's.
+    [Fact]
+    public async Task AQuestionThatCouldNotBeSynthesised_IsUnheard_AndNobodyIsListenedFor()
+    {
+        await using var h = new Harness();
+        h.Speech.Audio = _ => PlaybackFakes.ThrowingAudio();
+
+        (await h.AskAsync().WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Unheard());
+
+        h.Session.Mic.IsOpen.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task AQuestionWithNoSoundInIt_IsUnheard()
+    {
+        await using var h = new Harness();
+        h.Speech.Audio = _ => PlaybackFakes.Audio(count: 0);
+
+        (await h.AskAsync().WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Unheard());
+    }
+
+    // A speech server that takes the text and never answers held the question, and the turn, for good.
+    [Fact]
+    public async Task ASpeechServerThatNeverAnswers_IsUnheard()
+    {
+        await using var h = new Harness();
+        var said = h.Speech.SaysUntilLetGo();
+
+        var asked = h.AskAsync();
+        await said.Started.WaitAsync(_patience);
+        await h.Clock.AdvancePastAsync(SpokenQuestion.SayWithin);
+
+        (await asked.WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Unheard());
+    }
+
+    // An alarm, or an alert being dismissed, cuts whatever is being said. What was cut is not said again:
+    // it would cut the alarm's next ring in turn.
+    [Fact]
+    public async Task AQuestionCutShort_IsUnheard()
+    {
+        await using var h = new Harness();
+        var said = h.Speech.SaysUntilLetGo();
+
+        var asked = h.AskAsync();
+        await said.Started.WaitAsync(_patience);
+        h.Session.Playback.PreemptCurrent();
+
+        (await asked.WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Unheard());
+    }
+
+    [Fact]
+    public async Task ASatelliteGoneWhileItIsAsked_IsUnheard()
+    {
+        await using var h = new Harness();
+        var said = h.Speech.SaysUntilLetGo();
+
+        var asked = h.AskAsync();
+        await said.Started.WaitAsync(_patience);
+        await h.GoAwayAsync();
+
+        (await asked.WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Unheard());
+    }
+
+    // The household's speech server, both ways: what it was asked to say, and what it writes down.
+    private sealed class FakeSpeech : ITextToSpeech, ISpeechToText
+    {
+        public List<(string Text, string? Language)> Said { get; } = [];
+        public List<TranscriptionOptions> Transcribed { get; } = [];
+        public Func<CancellationToken, IAsyncEnumerable<AudioChunk>> Audio { get; set; } = _ => PlaybackFakes.Audio();
+        public string Transcript { get; set; } = "sí";
+        public Exception? TranscriptionFailure { get; set; }
+
+        public GatedAudio SaysUntilLetGo()
+        {
+            var gated = new GatedAudio();
+            Audio = gated.Play;
+            return gated;
+        }
+
+        public IAsyncEnumerable<AudioChunk> SynthesizeAsync(string text, SynthesisOptions options, CancellationToken ct)
+        {
+            Said.Add((text, options.Language));
+            return Audio(ct);
+        }
+
+        public Task<TranscriptionResult> TranscribeAsync(
+            IAsyncEnumerable<AudioChunk> audio, TranscriptionOptions options, CancellationToken ct)
+        {
+            Transcribed.Add(options);
+            return TranscriptionFailure is { } failure
+                ? Task.FromException<TranscriptionResult>(failure)
+                : Task.FromResult(new TranscriptionResult { Text = Transcript, Confidence = 0.9 });
+        }
+    }
+
+    // A question still being said until the test lets it finish.
+    private sealed class GatedAudio
+    {
+        private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Started => _started.Task;
+
+        public void Finish() => _finished.TrySetResult();
+
+        public async IAsyncEnumerable<AudioChunk> Play([EnumeratorCancellation] CancellationToken ct)
+        {
+            yield return PlaybackFakes.Chunk();
+            _started.TrySetResult();
+            await _finished.Task.WaitAsync(ct);
+        }
+    }
+}

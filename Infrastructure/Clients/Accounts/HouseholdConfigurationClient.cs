@@ -4,7 +4,6 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Domain.Contracts;
 using Domain.DTOs.Household;
-using Domain.Security;
 using Domain.Security.Signing;
 using Infrastructure.Agents.ChatClients;
 using Infrastructure.Agents.Mcp;
@@ -37,6 +36,7 @@ public sealed class HouseholdConfigurationClient(
     // in one table without a second, and a save that changes it drops it by this key alone.
     private const string EveryHousehold = "";
 
+    private readonly AccountsWire _accounts = new(http, credential);
     private readonly ConcurrentDictionary<(string View, string Household), Kept> _kept = new();
     private readonly ConcurrentDictionary<string, long> _announced = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _subscribing = new(1, 1);
@@ -125,6 +125,7 @@ public sealed class HouseholdConfigurationClient(
         var token = agentToken?.Invoke()
                     ?? throw new InvalidOperationException("only the agent says a household's key failed in use, with a token of its own");
         using var response = await SendAsync(HouseholdConfigProtocol.OpenRouterKeyRefused, new HouseholdConfigQuery(householdId, token), ct);
+        await AccountsWire.HeardAsync(response, ct);
     }
 
     // Never kept here: what is lent has a lifetime of its own, which its borrower goes by.
@@ -134,9 +135,8 @@ public sealed class HouseholdConfigurationClient(
                     ?? throw new InvalidOperationException("only the agent borrows a household's ChatGPT plan, with a token of its own");
         try
         {
-            using var response = await SendAsync(
+            return await AskAsync<ChatGptPlanToken>(
                 HouseholdConfigProtocol.ChatGptPlanToken, new ChatGptPlanTokenQuery(householdId, token, refused), ct);
-            return await response.Content.ReadFromJsonAsync<ChatGptPlanToken>(JsonSerializerOptions.Web, ct);
         }
         catch (HouseholdConfigRefusedException ex) when (ex.Refusal.Reason == HouseholdConfigRefusal.NoChatGptPlan)
         {
@@ -194,37 +194,27 @@ public sealed class HouseholdConfigurationClient(
             : throw new HouseholdConfigRefusedException(new HouseholdConfigRefused(HouseholdConfigRefusal.Unproven,
                 $"the proof names household {answered}, not {expected}"));
 
-    private async Task<T> AskAsync<T>(string view, HouseholdConfigQuery query, CancellationToken ct)
+    private async Task<T> AskAsync<T>(string view, object query, CancellationToken ct)
     {
         using var response = await SendAsync(view, query, ct);
-        return (await response.Content.ReadFromJsonAsync<T>(JsonSerializerOptions.Web, ct))!;
+        return await AccountsWire.ReadAsync<T>(response, ct);
     }
 
-    // An answer that stood, or the refusal or outage it was as an exception.
-    private async Task<HttpResponseMessage> SendAsync<TQuery>(string view, TQuery query, CancellationToken ct)
+    // What the service said, unless it refused. A refusal is a 400 or a 404, whoever sent it: a service
+    // without the view answers 404 too, and would again.
+    private async Task<HttpResponseMessage> SendAsync(string view, object query, CancellationToken ct)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, HouseholdConfigProtocol.PathOf(view).TrimStart('/'))
+        var response = await _accounts.PostAsync(HouseholdConfigProtocol.PathOf(view), query, ct);
+        if (response.StatusCode is not (HttpStatusCode.BadRequest or HttpStatusCode.NotFound))
         {
-            Content = JsonContent.Create(query)
-        };
-        request.Headers.TryAddWithoutValidation("Authorization", SharedSecret.Header(credential));
-        var response = await http.SendAsync(request, ct);
-        using var failed = response.IsSuccessStatusCode ? null : response;
-        if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound)
+            return response;
+        }
+
+        using (response)
         {
             throw new HouseholdConfigRefusedException(await RefusalAsync(response, ct)
                                                       ?? new HouseholdConfigRefused(HouseholdConfigRefusal.BadQuery, $"{(int)response.StatusCode}"));
         }
-
-        if (!response.IsSuccessStatusCode)
-        {
-            var refused = await RefusalAsync(response, ct);
-            throw new HttpRequestException(
-                $"The accounts service could not answer the {view} view ({(int)response.StatusCode}){(refused is null ? "" : $": {refused.Detail}")}",
-                null, response.StatusCode);
-        }
-
-        return response;
     }
 
     private static async Task<HouseholdConfigRefused?> RefusalAsync(HttpResponseMessage response, CancellationToken ct)

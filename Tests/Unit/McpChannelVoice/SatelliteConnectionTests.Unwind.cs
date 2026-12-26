@@ -51,6 +51,40 @@ public partial class SatelliteConnectionTests
         connection.Session.ControlWriter.ShouldBeNull();
     }
 
+    // A question asked mid-turn waits on the microphone alone, and nothing feeds one whose link is gone. It
+    // is told at once, not once a playback loop parked on the dead socket has let go.
+    [Fact]
+    public async Task Unwind_PlaybackStillDraining_WhatTheMicrophoneWasHearingIsAlreadyLost()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var parked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var writeStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var h = new Harness();
+        h.WriteHook = async (evt, _) =>
+        {
+            if (evt.Type != "audio-chunk")
+            {
+                return;
+            }
+            writeStarted.TrySetResult();
+            await parked.Task;
+        };
+        var connection = h.Build();
+        var run = connection.RunAsync(h.Events, cts.Token);
+        var listening = connection.Mic.Open(
+            new SilenceGateFactory(h.Voice, h.Wyoming, TimeProvider.System).Create("kitchen-01", h.Config));
+        connection.Session.Playback.Enqueue(PlaybackFakes.Job("reply", PlaybackKind.Reply));
+        await writeStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), cts.Token);
+
+        h.DropLink();
+
+        (await listening.Completed.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe(CaptureOutcome.Lost);
+        run.IsCompleted.ShouldBeFalse();
+
+        parked.TrySetResult();
+        await run.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
     // Every job settles, so a waiting producer needs no token to avoid waiting forever.
     [Fact]
     public async Task Unwind_TornDownMidPlayback_DiscardsTheInFlightJobAndEverythingQueuedBehindIt()

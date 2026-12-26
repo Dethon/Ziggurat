@@ -7,6 +7,7 @@ using Domain.Contracts;
 using Domain.DTOs.Admin;
 using Domain.DTOs.Household;
 using Domain.DTOs.Tunnel;
+using Domain.Exceptions;
 using Infrastructure.Clients.Accounts;
 using Shouldly;
 using Tests.Integration.Fixtures;
@@ -500,7 +501,7 @@ public sealed class KeysAdminTests : IAsyncLifetime
         await admin.PutAsync(AdminProtocol.OpenRouterKey, new OpenRouterKey(WorkingKey));
         _providers.Answer(WorkingKey, HttpStatusCode.Unauthorized);
 
-        await Should.ThrowAsync<HttpRequestException>(() => Reader(server, "sugary-credential", withAgentToken: true)
+        await Should.ThrowAsync<AccountsUnavailableException>(() => Reader(server, "sugary-credential", withAgentToken: true)
             .OpenRouterKeyRefusedAsync(household, CancellationToken.None));
         await Should.ThrowAsync<HouseholdConfigRefusedException>(() => Reader(server, AgentCredential, withAgentToken: false)
             .OpenRouterKeyRefusedAsync(household, CancellationToken.None));

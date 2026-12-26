@@ -233,6 +233,8 @@ export function GlucoseScreen({ readOnly = false }: { readOnly?: boolean }) {
             setLogSaves((saves) => saves + 1);
             toast({ text: t("bloodSaved") });
           }}
+          // A new one is nobody else's to change.
+          onElsewhere={() => {}}
         />
       )}
     </div>

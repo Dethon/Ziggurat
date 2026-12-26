@@ -69,6 +69,31 @@ describe("an answer the server could not read", () => {
   });
 });
 
+// Every request asks who may use Sugary first, so while that cannot be told any of them comes back as a 503 with a
+// code of its own: nothing to do with the model, and over by the next try.
+describe("a household that could not be read just now", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each(["en", "es"] as const)("is to be tried again in a moment, in %s", async (language) => {
+    const { errorMessage } = await import("./errors");
+    const t = translator(language);
+    answering(503, { detail: "Your household could not be read just now.", code: "accounts-unavailable" });
+
+    expect(labelFailureMessage(await readingFails(), t)).toBe(t("errorHouseholdUnreadable"));
+    expect(errorMessage(await readingFails(), t, "save")).toBe(t("errorHouseholdUnreadable"));
+    expect(t("errorHouseholdUnreadable")).not.toBe(t("errorNotConfigured"));
+  });
+
+  it("is not a model nobody set up", async () => {
+    const { ApiError } = await import("./api");
+    const { errorMessage } = await import("./errors");
+    const en = translator("en");
+    expect(errorMessage(new ApiError(503, "No model is set up."), en, "estimate")).toBe(en("errorNotConfigured"));
+  });
+});
+
 // A turn the agent refused for the household comes back as 403 with the refusal's code: Sugary turned
 // off, the household's key refused or out of credit. Each is said in her language and names who can
 // fix it, for an estimate and a label alike; a code the app does not know is the generic failure.

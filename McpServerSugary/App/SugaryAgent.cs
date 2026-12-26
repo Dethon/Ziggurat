@@ -1,7 +1,7 @@
-using System.Net.Sockets;
 using Domain.Agents;
 using Domain.Contracts;
 using Domain.DTOs.Channel;
+using Domain.Exceptions;
 using McpServerSugary.Settings;
 using Microsoft.Extensions.Logging;
 
@@ -21,8 +21,7 @@ public static class SugaryAgent
             return await agents.AgentAsync(
                 person.Account.TenantId, HouseholdProof.OfAssertion(person.Assertion), settings.Agent, ct);
         }
-        catch (Exception ex) when (ex is HttpRequestException or SocketException or HouseholdConfigRefusedException or TaskCanceledException
-                                   && !ct.IsCancellationRequested)
+        catch (AccountsUnansweredException ex)
         {
             log.LogWarning(ex, "Could not read household {Household}'s agents; the photo is not checked",
                 person.Account.TenantId);

@@ -23,14 +23,14 @@ internal sealed class FakeTelegramHouseholds : IHouseholdConfiguration
 
     public Task<IReadOnlyList<HouseholdTelegramBot>> TelegramBotsAsync(CancellationToken ct) =>
         Unreachable
-            ? Task.FromException<IReadOnlyList<HouseholdTelegramBot>>(new HttpRequestException("the accounts service is down"))
+            ? Task.FromException<IReadOnlyList<HouseholdTelegramBot>>(AccountsAway.Failure())
             : Task.FromResult(_bots);
 
     public async Task<HouseholdAgentNames> AgentNamesAsync(string householdId, HouseholdProof proof, CancellationToken ct)
     {
         if (Unreachable)
         {
-            throw new HttpRequestException("the accounts service is down");
+            throw AccountsAway.Failure();
         }
 
         var person = await TestAssertions.Verifier().VerifyAsync(proof.Assertion, ChannelIds.Telegram, ct)

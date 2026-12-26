@@ -2,6 +2,7 @@ using System.Text.Json;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Infrastructure.Agents.Mcp;
+using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Protocol;
 
 namespace Infrastructure.Clients.Channels;
@@ -26,7 +27,7 @@ public sealed partial class McpChannelConnection
             Meta = ConversationContextMeta.Build(ask.Turn)
         }, ct);
 
-        return ChannelProtocol.ParseApprovalAnswer(result.Content.OfType<TextContentBlock>().FirstOrDefault()?.Text);
+        return ApprovalAnswer(result, ask);
     }
 
     // Null on every way of not being answered here: not connected, a channel that offers nothing (a
@@ -54,9 +55,22 @@ public sealed partial class McpChannelConnection
             Meta = ConversationContextMeta.Build(ask.Turn)
         }, ct);
 
-        return result.IsError == true
-            ? null
-            : ChannelProtocol.ParseApprovalAnswer(result.Content.OfType<TextContentBlock>().FirstOrDefault()?.Text);
+        return ApprovalAnswer(result, ask);
+    }
+
+    // A channel that failed to put the question has not answered it, whether the turn asked it there or
+    // offered it: its failure read as the person's refusal ends the question everywhere else too.
+    private ToolApprovalResult? ApprovalAnswer(CallToolResult result, ApprovalAsk ask)
+    {
+        var text = result.Content.OfType<TextContentBlock>().FirstOrDefault()?.Text;
+        if (result.IsError == true)
+        {
+            logger?.LogWarning(
+                "Channel {ChannelId} failed to ask approval {ApprovalId}: {Error}", ChannelId, ask.ApprovalId, text);
+            return null;
+        }
+
+        return ChannelProtocol.ParseApprovalAnswer(text);
     }
 
     public async Task SettleApprovalAsync(string approvalId, ToolApprovalResult result, CancellationToken ct)

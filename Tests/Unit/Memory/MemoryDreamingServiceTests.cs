@@ -532,7 +532,7 @@ public class MemoryDreamingServiceTests
         _metricsPublisher.Setup(p => p.Publish(It.IsAny<MetricEvent>())).Callback<MetricEvent>(published.Add);
         _store.Setup(s => s.GetAllUserIdsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(["fran"]);
         _households.Setup(h => h.PeopleAsync(It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new TaskCanceledException("the accounts service timed out"));
+            .ThrowsAsync(AccountsAway.Failure());
 
         await _service.RunDreamingAsync(_now, CancellationToken.None);
 

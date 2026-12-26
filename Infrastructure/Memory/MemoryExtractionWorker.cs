@@ -1,9 +1,9 @@
 using System.Diagnostics;
-using System.Net.Sockets;
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Metrics;
+using Domain.Exceptions;
 using Domain.Extensions;
 using Domain.Memory;
 using Domain.Metrics;
@@ -166,8 +166,7 @@ public class MemoryExtractionWorker(
                     return null;
             }
         }
-        catch (Exception ex) when (ex is HttpRequestException or SocketException or HouseholdConfigRefusedException
-                                       or TaskCanceledException && !ct.IsCancellationRequested)
+        catch (AccountsUnansweredException ex)
         {
             logger.LogError(ex, "Could not read household {Household}; nothing is extracted for user {UserId}",
                 request.TenantId, request.UserId);
@@ -197,8 +196,7 @@ public class MemoryExtractionWorker(
             var owner = request.TenantId is { Length: > 0 } tenant ? new Account(tenant, request.UserId) : null;
             return await agentDefinitionProvider.GetByIdAsync(request.AgentId, request.TenantId, owner, ct);
         }
-        catch (Exception ex) when (ex is HttpRequestException or SocketException or HouseholdConfigRefusedException
-                                       or TaskCanceledException && !ct.IsCancellationRequested)
+        catch (AccountsUnansweredException ex)
         {
             logger.LogWarning(ex, "Could not read agent {AgentId} of household {Household}; extracting as for an unknown agent",
                 request.AgentId, request.TenantId);

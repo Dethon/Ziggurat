@@ -1,65 +1,45 @@
-import { useId, useState } from "react";
-import { api } from "../api";
+import { useId } from "react";
 import { Icon } from "../components/Icon";
 import { Sheet } from "../components/Sheet";
-import { useEdited } from "../edited";
-import { errorMessage } from "../errors";
-import { openedPen, overRecord, useShown } from "../stale";
+import { SheetError } from "../components/SheetError";
+import type { After, Opening } from "../edit";
+import { useEdit } from "../editing";
 import { MAX_INSULIN, MAX_PEN_DAYS, penProblem } from "../pens";
+import { penRecord, type PenFields } from "../records";
 import { useSettings } from "../settings";
 import type { Pen, SavePen } from "../types";
 
 // A kind's first pen, or the open one opened to correct or delete. The day and how long it lasts
 // are hers: the hint only says where the number comes from.
 export function PenSheet({
-  pen,
-  initial,
+  opening,
   today,
   onClose,
   onSaved,
+  onElsewhere,
   onDelete,
 }: {
-  pen?: Pen;
-  initial: SavePen;
+  opening: Opening<Pen, PenFields, SavePen>;
   today: string;
   onClose: () => void;
   onSaved: () => void;
+  onElsewhere: After<Pen>["elsewhere"];
   onDelete?: (pen: Pen) => void;
 }) {
   const { t } = useSettings();
-  const [insulin, setInsulin] = useState(initial.insulin);
-  const [openedOn, setOpenedOn] = useState(initial.openedOn);
-  const [days, setDays] = useState(String(initial.days));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const edit = useEdit(penRecord, opening);
+  const { kind, insulin, openedOn, days } = edit.fields;
+  const pen = "record" in opening ? (edit.record ?? opening.record) : null;
   const formId = useId();
   const problem = penProblem(insulin, openedOn, days, today);
-  const values: SavePen = { kind: initial.kind, insulin: insulin.trim(), openedOn, days: Number(days) };
-  const edited = useEdited(values);
-  const shown = useShown(values);
-  const ready = problem === null && (!pen || edited);
-
-  async function save() {
-    if (!ready) {
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      await (pen ? api.updatePen(pen.id, overRecord(openedPen(pen), shown, values), openedPen(pen)) : api.createPen(values));
-      onSaved();
-    } catch (failure) {
-      setError(errorMessage(failure, t, "save"));
-      setBusy(false);
-    }
-  }
+  const ready = edit.canSave && problem === null;
 
   return (
     <Sheet
-      title={`${t(pen ? "penEditTitle" : "penTitle")} · ${t(`dose_${initial.kind}`)}`}
+      title={`${t(pen ? "penEditTitle" : "penTitle")} · ${t(`dose_${kind}`)}`}
       onClose={onClose}
       footer={
-        <button type="submit" form={formId} className="button button-primary button-big" disabled={busy || !ready}>
+        <button type="submit" form={formId} className="button button-primary button-big" disabled={!ready}>
           {t("savePen")}
         </button>
       }
@@ -69,7 +49,9 @@ export function PenSheet({
         className="sheet-form"
         onSubmit={(event) => {
           event.preventDefault();
-          void save();
+          if (ready) {
+            void edit.save({ saved: onSaved, elsewhere: onElsewhere });
+          }
         }}
       >
         <label className="field">
@@ -81,12 +63,12 @@ export function PenSheet({
             autoComplete="off"
             placeholder={t("penInsulinPlaceholder")}
             value={insulin}
-            onChange={(event) => setInsulin(event.target.value)}
+            onChange={(event) => edit.set({ insulin: event.target.value })}
           />
         </label>
         <label className="field">
           <span className="field-label">{t("penOpenedOn")}</span>
-          <input type="date" required value={openedOn} max={today} onChange={(event) => setOpenedOn(event.target.value)} />
+          <input type="date" required value={openedOn} max={today} onChange={(event) => edit.set({ openedOn: event.target.value })} />
         </label>
         <label className="field">
           <span className="field-label">{t("penDaysLabel")}</span>
@@ -98,7 +80,7 @@ export function PenSheet({
             max={MAX_PEN_DAYS}
             step={1}
             value={days}
-            onChange={(event) => setDays(event.target.value)}
+            onChange={(event) => edit.set({ days: event.target.value })}
           />
           <span className="muted small">{t("penDaysHint")}</span>
         </label>
@@ -107,13 +89,9 @@ export function PenSheet({
             {t(problem, { max: problem === "penInsulinTooLong" ? MAX_INSULIN : MAX_PEN_DAYS })}
           </p>
         )}
-        {error && (
-          <p className="notice notice-error" role="alert">
-            <Icon name="alert" size={18} /> <span>{error}</span>
-          </p>
-        )}
+        <SheetError text={edit.error} />
         {pen && onDelete && (
-          <button type="button" className="button button-quiet danger" disabled={busy} onClick={() => onDelete(pen)}>
+          <button type="button" className="button button-quiet danger" disabled={edit.busy || edit.gone} onClick={() => onDelete(pen)}>
             <Icon name="trash" size={20} />
             {t("deletePen")}
           </button>

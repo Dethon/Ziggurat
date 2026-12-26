@@ -8,6 +8,7 @@ using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.Admin;
 using Domain.DTOs.Household;
+using Domain.Exceptions;
 using Domain.Security;
 using Infrastructure.Clients.Accounts;
 using Microsoft.AspNetCore.WebUtilities;
@@ -260,7 +261,7 @@ public class ChatGptPlanTests : IAsyncLifetime
 
         (await agent.ChatGptPlanTokenAsync(home, null, CancellationToken.None))!.AccessToken.ShouldBe("access-1");
         server.Clock.Advance(TimeSpan.FromMinutes(10));
-        await Should.ThrowAsync<HttpRequestException>(() => agent.ChatGptPlanTokenAsync(home, null, CancellationToken.None));
+        await Should.ThrowAsync<AccountsUnavailableException>(() => agent.ChatGptPlanTokenAsync(home, null, CancellationToken.None));
         _openAi.Refusing = null;
 
         (await agent.ChatGptPlanTokenAsync(home, null, CancellationToken.None))!.AccessToken.ShouldBe("access-2");
@@ -401,7 +402,7 @@ public class ChatGptPlanTests : IAsyncLifetime
         });
         var home = await ConnectedAsync(server);
 
-        await Should.ThrowAsync<HttpRequestException>(() => Reader(server, "sugary-credential", withAgentToken: true)
+        await Should.ThrowAsync<AccountsUnavailableException>(() => Reader(server, "sugary-credential", withAgentToken: true)
             .ChatGptPlanTokenAsync(home, null, CancellationToken.None));
         await Should.ThrowAsync<HouseholdConfigRefusedException>(() => Reader(server, AgentCredential, withAgentToken: false)
             .ChatGptPlanTokenAsync(home, null, CancellationToken.None));

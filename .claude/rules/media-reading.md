@@ -6,11 +6,12 @@ paths:
   - "Domain/Agents/Media*.cs"
   - "Domain/Agents/ReadImage*.cs"
   - "Domain/Agents/ReadClips.cs"
+  - "Domain/Agents/ToolResult.cs"
   - "Domain/Tools/FileSystem/VfsFileReadTool*.cs"
   - "Infrastructure/Clients/Video/**"
   - "Infrastructure/Clients/Documents/**"
   - "Infrastructure/Agents/SoundListener.cs"
-  - "Infrastructure/Agents/Mcp/McpImageLift.cs"
+  - "Infrastructure/Agents/Mcp/QualifiedMcpTool.cs"
   - "Infrastructure/Agents/ChatClients/MediaInputParts.cs"
   - "Infrastructure/Agents/ChatClients/TurnInputs.cs"
   - "Infrastructure/**/*ReadImageStore.cs"
@@ -28,4 +29,4 @@ paths:
 - **A recording is played, or written down** (user's decision, 2026-12-23): `ISoundListener` where the model does not hear or a ChatGPT plan answers, at the read and never at a send. Never for a Lemonade turn (nothing of one leaves the box).
 - No extracted text stands in for a PDF a model cannot read; it is pointed at the sandbox (user's decision, 2026-12-05). One too long for the model is named as that, never "read it again", or the model loops.
 - `file_info` describes a video, with no metadata tool of its own (user's decision, 2026-12-23), from the file's ends alone.
-- **Image store keys are `<callId>#<n>`, where `n` counts blank-line-separated paragraphs starting with `{`**: `McpImageLift` and `ReadImageHydration` compute it independently.
+- **Store keys are `ReadImageKey`'s alone and no history names one**: `ToolResult` counts them again out of the kept words, so a change to either loses the pictures of kept conversations.

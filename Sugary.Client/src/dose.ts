@@ -55,7 +55,7 @@ export function stepUnits(text: string, delta: 1 | -1, language: Language): stri
   return hundredths <= 0 ? "" : formatUnits(hundredths / 100, language);
 }
 
-// A deleted dose as it is saved again when she undoes the deletion.
+// A dose as a save sends it, exactly as recorded: beside a change of it, and to undo its deletion.
 export function restored({ takenAt, units, kind, note, mealIds }: Dose): SaveDose {
   return { takenAt, units, kind, note, mealIds };
 }

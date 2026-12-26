@@ -103,7 +103,7 @@ public sealed class WebPushNotificationServiceTests
         sessions.Setup(s => s.SessionAsync("fran", "live", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ResolvedAccount(new Account("home", "fran"), "Fran", "assertion"));
         sessions.Setup(s => s.SessionAsync("laura", "unknown", It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new HttpRequestException("accounts is down"));
+            .ThrowsAsync(AccountsAway.Failure());
         var sender = new Mock<IPushMessageSender>();
         sender.Setup(s => s.SendAsync(
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<TimeSpan?>(),

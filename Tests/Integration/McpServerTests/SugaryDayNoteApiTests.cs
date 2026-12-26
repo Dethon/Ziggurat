@@ -227,7 +227,24 @@ public class SugaryDayNoteApiTests
 
         var response = await SaveAsync(client, "2026-10-12", Loaded(Day(flow: "heavy"), Day(flow: "light")));
 
-        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        (await ListAsync(client)).Single()!["flow"]!.GetValue<string>().ShouldBe("medium");
+        var day = (await ListAsync(client)).Single()!;
+        await response.ShouldBeRefusedWithAsync(day);
+        day["flow"]!.GetValue<string>().ShouldBe("medium");
+    }
+
+    // The other phone took back all it said of the day, and a day with nothing said is no row at all.
+    [Fact]
+    public async Task ADayEmptiedElsewhere_IsRefusedAsADayWithNothingSaid()
+    {
+        await using var server = await SugaryServer.StartAsync();
+        var client = await server.SignedInAsync();
+        await SaveAsync(client, "2026-10-12", Day(flow: "light"));
+        await SaveAsync(client, "2026-10-12", Loaded(Day(), Day(flow: "light")));
+
+        var response = await SaveAsync(client, "2026-10-12", Loaded(Day(flow: "heavy"), Day(flow: "light")));
+
+        await response.ShouldBeRefusedWithAsync(
+            new JsonObject { ["day"] = "2026-10-12", ["text"] = "", ["flow"] = null, ["symptoms"] = new JsonArray() });
+        (await ListAsync(client)).ShouldBeEmpty();
     }
 }

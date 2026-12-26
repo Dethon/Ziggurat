@@ -4,12 +4,14 @@ import { useConfirm } from "../components/Confirm";
 import { Icon } from "../components/Icon";
 import { localDay } from "../cycle";
 import { DOSE_ICON } from "../dose";
+import type { Opening } from "../edit";
 import { errorMessage } from "../errors";
 import { useMinute } from "../clock";
 import { formatDays } from "../format";
 import type { Translate } from "../i18n";
 import { canStartNext, DEFAULT_PEN_DAYS, nextPen, openPens, PEN_KINDS, penStatus, replacedPens, type PenStatus } from "../pens";
 import { pushState, turnOff, turnOn, type PushState } from "../push";
+import type { PenFields } from "../records";
 import { useSettings } from "../settings";
 import { useToast } from "../toast";
 import { PenSheet } from "./PenSheet";
@@ -42,7 +44,7 @@ export function PensCard({ readOnly = false }: { readOnly?: boolean }) {
   const [publicKey, setPublicKey] = useState<string | null>(null);
   const [reminders, setReminders] = useState<PushState | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<{ pen?: Pen; initial: SavePen } | null>(null);
+  const [sheet, setSheet] = useState<Opening<Pen, PenFields, SavePen> | null>(null);
   const day = (value: string) => formatDays(value, value, language, thisYear);
 
   const load = useCallback(async () => {
@@ -109,9 +111,8 @@ export function PensCard({ readOnly = false }: { readOnly?: boolean }) {
   }
 
   const open = openPens(pens ?? []);
-  const add = (kind: DoseKind) => setSheet({ initial: { kind, insulin: "", openedOn: today, days: DEFAULT_PEN_DAYS } });
-  const edit = (pen: Pen) =>
-    setSheet({ pen, initial: { kind: pen.kind, insulin: pen.insulin, openedOn: pen.openedOn, days: pen.days } });
+  const add = (kind: DoseKind) =>
+    setSheet({ blank: { kind, insulin: "", openedOn: today, days: String(DEFAULT_PEN_DAYS) }, create: api.createPen });
   const history = PEN_KINDS.flatMap((kind) => replacedPens(pens ?? [], kind));
 
   return (
@@ -142,7 +143,7 @@ export function PensCard({ readOnly = false }: { readOnly?: boolean }) {
                     className="row-link period-row"
                     aria-haspopup="dialog"
                     aria-label={pen ? t("penEdit", { insulin: pen.insulin }) : t("penAdd")}
-                    onClick={() => (pen ? edit(pen) : add(kind))}
+                    onClick={() => (pen ? setSheet({ record: pen }) : add(kind))}
                   >
                     <PenRowText kind={kind} pen={pen} status={status} day={day} t={t} />
                     {!pen && <Icon name="plus" size={20} />}
@@ -180,8 +181,7 @@ export function PensCard({ readOnly = false }: { readOnly?: boolean }) {
       {!readOnly && reminders && <Reminders state={reminders} onSwitch={(on) => void switchReminders(on)} t={t} />}
       {!readOnly && sheet && (
         <PenSheet
-          pen={sheet.pen}
-          initial={sheet.initial}
+          opening={sheet}
           today={today}
           onClose={() => setSheet(null)}
           onSaved={() => {
@@ -189,6 +189,7 @@ export function PensCard({ readOnly = false }: { readOnly?: boolean }) {
             toast({ text: t("penSaved") });
             void load();
           }}
+          onElsewhere={() => void load()}
           onDelete={(pen) => void remove(pen)}
         />
       )}

@@ -8,8 +8,8 @@ namespace McpChannelVoice.Services;
 // should show.
 //
 // Closing a capture and recording what it taught us about the room are one operation here, so a new
-// turn-taking path cannot do the first and forget the second. The approval mic is a separate,
-// one-shot capture that does not come through here; it takes its gate from the same factory.
+// turn-taking path cannot do the first and forget the second. A question's answer (SpokenQuestion) is a
+// separate, one-shot capture that does not come through here; it takes its gate from the same factory.
 public sealed class CaptureSession(
     SatelliteSession session,
     SilenceGateFactory gates,
@@ -20,11 +20,11 @@ public sealed class CaptureSession(
     // the wake metric is published.
     Action<WakeAnnouncement?> onWakeTurn,
     // Hears every turn capture's pauses, wake and follow-up alike, so a decode can start before the
-    // gate ends the capture. The approval microphone does not come through here and has none.
+    // gate ends the capture. A question's answer does not come through here and has none.
     ICapturePauseListener? pauses = null)
 {
     // The playback anchors, which the queue carries but does not expose: holding ITurnAnchor is
-    // what says this type's captures are turns, and the microphone the approval prompt holds has
+    // what says this type's captures are turns, and the microphone a question holds has
     // no way to reach them.
     private readonly ITurnAnchor _turn = session.Playback;
 
@@ -71,12 +71,6 @@ public sealed class CaptureSession(
         // Closing and paying back into the room-noise memory are one act on the microphone, so a
         // turn cannot close without paying.
         var stats = session.Mic.Close(capture);
-        // Only an utterance that ended goes on to be transcribed and claim its pause's decode.
-        if (capture.Pause is { } pause
-            && capture.Completed is not { IsCompletedSuccessfully: true, Result: CaptureOutcome.Ended })
-        {
-            pauses?.Dropped(pause);
-        }
         // Stamped with the host's TimeProvider — the same instance the playback loop reads,
         // which reads it back. The frozen endpointing tail rewinds the close to the instant the user
         // actually stopped talking; read here, at the close, because it is the last point where the

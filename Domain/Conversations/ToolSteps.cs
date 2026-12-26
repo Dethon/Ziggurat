@@ -23,7 +23,7 @@ public static class ToolSteps
         CallId = call.CallId,
         Name = call.Name,
         Arguments = Shape(JsonSerializer.SerializeToNode(call.Arguments ?? new Dictionary<string, object?>(),
-            AIJsonUtilities.DefaultOptions)) ?? "{}"
+            AIJsonUtilities.DefaultOptions)!)
     };
 
     // A call as its group draws it folded, its detail left out until the group is opened. The model's question
@@ -34,7 +34,7 @@ public static class ToolSteps
     public static ToolCallStep ResultOutline(FunctionResultContent result) => new()
     {
         CallId = result.CallId,
-        Outcome = result.Exception is null ? OutcomeOf(NodeOf(result.Result)) : ToolCallOutcome.Failed
+        Outcome = result.Exception is null ? OutcomeOf(ToolResult.Of(result)) : ToolCallOutcome.Failed
     };
 
     public static ToolCallStep Result(FunctionResultContent result)
@@ -49,99 +49,28 @@ public static class ToolSteps
             };
         }
 
-        var node = NodeOf(result.Result);
+        var answer = ToolResult.Of(result);
         return new ToolCallStep
         {
             CallId = result.CallId,
-            Result = Shape(node) ?? "",
-            Outcome = OutcomeOf(node)
+            Result = answer.Json is { } json ? Shape(json) : Cut(answer.Text, MaxTextLength),
+            Outcome = OutcomeOf(answer)
         };
     }
 
     public static string Reasoning(string text) => Cut(text, MaxReasoningLength);
 
-    // A string that is itself JSON (a tool that answers JSON text) is read as that JSON.
-    private static JsonNode? NodeOf(object? result)
-    {
-        var node = Unwrapped(result switch
-        {
-            null => null,
-            JsonNode n => n.DeepClone(),
-            _ => JsonSerializer.SerializeToNode(result, AIJsonUtilities.DefaultOptions)
-        });
-        if (node is JsonValue value && value.TryGetValue<string>(out var text)
-            && text.TrimStart() is ['{', ..] or ['[', ..])
-        {
-            try
-            {
-                return JsonNode.Parse(text) ?? node;
-            }
-            catch (JsonException)
-            {
-                return node;
-            }
-        }
+    private static ToolCallOutcome OutcomeOf(ToolResult answer) =>
+        ApprovalRejection.Declined(answer.Text) ? ToolCallOutcome.Declined
+        : answer.Failure is not null ? ToolCallOutcome.Failed
+        : ToolCallOutcome.Done;
 
-        return node;
-    }
-
-    // An MCP tool answers in content parts: MEAI's own as it runs ({"$type":"text","text":…}), and as the
-    // store kept them once read back ({"$type":"text","Text":…,"Annotations":null}). Either is its text, and
-    // a picture or a file is named by its type, never carried.
-    private static JsonNode? Unwrapped(JsonNode? node) => node switch
-    {
-        JsonObject part when PartOf(part) is { } text => JsonValue.Create(text),
-        JsonArray parts when parts.Count > 0 && parts.All(p => p is JsonObject o && o.ContainsKey("$type"))
-            => JsonValue.Create(string.Join("\n", parts.OfType<JsonObject>().Select(PartOf).OfType<string>())),
-        _ => node
-    };
-
-    private static string? PartOf(JsonObject part)
-    {
-        if (part["$type"] is not JsonValue type || !type.TryGetValue<string>(out var kind))
-        {
-            return null;
-        }
-
-        string? fieldOf(string name) => part
-            .FirstOrDefault(p => string.Equals(p.Key, name, StringComparison.OrdinalIgnoreCase)).Value is JsonValue value
-                                     && value.TryGetValue<string>(out var text)
-            ? text
-            : null;
-
-        // A data part carries its type inside its data: URI rather than beside it.
-        var media = fieldOf("mediaType")
-                    ?? (fieldOf("uri") is ['d', 'a', 't', 'a', ':', ..] uri && uri.IndexOfAny([';', ',']) is var end and > 5
-                        ? uri[5..end]
-                        : null);
-        return kind == "text" ? fieldOf("text") ?? "" : $"[{media ?? kind}]";
-    }
-
-    private static ToolCallOutcome OutcomeOf(JsonNode? node) => node switch
-    {
-        JsonValue value when value.TryGetValue<string>(out var text) && ApprovalRejection.Declined(text)
-            => ToolCallOutcome.Declined,
-        JsonObject envelope when envelope["ok"] is JsonValue ok && ok.TryGetValue<bool>(out var fine) && !fine
-            => ToolCallOutcome.Failed,
-        _ => ToolCallOutcome.Done
-    };
-
-    // Text stays text; anything else stays JSON, tightened step by step — fewer items of each list, shorter
-    // strings — until it fits, and cut at the ceiling only when even the tightest does not.
+    // JSON stays JSON, tightened step by step — fewer items of each list, shorter strings — until it fits, and
+    // cut at the ceiling only when even the tightest does not.
     private static readonly (int Items, int Chars)[] _tightenings = [(int.MaxValue, MaxStringLength), (50, 1000), (20, 400), (8, 160)];
 
-    private static string? Shape(JsonNode? node)
+    private static string Shape(JsonNode node)
     {
-        if (node is null)
-        {
-            return null;
-        }
-
-        if (node is JsonValue value && value.TryGetValue<string>(out var text))
-        {
-            return Cut(text, MaxTextLength);
-        }
-
         var tightest = "";
         foreach (var (items, chars) in _tightenings)
         {

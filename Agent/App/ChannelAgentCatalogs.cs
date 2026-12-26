@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
-using System.Net.Sockets;
 using Domain.Contracts;
 using Domain.DTOs;
+using Domain.Exceptions;
 
 namespace Agent.App;
 
@@ -79,8 +79,7 @@ public sealed class ChannelAgentCatalogs(
         {
             _current[key] = (await households.ForAsync(key == Home ? null : key, ct)).Agents;
         }
-        catch (Exception ex) when (ex is HttpRequestException or SocketException or HouseholdConfigRefusedException or TaskCanceledException
-                                   && !ct.IsCancellationRequested)
+        catch (AccountsUnansweredException ex)
         {
             logger.LogWarning(ex,
                 "Could not read household {Household}'s agents for its channels' catalogue; keeping the last one read",

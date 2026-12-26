@@ -41,9 +41,9 @@ public sealed class FollowUpConversation(
     // Side effect (metric) just before a follow-up window opens.
     public Func<CancellationToken, Task> OnFollowUpWindow { get; init; } = _ => Task.CompletedTask;
 
-    // Side effect (metric) when a capture ends without accepted speech — the window expired
-    // or the gate demoted a background-only capture. Receives the rejected capture's gate
-    // stats so the host can publish them (rejection tuning needs field data).
+    // Side effect (metric) when a capture ends without accepted speech — the window expired, the
+    // gate demoted a background-only capture, or the satellite stopped sending. Receives the
+    // rejected capture's gate stats so the host can publish them (rejection tuning needs field data).
     public Func<CaptureStats, CancellationToken, Task> OnSilenceTimeout { get; init; } =
         (_, _) => Task.CompletedTask;
 
@@ -118,7 +118,9 @@ public sealed class FollowUpConversation(
                     return;
                 }
 
-                if (outcome == CaptureOutcome.NoSpeech)
+                // Lost with the link still up: what was heard of a sentence cut off is no command, and
+                // the closing transcript re-arms the satellite if it still hears us.
+                if (outcome is CaptureOutcome.NoSpeech or CaptureOutcome.Lost)
                 {
                     await OnSilenceTimeout(stats, ct);
                     await EndConversation(ct);

@@ -1,4 +1,3 @@
-using System.Net.Sockets;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.Exceptions;
@@ -54,7 +53,7 @@ public static class Answerers
         {
             return TelegramGate.WebChatOffAnswer;
         }
-        catch (Exception ex) when (ex is HttpRequestException or SocketException or TaskCanceledException && !ct.IsCancellationRequested)
+        catch (AccountsUnavailableException)
         {
             return "I can't check who you are right now. Try again in a moment.";
         }

@@ -12,6 +12,6 @@ internal sealed class FakeAccountStanding(params Account[] disabled) : IAccountS
 
     public Task<AccountStanding> StandingAsync(Account account, CancellationToken ct) =>
         Unreadable
-            ? throw new HttpRequestException("the accounts service could not be reached")
+            ? throw AccountsAway.Failure()
             : Task.FromResult(disabled.Contains(account) ? AccountStanding.Disabled : AccountStanding.Active);
 }

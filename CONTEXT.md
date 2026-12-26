@@ -261,6 +261,12 @@ placeholders, under the providers' own caps. A reference whose bytes are gone hy
 the file.
 _Avoid_: rehydration, inlining, resolving, expansion
 
+**Tool result**:
+What a tool answered a call with: its words, and the pictures, clips and sounds it
+announces, whose bytes rest elsewhere. It reads the same while its turn runs and once
+its conversation is read back, to the model and to whoever is shown the call.
+_Avoid_: tool output, tool response, envelope (one announcement inside it)
+
 **Read image**:
 An image the model asked for and was shown, whatever it was read from — a file on a
 mount, a picture on a page. It is not an attachment — nobody sent it, and the model
@@ -436,9 +442,15 @@ _Avoid_: continuation, second turn
 **Capture**:
 The satellite's microphone while it is open, from the moment the hub starts listening
 to the moment it stops and says what the room sounded like. It knows nothing about
-turns: a wake turn and a follow-up turn each open one, and so does a question the
-agent asks mid-turn, which is not a turn at all.
+turns: a wake turn and a follow-up turn each open one, and so does a spoken question,
+which is not a turn at all. It always ends, once, whatever becomes of the satellite.
 _Avoid_: recording, mic session, utterance
+
+**Spoken question**:
+A question the agent asks aloud in the middle of a turn, such as an approval, and what
+came of it: an answer, somebody else's voice, silence, or that nobody can be said to
+have been asked. Only a question heard to its end can be met with silence.
+_Avoid_: approval prompt, voice prompt
 
 **Satellite identity**:
 Which satellite something is about, said once: the satellite itself, the room it is
@@ -849,6 +861,15 @@ chat and Telegram where none can ring it — and a home action performed with no
 which only a home watch has. The announcement and the home action happen the instant the watch
 fires; the prompt takes as long as the agent does.
 _Avoid_: action (that is the home-action kind), consequence, handler
+
+## Sugary
+
+**Edit**:
+One change of a Sugary record, from the sheet that opens on it, or the tap that makes it, to the
+server's answer. It sends what was changed beside what it opened with; when somebody else changed the
+same thing meanwhile nothing is saved, and it goes on from the record as it is now, without what was
+typed.
+_Avoid_: form state, draft (that is a new meal not saved yet), stale save (for the edit itself)
 
 ## Home Assistant
 

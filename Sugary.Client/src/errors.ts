@@ -18,8 +18,7 @@ const SAID: Record<Asking, Partial<Record<number, StringKey>>> = {
   },
   label: { 400: "labelRefused", 502: "labelNoAnswer", 504: "labelTimeout" },
   product: { 400: "productBadCode", 502: "productNoAnswer", 504: "productNoAnswer" },
-  // 409: somebody — or her other phone — changed the same field since the sheet opened.
-  save: { 400: "errorNotSaved", 409: "errorChangedElsewhere" },
+  save: { 400: "errorNotSaved" },
   // 409: a food a recipe still uses, deleted from a pantry that had not heard of the recipe.
   deleteFood: { 409: "foodInRecipe" },
   load: {},
@@ -45,6 +44,10 @@ const NOT_YOURS: Record<string, StringKey> = {
   "sugary-not-yours": "errorSugaryNotYours",
 };
 
+// Who may use Sugary, or what day it is at home, could not be asked just now (SugaryApp's 503): whatever the
+// request was for, it is to be made again.
+const ACCOUNTS_UNAVAILABLE = "accounts-unavailable";
+
 export function errorMessage(error: unknown, t: Translate, asking: Asking = "load"): string {
   if (error instanceof ApiError) {
     if (error.status === 403 && error.code && Object.hasOwn(NOT_YOURS, error.code)) {
@@ -57,7 +60,7 @@ export function errorMessage(error: unknown, t: Translate, asking: Asking = "loa
       return t("errorOffline");
     }
     if (error.status === 503) {
-      return t("errorNotConfigured");
+      return t(error.code === ACCOUNTS_UNAVAILABLE ? "errorHouseholdUnreadable" : "errorNotConfigured");
     }
     const said = SAID[asking][error.status];
     if (said) {

@@ -145,8 +145,8 @@ public class SugaryProfileApiTests
         var merged = await ProfileOfAsync(phone);
         Text(merged, "diagnosedOn").ShouldBe("2016-01-10");
         Text(merged, "diabetesType").ShouldBe("lada");
-        (await other.PutAsJsonAsync("/api/profile", StaleSheet.Changed(opened, "diagnosedOn", "2014-05-05")))
-            .StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        await (await other.PutAsJsonAsync("/api/profile", StaleSheet.Changed(opened, "diagnosedOn", "2014-05-05")))
+            .ShouldBeRefusedWithAsync(merged);
     }
 
     [Fact]
@@ -245,9 +245,10 @@ public class SugaryProfileApiTests
 
         (await phone.PutAsJsonAsync(url, StaleSheet.Changed(opened, "value", 58.0))).StatusCode.ShouldBe(HttpStatusCode.OK);
         (await other.PutAsJsonAsync(url, StaleSheet.Changed(opened, "on", "2026-09-30"))).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await other.PutAsJsonAsync(url, StaleSheet.Changed(opened, "value", 60.0))).StatusCode.ShouldBe(HttpStatusCode.Conflict);
-
         var listed = (await MeasurementsAsync(phone)).Single()!;
+        await (await other.PutAsJsonAsync(url, StaleSheet.Changed(opened, "value", 60.0))).ShouldBeRefusedWithAsync(listed);
+
+        listed = (await MeasurementsAsync(phone)).Single()!;
         listed["value"]!.GetValue<double>().ShouldBe(58.0);
         Text(listed, "on").ShouldBe("2026-09-30");
     }

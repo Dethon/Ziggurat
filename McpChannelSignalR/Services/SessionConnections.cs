@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Domain.Contracts;
 using Domain.DTOs.Channel;
+using Domain.Exceptions;
 using Domain.Security;
 using Microsoft.AspNetCore.SignalR;
 
@@ -53,7 +54,7 @@ public sealed class SessionConnections(ISessionAccounts sessions, ILogger<Sessio
         {
             return await sessions.SessionAsync(userId, sessionId, ct) is null;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (AccountsUnavailableException ex)
         {
             logger.LogWarning(ex, "Could not ask whether a session of account {UserId} ended; its connections stay open", userId);
             return false;

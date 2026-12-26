@@ -113,23 +113,6 @@ public class AppsSpacesTests
         (await unchecked_.Content.ReadAsStringAsync()).ShouldContain("shared with the reader");
     }
 
-    // A reader that runs out of time is an outage like any other: told to try again, never a fault.
-    [Fact]
-    public async Task SpacesThatTakeTooLong_AreUnchecked_NotAFault()
-    {
-        var (server, id) = await PublishedAsync();
-        await using var _ = server;
-        var host = server.Published("glucose", id);
-        server.Spaces.Share(AppsServer.Her.TenantId, id);
-        server.Spaces.TimesOut = true;
-
-        (await server.GetAsync(host, "/", server.SessionFor(AppsServer.Him, host), navigate: true)).StatusCode
-            .ShouldBe(HttpStatusCode.ServiceUnavailable);
-        var deleted = await server.CallAsync("fs_delete", new Dictionary<string, object?> { ["path"] = "/glucose" },
-            AppsServer.TurnOf(AppsServer.Her));
-        deleted["errorCode"]!.GetValue<string>().ShouldBe(global::Domain.Tools.ToolError.Codes.TransientDependency, deleted.ToJsonString());
-    }
-
     // An owner approved what the app reached when sharing it; a later publish asking for more is granted, on
     // the published origin and for every viewer, its author too, only what was approved — until an owner
     // approves the rest. The preview, its author's alone, keeps the manifest whole.

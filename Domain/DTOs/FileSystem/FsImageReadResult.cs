@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace Domain.DTOs.FileSystem;
@@ -28,20 +27,5 @@ public sealed record FsImageReadResult
     // to learn which path an image came from, so it can name that path in a placeholder once the
     // bytes are gone. Strict on purpose: only this exact shape parses, so a different tool's result
     // that happens to carry a path cannot be mistaken for an image read.
-    public static FsImageReadResult? TryRead(object? result)
-    {
-        try
-        {
-            var node = result as JsonNode ?? JsonSerializer.SerializeToNode(result);
-            return node?.Deserialize<FsImageReadResult>(FsResultContract.ValidationOptions);
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-        catch (NotSupportedException)
-        {
-            return null;
-        }
-    }
+    public static FsImageReadResult? TryRead(JsonNode? result) => FsResultContract.Read<FsImageReadResult>(result);
 }

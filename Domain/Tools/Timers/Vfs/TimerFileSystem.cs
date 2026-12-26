@@ -283,6 +283,9 @@ public sealed class TimerFileSystem(
             return new FsResult<FsCreateResult>.Err(validation);
         }
 
+        // Read before the timer is armed: accounts not answering is a failure to try again, and a timer armed
+        // by then would ring beside the one the second try sets.
+        var zone = await _householdOfCall.ZoneAsync(timeProvider.LocalTimeZone, ct);
         var now = timeProvider.GetUtcNow().UtcDateTime;
         var armed = new ArmedTimer
         {
@@ -304,7 +307,7 @@ public sealed class TimerFileSystem(
             FilePath = path,
             Size = content.Length.ToString(),
             Lines = content.Split('\n').Length,
-            Note = RingsAt(armed, await _householdOfCall.ZoneAsync(timeProvider.LocalTimeZone, ct))
+            Note = RingsAt(armed, zone)
         });
     }
 

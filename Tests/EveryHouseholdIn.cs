@@ -63,7 +63,7 @@ internal sealed class EveryHouseholdIn(
     public Task<HouseholdAgentNames> AgentNamesAsync(string householdId, HouseholdProof proof, CancellationToken ct) =>
         agents is null
             ? throw new NotSupportedException("a shared server's stand-in lists no agents")
-            : agentNamesDown?.Invoke() == true ? throw new HttpRequestException("the accounts service is down")
+            : agentNamesDown?.Invoke() == true ? throw AccountsAway.Failure()
             : Task.FromResult(new HouseholdAgentNames(agents.FirstOrDefault()?.Id, agents) { Paying = paying?.Invoke() });
 
     public Task<HouseholdSugaryPeople> SugaryPeopleAsync(string householdId, HouseholdProof proof, CancellationToken ct) =>

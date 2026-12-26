@@ -3,6 +3,7 @@ using Domain.Conversations;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
+using Domain.Exceptions;
 using Domain.Security;
 using Mcp.Hosting;
 using McpChannelSignalR.Internal;
@@ -103,7 +104,7 @@ public sealed class PersonTurns(
                 ? new Vouched(vouched)
                 : new NotVouched(TopicRefusals.SignedOut);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (AccountsUnavailableException ex)
         {
             logger.LogWarning(ex, "The accounts service could not vouch for account {UserId}; its turn is not sent", userId);
             return new NotVouched(TopicRefusals.Unvouched);

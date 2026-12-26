@@ -318,7 +318,7 @@ public static class GlucoseEndpoints
                 new GlucoseSettingsRequest(UnitWord(link.Unit), link.TargetLow, link.TargetHigh));
             if (merged.Value is not { } value)
             {
-                return StaleEdits.Conflict(merged.Conflicts);
+                return StaleEdits.Conflict(merged.Conflicts, ToDto(link));
             }
 
             request = value;

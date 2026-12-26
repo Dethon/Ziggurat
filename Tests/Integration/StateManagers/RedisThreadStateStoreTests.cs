@@ -16,6 +16,7 @@ namespace Tests.Integration.StateManagers;
 //   RedisThreadStateStoreTests.TopicRecord.cs  last write, snippet, counts and read positions on the record
 //   RedisThreadStateStoreTests.Lifetime.cs     archived by age and by hand, purge and expiry
 //   RedisThreadStateStoreTests.Compactions.cs  the summary a conversation is read through
+//   RedisThreadStateStoreTests.ToolResults.cs  a tool's answer kept as its turn had it
 [Trait("Category", "Integration")]
 public partial class RedisThreadStateStoreTests(RedisFixture redisFixture) : IClassFixture<RedisFixture>
 {

@@ -329,10 +329,6 @@ describe("the link's failures", () => {
     expect(said).toBe(es(key, { low: 40, high: 400, unit: "mg/dL" }));
   });
 
-  it("a stale save is said as everywhere else", () => {
-    expect(glucoseErrorMessage(new ApiError(409, "", null), es)).toBe(es("errorChangedElsewhere"));
-  });
-
   it("offline is offline, not linking switched off", () => {
     expect(glucoseErrorMessage(new ApiError(0, ""), en)).toBe(en("errorOffline"));
   });

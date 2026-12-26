@@ -36,7 +36,7 @@ public class OpenRouterChatClientPageImageTests
         note.ShouldContain(Label);
         note.ShouldContain("browse");
         // The send it drops out of view deletes its stored bytes.
-        _store.Deleted.ShouldContain($"{Conversation}:{McpImageLift.KeyFor("call-1", 0)}");
+        _store.Deleted.ShouldContain($"{Conversation}:call-1#0");
     }
 
     // A screenshot was never listed on the page, so there is no ref to browse back to: seeing it
@@ -199,7 +199,7 @@ public class OpenRouterChatClientPageImageTests
         // The bridge writes a page image under the call id plus its index within the call, because
         // one view_image call can answer with several pictures.
         public void Put(string conversationId, string callId, int index = 0) =>
-            _entries[Key(conversationId, McpImageLift.KeyFor(callId, index))] = new ReadImage
+            _entries[Key(conversationId, $"{callId}#{index}")] = new ReadImage
             {
                 VirtualPath = Label, MediaType = "image/jpeg", Bytes = _bytes
             };

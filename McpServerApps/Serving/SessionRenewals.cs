@@ -1,5 +1,6 @@
 using Domain.Apps;
 using Domain.DTOs.Channel;
+using Domain.Exceptions;
 using Domain.Security;
 using Infrastructure.Clients.Accounts;
 using Microsoft.Extensions.Logging;
@@ -19,7 +20,7 @@ public sealed class SessionRenewals(IAppSignIns accounts, AssertionVerifier veri
         {
             renewed = await accounts.RenewAsync(person.UserId, sessionId, ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (AccountsUnavailableException ex)
         {
             logger.LogWarning(ex, "Could not renew a session of account {UserId}; nothing is done on it until it can be", person.UserId);
             return new SessionRenewal.Unchecked();

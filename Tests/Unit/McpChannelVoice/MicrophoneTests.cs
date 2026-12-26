@@ -13,6 +13,7 @@ namespace Tests.Unit.McpChannelVoice;
 public class MicrophoneTests
 {
     private static readonly SatelliteConfig _config = new() { Identity = "household", Room = "Kitchen" };
+    private static readonly TimeSpan _patience = TimeSpan.FromSeconds(10);
 
     private static SilenceGateFactory Gates() => new(
         // The threshold sits above every level fed below, so nothing latches as speech and the
@@ -33,7 +34,8 @@ public class MicrophoneTests
         Enumerable.Range(0, times).ToList().ForEach(_ => mic.Feed(chunk));
     }
 
-    private static Microphone NewMic(SilenceGateFactory gates) => new("kitchen-01", gates);
+    private static Microphone NewMic(SilenceGateFactory gates, TimeProvider? time = null) =>
+        new("kitchen-01", gates, time ?? new FakeTimeProvider());
 
     private static UtteranceCapture Open(Microphone mic, SilenceGateFactory gates) =>
         mic.Open(gates.Create("kitchen-01", _config), new ChunkHistory(TimeProvider.System, TimeSpan.FromSeconds(5)));
@@ -127,5 +129,121 @@ public class MicrophoneTests
 
         (await capture.Completed).ShouldBe(CaptureOutcome.Abandoned);
         mic.TryAbort().ShouldBeFalse();   // nothing left to abort
+    }
+
+    // Every capture ends once, whoever ends it: somebody waits on each, and a capture nothing feeds any
+    // more never ends of itself.
+    [Fact]
+    public async Task Open_OverAnOpenCapture_EndsTheOneItTakesOver()
+    {
+        var gates = Gates();
+        var mic = NewMic(gates);
+        var replaced = Open(mic, gates);
+
+        var live = Open(mic, gates);
+
+        // Abandoned, as one arbitration takes is: whoever waits on it writes nothing to a satellite that is
+        // now streaming for somebody else.
+        (await replaced.Completed.WaitAsync(_patience)).ShouldBe(CaptureOutcome.Abandoned);
+        live.Completed.IsCompleted.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Close_ACaptureStillListening_EndsIt()
+    {
+        var gates = Gates();
+        var mic = NewMic(gates);
+        var capture = Open(mic, gates);
+
+        mic.Close(capture);
+
+        (await capture.Completed.WaitAsync(_patience)).ShouldBe(CaptureOutcome.Abandoned);
+    }
+
+    [Fact]
+    public async Task Disconnect_ACaptureIsOpen_LosesIt()
+    {
+        var gates = Gates();
+        var mic = NewMic(gates);
+        var capture = Open(mic, gates);
+
+        mic.Disconnect();
+
+        (await capture.Completed.WaitAsync(_patience)).ShouldBe(CaptureOutcome.Lost);
+    }
+
+    // A satellite that ended its stream without a word, or whose frames stopped on a link that is up: the
+    // capture's own time stands still with them, so the clock is what ends it.
+    [Fact]
+    public async Task ACaptureWhoseSatelliteStopsSending_IsLost()
+    {
+        var clock = new ArmedClock();
+        var gates = Gates();
+        var mic = NewMic(gates, clock);
+        var capture = Open(mic, gates);
+        Feed(mic, 90, times: 1);
+
+        await clock.AdvancePastAsync(Microphone.FrameGap);
+
+        (await capture.Completed.WaitAsync(_patience)).ShouldBe(CaptureOutcome.Lost);
+        capture.Stats.EndReason.ShouldBe("frames_stopped");
+    }
+
+    [Fact]
+    public async Task ACaptureStillBeingFed_IsNotLost()
+    {
+        var clock = new ArmedClock();
+        var gates = Gates();
+        var mic = NewMic(gates, clock);
+        var capture = Open(mic, gates);
+        await clock.WaitForLiveAsync(Microphone.FrameGap);
+        var second = TimeSpan.FromSeconds(1);
+
+        clock.Advance(second);
+        Feed(mic, 90, times: 1);
+        clock.Advance(Microphone.FrameGap - second);
+
+        // Looked at again a gap after the last frame, and not before.
+        await clock.WaitForLiveAsync(second);
+        capture.Completed.IsCompleted.ShouldBeFalse();
+        clock.Advance(second);
+        (await capture.Completed.WaitAsync(_patience)).ShouldBe(CaptureOutcome.Lost);
+    }
+
+    [Fact]
+    public void IsStreaming_IsWhetherTheSatelliteIsSending_AndNotWhetherAnybodyListens()
+    {
+        var clock = new ArmedClock();
+        var mic = NewMic(Gates(), clock);
+        mic.IsStreaming.ShouldBeFalse();
+
+        Feed(mic, 90, times: 1);
+        mic.IsStreaming.ShouldBeTrue();
+
+        // It said so itself.
+        mic.ForceEnd();
+        mic.IsStreaming.ShouldBeFalse();
+
+        // It said nothing, and its frames stopped.
+        Feed(mic, 90, times: 1);
+        clock.Advance(Microphone.FrameGap);
+        mic.IsStreaming.ShouldBeFalse();
+
+        Feed(mic, 90, times: 1);
+        mic.Disconnect();
+        mic.IsStreaming.ShouldBeFalse();
+    }
+
+    // The link drops while a question is still being said: its listening opens on a satellite that is gone.
+    [Fact]
+    public async Task Open_OnceTheLinkIsGone_IsLostAtOnce()
+    {
+        var gates = Gates();
+        var mic = NewMic(gates);
+        mic.Disconnect();
+
+        var capture = Open(mic, gates);
+
+        (await capture.Completed.WaitAsync(_patience)).ShouldBe(CaptureOutcome.Lost);
     }
 }

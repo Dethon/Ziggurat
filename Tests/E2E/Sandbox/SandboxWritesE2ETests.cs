@@ -65,6 +65,22 @@ public class SandboxWritesE2ETests(SandboxE2EFixture fixture)
         Changes(call).ShouldBe([("/vault/notes/todo.md", "write", "applied"), ("/vault/notes/todo.md", "write", "applied")]);
     }
 
+    // The note is read by the command that has it open to append: once this hung the daemon, and every
+    // mount with it, until the command's timeout.
+    [SkippableFact]
+    public async Task ANoteReadWhileTheSameCommandAppendsToIt_IsReadAsItIs()
+    {
+        Skip.IfNot(fixture.Available, "Docker is not available");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        await using var client = await fixture.ConnectAsync(cts.Token);
+        var call = Mint();
+
+        await ExecAsync(client, "{ sed s/milk/bread/ /vault/notes/todo.md; echo done; } >> /vault/notes/todo.md", call, cts.Token);
+
+        _vault.Files["notes/todo.md"].ShouldBe("- [ ] buy milk\n- [ ] buy bread\ndone\n");
+        Changes(call).ShouldBe([("/vault/notes/todo.md", "write", "applied")]);
+    }
+
     // `sed -i` writes a temp file beside the note and renames it over: one write to the note, and
     // the temp never appears on the mount.
     [SkippableFact]

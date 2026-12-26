@@ -1,9 +1,8 @@
-using System.Net.Sockets;
-using System.Text.Json;
 using Domain.Apps;
 using Domain.Contracts;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Household;
+using Domain.Exceptions;
 using Mcp.Hosting;
 using McpServerApps.Store;
 using Microsoft.Extensions.Logging;
@@ -50,8 +49,7 @@ public sealed class AppStandings(
         {
             return (await CallHousehold.OfPerson(app.HouseholdId, proof.Token, households).AppsFeatureAsync(ct)).On;
         }
-        catch (Exception ex) when (ex is HttpRequestException or SocketException or JsonException or HouseholdConfigRefusedException
-                                   || (ex is OperationCanceledException && !ct.IsCancellationRequested))
+        catch (AccountsUnansweredException ex)
         {
             logger.LogWarning(ex, "Could not read whether household {Household}'s apps feature is on; app {App} does nothing for now",
                 app.HouseholdId, app.Id);

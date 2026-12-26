@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Domain.Agents;
 using Domain.Contracts;
+using Domain.Conversations;
 using Domain.DTOs.Channel;
 using Domain.Exceptions;
 using Domain.Extensions;
@@ -259,7 +260,7 @@ public sealed class OpenRouterChatClientVideoTests
             var store = new Mock<IThreadStateStore>();
             store.Setup(s => s.GetMessagesAsync(It.IsAny<string>()))
                 .ReturnsAsync((string key) => _threads.TryGetValue(key, out var thread)
-                    ? thread.Select(json => JsonSerializer.Deserialize<ChatMessage>(json)!).ToArray()
+                    ? thread.Select(json => JsonSerializer.Deserialize<ChatMessage>(json, ConversationJson.Options)!).ToArray()
                     : null);
             store.Setup(s => s.AppendMessagesAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<ChatMessage>>()))
                 .Callback((string key, IReadOnlyList<ChatMessage> messages) =>
@@ -269,7 +270,7 @@ public sealed class OpenRouterChatClientVideoTests
                         _threads[key] = thread = [];
                     }
 
-                    thread.AddRange(messages.Select(m => JsonSerializer.Serialize(m)));
+                    thread.AddRange(messages.Select(m => JsonSerializer.Serialize(m, ConversationJson.Options)));
                 })
                 .Returns(Task.CompletedTask);
             Object = store.Object;

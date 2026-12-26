@@ -4,26 +4,15 @@ import { formatGrams, fromFood, parseAmount } from "../carbs";
 import { useConfirm } from "../components/Confirm";
 import { Icon } from "../components/Icon";
 import { Sheet } from "../components/Sheet";
-import { useEdited } from "../edited";
-import {
-  asFood,
-  carbsOf,
-  ingredientUnit,
-  perHelping,
-  readDraft,
-  withIngredient,
-  type DraftIngredient,
-} from "../recipes";
-import { useSaving } from "../saving";
+import { SheetError } from "../components/SheetError";
+import { useEdit } from "../editing";
+import { asFood, carbsOf, ingredientUnit, perHelping, readDraft, withIngredient } from "../recipes";
+import { blankRecipe, recipeRecord } from "../records";
 import { useSettings } from "../settings";
-import { openedRecipe } from "../stale";
 import type { Food, Recipe } from "../types";
 import { FoodList, FoodSheet } from "./FoodsSheet";
 
 type View = { kind: "edit" } | { kind: "pick" } | { kind: "new" };
-
-const rowsOf = (recipe: Recipe | null): DraftIngredient[] =>
-  recipe?.ingredients.map((ingredient, index) => ({ key: String(index), foodId: ingredient.foodId, amount: String(ingredient.amount) })) ?? [];
 
 // A new recipe or one of hers, to change or delete. Its ingredients come from her pantry; one that is
 // not there yet is made with the ordinary new-food sheet, which keeps it in the pantry there and then.
@@ -34,6 +23,7 @@ export function RecipeSheet({
   labels,
   estimates,
   onDone,
+  onElsewhere,
   onClose,
 }: {
   recipe: Recipe | null;
@@ -41,35 +31,38 @@ export function RecipeSheet({
   labels: boolean;
   estimates: boolean;
   onDone: () => void;
+  // One of hers was found changed, or deleted, from another phone.
+  onElsewhere: () => void;
   onClose: () => void;
 }) {
   const { t, language } = useSettings();
   const formId = useId();
   const [confirm, confirming] = useConfirm();
-  const { busy, error, run } = useSaving(t);
-  const [foods, setFoods] = useState(given);
+  const edit = useEdit(recipeRecord, recipe ? { record: recipe } : { blank: blankRecipe, create: api.createRecipe });
+  const { name, rows, byWeight, cooked, servings } = edit.fields;
+  // Made here for this recipe, which the pantry behind the sheet has not read yet.
+  const [made, setMade] = useState<Food[]>([]);
+  const foods = [...given, ...made.filter((food) => !given.some((other) => other.id === food.id))];
   const [view, setView] = useState<View>({ kind: "edit" });
-  const [name, setName] = useState(recipe?.name ?? "");
-  const [rows, setRows] = useState<readonly DraftIngredient[]>(() => rowsOf(recipe));
-  const [byWeight, setByWeight] = useState(recipe === null || recipe.cookedGrams !== null);
-  const [cooked, setCooked] = useState(recipe?.cookedGrams?.toString() ?? "");
-  const [servings, setServings] = useState(recipe?.servings?.toString() ?? "");
 
   const kept = new Map(foods.map((food) => [food.id, food]));
-  const draft = readDraft({ name, rows, byWeight, yieldText: byWeight ? cooked : servings });
-  const edited = useEdited(draft.recipe);
+  const draft = readDraft(edit.fields);
   const total = draft.counted ? carbsOf(draft.recipe.ingredients, foods) : null;
   // What a helping carries, worked out as the pantry list will once it is saved.
   const share = draft.valid ? asFood(draft.recipe, foods) : null;
 
   function include(food: Food) {
-    setFoods((current) => (current.some((f) => f.id === food.id) ? current : [...current, food]));
-    setRows((current) => withIngredient(current, food));
+    setMade((current) => [...current, food]);
+    edit.set({ rows: withIngredient(rows, food) });
     setView({ kind: "edit" });
   }
 
   async function close() {
-    if (!edited || (await confirm({ title: t("recipeDiscardTitle"), body: t("recipeDiscardBody"), confirm: t("discardYes"), cancel: t("discardNo") }))) {
+    if (
+      !edit.changed ||
+      edit.gone ||
+      (await confirm({ title: t("recipeDiscardTitle"), body: t("recipeDiscardBody"), confirm: t("discardYes"), cancel: t("discardNo") }))
+    ) {
       onClose();
     }
   }
@@ -98,6 +91,8 @@ export function RecipeSheet({
         estimates={estimates}
         onOpen={include}
         onDone={(saved) => (saved ? include(saved) : back())}
+        // A new one is nobody else's to change.
+        onElsewhere={() => {}}
         onClose={back}
         onBack={back}
       />
@@ -113,7 +108,7 @@ export function RecipeSheet({
           type="submit"
           form={formId}
           className="button button-primary button-big"
-          disabled={busy || !draft.valid || (recipe !== null && !edited)}
+          disabled={!edit.canSave || !draft.valid}
         >
           {t("recipeSave")}
         </button>
@@ -125,13 +120,13 @@ export function RecipeSheet({
         onSubmit={(event) => {
           event.preventDefault();
           if (draft.valid) {
-            void run(() => (recipe ? api.updateRecipe(recipe.id, draft.recipe, openedRecipe(recipe)) : api.createRecipe(draft.recipe)), onDone);
+            void edit.save({ saved: onDone, elsewhere: onElsewhere });
           }
         }}
       >
         <label className="field">
           <span className="field-label">{t("name")}</span>
-          <input value={name} autoFocus={recipe === null} onChange={(event) => setName(event.target.value)} />
+          <input value={name} autoFocus={recipe === null} onChange={(event) => edit.set({ name: event.target.value })} />
         </label>
 
         <div className="field">
@@ -158,7 +153,7 @@ export function RecipeSheet({
                         aria-label={label}
                         value={row.amount}
                         onChange={(event) =>
-                          setRows((current) => current.map((r) => (r.key === row.key ? { ...r, amount: event.target.value } : r)))
+                          edit.set({ rows: rows.map((r) => (r.key === row.key ? { ...r, amount: event.target.value } : r)) })
                         }
                       />
                       <span className="amount-unit">{food ? ingredientUnit(food) : "g"}</span>
@@ -167,7 +162,7 @@ export function RecipeSheet({
                       type="button"
                       className="icon-button"
                       aria-label={t("recipeRemoveIngredient", { name: label })}
-                      onClick={() => setRows((current) => current.filter((r) => r.key !== row.key))}
+                      onClick={() => edit.set({ rows: rows.filter((r) => r.key !== row.key) })}
                     >
                       <Icon name="close" size={20} />
                     </button>
@@ -193,7 +188,7 @@ export function RecipeSheet({
                 type="button"
                 className={byWeight === weight ? "segment segment-on" : "segment"}
                 aria-pressed={byWeight === weight}
-                onClick={() => setByWeight(weight)}
+                onClick={() => edit.set({ byWeight: weight })}
               >
                 {t(weight ? "recipeByWeight" : "recipeByServings")}
               </button>
@@ -204,9 +199,9 @@ export function RecipeSheet({
         <label className="field">
           <span className="field-label">{t(byWeight ? "recipeCookedGrams" : "recipeServings")}</span>
           {byWeight ? (
-            <input inputMode="decimal" value={cooked} onChange={(event) => setCooked(event.target.value)} />
+            <input inputMode="decimal" value={cooked} onChange={(event) => edit.set({ cooked: event.target.value })} />
           ) : (
-            <input inputMode="decimal" value={servings} onChange={(event) => setServings(event.target.value)} />
+            <input inputMode="decimal" value={servings} onChange={(event) => edit.set({ servings: event.target.value })} />
           )}
         </label>
 
@@ -215,19 +210,15 @@ export function RecipeSheet({
           {share && <span className="muted small recipe-share">{perHelping(share, t, language)}</span>}
         </p>
 
-        {error && (
-          <p className="notice notice-error" role="alert">
-            <Icon name="alert" size={18} /> <span>{error}</span>
-          </p>
-        )}
+        <SheetError text={edit.error} />
         {recipe && (
           <button
             type="button"
             className="button button-quiet danger"
-            disabled={busy}
+            disabled={edit.busy || edit.gone}
             onClick={async () => {
               if (await confirm({ title: t("recipeDeleteTitle"), body: t("recipeDeleteBody"), confirm: t("recipeDelete") })) {
-                void run(() => api.deleteRecipe(recipe.id), onDone);
+                void edit.run(() => api.deleteRecipe(recipe.id), onDone);
               }
             }}
           >

@@ -15,7 +15,7 @@ export function PendingSection({
   onRecord,
 }: {
   pending: readonly Meal[];
-  onOpen: (id: string) => void;
+  onOpen: (meal: Meal) => void;
   onRecord: (meal: Meal, outcome: Outcome) => void;
 }) {
   const { t, language } = useSettings();
@@ -31,7 +31,7 @@ export function PendingSection({
         const carbs = shownTotal(meal.items);
         return (
           <article key={meal.id} className="card pending-card" aria-label={mealNames(meal)}>
-            <button type="button" className="meal-row" onClick={() => onOpen(meal.id)}>
+            <button type="button" className="meal-row" onClick={() => onOpen(meal)}>
               <MealThumb meal={meal} />
               <span className="item-text">
                 <span className="item-name">{mealNames(meal)}</span>

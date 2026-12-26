@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using System.Text.Json;
 using Domain.Apps;
 using Domain.Contracts;
+using Domain.Exceptions;
 using Domain.Security;
 using Infrastructure.Clients.Accounts;
 using Microsoft.Extensions.DependencyInjection;
@@ -54,7 +55,7 @@ public sealed class PersonsAppsClient(
 
             return (await response.Content.ReadFromJsonAsync<PersonsAppList>(asking.Token))?.Apps;
         }
-        catch (Exception ex) when (ex is HttpRequestException or SocketException or JsonException
+        catch (Exception ex) when (ex is AccountsUnavailableException or HttpRequestException or SocketException or JsonException
                                        || (ex is OperationCanceledException && !ct.IsCancellationRequested))
         {
             logger.LogWarning(ex, "Account {UserId}'s apps could not be asked for", userId);

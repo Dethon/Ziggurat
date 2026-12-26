@@ -1,40 +1,27 @@
-import { useState } from "react";
-import { api } from "../../api";
-import { Icon } from "../../components/Icon";
-import { glucoseErrorMessage, HIGHEST, LOWEST, rangeDraft, rangeProblem, retypeRange, shownRange, switchRangeUnit, UNIT_LABEL } from "../../glucose";
+import { useEffect } from "react";
+import { SheetError } from "../../components/SheetError";
+import { useEdit } from "../../editing";
+import { glucoseErrorMessage, HIGHEST, LOWEST, rangeProblem, retypeRange, shownRange, switchRangeUnit, UNIT_LABEL } from "../../glucose";
+import { rangeRecord } from "../../records";
 import { useSettings } from "../../settings";
-import { overRecord, useShown } from "../../stale";
 import { useToast } from "../../toast";
-import type { GlucoseLink, GlucoseSettings, GlucoseUnit } from "../../types";
+import type { GlucoseLink, GlucoseUnit } from "../../types";
 
 const UNITS: GlucoseUnit[] = ["mgdl", "mmol"];
 
-// Her unit and range, typed in her unit and kept in mg/dL. A field she did not touch goes back as
-// recorded (overRecord), so a range shown in mmol/L and rounded is never taken for her change.
-export function RangeForm({ link, onSaved }: { link: GlucoseLink; onSaved: () => void }) {
+// Her unit and range, typed in her unit and kept in mg/dL. Always open, over a link the tab reads again
+// every minute, which it follows. `onChanged` is told once it was saved, or found changed elsewhere.
+export function RangeForm({ link, onChanged }: { link: GlucoseLink; onChanged: () => void }) {
   const { t } = useSettings();
   const toast = useToast();
-  const recorded: GlucoseSettings = { unit: link.unit, targetLow: link.targetLow, targetHigh: link.targetHigh };
-  const [draft, setDraft] = useState(() => rangeDraft(link.targetLow, link.targetHigh, link.unit));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { fields: draft, follow, ...edit } = useEdit(rangeRecord, { record: link });
   const { unit } = draft;
-  const values: GlucoseSettings = { unit, targetLow: draft.low, targetHigh: draft.high };
-  const shown = useShown(values);
-  const changed = JSON.stringify(values) !== JSON.stringify(shown);
-  const wrong = rangeProblem(values.targetLow, values.targetHigh);
+  const wrong = rangeProblem(draft.low, draft.high);
+  useEffect(() => follow(link), [follow, link]);
 
-  async function save() {
-    setBusy(true);
-    setError(null);
-    try {
-      await api.saveGlucoseSettings(overRecord(recorded, shown, values), recorded);
-      toast({ text: t("glucoseSettingsSaved") });
-      onSaved();
-    } catch (failure) {
-      setError(glucoseErrorMessage(failure, t));
-      setBusy(false);
-    }
+  function saved() {
+    toast({ text: t("glucoseSettingsSaved") });
+    onChanged();
   }
 
   const step = unit === "mmol" ? 0.1 : 1;
@@ -44,7 +31,9 @@ export function RangeForm({ link, onSaved }: { link: GlucoseLink; onSaved: () =>
       className="sheet-form glucose-settings"
       onSubmit={(event) => {
         event.preventDefault();
-        void save();
+        if (!wrong) {
+          void edit.save({ saved, elsewhere: onChanged, said: (failure) => glucoseErrorMessage(failure, t) });
+        }
       }}
     >
       <h3 className="field-label">{t("glucoseSettingsTitle")}</h3>
@@ -55,7 +44,7 @@ export function RangeForm({ link, onSaved }: { link: GlucoseLink; onSaved: () =>
             type="button"
             className={unit === option ? "segment segment-on" : "segment"}
             aria-pressed={unit === option}
-            onClick={() => setDraft(switchRangeUnit(draft, option))}
+            onClick={() => edit.set(switchRangeUnit(draft, option))}
           >
             {UNIT_LABEL[option]}
           </button>
@@ -72,7 +61,7 @@ export function RangeForm({ link, onSaved }: { link: GlucoseLink; onSaved: () =>
             min={bound(LOWEST)}
             max={bound(HIGHEST)}
             value={draft.lowText}
-            onChange={(event) => setDraft(retypeRange(draft, "low", event.target.value))}
+            onChange={(event) => edit.set(retypeRange(draft, "low", event.target.value))}
           />
         </label>
         <label className="field">
@@ -84,7 +73,7 @@ export function RangeForm({ link, onSaved }: { link: GlucoseLink; onSaved: () =>
             min={bound(LOWEST)}
             max={bound(HIGHEST)}
             value={draft.highText}
-            onChange={(event) => setDraft(retypeRange(draft, "high", event.target.value))}
+            onChange={(event) => edit.set(retypeRange(draft, "high", event.target.value))}
           />
         </label>
       </fieldset>
@@ -93,13 +82,9 @@ export function RangeForm({ link, onSaved }: { link: GlucoseLink; onSaved: () =>
           {t("glucoseRangeProblem", { low: bound(LOWEST), high: bound(HIGHEST), unit: UNIT_LABEL[unit] })}
         </p>
       )}
-      {error && (
-        <p className="notice notice-error" role="alert">
-          <Icon name="alert" size={18} /> <span>{error}</span>
-        </p>
-      )}
-      {changed && (
-        <button type="submit" className="button button-primary" disabled={busy || wrong}>
+      <SheetError text={edit.error} />
+      {edit.changed && (
+        <button type="submit" className="button button-primary" disabled={!edit.canSave || wrong}>
           {t("glucoseSaveSettings")}
         </button>
       )}

@@ -9,7 +9,11 @@ public enum CaptureOutcome
 {
     Ended,
     NoSpeech,
-    Abandoned
+    // Given up by whoever opened it, or taken from them: by the arbiter, or by another capture opened on
+    // the same microphone. Whoever took it owns the satellite's stream, so its owner writes nothing.
+    Abandoned,
+    // The satellite stopped sending: nothing more will be heard on it.
+    Lost
 }
 
 // Audio-level facts about one capture, published on UtteranceTranscribed metrics so the
@@ -20,11 +24,12 @@ public enum CaptureOutcome
 // remembered level is never re-derived from itself.
 public readonly record struct CaptureStats(
     double PeakRms, double FloorRms, long SpeechMs, string? EndReason, double TrailingRms = 0,
-    long TrailingSilenceMs = 0, double MeasuredFloorRms = 0);
+    long TrailingSilenceMs = 0, double MeasuredFloorRms = 0)
+{
+    // The end reason where the satellite ended its own stream; the gate names its own.
+    public const string Forced = "forced";
+}
 
-// One bounded mic capture over the held-open Wyoming stream. The read loop pushes audio
-// via Feed (single-threaded); the gate decides when speech ends (Ended) or the no-speech
-// window expires (NoSpeech). Completed settles exactly once; Audio replays the buffered chunks.
 // A pause in an open capture's speech, long enough that the gate may yet end the utterance on it:
 // the audio up to that moment and the gate's statistics as they stood. Compared by identity — a
 // capture ends "on" a pause only if no speech arrived after this very one was taken.
@@ -35,8 +40,9 @@ public sealed class CapturePause(IReadOnlyList<AudioChunk> audio, CaptureStats s
 }
 
 // Told, on the Wyoming read loop, when an open capture's speech has paused for PauseAfter and when
-// it resumes, and, as the capture closes, when it closed in a pause without ending the utterance
-// (no speech, arbitration, an early reject) so nothing will come to claim it. None may wait.
+// it resumes, and, by whoever ends it, when the capture ended in a pause without ending the utterance
+// (no speech, arbitration, an early reject, the link gone) so nothing will come to claim it. None may
+// wait.
 public interface ICapturePauseListener
 {
     TimeSpan PauseAfter { get; }
@@ -45,6 +51,11 @@ public interface ICapturePauseListener
     void Dropped(CapturePause pause);
 }
 
+// One bounded mic capture over the held-open Wyoming stream. The read loop pushes audio
+// via Feed (single-threaded); the gate decides when speech ends (Ended) or the no-speech
+// window expires (NoSpeech). Completed settles exactly once; Audio replays the buffered chunks.
+// Its time is the audio it is fed, so of itself it never ends once nothing feeds it: the microphone
+// that opened it is what ends it then (Abort, Lose).
 public sealed class UtteranceCapture(
     SilenceGate gate, ChunkHistory? history = null, ICapturePauseListener? pauses = null)
 {
@@ -53,7 +64,10 @@ public sealed class UtteranceCapture(
     private readonly Channel<AudioChunk> _chunks = Channel.CreateUnbounded<AudioChunk>();
     private readonly TaskCompletionSource<CaptureOutcome> _done =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private bool _forced;
+    // Claimed by the one end that wins; the read loop, the arbiter and the microphone all try.
+    private bool _ended;
+    // Why it ended, where the gate is not what ended it.
+    private string? _cutOffBy;
     private readonly List<AudioChunk> _audio = [];
 
     public Task<CaptureOutcome> Completed => _done.Task;
@@ -80,7 +94,7 @@ public sealed class UtteranceCapture(
         gate.PeakRms,
         gate.FloorRms,
         (long)gate.SpeechElapsed.TotalMilliseconds,
-        _forced ? "forced" : gate.EndReason,
+        _cutOffBy ?? gate.EndReason,
         gate.TrailingRms,
         (long)gate.TrailingSilence.TotalMilliseconds,
         gate.MeasuredFloorRms);
@@ -100,12 +114,10 @@ public sealed class UtteranceCapture(
         switch (decision)
         {
             case SilenceGate.Decision.EndUtterance:
-                _chunks.Writer.TryComplete();
-                _done.TrySetResult(CaptureOutcome.Ended);
+                End(CaptureOutcome.Ended);
                 break;
             case SilenceGate.Decision.NoSpeech:
-                _chunks.Writer.TryComplete();
-                _done.TrySetResult(CaptureOutcome.NoSpeech);
+                End(CaptureOutcome.NoSpeech);
                 break;
         }
     }
@@ -114,7 +126,7 @@ public sealed class UtteranceCapture(
     // pause, and nothing after the end may either (frames keep arriving until the satellite is told).
     private void TrackPause()
     {
-        if (pauses is null || _done.Task.IsCompleted)
+        if (pauses is null || Volatile.Read(ref _ended))
         {
             return;
         }
@@ -136,28 +148,34 @@ public sealed class UtteranceCapture(
         }
     }
 
-    // Arbitration loss/steal: settle as Abandoned so the conversation loop exits without
-    // dispatching and without its own wire write (the arbiter owns the pause). Returns false
-    // when the capture already ended naturally — the caller must then leave the turn alone.
-    public bool Abort()
+    // Taken from whoever opened it, or given up by them: settled as Abandoned, so the conversation loop
+    // exits without dispatching and without its own wire write (the arbiter owns the pause). Returns
+    // false when the capture already ended naturally — the caller must then leave the turn alone.
+    public bool Abort() => End(CaptureOutcome.Abandoned);
+
+    // Nothing more will come: the satellite's link is gone, or it stopped sending.
+    public bool Lose(string? because = null) => End(CaptureOutcome.Lost, because);
+
+    // The satellite ended its own stream. A late audio-stop never relabels a natural end.
+    public void ForceEnd() => End(CaptureOutcome.Ended, CaptureStats.Forced);
+
+    private bool End(CaptureOutcome outcome, string? cutOffBy = null)
     {
-        if (!_done.TrySetResult(CaptureOutcome.Abandoned))
+        if (Interlocked.Exchange(ref _ended, true))
         {
             return false;
         }
-        _chunks.Writer.TryComplete();
-        return true;
-    }
 
-    public void ForceEnd()
-    {
-        // Feed/ForceEnd are serialized on the same Wyoming read loop: a plain completed-check
-        // is enough to stop a late audio-stop from overwriting a natural end's EndReason.
-        if (!_done.Task.IsCompleted)
-        {
-            _forced = true;
-        }
+        // All in place before Completed is: whoever waits on it reads the audio, the reason and the pause next.
+        _cutOffBy = cutOffBy;
         _chunks.Writer.TryComplete();
-        _done.TrySetResult(CaptureOutcome.Ended);
+        // Only an utterance that ended goes on to be transcribed and claim its pause's decode.
+        if (outcome != CaptureOutcome.Ended && Pause is { } pause)
+        {
+            pauses?.Dropped(pause);
+        }
+
+        _done.SetResult(outcome);
+        return true;
     }
 }

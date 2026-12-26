@@ -4,10 +4,12 @@ import { useMinute } from "../clock";
 import { useConfirm } from "../components/Confirm";
 import { Icon } from "../components/Icon";
 import { localDay } from "../cycle";
+import { changeNow } from "../edit";
 import { errorMessage } from "../errors";
 import { formatDays, formatUnits } from "../format";
 import { MeasurementChart } from "../components/MeasurementChart";
 import { charted, DIABETES_TYPES, fittingRange, history, latest, MEASUREMENT_KINDS, SEXES, UNIT, type HistoryRange } from "../profile";
+import { profileRecord } from "../records";
 import { useSettings } from "../settings";
 import { useToast } from "../toast";
 import type { DiabetesType, Measurement, MeasurementKind, Profile } from "../types";
@@ -62,12 +64,15 @@ export function ProfileCard({
 
   async function save(change: Partial<Profile>) {
     setError(null);
-    try {
-      onChange(await api.saveProfile({ ...profile, ...change }, profile));
-      toast({ text: t("profileSaved") });
-    } catch (failure) {
-      setError(errorMessage(failure, t, "save"));
-    }
+    setError(
+      await changeNow(profileRecord, profile, change, t, {
+        saved: (saved) => {
+          onChange(saved);
+          toast({ text: t("profileSaved") });
+        },
+        elsewhere: (now) => now && onChange(now),
+      }),
+    );
   }
 
   async function remove(measurement: Measurement) {
@@ -85,7 +90,6 @@ export function ProfileCard({
 
   const day = (value: string) => formatDays(value, value, language, thisYear);
   const shownValue = (m: Measurement) => `${formatUnits(m.value, language)} ${UNIT[m.kind]}`;
-  const opened = sheet?.measurement;
 
   return (
     <section className="card setting" aria-labelledby={`${id}-title`}>
@@ -225,12 +229,7 @@ export function ProfileCard({
       {sheet && !readOnly && (
         <MeasurementSheet
           kind={sheet.kind}
-          measurement={opened}
-          initial={
-            opened
-              ? { on: opened.on, value: formatUnits(opened.value, language) }
-              : { on: today, value: "" }
-          }
+          measurement={sheet.measurement}
           others={measurements ?? []}
           today={today}
           onClose={() => setSheet(null)}
@@ -239,6 +238,7 @@ export function ProfileCard({
             toast({ text: t("measurementSaved") });
             void load();
           }}
+          onElsewhere={() => void load()}
           onDelete={(m) => void remove(m)}
         />
       )}

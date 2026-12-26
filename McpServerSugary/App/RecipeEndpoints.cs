@@ -85,7 +85,7 @@ public static class RecipeEndpoints
                 _ingredientsByFood);
             if (merged.Value is not { } value)
             {
-                return StaleEdits.Conflict(merged.Conflicts);
+                return StaleEdits.Conflict(merged.Conflicts, ToDto(recipe, await UsesAsync(db, id, ct)));
             }
 
             request = value;

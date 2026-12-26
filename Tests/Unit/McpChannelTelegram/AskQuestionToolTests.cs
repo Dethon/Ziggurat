@@ -224,7 +224,7 @@ public class AskQuestionToolTests : IDisposable
             .ReturnsAsync(new Message { Id = 5, Date = DateTime.UtcNow, Chat = new Chat { Id = 1 } });
         var asked = router.AskAsync(
             new AskQuestionParams { QuestionId = Guid.NewGuid().ToString("N"), ConversationId = PrivateChat, Question = "Which?" },
-            (_, _) => throw new HttpRequestException("accounts is away"), bot.Object, CancellationToken.None);
+            (_, _) => throw AccountsAway.Failure(), bot.Object, CancellationToken.None);
         await Eventually.Until(() => bot.Invocations.Count > 0, "the question to be sent");
 
         var taking = await router.TryAnswerAsync(bot.Object, TelegramPollingHarness.TextMessage("plum"), "plum", CancellationToken.None);

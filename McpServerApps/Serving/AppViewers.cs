@@ -3,6 +3,7 @@ using System.Text;
 using Domain.Apps;
 using Domain.Contracts;
 using Domain.DTOs.Channel;
+using Domain.Exceptions;
 using Domain.Security;
 using Infrastructure.Clients.Accounts;
 using McpServerApps.Settings;
@@ -113,7 +114,7 @@ public sealed class AppViewers(
         {
             redeemed = await accounts.RedeemAsync(code, target.Origin, ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (AccountsUnavailableException ex)
         {
             logger.LogWarning(ex, "Could not redeem an app sign-in code");
             await AnswerAsync(context, Unchecked);

@@ -81,6 +81,34 @@ public sealed class ChatGptPlanSocketTests : IAsyncLifetime
         _openAi.Requests[^1].After.ShouldBeNull();
     }
 
+    // The turn that called its tools sent their answers as they came; the next one reads the whole conversation
+    // off its history, and still says only what is new.
+    [Fact]
+    public async Task ATurnAfterOneThatCalledTools_SaysOnlyWhatIsNew_WhateverShapeTheirAnswersCameIn()
+    {
+        using var client = Client();
+        var talk = Talk("find it");
+        _openAi.Answers = asked => asked.Held.Count < 4
+            ? new([Call("call_1", "{}"), Call("call_2", "{}"), Call("call_3", "{}")])
+            : FakeOpenAiSocket.Said("Found.");
+        await SayAsync(client, talk);
+        talk.Add(new ChatMessage(ChatRole.Tool,
+        [
+            new FunctionResultContent("call_1", "A page \"quoted\"\n\n{\"status\":\"success\"}"),
+            new FunctionResultContent("call_2", new TextContent("""{"ok":true}""")),
+            new FunctionResultContent("call_3", JsonSerializer.SerializeToElement("the skill's \"body\""))
+        ]));
+        await SayAsync(client, talk);
+
+        talk = ReadBack.Of(talk);
+        talk.Add(new ChatMessage(ChatRole.User, "thanks"));
+        await SayAsync(client, talk);
+
+        var asked = _openAi.Requests;
+        asked.Select(a => a.After).ShouldBe([null, "resp_1", "resp_2"]);
+        asked[2].Kinds.ShouldBe(["message"]);
+    }
+
     [Fact]
     public async Task TheLineIsOpened_AsTheHouseholdsPlan_ForThisConversation()
     {
@@ -549,7 +577,7 @@ public sealed class ChatGptPlanSocketTests : IAsyncLifetime
     private static async Task<string> SayAsync(IChatClient client, List<ChatMessage> talk, ChatOptions? options = null)
     {
         var answer = (await client.GetStreamingResponseAsync(talk, options).ToListAsync()).ToChatResponse();
-        talk.AddRange(answer.Messages.Select(m => JsonSerializer.Deserialize<ChatMessage>(JsonSerializer.Serialize(m))!));
+        talk.AddRange(ReadBack.Of(answer.Messages));
         return answer.Text;
     }
 

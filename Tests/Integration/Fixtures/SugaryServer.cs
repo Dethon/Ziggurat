@@ -99,7 +99,7 @@ public sealed class SugaryServer : IAsyncDisposable
             lock (_gate)
             {
                 return _unreadable
-                    ? throw new HttpRequestException("The accounts service could not answer the sugary-off view (503)")
+                    ? throw AccountsAway.Failure()
                     : new HouseholdsWithSugaryOff([.. _off], [.. _people]);
             }
         }

@@ -95,7 +95,7 @@ public static class ExerciseEndpoints
                     session.EndedAt, session.Note));
             if (merged.Value is not { } value)
             {
-                return StaleEdits.Conflict(merged.Conflicts);
+                return StaleEdits.Conflict(merged.Conflicts, ToDto(session));
             }
 
             request = value;

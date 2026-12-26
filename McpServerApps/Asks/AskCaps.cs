@@ -1,5 +1,6 @@
 using Domain.Contracts;
 using Domain.DTOs.Household;
+using Domain.Exceptions;
 using McpServerApps.Settings;
 using McpServerApps.Store;
 using Microsoft.Extensions.Logging;
@@ -10,7 +11,7 @@ namespace McpServerApps.Asks;
 // owners' word — an app's own cap, else the household's default — read on whatever proof the ask holds (a
 // viewer's own `apps` assertion; a check's call token), and only what it leaves unset is the deployment's
 // (Asks:DailyCap). What cannot be read refuses the ask rather than falling back to the deployment's, which
-// would lift a cap an owner set lower — whatever went wrong, so no reader's failure is a 500 either.
+// would lift a cap an owner set lower.
 public sealed class AskCaps(AppsSettings settings, ILogger<AskCaps> logger)
 {
     public async Task<AskLimit> LimitAsync(BuiltApp app, ICallHousehold household, CancellationToken ct)
@@ -24,7 +25,7 @@ public sealed class AskCaps(AppsSettings settings, ILogger<AskCaps> logger)
             logger.LogWarning(ex, "The accounts service refused household {Household}'s app asks for app {App}", app.HouseholdId, app.Id);
             return AskLimit.Refused.Instance;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (AccountsUnavailableException ex)
         {
             logger.LogWarning(ex, "Could not read household {Household}'s app asks for app {App}", app.HouseholdId, app.Id);
             return AskLimit.Unreadable.Instance;
@@ -32,8 +33,8 @@ public sealed class AskCaps(AppsSettings settings, ILogger<AskCaps> logger)
     }
 }
 
-// The limit an app's ask meets, or why it could not be known: the accounts service refusing the proof, or
-// anything else (an outage, the reader's own timeout, an answer that does not parse).
+// The limit an app's ask meets, or why it could not be known: the accounts service refusing the proof, or not
+// being there to be asked.
 public abstract record AskLimit
 {
     private AskLimit() { }

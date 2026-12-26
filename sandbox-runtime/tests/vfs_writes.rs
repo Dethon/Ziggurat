@@ -395,3 +395,26 @@ fn a_file_open_and_unwritten_at_the_end_commits_nothing() {
 
     assert!(vfs.bridge().mutations().is_empty());
 }
+
+// `cat todo.md >> todo.md`, `tee`, `sort f > f`: a file is read while the same command has it open to
+// write. On a thread of its own, so a daemon that locks against itself fails here and does not hang.
+#[test]
+fn a_file_open_for_writing_is_read_as_the_command_has_it_so_far() {
+    let (answer, heard) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        let vfs = vault();
+        let note = ino(&vfs, NOTE);
+        let writer = vfs.open(note, true, false).unwrap();
+        let untouched = read_all(&vfs, NOTE);
+        vfs.write(writer.fh, 4, b"more\n").unwrap();
+        let grown = read_all(&vfs, NOTE);
+        vfs.release(writer.fh);
+        let _ = answer.send((untouched, grown, vfs.bridge().mutations()));
+    });
+
+    let (untouched, grown, mutations) = heard.recv_timeout(Duration::from_secs(10)).expect("the open never came back");
+
+    assert_eq!(untouched, "old\n");
+    assert_eq!(grown, "old\nmore\n");
+    assert_eq!(mutations, [format!("write {NOTE} overwrite old\nmore\n")]);
+}

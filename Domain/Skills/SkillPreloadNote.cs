@@ -153,13 +153,11 @@ public static class SkillPreloadNote
 
     // What the tool's result would have been on the wire: a string as it is, anything else as
     // the JSON the adapter writes for a result — indented, nothing escaped that a reader would
-    // have to undo. One serializer for the object the turn holds and for the element the store
-    // hands back, because the note has to be the same bytes on every later turn.
+    // have to undo, and the same bytes on every later turn.
     private static string Text(object? result) => result switch
     {
         null => string.Empty,
         string text => text,
-        JsonElement { ValueKind: JsonValueKind.String } element => element.GetString() ?? string.Empty,
         _ => JsonSerializer.Serialize(result, AIJsonUtilities.DefaultOptions)
     };
 }

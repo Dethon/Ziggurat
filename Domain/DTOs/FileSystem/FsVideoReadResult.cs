@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace Domain.DTOs.FileSystem;
@@ -34,24 +33,10 @@ public sealed record FsVideoReadResult
 
     // An image envelope's fields are a subset of these, so a shown read must name its window too, or a
     // shown picture would pass for a video; an audio read's are too, and is told apart by its media type.
-    public static FsVideoReadResult? TryRead(object? result)
-    {
-        try
-        {
-            var node = result as JsonNode ?? JsonSerializer.SerializeToNode(result);
-            return node?.Deserialize<FsVideoReadResult>(FsResultContract.ValidationOptions) is { } read
-                   && read.MediaType.StartsWith("video/", StringComparison.OrdinalIgnoreCase)
-                   && (!read.Shown || read is { FromSeconds: not null, ToSeconds: not null })
-                ? read
-                : null;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-        catch (NotSupportedException)
-        {
-            return null;
-        }
-    }
+    public static FsVideoReadResult? TryRead(JsonNode? result) =>
+        FsResultContract.Read<FsVideoReadResult>(result) is { } read
+        && read.MediaType.StartsWith("video/", StringComparison.OrdinalIgnoreCase)
+        && (!read.Shown || read is { FromSeconds: not null, ToSeconds: not null })
+            ? read
+            : null;
 }

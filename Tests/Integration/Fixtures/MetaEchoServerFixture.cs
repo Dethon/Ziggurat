@@ -16,6 +16,16 @@ public class MetaEchoTool
     [Description("Returns the request _meta as JSON text")]
     public static string McpRun(RequestContext<CallToolRequestParams> context)
         => context.Params?.Meta?.ToJsonString() ?? "null";
+
+    public static readonly byte[] Picture = [.. Enumerable.Range(0, 64).Select(i => (byte)i)];
+
+    [McpServerTool(Name = "picture")]
+    [Description("Answers with a picture and nothing else")]
+    public static ContentBlock McpPicture() => ImageContentBlock.FromBytes(Picture, "image/png");
+
+    [McpServerTool(Name = "refuse")]
+    [Description("Refuses, in words that are no envelope")]
+    public static CallToolResult McpRefuse() => new() { IsError = true, Content = [new TextContentBlock { Text = "no \"such\" page" }] };
 }
 
 public class MetaEchoServerFixture : IAsyncLifetime

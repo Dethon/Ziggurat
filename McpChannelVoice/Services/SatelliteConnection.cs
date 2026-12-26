@@ -163,6 +163,9 @@ public sealed class SatelliteConnection(
     private async Task DrainAsync()
     {
         Coordinator.Dispose();
+        // Before anything is awaited, and after the coordinator, whose own capture must not come back to
+        // it as one to write an ending for: a question asked mid-turn waits on the microphone alone.
+        Session.Mic.Disconnect();
         // The link-drop close, not a plain Complete(): on a drop the run token is still live, so the
         // loop would otherwise be handed every queued job to synthesize and write into the dead
         // socket, one spurious error report each. Queued jobs settle Discarded instead; the job

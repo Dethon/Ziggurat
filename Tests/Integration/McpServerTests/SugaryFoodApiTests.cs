@@ -189,7 +189,7 @@ public class SugaryFoodApiTests
         var clash = (JsonObject)opened.DeepClone();
         clash["carbsPer100g"] = 50;
         clash["loaded"] = opened.DeepClone();
-        (await dani.PutAsJsonAsync($"/api/foods/{id}", clash)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        await (await dani.PutAsJsonAsync($"/api/foods/{id}", clash)).ShouldBeRefusedWithAsync(merged);
         var kept = (await ReadAsync(await ana.GetAsync("/api/foods"))).AsArray().ShouldHaveSingleItem()!;
         kept["carbsPer100g"]!.GetValue<double>().ShouldBe(44);
     }

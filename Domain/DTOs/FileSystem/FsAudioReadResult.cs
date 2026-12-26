@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace Domain.DTOs.FileSystem;
@@ -22,24 +21,10 @@ public sealed record FsAudioReadResult
     // nothing is Shown and this is the whole of the answer.
     public string? Heard { get; init; }
 
-    public static FsAudioReadResult? TryRead(object? result)
-    {
-        try
-        {
-            var node = result as JsonNode ?? JsonSerializer.SerializeToNode(result);
-            return node?.Deserialize<FsAudioReadResult>(FsResultContract.ValidationOptions) is { } read
-                   && read.MediaType.StartsWith("audio/", StringComparison.OrdinalIgnoreCase)
-                   && (!read.Shown || read is { FromSeconds: not null, ToSeconds: not null })
-                ? read
-                : null;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-        catch (NotSupportedException)
-        {
-            return null;
-        }
-    }
+    public static FsAudioReadResult? TryRead(JsonNode? result) =>
+        FsResultContract.Read<FsAudioReadResult>(result) is { } read
+        && read.MediaType.StartsWith("audio/", StringComparison.OrdinalIgnoreCase)
+        && (!read.Shown || read is { FromSeconds: not null, ToSeconds: not null })
+            ? read
+            : null;
 }

@@ -452,7 +452,7 @@ public class McpAppsServerTests
         await using var server = await AppsServer.StartAsync(
             services: services => services.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock)));
         await server.AppAsync(AppsServer.Her, "glucose");
-        server.Storage.TimesOut = true;
+        server.Storage.Down = true;
 
         foreach (var offset in new[] { 0, 3, 6 })
         {

@@ -102,17 +102,21 @@ export function withIngredient(rows: readonly DraftIngredient[], food: Food, key
   return rows.some((row) => row.foodId === food.id) ? rows : [...rows, { key, foodId: food.id, amount: startingAmount(food) }];
 }
 
-// The recipe she would save as the sheet stands, whether every amount is in (so the pot can be
-// counted) and whether it can be saved at all.
-export function readDraft(draft: {
+// A recipe as its sheet has it. Both ways of saying what the pot makes are kept, the one chosen read.
+export interface RecipeDraft {
   name: string;
   rows: readonly DraftIngredient[];
   byWeight: boolean;
-  yieldText: string;
-}): { recipe: SaveRecipe; counted: boolean; valid: boolean } {
+  cooked: string;
+  servings: string;
+}
+
+// The recipe she would save as the sheet stands, whether every amount is in (so the pot can be
+// counted) and whether it can be saved at all.
+export function readDraft(draft: RecipeDraft): { recipe: SaveRecipe; counted: boolean; valid: boolean } {
   const positive = (value: number | null): value is number => value !== null && value > 0;
   const amounts = draft.rows.map((row) => parseAmount(row.amount));
-  const made = parseAmount(draft.yieldText);
+  const made = parseAmount(draft.byWeight ? draft.cooked : draft.servings);
   const counted = amounts.length > 0 && amounts.every(positive);
   return {
     recipe: {

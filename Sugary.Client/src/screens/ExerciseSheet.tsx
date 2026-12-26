@@ -2,13 +2,14 @@ import { useEffect, useId, useState } from "react";
 import { api } from "../api";
 import { Icon } from "../components/Icon";
 import { Sheet } from "../components/Sheet";
-import { useEdited } from "../edited";
-import { errorMessage } from "../errors";
-import { openedExercise, overRecord, useShown } from "../stale";
-import { duration, endFrom, endsLater, EXERCISE_ICON, MAX_MINUTES, MAX_NAME, MAX_NOTE, readMinutes, sessionMinutes } from "../exercise";
+import { SheetError } from "../components/SheetError";
+import type { After } from "../edit";
+import { useEdit } from "../editing";
+import { duration, endsLater, EXERCISE_ICON, MAX_MINUTES, MAX_NAME, MAX_NOTE, readMinutes } from "../exercise";
 import { toLocalInput } from "../format";
+import { exerciseRecord } from "../records";
 import { useSettings } from "../settings";
-import type { Exercise, ExerciseKind, SaveExercise } from "../types";
+import type { Exercise, ExerciseKind } from "../types";
 
 const KINDS: ExerciseKind[] = ["walk", "gym", "other"];
 // The lengths most sessions come in, a tap each; any other is typed.
@@ -22,30 +23,38 @@ export function ExerciseSheet({
   opening,
   onClose,
   onSaved,
+  onElsewhere,
   onDelete,
 }: {
   opening: ExerciseOpening;
   onClose: () => void;
   // Started says the session is running from now; saved, that it was added or changed.
   onSaved: (session: Exercise, how: "started" | "saved") => void;
+  onElsewhere: After<Exercise>["elsewhere"];
   onDelete: (session: Exercise) => void;
 }) {
   const { t } = useSettings();
-  const session = opening.mode === "edit" ? opening.session : null;
   const starting = opening.mode === "other";
-  const [kind, setKind] = useState<ExerciseKind>(session?.kind ?? (starting ? "other" : "walk"));
-  const [name, setName] = useState(session?.name ?? "");
-  // A session she already did most likely ended a little while ago; the time is hers to change.
-  const [when, setWhen] = useState(() => toLocalInput(session?.startedAt ?? new Date(Date.now() - 3_600_000).toISOString()));
-  // Her minutes are never guessed: a new session's start empty, a recorded one's are the ones it has.
-  const [minutes, setMinutes] = useState(() => {
-    const recorded = session ? sessionMinutes(session) : null;
-    return recorded === null ? "" : String(recorded);
-  });
-  const [note, setNote] = useState(session?.note ?? "");
+  // A session she already did most likely ended a little while ago; the time is hers to change. Her
+  // minutes are never guessed: a new session's start empty. One to start now has its time when it starts.
+  const edit = useEdit(
+    exerciseRecord,
+    opening.mode === "edit"
+      ? { record: opening.session }
+      : {
+          blank: {
+            kind: starting ? "other" : "walk",
+            name: "",
+            when: toLocalInput(new Date(Date.now() - 3_600_000).toISOString()),
+            minutes: "",
+            note: "",
+          },
+          create: (session) => api.createExercise(starting ? { ...session, startedAt: new Date().toISOString() } : session),
+        },
+  );
+  const session = opening.mode === "edit" ? (edit.record ?? opening.session) : null;
+  const { kind, name, when, minutes, note } = edit.fields;
   const [names, setNames] = useState<string[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const formId = useId();
   const minutesId = useId();
 
@@ -54,58 +63,13 @@ export function ExerciseSheet({
   }, []);
 
   const named = kind !== "other" || name.trim() !== "";
-  const startedAt = when ? new Date(when).toISOString() : null;
   // A running session keeps running while its minutes are left empty.
   const keepsRunning = session?.endedAt === null && minutes.trim() === "";
   const read = starting || keepsRunning ? null : readMinutes(minutes);
-  const later = typeof read === "number" && startedAt !== null && endsLater(startedAt, read);
+  const later = typeof read === "number" && !!when && endsLater(new Date(when).toISOString(), read);
   const minutesProblem =
     typeof read === "string" && minutes.trim() !== "" ? t(read, { max: MAX_MINUTES }) : later ? t("exerciseEndsLater") : null;
-  // What a recorded session would be saved as now: one is saved again only once that changed.
-  const edited = useEdited({
-    kind,
-    name: kind === "other" ? name.trim() : null,
-    startedAt,
-    endedAt: typeof read === "number" && startedAt !== null ? endFrom(startedAt, read) : read,
-    note: note.trim() || null,
-  });
-  // What it would be saved as, given a start: the values the sheet shows.
-  const recorded: SaveExercise | null =
-    startedAt === null
-      ? null
-      : {
-          kind,
-          name: kind === "other" ? name.trim() : null,
-          startedAt,
-          endedAt: typeof read === "number" ? endFrom(startedAt, read) : null,
-          note: note.trim() || null,
-        };
-  const shown = useShown(recorded);
-  const ready =
-    named &&
-    !busy &&
-    (!session || edited) &&
-    (starting || (startedAt !== null && (keepsRunning || (typeof read === "number" && !later))));
-
-  async function save() {
-    if (!ready) {
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    const values: SaveExercise = starting
-      ? { kind: "other", name: name.trim(), startedAt: new Date().toISOString(), endedAt: null, note: null }
-      : recorded!;
-    try {
-      const saved = await (session
-        ? api.updateExercise(session.id, shown ? overRecord(openedExercise(session), shown, values) : values, openedExercise(session))
-        : api.createExercise(values));
-      onSaved(saved, starting ? "started" : "saved");
-    } catch (failure) {
-      setError(errorMessage(failure, t, "save"));
-      setBusy(false);
-    }
-  }
+  const ready = edit.canSave && named && (starting || (!!when && (keepsRunning || (typeof read === "number" && !later))));
 
   const title = starting ? "exerciseOtherTitle" : session ? "exerciseEditTitle" : "exercisePastTitle";
 
@@ -124,7 +88,9 @@ export function ExerciseSheet({
         className="sheet-form"
         onSubmit={(event) => {
           event.preventDefault();
-          void save();
+          if (ready) {
+            void edit.save({ saved: (saved) => onSaved(saved, starting ? "started" : "saved"), elsewhere: onElsewhere });
+          }
         }}
       >
         {!starting && (
@@ -137,7 +103,7 @@ export function ExerciseSheet({
                   type="button"
                   className={`segment${kind === option ? " segment-on" : ""}`}
                   aria-pressed={kind === option}
-                  onClick={() => setKind(option)}
+                  onClick={() => edit.set({ kind: option })}
                 >
                   <Icon name={EXERCISE_ICON[option]} size={20} />
                   {t(`exercise_${option}`)}
@@ -155,7 +121,7 @@ export function ExerciseSheet({
                 maxLength={MAX_NAME}
                 placeholder={t("exerciseNamePlaceholder")}
                 autoFocus={starting}
-                onChange={(event) => setName(event.target.value)}
+                onChange={(event) => edit.set({ name: event.target.value })}
               />
             </label>
             {names.length > 0 && (
@@ -166,7 +132,7 @@ export function ExerciseSheet({
                     type="button"
                     className={`chip${used === name.trim() ? " chip-on" : ""}`}
                     aria-pressed={used === name.trim()}
-                    onClick={() => setName(used)}
+                    onClick={() => edit.set({ name: used })}
                   >
                     {used}
                   </button>
@@ -179,7 +145,7 @@ export function ExerciseSheet({
           <>
             <label className="field">
               <span className="field-label">{t("exerciseStart")}</span>
-              <input type="datetime-local" required value={when} onChange={(event) => setWhen(event.target.value)} />
+              <input type="datetime-local" required value={when} onChange={(event) => edit.set({ when: event.target.value })} />
             </label>
             <div className="field">
               <label className="field-label" htmlFor={minutesId}>
@@ -190,7 +156,7 @@ export function ExerciseSheet({
                 inputMode="numeric"
                 value={minutes}
                 aria-invalid={minutesProblem !== null}
-                onChange={(event) => setMinutes(event.target.value)}
+                onChange={(event) => edit.set({ minutes: event.target.value })}
               />
               <div className="chips" role="group" aria-label={t("exerciseMinutes")}>
                 {LENGTHS.map((length) => (
@@ -199,7 +165,7 @@ export function ExerciseSheet({
                     type="button"
                     className={`chip${minutes.trim() === String(length) ? " chip-on" : ""}`}
                     aria-pressed={minutes.trim() === String(length)}
-                    onClick={() => setMinutes(String(length))}
+                    onClick={() => edit.set({ minutes: String(length) })}
                   >
                     {duration(length, t)}
                   </button>
@@ -218,18 +184,19 @@ export function ExerciseSheet({
                 value={note}
                 maxLength={MAX_NOTE}
                 placeholder={t("exerciseNotePlaceholder")}
-                onChange={(event) => setNote(event.target.value)}
+                onChange={(event) => edit.set({ note: event.target.value })}
               />
             </label>
           </>
         )}
-        {error && (
-          <p className="notice notice-error" role="alert">
-            <Icon name="alert" size={18} /> <span>{error}</span>
-          </p>
-        )}
+        <SheetError text={edit.error} />
         {session && (
-          <button type="button" className="button button-quiet danger" disabled={busy} onClick={() => onDelete(session)}>
+          <button
+            type="button"
+            className="button button-quiet danger"
+            disabled={edit.busy || edit.gone}
+            onClick={() => onDelete(session)}
+          >
             <Icon name="trash" size={20} />
             {t("deleteExercise")}
           </button>

@@ -99,8 +99,6 @@ public class SkillLoadToolTests
             ]),
             new(ChatRole.Tool, [new FunctionResultContent("1-preload-1a2b3c4d", "body")])
         ];
-        var readBack = stored.Select(m => JsonSerializer.Deserialize<ChatMessage>(JsonSerializer.Serialize(m))!);
-
-        SkillLoadTool.LoadedIn(readBack).ShouldBe(["home-assistant"]);
+        SkillLoadTool.LoadedIn(ReadBack.Of(stored)).ShouldBe(["home-assistant"]);
     }
 }

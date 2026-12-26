@@ -8,7 +8,7 @@ namespace Tests.Unit.McpChannelVoice;
 internal sealed class FakeAccountResolver : IAccountResolver
 {
     private readonly Dictionary<string, ResolvedAccount> _accounts = new(StringComparer.Ordinal);
-    private Exception? _outage;
+    private bool _down;
 
     public List<(string Channel, string Identity)> Asked { get; } = [];
 
@@ -19,17 +19,17 @@ internal sealed class FakeAccountResolver : IAccountResolver
         return this;
     }
 
-    public FakeAccountResolver Down(Exception? outage = null)
+    public FakeAccountResolver Down()
     {
-        _outage = outage ?? new HttpRequestException("accounts unreachable");
+        _down = true;
         return this;
     }
 
     public Task<ResolvedAccount?> ResolveAsync(string channel, string identity, CancellationToken ct)
     {
         Asked.Add((channel, identity));
-        return _outage is not null
-            ? Task.FromException<ResolvedAccount?>(_outage)
+        return _down
+            ? Task.FromException<ResolvedAccount?>(AccountsAway.Failure())
             : Task.FromResult(channel == "voice" ? _accounts.GetValueOrDefault(identity) : null);
     }
 
@@ -37,8 +37,8 @@ internal sealed class FakeAccountResolver : IAccountResolver
     public Task<ResolvedGuest> GuestAsync(string channel, CancellationToken ct)
     {
         Asked.Add((channel, GuestAsked));
-        return _outage is not null
-            ? Task.FromException<ResolvedGuest>(_outage)
+        return _down
+            ? Task.FromException<ResolvedGuest>(AccountsAway.Failure())
             : Task.FromResult(new ResolvedGuest(Household, TestAssertions.OfGuest(Household, channel)));
     }
 

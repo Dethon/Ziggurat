@@ -341,7 +341,7 @@ public class SugaryDoseApiTests
 
         merged["units"]!.GetValue<double>().ShouldBe(16);
         merged["note"]!.GetValue<string>().ShouldBe("after the walk");
-        (await other.PutAsJsonAsync(url, StaleSheet.Changed(opened, "units", 12))).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        await (await other.PutAsJsonAsync(url, StaleSheet.Changed(opened, "units", 12))).ShouldBeRefusedWithAsync(merged);
         (await ListAsync(phone)).Single()!["units"]!.GetValue<double>().ShouldBe(16);
     }
 

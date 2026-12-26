@@ -1,14 +1,16 @@
 import { useState } from "react";
 import { api } from "../../api";
-import { fromLogged, shownTotal, toMealItem } from "../../carbs";
+import { shownTotal } from "../../carbs";
 import { useConfirm } from "../../components/Confirm";
 import { Icon } from "../../components/Icon";
 import { ItemRow } from "../../components/ItemRow";
 import { PortionSheet } from "../../components/PortionSheet";
 import { Sheet } from "../../components/Sheet";
-import { errorMessage } from "../../errors";
-import { toLocalInput } from "../../format";
-import { mealEdited, OUTCOME_ICON } from "../../log";
+import { SheetError } from "../../components/SheetError";
+import type { After } from "../../edit";
+import { useEdit } from "../../editing";
+import { OUTCOME_ICON } from "../../log";
+import { mealRecord } from "../../records";
 import type { Revision } from "../../revise";
 import { useSettings } from "../../settings";
 import { useToast } from "../../toast";
@@ -19,7 +21,7 @@ import { ManualSheet } from "../ManualSheet";
 import { PackagedSheet } from "../PackagedSheet";
 import { ReviseSheet } from "../ReviseSheet";
 import { linkedDoses, MealDose, MealFigures, mealTitle } from "./mealParts";
-import { asSaved, RECORDED } from "./recorded";
+import { RECORDED } from "./recorded";
 
 // A logged meal opened from the Log: its outcome, doses, foods, notes and time, saved together.
 export function MealSheet({
@@ -29,75 +31,54 @@ export function MealSheet({
   meals,
   doses,
   onDoseSaved,
+  onDoseElsewhere,
   onDoseDelete,
   onClose,
+  onElsewhere,
   onChanged,
 }: {
+  // As the list behind the sheet has it, its doses among it.
   meal: Meal;
   estimates: boolean;
   labels: boolean;
   meals: readonly Meal[];
   doses: readonly Dose[];
   onDoseSaved: (dose: Dose) => void;
+  onDoseElsewhere: After<Dose>["elsewhere"];
   onDoseDelete: (dose: Dose) => void;
   onClose: () => void;
+  onElsewhere: After<Meal>["elsewhere"];
   onChanged: () => void;
 }) {
   const { t, language } = useSettings();
   const [doseOpen, setDoseOpen] = useState<Dose | "new" | null>(null);
   const linked = linkedDoses(meal, doses);
   const [confirm, confirming] = useConfirm();
-  const [when, setWhen] = useState(() => toLocalInput(meal.eatenAt));
-  const [outcome, setOutcome] = useState(meal.outcome);
-  const [notes, setNotes] = useState(meal.notes ?? "");
-  // Its foods as she is changing them, half of what she shared say, kept with the rest on Save.
-  const [items, setItems] = useState(() => meal.items.map(fromLogged));
+  // Its foods are changed here too, half of what she shared say, and kept with the rest on Save.
+  const edit = useEdit(mealRecord, { record: meal });
+  const { when, outcome, notes, items } = edit.fields;
   const [editing, setEditing] = useState<string | null>(null);
   const [adding, setAdding] = useState<"foods" | "packaged" | "manual" | null>(null);
   // The model asked about the meal again, and what about.
   const [revising, setRevising] = useState<Revision | null>(null);
   const add = (item: DraftItem) => {
-    setItems((current) => [...current, item]);
+    edit.set((now) => ({ items: [...now.items, item] }));
     setAdding(null);
   };
   const editingItem = items.find((item) => item.id === editing) ?? null;
   const toast = useToast();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const carbs = shownTotal(items);
 
-  async function run(work: () => Promise<unknown>) {
-    setBusy(true);
-    try {
-      await work();
-      onChanged();
-    } catch (failure) {
-      setError(errorMessage(failure, t, "save"));
-      setBusy(false);
-    }
+  function saved() {
+    toast({ text: t("mealChangesSaved") });
+    onChanged();
   }
 
-  const save = () =>
-    run(async () => {
-      await api.updateMeal(
-        meal.id,
-        {
-          ...asSaved(meal, outcome),
-          eatenAt: when ? new Date(when).toISOString() : meal.eatenAt,
-          notes: notes.trim() || null,
-          items: items.map(toMealItem),
-        },
-        asSaved(meal, meal.outcome),
-      );
-      toast({ text: t("mealChangesSaved") });
-    });
-
-  // Save waits for a change; closed with one not saved, a food halved or a correction taken, it
-  // asks before it goes.
-  const unsaved = mealEdited(meal, { items, notes, when, outcome });
+  // Closed with a change not saved, a food halved or a correction taken, it asks before it goes.
   async function leave() {
     if (
-      !unsaved ||
+      !edit.changed ||
+      edit.gone ||
       (await confirm({ title: t("editDiscardTitle"), body: t("editDiscardBody"), confirm: t("editDiscardYes"), cancel: t("editDiscardNo") }))
     ) {
       onClose();
@@ -109,7 +90,12 @@ export function MealSheet({
       title={mealTitle(meal, language)}
       onClose={() => void leave()}
       footer={
-        <button type="button" className="button button-primary button-big" disabled={busy || !unsaved} onClick={save}>
+        <button
+          type="button"
+          className="button button-primary button-big"
+          disabled={!edit.canSave}
+          onClick={() => void edit.save({ saved, elsewhere: onElsewhere })}
+        >
           {t("saveChanges")}
         </button>
       }
@@ -126,7 +112,7 @@ export function MealSheet({
                 type="button"
                 className={`outcome-button outcome-button-${option}`}
                 aria-pressed={outcome === option}
-                onClick={() => setOutcome(option)}
+                onClick={() => edit.set({ outcome: option })}
               >
                 <Icon name={OUTCOME_ICON[option]} size={20} />
                 {t(`outcome_${option}`)}
@@ -136,7 +122,7 @@ export function MealSheet({
           {outcome === "unknown" ? (
             <p className="muted small outcome-none">{t("outcome_unknown")}</p>
           ) : (
-            <button type="button" className="button button-quiet button-small outcome-none" onClick={() => setOutcome("unknown")}>
+            <button type="button" className="button button-quiet button-small outcome-none" onClick={() => edit.set({ outcome: "unknown" })}>
               {t("outcomeClear")}
             </button>
           )}
@@ -158,7 +144,13 @@ export function MealSheet({
               ))}
             </ul>
           )}
-          <button type="button" className="button button-secondary meal-dose-add" aria-haspopup="dialog" onClick={() => setDoseOpen("new")}>
+          <button
+            type="button"
+            className="button button-secondary meal-dose-add"
+            aria-haspopup="dialog"
+            disabled={edit.gone}
+            onClick={() => setDoseOpen("new")}
+          >
             <Icon name="plus" size={20} />
             {t("mealAddDose")}
           </button>
@@ -216,27 +208,23 @@ export function MealSheet({
             rows={3}
             value={notes}
             placeholder={t("notesPlaceholder")}
-            onChange={(event) => setNotes(event.target.value)}
+            onChange={(event) => edit.set({ notes: event.target.value })}
           />
         </label>
         <label className="field">
           <span className="field-label">{t("when")}</span>
-          <input type="datetime-local" value={when} onChange={(event) => setWhen(event.target.value)} />
+          <input type="datetime-local" value={when} onChange={(event) => edit.set({ when: event.target.value })} />
         </label>
 
-        {error && (
-          <p className="notice notice-error" role="alert">
-            <Icon name="alert" size={18} /> <span>{error}</span>
-          </p>
-        )}
+        <SheetError text={edit.error} />
         <button
           type="button"
           className="button button-quiet danger"
-          disabled={busy}
+          disabled={edit.busy || edit.gone}
           onClick={async () => {
             const body = meal.doses.length > 0 ? t("deleteBodyDoses") : t("deleteBody");
             if (await confirm({ title: t("deleteTitle"), body, confirm: t("deleteMeal") })) {
-              void run(() => api.deleteMeal(meal.id));
+              void edit.run(() => api.deleteMeal(meal.id), onChanged);
             }
           }}
         >
@@ -248,12 +236,12 @@ export function MealSheet({
       {editingItem && (
         <PortionSheet
           item={editingItem}
-          onChange={(next) => setItems((current) => current.map((item) => (item.id === next.id ? next : item)))}
+          onChange={(next) => edit.set((now) => ({ items: now.items.map((item) => (item.id === next.id ? next : item)) }))}
           // A meal keeps one food at least; the whole meal goes from Delete.
           onRemove={
             items.length > 1
               ? () => {
-                  setItems((current) => current.filter((item) => item.id !== editingItem.id));
+                  edit.set((now) => ({ items: now.items.filter((item) => item.id !== editingItem.id) }));
                   setEditing(null);
                 }
               : undefined
@@ -271,7 +259,7 @@ export function MealSheet({
           meal={meal}
           items={items}
           onApply={(next) => {
-            setItems(next);
+            edit.set({ items: next });
             setRevising(null);
             setEditing(null);
           }}
@@ -291,6 +279,7 @@ export function MealSheet({
             setDoseOpen(null);
             onDoseSaved(dose);
           }}
+          onElsewhere={onDoseElsewhere}
           onDelete={(dose) => {
             setDoseOpen(null);
             onDoseDelete(dose);

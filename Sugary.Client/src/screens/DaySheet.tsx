@@ -1,18 +1,18 @@
 import { useId, useState } from "react";
-import { api, ApiError } from "../api";
 import { Icon } from "../components/Icon";
 import { Sheet } from "../components/Sheet";
+import { SheetError } from "../components/SheetError";
 import { dayAction, dayDate } from "../cycle";
-import { errorMessage } from "../errors";
+import { FLOWS, nothingSaid, SYMPTOMS, toggled } from "../days";
+import type { After } from "../edit";
+import { useEdit } from "../editing";
 import { formatDay, formatDays } from "../format";
 import { sentence } from "../meal";
+import { dayRecord } from "../records";
 import { useSettings } from "../settings";
-import { FLOWS, nothingSaid, sameDay, SYMPTOMS, toggled } from "../days";
-import type { DayEntry, Flow, Period, SavePeriod } from "../types";
+import type { DayNote, Flow, Period, SavePeriod } from "../types";
 
 export const MAX_DAY_NOTE = 500;
-
-export const NOTHING: DayEntry = { text: "", flow: null, symptoms: [] };
 
 // How many drops a flow is drawn with: spotting one small one, heavy three.
 const DROPS: Record<Flow, number> = { spotting: 1, light: 1, medium: 2, heavy: 3 };
@@ -21,55 +21,37 @@ const DROPS: Record<Flow, number> = { spotting: 1, light: 1, medium: 2, heavy: 3
 // it. `readOnly` is a day of somebody else's cycle: what was said is read, and nothing is offered to
 // change.
 export function DaySheet({
-  day,
   note,
   readOnly = false,
   periods,
   today,
   onClose,
-  onNoteSaved,
-  onStale,
+  onSaved,
+  onElsewhere,
   onPeriod,
   onOpenPeriod,
 }: {
-  day: string;
-  // What was said of the day when the sheet opened; NOTHING for a day with none.
-  note: DayEntry;
+  // What is said of the day; an empty one (emptyDay) where nothing is.
+  note: DayNote;
   readOnly?: boolean;
   periods: readonly Period[];
   today: string;
   onClose: () => void;
-  // What the day now says, or null once nothing is said of it (the server deleted it).
-  onNoteSaved: (entry: DayEntry | null) => void;
-  // Somebody changed this day since the sheet opened (409): read it again, so the next save merges
-  // against what is there now rather than refusing again.
-  onStale: () => void;
-  // Save these days at once (start on this day, or end the ongoing period on it).
-  onPeriod: (values: SavePeriod, period?: Period) => void;
+  onSaved: (note: DayNote) => void;
+  onElsewhere: After<DayNote>["elsewhere"];
+  // Save these days at once (start on this day, or end the ongoing period on it): what to say of it, or
+  // null once saved.
+  onPeriod: (values: SavePeriod, period?: Period) => Promise<string | null>;
   // Open the period sheet: the one this day belongs to, or a new one starting on it.
   onOpenPeriod: (period: Period | undefined, initial: SavePeriod) => void;
 }) {
   const { t, language } = useSettings();
-  const [entry, setEntry] = useState<DayEntry>(note);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { day } = note;
+  const edit = useEdit(dayRecord, { record: note });
+  const entry = edit.fields;
+  const [periodRefused, setPeriodRefused] = useState<string | null>(null);
   const formId = useId();
   const action = dayAction(day, periods, today);
-
-  async function save() {
-    setBusy(true);
-    setError(null);
-    try {
-      await api.setDayNote(day, entry, note);
-      onNoteSaved(nothingSaid(entry) ? null : { ...entry, text: entry.text.trim() });
-    } catch (failure) {
-      if (failure instanceof ApiError && failure.status === 409) {
-        onStale();
-      }
-      setError(errorMessage(failure, t, "save"));
-      setBusy(false);
-    }
-  }
 
   if (readOnly) {
     return (
@@ -116,7 +98,7 @@ export function DaySheet({
           type="submit"
           form={formId}
           className="button button-primary button-big"
-          disabled={busy || sameDay(entry, note)}
+          disabled={!edit.canSave}
         >
           {t("saveDay")}
         </button>
@@ -127,7 +109,7 @@ export function DaySheet({
         className="sheet-form"
         onSubmit={(event) => {
           event.preventDefault();
-          void save();
+          void edit.save({ saved: onSaved, elsewhere: onElsewhere });
         }}
       >
         {action.kind === "open" ? (
@@ -151,13 +133,15 @@ export function DaySheet({
           <button
             type="button"
             className="button button-secondary"
-            onClick={() =>
-              action.kind === "end"
-                ? onPeriod({ start: action.period.start, end: day }, action.period)
-                : action.ongoing
-                  ? onPeriod({ start: day, end: null })
-                  : onOpenPeriod(undefined, { start: day, end: day })
-            }
+            onClick={async () => {
+              if (action.kind === "end") {
+                setPeriodRefused(await onPeriod({ start: action.period.start, end: day }, action.period));
+              } else if (action.ongoing) {
+                setPeriodRefused(await onPeriod({ start: day, end: null }));
+              } else {
+                onOpenPeriod(undefined, { start: day, end: day });
+              }
+            }}
           >
             <Icon name="drop" size={20} />
             {t(action.kind === "end" ? "periodEndThisDay" : "periodStartThisDay")}
@@ -175,7 +159,7 @@ export function DaySheet({
                 type="button"
                 className={entry.flow === flow ? "chip chip-on day-flow" : "chip day-flow"}
                 aria-pressed={entry.flow === flow}
-                onClick={() => setEntry((current) => ({ ...current, flow: current.flow === flow ? null : flow }))}
+                onClick={() => edit.set({ flow: entry.flow === flow ? null : flow })}
               >
                 <span className={`day-flow-drops day-flow-${flow}`} aria-hidden="true">
                   {Array.from({ length: DROPS[flow] }, (_, n) => (
@@ -198,7 +182,7 @@ export function DaySheet({
                 type="button"
                 className={entry.symptoms.includes(symptom) ? "chip chip-on" : "chip"}
                 aria-pressed={entry.symptoms.includes(symptom)}
-                onClick={() => setEntry((current) => ({ ...current, symptoms: toggled(current.symptoms, symptom) }))}
+                onClick={() => edit.set({ symptoms: toggled(entry.symptoms, symptom) })}
               >
                 {t(`symptom_${symptom}`)}
               </button>
@@ -212,14 +196,10 @@ export function DaySheet({
             value={entry.text}
             maxLength={MAX_DAY_NOTE}
             placeholder={t("dayNotePlaceholder")}
-            onChange={(event) => setEntry((current) => ({ ...current, text: event.target.value }))}
+            onChange={(event) => edit.set({ text: event.target.value })}
           />
         </label>
-        {error && (
-          <p className="notice notice-error" role="alert">
-            <Icon name="alert" size={18} /> <span>{error}</span>
-          </p>
-        )}
+        <SheetError text={edit.error ?? periodRefused} />
       </form>
     </Sheet>
   );

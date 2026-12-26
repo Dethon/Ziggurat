@@ -49,7 +49,7 @@ public static class ProfileEndpoints
                 AsRequest(ToDto(profile)));
             if (merged.Value is not { } value)
             {
-                return StaleEdits.Conflict(merged.Conflicts);
+                return StaleEdits.Conflict(merged.Conflicts, ToDto(profile));
             }
 
             request = value;
@@ -118,7 +118,7 @@ public static class ProfileEndpoints
                 new SaveMeasurementRequest(SugaryTables.Word(measurement.Kind), measurement.On, measurement.Value));
             if (merged.Value is not { } value)
             {
-                return StaleEdits.Conflict(merged.Conflicts);
+                return StaleEdits.Conflict(merged.Conflicts, ToDto(measurement));
             }
 
             request = value;
