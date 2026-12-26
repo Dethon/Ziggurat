@@ -104,6 +104,37 @@ public sealed class AppPageCallsTests : AppsNotificationsDriver, IAsyncLifetime
         }
     }
 
+    // What is no call is what an app that is not there answers, however it is spelled. `create?` was taken for a read,
+    // so forwarded past the session's writes a minute and a check's record as the create the agent then read of it.
+    [Theory]
+    [InlineData("/_vfs/create%3F")]
+    [InlineData("/_vfs/create%23")]
+    [InlineData("/_vfs/create%20")]
+    [InlineData("/_vfs/CREATE")]
+    [InlineData("/_VFS/create")]
+    [InlineData("/_vfs//create")]
+    [InlineData("/_vfs/copy")]
+    [InlineData("/_vfs/")]
+    [InlineData("/_vfs")]
+    [InlineData("/_ask/")]
+    [InlineData("/_notifications/devices")]
+    [InlineData("/_notifications/")]
+    [InlineData("/_settings/remove")]
+    [InlineData("/_settings/")]
+    [InlineData("/_errors/")]
+    [InlineData("/")]
+    public async Task WhatIsNoCall_IsTheOne404_AndNothingIsForwarded(string path)
+    {
+        await using var server = await ServerAsync();
+        var (host, nowhere) = (server.Published("freezer", await FreezerAsync(server)), server.Published("freezer", "zzzzzz"));
+
+        var answer = await AnswerOfAsync(
+            server.PostAsync(host, path, """{"filePath":"/freezer/a.md"}""", server.SessionFor(AppsServer.Her, host)));
+
+        _forwarded.ShouldBeEmpty();
+        answer.ShouldBe(await AnswerOfAsync(server.PostAsync(nowhere, path, "{}", server.SessionFor(AppsServer.Her, nowhere))));
+    }
+
     // Who is asking is settled before whether the app is there: while they cannot be checked, each call is told so of
     // an app that is there, one that is not and one of somebody else's alike.
     [Fact]

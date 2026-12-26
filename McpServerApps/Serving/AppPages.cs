@@ -47,10 +47,10 @@ public sealed class AppPages(
         }
 
         if (origin is not null && HttpMethods.IsPost(request.Method)
-            && request.Path.StartsWithSegments(AppCalls.OriginPath, out var operation)
+            && request.Path.Value is { } path && path.StartsWith($"{AppCalls.OriginPath}/", StringComparison.Ordinal)
             && !store.IsRemoved(origin.Id))
         {
-            await CallAsync(context, origin, operation.Value?.TrimStart('/') ?? "");
+            await CallAsync(context, origin, path[$"{AppCalls.OriginPath}/".Length..]);
             return;
         }
 
@@ -222,8 +222,10 @@ public sealed class AppPages(
             return;
         }
 
+        // An operation this server does not know is none, never a read: the agent may read a name with a `?` in it as a
+        // write's, which is counted, may be refused and is kept by a check.
         if (settled is not Settled.Open { Session: var session, Served: var served } open
-            || operation.Length == 0 || operation.Contains('/'))
+            || (!AppCalls.Operations.IsRead(operation) && !AppCalls.Operations.IsWrite(operation)))
         {
             await NotFoundAsync(context);
             return;
