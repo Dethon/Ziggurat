@@ -200,7 +200,7 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
 
         await support.Store!.PutAsync(
             conversationId!,
-            callId!,
+            ReadImageKey.File(callId!),
             new ReadImage
             {
                 VirtualPath = filePath, MediaType = mediaType, Bytes = capped.Bytes
@@ -410,13 +410,13 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
         // stretch is out of view and reads it again.
         if (made.Clip is { } clip)
         {
-            await support.Store!.PutAsync(conversationId, callId,
+            await support.Store!.PutAsync(conversationId, ReadImageKey.File(callId),
                 new ReadImage { VirtualPath = filePath, MediaType = kind.ClipMediaType, Bytes = clip }, ct);
         }
 
         foreach (var (still, index) in made.Stills.Select((still, index) => (still, index)))
         {
-            await support.Store!.PutAsync(conversationId, $"{callId}#{index}",
+            await support.Store!.PutAsync(conversationId, ReadImageKey.Numbered(callId, index),
                 new ReadImage { VirtualPath = filePath, MediaType = "image/jpeg", Bytes = still.Jpeg }, ct);
         }
 
@@ -441,7 +441,7 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
 
         if (support.Inputs().Audio)
         {
-            await support.Store!.PutAsync(conversationId, ReadImageHydration.SoundKey(callId),
+            await support.Store!.PutAsync(conversationId, ReadImageKey.Sound(callId),
                 new ReadImage { VirtualPath = filePath, MediaType = "audio/mpeg", Bytes = mp3 }, ct);
             return new VideoSound(PlayedBytes: mp3.LongLength);
         }
@@ -542,7 +542,7 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
             case DocumentReading.Refused no:
                 return envelope(capped.TotalBytes, no.Reason, no.Pages);
             case DocumentReading.Counted counted:
-                await support.Store!.PutAsync(conversationId!, callId!,
+                await support.Store!.PutAsync(conversationId!, ReadImageKey.File(callId!),
                     new ReadImage { VirtualPath = filePath, MediaType = mediaType, Bytes = capped.Bytes }, ct);
                 return envelope(capped.TotalBytes, refusal: null, counted.Pages);
             default:

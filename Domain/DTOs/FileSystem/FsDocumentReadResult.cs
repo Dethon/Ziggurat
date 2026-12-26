@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace Domain.DTOs.FileSystem;
@@ -15,24 +14,10 @@ public sealed record FsDocumentReadResult
     public required bool Shown { get; init; }
     public string? Note { get; init; }
 
-    public static FsDocumentReadResult? TryRead(object? result)
-    {
-        try
-        {
-            var node = result as JsonNode ?? JsonSerializer.SerializeToNode(result);
-            return node?.Deserialize<FsDocumentReadResult>(FsResultContract.ValidationOptions) is { } read
-                   && read.MediaType.Equals("application/pdf", StringComparison.OrdinalIgnoreCase)
-                   && (!read.Shown || read.Pages is not null)
-                ? read
-                : null;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-        catch (NotSupportedException)
-        {
-            return null;
-        }
-    }
+    public static FsDocumentReadResult? TryRead(JsonNode? result) =>
+        FsResultContract.Read<FsDocumentReadResult>(result) is { } read
+        && read.MediaType.Equals("application/pdf", StringComparison.OrdinalIgnoreCase)
+        && (!read.Shown || read.Pages is not null)
+            ? read
+            : null;
 }

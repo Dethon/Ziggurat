@@ -261,6 +261,12 @@ placeholders, under the providers' own caps. A reference whose bytes are gone hy
 the file.
 _Avoid_: rehydration, inlining, resolving, expansion
 
+**Tool result**:
+What a tool answered a call with: its words, and the pictures, clips and sounds it
+announces, whose bytes rest elsewhere. It reads the same while its turn runs and once
+its conversation is read back, to the model and to whoever is shown the call.
+_Avoid_: tool output, tool response, envelope (one announcement inside it)
+
 **Read image**:
 An image the model asked for and was shown, whatever it was read from — a file on a
 mount, a picture on a page. It is not an attachment — nobody sent it, and the model

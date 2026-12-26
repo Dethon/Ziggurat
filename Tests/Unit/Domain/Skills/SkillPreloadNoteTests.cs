@@ -29,10 +29,6 @@ public class SkillPreloadNoteTests
     private static List<ChatMessage> Turn(IEnumerable<ChatMessage> preload) =>
         [new(ChatRole.User, "enciende el aire del salón"), .. preload];
 
-    // A thread as Redis hands it back: each message through the store's own serializer.
-    private static List<ChatMessage> Stored(IEnumerable<ChatMessage> messages) =>
-        [.. messages.Select(m => JsonSerializer.Deserialize<ChatMessage>(JsonSerializer.Serialize(m))!)];
-
     private static IReadOnlyList<string> Texts(ChatMessage message) =>
         [.. message.Contents.Select(c => c.ShouldBeOfType<TextContent>().Text)];
 
@@ -76,7 +72,7 @@ public class SkillPreloadNoteTests
         var thread = Turn(SkillLoadTool.AsPreloaded(HomePreload, "preload-abc"));
 
         var live = SkillPreloadNote.AsSent(thread);
-        var later = SkillPreloadNote.AsSent(Stored(thread));
+        var later = SkillPreloadNote.AsSent(ReadBack.Of(thread));
 
         later.Select(m => m.Role.Value).ShouldBe(["user", "user"]);
         Texts(later[0]).ShouldBe(Texts(live[0]));
@@ -110,7 +106,7 @@ public class SkillPreloadNoteTests
         ];
         var expected = Texts(SkillPreloadNote.AsSent(Turn(SkillLoadTool.AsPreloaded(HomePreload, "preload-abc")))[0]);
 
-        var sent = SkillPreloadNote.AsSent(Stored(Turn(pair)));
+        var sent = SkillPreloadNote.AsSent(ReadBack.Of(Turn(pair)));
 
         sent.Select(m => m.Role.Value).ShouldBe(["user", "user"]);
         Texts(sent[0]).ShouldBe(expected);

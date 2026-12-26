@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace Domain.DTOs.FileSystem;
@@ -32,20 +31,5 @@ public sealed record PageImageResult
     // Null rather than false so a page picture's envelope stays the shape it always was.
     public bool? Screenshot { get; init; }
 
-    public static PageImageResult? TryRead(object? result)
-    {
-        try
-        {
-            var node = result as JsonNode ?? JsonSerializer.SerializeToNode(result);
-            return node?.Deserialize<PageImageResult>(FsResultContract.ValidationOptions);
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-        catch (NotSupportedException)
-        {
-            return null;
-        }
-    }
+    public static PageImageResult? TryRead(JsonNode? result) => FsResultContract.Read<PageImageResult>(result);
 }

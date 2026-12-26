@@ -34,7 +34,8 @@ public partial class TurnsKeptInRedisTests(RedisFixture redis) : IClassFixture<R
             TimeProvider.System);
 
     // A conversation kept before this build, in the very bytes: its line reads back, a turn on it writes none
-    // of it again, and what the turn adds is in the same shape. The turn is the retry of the failed one the
+    // of it again, and what the turn adds is in the same shape, but that a string an own tool returned is told
+    // from a server's words (ConversationJson). The turn is the retry of the failed one the
     // line ends on, with a skill loaded ahead of its answer, so it drops, keeps a name and adds of each kind.
     [Fact]
     public async Task ATurnOnALineKeptBefore_LeavesItsBytes_AndAddsItsOwnInTheSameShape()
@@ -67,7 +68,7 @@ public partial class TurnsKeptInRedisTests(RedisFixture redis) : IClassFixture<R
             """{"AuthorName":null,"CreatedAt":null,"Role":"assistant","Contents":[{"$type":"functionCall","Name":"load_skill","Arguments":null,"InformationalOnly":false,"CallId":"host-1","Annotations":null,"AdditionalProperties":null}],"MessageId":null,"AdditionalProperties":{"_attribution":{"SourceType":{"Value":"AIContextProvider"},"SourceId":"Tests.Integration.StateManagers.TurnsKeptInRedisTests\u002BPreloadedSkill"},"EntryId":"(new)"}}""",
             """{"AuthorName":null,"CreatedAt":null,"Role":"tool","Contents":[{"$type":"functionResult","Result":"how to","CallId":"host-1","Annotations":null,"AdditionalProperties":null}],"MessageId":null,"AdditionalProperties":{"_attribution":{"SourceType":{"Value":"AIContextProvider"},"SourceId":"Tests.Integration.StateManagers.TurnsKeptInRedisTests\u002BPreloadedSkill"},"EntryId":"(new)"}}""",
             """{"AuthorName":null,"CreatedAt":null,"Role":"assistant","Contents":[{"$type":"reasoning","Text":"hm","ProtectedData":null,"Annotations":null,"AdditionalProperties":null},{"$type":"functionCall","Name":"lookup","Arguments":{"q":"b"},"InformationalOnly":true,"CallId":"c2","Annotations":null,"AdditionalProperties":null}],"MessageId":"m0","AdditionalProperties":{"Timestamp":"(now)","Model":"the/model","EntryId":"(new)"}}""",
-            """{"AuthorName":null,"CreatedAt":"(now)","Role":"tool","Contents":[{"$type":"functionResult","Result":"found","CallId":"c2","Annotations":null,"AdditionalProperties":null}],"MessageId":"(new)","AdditionalProperties":{"Timestamp":"(now)","Model":"the/model","EntryId":"(new)"}}""",
+            """{"AuthorName":null,"CreatedAt":"(now)","Role":"tool","Contents":[{"$type":"functionResult","Result":{"$json":"found"},"CallId":"c2","Annotations":null,"AdditionalProperties":null}],"MessageId":"(new)","AdditionalProperties":{"Timestamp":"(now)","Model":"the/model","EntryId":"(new)"}}""",
             """{"AuthorName":null,"CreatedAt":null,"Role":"assistant","Contents":[{"$type":"text","Text":"Found it.","Annotations":null,"AdditionalProperties":null}],"MessageId":"m1","AdditionalProperties":{"Timestamp":"(now)","Model":"the/model","EntryId":"(new)"}}"""
         ]);
     }

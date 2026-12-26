@@ -1,15 +1,13 @@
 using Domain.Agents;
 using Domain.DTOs.Channel;
-using Domain.DTOs.FileSystem;
 using Domain.DTOs.WebChat;
-using Domain.Tools.FileSystem;
 using Microsoft.Extensions.AI;
 
 namespace Domain.Conversations;
 
 // The pictures a tool's answer showed the model (a file_read of an image, a view_image, an MCP tool's
-// image), the clip of a video or recording it read and a PDF it read, each by where its bytes rest for the model (the read-image store's key, ReadImageHydration's
-// own rule) and by the reference a chat that draws tool calls keeps its copy under. The reference is a
+// image), the clip of a video or recording it read and a PDF it read, each by where its bytes rest for the model (the read-image
+// store's key, ReadImageKey) and by the reference a chat that draws tool calls keeps its copy under. The reference is a
 // function of the conversation and the call alone, so the agent copying a picture as its answer streams
 // and the history naming it on a reload name the same file, with nothing more kept on the line.
 public static class ToolImages
@@ -22,7 +20,7 @@ public static class ToolImages
 
     public static IReadOnlyList<Shown> Of(FunctionResultContent result, string conversationId) =>
     [
-        .. ReadImageHydration.Recognise(result.CallId, result.Result)
+        .. ToolResult.Of(result).Shown
             .SelectMany(Files)
             .Select(x => new Shown(x.Key, new AttachmentReference
             {
@@ -36,10 +34,10 @@ public static class ToolImages
     // The file an answer put in front of the person instead (file_show): none of the model's pictures, so
     // named and kept apart from them, under the key the tool stored it by.
     public static IReadOnlyList<Shown> ForThePerson(FunctionResultContent result, string conversationId) =>
-        FsShownFileResult.TryRead(result.Result) is { ShownToPerson: true } file
+        ToolResult.Of(result).ForThePerson is { } file
             ?
             [
-                new Shown(VfsFileShowTool.StoreKey(result.CallId), new AttachmentReference
+                new Shown(ReadImageKey.ForThePerson(result.CallId), new AttachmentReference
                 {
                     Id = $"{AttachmentEndpointPaths.ConversationDirectory(conversationId)}/shown-{Segment(result.CallId)}",
                     FileName = file.FileName,
@@ -53,14 +51,14 @@ public static class ToolImages
     // clip was made of it, and the model was shown its stills, so the chat shows them, and plays the sound
     // it was played with them.
     private static IEnumerable<(string Key, string Name, string MediaType, long SizeBytes)> Files(ReadImageReference read) =>
-        ReadImageHydration.StillsAlone(read)
-            ? [.. SpreadOver(ReadImageHydration.StillKeys(read).Select((key, index) =>
+        read.StillsAlone
+            ? [.. SpreadOver(read.StillKeys.Select((key, index) =>
                 (key, $"{Stem(read, "video")}-{index + 1}.jpg", "image/jpeg", read.Window!.StillBytes / Math.Max(1, read.Window.Stills))).ToList()), .. SoundOf(read)]
-            : [(ReadImageHydration.StoreKey(read), FileNameOf(read), read.MediaType ?? "image/png", read.SizeBytes)];
+            : [(read.Key, FileNameOf(read), read.MediaType ?? "image/png", read.SizeBytes)];
 
     private static IEnumerable<(string Key, string Name, string MediaType, long SizeBytes)> SoundOf(ReadImageReference read) =>
         read.Window is { SoundBytes: > 0 and var bytes }
-            ? [(ReadImageHydration.SoundKey(read.CallId), $"{Stem(read, "video")}.mp3", "audio/mpeg", bytes)]
+            ? [(read.SoundKey, $"{Stem(read, "video")}.mp3", "audio/mpeg", bytes)]
             : [];
 
     // A read may show the model dozens of frames, and each one drawn is copied to the channel first.

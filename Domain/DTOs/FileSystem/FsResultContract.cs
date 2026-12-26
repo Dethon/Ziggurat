@@ -30,6 +30,20 @@ public static class FsResultContract
         JsonSerializer.SerializeToNode(value, SerializerOptions)
         ?? throw new InvalidOperationException($"Failed to serialize {typeof(T).Name}");
 
+    // An answer read as the shape it claims, or null: only that exact shape parses, so another tool's result that
+    // happens to carry its fields is never mistaken for one.
+    public static T? Read<T>(JsonNode? answer) where T : class
+    {
+        try
+        {
+            return answer?.Deserialize<T>(ValidationOptions);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     public static bool TryValidate(string toolName, JsonNode payload, out string? error)
     {
         error = null;

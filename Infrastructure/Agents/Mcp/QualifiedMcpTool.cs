@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Domain.Agents;
 using Domain.Contracts;
 using Domain.Tools;
 using Domain.Tools.Web;
@@ -68,35 +69,30 @@ internal sealed class QualifiedMcpTool(
             return away.ToNode();
         }
 
-        // Lifted here rather than inside Flatten: this is where the conversation is already
-        // resolved, and Flatten is a pure shape rule with no access to ids or storage. Bytes must
-        // not survive past this line -- everything downstream serializes a turn into the history.
-        var lifted = await McpImageLift.ApplyAsync(
-            result,
-            readImageStore,
-            context?.ConversationId,
-            FunctionInvokingChatClient.CurrentContext?.CallContent.CallId,
-            cancellationToken);
-
-        return Flatten(lifted);
+        return await WithoutPicturesAsync(
+            result, context?.ConversationId, FunctionInvokingChatClient.CurrentContext?.CallContent.CallId, cancellationToken);
     }
 
-    // Multi-block tool results from MCP arrive here as AIContent[]. The downstream
-    // OpenAI bridge (Microsoft.Extensions.AI.OpenAI) JSON-serializes any non-string
-    // FunctionResultContent.Result into the tool message, which re-escapes every
-    // body character. Flattening to a single string short-circuits that path.
-    internal static object? Flatten(object? result)
+    // Bytes must not survive past here: everything downstream serializes a turn into the history, where a
+    // picture would cost its full weight as base64 on every later turn, for one the model can no longer see.
+    // The server learns nothing of Redis, conversations or calls, and any server that answers with a picture
+    // has it put back on every send without opting in.
+    //
+    // Three ways this host cannot key bytes: no store at all, a run carrying no conversation context, a call
+    // made outside a tool call. Each passes the pictures through rather than storing them where no send looks.
+    private async Task<object?> WithoutPicturesAsync(object? answer, string? conversationId, string? callId, CancellationToken ct)
     {
-        if (result is not IList<AIContent> contents || contents.Count <= 1)
+        if (readImageStore is null || string.IsNullOrWhiteSpace(conversationId) || string.IsNullOrWhiteSpace(callId))
         {
-            return result;
+            return ToolResult.Joined(answer);
         }
 
-        if (!contents.All(c => c is TextContent))
+        var (words, pictures) = ToolResult.WithoutPictures(callId, answer);
+        foreach (var (key, picture) in pictures)
         {
-            return result;
+            await readImageStore.PutAsync(conversationId, key, picture, ct);
         }
 
-        return string.Join("\n\n", contents.OfType<TextContent>().Select(c => c.Text));
+        return words;
     }
 }

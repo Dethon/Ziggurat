@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Text.Json.Nodes;
+using Domain.Agents;
 using Domain.Contracts;
 using Domain.DTOs.FileSystem;
 using Microsoft.Extensions.AI;
@@ -35,8 +36,6 @@ public class VfsFileShowTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
         "This conversation's channel cannot show a file, so it was not shown. Say so, and say where the file is.";
 
     private const string EmptyFileNote = "The file is empty, zero bytes, so there is nothing to show.";
-
-    public static string StoreKey(string callId) => $"{callId}#shown";
 
     [Description(ToolDescription)]
     public async Task<JsonNode> RunAsync(
@@ -110,7 +109,7 @@ public class VfsFileShowTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
         }
 
         await store.PutAsync(
-            conversationId, StoreKey(callId),
+            conversationId, ReadImageKey.ForThePerson(callId),
             new ReadImage { VirtualPath = filePath, MediaType = mediaType, Bytes = capped.Bytes },
             cancellationToken);
         return envelope(capped.TotalBytes, refusal: null);

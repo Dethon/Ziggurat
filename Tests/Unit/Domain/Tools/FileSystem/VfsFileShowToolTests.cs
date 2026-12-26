@@ -40,7 +40,7 @@ public class VfsFileShowToolTests
         (envelope.FilePath, envelope.FileName, envelope.SizeBytes).ShouldBe((ReportPath, "report.xlsx", 4));
         envelope.MediaType.ShouldBe("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         var written = _written.ShouldHaveSingleItem();
-        (written.ConversationId, written.Key).ShouldBe(("conv-1", VfsFileShowTool.StoreKey("call-1")));
+        (written.ConversationId, written.Key).ShouldBe(("conv-1", "call-1#shown"));
         written.File.Bytes.ShouldBe([1, 2, 3, 4]);
         // The model was shown nothing: no read's envelope recognises it, so nothing is hydrated for it.
         FsImageReadResult.TryRead(result).ShouldBeNull();

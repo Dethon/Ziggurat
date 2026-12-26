@@ -5,7 +5,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Domain.Agents;
 using Domain.Contracts;
-using Domain.Conversations;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.FileSystem;
@@ -101,7 +100,7 @@ public sealed class ChatGptPlanSocketTests : IAsyncLifetime
         ]));
         await SayAsync(client, talk);
 
-        talk = Reloaded(talk);
+        talk = ReadBack.Of(talk);
         talk.Add(new ChatMessage(ChatRole.User, "thanks"));
         await SayAsync(client, talk);
 
@@ -578,12 +577,9 @@ public sealed class ChatGptPlanSocketTests : IAsyncLifetime
     private static async Task<string> SayAsync(IChatClient client, List<ChatMessage> talk, ChatOptions? options = null)
     {
         var answer = (await client.GetStreamingResponseAsync(talk, options).ToListAsync()).ToChatResponse();
-        talk.AddRange(Reloaded(answer.Messages));
+        talk.AddRange(ReadBack.Of(answer.Messages));
         return answer.Text;
     }
-
-    private static List<ChatMessage> Reloaded(IEnumerable<ChatMessage> messages) =>
-        [.. messages.Select(m => JsonSerializer.Deserialize<ChatMessage>(JsonSerializer.Serialize(m, ConversationJson.Options), ConversationJson.Options)!)];
 
     // What of a request the model reads: its items without the names and marks only the host keeps.
     private static IReadOnlyList<string> Shown(Asked asked) =>

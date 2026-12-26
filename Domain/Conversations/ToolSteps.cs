@@ -34,7 +34,7 @@ public static class ToolSteps
     public static ToolCallStep ResultOutline(FunctionResultContent result) => new()
     {
         CallId = result.CallId,
-        Outcome = result.Exception is null ? OutcomeOf(NodeOf(result.Result)) : ToolCallOutcome.Failed
+        Outcome = result.Exception is null ? OutcomeOf(NodeOf(result)) : ToolCallOutcome.Failed
     };
 
     public static ToolCallStep Result(FunctionResultContent result)
@@ -49,7 +49,7 @@ public static class ToolSteps
             };
         }
 
-        var node = NodeOf(result.Result);
+        var node = NodeOf(result);
         return new ToolCallStep
         {
             CallId = result.CallId,
@@ -60,61 +60,10 @@ public static class ToolSteps
 
     public static string Reasoning(string text) => Cut(text, MaxReasoningLength);
 
-    // A string that is itself JSON (a tool that answers JSON text) is read as that JSON.
-    private static JsonNode? NodeOf(object? result)
+    private static JsonNode NodeOf(FunctionResultContent result)
     {
-        var node = Unwrapped(result switch
-        {
-            null => null,
-            JsonNode n => n.DeepClone(),
-            _ => JsonSerializer.SerializeToNode(result, AIJsonUtilities.DefaultOptions)
-        });
-        if (node is JsonValue value && value.TryGetValue<string>(out var text)
-            && text.TrimStart() is ['{', ..] or ['[', ..])
-        {
-            try
-            {
-                return JsonNode.Parse(text) ?? node;
-            }
-            catch (JsonException)
-            {
-                return node;
-            }
-        }
-
-        return node;
-    }
-
-    // An MCP tool answers in content parts: MEAI's own as it runs ({"$type":"text","text":…}), and as the
-    // store kept them once read back ({"$type":"text","Text":…,"Annotations":null}). Either is its text, and
-    // a picture or a file is named by its type, never carried.
-    private static JsonNode? Unwrapped(JsonNode? node) => node switch
-    {
-        JsonObject part when PartOf(part) is { } text => JsonValue.Create(text),
-        JsonArray parts when parts.Count > 0 && parts.All(p => p is JsonObject o && o.ContainsKey("$type"))
-            => JsonValue.Create(string.Join("\n", parts.OfType<JsonObject>().Select(PartOf).OfType<string>())),
-        _ => node
-    };
-
-    private static string? PartOf(JsonObject part)
-    {
-        if (part["$type"] is not JsonValue type || !type.TryGetValue<string>(out var kind))
-        {
-            return null;
-        }
-
-        string? fieldOf(string name) => part
-            .FirstOrDefault(p => string.Equals(p.Key, name, StringComparison.OrdinalIgnoreCase)).Value is JsonValue value
-                                     && value.TryGetValue<string>(out var text)
-            ? text
-            : null;
-
-        // A data part carries its type inside its data: URI rather than beside it.
-        var media = fieldOf("mediaType")
-                    ?? (fieldOf("uri") is ['d', 'a', 't', 'a', ':', ..] uri && uri.IndexOfAny([';', ',']) is var end and > 5
-                        ? uri[5..end]
-                        : null);
-        return kind == "text" ? fieldOf("text") ?? "" : $"[{media ?? kind}]";
+        var answer = ToolResult.Of(result);
+        return answer.Json ?? JsonValue.Create(answer.Text);
     }
 
     private static ToolCallOutcome OutcomeOf(JsonNode? node) => node switch
