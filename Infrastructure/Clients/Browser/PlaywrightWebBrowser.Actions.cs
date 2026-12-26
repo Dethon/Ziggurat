@@ -33,7 +33,7 @@ public partial class PlaywrightWebBrowser
                     request.SessionId, WebActionStatus.RefClosed,
                     null, false, null, null, RefUrl: closed.Url),
                 TabOutcome<WebActionResult>.Unresponsive hung => new WebActionResult(
-                    request.SessionId, WebActionStatus.Error,
+                    request.SessionId, WebActionStatus.Unresponsive,
                     hung.Url, false, null, UnresponsiveMessage(hung.Url)),
                 TabOutcome<WebActionResult>.WithThePerson theirs => new WebActionResult(
                     request.SessionId, WebActionStatus.WithThePerson,

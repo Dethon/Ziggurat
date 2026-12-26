@@ -42,6 +42,18 @@ public class WebSnapshotTool(IWebBrowser browser)
                 ToolError.Codes.ElementNotFound,
                 result.ErrorMessage ?? $"Ref {near} is not on the page any more.",
                 hint: "Take the snapshot without `near` for the page as it is now."),
+            SnapshotRefusal.NoSession => ToolError.Create(
+                ToolError.Codes.SessionNotFound,
+                result.ErrorMessage ?? "No page is open in this conversation's browser.",
+                hint: "Call web_browse to open the page first."),
+            SnapshotRefusal.TabClosed => ToolError.Create(
+                ToolError.Codes.NotFound,
+                result.ErrorMessage ?? "That tab has been closed.",
+                hint: $"Browse {result.Url} again for fresh refs."),
+            SnapshotRefusal.Unresponsive => ToolError.Create(
+                ToolError.Codes.UnsupportedOperation,
+                result.ErrorMessage ?? "The page stopped responding.",
+                hint: WebBrowseTool.AnotherSource),
             SnapshotRefusal.WithThePerson => ToolError.Create(
                 ToolError.Codes.PermissionDenied, result.ErrorMessage ?? "The page is in the person's hands."),
             _ => null

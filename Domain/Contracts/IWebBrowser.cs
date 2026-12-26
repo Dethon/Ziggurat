@@ -33,6 +33,9 @@ public enum ScreenshotStatus
     // The current tab is gone under a live session. Url names the page to browse again.
     TabClosed,
 
+    // The page stopped answering, so its tab was closed: browsing it again tends to hang the same way.
+    Unresponsive,
+
     // The page is in the person's hands (web_handoff), and nothing reaches it until they give it back.
     WithThePerson,
     Error
@@ -102,6 +105,9 @@ public enum ImageFetchStatus
 
     // The ref's tab is gone -- evicted at the cap. Url names the page to browse again.
     RefClosed,
+
+    // The page stopped answering, so its tab was closed: browsing it again tends to hang the same way.
+    Unresponsive,
 
     // The page is in the person's hands (web_handoff), and nothing reaches it until they give it back.
     WithThePerson
@@ -226,6 +232,9 @@ public enum BrowseFailure
     // The address is a file the server hands over, not a page to read.
     NotAPage,
 
+    // The page stopped answering, so its tab was closed: browsing it again tends to hang the same way.
+    Unresponsive,
+
     // The page is in the person's hands (web_handoff), and nothing reaches it until they give it back.
     WithThePerson
 }
@@ -261,11 +270,20 @@ public record SnapshotRequest(
     public string? Near { get; init; }
 }
 
-// Why a snapshot was not taken, where the caller can mend the call.
+// Why a snapshot was not taken, where the caller can do something about it. ErrorMessage says what happened.
 public enum SnapshotRefusal
 {
     InvalidSelector,
     RefGone,
+
+    // Nothing has been browsed, or the browser has gone since.
+    NoSession,
+
+    // The tab, or the page addressed, is gone under a live session. Url names the page to browse again.
+    TabClosed,
+
+    // The page stopped answering, so its tab was closed: browsing it again tends to hang the same way.
+    Unresponsive,
 
     // The page is in the person's hands (web_handoff), and nothing reaches it until they give it back.
     WithThePerson
@@ -392,6 +410,9 @@ public enum WebActionStatus
 
     // The ref's tab is gone -- evicted at the cap. RefUrl names the page to browse again.
     RefClosed,
+
+    // The page stopped answering, so its tab was closed: browsing it again tends to hang the same way.
+    Unresponsive,
 
     // The page is in the person's hands (web_handoff), and nothing reaches it until they give it back.
     WithThePerson

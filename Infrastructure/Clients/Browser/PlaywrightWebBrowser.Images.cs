@@ -41,9 +41,8 @@ public partial class PlaywrightWebBrowser
                         ImageFetchStatus.RefClosed, Url: closed.Url));
                     break;
                 case TabOutcome<FetchedImage>.Unresponsive hung:
-                    // Its tab is closed now.
                     images.Add(new FetchedImage(imageRef, null, null,
-                        ImageFetchStatus.RefClosed, Url: hung.Url));
+                        ImageFetchStatus.Unresponsive, Url: hung.Url));
                     break;
                 case TabOutcome<FetchedImage>.WithThePerson:
                     images.Add(new FetchedImage(imageRef, null, null, ImageFetchStatus.WithThePerson));
@@ -84,7 +83,7 @@ public partial class PlaywrightWebBrowser
                 TabOutcome<ScreenshotResult>.Closed closed => new ScreenshotResult(
                     request.SessionId, ScreenshotStatus.TabClosed, Url: closed.Url),
                 TabOutcome<ScreenshotResult>.Unresponsive hung => new ScreenshotResult(
-                    request.SessionId, ScreenshotStatus.Error, Url: hung.Url,
+                    request.SessionId, ScreenshotStatus.Unresponsive, Url: hung.Url,
                     ErrorMessage: UnresponsiveMessage(hung.Url)),
                 TabOutcome<ScreenshotResult>.WithThePerson theirs => new ScreenshotResult(
                     request.SessionId, ScreenshotStatus.WithThePerson, Url: theirs.Url,

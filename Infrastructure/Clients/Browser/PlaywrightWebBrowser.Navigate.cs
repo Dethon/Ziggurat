@@ -84,7 +84,8 @@ public partial class PlaywrightWebBrowser
             TabOutcome<BrowseResult>.Closed closed => CreateErrorResult(request.SessionId, closed.Url,
                 "The page's tab was closed while it was being read. Browse it again."),
             TabOutcome<BrowseResult>.Unresponsive hung => CreateErrorResult(request.SessionId, hung.Url,
-                UnresponsiveMessage(hung.Url)),
+                UnresponsiveMessage(hung.Url)) with
+            { Failure = BrowseFailure.Unresponsive },
             TabOutcome<BrowseResult>.WithThePerson theirs => CreateErrorResult(request.SessionId, theirs.Url,
                 WithThePersonMessage(theirs.Url)) with
             { Failure = BrowseFailure.WithThePerson },
@@ -111,7 +112,8 @@ public partial class PlaywrightWebBrowser
                 TabOutcome<BrowseResult>.Closed closed => CreateErrorResult(sessionId, closed.Url,
                     $"That tab has been closed. Browse {closed.Url} again."),
                 TabOutcome<BrowseResult>.Unresponsive hung => CreateErrorResult(sessionId, hung.Url,
-                    UnresponsiveMessage(hung.Url)),
+                    UnresponsiveMessage(hung.Url)) with
+                { Failure = BrowseFailure.Unresponsive },
                 TabOutcome<BrowseResult>.WithThePerson theirs => CreateErrorResult(sessionId, theirs.Url,
                     WithThePersonMessage(theirs.Url)) with
                 { Failure = BrowseFailure.WithThePerson },

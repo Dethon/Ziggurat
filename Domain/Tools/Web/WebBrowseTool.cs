@@ -20,6 +20,9 @@ public class WebBrowseTool(IWebBrowser browser)
         dismissed on the way in.
         """;
 
+    // The way on from a page that will not open or hung, whichever web tool met it.
+    internal const string AnotherSource = "Do not browse it again; use another source.";
+
     // caller is the turn behind the call, from its `_meta` (BrowseRequest); person is whose own
     // context the tab opens in, already resolved to their account's user id, or null for anonymous.
     protected async Task<WebBrowseToolResult> RunAsync(
@@ -78,9 +81,8 @@ public class WebBrowseTool(IWebBrowser browser)
                     BrowseFailure.Unreachable => (
                         ToolError.Codes.TransientDependency,
                         "The same browse may work in a little while; another source will not wait."),
-                    BrowseFailure.Insecure => (
-                        ToolError.Codes.UnsupportedOperation,
-                        "Do not browse it again; use another source."),
+                    BrowseFailure.Insecure or BrowseFailure.Unresponsive => (
+                        ToolError.Codes.UnsupportedOperation, AnotherSource),
                     BrowseFailure.NotAPage => (
                         ToolError.Codes.UnsupportedOperation,
                         result.Downloads.FirstOrDefault(download => download.Path is not null) is { } kept

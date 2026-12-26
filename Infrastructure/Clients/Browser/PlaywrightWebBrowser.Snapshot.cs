@@ -33,20 +33,27 @@ public partial class PlaywrightWebBrowser
                     Refusal = SnapshotRefusal.RefGone
                 },
                 TabOutcome<SnapshotResult>.Closed closed => new SnapshotResult(
-                    request.SessionId, null, null, 0,
-                    $"That tab has been closed. Browse {closed.Url} again for fresh refs."),
+                    request.SessionId, closed.Url, null, 0, "That tab has been closed.")
+                {
+                    Refusal = SnapshotRefusal.TabClosed
+                },
                 TabOutcome<SnapshotResult>.Unresponsive hung => new SnapshotResult(
-                    request.SessionId, null, null, 0, UnresponsiveMessage(hung.Url)),
+                    request.SessionId, hung.Url, null, 0, UnresponsiveMessage(hung.Url))
+                {
+                    Refusal = SnapshotRefusal.Unresponsive
+                },
                 TabOutcome<SnapshotResult>.WithThePerson theirs => new SnapshotResult(
                     request.SessionId, theirs.Url, null, 0, WithThePersonMessage(theirs.Url))
                 {
                     Refusal = SnapshotRefusal.WithThePerson
                 },
                 TabOutcome<SnapshotResult>.AddressedTabGone gone => new SnapshotResult(
-                    request.SessionId, null, null, 0,
-                    $"The page at {gone.Url} is no longer open in this session. Browse it again for fresh refs."),
-                _ => new SnapshotResult(request.SessionId, null, null, 0,
-                    "Session not found. Use web_browse first.")
+                    request.SessionId, gone.Url, null, 0,
+                    $"The page at {gone.Url} is no longer open in this session.")
+                {
+                    Refusal = SnapshotRefusal.TabClosed
+                },
+                _ => NoSnapshotSession(request)
             };
         }
         catch (Exception ex) when (IsConnectionClosed(ex))
@@ -54,13 +61,16 @@ public partial class PlaywrightWebBrowser
             // The page went with the connection, and a reconnect would only give a blank one: drop the session
             // and send the caller back to web_browse. Actions and screenshots do the same.
             _sessions.Remove(request.SessionId);
-            return new SnapshotResult(request.SessionId, null, null, 0, "Session not found. Use web_browse first.");
+            return NoSnapshotSession(request);
         }
         catch (Exception ex)
         {
             return new SnapshotResult(request.SessionId, null, null, 0, ex.Message);
         }
     }
+
+    private static SnapshotResult NoSnapshotSession(SnapshotRequest request) =>
+        new(request.SessionId, null, null, 0, "Session not found. Use web_browse first.") { Refusal = SnapshotRefusal.NoSession };
 
     private async Task<SnapshotResult> CaptureSnapshotAsync(SnapshotRequest request, TabWorkContext ctx)
     {
