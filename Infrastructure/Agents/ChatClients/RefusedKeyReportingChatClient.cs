@@ -10,7 +10,7 @@ namespace Infrastructure.Agents.ChatClients;
 
 // Around the OpenRouter client of whatever is sent on a household's own key, a turn or a side request: a call OpenRouter answers 401
 // — the key itself refused — is said to the accounts service, which marks the key rejected on the
-// owner's keys page and asks OpenRouter about it again. Said once for as long as the key stays refused
+// owner's keys page and asks OpenRouter about it again. Said once until something is answered again,
 // and never waited for: the report is a courtesy to the owner. Nothing of the key travels; the service checks the key it
 // holds now. The call fails as a refusal the person is told in words an owner can act on — the key
 // refused, or (402) the household's account out of credit — rather than as the provider's status
@@ -88,7 +88,8 @@ public sealed class RefusedKeyReportingChatClient(
         return new TurnRefusedException(answer, ex);
     }
 
-    // One kept for the process outlives a key put right without being changed.
+    // One kept for the process outlives a key put right without being changed. What a plan answered counts too, at
+    // the price of a report more.
     private void Answered() => Volatile.Write(ref _reported, 0);
 
     private void Report()

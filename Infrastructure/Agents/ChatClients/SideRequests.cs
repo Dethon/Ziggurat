@@ -87,8 +87,8 @@ public sealed class UnreadableAnswerException(bool cutShort)
 
 // A model asked on somebody's behalf with no turn behind it: a turn has whoever sent it to name who is billed,
 // and a person reading who sees what went wrong. Here the asker is named, and it ends in an answer or a throw:
-// UnreadableAnswerException, or a refusal in the words a turn has for one (TurnRefusedException), which its
-// household's owner is told of as well. No answer is never handed back as an empty one, which reads as "nothing
+// UnreadableAnswerException, or whatever kept the request from being answered, a refusal of the household's own
+// key in the words a turn has for one (TurnRefusedException). No answer is never handed back as an empty one, which reads as "nothing
 // to say" and is written over what was known.
 public sealed class SideRequests(Func<ModelPayer, IChatClient> clients, ILogger<SideRequests>? logger = null)
 {

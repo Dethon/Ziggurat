@@ -246,12 +246,12 @@ public class OpenRouterMemoryConsolidatorTests
 
     // The others were paid for and answered: what they decided stands, and what failed is told beside it.
     [Fact]
-    public async Task ConsolidateAsync_OneClusterThatFails_LosesNoOther()
+    public async Task ConsolidateAsync_OneClusterWithNoReadableAnswer_LosesNoOther()
     {
         var consolidator = Consolidator(StubJudge.Absent(AbsenceReason.Unconfigured));
         _chatClient.Setup(c => c.GetResponseAsync(
                 It.Is<IEnumerable<ChatMessage>>(m => m.Single().Text.Contains("mem_a")), It.IsAny<ChatOptions>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new HttpRequestException("lost"));
+            .ReturnsAsync(new ChatResponse(new ChatMessage(ChatRole.Assistant, "I cannot help with that.")));
         _chatClient.Setup(c => c.GetResponseAsync(
                 It.Is<IEnumerable<ChatMessage>>(m => m.Single().Text.Contains("mem_c")), It.IsAny<ChatOptions>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ChatResponse(new ChatMessage(ChatRole.Assistant,
@@ -266,16 +266,20 @@ public class OpenRouterMemoryConsolidatorTests
         ], ModelPayer.Deployment, CancellationToken.None);
 
         pass.Decisions.ShouldHaveSingleItem().SourceIds.ShouldBe(["mem_c", "mem_d"]);
-        pass.Failures.ShouldHaveSingleItem().ShouldBeOfType<HttpRequestException>();
+        pass.Failures.ShouldHaveSingleItem().ShouldBeOfType<UnreadableAnswerException>();
     }
 
-    // Every other cluster would be refused as this one was.
-    [Fact]
-    public async Task ConsolidateAsync_ARefusal_EndsThePass()
+    // Refused, or with nobody to answer, every other cluster would go the way of this one, each after its own
+    // wait. The deployment's own key is refused in the provider's words, not a turn's.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ConsolidateAsync_ARequestThatFails_EndsThePass(bool refused)
     {
+        Exception failure = refused ? new TurnRefusedException(RefusalAnswers.KeyRefused) : new HttpRequestException("lost");
         _chatClient.Setup(c => c.GetResponseAsync(
                 It.IsAny<IEnumerable<ChatMessage>>(), It.IsAny<ChatOptions>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new TurnRefusedException(RefusalAnswers.KeyRefused));
+            .ThrowsAsync(failure);
 
         var pass = await _consolidator.ConsolidateAsync(
         [
@@ -285,7 +289,7 @@ public class OpenRouterMemoryConsolidatorTests
             CreateMemory("mem_d", "Lives in Valencia", embedding: [0.01f, 0.99f])
         ], ModelPayer.Deployment, CancellationToken.None);
 
-        pass.Failures.ShouldHaveSingleItem().ShouldBeOfType<TurnRefusedException>();
+        pass.Failures.ShouldHaveSingleItem().ShouldBe(failure);
         Asked(1);
     }
 

@@ -1,7 +1,6 @@
 using System.Text.Json;
 using Domain.Contracts;
 using Domain.DTOs;
-using Domain.Exceptions;
 using Domain.Memory;
 using Domain.Prompts;
 using Infrastructure.Agents.ChatClients;
@@ -61,8 +60,8 @@ public class OpenRouterMemoryConsolidator(SideRequests requests, MemoryJudge jud
                 {
                     failures.Add(ex);
 
-                    // As this one was refused, so is every other.
-                    if (ex is TurnRefusedException)
+                    // Refused, or with nobody to answer, the others would go the same way, each after its own wait.
+                    if (ex is not UnreadableAnswerException)
                     {
                         return new Consolidation(decisions, groups) { Failures = failures };
                     }
