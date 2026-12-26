@@ -83,6 +83,20 @@ public sealed class ComposerDictationFailureTests
         await TestChat.Eventually(() => client.Dictation.Discards == 1);
     }
 
+    // Over, and its words on their way back: they would land in the composer of whatever is on screen by then.
+    [Theory]
+    [MemberData(nameof(WaysOfLeaving.All), MemberType = typeof(WaysOfLeaving))]
+    public async Task LeavingTheConversation_WhileItsWordsAreOnTheirWay_ThrowsThemAway(string way)
+    {
+        await using var client = await StartAsync();
+        client.Dispatcher.Dispatch(new DictationLatched());
+        client.Dispatcher.Dispatch(new DictationEnded());
+
+        client.LeaveBy(way);
+
+        await TestChat.Eventually(() => client.Dictation.Discards == 1);
+    }
+
     // A file picked while the words are being said starts the conversation they are meant for.
     [Fact]
     public async Task TheConversationStartedByAFileMidDictation_IsTheOneTheWordsAreFor()

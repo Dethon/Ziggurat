@@ -69,9 +69,9 @@ public sealed class DictationEffect : IDisposable
         _discardRegistration = dispatcher.RegisterHandler<DiscardDictation>(
             _ => _bridge.DiscardAsync().LogFaults(_logger, nameof(DiscardDictation)));
 
-        // Words meant for one conversation must never surface in another, so leaving it
-        // stops the microphone rather than letting the recording outlive the screen it started on.
-        _leftSubscription = openConversation.Left.Subscribe(_ => DiscardIfRecording());
+        // Words meant for one conversation must never surface in another, so leaving it throws away a dictation
+        // still being said, and one whose words are on their way back.
+        _leftSubscription = openConversation.Left.Subscribe(_ => DiscardWhatIsUnderWay());
 
         // The limits need a live connection, so they can land after the first render registered
         // the microphone with the defaults. Changing the cap must never need a client deploy, and
@@ -184,9 +184,9 @@ public sealed class DictationEffect : IDisposable
         _self?.Dispose();
     }
 
-    private void DiscardIfRecording()
+    private void DiscardWhatIsUnderWay()
     {
-        if (_composerStore.State.Dictation.IsRecording)
+        if (_composerStore.State.Dictation.Status is not DictationStatus.Idle)
         {
             _dispatcher.Dispatch(new DiscardDictation());
         }

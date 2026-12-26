@@ -22,6 +22,8 @@ window.dictation = {
 
     // The live recording, or null between dictations.
     _run: null,
+    // The one that is over and whose words are on their way back.
+    _sent: null,
     _lastPointerAt: 0,
 
     // The last few dictations, in the browser's own words. A phone that stops recording is the one
@@ -445,11 +447,16 @@ window.dictation = {
         this._releaseWake(run);
         this._clearHints();
         this._run = null;
+        this._sent = run;
         this._invoke('Ended');
         this._transcribe(run);
     },
 
     _discard: function () {
+        if (this._sent) {
+            this._sent = null;
+            this._invoke('Discarded');
+        }
         const run = this._run;
         if (!run) return;
         run.ending = true;
@@ -477,7 +484,15 @@ window.dictation = {
         });
     },
 
+    // Told once, unless it was thrown away meanwhile: its words are then nobody's.
     _transcribe: async function (run) {
+        const [came, said] = await this._wordsOf(run);
+        if (this._sent !== run) return;
+        this._sent = null;
+        this._invoke(came, said);
+    },
+
+    _wordsOf: async function (run) {
         try {
             await this._drain(run);
             this._closeContext(run);
@@ -496,10 +511,9 @@ window.dictation = {
                 (peak > 0 ? 'peak ' + Math.round(20 * Math.log10(peak / 32768)) + ' dB' : 'all zeros') +
                 ', ' + (run.heardAt ? 'last sound at ' + run.heardAt + 'ms' : 'no sound ever heard'));
             if (run.samples === 0) {
-                this._invoke('Failed', run.encoder
+                return ['Failed', run.encoder
                     ? 'The microphone recorded no sound at all.'
-                    : 'The microphone had not finished opening, so nothing was recorded.');
-                return;
+                    : 'The microphone had not finished opening, so nothing was recorded.'];
             }
             // -60 dBFS over a whole run is not a quiet room: automatic gain lifts any live
             // microphone's floor far above it, and the wedged phone's own traces measured -78 dB
@@ -507,17 +521,15 @@ window.dictation = {
             // as a transcription error, inviting a retry into the same wall. The words instead
             // name the one cure that has actually worked.
             if (peak < 33) {
-                this._invoke('Failed',
+                return ['Failed',
                     'The microphone stayed open but heard pure silence — the device’s audio '
-                    + 'input looks stuck. Other apps may still work; restarting the device clears it.');
-                return;
+                    + 'input looks stuck. Other apps may still work; restarting the device clears it.'];
             }
             const ticket = await run.ticket;
             if (!ticket) {
-                this._invoke('Failed', run.ticketRefusal
+                return ['Failed', run.ticketRefusal
                     ? 'The server would not take that recording: ' + run.ticketRefusal
-                    : 'I could not reach the server to turn that into words.');
-                return;
+                    : 'I could not reach the server to turn that into words.'];
             }
 
             const body = new FormData();
@@ -530,19 +542,17 @@ window.dictation = {
 
             if (!response.ok) {
                 const said = (await response.text()).trim();
-                this._invoke('Failed', said || 'I could not turn that recording into words.');
-                return;
+                return ['Failed', said || 'I could not turn that recording into words.'];
             }
 
             const answer = await response.json();
             const text = (answer && answer.text ? answer.text : '').trim();
             if (!text) {
-                this._invoke('Failed', 'I could not make out anything in that recording.');
-                return;
+                return ['Failed', 'I could not make out anything in that recording.'];
             }
-            this._invoke('Transcribed', text);
+            return ['Transcribed', text];
         } catch (err) {
-            this._invoke('Failed', 'I could not turn that recording into words.');
+            return ['Failed', 'I could not turn that recording into words.'];
         } finally {
             // Whatever the upload did, the graph does not outlive it.
             this._closeContext(run);

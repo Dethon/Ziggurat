@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Domain.DTOs.WebChat;
 using Microsoft.Playwright;
 using Shouldly;
 using Tests.E2E.Fixtures;
@@ -46,6 +47,23 @@ public sealed class WebChatDictationComposerE2ETests(WebChatE2EFixture fixture) 
             // Nothing arrives late either: a discarded recording makes no request at all, and one that
             // did would be answered by a stub on the same machine well inside this.
             await Task.Delay(1_000);
+            await Assertions.Expect(page.Locator("textarea.chat-input")).ToHaveValueAsync("");
+
+            // Nor do the words of one thrown away once it was over, while they were on their way: what leaving its
+            // conversation does then.
+            var released = new TaskCompletionSource();
+            await page.RouteAsync($"**{DictationEndpointPaths.Transcriptions}*", async route =>
+            {
+                await released.Task;
+                await route.ContinueAsync();
+            });
+            await page.RunAndWaitForRequestAsync(
+                () => DictateAsync(cdp, page, HoldMs), sent => sent.Url.Contains(DictationEndpointPaths.Transcriptions));
+            await page.EvaluateAsync("() => window.dictation.discard()");
+            await page.RunAndWaitForResponseAsync(
+                () => Task.Run(released.SetResult), answer => answer.Url.Contains(DictationEndpointPaths.Transcriptions));
+            await page.UnrouteAsync($"**{DictationEndpointPaths.Transcriptions}*");
+            await Task.Delay(500);
             await Assertions.Expect(page.Locator("textarea.chat-input")).ToHaveValueAsync("");
 
             Fixture.Transcript = "un dictado enganchado";
