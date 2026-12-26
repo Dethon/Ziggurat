@@ -176,6 +176,47 @@ public sealed class AppPageCallsTests : AppsNotificationsDriver, IAsyncLifetime
         (await server.PostAsync(host, "/_vfs/read", "{}", server.SessionFor(AppsServer.Her, host))).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
+    // An answer is one viewer's: kept by nobody between, and no page of its own. An error report's, which only its
+    // status says anything in, is that alone once its app is open.
+    [Fact]
+    public async Task ACallsAnswer_IsKeptByNobody_AndIsNoPage()
+    {
+        await using var server = await ServerAsync(s => s with { Sessions = s.Sessions with { AssertionKept = TimeSpan.Zero } });
+        var id = await FreezerAsync(server);
+        var (host, preview) = (server.Published("freezer", id), server.Preview("freezer", id));
+        async Task guardedAsync(Call call, Task<HttpResponseMessage> sent, string because)
+        {
+            using var answer = await sent;
+            string? said(string header) => answer.Headers.TryGetValues(header, out var values) ? values.Single() : null;
+            (said("Cache-Control"), said("X-Content-Type-Options"), said("Referrer-Policy"))
+                .ShouldBe(("no-store", "nosniff", "no-referrer"), $"{call.Path} {because}");
+            said("Content-Security-Policy").ShouldNotBeNull().ShouldStartWith("default-src", customMessage: $"{call.Path} {because}");
+        }
+
+        foreach (var call in _calls)
+        {
+            var hers = server.SessionFor(AppsServer.Her, host);
+            var check = server.CheckSessionFor(AppsServer.Her, preview, "call-token", server.Clock.GetUtcNow().AddMinutes(5));
+            await guardedAsync(call, server.PostAsync(host, call.Path, call.Body, null), "by nobody");
+            foreach (var (on, session, body) in new[] { (host, hers, call.Body), (host, hers, "["), (preview, check, call.Body) })
+            {
+                if (call.Path != AppErrors.OriginPath)
+                {
+                    await guardedAsync(call, server.PostAsync(on, call.Path, body, session), body);
+                    continue;
+                }
+
+                using var bare = await server.PostAsync(on, call.Path, body, session);
+                bare.Headers.Select(header => header.Key).ShouldBe(["Date", "Server"], ignoreOrder: true);
+                bare.Content.Headers.ContentType.ShouldBeNull();
+            }
+
+            SignIns.Down = true;
+            await guardedAsync(call, server.PostAsync(host, call.Path, call.Body, hers), "by who cannot be checked");
+            SignIns.Down = false;
+        }
+    }
+
     // A body over its call's bound is never held, whether or not its length is said first; one at it is taken.
     [Theory]
     [InlineData(true)]
