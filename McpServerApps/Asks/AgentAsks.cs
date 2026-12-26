@@ -223,7 +223,7 @@ public sealed class AgentAsks(
         // What its turn wrote nowhere, as the agent said it, is listed whatever the page is told.
         if (askWrites.Count > 0)
         {
-            asked.Check?.Viewport.Keep(new CheckAskWrites(answered.Status, Clipped(ask.Text), askWrites));
+            asked.Check?.Keep(new CheckAskWrites(answered.Status, Clipped(ask.Text), askWrites));
         }
 
         return answered;

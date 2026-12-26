@@ -93,7 +93,7 @@ public sealed class PageCalls(IEnumerable<IPageCallKind> kinds, BuiltAppStore st
         }
 
         using var arrival = check.Arrive(call.Awaited);
-        var (asked, unread) = await ReadAsync(call, request, new PageRequest(request, open, arrival), ct);
+        var (asked, unread) = await ReadAsync(call, request, new PageRequest(request, open, arrival.Viewport), ct);
         var answer = call.Kind is { } kind && check.Refuses(kind)
             ? CheckRefusals.Answer(kind)
             : call.Withheld?.Invoke(open)

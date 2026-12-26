@@ -49,8 +49,8 @@ public sealed class HouseholdCalls(AgentCalls agent, AppsSettings settings, Time
         Malformed = _malformed,
         Unchecked = Unchecked("reader", "nothing was read", "Read again in a moment."),
         Answer = (asked, ct) => ForwardedAsync(operation, asked, ct),
-        Listed = (asked, answer) => answer.Status == StatusCodes.Status422UnprocessableEntity
-            ? [new RefusedRead(operation, PathOf(asked.Said as JsonObject), answer.Refusal?.ErrorCode, answer.Refusal?.Message)]
+        Listed = (asked, answer) => answer is { Status: StatusCodes.Status422UnprocessableEntity, Refusal: var refused }
+            ? [new RefusedRead(operation, PathOf(asked.Said as JsonObject), refused?.ErrorCode, refused?.Message)]
             : null
     };
 

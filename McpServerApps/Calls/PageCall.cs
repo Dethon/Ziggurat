@@ -64,13 +64,13 @@ internal sealed record PageCall
     // Whether an assertion's `apps.writes()` waits for one being answered: what it reads is what these did.
     public bool Awaited { get; init; }
 
-    // Whether an answer of its own is its status alone, with none of the headers every other carries.
+    // Whether what it answers once admitted is its status alone, without the headers every other's carries.
     public bool Bare { get; init; }
 }
 
 // One call as it is carried out: who makes it and of which app, all settled, and what it says, within its bounds.
-// Check is its arrival in a check, none for a viewer's.
-internal sealed record PageRequest(HttpRequest Http, Admission.Open Opened, CheckRecord.Arrival? Check)
+// Check is the viewport a check's arrived in, none for a viewer's.
+internal sealed record PageRequest(HttpRequest Http, Admission.Open Opened, CheckRecord.Viewport? Check)
 {
     public AppSession Session => Opened.Session;
     public BuiltApp App => Opened.App;

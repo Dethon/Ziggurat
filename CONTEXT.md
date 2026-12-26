@@ -724,6 +724,13 @@ A built app's working tree as it stands, published or not, served on an origin o
 author alone.
 _Avoid_: draft, staging, dev build
 
+**Page call**:
+What a built app's page asks of its own origin beyond its files, as whoever is viewing it: to read or
+write the household, ask the assistant, tell its viewer something or keep what they pick, or report an
+error. A check's page makes them too: its reads and asks are real, and what any would change is made
+nowhere.
+_Avoid_: API call, request (alone), tool call (that is an agent's)
+
 **Check**:
 One run of a built app's preview in the apps server's own browser, as the person whose turn asked for
 it, reported back into the app as screenshots, what the page logged and refused, and its own
