@@ -240,6 +240,22 @@ public class HaWatchesTests
         error.Hint.ShouldContain("\"above\": 27");
     }
 
+    // A watch's directory is there, and so is the mount's root: answered as a path that is not, the model goes
+    // looking for a typo in an id it got right.
+    [Theory]
+    [InlineData("blinds-when-hot")]
+    [InlineData("/")]
+    public async Task Read_ADirectory_IsAnInvalidArgumentSayingToGlobIt(string path)
+    {
+        var fs = Build(out _);
+        await Ok(Create(fs, "blinds-when-hot", BlindsWatch));
+
+        var error = await Err(fs.ReadAsync(path, null, null, CancellationToken.None));
+
+        error.ErrorCode.ShouldBe("invalid_argument");
+        error.Message.ShouldContain("is a directory");
+    }
+
     [Fact]
     public async Task Edit_AWatchThatDoesNotExist_IsNotFound()
     {

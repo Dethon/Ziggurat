@@ -160,7 +160,12 @@ public sealed class HaWatchFileSystem(
     private async Task<FsResult<string>> RenderAsync(string path, CancellationToken ct)
     {
         var node = WatchPath.Parse(path);
-        if (node.Kind is not (WatchNodeKind.WatchFile or WatchNodeKind.StatusFile)
+        if (node.Kind is WatchNodeKind.WatchDir or WatchNodeKind.Root)
+        {
+            return Invalid<string>($"'{path}' is a directory; glob it to see its files.");
+        }
+
+        if (node.Kind == WatchNodeKind.Unknown
             || !WatchPath.IsValidId(node.Id)
             || await _watches.GetAsync(node.Id!, ct) is not { } watch)
         {
