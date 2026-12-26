@@ -101,7 +101,8 @@ public partial class PlaywrightWebBrowser
 
         var captchaRetries = 0;
         // Its challenge is always a refusal: a page that answered fine carries DataDome's script as any other's.
-        while (mayReload && arrival.Response is not { Ok: true } && ContainsCaptcha(html) && captchaRetries < MaxCaptchaRetries)
+        while (mayReload && captchaRetries < MaxCaptchaRetries && ContainsCaptcha(html)
+               && await PageArrival.SettledStatusAsync(page, arrival.Response) is not (>= 200 and < 300))
         {
             var captchaResult = await TrySolveCaptchaAsync(page, request.Url, html, ct);
             if (!captchaResult.Solved)

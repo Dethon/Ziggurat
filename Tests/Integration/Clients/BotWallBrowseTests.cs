@@ -83,6 +83,20 @@ public class BotWallBrowseTests(IsolatedSessionBrowserFixture fixture)
     public Task ACaptcha_IsToldAsAPersons() => WithSiteAsync(async (site, sessionId) =>
         (await BrowseAsync(sessionId, $"{site}/captcha")).Wall.ShouldBe(new BotWall("HUMAN", BotWallKind.Person)));
 
+    // A browse that moves within the page open is given no answer by the server, and the vendor's script on a page
+    // that answered fine was taken for its captcha.
+    [Trait("Category", "External")]
+    [SkippableFact]
+    public Task APartOfAProtectedPage_AskedForAgain_IsNoCaptcha() => WithSiteAsync(async (site, sessionId) =>
+    {
+        (await BrowseAsync(sessionId, $"{site}/shop#lamps")).Status.ShouldBe(BrowseStatus.Success);
+
+        var again = await BrowseAsync(sessionId, $"{site}/shop#lamps");
+
+        again.Status.ShouldBe(BrowseStatus.Success, again.ErrorMessage);
+        again.Content.ShouldNotBeNull().ShouldContain("All our lamps are in stock.");
+    });
+
     [Trait("Category", "External")]
     [SkippableFact]
     public Task AnActionThatLedToARefusal_SaysSo() => WithSiteAsync(async (site, sessionId) =>
