@@ -349,6 +349,12 @@ impl<B: Bridge> Vfs<B> {
                 };
                 return Ok(Opened { fh: self.add_handle(&mut state, handle), direct_io: true });
             }
+            // Read while the command writes it (`cat f >> f`, `sort f > f`): what is written so far,
+            // as it stood at the open.
+            if let Some(writer) = state.writers.get(&ino).filter(|_| !write) {
+                let handle = Handle::Read(Arc::new(writer.data.clone()));
+                return Ok(Opened { fh: self.add_handle(&mut state, handle), direct_io: true });
+            }
         }
 
         if write {
@@ -364,11 +370,6 @@ impl<B: Bridge> Vfs<B> {
             return Ok(Opened { fh: self.add_handle(&mut state, Handle::Write(ino)), direct_io: true });
         }
 
-        if let Some(writer) = self.lock().writers.get(&ino) {
-            let snapshot = Arc::new(writer.data.clone());
-            let mut state = self.lock();
-            return Ok(Opened { fh: self.add_handle(&mut state, Handle::Read(snapshot)), direct_io: true });
-        }
         let content = self.content(&path)?;
         let mut state = self.lock();
         Ok(Opened { fh: self.add_handle(&mut state, Handle::Read(content)), direct_io: !node.size_known })
