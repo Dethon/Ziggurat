@@ -62,7 +62,7 @@ public static class GlucoseWatchDelegation
         {
             return GlucoseWatchSpec.Parse(text);
         }
-        catch (GlucoseWatchSpecException)
+        catch (WatchSpecException)
         {
             return null;
         }

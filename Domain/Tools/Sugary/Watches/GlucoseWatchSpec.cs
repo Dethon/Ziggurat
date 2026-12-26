@@ -1,16 +1,9 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Domain.Tools.Watches;
 
 namespace Domain.Tools.Sugary.Watches;
-
-// What the agent writes to `/watchers/<id>/watch.json` when a watch is about somebody's glucose: the
-// home watch's shape (name, triggers, conditions, effects, once, enabled, deliverTo, userId), with
-// triggers Sugary judges itself — a threshold, a rate, a forecast, the sensor's state — in mg/dL.
-// Parsing names the field it refused, because the agent fixes the file from the message in the same
-// turn; anything this file does not know is refused rather than kept and ignored, since a watch that
-// silently drops a word is a watch that never fires the way it was asked.
-public sealed class GlucoseWatchSpecException(string message) : Exception(message);
 
 public enum GlucoseBound
 {
@@ -74,12 +67,12 @@ public abstract record GlucoseTrigger
     {
         if (node is not JsonObject trigger)
         {
-            throw new GlucoseWatchSpecException($"{where} must be an object with a trigger");
+            throw new WatchSpecException($"{where} must be an object with a trigger");
         }
 
         var kind = trigger["trigger"] is JsonValue value && value.TryGetValue<string>(out var text)
             ? text
-            : throw new GlucoseWatchSpecException(
+            : throw new WatchSpecException(
                 $"{where}.trigger is required: one of {string.Join(", ", Kinds)}");
 
         GlucoseTrigger parsed = kind switch
@@ -88,7 +81,7 @@ public abstract record GlucoseTrigger
             TrendKind => ParseTrend(trigger, where),
             ForecastKind => ParseForecast(trigger, where),
             SensorKind => ParseSensor(trigger, where),
-            _ => throw new GlucoseWatchSpecException(
+            _ => throw new WatchSpecException(
                 $"{where}.trigger '{kind}' is not one of a glucose watch's: {string.Join(", ", Kinds)}. "
                 + "A watch on anything else is a home watch, written with no glucose trigger in it.")
         };
@@ -100,7 +93,7 @@ public abstract record GlucoseTrigger
                 null => null,
                 JsonValue person when person.TryGetValue<string>(out var folder) && !string.IsNullOrWhiteSpace(folder) =>
                     folder.Trim(),
-                _ => throw new GlucoseWatchSpecException(
+                _ => throw new WatchSpecException(
                     $"{where}.person must be the name of a folder under /sugary/people (leave it out for your own sensor)")
             }
         };
@@ -121,7 +114,7 @@ public abstract record GlucoseTrigger
         var rate = Number(trigger, field, where);
         return rate > 0
             ? new GlucoseTrendTrigger(direction, rate)
-            : throw new GlucoseWatchSpecException(
+            : throw new WatchSpecException(
                 $"{where}.{field} must be a positive number: how many mg/dL a minute it changes by");
     }
 
@@ -136,7 +129,7 @@ public abstract record GlucoseTrigger
     {
         var state = trigger["state"] is JsonValue value && value.TryGetValue<string>(out var text)
             ? text
-            : throw new GlucoseWatchSpecException(
+            : throw new WatchSpecException(
                 $"{where}.state is required: one of no_readings, link_failing, ending");
 
         switch (state)
@@ -149,7 +142,7 @@ public abstract record GlucoseTrigger
                 Only(trigger, where, $"{SensorKind} {state}", "state", "within");
                 return new SensorTrigger(SensorState.Ending, Within: RequiredDuration(trigger, "within", where));
             default:
-                throw new GlucoseWatchSpecException(
+                throw new WatchSpecException(
                     $"{where}.state '{state}' is not one of no_readings, link_failing, ending");
         }
     }
@@ -160,7 +153,7 @@ public abstract record GlucoseTrigger
         var level = Number(trigger, field, where);
         return level is >= LowestLevel and <= HighestLevel
             ? (bound, level)
-            : throw new GlucoseWatchSpecException(
+            : throw new WatchSpecException(
                 $"{where}.{field} is {level.ToString(CultureInfo.InvariantCulture)}, which no sensor reads in mg/dL "
                 + $"({LowestLevel.ToString(CultureInfo.InvariantCulture)}-{HighestLevel.ToString(CultureInfo.InvariantCulture)}): "
                 + "a glucose watch is in mg/dL, and mmol/L times 18 is mg/dL (3.9 mmol/L is 70)");
@@ -172,14 +165,14 @@ public abstract record GlucoseTrigger
         var named = new[] { first, second }.Where(choice => trigger.ContainsKey(choice.Field)).ToList();
         return named.Count == 1
             ? named[0]
-            : throw new GlucoseWatchSpecException(
+            : throw new WatchSpecException(
                 $"{where} needs one of {first.Field} or {second.Field}" + (named.Count > 1 ? ", not both" : ""));
     }
 
     private static double Number(JsonObject trigger, string field, string where) =>
         trigger[field] is JsonValue value && value.GetValueKind() == JsonValueKind.Number
             ? value.GetValue<double>()
-            : throw new GlucoseWatchSpecException($"{where}.{field} must be a number");
+            : throw new WatchSpecException($"{where}.{field} must be a number");
 
     // Every field the trigger may carry beside its kind and person; anything else is named.
     private static void Only(JsonObject trigger, string where, string what, params string[] fields)
@@ -188,7 +181,7 @@ public abstract record GlucoseTrigger
             .FirstOrDefault(key => key is not ("trigger" or "person") && !fields.Contains(key, StringComparer.Ordinal));
         if (unknown is not null)
         {
-            throw new GlucoseWatchSpecException(
+            throw new WatchSpecException(
                 $"{where}.{unknown} is not a field of a {what} trigger; its fields are "
                 + string.Join(", ", new[] { "trigger" }.Concat(fields).Append("person")));
         }
@@ -200,7 +193,7 @@ public abstract record GlucoseTrigger
     private static TimeSpan RequiredDuration(JsonObject trigger, string field, string where) =>
         trigger.ContainsKey(field)
             ? WatchDuration.Parse(trigger[field], $"{where}.{field}")
-            : throw new GlucoseWatchSpecException(
+            : throw new WatchSpecException(
                 $"{where}.{field} is required: a duration such as {{\"minutes\": 15}}");
 }
 
@@ -258,12 +251,12 @@ public static class WatchDuration
     {
         if (node is not JsonObject duration || duration.Count == 0)
         {
-            throw new GlucoseWatchSpecException($"{where} must be a duration such as {{\"minutes\": 15}}");
+            throw new WatchSpecException($"{where} must be a duration such as {{\"minutes\": 15}}");
         }
 
         if (duration.Select(part => part.Key).FirstOrDefault(key => !_units.Contains(key, StringComparer.Ordinal)) is { } unknown)
         {
-            throw new GlucoseWatchSpecException(
+            throw new WatchSpecException(
                 $"{where}.{unknown} is not a unit of a duration; use hours, minutes or seconds");
         }
 
@@ -275,11 +268,11 @@ public static class WatchDuration
                     "minutes" => TimeSpan.FromMinutes(value.GetValue<double>()),
                     _ => TimeSpan.FromSeconds(value.GetValue<double>())
                 }
-                : throw new GlucoseWatchSpecException($"{where}.{part.Key} must be a number of zero or more")));
+                : throw new WatchSpecException($"{where}.{part.Key} must be a number of zero or more")));
 
         return span > TimeSpan.Zero
             ? span
-            : throw new GlucoseWatchSpecException($"{where} must be longer than zero");
+            : throw new WatchSpecException($"{where} must be longer than zero");
     }
 
     // The largest whole unit, so a span reads back as it was most likely written.
@@ -306,28 +299,28 @@ public sealed record GlucoseTimeCondition(TimeOnly? After, TimeOnly? Before, IRe
     {
         if (node is not JsonObject condition)
         {
-            throw new GlucoseWatchSpecException($"{where} must be an object with a condition");
+            throw new WatchSpecException($"{where} must be an object with a condition");
         }
 
         var kind = condition["condition"] is JsonValue value && value.TryGetValue<string>(out var text)
             ? text
-            : throw new GlucoseWatchSpecException($"{where}.condition is required: \"time\"");
+            : throw new WatchSpecException($"{where}.condition is required: \"time\"");
         if (kind != "time")
         {
-            throw new GlucoseWatchSpecException(
+            throw new WatchSpecException(
                 $"{where}.condition '{kind}' is not one a glucose watch knows: only \"time\" (after, before, weekday)");
         }
 
         if (condition.Select(field => field.Key).FirstOrDefault(key => !_fields.Contains(key, StringComparer.Ordinal)) is { } unknown)
         {
-            throw new GlucoseWatchSpecException(
+            throw new WatchSpecException(
                 $"{where}.{unknown} is not a field of a time condition; its fields are {string.Join(", ", _fields)}");
         }
 
         var parsed = new GlucoseTimeCondition(
             Time(condition, "after", where), Time(condition, "before", where), Days(condition["weekday"], where));
         return parsed is { After: null, Before: null, Weekdays: null }
-            ? throw new GlucoseWatchSpecException($"{where} needs after, before or weekday")
+            ? throw new WatchSpecException($"{where} needs after, before or weekday")
             : parsed;
     }
 
@@ -338,7 +331,7 @@ public sealed record GlucoseTimeCondition(TimeOnly? After, TimeOnly? Before, IRe
             JsonValue value when value.TryGetValue<string>(out var text)
                                  && TimeOnly.TryParseExact(text, ["HH:mm", "HH:mm:ss"], CultureInfo.InvariantCulture,
                                      DateTimeStyles.None, out var time) => time,
-            _ => throw new GlucoseWatchSpecException($"{where}.{field} must be a time as \"HH:MM\" or \"HH:MM:SS\"")
+            _ => throw new WatchSpecException($"{where}.{field} must be a time as \"HH:MM\" or \"HH:MM:SS\"")
         };
 
     private static IReadOnlyList<DayOfWeek>? Days(JsonNode? node, string where)
@@ -351,7 +344,7 @@ public sealed record GlucoseTimeCondition(TimeOnly? After, TimeOnly? Before, IRe
         };
         var days = named.Select(day => day is JsonValue value && value.TryGetValue<string>(out var text) && _days.TryGetValue(text, out var found)
                 ? found
-                : throw new GlucoseWatchSpecException(
+                : throw new WatchSpecException(
                     $"{where}.weekday must be a day or a list of days, each one of {string.Join(", ", _days.Keys)}"))
             .ToList();
         return days.Count == 0 ? null : days;
@@ -401,12 +394,12 @@ public abstract record GlucoseWatchEffect
     {
         if (node is not JsonObject effect)
         {
-            throw new GlucoseWatchSpecException($"{where} must be an object with a kind");
+            throw new WatchSpecException($"{where} must be an object with a kind");
         }
 
         var kind = effect["kind"] is JsonValue value && value.TryGetValue<string>(out var text)
             ? text
-            : throw new GlucoseWatchSpecException($"{where}.kind is required: {PromptKind} or {AnnounceKind}");
+            : throw new WatchSpecException($"{where}.kind is required: {PromptKind} or {AnnounceKind}");
 
         switch (kind)
         {
@@ -421,7 +414,7 @@ public abstract record GlucoseWatchEffect
                     {
                         null => null,
                         JsonObject target => target.DeepClone().AsObject(),
-                        _ => throw new GlucoseWatchSpecException(
+                        _ => throw new WatchSpecException(
                             $"{where}.target must be an object with satelliteId, satelliteIds, room or all "
                             + "(or left out to ring on the person's own channels)")
                     },
@@ -429,14 +422,14 @@ public abstract record GlucoseWatchEffect
                     {
                         null => null,
                         JsonObject insistent => insistent.DeepClone().AsObject(),
-                        _ => throw new GlucoseWatchSpecException($"{where}.insistent must be an object (use {{}} for the defaults)")
+                        _ => throw new WatchSpecException($"{where}.insistent must be an object (use {{}} for the defaults)")
                     });
             case ActionsKind:
-                throw new GlucoseWatchSpecException(
+                throw new WatchSpecException(
                     $"{where}.kind 'actions' acts on the home, which a glucose watch cannot: for that, write a home watch "
                     + "on the home's own glucose entity, with no glucose trigger in it");
             default:
-                throw new GlucoseWatchSpecException($"{where}.kind '{kind}' is not one of {PromptKind}, {AnnounceKind}");
+                throw new WatchSpecException($"{where}.kind '{kind}' is not one of {PromptKind}, {AnnounceKind}");
         }
     }
 
@@ -444,7 +437,7 @@ public abstract record GlucoseWatchEffect
     {
         if (effect.Select(field => field.Key).FirstOrDefault(key => key != "kind" && !fields.Contains(key, StringComparer.Ordinal)) is { } unknown)
         {
-            throw new GlucoseWatchSpecException(
+            throw new WatchSpecException(
                 $"{where}.{unknown} is not a field of a {effect["kind"]} effect; its fields are kind, {string.Join(", ", fields)}");
         }
     }
@@ -453,9 +446,9 @@ public abstract record GlucoseWatchEffect
     {
         var text = effect[field] is JsonValue value && value.TryGetValue<string>(out var found)
             ? found
-            : throw new GlucoseWatchSpecException($"{where}.{field} is required");
+            : throw new WatchSpecException($"{where}.{field} is required");
         return string.IsNullOrWhiteSpace(text)
-            ? throw new GlucoseWatchSpecException($"{where}.{field} must not be empty")
+            ? throw new WatchSpecException($"{where}.{field} must not be empty")
             : text;
     }
 }
@@ -496,101 +489,30 @@ public sealed record GlucoseAnnounceEffect(string Text, JsonObject? Target, Json
     public override int GetHashCode() => Text.GetHashCode(StringComparison.Ordinal);
 }
 
-public sealed record GlucoseWatchSpec
+// The file of a watch on somebody's glucose, with triggers Sugary judges itself — a threshold, a rate, a
+// forecast, the sensor's state — in mg/dL. Anything its lists do not know is refused rather than kept and
+// ignored, since a watch that silently drops a word is a watch that never fires the way it was asked.
+public sealed record GlucoseWatchSpec : WatchSpec
 {
-    private static readonly string[] _fields =
-        ["name", "triggers", "conditions", "effects", "once", "enabled", "deliverTo", "userId"];
-
-    private static readonly JsonSerializerOptions _json = new() { WriteIndented = true };
-
-    public required string Name { get; init; }
     public required IReadOnlyList<GlucoseTrigger> Triggers { get; init; }
     public IReadOnlyList<GlucoseTimeCondition>? Conditions { get; init; }
     public required IReadOnlyList<GlucoseWatchEffect> Effects { get; init; }
-    public bool Once { get; init; }
-    public bool Enabled { get; init; } = true;
-    public IReadOnlyList<string>? DeliverTo { get; init; }
-    public string? UserId { get; init; }
 
-    public static GlucoseWatchSpec Parse(string content)
+    public override IReadOnlyList<string> Prompts => [.. Effects.OfType<GlucosePromptEffect>().Select(p => p.Prompt)];
+
+    public static GlucoseWatchSpec Parse(string content) => Read(content, (name, watch) => new GlucoseWatchSpec
     {
-        JsonNode? root;
-        try
-        {
-            root = JsonNode.Parse(content);
-        }
-        catch (JsonException ex)
-        {
-            throw new GlucoseWatchSpecException($"watch.json is not valid JSON: {ex.Message}");
-        }
+        Name = name,
+        Triggers = [.. ListOf(watch, "triggers", $", each {{trigger: {string.Join("|", GlucoseTrigger.Kinds)}, ...}}")
+            .Select((trigger, index) => GlucoseTrigger.Parse(trigger, $"triggers[{index}]"))],
+        Conditions = OptionalListOf(watch, "conditions", "a list of time conditions")
+            ?.Select((condition, index) => GlucoseTimeCondition.Parse(condition, $"conditions[{index}]")).ToList(),
+        Effects = [.. ListOf(watch, "effects", ", each {kind: prompt|announce, ...}")
+            .Select((effect, index) => GlucoseWatchEffect.Parse(effect, $"effects[{index}]"))]
+    });
 
-        if (root is not JsonObject watch)
-        {
-            throw new GlucoseWatchSpecException("watch.json must be a JSON object");
-        }
-
-        if (watch.Select(field => field.Key).FirstOrDefault(key => !_fields.Contains(key, StringComparer.Ordinal)) is { } unknown)
-        {
-            throw new GlucoseWatchSpecException($"unknown field '{unknown}'; the fields are {string.Join(", ", _fields)}");
-        }
-
-        return new GlucoseWatchSpec
-        {
-            Name = watch["name"] is JsonValue name && name.TryGetValue<string>(out var text) && !string.IsNullOrWhiteSpace(text)
-                ? text
-                : throw new GlucoseWatchSpecException("name is required"),
-            Triggers = watch["triggers"] is JsonArray { Count: > 0 } triggers
-                ? triggers.Select((trigger, index) => GlucoseTrigger.Parse(trigger, $"triggers[{index}]")).ToList()
-                : throw new GlucoseWatchSpecException(
-                    $"triggers must be a non-empty list, each {{trigger: {string.Join("|", GlucoseTrigger.Kinds)}, ...}}"),
-            Conditions = watch["conditions"] switch
-            {
-                null or JsonArray { Count: 0 } => null,
-                JsonArray conditions => conditions
-                    .Select((condition, index) => GlucoseTimeCondition.Parse(condition, $"conditions[{index}]")).ToList(),
-                _ => throw new GlucoseWatchSpecException("conditions must be a list of time conditions")
-            },
-            Effects = watch["effects"] is JsonArray { Count: > 0 } effects
-                ? effects.Select((effect, index) => GlucoseWatchEffect.Parse(effect, $"effects[{index}]")).ToList()
-                : throw new GlucoseWatchSpecException("effects must be a non-empty list, each {kind: prompt|announce, ...}"),
-            Once = Flag(watch, "once", false),
-            Enabled = Flag(watch, "enabled", true),
-            DeliverTo = watch["deliverTo"] switch
-            {
-                null or JsonArray { Count: 0 } => null,
-                JsonArray targets when targets.All(t => t is JsonValue v && v.TryGetValue<string>(out _)) =>
-                    targets.Select(t => t!.GetValue<string>()).ToList(),
-                _ => throw new GlucoseWatchSpecException(
-                    "deliverTo must be a list of channel ids, e.g. [\"telegram\"] or [\"voice:office-01\"]")
-            },
-            UserId = watch["userId"] switch
-            {
-                null => null,
-                JsonValue user when user.TryGetValue<string>(out var id) => id,
-                _ => throw new GlucoseWatchSpecException("userId must be a string")
-            }
-        };
-    }
-
-    private static bool Flag(JsonObject watch, string field, bool fallback) =>
-        watch[field] switch
-        {
-            null => fallback,
-            JsonValue value when value.TryGetValue<bool>(out var flag) => flag,
-            _ => throw new GlucoseWatchSpecException($"{field} must be true or false")
-        };
-
-    // The file as the agent reads it back: every field it may write, in the order the guide lists them,
-    // with the optional ones present as null so an edit can find them.
-    public string ToJson() => new JsonObject
-    {
-        ["name"] = Name,
-        ["triggers"] = new JsonArray([.. Triggers.Select(t => (JsonNode)t.ToJson())]),
-        ["conditions"] = new JsonArray([.. (Conditions ?? []).Select(c => (JsonNode)c.ToJson())]),
-        ["effects"] = new JsonArray([.. Effects.Select(e => (JsonNode)e.ToJson())]),
-        ["once"] = Once,
-        ["enabled"] = Enabled,
-        ["deliverTo"] = DeliverTo is null ? null : new JsonArray([.. DeliverTo.Select(d => (JsonNode)d)]),
-        ["userId"] = UserId
-    }.ToJsonString(_json);
+    protected override (JsonArray Triggers, JsonArray Conditions, JsonArray Effects) Lists() =>
+        ([.. Triggers.Select(t => (JsonNode)t.ToJson())],
+            [.. (Conditions ?? []).Select(c => (JsonNode)c.ToJson())],
+            [.. Effects.Select(e => (JsonNode)e.ToJson())]);
 }

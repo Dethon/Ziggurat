@@ -269,7 +269,7 @@ public sealed class HaWatchFileSystem(
         {
             spec = HaWatchSpec.Parse(content);
         }
-        catch (HaWatchSpecException ex)
+        catch (WatchSpecException ex)
         {
             return FsError.Fail<T>(ToolError.Codes.InvalidArgument, $"Invalid watch.json: {ex.Message}",
                 "Fix the field named and write the file again; the guide lists the shape.");

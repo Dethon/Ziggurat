@@ -362,7 +362,7 @@ public sealed class SugaryWatchFileSystem(
         {
             spec = GlucoseWatchSpec.Parse(content);
         }
-        catch (GlucoseWatchSpecException ex)
+        catch (WatchSpecException ex)
         {
             return Fail<T>(ToolError.Codes.InvalidArgument, $"Invalid watch.json: {ex.Message}",
                 "Fix the field named and write the file again; the glucose-watches skill lists the shape.");

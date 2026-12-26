@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Domain.Tools.Sugary.Watches;
+using Domain.Tools.Watches;
 using Shouldly;
 
 namespace Tests.Unit.Domain.Sugary.Watches;
@@ -103,7 +104,7 @@ public class GlucoseWatchSpecTests
     [InlineData("""{"name":"Low","triggers":[{"trigger":"glucose","below":70}],"effects":[{"kind":"prompt","prompt":"x"}],"userId":7}""", "userId must be a string")]
     public void Parse_ARefusedFile_NamesTheField(string content, string expected)
     {
-        Should.Throw<GlucoseWatchSpecException>(() => GlucoseWatchSpec.Parse(content)).Message.ShouldContain(expected);
+        Should.Throw<WatchSpecException>(() => GlucoseWatchSpec.Parse(content)).Message.ShouldContain(expected);
     }
 
     [Theory]
@@ -130,7 +131,7 @@ public class GlucoseWatchSpecTests
     [InlineData("""{"trigger":"sensor","state":"ending","within":{"hours":24},"for":{"hours":1}}""", "triggers[0].for is not a field of a sensor ending trigger")]
     public void Parse_ARefusedTrigger_NamesTheField(string trigger, string expected)
     {
-        Should.Throw<GlucoseWatchSpecException>(() => GlucoseWatchSpec.Parse(Watch($"[{trigger}]")))
+        Should.Throw<WatchSpecException>(() => GlucoseWatchSpec.Parse(Watch($"[{trigger}]")))
             .Message.ShouldContain(expected);
     }
 
@@ -138,7 +139,7 @@ public class GlucoseWatchSpecTests
     [Fact]
     public void Parse_ARefusedSecondTrigger_NamesItsIndex()
     {
-        Should.Throw<GlucoseWatchSpecException>(() => GlucoseWatchSpec.Parse(Watch(
+        Should.Throw<WatchSpecException>(() => GlucoseWatchSpec.Parse(Watch(
                 """[{"trigger":"glucose","below":70},{"trigger":"glucose","below":"x"}]""")))
             .Message.ShouldContain("triggers[1].below must be a number");
     }
@@ -153,7 +154,7 @@ public class GlucoseWatchSpecTests
     [InlineData("""{"condition":"time","after":"22:00","entity_id":"x"}""", "conditions[0].entity_id is not a field")]
     public void Parse_ARefusedCondition_NamesTheField(string condition, string expected)
     {
-        Should.Throw<GlucoseWatchSpecException>(() => GlucoseWatchSpec.Parse(
+        Should.Throw<WatchSpecException>(() => GlucoseWatchSpec.Parse(
                 Watch("""[{"trigger":"glucose","below":70}]""", extra: $",\"conditions\":[{condition}]")))
             .Message.ShouldContain(expected);
     }
@@ -168,7 +169,7 @@ public class GlucoseWatchSpecTests
     [InlineData("""{"kind":"prompt","prompt":"x","volume":3}""", "effects[0].volume is not a field")]
     public void Parse_ARefusedEffect_NamesTheField(string effect, string expected)
     {
-        Should.Throw<GlucoseWatchSpecException>(() => GlucoseWatchSpec.Parse(
+        Should.Throw<WatchSpecException>(() => GlucoseWatchSpec.Parse(
                 Watch("""[{"trigger":"glucose","below":70}]""", $"[{effect}]")))
             .Message.ShouldContain(expected);
     }
@@ -177,7 +178,7 @@ public class GlucoseWatchSpecTests
     [Fact]
     public void Parse_AnActionsEffect_IsRefusedPointingAtHomeWatches()
     {
-        var refused = Should.Throw<GlucoseWatchSpecException>(() => GlucoseWatchSpec.Parse(Watch(
+        var refused = Should.Throw<WatchSpecException>(() => GlucoseWatchSpec.Parse(Watch(
             """[{"trigger":"glucose","below":70}]""",
             """[{"kind":"actions","actions":[{"action":"light.turn_on"}]}]""")));
 

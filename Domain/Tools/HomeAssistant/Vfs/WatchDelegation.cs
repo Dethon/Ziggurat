@@ -56,7 +56,7 @@ public static class WatchDelegation
         {
             return HaWatchSpec.Parse(text);
         }
-        catch (HaWatchSpecException)
+        catch (WatchSpecException)
         {
             return null;
         }

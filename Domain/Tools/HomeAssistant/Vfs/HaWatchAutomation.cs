@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Domain.Contracts;
+using Domain.Tools.Watches;
 
 namespace Domain.Tools.HomeAssistant.Vfs;
 
@@ -76,7 +77,7 @@ public sealed record HaWatchMetadata(
                 watch["enabled"]?.GetValue<bool>() ?? true,
                 watch["delegation"]?.GetValue<string>());
         }
-        catch (Exception ex) when (ex is JsonException or HaWatchSpecException or InvalidOperationException or FormatException)
+        catch (Exception ex) when (ex is JsonException or WatchSpecException or InvalidOperationException or FormatException)
         {
             return null;
         }
