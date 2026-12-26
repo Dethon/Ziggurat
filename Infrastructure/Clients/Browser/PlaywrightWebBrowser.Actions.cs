@@ -17,9 +17,7 @@ public partial class PlaywrightWebBrowser
                 { Action: WebActionType.Back } => await _sessions.OnCurrentTabAsync(
                     request.SessionId, StampPolicy.Restamp(RefNamespace.Element),
                     ctx => ExecuteBackAsync(request, ctx), ct),
-                { Ref: null or "" } => await _sessions.OnCurrentTabAsync(
-                    request.SessionId, StampPolicy.AugmentUnlessNavigated(RefNamespace.Element),
-                    ctx => ExecutePageGestureAsync(request, ctx, ct), ct),
+                { Ref: null or "" } => await ExecutePageGestureAsync(request, ct),
                 _ => await ExecuteElementActionAsync(request, ct)
             };
 

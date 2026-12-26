@@ -7,9 +7,40 @@ namespace Infrastructure.Clients.Browser;
 public partial class PlaywrightWebBrowser
 {
     // A gesture on the page rather than on one thing in it: a key, a scroll, a wait. Answered like any other,
-    // by what it changed.
-    private async Task<WebActionResult> ExecutePageGestureAsync(
-        WebActionRequest request, TabWorkContext ctx, CancellationToken ct)
+    // by what it changed or by the window it opened.
+    private async Task<TabOutcome<WebActionResult>> ExecutePageGestureAsync(
+        WebActionRequest request, CancellationToken ct)
+    {
+        PageActOutcome? acted = null;
+        return await _sessions.OnCurrentTabAsync(
+            request.SessionId,
+            StampPolicy.AugmentUnlessNavigated(RefNamespace.Element),
+            act: async ctx => (acted = await ActOnPageAsync(request, ctx, ct)).ShortCircuit,
+            answer: async ctx => await NotedAsync(request, acted!, await AnswerFromActedTabAsync(request, ctx, acted!.Before!)),
+            popup: new PopupAnswer<WebActionResult>(
+                StampPolicy.Restamp(RefNamespace.Element),
+                async ctx => await NotedAsync(request, acted!, await AnswerFromPopupAsync(request.SessionId, ctx))),
+            ct);
+    }
+
+    // A non-null ShortCircuit is a refusal decided before or during the act. Hit is what stood at the point acted on.
+    private sealed record PageActOutcome(
+        WebActionResult? ShortCircuit, PageBefore? Before = null, string? Note = null, UnderPoint? Hit = null)
+    {
+        public static implicit operator PageActOutcome(WebActionResult refusal) => new(refusal);
+    }
+
+    private static async Task<WebActionResult> NotedAsync(WebActionRequest request, PageActOutcome acted, WebActionResult answer)
+    {
+        // What stood at the point is asked for again once the answer numbered the page: what no snapshot had
+        // listed has its ref now.
+        var note = acted.Hit is { } hit && request.Point is { } at
+            ? $"{At(request, at)}, which {(request.EndPoint is null ? "is" : "started")} on {await hit.NameAsync()}."
+            : acted.Note;
+        return note is null ? answer : answer with { Note = answer.Note is null ? note : $"{note} {answer.Note}" };
+    }
+
+    private async Task<PageActOutcome> ActOnPageAsync(WebActionRequest request, TabWorkContext ctx, CancellationToken ct)
     {
         var page = ctx.Page;
         var atAPoint = request.Point is not null && request.Action switch
@@ -114,14 +145,7 @@ public partial class PlaywrightWebBrowser
             request, ctx, watch, null,
             new AccessibilitySnapshotService.RefTarget(page.MainFrame, page.Locator("body"), "body"), ct);
 
-        var answer = await AnswerFromActedTabAsync(request, ctx, before);
-        if (hit is not null && request.Point is { } at)
-        {
-            // Asked again once the answer numbered the page: what no snapshot had listed has its ref now.
-            note = $"{At(request, at)}, which {(request.EndPoint is null ? "is" : "started")} on {await hit.NameAsync()}.";
-        }
-
-        return note is null ? answer : answer with { Note = answer.Note is null ? note : $"{note} {answer.Note}" };
+        return new PageActOutcome(null, before, note, hit);
     }
 
     private static string At(WebActionRequest request, PagePoint point) => request.EndPoint is { } end

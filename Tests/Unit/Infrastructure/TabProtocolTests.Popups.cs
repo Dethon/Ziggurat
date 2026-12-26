@@ -204,6 +204,41 @@ public partial class TabProtocolTests
         ran.Result.ShouldBe("from the acting tab");
     }
 
+    // A click at a point names no ref, and opens windows all the same: it was answered from the page behind.
+    [Theory]
+    [InlineData(true, "from the popup")]
+    [InlineData(false, "from the acting tab")]
+    public async Task AnActOnTheCurrentTab_AnswersFromThePopupItOpened_AndFromNoneLeftOver(bool opensOne, string answered)
+    {
+        var (ctx, pages) = TabPoolFakes.CreateContext();
+        await using var manager = new BrowserSessionManager();
+        await manager.BrowseAsync("s1", "https://a.test/", ctx.Object, _ => Task.FromResult(true));
+        if (!opensOne)
+        {
+            // Opened by an earlier call, and its opener looked at again since, which makes it current.
+            pages[0].RaisePopup(FakePage.Create("https://popup.test/earlier"));
+            await manager.OnUrlAsync("s1", "https://a.test/", ctx.Object, StampPolicy.None, _ => Task.FromResult(true));
+        }
+
+        var outcome = await manager.OnCurrentTabAsync(
+            "s1", StampPolicy.AugmentUnlessNavigated(RefNamespace.Element),
+            ActThat(_ =>
+            {
+                if (opensOne)
+                {
+                    pages[0].RaisePopup(FakePage.Create("https://popup.test/window"));
+                }
+
+                return Task.CompletedTask;
+            }),
+            answer: _ => Task.FromResult("from the acting tab"),
+            popup: new PopupAnswer<string>(
+                StampPolicy.Restamp(RefNamespace.Element), _ => Task.FromResult("from the popup")));
+
+        var ran = outcome.ShouldBeOfType<TabOutcome<string>.Ran>();
+        (ran.Result, ran.PopupAnswered).ShouldBe((answered, opensOne));
+    }
+
     [Fact]
     public async Task APopupClosedBeforeItCouldAnswer_FallsBackToTheActingTab()
     {

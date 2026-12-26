@@ -1,6 +1,6 @@
 namespace Infrastructure.Clients.Browser;
 
-// The by-ref intent's action shape: an act, then the answer from the popup it opened or from the acting tab.
+// The action shape of an intent: an act, then the answer from the popup it opened or from the acting tab.
 public partial class BrowserSessionManager
 {
     // A non-null `act` result (a refusal) short-circuits; the class constraint lets null mean "carry on".
@@ -29,20 +29,43 @@ public partial class BrowserSessionManager
             return lateWall;
         }
 
+        return await ActOnLockedTabAsync(session!, tab, stamping, act, answer, popup, ct);
+    }
+
+    // The same action on the tab the last call touched: a gesture on the page itself opens windows as an element does.
+    public Task<TabOutcome<T>> OnCurrentTabAsync<T>(
+        string sessionId,
+        StampPolicy stamping,
+        Func<TabWorkContext, Task<T?>> act,
+        Func<TabWorkContext, Task<T>> answer,
+        PopupAnswer<T> popup,
+        CancellationToken ct = default) where T : class =>
+        OnLockedCurrentTabAsync(
+            sessionId, (session, tab) => ActOnLockedTabAsync(session, tab, stamping, act, answer, popup, ct), ct);
+
+    private async Task<TabOutcome<T>> ActOnLockedTabAsync<T>(
+        BrowserSession session,
+        BrowserTab tab,
+        StampPolicy stamping,
+        Func<TabWorkContext, Task<T?>> act,
+        Func<TabWorkContext, Task<T>> answer,
+        PopupAnswer<T> popup,
+        CancellationToken ct) where T : class
+    {
         if (tab.Lending is not null)
         {
             return new TabOutcome<T>.WithThePerson(SafeUrl(tab.Page));
         }
 
-        var startedAt = Touch(session!, tab);
-        var ctx = new TabWorkContext(this, session!, tab, stamping, SafeUrl(tab.Page), startedAt, ct);
+        var startedAt = Touch(session, tab);
+        var ctx = new TabWorkContext(this, session, tab, stamping, SafeUrl(tab.Page), startedAt, ct);
         try
         {
             T? result;
             try
             {
                 // A popup left over from an earlier call on this tab must not divert this answer.
-                TakePendingPopup(session!.SessionId, tab);
+                TakePendingPopup(session.SessionId, tab);
 
                 // Each phase is bounded on its own, so a wedge closes the page that wedged: the
                 // acting tab for the act and its answer, the popup for the popup's.

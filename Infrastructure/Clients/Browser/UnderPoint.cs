@@ -84,9 +84,9 @@ internal sealed class UnderPoint
         {
             return await _element.EvaluateAsync<string?>(NameScript) ?? _name;
         }
-        catch (PlaywrightException ex) when (!BrowserSessionManager.IsConnectionClosed(ex))
+        catch (PlaywrightException)
         {
-            // Its document went with the gesture.
+            // Its document went with the gesture, or its whole page did as it opened another.
             return _name;
         }
     }

@@ -48,11 +48,16 @@ public partial class BrowserSessionManager
     }
 
     // The tab the last call of any kind touched. A closed current tab is the closed wall, never a lost session.
-    public async Task<TabOutcome<T>> OnCurrentTabAsync<T>(
+    public Task<TabOutcome<T>> OnCurrentTabAsync<T>(
         string sessionId,
         StampPolicy stamping,
         Func<TabWorkContext, Task<T>> work,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        OnLockedCurrentTabAsync(
+            sessionId, (session, tab) => RunOnLockedTabAsync(session, tab, stamping, supersedeAlways: false, work, ct), ct);
+
+    private async Task<TabOutcome<T>> OnLockedCurrentTabAsync<T>(
+        string sessionId, Func<BrowserSession, BrowserTab, Task<TabOutcome<T>>> run, CancellationToken ct)
     {
         var session = _sessions.GetValueOrDefault(sessionId);
         while (true)
@@ -76,7 +81,7 @@ public partial class BrowserSessionManager
                 return new TabOutcome<T>.Closed(tab.RequestedUrl);
             }
 
-            return await RunOnLockedTabAsync(session, tab, stamping, supersedeAlways: false, work, ct);
+            return await run(session, tab);
         }
     }
 
