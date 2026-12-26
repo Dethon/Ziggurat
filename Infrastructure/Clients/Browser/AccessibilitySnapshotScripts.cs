@@ -49,8 +49,8 @@ internal static class AccessibilitySnapshotScripts
             // itself: the node it stamped keeps the number, and where none says so, the first in the document.
             const owners = new Map();
             // The attribute is the page's to write too: only a number drawn before this look can be a ref, and one
-            // made up may be too long to be a number at all.
-            const isRef = ref => /^e-\d{1,9}$/.test(ref) && (preserveRefs || Number(ref.slice(2)) < startNumber);
+            // made up may be too long to be a number at all, or be spelled as another's with a zero before it.
+            const isRef = ref => /^e-[1-9]\d{0,8}$/.test(ref) && (preserveRefs || Number(ref.slice(2)) < startNumber);
             if (preserveRefs || augmentRefs) {
                 eachDeep(el => {
                     const ref = el.getAttribute('data-ref');

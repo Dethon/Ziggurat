@@ -51,7 +51,7 @@ public partial class SessionUniqueRefTests(IsolatedSessionBrowserFixture fixture
             await fixture.Browser.EvaluateOnSessionAsync(sessionId,
                 """
                 () => { document.body.insertAdjacentHTML('beforeend',
-                    `<button data-ref="menu" onclick="this.textContent = 'Opened'">Menu</button><button data-ref="e-99999999999">Later</button>`); }
+                    `<button data-ref="menu" onclick="this.textContent = 'Opened'">Menu</button><button data-ref="e-99999999999">Later</button><button data-ref="e-01">Other</button>`); }
                 """);
             // Read before anything is numbered: what an action tells its changes against.
             var pressed = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, RefOf(first, "First")));
@@ -59,8 +59,8 @@ public partial class SessionUniqueRefTests(IsolatedSessionBrowserFixture fixture
             var second = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId));
 
             var next = RefNumbers(first).Max() + 1;
-            RefNumbers(second.Snapshot!).ShouldBe([.. RefNumbers(first), next, next + 1]);
-            second.RefCount.ShouldBe(3);
+            RefNumbers(second.Snapshot!).ShouldBe([.. RefNumbers(first), next, next + 1, next + 2]);
+            second.RefCount.ShouldBe(4);
             var opened = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, RefOf(second.Snapshot!, "Menu")));
             opened.Status.ShouldBe(WebActionStatus.Success, opened.ErrorMessage);
         });
