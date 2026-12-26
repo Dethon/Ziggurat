@@ -115,8 +115,9 @@ internal sealed class ReplyReader(
         }
     }
 
-    // A user message closes off the assistant content written so far; what follows
-    // it is a new response. The page that sent it shows it already; anybody else's —
+    // A user message closes off the assistant content written so far; what follows it is
+    // mostly a new response, and the rest of the same one where the message came in beside
+    // a reply still being written (a fire's). The page that sent it shows it already; anybody else's —
     // another person in a shared topic, this person on another device — sent at the
     // same moment as this page's own reaches the page here and nowhere else. One the page
     // shows already (a resumed wire opens with the messages its stream carried, which
@@ -136,7 +137,7 @@ internal sealed class ReplyReader(
             return;
         }
 
-        lease.StartMessage(lease.CurrentMessageId);
+        lease.CloseOffBubble();
         if (!mine)
         {
             dispatcher.Dispatch(new AddMessage(topicId, new ChatMessageModel

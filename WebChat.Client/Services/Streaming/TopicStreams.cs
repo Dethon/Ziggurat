@@ -256,13 +256,18 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
     // Closing off the half-written bubble does not end the message: the reply can carry on
     // writing the same id. What is committed here leaves the accumulator, so the stream keeps
     // it as the half that already has a bubble — an update for that message carries both.
-    public void FinalizeCurrent(string topicId)
+    public void FinalizeCurrent(string topicId) => CloseOffBubble(topicId, reader: null);
+
+    // The same, by the reader of the stream itself.
+    internal void CloseOffBubble(StreamLease lease) => CloseOffBubble(lease.TopicId, lease);
+
+    private void CloseOffBubble(string topicId, StreamLease? reader)
     {
         ChatMessageModel finished;
         string? messageId;
         lock (_lock)
         {
-            if (Streaming(topicId) is not { Message.HasContent: true } stream)
+            if ((reader is null ? Streaming(topicId) : Streaming(Held(reader))) is not { Message.HasContent: true } stream)
             {
                 return;
             }
@@ -342,8 +347,8 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
         }
     }
 
-    // A turn boundary. Returns the message this stream was writing, so a caller that wants to
-    // come back to it can keep it; null when the lease is stale or there was nothing to commit.
+    // Another message begins. Returns the one this stream was writing, whole, so a caller that wants to
+    // come back to it can keep it; null when the lease is stale or nothing had been written of it.
     internal ChatMessageModel? StartMessage(StreamLease lease, string? messageId, ChatMessageModel? resume)
     {
         ChatMessageModel? finished;
@@ -358,27 +363,18 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
 
             finishedId = stream.CurrentMessageId;
             wasWriting = stream.Message.HasContent;
-            finished = wasWriting ? Whole(stream, finishedId, stream.Message) : null;
-            stream.Message = resume ?? new ChatMessageModel { Role = "assistant" };
-            stream.CurrentMessageId = messageId;
 
             // The caller is handed the whole message to bring back later, so the stream stops
             // keeping the half it committed — two keepers of one half would show it twice.
-            if (finished is not null && finishedId is not null)
-            {
-                stream.Committed.Remove(finishedId);
-            }
+            var half = finishedId is not null && stream.Committed.Remove(finishedId, out var shown) ? shown : null;
+            finished = !wasWriting ? half : half is null ? stream.Message : Joined(half, stream.Message);
+            stream.Message = resume ?? new ChatMessageModel { Role = "assistant" };
+            stream.CurrentMessageId = messageId;
         }
 
-        if (finished is not null)
-        {
-            Commit(lease.TopicId, finished, finishedId);
-        }
-
-        // The buffer showed the message that has just been swapped out, tool call and all, so it
-        // is cleared even when nothing was left to commit.
         if (wasWriting)
         {
+            Commit(lease.TopicId, finished!, finishedId);
             dispatcher.Dispatch(new ResetStreamingContent(lease.TopicId));
         }
 

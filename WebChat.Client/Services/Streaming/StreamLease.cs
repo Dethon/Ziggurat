@@ -34,6 +34,9 @@ public sealed class StreamLease
     public ChatMessageModel? StartMessage(string? messageId, ChatMessageModel? resume = null) =>
         _streams.StartMessage(this, messageId, resume);
 
+    // The bubble being written is closed off and the message is not over: more of it extends that bubble.
+    public void CloseOffBubble() => _streams.CloseOffBubble(this);
+
     // True when a reply was reported started while this lease was a resume still asking (TopicStreams).
     public bool Complete() => _streams.Complete(this);
 
