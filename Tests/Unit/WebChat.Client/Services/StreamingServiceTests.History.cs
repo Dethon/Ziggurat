@@ -146,6 +146,30 @@ public sealed partial class StreamingServiceTests
         _topicService.MarkedReadTopicIds.ShouldBe([topic.TopicId]);
     }
 
+    // The history can hold a reply before the wire of its own send brings it: the bubble is whole and named,
+    // and the wire says nothing new of it. Drawn over, it lost its actions until the history was read again.
+    [Fact]
+    public async Task SendMessageAsync_AReplyTheHistoryBroughtFirst_StaysNamed()
+    {
+        var topic = CreateTopic();
+        _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId,
+        [
+            new ChatMessageModel { Role = "user", Content = "test", EntryId = "e1", IsKept = true },
+            new ChatMessageModel { Role = "assistant", Content = "Apuntado.", MessageId = "m1", EntryId = "e2", IsKept = true }
+        ]));
+        var drawn = new List<(string Content, string? EntryId)>();
+        using var drawing = _messagesStore.StateObservable.Subscribe(state =>
+            drawn.AddRange(state.MessagesByTopic.GetValueOrDefault(topic.TopicId, [])
+                .Where(m => m.MessageId == "m1").Select(m => (m.Content, m.EntryId))));
+        _messagingService.EnqueueMessages(
+            new ChatStreamMessage { Content = "Apun", MessageId = "m1" },
+            new ChatStreamMessage { Content = "tado.", MessageId = "m1" });
+
+        await SendAndDrainAsync(topic);
+
+        drawn.Distinct().ShouldBe([("Apuntado.", "e2")]);
+    }
+
     [Fact]
     public async Task SendMessageAsync_AnotherPersonRepeatingTheSameWords_IsDrawnAgain()
     {

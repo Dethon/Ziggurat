@@ -134,6 +134,8 @@ public sealed partial record PageConversation
     // an id of its own between two of the model's messages, every round's under the same one, and a person's
     // message drawn in the middle of a message closes its bubble off and not the message. What the wire says of
     // a message from its first word is all of it, and so replaces what the page had of it from an earlier wire.
+    // One the history brought before its wire did is whole and named already, its calls among its steps: drawn
+    // over, it lost its actions until the history was read again.
     private PageConversation Written(ReplyWritten a)
     {
         var at = PlaceOf(Messages, a.Piece.MessageId);
@@ -142,8 +144,11 @@ public sealed partial record PageConversation
             return a.Piece.HasContent ? Showing([.. Messages, a.Piece]) : this;
         }
 
-        var bubble = a.FromItsStart ? a.Piece : Messages[at].Then(a.Piece);
-        return a.FromItsStart || bubble.SaysMoreThan(Messages[at])
+        var shown = Messages[at];
+        var replaces = a.FromItsStart && !shown.IsKept;
+        var bubble = replaces ? a.Piece
+            : shown.Then(shown.IsKept ? KnownSteps.Of([shown]).Without(a.Piece) : a.Piece);
+        return replaces || bubble.SaysMoreThan(shown)
             ? Showing([.. Messages.Take(at), bubble, .. Messages.Skip(at + 1)])
             : this;
     }

@@ -1,4 +1,6 @@
+using Domain.DTOs.WebChat;
 using Shouldly;
+using Tests.Unit.WebChat.Client.Fixtures;
 using WebChat.Client.Models;
 using WebChat.Client.State.Messages;
 
@@ -79,6 +81,28 @@ public sealed class PageConversationTests
             .Take(refused);
 
         page.Messages.Select(m => m.Content).ShouldBe(["Hello", "Refused", "Mine too"]);
+    }
+
+    // The history holds a kept reply's calls as its steps, and the wire of its own send brings them again from
+    // the first: only a call it does not hold is new.
+    [Fact]
+    public void AKeptReplysCalls_BroughtAgainByItsWire_AreNotDrawnTwice()
+    {
+        var kept = new ChatMessageModel
+        {
+            Role = "assistant", Content = "Done.", MessageId = "m1", EntryId = "e1", IsKept = true,
+            Steps = [new TurnStep(Tool: TestTools.Call("c1").Merge(TestTools.Answer("c1")))]
+        };
+        var page = PageConversation.Nothing.Take(new MessagesLoaded("topic-1", [kept]));
+
+        var again = page.Take(brought(TestTools.Call("c1"))).Take(brought(TestTools.Answer("c1")));
+        var more = again.Take(brought(TestTools.Call("c2")));
+
+        again.Messages.ShouldHaveSingleItem().ShouldBeSameAs(kept);
+        more.Messages.ShouldHaveSingleItem().Tools!.Select(t => t.CallId).ShouldBe(["c2"]);
+
+        static ReplyWritten brought(ToolCallStep call) =>
+            new("topic-1", new ChatMessageModel { Role = "assistant", MessageId = "m1", Tools = [call] }, FromItsStart: true);
     }
 
     private static ChatMessageModel Said(string words, string sentAs) =>
