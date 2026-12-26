@@ -30,10 +30,14 @@ public class TimerFileSystemJourneyTests
         }
     }
 
-    private sealed class UnreachableDismisser : IAlertDismisser
+    private sealed class FailingDismisser(Exception failure) : IAlertDismisser
     {
-        public Task<IReadOnlyList<DismissedAlert>> DismissAllAsync(CancellationToken ct) =>
-            throw new VoiceHubUnavailableException("connection refused");
+        public static FailingDismisser Away() => new(new VoiceHubUnavailableException("connection refused"));
+
+        public static FailingDismisser Answering(int status) =>
+            new(new VoiceHubRejectedException(status, $"The voice hub answered {status}."));
+
+        public Task<IReadOnlyList<DismissedAlert>> DismissAllAsync(CancellationToken ct) => throw failure;
     }
 
     private static FakeSatellites Kitchen() => new(new SatelliteDescriptor("kitchen-01", "Kitchen"));
@@ -53,7 +57,7 @@ public class TimerFileSystemJourneyTests
         public HouseholdVoice For(string tenantId) =>
             Households.TryGetValue(tenantId, out var voice)
                 ? new HouseholdVoice(new NoAnnouncer(), voice.Dismisser, voice.Satellites)
-                : new HouseholdVoice(new NoAnnouncer(), new UnreachableDismisser(), FakeSatellites.Away());
+                : new HouseholdVoice(new NoAnnouncer(), FailingDismisser.Away(), FakeSatellites.Away());
     }
 
     // What rings on people's channels, by household, as the timers server holds it.
@@ -406,6 +410,39 @@ public class TimerFileSystemJourneyTests
         result.Stdout.ShouldContain("timer \"bread is ready\"");
     }
 
+    // What the dismiss did stop is its answer though the voice server refused its part: an error alone would say
+    // nothing was silenced, and the alert that was is gone.
+    [Fact]
+    public async Task Exec_Dismiss_WithTheVoiceServerRefusing_StillSaysWhatItStoppedOnChannels()
+    {
+        var mount = BuildMount();
+        mount.Voices.Households[Home] = (FailingDismisser.Answering(401), Kitchen());
+        mount.Alerts.Ringing[Home] = [new DismissedAlert("bread is ready", AnnounceKind.Timer)];
+
+        var result = (await mount.As(PersonOf(_fran)).ExecAsync("/", "./dismiss", null, CancellationToken.None))
+            .ShouldBeOfType<FsResult<FsExecResult>.Ok>().Value;
+
+        result.ExitCode.ShouldBe(0);
+        result.Stdout.ShouldContain("timer \"bread is ready\"");
+    }
+
+    [Theory]
+    [InlineData(401, ToolError.Codes.Authentication, "deployment's to fix")]
+    [InlineData(500, ToolError.Codes.TransientDependency, "again")]
+    public async Task Exec_Dismiss_WithTheVoiceServerRefusing_SaysNothingOnASatelliteWasSilenced(int status, string code, string advice)
+    {
+        var mount = BuildMount();
+        mount.Voices.Households[Home] = (FailingDismisser.Answering(status), Kitchen());
+
+        var error = (await mount.As(PersonOf(_fran)).ExecAsync("/", "./dismiss", null, CancellationToken.None))
+            .ShouldBeOfType<FsResult<FsExecResult>.Err>().Error;
+
+        error.ErrorCode.ShouldBe(code);
+        error.Message.ShouldContain(status.ToString());
+        error.Message.ShouldContain("nothing ringing on a satellite was dismissed");
+        error.Hint.ShouldNotBeNull().ShouldContain(advice);
+    }
+
     // Where a timer can ring is the household's own: the satellites its voice server answers for,
     // read per call, since a prompt is fetched for nobody and shared by every household.
     [Fact]
@@ -553,7 +590,7 @@ public class TimerFileSystemJourneyTests
     public async Task Exec_Dismiss_HubUnreachable_ReturnsRetryableUnavailable()
     {
         var mount = BuildMount();
-        mount.Voices.Households[Home] = (new UnreachableDismisser(), Kitchen());
+        mount.Voices.Households[Home] = (FailingDismisser.Away(), Kitchen());
         var fs = mount.As(PersonOf(_fran));
 
         var result = await fs.ExecAsync("/", "./dismiss", null, CancellationToken.None);

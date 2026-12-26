@@ -13,8 +13,7 @@ public sealed class HttpAlertDismisser(IHttpClientFactory httpClientFactory, str
         using var message = new HttpRequestMessage(HttpMethod.Post, "api/voice/dismiss");
         VoiceHubHttp.Address(message, token, household);
 
-        var response = await VoiceHubHttp.SendAsync(httpClientFactory, message, ct);
-        response.EnsureSuccessStatusCode();
+        using var response = await VoiceHubHttp.SendAsync(httpClientFactory, message, ct);
         return await response.Content.ReadFromJsonAsync<List<DismissedAlert>>(ct) ?? [];
     }
 }

@@ -386,19 +386,13 @@ public sealed class TimerFileSystem(
         {
             dismissed = [.. await voices.For(household).Dismisser.DismissAllAsync(ct), .. onChannels];
         }
-        catch (VoiceHubUnavailableException) when (onChannels.Count == 0)
+        catch (Exception ex) when (ex is VoiceHubUnavailableException or VoiceHubRejectedException)
         {
-            // A household with no voice server lands here every time nothing rings, and the first
-            // half of the sentence is its whole answer; a household whose server is down learns the
-            // satellites could not be reached.
-            return Fail<FsExecResult>(ToolError.Codes.TransientDependency,
-                "The voice hub is unreachable, so nothing ringing on a satellite was dismissed; nothing is ringing on the "
-                + "household's chat clients or Telegram.",
-                "The hub is what reaches the satellites; the same call works once it answers again. "
-                + "A household with no satellites has nothing more to silence.");
-        }
-        catch (VoiceHubUnavailableException)
-        {
+            if (onChannels.Count == 0)
+            {
+                return new FsResult<FsExecResult>.Err(NothingSilenced(ex as VoiceHubRejectedException));
+            }
+
             dismissed = onChannels;
         }
         // Both lines end the same way on purpose. "nothing is ringing" alone reads as a failure
@@ -412,6 +406,24 @@ public sealed class TimerFileSystem(
                 " and ", dismissed.Select(d => $"{d.Kind.ToString().ToLowerInvariant()} \"{d.Text}\""));
 
         return Exec($"{what}; nothing further to do\n", "", 0, path);
+    }
+
+    // A household with no voice server is told its hub is unreachable every time nothing rings, and the first half of
+    // the sentence is its whole answer; one whose server is down or refuses learns its satellites were not reached.
+    private static ToolErrorResult NothingSilenced(VoiceHubRejectedException? refused)
+    {
+        const string nothing = "so nothing ringing on a satellite was dismissed; nothing is ringing on the household's chat "
+                               + "clients or Telegram.";
+        return refused switch
+        {
+            null => Error(ToolError.Codes.TransientDependency, $"The voice hub is unreachable, {nothing}",
+                "The hub is what reaches the satellites; the same call works once it answers again. "
+                + "A household with no satellites has nothing more to silence."),
+            { TokenRefused: true } => Error(ToolError.Codes.Authentication, $"The voice hub answered {refused.StatusCode}, {nothing}",
+                "It refused the timers server's token, which is the deployment's to fix: the same call is refused until it is."),
+            _ => Error(ToolError.Codes.TransientDependency, $"The voice hub answered {refused.StatusCode}, {nothing}",
+                "Try again in a moment.")
+        };
     }
 
     private sealed record SpecDto

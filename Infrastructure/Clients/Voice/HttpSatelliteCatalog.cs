@@ -1,7 +1,6 @@
 using System.Net.Http.Json;
 using Domain.Contracts;
 using Domain.DTOs.Voice;
-using Domain.Exceptions;
 
 namespace Infrastructure.Clients.Voice;
 
@@ -18,7 +17,6 @@ public sealed class HttpSatelliteCatalog(IHttpClientFactory httpClientFactory, s
         VoiceHubHttp.Address(message, token, household);
 
         using var response = await VoiceHubHttp.SendAsync(httpClientFactory, message, ct);
-        Answered(response);
         return await response.Content.ReadFromJsonAsync<List<SatelliteDescriptor>>(ct) ?? [];
     }
 
@@ -31,18 +29,6 @@ public sealed class HttpSatelliteCatalog(IHttpClientFactory httpClientFactory, s
         VoiceHubHttp.Address(message, token, household);
 
         using var response = await VoiceHubHttp.SendAsync(httpClientFactory, message, ct);
-        Answered(response);
         return await response.Content.ReadFromJsonAsync<List<string>>(ct) ?? [];
-    }
-
-    // An error status is the hub answering — a token mismatch, its own failure — not the hub being
-    // unreachable, so it is typed apart from VoiceHubUnavailableException and carries the status.
-    private static void Answered(HttpResponseMessage response)
-    {
-        if (!response.IsSuccessStatusCode)
-        {
-            throw new VoiceHubRejectedException((int)response.StatusCode,
-                $"The voice hub answered {(int)response.StatusCode} ({response.ReasonPhrase}).");
-        }
     }
 }
