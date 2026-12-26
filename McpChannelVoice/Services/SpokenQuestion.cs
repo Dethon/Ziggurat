@@ -1,6 +1,7 @@
 using Domain.Contracts;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Voice;
+using McpChannelVoice.Services.Stt;
 using McpChannelVoice.Services.Verification;
 using McpChannelVoice.Services.WyomingProtocol;
 using McpChannelVoice.Settings;
@@ -129,16 +130,16 @@ public sealed class SpokenQuestion(
     private async Task<SpokenAnswer> UnderstandAsync(
         SatelliteSession session, UtteranceCapture capture, CaptureStats stats, Account? asker, CancellationToken ct)
     {
-        if (asker is not null && voices is not null)
+        SpeakerVerification? voice = asker is null || voices is null
+            ? null
+            : await voices.VerifyAsync(capture.BufferedAudio, stats.SpeechMs, session.Config, ct);
+        if (asker is not null && voice is { } heard && IsAnothers(heard, asker))
         {
-            var voice = await voices.VerifyAsync(capture.BufferedAudio, stats.SpeechMs, session.Config, ct);
-            if (IsAnothers(voice, asker))
-            {
-                return new SpokenAnswer.AnotherVoice();
-            }
+            return new SpokenAnswer.AnotherVoice();
         }
 
-        var result = await stt.TranscribeAsync(capture.Audio, new TranscriptionOptions(), ct);
+        var options = TranscriptionOptionsFactory.Create(session.SatelliteId, session.Config, voice, stats);
+        var result = await stt.TranscribeAsync(capture.Audio, options, ct);
         return new SpokenAnswer.Heard(result.Text ?? string.Empty);
     }
 

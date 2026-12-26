@@ -41,7 +41,12 @@ public sealed class SpokenQuestionTests : IAsyncDisposable
             _clock);
         _session = new SatelliteSession(
             "kitchen-01",
-            new SatelliteConfig { Identity = "household", Room = "Kitchen" },
+            new SatelliteConfig
+            {
+                Identity = "household",
+                Room = "Kitchen",
+                Stt = new SttOverrides { OpenAi = new OpenAiSttOverrides { Language = "es", Prompt = "Mi cocina" } }
+            },
             mic: new Microphone("kitchen-01", _gates, _clock));
         // Streaming, as a satellite is from its wake until the hub ends the conversation.
         Send(0, 1);
@@ -108,6 +113,27 @@ public sealed class SpokenQuestionTests : IAsyncDisposable
 
         (await asked.WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Silence());
         _speech.Transcribed.ShouldBeEmpty();
+    }
+
+    // As anything said to this satellite is: in its language, with its own prompt, and drawn out of the
+    // noise by the voice that was recognised.
+    [Fact]
+    public async Task AnAnswer_IsWrittenDownUnderTheSatellitesOwnSettings()
+    {
+        _voices.Answer = new SpeakerVerification(SpeakerDecision.Accepted, 0.8, "fran", IdentifiedSpeaker: "fran");
+
+        var asked = AskAsync(asker: _fran);
+        await ListeningAsync();
+        SaySomething();
+        await asked.WaitAsync(_patience);
+
+        var options = _speech.Transcribed.ShouldHaveSingleItem();
+        options.Language.ShouldBe("es");
+        options.PromptTemplate.ShouldBe("Mi cocina");
+        options.SatelliteId.ShouldBe("kitchen-01");
+        options.Room.ShouldBe("Kitchen");
+        options.TargetSpeaker.ShouldBe("fran");
+        options.NoiseFloorRms.ShouldNotBeNull();
     }
 
     // The conversation is over for the satellite: it was told to listen for its wake word again, so it would
