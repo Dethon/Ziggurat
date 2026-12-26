@@ -46,6 +46,11 @@ public class WebChatLastVisitE2ETests(WebChatE2EFixture fixture)
                 async () => await picture.EvaluateAsync<bool>("image => image.complete && image.naturalWidth > 0"),
                 what, _budget, _poll);
             await pictureDrawnAsync("the picture to be drawn");
+
+            // Measured on its way in, a pixel can read as 1.0000076 of one.
+            await Eventually.Until(
+                async () => await asked.EvaluateAsync<bool>("message => message.getAnimations().length === 0"),
+                "the message to be done sliding in", _budget, _poll);
             var room = (await picture.BoundingBoxAsync())!;
 
             await Eventually.Until(
@@ -243,12 +248,18 @@ public class WebChatLastVisitE2ETests(WebChatE2EFixture fixture)
             await page.AddInitScriptAsync(RunningReplyScript.Replace("QUESTION", $"voyage {tag}"));
             await page.ReloadAsync(new PageReloadOptions { WaitUntil = WaitUntilState.Commit });
             await QueueE2E.DrawnFromTheHubAsync(page);
-            var takenUp = (await writing.InnerTextAsync()).Length;
-            await Eventually.Until(
-                async () => (await writing.InnerTextAsync()).Length > takenUp, "the reply to go on being written", _budget, _poll);
 
-            var moments = await page.EvaluateAsync<Moment[]>("() => window.__moments");
-            var after = moments.SkipWhile(moment => !moment.Painted).SkipWhile(moment => moment.Painted).ToList();
+            // Asked of the frames, not of the page: a busy machine draws the next one long after the page changed.
+            List<Moment> after = [];
+            await Eventually.Until(
+                async () =>
+                {
+                    var moments = await page.EvaluateAsync<Moment[]>("() => window.__moments");
+                    after = [.. moments.SkipWhile(moment => !moment.Painted).SkipWhile(moment => moment.Painted)];
+                    var fromHub = after.Where(moment => moment.From == "hub").ToList();
+                    return fromHub.Count > 0 && fromHub[^1].Written > fromHub[0].Written;
+                },
+                "the reply to be drawn going on from the hub's copy", _budget, _poll);
             after.Select(moment => moment.From).Distinct().ShouldBe(["device", "hub"]);
             after.Where(moment => !moment.Asked || !moment.Live).Select(moment => $"{moment}").Distinct().ShouldBeEmpty();
             after.Zip(after.Skip(1)).Where(two => two.Second.Written < two.First.Written)
