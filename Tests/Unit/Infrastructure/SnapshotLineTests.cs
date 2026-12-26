@@ -22,22 +22,4 @@ public class SnapshotLineTests
     public void ALineWithoutItsRef_KeepsWhatThePageWrote() =>
         SnapshotLine.WithoutRef("""  - button "Pay [ref=e-99]" [ref=e-12] [disabled]""")
             .ShouldBe("""  - button "Pay [ref=e-99]" [disabled]""");
-
-    [Fact]
-    public void ANameSayingARef_IsNeitherNumberedNorCountedByIt()
-    {
-        const string page =
-            """
-            - main
-              - button "Pay [ref=e-99]" [ref=e-12]
-              - button "New" [ref=e-60]
-            """;
-
-        SnapshotFind.NumberedFrom(page, 50).ShouldBe(
-            """
-            - main
-              - button "New" [ref=e-60]
-            """);
-        SnapshotFind.RefCount(page).ShouldBe(2);
-    }
 }

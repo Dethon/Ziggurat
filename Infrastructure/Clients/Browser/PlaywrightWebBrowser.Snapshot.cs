@@ -74,24 +74,15 @@ public partial class PlaywrightWebBrowser
 
     private async Task<SnapshotResult> CaptureSnapshotAsync(SnapshotRequest request, TabWorkContext ctx)
     {
-        AccessibilitySnapshotService.SnapshotCaptureResult? captured = null;
-        await ctx.StampAsync(async start =>
-        {
-            captured = await _snapshotService.CaptureAsync(
-                ctx.Page, request.Selector, startNumber: start, augmentRefs: ctx.AugmentRefs, near: request.Near);
-            return captured.Stamped;
-        });
-
-        if (captured!.Refusal is { } refusal)
+        var (captured, _) = await CaptureNumberedAsync(ctx, request.Selector, request.Near);
+        if (captured.Refusal is { } refusal)
         {
             return new SnapshotResult(request.SessionId, ctx.Page.Url, null, 0, null) { Refusal = refusal };
         }
 
         // A find reads and numbers the whole page: the cut is of what is told, not of what is numbered.
-        var found = request.Find is { } sought ? SnapshotFind.Lines(captured.Snapshot.Text, sought) : null;
-        return new SnapshotResult(
-            request.SessionId, ctx.Page.Url, found ?? captured.Snapshot.Text,
-            found is null ? captured.Snapshot.RefCount : SnapshotFind.RefCount(found), null)
+        var told = request.Find is { } sought ? captured.Snapshot.Saying(sought) : captured.Snapshot;
+        return new SnapshotResult(request.SessionId, ctx.Page.Url, told.Text, told.RefCount, null)
         {
             SelectorMatches = captured.Matched,
             // A part of the page was asked for by somebody who knows what is in it.
@@ -101,17 +92,18 @@ public partial class PlaywrightWebBrowser
         };
     }
 
-    private async Task<string> CaptureNumberedAsync(string sessionId, TabWorkContext ctx, string? selector)
+    // The page read, and what has no ref yet given one through the tab's lease, from First on.
+    private async Task<(AccessibilitySnapshotService.SnapshotCaptureResult Captured, int First)> CaptureNumberedAsync(
+        TabWorkContext ctx, string? selector = null, string? near = null)
     {
-        var snapshot = "";
+        (AccessibilitySnapshotService.SnapshotCaptureResult Captured, int First) numbered = default;
         await ctx.StampAsync(async start =>
         {
-            var result = await _snapshotService.CaptureAsync(
-                ctx.Page, selector, startNumber: start, augmentRefs: ctx.AugmentRefs);
-            snapshot = result.Snapshot.Text;
-            return result.Stamped;
+            numbered = (await _snapshotService.CaptureAsync(
+                ctx.Page, selector, startNumber: start, augmentRefs: ctx.AugmentRefs, near: near), start);
+            return numbered.Captured.Stamped;
         });
-        return snapshot;
+        return numbered;
     }
 
     // The page as it stood before a gesture, each line counted: its tree without refs, and its readable text.

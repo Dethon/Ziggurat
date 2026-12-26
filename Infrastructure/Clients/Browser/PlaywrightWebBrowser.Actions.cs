@@ -75,18 +75,8 @@ public partial class PlaywrightWebBrowser
     // thing meant is mostly there under a new number, and "call web_snapshot" was a turn spent to read it.
     private async Task<WebActionResult> WithWhatIsNewAsync(WebActionResult gone, TabWorkContext ctx)
     {
-        var first = 0;
-        var snapshot = "";
-        await ctx.StampAsync(async start =>
-        {
-            first = start;
-            var captured = await _snapshotService.CaptureAsync(
-                ctx.Page, startNumber: start, augmentRefs: ctx.AugmentRefs);
-            snapshot = captured.Snapshot.Text;
-            return captured.Stamped;
-        });
-
-        var drawn = SnapshotFind.NumberedFrom(snapshot, first);
+        var (captured, first) = await CaptureNumberedAsync(ctx);
+        var drawn = captured.Snapshot.NumberedFrom(first).Text;
         if (drawn.Length == 0)
         {
             return gone with { Hint = "The page drew nothing new in its place. Call web_snapshot to see what it has now." };
@@ -115,7 +105,7 @@ public partial class PlaywrightWebBrowser
             return await AnswerFromLandingAsync(request.SessionId, ctx, landing);
         }
 
-        var after = await CaptureNumberedAsync(request.SessionId, ctx, null);
+        var after = (await CaptureNumberedAsync(ctx)).Captured.Snapshot.Text;
         var onRef = IsOnRef(request);
         var gesture = (onRef, request.Value) switch
         {
@@ -140,7 +130,7 @@ public partial class PlaywrightWebBrowser
     // The page an action came to stand on, told from its start: with what it says, and what stands in its place.
     private async Task<WebActionResult> AnswerFromLandingAsync(string sessionId, TabWorkContext ctx, Landing landing)
     {
-        var snapshot = await CaptureNumberedAsync(sessionId, ctx, null);
+        var snapshot = (await CaptureNumberedAsync(ctx)).Captured.Snapshot.Text;
         var answer = await AnswerAsync(sessionId, ctx, landing, snapshot);
         return landing.Navigated
             ? answer with

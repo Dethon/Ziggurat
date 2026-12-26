@@ -21,6 +21,46 @@ public sealed record PageSnapshot(IReadOnlyList<SnapshotNode> Nodes)
             ? document.Nodes.Select(node => node with { Depth = frame.Depth + 1 + node.Depth }).Prepend(frame)
             : [frame])
     ]);
+
+    // Cut down to what says this. The page's reader has no markup to write a selector from, only the names a
+    // snapshot gave things.
+    public PageSnapshot Saying(string sought) => Only(node => node.Says(sought));
+
+    // Cut down to what is numbered from this one on: what a capture found that no listing had told.
+    public PageSnapshot NumberedFrom(int first) => Only(node => node.Ref >= first);
+
+    // What was asked for, what is above it to place it (the form or dialog it is in) and what is listed under it.
+    private PageSnapshot Only(Func<SnapshotNode, bool> asked)
+    {
+        var keep = new bool[Nodes.Count];
+        var above = new Stack<int>();
+        int? under = null;
+
+        foreach (var (at, node) in Nodes.Index())
+        {
+            while (above.TryPeek(out var last) && Nodes[last].Depth >= node.Depth)
+            {
+                above.Pop();
+            }
+
+            if (under is null || node.Depth <= under)
+            {
+                under = asked(node) ? node.Depth : null;
+            }
+
+            if (under is not null)
+            {
+                foreach (var kept in above.Append(at))
+                {
+                    keep[kept] = true;
+                }
+            }
+
+            above.Push(at);
+        }
+
+        return new([.. Nodes.Where((_, at) => keep[at])]);
+    }
 }
 
 // One thing a snapshot lists: `- role "name" [ref=e-N]: value [state]`, as deep as it is in what is around it.
@@ -54,4 +94,7 @@ public sealed record SnapshotNode(int Depth, string Role, string? Name = null)
         .. State.Select(state => $" [{state}]"),
         Focused ? " [focused]" : ""
     ]);
+
+    // By what its line says of it, never by its ref's own digits.
+    public bool Says(string sought) => (this with { Ref = null }).Line.Contains(sought, StringComparison.OrdinalIgnoreCase);
 }
