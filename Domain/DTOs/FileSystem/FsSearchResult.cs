@@ -23,6 +23,9 @@ public sealed record FsSearchResult
     public bool BudgetReached { get; init; }
 
     public required IReadOnlyList<FsSearchFileResult> Results { get; init; }
+
+    // As on the glob result: the filesystems of a shared mount point that did not answer this search, by name.
+    public IReadOnlyList<string>? Unavailable { get; init; }
 }
 
 public sealed record FsSearchFileResult

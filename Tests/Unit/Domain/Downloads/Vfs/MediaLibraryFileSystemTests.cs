@@ -599,6 +599,20 @@ public class MediaLibraryFileSystemTests : IDisposable
         info.Size.ShouldNotBeNull();
     }
 
+    // Told apart in the listing, since a move off the mount has no bytes of it to take.
+    [Fact]
+    public async Task Glob_NamesALiveDownloadsStatusFileAsRendered_AndALeftoverAsAFile()
+    {
+        _client.Add(Item(42));
+        _disk.GlobResults.Add(Path.Combine(_libraryRoot, "downloads", "99", "status.json"));
+
+        var glob = (await _sut.GlobAsync("", "**/*.json", CancellationToken.None))
+            .ShouldBeOfType<FsResult<FsGlobResult>.Ok>().Value;
+
+        glob.Entries.ShouldBe(["downloads/42/status.json", "downloads/99/status.json"]);
+        glob.Rendered.ShouldBe(["downloads/42/status.json"]);
+    }
+
     // fs_info answers Exists=true for an active download's directory before qBittorrent has
     // created it on disk, so the glob's not_found short-circuit contradicted info on the very path
     // the mount's prose advertises. When the disk has nothing, the overlay still owns its answer.

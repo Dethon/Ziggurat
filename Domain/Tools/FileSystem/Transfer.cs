@@ -144,8 +144,10 @@ internal static class Transfer
 
         // Pure glob returns directory marker entries (trailing '/') alongside files. Directories
         // carry no content and are recreated implicitly when their files are written
-        // (createDirectories), so they are not transfer candidates.
-        foreach (var srcRel in glob.Entries.Where(e => !e.EndsWith('/')))
+        // (createDirectories), so they are not transfer candidates. Nor is what the mount only renders:
+        // it is gone with whatever it speaks of.
+        var rendered = glob.Entries.Intersect(glob.Rendered ?? [], StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal);
+        foreach (var srcRel in glob.Entries.Where(e => !e.EndsWith('/') && !rendered.Contains(e)))
         {
             ct.ThrowIfCancellationRequested();
             entries.Add(ExtractTail(srcRel, src.RelativePath) is { } tail
@@ -187,7 +189,7 @@ internal static class Transfer
             {
                 Transferred = transferred,
                 Failed = failed,
-                Skipped = 0,
+                Skipped = rendered.Count,
                 TotalBytes = entries.Sum(e => e.Bytes ?? 0)
             },
             Entries = entries

@@ -214,10 +214,13 @@ public sealed class MediaLibraryDiskFileSystem(
     // finite in-memory set and walks nothing.
     private static FsGlobResult Merge(FsGlobResult disk, IReadOnlyList<string> virtualEntries)
     {
+        // A live download's status file, whether or not one lies on the disk beneath it.
+        var rendered = virtualEntries.Where(e => !e.EndsWith('/')).ToList();
+        var listed = disk with { Rendered = rendered.Count == 0 ? null : rendered };
         var added = virtualEntries.Except(disk.Entries, StringComparer.Ordinal).ToList();
         if (added.Count == 0)
         {
-            return disk;
+            return listed;
         }
 
         var reserved = added.Take(GlobFilesTool.FileResultCap).ToList();
@@ -226,7 +229,7 @@ public sealed class MediaLibraryDiskFileSystem(
             .Order(StringComparer.Ordinal)
             .ToList();
 
-        return disk with
+        return listed with
         {
             Entries = combined,
             Truncated = disk.Truncated || disk.Entries.Count + added.Count > GlobFilesTool.FileResultCap,

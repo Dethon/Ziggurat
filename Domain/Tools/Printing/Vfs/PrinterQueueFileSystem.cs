@@ -357,7 +357,8 @@ public sealed class PrinterQueueFileSystem(
         var entries = await spool.ListAsync(ct);
         // Lazy on purpose: the file names are the caller's own, so the match runs inside the scan,
         // where a pattern that backtracks past the timeout becomes the timeout envelope.
-        var scoped = entries.Where(e => admits(e.FileName));
+        var node = PrinterQueuePath.Parse(path ?? directoryPath ?? "/");
+        var scoped = entries.Where(e => Holds(node, e) && admits(e.FileName));
 
         return await SearchNodesAsync(
             scoped,
@@ -377,6 +378,13 @@ public sealed class PrinterQueueFileSystem(
             },
             ct);
     }
+
+    private static bool Holds(PrinterQueueNode scope, SpoolEntry entry) => scope.Kind switch
+    {
+        PrinterNodeKind.Root => true,
+        PrinterNodeKind.DocumentFile => scope.FileName == entry.FileName,
+        _ => false
+    };
 
     public override async Task<FsResult<FsRemoveResult>> DeleteAsync(string path, CancellationToken ct)
     {

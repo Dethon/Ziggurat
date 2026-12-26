@@ -330,6 +330,22 @@ public class UnionFileSystemTests
         search.TotalMatches.ShouldBe(2);
     }
 
+    // As a listing does: a part that could not be searched is not one that holds nothing.
+    [Theory]
+    [InlineData(false, new[] { "porch/watch.json" }, new[] { "sugary-watches" })]
+    [InlineData(true, new string[0], new[] { "ha-watches", "sugary-watches" })]
+    public async Task ASearchAMemberDidNotAnswer_NamesIt(bool both, string[] found, string[] unavailable)
+    {
+        _sugary.Throws = true;
+        _home.Refuses = both ? ToolError.Codes.TransientDependency : null;
+
+        var search = Ok(await Union().SearchAsync("trigger", false, null, null, null, 50, 0,
+            VfsTextSearchOutputMode.FilesOnly, CancellationToken.None));
+
+        search.Results.Select(r => r.File).ShouldBe(found);
+        search.Unavailable.ShouldBe(unavailable);
+    }
+
     // Each member is told who is calling, as each would be on a mount of its own: a watch records
     // the conversation that wrote it.
     [Fact]
