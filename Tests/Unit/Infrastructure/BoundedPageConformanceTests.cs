@@ -11,9 +11,10 @@ namespace Tests.Unit.Infrastructure;
 // Playwright gives a question to a page no timeout, and forgetting the bound at one call held a tab until the ten
 // minutes a call may work were up. Whoever works on a page is handed a BoundedPage, but the raw page is one property
 // away, for what ends by itself (a navigation, a gesture on an element, an event), so nothing but this keeps a
-// question from being put to it. Read from the compiled code, where a lambda, a method group and an alias all name
-// the member they call. It covers the page, its frames, and locators and handles of its elements, in Infrastructure;
-// McpServerApps' checks drive a browser of their own, on pages of their own.
+// question from being put to it, or its mouse and keyboard from being used. Read from the compiled code, where a
+// lambda, a method group and an alias all name the member they call. It covers the page, its frames, and locators
+// and handles of its elements, in Infrastructure; McpServerApps' checks drive a browser of their own, on pages of
+// their own.
 public partial class BoundedPageConformanceTests
 {
     private const BindingFlags Declared =
@@ -29,6 +30,12 @@ public partial class BoundedPageConformanceTests
     [
         nameof(ILocator.EvaluateAsync), nameof(ILocator.EvaluateHandleAsync), nameof(ILocator.BoundingBoxAsync),
         nameof(ILocator.IsVisibleAsync), nameof(ILocator.IsHiddenAsync)
+    ];
+
+    // What the page's own thread takes has no timeout either, so neither is held outside BoundedPage.
+    private static readonly MethodInfo[] _takenByThePage =
+    [
+        typeof(IPage).GetProperty(nameof(IPage.Mouse))!.GetMethod!, typeof(IPage).GetProperty(nameof(IPage.Keyboard))!.GetMethod!
     ];
 
     // Answered by the browser and not by the page's own thread.
@@ -65,10 +72,11 @@ public partial class BoundedPageConformanceTests
     private static bool IsAQuestion(MethodBase named) =>
         named is MethodInfo method
         && _asked.Contains(method.DeclaringType)
-        && typeof(Task).IsAssignableFrom(method.ReturnType)
-        && (_boundedOnlyWhileFinding.Contains(method.Name)
-            || !method.GetParameters().Any(parameter => parameter.ParameterType.GetProperty("Timeout") is not null))
-        && !_answeredByTheBrowser.Contains($"{method.DeclaringType!.Name}.{method.Name}");
+        && (_takenByThePage.Contains(method)
+            || (typeof(Task).IsAssignableFrom(method.ReturnType)
+                && (_boundedOnlyWhileFinding.Contains(method.Name)
+                    || !method.GetParameters().Any(parameter => parameter.ParameterType.GetProperty("Timeout") is not null))
+                && !_answeredByTheBrowser.Contains($"{method.DeclaringType!.Name}.{method.Name}")));
 
     private static Type Outermost(Type type) => type.DeclaringType is { } around ? Outermost(around) : type;
 

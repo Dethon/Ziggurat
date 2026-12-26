@@ -22,7 +22,7 @@ paths:
 - **A new document is told by its mark, never by the address**: a form posted to its own address is a new page under one url, `pushState` the opposite.
 - **Nobody says beforehand that a gesture navigates**: no `waitForNavigation` flag comes back. A navigation that never answers is waited for once.
 - **A page an action led to is read in place, never loaded again**: a posted form's answer is gone on a reload.
-- **A page is asked only through `BoundedPage`** (`BoundedPageConformanceTests`): Playwright gives a question no timeout. The page's own document not answering closes the tab, a frame's is passed over, and a script that waits on purpose ends itself well inside the bound. `Browsing:WorkDeadlineMinutes` stays above the slowest browse that ends on its own (two captcha solves make 6 minutes).
+- **A page is asked only through `BoundedPage`** (`BoundedPageConformanceTests`): Playwright gives a question, the mouse and the keyboard no timeout. The page's own document not answering closes the tab, a frame's is passed over, and a script that waits on purpose ends itself well inside the bound. `Browsing:WorkDeadlineMinutes` stays above the slowest browse that ends on its own (two captcha solves make 6 minutes).
 - A script that goes from a ref to its element uses `RefScripts.Deep`: `document.querySelector` does not look into shadow roots.
 - **A frame's numbers are never taken back**, even when its script is given up on: it may still stamp.
 

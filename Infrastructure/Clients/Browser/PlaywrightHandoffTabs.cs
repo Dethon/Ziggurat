@@ -178,38 +178,35 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
 
         try
         {
-            switch (input)
-            {
-                case HandoffInput.MouseMove move:
-                    await page.Playwright.Mouse.MoveAsync(xAt(move.X), yAt(move.Y));
-                    break;
-                case HandoffInput.MouseDown down:
-                    await page.Playwright.Mouse.MoveAsync(xAt(down.X), yAt(down.Y));
-                    await page.Playwright.Mouse.DownAsync(new MouseDownOptions { Button = ButtonOf(down.Button) });
-                    break;
-                case HandoffInput.MouseUp up:
-                    await page.Playwright.Mouse.MoveAsync(xAt(up.X), yAt(up.Y));
-                    await page.Playwright.Mouse.UpAsync(new MouseUpOptions { Button = ButtonOf(up.Button) });
-                    break;
-                case HandoffInput.Wheel wheel:
-                    await page.Playwright.Mouse.WheelAsync((float)wheel.DeltaX, (float)wheel.DeltaY);
-                    break;
-                case HandoffInput.KeyDown key:
-                    await page.Playwright.Keyboard.DownAsync(key.Key);
-                    break;
-                case HandoffInput.KeyUp key:
-                    await page.Playwright.Keyboard.UpAsync(key.Key);
-                    break;
-                case HandoffInput.Text text when text.Value.Length > 0:
-                    await page.Playwright.Keyboard.InsertTextAsync(text.Value);
-                    break;
-            }
+            // The view reads its socket between one input and the next: one the page has not taken is let go
+            // with the view, whose end would else go unheard.
+            await takenAsync().WaitAsync(ct);
         }
-        catch (PlaywrightException)
+        catch (Exception ex) when (ex is PlaywrightException or PageUnresponsiveException)
         {
-            // A key name the browser does not know, or a page that closed under the event: one
-            // lost keystroke, never a dead view.
+            // A key name the browser does not know, a page that closed under the event or one that never took
+            // it: one lost keystroke, never a dead view.
         }
+
+        Task takenAsync() => input switch
+        {
+            HandoffInput.MouseMove move => page.MouseAsync(mouse => mouse.MoveAsync(xAt(move.X), yAt(move.Y))),
+            HandoffInput.MouseDown down => page.MouseAsync(async mouse =>
+            {
+                await mouse.MoveAsync(xAt(down.X), yAt(down.Y));
+                await mouse.DownAsync(new MouseDownOptions { Button = ButtonOf(down.Button) });
+            }),
+            HandoffInput.MouseUp up => page.MouseAsync(async mouse =>
+            {
+                await mouse.MoveAsync(xAt(up.X), yAt(up.Y));
+                await mouse.UpAsync(new MouseUpOptions { Button = ButtonOf(up.Button) });
+            }),
+            HandoffInput.Wheel wheel => page.MouseAsync(mouse => mouse.WheelAsync((float)wheel.DeltaX, (float)wheel.DeltaY)),
+            HandoffInput.KeyDown key => page.KeyboardAsync(keyboard => keyboard.DownAsync(key.Key)),
+            HandoffInput.KeyUp key => page.KeyboardAsync(keyboard => keyboard.UpAsync(key.Key)),
+            HandoffInput.Text { Value.Length: > 0 } text => page.KeyboardAsync(keyboard => keyboard.InsertTextAsync(text.Value)),
+            _ => Task.CompletedTask
+        };
     }
 
     public IReadOnlyList<string> VisitedHosts(string id) =>
@@ -555,12 +552,13 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
                 {
                     try
                     {
-                        told = await WatchRoundAsync(told);
+                        told = await WatchRoundAsync(told, ct);
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
-                        // One bad round — a page answering something unexpected — must not end the
-                        // view's field hints and scroll watch for the rest of the login.
+                        // One bad round — a page mid-navigation or closed, one that did not answer, or
+                        // answered something unexpected — must not end the view's field hints and scroll
+                        // watch for the rest of the login: it is asked again on the next.
                     }
 
                     await Task.Delay(_fieldsInterval, ct);
@@ -572,42 +570,34 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
             }
         }
 
-        private async Task<IReadOnlyList<HandoffField>?> WatchRoundAsync(IReadOnlyList<HandoffField>? told)
+        private async Task<IReadOnlyList<HandoffField>?> WatchRoundAsync(
+            IReadOnlyList<HandoffField>? told, CancellationToken ct)
         {
-            if (handoff.Top is { } top)
+            // Not waited for past the view: the next one starts once this one has ended.
+            if (handoff.Top is not { } top
+                || await top.EvaluateAsync<JsonElement>(FieldsScript).WaitAsync(ct) is not { ValueKind: JsonValueKind.Object } page)
             {
-                JsonElement? answer = null;
-                try
-                {
-                    answer = await top.EvaluateAsync<JsonElement>(FieldsScript);
-                }
-                catch (PlaywrightException)
-                {
-                    // Mid-navigation, or closed: asked again on the next round.
-                }
+                return told;
+            }
 
-                if (answer is { ValueKind: JsonValueKind.Object } page)
+            var scrolled = page.TryGetProperty("scrolled", out var s) && s.ValueKind == JsonValueKind.True;
+            if (scrolled != _scrolled)
+            {
+                _scrolled = scrolled;
+                if (scrolled)
                 {
-                    var scrolled = page.TryGetProperty("scrolled", out var s) && s.ValueKind == JsonValueKind.True;
-                    if (scrolled != _scrolled)
-                    {
-                        _scrolled = scrolled;
-                        if (scrolled)
-                        {
-                            await ShootAsync(top);
-                        }
-                    }
-
-                    var fields = FieldsOf(page.TryGetProperty("fields", out var f) ? f : default);
-                    if (onFields is not null && (told is null || !told.SequenceEqual(fields)))
-                    {
-                        told = fields;
-                        await onFields(fields);
-                    }
+                    await ShootAsync(top);
                 }
             }
 
-            return told;
+            var fields = FieldsOf(page.TryGetProperty("fields", out var f) ? f : default);
+            if (onFields is null || (told is not null && told.SequenceEqual(fields)))
+            {
+                return told;
+            }
+
+            await onFields(fields);
+            return fields;
         }
 
         private static IReadOnlyList<HandoffField> FieldsOf(JsonElement answer) =>
