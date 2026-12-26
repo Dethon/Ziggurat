@@ -47,9 +47,9 @@ public sealed class RedisChatMessageStore(
     // per turn is the cost this avoids; weakly keyed, so a session that ends takes its entry.
     private readonly ConditionalWeakTable<AgentSession, IReadOnlyList<ChatMessage>> _lastProvided = [];
 
-    // The failed turn the conversation ended on when this turn read it, by session, so the turn that
-    // retries it can take its place without reading the conversation again.
-    private readonly ConditionalWeakTable<AgentSession, FailedTail?> _failedTail = [];
+    // The failed turn this turn retries, by session, so it can take its place without reading the conversation
+    // again.
+    private readonly ConditionalWeakTable<AgentSession, FailedRetry?> _retry = [];
 
     // What this turn's request said of the line it was read against, by session: a reroll's message is
     // the one the line ends on, and a message whose name the line already holds elsewhere is a new one.
@@ -98,12 +98,7 @@ public sealed class RedisChatMessageStore(
     // The conversation as the model reads it, for a caller that needs it before the turn runs. A
     // session with no key yet has no history, and asking must not mint one.
     public async Task<IReadOnlyList<ChatMessage>> ReadAsync(AgentSession session) =>
-        TryGetStateKey(session, out var key) ? ModelView(await store.GetMessagesAsync(key!) ?? []) : [];
-
-    // A failed turn is kept for the person, never for the model: it was not answered, and its answer
-    // is what the person was told about the failure, not something the model said.
-    public static IReadOnlyList<ChatMessage> ModelView(IEnumerable<ChatMessage> messages) =>
-        [.. messages.Where(m => !m.IsFailedTurn())];
+        TryGetStateKey(session, out var key) ? FailedTurns.LeftOut(await store.GetMessagesAsync(key!) ?? []) : [];
 
     public override IReadOnlyList<string> StateKeys => [StateKey];
 
@@ -129,8 +124,8 @@ public sealed class RedisChatMessageStore(
         // Before the read: a rewrite made after it would be written over by this turn's append.
         await store.MarkTurnInFlightAsync(redisKey, _turnInFlightExpiry);
         var stored = await store.GetMessagesAsync(redisKey) ?? [];
-        var failedTail = FailedTail.Of(stored);
-        _failedTail.AddOrUpdate(context.Session, failedTail);
+        var retry = FailedTurns.RetriedBy([.. context.RequestMessages], stored);
+        _retry.AddOrUpdate(context.Session, retry);
 
         // A reroll's message is the one the line ends on, and the request carries it again: read once.
         _lineRead.AddOrUpdate(context.Session, new LineRead(stored.Length, stored.LastOrDefault()?.GetEntryId()));
@@ -140,8 +135,8 @@ public sealed class RedisChatMessageStore(
         // hidden from the model while the turn stood failed, are read again before what was sent.
         IReadOnlyList<ChatMessage> messages =
         [
-            .. ModelView(rerun.TrailingId is null ? stored : stored.SkipLast(1)),
-            .. failedTail?.RetriedBy(context.RequestMessages)?.Earlier ?? []
+            .. FailedTurns.LeftOut(rerun.TrailingId is null ? stored : stored.SkipLast(1)),
+            .. retry?.Earlier.Select(FailedTurns.Answered) ?? []
         ];
         _lastProvided.AddOrUpdate(context.Session, messages);
         return messages;
@@ -255,16 +250,18 @@ public sealed class RedisChatMessageStore(
         // conversation keeps what was said once, as the person's screen does after retrying. A page retries
         // a failed turn by its last message, so a turn of several (steers that went in together) is retried
         // by the last of them, and its earlier ones are kept again, ahead of it, as the turn's.
-        var retried = _failedTail.TryGetValue(context.Session, out var tail) ? tail?.RetriedBy(context.RequestMessages) : null;
-        var requests = (retried?.Earlier ?? []).Concat(context.RequestMessages.Where(m => rerunFailed || !rerun.Ends(m)));
-        var newMessages = (failed ? requests.Select(Failed) : requests)
+        // Copied here and not as they were read: the framework marks what it reads as history.
+        var retry = _retry.TryGetValue(context.Session, out var retried) ? retried : null;
+        var requests = (retry?.Earlier.Select(FailedTurns.Answered) ?? [])
+            .Concat(context.RequestMessages.Where(m => rerunFailed || !rerun.Ends(m)));
+        var newMessages = (failed ? requests.Select(FailedTurns.Failed) : requests)
             .Concat(replied)
             .ToArray();
-        var replaced = (retried?.Count ?? 0) + (rerunFailed ? 1 : 0);
+        var replaced = (retry?.Replaces ?? 0) + (rerunFailed ? 1 : 0);
 
         // A retry keeps the names of the messages it replaces, so whatever was kept under them — the
         // versions of a reroll that failed — is still found by them.
-        var retriedIds = new Queue<string>(retried?.RetriedEntryIds ?? []);
+        var retriedIds = new Queue<string>(retry?.Names ?? []);
         foreach (var message in newMessages.Where(m => m.GetEntryId() is null))
         {
             message.SetEntryId(message.Role == ChatRole.User && retriedIds.TryDequeue(out var kept)
@@ -282,7 +279,7 @@ public sealed class RedisChatMessageStore(
             if (replaced > 0)
             {
                 await store.DropTailAsync(redisKey, replaced);
-                _failedTail.Remove(context.Session);
+                _retry.Remove(context.Session);
             }
 
             await store.AppendMessagesAsync(redisKey, newMessages);
@@ -322,7 +319,7 @@ public sealed class RedisChatMessageStore(
         var told = failedWith is null ? null : new ChatMessage(ChatRole.Assistant, failedWith);
         told?.SetTimestamp(DateTimeOffset.UtcNow);
         told?.MarkFailedTurn();
-        ChatMessage[] kept = told is null ? [.. messages] : [.. messages.Select(Failed), told];
+        ChatMessage[] kept = told is null ? [.. messages] : [.. messages.Select(FailedTurns.Failed), told];
         foreach (var message in kept.Where(m => m.GetEntryId() is null))
         {
             message.SetEntryId(Guid.NewGuid().ToString("N"));
@@ -500,14 +497,6 @@ public sealed class RedisChatMessageStore(
         return copy;
     }
 
-    private static ChatMessage Failed(ChatMessage message)
-    {
-        var copy = message.Clone();
-        copy.AdditionalProperties = message.AdditionalProperties is null ? [] : new(message.AdditionalProperties);
-        copy.MarkFailedTurn();
-        return copy;
-    }
-
     // A request's messages read against the line: the one it ends on that the request carries again (a
     // reroll), and the names the line holds elsewhere, which a request's message cannot take.
     private sealed record Rerun(string? TrailingId, IReadOnlySet<string> Taken)
@@ -533,65 +522,4 @@ public sealed class RedisChatMessageStore(
 
         public bool Ends(ChatMessage request) => TrailingId is not null && request.GetEntryId() == TrailingId;
     }
-
-    // The failed turn a conversation ends on: its messages, and what the person said in it. One turn alone —
-    // what its person said and what they were told — however many failed before it: a different message
-    // sent after a failed turn leaves that turn where it is, and if it fails too, its own failure is the turn
-    // a retry takes the place of. A turn that failed after it said something leaves its error alone failed,
-    // which the Continue that carries the turn on takes the place of. A skill loaded ahead of the answer, a call
-    // and its result between the words and the error, is the turn's.
-    private sealed record FailedTail(IReadOnlyList<ChatMessage> Messages)
-    {
-        public static FailedTail? Of(IReadOnlyList<ChatMessage> stored)
-        {
-            var failed = stored.Reverse().TakeWhile(m => m.IsFailedTurn()).Reverse().ToList();
-            return failed.Count == 0
-                ? null
-                : new FailedTail([.. failed.SkipLast(1).Reverse().TakeWhile(m => !IsWhatWasTold(m)).Reverse(), failed[^1]]);
-        }
-
-        private static bool IsWhatWasTold(ChatMessage message) =>
-            message.Role == ChatRole.Assistant && !message.Contents.Any(c => c is FunctionCallContent);
-
-        // A request saying again what the turn's person said last in it — all of it, or its last messages,
-        // as a page retries a turn of several by its last — retries it.
-        public FailedRetry? RetriedBy(IEnumerable<ChatMessage> requests)
-        {
-            var said = Messages.Where(m => m.Role == ChatRole.User).ToList();
-            if (said.Count == 0)
-            {
-                var words = requests.Where(m => m.Role == ChatRole.User).ToList();
-                return words.Count > 0 && words.All(m => m.IsContinuation()) ? new FailedRetry(Messages.Count, [], []) : null;
-            }
-
-            var asked = SaidIn(requests);
-            if (asked.Count == 0 || asked.Count > said.Count
-                || !said.TakeLast(asked.Count).Select(m => m.Text).SequenceEqual(asked))
-            {
-                return null;
-            }
-
-            var earlier = said.Take(said.Count - asked.Count).ToList();
-            return new FailedRetry(
-                Messages.Count,
-                [.. earlier.Select(Answered)],
-                [.. said.TakeLast(asked.Count).Select(m => m.GetEntryId()).OfType<string>()]);
-        }
-
-        private static IReadOnlyList<string> SaidIn(IEnumerable<ChatMessage> messages) =>
-            [.. messages.Where(m => m.Role == ChatRole.User).Select(m => m.Text)];
-
-        private static ChatMessage Answered(ChatMessage message)
-        {
-            var copy = message.Clone();
-            copy.AdditionalProperties = message.AdditionalProperties is null ? [] : new(message.AdditionalProperties);
-            copy.UnmarkFailedTurn();
-            return copy;
-        }
-    }
-
-    // A retry of a failed turn: how many messages of the line it replaces, the person's earlier messages of
-    // that turn (kept again, under their own names, ahead of what was sent), and the names of those it sent
-    // again, which its own messages take.
-    private sealed record FailedRetry(int Count, IReadOnlyList<ChatMessage> Earlier, IReadOnlyList<string> RetriedEntryIds);
 }

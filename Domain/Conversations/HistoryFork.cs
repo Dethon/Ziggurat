@@ -30,9 +30,7 @@ public static class HistoryFork
     private static IReadOnlyList<ChatMessage> Copied(IEnumerable<ChatMessage> messages) =>
         [.. messages.Select(m =>
         {
-            var copy = m.Clone();
-            copy.Contents = [.. m.Contents];
-            copy.AdditionalProperties = m.AdditionalProperties is null ? [] : new(m.AdditionalProperties);
+            var copy = m.Copied();
             copy.SetEntryId(Guid.NewGuid().ToString("N"));
             return copy;
         })];

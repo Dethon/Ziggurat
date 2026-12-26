@@ -64,20 +64,12 @@ public abstract record HistoryRewrite(string? LastSeen)
     private static ConversationHistory FailedTurnsWhole(ConversationHistory history)
     {
         var messages = history.Messages;
-        var tail = messages.Reverse().TakeWhile(m => m.IsFailedTurn()).Count();
+        var tail = FailedTurns.CountAtTheEndOf(messages);
         var keepTail = tail > 0 && messages[^1].Role == ChatRole.Assistant;
         var kept = keepTail ? messages.Count - tail : messages.Count;
         return messages.Take(kept).Any(m => m.IsFailedTurn())
-            ? history with { Messages = [.. messages.Index().Select(x => x.Index < kept && x.Item.IsFailedTurn() ? Answered(x.Item) : x.Item)] }
+            ? history with { Messages = [.. messages.Index().Select(x => x.Index < kept && x.Item.IsFailedTurn() ? FailedTurns.Answered(x.Item) : x.Item)] }
             : history;
-    }
-
-    private static ChatMessage Answered(ChatMessage message)
-    {
-        var copy = message.Clone();
-        copy.AdditionalProperties = message.AdditionalProperties is null ? [] : new(message.AdditionalProperties);
-        copy.UnmarkFailedTurn();
-        return copy;
     }
 
     // Where on the line the rewrite acts, as an index, before anything is stamped: a legacy name is a
@@ -117,12 +109,11 @@ public abstract record HistoryRewrite(string? LastSeen)
                 Messages = [.. history.Messages.Select(m => m.GetEntryId() is not null ? m : WithEntryId(m))]
             };
 
-    // A copy under a new entry id, its contents and properties its own.
+    // A copy under a new entry id.
     private protected static ChatMessage WithEntryId(ChatMessage message, IEnumerable<AIContent>? contents = null)
     {
-        var copy = message.Clone();
+        var copy = message.Copied();
         copy.Contents = [.. contents ?? message.Contents];
-        copy.AdditionalProperties = message.AdditionalProperties is null ? [] : new(message.AdditionalProperties);
         copy.SetEntryId(Guid.NewGuid().ToString("N"));
         return copy;
     }
@@ -162,7 +153,7 @@ public sealed record PutAside(string? AfterEntryId, string? LastSeen) : HistoryR
         var slot = SlotAfter(history.Messages, at);
 
         // A failed turn is replaced by its retry, never kept as a version.
-        var tail = history.Messages.Skip(at + 1).Where(m => !m.IsFailedTurn()).ToList();
+        var tail = FailedTurns.LeftOut(history.Messages.Skip(at + 1));
         var versions = Copy(history);
         var existing = versions.GetValueOrDefault(slot);
 
@@ -292,7 +283,7 @@ public sealed record SwitchVersion(string? SlotEntryId, int Index, string? LastS
         }
 
         // A failed turn is replaced, never kept as a version.
-        var tail = history.Messages.Skip(at + 1).Where(m => !m.IsFailedTurn()).ToList();
+        var tail = FailedTurns.LeftOut(history.Messages.Skip(at + 1));
         IReadOnlyList<HistoryVersion> inactive =
         [
             .. current.Inactive.Where(v => !ReferenceEquals(v, chosen)),
