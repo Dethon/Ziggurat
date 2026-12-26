@@ -656,9 +656,17 @@ public sealed class StandInSection<T> where T : class, new()
 
     public void Set(string householdId, T section) => _saved[householdId] = section;
 
-    public T Read(string householdId) =>
-        Down ? throw new HttpRequestException("the accounts service is down")
-        : Refuses ? throw new HouseholdConfigRefusedException(new HouseholdConfigRefused(HouseholdConfigRefusal.Unproven, "a stand-in refusal"))
-        : TimesOut ? throw new TaskCanceledException("the accounts service took too long", new TimeoutException())
-        : _saved.GetValueOrDefault(householdId) ?? new T();
+    // How often it was asked, answered or not.
+    public int Reads => _reads;
+
+    private int _reads;
+
+    public T Read(string householdId)
+    {
+        Interlocked.Increment(ref _reads);
+        return Down ? throw new HttpRequestException("the accounts service is down")
+            : Refuses ? throw new HouseholdConfigRefusedException(new HouseholdConfigRefused(HouseholdConfigRefusal.Unproven, "a stand-in refusal"))
+            : TimesOut ? throw new TaskCanceledException("the accounts service took too long", new TimeoutException())
+            : _saved.GetValueOrDefault(householdId) ?? new T();
+    }
 }
