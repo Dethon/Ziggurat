@@ -177,34 +177,25 @@ public sealed class TopicPagingEffect : IDisposable
             return;
         }
 
-        bool askAgain;
+        Volatile.Write(ref _askedWhileFetching, 0);
+        var asked = _removals;
+        HubResult<TopicPage> page;
         try
         {
-            Volatile.Write(ref _askedWhileFetching, 0);
-            askAgain = await FetchNextPageAsync(range, cursor);
+            page = await range.FetchPageAsync(_topicService, cursor);
         }
         finally
         {
+            // Over before its answer lands: drawn with these rows, a list still short asks for the next
+            // page there and then, and nothing draws it again.
             Volatile.Write(ref _fetching, 0);
         }
-
-        if (askAgain)
-        {
-            await LoadNextPageAsync();
-        }
-    }
-
-    // True when the answer was dropped as another list's and an ask was swallowed meanwhile.
-    private async Task<bool> FetchNextPageAsync(TopicRange range, string cursor)
-    {
-        var asked = _removals;
-        var page = await range.FetchPageAsync(_topicService, cursor);
 
         // Not live is not an empty page. Storing it as one would end the range and leave the
         // rest of the list unreachable until the next agent change.
         if (!page.IsLive)
         {
-            return false;
+            return;
         }
 
         // A live answer still lands only on the list that asked for it: same range, and a
@@ -214,7 +205,12 @@ public sealed class TopicPagingEffect : IDisposable
         // draws it again, so that ask is made again or the list stays at its first page.
         if (range != CurrentRange() || _topicsStore.State.Paging.Cursor != cursor)
         {
-            return Volatile.Read(ref _askedWhileFetching) == 1;
+            if (Volatile.Read(ref _askedWhileFetching) == 1)
+            {
+                await LoadNextPageAsync();
+            }
+
+            return;
         }
 
         var topics = page.Value!.Topics
@@ -226,7 +222,6 @@ public sealed class TopicPagingEffect : IDisposable
         // A reply in flight on a topic further down the list is reported when that page is
         // loaded, which is the only moment the client learns the row exists at all.
         TopicPageStreams.ResumeReported(topics, page.Value.LiveTopicIds, _streamResumeService, _logger);
-        return false;
     }
 
     // What the list currently is, read fresh: comparing a fetch's stamp against this after the
