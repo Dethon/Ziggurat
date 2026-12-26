@@ -62,7 +62,7 @@ public class SugaryGlucoseTablesTests
     private async Task<JsonNode> Query(string sql)
     {
         var registry = new VirtualFileSystemRegistry();
-        registry.Mount(new FileSystemMount(SugaryFileSystem.Name, "/sugary", "her log"), Mount());
+        registry.Mount(new FileSystemMount(SugaryFileSystem.Name, "/sugary", "her log"), Mount().Held());
         return await new VfsQueryTool(registry).RunAsync("/sugary", sql, VfsQueryTool.DefaultMaxRows);
     }
 
@@ -287,16 +287,7 @@ public class SugaryGlucoseTablesTests
     private async Task<string> ReadmeAsync() =>
         Encoding.UTF8.GetString(await BytesAsync("/README.md"));
 
-    private async Task<byte[]> BytesAsync(string path)
-    {
-        using var bytes = new MemoryStream();
-        await foreach (var chunk in Mount().ReadChunksAsync(path, CancellationToken.None))
-        {
-            bytes.Write(chunk.Span);
-        }
-
-        return bytes.ToArray();
-    }
+    private Task<byte[]> BytesAsync(string path) => Mount().BytesOfAsync(path);
 
     private static async Task<List<object?[]>> ReadParquetAsync(byte[] bytes, string select)
     {

@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -88,7 +87,7 @@ public class MockedWritesTests
     {
         var home = new RecordingHome();
         var registry = new VirtualFileSystemRegistry();
-        registry.Mount(new FileSystemMount("home", "/home", "Read only") { Capabilities = [VfsFileReadTool.Name, VfsFileInfoTool.Name] }, home);
+        registry.Mount(new FileSystemMount("home", "/home", "Read only") { Capabilities = [VfsFileReadTool.Name, VfsFileInfoTool.Name] }, home.Held());
         var mocked = new MockedWrites();
         var create = new FileSystemToolFeature(registry).GetTools(new FeatureConfig()).Single(f => Leaf(f) == VfsTextCreateTool.Name);
 
@@ -109,7 +108,7 @@ public class MockedWritesTests
     {
         var home = new RecordingHome();
         var registry = new VirtualFileSystemRegistry();
-        registry.Mount(new FileSystemMount("home", "/home", "A home") { EditMatching = matching }, home);
+        registry.Mount(new FileSystemMount("home", "/home", "A home") { EditMatching = matching }, home.Held());
         var edit = new FileSystemToolFeature(registry).GetTools(new FeatureConfig()).Single(f => Leaf(f) == VfsTextEditTool.Name);
         var turn = new MockedWrites();
 
@@ -134,11 +133,11 @@ public class MockedWritesTests
         var sandbox = new RecordingSandbox();
         var bridge = new RefusingBridge();
         var registry = new VirtualFileSystemRegistry();
-        registry.Mount(new FileSystemMount("home", "/home", "A home that records what it is asked to change"), home);
+        registry.Mount(new FileSystemMount("home", "/home", "A home that records what it is asked to change"), home.Held());
         registry.Mount(new FileSystemMount("sandbox", "/sandbox", "A sandbox")
         {
             Capabilities = [VfsExecTool.Name, VfsFileInfoTool.Name], ShellReach = ShellReach.Contained, Workspace = "/home/user"
-        }, sandbox);
+        }, sandbox.Held());
         var exec = new FileSystemToolFeature(registry, bridge: bridge).GetTools(new FeatureConfig()).Single(f => Leaf(f) == VfsExecTool.Name);
         var mocked = new MockedWrites();
 
@@ -176,7 +175,7 @@ public class MockedWritesTests
     private static FileSystemToolFeature Feature(RecordingHome home)
     {
         var registry = new VirtualFileSystemRegistry();
-        registry.Mount(new FileSystemMount("home", "/home", "A home that records what it is asked to change"), home);
+        registry.Mount(new FileSystemMount("home", "/home", "A home that records what it is asked to change"), home.Held());
         return new FileSystemToolFeature(registry);
     }
 
@@ -292,12 +291,8 @@ public class MockedWritesTests
                 FilePath = path, Content = "1: hello world", TotalLines = 1, Truncated = false
             }));
 
-        public override async IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksAsync(
-            string path, [EnumeratorCancellation] CancellationToken ct)
-        {
-            await Task.CompletedTask;
-            yield return Encoding.UTF8.GetBytes("hello world");
-        }
+        public override Task<FsResult<FsBlobReadResult>> ReadBlobAsync(string path, long offset, int length, CancellationToken ct) =>
+            Task.FromResult(RangeOf(Encoding.UTF8.GetBytes("hello world"), offset, length));
 
         public override Task<FsResult<FsGlobResult>> GlobAsync(string basePath, string pattern, CancellationToken ct) =>
             Task.FromResult<FsResult<FsGlobResult>>(new FsResult<FsGlobResult>.Ok(new FsGlobResult
@@ -343,15 +338,8 @@ public class MockedWritesTests
                 Stdout = "", Stderr = "", ExitCode = 0, Truncated = false, TimedOut = false, DurationMs = 1, Cwd = path
             });
 
-        public override Task<long> WriteChunksAsync(string path, IAsyncEnumerable<ReadOnlyMemory<byte>> chunks,
-            bool overwrite, bool createDirectories, CancellationToken ct)
-        {
-            lock (_gate)
-            {
-                _changes.Add($"write {path}");
-            }
-
-            return Task.FromResult(0L);
-        }
+        public override Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(
+            string path, string contentBase64, long offset, bool overwrite, bool createDirectories, CancellationToken ct) =>
+            Changed($"write {path}", new FsBlobWriteResult { Path = path, BytesWritten = 0, TotalBytes = 0 });
     }
 }

@@ -1,19 +1,16 @@
 using System.Collections.Concurrent;
+using Domain.Apps;
 
 namespace McpServerApps.Checks;
 
 public sealed partial class AppChecks
 {
-    private sealed class ViewportRun(CheckViewport viewport, CheckWrites.ViewportWrites written)
+    private sealed class ViewportRun(CheckViewport viewport, CheckRecord.Viewport did, string origin)
     {
         public CheckViewport Viewport => viewport;
         public ConcurrentQueue<ConsoleEntry> Console { get; } = new();
         public ConcurrentQueue<FailedRequest> Failed { get; } = new();
         public ConcurrentQueue<PolicyViolation> Violations { get; } = new();
-        public ConcurrentQueue<Task<RefusedRead>> Refusals { get; } = new();
-        public ConcurrentQueue<Task<FailedAsk?>> FailedAsks { get; } = new();
-        // The writes' answers.
-        public ConcurrentQueue<Task> Answers { get; } = new();
 
         private readonly ConcurrentDictionary<string, TaskCompletionSource> _sent = new(StringComparer.Ordinal);
 
@@ -42,12 +39,11 @@ public sealed partial class AppChecks
         public async Task<ListedWrites> WritesAsync(CancellationToken stopped)
         {
             await Task.WhenAll(_sent.Values.Select(sent => sent.Task)).WaitAsync(stopped);
-            await written.AnsweredAsync().WaitAsync(stopped);
-            return written.Listed(MaxEntries);
+            await did.AnsweredAsync().WaitAsync(stopped);
+            return new ListedWrites(did.Listed<AppWriteEntry>(MaxEntries), did.Listed<CheckAskWrites>(MaxEntries),
+                did.Listed<AppNotificationEntry>(MaxEntries));
         }
 
-        // Addresses answered with the tools' envelope.
-        public ConcurrentQueue<string> EnvelopeUrls { get; } = new();
         public List<AssertionOutcome> Assertions { get; } = [];
         public CutAssertion? Running { get; set; }
 
@@ -60,18 +56,19 @@ public sealed partial class AppChecks
         public bool Finished { get; set; }
         public string? Error { get; set; }
 
-        // Chromium logs every answer of 400 or worse as an error at the address asked ("<url>:0:0"); for an
-        // envelope answer that line says nothing the entry does not.
-        private bool IsRefusalsOwn(ConsoleEntry entry) =>
-            entry is { Type: "error", Location: { } at }
-            && EnvelopeUrls.Any(url => at.StartsWith(url + ":", StringComparison.Ordinal));
+        // A call the check's record lists as it was answered is no failed request beside it.
+        private bool IsListed(FailedRequest failed) =>
+            failed is { Method: "POST", Status: { } status } && PathOn(failed.Url, origin) is { } path && did.Lists(path, status);
 
         public ViewportReport Report() =>
             Apart.Length == 0 ? Own() : Together(Own(), [.. Apart.Select(page => page?.Own())]);
 
         private ViewportReport Own()
         {
-            var listed = written.Listed(MaxEntries);
+            var failed = Failed.ToLookup(IsListed);
+            // Chromium logs every answer of 400 or worse as an error at the address asked ("<url>:0:0"); for one
+            // listed, that line says nothing its entry does not.
+            var listed = failed[true].Select(call => $"{call.Url}:").ToHashSet();
             return new ViewportReport
             {
                 Name = viewport.Name,
@@ -82,17 +79,18 @@ public sealed partial class AppChecks
                 Settled = Settled,
                 Finished = Finished,
                 Error = Error,
-                Console = [.. Console.Where(entry => !IsRefusalsOwn(entry)).Take(MaxEntries)],
-                FailedRequests = [.. Failed.Take(MaxEntries)],
-                PolicyViolations = [.. Violations.Take(MaxEntries)],
-                RefusedReads = [.. Refusals.Where(refusal => refusal.IsCompletedSuccessfully).Select(refusal => refusal.Result).Take(MaxEntries)],
-                FailedAsks =
+                Console =
                 [
-                    .. FailedAsks.Where(ask => ask.IsCompletedSuccessfully).Select(ask => ask.Result).OfType<FailedAsk>().Take(MaxEntries)
+                    .. Console.Where(entry => entry is not { Type: "error", Location: { } at }
+                                              || !listed.Any(url => at.StartsWith(url, StringComparison.Ordinal))).Take(MaxEntries)
                 ],
-                Writes = listed.Writes,
-                AskWrites = listed.AskWrites,
-                Notifications = listed.Notifications,
+                FailedRequests = [.. failed[false].Take(MaxEntries)],
+                PolicyViolations = [.. Violations.Take(MaxEntries)],
+                RefusedReads = did.Listed<RefusedRead>(MaxEntries),
+                FailedAsks = did.Listed<FailedAsk>(MaxEntries),
+                Writes = did.Listed<AppWriteEntry>(MaxEntries),
+                AskWrites = did.Listed<CheckAskWrites>(MaxEntries),
+                Notifications = did.Listed<AppNotificationEntry>(MaxEntries),
                 Accessibility = Accessibility,
                 Assertions = [.. Assertions],
                 Running = Running is { } cut ? [cut] : []

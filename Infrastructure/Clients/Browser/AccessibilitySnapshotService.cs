@@ -1,11 +1,12 @@
 using System.Diagnostics;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Domain.Contracts;
 using Microsoft.Playwright;
 
 namespace Infrastructure.Clients.Browser;
 
-public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null)
+public class AccessibilitySnapshotService(TimeSpan? frameDeadline = null)
 {
     // What a filled password field reads as, in every snapshot and every action's diff. Fixed,
     // so it says nothing of the length either.
@@ -17,40 +18,41 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
     // A person handed a payment page leaves their card on it.
     public const string MaskedCard = "(card number hidden)";
 
-    // The ref of an element not numbered yet, in a look that numbers nothing.
-    internal const string Unnumbered = "e-0";
-
     // The page's tree, each frame's own document listed under the frame that shows it: one numbering across
     // all of them, since a ref says nothing of which document it is in.
     public async Task<SnapshotCaptureResult> CaptureAsync(
-        IPage page, string? selectorScope, string sessionId, bool preserveRefs = false,
+        BoundedPage page, string? selectorScope = null, bool preserveRefs = false,
         int startNumber = 1, bool augmentRefs = false, string? near = null)
     {
         var budget = new FrameBudget();
-        var whole = new Document(page.EvaluateAsync<JsonElement>, selector => page.Locator(selector));
         if (near is null)
         {
             return await CaptureFrameAsync(
-                whole, new Scope(selectorScope, null), holdsFocus: true, preserveRefs, startNumber, augmentRefs, depth: 0, budget);
+                page.Main, new Scope(selectorScope, null), holdsFocus: true, preserveRefs, startNumber, augmentRefs, depth: 0, budget);
         }
 
         // The region is in the document its ref is in, and is read there.
         var target = await FindRefAsync(page, near);
-        var holder = ReferenceEquals(target.Frame, page.MainFrame)
-            ? whole
-            : new Document(target.Frame.EvaluateAsync<JsonElement>, selector => target.Frame.Locator(selector));
-        return await CaptureFrameAsync(
-            holder, new Scope(null, target.Selector), await HoldsFocusAsync(target.Frame),
-            preserveRefs, startNumber, augmentRefs, depth: 0, budget);
+        var holdsFocus = await HoldsFocusAsync(target.Frame);
+        try
+        {
+            return await CaptureFrameAsync(
+                target.Frame, new Scope(null, target.Selector), holdsFocus, preserveRefs, startNumber, augmentRefs, depth: 0, budget);
+        }
+        catch (TimeoutException)
+        {
+            // Read as a page is, a frame draws numbers without a limit, and one given up on may write them yet:
+            // nothing could be numbered after them, so its page goes.
+            throw new PageUnresponsiveException(page.Url);
+        }
     }
 
     // Whether the keyboard is in this document, asked of each document around it.
-    private static async Task<bool> HoldsFocusAsync(IFrame frame)
+    private static async Task<bool> HoldsFocusAsync(BoundedFrame frame)
     {
-        for (var inner = frame; inner.ParentFrame is not null; inner = inner.ParentFrame)
+        for (var inner = frame; inner.Parent is { } around; inner = around)
         {
-            var element = await inner.FrameElementAsync();
-            if (!await element.EvaluateAsync<bool>("el => el.getRootNode().activeElement === el"))
+            if (!await (await inner.OwnerAsync()).EvaluateAsync<bool>("el => el.getRootNode().activeElement === el"))
             {
                 return false;
             }
@@ -65,10 +67,6 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
         public static readonly Scope Whole = new(null, null);
     }
 
-    // One document of the page, its own or a frame's, by the two things a capture asks of it.
-    private sealed record Document(
-        Func<string, object?, Task<JsonElement>> EvaluateAsync, Func<string, ILocator> Locate);
-
     // How many frames one capture reads, and how deep: a page of embeds is not read frame by frame for ever.
     private const int MaxFrames = 8;
     private const int MaxFrameDepth = 3;
@@ -82,7 +80,7 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
     // late is ever handed to another element.
     internal const int MaxFrameRefs = 500;
 
-    private const string FrameCutNote = "- note: only this frame's first controls are numbered";
+    private const string FrameCutNote = "only this frame's first controls are numbered";
 
     // All of a capture's frames together: an action captures twice, and a page of frames that each take
     // their three seconds would hold it most of a minute.
@@ -92,8 +90,8 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
     {
         private readonly long _began = Stopwatch.GetTimestamp();
 
-        // Names this capture's frame marks, on the page and in the listing: a mark an earlier capture left
-        // on the page is not this one's, and no page knows the token to write a mark of its own.
+        // Names this capture's frame marks: one an earlier capture left on the page is not this one's, and no
+        // page knows the token to write a mark of its own.
         public string Token { get; } = Guid.NewGuid().ToString("N")[..12];
 
         public int Read { get; set; }
@@ -102,66 +100,50 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
     }
 
     private async Task<SnapshotCaptureResult> CaptureFrameAsync(
-        Document frame, Scope scope, bool holdsFocus, bool preserveRefs, int startNumber, bool augmentRefs, int depth,
+        BoundedFrame frame, Scope scope, bool holdsFocus, bool preserveRefs, int startNumber, bool augmentRefs, int depth,
         FrameBudget budget)
     {
-        // Only a frame is bounded, and only its script: what it stamped is counted once it has answered,
-        // and a script given up on is counted as its whole block.
-        var evaluating = frame.EvaluateAsync(
-            AccessibilitySnapshotScripts.Snapshot,
-            new
-            {
-                scope = scope.Selector,
-                near = scope.Near,
-                holdsFocus,
-                preserveRefs,
-                augmentRefs,
-                startNumber,
-                slotToken = budget.Token,
-                maxStamps = depth == 0 ? (int?)null : MaxFrameRefs
-            });
-        JsonElement result;
+        // The document a capture begins in is given what the page is, and a frame in it less, for its script
+        // alone: what it stamped is counted once it has answered, and a script given up on is counted as its
+        // whole block.
+        DocumentRead read;
         try
         {
-            result = depth == 0 ? await evaluating : await evaluating.WaitAsync(_frameDeadline);
+            read = JsonSerializer.Deserialize<DocumentRead>(
+                await frame.EvaluateAsync<string>(
+                    AccessibilitySnapshotScripts.Snapshot,
+                    new
+                    {
+                        scope = scope.Selector,
+                        near = scope.Near,
+                        holdsFocus,
+                        preserveRefs,
+                        augmentRefs,
+                        startNumber,
+                        slotToken = budget.Token,
+                        maxStamps = depth == 0 ? (int?)null : MaxFrameRefs
+                    },
+                    within: depth == 0 ? BoundedPage.Deadline : _frameDeadline),
+                JsonSerializerOptions.Web)!;
         }
-        catch (TimeoutException)
+        catch (TimeoutException) when (depth > 0)
         {
-            // Given up on, not stopped: whatever it ends in is nobody's to hear.
-            _ = evaluating.ContinueWith(
-                left => left.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
-            return new SnapshotCaptureResult("", 0, preserveRefs ? 0 : MaxFrameRefs, null);
+            return new SnapshotCaptureResult(PageSnapshot.Empty, preserveRefs ? 0 : MaxFrameRefs);
         }
 
-        var refCount = result.GetProperty("refCount").GetInt32();
-        var stamped = result.GetProperty("stamped").GetInt32();
-        int? matched = result.TryGetProperty("matched", out var m) ? m.GetInt32() : null;
-        var refusal = result.TryGetProperty("invalidSelector", out _) ? SnapshotRefusal.InvalidSelector
-            : result.TryGetProperty("nearMissing", out _) ? SnapshotRefusal.RefGone
-            : (SnapshotRefusal?)null;
-
-        var focusedSlot = result.TryGetProperty("focusedSlot", out var held) && held.ValueKind == JsonValueKind.Number
-            ? held.GetRawText()
-            : null;
-
-        var lines = new List<string>();
-        foreach (var line in (result.GetProperty("snapshot").GetString() ?? "").Split('\n'))
+        var stamped = read.Stamped;
+        var documents = new Dictionary<int, PageSnapshot>();
+        foreach (var (slot, at) in read.Frames.Index())
         {
-            if (FrameSlotOf(line, budget.Token) is not { } slot)
-            {
-                lines.Add(line);
-                continue;
-            }
-
-            lines.Add(line[..slot.Index]);
             if (depth >= MaxFrameDepth || budget.Spent)
             {
-                continue;
+                break;
             }
 
             budget.Read++;
             var inner = await CaptureChildAsync(
-                frame, slot.Number, slot.Number == focusedSlot, preserveRefs, startNumber + stamped, augmentRefs, depth + 1, budget);
+                    frame, slot, slot == read.FocusedFrame, preserveRefs, startNumber + stamped, augmentRefs, depth + 1, budget)
+                .IfBetweenDocumentsAsync(null);
             if (inner is null)
             {
                 continue;
@@ -169,109 +151,77 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
 
             // Counted whatever it lists: a frame given up on lists nothing and may yet write its block.
             stamped += inner.Stamped;
-            refCount += inner.RefCount;
-            if (inner.Snapshot.Length > 0)
-            {
-                var indent = new string(' ', line.Length - line.TrimStart().Length + 2);
-                lines.AddRange(inner.Snapshot.Split('\n').Select(innerLine => indent + innerLine));
-            }
+            documents[at] = inner.Snapshot;
         }
 
-        if (result.TryGetProperty("cut", out var cut) && cut.ValueKind == JsonValueKind.True)
+        var snapshot = new PageSnapshot(read.Nodes).WithFrames(documents);
+        return new SnapshotCaptureResult(
+            read.Cut ? new([.. snapshot.Nodes, SnapshotNode.Note(0, FrameCutNote)]) : snapshot, stamped, read.Matched)
         {
-            lines.Add(FrameCutNote);
-        }
+            Refusal = read.Refusal
+        };
+    }
 
-        return new SnapshotCaptureResult(string.Join('\n', lines), refCount, stamped, matched) { Refusal = refusal };
+    // What the script answers of one document. Frames is where in Nodes each frame marked with a slot stands, in
+    // the order of the slots.
+    private sealed record DocumentRead(IReadOnlyList<SnapshotNode> Nodes, IReadOnlyList<int> Frames, int Stamped)
+    {
+        public int? FocusedFrame { get; init; }
+
+        public int? Matched { get; init; }
+
+        // Whether it has more to number than the script was let.
+        public bool Cut { get; init; }
+
+        [JsonConverter(typeof(JsonStringEnumConverter<SnapshotRefusal>))]
+        public SnapshotRefusal? Refusal { get; init; }
     }
 
     private async Task<SnapshotCaptureResult?> CaptureChildAsync(
-        Document parent, string slot, bool holdsFocus, bool preserveRefs, int startNumber, bool augmentRefs, int depth,
-        FrameBudget budget)
-    {
-        try
-        {
-            var element = await parent.Locate($"[{AccessibilitySnapshotScripts.FrameSlotAttribute}='{budget.Token}:{slot}']")
-                .ElementHandleAsync(new() { Timeout = (float)_frameDeadline.TotalMilliseconds });
-            if (await element.ContentFrameAsync() is not { } child)
-            {
-                return null;
-            }
-
-            return await CaptureFrameAsync(
-                new Document(child.EvaluateAsync<JsonElement>, selector => child.Locator(selector)),
-                Scope.Whole, holdsFocus, preserveRefs, startNumber, augmentRefs, depth, budget);
-        }
-        catch (Exception ex) when (ex is TimeoutException
-                                   || (ex is PlaywrightException && !BrowserSessionManager.IsConnectionClosed(ex)))
-        {
-            return null;
-        }
-    }
-
-    private static (int Index, string Number)? FrameSlotOf(string line, string token)
-    {
-        var open = $" {AccessibilitySnapshotScripts.FrameSlotOpen}{token}:";
-        if (!line.EndsWith(AccessibilitySnapshotScripts.FrameSlotClose, StringComparison.Ordinal)
-            || line.LastIndexOf(open, StringComparison.Ordinal) is not (>= 0 and var at))
-        {
-            return null;
-        }
-
-        var number = line[(at + open.Length)..^AccessibilitySnapshotScripts.FrameSlotClose.Length];
-        return number.Length > 0 && number.All(char.IsAsciiDigit) ? (at, number) : null;
-    }
+        BoundedFrame parent, int slot, bool holdsFocus, bool preserveRefs, int startNumber, bool augmentRefs, int depth,
+        FrameBudget budget) =>
+        await parent.FrameAtAsync(
+            $"[{AccessibilitySnapshotScripts.FrameSlotAttribute}='{budget.Token}:{slot}']", _frameDeadline) is { } child
+            ? await CaptureFrameAsync(
+                child, Scope.Whole, holdsFocus, preserveRefs, startNumber, augmentRefs, depth, budget)
+            : null;
 
     // What a person could read on the page, a line a block: innerText leaves out what is not rendered.
     private const string VisibleTextScript = "() => document.body ? document.body.innerText : ''";
 
     // The page's own words, and those of the frame acted in when it is another: every frame's would tell an
     // advert's rotation as a change.
-    public async Task<string> VisibleTextAsync(IPage page, IFrame? actedIn = null)
+    public static async Task<string> VisibleTextAsync(BoundedPage page, BoundedFrame actedIn)
     {
         var text = await page.EvaluateAsync<string>(VisibleTextScript);
-        if (actedIn is null || ReferenceEquals(actedIn, page.MainFrame))
-        {
-            return text;
-        }
-
-        try
-        {
-            return text + "\n" + await actedIn.EvaluateAsync<string>(VisibleTextScript);
-        }
-        catch (PlaywrightException ex) when (!BrowserSessionManager.IsConnectionClosed(ex))
-        {
-            return text;
-        }
+        return actedIn.IsMain
+            ? text
+            : text + "\n" + await actedIn.EvaluateAsync<string>(VisibleTextScript).IfBetweenDocumentsAsync("");
     }
 
     // The element a ref names and the document it is in: the page's own first, then each frame's.
-    public static async Task<RefTarget> FindRefAsync(IPage page, string @ref)
+    public static async Task<RefTarget> FindRefAsync(BoundedPage page, string @ref)
     {
-        var selector = $"[data-ref='{@ref}']";
-        var main = new RefTarget(page.MainFrame, page.Locator(selector), selector);
-        if (page.Frames.Count == 1 || await main.Locator.CountAsync() > 0)
+        var main = new RefTarget(page.Main, $"[data-ref='{@ref}']");
+        if (page.Frames is not { Count: > 0 } frames || await page.Main.HoldsAsync(main.Selector))
         {
             return main;
         }
 
-        foreach (var frame in page.Frames.Where(frame => !ReferenceEquals(frame, page.MainFrame) && !frame.IsDetached))
+        // All at once: one with no answer to give holds up only a ref that is in none of the others.
+        await foreach (var asked in Task.WhenEach(frames.Select(holderAsync)))
         {
-            try
+            if (await asked is { } holder)
             {
-                if (await frame.Locator(selector).CountAsync() > 0)
-                {
-                    return new RefTarget(frame, frame.Locator(selector), selector);
-                }
-            }
-            catch (PlaywrightException ex) when (!BrowserSessionManager.IsConnectionClosed(ex))
-            {
-                // A frame between two documents holds no ref.
+                return main with { Frame = holder };
             }
         }
 
         // Nowhere: the page's own locator says so when it is waited on.
         return main;
+
+        async Task<BoundedFrame?> holderAsync(BoundedFrame frame) =>
+            await frame.HoldsAsync(main.Selector).IfBetweenDocumentsAsync(false) ? frame : null;
     }
 
     // Whether the element a ref names came to stand for another item since it was last listed.
@@ -286,11 +236,14 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
         }
         """;
 
-    public sealed record RefTarget(IFrame Frame, ILocator Locator, string Selector);
+    public sealed record RefTarget(BoundedFrame Frame, string Selector)
+    {
+        public ILocator Locator => Frame.Locator(Selector);
+    }
 
-    // RefCount is every ref the snapshot lists, Stamped those this pass numbered: the lease commits the second.
-    // Matched is how many elements the selector scope named; null when there was no scope.
-    public record SnapshotCaptureResult(string Snapshot, int RefCount, int Stamped, int? Matched = null)
+    // Stamped is how many numbers this pass drew, which is what the lease commits. Matched is how many elements the
+    // selector scope named; null when there was no scope.
+    public record SnapshotCaptureResult(PageSnapshot Snapshot, int Stamped, int? Matched = null)
     {
         public SnapshotRefusal? Refusal { get; init; }
     }

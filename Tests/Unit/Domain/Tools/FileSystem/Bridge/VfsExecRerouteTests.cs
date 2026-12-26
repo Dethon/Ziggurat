@@ -24,7 +24,7 @@ public class VfsExecRerouteTests
     {
         var registry = BridgeFixtures.Registry(
             (new RecordingSandbox(_bridge, _sandboxRan), ScriptedSandbox.Mount, ShellReach.Contained));
-        registry.Mount(new FileSystemMount(_timers.FilesystemName, "/timers", _timers.DescribeMount) { Capabilities = ["exec"] }, _timers);
+        registry.Mount(new FileSystemMount(_timers.FilesystemName, "/timers", _timers.DescribeMount) { Capabilities = ["exec"] }, _timers.Held());
         return registry;
     }
 
@@ -107,7 +107,7 @@ public class VfsExecRerouteTests
         var vault = new MemoryDisk("vault", new Dictionary<string, string>());
         var registry = BridgeFixtures.Registry(
             (new RecordingSandbox(_bridge, _sandboxRan), ScriptedSandbox.Mount, ShellReach.Contained));
-        registry.Mount(new FileSystemMount("vault", "/vault", "Vault.") { Capabilities = ["file_read", "glob"] }, vault);
+        registry.Mount(new FileSystemMount("vault", "/vault", "Vault.") { Capabilities = ["file_read", "glob"] }, vault.Held());
 
         await new VfsExecTool(registry, _bridge).RunAsync("/vault", "./build", arguments: BridgeFixtures.Whitelisted);
 
@@ -192,7 +192,7 @@ public class VfsExecRerouteTests
         registry.Mount(new FileSystemMount(sandbox.FilesystemName, ScriptedSandbox.Mount, sandbox.DescribeMount)
         {
             ShellReach = ShellReach.Contained, Workspace = "home/sandbox_user"
-        }, sandbox);
+        }, sandbox.Held());
 
         var result = await new VfsExecTool(registry, _bridge).RunAsync(null, "ls", arguments: BridgeFixtures.Whitelisted);
 
@@ -219,7 +219,7 @@ public class VfsExecRerouteTests
         registry.Mount(new FileSystemMount(sandbox.FilesystemName, ScriptedSandbox.Mount, sandbox.DescribeMount)
         {
             ShellReach = ShellReach.Contained, Workspace = "home/sandbox_user"
-        }, sandbox);
+        }, sandbox.Held());
 
         var result = await new VfsExecTool(registry, _bridge).RunAsync(null, command, arguments: BridgeFixtures.Whitelisted);
 
@@ -246,7 +246,7 @@ public class VfsExecRerouteTests
         registry.Mount(new FileSystemMount(sandbox.FilesystemName, ScriptedSandbox.Mount, sandbox.DescribeMount)
         {
             ShellReach = ShellReach.Contained, Workspace = "home/sandbox_user"
-        }, sandbox);
+        }, sandbox.Held());
 
         var result = await new VfsExecTool(registry, _bridge).RunAsync(ScriptedSandbox.Mount, "./press", arguments: BridgeFixtures.Whitelisted);
 

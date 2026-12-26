@@ -29,7 +29,7 @@ public sealed class NearbyNamesTests : IDisposable
         File.WriteAllText(Path.Combine(_root, "notes", "shopping.md"), "milk");
         File.WriteAllText(Path.Combine(_root, "notes", "travel.md"), "Lisbon");
         _registry.Mount(new FileSystemMount("vault", "/vault", "Notes"), new TextDiskFileSystem(
-            "vault", "Notes", new LocalFileSystemClient(), new LibraryPathConfig(_root), null));
+            "vault", "Notes", new LocalFileSystemClient(), new LibraryPathConfig(_root), null).Held());
     }
 
     public void Dispose() => Directory.Delete(_root, true);

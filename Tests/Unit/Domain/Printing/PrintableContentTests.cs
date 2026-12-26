@@ -17,7 +17,10 @@ public class PrintableContentTests
         { new byte[] { 0x1B, 0x45 }, "pcl" },
         { Encoding.UTF8.GetBytes("hello\nworld"), "text" },
         { new byte[] { 0x00, 0x01, 0x02, 0xAB }, "unknown" },
-        { Array.Empty<byte>(), "text" }
+        { Array.Empty<byte>(), "text" },
+        // The first part of a long text, cut inside its last letter: a copy arrives in parts of a fixed size.
+        { Encoding.UTF8.GetBytes("la lista de la semana está")[..^1], "text" },
+        { new byte[] { 0x61, 0xC3, 0x28, 0x61 }, "unknown" }
     };
 
     [Theory]

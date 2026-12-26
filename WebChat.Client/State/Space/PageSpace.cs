@@ -8,14 +8,15 @@ namespace WebChat.Client.State.Space;
 // the placeholder slug it still showed left it in none (the hub refuses a slug the household has no space by).
 public static class PageSpace
 {
-    public static async Task JoinAsync(ITopicService topics, SpaceState shown, IDispatcher dispatcher)
+    public static async Task JoinAsync(ITopicService topics, SpaceStore page, IDispatcher dispatcher)
     {
         var spaces = await topics.GetSpacesAsync();
         if (spaces is { IsLive: true, Value: { } household }
-            && (household.FirstOrDefault(s => s.Slug == shown.CurrentSlug) ?? household.FirstOrDefault()) is { } space)
+            && (household.FirstOrDefault(s => s.Slug == page.State.CurrentSlug) ?? household.FirstOrDefault()) is { } space)
         {
             await topics.JoinSpaceAsync(space.Slug);
-            dispatcher.Dispatch(new SpaceValidated(space.Slug, space.Name, space.AccentColor, space.DefaultAgent));
+            var rejoined = page.State.Named && page.State.CurrentSlug == space.Slug;
+            dispatcher.Dispatch(new SpaceValidated(space.Slug, space.Name, space.AccentColor, space.DefaultAgent, rejoined));
         }
     }
 }

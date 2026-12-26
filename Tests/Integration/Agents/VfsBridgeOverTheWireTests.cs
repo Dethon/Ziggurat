@@ -41,8 +41,10 @@ public class VfsBridgeOverTheWireTests
         var backend = new McpFileSystemBackend(
             server.Client, "timers",
             McpFileSystemDiscovery.AdvertisedOperations(FileSystemServerTools.SupportedToolNames(typeof(RenderedMount))));
+        var registry = new VirtualFileSystemRegistry();
+        registry.Mount(new FileSystemMount("timers", "/timers", "Over the wire."), backend);
         var call = new VfsBridge(new FakeTimeProvider(), new VfsBridgeSettings())
-            .Mint(BridgeFixtures.Registry((new WireMount(backend), "/timers", null)), BridgeFixtures.Everything, null, null);
+            .Mint(registry, BridgeFixtures.Everything, null, null);
 
         var read = await call.ReadAsync("/timers/pasta/status.json", CancellationToken.None);
 
@@ -190,24 +192,5 @@ public class VfsBridgeOverTheWireTests
                 Status = "created", FilePath = path, Size = "2B", Lines = 1
             }));
         }
-    }
-
-    // The registry holds IFileSystemBackend; the fixture's helper takes the base type, so the wire
-    // proxy is wrapped in a pass-through that forwards the operations the bridge uses.
-    private sealed class WireMount(McpFileSystemBackend wire) : global::Domain.Contracts.FileSystemBackendBase
-    {
-        public override string FilesystemName => wire.FilesystemName;
-
-        public override string DescribeMount => "Over the wire.";
-
-        public override Task<FsResult<FsReadResult>> ReadAsync(string path, int? offset, int? limit, CancellationToken ct) =>
-            wire.ReadAsync(path, offset, limit, ct);
-
-        public override IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksAsync(string path, CancellationToken ct) =>
-            wire.ReadChunksAsync(path, ct);
-
-        public override Task<FsResult<FsCreateResult>> CreateAsync(
-            string path, string content, bool overwrite, bool createDirectories, CancellationToken ct) =>
-            wire.CreateAsync(path, content, overwrite, createDirectories, ct);
     }
 }

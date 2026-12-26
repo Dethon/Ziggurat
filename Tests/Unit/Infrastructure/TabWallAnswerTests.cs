@@ -27,7 +27,7 @@ public class TabWallAnswerTests
         {
             page.Setup(p => p.ContentAsync()).ThrowsAsync(new PageUnresponsiveException(Url));
             page.Setup(p => p.GoBackAsync(It.IsAny<PageGoBackOptions?>())).ThrowsAsync(new PageUnresponsiveException(Url));
-            page.Setup(p => p.EvaluateAsync<It.IsAnyType>(It.IsAny<string>(), It.IsAny<object?>()))
+            page.Setup(p => p.MainFrame.EvaluateAsync<It.IsAnyType>(It.IsAny<string>(), It.IsAny<object?>()))
                 .Throws(new PageUnresponsiveException(Url));
         });
 
@@ -37,6 +37,39 @@ public class TabWallAnswerTests
         answer["retryable"]!.GetValue<bool>().ShouldBeFalse();
         answer["message"]!.GetValue<string>().ShouldContain("stopped responding");
         answer["hint"]!.GetValue<string>().ShouldContain("another source");
+    }
+
+    // A page whose script holds its thread refuses nothing: every question put to it simply goes unanswered.
+    [Theory]
+    [InlineData("web_browse")]
+    [InlineData("web_snapshot")]
+    [InlineData("web_action")]
+    [InlineData("web_screenshot")]
+    public async Task APageThatNeverAnswersAQuestion_IsUnresponsive_OnceTheReadsBoundIsSpent(string tool)
+    {
+        var clock = new ArmedClock();
+        await using var browser = await BrowserOnAPageAsync(page =>
+        {
+            page.Setup(p => p.ContentAsync()).ReturnsAsync("<html><body>Read before it hung</body></html>");
+            page.Setup(p => p.MainFrame.EvaluateAsync<It.IsAnyType>(It.IsAny<string>(), It.IsAny<object?>()))
+                .Returns(new InvocationFunc(NeverAnswered));
+        }, clock);
+
+        // Those the browse before it armed are its own.
+        var armed = clock.ArmedFor(BoundedPage.Deadline);
+        var call = CallAsync(tool, browser);
+        await clock.AdvancePastAsync(BoundedPage.Deadline, previously: armed);
+        var answer = await call.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Code(answer).ShouldBe(ToolError.Codes.UnsupportedOperation, answer.ToJsonString());
+        answer["message"]!.GetValue<string>().ShouldContain("stopped responding");
+    }
+
+    private static object NeverAnswered(IInvocation asked)
+    {
+        var answer = asked.Method.ReturnType.GetGenericArguments().Single();
+        var pending = Activator.CreateInstance(typeof(TaskCompletionSource<>).MakeGenericType(answer))!;
+        return pending.GetType().GetProperty(nameof(TaskCompletionSource<int>.Task))!.GetValue(pending)!;
     }
 
     [Theory]
@@ -71,7 +104,7 @@ public class TabWallAnswerTests
     public async Task APictureOfAPageThatStoppedResponding_IsNotToBeBrowsedAgain()
     {
         await using var browser = await BrowserOnAPageAsync(page =>
-            page.Setup(p => p.EvaluateAsync<It.IsAnyType>(It.IsAny<string>(), It.IsAny<object?>()))
+            page.Setup(p => p.MainFrame.EvaluateAsync<It.IsAnyType>(It.IsAny<string>(), It.IsAny<object?>()))
                 .Throws(new PageUnresponsiveException(Url)));
 
         var note = (await new Images(browser).ViewAsync("i-1")).Notes.ShouldHaveSingleItem();
@@ -92,7 +125,8 @@ public class TabWallAnswerTests
     };
 
     // The page is open and read before anything goes wrong with it: the wall is met by the call under test.
-    private static async Task<PlaywrightWebBrowser> BrowserOnAPageAsync(Action<Mock<IPage>> thenGoesWrong)
+    private static async Task<PlaywrightWebBrowser> BrowserOnAPageAsync(
+        Action<Mock<IPage>> thenGoesWrong, TimeProvider? clock = null)
     {
         var page = new Mock<IPage>();
         page.SetupGet(p => p.IsClosed).Returns(false);
@@ -106,7 +140,7 @@ public class TabWallAnswerTests
         opened.SetupGet(b => b.IsConnected).Returns(true);
         opened.Setup(b => b.NewContextAsync(It.IsAny<BrowserNewContextOptions?>())).ReturnsAsync(context.Object);
         var browser = new PlaywrightWebBrowser(
-            wsEndpoint: "ws://dummy:9377/browser", browserFactory: () => Task.FromResult(opened.Object));
+            wsEndpoint: "ws://dummy:9377/browser", browserFactory: () => Task.FromResult(opened.Object), clock: clock);
 
         await browser.NavigateAsync(new BrowseRequest("s", Url) { Caller = JudgmentCaller.None });
         thenGoesWrong(page);

@@ -71,9 +71,10 @@ public static class PrintableContent
             return false;
         }
 
+        // Never flushed: these are a document's first bytes, which may end inside a letter.
         try
         {
-            _ = new UTF8Encoding(false, throwOnInvalidBytes: true).GetString(bytes);
+            _ = new UTF8Encoding(false, throwOnInvalidBytes: true).GetDecoder().GetCharCount(bytes, flush: false);
             return true;
         }
         catch (DecoderFallbackException)

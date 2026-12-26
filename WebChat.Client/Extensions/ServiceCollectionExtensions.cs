@@ -50,7 +50,7 @@ public static class ServiceCollectionExtensions
             services.AddScoped<VoiceModeStore>();
             services.AddScoped<QueueStore>();
             services.AddScoped<UsageStore>();
-            services.AddScoped<ComposerTopic>();
+            services.AddScoped<NewConversation>();
 
             services.AddScoped<RenderCoordinator>();
 
@@ -116,6 +116,7 @@ public static class ServiceCollectionExtensions
             services.AddScoped<OpenTopicEffect>();
             services.AddScoped<TopicDeleteEffect>();
             services.AddScoped<HistoryEditEffect>();
+            services.AddScoped<TopicListReader>();
             services.AddScoped<TopicPagingEffect>();
             services.AddScoped<TopicFilterEffect>();
             services.AddScoped<InitializationEffect>();

@@ -11,7 +11,7 @@ public sealed class ChatThreadResolver(IThreadStateStore? threadStateStore = nul
 
     // A context let go of (Cancel, ClearAsync) whose group has not ended yet, by its key: the next one resolved
     // under that key waits for it. Gone once it ended.
-    private readonly ConcurrentDictionary<AgentKey, Task> _ending = [];
+    private readonly ConcurrentDictionary<AgentKey, ChatThreadContext> _ending = [];
     private readonly Lock _lock = new();
     private int _isDisposed;
 
@@ -61,7 +61,7 @@ public sealed class ChatThreadResolver(IThreadStateStore? threadStateStore = nul
 
             var context = new ChatThreadContext
             {
-                Predecessor = _ending.TryGetValue(key, out var ending) ? ending : Task.CompletedTask
+                Predecessor = _ending.GetValueOrDefault(key)
             };
             _contexts[key] = context;
             return context;
@@ -98,12 +98,11 @@ public sealed class ChatThreadResolver(IThreadStateStore? threadStateStore = nul
     // Called under _lock, with the context just taken out, so a context resolved after it waits for it.
     private void Ending(AgentKey key, ChatThreadContext context)
     {
-        var ended = context.Ended;
-        _ending[key] = ended;
-        _ = ended.ContinueWith(
+        _ending[key] = context;
+        _ = context.Ended.ContinueWith(
             _ =>
             {
-                _ending.TryRemove(new KeyValuePair<AgentKey, Task>(key, ended));
+                _ending.TryRemove(new KeyValuePair<AgentKey, ChatThreadContext>(key, context));
                 // Only where no successor took the key meanwhile: its fire is still at work there.
                 if (!_contexts.ContainsKey(key))
                 {
@@ -153,6 +152,9 @@ public sealed class ChatThreadResolver(IThreadStateStore? threadStateStore = nul
             {
                 Ending(key, context);
             }
+
+            // Told before the store forgets it and before the turn is stopped, whose teardown asks.
+            _ending.GetValueOrDefault(key)?.Cleared();
         }
 
         context?.Dispose();

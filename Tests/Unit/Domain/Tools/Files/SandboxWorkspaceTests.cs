@@ -283,7 +283,7 @@ public sealed class SandboxWorkspaceTests : IDisposable
         await one.CopyAsync("workspace/a/x.md", "workspace/b/y.md", false, true, CancellationToken.None);
         await one.MoveAsync("workspace/b/y.md", "home/c/z.md", CancellationToken.None);
         await one.WriteBlobAsync("workspace/d/blob.bin", Convert.ToBase64String([1, 2]), 0, false, true, CancellationToken.None);
-        await one.WriteChunksAsync("home/e/chunks.bin", Chunk(), false, true, CancellationToken.None);
+        await one.WriteBlobAsync("home/e/blob.bin", Convert.ToBase64String([1, 2]), 0, false, true, CancellationToken.None);
 
         _wrote.ShouldBe([
             In("workspaces", Key("one")),
@@ -292,7 +292,7 @@ public sealed class SandboxWorkspaceTests : IDisposable
             In("workspaces", Key("one"), "b", "y.md"),
             In("home", "c", "z.md"),
             In("workspaces", Key("one"), "d", "blob.bin"),
-            In("home", "e", "chunks.bin")
+            In("home", "e", "blob.bin")
         ]);
     }
 
@@ -348,41 +348,8 @@ public sealed class SandboxWorkspaceTests : IDisposable
             ?? Refusal(await fs.CopyAsync("workspace/mine.md", path, true, true, CancellationToken.None)),
         ["ReadBlobAsync"] = async (fs, path) => Refusal(await fs.ReadBlobAsync(path, 0, 16, CancellationToken.None)),
         ["WriteBlobAsync"] = async (fs, path) =>
-            Refusal(await fs.WriteBlobAsync(path, Convert.ToBase64String([1]), 0, true, true, CancellationToken.None)),
-        ["ReadChunksAsync"] = async (fs, path) =>
-        {
-            try
-            {
-                await foreach (var _ in fs.ReadChunksAsync(path, CancellationToken.None))
-                {
-                }
-
-                return null;
-            }
-            catch (FileSystemOperationException refused)
-            {
-                return refused.Error;
-            }
-        },
-        ["WriteChunksAsync"] = async (fs, path) =>
-        {
-            try
-            {
-                await fs.WriteChunksAsync(path, Chunk(), true, true, CancellationToken.None);
-                return null;
-            }
-            catch (FileSystemOperationException refused)
-            {
-                return refused.Error;
-            }
-        }
+            Refusal(await fs.WriteBlobAsync(path, Convert.ToBase64String([1]), 0, true, true, CancellationToken.None))
     };
-
-    private static async IAsyncEnumerable<ReadOnlyMemory<byte>> Chunk()
-    {
-        await Task.Yield();
-        yield return new byte[] { 1 };
-    }
 
     private static ToolErrorResult? Refusal<T>(FsResult<T> result) where T : class =>
         result is FsResult<T>.Err refused ? refused.Error : null;

@@ -36,8 +36,8 @@ window.hearthSheet = {
         h._ref.invokeMethodAsync('ReachedEndOfList');
     },
 
-    // A list too short to scroll never reaches its bottom, so it asks after each render; the paging
-    // effect decides whether anything is left to fetch.
+    // A list too short to scroll never reaches its bottom, so it asks after each render;
+    // TopicListReader decides whether anything is left to fetch.
     checkRows: function () {
         const h = window.hearthSheet;
         if (!h._rows || !h._ref) return;

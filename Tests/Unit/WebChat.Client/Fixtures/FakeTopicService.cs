@@ -132,6 +132,9 @@ public sealed class FakeTopicService(CallRecorder? recorder = null) : ITopicServ
     // Set to answer not live for every call, the way a transport between connections does.
     public bool NotLive { get; set; }
 
+    // How many page reads the connection is lost under before the rest are answered.
+    public int LostPages { get; set; }
+
     // Answers not live for only the named agents, so a test can prove a sibling agent's
     // successful read survives this one's failure.
     public HashSet<string> NotLiveForAgentIds { get; } = [];
@@ -168,7 +171,7 @@ public sealed class FakeTopicService(CallRecorder? recorder = null) : ITopicServ
             throw ThrowOnGetAllTopics;
         }
 
-        if (NotLive || NotLiveForAgentIds.Contains(agentId))
+        if (NotLive || NotLiveForAgentIds.Contains(agentId) || LostPages-- > 0)
         {
             return HubResult<TopicPage>.NotLive;
         }

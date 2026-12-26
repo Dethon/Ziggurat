@@ -2,10 +2,13 @@ using System.Net.WebSockets;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
+using Microsoft.AspNetCore.SignalR;
 using Shouldly;
 using Tests.Unit.WebChat.Client.Fixtures;
 using WebChat.Client.Models;
+using WebChat.Client.State;
 using WebChat.Client.State.Approval;
+using WebChat.Client.State.Composer;
 using WebChat.Client.State.Effects;
 using WebChat.Client.State.Messages;
 using WebChat.Client.State.Question;
@@ -45,148 +48,34 @@ public sealed class NotLiveUserActionTests
         client.Dispatcher.Dispatch(new SetAgents([new AgentCatalogEntry("agent-1", "Agent One", null)]));
         client.Dispatcher.Dispatch(new SelectAgent("agent-1"));
 
-        LoseTheServer(client);
+        client.LoseTheServer();
         client.Dispatcher.Dispatch(new SendMessage(null, "hello"));
-        await GiveUpRebuildingAsync(client);
+        await client.GiveUpRebuildingAsync();
 
         await TestChat.Eventually(() => client.Toasts.State.Toasts.Count == 1);
         client.Topics.State.Topics.ShouldBeEmpty();
         await TestChat.Eventually(() => client.Composer.State.Handed?.Text == "hello");
+        client.Factory.Created.SelectMany(c => c.Calls).ShouldNotContain(c => c.MethodName == "SendMessage");
     }
 
-    // A new topic is the hub's only once SaveTopic reaches it: no other call saves one. A save a renewal
-    // cut off left the row on screen over a conversation no list would ever hold again, so the topic
-    // is shown only once it is saved, and a send that could not save it gives its words back.
+    // Waited out and made again (NewConversationTests), a start the connection's renewal cut off is none of the
+    // person's business: their words go out in the one conversation it left.
     [Fact]
-    public async Task ANewConversation_WhoseSaveIsCutOff_ShowsNoTopicAndGivesItsWordsBack()
+    public async Task ANewConversation_WhoseSaveARenewalCutOff_IsSentItsWordsWithoutAWordOfIt()
     {
         await using var client = new ScriptedChatClient();
         await client.ConnectAsync();
         client.Dispatcher.Dispatch(new SetAgents([new AgentCatalogEntry("agent-1", "Agent One", null)]));
         client.Dispatcher.Dispatch(new SelectAgent("agent-1"));
-        CutOffTheSave(client, andTheServerIsLost: true);
-
-        client.Dispatcher.Dispatch(new SendMessage(null, "hello"));
-        await GiveUpRebuildingAsync(client);
-
-        await TestChat.Eventually(() => client.Composer.State.Handed?.Text == "hello");
-        client.Topics.State.Topics.ShouldBeEmpty();
-        client.Transport.Calls.ShouldNotContain(c => c.MethodName == "SendMessage");
-    }
-
-    [Fact]
-    public async Task AFilePickedIntoNoConversation_WhoseSaveIsCutOff_StartsNoTopic()
-    {
-        await using var client = new ScriptedChatClient();
-        await client.ConnectAsync();
-        client.Dispatcher.Dispatch(new SetAgents([new AgentCatalogEntry("agent-1", "Agent One", null)]));
-        client.Dispatcher.Dispatch(new SelectAgent("agent-1"));
-        CutOffTheSave(client);
-
-        var started = await client.Service<global::WebChat.Client.State.Composer.ComposerTopic>()
-            .EnsureAsync(null, [new PickedFile("notes.txt", "text/plain", 5, _ => Task.FromResult<Stream>(new MemoryStream()))]);
-
-        started.ShouldBeNull();
-        client.Topics.State.Topics.ShouldBeEmpty();
-    }
-
-    // A renewal cut the save off after the hub had it, so the person was told it had not gone through over a
-    // conversation already saved, and sending again made a second. Starting and saving a topic whose id the
-    // client chose are the same made once or twice, so both are made again once the connection is back, and
-    // the words go out in that one conversation.
-    [Fact]
-    public async Task ANewConversation_WhoseSaveARenewalCutOff_IsSavedAgainOnceLive_AndItsWordsGoOutInIt()
-    {
-        await using var client = new ScriptedChatClient();
-        var renewed = await client.ConnectAsync();
-        client.Dispatcher.Dispatch(new SetAgents([new AgentCatalogEntry("agent-1", "Agent One", null)]));
-        client.Dispatcher.Dispatch(new SelectAgent("agent-1"));
-        CutOffTheSave(client);
-
-        client.Dispatcher.Dispatch(new SendMessage(null, "hello"));
-
-        await TestChat.Eventually(() => client.Transport != renewed
-            && client.Transport.Calls.Any(c => c.MethodName == "SendMessage"));
-        var saved = renewed.Calls.Concat(client.Transport.Calls)
-            .Where(c => c.MethodName == "SaveTopic")
-            .Select(c => ((TopicMetadata)c.Arguments[0]!).TopicId)
-            .ToList();
-        saved.Count.ShouldBe(2);
-        saved.Distinct().ShouldHaveSingleItem();
-        client.Topics.State.Topics.ShouldHaveSingleItem().TopicId.ShouldBe(saved[0]);
-        client.Composer.State.Handed.ShouldBeNull();
-        client.Toasts.State.Toasts.ShouldBeEmpty();
-    }
-
-    // Access changes come in bursts (an owner saving several people, a sibling test making three), and each
-    // renews the connection: the save made again once live was cut off by the next renewal, and the words
-    // were handed back over a conversation the hub may have held, where sending again made a second. It is
-    // made again for as long as the connection keeps coming back.
-    [Fact]
-    public async Task ANewConversation_WhoseSaveTwoRenewalsInARowCutOff_IsSavedOnceLive_AndItsWordsGoOutInIt()
-    {
-        await using var client = new ScriptedChatClient();
-        await client.ConnectAsync();
-        client.Dispatcher.Dispatch(new SetAgents([new AgentCatalogEntry("agent-1", "Agent One", null)]));
-        client.Dispatcher.Dispatch(new SelectAgent("agent-1"));
-        CutOffTheSave(client);
-        var ordinary = client.Factory.CreateBehavior;
-        client.Factory.CreateBehavior = () =>
-        {
-            client.Factory.CreateBehavior = ordinary;
-            var cutOffAgain = ordinary();
-            CutOffTheSave(client, on: cutOffAgain);
-            return cutOffAgain;
-        };
+        client.CutOffTheSaveByRenewals(1);
 
         client.Dispatcher.Dispatch(new SendMessage(null, "hello"));
 
         await TestChat.Eventually(() => client.Transport.Calls.Any(c => c.MethodName == "SendMessage"));
-        var saved = client.Factory.Created.SelectMany(c => c.Calls)
-            .Where(c => c.MethodName == "SaveTopic")
-            .Select(c => ((TopicMetadata)c.Arguments[0]!).TopicId)
-            .ToList();
-        saved.Count.ShouldBe(3);
-        saved.Distinct().ShouldHaveSingleItem();
-        client.Topics.State.Topics.ShouldHaveSingleItem().TopicId.ShouldBe(saved[0]);
+        client.Transport.Calls.Single(c => c.MethodName == "SendMessage").Arguments[0]
+            .ShouldBe(client.Topics.State.Topics.ShouldHaveSingleItem().TopicId);
         client.Composer.State.Handed.ShouldBeNull();
         client.Toasts.State.Toasts.ShouldBeEmpty();
-    }
-
-    // The renewal starts as the save goes out: the connection stops being live and the call fails on the wire.
-    private static void CutOffTheSave(
-        ScriptedChatClient client, bool andTheServerIsLost = false, FakeHubConnection? on = null) =>
-        (on ?? client.Transport).Answer("SaveTopic", _ =>
-        {
-            if (andTheServerIsLost)
-            {
-                LoseTheServer(client);
-            }
-            else
-            {
-                client.GoNotLive();
-            }
-
-            throw new IOException("the connection was renewed");
-        });
-
-    // Not live, and no new connection starts: what giving the words back is for.
-    private static void LoseTheServer(ScriptedChatClient client)
-    {
-        client.GoNotLive();
-        client.Factory.CreateBehavior = () => new FakeHubConnection
-        {
-            StartBehavior = _ => throw new HttpRequestException("unreachable")
-        };
-    }
-
-    // The rebuild gives up only after its retries, each parked on the fixture's clock.
-    private static async Task GiveUpRebuildingAsync(ScriptedChatClient client)
-    {
-        var retry = TimeSpan.FromMilliseconds(500);
-        await client.Clock.AdvancePastAsync(retry);
-        await client.Clock.AdvancePastAsync(retry, previously: 1);
-        await client.Clock.AdvancePastAsync(retry, previously: 2);
     }
 
     [Fact]
@@ -202,6 +91,178 @@ public sealed class NotLiveUserActionTests
         client.Dispatcher.Dispatch(new SendMessage("topic-2", "hello again"));
 
         await TestChat.Eventually(() => client.Composer.State.Handed?.Text == "hello again");
+    }
+
+    // A deploy restarts the hub, which holds its sessions in memory: the message held for the connection went
+    // out the moment it was back, ahead of the catch-up that starts the open conversation's session again,
+    // and was answered that there was no session.
+    [Fact]
+    public async Task AMessageHeldForTheConnection_StartsItsSessionOnTheNewOneBeforeItIsSent()
+    {
+        await using var client = new ScriptedChatClient();
+        var lost = await client.ConnectAsync();
+        SeedTopic(client);
+        client.Dispatcher.Dispatch(new SendMessage("topic-1", "first"));
+        await TestChat.Eventually(() => lost.Calls.Any(c => c.MethodName == "SendMessage"));
+        await TestChat.Eventually(() => client.Streaming.State.StreamingTopics.Count == 0);
+        var ordinary = client.Factory.CreateBehavior;
+        client.Factory.CreateBehavior = () =>
+        {
+            var restarted = ordinary();
+            restarted.Answer("GetTopicPageFiltered", new TaskCompletionSource<TopicPage>().Task);
+            return restarted;
+        };
+        client.GoNotLive();
+        await lost.RaiseReconnectingAsync(null);
+
+        client.Dispatcher.Dispatch(new SendMessage("topic-1", "second"));
+
+        await TestChat.Eventually(() => client.Transport != lost
+            && client.Transport.Calls.Any(c => c.MethodName == "SendMessage"));
+        client.Transport.Calls.Select(c => c.MethodName).Where(m => m is "StartSession" or "SendMessage")
+            .ShouldBe(["StartSession", "SendMessage"]);
+    }
+
+    // Read from the hub before the words go onto the device's copy, so that read is part of the send.
+    [Fact]
+    public async Task AMessageOntoTheDevicesCopy_WhoseHistoryCouldNotBeRead_GoesBackToTheComposer()
+    {
+        await using var client = new ScriptedChatClient();
+        var transport = await client.ConnectAsync();
+        SeedTopic(client);
+        client.Dispatcher.Dispatch(new TopicsLoaded([StoredTopic.FromMetadata(TestChat.Topic("topic-2"))]));
+        client.Dispatcher.Dispatch(new ConversationRestored("topic-2", [new ChatMessageModel { Role = "assistant", Content = "as kept" }]));
+        transport.Answer("GetHistoryOutline", _ => throw new IOException("the connection was renewed"));
+
+        client.Dispatcher.Dispatch(new SendMessage("topic-2", "one more thing"));
+
+        await TestChat.Eventually(() => client.Composer.State.Handed?.Text == "one more thing");
+        client.Toasts.State.Toasts.ShouldHaveSingleItem().Message.ShouldBe(NotLiveToast.Message);
+        transport.Calls.ShouldNotContain(c => c.MethodName == "SendMessage");
+    }
+
+    [Fact]
+    public async Task ARerunAndAContinue_WhoseSessionCouldNotStart_SaySoAndAskNothing()
+    {
+        await using var client = new ScriptedChatClient();
+        var transport = await client.ConnectAsync();
+        SeedTopic(client);
+        client.GoNotLive();
+
+        client.Dispatcher.Dispatch(new SendRerun("topic-1", "hello", [], "u1", null));
+        await TestChat.Eventually(() => client.Toasts.State.Toasts.Count == 1);
+        client.Dispatcher.Dispatch(new DismissToast(client.Toasts.State.Toasts.Single().Id));
+        client.Dispatcher.Dispatch(new ContinueReply("topic-1"));
+        await TestChat.Eventually(() => client.Toasts.State.Toasts.Count == 1);
+
+        transport.Calls.ShouldNotContain(c => c.MethodName == "SendRerun" || c.MethodName == "SendContinue");
+    }
+
+    // Refused is an answer, and not that the hub could not be reached: what was asked is asked of the hub all
+    // the same, which says why.
+    [Fact]
+    public async Task AConversationTheHubRefusesASession_IsStillAskedWhatWasAsked()
+    {
+        await using var client = new ScriptedChatClient();
+        var transport = await client.ConnectAsync();
+        transport.Answer("StartSession", false);
+        SeedTopic(client);
+
+        client.Dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
+        await TestChat.Eventually(() => transport.Calls.Any(c => c.MethodName == "SendMessage"));
+        await TestChat.Eventually(() => client.Streaming.State.StreamingTopics.Count == 0);
+        client.Dispatcher.Dispatch(new SendRerun("topic-1", "hello", [], "u1", null));
+        await TestChat.Eventually(() => transport.Calls.Any(c => c.MethodName == "SendRerun"));
+        await TestChat.Eventually(() => client.Streaming.State.StreamingTopics.Count == 0);
+        client.Dispatcher.Dispatch(new ContinueReply("topic-1"));
+        await TestChat.Eventually(() => transport.Calls.Any(c => c.MethodName == "SendContinue"));
+
+        client.Toasts.State.Toasts.ShouldBeEmpty();
+    }
+
+    // A refusal the hub words itself was told as a server out of reach, and the words were lost: they are not
+    // drawn yet, so nothing of them was left on the page.
+    [Theory]
+    [InlineData("SaveTopic", null)]
+    [InlineData("StartSession", "topic-2")]
+    [InlineData("GetHistoryOutline", "topic-2")]
+    public async Task AMessage_RefusedBeforeItIsDrawn_GoesBackToTheComposer_InTheHubsWords(string refusing, string? topicId)
+    {
+        await using var client = new ScriptedChatClient();
+        var transport = await client.ConnectAsync();
+        SeedTopic(client);
+        client.Dispatcher.Dispatch(new TopicsLoaded([StoredTopic.FromMetadata(TestChat.Topic("topic-2"))]));
+        client.Dispatcher.Dispatch(new ConversationRestored("topic-2", [new ChatMessageModel { Role = "assistant", Content = "as kept" }]));
+        transport.Answer(refusing, _ => throw Refused(refusing));
+
+        client.Dispatcher.Dispatch(new SendMessage(topicId, "hello"));
+
+        await TestChat.Eventually(() => client.Composer.State.Handed?.Text == "hello");
+        client.Toasts.State.Toasts.ShouldHaveSingleItem().Message.ShouldBe(TopicRefusals.NoSuchConversation);
+        client.Topics.State.Topics.ShouldHaveSingleItem().TopicId.ShouldBe("topic-2");
+        transport.Calls.ShouldNotContain(c => c.MethodName == "SendMessage");
+    }
+
+    // A conversation unshared as the person wrote in it: the message was drawn, and stood there as sent.
+    [Fact]
+    public async Task AMessage_RefusedAsItIsSent_IsTakenOffThePageAndGivenBack_FilesAndAll()
+    {
+        await using var client = new ScriptedChatClient();
+        var transport = await client.ConnectAsync();
+        SeedTopic(client);
+        client.Dispatcher.Dispatch(new AttachFiles("topic-1",
+            [new PickedFile("notes.txt", "text/plain", 5, _ => Task.FromResult<Stream>(new MemoryStream()))]));
+        await TestChat.Eventually(() => client.Composer.State.For("topic-1").Any(a => a.Status == AttachmentStatus.Ready));
+        transport.Answer("SendMessage", _ => throw Refused("SendMessage"));
+
+        client.Dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
+
+        await TestChat.Eventually(() => client.Composer.State.Handed?.Text == "hello");
+        client.Toasts.State.Toasts.ShouldHaveSingleItem().Message.ShouldBe(TopicRefusals.NoSuchConversation);
+        client.Messages.State.MessagesByTopic["topic-1"].ShouldBeEmpty();
+        client.Composer.State.For("topic-1").ShouldHaveSingleItem().FileName.ShouldBe("notes.txt");
+    }
+
+    // Nothing of theirs was drawn or typed for it, so there is only the refusal to tell, which nothing did.
+    [Theory]
+    [InlineData("StartSession")]
+    [InlineData("SendRerun")]
+    [InlineData("SendContinue")]
+    public async Task ARerunAndAContinue_TheHubRefuses_AreToldInItsWords(string refusing)
+    {
+        await using var client = new ScriptedChatClient();
+        var transport = await client.ConnectAsync();
+        SeedTopic(client);
+        transport.Answer(refusing, _ => throw Refused(refusing));
+
+        client.Dispatcher.Dispatch<IAction>(refusing == "SendContinue"
+            ? new ContinueReply("topic-1")
+            : new SendRerun("topic-1", "hello", [], "u1", null));
+
+        await TestChat.Eventually(() => client.Toasts.State.Toasts.Count == 1);
+        client.Toasts.State.Toasts.Single().Message.ShouldBe(TopicRefusals.NoSuchConversation);
+        client.Composer.State.Handed.ShouldBeNull();
+    }
+
+    private static HubException Refused(string method) =>
+        new($"An unexpected error occurred invoking '{method}' on the server. HubException: {TopicRefusals.NoSuchConversation}");
+
+    [Fact]
+    public async Task ANewConversationTheHubRefuses_StartsNoTopicAndSaysNothing()
+    {
+        await using var client = new ScriptedChatClient();
+        var transport = await client.ConnectAsync();
+        client.Dispatcher.Dispatch(new SetAgents([new AgentCatalogEntry("agent-1", "Agent One", null)]));
+        client.Dispatcher.Dispatch(new SelectAgent("agent-1"));
+        transport.Answer("StartSession", false);
+
+        client.Dispatcher.Dispatch(new SendMessage(null, "hello"));
+
+        await TestChat.Eventually(() => transport.Calls.Any(c => c.MethodName == "StartSession"));
+        await Tests.Eventually.Settle();
+        client.Topics.State.Topics.ShouldBeEmpty();
+        client.Toasts.State.Toasts.ShouldBeEmpty();
+        transport.Calls.ShouldNotContain(c => c.MethodName == "SaveTopic" || c.MethodName == "SendMessage");
     }
 
     // The second half of the same defect: the send goes through the enqueue call, and a false
@@ -432,9 +493,9 @@ public sealed class NotLiveUserActionTests
         client.Dispatcher.Dispatch(new TopicsLoaded([StoredTopic.FromMetadata(TestChat.Topic("topic-1"))]));
 
         // The tap waits out one rebuild before it says anything, so the server has to stay lost.
-        LoseTheServer(client);
+        client.LoseTheServer();
         client.Dispatcher.Dispatch(new SelectTopic("topic-1"));
-        await GiveUpRebuildingAsync(client);
+        await client.GiveUpRebuildingAsync();
 
         await TestChat.Eventually(() => client.Toasts.State.Toasts.Count == 1);
         client.Messages.State.MessagesByTopic.ShouldNotContainKey("topic-1");

@@ -1,24 +1,27 @@
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Domain.Apps;
 using Domain.Contracts;
 using Domain.DTOs.Channel;
 using Domain.Security;
 using Domain.Tools;
 using Mcp.Hosting;
+using McpServerApps.Background;
+using McpServerApps.Calls;
 using McpServerApps.Checks;
 using McpServerApps.Serving;
 using McpServerApps.Settings;
 using McpServerApps.Store;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Http.Features;
 
 namespace McpServerApps.Asks;
 
-// A built app's ask (POST /_ask), already settled as a read is: sent to the app's building agent as a turn
-// on this server's own channel, answered by the instructions of the origin's own manifest — the served
-// commit's, so an edit in the tree changes nothing a viewer sees until published; the preview the tree's —
-// and acting for the viewer on their app session's `apps` assertion (a check's page: on the call token of the
-// call that ran it, as its person), with the tools of that same manifest's `asks` servers, on its `model`. A schema the page sends is the turn's response format, and the reply's JSON
+// A built app's ask (POST /_ask): sent to the app's building agent as a turn on this server's own channel, answered by
+// the instructions of the origin's own manifest — the served commit's, so an edit in the tree changes nothing a viewer
+// sees until published; the preview the tree's — and acting for the viewer on their app session's `apps` assertion (a
+// check's page: on the call token of the call that ran it, as its person), with the tools of that same manifest's
+// `asks` servers, on its `model`. A schema the page sends is the turn's response format, and the reply's JSON
 // the answer. An ask naming an earlier answer's conversation continues it, if this app and viewer opened it
 // within the window (AskConversations), with that ask's own schema or none. Every ask sent counts toward
 // the app's daily cap (AskCounts, AskCaps), and one past it is refused before anything is sent. The page
@@ -28,7 +31,7 @@ namespace McpServerApps.Asks;
 // a test moving this one must not make an agent polling in real time look gone.
 public sealed class AgentAsks(
     AgentTurns turns, AskConversations conversations, AskCaps caps, AskCounts counts, UploadStore uploads,
-    IHouseholdConfiguration households, TimeProvider clock, AppsSettings settings)
+    IHouseholdConfiguration households, TimeProvider clock, AppsSettings settings) : IPageCallKind
 {
     // What a form's part carries besides its bytes (its boundary and headers), generously.
     private const int PartOverhead = 1024;
@@ -42,9 +45,27 @@ public sealed class AgentAsks(
     private long MaxFormBytes =>
         MaxBodyBytes + PartOverhead + settings.Asks.MaxImages * (settings.Asks.MaxImageBytes + PartOverhead);
 
-    internal async Task<OriginAnswer> AskAsync(
-        HttpRequest request, BuiltApp app, AppSession session, ServedFiles served, CancellationToken ct)
+    // Never counted a minute (its day is, AskCounts), and a check's is really asked: the agent mocks what its turn
+    // writes. An ask may take a turn's length, so `apps.writes()` waits for none.
+    IReadOnlyList<PageCall> IPageCallKind.Calls =>
+    [
+        new()
+        {
+            Path = AppAsks.OriginPath,
+            Kind = AppErrors.Kinds.Ask,
+            MaxBytes = MaxBodyBytes,
+            Malformed = InvalidAsk($"An ask's body is one JSON object of at most {MaxBodyBytes} bytes."),
+            Form = (MaxFormBytes, InvalidAsk(FormShape)),
+            Unchecked = PageCall.Alike("nothing was asked", "Ask again in a moment."),
+            Answer = AskAsync,
+            Listed = (asked, answer) => Failed(asked, answer) is { } failed ? [failed] : null
+        }
+    ];
+
+    private async Task<OriginAnswer> AskAsync(PageRequest asked, CancellationToken ct)
     {
+        var (app, session, served) = (asked.App, asked.Session, asked.Served);
+
         // Who the agent is to believe it is for, and the household its cap is read on: the viewer's own `apps`
         // assertion; or a check's call token, never both, and its wait never past the check's end, when the
         // token is good no longer.
@@ -57,18 +78,13 @@ public sealed class AgentAsks(
             _ => throw new InvalidOperationException("A session is proved by an assertion or a check's call token.")
         };
 
-        // A check's ask is kept on its record as this server answers it: what its turn wrote nowhere, as the agent said it.
-        using var arrival = session.Writes?.ArriveAsk();
-
         // Each step below is its value or a refusal the page is told; the cast after each is that step's only
         // other outcome.
-        var read = await ReadAsync(request, ct);
-        if (read is AskBody.Refused { Problem: var unread })
+        if (await ReadAsync(asked, ct) is not var (body, sent))
         {
-            return InvalidAsk(unread);
+            return InvalidAsk(FormShape);
         }
 
-        var (body, sent) = (AskBody.Read)read;
         var parsed = AppAskRequest.Parse(body, settings.Asks.MaxTextLength, settings.Asks.MaxSchemaBytes);
         if (parsed is AppAskRequestParse.Refused { Problem: var invalid })
         {
@@ -204,47 +220,32 @@ public sealed class AgentAsks(
             TurnReply.TimedOut => OriginAnswer.Envelope(StatusCodes.Status504GatewayTimeout, AppAsks.TimedOut(wait)),
             _ => throw new InvalidOperationException($"A turn's reply is answered, failed, unanswered, unheard or timed out: {reply}.")
         };
-        arrival?.AskWrote(askWrites.Count > 0 ? new CheckAskWrites(answered.Status, AppChecks.ClippedAsk(ask.Text), askWrites) : null);
+        // What its turn wrote nowhere, as the agent said it, is listed whatever the page is told.
+        if (askWrites.Count > 0)
+        {
+            asked.Check?.Keep(new CheckAskWrites(answered.Status, Clipped(ask.Text), askWrites));
+        }
+
         return answered;
     }
 
+    private string FormShape =>
+        $"An ask with images is a form of one {AppAsks.AskField} field, the ask's JSON, and at most "
+        + $"{settings.Asks.MaxImages} {AppAsks.FilesField} of at most {settings.Asks.MaxImageBytes} bytes each.";
+
     // An ask is its JSON, as a body of its own or, carrying images, as the one field of a form beside them
-    // (AppAsks.AskField, FilesField). Each is bounded before it is read whole, and a form naming anything
-    // else is refused rather than read as though it had not.
-    private async Task<AskBody> ReadAsync(HttpRequest request, CancellationToken ct)
+    // (AppAsks.AskField, FilesField). A form naming anything else is refused (null) rather than read as though it
+    // had not.
+    private static async Task<(byte[] Json, IReadOnlyList<AppAskUpload> Uploads)?> ReadAsync(PageRequest asked, CancellationToken ct)
     {
-        if (!request.HasFormContentType)
+        if (asked.Form is not { } form)
         {
-            return await AppPages.BodyAsync(request, MaxBodyBytes, ct) is { } body
-                ? new AskBody.Read(body, [])
-                : new AskBody.Refused($"An ask's body is one JSON object of at most {MaxBodyBytes} bytes.");
-        }
-
-        var shape = $"An ask with images is a form of one {AppAsks.AskField} field, the ask's JSON, and at most "
-                    + $"{settings.Asks.MaxImages} {AppAsks.FilesField} of at most {settings.Asks.MaxImageBytes} bytes each.";
-        if (request.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
-        {
-            limit.MaxRequestBodySize = MaxFormBytes;
-        }
-
-        IFormCollection form;
-        try
-        {
-            form = await request.ReadFormAsync(new FormOptions
-            {
-                MultipartBodyLengthLimit = MaxFormBytes,
-                ValueLengthLimit = MaxBodyBytes,
-                ValueCountLimit = 16
-            }, ct);
-        }
-        catch (Exception ex) when (ex is InvalidDataException or BadHttpRequestException)
-        {
-            return new AskBody.Refused(shape);
+            return (asked.Body, []);
         }
 
         if (form.Count != 1 || form[AppAsks.AskField] is not [{ } json] || form.Files.Any(f => f.Name != AppAsks.FilesField))
         {
-            return new AskBody.Refused(shape);
+            return null;
         }
 
         // One at a time: every part reads from the one buffered body.
@@ -257,7 +258,7 @@ public sealed class AgentAsks(
             images.Add(new AppAskUpload(file.FileName, buffer.ToArray()));
         }
 
-        return new AskBody.Read(System.Text.Encoding.UTF8.GetBytes(json), images);
+        return (Encoding.UTF8.GetBytes(json), images);
     }
 
     // In the order sent, so the references keep the order of the images.
@@ -274,12 +275,43 @@ public sealed class AgentAsks(
         return kept;
     }
 
-    private abstract record AskBody
+    // An ask a check lists failed, however it did: the page may well have shown it as a sentence.
+    private static FailedAsk? Failed(PageRequest asked, OriginAnswer answer)
     {
-        public sealed record Read(byte[] Json, IReadOnlyList<AppAskUpload> Uploads) : AskBody;
+        if (answer.Refusal is not { } failed)
+        {
+            return null;
+        }
 
-        public sealed record Refused(string Problem) : AskBody;
+        var body = JsonNode.Parse(answer.Body);
+        return new FailedAsk(answer.Status, Clipped(TextOf(asked)), failed.ErrorCode, failed.Message, failed.Hint,
+            body?[AppAsks.ReplyField]?.GetValue<string>(), body?[AppAsks.FailureField]?.GetValue<string>());
     }
+
+    // As it was sent, whether or not it was an ask.
+    private static string? TextOf(PageRequest asked)
+    {
+        try
+        {
+            using var ask = JsonDocument.Parse(HalfCharacters.Replaced(
+                asked.Form is { } form ? form[AppAsks.AskField].ToString() : Encoding.UTF8.GetString(asked.Body)));
+            return ask.RootElement.ValueKind == JsonValueKind.Object && ask.RootElement.TryGetProperty(_textField, out var text)
+                   && text.ValueKind == JsonValueKind.String
+                ? text.GetString()
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    // AppAskRequest's wire name.
+    private static readonly string _textField = JsonNamingPolicy.CamelCase.ConvertName(nameof(AppAskRequest.Text));
+
+    private const int MaxListedText = 200;
+
+    private static string? Clipped(string? text) => text is { Length: > MaxListedText } ? $"{text[..MaxListedText]}…" : text;
 
     private static TimeSpan Min(TimeSpan one, TimeSpan other) => one <= other ? one : other;
 

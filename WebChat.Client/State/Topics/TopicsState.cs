@@ -21,7 +21,7 @@ public sealed record TopicsState
     public bool SelectionRestored { get; init; }
 
     // A conversation asked for and not begun: nothing of it exists until its first message or file,
-    // which is what starts and saves one (SendMessageEffect, ComposerTopic), so it is no topic, only
+    // which is what starts and saves one (NewConversation), so it is no topic, only
     // the open place the list and the header show one in. Opening another conversation, or another
     // agent, leaves nothing behind.
     public bool NewConversationOpen { get; init; }
@@ -81,6 +81,9 @@ public sealed record TopicsState
             _ => true
         };
     }
+
+    // What left the list for good, so a page asked for before does not bring it back (TopicRemovals).
+    public TopicRemovals Removals { get; init; } = TopicRemovals.None;
 
     // The agent this page was on when the household removed it, named until the person picks another
     // or opens a conversation: its conversations went with it, and what they write now goes elsewhere.

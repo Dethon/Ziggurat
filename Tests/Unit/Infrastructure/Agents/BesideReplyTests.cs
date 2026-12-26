@@ -133,8 +133,8 @@ public class BesideReplyTests
         var read = await beside.Read(reply, CancellationToken.None).ToListAsync();
 
         read.Select(u => u.MessageId).ShouldBe(["m1", "t1", "t1", "m2"]);
-        BesideReply.IsBeside(read[2]).ShouldBeTrue();
-        read.Count(BesideReply.IsBeside).ShouldBe(1);
+        IsBeside(read[2]).ShouldBeTrue();
+        read.Count(IsBeside).ShouldBe(1);
     }
 
     // A turn carried on from another's round names a call this reply never made: said under the last
@@ -158,7 +158,9 @@ public class BesideReplyTests
         var read = await beside.Read(reply, CancellationToken.None).ToListAsync();
 
         read.Select(u => u.MessageId).ShouldBe(["m1", "m1", "m2"]);
-        read.Where(BesideReply.IsBeside).ShouldHaveSingleItem().Contents.OfType<ConversationCompactedContent>()
+        read.Where(IsBeside).ShouldHaveSingleItem().Contents.OfType<ConversationCompactedContent>()
             .ShouldHaveSingleItem().Mark.ShouldBe(new CompactionMark(900, 120));
     }
+
+    private static bool IsBeside(AgentResponseUpdate update) => update.Contents is [BesideReplyContent];
 }

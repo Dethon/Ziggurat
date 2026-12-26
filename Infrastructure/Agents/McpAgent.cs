@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Domain.Agents;
 using Domain.Contracts;
+using Domain.Conversations;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Metrics.Enums;
@@ -114,7 +115,8 @@ public sealed class McpAgent : DisposableAgent
         _bridge = bridge;
         _callTokens = callTokens;
         _history = new RedisChatMessageStore(
-            stateStore, metricsPublisher, spec.ConversationId, _loggerFactory?.CreateLogger<RedisChatMessageStore>());
+            stateStore, metricsPublisher, spec.ConversationId, _loggerFactory?.CreateLogger<RedisChatMessageStore>(),
+            timeProvider);
         _skills = new SkillsProvider(SkillsOf, skillPreloader, _history.LastProvided, RegistryOf, spec.Payer, spec.AgentId);
         _chatClient = chatClient;
         _innerAgent = chatClient.AsAIAgent(new ChatClientAgentOptions
@@ -142,9 +144,8 @@ public sealed class McpAgent : DisposableAgent
     public override Task<IReadOnlyList<ChatMessage>> GetHistoryAsync(AgentSession thread, CancellationToken ct) =>
         _history.ReadAsync(thread);
 
-    public override Task KeepUnansweredAsync(
-        AgentSession thread, IReadOnlyList<ChatMessage> messages, string? failedWith, CancellationToken ct) =>
-        _history.KeepUnansweredAsync(thread, messages, failedWith);
+    public override Task KeepUnansweredAsync(AgentSession thread, IReadOnlyList<ChatMessage> messages, TurnEnding ending) =>
+        _history.KeepUnansweredAsync(thread, messages, ending);
 
     public override async ValueTask DisposeAsync()
     {
@@ -330,20 +331,13 @@ public sealed class McpAgent : DisposableAgent
             ? _turnOptions.Build(Surface(reconciled, turnConfig), conversationContext, turnConfig, steering, mocked, beside.Say)
             : options;
 
-        // What the reply streams goes to the history as it passes, so a reply the person stops is kept
-        // as far as it got — unless the channel handed the turn's message back as it stopped it.
-        _history.BeginCollecting(thread, steering);
+        // Kept as it passes, and what is said beside it is read in after: that is no part of the reply, and
+        // kept, the model would read a worker's steps as its own.
         var reply = beside.Read(
-            ct => _innerAgent.RunStreamingAsync(messageList, thread, options, ct), cancellationToken);
+            ct => _history.Keeping(thread, _innerAgent.RunStreamingAsync(messageList, thread, options, ct), steering, ct),
+            cancellationToken);
         await foreach (var update in reply.WithCancellation(cancellationToken))
         {
-            // What is said beside this reply is no part of it: kept, the model would read a worker's
-            // steps as its own.
-            if (!BesideReply.IsBeside(update))
-            {
-                _history.Collect(thread, update);
-            }
-
             yield return update;
         }
     }

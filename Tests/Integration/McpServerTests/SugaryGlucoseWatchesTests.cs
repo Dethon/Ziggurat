@@ -70,7 +70,7 @@ public class SugaryGlucoseWatchesTests
         var home = new EntryMount("ha-watches", []);
         var union = (ICallerBoundBackend)new UnionFileSystem(
         [
-            new UnionFileSystem.Member("ha-watches", new FileSystemUnion(Watchers.RouteBy, [], Fallback: true), home),
+            new UnionFileSystem.Member("ha-watches", new FileSystemUnion(Watchers.RouteBy, [], Fallback: true), home.Held()),
             new UnionFileSystem.Member(SugaryWatchFileSystem.Name, new FileSystemUnion(Watchers.RouteBy, [.. GlucoseTrigger.Kinds]),
                 new McpFileSystemBackend(client, SugaryWatchFileSystem.Name, null))
         ]);

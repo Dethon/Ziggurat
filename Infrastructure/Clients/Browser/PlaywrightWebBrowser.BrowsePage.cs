@@ -16,7 +16,7 @@ public partial class PlaywrightWebBrowser
         bool loaded;
         try
         {
-            arrival.Answered(await page.GotoAsync(request.Url, new PageGotoOptions
+            arrival.Answered(await page.Playwright.GotoAsync(request.Url, new PageGotoOptions
             {
                 WaitUntil = WaitUntilState.Commit,
                 Timeout = _navigationTimeoutMs
@@ -37,7 +37,7 @@ public partial class PlaywrightWebBrowser
         {
             if (page.Url is null or "" or "about:blank")
             {
-                await PageReads.EnsureAnsweringAsync(page, _sessions.Time);
+                await page.EnsureAnsweringAsync();
                 throw;
             }
 
@@ -59,7 +59,7 @@ public partial class PlaywrightWebBrowser
 
     // Whether the committed document came in time. Camoufox never reports DOMContentLoaded for an image document,
     // so that waits for its image to decode.
-    private async Task<bool> IsLoadedAsync(IPage page, IResponse? response)
+    private async Task<bool> IsLoadedAsync(BoundedPage page, IResponse? response)
     {
         var committedType = response?.Headers.GetValueOrDefault("content-type")?.Split(';')[0].Trim();
         if (committedType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) is not true)
@@ -67,7 +67,7 @@ public partial class PlaywrightWebBrowser
             return await PageSettling.ReadyAsync(page, TimeSpan.FromMilliseconds(_navigationTimeoutMs));
         }
 
-        await page.WaitForFunctionAsync(
+        await page.Playwright.WaitForFunctionAsync(
             "() => { const i = document.querySelector('img'); return !!i && i.complete && i.naturalWidth > 0; }",
             null,
             new() { Timeout = _navigationTimeoutMs });
@@ -91,7 +91,7 @@ public partial class PlaywrightWebBrowser
         bool mayPassGate, bool mayReload, CancellationToken ct)
     {
         var page = ctx.Page;
-        var html = await PageReads.ContentAsync(page, _sessions.Time);
+        var html = await page.ContentAsync();
 
         // A new document has no mark of an earlier reading.
         if (arrival.Response is null && ReadMarkOf(html) is not null)
@@ -121,16 +121,16 @@ public partial class PlaywrightWebBrowser
                     ErrorMessage: captchaResult.Message
                 )
                 {
-                    Wall = (await BotWalls.SettleAsync(page, TimeSpan.Zero, _sessions.Time, ct)).Wall
+                    Wall = (await BotWalls.SettleAsync(page, TimeSpan.Zero, ct)).Wall
                            ?? new BotWall("DataDome", BotWallKind.Person)
                 };
             }
 
             // The reload's response replaces the challenge's 403, or the envelope reports an http error over
             // the content the solve unlocked.
-            arrival.Answered(await page.ReloadAsync(new PageReloadOptions
+            arrival.Answered(await page.Playwright.ReloadAsync(new PageReloadOptions
             { WaitUntil = WaitUntilState.DOMContentLoaded, Timeout = _navigationTimeoutMs }) ?? arrival.Response);
-            html = await PageReads.ContentAsync(page, _sessions.Time);
+            html = await page.ContentAsync();
             captchaRetries++;
         }
 
@@ -145,7 +145,7 @@ public partial class PlaywrightWebBrowser
         var (wall, cleared) = await arrival.PastTheWallAsync(ct);
         if (cleared)
         {
-            html = await PageReads.ContentAsync(page, _sessions.Time);
+            html = await page.ContentAsync();
         }
 
         // One event per detected overlay, whatever became of it: the count is of walls, not of browses.
@@ -176,7 +176,7 @@ public partial class PlaywrightWebBrowser
         // After the scroll and the stability wait, so lazy-loaded images are measured and stamped.
         await ctx.StampAsync(start => MarkForReadingAsync(page, start));
 
-        html = await PageReads.ContentAsync(page, _sessions.Time);
+        html = await page.ContentAsync();
         var processed = await HtmlProcessor.ProcessAsync(request, html, ct, AddressOf(page));
 
         var status = loaded && !processed.IsPartial
@@ -213,7 +213,7 @@ public partial class PlaywrightWebBrowser
         };
     }
 
-    private static async Task ScrollToLoadAsync(IPage page, int scrollSteps, CancellationToken ct)
+    private static async Task ScrollToLoadAsync(BoundedPage page, int scrollSteps, CancellationToken ct)
     {
         for (var i = 1; i <= scrollSteps; i++)
         {

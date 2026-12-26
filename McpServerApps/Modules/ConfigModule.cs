@@ -9,6 +9,7 @@ using Infrastructure.Utils;
 using Mcp.Hosting;
 using McpServerApps.Asks;
 using McpServerApps.Background;
+using McpServerApps.Calls;
 using McpServerApps.Checks;
 using McpServerApps.Egress;
 using McpServerApps.Notifications;
@@ -39,25 +40,27 @@ public static class ConfigModule
             .AddSingleton<WebChatDevices>()
             .AddSingleton<NotificationCounts>()
             .AddSingleton<AppNotifier>()
-            .AddSingleton<NotificationRequests>()
+            .AddSingleton<IPageCallKind, NotificationRequests>()
             // What each viewer picks in an app.
             .AddSingleton<ViewerSettingsStore>()
             .AddSingleton<AccessEndings>()
-            .AddSingleton<ViewerSettingsRequests>()
+            .AddSingleton<IPageCallKind, ViewerSettingsRequests>()
             // What an app's pages report went wrong, kept per app beside its repository.
             .AddSingleton<AppErrorLog>()
-            .AddSingleton<AppErrorReports>()
+            .AddSingleton<IPageCallKind, AppErrorReports>()
             .AddAppPages(settings.Listeners)
             // The household's published apps, for its owners' spaces page on the accounts service.
             .AddPublishedAppsListing(settings.Listeners)
             .AddPersonsAppsListing(settings.Listeners)
-            // A built app's reads, handed to the agent with this server's own credential (AgentCalls).
+            // A built app's reads and writes, handed to the agent with this server's own credential (AgentCalls).
             .AddHttpClient<AgentCalls>(client => client.Timeout = TimeSpan.FromSeconds(30)).Services
+            .AddSingleton<IPageCallKind, HouseholdCalls>()
             // A built app's asks, sent to its building agent on this server's own channel and waited on whole.
             .AddSingleton<AskConversations>()
             .AddSingleton<AskCaps>()
             .AddSingleton<AskCounts>()
             .AddSingleton<AgentAsks>()
+            .AddSingleton<IPageCallKind>(sp => sp.GetRequiredService<AgentAsks>())
             // The one way this server reaches an address an app chose.
             .AddSingleton<IEgressNetwork, SystemEgressNetwork>()
             .AddSingleton<PublicDialler>()

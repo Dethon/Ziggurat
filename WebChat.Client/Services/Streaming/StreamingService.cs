@@ -395,26 +395,51 @@ public sealed class StreamingService(
     // this is the one stream verb that raises a toast.
     private async Task<IAsyncEnumerable<ChatStreamMessage>?> OpenSendStreamAsync(Outgoing outgoing)
     {
-        var chunks = outgoing.Continuation
-            ? await messagingService.SendContinueAsync(outgoing.Topic.TopicId, outgoing.CorrelationId, outgoing.ConfigPatch)
-            : outgoing.Spoken
-            ? await messagingService.SendSpokenAsync(
-                outgoing.Topic.TopicId, outgoing.Message, outgoing.CorrelationId, outgoing.ConfigPatch)
-            : outgoing.RerunOf is { } rerunOf
-            ? await messagingService.SendRerunAsync(
-                outgoing.Topic.TopicId, outgoing.Message, outgoing.CorrelationId,
-                outgoing.ConfigPatch, outgoing.Attachments, rerunOf)
-            : await messagingService.SendMessageAsync(
-                outgoing.Topic.TopicId, outgoing.Message, outgoing.CorrelationId,
-                outgoing.ConfigPatch, outgoing.Attachments);
-        if (chunks.IsLive)
+        try
         {
-            return chunks.Value!;
+            var chunks = await AskAsync(outgoing);
+            if (chunks.IsLive)
+            {
+                return chunks.Value!;
+            }
+
+            dispatcher.Dispatch(new ShowError(NotLiveToast.Message));
+            return null;
+        }
+        catch (HubException refused)
+        {
+            Refuse(outgoing, Helpers.HubRefusal.MessageOf(refused));
+            return null;
+        }
+    }
+
+    // Refused before it was queued or answered: the conversation was unshared or deleted as the person
+    // wrote in it. A reroll and a Continue drew nothing and hold no words of the person's to give back.
+    private void Refuse(Outgoing outgoing, string refusal)
+    {
+        if (outgoing is { RerunOf: null, Continuation: false })
+        {
+            ClearSent(outgoing);
+            GiveBack(outgoing, refusal);
+            return;
         }
 
-        dispatcher.Dispatch(new ShowError(NotLiveToast.Message));
-        return null;
+        dispatcher.Dispatch(new ShowError(refusal));
     }
+
+    private Task<HubResult<IAsyncEnumerable<ChatStreamMessage>>> AskAsync(Outgoing outgoing) =>
+        outgoing.Continuation
+            ? messagingService.SendContinueAsync(outgoing.Topic.TopicId, outgoing.CorrelationId, outgoing.ConfigPatch)
+            : outgoing.Spoken
+            ? messagingService.SendSpokenAsync(
+                outgoing.Topic.TopicId, outgoing.Message, outgoing.CorrelationId, outgoing.ConfigPatch)
+            : outgoing.RerunOf is { } rerunOf
+            ? messagingService.SendRerunAsync(
+                outgoing.Topic.TopicId, outgoing.Message, outgoing.CorrelationId,
+                outgoing.ConfigPatch, outgoing.Attachments, rerunOf)
+            : messagingService.SendMessageAsync(
+                outgoing.Topic.TopicId, outgoing.Message, outgoing.CorrelationId,
+                outgoing.ConfigPatch, outgoing.Attachments);
 
     public Task CatchUpWithHistoryAsync(StoredTopic topic) => _reader.Settling.LearnEntryIdsAsync(topic);
 }

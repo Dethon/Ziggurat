@@ -5,8 +5,8 @@ using WebChat.Client.Services.Streaming;
 
 namespace WebChat.Client.State.Topics;
 
-// Resuming exactly the replies a page said were in flight. Every path that loads a page goes
-// through here, so none of them can go back to asking about each topic in turn.
+// Which replies are asked about when the list or the connection comes back: the ones known to be running,
+// never each topic in turn.
 public static class TopicPageStreams
 {
     public static void ResumeReported(

@@ -73,7 +73,7 @@ public sealed partial class AppsFileSystem
         {
             AppNode.Action { Name: var action } => ExecutableOnly<FsReadResult>(path, action),
             AppNode.Entry { Full: var full, Base: var root } when File.Exists(full) =>
-                new TextReadTool(root, allowedExtensions: null).Run(full, offset, limit)
+                AsAsked(new TextReadTool(root, allowedExtensions: null).Run(full, offset, limit), full, path)
                     .Map(read => read with { FilePath = path }),
             AppNode.Root or AppNode.AppDirectory => Invalid<FsReadResult>($"'{path}' is a directory: glob it to list it."),
             AppNode.Entry { Full: var full } when Directory.Exists(full) => Invalid<FsReadResult>($"'{path}' is a directory: glob it to list it."),
@@ -134,34 +134,9 @@ public sealed partial class AppsFileSystem
         {
             AppNode.Action { Name: var action } => ExecutableOnly<FsBlobReadResult>(path, action),
             AppNode.Entry { Full: var full, Base: var root } when File.Exists(full) =>
-                new BlobReadTool(root).Run(full, offset, length),
+                AsAsked(new BlobReadTool(root).Run(full, offset, length), full, path),
             AppNode.Invalid { Reason: var reason } => Invalid<FsBlobReadResult>(reason),
             _ => NotFound<FsBlobReadResult>(path)
         };
-    }
-
-    public override async IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksAsync(
-        string path, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
-    {
-        long offset = 0;
-        while (true)
-        {
-            if (!(await ReadBlobAsync(path, offset, BlobReadTool.MaxChunkSizeBytes, ct)).TryGetValue(out var chunk, out var error))
-            {
-                throw new FileSystemOperationException(error);
-            }
-
-            var bytes = Convert.FromBase64String(chunk.ContentBase64);
-            if (bytes.Length > 0)
-            {
-                offset += bytes.Length;
-                yield return bytes;
-            }
-
-            if (chunk.Eof || bytes.Length == 0)
-            {
-                yield break;
-            }
-        }
     }
 }

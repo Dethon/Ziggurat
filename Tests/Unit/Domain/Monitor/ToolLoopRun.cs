@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Domain.Agents;
 using Domain.Contracts;
+using Domain.Conversations;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.Monitor;
@@ -111,6 +112,16 @@ internal sealed class ToolLoopRun : IAsyncDisposable
         ReturnedTurnKeys = returned
     });
 
+    // Clear, which discards the conversation whole, whatever still runs on it.
+    public void Clear() => Channel.WriteUnsigned(new ChannelMessage
+    {
+        ConversationId = ConversationId,
+        Content = "/clear",
+        Sender = ChannelProtocol.SystemSender,
+        ChannelId = ChatChannel,
+        AgentId = AgentId
+    });
+
     // A schedule firing in this conversation. Written by somebody (Fran, unless said), its delegation holds
     // and it acts for them; with no delegation it acts for nobody.
     public void Fire(string prompt, Account? writtenBy = null, bool delegated = true)
@@ -155,6 +166,9 @@ internal sealed class ToolLoopRun : IAsyncDisposable
     // after it.
     public Task CancelHeardAsync() => Eventually.Until(
         () => !_threads.AgentKeys.Contains(new AgentKey(ConversationId, AgentId)), "the stop to reach the group");
+
+    // The conversation's line is gone, as a clear leaves it.
+    public Task ClearedAsync() => Eventually.Until(() => _lines.Clears > 0, "the clear to reach the store");
 
     // A group of the conversation is open: its context resolved, so it heard no stop since.
     public Task GroupOpenAsync() => Eventually.Until(
@@ -268,8 +282,8 @@ internal sealed class ToolLoopRun : IAsyncDisposable
             inner.GetHistoryAsync(thread, ct);
 
         public override Task KeepUnansweredAsync(
-            AgentSession thread, IReadOnlyList<ChatMessage> messages, string? failedWith, CancellationToken ct) =>
-            inner.KeepUnansweredAsync(thread, messages, failedWith, ct);
+            AgentSession thread, IReadOnlyList<ChatMessage> messages, TurnEnding ending) =>
+            inner.KeepUnansweredAsync(thread, messages, ending);
 
         protected override ValueTask<AgentSession> CreateSessionCoreAsync(CancellationToken cancellationToken = default) =>
             inner.CreateSessionAsync(cancellationToken);
@@ -307,6 +321,7 @@ internal sealed class ToolLoopRun : IAsyncDisposable
     private sealed class InMemoryLines
     {
         private readonly Dictionary<string, List<ChatMessage>> _lines = [];
+        private int _clears;
 
         public InMemoryLines()
         {
@@ -317,6 +332,8 @@ internal sealed class ToolLoopRun : IAsyncDisposable
                 .ReturnsAsync((string key) => (long)(Snapshot(key)?.Length ?? 0));
             store.Setup(s => s.GetTailMessagesAsync(It.IsAny<string>(), It.IsAny<int>()))
                 .ReturnsAsync((string key, int count) => Snapshot(key)?.TakeLast(count).ToArray());
+            store.Setup(s => s.GetMessagesFromAsync(It.IsAny<string>(), It.IsAny<int>()))
+                .ReturnsAsync((string key, int index) => [.. (Snapshot(key) ?? []).Skip(index)]);
             store.Setup(s => s.AppendMessagesAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<ChatMessage>>()))
                 .Returns((string key, IReadOnlyList<ChatMessage> messages) =>
                 {
@@ -327,15 +344,27 @@ internal sealed class ToolLoopRun : IAsyncDisposable
 
                     return Task.CompletedTask;
                 });
-            store.Setup(s => s.DropTailAsync(It.IsAny<string>(), It.IsAny<int>()))
-                .Returns((string key, int count) =>
+            store.Setup(s => s.DropTailAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>()))
+                .ReturnsAsync((string key, int count, int lineLength) =>
                 {
                     lock (_lines)
                     {
-                        if (_lines.TryGetValue(key, out var line))
+                        if (!_lines.TryGetValue(key, out var line) || line.Count != lineLength)
                         {
-                            line.RemoveRange(line.Count - count, count);
+                            return false;
                         }
+
+                        line.RemoveRange(line.Count - count, count);
+                        return true;
+                    }
+                });
+            store.Setup(s => s.ClearAsync(It.IsAny<AgentKey>()))
+                .Returns((AgentKey key) =>
+                {
+                    lock (_lines)
+                    {
+                        _lines.Remove(key.ToString());
+                        _clears++;
                     }
 
                     return Task.CompletedTask;
@@ -344,6 +373,17 @@ internal sealed class ToolLoopRun : IAsyncDisposable
         }
 
         public IThreadStateStore Store { get; }
+
+        public int Clears
+        {
+            get
+            {
+                lock (_lines)
+                {
+                    return _clears;
+                }
+            }
+        }
 
         public IReadOnlyList<ChatMessage> Line(string key) => Snapshot(key) ?? [];
 

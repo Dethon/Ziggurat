@@ -35,6 +35,7 @@ public sealed class InitializationEffectTests : IDisposable
     private readonly FakePushSubscriptionService _pushService;
     private readonly FakeLaunchLink _launch = new();
     private readonly RecordingLogger<InitializationEffect> _logger = new();
+    private readonly TopicListReader _topicList;
     private readonly InitializationEffect _effect;
     private readonly ArmedClock _time = new();
 
@@ -53,6 +54,9 @@ public sealed class InitializationEffectTests : IDisposable
         _streamResumeService = new FakeStreamResumeService();
         _pushService = new FakePushSubscriptionService();
 
+        _topicList = new TopicListReader(
+            _dispatcher, _topicsStore, _spaceStore, _topicService, _streamResumeService, _time,
+            new RecordingLogger<TopicListReader>());
         _effect = new InitializationEffect(
             _dispatcher,
             _connectionStore,
@@ -64,7 +68,7 @@ public sealed class InitializationEffectTests : IDisposable
             _streamResumeService,
             _pushService,
             _spaceStore,
-            _topicsStore,
+            _topicList,
             new TopicStreams(_dispatcher, new MessagesStore(_dispatcher)),
             _launch,
             _logger,
@@ -100,6 +104,50 @@ public sealed class InitializationEffectTests : IDisposable
             // its ask waits on the apps server, so it never stands in front of the chat's own.
             "load-switcher"
         ]);
+    }
+
+    // A page drawn from the device's copy can be turned to another list before the hub has answered anything,
+    // and the ordinary one landed under its heading.
+    [Fact]
+    public async Task HandleInitializeAsync_TheArchiveOpenedOnTheKeptVisit_IsTheListRead()
+    {
+        _topicService.WithSpace("default");
+        _agentService.Agents = [LastVisits.Agent];
+        _topicService.SeedTopic(TestChat.Topic("topic-ordinary"));
+        _topicService.SeedTopic(TestChat.Topic("topic-archived", chatId: 2, threadId: 2));
+        _topicService.ArchivedTopicIds.Add("topic-archived");
+        _dispatcher.Dispatch(new SpaceValidated("default", "Home", "#aa5500"));
+        _dispatcher.Dispatch(LastVisits.Restored(null, "topic-ordinary"));
+        _dispatcher.Dispatch(new ShowArchivedTopics(true));
+
+        await _effect.HandleInitializeAsync();
+
+        _topicsStore.State.ShowingArchived.ShouldBeTrue();
+        _topicsStore.State.Topics.Select(t => t.TopicId).ShouldBe(["topic-archived"]);
+    }
+
+    // Settling on another agent than the kept visit's is a switch too, which reads the new agent's list as the
+    // first load does.
+    [Fact]
+    public async Task HandleInitializeAsync_OnAnotherAgentThanTheKeptVisits_FetchesItsListOnce()
+    {
+        using var switching = new AgentSelectionEffect(
+            _topicsStore, _dispatcher, new FakeChatSessionService(), _localStorage, _spaceStore, _topicList,
+            new RecordingLogger<AgentSelectionEffect>());
+        _topicService.WithSpace("default", defaultAgent: "agent-2");
+        _agentService.Agents = [_agentOne, _agentTwo];
+        _topicService.SeedTopic(TestChat.Topic("topic-2", agentId: "agent-2"));
+        _dispatcher.Dispatch(LastVisits.Restored(null, "topic-1"));
+        _topicService.PageGate = new TaskCompletionSource();
+
+        var loading = _effect.HandleInitializeAsync();
+        await Tests.Eventually.Until(() => _calls.Calls.Contains("topics:agent-2"), "the first page to be asked for");
+        await Tests.Eventually.Settle();
+        _topicService.PageGate.SetResult();
+        await loading;
+
+        _calls.Calls.Count(call => call == "topics:agent-2").ShouldBe(1);
+        _topicsStore.State.Topics.Select(t => t.TopicId).ShouldBe(["topic-2"]);
     }
 
     [Fact]
@@ -486,6 +534,7 @@ public sealed class InitializationEffectTests : IDisposable
         _pushService.Release();
         _streamResumeService.Release();
         _effect.Dispose();
+        _topicList.Dispose();
         _connectionStore.Dispose();
         _topicsStore.Dispose();
         _streamingStore.Dispose();

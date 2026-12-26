@@ -93,7 +93,7 @@ public class VfsBridgeMoveTests
         : MemoryDisk(name, files), global::Domain.Contracts.ICallerBoundBackend
     {
         public global::Domain.Contracts.IFileSystemBackend As(global::Domain.DTOs.Channel.ConversationContext? caller) =>
-            (global::Domain.Contracts.IFileSystemBackend)MemberwiseClone();
+            ((ViewedDisk)MemberwiseClone()).Held();
     }
 
     private static (string, string, string, string?) Only(System.Text.Json.Nodes.JsonNode result)

@@ -72,12 +72,31 @@ public partial class RedisThreadStateStoreTests
         await store.AppendMessagesAsync(key, [new ChatMessage(ChatRole.User, "Hola"), new ChatMessage(ChatRole.Assistant, "refused")]);
         await store.MarkTopicReadAsync("home", "agent-drop", 591, "t-drop", _anyone.UserId);
 
-        await store.DropTailAsync(key, 2);
+        (await store.DropTailAsync(key, 2, lineLength: 4)).ShouldBeTrue();
 
         (await store.GetMessagesAsync(key))!.Select(m => m.Text).ShouldBe(["one", "two"]);
         var topic = (await store.GetTopicPageAsync("agent-drop", "default", _anyone, null, 10)).Topics.ShouldHaveSingleItem();
         topic.MessageCount.ShouldBe(2);
         topic.ReadPosition.ShouldBe(2);
+    }
+
+    // Between a retry's last look at the line and its trim a schedule can deliver into the conversation, and
+    // the end of the line is then the schedule's.
+    [Fact]
+    public async Task DropTailAsync_OnALineSomebodyAddedToSince_TakesNothing()
+    {
+        var store = NewStore();
+        await store.SaveTopicAsync(new TopicMetadata(
+            "t-drop-late", 593, 0, "agent-drop-late", "Dropping", DateTimeOffset.UtcNow, null, TenantId: "home"));
+        var key = HistoryKey("agent-drop-late", 593);
+        await store.AppendMessagesAsync(key, [new ChatMessage(ChatRole.User, "Hola"), new ChatMessage(ChatRole.Assistant, "refused")]);
+        await store.AppendMessagesAsync(key, [new ChatMessage(ChatRole.Assistant, "Time to stretch")]);
+
+        (await store.DropTailAsync(key, 2, lineLength: 2)).ShouldBeFalse();
+
+        (await store.GetMessagesAsync(key))!.Select(m => m.Text).ShouldBe(["Hola", "refused", "Time to stretch"]);
+        (await store.GetTopicPageAsync("agent-drop-late", "default", _anyone, null, 10)).Topics
+            .ShouldHaveSingleItem().MessageCount.ShouldBe(3);
     }
 
     [Fact]
@@ -172,7 +191,7 @@ public partial class RedisThreadStateStoreTests
             .Topics.ShouldHaveSingleItem();
         ana.ReadPosition.ShouldBe(1, "Carlos's reading is not Ana's");
 
-        await store.DropTailAsync(HistoryKey("agent-read-own", 592), 2);
+        await store.DropTailAsync(HistoryKey("agent-read-own", 592), 2, lineLength: 3);
         (await store.GetTopicPageAsync("agent-read-own", "default", new TopicViewer("carlos", "home"), null, 10))
             .Topics.ShouldHaveSingleItem().ReadPosition.ShouldBe(1, "a position past what is left is what is left");
     }

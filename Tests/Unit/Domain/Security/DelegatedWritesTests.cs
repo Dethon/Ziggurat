@@ -56,13 +56,13 @@ public class DelegatedWritesTests
     {
         var watchers = new UnionFileSystem(
         [
-            new UnionFileSystem.Member("ha-watches", new FileSystemUnion("/triggers/*/trigger", [], Fallback: true), new Named(HaWatchFileSystem.Name)),
-            new UnionFileSystem.Member("sugary-watches", new FileSystemUnion("/triggers/*/trigger", ["glucose"]), new Named(SugaryWatchFileSystem.Name))
+            new UnionFileSystem.Member("ha-watches", new FileSystemUnion("/triggers/*/trigger", [], Fallback: true), new Named(HaWatchFileSystem.Name).Held()),
+            new UnionFileSystem.Member("sugary-watches", new FileSystemUnion("/triggers/*/trigger", ["glucose"]), new Named(SugaryWatchFileSystem.Name).Held())
         ]);
 
         DelegatedWrites.Delegates(new FileSystemResolution(watchers, path, "/watchers")).ShouldBe(delegates);
-        DelegatedWrites.Delegates(new FileSystemResolution(new Named(HaWatchFileSystem.Name), path, "/watchers")).ShouldBe(delegates);
-        DelegatedWrites.Delegates(new FileSystemResolution(new Named("vault"), path, "/vault")).ShouldBeFalse();
+        DelegatedWrites.Delegates(new FileSystemResolution(new Named(HaWatchFileSystem.Name).Held(), path, "/watchers")).ShouldBe(delegates);
+        DelegatedWrites.Delegates(new FileSystemResolution(new Named("vault").Held(), path, "/vault")).ShouldBeFalse();
     }
 
     // Only a built app's ask leaves nothing a later turn acts on: a page's own write is no turn's, so what it

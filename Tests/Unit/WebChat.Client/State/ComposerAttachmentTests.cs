@@ -1,13 +1,14 @@
 using System.Text;
 using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
+using Microsoft.AspNetCore.SignalR;
 using Shouldly;
 using Tests.Unit.WebChat.Client.Fixtures;
 using WebChat.Client.Models;
-using WebChat.Client.State.AgentSettings;
 using WebChat.Client.State.Composer;
 using WebChat.Client.State.Messages;
 using WebChat.Client.State.Streaming;
+using WebChat.Client.State.Toast;
 using WebChat.Client.State.Topics;
 
 namespace Tests.Unit.WebChat.Client.State;
@@ -17,10 +18,6 @@ namespace Tests.Unit.WebChat.Client.State;
 // wiring defect between the effect, the composer and the send fails a test rather than a browser.
 public sealed class ComposerAttachmentTests
 {
-    // ChatLiveConnection's own retry span. Named here because an advance has to match the wait
-    // the code armed exactly — a loose match settles a different one.
-    private static readonly TimeSpan _rebuildRetryDelay = TimeSpan.FromMilliseconds(500);
-
     [Fact]
     public async Task AFilePicked_UploadsAtOnceAndBecomesReadyToSend()
     {
@@ -152,22 +149,60 @@ public sealed class ComposerAttachmentTests
     public async Task AFilePicked_WhileTheServerIsUnreachable_StillSaysSoAndUploadsNothing()
     {
         await using var client = await StartAsync();
-        client.GoNotLive();
-        client.Factory.CreateBehavior = () => new FakeHubConnection
-        {
-            StartBehavior = _ => throw new HttpRequestException("unreachable")
-        };
+        client.LoseTheServer();
 
         client.Dispatcher.Dispatch(new AttachFiles("topic-1", [Png("photo.png")]));
 
-        // The rebuild gives up only after its retries, and each one parks on the fixture's clock.
-        // Advancing onto a wait that exists — rather than sleeping the 1.5s those retries really
-        // take — is what makes the toast arrive here at a moment this test chooses.
-        await client.Clock.AdvancePastAsync(_rebuildRetryDelay);
-        await client.Clock.AdvancePastAsync(_rebuildRetryDelay, previously: 1);
-        await client.Clock.AdvancePastAsync(_rebuildRetryDelay, previously: 2);
+        await client.GiveUpRebuildingAsync();
+        await TestChat.Eventually(() => client.Toasts.State.Toasts.Count == 1);
+        client.Uploader.Uploaded.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AFilePickedIntoNoConversation_ThatCouldNotStartOne_SaysSoAndUploadsNothing()
+    {
+        await using var client = await StartWithoutTopicAsync();
+        client.CutOffTheSave(client.LoseTheServer);
+
+        client.Dispatcher.Dispatch(new AttachFiles(null, [Png("photo.png")]));
+        await client.GiveUpRebuildingAsync();
 
         await TestChat.Eventually(() => client.Toasts.State.Toasts.Count == 1);
+        client.Toasts.State.Toasts.Single().Message.ShouldBe(NotLiveToast.Message);
+        client.Uploader.Uploaded.ShouldBeEmpty();
+        Started(client).ShouldBeNull();
+    }
+
+    // The hub answered, so the person is not told it could not be reached: that sends them off to try again
+    // for what no trying will do.
+    [Theory]
+    [InlineData("topic-2")]
+    [InlineData(null)]
+    public async Task AFilePicked_WhereTheHubRefusesTheConversation_IsToldThat(string? topicId)
+    {
+        await using var client = await StartWithoutTopicAsync();
+        client.Dispatcher.Dispatch(new AddTopic(StoredTopic.FromMetadata(TestChat.Topic("topic-2"))));
+        client.Transport.Answer("StartSession", false);
+
+        client.Dispatcher.Dispatch(new AttachFiles(topicId, [Png("photo.png")]));
+
+        await TestChat.Eventually(() => client.Toasts.State.Toasts.Count == 1);
+        client.Toasts.State.Toasts.Single().Message.ShouldBe(TopicRefusals.NoSuchConversation);
+        client.Uploader.Uploaded.ShouldBeEmpty();
+    }
+
+    // Refused by the ticket rather than the session, the file went nowhere and nothing was said.
+    [Fact]
+    public async Task AFilePicked_WhoseTicketTheHubRefuses_IsToldInTheHubsWords()
+    {
+        await using var client = await StartAsync();
+        client.Transport.Answer("CreateUploadTicket", _ => throw new HubException(
+            $"An unexpected error occurred invoking 'CreateUploadTicket' on the server. HubException: {TopicRefusals.NoSuchConversation}"));
+
+        client.Dispatcher.Dispatch(new AttachFiles("topic-1", [Png("photo.png")]));
+
+        await TestChat.Eventually(() => client.Toasts.State.Toasts.Count == 1);
+        client.Toasts.State.Toasts.Single().Message.ShouldBe(TopicRefusals.NoSuchConversation);
         client.Uploader.Uploaded.ShouldBeEmpty();
     }
 
@@ -341,22 +376,6 @@ public sealed class ComposerAttachmentTests
             .Select(c => ((TopicMetadata)c.Arguments[0]!).Name)
             .Last()
             .ShouldBe("what is in this picture?");
-    }
-
-    [Fact]
-    public async Task AConversationStartedByAFile_IsBegunOnTheLastPick()
-    {
-        await using var client = await StartWithoutTopicAsync();
-        client.Dispatcher.Dispatch(new SetAgentSettings("agent-1", new AgentModelSettings("picked/now", null)));
-
-        client.Dispatcher.Dispatch(new AttachFiles(null, [Png("photo.png")]));
-        await TestChat.Eventually(() => Started(client) is not null);
-
-        Started(client)!.ConfigPatch.ShouldBe(new AgentConfigPatch { Model = "picked/now" });
-        client.Transport.Calls
-            .Where(c => c.MethodName == "SaveTopic")
-            .Select(c => ((TopicMetadata)c.Arguments[0]!).ConfigPatch)
-            .ShouldBe([new AgentConfigPatch { Model = "picked/now" }]);
     }
 
     // Nothing typed leaves the file's name as the only thing the conversation could be called.

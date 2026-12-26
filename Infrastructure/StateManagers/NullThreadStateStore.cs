@@ -31,11 +31,13 @@ public sealed class NullThreadStateStore : IThreadStateStore
     public Task<ChatMessage[]?> GetTailMessagesAsync(string key, int maxCount) =>
         Task.FromResult<ChatMessage[]?>(null);
 
+    public Task<ChatMessage[]> GetMessagesFromAsync(string key, int index) => Task.FromResult<ChatMessage[]>([]);
+
     public Task SetMessagesAsync(string key, ChatMessage[] messages) => Task.CompletedTask;
 
     public Task AppendMessagesAsync(string key, IReadOnlyList<ChatMessage> messages) => Task.CompletedTask;
 
-    public Task DropTailAsync(string key, int count) => Task.CompletedTask;
+    public Task<bool> DropTailAsync(string key, int count, int lineLength) => Task.FromResult(true);
 
     public Task DeleteAsync(AgentKey key) => Task.CompletedTask;
 

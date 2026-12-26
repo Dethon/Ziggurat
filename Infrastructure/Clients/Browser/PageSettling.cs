@@ -1,5 +1,3 @@
-using Microsoft.Playwright;
-
 namespace Infrastructure.Clients.Browser;
 
 // Waiting for one document to be there, and to stop changing.
@@ -10,20 +8,17 @@ internal static class PageSettling
     // The state, not the event: Playwright can miss a DOMContentLoaded fired before it listened (a fresh
     // context's first page) and wait out its timeout on a complete document. False where it is not there in time,
     // and is read as it stands.
-    public static async Task<bool> ReadyAsync(IPage page, TimeSpan? within = null)
+    public static Task<bool> ReadyAsync(BoundedPage page, TimeSpan? within = null)
     {
-        try
+        return isReadyAsync().IfBetweenDocumentsAsync(false);
+
+        async Task<bool> isReadyAsync()
         {
-            await page.WaitForFunctionAsync(
+            await page.Playwright.WaitForFunctionAsync(
                 "() => document.readyState === 'interactive' || document.readyState === 'complete'",
                 null,
                 new() { Timeout = (float)(within ?? _readyDeadline).TotalMilliseconds });
             return true;
-        }
-        catch (Exception ex) when (ex is TimeoutException
-                                   || (ex is PlaywrightException && !BrowserSessionManager.IsConnectionClosed(ex)))
-        {
-            return false;
         }
     }
 
@@ -44,7 +39,7 @@ internal static class PageSettling
 
     // The sleeps are the only real cost, so the baseline reading is taken at once.
     public static async Task StillAsync(
-        IPage page,
+        BoundedPage page,
         CancellationToken ct = default,
         int stableCountRequired = 2,
         IReadOnlyList<int>? intervalsMs = null)
@@ -78,15 +73,6 @@ internal static class PageSettling
     }
 
     // Null when the page navigated mid-reading, a change like any other; a closed page or dead connection throws.
-    private static async Task<string?> ReadFingerprintAsync(IPage page)
-    {
-        try
-        {
-            return await page.EvaluateAsync<string>(DomFingerprintScript);
-        }
-        catch (PlaywrightException ex) when (!BrowserSessionManager.IsConnectionClosed(ex))
-        {
-            return null;
-        }
-    }
+    private static Task<string?> ReadFingerprintAsync(BoundedPage page) =>
+        page.EvaluateAsync<string?>(DomFingerprintScript).IfBetweenDocumentsAsync(null);
 }

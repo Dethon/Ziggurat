@@ -275,7 +275,7 @@ public class SugaryFileSystemPeopleTests
     private static async Task<JsonNode> QueryAsync(FileSystemBackendBase mount, string path, string sql)
     {
         var registry = new VirtualFileSystemRegistry();
-        registry.Mount(new FileSystemMount(SugaryFileSystem.Name, "/sugary", "the logs"), mount);
+        registry.Mount(new FileSystemMount(SugaryFileSystem.Name, "/sugary", "the logs"), mount.Held());
         var answer = await new VfsQueryTool(registry).RunAsync(path, sql, VfsQueryTool.DefaultMaxRows);
         answer["ok"]?.GetValue<bool>().ShouldNotBe(false, answer.ToJsonString());
         return answer;

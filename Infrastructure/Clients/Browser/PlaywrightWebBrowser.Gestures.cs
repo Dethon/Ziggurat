@@ -12,7 +12,7 @@ public partial class PlaywrightWebBrowser
 
     // What a gesture is aimed at, by what only that knows. Frame is the document it is done in, whose words the
     // answer compares; DoAsync does it, or refuses.
-    private sealed record Aim(IFrame Frame, Func<Task<WebActionResult?>> DoAsync)
+    private sealed record Aim(BoundedFrame Frame, Func<Task<WebActionResult?>> DoAsync)
     {
         // What is drawn around it. Null for the page itself, which is around everything.
         public Func<Task<string>>? AroundAsync { get; init; }
@@ -24,7 +24,7 @@ public partial class PlaywrightWebBrowser
         public Func<Task<string?>>? NoteAsync { get; init; }
     }
 
-    private sealed record Gestured(Aim Aim, PageBefore Before, Landing Landing);
+    private sealed record Gestured(Aim Aim, PageReading Before, Landing Landing);
 
     private async Task<TabOutcome<WebActionResult>> ExecuteGestureAsync(WebActionRequest request, CancellationToken ct)
     {
@@ -42,12 +42,13 @@ public partial class PlaywrightWebBrowser
         {
             (done, var refusal) = await TryGestureAsync(request, ctx, ct);
             return refusal is { Status: WebActionStatus.ElementNotFound } gone
-                ? await WithWhatIsNewAsync(gone, ctx)
+                // A page on its way somewhere else has nothing to list, and the refusal stands on its own.
+                ? await WithWhatIsNewAsync(gone, ctx).IfBetweenDocumentsAsync(gone)
                 : refusal;
         }
 
         async Task<WebActionResult> answerAsync(TabWorkContext ctx) => await NotedAsync(
-            done!.Aim, await AnswerFromActedTabAsync(request, ctx, done.Before, done.Landing));
+            done!.Aim, await AnswerFromActedTabAsync(request, ctx, done));
     }
 
     private static bool IsOnRef(WebActionRequest request) => !string.IsNullOrEmpty(request.Ref);
@@ -80,12 +81,12 @@ public partial class PlaywrightWebBrowser
             return (null, missed);
         }
 
-        var before = await PageBeforeAsync(ctx.Page, request.SessionId, aim.Frame);
+        var before = await PageBeforeAsync(ctx.Page, aim.Frame);
         var around = request.Action is WebActionType.Click or WebActionType.Hold && aim.AroundAsync is { } aroundAsync
             ? await aroundAsync()
             : null;
 
-        using var watch = new GestureWatch(ctx.Page, ctx.Context);
+        using var watch = new GestureWatch(ctx.Page.Playwright, ctx.Context);
         using var arrival = await PageArrival.FromKnownPageAsync(ctx, _gestureNavigationDeadline);
 
         if (request.AcceptDialog)

@@ -260,7 +260,7 @@ internal sealed partial class ConversationGroup(
                     break;
                 }
 
-                var steering = new TurnSteering(x.Message.TurnKey, _returnedTurnKeys.ContainsKey);
+                var steering = new TurnSteering(() => LetGoOf(x));
                 _running = new RunningTurn(x.Person, steering);
                 IAsyncEnumerable<TurnUpdate> turn;
                 try
@@ -315,10 +315,11 @@ internal sealed partial class ConversationGroup(
 
                 _running = null;
                 logger.LogDebug(
-                    "Turn of conversation {ConversationId} ended: cancelled {Cancelled}, stopped {Stopped}, settled by the history {Settled}",
-                    agentKey.ConversationId, _turnCt.IsCancellationRequested, _stopped, steering.IsSettled);
+                    "Turn of conversation {ConversationId} ended: cancelled {Cancelled}, stopped {Stopped}, by the history {Ending}",
+                    agentKey.ConversationId, _turnCt.IsCancellationRequested, _stopped,
+                    steering.Ending?.GetType().Name ?? "never reached");
 
-                if (_turnCt.IsCancellationRequested && !steering.IsSettled)
+                if (_turnCt.IsCancellationRequested && steering.Ending is null)
                 {
                     unsettled.AddRange(together);
                 }
@@ -333,7 +334,7 @@ internal sealed partial class ConversationGroup(
             finally
             {
                 // Ended only after the group before it, so a group waiting on this one waits on all before it.
-                await AfterPredecessorAsync();
+                await PredecessorEnded;
                 _context?.End();
             }
         }
@@ -361,27 +362,11 @@ internal sealed partial class ConversationGroup(
             }
 
             // What this group keeps goes after what the group before it keeps.
-            await AfterPredecessorAsync();
+            await PredecessorEnded;
             await KeepDrawnAsync(unstarted, unsettled);
         }
     }
 
     // The group before this one on the conversation has ended and kept what it keeps.
-    private async Task AfterPredecessorAsync()
-    {
-        if (_context is not { Predecessor.IsCompleted: false } context)
-        {
-            return;
-        }
-
-        try
-        {
-            await context.Predecessor;
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "The group before this one on conversation {ConversationId} ended in error",
-                agentKey.ConversationId);
-        }
-    }
+    private Task PredecessorEnded => _context?.Predecessor?.Ended ?? Task.CompletedTask;
 }

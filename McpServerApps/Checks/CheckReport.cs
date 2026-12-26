@@ -77,12 +77,12 @@ public sealed record ConsoleEntry(string Type, string Text, string? Location)
     public const string Uncaught = "uncaught";
 }
 
-// A request that failed outright (Error) or was answered 400 or worse (Status), but for a refused read.
+// A request that failed outright (Error) or was answered 400 or worse (Status), but for a call listed as it was refused.
 public sealed record FailedRequest(string Method, string Url, int? Status, string? Error);
 
 public sealed record RefusedRead(string Operation, string? Path, string? ErrorCode, string? Message);
 
-// Text: only a JSON ask's. Writes are mocked, never refused: a refused call is the model's to read.
+// Writes are mocked, never refused: a refused call is the model's to read.
 public sealed record CheckAskWrites(int Status, string? Text, IReadOnlyList<AppWriteEntry> Writes);
 
 // Reply: the reply that was no JSON; Failure: the agent's words for a failed turn (both the preview's alone).

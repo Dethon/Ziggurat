@@ -74,38 +74,20 @@ public partial class PlaywrightWebBrowser
     // thing meant is mostly there under a new number, and "call web_snapshot" was a turn spent to read it.
     private async Task<WebActionResult> WithWhatIsNewAsync(WebActionResult gone, TabWorkContext ctx)
     {
-        try
+        var (captured, first) = await CaptureNumberedAsync(ctx);
+        var drawn = captured.Snapshot.NumberedFrom(first).Text;
+        if (drawn.Length == 0)
         {
-            var first = 0;
-            var snapshot = "";
-            await ctx.StampAsync(async start =>
-            {
-                first = start;
-                var captured = await _snapshotService.CaptureAsync(
-                    ctx.Page, null, gone.SessionId, startNumber: start, augmentRefs: ctx.AugmentRefs);
-                snapshot = captured.Snapshot;
-                return captured.Stamped;
-            });
-
-            var drawn = SnapshotFind.NumberedFrom(snapshot, first);
-            if (drawn.Length == 0)
-            {
-                return gone with { Hint = "The page drew nothing new in its place. Call web_snapshot to see what it has now." };
-            }
-
-            var cut = drawn.Length > MaxNewLinesLength ? drawn.LastIndexOf('\n', MaxNewLinesLength) : -1;
-            return gone with
-            {
-                Snapshot = cut > 0 ? drawn[..cut] : drawn,
-                Hint = "newOnThePage is what the page has now that no listing has told you: act on the one meant by its ref there"
-                       + (cut > 0 ? ", or call web_snapshot for the rest of a long list." : ".")
-            };
+            return gone with { Hint = "The page drew nothing new in its place. Call web_snapshot to see what it has now." };
         }
-        catch (PlaywrightException ex) when (!IsConnectionClosed(ex))
+
+        var cut = drawn.Length > MaxNewLinesLength ? drawn.LastIndexOf('\n', MaxNewLinesLength) : -1;
+        return gone with
         {
-            // On its way somewhere else: the refusal stands on its own.
-            return gone;
-        }
+            Snapshot = cut > 0 ? drawn[..cut] : drawn,
+            Hint = "newOnThePage is what the page has now that no listing has told you: act on the one meant by its ref there"
+                   + (cut > 0 ? ", or call web_snapshot for the rest of a long list." : ".")
+        };
     }
 
     private const string StalledNavigationNote =
@@ -114,15 +96,16 @@ public partial class PlaywrightWebBrowser
 
     // What the gesture led to, or what it changed on the page it stayed on.
     private async Task<WebActionResult> AnswerFromActedTabAsync(
-        WebActionRequest request, TabWorkContext ctx, PageBefore before, Landing landing)
+        WebActionRequest request, TabWorkContext ctx, Gestured done)
     {
+        var landing = done.Landing;
         if (landing.Navigated)
         {
             // A diff of a new page would repeat all of it as removed and added.
             return await AnswerFromLandingAsync(request.SessionId, ctx, landing);
         }
 
-        var after = await CaptureNumberedAsync(request.SessionId, ctx, null);
+        var (captured, _) = await CaptureNumberedAsync(ctx);
         var onRef = IsOnRef(request);
         var gesture = (onRef, request.Value) switch
         {
@@ -131,28 +114,32 @@ public partial class PlaywrightWebBrowser
             (false, { Length: > 0 } value) => $"{request.Action} {value} on the page",
             _ => $"{request.Action} on the page"
         };
-        var changes = BuildSnapshotDiff(
-            before, after, TextLines(await _snapshotService.VisibleTextAsync(ctx.Page, before.ActedIn)),
-            onRef ? request.Ref : null, gesture);
-        var answer = await AnswerAsync(request.SessionId, ctx, landing, changes);
+        var changes = new PageChanges(done.Before, await ReadingAsync(ctx.Page, captured.Snapshot, done.Aim.Frame));
+        var answer = await AnswerAsync(
+            request.SessionId, ctx, landing, changes.Told(gesture, onRef ? request.Ref : null));
         return answer with
         {
             Look = answer.Dialogs.Count == 0 && answer.Downloads.Count == 0 && !landing.Stalled
-                   && ShouldHaveChanged(request.Action, changes, after)
+                   && changes.None && IsToChangeSomething(request.Action, captured.Snapshot.Focused)
                 ? new PageLook(PageLookReason.NothingChanged)
                 : null
         };
     }
 
+    // The keyboard gone to a field is what a click on one is for.
+    private static bool IsToChangeSomething(WebActionType action, SnapshotNode? focused) =>
+        action is WebActionType.Click or WebActionType.Hold or WebActionType.Drag
+        && focused?.Role is not ("textbox" or "searchbox" or "combobox" or "spinbutton");
+
     // The page an action came to stand on, told from its start: with what it says, and what stands in its place.
     private async Task<WebActionResult> AnswerFromLandingAsync(string sessionId, TabWorkContext ctx, Landing landing)
     {
-        var snapshot = await CaptureNumberedAsync(sessionId, ctx, null);
-        var answer = await AnswerAsync(sessionId, ctx, landing, snapshot);
+        var (captured, _) = await CaptureNumberedAsync(ctx);
+        var answer = await AnswerAsync(sessionId, ctx, landing, captured.Snapshot.Text);
         return landing.Navigated
             ? answer with
             {
-                Look = landing.Wall is null ? await PageLooks.OfAsync(ctx.Page, snapshot) : null,
+                Look = landing.Wall is null ? await PageLooks.OfAsync(ctx.Page, captured.Snapshot) : null,
                 PageText = await PageOpenings.OfAsync(ctx.Page),
                 HttpStatus = landing.HttpStatus,
                 Wall = landing.Wall
@@ -161,8 +148,8 @@ public partial class PlaywrightWebBrowser
     }
 
     private async Task<WebActionResult> AnswerAsync(
-        string sessionId, TabWorkContext ctx, Landing landing, string snapshot) =>
-        new(sessionId, WebActionStatus.Success, ctx.Page.Url, landing.Navigated, snapshot, null)
+        string sessionId, TabWorkContext ctx, Landing landing, string told) =>
+        new(sessionId, WebActionStatus.Success, ctx.Page.Url, landing.Navigated, told, null)
         {
             Note = landing.Stalled ? StalledNavigationNote : null,
             AsPerson = IsAPersons(ctx),
@@ -170,19 +157,14 @@ public partial class PlaywrightWebBrowser
             Downloads = await ctx.TakeDownloadsAsync()
         };
 
-    // preserveRefs: a locator depends on the data-ref attributes a capture would clear.
-    private async Task<PageBefore> PageBeforeAsync(IPage page, string sessionId, IFrame actedIn)
-    {
-        var captured = await _snapshotService.CaptureAsync(page, null, sessionId, preserveRefs: true);
-        var lines = captured.Snapshot.Split('\n');
-        return new PageBefore(
-            CountLines(lines.Select(Compared)),
-            CountLines(TextLines(await _snapshotService.VisibleTextAsync(page, actedIn))),
-            actedIn,
-            RefIn(FocusedLine(lines)),
-            lines.Where(line => RefIn(line) is { } held && held != AccessibilitySnapshotService.Unnumbered)
-                .ToLookup(Compared, line => RefIn(line)!));
-    }
+    // The page a gesture is about to be done on. preserveRefs: a locator depends on the data-ref attributes a capture
+    // would clear.
+    private async Task<PageReading> PageBeforeAsync(BoundedPage page, BoundedFrame actedIn) =>
+        await ReadingAsync(page, (await _snapshotService.CaptureAsync(page, preserveRefs: true)).Snapshot, actedIn);
+
+    // With the words of the document the gesture's element is in, beside the page's own.
+    private static async Task<PageReading> ReadingAsync(BoundedPage page, PageSnapshot tree, BoundedFrame actedIn) =>
+        new(tree, await AccessibilitySnapshotService.VisibleTextAsync(page, actedIn));
 
     private bool IsAPersons(TabWorkContext ctx) => !ReferenceEquals(ctx.Context, _anonymous);
 
@@ -199,7 +181,7 @@ public partial class PlaywrightWebBrowser
         ctx.LeftByAction = true;
         try
         {
-            arrival.Answered(await ctx.Page.GoBackAsync(new()
+            arrival.Answered(await ctx.Page.Playwright.GoBackAsync(new()
             {
                 WaitUntil = WaitUntilState.Commit,
                 Timeout = (float)_gestureNavigationDeadline.TotalMilliseconds

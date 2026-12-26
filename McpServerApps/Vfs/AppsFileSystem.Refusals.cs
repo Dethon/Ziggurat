@@ -50,28 +50,20 @@ public sealed partial class AppsFileSystem
     }
 
     private async Task<FsResult<T>?> OverQuotaAsync<T>(BuiltApp app, long added, long replaced, CancellationToken ct) where T : class =>
-        await LimitOfAsync(app, ct) is var limit && store.SizeOf(app) - replaced + added > limit
+        await limits.BytesOfAsync(app, _household, ct) is var limit && store.SizeOf(app) - replaced + added > limit
             ? Quota<T>("bytes per repository", limit,
                 "Remove what the app no longer needs (old build output, large images) before adding more; or, once the app "
                 + "is published, ask an owner of the household to raise its storage limit on the apps page.")
             : null;
 
-    // Read once per call: a chunked write checks every chunk, and an accounts service slow to answer would
-    // otherwise cost its timeout each time.
-    private async Task<long> LimitOfAsync(BuiltApp app, CancellationToken ct)
-    {
-        if (_limits.TryGetValue(app.Id, out var known))
-        {
-            return known;
-        }
-
-        var limit = await limits.BytesOfAsync(app, _household, ct);
-        _limits[app.Id] = limit;
-        return limit;
-    }
-
     internal static FsResult<T> Quota<T>(string limit, long value, string hint) where T : class =>
         Fail<T>(ToolError.Codes.PermissionDenied, $"Refused: the limit of {limit} is {value}, and this would pass it.", hint);
+
+    // The disk tools name a file as it was handed to them, which here is its place on the server's volume.
+    private static FsResult<T> AsAsked<T>(FsResult<T> answered, string full, string path) where T : class =>
+        answered is FsResult<T>.Err { Error: var error }
+            ? new FsResult<T>.Err(error with { Message = error.Message.Replace(full, path, StringComparison.Ordinal) })
+            : answered;
 
     private static FsResult<T>? WriteRefusal<T>(AppNode.Entry entry) where T : class
     {

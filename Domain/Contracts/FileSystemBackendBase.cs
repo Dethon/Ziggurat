@@ -7,14 +7,14 @@ using Domain.Tools.FileSystem;
 
 namespace Domain.Contracts;
 
-// Every filesystem backend starts here: twelve of the thirteen operations already answered as
-// unsupported and the move-out check answered as allowed (see it below for why that one is
-// inverted), plus
-// the pieces each backend used to copy — the error envelopes, the glob prologue, a guarded search
-// regex and the search template. A backend overrides only what it can really do, and that override
-// is the single declaration of its capability: the MCP registrar reflects over it to decide which
-// fs_* tools the server advertises, so a mount cannot promise an operation it does not implement.
-public abstract class FileSystemBackendBase : IFileSystemBackend
+// A filesystem as the server that serves it writes one: every operation is already answered as unsupported and
+// the move-out check as allowed (see it below for why that one is inverted), beside the pieces each backend used
+// to copy — the error envelopes, the glob prologue, a guarded search regex, the search template and a rendered
+// file's ranges. A backend overrides only what it can really do, and that override is the single declaration of
+// its capability: the MCP registrar reflects over it to decide which fs_* tools the server advertises, so a
+// mount cannot promise an operation it does not implement. The agent holds the other end of the wire
+// (IFileSystemBackend), never one of these.
+public abstract class FileSystemBackendBase
 {
     public abstract string FilesystemName { get; }
 
@@ -132,115 +132,37 @@ public abstract class FileSystemBackendBase : IFileSystemBackend
     public virtual Task<FsResult<FsMoveOutCheckResult>> MoveOutCheckAsync(string path, CancellationToken ct) =>
         Task.FromResult(FsMoveOutCheckResult.Allow(path));
 
-    // The two byte-streaming operations are shaped as streams rather than envelopes, so an
-    // unimplemented one throws instead. Nothing calls them on a backend that does not override
-    // them: the registrar only advertises fs_blob_read/fs_blob_write where the override exists.
-    public virtual IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksAsync(string path, CancellationToken ct) =>
-        throw new NotSupportedException(UnsupportedMessage(BlobReadOperation));
+    // The bytes of a file as the wire carries them, a range a call: what a cross-mount copy reads and writes,
+    // and a sandbox command on a mount. A mount answers from the file it keeps, or hands the one it renders to
+    // RangeOf. Unsupported, the two name the tool and offer nothing the mount can do instead: they are the
+    // agent's transfer machinery, and the model never calls them.
+    public virtual Task<FsResult<FsBlobReadResult>> ReadBlobAsync(
+        string path, long offset, int length, CancellationToken ct) =>
+        Task.FromResult(Fail<FsBlobReadResult>(
+            ToolError.Codes.UnsupportedOperation, UnsupportedMessage(FilesystemName, $"fs_{BlobReadOperation}")));
 
-    // By dropping what comes before: a stream has no seek, and the agent asks a server for a part of a file
-    // by the ranged tool (ReadBlobAsync), never by this.
-    public virtual async IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksFromAsync(
-        string path, long offset, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
-    {
-        var before = Math.Max(offset, 0);
-        await foreach (var chunk in ReadChunksAsync(path, ct).WithCancellation(ct))
-        {
-            var dropped = (int)Math.Min(before, chunk.Length);
-            before -= dropped;
-            if (dropped < chunk.Length)
-            {
-                yield return chunk[dropped..];
-            }
-        }
-    }
-
-    public virtual Task<long> WriteChunksAsync(string path, IAsyncEnumerable<ReadOnlyMemory<byte>> chunks,
-        bool overwrite, bool createDirectories, CancellationToken ct) =>
-        throw new NotSupportedException(UnsupportedMessage(BlobWriteOperation));
+    // Offset 0 begins the file and each later call goes on where the one before ended. Every part is a call of
+    // its own: nothing holds the calls of one file together, says which is the last, or keeps anybody else from
+    // the file between two of them, so what must be true of a write is asked in each.
+    public virtual Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(
+        string path, string contentBase64, long offset, bool overwrite, bool createDirectories, CancellationToken ct) =>
+        Task.FromResult(Fail<FsBlobWriteResult>(
+            ToolError.Codes.UnsupportedOperation, UnsupportedMessage(FilesystemName, $"fs_{BlobWriteOperation}")));
 
     public const string BlobReadOperation = "blob_read";
     public const string BlobWriteOperation = "blob_write";
 
-    // The two byte-streaming operations as the wire sees them: ranged rather than streamed,
-    // because one MCP call carries one chunk. These are not a thirteenth and fourteenth operation
-    // — capability still comes from the chunk methods above — only the shape the tools take. The
-    // defaults drive the stream, and a backend with real random access overrides them.
-    //
-    // The read default replays the stream from the start on every call — a forward-only stream
-    // has no seek — but it buffers only the requested window; the bytes outside it are counted,
-    // never held, so TotalBytes and Eof stay exact.
-    public virtual async Task<FsResult<FsBlobReadResult>> ReadBlobAsync(
-        string path, long offset, int length, CancellationToken ct)
+    // The range asked for, of a file that is rendered whole each time it is read.
+    protected static FsResult<FsBlobReadResult> RangeOf(byte[] file, long offset, int length)
     {
-        var window = new List<byte>();
-        var from = Math.Max(offset, 0);
-        var take = Math.Max(length, 0);
-        long total = 0;
-        try
-        {
-            await foreach (var chunk in ReadChunksAsync(path, ct))
-            {
-                var chunkStart = total;
-                total += chunk.Length;
-                var copyFrom = Math.Clamp(from - chunkStart, 0, chunk.Length);
-                var copyTo = Math.Clamp(from + take - chunkStart, 0, chunk.Length);
-                if (copyTo > copyFrom)
-                {
-                    window.AddRange(chunk[(int)copyFrom..(int)copyTo].ToArray());
-                }
-            }
-        }
-        catch (FileSystemOperationException refused)
-        {
-            // The stream has no envelope to refuse with, and this does.
-            return new FsResult<FsBlobReadResult>.Err(refused.Error);
-        }
-
+        var start = (int)Math.Clamp(offset, 0, file.Length);
+        var range = file.AsSpan(start, Math.Clamp(length, 0, file.Length - start));
         return new FsResult<FsBlobReadResult>.Ok(new FsBlobReadResult
         {
-            ContentBase64 = Convert.ToBase64String(window.ToArray()),
-            Eof = from + window.Count >= total,
-            TotalBytes = total
+            ContentBase64 = Convert.ToBase64String(range),
+            Eof = start + range.Length == file.Length,
+            TotalBytes = file.Length
         });
-    }
-
-    // The streamed default always writes from the start, so a nonzero offset cannot be honoured;
-    // dropping it would corrupt every multi-chunk transfer. A backend with real random access
-    // overrides this beside WriteChunksAsync.
-    public virtual async Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(
-        string path, string contentBase64, long offset, bool overwrite, bool createDirectories, CancellationToken ct)
-    {
-        if (offset != 0)
-        {
-            return Invalid<FsBlobWriteResult>(
-                $"The {FilesystemName} filesystem cannot write at a nonzero offset ({offset}): "
-                + "its streamed write always starts at the beginning of the file.");
-        }
-
-        byte[] bytes;
-        try
-        {
-            bytes = Convert.FromBase64String(contentBase64);
-        }
-        catch (FormatException ex)
-        {
-            return Invalid<FsBlobWriteResult>($"contentBase64 is not valid base64: {ex.Message}");
-        }
-
-        var written = await WriteChunksAsync(path, One(bytes), overwrite, createDirectories, ct);
-        return new FsResult<FsBlobWriteResult>.Ok(new FsBlobWriteResult
-        {
-            Path = path,
-            BytesWritten = bytes.Length,
-            TotalBytes = written
-        });
-    }
-
-    private static async IAsyncEnumerable<ReadOnlyMemory<byte>> One(ReadOnlyMemory<byte> bytes)
-    {
-        await Task.CompletedTask;
-        yield return bytes;
     }
 
     public virtual string DescribeRead => "Read a text file from this filesystem.";
@@ -432,8 +354,6 @@ public abstract class FileSystemBackendBase : IFileSystemBackend
                 Executables = executables.Count == 0 ? null : executables
             });
         });
-
-    private string UnsupportedMessage(string operation) => UnsupportedMessage(FilesystemName, operation);
 
     public static string UnsupportedMessage(string filesystemName, string operation) =>
         $"The {filesystemName} filesystem does not support '{operation}'.";

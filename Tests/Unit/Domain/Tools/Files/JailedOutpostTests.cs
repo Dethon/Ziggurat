@@ -207,7 +207,7 @@ public sealed class JailedOutpostTests : IDisposable
     {
         var registry = new VirtualFileSystemRegistry();
         var backend = Outpost(jailed);
-        registry.Mount(new FileSystemMount("laptop", Mount, backend.DescribeMount), backend);
+        registry.Mount(new FileSystemMount("laptop", Mount, backend.DescribeMount), backend.Held());
         return registry;
     }
 }

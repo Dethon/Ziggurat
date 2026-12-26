@@ -3,6 +3,8 @@ using Domain.DTOs.FileSystem;
 
 namespace Domain.Contracts;
 
+// A mount as the agent holds it: the operations a server serves (FileSystemBackendBase) with the wire between them,
+// and a file's bytes as a stream, whatever the size of the parts the wire carries them in.
 public interface IFileSystemBackend
 {
     string FilesystemName { get; }

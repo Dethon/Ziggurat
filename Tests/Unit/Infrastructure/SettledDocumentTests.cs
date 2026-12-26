@@ -19,7 +19,7 @@ public class SettledDocumentTests
     {
         var page = Page(Followed, navigationStatus: 403);
 
-        (await PageArrival.SettledStatusAsync(page.Object, response: null)).ShouldBe(403);
+        (await PageArrival.SettledStatusAsync(page, response: null)).ShouldBe(403);
     }
 
     [Theory]
@@ -37,12 +37,12 @@ public class SettledDocumentTests
             .ShouldBe(again);
     }
 
-    private static Mock<IPage> Page(string url, int? navigationStatus)
+    private static BoundedPage Page(string url, int? navigationStatus)
     {
         var page = new Mock<IPage>();
         page.SetupGet(p => p.Url).Returns(url);
-        page.Setup(p => p.EvaluateAsync<int?>(It.IsAny<string>(), It.IsAny<object?>())).ReturnsAsync(navigationStatus);
-        return page;
+        page.Setup(p => p.MainFrame.EvaluateAsync<int?>(It.IsAny<string>(), It.IsAny<object?>())).ReturnsAsync(navigationStatus);
+        return new BoundedPage(page.Object, TimeProvider.System);
     }
 
     private static IResponse Response(string url, int status)

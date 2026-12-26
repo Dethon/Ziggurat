@@ -35,14 +35,15 @@ public sealed class TabWorkContext
         UrlBefore = urlBefore;
         StartedAt = startedAt;
         Replaced = replaced;
+        Page = new BoundedPage(tab.Page, manager.Time);
         _ct = ct;
     }
 
     // The touch the call began with; a popup adopted after it keeps current through the tail.
     internal long StartedAt { get; }
 
-    // The raw Playwright page. Convention, not the type system, keeps it from escaping the lock.
-    public IPage Page => _tab.Page;
+    // Convention, not the type system, keeps it from escaping the lock.
+    public BoundedPage Page { get; }
 
     // Read under the lock: a navigation queued ahead of this call already moved the tab.
     public string UrlBefore { get; }
@@ -65,8 +66,6 @@ public sealed class TabWorkContext
 
     // Whose cookies the tab carries, for life.
     internal IBrowserContext Context => _tab.Context;
-
-    internal TimeProvider Time => _manager.Time;
 
     // Whether another document stands where the work began, where that is known: a load and a window that opened
     // begin as one, and the tab's arrival says what it found (PageArrival).

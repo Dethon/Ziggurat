@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.FileSystem;
@@ -89,10 +88,10 @@ public class OutpostFileSystem(
 
     // The one rule. Null means the path is this outpost's business; anything else is the refusal
     // every operation hands straight back.
-    private ToolErrorResult? Refuse(string path) =>
+    protected FsResult<T>? Refused<T>(string path) where T : class =>
         !jailed || _confinement.Contains(_mount.Combine(path))
             ? null
-            : new ToolErrorResult
+            : new FsResult<T>.Err(new ToolErrorResult
             {
                 ErrorCode = ToolError.Codes.InvalidArgument,
                 Message =
@@ -101,10 +100,7 @@ public class OutpostFileSystem(
                     + $"{VirtualWorkingDirectory}, so it refuses every path outside it — this is a "
                     + "refusal, not an empty directory.",
                 Hint = $"Work under {VirtualWorkingDirectory}."
-            };
-
-    protected FsResult<T>? Refused<T>(string path) where T : class =>
-        Refuse(path) is { } error ? new FsResult<T>.Err(error) : null;
+            });
 
     public override async Task<FsResult<FsReadResult>> ReadAsync(
         string path, int? offset, int? limit, CancellationToken ct) =>
@@ -156,35 +152,6 @@ public class OutpostFileSystem(
         string path, string contentBase64, long offset, bool overwrite, bool createDirectories, CancellationToken ct) =>
         Refused<FsBlobWriteResult>(path)
         ?? await base.WriteBlobAsync(path, contentBase64, offset, overwrite, createDirectories, ct);
-
-    // The streamed halves of the same two, asking the same rule so the halves cannot disagree. They
-    // throw rather than answer an envelope because that is the shape the chunk contract has, and
-    // the transfer tools turn the typed exception back into the envelope.
-    public override async IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksAsync(
-        string path, [EnumeratorCancellation] CancellationToken ct)
-    {
-        if (Refuse(path) is { } refusal)
-        {
-            throw new FileSystemOperationException(refusal);
-        }
-
-        await foreach (var chunk in base.ReadChunksAsync(path, ct).WithCancellation(ct))
-        {
-            yield return chunk;
-        }
-    }
-
-    public override async Task<long> WriteChunksAsync(
-        string path, IAsyncEnumerable<ReadOnlyMemory<byte>> chunks,
-        bool overwrite, bool createDirectories, CancellationToken ct)
-    {
-        if (Refuse(path) is { } refusal)
-        {
-            throw new FileSystemOperationException(refusal);
-        }
-
-        return await base.WriteChunksAsync(path, chunks, overwrite, createDirectories, ct);
-    }
 
     // The walk starts at the working directory rather than at the machine root. Walking from / and
     // filtering afterwards would spend the 50,000-entry scan budget on directories it is going to

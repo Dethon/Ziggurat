@@ -87,7 +87,7 @@ public class VfsBridgeWriteTests
             }), ScriptedSandbox.Mount, ShellReach.Contained));
         registry.Mount(
             new FileSystemMount("media", "/media", library.DescribeMount) { Capabilities = [VfsGlobFilesTool.Name, VfsCopyTool.Name] },
-            library);
+            library.Held());
 
         var result = await new VfsExecTool(registry, _bridge).RunAsync("/sandbox", "cp film.srt /media/",
             arguments: BridgeFixtures.Allowing(FileSystemToolFeature.Callable(VfsCopyTool.Name)));
@@ -105,17 +105,13 @@ public class VfsBridgeWriteTests
 
         public override string DescribeMount => "A library of films.";
 
-        public override async Task<long> WriteChunksAsync(string path, IAsyncEnumerable<ReadOnlyMemory<byte>> chunks,
-            bool overwrite, bool createDirectories, CancellationToken ct)
+        public override Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(
+            string path, string contentBase64, long offset, bool overwrite, bool createDirectories, CancellationToken ct)
         {
-            long written = 0;
-            await foreach (var chunk in chunks.WithCancellation(ct))
-            {
-                written += chunk.Length;
-            }
-
+            var bytes = Convert.FromBase64String(contentBase64);
             Written.Add(path.Trim('/'));
-            return written;
+            return Task.FromResult<FsResult<FsBlobWriteResult>>(new FsResult<FsBlobWriteResult>.Ok(
+                new FsBlobWriteResult { Path = path, BytesWritten = bytes.Length, TotalBytes = offset + bytes.Length }));
         }
     }
 

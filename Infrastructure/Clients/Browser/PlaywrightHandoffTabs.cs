@@ -10,7 +10,7 @@ namespace Infrastructure.Clients.Browser;
 // back; either way nothing the agent calls can reach them. A handoff is its tab plus every popup it
 // opened (a Google sign-in window); the page on top is the newest one still open, and that is the
 // one the live view shows and types into.
-internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> contextFor)
+internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> contextFor, TimeProvider time)
 {
     // The longest side a frame is encoded at, and the most a small viewport is scaled up by: a phone
     // shows the page at two or three device pixels to each CSS pixel, so a frame at the CSS size alone
@@ -78,7 +78,7 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
     {
         var context = await contextFor(person);
         var page = await context.NewPageAsync();
-        var handoff = new Handoff(page);
+        var handoff = new Handoff(page, time);
         var id = Guid.NewGuid().ToString("N");
         _handoffs[id] = handoff;
         try
@@ -103,7 +103,7 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
     public string TakeOver(IPage page, Action<IPage?> giveBack)
     {
         var id = Guid.NewGuid().ToString("N");
-        _handoffs[id] = new Handoff(page, giveBack);
+        _handoffs[id] = new Handoff(page, time, giveBack);
         return id;
     }
 
@@ -128,7 +128,7 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
             }
             finally
             {
-                giveBack(finished ? handoff.Top : null);
+                giveBack(finished ? handoff.Top?.Playwright : null);
             }
 
             return;
@@ -138,7 +138,7 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
         {
             try
             {
-                await page.CloseAsync();
+                await page.Playwright.CloseAsync();
             }
             catch (PlaywrightException)
             {
@@ -162,7 +162,7 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
             return;
         }
 
-        var viewport = page.ViewportSize ?? new PageViewportSizeResult { Width = 1920, Height = 1080 };
+        var viewport = page.Playwright.ViewportSize ?? new PageViewportSizeResult { Width = 1920, Height = 1080 };
         float xAt(double fraction) => (float)(Math.Clamp(fraction, 0, 1) * viewport.Width);
         float yAt(double fraction) => (float)(Math.Clamp(fraction, 0, 1) * viewport.Height);
 
@@ -178,38 +178,35 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
 
         try
         {
-            switch (input)
-            {
-                case HandoffInput.MouseMove move:
-                    await page.Mouse.MoveAsync(xAt(move.X), yAt(move.Y));
-                    break;
-                case HandoffInput.MouseDown down:
-                    await page.Mouse.MoveAsync(xAt(down.X), yAt(down.Y));
-                    await page.Mouse.DownAsync(new MouseDownOptions { Button = ButtonOf(down.Button) });
-                    break;
-                case HandoffInput.MouseUp up:
-                    await page.Mouse.MoveAsync(xAt(up.X), yAt(up.Y));
-                    await page.Mouse.UpAsync(new MouseUpOptions { Button = ButtonOf(up.Button) });
-                    break;
-                case HandoffInput.Wheel wheel:
-                    await page.Mouse.WheelAsync((float)wheel.DeltaX, (float)wheel.DeltaY);
-                    break;
-                case HandoffInput.KeyDown key:
-                    await page.Keyboard.DownAsync(key.Key);
-                    break;
-                case HandoffInput.KeyUp key:
-                    await page.Keyboard.UpAsync(key.Key);
-                    break;
-                case HandoffInput.Text text when text.Value.Length > 0:
-                    await page.Keyboard.InsertTextAsync(text.Value);
-                    break;
-            }
+            // The view reads its socket between one input and the next: one the page has not taken is let go
+            // with the view, whose end would else go unheard.
+            await takenAsync().WaitAsync(ct);
         }
-        catch (PlaywrightException)
+        catch (Exception ex) when (ex is PlaywrightException or PageUnresponsiveException)
         {
-            // A key name the browser does not know, or a page that closed under the event: one
-            // lost keystroke, never a dead view.
+            // A key name the browser does not know, a page that closed under the event or one that never took
+            // it: one lost keystroke, never a dead view.
         }
+
+        Task takenAsync() => input switch
+        {
+            HandoffInput.MouseMove move => page.MouseAsync(mouse => mouse.MoveAsync(xAt(move.X), yAt(move.Y))),
+            HandoffInput.MouseDown down => page.MouseAsync(async mouse =>
+            {
+                await mouse.MoveAsync(xAt(down.X), yAt(down.Y));
+                await mouse.DownAsync(new MouseDownOptions { Button = ButtonOf(down.Button) });
+            }),
+            HandoffInput.MouseUp up => page.MouseAsync(async mouse =>
+            {
+                await mouse.MoveAsync(xAt(up.X), yAt(up.Y));
+                await mouse.UpAsync(new MouseUpOptions { Button = ButtonOf(up.Button) });
+            }),
+            HandoffInput.Wheel wheel => page.MouseAsync(mouse => mouse.WheelAsync((float)wheel.DeltaX, (float)wheel.DeltaY)),
+            HandoffInput.KeyDown key => page.KeyboardAsync(keyboard => keyboard.DownAsync(key.Key)),
+            HandoffInput.KeyUp key => page.KeyboardAsync(keyboard => keyboard.UpAsync(key.Key)),
+            HandoffInput.Text { Value.Length: > 0 } text => page.KeyboardAsync(keyboard => keyboard.InsertTextAsync(text.Value)),
+            _ => Task.CompletedTask
+        };
     }
 
     public IReadOnlyList<string> VisitedHosts(string id) =>
@@ -224,7 +221,8 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
 
     private sealed class Handoff
     {
-        private readonly List<IPage> _pages = [];
+        private readonly List<BoundedPage> _pages = [];
+        private readonly TimeProvider _time;
         private readonly HashSet<string> _hosts = new(StringComparer.OrdinalIgnoreCase);
 
         private readonly SemaphoreSlim _views = new(1, 1);
@@ -235,8 +233,9 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
         private readonly ConcurrentQueue<Action> _unfollow = new();
         private readonly ViewportSize? _ownSize;
 
-        public Handoff(IPage page, Action<IPage?>? giveBack = null)
+        public Handoff(IPage page, TimeProvider time, Action<IPage?>? giveBack = null)
         {
+            _time = time;
             GiveBack = giveBack;
             _ownSize = page.ViewportSize is { } own ? new ViewportSize { Width = own.Width, Height = own.Height } : null;
             Adopt(page);
@@ -302,8 +301,7 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
 
             if (Size is not null && _ownSize is { } own)
             {
-                await Task.WhenAll(Pages.Where(p => !p.IsClosed)
-                    .Select(p => PageReads.ResizeAsync(p, own.Width, own.Height, TimeProvider.System)));
+                await Task.WhenAll(Pages.Where(p => !p.Playwright.IsClosed).Select(p => p.ResizeAsync(own.Width, own.Height)));
             }
         }
 
@@ -315,11 +313,11 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
             }
 
             Size = size;
-            await Task.WhenAll(Pages.Where(p => !p.IsClosed).Select(SizeAsync));
+            await Task.WhenAll(Pages.Where(p => !p.Playwright.IsClosed).Select(SizeAsync));
             TopChanged?.Invoke();
         }
 
-        private async Task SizeAsync(IPage page)
+        private async Task SizeAsync(BoundedPage page)
         {
             if (Size is not { } size)
             {
@@ -328,10 +326,10 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
 
             // Closed under the resize, or never answering it: the view goes on at the size the page has,
             // and the next page on top is sized as it is adopted.
-            await PageReads.ResizeAsync(page, size.Width, size.Height, TimeProvider.System);
+            await page.ResizeAsync(size.Width, size.Height);
         }
 
-        public IReadOnlyList<IPage> Pages
+        public IReadOnlyList<BoundedPage> Pages
         {
             get
             {
@@ -342,13 +340,13 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
             }
         }
 
-        public IPage? Top
+        public BoundedPage? Top
         {
             get
             {
                 lock (_pages)
                 {
-                    return _pages.LastOrDefault(p => !p.IsClosed);
+                    return _pages.LastOrDefault(p => !p.Playwright.IsClosed);
                 }
             }
         }
@@ -364,11 +362,12 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
             }
         }
 
-        private void Adopt(IPage page)
+        private BoundedPage Adopt(IPage page)
         {
+            var adopted = new BoundedPage(page, _time);
             lock (_pages)
             {
-                _pages.Add(page);
+                _pages.Add(adopted);
             }
 
             Record(page.Url);
@@ -388,9 +387,8 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
             };
             EventHandler<IPage> onPopup = async (_, popup) =>
             {
-                Adopt(popup);
                 // A sign-in window is drawn at the view's size like the tab that opened it.
-                await SizeAsync(popup);
+                await SizeAsync(Adopt(popup));
                 TopChanged?.Invoke();
             };
             EventHandler<IPage> onClose = (_, _) => TopChanged?.Invoke();
@@ -408,6 +406,7 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
                 page.Popup -= onPopup;
                 page.Close -= onClose;
             });
+            return adopted;
         }
 
         private void Record(string url)
@@ -430,7 +429,7 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
     {
         private readonly SemaphoreSlim _gate = new(1, 1);
         private readonly CancellationTokenSource _stop = new();
-        private IPage? _casting;
+        private BoundedPage? _casting;
         private ViewportSize? _castSize;
         private bool _disposed;
         private Task _fields = Task.CompletedTask;
@@ -453,7 +452,7 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
         // A frame as the person should see it: the screencast's own while the page is at its top, and a
         // screenshot of where it is once scrolled — the newest only, one at a time, the frame that asked
         // being only the sign that something changed.
-        private async Task ShowAsync(IPage page, HandoffFrame frame)
+        private async Task ShowAsync(BoundedPage page, HandoffFrame frame)
         {
             if (!_scrolled)
             {
@@ -464,7 +463,7 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
             await ShootAsync(page);
         }
 
-        private async Task ShootAsync(IPage page)
+        private async Task ShootAsync(BoundedPage page)
         {
             if (Environment.TickCount64 - Interlocked.Read(ref _lastShot) < _shotInterval.TotalMilliseconds
                 || Interlocked.Exchange(ref _shooting, 1) == 1)
@@ -475,10 +474,10 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
             Interlocked.Exchange(ref _lastShot, Environment.TickCount64);
             try
             {
-                var viewport = page.ViewportSize;
+                var viewport = page.Playwright.ViewportSize;
                 // The caret as it is: hiding it adds a style to the site, which repaints, which would ask
                 // for another shot — and the person typing wants to see where they are typing.
-                var jpeg = await page.ScreenshotAsync(new PageScreenshotOptions
+                var jpeg = await page.Playwright.ScreenshotAsync(new PageScreenshotOptions
                 {
                     Type = ScreenshotType.Jpeg, Quality = 80, Caret = ScreenshotCaret.Initial
                 });
@@ -517,9 +516,9 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
                     return;
                 }
 
-                await top.Screencast.StartAsync(new ScreencastStartOptions
+                await top.Playwright.Screencast.StartAsync(new ScreencastStartOptions
                 {
-                    Size = FrameSize(top.ViewportSize),
+                    Size = FrameSize(top.Playwright.ViewportSize),
                     OnFrame = frame => ShowAsync(top, new HandoffFrame(frame.Data, frame.ViewportWidth, frame.ViewportHeight))
                 });
                 _casting = top;
@@ -553,12 +552,13 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
                 {
                     try
                     {
-                        told = await WatchRoundAsync(told);
+                        told = await WatchRoundAsync(told, ct);
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
-                        // One bad round — a page answering something unexpected — must not end the
-                        // view's field hints and scroll watch for the rest of the login.
+                        // One bad round — a page mid-navigation or closed, one that did not answer, or
+                        // answered something unexpected — must not end the view's field hints and scroll
+                        // watch for the rest of the login: it is asked again on the next.
                     }
 
                     await Task.Delay(_fieldsInterval, ct);
@@ -570,42 +570,34 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
             }
         }
 
-        private async Task<IReadOnlyList<HandoffField>?> WatchRoundAsync(IReadOnlyList<HandoffField>? told)
+        private async Task<IReadOnlyList<HandoffField>?> WatchRoundAsync(
+            IReadOnlyList<HandoffField>? told, CancellationToken ct)
         {
-            if (handoff.Top is { } top)
+            // Not waited for past the view: the next one starts once this one has ended.
+            if (handoff.Top is not { } top
+                || await top.EvaluateAsync<JsonElement>(FieldsScript).WaitAsync(ct) is not { ValueKind: JsonValueKind.Object } page)
             {
-                JsonElement? answer = null;
-                try
-                {
-                    answer = await top.EvaluateAsync<JsonElement>(FieldsScript);
-                }
-                catch (PlaywrightException)
-                {
-                    // Mid-navigation, or closed: asked again on the next round.
-                }
+                return told;
+            }
 
-                if (answer is { ValueKind: JsonValueKind.Object } page)
+            var scrolled = page.TryGetProperty("scrolled", out var s) && s.ValueKind == JsonValueKind.True;
+            if (scrolled != _scrolled)
+            {
+                _scrolled = scrolled;
+                if (scrolled)
                 {
-                    var scrolled = page.TryGetProperty("scrolled", out var s) && s.ValueKind == JsonValueKind.True;
-                    if (scrolled != _scrolled)
-                    {
-                        _scrolled = scrolled;
-                        if (scrolled)
-                        {
-                            await ShootAsync(top);
-                        }
-                    }
-
-                    var fields = FieldsOf(page.TryGetProperty("fields", out var f) ? f : default);
-                    if (onFields is not null && (told is null || !told.SequenceEqual(fields)))
-                    {
-                        told = fields;
-                        await onFields(fields);
-                    }
+                    await ShootAsync(top);
                 }
             }
 
-            return told;
+            var fields = FieldsOf(page.TryGetProperty("fields", out var f) ? f : default);
+            if (onFields is null || (told is not null && told.SequenceEqual(fields)))
+            {
+                return told;
+            }
+
+            await onFields(fields);
+            return fields;
         }
 
         private static IReadOnlyList<HandoffField> FieldsOf(JsonElement answer) =>
@@ -621,11 +613,11 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
 
         private async Task StopCastingAsync()
         {
-            if (_casting is { IsClosed: false } casting)
+            if (_casting is { Playwright.IsClosed: false } casting)
             {
                 try
                 {
-                    await casting.Screencast.StopAsync();
+                    await casting.Playwright.Screencast.StopAsync();
                 }
                 catch (PlaywrightException)
                 {

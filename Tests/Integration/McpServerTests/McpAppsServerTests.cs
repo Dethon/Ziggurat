@@ -3,6 +3,9 @@ using System.Text.RegularExpressions;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Household;
 using Domain.Tools;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Tests.Integration.Fixtures;
 using Tests.Unit.McpServerApps;
@@ -439,6 +442,54 @@ public class McpAppsServerTests
         small["status"]!.GetValue<string>().ShouldBe("created");
         big["message"]!.GetValue<string>().ShouldContain("bytes per repository is 65536");
     }
+
+    // A file copied in is a call for each part of it, and an accounts service that takes its time to fail would
+    // cost each part that time again. Once it has been away a while it is asked again.
+    [Fact]
+    public async Task AFileCopiedInWhileTheStorageLimitsCannotBeRead_AsksForThemOnce()
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var server = await AppsServer.StartAsync(
+            services: services => services.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock)));
+        await server.AppAsync(AppsServer.Her, "glucose");
+        server.Storage.TimesOut = true;
+
+        foreach (var offset in new[] { 0, 3, 6 })
+        {
+            (await WriteBytesAsync(server, "/glucose/dist/font.woff2", offset, overwrite: true))["totalBytes"]!.GetValue<int>().ShouldBe(offset + 3);
+        }
+
+        server.Storage.Reads.ShouldBe(1);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        await WriteBytesAsync(server, "/glucose/dist/font.woff2", 9, overwrite: true);
+        server.Storage.Reads.ShouldBe(2);
+    }
+
+    // Where an app's files are on the server's volume, under its household's id, is nobody's to read.
+    [Fact]
+    public async Task ARefusalOverAFile_NamesItAsTheCallerDid()
+    {
+        await using var server = await AppsServer.StartAsync();
+        await server.AppAsync(AppsServer.Her, "glucose");
+        await WriteBytesAsync(server, "/glucose/dist/font.woff2", 0, overwrite: false);
+
+        var again = await WriteBytesAsync(server, "/glucose/dist/font.woff2", 0, overwrite: false);
+        var apart = await WriteBytesAsync(server, "/glucose/dist/font.woff2", 9, overwrite: false);
+        var read = await server.CallAsync("fs_read", new Dictionary<string, object?> { ["path"] = "/glucose/dist/font.woff2" },
+            AppsServer.TurnOf(AppsServer.Her));
+
+        again["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.AlreadyExists, again.ToJsonString());
+        again["message"]!.GetValue<string>().ShouldBe("File already exists: /glucose/dist/font.woff2");
+        apart["message"]!.GetValue<string>().ShouldStartWith("offset 9 does not continue /glucose/dist/font.woff2 (");
+        read["message"]!.GetValue<string>().ShouldContain("/glucose/dist/font.woff2");
+        read["message"]!.GetValue<string>().ShouldNotContain(server.Settings.StoragePath);
+    }
+
+    private static Task<JsonNode> WriteBytesAsync(AppsServer server, string path, int offset, bool overwrite) =>
+        server.CallAsync("fs_blob_write", new Dictionary<string, object?>
+        {
+            ["path"] = path, ["contentBase64"] = Convert.ToBase64String([0, 1, 2]), ["offset"] = offset, ["overwrite"] = overwrite
+        }, AppsServer.TurnOf(AppsServer.Her));
 
     private static string Id(string note) => Regex.Match(note, @"\(id ([a-z0-9]{6})\)").Groups[1].Value;
 }

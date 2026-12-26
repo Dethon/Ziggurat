@@ -128,7 +128,8 @@ public sealed class ArmedClock(DateTimeOffset start) : FakeTimeProvider(start)
         Advance(by);
     }
 
-    private int ArmedFor(TimeSpan due)
+    // How many waits of that length were ever armed: the baseline `previously` takes.
+    public int ArmedFor(TimeSpan due)
     {
         lock (_gate)
         {

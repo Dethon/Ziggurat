@@ -1,20 +1,19 @@
+using Domain.Contracts;
+
 namespace Infrastructure.Clients.Browser;
 
 // What AccessibilitySnapshotService runs in a document to read it: its tree as a person's screen reader would
-// be told it, each element that can be acted on stamped with its ref.
+// be told it, each element that can be acted on stamped with its ref. It answers the tree's nodes (SnapshotNode),
+// and leaves how they read to whoever asked.
 internal static class AccessibilitySnapshotScripts
 {
     // On a frame's element while its own document is read.
     public const string FrameSlotAttribute = "data-frame-slot";
 
-    // Where a frame's line ends and its mark begins: the capture's own token, then the slot.
-    public const string FrameSlotOpen = "\u27e6frame:";
-    public const string FrameSlotClose = "\u27e7";
-
     // Written on a node beside its stamp, where a copy of the node does not carry it.
     public const string StampedProperty = "zigguratRef";
 
-    public const string Snapshot = $$"""
+    public static readonly string Snapshot = $$"""
         (args) => {
             const selectorScope = typeof args === 'string' ? args : args?.scope;
             const preserveRefs = args?.preserveRefs === true;
@@ -45,15 +44,17 @@ internal static class AccessibilitySnapshotScripts
                 eachDeep(el => { if (reused.has(el.getAttribute('data-ref'))) el.removeAttribute('data-ref'); });
             }
             let refCounter = 0;
-            let listedRefs = 0;
 
             // A page that copies a stamped node copies its stamp, but not what this script wrote on the node
             // itself: the node it stamped keeps the number, and where none says so, the first in the document.
             const owners = new Map();
+            // The attribute is the page's to write too: only a number drawn before this look can be a ref, and one
+            // made up may be too long to be a number at all, or be spelled as another's with a zero before it.
+            const isRef = ref => /^e-[1-9]\d{0,8}$/.test(ref) && (preserveRefs || Number(ref.slice(2)) < startNumber);
             if (preserveRefs || augmentRefs) {
                 eachDeep(el => {
                     const ref = el.getAttribute('data-ref');
-                    if (!ref) return;
+                    if (!isRef(ref)) return;
                     const held = owners.get(ref);
                     if (!held || (el.{{StampedProperty}} === ref && held.{{StampedProperty}} !== ref)) owners.set(ref, el);
                 });
@@ -61,7 +62,6 @@ internal static class AccessibilitySnapshotScripts
 
             let focused = holdsFocus ? document.activeElement : null;
             while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
-            let focusedSlot = null;
 
             const implicitRoles = {
                 'A': (el) => el.hasAttribute('href') ? 'link' : null,
@@ -194,7 +194,6 @@ internal static class AccessibilitySnapshotScripts
                 if (refusal !== null) s.push(refusal ? 'invalid: ' + refusal : 'invalid');
                 const hm = el.tagName.match(/^H(\d)$/);
                 if (hm) s.push('level=' + hm[1]);
-                if (el === focused) s.push('focused');
                 return s;
             }
 
@@ -294,19 +293,14 @@ internal static class AccessibilitySnapshotScripts
                 return 'button';
             }
 
-            // A frame is another document, which this script cannot read: it is marked with a slot, and whoever
-            // runs the script fills the slot with that document's own tree. One nobody can see (a tracker's
+            // A frame is another document, which this script cannot read: it is marked with a slot (see list), and
+            // whoever runs the script puts that document's own tree under it. One nobody can see (a tracker's
             // pixel) is nobody's to act in.
-            let frameSlots = 0;
-
             function frameNode(el) {
                 const box = el.getBoundingClientRect();
                 if (box.width < MIN_FRAME_SIDE || box.height < MIN_FRAME_SIDE) return null;
-                const slot = frameSlots++;
-                if (el === focused) focusedSlot = slot;
-                el.setAttribute('{{FrameSlotAttribute}}', slotToken + ':' + slot);
                 const name = el.getAttribute('title') || el.getAttribute('aria-label') || el.getAttribute('name');
-                return { frame: slot, name: name ? name.trim() : null };
+                return { role: 'iframe', name: name ? name.trim() : null, ref: null, frame: el, children: [] };
             }
 
             function buildTree(el) {
@@ -332,22 +326,21 @@ internal static class AccessibilitySnapshotScripts
                     if ((interactiveRoles.has(role) || clickableStructural.has(role)) && isVisible(el)) {
                         const existing = el.getAttribute('data-ref');
                         if (existing && owners.get(existing) === el) {
-                            ref = existing;
+                            ref = Number(existing.slice(2));
                         } else if (maxStamps !== null && refCounter >= maxStamps) {
                             cut = true;
                         } else {
                             refCounter++;
                             // A look that numbers nothing says so: a made-up number could be another's.
-                            ref = preserveRefs ? '{{AccessibilitySnapshotService.Unnumbered}}' : 'e-' + (startNumber + refCounter - 1);
+                            ref = preserveRefs ? {{SnapshotNode.Unnumbered}} : startNumber + refCounter - 1;
                             if (!preserveRefs) {
-                                el.setAttribute('data-ref', ref);
-                                el.{{StampedProperty}} = ref;
+                                el.setAttribute('data-ref', 'e-' + ref);
+                                el.{{StampedProperty}} = 'e-' + ref;
                             }
                         }
-                        if (ref) listedRefs++;
                     }
 
-                    return { role, name: getName(el), state: getState(el),
+                    return { role, name: getName(el), state: getState(el), focused: el === focused,
                              value: getValue(el), ref, children };
                 }
 
@@ -369,65 +362,67 @@ internal static class AccessibilitySnapshotScripts
                 return document.body;
             }
 
+            // A name, a value and what a field takes are the page's to write, and a listing is read by its lines:
+            // whatever is written in one stays on its own. A cut through a character leaves half of it, which
+            // no reader of JSON takes.
+            const oneLine = text => String(text).replace(/\s+/g, ' ').trim().toWellFormed();
+            const unbroken = text => text.replace(/[\r\n]+/g, ' ').toWellFormed();
+
+            // An unnamed, refless list or item only nests what is in it deeper.
             const collapseRoles = new Set(['list','listitem']);
+            const saysNothing = node => !node.role
+                || (collapseRoles.has(node.role) && node.ref === null && !node.name
+                    && node.state.length === 0 && !node.focused && !node.value);
 
-            // Every way a listing ends, so what the refs read as is written down with the numbers.
-            function listed(result) {
-                if (!preserveRefs) readRefs();
-                return result;
+            // The tree as a flat run of nodes, each with its depth: a page nests deeper than JSON is read. What
+            // a node has none of is left out. A frame's slot is its place in `frames`, which says where its node is.
+            const nodes = [], frames = [];
+            let focusedFrame;
+
+            function list(node, depth) {
+                if (!node) return;
+                const skipped = saysNothing(node);
+                if (node.frame) {
+                    if (node.frame === focused) focusedFrame = frames.length;
+                    node.frame.setAttribute('{{FrameSlotAttribute}}', slotToken + ':' + frames.length);
+                    frames.push(nodes.length);
+                }
+                if (!skipped) {
+                    nodes.push({
+                        depth, role: node.role, name: node.name ? oneLine(node.name) : undefined, ref: node.ref ?? undefined,
+                        value: node.value ? oneLine(node.value) : undefined,
+                        state: node.state?.length > 0 ? node.state.map(unbroken) : undefined,
+                        focused: node.focused || undefined
+                    });
+                }
+                for (const child of node.children) list(child, skipped ? depth : depth + 1);
             }
 
-            // A name or a value is the page's to write, and the listing is read by its lines: whatever is
-            // written in one stays on its own.
-            const oneLine = text => String(text).replace(/\s+/g, ' ').trim();
+            // As text of our own: Playwright names the type of every value it carries, which nearly doubled the size
+            // of a page of thousands of nodes, and the time it took.
+            const told = answer => JSON.stringify({ nodes, frames, stamped: refCounter, ...answer });
 
-            function format(node, indent) {
-                if (!node) return '';
-                if (node.frame !== undefined) {
-                    return '  '.repeat(indent) + '- iframe'
-                        + (node.name ? ' "' + oneLine(node.name).replace(/"/g, '\\"') + '"' : '')
-                        + ' {{FrameSlotOpen}}' + slotToken + ':' + node.frame + '{{FrameSlotClose}}';
-                }
-                if (!node.role) {
-                    return node.children.map(c => format(c, indent)).filter(Boolean).join('\n');
-                }
-                // Collapse unnamed, refless list/listitem wrappers to reduce nesting noise
-                if (collapseRoles.has(node.role) && !node.ref && !node.name
-                    && node.state.length === 0 && !node.value) {
-                    return node.children.map(c => format(c, indent)).filter(Boolean).join('\n');
-                }
-                let line = '  '.repeat(indent) + '- ' + node.role;
-                if (node.name) line += ' "' + oneLine(node.name).replace(/"/g, '\\"') + '"';
-                if (node.ref) line += ' [ref=' + node.ref + ']';
-                if (node.value) line += ': ' + oneLine(node.value);
-                for (const s of node.state) line += ' [' + s + ']';
-                const cl = node.children.map(c => format(c, indent + 1)).filter(Boolean);
-                return cl.length > 0 ? line + '\n' + cl.join('\n') : line;
-            }
-
+            let matched, roots = [document.body];
             if (near) {
                 // One that changed hands lost its number above, and is no more the thing asked about.
                 const el = findDeep(near);
-                if (!el) return { snapshot: '', refCount: 0, stamped: 0, nearMissing: true };
-                const tree = buildTree(regionAround(el));
-                return listed({ snapshot: tree ? format(tree, 0) : '', refCount: listedRefs, stamped: refCounter, cut, focusedSlot });
+                if (!el) return told({ refusal: '{{nameof(SnapshotRefusal.RefGone)}}' });
+                roots = [regionAround(el)];
+            } else if (selectorScope) {
+                try {
+                    matched = [...document.querySelectorAll(selectorScope)];
+                } catch {
+                    // Written blind, and often in another tool's dialect (":has-text"): the caller's to mend.
+                    return told({ refusal: '{{nameof(SnapshotRefusal.InvalidSelector)}}' });
+                }
+                if (matched.length === 0) return told({ matched: 0 });
+                // One inside another is listed in it already; listed again, its frames would be marked twice.
+                roots = matched.filter(root => !matched.some(other => other !== root && other.contains(root)));
             }
-            if (!selectorScope) {
-                const tree = buildTree(document.body);
-                return listed({ snapshot: tree ? format(tree, 0) : '', refCount: listedRefs, stamped: refCounter, cut, focusedSlot });
-            }
-            let matched;
-            try {
-                matched = [...document.querySelectorAll(selectorScope)];
-            } catch {
-                // Written blind, and often in another tool's dialect (":has-text"): the caller's to mend.
-                return { snapshot: '', refCount: 0, stamped: 0, invalidSelector: true };
-            }
-            if (matched.length === 0) return { snapshot: '', refCount: 0, stamped: 0, matched: 0 };
-            // One inside another is listed in it already; listed again, its frames would be marked twice.
-            const roots = matched.filter(root => !matched.some(other => other !== root && other.contains(root)));
-            const parts = roots.map(r => buildTree(r)).filter(Boolean).map(t => format(t, 0)).filter(Boolean);
-            return listed({ snapshot: parts.join('\n'), refCount: listedRefs, stamped: refCounter, matched: matched.length, cut, focusedSlot });
+            for (const root of roots) list(buildTree(root), 0);
+            // What the refs read as is written down with the numbers.
+            if (!preserveRefs) readRefs();
+            return told({ matched: matched?.length, cut, focusedFrame });
         }
         """;
 }

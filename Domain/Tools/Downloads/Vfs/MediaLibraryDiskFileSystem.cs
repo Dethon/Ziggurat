@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using Domain.Contracts;
 using Domain.DTOs.FileSystem;
 using Domain.Tools.Config;
@@ -200,37 +199,6 @@ public sealed class MediaLibraryDiskFileSystem(
         string path, string contentBase64, long offset, bool overwrite, bool createDirectories, CancellationToken ct) =>
         await RefuseAsync<FsBlobWriteResult>(DownloadsIntent.Land, path, ct)
         ?? await base.WriteBlobAsync(path, contentBase64, offset, overwrite, createDirectories, ct);
-
-    // The streamed halves of the read and the write, asking the same rule with the same intent as
-    // their ranged counterparts — which is what makes the two halves unable to disagree. They throw
-    // rather than answer an envelope because that is the shape the chunk contract has, and
-    // VfsCopyTool turns the typed exception back into the envelope the ranged half returns.
-    public override async IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksAsync(
-        string path, [EnumeratorCancellation] CancellationToken ct)
-    {
-        if (await downloads.RefuseAsync(DownloadsIntent.ByteRead, path, ct) is { } refusal)
-        {
-            throw new FileSystemOperationException(refusal);
-        }
-
-        await foreach (var chunk in base.ReadChunksAsync(path, ct).WithCancellation(ct))
-        {
-            yield return chunk;
-        }
-    }
-
-    // The streamed half of the landing refusal: a cross-mount copy-in never calls CopyAsync or
-    // WriteBlobAsync, it streams — the typed exception carries the same envelope through.
-    public override async Task<long> WriteChunksAsync(string path, IAsyncEnumerable<ReadOnlyMemory<byte>> chunks,
-        bool overwrite, bool createDirectories, CancellationToken ct)
-    {
-        if (await downloads.RefuseAsync(DownloadsIntent.Land, path, ct) is { } refusal)
-        {
-            throw new FileSystemOperationException(refusal);
-        }
-
-        return await base.WriteChunksAsync(path, chunks, overwrite, createDirectories, ct);
-    }
 
     // Every operation on this mount asks the overlay's one rule before it acts, and falls through
     // to the disk beneath when the rule says nothing.

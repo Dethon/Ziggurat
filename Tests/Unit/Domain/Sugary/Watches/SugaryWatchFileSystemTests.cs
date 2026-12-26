@@ -411,9 +411,9 @@ public class SugaryWatchFileSystemTests
             caller: new ConversationContext("jonas", "conversation-1", Tradaly, new ReplyTarget("signalr", "conversation-1")));
         var union = new UnionFileSystem(
         [
-            new UnionFileSystem.Member("ha-watches", new FileSystemUnion(Watchers.RouteBy, [], Fallback: true), home),
+            new UnionFileSystem.Member("ha-watches", new FileSystemUnion(Watchers.RouteBy, [], Fallback: true), home.Held()),
             new UnionFileSystem.Member(SugaryWatchFileSystem.Name, new FileSystemUnion(Watchers.RouteBy, [.. GlucoseTrigger.Kinds]),
-                Mount(Tradaly))
+                Mount(Tradaly).Held())
         ]);
 
         Ok(await home.InfoAsync("low", CancellationToken.None)).ShouldBe(new FsInfoResult { Exists = false, Path = "low" });
@@ -619,24 +619,16 @@ public class SugaryWatchFileSystemTests
     private async Task CreateAsync(string writer, string id, string content) =>
         Ok(await Union(writer).CreateAsync($"{id}/watch.json", content, false, true, CancellationToken.None));
 
-    private async Task<string> ReadAsync(string reader, string path)
-    {
-        var chunks = new List<byte>();
-        await foreach (var chunk in Mount(reader).ReadChunksAsync(path, CancellationToken.None))
-        {
-            chunks.AddRange(chunk.ToArray());
-        }
-
-        return System.Text.Encoding.UTF8.GetString(chunks.ToArray());
-    }
+    private async Task<string> ReadAsync(string reader, string path) =>
+        System.Text.Encoding.UTF8.GetString(await Mount(reader).BytesOfAsync(path));
 
     private UnionFileSystem Union(string? caller) => new(
     [
-        new UnionFileSystem.Member("ha-watches", new FileSystemUnion(Watchers.RouteBy, [], Fallback: true), _home),
+        new UnionFileSystem.Member("ha-watches", new FileSystemUnion(Watchers.RouteBy, [], Fallback: true), _home.Held()),
         new UnionFileSystem.Member(SugaryWatchFileSystem.Name, new FileSystemUnion(Watchers.RouteBy, [.. GlucoseTrigger.Kinds]),
-            caller is null
+            (caller is null
                 ? new SugaryWatchFileSystem(new SugaryWatchKeeper(_store, _voices.Object, TimeZoneInfo.Utc, _time)).For(FileSystemCaller.Nobody)
-                : Mount(caller))
+                : Mount(caller)).Held())
     ]);
 
     private FileSystemBackendBase Mount(string reader, string? delegation = null, bool page = false)

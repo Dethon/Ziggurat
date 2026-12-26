@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Domain.Contracts;
@@ -217,10 +216,6 @@ public sealed class BetaFileSystem : FileSystemBackendBase
         string path, string content, bool overwrite, bool createDirectories, CancellationToken ct) =>
         Task.FromResult(Invalid<FsCreateResult>("beta writes nothing in this test"));
 
-    public override async IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksAsync(
-        string path, [EnumeratorCancellation] CancellationToken ct)
-    {
-        await Task.CompletedTask;
-        yield return new byte[] { 7 };
-    }
+    public override Task<FsResult<FsBlobReadResult>> ReadBlobAsync(string path, long offset, int length, CancellationToken ct) =>
+        Task.FromResult(RangeOf([7], offset, length));
 }

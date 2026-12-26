@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using System.Text;
 using Domain.Contracts;
 using Domain.DTOs;
@@ -121,18 +120,20 @@ internal class MemoryDisk(string name, IDictionary<string, string> files, string
         }));
     }
 
-    public override async Task<long> WriteChunksAsync(string path, IAsyncEnumerable<ReadOnlyMemory<byte>> chunks,
-        bool overwrite, bool createDirectories, CancellationToken ct)
+    public override Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(
+        string path, string contentBase64, long offset, bool overwrite, bool createDirectories, CancellationToken ct)
     {
-        using var bytes = new MemoryStream();
-        await foreach (var chunk in chunks.WithCancellation(ct))
+        var key = path.Trim('/');
+        var bytes = Convert.FromBase64String(contentBase64);
+        if (offset == 0)
         {
-            bytes.Write(chunk.Span);
+            Files[key] = "";
+            Writes.Add($"blob {key}");
         }
 
-        Files[path.Trim('/')] = Encoding.Latin1.GetString(bytes.ToArray());
-        Writes.Add($"blob {path.Trim('/')}");
-        return bytes.Length;
+        Files[key] += Encoding.Latin1.GetString(bytes);
+        return Task.FromResult<FsResult<FsBlobWriteResult>>(new FsResult<FsBlobWriteResult>.Ok(
+            new FsBlobWriteResult { Path = path, BytesWritten = bytes.Length, TotalBytes = offset + bytes.Length }));
     }
 
     public override string FilesystemName => name;
@@ -173,21 +174,12 @@ internal class MemoryDisk(string name, IDictionary<string, string> files, string
         return Task.FromResult(Glob(entries));
     }
 
-    public override async IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksAsync(
-        string path, [EnumeratorCancellation] CancellationToken ct)
+    public override Task<FsResult<FsBlobReadResult>> ReadBlobAsync(string path, long offset, int length, CancellationToken ct)
     {
-        await Task.CompletedTask;
         Interlocked.Increment(ref _reads);
-        if (!Files.TryGetValue(path.Trim('/'), out var content))
-        {
-            throw new FileSystemOperationException(new global::Domain.Tools.ToolErrorResult
-            {
-                ErrorCode = global::Domain.Tools.ToolError.Codes.NotFound,
-                Message = $"Path not found: {path}"
-            });
-        }
-
-        yield return Encoding.UTF8.GetBytes(content);
+        return Task.FromResult(Files.TryGetValue(path.Trim('/'), out var content)
+            ? RangeOf(Encoding.UTF8.GetBytes(content), offset, length)
+            : NotFound<FsBlobReadResult>(path));
     }
 }
 
@@ -268,7 +260,7 @@ internal static class BridgeFixtures
         var registry = new VirtualFileSystemRegistry();
         foreach (var (backend, mountPoint, reach) in mounts)
         {
-            registry.Mount(new FileSystemMount(backend.FilesystemName, mountPoint, backend.DescribeMount) { ShellReach = reach }, backend);
+            registry.Mount(new FileSystemMount(backend.FilesystemName, mountPoint, backend.DescribeMount) { ShellReach = reach }, backend.Held());
         }
 
         return registry;

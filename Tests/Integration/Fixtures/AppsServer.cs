@@ -276,87 +276,60 @@ public sealed class AppsServer : IAsyncDisposable
         return response;
     }
 
-    // A built app's page reading the household through the client library: a POST to the origin's
-    // /_vfs/<operation> with the tool's own arguments, the app session's cookie and the page's Origin sent
-    // as the browser sends them.
-    // origin: another page's, as a sibling app's would send it.
-    public async Task<HttpResponseMessage> ReadAsync(
-        string host, string operation, JsonObject arguments, string? session, string? origin = null)
+    // A call of a built app's page as its browser sends it: a POST with the app session's cookie and the page's own
+    // Origin. origin: another page's, as a sibling app's would send it, or none at all where it is empty. The page
+    // gives up when ct is cancelled.
+    public async Task<HttpResponseMessage> PostAsync(
+        string host, string path, HttpContent content, string? session, string? origin = null, string? userAgent = null,
+        CancellationToken ct = default)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"{PagesAddress}{AppCalls.OriginPath}/{operation}")
-        {
-            Content = new StringContent(arguments.ToJsonString(), System.Text.Encoding.UTF8, "application/json")
-        };
+        using var request = new HttpRequestMessage(HttpMethod.Post, PagesAddress + path) { Content = content };
         request.Headers.Host = host;
         request.Headers.Add("X-Forwarded-Proto", "https");
-        request.Headers.Add("Origin", origin ?? $"https://{host}");
+        if (origin != "")
+        {
+            request.Headers.Add("Origin", origin ?? $"https://{host}");
+        }
+
+        if (userAgent is not null)
+        {
+            request.Headers.UserAgent.ParseAdd(userAgent);
+        }
+
         if (session is not null)
         {
             request.Headers.Add("Cookie", $"{AppSessions.CookieName}={session}");
         }
 
-        var response = await _browser.SendAsync(request);
-        await response.Content.LoadIntoBufferAsync();
+        var response = await _browser.SendAsync(request, ct);
+        await response.Content.LoadIntoBufferAsync(ct);
         return response;
     }
 
-    // The client library reporting a runtime error from a page of that origin: its JSON POSTed to the
-    // origin's /_errors with the app session's cookie, the page's own Origin and its user agent, as the
-    // browser sends them. origin: another page's, as a sibling app's would send it.
-    public async Task<HttpResponseMessage> ReportAsync(
-        string host, string body, string? session, string? origin = null, string userAgent = "Mozilla/5.0 (Linux; Android 15) Test")
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Post, PagesAddress + AppErrors.OriginPath)
-        {
-            Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json")
-        };
-        request.Headers.Host = host;
-        request.Headers.Add("X-Forwarded-Proto", "https");
-        request.Headers.Add("Origin", origin ?? $"https://{host}");
-        request.Headers.UserAgent.ParseAdd(userAgent);
-        if (session is not null)
-        {
-            request.Headers.Add("Cookie", $"{AppSessions.CookieName}={session}");
-        }
+    public Task<HttpResponseMessage> PostAsync(
+        string host, string path, string body, string? session, string? origin = null, string? userAgent = null,
+        CancellationToken ct = default) =>
+        PostAsync(host, path, new StringContent(body, System.Text.Encoding.UTF8, "application/json"), session, origin, userAgent, ct);
 
-        var response = await _browser.SendAsync(request);
-        await response.Content.LoadIntoBufferAsync();
-        return response;
-    }
+    // Reading or writing the household: the operation, with its tool's own arguments.
+    public Task<HttpResponseMessage> ReadAsync(
+        string host, string operation, JsonObject arguments, string? session, string? origin = null) =>
+        PostAsync(host, $"{AppCalls.OriginPath}/{operation}", arguments.ToJsonString(), session, origin);
 
-    // A built app's page turning its viewer's notifications on or off, or sending them one, through the client
-    // library: a POST to the origin's /_notifications/<operation>. origin: another page's, as a sibling
-    // app's would send it.
+    // Reporting a runtime error, from the browser that met it.
+    public Task<HttpResponseMessage> ReportAsync(
+        string host, string body, string? session, string? origin = null, string userAgent = "Mozilla/5.0 (Linux; Android 15) Test") =>
+        PostAsync(host, AppErrors.OriginPath, body, session, origin, userAgent);
+
+    // Turning its viewer's notifications on or off, or sending them one.
     public Task<HttpResponseMessage> NotifyAsync(
         string host, string operation, JsonObject body, string? session, string? origin = null) =>
         PostAsync(host, $"{AppNotifications.OriginPath}/{operation}", body.ToJsonString(), session, origin);
 
-    public async Task<HttpResponseMessage> PostAsync(
-        string host, string path, string body, string? session, string? origin = null)
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Post, PagesAddress + path)
-        {
-            Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json")
-        };
-        request.Headers.Host = host;
-        request.Headers.Add("X-Forwarded-Proto", "https");
-        request.Headers.Add("Origin", origin ?? $"https://{host}");
-        if (session is not null)
-        {
-            request.Headers.Add("Cookie", $"{AppSessions.CookieName}={session}");
-        }
-
-        var response = await _browser.SendAsync(request);
-        await response.Content.LoadIntoBufferAsync();
-        return response;
-    }
-
-    // A built app's page asking its assistant through the client library: its JSON POSTed to the origin's
-    // /_ask with the app session's cookie and the page's own Origin, as the browser sends them. The page
-    // gives up when ct is cancelled. origin: another page's, as a sibling app's would send it.
+    // Asking its assistant.
     public Task<HttpResponseMessage> AskAsync(
         string host, string body, string? session, string? origin = null, CancellationToken ct = default) =>
-        AskAsync(host, new StringContent(body, System.Text.Encoding.UTF8, "application/json"), session, origin, ct);
+        PostAsync(host, AppAsks.OriginPath, body, session, origin, ct: ct);
 
     // An ask with images, as the client library sends one: a form of the ask's JSON and a part per image,
     // each with the name and type the page gave it.
@@ -372,24 +345,7 @@ public sealed class AppsServer : IAsyncDisposable
             form.Add(part, AppAsks.FilesField, name);
         }
 
-        return AskAsync(host, form, session, ct: ct);
-    }
-
-    public async Task<HttpResponseMessage> AskAsync(
-        string host, HttpContent content, string? session, string? origin = null, CancellationToken ct = default)
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Post, PagesAddress + AppAsks.OriginPath) { Content = content };
-        request.Headers.Host = host;
-        request.Headers.Add("X-Forwarded-Proto", "https");
-        request.Headers.Add("Origin", origin ?? $"https://{host}");
-        if (session is not null)
-        {
-            request.Headers.Add("Cookie", $"{AppSessions.CookieName}={session}");
-        }
-
-        var response = await _browser.SendAsync(request, ct);
-        await response.Content.LoadIntoBufferAsync(ct);
-        return response;
+        return PostAsync(host, AppAsks.OriginPath, form, session, ct: ct);
     }
 
     // A conversation no ask ever has, for the probe AgentAsync sends.
@@ -459,11 +415,13 @@ public sealed class AppsServer : IAsyncDisposable
             Clock.GetUtcNow().AddHours(1));
 
     // A check's session for this person on that origin, as `./check` opens one, on its call token, reading the
-    // household's configuration on that token (the stand-in reader believes any proof), until it ends.
-    public string CheckSessionFor(Account person, string host, string callToken, DateTimeOffset expiresAt) =>
+    // household's configuration on that token (the stand-in reader believes any proof), until it ends. What its page
+    // does is kept on `record`.
+    public string CheckSessionFor(
+        Account person, string host, string callToken, DateTimeOffset expiresAt, McpServerApps.Checks.CheckRecord? record = null) =>
         Sessions.OpenCheck(person, AppOrigin.Parse(host, Settings.AppsDomain)!, callToken,
             Mcp.Hosting.CallHousehold.OfPerson(person.TenantId, callToken, _app.Services.GetRequiredService<IHouseholdConfiguration>()),
-            expiresAt, new McpServerApps.Checks.CheckWrites());
+            expiresAt, record ?? new McpServerApps.Checks.CheckRecord());
 
     // A chat-client turn of this person's on one of the household's agents, its principal as the hub
     // stamps it; the test transport signs the call for that person.
@@ -656,9 +614,17 @@ public sealed class StandInSection<T> where T : class, new()
 
     public void Set(string householdId, T section) => _saved[householdId] = section;
 
-    public T Read(string householdId) =>
-        Down ? throw new HttpRequestException("the accounts service is down")
-        : Refuses ? throw new HouseholdConfigRefusedException(new HouseholdConfigRefused(HouseholdConfigRefusal.Unproven, "a stand-in refusal"))
-        : TimesOut ? throw new TaskCanceledException("the accounts service took too long", new TimeoutException())
-        : _saved.GetValueOrDefault(householdId) ?? new T();
+    // How often it was asked, answered or not.
+    public int Reads => _reads;
+
+    private int _reads;
+
+    public T Read(string householdId)
+    {
+        Interlocked.Increment(ref _reads);
+        return Down ? throw new HttpRequestException("the accounts service is down")
+            : Refuses ? throw new HouseholdConfigRefusedException(new HouseholdConfigRefused(HouseholdConfigRefusal.Unproven, "a stand-in refusal"))
+            : TimesOut ? throw new TaskCanceledException("the accounts service took too long", new TimeoutException())
+            : _saved.GetValueOrDefault(householdId) ?? new T();
+    }
 }

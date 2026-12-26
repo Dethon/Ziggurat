@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using Domain.Contracts;
@@ -126,16 +125,10 @@ public sealed partial class HaFileSystem(
     // The rendered file as it is, with no line numbers: what a sandbox command reads through the
     // bridge, so `jq .` parses a state file and `sed -i` on a watch writes back what it read. A path
     // the text read refuses is refused here with the same envelope.
-    public override async IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksAsync(
-        string path, [EnumeratorCancellation] CancellationToken ct)
-    {
-        if (!(await RenderAsync(path, ct)).TryGetValue(out var text, out var error))
-        {
-            throw new FileSystemOperationException(error);
-        }
-
-        yield return Encoding.UTF8.GetBytes(text);
-    }
+    public override async Task<FsResult<FsBlobReadResult>> ReadBlobAsync(string path, long offset, int length, CancellationToken ct) =>
+        (await RenderAsync(path, ct)).TryGetValue(out var text, out var error)
+            ? RangeOf(Encoding.UTF8.GetBytes(text), offset, length)
+            : new FsResult<FsBlobReadResult>.Err(error);
 
     // Every file here is rendered, and both reads serve the one rendering.
     private async Task<FsResult<string>> RenderAsync(string path, CancellationToken ct)

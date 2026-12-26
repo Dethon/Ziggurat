@@ -18,25 +18,6 @@ public class AppsNotificationsStopTests : AppsNotificationsDriver
 {
     private readonly FakeTimeProvider _clock = new(DateTimeOffset.UtcNow);
 
-    [Fact]
-    public async Task APageThatLoops_IsHeldToItsMinute_AndAnotherSessionIsNot()
-    {
-        await using var server = await ClockedAsync(n => n with { PerSessionPerMinute = 2 });
-        var (host, hers) = await OnAsync(server);
-        var another = server.SessionFor(AppsServer.Her, host);
-
-        (await SendAsync(server, host, hers)).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await SendAsync(server, host, hers)).StatusCode.ShouldBe(HttpStatusCode.OK);
-        var third = await SendAsync(server, host, hers);
-
-        (await third.Content.ReadAsStringAsync()).ShouldContain("2 notifications a minute");
-        await ShouldBeAsync(third, HttpStatusCode.TooManyRequests, "rate_limited");
-        Push.Sent.Count.ShouldBe(2);
-        (await SendAsync(server, host, another)).StatusCode.ShouldBe(HttpStatusCode.OK);
-        _clock.Advance(TimeSpan.FromMinutes(1));
-        (await SendAsync(server, host, hers)).StatusCode.ShouldBe(HttpStatusCode.OK);
-    }
-
     // A person's day with one app, whatever they turn off and on, across a restart, and nobody else's.
     [Fact]
     public async Task AnAppsDayWithOnePerson_IsItsOwn_AndOutlivesTurningThemOffAndOn_AndARestart()

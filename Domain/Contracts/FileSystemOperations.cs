@@ -13,20 +13,11 @@ public sealed record FileSystemOperation
     public required string MethodName { get; init; }
     public required Type ResultType { get; init; }
 
-    // The second backend method that implements the same operation, for the streamed read alone: it
-    // has a streamed shape and a ranged shape, and either one really serves the tool — the base's
-    // ranged default replays the stream and honours the window, so overriding either declares the
-    // capability. The write has no such pair: its ranged default cannot honour a nonzero offset (a
-    // forward-only write has no position to seek to), and the transfer driver sends one per 256 KiB
-    // chunk, so only the ranged override declares fs_blob_write. A backend that merely streams
-    // writes advertises nothing rather than a tool that works below one chunk and fails above it.
-    public string? AlternateMethodName { get; init; }
-
     // Whether a call can change something, so that one whose outcome nobody heard is worth checking
     // before it is made again.
     public bool Changes { get; init; }
 
-    // Null for the two byte-streaming operations: they are the agent's transfer machinery, not
+    // Null for the two that carry bytes: they are the agent's transfer machinery, not
     // something the model calls, so they have no domain tool and appear in no capability list.
     public string? ToolKey { get; init; }
     public string? Capability { get; init; }
@@ -37,16 +28,13 @@ public sealed record FileSystemOperation
 // was missed. Order is the canonical display order for a mount's capability list.
 public static class FileSystemOperations
 {
-    // The operations a backend really implements, in this list's canonical order. An operation with
-    // two shapes — the two byte-streaming ones — counts as implemented when either is overridden,
-    // because either one is a working tool.
+    // The operations a backend really implements, in this list's canonical order.
     //
     // It lives here rather than with the registrar because two callers need the same answer: the
     // registrar, deciding which fs_* tools a server advertises, and the base class, telling a model
     // what a mount can do instead of what it just refused.
     public static IReadOnlyList<FileSystemOperation> SupportedBy(Type backendType) =>
-        [.. All.Where(o => Overrides(backendType, o.MethodName)
-                           || (o.AlternateMethodName is { } alternate && Overrides(backendType, alternate)))];
+        [.. All.Where(o => Overrides(backendType, o.MethodName))];
 
     // The backend's own declaration of what it can do. An operation it never overrode is still the
     // base's unsupported default, so there is nothing to register. Only a true override counts:
@@ -61,37 +49,36 @@ public static class FileSystemOperations
 
     public static readonly IReadOnlyList<FileSystemOperation> All =
     [
-        Op("fs_read", nameof(IFileSystemBackend.ReadAsync), typeof(FsReadResult),
+        Op("fs_read", nameof(FileSystemBackendBase.ReadAsync), typeof(FsReadResult),
             VfsFileReadTool.Key, VfsFileReadTool.Name),
-        Op("fs_create", nameof(IFileSystemBackend.CreateAsync), typeof(FsCreateResult),
+        Op("fs_create", nameof(FileSystemBackendBase.CreateAsync), typeof(FsCreateResult),
             VfsTextCreateTool.Key, VfsTextCreateTool.Name, changes: true),
-        Op("fs_edit", nameof(IFileSystemBackend.EditAsync), typeof(FsEditResult),
+        Op("fs_edit", nameof(FileSystemBackendBase.EditAsync), typeof(FsEditResult),
             VfsTextEditTool.Key, VfsTextEditTool.Name, changes: true),
-        Op("fs_glob", nameof(IFileSystemBackend.GlobAsync), typeof(FsGlobResult),
+        Op("fs_glob", nameof(FileSystemBackendBase.GlobAsync), typeof(FsGlobResult),
             VfsGlobFilesTool.Key, VfsGlobFilesTool.Name),
-        Op("fs_search", nameof(IFileSystemBackend.SearchAsync), typeof(FsSearchResult),
+        Op("fs_search", nameof(FileSystemBackendBase.SearchAsync), typeof(FsSearchResult),
             VfsTextSearchTool.Key, VfsTextSearchTool.Name),
-        Op("fs_move", nameof(IFileSystemBackend.MoveAsync), typeof(FsMoveResult),
+        Op("fs_move", nameof(FileSystemBackendBase.MoveAsync), typeof(FsMoveResult),
             VfsMoveTool.Key, VfsMoveTool.Name, changes: true),
-        Op("fs_copy", nameof(IFileSystemBackend.CopyAsync), typeof(FsCopyResult),
+        Op("fs_copy", nameof(FileSystemBackendBase.CopyAsync), typeof(FsCopyResult),
             VfsCopyTool.Key, VfsCopyTool.Name, changes: true),
-        Op("fs_delete", nameof(IFileSystemBackend.DeleteAsync), typeof(FsRemoveResult),
+        Op("fs_delete", nameof(FileSystemBackendBase.DeleteAsync), typeof(FsRemoveResult),
             VfsRemoveTool.Key, VfsRemoveTool.Name, changes: true),
-        Op("fs_info", nameof(IFileSystemBackend.InfoAsync), typeof(FsInfoResult),
+        Op("fs_info", nameof(FileSystemBackendBase.InfoAsync), typeof(FsInfoResult),
             VfsFileInfoTool.Key, VfsFileInfoTool.Name),
-        Op("fs_exec", nameof(IFileSystemBackend.ExecAsync), typeof(FsExecResult),
+        Op("fs_exec", nameof(FileSystemBackendBase.ExecAsync), typeof(FsExecResult),
             VfsExecTool.Key, VfsExecTool.Name, changes: true),
-        Op("fs_query", nameof(IFileSystemBackend.QueryAsync), typeof(FsQueryResult),
+        Op("fs_query", nameof(FileSystemBackendBase.QueryAsync), typeof(FsQueryResult),
             VfsQueryTool.Key, VfsQueryTool.Name),
-        Op("fs_blob_read", nameof(IFileSystemBackend.ReadChunksAsync), typeof(FsBlobReadResult),
-            alternate: nameof(FileSystemBackendBase.ReadBlobAsync)),
+        Op("fs_blob_read", nameof(FileSystemBackendBase.ReadBlobAsync), typeof(FsBlobReadResult)),
         Op("fs_blob_write", nameof(FileSystemBackendBase.WriteBlobAsync), typeof(FsBlobWriteResult),
             changes: true),
 
         // Transfer machinery like the two above, so it has no tool key and no capability: the model
         // never calls it, and it appears in no mount's capability list. It is also the one operation
         // whose override means the opposite of every other's — see FileSystemBackendBase.
-        Op(MoveOutCheck, nameof(IFileSystemBackend.MoveOutCheckAsync), typeof(FsMoveOutCheckResult))
+        Op(MoveOutCheck, nameof(FileSystemBackendBase.MoveOutCheckAsync), typeof(FsMoveOutCheckResult))
     ];
 
     // Named once because three places have to agree on it: the list, the registrar's wiring table
@@ -105,7 +92,7 @@ public static class FileSystemOperations
 
     private static FileSystemOperation Op(
         string toolName, string methodName, Type resultType, string? key = null, string? capability = null,
-        string? alternate = null, bool changes = false) =>
+        bool changes = false) =>
         new()
         {
             ToolName = toolName,
@@ -113,7 +100,6 @@ public static class FileSystemOperations
             ResultType = resultType,
             ToolKey = key,
             Capability = capability,
-            AlternateMethodName = alternate,
             Changes = changes
         };
 }

@@ -196,7 +196,7 @@ public class SandboxOverTunnelE2ETests(RedisFixture redis) : IClassFixture<Redis
                 var disk = new ActingDisk();
                 var registry = new VirtualFileSystemRegistry();
                 McpFileSystemDiscovery.Mount(agent.DialledServers, registry, NullLogger.Instance);
-                registry.Mount(new FileSystemMount("notes", "/notes", "The notes."), disk);
+                registry.Mount(new FileSystemMount("notes", "/notes", "The notes."), disk.Held());
                 var running = new VfsExecTool(registry, _relay.Bridge).RunAsync(
                     "/sandbox",
                     $"cd {SandboxE2EFixture.ContainerWorkspace} && touch {command.Name}-ready && until [ -e {command.Name}-go ]; do sleep 0.1; done; "

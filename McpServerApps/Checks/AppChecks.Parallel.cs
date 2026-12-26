@@ -13,7 +13,7 @@ public sealed partial class AppChecks
     public int MaxParallel => settings.Checks.MaxParallel;
 
     private Task AssertApartAsync(
-        IBrowser browser, ViewportRun seen, Preview preview, CheckRequest request, Func<CheckWrites, string> openSession, CancellationToken stopped) =>
+        IBrowser browser, ViewportRun seen, Preview preview, CheckRequest request, Func<CheckRecord, string> openSession, CancellationToken stopped) =>
         Parallel.ForEachAsync(
             request.Assertions.Index(),
             new ParallelOptions { MaxDegreeOfParallelism = request.Parallel!.Value, CancellationToken = stopped },
@@ -23,21 +23,21 @@ public sealed partial class AppChecks
                 try
                 {
                     // A record and a session of its own: a record keeps what arrives under the one page open now.
-                    var writes = new CheckWrites(request.Settings);
-                    var page = seen.Apart[assertion.Index] = new ViewportRun(seen.Viewport, writes.Begin());
-                    var session = openSession(writes);
+                    var record = new CheckRecord(request.Settings, request.Refuse);
+                    var page = seen.Apart[assertion.Index] = new ViewportRun(seen.Viewport, record.Begin(), preview.Origin);
+                    var session = openSession(record);
                     try
                     {
                         await using var opened = await OpenAsync(browser, page, preview, session, stopped);
                         await AssertAsync(opened, page, assertion.Item, stopped);
-                        await FinishAsync(opened, page);
+                        Finish(opened, page);
                     }
                     finally
                     {
                         sessions.End(session);
                     }
 
-                    await writes.SettledAsync().WaitAsync(stopped);
+                    await record.SettledAsync().WaitAsync(stopped);
                 }
                 finally
                 {

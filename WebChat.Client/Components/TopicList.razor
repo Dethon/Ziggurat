@@ -279,8 +279,8 @@
         StateHasChanged();
     }
 
-    // Scrolling to the bottom is the ask; whether there is anything left to fetch is the paging
-    // effect's answer, so this says only that the list ran out under the person's thumb.
+    // Scrolling to the bottom is the ask; whether there is anything left to fetch is
+    // TopicListReader's answer, so this says only that the list ran out under the person's thumb.
     [JSInvokable] public void ReachedEndOfList() => Dispatcher.Dispatch(new LoadMoreTopics());
 
     [JSInvokable] public async Task OpenSearch()
@@ -324,7 +324,7 @@
 
     private void ToggleArchived() => Dispatcher.Dispatch(new ShowArchivedTopics(!_showingArchived));
 
-    // Every keystroke is dispatched; the paging effect owns the pause that turns a typed word
+    // Every keystroke is dispatched; TopicListReader owns the pause that turns a typed word
     // into one hub call rather than one per letter.
     private void OnSearchInput(ChangeEventArgs e)
     {

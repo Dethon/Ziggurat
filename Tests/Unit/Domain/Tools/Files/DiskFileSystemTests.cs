@@ -98,27 +98,19 @@ public class DiskFileSystemTests : IDisposable
     }
 
     [Fact]
-    public async Task BlobChunks_RoundTripBytes()
+    public async Task Blobs_RoundTripBytes()
     {
         var fs = PlainRoot();
         var bytes = Enumerable.Range(0, 300).Select(i => (byte)i).ToArray();
 
-        await fs.WriteChunksAsync("blob.bin", Chunks(bytes), overwrite: true, createDirectories: true, CancellationToken.None);
+        await fs.WriteBlobAsync("blob.bin", Convert.ToBase64String(bytes), 0, overwrite: true, createDirectories: true, CancellationToken.None);
 
-        var readBack = new List<byte>();
-        await foreach (var chunk in fs.ReadChunksAsync("blob.bin", CancellationToken.None))
-        {
-            readBack.AddRange(chunk.ToArray());
-        }
-
-        readBack.ShouldBe(bytes);
+        (await fs.BytesOfAsync("blob.bin")).ShouldBe(bytes);
     }
 
     // What advertising fs_blob_write commits a backend to: the transfer driver sends one 256 KiB
     // chunk per wire call at an increasing offset, so anything bigger than a chunk arrives as a
-    // sequence of ranged writes that must append rather than restart. A backend that cannot do this
-    // — one that only streams, whose ranged default refuses every nonzero offset — does not
-    // advertise the tool at all.
+    // sequence of ranged writes that must append rather than restart.
     [Fact]
     public async Task PlainRoot_RangedBlobWritesAtIncreasingOffsets_AppendTheWholeTransfer()
     {
@@ -154,11 +146,5 @@ public class DiskFileSystemTests : IDisposable
 
         write.ShouldBeOfType<FsResult<FsBlobWriteResult>.Ok>();
         File.Exists(Path.Combine(_root, "photo.png")).ShouldBeTrue();
-    }
-
-    private static async IAsyncEnumerable<ReadOnlyMemory<byte>> Chunks(byte[] bytes)
-    {
-        await Task.CompletedTask;
-        yield return bytes;
     }
 }

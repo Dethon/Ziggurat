@@ -218,40 +218,11 @@ public sealed partial class AppsFileSystem
                     return quota;
                 }
 
-                return new BlobWriteTool(store.Repository(entry.App).WorkTree)
-                    .Run(entry.Full, contentBase64, offset, overwrite, createDirectories)
-                    .Map(written => written with { Path = path });
+                var written = new BlobWriteTool(store.Repository(entry.App).WorkTree)
+                    .Run(entry.Full, contentBase64, offset, overwrite, createDirectories);
+                return AsAsked(written, entry.Full, path).Map(w => w with { Path = path });
             default:
                 return Invalid<FsBlobWriteResult>($"Write a file inside an app: /<slug>/<file> (got '{path}').");
-        }
-    }
-
-    public override async Task<long> WriteChunksAsync(string path, IAsyncEnumerable<ReadOnlyMemory<byte>> chunks,
-        bool overwrite, bool createDirectories, CancellationToken ct)
-    {
-        long offset = 0;
-        var first = true;
-        await foreach (var chunk in chunks.WithCancellation(ct))
-        {
-            await writeAsync(chunk.ToArray(), offset);
-            offset += chunk.Length;
-            first = false;
-        }
-
-        if (first)
-        {
-            await writeAsync([], 0);
-        }
-
-        return offset;
-
-        async Task writeAsync(byte[] bytes, long at)
-        {
-            if (!(await WriteBlobAsync(path, Convert.ToBase64String(bytes), at, overwrite, createDirectories, ct))
-                .TryGetValue(out _, out var error))
-            {
-                throw new FileSystemOperationException(error);
-            }
         }
     }
 

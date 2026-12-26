@@ -28,7 +28,7 @@ public sealed class AgentSelectionEffectTests : IDisposable
     private readonly Mock<IChatSessionService> _sessionService = new();
     private readonly FakeLocalStorageService _localStorage;
     private readonly FakeTopicService _topicService;
-    private readonly FakeStreamResumeService _streamResumeService = new();
+    private readonly TopicListReader _list;
     private readonly RecordingLogger<AgentSelectionEffect> _logger = new();
     private readonly AgentSelectionEffect _effect;
 
@@ -41,29 +41,33 @@ public sealed class AgentSelectionEffectTests : IDisposable
         _localStorage = new FakeLocalStorageService(_calls);
         _topicService = new FakeTopicService(_calls);
 
+        _list = new TopicListReader(
+            _dispatcher, _topicsStore, _spaceStore, _topicService, new FakeStreamResumeService(), TimeProvider.System,
+            new RecordingLogger<TopicListReader>());
         _effect = new AgentSelectionEffect(
             _topicsStore,
             _dispatcher,
             _sessionService.Object,
             _localStorage,
-            _topicService,
-            _streamResumeService,
             _spaceStore,
+            _list,
             _logger);
     }
 
-    // A grant or withdrawal of "sees all conversations" changes which of the household's topics this
-    // person sees: the list of the agent they are on is asked again.
+    // Another space's list is a clean ordinary one, whether or not its agent is the one already shown.
     [Fact]
-    public async Task ReloadTopics_AsksForTheSelectedAgentsListAgain()
+    public async Task ASpaceOpenedOnTheSameAgent_WhileTheArchiveIsRead_OpensOnItsOrdinaryList()
     {
+        _dispatcher.Dispatch(new SetAgents([_agentOne]));
         _dispatcher.Dispatch(new SelectAgent("agent-1"));
-        _topicService.SeedTopic(TestChat.Topic("topic-seen-now", agentId: "agent-1"));
+        _dispatcher.Dispatch(new ShowArchivedTopics(true));
+        _topicService.SeedTopic(TestChat.Topic("topic-kitchen", agentId: "agent-1") with { SpaceSlug = "kitchen" });
 
-        _dispatcher.Dispatch(new ReloadTopics());
+        _dispatcher.Dispatch(new SpaceValidated("kitchen", "Kitchen", "#123456"));
 
-        await Tests.Eventually.Until(() => _topicsStore.State.Topics.Any(t => t.TopicId == "topic-seen-now"),
-            "the selected agent's topics to be loaded again");
+        await Tests.Eventually.Until(() => _topicsStore.State.Topics.Count > 0, "the space's list to be loaded");
+        _topicsStore.State.ShowingArchived.ShouldBeFalse();
+        _topicsStore.State.Topics.Select(t => t.TopicId).ShouldBe(["topic-kitchen"]);
     }
 
     [Fact]
@@ -78,14 +82,15 @@ public sealed class AgentSelectionEffectTests : IDisposable
     }
 
     [Fact]
-    public async Task HandleAgentChangedAsync_SecondSelection_ClearsSessionPersistsAndReloadsTopics()
+    public async Task SelectAgent_SecondSelection_ClearsSessionPersistsAndReloadsTopics()
     {
         _dispatcher.Dispatch(new SelectAgent("agent-1"));
         _topicService.SeedTopic(TestChat.Topic("topic-2", chatId: 11, threadId: 21, agentId: "agent-2"));
         _topicService.SetHistory(11, 21, TestChat.HistoryMessage("m-1", "hello"));
 
-        await _effect.HandleAgentChangedAsync("agent-2");
+        _dispatcher.Dispatch(new SelectAgent("agent-2"));
 
+        await Tests.Eventually.Until(() => _topicsStore.State.Topics.Count > 0, "the agent's list to be loaded");
         _sessionService.Verify(s => s.ClearSession(), Times.Once);
         _localStorage.Values["selectedAgentId"].ShouldBe("agent-2");
         _topicsStore.State.Topics.Single().TopicId.ShouldBe("topic-2");
@@ -151,25 +156,6 @@ public sealed class AgentSelectionEffectTests : IDisposable
     }
 
     [Fact]
-    // Which replies are in flight comes with the page now, so the switch resumes what the
-    // server named and asks about nothing else.
-    public async Task HandleAgentChangedAsync_TopicIsMidStream_ResumesItAndReadsNoHistory()
-    {
-        _dispatcher.Dispatch(new SelectAgent("agent-1"));
-        _topicService.SeedTopic(TestChat.Topic("topic-2", chatId: 11, threadId: 21, agentId: "agent-2"));
-        _topicService.SeedTopic(TestChat.Topic("topic-3", chatId: 12, threadId: 22, agentId: "agent-2"));
-        _topicService.SetHistory(11, 21, TestChat.HistoryMessage("m-1", "from the server"));
-        _topicService.LiveTopicIds.Add("topic-2");
-        _calls.Reset();
-
-        await _effect.HandleAgentChangedAsync("agent-2");
-
-        _calls.Calls.ShouldNotContain("history:11:21");
-        _messagesStore.State.MessagesByTopic.ShouldNotContainKey("topic-2");
-        _streamResumeService.ResumedTopicIds.ShouldBe(["topic-2"]);
-    }
-
-    [Fact]
     public async Task Dispatch_SelectAgent_FaultIsLoggedRatherThanDiscarded()
     {
         _dispatcher.Dispatch(new SelectAgent("agent-1"));
@@ -187,6 +173,7 @@ public sealed class AgentSelectionEffectTests : IDisposable
     public void Dispose()
     {
         _effect.Dispose();
+        _list.Dispose();
         _topicsStore.Dispose();
         _messagesStore.Dispose();
         _streamingStore.Dispose();

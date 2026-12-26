@@ -28,7 +28,7 @@ public class HungPageBrowseTests(IsolatedSessionBrowserFixture fixture)
 
         // Both bounds in full are a minute and a half of a core held by the page. Playwright's goes by the
         // system's clock, so it is named here, and still leaves the live page time on a loaded machine; the
-        // read's is PageReads' own, gone past once it waits.
+        // read's is BoundedPage's own, gone past once it waits.
         var clock = new ArmedClock();
         await using var browser = new PlaywrightWebBrowser(
             browserFactory: TestPlaywright.Camoufox(fixture.WsEndpoint), navigationDeadline: TimeSpan.FromSeconds(10), clock: clock);
@@ -42,7 +42,7 @@ public class HungPageBrowseTests(IsolatedSessionBrowserFixture fixture)
         {
             var browse = browser.NavigateAsync(
                 new BrowseRequest(sessionId, $"{hung}/search") { Caller = JudgmentCaller.None });
-            await clock.AdvancePastAsync(PageReads.Deadline);
+            await clock.AdvancePastAsync(BoundedPage.Deadline);
             var result = await browse.WaitAsync(TimeSpan.FromMinutes(1));
 
             result.Status.ShouldBe(BrowseStatus.Error, result.ErrorMessage);

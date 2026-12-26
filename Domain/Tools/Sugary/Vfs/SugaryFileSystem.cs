@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using Domain.Contracts;
@@ -156,41 +155,8 @@ public sealed partial class SugaryFileSystem(
             : FsError.QueryOnly<FsReadResult>(FileSystemResolution.ToVirtualPath(MountPoint, path), MountPoint);
     }
 
-    // What a command in the sandbox reads, through the bridge, which asks a mount for its bytes first.
-    public override async IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksAsync(
-        string path, [EnumeratorCancellation] CancellationToken ct)
-    {
-        if (_reader is not { } reader)
-        {
-            throw new FileSystemOperationException(new ToolErrorResult
-            {
-                ErrorCode = ToolError.Codes.PermissionDenied,
-                Message = ForNobody
-            });
-        }
-
-        if (!(await ResolveAsync(reader, path, ct)).TryGetValue(out var target, out var refused))
-        {
-            throw new FileSystemOperationException(refused);
-        }
-
-        var bytes = target.Node.IsDirectory ? null : (await HeldAsync(target, 0, long.MaxValue, ct)).Bytes;
-        if (bytes is null)
-        {
-            throw new FileSystemOperationException(new ToolErrorResult
-            {
-                ErrorCode = ToolError.Codes.NotFound,
-                Message = $"Path not found: {path}"
-            });
-        }
-
-        yield return bytes;
-    }
-
     // The byte read as the wire asks it, a chunk per call: every chunk of one read from the version the
-    // read began with (IReadSnapshots), since the poller writes a reading a minute. A refusal thrown from
-    // a stream would reach the wire as a failure to retry, so a call that names nobody, or asks into a
-    // log it may not read, is answered with the refusal itself here.
+    // read began with (IReadSnapshots), since the poller writes a reading a minute.
     public override async Task<FsResult<FsBlobReadResult>> ReadBlobAsync(
         string path, long offset, int length, CancellationToken ct)
     {
@@ -214,19 +180,7 @@ public sealed partial class SugaryFileSystem(
                 + "version of the file: read it again from the start.");
         }
 
-        if (held.Bytes is not { } bytes)
-        {
-            return NotFound<FsBlobReadResult>(path);
-        }
-
-        var start = (int)Math.Min(from, bytes.Length);
-        var window = bytes.AsSpan(start, (int)Math.Min(take, bytes.Length - start));
-        return new FsResult<FsBlobReadResult>.Ok(new FsBlobReadResult
-        {
-            ContentBase64 = Convert.ToBase64String(window),
-            Eof = start + window.Length >= bytes.Length,
-            TotalBytes = bytes.Length
-        });
+        return held.Bytes is { } bytes ? RangeOf(bytes, offset, length) : NotFound<FsBlobReadResult>(path);
     }
 
     // A table's size is its Parquet's, rendered to be measured: a reader of Parquet seeks to the end

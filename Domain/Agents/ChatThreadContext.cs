@@ -12,7 +12,19 @@ public sealed class ChatThreadContext : IDisposable
     // The group of this conversation before this one, cancelled (a stop, a clear, a failed setup) and maybe
     // still tearing down: keeping its stopped turn among it. This one's first turn waits for it, so the
     // conversation it reads and adds to is the one the person saw, the stopped turn before what followed.
-    public Task Predecessor { get; init; } = Task.CompletedTask;
+    public ChatThreadContext? Predecessor { get; init; }
+
+    private volatile bool _isCleared;
+
+    // The conversation was cleared while its group was at work or tearing down: nothing the group still has to
+    // keep of it is kept, or it would bring back what the person discarded.
+    public bool IsCleared => _isCleared;
+
+    public void Cleared()
+    {
+        _isCleared = true;
+        Predecessor?.Cleared();
+    }
 
     // Done once the group on this context wrote everything it ever will.
     public Task Ended => _ended.Task;

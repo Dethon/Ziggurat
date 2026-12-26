@@ -48,17 +48,17 @@ public partial class PlaywrightWebBrowser
     }
 
     // False when the press or its navigation fails: the browse then reads the gate as it stands.
-    private async Task<bool> PassClickThroughGateAsync(IPage page, string form)
+    private async Task<bool> PassClickThroughGateAsync(BoundedPage page, string form)
     {
         var before = page.Url;
         try
         {
             // Listening before the press: a wait begun after it races the navigation.
-            var navigated = page.WaitForURLAsync(url => url != before,
+            var navigated = page.Playwright.WaitForURLAsync(url => url != before,
                 new() { Timeout = _navigationTimeoutMs, WaitUntil = WaitUntilState.Commit });
             _ = navigated.ContinueWith(static t => t.Exception, TaskContinuationOptions.OnlyOnFaulted);
 
-            await page.Locator($"{form} button, {form} input[type='submit']")
+            await page.Main.Locator($"{form} button, {form} input[type='submit']")
                 .First.ClickAsync();
             await navigated;
             return true;
@@ -70,7 +70,7 @@ public partial class PlaywrightWebBrowser
     }
 
     private async Task<(bool Solved, string? Message)> TrySolveCaptchaAsync(
-        IPage page,
+        BoundedPage page,
         string websiteUrl,
         string html,
         CancellationToken ct)
@@ -102,7 +102,7 @@ public partial class PlaywrightWebBrowser
             return (false, solution.ErrorMessage ?? "CAPTCHA solving failed");
         }
 
-        await SetDataDomeCookieAsync(page.Context, websiteUrl, solution.Cookie);
+        await SetDataDomeCookieAsync(page.Playwright.Context, websiteUrl, solution.Cookie);
         return (true, "CAPTCHA solved successfully");
     }
 

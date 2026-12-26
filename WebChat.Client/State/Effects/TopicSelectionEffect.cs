@@ -88,7 +88,7 @@ public sealed class TopicSelectionEffect : IDisposable
             // Tapped while the connection is being made or rebuilt, the conversation waits that out
             // once rather than being refused for an interruption about to end.
             var session = await _sessionService.StartSessionAsync(topic);
-            if (!session.IsLive && await _liveConnection.EnsureLiveAsync())
+            if (session == SessionStart.NotLive && await _liveConnection.EnsureLiveAsync())
             {
                 session = await _sessionService.StartSessionAsync(topic);
             }
@@ -98,7 +98,7 @@ public sealed class TopicSelectionEffect : IDisposable
             // behind it — a blank conversation that answers nothing typed into it. One drawn from
             // the device's copy says nothing: it is on screen, and the connection coming back reads
             // it again (OpenTopicEffect on a first load, ReconnectionEffect after).
-            if (!session.IsLive)
+            if (session == SessionStart.NotLive)
             {
                 if (!IsTheKeptCopy(topicId))
                 {

@@ -16,7 +16,7 @@ public partial class TabProtocolTests
 {
     private static Task<TabOutcome<IPage>> RouteAsync(
         BrowserSessionManager manager, string sessionId, string refString) =>
-        manager.OnRefAsync(sessionId, refString, StampPolicy.None, cx => Task.FromResult(cx.Page));
+        manager.OnRefAsync(sessionId, refString, StampPolicy.None, cx => Task.FromResult(cx.Page.Playwright));
 
     private static async Task StampElementsAsync(BrowserSessionManager manager, string sessionId, int count)
     {
@@ -68,7 +68,7 @@ public partial class TabProtocolTests
         string? seenUrlBefore = null;
         var outcome = await manager.BrowseAsync("s1", "https://a.test/", ctx.Object, cx =>
         {
-            seenPage = cx.Page;
+            seenPage = cx.Page.Playwright;
             seenUrlBefore = cx.UrlBefore;
             return Task.FromResult("answer");
         });
@@ -115,7 +115,7 @@ public partial class TabProtocolTests
         IPage? ranOn = null;
         var second = manager.BrowseAsync("s1", "https://a.test/", ctx.Object, cx =>
         {
-            ranOn = cx.Page;
+            ranOn = cx.Page.Playwright;
             return Task.FromResult(true);
         });
 
@@ -187,7 +187,7 @@ public partial class TabProtocolTests
         IPage? ranOn = null;
         await manager.BrowseAsync("s1", "https://a.test/", person.Object, cx =>
         {
-            ranOn = cx.Page;
+            ranOn = cx.Page.Playwright;
             return Task.FromResult(true);
         });
 

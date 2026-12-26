@@ -68,21 +68,21 @@ public class BotWallsTests
         BotWalls.Classify(Page("A shop", 200, marks: ["#px-captcha"])).ShouldBeNull();
     }
 
-    private static Mock<IPage> Showing(params BotWalls.Probe[] pages)
+    private static BoundedPage Showing(params BotWalls.Probe[] pages)
     {
         var page = new Mock<IPage>();
         var next = 0;
-        page.Setup(p => p.EvaluateAsync<JsonElement>(It.IsAny<string>(), It.IsAny<object?>()))
+        page.Setup(p => p.MainFrame.EvaluateAsync<JsonElement>(It.IsAny<string>(), It.IsAny<object?>()))
             .ReturnsAsync(() => JsonSerializer.SerializeToElement(
                 pages[Math.Min(next++, pages.Length - 1)], JsonSerializerOptions.Web));
-        return page;
+        return new BoundedPage(page.Object, TimeProvider.System);
     }
 
     [Fact]
     public async Task ACheckThatNeverClears_WantsAPerson()
     {
         var (wall, cleared) = await BotWalls.SettleAsync(
-            Showing(Page(cloudflare: true)).Object, TimeSpan.Zero, TimeProvider.System, CancellationToken.None);
+            Showing(Page(cloudflare: true)), TimeSpan.Zero, CancellationToken.None);
 
         wall.ShouldBe(new BotWall("Cloudflare", BotWallKind.Person));
         cleared.ShouldBeFalse();
@@ -92,9 +92,9 @@ public class BotWallsTests
     public async Task ACheckThatClears_IsWaitedOut_AndAnOrdinaryPageIsNot()
     {
         (await BotWalls.SettleAsync(
-                Showing(Page(cloudflare: true), Page("A shop", 200)).Object, BotWalls.Patience, TimeProvider.System, default))
+                Showing(Page(cloudflare: true), Page("A shop", 200)), BotWalls.Patience, default))
             .ShouldBe((null, true));
-        (await BotWalls.SettleAsync(Showing(Page("A shop", 200)).Object, BotWalls.Patience, TimeProvider.System, default))
+        (await BotWalls.SettleAsync(Showing(Page("A shop", 200)), BotWalls.Patience, default))
             .ShouldBe((null, false));
     }
 }

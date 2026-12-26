@@ -57,7 +57,7 @@ public partial class PlaywrightWebBrowser
     }
 
     // Inside the locked tab work, so the page cannot change between the descent's rungs.
-    private static async Task<FetchedImage> FetchOneAsync(IPage page, string imageRef)
+    private static async Task<FetchedImage> FetchOneAsync(BoundedPage page, string imageRef)
     {
         try
         {
@@ -103,14 +103,14 @@ public partial class PlaywrightWebBrowser
     }
 
     // JPEG: a PNG of a photo-heavy page runs to megabytes the model sees no better.
-    private static async Task<ScreenshotResult> CaptureScreenAsync(ScreenshotRequest request, IPage page)
+    private static async Task<ScreenshotResult> CaptureScreenAsync(ScreenshotRequest request, BoundedPage page)
     {
         var position = await page.EvaluateAsync<int[]>(ScreenPositionScript, request.Screen);
         int? marks = request.Marked ? await DrawMarksAsync(page) : null;
         byte[] bytes;
         try
         {
-            bytes = await page.ScreenshotAsync(new PageScreenshotOptions
+            bytes = await page.Playwright.ScreenshotAsync(new PageScreenshotOptions
             {
                 Type = ScreenshotType.Jpeg,
                 Quality = ScreenshotQuality,
@@ -126,8 +126,8 @@ public partial class PlaywrightWebBrowser
         }
 
         return new ScreenshotResult(
-            request.SessionId, ScreenshotStatus.Success, BrowserSessionManager.SafeUrl(page),
-            await page.TitleAsync(), "image/jpeg", bytes)
+            request.SessionId, ScreenshotStatus.Success, BrowserSessionManager.SafeUrl(page.Playwright),
+            await page.EvaluateAsync<string>("() => document.title"), "image/jpeg", bytes)
         {
             Screen = position[0],
             Screens = position[1],
@@ -192,44 +192,37 @@ public partial class PlaywrightWebBrowser
 
     // A frame's elements are placed by where its frame is drawn, and cut to it: what a frame has scrolled
     // out of its own box is not on screen.
-    private static async Task<int> DrawMarksAsync(IPage page)
+    private static async Task<int> DrawMarksAsync(BoundedPage page)
     {
-        var marks = new List<MarkRect>();
-        foreach (var frame in page.Frames.Where(frame => !frame.IsDetached))
-        {
-            try
-            {
-                var own = (await frame.EvaluateAsync<JsonElement>(MarkRectsScript)).EnumerateArray()
-                    .Select(mark => new MarkRect(
-                        mark.GetProperty("ref").GetString()!, mark.GetProperty("x").GetDouble(),
-                        mark.GetProperty("y").GetDouble(), mark.GetProperty("w").GetDouble(),
-                        mark.GetProperty("h").GetDouble()))
-                    .ToList();
-                if (ReferenceEquals(frame, page.MainFrame))
-                {
-                    marks.AddRange(own);
-                    continue;
-                }
-
-                if (own.Count == 0 || await (await frame.FrameElementAsync()).BoundingBoxAsync() is not { } at)
-                {
-                    continue;
-                }
-
-                marks.AddRange(own
-                    .Select(mark => mark with { X = mark.X + at.X, Y = mark.Y + at.Y })
-                    .Where(mark => mark.X < at.X + at.Width && mark.Y < at.Y + at.Height));
-            }
-            catch (PlaywrightException ex) when (!IsConnectionClosed(ex))
-            {
-                // A frame between two documents has nothing to mark.
-            }
-        }
+        var marks = await Task.WhenAll(page.Frames.Select(FramedMarksAsync).Prepend(OwnMarksAsync(page.Main))
+            .Select(found => found.IfBetweenDocumentsAsync([])));
 
         // Spelled as the script reads them.
         return await page.EvaluateAsync<int>(
             DrawMarksScript,
-            marks.Select(mark => new { @ref = mark.Ref, x = mark.X, y = mark.Y, w = mark.W, h = mark.H }).ToList());
+            marks.SelectMany(found => found)
+                .Select(mark => new { @ref = mark.Ref, x = mark.X, y = mark.Y, w = mark.W, h = mark.H }).ToList());
+    }
+
+    private static async Task<IReadOnlyList<MarkRect>> OwnMarksAsync(BoundedFrame document) =>
+    [
+        .. (await document.EvaluateAsync<JsonElement>(MarkRectsScript)).EnumerateArray()
+            .Select(mark => new MarkRect(
+                mark.GetProperty("ref").GetString()!, mark.GetProperty("x").GetDouble(),
+                mark.GetProperty("y").GetDouble(), mark.GetProperty("w").GetDouble(),
+                mark.GetProperty("h").GetDouble()))
+    ];
+
+    private static async Task<IReadOnlyList<MarkRect>> FramedMarksAsync(BoundedFrame frame)
+    {
+        var own = await OwnMarksAsync(frame);
+        return own.Count == 0 || await (await frame.OwnerAsync()).BoxAsync() is not { } at
+            ? []
+            :
+            [
+                .. own.Select(mark => mark with { X = mark.X + at.X, Y = mark.Y + at.Y })
+                    .Where(mark => mark.X < at.X + at.Width && mark.Y < at.Y + at.Height)
+            ];
     }
 
     private const int ScreenshotQuality = 80;

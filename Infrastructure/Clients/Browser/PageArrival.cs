@@ -125,7 +125,7 @@ internal sealed class PageArrival : IDisposable
             return (_wall, false);
         }
 
-        (_wall, var cleared) = await BotWalls.SettleAsync(_tab.Page, BotWalls.Patience, _tab.Time, ct);
+        (_wall, var cleared) = await BotWalls.SettleAsync(_tab.Page, BotWalls.Patience, ct);
         if (cleared)
         {
             // The page behind the check, under the same address: what the check answered says nothing of it.
@@ -201,20 +201,14 @@ internal sealed class PageArrival : IDisposable
             return;
         }
 
-        try
-        {
-            _tab.Replaced = !await _tab.Page.EvaluateAsync<bool>($"mark => document.{DocumentMark} === mark", _mark);
-        }
-        catch (PlaywrightException ex) when (!BrowserSessionManager.IsConnectionClosed(ex))
-        {
-            // Between two documents: the one that follows is new.
-            _tab.Replaced = true;
-        }
+        // Between two documents, the one that follows is new.
+        _tab.Replaced = !await _tab.Page.EvaluateAsync<bool>($"mark => document.{DocumentMark} === mark", _mark)
+            .IfBetweenDocumentsAsync(false);
     }
 
     // The committed response's status, unless the page has since navigated itself on or the load gave no response:
     // then only the page can say, and one that cannot (an image document, a torn-down context) keeps the load's.
-    internal static async Task<int?> SettledStatusAsync(IPage page, IResponse? response)
+    internal static async Task<int?> SettledStatusAsync(BoundedPage page, IResponse? response)
     {
         if (response is not null && page.Url == response.Url)
         {

@@ -1,4 +1,5 @@
 using Domain.Contracts;
+using Domain.Conversations;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Microsoft.Extensions.AI;
@@ -13,7 +14,7 @@ internal sealed partial class ConversationGroup
     // answer, in order, and never run. Anything else that waited is dropped.
     private async Task KeepDrawnAsync(IReadOnlyList<AdmittedTurn> unstarted, IReadOnlyList<AdmittedTurn> unsettled)
     {
-        var drawn = unsettled.Concat(unstarted).Where(DrawnAtStop).ToList();
+        var drawn = IsCleared ? [] : unsettled.Concat(unstarted).Where(DrawnAtStop).ToList();
         logger.LogDebug(
             "Group of conversation {ConversationId} ends: {Unsettled} unsettled, {Unstarted} unstarted, {Drawn} drawn at the stop, stopped {Stopped}",
             agentKey.ConversationId, unsettled.Count, unstarted.Count, drawn.Count, _stopped);
@@ -35,23 +36,36 @@ internal sealed partial class ConversationGroup
             return;
         }
 
+        await KeepUnansweredAsync(state, drawn, new TurnEnding.Stopped());
+    }
+
+    // Messages no run took, kept as a turn that ended so is.
+    private async Task KeepUnansweredAsync(GroupState state, IReadOnlyList<AdmittedTurn> turns, TurnEnding ending)
+    {
         try
         {
-            await state.Agent.KeepUnansweredAsync(state.Thread, [.. drawn.Select(PersonsMessageOf)], null, CancellationToken.None);
+            await state.Agent.KeepUnansweredAsync(state.Thread, [.. turns.Select(PersonsMessageOf)], ending);
         }
         catch (Exception ex)
         {
             logger.LogWarning(ex,
-                "Keeping {Count} stopped message(s) failed for conversation {ConversationId} and agent {AgentId}",
-                drawn.Count, agentKey.ConversationId, agentKey.AgentId);
+                "Keeping {Count} message(s) no run took ({Ending}) failed for conversation {ConversationId} and agent {AgentId}",
+                turns.Count, ending.GetType().Name, agentKey.ConversationId, agentKey.AgentId);
         }
     }
+
+    // A clear discarded the conversation, this group's turns with it.
+    private bool IsCleared => _context is { IsCleared: true };
 
     // A person's own message the stop's channel sent before its cancel and did not hand back. Never a fire,
     // Continue's ask, a reroll (already held), nor another channel's, which that cancel says nothing about.
     private bool DrawnAtStop(AdmittedTurn turn) =>
         _drawnBefore is { } before && turn.Order < before && turn.Channel.ChannelId == _stoppedOn
         && turn.Message is { Origin: null, Continuation: false, RerunOf: null } && !IsReturned(turn);
+
+    // What a stopped turn is where nothing of it is kept.
+    private TurnEnding? LetGoOf(AdmittedTurn turn) =>
+        IsCleared ? new TurnEnding.Cleared() : IsReturned(turn) ? new TurnEnding.HandedBack() : null;
 
     // Built as the first turn would have, only to keep what it said; the warmup the stop cancelled is observed.
     private async Task<GroupState?> EstablishedToKeepAsync(AdmittedTurn first)
@@ -117,18 +131,9 @@ internal sealed partial class ConversationGroup
     // once, or the queue behind them waits for good.
     private async Task EndUnsetUpAsync(IReadOnlyList<AdmittedTurn> together, string? told)
     {
-        if (together[0].Message.Steer && told is not null && _state is { } state)
+        if (together[0].Message.Steer && told is not null && _state is { } state && !IsCleared)
         {
-            try
-            {
-                await state.Agent.KeepUnansweredAsync(
-                    state.Thread, [.. together.Select(PersonsMessageOf)], told, CancellationToken.None);
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning(ex, "Keeping a turn that failed to set up failed for conversation {ConversationId}",
-                    agentKey.ConversationId);
-            }
+            await KeepUnansweredAsync(state, together, new TurnEnding.Failed(told));
         }
 
         foreach (var joined in together.Skip(1))

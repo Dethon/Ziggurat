@@ -71,7 +71,8 @@ An owner's limit goes up to the section's 5 GiB, which binds the operator too. *
 
 ## The app call API
 
-- **`POST /_vfs/*` only from a page of that origin** (sibling apps are same-site), with the **served commit's** reach.
+- **Every call a page makes is `PageCalls`' to admit, bound, count and list**: a new kind is an `IPageCallKind`, never a route of its own.
+- **A call is taken only from a page of that origin** (sibling apps are same-site), with the **served commit's** reach.
 - `/internal/app-calls/` believes `MCP_SECRET_APPS` plus the viewer's `apps` assertion or a check's call token, never both.
 - A read's mount is checked against `reads` per request: the cached registry is shared by every app of that agent and viewer. `AppWrite` judges every path, as spelled, before anything runs.
 - **A page's write is no turn's** (user's decision, 2026-11-28): a schedule it writes fires as the viewer (`delegations.md`).
@@ -79,7 +80,7 @@ An owner's limit goes up to the section's 5 GiB, which binds the operator too. *
 
 ## Checks
 
-- **What was written is the server's word, never the page's.** `apps.writes()` waits on CDP's `Network.requestWillBeSent`: Playwright's request events come too late.
+- **What a check's page did, and was refused, is the server's word (`CheckRecord`), never the page's.** `apps.writes()` waits on CDP's `Network.requestWillBeSent`: Playwright's request events come too late.
 - **A publish says how the checks stand and never waits on them** (`CheckStanding`).
 - A check runs on the call's own token, so `Checks:Deadline` (5 min; user, 2026-11-27) stays within `callTokens:refreshMargin`, and `ACTION_WITHIN` outlasts it.
 - Past the concurrency limit a check waits for a slot (user, 2026-11-27); spans go on the passing clock, since WSL's wall clock steps.

@@ -43,7 +43,7 @@ public class PageArrivalTests
         {
             var stands = new Queue<BotWalls.Probe>(
                 [Probe("Just a moment...", cloudflare: true), Probe("A shop", cloudflare: false)]);
-            page.Mock.Setup(p => p.EvaluateAsync<JsonElement>(It.IsAny<string>(), It.IsAny<object?>()))
+            page.Mock.Setup(p => p.MainFrame.EvaluateAsync<JsonElement>(It.IsAny<string>(), It.IsAny<object?>()))
                 .ReturnsAsync(() => JsonSerializer.SerializeToElement(stands.Dequeue(), JsonSerializerOptions.Web));
 
             (await arrival.PastTheWallAsync(CancellationToken.None)).ShouldBe((null, true));

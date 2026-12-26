@@ -182,7 +182,7 @@ public class PlaywrightWebBrowserTests : IAsyncLifetime
             });
         page.Setup(p => p.ContentAsync()).ThrowsAsync(new InvalidOperationException("stop"));
         var snapshotRan = false;
-        page.Setup(p => p.EvaluateAsync<JsonElement>(It.IsAny<string>(), It.IsAny<object?>()))
+        page.Setup(p => p.MainFrame.EvaluateAsync<string>(It.IsAny<string>(), It.IsAny<object?>()))
             .Callback(() => snapshotRan = true)
             .ThrowsAsync(new InvalidOperationException("snapshot-stop"));
 
@@ -385,7 +385,7 @@ public class PlaywrightWebBrowserTests : IAsyncLifetime
         var (browser, page) = await CreateBrowserWithCachedSessionAsync("s", "https://a.test/");
         await using var _ = browser;
 
-        page.Setup(p => p.EvaluateAsync<JsonElement>(It.IsAny<string>(), It.IsAny<object?>()))
+        page.Setup(p => p.MainFrame.EvaluateAsync<string>(It.IsAny<string>(), It.IsAny<object?>()))
             .ThrowsAsync(new PlaywrightException("Target page, context or browser has been closed"));
 
         var result = await browser.SnapshotAsync(new SnapshotRequest("s", null));
@@ -420,7 +420,7 @@ public class PlaywrightWebBrowserTests : IAsyncLifetime
         var (browser, page) = await CreateBrowserWithCachedSessionAsync("s", "https://a.test/");
         await using var _ = browser;
         var evaluated = false;
-        page.Setup(p => p.EvaluateAsync<JsonElement>(It.IsAny<string>(), It.IsAny<object?>()))
+        page.Setup(p => p.MainFrame.EvaluateAsync<string>(It.IsAny<string>(), It.IsAny<object?>()))
             .Callback(() => evaluated = true)
             .ThrowsAsync(new InvalidOperationException("stop"));
 
@@ -465,7 +465,7 @@ public class PlaywrightWebBrowserTests : IAsyncLifetime
         await using var _ = browser;
 
         page.SetupGet(p => p.IsClosed).Returns(() => closed);
-        page.Setup(p => p.EvaluateAsync<string?>(It.IsAny<string>(), It.IsAny<object?>()))
+        page.Setup(p => p.MainFrame.EvaluateAsync<string?>(It.IsAny<string>(), It.IsAny<object?>()))
             .Returns(() =>
             {
                 closed = true;
@@ -491,6 +491,7 @@ public class PlaywrightWebBrowserTests : IAsyncLifetime
         page.Setup(p => p.GotoAsync(It.IsAny<string>(), It.IsAny<PageGotoOptions?>()))
             .ReturnsAsync(Mock.Of<IResponse>());
         page.Setup(p => p.ContentAsync()).ThrowsAsync(new InvalidOperationException("prime-stop"));
+        page.SetupGet(p => p.MainFrame).Returns(Mock.Of<IFrame>());
 
         var context = new Mock<IBrowserContext>();
         context.Setup(c => c.NewPageAsync()).ReturnsAsync(page.Object);
@@ -506,19 +507,6 @@ public class PlaywrightWebBrowserTests : IAsyncLifetime
 
         await browser.NavigateAsync(new BrowseRequest(SessionId: sessionId, Url: url) { Caller = JudgmentCaller.None });
         return (browser, page);
-    }
-
-    // The diff compares lines with their refs stripped, and the stamp is spelled e-1 — the strip
-    // rule moves in step with it, or every restamped line reads as removed-and-added noise.
-    [Theory]
-    [InlineData("- button \"Buy\" [ref=e-3]", "- button \"Buy\"")]
-    [InlineData("- link \"Docs\" [ref=e-127] [expanded]", "- link \"Docs\" [expanded]")]
-    [InlineData("- heading \"No refs here\"", "- heading \"No refs here\"")]
-    // Every click moves the keyboard: compared with it, a click that did nothing changed two lines.
-    [InlineData("- textbox \"City\" [ref=e-2]: Madrid [required] [focused]", "- textbox \"City\": Madrid [required]")]
-    public void ComparedLine_LeavesOutTheRefAndWhereTheKeyboardIs(string line, string expected)
-    {
-        PlaywrightWebBrowser.Compared(line).ShouldBe(expected);
     }
 
     // A DataDome loader must still be detected, but the probe used to be a bare "dd.js" substring

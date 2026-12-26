@@ -1,10 +1,13 @@
 using System.Collections.Concurrent;
 using Domain.DTOs.WebChat;
+using Microsoft.AspNetCore.SignalR;
 using WebChat.Client.Contracts;
 using WebChat.Client.Extensions;
+using WebChat.Client.Helpers;
 using WebChat.Client.Models;
 using WebChat.Client.State.Composer;
 using WebChat.Client.State.Toast;
+using WebChat.Client.State.Topics;
 
 namespace WebChat.Client.State.Effects;
 
@@ -15,7 +18,9 @@ public sealed class AttachmentEffect : IDisposable
 {
     private readonly Dispatcher _dispatcher;
     private readonly ComposerStore _composerStore;
-    private readonly ComposerTopic _composerTopic;
+    private readonly TopicsStore _topicsStore;
+    private readonly IChatSessionService _sessionService;
+    private readonly NewConversation _newConversation;
     private readonly IAttachmentService _attachmentService;
     private readonly IAttachmentUploader _uploader;
     private readonly IChatLiveConnection _liveConnection;
@@ -35,7 +40,9 @@ public sealed class AttachmentEffect : IDisposable
     public AttachmentEffect(
         Dispatcher dispatcher,
         ComposerStore composerStore,
-        ComposerTopic composerTopic,
+        TopicsStore topicsStore,
+        IChatSessionService sessionService,
+        NewConversation newConversation,
         IAttachmentService attachmentService,
         IAttachmentUploader uploader,
         IChatLiveConnection liveConnection,
@@ -43,7 +50,9 @@ public sealed class AttachmentEffect : IDisposable
     {
         _dispatcher = dispatcher;
         _composerStore = composerStore;
-        _composerTopic = composerTopic;
+        _topicsStore = topicsStore;
+        _sessionService = sessionService;
+        _newConversation = newConversation;
         _attachmentService = attachmentService;
         _uploader = uploader;
         _liveConnection = liveConnection;
@@ -92,25 +101,59 @@ public sealed class AttachmentEffect : IDisposable
             return;
         }
 
-        var limits = await EnsureLimitsAsync();
-        var topicId = await _composerTopic.EnsureAsync(action.TopicId, action.Files);
-        if (topicId is null)
+        try
         {
-            _dispatcher.Dispatch(new ShowError(NotLiveToast.Message));
-            return;
+            var limits = await EnsureLimitsAsync();
+            var (topicId, refusal) = await TopicToAttachToAsync(action);
+            if (topicId is null)
+            {
+                _dispatcher.Dispatch(new ShowError(refusal));
+                return;
+            }
+
+            var ticket = await EnsureTicketAsync(topicId);
+            if (ticket is null)
+            {
+                _dispatcher.Dispatch(new ShowError(NotLiveToast.Message));
+                return;
+            }
+
+            // Started together rather than one after another: waiting on the network is what the
+            // person is being spared, and each file reports its own progress.
+            await Task.WhenAll(action.Files.Select(file =>
+                AttachOneAsync(topicId, ticket.Token, file, limits)));
+        }
+        catch (HubException refused)
+        {
+            _dispatcher.Dispatch(new ShowError(HubRefusal.MessageOf(refused)));
+        }
+    }
+
+    // An upload ticket is scoped to a topic with a session, so attaching needs one. Picking a file into a
+    // composer with no conversation selected is a person starting a conversation with a file rather than a
+    // sentence, so it is started here, one step earlier than a send would. With none to attach to, what the
+    // person is told: a hub that answered no is not one that could not be reached.
+    private async Task<(string? TopicId, string Refusal)> TopicToAttachToAsync(AttachFiles action)
+    {
+        if (string.IsNullOrEmpty(action.TopicId))
+        {
+            return await _newConversation.StartWithFileAsync(action.Files[0].FileName) switch
+            {
+                ConversationStart.Started started => (started.Topic.TopicId, ""),
+                ConversationStart.Refused => (null, TopicRefusals.NoSuchConversation),
+                _ => (null, NotLiveToast.Message)
+            };
         }
 
-        var ticket = await EnsureTicketAsync(topicId);
-        if (ticket is null)
+        var session = _topicsStore.State.Find(action.TopicId) is { } topic
+            ? await _sessionService.EnsureCurrentAsync(topic)
+            : SessionStart.Refused;
+        return session switch
         {
-            _dispatcher.Dispatch(new ShowError(NotLiveToast.Message));
-            return;
-        }
-
-        // Started together rather than one after another: waiting on the network is what the
-        // person is being spared, and each file reports its own progress.
-        await Task.WhenAll(action.Files.Select(file =>
-            AttachOneAsync(topicId, ticket.Token, file, limits)));
+            SessionStart.Started => (action.TopicId, ""),
+            SessionStart.Refused => (null, TopicRefusals.NoSuchConversation),
+            _ => (null, NotLiveToast.Message)
+        };
     }
 
     private async Task AttachOneAsync(
