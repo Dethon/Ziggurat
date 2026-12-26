@@ -304,13 +304,13 @@ internal static class ReadImageHydration
     {
         // The wire rejects a whole request carrying an image the model cannot take, rather than
         // stripping it — and a later turn may be back on a model that can, so the bytes stay.
-        if (withinCap && !context.ModelAcceptsImages)
+        if (withinCap && !context.Inputs.Images)
         {
             return new TextContent(NoVisionPlaceholder(read));
         }
 
         var limits = context.Limits;
-        if (context.ModelAcceptsImages && TooLargeAlone(read, limits))
+        if (context.Inputs.Images && TooLargeAlone(read, limits))
         {
             return new TextContent(TooLargePlaceholder(
                 read, $"{read.SizeBytes} bytes", $"{limits.OnePictureBytes} the model running this turn takes for one picture"));
@@ -341,7 +341,7 @@ internal static class ReadImageHydration
             return $"{text}\n{VideoPlaceholder(read)}";
         }
 
-        if (context.ModelAcceptsVideo)
+        if (context.Inputs.Video)
         {
             var clip = await context.FetchAsync(StoreKey(read), ct);
             return clip is null
@@ -349,9 +349,9 @@ internal static class ReadImageHydration
                 : new List<AIContent> { new TextContent(text), ReadClips.Clip(clip.Bytes, "video/mp4", Label(read), Seconds(read)) };
         }
 
-        if (!context.ModelAcceptsImages)
+        if (!context.Inputs.Images)
         {
-            var sound = !read.Window!.Heard && (context.ModelAcceptsAudio || context.SoundWrittenDown)
+            var sound = !read.Window!.Heard && (context.Inputs.Audio || context.Inputs.SoundWrittenDown)
                 ? "Read that stretch again with sound set to true to have what is heard in it. "
                 : "";
             return $"{text}\n[The video {Label(read)} was not shown: the model running this turn does not accept "
@@ -393,11 +393,11 @@ internal static class ReadImageHydration
             return [];
         }
 
-        if (!context.ModelAcceptsAudio)
+        if (!context.Inputs.Audio)
         {
             return [new TextContent(
                 "[The sound of that stretch was not played: the model running this turn does not accept audio."
-                + (context.SoundWrittenDown ? " Read it again with sound to have what is heard in it written down.]" : "]"))];
+                + (context.Inputs.SoundWrittenDown ? " Read it again with sound to have what is heard in it written down.]" : "]"))];
         }
 
         return await context.FetchAsync(SoundKey(read.CallId), ct) is { } sound
@@ -417,10 +417,10 @@ internal static class ReadImageHydration
             return $"{text}\n{AudioPlaceholder(read)}";
         }
 
-        if (!context.ModelAcceptsAudio)
+        if (!context.Inputs.Audio)
         {
             return $"{text}\n[The recording {Label(read)} was not played: the model running this turn does not "
-                   + $"accept audio. {(context.SoundWrittenDown ? "Read that stretch again to have what is heard in it written down. " : "")}"
+                   + $"accept audio. {(context.Inputs.SoundWrittenDown ? "Read that stretch again to have what is heard in it written down. " : "")}"
                    + "Don't describe what it contained from memory.]";
         }
 
@@ -441,7 +441,7 @@ internal static class ReadImageHydration
         // Too long for this model's window (or its vendor's page budget) whatever else is in view: sent,
         // it would push its own round out and the model would read it again. Its bytes stay for a model with
         // room for it.
-        if (context.ModelAcceptsDocuments && TooLargeAlone(read, context.Limits))
+        if (context.Inputs.Documents && TooLargeAlone(read, context.Limits))
         {
             return $"{text}\n[The document {label} is too long to send whole in this turn's request: it has room "
                    + $"for at most {context.Limits.ReadDocumentPages} pages. Reading it again will not show it; pull out the "
@@ -454,7 +454,7 @@ internal static class ReadImageHydration
             return $"{text}\n{DocumentPlaceholder(label)}";
         }
 
-        if (!context.ModelAcceptsDocuments)
+        if (!context.Inputs.Documents)
         {
             return $"{text}\n[The document {label} was not shown: the model running this turn does not read "
                    + "documents. Its text can be pulled out in the sandbox with a command; don't describe what it "

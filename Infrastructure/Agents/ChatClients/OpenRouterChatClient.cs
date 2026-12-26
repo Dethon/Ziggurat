@@ -266,9 +266,8 @@ public sealed class OpenRouterChatClient : IChatClient
                 _attachmentSource,
                 turnContext,
                 new ReadImageContext(
-                    _readImageStore, turnContext?.ConversationId, inputs.Images, inputs.Video, inputs.Audio, inputs.Documents,
-                    MessageTruncator.DocumentPagesWithin(maxContextTokens, fixedOverhead) ?? int.MaxValue,
-                    inputs.SoundWrittenDown),
+                    _readImageStore, turnContext?.ConversationId,
+                    MessageTruncator.DocumentPagesWithin(maxContextTokens, fixedOverhead) ?? int.MaxValue),
                 _mediaLimits,
                 ct,
                 inputs));

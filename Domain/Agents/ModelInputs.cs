@@ -15,7 +15,7 @@ public sealed record ModelInputs(
     string Model, bool Images, bool Video, bool Documents, bool Audio = true, bool OnChatGptPlan = false,
     bool SoundWrittenDown = false)
 {
-    public static ModelInputs Everything(string model) => new(model, true, true, true);
+    public static ModelInputs Everything(string model = "The model") => new(model, true, true, true);
 
     // Whether the file goes to this model as bytes. Anything else is named to it and left to the sandbox.
     public bool Takes(AttachmentReference attachment) => AttachmentKinds.ForMediaType(attachment.MediaType) switch
