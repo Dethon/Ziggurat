@@ -469,6 +469,22 @@ public class SugaryWatchFileSystemTests
         _store.Stored(Household, "low")!.SubjectUserId.ShouldBe(Tradaly);
     }
 
+    // A watch a later version no longer reads is still its people's to see, to write again and to remove.
+    [Fact]
+    public async Task AStoredWatchThatNoLongerReads_IsListedReplacedAndRemoved()
+    {
+        await CreateAsync(Tradaly, "low", LowWatch.Replace("\"name\":\"Low\"", "\"name\":\"Low\",\"deliverTo\":[\"telegram\"]"));
+        _store.Put(Household, _store.Stored(Household, "low")! with { Spec = """{"name":"Low"}""" });
+
+        (await Ids(Tradaly)).ShouldBe(["low"]);
+        Ok(await Mount(Tradaly).InfoAsync("low", CancellationToken.None)).Exists.ShouldBeTrue();
+        Ok(await Mount(Tradaly).CreateAsync("low/watch.json", LowWatch, true, true, CancellationToken.None)).Status.ShouldBe("replaced");
+        _store.Stored(Household, "low")!.DeliverTo.ShouldBe(["telegram"]);
+
+        _store.Put(Household, _store.Stored(Household, "low")! with { Spec = """{"name":"Low"}""" });
+        Ok(await Mount(Tradaly).DeleteAsync("low", CancellationToken.None));
+    }
+
     // A one-shot that fired stays spent while written off, and a write turning it on arms it again.
     [Fact]
     public async Task ASpentOneShot_IsArmedAgainOnlyByAWriteTurningItOn()
