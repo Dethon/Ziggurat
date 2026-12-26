@@ -171,7 +171,7 @@ public class SugaryPenApiTests
 
         merged["days"]!.GetValue<int>().ShouldBe(30);
         Text(merged, "insulin").ShouldBe("Lyumjev");
-        (await other.PutAsJsonAsync(url, StaleSheet.Changed(opened, "days", 21))).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        await (await other.PutAsJsonAsync(url, StaleSheet.Changed(opened, "days", 21))).ShouldBeRefusedWithAsync(merged);
         (await ListAsync(phone)).Single()!["days"]!.GetValue<int>().ShouldBe(30);
     }
 }

@@ -82,7 +82,7 @@ public static class DoseEndpoints
                 new SaveDoseRequest(dose.TakenAt, dose.Units, SugaryTables.Word(dose.Kind), dose.Note, dose.MealIds));
             if (merged.Value is not { } value)
             {
-                return StaleEdits.Conflict(merged.Conflicts);
+                return StaleEdits.Conflict(merged.Conflicts, ToDto(dose));
             }
 
             request = value;

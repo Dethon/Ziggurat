@@ -63,7 +63,7 @@ public static class DayNoteEndpoints
             var merged = StaleEdits.Merge(http, Canonical(loaded), Canonical(request), stored);
             if (merged.Value is not { } value)
             {
-                return StaleEdits.Conflict(merged.Conflicts);
+                return StaleEdits.Conflict(merged.Conflicts, note is null ? new DayNoteDto(key, "", null, []) : ToDto(note));
             }
 
             request = value;

@@ -90,7 +90,7 @@ public static class PenEndpoints
                 new SavePenRequest(SugaryTables.Word(pen.Kind), pen.Insulin, pen.OpenedOn, pen.Days));
             if (merged.Value is not { } value)
             {
-                return StaleEdits.Conflict(merged.Conflicts);
+                return StaleEdits.Conflict(merged.Conflicts, ToDto(pen));
             }
 
             request = value;

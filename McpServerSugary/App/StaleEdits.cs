@@ -36,10 +36,13 @@ public static class StaleEdits
         return new Merged<T>(merged.Value.Deserialize<T>(options), []);
     }
 
-    public static IResult Conflict(IReadOnlyList<string> fields) =>
+    // Refused with the record as it is now (`current`), in the shape its route answers a save: the app
+    // shows it in the sheet and in the list behind it (Sugary.Client's edit.ts), with nothing read again.
+    public static IResult Conflict(IReadOnlyList<string> fields, object current) =>
         Results.Problem(
             $"Changed elsewhere since it was opened: {string.Join(", ", fields)}. Open it again to see that change, then make yours.",
-            statusCode: StatusCodes.Status409Conflict);
+            statusCode: StatusCodes.Status409Conflict,
+            extensions: new Dictionary<string, object?> { ["current"] = current });
 
     private static JsonNode? Node<T>(T value, JsonSerializerOptions options) => JsonSerializer.SerializeToNode(value, options);
 }

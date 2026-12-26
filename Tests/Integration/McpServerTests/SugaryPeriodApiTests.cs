@@ -262,7 +262,7 @@ public class SugaryPeriodApiTests
 
         Day(merged, "start").ShouldBe("2026-09-02");
         Day(merged, "end").ShouldBe("2026-09-08");
-        (await other.PutAsJsonAsync(url, StaleSheet.Changed(opened, "end", "2026-09-06"))).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        await (await other.PutAsJsonAsync(url, StaleSheet.Changed(opened, "end", "2026-09-06"))).ShouldBeRefusedWithAsync(merged);
         Day((await ListAsync(phone)).Single(), "end").ShouldBe("2026-09-08");
     }
 

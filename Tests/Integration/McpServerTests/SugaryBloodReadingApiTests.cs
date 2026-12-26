@@ -191,8 +191,8 @@ public class SugaryBloodReadingApiTests
 
         merged["note"]!.GetValue<string>().ShouldBe("after the walk");
         merged["mgPerDl"]!.GetValue<double>().ShouldBe(49);
-        (await other.PutAsJsonAsync(url, StaleSheet.Changed(opened, "note", "before lunch"))).StatusCode
-            .ShouldBe(HttpStatusCode.Conflict);
+        await (await other.PutAsJsonAsync(url, StaleSheet.Changed(opened, "note", "before lunch")))
+            .ShouldBeRefusedWithAsync(merged);
         (await ListAsync(phone)).Single()!["note"]!.GetValue<string>().ShouldBe("after the walk");
     }
 }

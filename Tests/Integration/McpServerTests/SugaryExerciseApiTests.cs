@@ -333,7 +333,7 @@ public class SugaryExerciseApiTests
 
         merged["note"]!.GetValue<string>().ShouldBe("hills");
         merged["endedAt"].ShouldNotBeNull();
-        (await other.PutAsJsonAsync(url, StaleSheet.Changed(opened, "note", "flat"))).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        await (await other.PutAsJsonAsync(url, StaleSheet.Changed(opened, "note", "flat"))).ShouldBeRefusedWithAsync(merged);
         (await ListAsync(phone)).Single()!["note"]!.GetValue<string>().ShouldBe("hills");
     }
 

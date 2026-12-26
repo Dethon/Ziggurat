@@ -235,7 +235,7 @@ public class SugaryRecipeApiTests
         var clash = (JsonObject)opened.DeepClone();
         clash["ingredients"]![0]!["amount"] = 200;
         clash["loaded"] = opened.DeepClone();
-        (await dani.PutAsJsonAsync($"/api/recipes/{id}", clash)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        await (await dani.PutAsJsonAsync($"/api/recipes/{id}", clash)).ShouldBeRefusedWithAsync(merged);
         var kept = (await ReadAsync(await ana.GetAsync("/api/recipes"))).AsArray().ShouldHaveSingleItem()!;
         kept["ingredients"]!.AsArray().Select(i => i!["amount"]!.GetValue<double>()).ShouldBe([350d, 400d]);
         kept["cookedGrams"]!.GetValue<double>().ShouldBe(2000);

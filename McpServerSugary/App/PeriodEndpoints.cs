@@ -60,7 +60,7 @@ public static class PeriodEndpoints
                 new SavePeriodRequest(period.Start, period.End));
             if (merged.Value is not { } value)
             {
-                return StaleEdits.Conflict(merged.Conflicts);
+                return StaleEdits.Conflict(merged.Conflicts, ToDto(period));
             }
 
             request = value;

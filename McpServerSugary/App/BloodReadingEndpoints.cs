@@ -72,7 +72,7 @@ public static class BloodReadingEndpoints
                 new SaveBloodReadingRequest(reading.MgPerDl, reading.MeasuredAt, reading.Note));
             if (merged.Value is not { } value)
             {
-                return StaleEdits.Conflict(merged.Conflicts);
+                return StaleEdits.Conflict(merged.Conflicts, ToDto(reading));
             }
 
             request = value;

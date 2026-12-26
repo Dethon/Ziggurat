@@ -95,7 +95,7 @@ public static class FoodEndpoints
                     food.Barcode, food.Source));
             if (merged.Value is not { } value)
             {
-                return StaleEdits.Conflict(merged.Conflicts);
+                return StaleEdits.Conflict(merged.Conflicts, ToDto(food, 0, null));
             }
 
             request = value;

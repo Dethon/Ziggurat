@@ -138,7 +138,7 @@ public static class MealEndpoints
                 new SaveMealRequest(meal.EatenAt, meal.Notes, meal.Outcome, null, meal.FirstEstimate, InOrder(meal.Items)));
             if (merged.Value is not { } value)
             {
-                return StaleEdits.Conflict(merged.Conflicts);
+                return StaleEdits.Conflict(merged.Conflicts, await AsSavedAsync(meal, db, ct));
             }
 
             request = value with { Photo = request.Photo, Dose = request.Dose };
@@ -153,8 +153,11 @@ public static class MealEndpoints
         // An edit that sends no photo keeps the one already stored.
         meal.Photo = DecodePhoto(request.Photo) ?? meal.Photo;
         await db.SaveChangesAsync(ct);
-        return Results.Ok(ToDto(meal, (await LinkedAsync(db, [meal.Id], ct))[meal.Id].ToList()));
+        return Results.Ok(await AsSavedAsync(meal, db, ct));
     }
+
+    private static async Task<MealDto> AsSavedAsync(Meal meal, SugaryDbContext db, CancellationToken ct) =>
+        ToDto(meal, (await LinkedAsync(db, [meal.Id], ct))[meal.Id].ToList());
 
     private static SaveMealRequest Compared(SaveMealRequest request) => request with { Photo = null, Dose = null, Loaded = null };
 
