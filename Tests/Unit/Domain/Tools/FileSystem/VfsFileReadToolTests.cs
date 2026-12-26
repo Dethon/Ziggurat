@@ -207,6 +207,17 @@ public class VfsFileReadToolTests
             b => b.ReadChunksAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    // Told of the size instead, it resizes the picture only to be refused again.
+    [Fact]
+    public async Task AModelThatDoesNotAcceptImages_IsToldSo_WhateverTheImagesSize()
+    {
+        var tool = ImageTool(new byte[64], out _, acceptsImages: false, maxBytes: 32);
+
+        var result = await tool.RunAsync(ImagePath);
+
+        result!["note"]!.GetValue<string>().ShouldContain("does not accept images");
+    }
+
     [Fact]
     public async Task AHostWithNoStore_SaysImagesCannotBeShownHere()
     {

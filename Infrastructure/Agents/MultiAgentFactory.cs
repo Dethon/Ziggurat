@@ -324,16 +324,6 @@ public sealed class MultiAgentFactory(
             ? ConversationCount.Of(usages, history)
             : null;
 
-    // The smaller of the agent's window and the one the box loaded the model with; a model whose
-    // window the box did not report fits the agent's, as an OpenRouter turn does.
-    private static int? LemonadeWindow(string model, int? agentWindow, LemonadeHost? lemonade) =>
-        (agentWindow, lemonade?.ModelOf(model)?.ContextWindow) switch
-        {
-            ({ } agent, { } discovered) => Math.Min(agent, discovered),
-            (var agent, null) => agent,
-            (null, var discovered) => discovered
-        };
-
     // The OpenRouter client is built exactly as before. With a Lemonade box for the turn's household it
     // is one side of a routing client, the other being a client for that box; without one it is the
     // whole client, and no turn can reach a Lemonade model because none is ever whitelisted.
@@ -369,9 +359,9 @@ public sealed class MultiAgentFactory(
             openRouterConfig.ApiUrl,
             key?.Reveal() ?? openRouterConfig.ApiKey,
             model,
-            effectiveContext,
-            effectivePublisher,
-            sessionId,
+            metricsPublisher: effectivePublisher,
+            sessionId: sessionId,
+            contextWindowFor: m => openRouterConfig.ContextTokensFor(m, effectiveContext),
             providerRouting: providerRouting,
             transportHandler: transportHandler ?? serviceProvider?.GetService<ModelTransport>()?.Handler,
             attachmentSource: attachmentSource,
@@ -406,7 +396,7 @@ public sealed class MultiAgentFactory(
             mediaLimits: openRouterConfig.MediaLimits,
             readImageStore: readImageStore,
             inputs: inputs,
-            contextWindowFor: model => LemonadeWindow(model, effectiveContext, lemonade),
+            contextWindowFor: model => OpenRouterConfig.Smaller(effectiveContext, lemonade.ModelOf(model)?.ContextWindow),
             turnZone: turnZone,
             answerWithin: openRouterConfig.LemonadeAnswerTimeout,
             counted: counted);
@@ -435,6 +425,19 @@ public record OpenRouterConfig
     public IReadOnlyDictionary<string, int>? ModelCompactAtTokens { get; init; }
     public int? CompactAtTokensFor(string model) =>
         ModelCompactAtTokens is { } own && own.TryGetValue(model, out var size) ? size : CompactAtTokens;
+
+    // What a model holds, by id, where the settings say (PatchableModel.ContextTokens).
+    public IReadOnlyDictionary<string, int>? ModelContextTokens { get; init; }
+    public int? ContextTokensFor(string model, int? agentWindow) =>
+        Smaller(agentWindow, ModelContextTokens is { } own && own.TryGetValue(model, out var size) ? size : null);
+
+    // Of the agent's window and the model's, each null where none was said.
+    public static int? Smaller(int? agentWindow, int? modelWindow) =>
+        (agentWindow, modelWindow) switch
+        {
+            ({ } agent, { } model) => Math.Min(agent, model),
+            _ => agentWindow ?? modelWindow
+        };
 
     // How long a hosted model may go without saying anything of a summary (ConversationSummaries.AnswerWithin).
     public TimeSpan SummaryAnswerTimeout { get; init; } = ConversationSummaries.DefaultAnswerWithin;

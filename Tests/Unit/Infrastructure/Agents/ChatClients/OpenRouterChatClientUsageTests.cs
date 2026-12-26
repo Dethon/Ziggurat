@@ -133,6 +133,34 @@ public class OpenRouterChatClientUsageTests
             (_conversation.ToString(), new RequestUsage(18, 2, 0, new ContextSize(20, null, 1_000))));
     }
 
+    // A conversation moved to a model that holds less than the rest is cut at that model's size, or the model refuses
+    // it whole; a larger one of its own never widens what the deployment sends.
+    [Theory]
+    [InlineData("x-ai/grok", 500)]
+    [InlineData("a/model-with-room", 1_000)]
+    [InlineData("a/model-nobody-configured", 1_000)]
+    public async Task AClientsWindow_IsTheModelsOwnWhereItIsTheSmaller(string model, int window)
+    {
+        var services = new Mock<IServiceProvider>();
+        services.Setup(sp => sp.GetService(typeof(IConversationUsages))).Returns(_counts);
+        var factory = new MultiAgentFactory(
+            services.Object,
+            Mock.Of<IAgentDefinitionProvider>(),
+            new OpenRouterConfig
+            {
+                ApiUrl = "http://openrouter.test/api/v1", ApiKey = "key", MaxContextTokens = 1_000,
+                ModelContextTokens = new Dictionary<string, int> { ["x-ai/grok"] = 500, ["a/model-with-room"] = 2_000 }
+            },
+            Mock.Of<IDomainToolRegistry>());
+        using var client = factory.CreateChatClient(
+            "configured/model", new RecordingMetricsPublisher(), transportHandler: new LemonadeResponsesSseHandler(),
+            history: _conversation.ToString());
+
+        await client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")], new ChatOptions { ModelId = model }).ToListAsync();
+
+        _counts.Requests.ShouldHaveSingleItem().Usage.Context.ShouldBe(new ContextSize(20, null, window));
+    }
+
     private OpenRouterChatClient Client(Wire wire, int? window = null, int? compactAt = null, string? history = null) =>
         new("http://openrouter.test/api/v1", "or-key", Astra, maxContextTokens: window, transportHandler: wire,
             summaries: new ConversationSummaries(_summaries, history ?? _conversation.ToString(), _ => compactAt),

@@ -556,7 +556,9 @@ public class AgentAppSettingsTests
         config.CompactAtTokensFor("a/model-nobody-configured").ShouldBe(500_000);
         settings.PatchableModels.Select(m => (m.Id, Size: config.CompactAtTokensFor(m.Id))).Where(m => m.Size != 500_000)
             .ShouldBe([("openai/gpt-6.3-astra", 250_000), ("x-ai/grok-4.7", 400_000)]);
-        config.MaxContextTokens!.Value.ShouldBeGreaterThan(500_000);
+        config.ContextTokensFor("a/model-nobody-configured", config.MaxContextTokens).ShouldBe(800_000);
+        settings.PatchableModels.Select(m => (m.Id, Size: config.ContextTokensFor(m.Id, config.MaxContextTokens)))
+            .Where(m => m.Size != 800_000).ShouldBe([("x-ai/grok-4.7", 500_000)]);
     }
 
     // A model thinks a long conversation over before the first word of its summary, for longer than a turn's
