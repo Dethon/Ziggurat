@@ -122,72 +122,53 @@ public partial class BrowserSessionManager
     }
 
     // On the tab that stamped the ref, or the routing wall answers before any DOM is asked.
-    public async Task<TabOutcome<T>> OnRefAsync<T>(
+    public Task<TabOutcome<T>> OnRefAsync<T>(
         string sessionId,
         string refString,
         StampPolicy stamping,
         Func<TabWorkContext, Task<T>> work,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        OnLockedRefTabAsync(
+            sessionId, refString,
+            (session, tab) => RunOnLockedTabAsync(session, tab, stamping, replaced: null, work, ct), ct);
+
+    private async Task<TabOutcome<T>> OnLockedRefTabAsync<T>(
+        string sessionId, string refString, Func<BrowserSession, BrowserTab, Task<TabOutcome<T>>> run,
+        CancellationToken ct)
     {
-        if (RouteToWall<T>(sessionId, refString, out var session, out var tab) is { } wall)
+        var routing = RouteRef(sessionId, refString);
+        if (StaleWallOf<T>(routing) is { } wall)
         {
             return wall;
         }
 
-        using var tabLock = await LockTabAsync(tab!, ct);
-        if (tab!.Page.IsClosed)
-        {
-            return new TabOutcome<T>.Closed(tab.RequestedUrl);
-        }
-
-        if (ReRouteUnderLock<T>(sessionId, refString) is { } lateWall)
-        {
-            return lateWall;
-        }
-
-        return await RunOnLockedTabAsync(session!, tab, stamping, replaced: null, work, ct);
-    }
-
-    // A restamp or re-browse that finished while this call queued already superseded the ref; running anyway
-    // would land on the vague not-found the walls replace. Still routing, or unknown: the tab already chosen.
-    private TabOutcome<T>? ReRouteUnderLock<T>(string sessionId, string refString) =>
-        RouteRef(sessionId, refString) switch
-        {
-            RefRouting.Superseded superseded => new TabOutcome<T>.Superseded(superseded.Url, superseded.CurrentUrl),
-            RefRouting.Closed closed => new TabOutcome<T>.Closed(closed.Url),
-            _ => null
-        };
-
-    // A ref whose range aged out of the registry (or was never issued) falls to the current tab, whose DOM
-    // answers the ordinary not-found (ADR-0034); Unknown only when no current tab remains.
-    private TabOutcome<T>? RouteToWall<T>(
-        string sessionId, string refString, out BrowserSession? session, out BrowserTab? tab)
-    {
-        session = _sessions.GetValueOrDefault(sessionId);
-        switch (RouteRef(sessionId, refString))
-        {
-            case RefRouting.NoSession:
-                tab = null;
-                return new TabOutcome<T>.NoSession();
-            case RefRouting.Superseded superseded:
-                tab = null;
-                return new TabOutcome<T>.Superseded(superseded.Url, superseded.CurrentUrl);
-            case RefRouting.Closed closed:
-                tab = null;
-                return new TabOutcome<T>.Closed(closed.Url);
-            case RefRouting.Routed routed:
-                tab = routed.Tab;
-                break;
-            default:
-                tab = session?.CurrentTab;
-                break;
-        }
-
-        if (session is null)
+        if (_sessions.GetValueOrDefault(sessionId) is not { } session)
         {
             return new TabOutcome<T>.NoSession();
         }
 
-        return tab is null ? new TabOutcome<T>.Unknown() : null;
+        // A ref whose range aged out of the registry (or was never issued) falls to the current tab, whose DOM
+        // answers the ordinary not-found (ADR-0034); Unknown only when no current tab remains.
+        if ((routing is RefRouting.Routed routed ? routed.Tab : session.CurrentTab) is not { } tab)
+        {
+            return new TabOutcome<T>.Unknown();
+        }
+
+        using var tabLock = await LockTabAsync(tab, ct);
+        if (tab.Page.IsClosed)
+        {
+            return new TabOutcome<T>.Closed(tab.RequestedUrl);
+        }
+
+        // A restamp or re-browse that finished while this call queued already superseded the ref; running anyway
+        // would land on the vague not-found the walls replace. Still routing, or unknown: the tab already chosen.
+        return StaleWallOf<T>(RouteRef(sessionId, refString)) ?? await run(session, tab);
     }
+
+    private static TabOutcome<T>? StaleWallOf<T>(RefRouting routing) => routing switch
+    {
+        RefRouting.Superseded superseded => new TabOutcome<T>.Superseded(superseded.Url, superseded.CurrentUrl),
+        RefRouting.Closed closed => new TabOutcome<T>.Closed(closed.Url),
+        _ => null
+    };
 }
