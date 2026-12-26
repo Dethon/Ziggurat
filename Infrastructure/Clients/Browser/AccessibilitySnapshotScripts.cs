@@ -50,10 +50,13 @@ internal static class AccessibilitySnapshotScripts
             // A page that copies a stamped node copies its stamp, but not what this script wrote on the node
             // itself: the node it stamped keeps the number, and where none says so, the first in the document.
             const owners = new Map();
+            // The attribute is the page's to write too: only a number drawn before this look can be a ref, and none
+            // is ever as long as a page may make one up.
+            const isRef = ref => /^e-\d{1,9}$/.test(ref) && (preserveRefs || Number(ref.slice(2)) < startNumber);
             if (preserveRefs || augmentRefs) {
                 eachDeep(el => {
                     const ref = el.getAttribute('data-ref');
-                    if (!ref) return;
+                    if (!isRef(ref)) return;
                     const held = owners.get(ref);
                     if (!held || (el.{{StampedProperty}} === ref && held.{{StampedProperty}} !== ref)) owners.set(ref, el);
                 });

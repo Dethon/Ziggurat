@@ -40,6 +40,32 @@ public partial class SessionUniqueRefTests(IsolatedSessionBrowserFixture fixture
         });
     }
 
+    // The attribute is a page's to write as well, for a use of its own or to pass for a number nobody drew: a control
+    // that came with one was listed under it, and could not be acted on.
+    [Trait("Category", "External")]
+    [SkippableFact]
+    public async Task AControlThePageBroughtWithARefOfItsOwn_IsNumberedLikeAnyOther()
+    {
+        await HermeticPage.WithMarkupAsync(fixture, "<button>First</button>", async (sessionId, first) =>
+        {
+            await fixture.Browser.EvaluateOnSessionAsync(sessionId,
+                """
+                () => { document.body.insertAdjacentHTML('beforeend',
+                    `<button data-ref="menu" onclick="this.textContent = 'Opened'">Menu</button><button data-ref="e-99999999999">Later</button>`); }
+                """);
+            // Read before anything is numbered: what an action tells its changes against.
+            var pressed = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, RefOf(first, "First")));
+            pressed.Status.ShouldBe(WebActionStatus.Success, pressed.ErrorMessage);
+            var second = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId));
+
+            var next = RefNumbers(first).Max() + 1;
+            RefNumbers(second.Snapshot!).ShouldBe([.. RefNumbers(first), next, next + 1]);
+            second.RefCount.ShouldBe(3);
+            var opened = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, RefOf(second.Snapshot!, "Menu")));
+            opened.Status.ShouldBe(WebActionStatus.Success, opened.ErrorMessage);
+        });
+    }
+
     // A scoped look once wiped every ref on the page and numbered only its own region, so a ref
     // outside the scope died for a snapshot that never listed it.
     [Trait("Category", "External")]
