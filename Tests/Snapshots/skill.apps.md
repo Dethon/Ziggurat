@@ -1,4 +1,4 @@
-# apps — description 130 / 130 tokens, body 5564 / 5570 tokens, served by mcp-apps
+# apps — description 130 / 130 tokens, body 5568 / 5570 tokens, served by mcp-apps
 
 ================================================================================================
 
