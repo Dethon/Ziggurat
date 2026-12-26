@@ -14,8 +14,13 @@ namespace Infrastructure.Clients.Browser;
 // Bytes come back as base64 because the evaluate boundary carries text, not binary; each rung
 // answers one JSON object rather than a delimited string, because the strings a page offers are
 // somebody else's text and may carry any delimiter a hand-rolled shape would pick.
-internal sealed class PlaywrightImageProbe(IPage page) : IImagePageProbe
+internal sealed class PlaywrightImageProbe(IPage page, TimeSpan? patience = null) : IImagePageProbe
 {
+    // How long each in-page rung waits on the picture's server: the page is alive while it does, so the wait is
+    // the script's to end, well inside what any question to a page is given.
+    private static readonly TimeSpan _defaultPatience = TimeSpan.FromSeconds(20);
+    private readonly double _patienceMs = (patience ?? _defaultPatience).TotalMilliseconds;
+
     public async Task<LocatedImage?> LocateAsync(string imageRef)
     {
         var payload = await page.EvaluateAsync<string?>(
@@ -76,9 +81,9 @@ internal sealed class PlaywrightImageProbe(IPage page) : IImagePageProbe
     {
         var payload = await page.EvaluateAsync<string?>(
             """
-            async ({ url, credentials }) => {
+            async ({ url, credentials, patienceMs }) => {
                 try {
-                    const response = await fetch(url, { credentials });
+                    const response = await fetch(url, { credentials, signal: AbortSignal.timeout(patienceMs) });
                     const mediaType = response.headers.get('content-type');
                     if (!response.ok) return JSON.stringify({ ok: false, mediaType });
                     // Never index a typed array here (isolated world, camoufox.md): the image would fall
@@ -97,7 +102,7 @@ internal sealed class PlaywrightImageProbe(IPage page) : IImagePageProbe
                 }
             }
             """,
-            new { url, credentials = withCredentials ? "include" : "omit" });
+            new { url, credentials = withCredentials ? "include" : "omit", patienceMs = _patienceMs });
 
         return ParseWireAnswer(payload);
     }
@@ -106,7 +111,7 @@ internal sealed class PlaywrightImageProbe(IPage page) : IImagePageProbe
     {
         var payload = await page.EvaluateAsync<string?>(
             $$"""
-              async ({ ref, url }) => {
+              async ({ ref, url, patienceMs }) => {
                   const img = document.querySelector(`[{{PageImageEntry.RefAttribute}}="${ref}"]`);
                   if (!img) return JSON.stringify({ kind: 'failed' });
                   try {
@@ -115,6 +120,7 @@ internal sealed class PlaywrightImageProbe(IPage page) : IImagePageProbe
                           probe.crossOrigin = 'anonymous';
                           probe.onload = () => resolve(probe);
                           probe.onerror = () => resolve(null);
+                          setTimeout(() => resolve(null), patienceMs);
                           // A cache hit, not a second download, whenever the element itself has loaded.
                           probe.src = url;
                       });
@@ -143,7 +149,7 @@ internal sealed class PlaywrightImageProbe(IPage page) : IImagePageProbe
                   }
               }
               """,
-            new { @ref = imageRef, url });
+            new { @ref = imageRef, url, patienceMs = _patienceMs });
 
         try
         {
