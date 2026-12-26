@@ -16,8 +16,8 @@ public sealed class PrintSpool(string rootPath, TimeProvider clock) : IPrintSpoo
 
     private readonly SemaphoreSlim _lock = new(1, 1);
 
-    public async Task WriteBytesAsync(string fileName, string contentType, ReadOnlyMemory<byte> bytes,
-        long offset, bool overwrite, CancellationToken ct)
+    public async Task WriteBytesAsync(
+        string fileName, string contentType, ReadOnlyMemory<byte> bytes, long offset, CancellationToken ct)
     {
         await _lock.WaitAsync(ct);
         try
@@ -43,11 +43,7 @@ public sealed class PrintSpool(string rootPath, TimeProvider clock) : IPrintSpoo
                 FileName = fileName,
                 ContentType = offset == 0 ? contentType : existing?.ContentType ?? contentType,
                 SizeBytes = size,
-                LastWriteAt = clock.GetUtcNow(),
-                // A fresh offset-0 write restarts the lifecycle; a re-write clears any prior submission.
-                SubmittedAt = offset == 0 ? null : existing?.SubmittedAt,
-                JobId = offset == 0 ? null : existing?.JobId,
-                MissingSince = offset == 0 ? null : existing?.MissingSince
+                LastWriteAt = clock.GetUtcNow()
             };
             await WriteMetaAsync(entry, ct);
         }

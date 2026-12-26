@@ -19,7 +19,7 @@ public class PrintSpoolTests : IDisposable
         var spool = Build();
         var bytes = Encoding.UTF8.GetBytes("hello world");
 
-        await spool.WriteBytesAsync("a.txt", "text/plain", bytes, 0, true, CancellationToken.None);
+        await spool.WriteBytesAsync("a.txt", "text/plain", bytes, 0, CancellationToken.None);
 
         var entry = await spool.GetAsync("a.txt", CancellationToken.None);
         entry.ShouldNotBeNull();
@@ -35,8 +35,8 @@ public class PrintSpoolTests : IDisposable
     public async Task Write_AppendsAtOffset()
     {
         var spool = Build();
-        await spool.WriteBytesAsync("a.bin", "application/octet-stream", new byte[] { 1, 2, 3 }, 0, true, CancellationToken.None);
-        await spool.WriteBytesAsync("a.bin", "application/octet-stream", new byte[] { 4, 5 }, 3, false, CancellationToken.None);
+        await spool.WriteBytesAsync("a.bin", "application/octet-stream", new byte[] { 1, 2, 3 }, 0, CancellationToken.None);
+        await spool.WriteBytesAsync("a.bin", "application/octet-stream", new byte[] { 4, 5 }, 3, CancellationToken.None);
 
         (await spool.ReadAllBytesAsync("a.bin", CancellationToken.None)).ShouldBe(new byte[] { 1, 2, 3, 4, 5 });
     }
@@ -45,7 +45,7 @@ public class PrintSpoolTests : IDisposable
     public async Task ReadBytes_ReportsEofAndTotal()
     {
         var spool = Build();
-        await spool.WriteBytesAsync("a.bin", "application/octet-stream", new byte[] { 1, 2, 3, 4 }, 0, true, CancellationToken.None);
+        await spool.WriteBytesAsync("a.bin", "application/octet-stream", new byte[] { 1, 2, 3, 4 }, 0, CancellationToken.None);
 
         var first = await spool.ReadBytesAsync("a.bin", 0, 3, CancellationToken.None);
         first.Bytes.ShouldBe(new byte[] { 1, 2, 3 });
@@ -61,7 +61,7 @@ public class PrintSpoolTests : IDisposable
     public async Task MarkSubmitted_SetsJobIdAndTimestamp()
     {
         var spool = Build();
-        await spool.WriteBytesAsync("a.txt", "text/plain", new byte[] { 1 }, 0, true, CancellationToken.None);
+        await spool.WriteBytesAsync("a.txt", "text/plain", new byte[] { 1 }, 0, CancellationToken.None);
 
         await spool.MarkSubmittedAsync("a.txt", 42, _clock.GetUtcNow(), CancellationToken.None);
 
@@ -75,7 +75,7 @@ public class PrintSpoolTests : IDisposable
     public async Task SetMissingSince_SetsAndClears_AndOffsetZeroRewriteResetsIt()
     {
         var spool = Build();
-        await spool.WriteBytesAsync("a.txt", "text/plain", new byte[] { 1 }, 0, true, CancellationToken.None);
+        await spool.WriteBytesAsync("a.txt", "text/plain", new byte[] { 1 }, 0, CancellationToken.None);
         await spool.MarkSubmittedAsync("a.txt", 7, _clock.GetUtcNow(), CancellationToken.None);
 
         var marked = _clock.GetUtcNow();
@@ -87,7 +87,7 @@ public class PrintSpoolTests : IDisposable
 
         // Re-marked, then a fresh offset-0 write restarts the lifecycle and clears the missing mark.
         await spool.SetMissingSinceAsync("a.txt", marked, CancellationToken.None);
-        await spool.WriteBytesAsync("a.txt", "text/plain", new byte[] { 2 }, 0, true, CancellationToken.None);
+        await spool.WriteBytesAsync("a.txt", "text/plain", new byte[] { 2 }, 0, CancellationToken.None);
         (await spool.GetAsync("a.txt", CancellationToken.None))!.MissingSince.ShouldBeNull();
     }
 
@@ -95,8 +95,8 @@ public class PrintSpoolTests : IDisposable
     public async Task List_ReturnsAllEntries_AndRemove_DeletesBytesAndMeta()
     {
         var spool = Build();
-        await spool.WriteBytesAsync("a.txt", "text/plain", new byte[] { 1 }, 0, true, CancellationToken.None);
-        await spool.WriteBytesAsync("b.txt", "text/plain", new byte[] { 2 }, 0, true, CancellationToken.None);
+        await spool.WriteBytesAsync("a.txt", "text/plain", new byte[] { 1 }, 0, CancellationToken.None);
+        await spool.WriteBytesAsync("b.txt", "text/plain", new byte[] { 2 }, 0, CancellationToken.None);
 
         (await spool.ListAsync(CancellationToken.None)).Select(e => e.FileName)
             .OrderBy(n => n).ShouldBe(new[] { "a.txt", "b.txt" });

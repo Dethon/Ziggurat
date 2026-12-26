@@ -24,7 +24,7 @@ public class PrintQueueCoordinatorTests : IDisposable
     public async Task SubmitDue_WaitsForDebounce_ThenSubmits()
     {
         var (spool, coordinator) = Build();
-        await spool.WriteBytesAsync("a.txt", "text/plain", Encoding.UTF8.GetBytes("hi"), 0, true, CancellationToken.None);
+        await spool.WriteBytesAsync("a.txt", "text/plain", Encoding.UTF8.GetBytes("hi"), 0, CancellationToken.None);
 
         // Too soon — still inside the debounce window.
         await coordinator.SubmitDueAsync(CancellationToken.None);
@@ -49,7 +49,7 @@ public class PrintQueueCoordinatorTests : IDisposable
     public async Task Reconcile_PrunesFinishedJobs_KeepsActiveOnes()
     {
         var (spool, coordinator) = Build();
-        await spool.WriteBytesAsync("a.txt", "text/plain", Encoding.UTF8.GetBytes("hi"), 0, true, CancellationToken.None);
+        await spool.WriteBytesAsync("a.txt", "text/plain", Encoding.UTF8.GetBytes("hi"), 0, CancellationToken.None);
         _clock.Advance(TimeSpan.FromMilliseconds(600));
         await coordinator.SubmitDueAsync(CancellationToken.None);
 
@@ -73,7 +73,7 @@ public class PrintQueueCoordinatorTests : IDisposable
     public async Task Reconcile_TransientAbsence_DoesNotPrune_AndReappearanceClearsTheMark()
     {
         var (spool, coordinator) = Build();
-        await spool.WriteBytesAsync("a.txt", "text/plain", Encoding.UTF8.GetBytes("hi"), 0, true, CancellationToken.None);
+        await spool.WriteBytesAsync("a.txt", "text/plain", Encoding.UTF8.GetBytes("hi"), 0, CancellationToken.None);
         _clock.Advance(TimeSpan.FromMilliseconds(600));
         await coordinator.SubmitDueAsync(CancellationToken.None);
         var jobId = (await spool.GetAsync("a.txt", CancellationToken.None))!.JobId!.Value;

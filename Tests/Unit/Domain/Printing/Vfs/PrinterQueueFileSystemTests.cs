@@ -163,6 +163,101 @@ public class PrinterQueueFileSystemTests : IDisposable
             fs.WriteChunksAsync("scan.pdf", Single(new byte[] { 0x25, 0x50, 0x44, 0x46, 0x00, 0x01 }), true, true, CancellationToken.None));
     }
 
+    // Copying a file over a queued document arrives as ranged writes: the old job is the printer's by
+    // then, and left running both would print.
+    [Fact]
+    public async Task WriteBlob_OverASubmittedDocument_CancelsItsJob()
+    {
+        var fs = Build();
+        var jobId = await SubmittedAsync(fs, "note.txt", "old");
+
+        (await WriteAsync(fs, "note.txt", "new", overwrite: true)).ShouldBeOfType<FsResult<FsBlobWriteResult>.Ok>();
+
+        _printer.Canceled.ShouldBe([jobId]);
+        (await _spool.GetAsync("note.txt", CancellationToken.None))!.IsSubmitted.ShouldBeFalse();
+    }
+
+    // The writes went quiet for longer than the debounce in the middle of one document, so its first
+    // half was submitted: what prints is the whole of it.
+    [Fact]
+    public async Task WriteBlob_OfTheRestOfADocumentAlreadySubmitted_PrintsItWhole()
+    {
+        var fs = Build();
+        var jobId = await SubmittedAsync(fs, "note.txt", "first half, ");
+
+        await WriteAsync(fs, "note.txt", "second half", overwrite: false, offset: 12);
+        _clock.Advance(TimeSpan.FromMilliseconds(600));
+        await _coordinator.SubmitDueAsync(CancellationToken.None);
+
+        _printer.Canceled.ShouldBe([jobId]);
+        Encoding.UTF8.GetString(_printer.Submissions[^1].Document).ShouldBe("first half, second half");
+    }
+
+    [Fact]
+    public async Task WriteBlob_OverAQueuedDocument_RequiresOverwrite()
+    {
+        var fs = Build();
+        await fs.CreateAsync("note.txt", "old", false, true, CancellationToken.None);
+
+        (await WriteAsync(fs, "note.txt", "new", overwrite: false))
+            .ShouldBeOfType<FsResult<FsBlobWriteResult>.Err>().Error.ErrorCode.ShouldBe("already_exists");
+
+        (await fs.ReadAsync("note.txt", null, null, CancellationToken.None))
+            .ShouldBeOfType<FsResult<FsReadResult>.Ok>().Value.Content.ShouldBe("old");
+    }
+
+    [Fact]
+    public async Task WriteBlob_WaitsForSharedGate()
+    {
+        var fs = Build();
+        using var held = await _gate.AcquireAsync(CancellationToken.None);
+
+        var write = WriteAsync(fs, "note.txt", "new", overwrite: true);
+        await Eventually.Settle();
+
+        write.IsCompleted.ShouldBeFalse();
+        held.Dispose();
+        (await write).ShouldBeOfType<FsResult<FsBlobWriteResult>.Ok>();
+    }
+
+    // Answered as empty and finished, a copy of a document that is not there made an empty file and said ok.
+    [Fact]
+    public async Task ReadBlob_OfADocumentThatIsNotQueued_IsNotFound()
+    {
+        var fs = Build();
+
+        (await fs.ReadBlobAsync("gone.txt", 0, 1024, CancellationToken.None))
+            .ShouldBeOfType<FsResult<FsBlobReadResult>.Err>().Error.ErrorCode.ShouldBe("not_found");
+    }
+
+    // A command in the sandbox reads a mount's bytes.
+    [Fact]
+    public async Task ReadBlob_OfStatusJson_IsTheTextItReadsAs()
+    {
+        var fs = Build();
+        await SubmittedAsync(fs, "note.txt", "print me");
+        var text = (await fs.ReadAsync("status.json", null, null, CancellationToken.None))
+            .ShouldBeOfType<FsResult<FsReadResult>.Ok>().Value.Content;
+
+        var bytes = (await fs.ReadBlobAsync("status.json", 0, 256 * 1024, CancellationToken.None))
+            .ShouldBeOfType<FsResult<FsBlobReadResult>.Ok>().Value;
+
+        Encoding.UTF8.GetString(Convert.FromBase64String(bytes.ContentBase64)).ShouldBe(text);
+        bytes.Eof.ShouldBeTrue();
+    }
+
+    private static Task<FsResult<FsBlobWriteResult>> WriteAsync(
+        PrinterQueueFileSystem fs, string name, string text, bool overwrite, long offset = 0) =>
+        fs.WriteBlobAsync(name, Convert.ToBase64String(Encoding.UTF8.GetBytes(text)), offset, overwrite, true, CancellationToken.None);
+
+    private async Task<int> SubmittedAsync(PrinterQueueFileSystem fs, string name, string text)
+    {
+        await fs.CreateAsync(name, text, false, true, CancellationToken.None);
+        _clock.Advance(TimeSpan.FromMilliseconds(600));
+        await _coordinator.SubmitDueAsync(CancellationToken.None);
+        return (await _spool.GetAsync(name, CancellationToken.None))!.JobId!.Value;
+    }
+
     [Fact]
     public async Task Edit_ReplacesText_AndCancelsPriorSubmission()
     {

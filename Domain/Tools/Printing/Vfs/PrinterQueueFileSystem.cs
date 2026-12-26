@@ -75,7 +75,12 @@ public sealed class PrinterQueueFileSystem(
         string path, long offset, int length, CancellationToken ct)
     {
         var node = PrinterQueuePath.Parse(path);
-        if (node.Kind != PrinterNodeKind.DocumentFile)
+        if (node.Kind == PrinterNodeKind.StatusFile)
+        {
+            return await base.ReadBlobAsync(path, offset, length, ct);
+        }
+
+        if (node.Kind != PrinterNodeKind.DocumentFile || await spool.GetAsync(node.FileName!, ct) is null)
         {
             return FsError.NotFound<FsBlobReadResult>(path);
         }
@@ -122,7 +127,16 @@ public sealed class PrinterQueueFileSystem(
             }
         }
 
-        await spool.WriteBytesAsync(fileName, "application/octet-stream", bytes, offset, overwrite, ct);
+        using var _ = await gate.AcquireAsync(ct);
+        if (offset == 0 && !overwrite && await spool.GetAsync(fileName, ct) is not null)
+        {
+            return AlreadyQueued<FsBlobWriteResult>(fileName);
+        }
+
+        // A later chunk too: writes that went quiet past the debounce had their first part submitted, and
+        // the document is printed whole or not at all.
+        await CancelIfSubmittedAsync(fileName, ct);
+        await spool.WriteBytesAsync(fileName, "application/octet-stream", bytes, offset, ct);
         var entry = await spool.GetAsync(fileName, ct);
         return new FsResult<FsBlobWriteResult>.Ok(new FsBlobWriteResult
         {
@@ -225,16 +239,12 @@ public sealed class PrinterQueueFileSystem(
 
         if (!overwrite && await spool.GetAsync(node.FileName!, ct) is not null)
         {
-            return new FsResult<FsCreateResult>.Err(new ToolErrorResult
-            {
-                ErrorCode = ToolError.Codes.AlreadyExists,
-                Message = $"A job named '{node.FileName}' is already queued. Pass overwrite=true to replace it."
-            });
+            return AlreadyQueued<FsCreateResult>(node.FileName!);
         }
 
         await CancelIfSubmittedAsync(node.FileName!, ct);
         var bytes = Encoding.UTF8.GetBytes(content);
-        await spool.WriteBytesAsync(node.FileName!, "text/plain", bytes, 0, true, ct);
+        await spool.WriteBytesAsync(node.FileName!, "text/plain", bytes, 0, ct);
 
         return new FsResult<FsCreateResult>.Ok(new FsCreateResult
         {
@@ -293,7 +303,7 @@ public sealed class PrinterQueueFileSystem(
 
         // Replacing the spooled bytes (offset 0) resets the lifecycle to unsubmitted; cancel any in-flight job first.
         await CancelIfSubmittedAsync(node.FileName!, ct);
-        await spool.WriteBytesAsync(node.FileName!, "text/plain", Encoding.UTF8.GetBytes(text), 0, true, ct);
+        await spool.WriteBytesAsync(node.FileName!, "text/plain", Encoding.UTF8.GetBytes(text), 0, ct);
 
         return new FsResult<FsEditResult>.Ok(new FsEditResult
         {
@@ -412,18 +422,14 @@ public sealed class PrinterQueueFileSystem(
 
         if (!overwrite && await spool.GetAsync(dst.FileName!, ct) is not null)
         {
-            return new FsResult<FsCopyResult>.Err(new ToolErrorResult
-            {
-                ErrorCode = ToolError.Codes.AlreadyExists,
-                Message = $"A job named '{dst.FileName}' is already queued."
-            });
+            return AlreadyQueued<FsCopyResult>(dst.FileName!);
         }
 
         // No format check needed: the source is already a spooled document, so it passed the
         // format gate on the way in and cannot introduce an unsupported payload.
         var srcEntry = await spool.GetAsync(src.FileName!, ct);
         await CancelIfSubmittedAsync(dst.FileName!, ct);
-        await spool.WriteBytesAsync(dst.FileName!, srcEntry!.ContentType, bytes, 0, true, ct);
+        await spool.WriteBytesAsync(dst.FileName!, srcEntry!.ContentType, bytes, 0, ct);
 
         return new FsResult<FsCopyResult>.Ok(new FsCopyResult
         {
@@ -438,9 +444,12 @@ public sealed class PrinterQueueFileSystem(
         string path, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
     {
         var node = PrinterQueuePath.Parse(path);
-        var bytes = node.Kind == PrinterNodeKind.DocumentFile
-            ? await spool.ReadAllBytesAsync(node.FileName!, ct)
-            : null;
+        var bytes = node.Kind switch
+        {
+            PrinterNodeKind.StatusFile => Encoding.UTF8.GetBytes(await RenderStatusAsync(ct)),
+            PrinterNodeKind.DocumentFile => await spool.ReadAllBytesAsync(node.FileName!, ct),
+            _ => null
+        };
 
         if (bytes is null)
         {
@@ -482,17 +491,21 @@ public sealed class PrinterQueueFileSystem(
                 }
             }
 
-            await spool.WriteBytesAsync(node.FileName!, "application/octet-stream", chunk, offset, overwrite && offset == 0, ct);
+            await spool.WriteBytesAsync(node.FileName!, "application/octet-stream", chunk, offset, ct);
             offset += chunk.Length;
         }
 
         if (offset == 0)
         {
-            await spool.WriteBytesAsync(node.FileName!, "application/octet-stream", ReadOnlyMemory<byte>.Empty, 0, true, ct);
+            await spool.WriteBytesAsync(node.FileName!, "application/octet-stream", ReadOnlyMemory<byte>.Empty, 0, ct);
         }
 
         return offset;
     }
+
+    private static FsResult<T> AlreadyQueued<T>(string fileName) where T : class =>
+        Fail<T>(ToolError.Codes.AlreadyExists,
+            $"A job named '{fileName}' is already queued. Pass overwrite=true to replace it.");
 
     private async Task CancelIfSubmittedAsync(string fileName, CancellationToken ct)
     {
