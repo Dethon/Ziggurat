@@ -128,6 +128,14 @@ whenever an answer is late, an announcement arrives mid-conversation, or a devic
 reconnects. Every turn has one, whether the channel it came from supplied it or not.
 _Avoid_: message id, correlation id, stream id, request id
 
+**Line**:
+A conversation's messages in the order they were kept. A turn reads it as it starts and
+leaves its own on it as it ends, and nothing of a turn still running is on it. It is not
+all there for the same reader: a failed turn is on the line for the person who asked and
+hidden from the model. A turn is not alone on it either, since a schedule may deliver
+into the conversation while a person's turn runs.
+_Avoid_: history, transcript, log, thread
+
 **Chat command**:
 A message that steers the conversation instead of being answered by it. It never
 reaches the agent and produces no reply, so it is not a turn. It also never waits
