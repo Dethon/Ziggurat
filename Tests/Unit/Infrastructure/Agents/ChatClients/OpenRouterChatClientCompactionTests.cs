@@ -5,6 +5,7 @@ using Domain.Agents;
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
+using Domain.DTOs.Metrics;
 using Domain.DTOs.WebChat;
 using Domain.Extensions;
 using Domain.Prompts;
@@ -12,6 +13,7 @@ using Infrastructure.Agents.ChatClients;
 using Infrastructure.Agents.Mcp;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
+using Moq;
 using Shouldly;
 
 namespace Tests.Unit.Infrastructure.Agents.ChatClients;
@@ -212,6 +214,26 @@ public class OpenRouterChatClientCompactionTests
         Kinds(wire.Bodies[2]).ShouldContain("function_call_output");
         Texts(wire.Bodies[2]).ShouldNotContain(CompactionPrompt.Ask);
         (await _kept.FindAsync(_conversation.ToString(), default)).ShouldBeNull();
+    }
+
+    // What a model that ran out of room had written is the start of a handoff, however long: read in place of
+    // the conversation it would lose whatever it had not reached. It is billed as any answer is.
+    [Fact]
+    public async Task ASummaryThatRanOutOfRoom_IsNotKept_AndIsBilled()
+    {
+        List<MetricEvent> told = [];
+        var metrics = new Mock<IMetricsPublisher>();
+        metrics.Setup(m => m.Publish(It.IsAny<MetricEvent>())).Callback<MetricEvent>(told.Add);
+        var wire = new ScriptedResponses(
+            ScriptedResponses.Whole(ScriptedResponses.Word(_summary), ScriptedResponses.CutShort()),
+            ScriptedResponses.Whole(ScriptedResponses.Word("ok"), ScriptedResponses.Completed()));
+
+        await Client(wire, metrics: metrics.Object).GetStreamingResponseAsync(AWorkedTurn(), Persistent()).ToListAsync();
+
+        wire.Asked.Count.ShouldBe(2);
+        Kinds(wire.Asked[1]).ShouldContain("function_call_output");
+        (await _kept.FindAsync(_conversation.ToString(), default)).ShouldBeNull();
+        told.OfType<TokenUsageEvent>().Select(b => (b.InputTokens, b.OutputTokens)).ShouldBe([(18, 2), (18, 2)]);
     }
 
     // A host that could not be reached on any try is all of its tries thrown together: it does not end the turn.
@@ -640,12 +662,14 @@ public class OpenRouterChatClientCompactionTests
     }
 
     private OpenRouterChatClient Client(
-        HttpMessageHandler wire, int? compactAt = 500, int? maxRetries = null, TimeSpan? answerWithin = null, TimeSpan? summaryWithin = null) =>
-        ClientSizedBy(_ => compactAt, wire, maxRetries, answerWithin, summaryWithin);
+        HttpMessageHandler wire, int? compactAt = 500, int? maxRetries = null, TimeSpan? answerWithin = null, TimeSpan? summaryWithin = null,
+        IMetricsPublisher? metrics = null) =>
+        ClientSizedBy(_ => compactAt, wire, maxRetries, answerWithin, summaryWithin, metrics);
 
     private OpenRouterChatClient ClientSizedBy(
-        Func<string, int?> compactAt, HttpMessageHandler wire, int? maxRetries = null, TimeSpan? answerWithin = null, TimeSpan? summaryWithin = null) =>
-        new("http://openrouter.test/api/v1", "or-key", Astra, transportHandler: wire, maxRetries: maxRetries,
+        Func<string, int?> compactAt, HttpMessageHandler wire, int? maxRetries = null, TimeSpan? answerWithin = null, TimeSpan? summaryWithin = null,
+        IMetricsPublisher? metrics = null) =>
+        new("http://openrouter.test/api/v1", "or-key", Astra, transportHandler: wire, maxRetries: maxRetries, metricsPublisher: metrics,
             modelOwnEfforts: _ => [AgentConfigPatch.PersistentEffort],
             answerWithin: answerWithin,
             summaries: new ConversationSummaries(_kept, _conversation.ToString(), compactAt)
