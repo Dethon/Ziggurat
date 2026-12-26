@@ -207,7 +207,8 @@ public sealed class OpenRouterChatClient : IChatClient
         // and a concurrent turn has nothing shared to overwrite. Resolved before hydration,
         // because whether an image part may travel at all depends on it: the wire rejects a
         // request carrying an image the model cannot take rather than stripping it. Whether a clip
-        // or its stills go is the same question asked about video.
+        // or its stills go is the same question asked about video. It is asked of the host this request is
+        // for: one made again without the plan may be shown more.
         var effectiveModel = options?.ModelId ?? _model;
         var inputs = _inputs.Of(effectiveModel, host == _host ? _chatGptPlan : null, hasLine: _planSocket is not null);
 

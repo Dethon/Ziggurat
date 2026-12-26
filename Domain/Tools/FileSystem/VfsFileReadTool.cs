@@ -91,7 +91,7 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
 
             // A model that sees nothing may still have what is heard, where it asks: the video is then read as
             // the recording it holds.
-            if (sound && !support.ModelAcceptsVideo() && !support.ModelAcceptsImages() && support.GivesSound())
+            if (sound && support.Inputs() is { Video: false, Images: false } && support.GivesSound())
             {
                 return await ReadMediaAsync(
                     resolution, filePath, AsSound(videoType), MediaKind.Audio(support) with { Lead = SoundAloneNote, AskedAgainWith = " and sound set to true" },
@@ -167,7 +167,7 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
 
         var callId = support.CurrentCallId();
         var conversationId = support.CurrentConversationId();
-        var refusal = (support.ModelAcceptsImages(), support.Store, callId, conversationId) switch
+        var refusal = (support.Inputs().Images, support.Store, callId, conversationId) switch
         {
             (false, _, _, _) => NoCapabilityNote,
             (_, null, _, _) => NoStoreNote,
@@ -237,12 +237,12 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
         public string AskedAgainWith { get; init; } = "";
 
         public static MediaKind Video(ReadImageSupport support) => new(
-            "video", "watch", "watch", "shows", support.Videos, support.ModelAcceptsVideo() || support.ModelAcceptsImages(),
+            "video", "watch", "watch", "shows", support.Videos, support.Inputs() is { Video: true } or { Images: true },
             "The model running this turn does not accept video or images, so this video was not shown."
             + (support.GivesSound() ? " Read it again with sound set to true to have what is heard in it." : ""),
             "This host cannot show videos read from a file, so this one was not shown.",
             "video/mp4",
-            () => !support.ModelAcceptsVideo(),
+            () => !support.Inputs().Video,
             () => null,
             e => new FsVideoReadResult
             {
@@ -261,7 +261,7 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
             "This host cannot play audio read from a file, so this recording was not played to the model.",
             "audio/mpeg",
             () => false,
-            () => support.ModelAcceptsAudio() ? null : support.Listener(),
+            () => support.Inputs().Audio ? null : support.Listener(),
             e => new FsAudioReadResult
             {
                 FilePath = e.FilePath, MediaType = e.MediaType, SizeBytes = e.SizeBytes,
@@ -323,7 +323,7 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
 
         // A clip has its sound for a model that hears it. Asked for by any other it is made apart, unless there
         // is no way to give it.
-        var soundApart = ask.Sound && !(support.ModelAcceptsVideo() && support.ModelAcceptsAudio());
+        var soundApart = ask.Sound && support.Inputs() is not { Video: true, Audio: true };
         var given = support.GivesSound();
 
         // A mount that could not stat is pulled to the ceiling and no further, and the pull then fails
@@ -439,7 +439,7 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
                 : "The model running this turn does not accept audio, so the sound was not given: say so if it matters.");
         }
 
-        if (support.ModelAcceptsAudio())
+        if (support.Inputs().Audio)
         {
             await support.Store!.PutAsync(conversationId, ReadImageHydration.SoundKey(callId),
                 new ReadImage { VirtualPath = filePath, MediaType = "audio/mpeg", Bytes = mp3 }, ct);
@@ -493,7 +493,7 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
 
         var callId = support.CurrentCallId();
         var conversationId = support.CurrentConversationId();
-        var refusal = (support.ModelAcceptsDocuments(), support.Documents, support.Store, callId, conversationId) switch
+        var refusal = (support.Inputs().Documents, support.Documents, support.Store, callId, conversationId) switch
         {
             (false, _, _, _, _) =>
                 "The model running this turn does not read documents, so this PDF was not shown to it. If its "

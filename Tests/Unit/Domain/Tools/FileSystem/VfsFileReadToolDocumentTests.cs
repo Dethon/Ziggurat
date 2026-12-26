@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Text;
+using Domain.Agents;
 using Domain.Contracts;
 using Domain.DTOs.FileSystem;
 using Domain.Tools.FileSystem;
@@ -166,7 +167,7 @@ public class VfsFileReadToolDocumentTests
         DocumentFileKinds.MediaTypeFor(path).ShouldBe(mediaType);
 
     private VfsFileReadTool Tool(bool reads = true) =>
-        new(_registry.Object, Support() with { ModelAcceptsDocuments = () => reads });
+        new(_registry.Object, Support() with { Inputs = () => ModelInputs.Everything() with { Documents = reads } });
 
     private ReadImageSupport Support() => new()
     {

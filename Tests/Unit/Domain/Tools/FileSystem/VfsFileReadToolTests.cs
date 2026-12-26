@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
+using Domain.Agents;
 using Domain.Contracts;
 using Domain.DTOs.FileSystem;
 using Domain.Tools;
@@ -401,7 +402,7 @@ public class VfsFileReadToolTests
             Store = store,
             CurrentCallId = () => callId,
             CurrentConversationId = () => conversationId,
-            ModelAcceptsImages = () => acceptsImages,
+            Inputs = () => ModelInputs.Everything() with { Images = acceptsImages },
             MaxBytes = () => maxBytes
         };
 

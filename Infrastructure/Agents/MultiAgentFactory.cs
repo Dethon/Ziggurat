@@ -264,10 +264,11 @@ public sealed class MultiAgentFactory(
     // underneath it.
     internal ReadImageSupport BuildReadImageSupport(AgentSpec spec, IMetricsPublisher publisher)
     {
-        // The plan that pays, asked per call: it may be paused for a while, and OpenRouter answers meanwhile.
-        var plan = ChatGptPlanPayment.Of(spec.Payer, _plans, OpenRouterPays(spec.Key));
+        // Asked per call: a turn may run on another model, and a plan be left alone for a while, when OpenRouter
+        // answers instead.
+        var (inputs, plan) = (InputsOf(spec.Payer, spec.Lemonade), PaymentOf(spec.Payer));
         string model() => FunctionInvokingChatClient.CurrentContext?.Options?.ModelId ?? spec.Model;
-        bool byPlan() => plan?.Takes(model()) == true;
+        ModelInputs shown() => inputs.Of(model(), plan);
 
         return new ReadImageSupport
         {
@@ -280,21 +281,16 @@ public sealed class MultiAgentFactory(
             // that carries no context (a harness, a benchmark) then refuses instead of storing
             // bytes under a key no send will ever ask for.
             CurrentConversationId = () => ConversationContextMeta.Current?.ConversationId,
-            ModelAcceptsImages = () => Accepts(model(), AttachmentKind.Image, spec.Lemonade),
+            Inputs = shown,
             MaxBytes = () => openRouterConfig.MaxInlineImageBytesFor(model()),
             Videos = serviceProvider?.GetService<MediaReaders>()?.Video,
-            ModelAcceptsVideo = () =>
-                !byPlan() && TakesSoundAndVideo(model(), spec.Payer) && Accepts(model(), AttachmentKind.Video, spec.Lemonade),
             Audio = serviceProvider?.GetService<MediaReaders>()?.Audio,
-            ModelAcceptsAudio = () => !byPlan() && AcceptsAudio(model(), spec.Payer),
-            // A turn on the household's own box sends nothing of it anywhere else, as no judgment is asked for one.
-            Listener = () => !LemonadeModelId.IsLemonade(model()) && WritesSoundDown(spec.Key)
+            Listener = () => shown().SoundWrittenDown
                 ? new SoundListener(
                     openRouterConfig.SoundListening, () => CreateListeningClient(spec, publisher),
                     loggerFactory?.CreateLogger<SoundListener>())
                 : null,
-            Documents = serviceProvider?.GetService<IDocumentReader>(),
-            ModelAcceptsDocuments = () => Accepts(model(), AttachmentKind.Document, spec.Lemonade)
+            Documents = serviceProvider?.GetService<IDocumentReader>()
         };
     }
 
@@ -327,31 +323,6 @@ public sealed class MultiAgentFactory(
         history is not null && serviceProvider?.GetService<IConversationUsages>() is { } usages
             ? ConversationCount.Of(usages, history)
             : null;
-
-    // Audio is no attachment kind, so it is asked on its own; a Lemonade model is sent none, since its
-    // client speaks no audio part.
-    private bool AcceptsAudio(string model, ModelPayer payer) =>
-        !LemonadeModelId.IsLemonade(model)
-        && TakesSoundAndVideo(model, payer)
-        && (serviceProvider?.GetService<IModelCapabilityCatalog>() is not { } catalog || catalog.AcceptsAudio(model));
-
-    // A ChatGPT plan takes neither, so a hosted model is sent them only where OpenRouter can be.
-    private bool TakesSoundAndVideo(string model, ModelPayer payer) =>
-        LemonadeModelId.IsLemonade(model) || AccessOf(payer).OpenRouterServes(model);
-
-    // Permissive wherever the catalogue is silent, the same rule AttachmentCapability states: model
-    // capability is discovered from the provider, and a lookup that has not answered yet must not
-    // remove the feature from everyone. A Lemonade model is answered by the box that has it.
-    private bool Accepts(string model, AttachmentKind kind, LemonadeHost? lemonade)
-    {
-        if (LemonadeModelId.IsLemonade(model))
-        {
-            return lemonade?.ModelOf(model)?.AcceptedAttachmentKinds.Contains(kind) ?? true;
-        }
-
-        return serviceProvider?.GetService<IModelCapabilityCatalog>() is not { } catalog
-               || catalog.GetAcceptedAttachmentKinds(model).Contains(kind);
-    }
 
     // The smaller of the agent's window and the one the box loaded the model with; a model whose
     // window the box did not report fits the agent's, as an OpenRouter turn does.
