@@ -1,3 +1,4 @@
+using System.Collections;
 using Domain.Contracts;
 using Domain.Tools.Config;
 using Domain.Tools.Files;
@@ -61,7 +62,8 @@ public static class ConfigModule
                 ContainerRoot = root.BaseLibraryPath,
                 DefaultTimeoutSeconds = settings.DefaultTimeoutSeconds,
                 MaxTimeoutSeconds = settings.MaxTimeoutSeconds,
-                OutputCapBytes = settings.OutputCapBytes
+                OutputCapBytes = settings.OutputCapBytes,
+                Environment = OperatorsEnvironment(settings)
             })
             .AddSingleton<ICommandRunner, BashRunner>()
             .AddSingleton(sp => new ExecutingOutpostFileSystem(
@@ -77,4 +79,12 @@ public static class ConfigModule
 
         return services;
     }
+
+    // A command runs in the environment its operator started the outpost with, less the tunnel credential, which is
+    // there for the outpost alone. Told by its value: configuration reads it under more than one spelling.
+    private static IReadOnlyDictionary<string, string> OperatorsEnvironment(OutpostSettings settings) =>
+        Environment.GetEnvironmentVariables().Cast<DictionaryEntry>()
+            .Select(variable => ((string)variable.Key, Value: (string?)variable.Value ?? ""))
+            .Where(variable => variable.Value != settings.Credential)
+            .ToDictionary();
 }

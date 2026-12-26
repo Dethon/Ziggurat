@@ -212,6 +212,72 @@ public class BashRunnerTests
         result["timedOut"]!.GetValue<bool>().ShouldBeTrue();
     }
 
+    // The deadline is the command's, and what it leaves running is the command's too: the shell is gone at
+    // once here, and something it started still holds its output. The last two have left the shell's tree, one of
+    // them with nothing left on it to tell it by.
+    [SkippableTheory]
+    [InlineData("sleep 300 & echo started")]
+    [InlineData("(sleep 300 &); echo started; sleep 300")]
+    [InlineData("(env -i setsid sleep 60 &); echo started; sleep 300")]
+    public async Task RunAsync_WhatACommandLeavesRunning_IsHeldToItsDeadline(string command)
+    {
+        SkipIfNotLinux();
+        var runner = new BashRunner(_settings);
+
+        var run = runner.RunAsync("", command, timeoutSeconds: 1, null, null, CancellationToken.None);
+
+        (await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(45)))).ShouldBe(run, "the command outlived its deadline");
+        var result = (await run).ToNode();
+        result["timedOut"]!.GetValue<bool>().ShouldBeTrue();
+        result["exitCode"]!.GetValue<int>().ShouldBe(-1);
+        result["stdout"]!.GetValue<string>().ShouldBe("started\n");
+    }
+
+    [SkippableFact]
+    public async Task RunAsync_ATimeout_KillsWhatHasLeftTheShellsTree()
+    {
+        SkipIfNotLinux();
+        var runner = new BashRunner(_settings);
+
+        var result = (await runner.RunAsync(
+            "", "(sleep 300 & echo $!); sleep 300", timeoutSeconds: 1, null, null, CancellationToken.None)).ToNode();
+
+        var orphan = int.Parse(result["stdout"]!.GetValue<string>());
+        await Eventually.Until(() => !Directory.Exists($"/proc/{orphan}"), "what the command left running to be killed");
+    }
+
+    // What it keeps running with its output sent elsewhere is no longer this call's, as before.
+    [SkippableFact]
+    public async Task RunAsync_ACommandThatEnds_IsAnswered_AndWhatItDetachedRunsOn()
+    {
+        SkipIfNotLinux();
+        var runner = new BashRunner(_settings);
+
+        var result = (await runner.RunAsync(
+            "", "sleep 300 >/dev/null 2>&1 & echo $!", null, null, null, CancellationToken.None)).ToNode();
+
+        result["timedOut"]!.GetValue<bool>().ShouldBeFalse();
+        using var detached = System.Diagnostics.Process.GetProcessById(int.Parse(result["stdout"]!.GetValue<string>()));
+        detached.HasExited.ShouldBeFalse();
+        detached.Kill();
+    }
+
+    // The runner's own input is the terminal its operator started it in: a command that asks finds nothing there.
+    [SkippableFact]
+    public async Task RunAsync_ACommandThatReadsItsInput_FindsItEmpty()
+    {
+        SkipIfNotLinux();
+        var runner = new BashRunner(_settings);
+
+        var result = (await runner.RunAsync(
+            "", "readlink /proc/self/fd/0; cat; echo done", null, null, null, CancellationToken.None)).ToNode();
+
+        result["timedOut"]!.GetValue<bool>().ShouldBeFalse();
+        var said = result["stdout"]!.GetValue<string>().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        said[0].ShouldNotBe(new FileInfo("/proc/self/fd/0").LinkTarget);
+        said[^1].ShouldBe("done");
+    }
+
     [SkippableFact]
     public async Task RunAsync_StderrCaptured()
     {
