@@ -37,20 +37,15 @@ window.chatInput = {
         element.style.height = (element.scrollHeight + border) + 'px';
     },
 
-    reset: function (element) {
-        if (!element) return;
-        element.style.height = 'auto';
-    },
-
     // A pasted screenshot and dropped files both go through the composer's own file input, whose change
-    // event the component already listens to: one path in rather than three.
+    // event the component already listens to: one path in rather than three. The input is looked for as
+    // the files come: a dictation and voice mode take it off the page and put a new one back.
     bindFileDrops: function (composer) {
         if (!composer) return;
-        const input = composer.querySelector('input[type=file]');
-        if (!input) return;
 
         const hand = function (files) {
-            if (!files || files.length === 0) return false;
+            const input = composer.querySelector('input[type=file]');
+            if (!input || input.disabled || !files || files.length === 0) return false;
             const transfer = new DataTransfer();
             for (const file of files) transfer.items.add(file);
             input.files = transfer.files;
@@ -64,7 +59,7 @@ window.chatInput = {
         });
 
         // On the document, since the textarea is not always focused when a screenshot is pasted. One
-        // listener at a time: a stack of them would hand every paste to detached inputs too.
+        // listener at a time: a stack of them would hand every paste to detached composers too.
         if (this._onPaste) document.removeEventListener('paste', this._onPaste);
         this._onPaste = function (e) {
             if (!e.clipboardData) return;

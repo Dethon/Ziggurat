@@ -37,6 +37,9 @@
     private int _commandHighlight;
     private string? _commandsPutAwayFor;
 
+    // The words the field on the page has the height of; null for one drawn anew.
+    private string? _sizedFor;
+
     protected override void OnInitialized()
     {
         Subscribe(TopicsStore.StateObservable, state => (state.SelectedTopicId, state.SelectedAgentId), tuple =>
@@ -110,7 +113,21 @@
             // keystroke.
             await Dictation.RegisterAsync(_micRef);
         }
+
+        // Typing sizes the field in the browser (js/input.js). Words put in it, and a field put back once a strip
+        // is done with its place, are no typing.
+        if (StripInItsPlace)
+        {
+            _sizedFor = null;
+        }
+        else if (_sizedFor != _inputText)
+        {
+            _sizedFor = _inputText;
+            await Js.InvokeVoidAsync("chatInput.autoResize", _textareaRef);
+        }
     }
+
+    private bool StripInItsPlace => _dictation.IsRecording || _voice.IsOn;
 
     private void UpdateStreamingStatus()
     {
@@ -194,7 +211,7 @@
         }
     }
 
-    private async Task HandleSubmit()
+    private void HandleSubmit()
     {
         if (!CanSend)
         {
@@ -207,9 +224,6 @@
         var carriesOn = ReadyCount == 0 && ComposerCommands.CarriesOn(message, CanContinue);
         _inputText = "";
 
-        // Reset textarea height after clearing text
-        await Js.InvokeVoidAsync("chatInput.reset", _textareaRef);
-
         if (carriesOn && _topicId is not null)
         {
             Dispatcher.Dispatch(new ContinueReply(_topicId));
@@ -219,7 +233,7 @@
         Dispatcher.Dispatch(new SendMessage(_topicId, message));
     }
 
-    private async Task HandleKeyDown(KeyboardEventArgs e)
+    private void HandleKeyDown(KeyboardEventArgs e)
     {
         if (HandleCommandKey(e))
         {
@@ -228,7 +242,7 @@
 
         if (ChatInputLogic.SendsOnEnter(e.Key, e.ShiftKey, _touchKeyboard))
         {
-            await HandleSubmit();
+            HandleSubmit();
         }
     }
 
@@ -261,6 +275,7 @@
 
     private void HandleTyped()
     {
+        _sizedFor = _inputText;
         _commandHighlight = 0;
         _commandsPutAwayFor = null;
     }
