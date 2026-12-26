@@ -13,6 +13,7 @@ namespace Tests.Unit.McpChannelVoice;
 public class MicrophoneTests
 {
     private static readonly SatelliteConfig _config = new() { Identity = "household", Room = "Kitchen" };
+    private static readonly TimeSpan _patience = TimeSpan.FromSeconds(10);
 
     private static SilenceGateFactory Gates() => new(
         // The threshold sits above every level fed below, so nothing latches as speech and the
@@ -127,5 +128,59 @@ public class MicrophoneTests
 
         (await capture.Completed).ShouldBe(CaptureOutcome.Abandoned);
         mic.TryAbort().ShouldBeFalse();   // nothing left to abort
+    }
+
+    // Every capture ends once, whoever ends it: somebody waits on each, and a capture nothing feeds any
+    // more never ends of itself.
+    [Fact]
+    public async Task Open_OverAnOpenCapture_EndsTheOneItTakesOver()
+    {
+        var gates = Gates();
+        var mic = NewMic(gates);
+        var replaced = Open(mic, gates);
+
+        var live = Open(mic, gates);
+
+        // Abandoned, as one arbitration takes is: whoever waits on it writes nothing to a satellite that is
+        // now streaming for somebody else.
+        (await replaced.Completed.WaitAsync(_patience)).ShouldBe(CaptureOutcome.Abandoned);
+        live.Completed.IsCompleted.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Close_ACaptureStillListening_EndsIt()
+    {
+        var gates = Gates();
+        var mic = NewMic(gates);
+        var capture = Open(mic, gates);
+
+        mic.Close(capture);
+
+        (await capture.Completed.WaitAsync(_patience)).ShouldBe(CaptureOutcome.Abandoned);
+    }
+
+    [Fact]
+    public async Task Disconnect_ACaptureIsOpen_LosesIt()
+    {
+        var gates = Gates();
+        var mic = NewMic(gates);
+        var capture = Open(mic, gates);
+
+        mic.Disconnect();
+
+        (await capture.Completed.WaitAsync(_patience)).ShouldBe(CaptureOutcome.Lost);
+    }
+
+    // The link drops while a question is still being said: its listening opens on a satellite that is gone.
+    [Fact]
+    public async Task Open_OnceTheLinkIsGone_IsLostAtOnce()
+    {
+        var gates = Gates();
+        var mic = NewMic(gates);
+        mic.Disconnect();
+
+        var capture = Open(mic, gates);
+
+        (await capture.Completed.WaitAsync(_patience)).ShouldBe(CaptureOutcome.Lost);
     }
 }
