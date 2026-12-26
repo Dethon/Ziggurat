@@ -44,6 +44,22 @@ public class BoundedPageTests
             .Url.ShouldBe("https://hung.test/");
     }
 
+    // A click, a key and the wheel are taken by the page's own thread: one that hangs in what they set off never
+    // says it has them.
+    [Fact]
+    public async Task AGestureThePageNeverTakes_IsThePageBeingUnresponsive()
+    {
+        var clock = new ArmedClock();
+        var page = new Mock<IPage>();
+        page.SetupGet(p => p.MainFrame).Returns(Mock.Of<IFrame>());
+        page.Setup(p => p.Mouse.ClickAsync(10, 20, null)).Returns(Never<bool>());
+
+        var clicked = new BoundedPage(page.Object, clock).MouseAsync(mouse => mouse.ClickAsync(10, 20));
+        await clock.AdvancePastAsync(BoundedPage.Deadline);
+
+        await Should.ThrowAsync<PageUnresponsiveException>(clicked.WaitAsync(TimeSpan.FromSeconds(10)));
+    }
+
     // The page around it still answers: a frame that does not is passed over, sooner, and closes no tab.
     [Fact]
     public async Task AQuestionAFrameNeverAnswers_IsThatFramesAlone()

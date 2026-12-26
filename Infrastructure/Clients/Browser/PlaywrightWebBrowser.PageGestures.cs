@@ -43,17 +43,19 @@ public partial class PlaywrightWebBrowser
 
     private static async Task<WebActionResult?> DoAtPointAsync(WebActionRequest request, BoundedPage page, PagePoint point)
     {
-        await page.Playwright.Mouse.MoveAsync(point.X, point.Y);
-        if (request.EndPoint is { } end)
+        await page.MouseAsync(async mouse =>
         {
-            await ScreenPoints.DragFromHereAsync(page, end);
-        }
-        else if (request.Action != WebActionType.Hover)
-        {
-            await page.Playwright.Mouse.ClickAsync(point.X, point.Y,
-                new() { Delay = request.Action == WebActionType.Hold ? GestureValues.HoldMs(request.Value) : null });
-        }
-
+            await mouse.MoveAsync(point.X, point.Y);
+            if (request.EndPoint is { } end)
+            {
+                await ScreenPoints.DragFromHereAsync(mouse, end);
+            }
+            else if (request.Action != WebActionType.Hover)
+            {
+                await mouse.ClickAsync(point.X, point.Y,
+                    new() { Delay = request.Action == WebActionType.Hold ? GestureValues.HoldMs(request.Value) : null });
+            }
+        });
         return null;
     }
 
@@ -79,7 +81,7 @@ public partial class PlaywrightWebBrowser
             case WebActionType.Press:
                 try
                 {
-                    await page.Playwright.Keyboard.PressAsync(request.Value ?? "Enter");
+                    await page.KeyboardAsync(keyboard => keyboard.PressAsync(request.Value ?? "Enter"));
                     return default;
                 }
                 catch (PlaywrightException ex) when (GestureValues.IsNotAKey(ex))

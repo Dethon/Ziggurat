@@ -18,17 +18,17 @@ internal static class ScreenPoints
 
     // At rest before letting go, or a map takes the speed it was let go at and flies on. Let go whatever happens:
     // a button left down makes a drag of every later move.
-    public static async Task DragFromHereAsync(BoundedPage page, PagePoint end)
+    public static async Task DragFromHereAsync(IMouse mouse, PagePoint end)
     {
-        await page.Playwright.Mouse.DownAsync();
+        await mouse.DownAsync();
         try
         {
-            await page.Playwright.Mouse.MoveAsync(end.X, end.Y, new() { Steps = DragMoves });
+            await mouse.MoveAsync(end.X, end.Y, new() { Steps = DragMoves });
             await Task.Delay(150);
         }
         finally
         {
-            await page.Playwright.Mouse.UpAsync();
+            await mouse.UpAsync();
         }
     }
 

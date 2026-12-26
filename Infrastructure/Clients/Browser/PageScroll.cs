@@ -45,8 +45,11 @@ internal static class PageScroll
         if (!read.GetProperty("moved").GetBoolean() && end == 0 && WheelTurn(asked) is { } turn)
         {
             var (width, height) = (read.GetProperty("width").GetInt32(), read.GetProperty("height").GetInt32());
-            await page.Playwright.Mouse.MoveAsync(width / 2f, height / 2f);
-            await page.Playwright.Mouse.WheelAsync(0, (float)(turn * height * ScreenShare));
+            await page.MouseAsync(async mouse =>
+            {
+                await mouse.MoveAsync(width / 2f, height / 2f);
+                await mouse.WheelAsync(0, (float)(turn * height * ScreenShare));
+            });
             return "The page itself does not scroll; the wheel was turned over its middle.";
         }
 

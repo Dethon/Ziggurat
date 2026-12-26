@@ -185,7 +185,7 @@ public partial class ModalDismisser(ModalJudge? judge = null, ILogger? logger = 
     private async Task TryEscapeKeyAsync(BoundedPage page, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        await page.Playwright.Keyboard.PressAsync("Escape");
+        await page.KeyboardAsync(keyboard => keyboard.PressAsync("Escape"));
         await Task.Delay(200, ct);
     }
 

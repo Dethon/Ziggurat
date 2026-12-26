@@ -128,7 +128,7 @@ public partial class PlaywrightWebBrowser
 
                 // The wheel turns whatever scrolls under the pointer, which is the pane the element is in.
                 await locator.HoverAsync(new() { Timeout = GestureTimeoutMs });
-                await page.Playwright.Mouse.WheelAsync(0, turn * PageScroll.PaneWheelPx);
+                await page.MouseAsync(mouse => mouse.WheelAsync(0, turn * PageScroll.PaneWheelPx));
                 break;
             case WebActionType.Upload:
                 if (await PageUploads.GiveAsync(request, page, target, _sessions.Files.AreaOf(request.SessionId)) is { } refusal)
@@ -152,7 +152,7 @@ public partial class PlaywrightWebBrowser
                 }
 
                 await locator.HoverAsync(new() { Timeout = GestureTimeoutMs });
-                await ScreenPoints.DragFromHereAsync(page, end);
+                await page.MouseAsync(mouse => ScreenPoints.DragFromHereAsync(mouse, end));
                 break;
             case WebActionType.Drag:
                 if (endTarget is null)

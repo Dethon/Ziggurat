@@ -70,6 +70,17 @@ public sealed class BoundedFrame
         }
     }
 
+    internal Task AnsweredAsync(Task asked)
+    {
+        return AnsweredAsync(doneAsync());
+
+        async Task<bool> doneAsync()
+        {
+            await asked;
+            return true;
+        }
+    }
+
     // Closing its page faults what nobody is waiting on now.
     internal static void Abandon(Task asked) =>
         _ = asked.ContinueWith(t => _ = t.Exception,

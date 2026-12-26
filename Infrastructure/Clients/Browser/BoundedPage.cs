@@ -15,7 +15,7 @@ public sealed class BoundedPage(IPage page, TimeProvider time)
     public static readonly TimeSpan Deadline = TimeSpan.FromSeconds(60);
 
     // For what is no question and ends by a timeout of its own: a navigation, a gesture on an element, an event.
-    // A question put to it, or to anything it hands out, fails BoundedPageConformanceTests.
+    // A question put to it, or to anything it hands out, and its mouse or keyboard, fail BoundedPageConformanceTests.
     public IPage Playwright { get; } = page;
 
     public TimeProvider Time { get; } = time;
@@ -37,6 +37,12 @@ public sealed class BoundedPage(IPage page, TimeProvider time)
 
     // For a script that answers nothing.
     public Task EvaluateAsync(string script, object? argument = null) => EvaluateAsync<object?>(script, argument);
+
+    // The page's own thread takes what they send, and has no timeout to take it in either. One bound for the whole
+    // of a gesture: a longer one than any is held or dragged for.
+    public Task MouseAsync(Func<IMouse, Task> gesture) => Main.AnsweredAsync(gesture(Playwright.Mouse));
+
+    public Task KeyboardAsync(Func<IKeyboard, Task> gesture) => Main.AnsweredAsync(gesture(Playwright.Keyboard));
 
     // A page between two documents (one that sent itself on as it loaded) refuses the read rather than
     // answering it; the read is then made of the document that follows, inside the same bound.
