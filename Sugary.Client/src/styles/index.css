@@ -1,0 +1,31 @@
+/* Every value comes from tokens.css; nothing here names a colour of its own.
+
+   The order is the cascade: a part may override the ones above it, so the layouts a wide window and a mouse
+   add come last. */
+@import "./base.css";
+@import "./controls.css";
+@import "./capture.css";
+@import "./meal.css";
+@import "./log.css";
+@import "./doses.css";
+@import "./art.css";
+@import "./sheets.css";
+@import "./settings.css";
+@import "./chrome.css";
+@import "./foods.css";
+@import "./cycle.css";
+@import "./exercise.css";
+@import "./revise.css";
+@import "./pens.css";
+@import "./glucose.css";
+@import "./glucose-chart.css";
+@import "./glucose-figures.css";
+@import "./measurements.css";
+@import "./panes.css";
+@import "./looking.css";
+@import "./cycle-glucose.css";
+@import "./fold.css";
+@import "./cycle-trends.css";
+@import "./desktop.css";
+@import "./wide.css";
+@import "./pointer.css";

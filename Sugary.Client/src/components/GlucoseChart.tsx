@@ -53,7 +53,7 @@ export function GlucoseChart({
 }) {
   const { t, language } = useSettings();
   const [hovered, setHovered] = useState<{ index: number; at: number } | null>(null);
-  // The svg, not its card: on a phone it runs through the card's padding (styles.css).
+  // The svg, not its card: on a phone it runs through the card's padding (styles/glucose-chart.css).
   const drawing = useRef<SVGSVGElement>(null);
   // A wide window gives the curve the room the glucose screen has under it, so its swings read.
   const box = chartBox(useWidth(drawing), DRAWN, useWide() ? WIDE_TALLEST : undefined);

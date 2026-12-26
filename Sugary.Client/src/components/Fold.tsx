@@ -12,7 +12,7 @@ function stored(id: string): string | null {
   }
 }
 
-// The same literal as styles.css's "A desktop".
+// The same literal as styles/desktop.css's.
 const desktop = () => typeof matchMedia === "function" && matchMedia("(min-width: 64rem)").matches;
 
 // A card she can fold to its title, and its one-line gist while folded; how she left it is kept on the

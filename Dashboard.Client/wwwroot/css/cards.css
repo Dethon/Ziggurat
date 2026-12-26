@@ -1,0 +1,110 @@
+/* ---------- Cards and sections ---------- */
+.section {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 1.1rem 1.25rem 1.25rem;
+    min-width: 0;
+}
+
+.section h3 {
+    font-size: 0.9375rem;
+    font-weight: 600;
+    color: var(--text);
+    margin-bottom: 0.9rem;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.section-note { color: var(--text-muted); font-size: 0.8125rem; margin: -0.4rem 0 0.9rem; }
+
+.section-count {
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--text-muted);
+    background: var(--surface-3);
+    border-radius: 999px;
+    padding: 0.05rem 0.5rem;
+}
+
+.section-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; }
+.section-grid > .section { margin: 0; }
+
+.no-data {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--text-subtle);
+    font-size: 0.85rem;
+    padding: 2rem 0.75rem;
+    text-align: center;
+}
+.no-data-icon { width: 28px; height: 28px; opacity: 0.55; }
+.health-grid > .no-data, .events-table > .no-data { grid-column: 1 / -1; }
+.not-found { align-items: flex-start; }
+
+/* ---------- KPIs ---------- */
+.kpi-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+    gap: 0.9rem;
+}
+
+.kpi-card {
+    --kpi-size: 1.6rem;
+    container-type: inline-size;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 0.95rem 1.1rem 1rem;
+    min-width: 0;
+    position: relative;
+    overflow: hidden;
+}
+
+.kpi-card::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 2px;
+    background: var(--kpi-color, var(--primary));
+    opacity: 0.7;
+}
+
+.kpi-label {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.78rem;
+    font-weight: 500;
+    color: var(--text-muted);
+    margin-bottom: 0.45rem;
+    line-height: 1.3;
+}
+
+.kpi-swatch { align-self: flex-start; margin-top: 0.3em; width: 8px; height: 8px; border-radius: 2px; background: var(--kpi-color, var(--primary)); flex-shrink: 0; }
+
+/* The full size until the figure is wider than its card (--kpi-ems is KpiCard's upper bound on
+   its width), then whatever fits. The line keeps the full size's height, so a row stays level. */
+.kpi-value {
+    font-size: min(var(--kpi-size), 100cqi / var(--kpi-ems));
+    font-weight: 650;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    line-height: calc(var(--kpi-size) * 1.15);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* ---------- Charts ---------- */
+.chart-container { min-height: 250px; margin: 0 -0.25rem; }
+.apexcharts-tooltip { box-shadow: var(--shadow) !important; border: 1px solid var(--border-strong) !important; }
+.apexcharts-tooltip.apexcharts-theme-dark { background: var(--surface-3) !important; }
+.apexcharts-tooltip-title { background: var(--surface-2) !important; border-bottom-color: var(--border) !important; }
+.apexcharts-legend-text { font-family: var(--font) !important; }

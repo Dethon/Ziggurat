@@ -1,0 +1,125 @@
+/* Chrome: the tab bar */
+
+.tabs {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 10;
+  display: flex;
+  justify-content: center;
+  padding-bottom: env(safe-area-inset-bottom);
+  border-top: 1px solid var(--color-line);
+  background: var(--color-surface);
+}
+
+.tab {
+  position: relative;
+  flex: 1;
+  max-width: 140px;
+  height: var(--tabs-height);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: var(--text-label);
+  font-weight: 700;
+  color: var(--color-muted);
+}
+
+.tab-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 30px;
+  border-radius: var(--radius-pill);
+  transition: background-color var(--dur) var(--ease-out);
+}
+
+.tab-on {
+  color: var(--color-primary-strong);
+}
+
+.tab-on .tab-icon {
+  background: var(--color-primary-soft);
+}
+
+.tab-badge {
+  position: absolute;
+  top: -4px;
+  right: 6px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font-size: 0.75rem;
+  font-weight: 800;
+  line-height: 20px;
+}
+
+/* While the keyboard is up, the tab bar steps aside, and whatever is pinned to the bottom sits on
+   top of the keyboard (--keyboard is its height where the page does not resize for it: the iPhone). */
+:root[data-typing] {
+  --tabs-height: 0px;
+}
+
+:root[data-typing] .tabs {
+  display: none;
+}
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(
+    var(--tabs-height) + env(safe-area-inset-bottom) + var(--footer-space, 0px) + var(--keyboard, 0px) + var(--space-4)
+  );
+  z-index: 20;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  /* As wide as its words, up to the screen's gutters: it never squeezes itself onto three lines. */
+  width: max-content;
+  max-width: calc(100% - 2 * var(--space-4));
+  min-height: 52px;
+  padding: 4px 4px 4px 18px;
+  border-radius: var(--radius-pill);
+  background: var(--color-ink);
+  color: var(--color-bg);
+  font-weight: 700;
+  box-shadow: var(--shadow-2);
+  animation: toast-in var(--dur) var(--ease-out);
+}
+
+.toast-text {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-right: 12px;
+}
+
+.toast .button {
+  min-height: var(--target);
+  padding: 0 14px;
+  color: var(--color-bg);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+}
+
+/* Six tabs on a 360 px phone: a label never wraps, and a tab is never narrower than its label, so
+   "Despensa" takes the few pixels it needs from its neighbours rather than running into them. */
+.tab {
+  white-space: nowrap;
+}

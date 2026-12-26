@@ -137,7 +137,7 @@ public sealed class ChatGptPlanSocketTests : IAsyncLifetime
         using var client = Client(Astra);
         var options = new ChatOptions
         {
-            AdditionalProperties = new() { [OpenRouterChatClient.ExactReasoningEffortKey] = AgentConfigPatch.PersistentEffort }
+            AdditionalProperties = new() { [OpenRouterRequestOptions.ExactReasoningEffortKey] = AgentConfigPatch.PersistentEffort }
         };
         var talk = Talk("hi");
         await SayAsync(client, talk, options);

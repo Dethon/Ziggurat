@@ -1,0 +1,162 @@
+/* Her cycle on a phone, where the panes are no boxes: where she is, then the month to tap a day of, the
+   forecast, and last what folds (her cycles, her glucose through them, her periods). Order alone moves them, as the desktop's panes need the
+   DOM as it is. */
+@media (max-width: 63.99rem) {
+  .panes-cycle .cycle-status {
+    order: 1;
+  }
+
+  .panes-cycle .calendar {
+    order: 2;
+  }
+
+  .panes-cycle .forecast {
+    order: 3;
+  }
+
+  .panes-cycle .trends {
+    order: 4;
+  }
+
+  .panes-cycle .cycle-glucose {
+    order: 5;
+  }
+
+  .panes-cycle .periods {
+    order: 6;
+  }
+}
+
+/* Her cycles: her own figures over a bar a cycle, standing on zero, the period's days at its foot and
+   her average a dashed line across. */
+/* Three across where they fit, two and one under where the card is narrow. */
+.trends-figures {
+  grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr));
+}
+
+.trends-figures dd {
+  white-space: nowrap;
+}
+
+.trend-bars {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-1);
+  height: 150px;
+  margin: 0;
+  padding: var(--space-5) 0;
+  list-style: none;
+}
+
+.trend-bars::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--space-5) + (100% - 2 * var(--space-5)) * var(--average-share, 0));
+  border-top: 1.5px dashed var(--color-muted);
+  pointer-events: none;
+}
+
+.trend-bar {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 44px;
+  display: flex;
+  flex-direction: column;
+}
+
+.trend-bar-column {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+}
+
+.trend-bar-fill {
+  position: relative;
+  width: 100%;
+  display: flex;
+  align-items: flex-end;
+  border-radius: var(--radius-s) var(--radius-s) 2px 2px;
+  background: var(--color-sponge);
+  overflow: visible;
+}
+
+.trend-bar-period {
+  width: 100%;
+  border-radius: 0 0 2px 2px;
+  background: var(--color-period);
+}
+
+.trend-bar-days {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  right: 0;
+  padding-bottom: 2px;
+  text-align: center;
+  font-size: var(--text-label);
+  font-weight: 700;
+  color: var(--color-ink);
+}
+
+.trend-bar-month {
+  position: absolute;
+  top: 100%;
+  left: -4px;
+  right: -4px;
+  padding-top: 4px;
+  overflow: hidden;
+  text-align: center;
+  font-size: var(--text-label);
+  color: var(--color-muted);
+  white-space: nowrap;
+  text-overflow: clip;
+}
+
+.trend-bar-skipped .trend-bar-fill {
+  background: none;
+  outline: 1.5px dashed var(--color-line);
+  outline-offset: -1.5px;
+}
+
+.trend-bar-skipped .trend-bar-period,
+.trend-bar-skipped .trend-bar-days {
+  opacity: 0.45;
+}
+
+.trends-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin: 0;
+}
+
+.trends-key {
+  display: inline-block;
+  width: 14px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.trends-key + .trends-key,
+.trends-legend .trends-key-average {
+  margin-left: var(--space-2);
+}
+
+.trends-key-period {
+  background: var(--color-period);
+}
+
+.trends-key-average {
+  height: 0;
+  border-top: 1.5px dashed var(--color-muted);
+}
+
+.forecast-late {
+  margin-top: var(--space-1);
+}

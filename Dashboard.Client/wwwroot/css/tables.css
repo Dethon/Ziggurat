@@ -1,0 +1,95 @@
+/* Rows are grids, one template per table (at the end). The table scrolls inside its card, both ways:
+   down past a few dozen rows with its header kept in view, across on a phone, never the page. */
+.events-table {
+    display: flex;
+    flex-direction: column;
+    max-height: 560px;
+    overflow: auto;
+    margin: 0 -1.25rem -1.25rem;
+    border-top: 1px solid var(--border);
+    -webkit-overflow-scrolling: touch;
+    font-variant-numeric: tabular-nums;
+    /* Shadows at either edge while there is more to scroll to sideways: the covers move with the
+       content and uncover the shadows only when it has somewhere to go. */
+    background:
+        linear-gradient(to right, var(--surface) 30%, rgba(17, 23, 35, 0)) left center / 40px 100% no-repeat local,
+        linear-gradient(to left, var(--surface) 30%, rgba(17, 23, 35, 0)) right center / 40px 100% no-repeat local,
+        radial-gradient(farthest-side at 0 50%, rgba(0, 0, 0, 0.55), transparent) left center / 14px 100% no-repeat scroll,
+        radial-gradient(farthest-side at 100% 50%, rgba(0, 0, 0, 0.55), transparent) right center / 14px 100% no-repeat scroll;
+}
+
+.table-header, .table-row {
+    display: grid;
+    grid-template-columns: var(--cols, repeat(auto-fit, minmax(0, 1fr)));
+    min-width: var(--table-min, 0);
+    gap: 0.75rem;
+    padding: 0.6rem 1.25rem;
+    font-size: 0.8125rem;
+    align-items: center;
+}
+
+.table-header {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--surface-2);
+    color: var(--text-subtle);
+    font-size: 0.7rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    border-bottom: 1px solid var(--border);
+}
+
+.table-row { border-bottom: 1px solid var(--border); color: var(--text); }
+.table-row:last-child { border-bottom: none; }
+.table-row:hover { background: var(--surface-hover); }
+
+.table-header > span, .table-row > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.table-row > span:first-child { color: var(--text-muted); }
+
+.sortable {
+    cursor: pointer;
+    user-select: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    min-width: 0;
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+}
+.sortable:hover, .sortable.sorted { color: var(--text); }
+
+.sort-arrow { width: 0.95em; height: 0.95em; flex-shrink: 0; }
+
+.regenerated-tick { width: 1.1em; height: 1.1em; vertical-align: -0.2em; color: var(--accent-green); }
+
+/* ---------- Per-table column templates ---------- */
+.tbl-tokens { --cols: var(--time-col) minmax(0, 1fr) minmax(0, 1.5fr) 90px 80px 80px; --table-min: 660px; }
+.tbl-tools { --cols: var(--time-col) minmax(0, 2fr) 100px 80px; --table-min: 480px; }
+.tbl-recoveries { --cols: minmax(0, 1.4fr) minmax(0, 1.2fr) 70px 80px 120px 120px; --table-min: 620px; }
+.tbl-errors { --cols: var(--time-col) 150px 180px minmax(0, 1fr); --table-min: 680px; }
+.tbl-schedules { --cols: var(--time-col) minmax(120px, 0.8fr) 100px 72px minmax(0, 1.5fr); --table-min: 640px; }
+.tbl-latency { --cols: var(--time-col) minmax(0, 1fr) minmax(0, 1.4fr) 100px minmax(0, 0.8fr) minmax(0, 1fr); --table-min: 760px; }
+.tbl-voice { --cols: var(--time-col) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 1.5fr) 80px 90px 60px; --table-min: 860px; }
+.tbl-skills { --cols: var(--time-col) minmax(0, 0.9fr) minmax(0, 0.8fr) 110px minmax(0, 1.3fr) minmax(0, 1.3fr) 80px 70px; --table-min: 860px; }
+.tbl-web { --cols: var(--time-col) 110px 120px minmax(0, 1.6fr) minmax(0, 1.2fr) 90px 80px; --table-min: 800px; }
+.tbl-background { --cols: var(--time-col) minmax(0, 1fr) 120px 110px 110px; --table-min: 640px; }
+.tbl-recall { --cols: var(--time-col) minmax(0, 1fr) 80px 80px; }
+.tbl-extraction { --cols: var(--time-col) minmax(0, 1fr) 90px 100px 80px 70px 100px; --table-min: 720px; }
+.tbl-dreaming { --cols: var(--time-col) minmax(0, 1fr) 80px 80px 80px 110px minmax(120px, 1fr); --table-min: 780px; }
+.tbl-judgments { --cols: var(--time-col) minmax(0, 0.8fr) 70px 120px minmax(160px, 1.6fr) minmax(150px, 1fr) 80px; --table-min: 900px; }

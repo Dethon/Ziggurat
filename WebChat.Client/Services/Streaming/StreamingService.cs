@@ -2,15 +2,12 @@ using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
 using Microsoft.AspNetCore.SignalR;
 using WebChat.Client.Contracts;
-using WebChat.Client.Helpers;
 using WebChat.Client.Models;
 using WebChat.Client.State;
 using WebChat.Client.State.AgentSettings;
-using WebChat.Client.State.Approval;
 using WebChat.Client.State.Composer;
 using WebChat.Client.State.Messages;
 using WebChat.Client.State.Pipeline;
-using WebChat.Client.State.Question;
 using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Toast;
 using WebChat.Client.State.Topics;
@@ -34,6 +31,11 @@ public sealed class StreamingService(
     // between asking and acting.
     private readonly SemaphoreSlim _streamLock = new(1, 1);
 
+    private readonly ReplyReader _reader = new(
+        dispatcher, messagesStore, pipeline,
+        new ReplyErrors(dispatcher, messagesStore),
+        new ReplySettling(dispatcher, topicService, topicsStore, messagesStore, pageVisibility));
+
     public Task SendMessageAsync(
         StoredTopic topic,
         string message,
@@ -51,7 +53,6 @@ public sealed class StreamingService(
         await _streamLock.WaitAsync();
         try
         {
-
             // Read once, and carried into the send: the round trip below is long enough for a
             // resume to claim the topic, and what may be ended afterwards is the stream this
             // decision was made about, never whatever holds the topic by then.
@@ -271,7 +272,7 @@ public sealed class StreamingService(
             return false;
         }
 
-        topicStreams.Read(lease, running => ProcessStreamAsync(topic, chunks.Value!, running));
+        topicStreams.Read(lease, running => _reader.ReadAsync(topic, chunks.Value!, running));
         return true;
     }
 
@@ -307,7 +308,7 @@ public sealed class StreamingService(
             topic.TopicId,
             new ChatMessageModel { Role = "assistant" },
             currentMessageId: null,
-            lease => ProcessStreamAsync(topic, chunks, lease, outgoing));
+            lease => _reader.ReadAsync(topic, chunks, lease, refusal => GiveBack(outgoing, refusal)));
         if (opened is null)
         {
             _ = ShowWhatTheHolderMissesAsync(topic, chunks, outgoing, topicStreams.Snapshot(topic.TopicId).Completion);
@@ -334,7 +335,7 @@ public sealed class StreamingService(
                 }
                 else if (chunk.Error is { } error && !TransientErrorFilter.IsTransientErrorMessage(error))
                 {
-                    ShowRefusalUnder(topic.TopicId, sent.CorrelationId, error);
+                    _reader.Errors.ShowUnder(topic.TopicId, sent.CorrelationId, error);
                 }
                 else if (chunk is { UserMessage: null, ApprovalRequest: null, Question: null, MessageId: not null }
                          && (!string.IsNullOrEmpty(chunk.Content) || !string.IsNullOrEmpty(chunk.Reasoning)
@@ -366,7 +367,7 @@ public sealed class StreamingService(
         if (ShowMissedReply(topic.TopicId, said))
         {
             // The holder named what it drew as it ended, before this was drawn.
-            await LearnEntryIdsAsync(topic);
+            await _reader.Settling.LearnEntryIdsAsync(topic);
         }
     }
 
@@ -407,39 +408,6 @@ public sealed class StreamingService(
             [new ReturnedMessage(sent.CorrelationId ?? "", sent.Message, sent.Attachments ?? [], null, sent.CorrelationId)]));
     }
 
-    private void ShowRefusalUnder(string topicId, string? correlationId, string error)
-    {
-        var shown = messagesStore.State.MessagesByTopic.GetValueOrDefault(topicId, []).ToList();
-        var sent = correlationId is null ? -1 : shown.FindLastIndex(m => m.CorrelationId == correlationId);
-        if (correlationId is null || sent < 0)
-        {
-            ShowErrorOnce(topicId, error);
-            return;
-        }
-
-        dispatcher.Dispatch(new ShowError(error));
-        if (shown.ElementAtOrDefault(sent + 1) is { IsError: true } under && under.Content == error)
-        {
-            return;
-        }
-
-        dispatcher.Dispatch(new AddMessageUnder(topicId, correlationId, CreateErrorMessage(error)));
-    }
-
-    // Once, whichever wire it came on: two readers of one topic can both carry the same answer, and
-    // the toast store already keeps one of each.
-    private void ShowErrorOnce(string topicId, string error)
-    {
-        dispatcher.Dispatch(new ShowError(error));
-        if (messagesStore.State.MessagesByTopic.GetValueOrDefault(topicId) is { Count: > 0 } shown
-            && shown[^1] is { IsError: true } last && last.Content == error)
-        {
-            return;
-        }
-
-        dispatcher.Dispatch(new AddMessage(topicId, CreateErrorMessage(error)));
-    }
-
     // Null means the send could not be made and the user has been told. The send is theirs, so
     // this is the one stream verb that raises a toast.
     private async Task<IAsyncEnumerable<ChatStreamMessage>?> OpenSendStreamAsync(Outgoing outgoing)
@@ -465,268 +433,5 @@ public sealed class StreamingService(
         return null;
     }
 
-    // Sending: the send whose own wire this is, when it is one, which a refusal of that send gives back.
-    private async Task ProcessStreamAsync(
-        StoredTopic topic,
-        IAsyncEnumerable<ChatStreamMessage> chunks,
-        StreamLease lease,
-        Outgoing? sending = null)
-    {
-        // The stream can come back to a message it left: a tool call's answer comes under its own id
-        // between two of the model's messages, a message is closed off when a person's message is
-        // drawn and then carries on, and older agents raced tool-call text ahead of words. We keep the
-        // message we were writing under its MessageId so a revisit can continue appending, and
-        // we route late chunks for an already-committed MessageId through UpdateMessage
-        // (merging the bubble in place) instead of a fresh AddMessage that AddMessageWithDedup
-        // would drop. This is display state for a message, not state about the topic's stream,
-        // so it stays here.
-        var stash = new Dictionary<string, ChatMessageModel>();
-        var wireLost = false;
-
-        try
-        {
-            await foreach (var chunk in chunks)
-            {
-                if (chunk.ApprovalRequest is not null)
-                {
-                    dispatcher.Dispatch(new ShowApproval(topic.TopicId, chunk.ApprovalRequest));
-                    continue;
-                }
-
-                // The model's question is a card, no part of the reply: nothing is drawn or closed.
-                if (chunk.Question is not null)
-                {
-                    dispatcher.Dispatch(new ShowQuestion(topic.TopicId, chunk.Question));
-                    continue;
-                }
-
-                if (chunk is { RefusedSend: true, Error: { } refusal } && sending is not null)
-                {
-                    GiveBack(sending, refusal);
-                    continue;
-                }
-
-                if (chunk.Error is not null)
-                {
-                    if (!TransientErrorFilter.IsTransientErrorMessage(chunk.Error))
-                    {
-                        ShowErrorOnce(topic.TopicId, chunk.Error);
-                    }
-
-                    continue;
-                }
-
-                var currentMessageId = lease.CurrentMessageId;
-
-                // A user message closes off the assistant content written so far; what follows
-                // it is a new response. The page that sent it shows it already; anybody else's —
-                // another person in a shared topic, this person on another device — sent at the
-                // same moment as this page's own reaches the page here and nowhere else. One the page
-                // shows already (a resumed wire opens with the messages its stream carried, which
-                // the stream's state drew) is no new message, and closes nothing: taking it as one
-                // cut the reply shown so far from the rest of it.
-                if (chunk.UserMessage is { } sent)
-                {
-                    // One this page queued is known by its own id alone: the same words loaded with
-                    // the history are an earlier message, never this one.
-                    var mine = pipeline.WasSentByThisClient(sent.CorrelationId);
-                    var page = messagesStore.State.MessagesByTopic.GetValueOrDefault(topic.TopicId, []);
-                    var shown = pipeline.WasQueuedByThisClient(sent.CorrelationId)
-                        ? page.Any(m => m.CorrelationId == sent.CorrelationId)
-                        : BufferRebuildUtility.IsShown(page, sent.SenderId, chunk.Content ?? "", sent.CorrelationId);
-                    if (!mine && shown)
-                    {
-                        continue;
-                    }
-
-                    lease.StartMessage(currentMessageId);
-                    if (!mine)
-                    {
-                        dispatcher.Dispatch(new AddMessage(topic.TopicId, new ChatMessageModel
-                        {
-                            Role = "user",
-                            Content = chunk.Content ?? "",
-                            CorrelationId = sent.CorrelationId,
-                            SenderId = sent.SenderId,
-                            SenderName = sent.SenderName,
-                            Timestamp = sent.Timestamp,
-                            Attachments = chunk.Attachments
-                        }));
-                    }
-
-                    continue;
-                }
-
-                // A chunk with nothing this page draws and no id (a kind from after this page) is no
-                // message: read as one, it closed the message being written, whose rest then replaced
-                // what it had said.
-                if (chunk is { MessageId: null, IsComplete: false, Tools: null or [] }
-                    && string.IsNullOrEmpty(chunk.Content) && string.IsNullOrEmpty(chunk.Reasoning))
-                {
-                    continue;
-                }
-
-                if (chunk.MessageId != currentMessageId && currentMessageId is not null)
-                {
-                    var finished = lease.StartMessage(chunk.MessageId, Resumed(topic.TopicId, stash, chunk.MessageId));
-                    if (finished is not null)
-                    {
-                        stash[currentMessageId] = finished;
-                    }
-                }
-
-                var messageId = chunk.MessageId ?? lease.CurrentMessageId;
-                var committed = messagesStore.State.IsFinalized(topic.TopicId, messageId);
-
-                // For an already-committed MessageId revisited mid-stream, update its bubble in
-                // place; the live streaming buffer is only used for the current uncommitted
-                // accumulator, preserving the single-live-bubble look in the contiguous case.
-                var append = committed
-                    ? lease.AppendToCommittedMessage(chunk)
-                    : lease.Append(chunk);
-
-                if (!append.IsNew)
-                {
-                    continue;
-                }
-
-                if (committed)
-                {
-                    dispatcher.Dispatch(new UpdateMessage(topic.TopicId, messageId!, append.Message));
-                }
-
-            }
-        }
-        catch (HubStreamLostException)
-        {
-            // The wire, not the reply: nothing is said, and the reply is left in flight below.
-            wireLost = true;
-        }
-        catch (Exception ex) when (!TransientErrorFilter.IsTransientException(ex))
-        {
-            dispatcher.Dispatch(new ShowError(ex.Message));
-            dispatcher.Dispatch(new AddMessage(topic.TopicId, CreateErrorMessage(ex.Message)));
-        }
-        catch
-        {
-            // Transient errors silently ignored - reconnection handles recovery
-        }
-        finally
-        {
-            if (wireLost)
-            {
-                // Not an ending: the reply goes on at the hub, and waits here for the resume that
-                // becoming live again brings, which settles it when it ends.
-                lease.LoseWire(topic);
-            }
-            else
-            {
-                // The single ending. A lease that no longer holds the topic — because the stop
-                // button or a delete already ended this stream — changes nothing here.
-                lease.Complete();
-
-                // Not awaited: ending this reader waits on nothing the next turn does not need.
-                _ = SettleAsync(topic);
-            }
-        }
-    }
-
-    // What the reply's end leaves to read is all the store's: the names of the bubbles it drew, the
-    // count the conversation is read up to, and its row's preview, position and badge, none of which
-    // this client can work out for itself. The agent keeps the turn as its stream ends, not before,
-    // so a read at the end could beat the keep and leave the row without its preview until a reload.
-    // They are read once the history shows the turn kept, or once the asking gives up. A topic
-    // nobody is looking at keeps its badge.
-    private async Task SettleAsync(StoredTopic topic)
-    {
-        try
-        {
-            await LearnEntryIdsAsync(topic);
-            await MarkReadIfViewedAsync(topic);
-            dispatcher.Dispatch(new RefreshTopicList());
-        }
-        catch (Exception)
-        {
-            // The next read of the conversation settles what this could not.
-        }
-    }
-
-    // On screen is not looked at: on a page behind another app the reply is unread, and reading it there
-    // took its badge and its notification from the person's other devices. The page reads it as it is
-    // seen again (TopicSelectionEffect).
-    private async Task MarkReadIfViewedAsync(StoredTopic topic)
-    {
-        if (topicsStore.State.SelectedTopicId != topic.TopicId || await pageVisibility.IsHiddenAsync())
-        {
-            return;
-        }
-
-        await topicService.MarkTopicReadAsync(topic.AgentId, topic.ChatId, topic.TopicId);
-    }
-
-    // A turn the person stopped is kept by the agent after the stop ended its stream, and any turn can be
-    // kept a while after its stream ends on a busy host, so the first read can come before it: asked
-    // again, a little later each time, until what the page drew is named. Six seconds of asking ran out
-    // before a loaded agent kept a reply, and the row read after it never got the reply's preview.
-    private static readonly TimeSpan[] _learnAgainAfter =
-    [
-        TimeSpan.Zero, TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(1.5), TimeSpan.FromSeconds(4),
-        TimeSpan.FromSeconds(8), TimeSpan.FromSeconds(16)
-    ];
-
-    public Task CatchUpWithHistoryAsync(StoredTopic topic) => LearnEntryIdsAsync(topic);
-
-    private async Task LearnEntryIdsAsync(StoredTopic topic)
-    {
-        try
-        {
-            foreach (var wait in _learnAgainAfter)
-            {
-                await Task.Delay(wait);
-                var revision = messagesStore.State.Revision;
-                var history = await topicService.GetHistoryAsync(topic.AgentId, topic.ChatId, topic.ThreadId);
-                if (!history.IsLive)
-                {
-                    return;
-                }
-
-                dispatcher.Dispatch(new EntryIdsLearned(topic.TopicId, history.Value!, revision));
-                // A call drawn last with nothing said under it is a reply whose words this page never got
-                // (it ended while the page was taking it up again): not read yet, however much is named.
-                var drawn = messagesStore.State.MessagesByTopic.GetValueOrDefault(topic.TopicId, []);
-                var endsOnACallAlone = drawn.LastOrDefault() is
-                { Role: "assistant", EntryId: null, IsError: false, NoReply: false, Tools.Count: > 0 } last
-                    && string.IsNullOrEmpty(last.Content);
-                if (!endsOnACallAlone
-                    && drawn.All(m => m.EntryId is not null || m.IsError || m.NoReply
-                                      || (string.IsNullOrEmpty(m.Content) && m.Attachments is not { Count: > 0 })))
-                {
-                    return;
-                }
-            }
-        }
-        catch (Exception)
-        {
-            // Nobody awaits this: unnamed bubbles only lack their actions until the topic is next read.
-        }
-    }
-
-    // What a message the stream comes back to already holds: as this reader last wrote it, else as the page
-    // drew it before this reader began (a resume's rebuild, a reload mid-turn). A turn's tool answers all come
-    // under one id, so started afresh, each new answer would replace every earlier one.
-    private ChatMessageModel? Resumed(string topicId, Dictionary<string, ChatMessageModel> stash, string? messageId) =>
-        messageId is null ? null
-        : stash.GetValueOrDefault(messageId)
-          ?? (messagesStore.State.IsFinalized(topicId, messageId)
-              ? messagesStore.State.MessagesByTopic.GetValueOrDefault(topicId, []).LastOrDefault(m => m.MessageId == messageId)
-              : null);
-
-    private static ChatMessageModel CreateErrorMessage(string content) => new()
-    {
-        Role = "assistant",
-        Content = content,
-        IsError = true,
-        Timestamp = DateTimeOffset.UtcNow
-    };
-
+    public Task CatchUpWithHistoryAsync(StoredTopic topic) => _reader.Settling.LearnEntryIdsAsync(topic);
 }

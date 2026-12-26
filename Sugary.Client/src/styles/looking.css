@@ -1,0 +1,36 @@
+/* Whose log: a reader an owner let read everyone's picks it above the screen; somebody else's is
+   read only, and says so. Nobody else is shown any of this. */
+.looking {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: calc(var(--space-4) + env(safe-area-inset-top)) var(--space-4) 0;
+}
+
+.looking ~ .screen {
+  padding-top: var(--space-4);
+}
+
+.looking-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.looking-label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-label);
+  font-weight: 700;
+  color: var(--color-muted);
+}
+
+/* A row of somebody else's log is read, never pressed. */
+.row-static {
+  cursor: default;
+}
+
+.day-note-read {
+  white-space: pre-wrap;
+}

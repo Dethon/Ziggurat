@@ -656,7 +656,7 @@ public class OpenRouterChatClientCompactionTests
     private static ChatOptions Persistent(Action<AgentResponseUpdate>? saidBeside = null)
     {
         var options = AtAFixedEffort();
-        options.AdditionalProperties![OpenRouterChatClient.ExactReasoningEffortKey] = AgentConfigPatch.PersistentEffort;
+        options.AdditionalProperties![OpenRouterRequestOptions.ExactReasoningEffortKey] = AgentConfigPatch.PersistentEffort;
         if (saidBeside is not null)
         {
             options.AdditionalProperties[BesideReplyContent.OptionsKey] = saidBeside;

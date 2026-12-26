@@ -1,0 +1,124 @@
+.glucose-bands {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.glucose-band {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px var(--space-2);
+  font-size: var(--text-meta);
+}
+
+.glucose-band-value {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.glucose-band-bar {
+  grid-column: 1 / -1;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--color-sponge);
+  overflow: hidden;
+}
+
+.glucose-band-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--color-muted);
+}
+
+.glucose-band-inRange .glucose-band-bar > span {
+  background: var(--color-good);
+}
+
+.glucose-band-low .glucose-band-bar > span,
+.glucose-band-veryLow .glucose-band-bar > span {
+  background: var(--color-danger);
+}
+
+.glucose-band-high .glucose-band-bar > span,
+.glucose-band-veryHigh .glucose-band-bar > span {
+  background: var(--color-caution);
+}
+
+.glucose-figures {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.glucose-figures dt {
+  font-size: var(--text-label);
+  font-weight: 700;
+  color: var(--color-muted);
+}
+
+.glucose-figures dd {
+  margin: 2px 0 0;
+  font-size: var(--text-number);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The unit beside a figure is smaller, so "10.4 mmol/L" stays on one line in a laptop's narrow column. */
+.glucose-figures dd .muted {
+  font-size: var(--text-label);
+  white-space: nowrap;
+}
+
+.glucose-figure-note {
+  display: block;
+  font-size: var(--text-label);
+  font-weight: 400;
+  color: var(--color-muted);
+}
+
+.glucose-linked {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.glucose-link-ok,
+.glucose-link-brief {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.glucose-link-ok {
+  color: var(--color-good);
+}
+
+.glucose-link-failing {
+  color: var(--color-caution);
+}
+
+.glucose-choose,
+.glucose-settings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.glucose-range {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.glucose-range legend {
+  grid-column: 1 / -1;
+  margin-bottom: var(--space-2);
+}

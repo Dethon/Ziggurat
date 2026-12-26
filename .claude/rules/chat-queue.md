@@ -7,6 +7,7 @@ paths:
   - "Domain/Monitor/ReplyDispatcher.cs"
   - "Domain/Agents/TurnSteering*"
   - "Infrastructure/Agents/McpAgent.cs"
+  - "Infrastructure/Agents/TurnOptions.cs"
   - "Infrastructure/Agents/ChatClients/ToolApprovalChatClient.cs"
   - "WebChat.Client/State/Queue/**"
   - "WebChat.Client/State/Composer/**"

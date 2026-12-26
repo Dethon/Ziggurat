@@ -6,7 +6,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Domain.Agents;
 using Domain.Contracts;
-using Domain.DTOs.Channel;
 using Microsoft.Extensions.AI;
 
 namespace Infrastructure.Agents.ChatClients;
@@ -125,14 +124,14 @@ public sealed class LemonadeChatClient : IChatClient
     // level (minimal, max) reaches it as the nearest of those, which the options already carry.
     private static ChatOptions? WithLibraryEffort(ChatOptions? options)
     {
-        if (options?.AdditionalProperties?.ContainsKey(OpenRouterChatClient.ExactReasoningEffortKey) != true)
+        if (options?.AdditionalProperties?.ContainsKey(OpenRouterRequestOptions.ExactReasoningEffortKey) != true)
         {
             return options;
         }
 
         var library = options.Clone();
         library.AdditionalProperties = new AdditionalPropertiesDictionary(
-            options.AdditionalProperties.Where(p => p.Key != OpenRouterChatClient.ExactReasoningEffortKey));
+            options.AdditionalProperties.Where(p => p.Key != OpenRouterRequestOptions.ExactReasoningEffortKey));
         return library;
     }
 

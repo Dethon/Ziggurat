@@ -1,0 +1,54 @@
+/* ---------- Badges and tones ---------- */
+.badge, .status-ok, .status-err {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 20px;
+    padding: 0 0.5rem;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 650;
+    letter-spacing: 0.03em;
+    width: fit-content;
+    max-width: 100%;
+}
+
+.status-ok { background: rgba(52, 211, 153, 0.12); color: var(--accent-green); }
+.status-err { background: rgba(248, 113, 113, 0.13); color: var(--accent-red); }
+
+.tone-green { color: var(--accent-green); }
+.tone-red { color: var(--accent-red); }
+.tone-yellow { color: var(--accent-yellow); }
+.tone-blue { color: var(--accent-blue); }
+.tone-purple { color: var(--accent-purple); }
+.tone-pink { color: var(--accent-pink); }
+.tone-muted { color: var(--text-muted); }
+
+.mono { font-family: var(--mono); font-size: 0.95em; }
+
+.badge { background: var(--surface-3); color: var(--text-muted); }
+
+/* ---------- Tooltip ---------- */
+.tooltip-anchor { cursor: default; }
+.tooltip-anchor:focus { outline: none; }
+.tooltip-anchor:focus-visible { outline: 2px solid var(--primary); }
+.tooltip-popup {
+    display: none;
+    background: var(--surface-3);
+    color: var(--text);
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    padding: 0.55rem 0.75rem;
+    font-size: 0.78rem;
+    font-weight: 400;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-width: min(360px, calc(100vw - 16px));
+    min-width: 150px;
+    z-index: 1000;
+    box-shadow: var(--shadow);
+    pointer-events: none;
+    text-transform: none;
+    letter-spacing: normal;
+}
