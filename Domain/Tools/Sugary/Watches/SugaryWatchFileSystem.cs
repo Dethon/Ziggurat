@@ -9,10 +9,10 @@ using Domain.DTOs.Channel;
 using Domain.DTOs.FileSystem;
 using Domain.DTOs.Household;
 using Domain.DTOs.Sugary;
-using Domain.DTOs.Voice;
 using Domain.Exceptions;
 using Domain.Tools.FileSystem;
 using Domain.Tools.HomeAssistant.Vfs;
+using Domain.Tools.Satellites;
 using Domain.Tools.Sugary.Vfs;
 using Domain.Tools.Watches;
 
@@ -487,79 +487,33 @@ public sealed class SugaryWatchFileSystem(
             : new FsResult<string>.Ok(subject);
     }
 
-    // An announcement's target is resolved against the household's voice server when the file is
-    // written, the timers' rule: a target it cannot resolve is an alarm that rings nowhere. No target
-    // rings on the people's own channels and needs no voice server.
+    // No target rings on the people's own channels and needs no voice server.
     private async Task<ToolErrorResult?> ValidateTargetsAsync(Account writer, GlucoseWatchSpec spec, CancellationToken ct)
     {
         var targeted = spec.Effects
-            .Select((effect, index) => (Effect: effect as GlucoseAnnounceEffect, Index: index))
-            .Where(e => e.Effect?.Target is not null)
+            .Index()
+            .Select(e => (e.Index, (e.Item as GlucoseAnnounceEffect)?.Target))
+            .Where(e => e.Target is not null)
             .ToList();
         if (targeted.Count == 0)
         {
             return null;
         }
 
-        try
-        {
-            var satellites = voices.For(writer.TenantId).Satellites;
-            var roster = await satellites.GetAllAsync(ct);
-            var known = roster.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
-            var rooms = roster.Count == 0
-                ? "none"
-                : string.Join(", ", roster.Select(s => $"{s.Id} (room \"{s.Room}\")"));
-            foreach (var (effect, index) in targeted)
-            {
-                var target = effect!.Target!.Deserialize<AnnounceTarget>(_targetJson);
-                if (target is null
-                    || (target.SatelliteId is null && target.SatelliteIds is not { Count: > 0 } && target.Room is null && target.All != true))
-                {
-                    return ToolError.Result(ToolError.Codes.InvalidArgument,
-                        $"effects[{index}].target must name satellites: {{satelliteId | satelliteIds | room | all}}, "
-                        + "or be left out to ring on the person's own channels.",
-                        $"The satellites are {rooms}.");
-                }
-
-                IEnumerable<string> named = target.SatelliteIds is { Count: > 0 } ids
-                    ? ids.Where(i => i is not null)
-                    : target.SatelliteId is not null ? [target.SatelliteId] : [];
-                var unknown = named.Where(i => !known.Contains(i)).ToList();
-                if (unknown.Count > 0)
-                {
-                    return ToolError.Result(ToolError.Codes.NotFound,
-                        $"effects[{index}].target names unknown satellite(s): {string.Join(", ", unknown)}. Known satellites: {rooms}.",
-                        "Use one of those ids or rooms, or leave target out to ring on the person's own channels.");
-                }
-
-                if ((await satellites.ResolveAsync(target, ct)).Count == 0)
-                {
-                    return ToolError.Result(ToolError.Codes.NotFound,
-                        $"effects[{index}].target {effect.Target!.ToJsonString()} matches no satellite. Known satellites: {rooms}.",
-                        "Use one of those ids or rooms, or leave target out to ring on the person's own channels.");
-                }
-            }
-        }
-        catch (VoiceHubUnavailableException ex)
-        {
-            return ToolError.Result(ToolError.Codes.TransientDependency,
-                $"The household's voice server is not answering, so the announcement's target cannot be checked: {ex.Message} The watch was not written.",
-                "Try again in a moment, or leave target out to ring the alarm on the person's own channels instead.");
-        }
-        catch (VoiceHubRejectedException ex)
-        {
-            var refusedToken = ex.StatusCode is 401 or 403;
-            return ToolError.Result(refusedToken ? ToolError.Codes.Authentication : ToolError.Codes.TransientDependency,
-                $"The household's voice server answered {ex.StatusCode} while checking the announcement's target: {ex.Message} The watch was not written.",
-                refusedToken
-                    ? "Sugary's credential for the voice relay was refused; that is the deployment's to fix, not the file's. Leave target out to ring on the person's own channels."
-                    : "Try again in a moment, or leave target out to ring the alarm on the person's own channels instead.");
-        }
-
-        return null;
+        var check = await TargetCheck.OfAsync(
+            voices.For(writer.TenantId).Satellites, [.. targeted.Select(e => TargetCheck.Read(e.Target!))], ct);
+        return check.Refusal($"effects[{targeted[check.Index].Index}].target", "The watch was not written.", TargetAdvice);
     }
 
-    private static readonly JsonSerializerOptions _targetJson = new() { PropertyNameCaseInsensitive = true };
+    private static string TargetAdvice(TargetReach reach) => reach switch
+    {
+        TargetReach.HubAway or TargetReach.HubFailed =>
+            "Try again in a moment, or leave target out to ring the alarm on the person's own channels instead.",
+        TargetReach.TokenRefused =>
+            "Sugary's credential for the voice relay was refused; that is the deployment's to fix, not the file's. "
+            + "Leave target out to ring on the person's own channels.",
+        _ => "Name one by its id or its room, or leave target out to ring on the person's own channels."
+    };
 
     private async Task<StoredGlucoseWatch?> VisibleAsync(Account reader, string? id, CancellationToken ct) =>
         await VisibleAsync(reader, id, await PeopleAsync(reader, ct), ct);

@@ -7,6 +7,7 @@ using Domain.DTOs.Voice;
 using Domain.Exceptions;
 using Domain.Tools;
 using Domain.Tools.FileSystem;
+using Domain.Tools.Satellites;
 
 namespace Domain.Tools.Timers.Vfs;
 
@@ -276,19 +277,7 @@ public sealed class TimerFileSystem(
             return new FsResult<FsCreateResult>.Err(specError);
         }
 
-        ToolErrorResult? validation;
-        try
-        {
-            validation = await ValidateSpec(household, spec!, ct);
-        }
-        catch (VoiceHubUnavailableException)
-        {
-            // A household whose voice server is not connected can still have the timer on its
-            // person's channels, and the refusal is where the model learns that it may.
-            return HubUnavailable<FsCreateResult>("the timer was not armed", _owner is null
-                ? null
-                : "Or leave target out to ring it on the person's own channels instead.");
-        }
+        var validation = await ValidateSpec(household, spec!, ct);
         if (validation is not null)
         {
             return new FsResult<FsCreateResult>.Err(validation);
@@ -402,10 +391,11 @@ public sealed class TimerFileSystem(
             // A household with no voice server lands here every time nothing rings, and the first
             // half of the sentence is its whole answer; a household whose server is down learns the
             // satellites could not be reached.
-            return HubUnavailable<FsExecResult>(
-                "nothing ringing on a satellite was dismissed; nothing is ringing on the household's "
-                + "chat clients or Telegram",
-                "A household with no satellites has nothing more to silence.");
+            return Fail<FsExecResult>(ToolError.Codes.TransientDependency,
+                "The voice hub is unreachable, so nothing ringing on a satellite was dismissed; nothing is ringing on the "
+                + "household's chat clients or Telegram.",
+                "The hub is what reaches the satellites; the same call works once it answers again. "
+                + "A household with no satellites has nothing more to silence.");
         }
         catch (VoiceHubUnavailableException)
         {
@@ -489,45 +479,26 @@ public sealed class TimerFileSystem(
                 : null;
         }
 
-        if (target.SatelliteId is null
-            && target.SatelliteIds is not { Count: > 0 }
-            && target.Room is null
-            && target.All != true)
-        {
-            return Error(ToolError.Codes.InvalidArgument,
-                "target must name satellites: {satelliteId | satelliteIds | room | all}, or be left out "
-                + "to ring on the person's own channels");
-        }
-
-        var satellites = voices.For(household).Satellites;
-
-        // A target the announcer can't resolve arms a timer that never rings: by fire time the
-        // timer has already been claimed out of the store and the failure is only logged. Reject
-        // it here instead, naming the satellites so the agent can retry with a real one. The roster
-        // is fetched once and reused for both the unknown-id check and the error message.
-        var roster = await satellites.GetAllAsync(ct);
-        var known = roster.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
-        IEnumerable<string> named = target.SatelliteIds is { Count: > 0 }
-            ? target.SatelliteIds.Where(id => id is not null)
-            : target.SatelliteId is not null ? [target.SatelliteId] : [];
-        var unknown = named.Where(id => !known.Contains(id)).ToList();
-        if (unknown.Count > 0)
-        {
-            return Error(ToolError.Codes.NotFound,
-                $"unknown satellite(s): {string.Join(", ", unknown)}. Known satellites: {Describe(roster)}");
-        }
-
-        return (await satellites.ResolveAsync(target, ct)).Count > 0
-            ? null
-            : Error(ToolError.Codes.NotFound,
-                $"target matches no satellite. Known satellites: {Describe(roster)}");
+        // By fire time the timer has already been claimed out of the store, so one that would never ring is refused here.
+        var check = await TargetCheck.OfAsync(voices.For(household).Satellites, [target], ct);
+        return check.Refusal("target", "The timer was not armed.", TargetAdvice);
     }
 
-    private static string Describe(IReadOnlyList<SatelliteDescriptor> roster) =>
-        string.Join(", ", roster.Select(s => $"{s.Id} (room \"{s.Room}\")"));
+    // A household whose satellites cannot be reached can still have the timer on its person's channels, and the
+    // refusal is where the model learns that it may.
+    private string TargetAdvice(TargetReach reach) =>
+        reach switch
+        {
+            TargetReach.HubAway => "The hub is what reaches the satellites; the same call works once it answers again.",
+            TargetReach.HubFailed => "Try again in a moment; a target the hub cannot vouch for would never ring.",
+            TargetReach.TokenRefused =>
+                "The voice hub refused the timers server's token; that is the deployment's to fix, not the file's.",
+            _ => "Name one by its id or its room."
+        }
+        + (_owner is null ? "" : " Or leave target out to ring it on the person's own channels instead.");
 
-    // The household's satellites as its voice server answers for them now. One that is not connected
-    // has nowhere to ring a timer but its people's channels, and says so rather than failing a read.
+    // The household's satellites as its voice server answers for them now. One that gives no answer has nowhere to ring
+    // a timer but its people's channels, and says so rather than failing a read.
     private async Task<string> RenderSatellitesAsync(string household, CancellationToken ct)
     {
         try
@@ -540,14 +511,23 @@ public sealed class TimerFileSystem(
         }
         catch (VoiceHubUnavailableException)
         {
-            return JsonSerializer.Serialize(new
-            {
-                satellites = Array.Empty<object>(),
-                note = "the household's voice server is not connected, so no satellite can ring now; "
-                       + "a timer with no target rings on the person's own channels"
-            }, _json);
+            return NoSatellites("the household's voice server is not connected, so no satellite can ring now");
+        }
+        catch (VoiceHubRejectedException ex)
+        {
+            return NoSatellites(ex.TokenRefused
+                ? "the household's voice server refused the timers server's token, which is the deployment's to fix, so no "
+                  + "timer can be set on a satellite"
+                : $"the household's voice server answered {ex.StatusCode} instead of its satellites, so no timer can be set "
+                  + "on one now");
         }
     }
+
+    private static string NoSatellites(string why) => JsonSerializer.Serialize(new
+    {
+        satellites = Array.Empty<object>(),
+        note = $"{why}; a timer with no target rings on the person's own channels"
+    }, _json);
 
     private string RenderSpec(ArmedTimer t) => JsonSerializer.Serialize(new
     {
@@ -618,13 +598,6 @@ public sealed class TimerFileSystem(
         + "household of the person or guest whose turn it is.";
 
     private static FsResult<T> Nobody<T>() where T : class => Fail<T>(ToolError.Codes.PermissionDenied, ForNobody);
-
-    private static FsResult<T> HubUnavailable<T>(string consequence, string? otherwise = null) where T : class =>
-        new FsResult<T>.Err(Error(
-            ToolError.Codes.TransientDependency,
-            $"The voice hub is unreachable, so {consequence}.",
-            "The hub is what reaches the satellites; the same call works once it answers again."
-            + (otherwise is null ? "" : " " + otherwise)));
 
     private static ToolErrorResult Error(string code, string message, string? hint = null) =>
         new() { ErrorCode = code, Message = message, Hint = hint };

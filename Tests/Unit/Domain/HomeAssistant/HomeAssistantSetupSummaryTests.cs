@@ -1,12 +1,12 @@
 using System.Text.Json.Nodes;
 using Domain.Contracts;
 using Domain.DTOs.Voice;
-using Domain.Exceptions;
 using Domain.Prompts;
 using Domain.Tools.HomeAssistant.Vfs;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Tests.Unit.Domain.HomeAssistant.Vfs;
+using Tests.Unit.Domain.Tools.Satellites;
 using static Tests.Unit.Domain.HomeAssistant.Vfs.FakeHaClient;
 
 namespace Tests.Unit.Domain.HomeAssistant;
@@ -300,7 +300,7 @@ public class HomeAssistantSetupSummaryWatchesTests
         var client = new FakeHaClient { States = { Entity("light.kitchen", "off") } };
         var summary = new HomeAssistantSetupSummary(
             new HaCatalogProvider(() => client, new FakeTimeProvider()), new HaWatches(() => client),
-            new FakeSatellites([new("FRAN-OFFICE-01", "Fran's office"), new("kitchen-01", "Kitchen")]));
+            new FakeSatellites(new SatelliteDescriptor("FRAN-OFFICE-01", "Fran's office"), new SatelliteDescriptor("kitchen-01", "Kitchen")));
 
         var text = await summary.GetAsync(CancellationToken.None);
 
@@ -314,18 +314,9 @@ public class HomeAssistantSetupSummaryWatchesTests
     {
         var client = new FakeHaClient { States = { Entity("light.kitchen", "off") } };
         var summary = new HomeAssistantSetupSummary(
-            new HaCatalogProvider(() => client, new FakeTimeProvider()), new HaWatches(() => client), new FakeSatellites(null));
+            new HaCatalogProvider(() => client, new FakeTimeProvider()), new HaWatches(() => client), FakeSatellites.Away());
 
         (await summary.GetAsync(CancellationToken.None)).ShouldNotContain("voice satellites");
-    }
-
-    private sealed class FakeSatellites(IReadOnlyList<SatelliteDescriptor>? roster) : ISatelliteCatalog
-    {
-        public Task<IReadOnlyList<SatelliteDescriptor>> GetAllAsync(CancellationToken ct) =>
-            roster is null ? throw new VoiceHubUnavailableException("connection refused") : Task.FromResult(roster);
-
-        public Task<IReadOnlyList<string>> ResolveAsync(AnnounceTarget target, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<string>>([]);
     }
 
     private static JsonObject Watch(string name, bool once) => new()

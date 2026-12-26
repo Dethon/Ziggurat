@@ -6,7 +6,6 @@ using Domain.DTOs.FileSystem;
 using Domain.DTOs.Household;
 using Domain.DTOs.Sugary;
 using Domain.DTOs.Voice;
-using Domain.Exceptions;
 using Domain.Security;
 using Domain.Security.Signing;
 using Domain.Tools;
@@ -19,6 +18,7 @@ using Moq;
 using Shouldly;
 using Tests.Unit.Domain.HomeAssistant.Vfs;
 using Tests.Unit.Domain.Tools.FileSystem;
+using Tests.Unit.Domain.Tools.Satellites;
 
 namespace Tests.Unit.Domain.Sugary.Watches;
 
@@ -36,7 +36,7 @@ public class SugaryWatchFileSystemTests
 
     private readonly InMemoryGlucoseWatches _store = new();
     private readonly FakeTimeProvider _time = new(_now);
-    private readonly Mock<ISatelliteCatalog> _satellites = new();
+    private FakeSatellites _satellites = new(new SatelliteDescriptor("kitchen-01", "kitchen"), new SatelliteDescriptor("office-01", "office"));
     private readonly Mock<IHouseholdVoices> _voices = new();
 
     private readonly EntryMount _home = new("ha-watches", new Dictionary<string, string>
@@ -54,14 +54,8 @@ public class SugaryWatchFileSystemTests
 
     public SugaryWatchFileSystemTests()
     {
-        IReadOnlyList<SatelliteDescriptor> roster = [new("kitchen-01", "kitchen"), new("office-01", "office")];
-        _satellites.Setup(s => s.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync(roster);
-        _satellites.Setup(s => s.ResolveAsync(It.IsAny<AnnounceTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((AnnounceTarget t, CancellationToken _) => roster
-                .Where(s => t.All == true || s.Room == t.Room || s.Id == t.SatelliteId || (t.SatelliteIds?.Contains(s.Id) ?? false))
-                .Select(s => s.Id).ToList());
         _voices.Setup(v => v.For(Household)).Returns(
-            new HouseholdVoice(Mock.Of<IInsistentAnnouncer>(), Mock.Of<IAlertDismisser>(), _satellites.Object));
+            () => new HouseholdVoice(Mock.Of<IInsistentAnnouncer>(), Mock.Of<IAlertDismisser>(), _satellites));
     }
 
     private const string LowWatch = """
@@ -499,8 +493,7 @@ public class SugaryWatchFileSystemTests
         refused.Message.ShouldContain("office");
         _store.Stored(Household, "nowhere").ShouldBeNull();
 
-        Error(await Mount(Tradaly).CreateAsync("ghost/watch.json", Announcing("""{"satelliteId":"ghost-01"}"""), false, true, CancellationToken.None))
-            .Message.ShouldContain("ghost-01");
+        refused.Hint.ShouldNotBeNull().ShouldContain("leave target out");
     }
 
     [Fact]
@@ -516,8 +509,7 @@ public class SugaryWatchFileSystemTests
     [Fact]
     public async Task AVoiceServerNotAnswering_RefusesATargetedAnnouncement_SayingToLeaveTheTargetOut()
     {
-        _satellites.Setup(s => s.GetAllAsync(It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new VoiceHubUnavailableException("connection refused"));
+        _satellites = FakeSatellites.Away();
 
         var refused = Error(await Mount(Tradaly).CreateAsync("low/watch.json", Announcing("""{"room":"kitchen"}"""), false, true, CancellationToken.None));
 

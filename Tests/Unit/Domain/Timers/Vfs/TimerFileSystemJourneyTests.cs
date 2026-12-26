@@ -11,6 +11,7 @@ using Domain.Tools.Timers.Vfs;
 using Infrastructure.Timers;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
+using Tests.Unit.Domain.Tools.Satellites;
 
 namespace Tests.Unit.Domain.Timers.Vfs;
 
@@ -29,55 +30,13 @@ public class TimerFileSystemJourneyTests
         }
     }
 
-    private sealed class FakeSatelliteCatalog : ISatelliteCatalog
-    {
-        public Task<IReadOnlyList<SatelliteDescriptor>> GetAllAsync(CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<SatelliteDescriptor>>([new("kitchen-01", "Kitchen")]);
-
-        public async Task<IReadOnlyList<string>> ResolveAsync(AnnounceTarget target, CancellationToken ct)
-        {
-            // Yield so a caller that forgets to await this cross-process resolve is caught by the tests.
-            await Task.Yield();
-            static bool exists(string id) => id == "kitchen-01";
-            if (target.SatelliteIds is { Count: > 0 })
-            {
-                return target.SatelliteIds.Where(id => id is not null && exists(id)).ToList();
-            }
-            if (target.SatelliteId is not null)
-            {
-                return exists(target.SatelliteId) ? [target.SatelliteId] : [];
-            }
-            if (target.Room is not null)
-            {
-                return target.Room.Equals("Kitchen", StringComparison.OrdinalIgnoreCase) ? ["kitchen-01"] : [];
-            }
-            return target.All == true ? ["kitchen-01"] : [];
-        }
-    }
-
-    private sealed class UnreachableCatalog : ISatelliteCatalog
-    {
-        public Task<IReadOnlyList<SatelliteDescriptor>> GetAllAsync(CancellationToken ct) =>
-            throw new VoiceHubUnavailableException("connection refused");
-
-        public Task<IReadOnlyList<string>> ResolveAsync(AnnounceTarget target, CancellationToken ct) =>
-            throw new VoiceHubUnavailableException("connection refused");
-    }
-
     private sealed class UnreachableDismisser : IAlertDismisser
     {
         public Task<IReadOnlyList<DismissedAlert>> DismissAllAsync(CancellationToken ct) =>
             throw new VoiceHubUnavailableException("connection refused");
     }
 
-    private sealed class EmptyCatalog : ISatelliteCatalog
-    {
-        public Task<IReadOnlyList<SatelliteDescriptor>> GetAllAsync(CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<SatelliteDescriptor>>([]);
-
-        public Task<IReadOnlyList<string>> ResolveAsync(AnnounceTarget target, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<string>>([]);
-    }
+    private static FakeSatellites Kitchen() => new(new SatelliteDescriptor("kitchen-01", "Kitchen"));
 
     private sealed class NoAnnouncer : IInsistentAnnouncer
     {
@@ -94,7 +53,7 @@ public class TimerFileSystemJourneyTests
         public HouseholdVoice For(string tenantId) =>
             Households.TryGetValue(tenantId, out var voice)
                 ? new HouseholdVoice(new NoAnnouncer(), voice.Dismisser, voice.Satellites)
-                : new HouseholdVoice(new NoAnnouncer(), new UnreachableDismisser(), new UnreachableCatalog());
+                : new HouseholdVoice(new NoAnnouncer(), new UnreachableDismisser(), FakeSatellites.Away());
     }
 
     // What rings on people's channels, by household, as the timers server holds it.
@@ -136,8 +95,8 @@ public class TimerFileSystemJourneyTests
         time.SetLocalTimeZone(_madrid);
         var store = new InMemoryTimerStore();
         var voices = new FakeVoices();
-        voices.Households[Home] = (new FakeDismisser(), new FakeSatelliteCatalog());
-        voices.Households[Neighbours] = (new FakeDismisser(), new FakeSatelliteCatalog());
+        voices.Households[Home] = (new FakeDismisser(), Kitchen());
+        voices.Households[Neighbours] = (new FakeDismisser(), Kitchen());
         var alerts = new FakeChannelAlerts();
         return new Mount(new TimerFileSystem(store, time, voices, alerts), store, time, voices, alerts);
     }
@@ -453,7 +412,7 @@ public class TimerFileSystemJourneyTests
     public async Task Read_Satellites_ListsTheCallersHouseholdsSatellites()
     {
         var mount = BuildMount();
-        mount.Voices.Households[Neighbours] = (new FakeDismisser(), new EmptyCatalog());
+        mount.Voices.Households[Neighbours] = (new FakeDismisser(), new FakeSatellites());
 
         var home = (await mount.As(PersonOf(_fran)).ReadAsync("/satellites.json", null, null, CancellationToken.None))
             .ShouldBeOfType<FsResult<FsReadResult>.Ok>().Value.Content;
@@ -479,6 +438,25 @@ public class TimerFileSystemJourneyTests
         content.ShouldContain("not connected");
     }
 
+    // A voice server that answers with an error is connected, and nothing is the matter with the file: the read says
+    // which it is, and that a refused token is the deployment's to put right.
+    [Theory]
+    [InlineData(401, "refused")]
+    [InlineData(500, "500")]
+    public async Task Read_Satellites_WithTheVoiceServerRefusing_ListsNoneAndSaysWhy(int status, string why)
+    {
+        var mount = BuildMount();
+        mount.Voices.Households[Home] = (new FakeDismisser(), FakeSatellites.Answering(status));
+
+        var content = (await mount.As(PersonOf(_fran)).ReadAsync("/satellites.json", null, null, CancellationToken.None))
+            .ShouldBeOfType<FsResult<FsReadResult>.Ok>().Value.Content;
+
+        content.ShouldContain("\"satellites\": []");
+        content.ShouldContain(why);
+        content.ShouldNotContain("not connected");
+        content.ShouldContain("no target");
+    }
+
     [Fact]
     public async Task Create_UnresolvableRoom_IsRejectedWithTheRoster()
     {
@@ -497,22 +475,6 @@ public class TimerFileSystemJourneyTests
         err.Error.Message.ShouldContain("kitchen-01");
         err.Error.Message.ShouldContain("Kitchen");
         (await store.ListAsync(Home)).ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task Create_UnknownSatelliteInList_IsRejected()
-    {
-        var (fs, _, _, _) = Build();
-
-        var result = await fs.CreateAsync(
-            "/pasta/timer.json",
-            """{"durationSeconds": 300, "target": {"satelliteIds": ["kitchen-01", "ghost-01"]}}""",
-            false, true, CancellationToken.None);
-
-        // Half-resolvable is still wrong: silently ringing only the kitchen hides the typo.
-        var err = result.ShouldBeOfType<FsResult<FsCreateResult>.Err>();
-        err.Error.ErrorCode.ShouldBe(ToolError.Codes.NotFound);
-        err.Error.Message.ShouldContain("ghost-01");
     }
 
     [Fact]
@@ -538,7 +500,7 @@ public class TimerFileSystemJourneyTests
     public async Task Create_HubUnreachable_ReturnsRetryableUnavailableAndDoesNotArm()
     {
         var mount = BuildMount();
-        mount.Voices.Households[Home] = (new FakeDismisser(), new UnreachableCatalog());
+        mount.Voices.Households[Home] = (new FakeDismisser(), FakeSatellites.Away());
         var (fs, store) = (mount.As(PersonOf(_fran)), mount.Store);
 
         var result = await fs.CreateAsync("/pasta/timer.json", PastaSpec, false, true, CancellationToken.None);
@@ -553,11 +515,46 @@ public class TimerFileSystemJourneyTests
         (await store.ListAsync(Home)).ShouldBeEmpty();
     }
 
+    // A hub that refuses the server's token refuses it again however often the timer is set, so it is not worth a
+    // retry and is nothing the file can mend; any other error it answers with is its own trouble and may pass.
+    [Theory]
+    [InlineData(401, ToolError.Codes.Authentication, "deployment's to fix")]
+    [InlineData(500, ToolError.Codes.TransientDependency, "Try again")]
+    public async Task Create_HubAnsweringWithAnError_DoesNotArm_AndSaysWhoseItIs(int status, string code, string advice)
+    {
+        var mount = BuildMount();
+        mount.Voices.Households[Home] = (new FakeDismisser(), FakeSatellites.Answering(status));
+
+        var error = (await mount.As(PersonOf(_fran)).CreateAsync("/pasta/timer.json", PastaSpec, false, true, CancellationToken.None))
+            .ShouldBeOfType<FsResult<FsCreateResult>.Err>().Error;
+
+        error.ErrorCode.ShouldBe(code);
+        error.Message.ShouldContain(status.ToString());
+        error.Message.ShouldContain("not armed");
+        error.Hint.ShouldNotBeNull().ShouldContain(advice);
+        error.Hint.ShouldContain("leave target out");
+        (await mount.Store.ListAsync(Home, CancellationToken.None)).ShouldBeEmpty();
+    }
+
+    // Leaving the target out is no way round for the household's guest, who has no channels of their own.
+    [Fact]
+    public async Task Create_ForTheHouseholdsGuest_IsNeverToldToLeaveTheTargetOut()
+    {
+        var mount = BuildMount();
+
+        var error = (await mount.As(GuestOf(Home)).CreateAsync(
+                "/pasta/timer.json", """{"durationSeconds": 60, "target": {"room": "Basement"}}""", false, true, CancellationToken.None))
+            .ShouldBeOfType<FsResult<FsCreateResult>.Err>().Error;
+
+        error.ErrorCode.ShouldBe(ToolError.Codes.NotFound);
+        error.Hint.ShouldNotBeNull().ShouldNotContain("leave target out");
+    }
+
     [Fact]
     public async Task Exec_Dismiss_HubUnreachable_ReturnsRetryableUnavailable()
     {
         var mount = BuildMount();
-        mount.Voices.Households[Home] = (new UnreachableDismisser(), new FakeSatelliteCatalog());
+        mount.Voices.Households[Home] = (new UnreachableDismisser(), Kitchen());
         var fs = mount.As(PersonOf(_fran));
 
         var result = await fs.ExecAsync("/", "./dismiss", null, CancellationToken.None);

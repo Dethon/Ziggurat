@@ -1,13 +1,12 @@
 using System.Runtime.CompilerServices;
 using System.Text;
-using System.Text.Json;
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.FileSystem;
-using Domain.DTOs.Voice;
 using Domain.Exceptions;
 using Domain.Tools.FileSystem;
+using Domain.Tools.Satellites;
 using Domain.Tools.Watches;
 
 namespace Domain.Tools.HomeAssistant.Vfs;
@@ -305,29 +304,9 @@ public sealed class HaWatchFileSystem(
             spec = spec with { UserId = existing?.Meta.UserId ?? caller?.UserId };
         }
 
-        try
+        if (await ValidateAnnounceTargetsAsync(spec, ct) is { } badTarget)
         {
-            if (await ValidateAnnounceTargetsAsync(spec, ct) is { } badTarget)
-            {
-                return new FsResult<T>.Err(badTarget);
-            }
-        }
-        catch (VoiceHubUnavailableException ex)
-        {
-            return FsError.Fail<T>(ToolError.Codes.TransientDependency,
-                $"The voice hub is not answering, so the announcement's target cannot be checked: {ex.Message}. The watch was not written.",
-                "Try again in a moment; a target the hub cannot vouch for would fire into silence.");
-        }
-        catch (VoiceHubRejectedException ex)
-        {
-            // The hub answered, with an error: a refused token is configuration and retrying will
-            // not fix it; anything else it answered is its own trouble and might.
-            var refusedToken = ex.StatusCode is 401 or 403;
-            return FsError.Fail<T>(refusedToken ? ToolError.Codes.Authentication : ToolError.Codes.TransientDependency,
-                $"The voice hub answered {ex.StatusCode} while checking the announcement's target: {ex.Message} The watch was not written.",
-                refusedToken
-                    ? "The Home Assistant server's announce token does not match the voice hub's; that is the deployment's to fix, not the file's."
-                    : "Try again in a moment; a target the hub cannot vouch for would fire into silence.");
+            return new FsResult<T>.Err(badTarget);
         }
 
         HaWatch written;
@@ -357,55 +336,28 @@ public sealed class HaWatchFileSystem(
               + "Write it again with \"enabled\": false in a moment to pause it."
             : null;
 
-    // An announcement's target is resolved against the voice hub when the file is written, the
-    // timers' rule: the hub knows rooms by its own names, not by Home Assistant's area slugs, and a
-    // target it cannot resolve is a watch whose trace shows a fire while nothing rings. Without a
-    // hub to ask, the target is written as it came.
+    // Without a hub to ask, a target is written as it came.
     private async Task<ToolErrorResult?> ValidateAnnounceTargetsAsync(HaWatchSpec spec, CancellationToken ct)
     {
-        var announces = spec.Effects.OfType<HaAnnounceEffect>().ToList();
+        var announces = spec.Effects.Index().Where(e => e.Item is HaAnnounceEffect).ToList();
         if (satellites is null || announces.Count == 0)
         {
             return null;
         }
 
-        var roster = await satellites.GetAllAsync(ct);
-        var known = roster.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
-        var rooms = string.Join(", ", roster.Select(s => $"{s.Id} (room \"{s.Room}\")"));
-        foreach (var announce in announces)
-        {
-            var target = announce.Target.Deserialize<AnnounceTarget>(_targetJson);
-            if (target is null
-                || (target.SatelliteId is null && target.SatelliteIds is not { Count: > 0 } && target.Room is null && target.All != true))
-            {
-                return ToolError.Result(ToolError.Codes.InvalidArgument,
-                    "An announce effect's target is required: {satelliteId | satelliteIds | room | all}.",
-                    $"The satellites are {rooms}.");
-            }
-
-            IEnumerable<string> named = target.SatelliteIds is { Count: > 0 } ids
-                ? ids.Where(id => id is not null)
-                : target.SatelliteId is not null ? [target.SatelliteId] : [];
-            var unknown = named.Where(id => !known.Contains(id)).ToList();
-            if (unknown.Count > 0)
-            {
-                return ToolError.Result(ToolError.Codes.NotFound,
-                    $"The announce target names unknown satellite(s): {string.Join(", ", unknown)}. Known satellites: {rooms}.",
-                    "Use one of those ids, or the room name the hub lists.");
-            }
-
-            if ((await satellites.ResolveAsync(target, ct)).Count == 0)
-            {
-                return ToolError.Result(ToolError.Codes.NotFound,
-                    $"The announce target {announce.Target.ToJsonString()} matches no satellite. Known satellites: {rooms}.",
-                    "A room is the voice hub's room name as the timers section lists it (or a satellite id), never a Home Assistant area slug.");
-            }
-        }
-
-        return null;
+        var check = await TargetCheck.OfAsync(
+            satellites, [.. announces.Select(e => TargetCheck.Read(((HaAnnounceEffect)e.Item).Target))], ct);
+        return check.Refusal($"effects[{announces[check.Index].Index}].target", "The watch was not written.", TargetAdvice);
     }
 
-    private static readonly JsonSerializerOptions _targetJson = new() { PropertyNameCaseInsensitive = true };
+    private static string TargetAdvice(TargetReach reach) => reach switch
+    {
+        TargetReach.HubAway or TargetReach.HubFailed =>
+            "Try again in a moment; a target the hub cannot vouch for would fire into silence.",
+        TargetReach.TokenRefused =>
+            "The Home Assistant server's announce token does not match the voice hub's; that is the deployment's to fix, not the file's.",
+        _ => "Name one by its id or by the voice hub's own room name, never a Home Assistant area slug."
+    };
 
     private static FsResult<T> HomeAssistantFailure<T>(HomeAssistantException ex) where T : class =>
         ex is HomeAssistantNotFoundException
