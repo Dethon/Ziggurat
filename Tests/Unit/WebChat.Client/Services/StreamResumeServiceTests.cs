@@ -450,6 +450,77 @@ public sealed class StreamResumeServiceTests : IDisposable
         _messagesStore.State.MessagesByTopic["topic-1"].Select(m => m.Content).ShouldBe(["Cuenta.", "Había una vez."]);
     }
 
+    // The page can hold the half of a message its last reader drew before it broke off, and the stream has
+    // all of it: the rest goes on the bubble. Drawn as a message of its own, only what the wire brought after
+    // the resume was left of it.
+    [Fact]
+    public async Task TryResumeStreamAsync_TheMessageBeingWrittenIsHalfOnThePage_GoesOnInItsBubble()
+    {
+        var topic = CreateTopic(topicId: "topic-1");
+        _dispatcher.Dispatch(new MessagesLoaded("topic-1",
+        [
+            new ChatMessageModel { Role = "user", Content = "Cuenta.", CorrelationId = "c1" },
+            new ChatMessageModel { Role = "assistant", Content = "Había una ", MessageId = "msg-1" }
+        ]));
+        _messagingService.SetStreamState("topic-1", new StreamState(
+            true,
+            [
+                new ChatStreamMessage { Content = "Cuenta.", UserMessage = new UserMessageInfo("ana", null, "Ana", "c1") },
+                new ChatStreamMessage { Content = "Había una vez ", MessageId = "msg-1", SequenceNumber = 1 }
+            ],
+            "msg-1", "Cuenta.", "ana"));
+        _messagingService.EnqueueMessages(
+            new ChatStreamMessage { Content = "en Cádiz.", MessageId = "msg-1" },
+            new ChatStreamMessage { IsComplete = true, MessageId = "msg-1" });
+        _messagingService.SetBlockUntilComplete(true);
+
+        await _resumeService.TryResumeStreamAsync(topic);
+
+        _messagesStore.State.MessagesByTopic["topic-1"].Select(m => m.Content).ShouldBe(["Cuenta.", "Había una vez "]);
+        _streamingStore.State.StreamingByTopic["topic-1"].HasContent.ShouldBeFalse();
+
+        var ended = _topicStreams.Snapshot("topic-1").Completion ?? Task.CompletedTask;
+        _messagingService.UnblockCompletion();
+        await ended;
+
+        _messagesStore.State.MessagesByTopic["topic-1"].Select(m => m.Content)
+            .ShouldBe(["Cuenta.", "Había una vez en Cádiz."]);
+    }
+
+    // The same half, of a message the reply has left behind since: the next one is being written.
+    [Fact]
+    public async Task TryResumeStreamAsync_AMessageHalfOnThePageAndFinishedSince_IsDrawnWhole()
+    {
+        var topic = CreateTopic(topicId: "topic-1");
+        _dispatcher.Dispatch(new MessagesLoaded("topic-1",
+        [
+            new ChatMessageModel { Role = "user", Content = "Cuenta.", CorrelationId = "c1" },
+            new ChatMessageModel { Role = "assistant", Content = "Había una ", MessageId = "msg-1", Tools = [TestTools.Call("t1")] }
+        ]));
+        _messagingService.SetStreamState("topic-1", new StreamState(
+            true,
+            [
+                new ChatStreamMessage { Content = "Cuenta.", UserMessage = new UserMessageInfo("ana", null, "Ana", "c1") },
+                new ChatStreamMessage
+                {
+                    Content = "Había una vez.", MessageId = "msg-1", SequenceNumber = 1,
+                    Tools = [TestTools.Call("t1").Merge(TestTools.Answer("t1"))]
+                },
+                new ChatStreamMessage { Content = "Y otra", MessageId = "msg-2", SequenceNumber = 2 }
+            ],
+            "msg-2", "Cuenta.", "ana"));
+        _messagingService.EnqueueMessages(
+            new ChatStreamMessage { Content = " vez.", MessageId = "msg-2" },
+            new ChatStreamMessage { IsComplete = true, MessageId = "msg-2" });
+
+        await _resumeService.TryResumeStreamAsync(topic);
+        await (_topicStreams.Snapshot("topic-1").Completion ?? Task.CompletedTask);
+
+        var messages = _messagesStore.State.MessagesByTopic["topic-1"];
+        messages.Select(m => m.Content).ShouldBe(["Cuenta.", "Había una vez.", "Y otra vez."]);
+        messages[1].Tools.ShouldNotBeNull().Single().HasAnswered.ShouldBeTrue();
+    }
+
     // A hub older than this page has no such read. Its refusal says nothing about the cards and must
     // not end the resume: the running reply would be drawn as over.
     [Fact]

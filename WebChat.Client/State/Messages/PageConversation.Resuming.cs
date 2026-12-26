@@ -29,6 +29,14 @@ public sealed partial record PageConversation
         var held = HeldTurns([.. written, writing], page);
         var known = KnownSteps.Of(page);
 
+        // The page can hold the half of a message its last reader drew before it broke off, and the stream has
+        // all of it: the bubble goes on to where the stream has got.
+        var grown = written.Append(writing)
+            .Select((message, at) => (Message: message, ShownAt: held.Contains(at) ? -1 : PlaceOf(page, message.MessageId)))
+            .Where(m => m.ShownAt >= 0 && !page[m.ShownAt].IsKept)
+            .GroupBy(m => m.ShownAt)
+            .ToDictionary(m => m.Key, m => m.Aggregate(page[m.Key], (shown, copy) => AsFarAs(shown, known.Without(copy.Message))));
+
         var anchor = -1;
         var firstAnchor = -1;
         var newAfter = new Dictionary<int, List<ChatMessageModel>> { [-1] = [] };
@@ -57,26 +65,30 @@ public sealed partial record PageConversation
         var prompt = new ChatMessageModel { Role = "user", Content = a.State.CurrentPrompt ?? "", SenderId = a.State.CurrentSenderId };
         var unshownPrompt = prompt.HasContent && written.All(m => m.Role != "user") && PlaceOfPersons(page, prompt) < 0;
 
-        // The page as it is, an anchor drawn as the page has it, with what is new after it. What came before
-        // every anchor goes before the first of them, or last when the page shows nothing the stream carried.
+        // The page as it is, with what is new after each anchor. What came before every anchor goes before the
+        // first of them, or last when the page shows nothing the stream carried.
         IReadOnlyList<ChatMessageModel> drawn =
         [
             .. page.SelectMany((message, at) => (IEnumerable<ChatMessageModel>)
             [
                 .. at == firstAnchor ? newAfter[-1] : [],
-                message,
+                grown.GetValueOrDefault(at, message),
                 .. newAfter.GetValueOrDefault(at, [])
             ]),
             .. unshownPrompt ? [prompt] : Array.Empty<ChatMessageModel>(),
             .. firstAnchor < 0 ? newAfter[-1] : []
         ];
 
+        if (PlaceOf(page, writing.MessageId) >= 0)
+        {
+            return (drawn, Unwritten);
+        }
+
         // An outlined history does not say what was thought, so a held turn's is not known by its words.
         var left = known.Without(WithoutWordsOf(page, writing));
         left = held.Contains(written.Count) ? left with { Reasoning = null } : left;
 
-        // One the history holds (the reply ended between the state and it) is whole on the page.
-        if (!left.HasContent || drawn.Any(m => m.IsKept && m.MessageId is { } id && id == writing.MessageId))
+        if (!left.HasContent)
         {
             return (drawn, Unwritten);
         }
@@ -87,6 +99,19 @@ public sealed partial record PageConversation
         return a.History is not null && (a.WasAway || IsTheDevicesCopy) && left.MessageId is not null
             ? ([.. drawn, left], Unwritten)
             : (drawn, left);
+    }
+
+    // A message the page shows, as far as the stream's whole copy of it goes. The same one when that is no
+    // further.
+    private static ChatMessageModel AsFarAs(ChatMessageModel shown, ChatMessageModel copy)
+    {
+        var further = shown with
+        {
+            Content = copy.Content.Length > shown.Content.Length ? copy.Content : shown.Content,
+            Reasoning = (copy.Reasoning?.Length ?? 0) > (shown.Reasoning?.Length ?? 0) ? copy.Reasoning : shown.Reasoning,
+            Tools = copy.Tools is { } calls ? ToolCallStep.Upsert(shown.Tools, calls) : shown.Tools
+        };
+        return further.SaysMoreThan(shown) ? further : shown;
     }
 
     private static ChatMessageModel Unwritten { get; } = new() { Role = "assistant" };
