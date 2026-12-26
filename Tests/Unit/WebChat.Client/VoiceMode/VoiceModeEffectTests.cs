@@ -10,6 +10,7 @@ using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Toast;
 using WebChat.Client.State.Topics;
 using WebChat.Client.State.VoiceMode;
+using static Tests.Unit.WebChat.Client.VoiceMode.SpokenChat;
 
 namespace Tests.Unit.WebChat.Client.VoiceMode;
 
@@ -18,9 +19,6 @@ namespace Tests.Unit.WebChat.Client.VoiceMode;
 // the microphone and the speaker; everything here is the loop's decisions.
 public sealed class VoiceModeEffectTests
 {
-    private static readonly VoiceModeOptions _options = new(
-        MaxTurns: 2, PlaybackTailMs: 400, FirstSegmentMinChars: 20, SegmentMinChars: 60, ReplyTimeoutMs: 120_000);
-
     [Fact]
     public async Task TurningItOn_OpensTheMicrophone_AndListensWithTheAwakeCue()
     {
@@ -95,7 +93,7 @@ public sealed class VoiceModeEffectTests
 
         // The browser says the last run has drained; the echo tail passes; the window opens.
         client.Service<VoiceModeEffect>().Said();
-        await client.Clock.AdvancePastAsync(TimeSpan.FromMilliseconds(_options.PlaybackTailMs));
+        await client.Clock.AdvancePastAsync(TimeSpan.FromMilliseconds(Options.PlaybackTailMs));
         await TestChat.Eventually(() => client.Voice.Listens == 2);
         client.Voice.Calls.Last().ShouldStartWith("listen follow-up ws://localhost/api/voice-mode/listen");
         Phase(client).ShouldBe(VoiceModePhase.Listening);
@@ -156,7 +154,7 @@ public sealed class VoiceModeEffectTests
         await using var client = await StartAsync();
         await ListeningAsync(client);
 
-        foreach (var turn in Enumerable.Range(1, _options.MaxTurns + 1))
+        foreach (var turn in Enumerable.Range(1, Options.MaxTurns + 1))
         {
             var reply = new GatedChatStream { Opening = new ChatStreamMessage { MessageId = $"m{turn}", Content = "Hecho." } };
             client.Transport.Answer("SendSpoken", _ => reply.Chunks());
@@ -165,15 +163,15 @@ public sealed class VoiceModeEffectTests
             reply.Release();
             await TestChat.Eventually(() => client.Voice.Calls.Count(c => c == "finish") == turn);
             client.Service<VoiceModeEffect>().Said();
-            if (turn <= _options.MaxTurns)
+            if (turn <= Options.MaxTurns)
             {
-                await client.Clock.AdvancePastAsync(TimeSpan.FromMilliseconds(_options.PlaybackTailMs), previously: turn - 1);
+                await client.Clock.AdvancePastAsync(TimeSpan.FromMilliseconds(Options.PlaybackTailMs), previously: turn - 1);
                 await TestChat.Eventually(() => client.Voice.Listens == turn + 1);
             }
         }
 
         await TestChat.Eventually(() => client.Voice.Calls.Contains("close done"));
-        client.Voice.Listens.ShouldBe(_options.MaxTurns + 1);
+        client.Voice.Listens.ShouldBe(Options.MaxTurns + 1);
     }
 
     [Fact]
@@ -244,7 +242,7 @@ public sealed class VoiceModeEffectTests
         await ListeningAsync(client);
         client.Service<VoiceModeEffect>().Heard("hola");
 
-        await client.Clock.AdvancePastAsync(TimeSpan.FromMilliseconds(_options.ReplyTimeoutMs));
+        await client.Clock.AdvancePastAsync(TimeSpan.FromMilliseconds(Options.ReplyTimeoutMs));
 
         await TestChat.Eventually(() => Phase(client) == VoiceModePhase.Off);
         reply.Release();
@@ -268,7 +266,7 @@ public sealed class VoiceModeEffectTests
         await TestChat.Eventually(() => client.Voice.Calls.Contains("finish"));
         client.Voice.Said.ShouldBe(["Hola. ¿En qué te ayudo?"]);
         client.Service<VoiceModeEffect>().Said();
-        await client.Clock.AdvancePastAsync(TimeSpan.FromMilliseconds(_options.PlaybackTailMs));
+        await client.Clock.AdvancePastAsync(TimeSpan.FromMilliseconds(Options.PlaybackTailMs));
         await TestChat.Eventually(() => client.Voice.Listens == 2);
         reply.Release();
     }
@@ -348,7 +346,7 @@ public sealed class VoiceModeEffectTests
         reply.Write(new ChatStreamMessage { MessageId = "m1", Content = "Había una vez un zigurat muy alto. " });
         await TestChat.Eventually(() => client.Voice.Said.Count == 1);
 
-        await client.Clock.AdvancePastAsync(TimeSpan.FromMilliseconds(_options.ReplyTimeoutMs));
+        await client.Clock.AdvancePastAsync(TimeSpan.FromMilliseconds(Options.ReplyTimeoutMs));
         await Eventually.Settle();
 
         Phase(client).ShouldBe(VoiceModePhase.Speaking);
@@ -478,7 +476,7 @@ public sealed class VoiceModeEffectTests
     private static async Task SaidAsync(ScriptedChatClient client)
     {
         client.Service<VoiceModeEffect>().Said();
-        await client.Clock.AdvancePastAsync(TimeSpan.FromMilliseconds(_options.PlaybackTailMs));
+        await client.Clock.AdvancePastAsync(TimeSpan.FromMilliseconds(Options.PlaybackTailMs));
     }
 
     private static async Task<GatedChatStream> AskedForApprovalAsync(ScriptedChatClient client)
@@ -492,26 +490,5 @@ public sealed class VoiceModeEffectTests
         client.Dispatcher.Dispatch(new ShowApproval("topic-1", new ToolApprovalRequestMessage(
             "approval-1", [new ToolApprovalRequest(null, "mcp__home__turn_off", new Dictionary<string, object?>())])));
         return reply;
-    }
-
-    private static VoiceModePhase Phase(ScriptedChatClient client) => client.Service<VoiceModeStore>().State.Phase;
-
-    private static async Task ListeningAsync(ScriptedChatClient client)
-    {
-        client.Dispatcher.Dispatch(new ToggleVoiceMode());
-        await TestChat.Eventually(() => client.Voice.Listens == 1);
-    }
-
-    private static async Task<ScriptedChatClient> StartAsync()
-    {
-        var client = new ScriptedChatClient();
-        var transport = await client.ConnectAsync();
-        transport.Answer("GetVoiceModeOptions", _options);
-        client.Dispatcher.Dispatch(new SetAgents([new AgentCatalogEntry("agent-1", "Agent One", null)]));
-        client.Dispatcher.Dispatch(new SelectAgent("agent-1"));
-        client.Dispatcher.Dispatch(new TopicsLoaded([StoredTopic.FromMetadata(TestChat.Topic("topic-1"))]));
-        client.Dispatcher.Dispatch(new SelectTopic("topic-1"));
-        client.Dispatcher.Dispatch(new global::WebChat.Client.State.Messages.MessagesLoaded("topic-1", []));
-        return client;
     }
 }

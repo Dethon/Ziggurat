@@ -194,6 +194,13 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
             Publish(lease.TopicId, live);
         }
 
+        var carried = resumed.State.BufferedMessages.Select(chunk => chunk.MessageId).OfType<string>().ToHashSet();
+        messagesStore.State.For(lease.TopicId).Messages
+            .Where(m => m.Role == "assistant" && m.MessageId is { } id && carried.Contains(id))
+            .Concat(live.HasContent ? [live] : [])
+            .ToList()
+            .ForEach(message => dispatcher.Dispatch(new ReplyGrew(lease.TopicId, message)));
+
         return true;
     }
 
@@ -323,6 +330,11 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
         if (live is not null)
         {
             Publish(lease.TopicId, live);
+        }
+
+        if ((live ?? messagesStore.State.For(lease.TopicId).Shown(onThePage?.Piece.MessageId)) is { } grown)
+        {
+            dispatcher.Dispatch(new ReplyGrew(lease.TopicId, grown));
         }
     }
 

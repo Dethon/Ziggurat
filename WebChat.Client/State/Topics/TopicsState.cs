@@ -20,6 +20,10 @@ public sealed record TopicsState
     // its history is the device's copy. The first list the hub answers opens it properly (OpenTopicEffect).
     public bool SelectionRestored { get; init; }
 
+    // The open conversation was a new one until its first words or a file made this topic of it: the same
+    // conversation, where any other selection is another one (OpenConversation).
+    public bool SelectionBegun { get; init; }
+
     // A conversation asked for and not begun: nothing of it exists until its first message or file,
     // which is what starts and saves one (NewConversation), so it is no topic, only
     // the open place the list and the header show one in. Opening another conversation, or another

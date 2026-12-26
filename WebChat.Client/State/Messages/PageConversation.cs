@@ -58,6 +58,8 @@ public sealed partial record PageConversation
 
     public bool Shows(string? messageId) => PlaceOf(Messages, messageId) >= 0;
 
+    public ChatMessageModel? Shown(string? messageId) => Messages.ElementAtOrDefault(PlaceOf(Messages, messageId));
+
     // How far back a page is looked through for a message a stream carried: a stream carries only
     // the turns sent while it ran, and the persisted history ends with them.
     private const int ShownWindow = 4;

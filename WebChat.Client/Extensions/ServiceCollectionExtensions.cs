@@ -51,6 +51,8 @@ public static class ServiceCollectionExtensions
             services.AddScoped<QueueStore>();
             services.AddScoped<UsageStore>();
             services.AddScoped<NewConversation>();
+            services.AddScoped<OpenConversation>();
+            services.AddScoped<AskAcrossRenewal>();
 
             services.AddScoped<RenderCoordinator>();
 

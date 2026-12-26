@@ -4,8 +4,11 @@ using Domain.Speech;
 using Microsoft.JSInterop;
 using WebChat.Client.Contracts;
 using WebChat.Client.Extensions;
+using WebChat.Client.Models;
 using WebChat.Client.Services;
 using WebChat.Client.State.Approval;
+using WebChat.Client.State.Connection;
+using WebChat.Client.State.Messages;
 using WebChat.Client.State.Space;
 using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Toast;
@@ -34,11 +37,13 @@ public sealed class VoiceModeEffect : IDisposable
     private readonly TopicsStore _topicsStore;
     private readonly SpaceStore _spaceStore;
     private readonly StreamingStore _streamingStore;
+    private readonly MessagesStore _messagesStore;
     private readonly IDictationService _tickets;
     private readonly IVoiceModeService _voiceMode;
     private readonly AttachmentEndpointResolver _endpoints;
     private readonly IVoiceModeBridge _bridge;
     private readonly ApprovalResponder _approvals;
+    private readonly AskAcrossRenewal _hub;
     private readonly TimeProvider _clock;
     private readonly ILogger<VoiceModeEffect> _logger;
     private readonly IReadOnlyList<IDisposable> _registrations;
@@ -46,12 +51,10 @@ public sealed class VoiceModeEffect : IDisposable
     private DotNetObjectReference<VoiceModeEffect>? _self;
     private VoiceModeOptions? _options;
 
-    // The conversation this run of voice mode belongs to; null until its first turn starts one.
-    private string? _topicId;
+    // What was last heard, and what of the reply to it was said.
+    private string _asked = "";
     private ReplyNarration? _narration;
     private bool _awaitingReply;
-    private string? _toolsSeenFor;
-    private string _lastContent = "";
     private string? _ticket;
     private string? _speechUrl;
     private bool _replyBegan;
@@ -77,11 +80,14 @@ public sealed class VoiceModeEffect : IDisposable
         TopicsStore topicsStore,
         SpaceStore spaceStore,
         StreamingStore streamingStore,
+        MessagesStore messagesStore,
+        OpenConversation openConversation,
         IDictationService tickets,
         IVoiceModeService voiceMode,
         AttachmentEndpointResolver endpoints,
         IVoiceModeBridge bridge,
         ApprovalResponder approvals,
+        AskAcrossRenewal hub,
         TimeProvider clock,
         ILogger<VoiceModeEffect> logger)
     {
@@ -90,11 +96,13 @@ public sealed class VoiceModeEffect : IDisposable
         _topicsStore = topicsStore;
         _spaceStore = spaceStore;
         _streamingStore = streamingStore;
+        _messagesStore = messagesStore;
         _tickets = tickets;
         _voiceMode = voiceMode;
         _endpoints = endpoints;
         _bridge = bridge;
         _approvals = approvals;
+        _hub = hub;
         _clock = clock;
         _logger = logger;
 
@@ -102,19 +110,22 @@ public sealed class VoiceModeEffect : IDisposable
         [
             dispatcher.RegisterHandler<ToggleVoiceMode>(_ =>
                 (_store.State.IsOn ? EndAsync(done: true) : StartAsync()).LogFaults(_logger, nameof(ToggleVoiceMode))),
-            dispatcher.RegisterHandler<StreamChunk>(OnChunk),
+            dispatcher.RegisterHandler<ReplyGrew>(OnReplyGrew),
             dispatcher.RegisterHandler<StreamCompleted>(completed =>
                 OnCompletedAsync(completed.TopicId).LogFaults(_logger, nameof(StreamCompleted))),
             dispatcher.RegisterHandler<SendReadsItsOwnWire>(reading =>
             {
-                if (_awaitingReply && reading.TopicId == _topicId)
+                if (_awaitingReply && reading.TopicId == TopicId)
                 {
                     _sendsWireOwed = true;
                 }
             }),
             dispatcher.RegisterHandler<ReplyReadOffTheSendsWire>(read =>
                 OnReadWholeAsync(read).LogFaults(_logger, nameof(ReplyReadOffTheSendsWire))),
-            dispatcher.RegisterHandler<SelectTopic>(OnTopicSelected),
+
+            // Words meant for one conversation must never be heard into another.
+            openConversation.Left.Subscribe(_ =>
+                EndAsync(done: false).LogFaults(_logger, nameof(OpenConversation))),
             dispatcher.RegisterHandler<ShowApproval>(OnApprovalAsked),
 
             // Settled on the card, by somebody else or by time: nobody is waiting on a spoken answer.
@@ -135,13 +146,16 @@ public sealed class VoiceModeEffect : IDisposable
 
     private VoiceModePhase Phase => _store.State.Phase;
 
+    // The conversation talked in: the open one, since leaving it ends this. Null until its first turn starts it.
+    private string? TopicId => _topicsStore.State.SelectedTopicId;
+
     private bool Streaming(string? topicId) =>
         topicId is not null && _streamingStore.State.StreamingTopics.Contains(topicId);
 
     private async Task StartAsync()
     {
         // A turn sent now would wait behind the reply being written, and that reply is not its answer.
-        if (Streaming(_topicsStore.State.SelectedTopicId))
+        if (Streaming(TopicId))
         {
             _dispatcher.Dispatch(new ShowError("Voice mode can start once this reply is finished."));
             return;
@@ -169,7 +183,7 @@ public sealed class VoiceModeEffect : IDisposable
             return;
         }
 
-        var options = await _voiceMode.GetOptionsAsync();
+        var options = await _hub.AskAsync(_voiceMode.GetOptionsAsync);
         if (run != _turn)
         {
             return;
@@ -182,7 +196,6 @@ public sealed class VoiceModeEffect : IDisposable
         }
 
         _options = options.Value;
-        _topicId = _topicsStore.State.SelectedTopicId;
         _followUps = 0;
         await ListenAsync(AwakeCue);
     }
@@ -190,7 +203,7 @@ public sealed class VoiceModeEffect : IDisposable
     private async Task ListenAsync(string cue)
     {
         var turn = _turn;
-        var ticket = await _tickets.CreateTicketAsync();
+        var ticket = await _hub.AskAsync(_tickets.CreateTicketAsync);
         var listenAt = await EndpointAsync(VoiceModeEndpointPaths.Listen);
         var speechAt = await EndpointAsync(VoiceModeEndpointPaths.Speech);
         if (turn != _turn)
@@ -247,17 +260,16 @@ public sealed class VoiceModeEffect : IDisposable
 
         Show(VoiceModePhase.Thinking);
         _narration = new ReplyNarration(_options.FirstSegmentMinChars, _options.SegmentMinChars);
-        _toolsSeenFor = null;
-        _lastContent = "";
+        _asked = text;
         _awaitingReply = true;
         _replyBegan = false;
         _sendsWireOwed = false;
 
         // Behind a reply somebody else's turn started, this one waits in the queue and that reply is
         // not its answer: the words still go, as typed ones would, and the conversation is not spoken.
-        if (Streaming(_topicId))
+        if (Streaming(TopicId))
         {
-            _dispatcher.Dispatch(new SendMessage(_topicId, text, []));
+            _dispatcher.Dispatch(new SendMessage(TopicId, text, []));
             EndAsync(done: true).LogFaults(_logger, nameof(Heard));
             return;
         }
@@ -266,7 +278,7 @@ public sealed class VoiceModeEffect : IDisposable
 
         // No attachments of its own, and none of the composer's: what is waiting there was put
         // there to be sent by hand.
-        _dispatcher.Dispatch(new SendMessage(_topicId, text, [], Spoken: true));
+        _dispatcher.Dispatch(new SendMessage(TopicId, text, [], Spoken: true));
     }
 
     // A window nobody spoke into: the conversation is over, as a satellite's is.
@@ -300,7 +312,7 @@ public sealed class VoiceModeEffect : IDisposable
     // reader was measured against, and the card on screen stays the other way to answer.
     private void OnApprovalAsked(ShowApproval asked)
     {
-        if (!_awaitingReply || asked.TopicId is null || asked.TopicId != _topicId || _approval is not null)
+        if (!_awaitingReply || asked.TopicId is null || asked.TopicId != TopicId || _approval is not null)
         {
             return;
         }
@@ -367,30 +379,23 @@ public sealed class VoiceModeEffect : IDisposable
         }
     }
 
-    private void OnChunk(StreamChunk chunk)
+    private void OnReplyGrew(ReplyGrew grew)
     {
-        if (!_awaitingReply || chunk.TopicId != _topicId || _narration is null)
+        if (!_awaitingReply || grew.TopicId != TopicId || _narration is not { } narration)
         {
             return;
         }
 
         _replyBegan = true;
-        _lastContent = chunk.Content ?? _lastContent;
-        // Only as the tools begin: text written after them under the same message waits for its
-        // sentence to end like any other.
-        var messageId = chunk.MessageId ?? _toolsSeenFor;
-        var toolsBegan = chunk.Tools is { Count: > 0 } && messageId != _toolsSeenFor;
-        if (toolsBegan)
-        {
-            _toolsSeenFor = messageId;
-        }
-
-        Say(_narration.Heard(chunk.MessageId, _lastContent, toolsBegan));
+        Say(Heard(narration, grew.Message));
     }
+
+    private static IReadOnlyList<string> Heard(ReplyNarration narration, ChatMessageModel message) =>
+        narration.Heard(message.MessageId, message.Content, message.Tools is { Count: > 0 });
 
     private async Task OnCompletedAsync(string topicId)
     {
-        if (!_awaitingReply || topicId != _topicId || _narration is null || (_sendsWireOwed && !_replyBegan))
+        if (!_awaitingReply || topicId != TopicId || _narration is not { } narration || (_sendsWireOwed && !_replyBegan))
         {
             return;
         }
@@ -403,15 +408,27 @@ public sealed class VoiceModeEffect : IDisposable
             OnApprovalGone(unanswered.ApprovalId);
         }
 
-        Say(_narration.Ended());
+        Say([.. ReplyOnThePage().SelectMany(message => Heard(narration, message)), .. narration.Ended()]);
         await _bridge.FinishSayingAsync();
+    }
+
+    // The reply as the page shows it once it is over. One that ended while its wire was lost has an end nothing
+    // told as it was written: the page read it with the conversation. A message without an id cannot be told
+    // from one already said.
+    private IEnumerable<ChatMessageModel> ReplyOnThePage()
+    {
+        var page = TopicId is { } topicId ? _messagesStore.State.For(topicId).Messages : [];
+        var asked = page.ToList().FindLastIndex(m => m.Role == "user" && m.Content == _asked);
+        return asked < 0
+            ? []
+            : page.Skip(asked + 1).TakeWhile(m => m.Role != "user").Where(m => m is { MessageId: not null, IsError: false });
     }
 
     // The reply never streamed on this page: it is said from the copy the send's own wire read.
     // One already being said as it is written is the same reply, and is left to its stream.
     private async Task OnReadWholeAsync(ReplyReadOffTheSendsWire read)
     {
-        if (read.TopicId != _topicId)
+        if (read.TopicId != TopicId)
         {
             return;
         }
@@ -423,14 +440,14 @@ public sealed class VoiceModeEffect : IDisposable
         }
 
         // A wire that carried nothing leaves the reply to the stream still writing it, if one is.
-        if (read.Messages.Count == 0 && Streaming(_topicId))
+        if (read.Messages.Count == 0 && Streaming(TopicId))
         {
             return;
         }
 
         _awaitingReply = false;
         Say([
-            .. read.Messages.SelectMany(message => narration.Heard(message.MessageId, message.Content)),
+            .. read.Messages.SelectMany(message => Heard(narration, message)),
             .. narration.Ended()
         ]);
         await _bridge.FinishSayingAsync();
@@ -477,24 +494,6 @@ public sealed class VoiceModeEffect : IDisposable
         {
             await EndAsync(done: true);
         }
-    }
-
-    private void OnTopicSelected(SelectTopic selected)
-    {
-        if (!_store.State.IsOn || selected.TopicId == _topicId)
-        {
-            return;
-        }
-
-        // The first turn of a conversation that did not exist yet: the send made it and opened it.
-        if (_topicId is null && _awaitingReply && selected.TopicId is not null)
-        {
-            _topicId = selected.TopicId;
-            return;
-        }
-
-        // Words meant for one conversation must never be heard into another.
-        EndAsync(done: false).LogFaults(_logger, nameof(SelectTopic));
     }
 
     private async Task FailAsync(string reason)

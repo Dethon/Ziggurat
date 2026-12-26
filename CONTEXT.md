@@ -228,6 +228,13 @@ that arrives is a message it shows already, where a new one goes, and whether wh
 what is shown or goes on from it. It is a copy: the conversation itself is the agent's.
 _Avoid_: message list, message cache, message pipeline
 
+**Open conversation** (chat client only):
+The conversation on screen, of one agent in one space. A new one is open before anything of it exists,
+and stays the same one when its first words or file make a topic of it. It is left when another takes
+its place, when the agent or the space changes, or when it is deleted, and a microphone open for it
+closes with it.
+_Avoid_: current topic, active chat, selected conversation
+
 ## Chat attachments
 
 **Attachment**:

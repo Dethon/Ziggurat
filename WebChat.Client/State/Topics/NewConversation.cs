@@ -43,7 +43,7 @@ public sealed class NewConversation(
         if (start is ConversationStart.Started { Topic: var topic })
         {
             dispatcher.Dispatch(new AddTopic(topic));
-            dispatcher.Dispatch(new SelectTopic(topic.TopicId));
+            dispatcher.Dispatch(new SelectTopic(topic.TopicId, Begun: true));
             dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
             TopicListMoves.ToTheStartersOwn(topic, topicsStore.State, dispatcher);
         }

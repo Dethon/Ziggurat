@@ -1,3 +1,4 @@
+using System.Reactive.Linq;
 using WebChat.Client.Contracts;
 using WebChat.Client.Extensions;
 using WebChat.Client.State.Messages;
@@ -23,12 +24,13 @@ public sealed class OpenTopicEffect : IDisposable
     private readonly ILaunchLink _launch;
     private readonly IDisposable _selected;
     private readonly IDisposable _newAsked;
+    private readonly IDisposable _left;
     private readonly IDisposable _loaded;
     private int _reopened;
 
     public OpenTopicEffect(
         Dispatcher dispatcher, TopicsStore topics, MessagesStore messages, SpaceStore space, IOpenTopicMemory memory, ILaunchLink launch,
-        ILogger<OpenTopicEffect> logger)
+        OpenConversation openConversation, ILogger<OpenTopicEffect> logger)
     {
         _launch = launch;
         _dispatcher = dispatcher;
@@ -41,6 +43,9 @@ public sealed class OpenTopicEffect : IDisposable
         // A new conversation asked for is nothing to come back to until its first message opens it.
         _newAsked = dispatcher.RegisterHandler<CreateNewTopic>(_ =>
             _memory.RememberAsync(_space.State.CurrentSlug, null).AsTask().LogFaults(logger, nameof(CreateNewTopic)));
+        // One left with its agent or its space, or taken away, is not come back to either.
+        _left = openConversation.Left.Where(left => left.TopicId is not null).Subscribe(left =>
+            _memory.RememberAsync(left.Space, null).AsTask().LogFaults(logger, nameof(OpenConversation)));
         _loaded = dispatcher.RegisterHandler<TopicsLoaded>(action =>
             ReopenAsync(action).LogFaults(logger, nameof(TopicsLoaded)));
     }
@@ -81,6 +86,7 @@ public sealed class OpenTopicEffect : IDisposable
     {
         _selected.Dispose();
         _newAsked.Dispose();
+        _left.Dispose();
         _loaded.Dispose();
     }
 }

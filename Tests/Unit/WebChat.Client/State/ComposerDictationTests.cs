@@ -175,7 +175,7 @@ public sealed class ComposerDictationTests
         client.Dispatcher.Dispatch(new ConnectionReconnecting());
 
         var minting = client.Service<DictationEffect>().MintTicketAsync();
-        await client.Clock.WaitUntilArmedAsync(DictationEffect.LiveAgainWithin);
+        await client.Clock.WaitUntilArmedAsync(AskAcrossRenewal.LiveAgainWithin);
         client.GoLive();
         client.Dispatcher.Dispatch(new ConnectionReconnected());
 
@@ -193,7 +193,7 @@ public sealed class ComposerDictationTests
         client.Dispatcher.Dispatch(new ConnectionReconnecting());
 
         var minting = client.Service<DictationEffect>().MintTicketAsync();
-        await client.Clock.AdvancePastAsync(DictationEffect.LiveAgainWithin);
+        await client.Clock.AdvancePastAsync(AskAcrossRenewal.LiveAgainWithin);
 
         (await minting).ShouldBeNull();
     }

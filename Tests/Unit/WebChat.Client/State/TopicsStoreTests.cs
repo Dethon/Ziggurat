@@ -2,6 +2,7 @@ using Domain.DTOs.WebChat;
 using Shouldly;
 using WebChat.Client.Models;
 using WebChat.Client.State;
+using WebChat.Client.State.Space;
 using WebChat.Client.State.Topics;
 
 namespace Tests.Unit.WebChat.Client.State;
@@ -225,6 +226,34 @@ public class TopicsStoreTests : IDisposable
         _dispatcher.Dispatch(new SelectAgent("agent-2"));
 
         _store.State.SelectedTopic.ShouldBeNull();
+    }
+
+    // Its list has no row of the conversation left open, and what was typed next went into the other space.
+    [Fact]
+    public void SpaceValidated_ClosesTheOtherSpacesConversation_AndASpaceRejoinedKeepsItsOwn()
+    {
+        _dispatcher.Dispatch(new TopicsLoaded([CreateTopic("topic-1", "Topic One")]));
+        _dispatcher.Dispatch(new SelectTopic("topic-1"));
+
+        _dispatcher.Dispatch(new SpaceValidated("default", "Main", "#112233", Rejoined: true));
+        _store.State.SelectedTopicId.ShouldBe("topic-1");
+
+        _dispatcher.Dispatch(new SpaceValidated("kitchen", "Kitchen", "#112233"));
+        _store.State.SelectedTopicId.ShouldBeNull();
+        _store.State.SelectedTopic.ShouldBeNull();
+    }
+
+    [Fact]
+    public void SpaceValidated_ClosesANewConversationNothingWasWrittenIn_UnlessThePageWasStillLoading()
+    {
+        _dispatcher.Dispatch(new CreateNewTopic());
+        _dispatcher.Dispatch(new SpaceValidated("default", "Main", "#112233"));
+        _store.State.NewConversationOpen.ShouldBeTrue();
+
+        _dispatcher.Dispatch(new SelectAgent("agent-1", Picked: false));
+        _dispatcher.Dispatch(new CreateNewTopic());
+        _dispatcher.Dispatch(new SpaceValidated("kitchen", "Kitchen", "#112233"));
+        _store.State.NewConversationOpen.ShouldBeFalse();
     }
 
     [Fact]

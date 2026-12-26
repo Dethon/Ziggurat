@@ -43,7 +43,8 @@ public record SearchTopics(string Query) : IAction;
 // delivers a topic bumped from below the cursor, the row paging backwards will never reach.
 public record RefreshTopicList : IAction;
 
-public record SelectTopic(string? TopicId) : IAction;
+// Begun: the topic just made of the new conversation on screen, by its first words or a file.
+public record SelectTopic(string? TopicId, bool Begun = false) : IAction;
 
 public record AddTopic(StoredTopic Topic) : IAction;
 
@@ -138,6 +139,7 @@ public sealed class TopicsStore : IDisposable
         SelectTopic a => state with
         {
             SelectionRestored = false,
+            SelectionBegun = a.Begun,
             SelectedTopicId = a.TopicId,
             NewConversationOpen = a.TopicId is null && state.NewConversationOpen,
             RemovedAgentName = a.TopicId is null ? state.RemovedAgentName : null,
@@ -238,8 +240,15 @@ public sealed class TopicsStore : IDisposable
             ShowingArchived = false
         },
 
-        // Another space's list is a clean ordinary view for the same reason, on the agent already shown too.
-        SpaceValidated { Rejoined: false } => state with { SearchQuery = "", ShowingArchived = false },
+        // Another space's list is a clean ordinary view for the same reason, on the agent already shown too, and
+        // a conversation of the space left is not in it.
+        // "+" pressed on a page still loading its first space left none: it is what the person asked last.
+        SpaceValidated { Rejoined: false } a => InAnotherSpace(state, a.Slug) with
+        {
+            NewConversationOpen = state.NewConversationOpen && state.SelectedAgentId is null,
+            SearchQuery = "",
+            ShowingArchived = false
+        },
 
         CreateNewTopic => state with
         {
@@ -250,6 +259,11 @@ public sealed class TopicsStore : IDisposable
 
         _ => state
     };
+
+    private static TopicsState InAnotherSpace(TopicsState state, string slug) =>
+        state.SelectedTopic is { } open && open.SpaceSlug != slug
+            ? state with { SelectionRestored = false, SelectedTopicId = null, SelectedTopic = null }
+            : state;
 
     private static TopicsState Updated(TopicsState state, StoredTopic topic)
     {

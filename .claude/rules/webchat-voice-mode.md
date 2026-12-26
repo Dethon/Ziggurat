@@ -14,6 +14,7 @@ Spec: `.scratch/webchat-voice-mode/spec.md`.
 - **The loop is the page's; the hub's two routes keep nothing between requests.** A spoken turn goes through the ordinary send, never a second path.
 - **One endpointing gate**: the satellites' `SilenceGate`, in the hub. No voice detection in JavaScript, and no audio in the WASM heap.
 - **The voice rules ride as an unstored user-role note** ahead of a spoken turn's message (`SpokenTurnNote`), never in the instructions: those are the cached prefix, and a typed turn must stay a chat turn.
+- **What belongs to the open conversation alone ends on `OpenConversation.Left`**, never on the actions that leave it. **What follows a reply hears `ReplyGrew`**: `StreamChunk` is the live buffer, and stops once the page has the message.
 - **Nothing awaited between deciding to say a run and handing it to the bridge**: runs are played in the order the bridge receives them.
 - No barge-in. A spoken approval is settled only on a word-list yes or no; anything else is left to the card.
 - Speech is the household's voice server's, never the deployment's; none is 503. `ComposerState.Speech` defaults true so a hub not asked yet costs nobody a control.

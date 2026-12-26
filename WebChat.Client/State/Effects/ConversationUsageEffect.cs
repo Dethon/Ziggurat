@@ -24,7 +24,6 @@ public sealed class ConversationUsageEffect : IDisposable
 {
     private readonly Dispatcher _dispatcher;
     private readonly TopicsStore _topics;
-    private readonly MessagesStore _messages;
     private readonly ITopicService _topicService;
     private readonly ILogger<ConversationUsageEffect> _logger;
     private readonly IDisposable _registrations;
@@ -39,23 +38,17 @@ public sealed class ConversationUsageEffect : IDisposable
     private readonly Dictionary<string, Dictionary<string, int>> _answered = [];
 
     public ConversationUsageEffect(
-        Dispatcher dispatcher, TopicsStore topics, MessagesStore messages, ConnectionStore connection,
+        Dispatcher dispatcher, TopicsStore topics, ConnectionStore connection,
         ITopicService topicService, ILogger<ConversationUsageEffect> logger)
     {
         _dispatcher = dispatcher;
         _topics = topics;
-        _messages = messages;
         _topicService = topicService;
         _logger = logger;
         _registrations = new CompositeDisposable(
             ShownTopicCatchUp.Subscribe(dispatcher, topics, connection, (topicId, moment) => Read(topicId, moment)),
-            // A turn's answers all come under one message. The first is written on the live buffer; by the
-            // second round that message has its bubble, and the rest are written there.
-            dispatcher.RegisterHandler<StreamChunk>(chunk =>
-                ReadIfAnsweredMore(chunk.TopicId, chunk.MessageId, chunk.Tools, nameof(StreamChunk))),
-            dispatcher.RegisterHandler<ReplyWritten>(written =>
-                ReadIfAnsweredMore(
-                    written.TopicId, written.Piece.MessageId, OnThePage(written)?.Tools, nameof(ReplyWritten))),
+            dispatcher.RegisterHandler<ReplyGrew>(grew =>
+                ReadIfAnsweredMore(grew.TopicId, grew.Message, nameof(ReplyGrew))),
             dispatcher.RegisterHandler<StreamCompleted>(ended =>
             {
                 lock (_gate)
@@ -67,13 +60,9 @@ public sealed class ConversationUsageEffect : IDisposable
             }));
     }
 
-    // Whole, where what was written is a piece of it.
-    private ChatMessageModel? OnThePage(ReplyWritten written) =>
-        _messages.State.For(written.TopicId).Messages.LastOrDefault(m => m.MessageId == written.Piece.MessageId);
-
-    private void ReadIfAnsweredMore(string topicId, string? messageId, IReadOnlyList<ToolCallStep>? tools, string moment)
+    private void ReadIfAnsweredMore(string topicId, ChatMessageModel message, string moment)
     {
-        if (AnsweredMore(topicId, messageId ?? "", tools?.Sum(Answers) ?? 0))
+        if (AnsweredMore(topicId, message.MessageId ?? "", message.Tools?.Sum(Answers) ?? 0))
         {
             ReadIfShown(topicId, moment);
         }
