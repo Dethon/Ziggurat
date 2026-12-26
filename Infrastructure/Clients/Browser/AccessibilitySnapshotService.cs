@@ -1,11 +1,12 @@
 using System.Diagnostics;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Domain.Contracts;
 using Microsoft.Playwright;
 
 namespace Infrastructure.Clients.Browser;
 
-public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null)
+public class AccessibilitySnapshotService(TimeSpan? frameDeadline = null)
 {
     // What a filled password field reads as, in every snapshot and every action's diff. Fixed,
     // so it says nothing of the length either.
@@ -17,13 +18,10 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
     // A person handed a payment page leaves their card on it.
     public const string MaskedCard = "(card number hidden)";
 
-    // The ref of an element not numbered yet, in a look that numbers nothing.
-    internal const string Unnumbered = "e-0";
-
     // The page's tree, each frame's own document listed under the frame that shows it: one numbering across
     // all of them, since a ref says nothing of which document it is in.
     public async Task<SnapshotCaptureResult> CaptureAsync(
-        BoundedPage page, string? selectorScope, string sessionId, bool preserveRefs = false,
+        BoundedPage page, string? selectorScope = null, bool preserveRefs = false,
         int startNumber = 1, bool augmentRefs = false, string? near = null)
     {
         var budget = new FrameBudget();
@@ -82,7 +80,7 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
     // late is ever handed to another element.
     internal const int MaxFrameRefs = 500;
 
-    private const string FrameCutNote = "- note: only this frame's first controls are numbered";
+    private const string FrameCutNote = "only this frame's first controls are numbered";
 
     // All of a capture's frames together: an action captures twice, and a page of frames that each take
     // their three seconds would hold it most of a minute.
@@ -92,8 +90,8 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
     {
         private readonly long _began = Stopwatch.GetTimestamp();
 
-        // Names this capture's frame marks, on the page and in the listing: a mark an earlier capture left
-        // on the page is not this one's, and no page knows the token to write a mark of its own.
+        // Names this capture's frame marks: one an earlier capture left on the page is not this one's, and no
+        // page knows the token to write a mark of its own.
         public string Token { get; } = Guid.NewGuid().ToString("N")[..12];
 
         public int Read { get; set; }
@@ -108,58 +106,43 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
         // The document a capture begins in is given what the page is, and a frame in it less, for its script
         // alone: what it stamped is counted once it has answered, and a script given up on is counted as its
         // whole block.
-        JsonElement result;
+        DocumentRead read;
         try
         {
-            result = await frame.EvaluateAsync<JsonElement>(
-                AccessibilitySnapshotScripts.Snapshot,
-                new
-                {
-                    scope = scope.Selector,
-                    near = scope.Near,
-                    holdsFocus,
-                    preserveRefs,
-                    augmentRefs,
-                    startNumber,
-                    slotToken = budget.Token,
-                    maxStamps = depth == 0 ? (int?)null : MaxFrameRefs
-                },
-                within: depth == 0 ? BoundedPage.Deadline : _frameDeadline);
+            read = JsonSerializer.Deserialize<DocumentRead>(
+                await frame.EvaluateAsync<string>(
+                    AccessibilitySnapshotScripts.Snapshot,
+                    new
+                    {
+                        scope = scope.Selector,
+                        near = scope.Near,
+                        holdsFocus,
+                        preserveRefs,
+                        augmentRefs,
+                        startNumber,
+                        slotToken = budget.Token,
+                        maxStamps = depth == 0 ? (int?)null : MaxFrameRefs
+                    },
+                    within: depth == 0 ? BoundedPage.Deadline : _frameDeadline),
+                JsonSerializerOptions.Web)!;
         }
         catch (TimeoutException) when (depth > 0)
         {
-            return new SnapshotCaptureResult("", 0, preserveRefs ? 0 : MaxFrameRefs, null);
+            return new SnapshotCaptureResult(PageSnapshot.Empty, preserveRefs ? 0 : MaxFrameRefs);
         }
 
-        var refCount = result.GetProperty("refCount").GetInt32();
-        var stamped = result.GetProperty("stamped").GetInt32();
-        int? matched = result.TryGetProperty("matched", out var m) ? m.GetInt32() : null;
-        var refusal = result.TryGetProperty("invalidSelector", out _) ? SnapshotRefusal.InvalidSelector
-            : result.TryGetProperty("nearMissing", out _) ? SnapshotRefusal.RefGone
-            : (SnapshotRefusal?)null;
-
-        var focusedSlot = result.TryGetProperty("focusedSlot", out var held) && held.ValueKind == JsonValueKind.Number
-            ? held.GetRawText()
-            : null;
-
-        var lines = new List<string>();
-        foreach (var line in (result.GetProperty("snapshot").GetString() ?? "").Split('\n'))
+        var stamped = read.Stamped;
+        var documents = new Dictionary<int, PageSnapshot>();
+        foreach (var (slot, at) in read.Frames.Index())
         {
-            if (FrameSlotOf(line, budget.Token) is not { } slot)
-            {
-                lines.Add(line);
-                continue;
-            }
-
-            lines.Add(line[..slot.Index]);
             if (depth >= MaxFrameDepth || budget.Spent)
             {
-                continue;
+                break;
             }
 
             budget.Read++;
             var inner = await CaptureChildAsync(
-                    frame, slot.Number, slot.Number == focusedSlot, preserveRefs, startNumber + stamped, augmentRefs, depth + 1, budget)
+                    frame, slot, slot == read.FocusedFrame, preserveRefs, startNumber + stamped, augmentRefs, depth + 1, budget)
                 .IfBetweenDocumentsAsync(null);
             if (inner is null)
             {
@@ -168,43 +151,40 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
 
             // Counted whatever it lists: a frame given up on lists nothing and may yet write its block.
             stamped += inner.Stamped;
-            refCount += inner.RefCount;
-            if (inner.Snapshot.Length > 0)
-            {
-                var indent = new string(' ', line.Length - line.TrimStart().Length + 2);
-                lines.AddRange(inner.Snapshot.Split('\n').Select(innerLine => indent + innerLine));
-            }
+            documents[at] = inner.Snapshot;
         }
 
-        if (result.TryGetProperty("cut", out var cut) && cut.ValueKind == JsonValueKind.True)
+        var snapshot = new PageSnapshot(read.Nodes).WithFrames(documents);
+        return new SnapshotCaptureResult(
+            read.Cut ? new([.. snapshot.Nodes, SnapshotNode.Note(0, FrameCutNote)]) : snapshot, stamped, read.Matched)
         {
-            lines.Add(FrameCutNote);
-        }
+            Refusal = read.Refusal
+        };
+    }
 
-        return new SnapshotCaptureResult(string.Join('\n', lines), refCount, stamped, matched) { Refusal = refusal };
+    // What the script answers of one document. Frames is where in Nodes each frame marked with a slot stands, in
+    // the order of the slots.
+    private sealed record DocumentRead(IReadOnlyList<SnapshotNode> Nodes, IReadOnlyList<int> Frames, int Stamped)
+    {
+        public int? FocusedFrame { get; init; }
+
+        public int? Matched { get; init; }
+
+        // Whether it has more to number than the script was let.
+        public bool Cut { get; init; }
+
+        [JsonConverter(typeof(JsonStringEnumConverter<SnapshotRefusal>))]
+        public SnapshotRefusal? Refusal { get; init; }
     }
 
     private async Task<SnapshotCaptureResult?> CaptureChildAsync(
-        BoundedFrame parent, string slot, bool holdsFocus, bool preserveRefs, int startNumber, bool augmentRefs, int depth,
+        BoundedFrame parent, int slot, bool holdsFocus, bool preserveRefs, int startNumber, bool augmentRefs, int depth,
         FrameBudget budget) =>
         await parent.FrameAtAsync(
             $"[{AccessibilitySnapshotScripts.FrameSlotAttribute}='{budget.Token}:{slot}']", _frameDeadline) is { } child
             ? await CaptureFrameAsync(
                 child, Scope.Whole, holdsFocus, preserveRefs, startNumber, augmentRefs, depth, budget)
             : null;
-
-    private static (int Index, string Number)? FrameSlotOf(string line, string token)
-    {
-        var open = $" {AccessibilitySnapshotScripts.FrameSlotOpen}{token}:";
-        if (!line.EndsWith(AccessibilitySnapshotScripts.FrameSlotClose, StringComparison.Ordinal)
-            || line.LastIndexOf(open, StringComparison.Ordinal) is not (>= 0 and var at))
-        {
-            return null;
-        }
-
-        var number = line[(at + open.Length)..^AccessibilitySnapshotScripts.FrameSlotClose.Length];
-        return number.Length > 0 && number.All(char.IsAsciiDigit) ? (at, number) : null;
-    }
 
     // What a person could read on the page, a line a block: innerText leaves out what is not rendered.
     private const string VisibleTextScript = "() => document.body ? document.body.innerText : ''";
@@ -261,9 +241,9 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
         public ILocator Locator => Frame.Locator(Selector);
     }
 
-    // RefCount is every ref the snapshot lists, Stamped those this pass numbered: the lease commits the second.
-    // Matched is how many elements the selector scope named; null when there was no scope.
-    public record SnapshotCaptureResult(string Snapshot, int RefCount, int Stamped, int? Matched = null)
+    // Stamped is how many numbers this pass drew, which is what the lease commits. Matched is how many elements the
+    // selector scope named; null when there was no scope.
+    public record SnapshotCaptureResult(PageSnapshot Snapshot, int Stamped, int? Matched = null)
     {
         public SnapshotRefusal? Refusal { get; init; }
     }

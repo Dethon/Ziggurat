@@ -78,8 +78,7 @@ public partial class PlaywrightWebBrowser
         await ctx.StampAsync(async start =>
         {
             captured = await _snapshotService.CaptureAsync(
-                ctx.Page, request.Selector, request.SessionId,
-                startNumber: start, augmentRefs: ctx.AugmentRefs, near: request.Near);
+                ctx.Page, request.Selector, startNumber: start, augmentRefs: ctx.AugmentRefs, near: request.Near);
             return captured.Stamped;
         });
 
@@ -89,15 +88,15 @@ public partial class PlaywrightWebBrowser
         }
 
         // A find reads and numbers the whole page: the cut is of what is told, not of what is numbered.
-        var found = request.Find is { } sought ? SnapshotFind.Lines(captured.Snapshot, sought) : null;
+        var found = request.Find is { } sought ? SnapshotFind.Lines(captured.Snapshot.Text, sought) : null;
         return new SnapshotResult(
-            request.SessionId, ctx.Page.Url, found ?? captured.Snapshot,
-            found is null ? captured.RefCount : SnapshotFind.RefCount(found), null)
+            request.SessionId, ctx.Page.Url, found ?? captured.Snapshot.Text,
+            found is null ? captured.Snapshot.RefCount : SnapshotFind.RefCount(found), null)
         {
             SelectorMatches = captured.Matched,
             // A part of the page was asked for by somebody who knows what is in it.
             Look = request is { Selector: null, Find: null, Near: null }
-                ? await PageLooks.OfAsync(ctx.Page, captured.Snapshot)
+                ? await PageLooks.OfAsync(ctx.Page, captured.Snapshot.Text)
                 : null
         };
     }
@@ -108,8 +107,8 @@ public partial class PlaywrightWebBrowser
         await ctx.StampAsync(async start =>
         {
             var result = await _snapshotService.CaptureAsync(
-                ctx.Page, selector, sessionId, startNumber: start, augmentRefs: ctx.AugmentRefs);
-            snapshot = result.Snapshot;
+                ctx.Page, selector, startNumber: start, augmentRefs: ctx.AugmentRefs);
+            snapshot = result.Snapshot.Text;
             return result.Stamped;
         });
         return snapshot;

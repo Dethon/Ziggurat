@@ -69,7 +69,7 @@ public class AccessibilitySnapshotRefContractTests(IsolatedSessionBrowserFixture
             "</body></html>");
 
         var service = new AccessibilitySnapshotService();
-        var result = await service.CaptureAsync(new(page, TimeProvider.System), null, "ref-contract");
+        var result = await service.CaptureAsync(new(page, TimeProvider.System));
 
         // Whatever the snapshot advertises, Playwright must agree it is visible.
         var unreachableIsVisibleToPlaywright =
@@ -81,6 +81,6 @@ public class AccessibilitySnapshotRefContractTests(IsolatedSessionBrowserFixture
             0, $"a {description} element must not be advertised as an actionable ref");
         (await page.Locator("#real[data-ref]").CountAsync()).ShouldBe(
             1, "a normally sized button must still get a ref");
-        result.RefCount.ShouldBe(1);
+        result.Snapshot.RefCount.ShouldBe(1);
     }
 }

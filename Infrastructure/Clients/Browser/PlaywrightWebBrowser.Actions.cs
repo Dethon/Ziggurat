@@ -1,4 +1,5 @@
 using Domain.Contracts;
+using Domain.Tools.Web;
 using Microsoft.Playwright;
 
 namespace Infrastructure.Clients.Browser;
@@ -80,8 +81,8 @@ public partial class PlaywrightWebBrowser
         {
             first = start;
             var captured = await _snapshotService.CaptureAsync(
-                ctx.Page, null, gone.SessionId, startNumber: start, augmentRefs: ctx.AugmentRefs);
-            snapshot = captured.Snapshot;
+                ctx.Page, startNumber: start, augmentRefs: ctx.AugmentRefs);
+            snapshot = captured.Snapshot.Text;
             return captured.Stamped;
         });
 
@@ -165,16 +166,18 @@ public partial class PlaywrightWebBrowser
     // preserveRefs: a locator depends on the data-ref attributes a capture would clear.
     private async Task<PageBefore> PageBeforeAsync(BoundedPage page, string sessionId, BoundedFrame actedIn)
     {
-        var captured = await _snapshotService.CaptureAsync(page, null, sessionId, preserveRefs: true);
-        var lines = LinesOf(captured.Snapshot);
+        var captured = await _snapshotService.CaptureAsync(page, preserveRefs: true);
+        var lines = LinesOf(captured.Snapshot.Text);
         return new PageBefore(
             CountLines(lines.Select(Compared)),
             CountLines(TextLines(await AccessibilitySnapshotService.VisibleTextAsync(page, actedIn))),
             actedIn,
             SnapshotLine.RefOf(FocusedLine(lines)),
-            lines.Where(line => SnapshotLine.RefOf(line) is { } held && held != AccessibilitySnapshotService.Unnumbered)
+            lines.Where(line => SnapshotLine.RefOf(line) is { } held && held != _unnumbered)
                 .ToLookup(Compared, line => SnapshotLine.RefOf(line)!));
     }
+
+    private static readonly string _unnumbered = ElementRef.For(SnapshotNode.Unnumbered);
 
     private bool IsAPersons(TabWorkContext ctx) => !ReferenceEquals(ctx.Context, _anonymous);
 

@@ -182,7 +182,7 @@ public class PlaywrightWebBrowserTests : IAsyncLifetime
             });
         page.Setup(p => p.ContentAsync()).ThrowsAsync(new InvalidOperationException("stop"));
         var snapshotRan = false;
-        page.Setup(p => p.MainFrame.EvaluateAsync<JsonElement>(It.IsAny<string>(), It.IsAny<object?>()))
+        page.Setup(p => p.MainFrame.EvaluateAsync<string>(It.IsAny<string>(), It.IsAny<object?>()))
             .Callback(() => snapshotRan = true)
             .ThrowsAsync(new InvalidOperationException("snapshot-stop"));
 
@@ -385,7 +385,7 @@ public class PlaywrightWebBrowserTests : IAsyncLifetime
         var (browser, page) = await CreateBrowserWithCachedSessionAsync("s", "https://a.test/");
         await using var _ = browser;
 
-        page.Setup(p => p.MainFrame.EvaluateAsync<JsonElement>(It.IsAny<string>(), It.IsAny<object?>()))
+        page.Setup(p => p.MainFrame.EvaluateAsync<string>(It.IsAny<string>(), It.IsAny<object?>()))
             .ThrowsAsync(new PlaywrightException("Target page, context or browser has been closed"));
 
         var result = await browser.SnapshotAsync(new SnapshotRequest("s", null));
@@ -420,7 +420,7 @@ public class PlaywrightWebBrowserTests : IAsyncLifetime
         var (browser, page) = await CreateBrowserWithCachedSessionAsync("s", "https://a.test/");
         await using var _ = browser;
         var evaluated = false;
-        page.Setup(p => p.MainFrame.EvaluateAsync<JsonElement>(It.IsAny<string>(), It.IsAny<object?>()))
+        page.Setup(p => p.MainFrame.EvaluateAsync<string>(It.IsAny<string>(), It.IsAny<object?>()))
             .Callback(() => evaluated = true)
             .ThrowsAsync(new InvalidOperationException("stop"));
 
