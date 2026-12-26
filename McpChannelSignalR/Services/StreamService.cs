@@ -23,9 +23,15 @@ public sealed partial class StreamService(
     TimeProvider time,
     ILogger<StreamService> logger) : IStreamService, IDisposable
 {
-    private readonly ConcurrentDictionary<string, BroadcastChannel<ChatStreamMessage>> _responseChannels = new();
+    // A topic's stream and what it has written so far, opened and ended as one: a writer holding a stream that
+    // has since ended adds to what nobody reads any more, never to the topic.
+    private sealed record LiveStream(BroadcastChannel<ChatStreamMessage> Channel, StreamBuffer Written)
+    {
+        public static LiveStream Open() => new(new BroadcastChannel<ChatStreamMessage>(), new StreamBuffer());
+    }
+
+    private readonly ConcurrentDictionary<string, LiveStream> _streams = new();
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _cancellationTokens = new();
-    private readonly ConcurrentDictionary<string, StreamBuffer> _streamBuffers = new();
     private readonly ConcurrentDictionary<string, string> _currentPrompts = new();
     private readonly ConcurrentDictionary<string, string> _currentSenderIds = new();
     private readonly ReplyPush _push = new(threadStore, pushNotificationService, logger);
@@ -120,9 +126,9 @@ public sealed partial class StreamService(
         _dispatches.Writer.TryComplete();
         _queueChanges.Writer.TryComplete();
 
-        foreach (var channel in _responseChannels.Values)
+        foreach (var stream in _streams.Values)
         {
-            channel.Complete();
+            stream.Channel.Complete();
         }
 
         foreach (var cts in _cancellationTokens.Values)

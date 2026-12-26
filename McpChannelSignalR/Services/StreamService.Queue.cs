@@ -13,10 +13,10 @@ public sealed partial class StreamService
     {
         lock (_streamLock)
         {
-            var opened = !_responseChannels.ContainsKey(topicId);
+            var opened = !_streams.ContainsKey(topicId);
             var (channel, token) = opened
                 ? GetOrCreateStream(topicId, prompt, senderId, parentToken)
-                : (_responseChannels[topicId], TokenOf(topicId, parentToken));
+                : (_streams[topicId].Channel, TokenOf(topicId, parentToken));
             var running = RunningOf(topicId)!;
             if (opened)
             {

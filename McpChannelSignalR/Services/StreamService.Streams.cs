@@ -24,7 +24,7 @@ public sealed partial class StreamService
                 QueueChanged(topicId);
             }
 
-            if (_responseChannels.TryGetValue(topicId, out var existingChannel))
+            if (_streams.TryGetValue(topicId, out var existing))
             {
                 _currentPrompts[topicId] = currentPrompt;
                 if (currentSenderId is not null)
@@ -34,19 +34,17 @@ public sealed partial class StreamService
 
                 if (_cancellationTokens.TryGetValue(topicId, out var existingCts))
                 {
-                    return (existingChannel, existingCts.Token);
+                    return (existing.Channel, existingCts.Token);
                 }
 
                 var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(parentToken);
                 _cancellationTokens[topicId] = linkedCts;
-                return (existingChannel, linkedCts.Token);
+                return (existing.Channel, linkedCts.Token);
             }
 
-            var broadcastChannel = new BroadcastChannel<ChatStreamMessage>();
-            _responseChannels[topicId] = broadcastChannel;
+            var opened = LiveStream.Open();
+            _streams[topicId] = opened;
             TopicOf(topicId).Running = new RunningQueue(new StreamKey(topicId, ++_lastStreamId));
-
-            _streamBuffers.TryRemove(topicId, out _);
 
             _currentPrompts[topicId] = currentPrompt;
             if (currentSenderId is not null)
@@ -57,7 +55,7 @@ public sealed partial class StreamService
             var cts = CancellationTokenSource.CreateLinkedTokenSource(parentToken);
             _cancellationTokens[topicId] = cts;
 
-            return (broadcastChannel, cts.Token);
+            return (opened.Channel, cts.Token);
         }
     }
 
@@ -76,12 +74,12 @@ public sealed partial class StreamService
         lock (_writeLock)
         {
             // ReSharper disable once InconsistentlySynchronizedField
-            if (!_responseChannels.TryGetValue(topicId, out var channel))
+            if (!_streams.TryGetValue(topicId, out var stream))
             {
                 return null;
             }
 
-            var (live, carried) = Join(topicId, channel);
+            var (live, carried) = Join(topicId, stream.Channel);
             return (live, seen?.Since(carried) ?? carried);
         }
     }
@@ -91,9 +89,9 @@ public sealed partial class StreamService
         CancellationToken cancellationToken)
     {
         // ReSharper disable once InconsistentlySynchronizedField
-        return !_responseChannels.TryGetValue(topicId, out var channel)
+        return !_streams.TryGetValue(topicId, out var stream)
             ? null
-            : channel.Subscribe().ReadAllAsync(cancellationToken);
+            : stream.Channel.Subscribe().ReadAllAsync(cancellationToken);
     }
 
     public Task WriteMessageAsync(
@@ -109,15 +107,15 @@ public sealed partial class StreamService
         lock (_writeLock)
         {
             // ReSharper disable once InconsistentlySynchronizedField
-            if (!_responseChannels.TryGetValue(topicId, out var channel))
+            if (!_streams.TryGetValue(topicId, out var stream))
             {
                 // No stream: the same designed miss as WriteReplyAsync's.
-                logger.LogDebug("WriteMessage: topicId {TopicId} not found in _responseChannels", topicId);
+                logger.LogDebug("WriteMessage: no stream on topicId {TopicId}", topicId);
                 return;
             }
 
-            _streamBuffers.GetOrAdd(topicId, _ => new StreamBuffer()).Add(message);
-            channel.Write(message);
+            stream.Written.Add(message);
+            stream.Channel.Write(message);
         }
     }
 
@@ -129,9 +127,9 @@ public sealed partial class StreamService
         lock (_writeLock)
         {
             // ReSharper disable once InconsistentlySynchronizedField
-            if (_responseChannels.TryGetValue(topicId, out var channel))
+            if (_streams.TryGetValue(topicId, out var stream))
             {
-                channel.Write(AsQuestionChunk(topicId, question));
+                stream.Channel.Write(AsQuestionChunk(topicId, question));
             }
         }
     }
@@ -140,7 +138,7 @@ public sealed partial class StreamService
     public ChatStreamMessage AsQuestionChunk(string topicId, QuestionAskedMessage question) => new()
     {
         Question = question,
-        MessageId = _streamBuffers.TryGetValue(topicId, out var buffer) ? buffer.LastMessageId : null
+        MessageId = _streams.TryGetValue(topicId, out var stream) ? stream.Written.LastMessageId : null
     };
 
     // A send joining another's stream (a shared topic) reads only its own wire, so it gets what came before.
@@ -149,8 +147,7 @@ public sealed partial class StreamService
     {
         lock (_writeLock)
         {
-            var carried = _streamBuffers.TryGetValue(topicId, out var buffer) ? buffer.GetAll() : [];
-            return (channel.Subscribe(), carried);
+            return (channel.Subscribe(), WrittenOn(topicId));
         }
     }
 
@@ -164,12 +161,7 @@ public sealed partial class StreamService
                 cts.Dispose();
             }
 
-            if (_responseChannels.TryRemove(topicId, out var channel))
-            {
-                channel.Complete();
-            }
-
-            CleanupStreamState(topicId);
+            CloseStream(topicId);
         }
     }
 
@@ -181,7 +173,7 @@ public sealed partial class StreamService
     {
         lock (_streamLock)
         {
-            return _responseChannels.ContainsKey(topicId);
+            return _streams.ContainsKey(topicId);
         }
     }
 
@@ -191,7 +183,7 @@ public sealed partial class StreamService
     {
         lock (_streamLock)
         {
-            var opened = !_responseChannels.ContainsKey(topicId);
+            var opened = !_streams.ContainsKey(topicId);
             GetOrCreateStream(topicId, prompt, sender, CancellationToken.None);
             var running = RunningOf(topicId)!;
             if (opened)
@@ -207,7 +199,7 @@ public sealed partial class StreamService
     {
         lock (_streamLock)
         {
-            if (!_responseChannels.ContainsKey(topicId))
+            if (!_streams.ContainsKey(topicId))
             {
                 return false;
             }
@@ -220,24 +212,31 @@ public sealed partial class StreamService
     public StreamState? GetStreamState(string topicId)
     {
         // ReSharper disable once InconsistentlySynchronizedField
-        var isProcessing = _responseChannels.ContainsKey(topicId);
+        if (!_streams.TryGetValue(topicId, out var stream))
+        {
+            return null;
+        }
+
         _currentPrompts.TryGetValue(topicId, out var currentPrompt);
         _currentSenderIds.TryGetValue(topicId, out var currentSenderId);
 
-        if (!_streamBuffers.TryGetValue(topicId, out var buffer))
-        {
-            return isProcessing ? new StreamState(true, [], string.Empty, currentPrompt, currentSenderId) : null;
-        }
-
-        var messages = buffer.GetAll();
+        var messages = stream.Written.GetAll();
         var lastMessageId = messages.LastOrDefault()?.MessageId ?? string.Empty;
 
-        return new StreamState(isProcessing, messages, lastMessageId, currentPrompt, currentSenderId);
+        return new StreamState(true, messages, lastMessageId, currentPrompt, currentSenderId);
     }
 
-    private void CleanupStreamState(string topicId)
+    private IReadOnlyList<ChatStreamMessage> WrittenOn(string topicId) =>
+        _streams.TryGetValue(topicId, out var stream) ? stream.Written.GetAll() : [];
+
+    // The stream's end, with everything kept beside it. Under _streamLock.
+    private void CloseStream(string topicId)
     {
-        _streamBuffers.TryRemove(topicId, out _);
+        if (_streams.TryRemove(topicId, out var stream))
+        {
+            stream.Channel.Complete();
+        }
+
         _currentPrompts.TryRemove(topicId, out _);
         _currentSenderIds.TryRemove(topicId, out _);
         _audiences.TryRemove(topicId, out _);

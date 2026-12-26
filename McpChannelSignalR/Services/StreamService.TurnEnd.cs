@@ -50,15 +50,9 @@ public sealed partial class StreamService
 
         sessionService.TryGetSession(topicId, out var session);
 
-        // Taken before the cleanup drops the buffer; read outside the lock every topic's IsStreaming waits on.
-        IReadOnlyList<ChatStreamMessage> carried = _streamBuffers.TryGetValue(topicId, out var buffer) ? buffer.GetAll() : [];
-
-        if (_responseChannels.TryRemove(topicId, out var channel))
-        {
-            channel.Complete();
-        }
-
-        CleanupStreamState(topicId);
+        // Read outside the lock every topic's IsStreaming waits on.
+        var carried = WrittenOn(topicId);
+        CloseStream(topicId);
         return session is { SpaceSlug: { } spaceSlug }
             ? new EndedStream(session, topicId, spaceSlug, session.TopicName, carried)
             : null;
