@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Domain.Contracts;
 using Domain.DTOs;
@@ -550,45 +549,25 @@ public class FileSystemServerConformanceTests
         tools.Single().ProtocolTool.Description.ShouldBe(new PickyBackend().DescribeRead);
     }
 
-    // The two blob operations have two shapes — the chunk stream the transfer machinery drives and
-    // the ranged pair the wire carries — and the base invites a backend with real random access to
-    // override the ranged pair beside, or instead of, the streamed one. Capability was keyed on the
-    // chunk methods alone, so such a backend advertised no fs_blob_read at all while the registrar
-    // dispatched fs_blob_read to exactly the method it had overridden.
+    // Reading bytes and taking them are two capabilities, each declared by its own override: a rendered mount has
+    // bytes to read and none to write.
     [Fact]
-    public void ABackendThatOverridesOnlyTheRangedBlobPair_StillAdvertisesTheBlobTools()
+    public void EachBlobOperation_IsAdvertisedByItsOwnOverride()
     {
         FileSystemServerTools.SupportedToolNames(typeof(RangedBlobBackend))
             .ShouldBe(["fs_blob_read", "fs_blob_write"], ignoreOrder: true);
+        FileSystemServerTools.SupportedToolNames(typeof(RenderedBlobBackend)).ShouldBe(["fs_blob_read"]);
     }
 
-    // The other direction, and the one that could ship a lie: the wire dispatches fs_blob_write to
-    // the ranged method, and the streamed default underneath it refuses every nonzero offset while
-    // the transfer driver sends one per 256 KiB chunk. So a backend that only streams bytes serves
-    // reads fine — the read default replays the stream — and advertises no ranged write at all,
-    // rather than one that works only for files smaller than a single chunk.
-    [Fact]
-    public void ABackendThatOnlyStreamsBytes_AdvertisesTheBlobReadItCanServeAndNoBlobWrite()
+    private sealed class RenderedBlobBackend : FileSystemBackendBase
     {
-        FileSystemServerTools.SupportedToolNames(typeof(StreamingBlobBackend)).ShouldBe(["fs_blob_read"]);
-    }
+        public override string FilesystemName => "rendered";
 
-    private sealed class StreamingBlobBackend : FileSystemBackendBase
-    {
-        public override string FilesystemName => "streamed";
+        public override string DescribeMount => "Bytes made as they are read.";
 
-        public override string DescribeMount => "Bytes, forward-only.";
-
-        public override async IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksAsync(
-            string path, [EnumeratorCancellation] CancellationToken ct)
-        {
-            await Task.CompletedTask;
-            yield return new byte[] { 1, 2, 3 };
-        }
-
-        public override Task<long> WriteChunksAsync(string path, IAsyncEnumerable<ReadOnlyMemory<byte>> chunks,
-            bool overwrite, bool createDirectories, CancellationToken ct) =>
-            Task.FromResult(0L);
+        public override Task<FsResult<FsBlobReadResult>> ReadBlobAsync(
+            string path, long offset, int length, CancellationToken ct) =>
+            Task.FromResult(RangeOf([1, 2, 3], offset, length));
     }
 
     private sealed class RangedBlobBackend : FileSystemBackendBase

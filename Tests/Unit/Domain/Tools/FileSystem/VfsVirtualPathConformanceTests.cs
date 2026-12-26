@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json.Nodes;
 using Domain.Contracts;
@@ -165,18 +164,18 @@ public class VfsVirtualPathConformanceTests
             registry.TryMount(new FileSystemMount("quiet", mount, "Holds nothing")
             {
                 Union = new FileSystemUnion("/kind", [], Fallback: true)
-            }, new QuietBackend()).ShouldBeTrue();
+            }, new QuietBackend().Held()).ShouldBeTrue();
             registry.TryMount(new FileSystemMount("mnt", mount, "The hostile backend")
             {
                 Union = new FileSystemUnion("/kind", ["hostile"])
-            }, new HostileBackend(spell)).ShouldBeTrue();
+            }, new HostileBackend(spell).Held()).ShouldBeTrue();
         }
         else
         {
-            registry.Mount(new FileSystemMount("mnt", mount, "The hostile backend"), new HostileBackend(spell));
+            registry.Mount(new FileSystemMount("mnt", mount, "The hostile backend"), new HostileBackend(spell).Held());
         }
 
-        registry.Mount(new FileSystemMount("elsewhere", Elsewhere, "The sink"), new StreamingSink());
+        registry.Mount(new FileSystemMount("elsewhere", Elsewhere, "The sink"), new StreamingSink().Held());
         return registry;
     }
 
@@ -304,12 +303,8 @@ public class VfsVirtualPathConformanceTests
                 Truncated = false
             }));
 
-        public override async IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksAsync(
-            string path, [EnumeratorCancellation] CancellationToken ct)
-        {
-            await Task.CompletedTask;
-            yield return Encoding.UTF8.GetBytes("bytes");
-        }
+        public override Task<FsResult<FsBlobReadResult>> ReadBlobAsync(string path, long offset, int length, CancellationToken ct) =>
+            Task.FromResult(RangeOf(Encoding.UTF8.GetBytes("bytes"), offset, length));
     }
 
     // The union's other member: it holds nothing and does nothing, so it adds nothing to a listing.
@@ -327,16 +322,12 @@ public class VfsVirtualPathConformanceTests
 
         public override string DescribeMount => "Takes bytes.";
 
-        public override async Task<long> WriteChunksAsync(string path, IAsyncEnumerable<ReadOnlyMemory<byte>> chunks,
-            bool overwrite, bool createDirectories, CancellationToken ct)
+        public override Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(
+            string path, string contentBase64, long offset, bool overwrite, bool createDirectories, CancellationToken ct)
         {
-            long total = 0;
-            await foreach (var chunk in chunks.WithCancellation(ct))
-            {
-                total += chunk.Length;
-            }
-
-            return total;
+            var bytes = Convert.FromBase64String(contentBase64);
+            return Task.FromResult<FsResult<FsBlobWriteResult>>(new FsResult<FsBlobWriteResult>.Ok(
+                new FsBlobWriteResult { Path = path, BytesWritten = bytes.Length, TotalBytes = offset + bytes.Length }));
         }
     }
 }

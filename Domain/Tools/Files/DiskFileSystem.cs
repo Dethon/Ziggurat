@@ -93,8 +93,6 @@ public class DiskFileSystem(
         bool overwrite, bool createDirectories, CancellationToken ct) =>
         Task.FromResult(_copy.Run(sourcePath, destinationPath, overwrite, createDirectories));
 
-    // A disk root has real random access, so the ranged blob tools go straight at it rather than
-    // draining the chunk stream the base default would have to.
     public override Task<FsResult<FsBlobReadResult>> ReadBlobAsync(
         string path, long offset, int length, CancellationToken ct) =>
         Task.FromResult(_blobRead.Run(path, offset, length));
@@ -102,57 +100,4 @@ public class DiskFileSystem(
     public override Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(
         string path, string contentBase64, long offset, bool overwrite, bool createDirectories, CancellationToken ct) =>
         Task.FromResult(_blobWrite.Run(path, contentBase64, offset, overwrite, createDirectories));
-
-    public override async IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksAsync(
-        string path, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
-    {
-        long offset = 0;
-        while (true)
-        {
-            ct.ThrowIfCancellationRequested();
-            if (!_blobRead.Run(path, offset, BlobReadTool.MaxChunkSizeBytes).TryGetValue(out var chunk, out var error))
-            {
-                throw new FileSystemOperationException(error);
-            }
-
-            var bytes = Convert.FromBase64String(chunk.ContentBase64);
-            if (bytes.Length > 0)
-            {
-                offset += bytes.Length;
-                yield return bytes;
-            }
-
-            if (chunk.Eof || bytes.Length == 0)
-            {
-                yield break;
-            }
-        }
-    }
-
-    public override async Task<long> WriteChunksAsync(string path, IAsyncEnumerable<ReadOnlyMemory<byte>> chunks,
-        bool overwrite, bool createDirectories, CancellationToken ct)
-    {
-        long offset = 0;
-        await foreach (var chunk in chunks.WithCancellation(ct))
-        {
-            write(chunk.Span, offset);
-            offset += chunk.Length;
-        }
-
-        if (offset == 0)
-        {
-            write(ReadOnlySpan<byte>.Empty, 0);
-        }
-
-        return offset;
-
-        void write(ReadOnlySpan<byte> bytes, long at)
-        {
-            var written = _blobWrite.Run(path, Convert.ToBase64String(bytes), at, overwrite, createDirectories);
-            if (!written.TryGetValue(out _, out var error))
-            {
-                throw new FileSystemOperationException(error);
-            }
-        }
-    }
 }

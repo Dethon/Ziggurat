@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Domain.Contracts;
@@ -14,10 +13,8 @@ using Shouldly;
 
 namespace Tests.Integration.McpServers;
 
-// A backend's refusal reaches the wire as its own envelope whichever fs_* tool it came through: an
-// FsResult's error as it is, and a byte stream's, which has no envelope and throws its refusal
-// (FileSystemOperationException), the same. A missing file read as bytes is `not_found` with the
-// backend's hint, as read as text — never the retryable outage an exception's IOException base reads as.
+// A backend's refusal reaches the wire as its own envelope whichever fs_* tool it came through. A missing file
+// read as bytes is `not_found` with the backend's hint, as read as text — never a retryable outage.
 public class FileSystemServerToolsTests
 {
     private sealed record ProbeSettings(string Name) : IMcpHostSettings
@@ -59,7 +56,7 @@ public class FileSystemServerToolsTests
     }
 
     [Fact]
-    public async Task AStreamedWritesRefusal_IsTheBackendsOwnEnvelope()
+    public async Task ABlobWritesRefusal_IsTheBackendsOwnEnvelope()
     {
         await using var server = await StartAsync();
 
@@ -79,30 +76,15 @@ public sealed class RefusingFileSystem : FileSystemBackendBase
 
     public override string FilesystemName => "refusing";
 
-    public override string DescribeMount => "Refuses everything, each way its backend can.";
+    public override string DescribeMount => "Refuses everything.";
 
     public override Task<FsResult<FsReadResult>> ReadAsync(string path, int? offset, int? limit, CancellationToken ct) =>
         Task.FromResult(FsError.Fail<FsReadResult>(ToolError.Codes.NotFound, $"Path not found: {path}", Hint));
 
-    public override async IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksAsync(
-        string path, [EnumeratorCancellation] CancellationToken ct)
-    {
-        await Task.CompletedTask;
-        throw new FileSystemOperationException(ToolError.Result(ToolError.Codes.NotFound, $"Path not found: {path}", Hint));
-#pragma warning disable CS0162 // An iterator needs a yield to be one.
-        yield break;
-#pragma warning restore CS0162
-    }
+    public override Task<FsResult<FsBlobReadResult>> ReadBlobAsync(string path, long offset, int length, CancellationToken ct) =>
+        Task.FromResult(FsError.Fail<FsBlobReadResult>(ToolError.Codes.NotFound, $"Path not found: {path}", Hint));
 
-    // Declares the ranged write, streamed as the base does, as a disk mount's is.
     public override Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(
         string path, string contentBase64, long offset, bool overwrite, bool createDirectories, CancellationToken ct) =>
-        base.WriteBlobAsync(path, contentBase64, offset, overwrite, createDirectories, ct);
-
-    public override async Task<long> WriteChunksAsync(string path, IAsyncEnumerable<ReadOnlyMemory<byte>> chunks,
-        bool overwrite, bool createDirectories, CancellationToken ct)
-    {
-        await Task.CompletedTask;
-        throw new FileSystemOperationException(ToolError.Result(ToolError.Codes.PermissionDenied, $"{path} is locked", Hint));
-    }
+        Task.FromResult(FsError.Fail<FsBlobWriteResult>(ToolError.Codes.PermissionDenied, $"{path} is locked", Hint));
 }

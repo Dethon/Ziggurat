@@ -107,20 +107,15 @@ public class FileSystemOperationsTests
             bool overwrite, bool createDirectories, CancellationToken ct) =>
             base.CopyAsync(sourcePath, destinationPath, overwrite, createDirectories, ct);
 
-        public override IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksAsync(string path, CancellationToken ct) =>
-            base.ReadChunksAsync(path, ct);
-
-        public override Task<long> WriteChunksAsync(string path, IAsyncEnumerable<ReadOnlyMemory<byte>> chunks,
-            bool overwrite, bool createDirectories, CancellationToken ct) =>
-            base.WriteChunksAsync(path, chunks, overwrite, createDirectories, ct);
-
         // The one operation whose override declares a refusal rather than a capability. A backend
         // that overrides everything advertises this too, and the registrar reads it the same way.
         public override Task<FsResult<FsMoveOutCheckResult>> MoveOutCheckAsync(string path, CancellationToken ct) =>
             base.MoveOutCheckAsync(path, ct);
 
-        // The ranged write is its own override: streaming bytes is not enough to advertise
-        // fs_blob_write, because the wire sends one chunk per call at an increasing offset.
+        public override Task<FsResult<FsBlobReadResult>> ReadBlobAsync(
+            string path, long offset, int length, CancellationToken ct) =>
+            base.ReadBlobAsync(path, offset, length, ct);
+
         public override Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(string path, string contentBase64,
             long offset, bool overwrite, bool createDirectories, CancellationToken ct) =>
             base.WriteBlobAsync(path, contentBase64, offset, overwrite, createDirectories, ct);

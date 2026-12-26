@@ -1,11 +1,10 @@
 using System.Net;
 using System.Net.Sockets;
-using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json.Nodes;
 using Domain.Contracts;
 using Domain.DTOs;
+using Domain.DTOs.FileSystem;
 using Domain.DTOs.Tunnel;
 using Domain.Outposts;
 using Domain.Security;
@@ -54,8 +53,8 @@ public sealed class TunnelCopyTests(RedisFixture redis) : TunnelTransferBase(red
         var registry = new VirtualFileSystemRegistry();
         McpFileSystemDiscovery.Mount(agent.DialledServers, registry, NullLogger.Instance);
         var bytes = Content();
-        var disk = new ChunkedDisk(new Dictionary<string, string> { ["here.bin"] = Encoding.Latin1.GetString(bytes) });
-        registry.Mount(new FileSystemMount("notes", "/notes", "The notes."), disk);
+        var disk = new ByteDisk(bytes);
+        registry.Mount(new FileSystemMount("notes", "/notes", "The notes."), disk.Held());
         var onTheMachine = Path.Combine(laptop.WorkingDirectory, offTheMachine ? "there.bin" : "copied.bin");
         if (offTheMachine)
         {
@@ -77,7 +76,7 @@ public sealed class TunnelCopyTests(RedisFixture redis) : TunnelTransferBase(red
 
         (copied["status"]?.GetValue<string>()).ShouldBe("ok", copied.ToJsonString());
         cuts.ShouldBeGreaterThan(3, "its connection kept dropping");
-        var copy = offTheMachine ? Encoding.Latin1.GetBytes(disk.Files["copied.bin"]) : await File.ReadAllBytesAsync(onTheMachine);
+        var copy = offTheMachine ? disk.Copied.ToArray() : await File.ReadAllBytesAsync(onTheMachine);
         SHA256.HashData(copy).ShouldBe(SHA256.HashData(bytes));
         // Each end holds what waits until there is room, and what never waits, which is little. Whichever
         // is sending the file holds some of it.
@@ -107,19 +106,23 @@ public sealed class TunnelCopyTests(RedisFixture redis) : TunnelTransferBase(red
         return cuts;
     }
 
-    // Read a chunk at a time, as a mount on a server is: each is a request of its own, and one of the whole
-    // file would be more than a server takes. Its bytes are the ones it keeps, where the fake it extends
-    // reads text.
-    private sealed class ChunkedDisk(Dictionary<string, string> files) : MemoryDisk("notes", files)
+    // The bytes themselves, a part at a time each way, where the fake it extends holds them as text: that would
+    // be made into the whole file again for every part of it.
+    private sealed class ByteDisk(byte[] file) : MemoryDisk("notes", new Dictionary<string, string> { ["here.bin"] = "" })
     {
-        public override async IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksAsync(
-            string path, [EnumeratorCancellation] CancellationToken ct)
+        public MemoryStream Copied { get; } = new();
+
+        public override Task<FsResult<FsBlobReadResult>> ReadBlobAsync(string path, long offset, int length, CancellationToken ct) =>
+            Task.FromResult(RangeOf(file, offset, length));
+
+        public override Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(
+            string path, string contentBase64, long offset, bool overwrite, bool createDirectories, CancellationToken ct)
         {
-            foreach (var chunk in Encoding.Latin1.GetBytes(Files[path.Trim('/')]).Chunk(256 * 1024))
-            {
-                await Task.Yield();
-                yield return chunk;
-            }
+            var part = Convert.FromBase64String(contentBase64);
+            Copied.Position = offset;
+            Copied.Write(part);
+            return Task.FromResult<FsResult<FsBlobWriteResult>>(new FsResult<FsBlobWriteResult>.Ok(
+                new FsBlobWriteResult { Path = path, BytesWritten = part.Length, TotalBytes = Copied.Length }));
         }
     }
 }

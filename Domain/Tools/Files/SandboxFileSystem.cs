@@ -276,25 +276,6 @@ public class SandboxFileSystem(
             async on => Wrote(await base.WriteBlobAsync(on[0], contentBase64, offset, overwrite, createDirectories, ct), on[0]),
             (own, r) => r with { Path = own.Spelled(r.Path) });
 
-    // The two streams have no envelope to refuse in, so they refuse as the registrar expects: thrown.
-    public override IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksAsync(string path, CancellationToken ct) =>
-        Reach([path], out var on) is { } refused
-            ? throw new FileSystemOperationException(refused)
-            : base.ReadChunksAsync(on[0], ct);
-
-    public override async Task<long> WriteChunksAsync(string path, IAsyncEnumerable<ReadOnlyMemory<byte>> chunks,
-        bool overwrite, bool createDirectories, CancellationToken ct)
-    {
-        if (Reach([path], out var on) is { } refused)
-        {
-            throw new FileSystemOperationException(refused);
-        }
-
-        var written = await base.WriteChunksAsync(on[0], chunks, overwrite, createDirectories, ct);
-        runner.Wrote(_jail.Combine(on[0]));
-        return written;
-    }
-
     private FsResult<T> Wrote<T>(FsResult<T> result, string path) where T : class
     {
         if (result is FsResult<T>.Ok)

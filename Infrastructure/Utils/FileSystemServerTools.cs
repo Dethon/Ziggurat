@@ -46,66 +46,66 @@ public static class FileSystemServerTools
     {
         ["fs_read"] = new(b => b.DescribeRead, served =>
             async (RequestContext<CallToolRequestParams> call, string path, int? offset = null, int? limit = null, CancellationToken ct = default) =>
-                ToolResponse.Create(await served.Call(call, "fs_read", fs => fs.ReadAsync(path, offset, limit, ct)))),
+                ToolResponse.Create(await served.Call(call, fs => fs.ReadAsync(path, offset, limit, ct)))),
 
         ["fs_info"] = new(b => b.DescribeInfo, served =>
             async (RequestContext<CallToolRequestParams> call, string path, CancellationToken ct = default) =>
-                ToolResponse.Create(await served.Call(call, "fs_info", fs => fs.InfoAsync(path, ct)))),
+                ToolResponse.Create(await served.Call(call, fs => fs.InfoAsync(path, ct)))),
 
         ["fs_glob"] = new(b => b.DescribeGlob, served =>
             async (RequestContext<CallToolRequestParams> call, string pattern, string basePath = "", CancellationToken ct = default) =>
-                ToolResponse.Create(await served.Call(call, "fs_glob", fs => fs.GlobAsync(basePath, pattern, ct)))),
+                ToolResponse.Create(await served.Call(call, fs => fs.GlobAsync(basePath, pattern, ct)))),
 
         ["fs_search"] = new(b => b.DescribeSearch, served =>
             async (RequestContext<CallToolRequestParams> call, string query, bool regex = false, string? path = null, string? directoryPath = null,
                     string? filePattern = null, int maxResults = 50, int contextLines = 1,
                     string outputMode = "content", CancellationToken ct = default) =>
-                ToolResponse.Create(await served.Call(call, "fs_search", fs => SearchAsync(
+                ToolResponse.Create(await served.Call(call, fs => SearchAsync(
                     fs, query, regex, path, directoryPath, filePattern, maxResults, contextLines,
                     outputMode, ct)))),
 
         ["fs_create"] = new(b => b.DescribeCreate, served =>
             async (RequestContext<CallToolRequestParams> call, string path, string content, bool overwrite = false, bool createDirectories = true, CancellationToken ct = default) =>
-                ToolResponse.Create(await served.Call(call, "fs_create", fs => fs.CreateAsync(path, content, overwrite, createDirectories, ct)))),
+                ToolResponse.Create(await served.Call(call, fs => fs.CreateAsync(path, content, overwrite, createDirectories, ct)))),
 
         ["fs_edit"] = new(b => b.DescribeEdit, served =>
             async (RequestContext<CallToolRequestParams> call, string path, IReadOnlyList<TextEdit> edits, CancellationToken ct = default) =>
-                ToolResponse.Create(await served.Call(call, "fs_edit", fs => fs.EditAsync(path, edits, ct)))),
+                ToolResponse.Create(await served.Call(call, fs => fs.EditAsync(path, edits, ct)))),
 
         ["fs_move"] = new(b => b.DescribeMove, served =>
             async (RequestContext<CallToolRequestParams> call, string sourcePath, string destinationPath, CancellationToken ct = default) =>
-                ToolResponse.Create(await served.Call(call, "fs_move", fs => fs.MoveAsync(sourcePath, destinationPath, ct)))),
+                ToolResponse.Create(await served.Call(call, fs => fs.MoveAsync(sourcePath, destinationPath, ct)))),
 
         ["fs_delete"] = new(b => b.DescribeDelete, served =>
             async (RequestContext<CallToolRequestParams> call, string path, CancellationToken ct = default) =>
-                ToolResponse.Create(await served.Call(call, "fs_delete", fs => fs.DeleteAsync(path, ct)))),
+                ToolResponse.Create(await served.Call(call, fs => fs.DeleteAsync(path, ct)))),
 
         ["fs_exec"] = new(b => b.DescribeExec, served =>
             async (RequestContext<CallToolRequestParams> call, string path, string command, int? timeoutSeconds = null, CancellationToken ct = default) =>
-                ToolResponse.Create(await served.Call(call, "fs_exec", fs => fs.ExecAsync(path, command, timeoutSeconds, ct)))),
+                ToolResponse.Create(await served.Call(call, fs => fs.ExecAsync(path, command, timeoutSeconds, ct)))),
 
         ["fs_query"] = new(b => b.DescribeQuery, served =>
             // Held to its bounds here as well as by the agent's tool: the server answers whoever calls.
             async (RequestContext<CallToolRequestParams> call, string path, string sql, int maxRows = VfsQueryTool.DefaultMaxRows,
                     CancellationToken ct = default) =>
-                ToolResponse.Create(await served.Call(call, "fs_query", fs => fs.QueryAsync(
+                ToolResponse.Create(await served.Call(call, fs => fs.QueryAsync(
                     path, sql, Math.Clamp(maxRows, 1, VfsQueryTool.MaxRowsCeiling), ct)))),
 
         ["fs_copy"] = new(b => b.DescribeCopy, served =>
             async (RequestContext<CallToolRequestParams> call, string sourcePath, string destinationPath, bool overwrite = false, bool createDirectories = true, CancellationToken ct = default) =>
-                ToolResponse.Create(await served.Call(call, "fs_copy", fs => fs.CopyAsync(sourcePath, destinationPath, overwrite, createDirectories, ct)))),
+                ToolResponse.Create(await served.Call(call, fs => fs.CopyAsync(sourcePath, destinationPath, overwrite, createDirectories, ct)))),
 
         ["fs_blob_read"] = new(b => b.DescribeBlobRead, served =>
             async (RequestContext<CallToolRequestParams> call, string path, long offset = 0, int length = 262144, CancellationToken ct = default) =>
-                ToolResponse.Create(await served.Call(call, "fs_blob_read", fs => fs.ReadBlobAsync(path, offset, length, ct)))),
+                ToolResponse.Create(await served.Call(call, fs => fs.ReadBlobAsync(path, offset, length, ct)))),
 
         ["fs_blob_write"] = new(b => b.DescribeBlobWrite, served =>
             async (RequestContext<CallToolRequestParams> call, string path, string contentBase64, long offset = 0, bool overwrite = false, bool createDirectories = true, CancellationToken ct = default) =>
-                ToolResponse.Create(await served.Call(call, "fs_blob_write", fs => fs.WriteBlobAsync(path, contentBase64, offset, overwrite, createDirectories, ct)))),
+                ToolResponse.Create(await served.Call(call, fs => fs.WriteBlobAsync(path, contentBase64, offset, overwrite, createDirectories, ct)))),
 
         [FileSystemOperations.MoveOutCheck] = new(b => b.DescribeMoveOutCheck, served =>
             async (RequestContext<CallToolRequestParams> call, string path, CancellationToken ct = default) =>
-                ToolResponse.Create(await served.Call(call, FileSystemOperations.MoveOutCheck, fs => fs.MoveOutCheckAsync(path, ct))))
+                ToolResponse.Create(await served.Call(call, fs => fs.MoveOutCheckAsync(path, ct))))
     };
 
     public static IMcpServerBuilder AddFileSystemTools<TBackend>(this IMcpServerBuilder builder)
@@ -190,13 +190,12 @@ public static class FileSystemServerTools
             filesystems.First(f => f.Operations.Contains(toolName)).Backend;
 
         public async Task<FsResult<T>> Call<T>(
-            RequestContext<CallToolRequestParams> call, string toolName,
-            Func<FileSystemBackendBase, Task<FsResult<T>>> operation) where T : class
+            RequestContext<CallToolRequestParams> call, Func<FileSystemBackendBase, Task<FsResult<T>>> operation) where T : class
         {
             var named = NamedFilesystem(call);
-            var (backend, operations) = named is null
-                ? filesystems[0]
-                : filesystems.FirstOrDefault(f => f.Backend.FilesystemName == named);
+            var backend = named is null
+                ? filesystems[0].Backend
+                : filesystems.FirstOrDefault(f => f.Backend.FilesystemName == named).Backend;
             if (backend is null)
             {
                 return FsError.Invalid<T>(
@@ -204,20 +203,10 @@ public static class FileSystemServerTools
                     + $"{string.Join(", ", filesystems.Select(f => f.Backend.FilesystemName))}.");
             }
 
-            // A model-facing operation the filesystem never overrode is answered by the base's own
-            // refusal, which names what the mount can do instead; the byte streams have no envelope
-            // there and are refused here. The move-out check is the one whose default allows (ADR
-            // 0015), so a filesystem with no rule answers it as allowed.
-            if (!operations.Contains(toolName)
-                && toolName != FileSystemOperations.MoveOutCheck
-                && FileSystemOperations.All.Single(o => o.ToolName == toolName).Capability is null)
-            {
-                return FsError.Fail<T>(ToolError.Codes.UnsupportedOperation,
-                    $"The {backend.FilesystemName} filesystem does not support '{toolName}'.");
-            }
-
-            // A byte stream has no envelope and throws its refusal: answered as the envelope it carries, as an
-            // FsResult's error is, never left to the filter, which would log a missing file as a failure.
+            // An operation the filesystem never overrode is answered by the base's own: the refusal, or for the
+            // move-out check the leave (ADR 0015). A mount may refuse the caller before there is a view to ask
+            // (For), which it can only throw: answered as the envelope it carries, as an FsResult's error is,
+            // never left to the filter, which would log it as a failure.
             try
             {
                 return await operation(As(backend, call));

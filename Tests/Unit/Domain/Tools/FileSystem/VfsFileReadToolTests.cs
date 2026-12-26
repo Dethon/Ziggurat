@@ -77,7 +77,7 @@ public class VfsFileReadToolTests
             File.WriteAllBytes(Path.Combine(root, "shot.png"), png);
             var disk = new TextDiskFileSystem(
                 "sandbox", "A disk.", Mock.Of<IFileSystemClient>(), new LibraryPathConfig(root), allowedExtensions: null);
-            _registry.Setup(r => r.Resolve("/sandbox/shot.png")).Returns(Resolved(disk, "shot.png"));
+            _registry.Setup(r => r.Resolve("/sandbox/shot.png")).Returns(Resolved(disk.Held(), "shot.png"));
             var store = new RecordingReadImageStore();
 
             var result = await new VfsFileReadTool(_registry.Object, Support(store)).RunAsync("/sandbox/shot.png");

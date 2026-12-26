@@ -40,7 +40,7 @@ public class SugaryParquetFilesTests
         _log.Doses.Add(new LoggedDose(Guid.NewGuid(), DateTimeOffset.Parse("2026-08-09T12:25:00Z"), 7, DoseKind.Rapid,
             [_paella], null));
         _mount = new SugaryFileSystem(_log, _madrid, new DuckDbTableEngine(), new ReadSnapshots(TimeProvider.System)).For(InMemorySugaryLog.Her);
-        _registry.Mount(new FileSystemMount(SugaryFileSystem.Name, "/sugary", "her log"), _mount);
+        _registry.Mount(new FileSystemMount(SugaryFileSystem.Name, "/sugary", "her log"), _mount.Held());
     }
 
     [Fact]
@@ -124,16 +124,7 @@ public class SugaryParquetFilesTests
         rows.ShouldBeEmpty();
     }
 
-    private async Task<byte[]> BytesAsync(string path)
-    {
-        using var bytes = new MemoryStream();
-        await foreach (var chunk in _mount.ReadChunksAsync(path, CancellationToken.None))
-        {
-            bytes.Write(chunk.Span);
-        }
-
-        return bytes.ToArray();
-    }
+    private Task<byte[]> BytesAsync(string path) => _mount.BytesOfAsync(path);
 
     // Read back by a reader that is not the writer's own path: the file goes to disk and DuckDB opens
     // it as any Parquet file, the way a command in the sandbox would.

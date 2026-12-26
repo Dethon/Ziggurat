@@ -328,7 +328,7 @@ public class ChatMonitorSandboxLandingTests
             const string mountPoint = "/sandbox";
             return virtualPath.StartsWith(mountPoint, StringComparison.Ordinal)
                 ? new FsResult<FileSystemResolution>.Ok(
-                    new FileSystemResolution(sandbox, virtualPath[mountPoint.Length..], mountPoint))
+                    new FileSystemResolution(sandbox.Held(), virtualPath[mountPoint.Length..], mountPoint))
                 : FsError.NotFound<FileSystemResolution>(virtualPath);
         }
 
@@ -361,7 +361,7 @@ public class ChatMonitorSandboxLandingTests
         public IFileSystemBackend As(ConversationContext? caller)
         {
             Callers.Add(caller);
-            return this;
+            return this.Held();
         }
 
         public bool Throws { get; init; }
@@ -375,23 +375,18 @@ public class ChatMonitorSandboxLandingTests
 
         public override string DescribeMount => "a sandbox";
 
-        public override async Task<long> WriteChunksAsync(
-            string path, IAsyncEnumerable<ReadOnlyMemory<byte>> chunks,
-            bool overwrite, bool createDirectories, CancellationToken ct)
+        public override Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(
+            string path, string contentBase64, long offset, bool overwrite, bool createDirectories, CancellationToken ct)
         {
             if (Throws || (FailsFor is not null && path.EndsWith(FailsFor, StringComparison.Ordinal)))
             {
                 throw new IOException("the sandbox is not there");
             }
 
-            var bytes = new List<byte>();
-            await foreach (var chunk in chunks.WithCancellation(ct))
-            {
-                bytes.AddRange(chunk.ToArray());
-            }
-
-            Writes.Add((path, bytes.ToArray()));
-            return bytes.Count;
+            var bytes = Convert.FromBase64String(contentBase64);
+            Writes.Add((path, bytes));
+            return Task.FromResult<FsResult<FsBlobWriteResult>>(new FsResult<FsBlobWriteResult>.Ok(
+                new FsBlobWriteResult { Path = path, BytesWritten = bytes.Length, TotalBytes = offset + bytes.Length }));
         }
     }
 }

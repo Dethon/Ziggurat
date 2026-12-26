@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using Domain.Contracts;
@@ -107,16 +106,11 @@ public abstract class WatchFileSystem<TSpec, TWatch>(IWatchKeeper<TSpec, TWatch>
 
     // The rendered file as it is, with no line numbers: what a sandbox command reads through the bridge, so `jq .`
     // parses a watch and `sed -i` on one writes back what it read.
-    public sealed override async IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksAsync(
-        string path, [EnumeratorCancellation] CancellationToken ct)
-    {
-        if (!(await RenderAsync(path, ct)).TryGetValue(out var text, out var refused))
-        {
-            throw new FileSystemOperationException(refused);
-        }
-
-        yield return Encoding.UTF8.GetBytes(text);
-    }
+    public sealed override async Task<FsResult<FsBlobReadResult>> ReadBlobAsync(
+        string path, long offset, int length, CancellationToken ct) =>
+        (await RenderAsync(path, ct)).TryGetValue(out var text, out var refused)
+            ? RangeOf(Encoding.UTF8.GetBytes(text), offset, length)
+            : new FsResult<FsBlobReadResult>.Err(refused);
 
     private async Task<FsResult<string>> RenderAsync(string path, CancellationToken ct)
     {

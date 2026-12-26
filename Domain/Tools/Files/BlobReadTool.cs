@@ -4,7 +4,7 @@ namespace Domain.Tools.Files;
 
 public class BlobReadTool(string rootPath)
 {
-    public const int MaxChunkSizeBytes = 256 * 1024;
+    private const int MaxChunkSizeBytes = 256 * 1024;
 
     private readonly PathJail _jail = new(rootPath);
 

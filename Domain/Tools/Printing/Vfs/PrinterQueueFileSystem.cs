@@ -69,15 +69,13 @@ public sealed class PrinterQueueFileSystem(
         "Write a chunk of raw bytes (base64) to a queued document. offset=0 starts it; the document "
         + "prints once writes go quiet.";
 
-    // Only /print-queue/<filename> holds raw bytes, and the spool reads and writes ranges directly,
-    // so both blob operations answer from it rather than draining the chunk stream.
     public override async Task<FsResult<FsBlobReadResult>> ReadBlobAsync(
         string path, long offset, int length, CancellationToken ct)
     {
         var node = PrinterQueuePath.Parse(path);
         if (node.Kind == PrinterNodeKind.StatusFile)
         {
-            return await base.ReadBlobAsync(path, offset, length, ct);
+            return RangeOf(Encoding.UTF8.GetBytes(await RenderStatusAsync(ct)), offset, length);
         }
 
         if (node.Kind != PrinterNodeKind.DocumentFile || await spool.GetAsync(node.FileName!, ct) is null)
@@ -448,69 +446,6 @@ public sealed class PrinterQueueFileSystem(
             Destination = destinationPath,
             Bytes = bytes.Length
         });
-    }
-
-    public override async IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksAsync(
-        string path, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
-    {
-        var node = PrinterQueuePath.Parse(path);
-        var bytes = node.Kind switch
-        {
-            PrinterNodeKind.StatusFile => Encoding.UTF8.GetBytes(await RenderStatusAsync(ct)),
-            PrinterNodeKind.DocumentFile => await spool.ReadAllBytesAsync(node.FileName!, ct),
-            _ => null
-        };
-
-        if (bytes is null)
-        {
-            yield break;
-        }
-
-        const int chunkSize = 256 * 1024;
-        for (var offset = 0; offset < bytes.Length; offset += chunkSize)
-        {
-            ct.ThrowIfCancellationRequested();
-            yield return bytes.AsMemory(offset, Math.Min(chunkSize, bytes.Length - offset));
-        }
-    }
-
-    public override async Task<long> WriteChunksAsync(string path, IAsyncEnumerable<ReadOnlyMemory<byte>> chunks,
-        bool overwrite, bool createDirectories, CancellationToken ct)
-    {
-        using var _ = await gate.AcquireAsync(ct);
-        var node = PrinterQueuePath.Parse(path);
-        if (node.Kind != PrinterNodeKind.DocumentFile)
-        {
-            throw new InvalidOperationException($"Cannot write to '{path}' in the print queue.");
-        }
-
-        long offset = 0;
-        await CancelIfSubmittedAsync(node.FileName!, ct);
-        await foreach (var chunk in chunks.WithCancellation(ct))
-        {
-            // The first chunk carries the file header; reject formats the printer cannot render before
-            // anything is spooled. The MCP fs_blob_write tool guards too, but enforcing it here keeps
-            // the backend self-consistent for any in-process caller.
-            if (offset == 0)
-            {
-                var format = PrintableContent.DetectFormat(chunk.Span);
-                if (!PrintableContent.IsSupported(format, supportedFormats))
-                {
-                    throw new InvalidOperationException(
-                        $"'{node.FileName}' looks like '{format}', which this printer cannot render. Supported formats: {supportedFormats}.");
-                }
-            }
-
-            await spool.WriteBytesAsync(node.FileName!, "application/octet-stream", chunk, offset, ct);
-            offset += chunk.Length;
-        }
-
-        if (offset == 0)
-        {
-            await spool.WriteBytesAsync(node.FileName!, "application/octet-stream", ReadOnlyMemory<byte>.Empty, 0, ct);
-        }
-
-        return offset;
     }
 
     private static FsResult<T> AlreadyQueued<T>(string fileName) where T : class =>

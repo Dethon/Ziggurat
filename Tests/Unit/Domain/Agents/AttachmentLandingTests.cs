@@ -127,7 +127,7 @@ public class AttachmentLandingTests
             IsLandingTarget = landingTarget
         };
 
-    private sealed class StubRegistry(params (FileSystemMount Mount, IFileSystemBackend Backend)[] mounts)
+    private sealed class StubRegistry(params (FileSystemMount Mount, FileSystemBackendBase Backend)[] mounts)
         : IVirtualFileSystemRegistry
     {
         public void Mount(FileSystemMount mount, IFileSystemBackend backend) { }
@@ -137,7 +137,7 @@ public class AttachmentLandingTests
                 .Where(m => virtualPath.StartsWith(m.Mount.MountPoint, StringComparison.Ordinal))
                 .Select(m => new FsResult<FileSystemResolution>.Ok(
                     new FileSystemResolution(
-                        m.Backend, virtualPath[m.Mount.MountPoint.Length..], m.Mount.MountPoint)))
+                        m.Backend.Held(), virtualPath[m.Mount.MountPoint.Length..], m.Mount.MountPoint)))
                 .Cast<FsResult<FileSystemResolution>>()
                 .FirstOrDefault() ?? FsError.NotFound<FileSystemResolution>(virtualPath);
 
@@ -155,25 +155,24 @@ public class AttachmentLandingTests
         {
             var view = (RecordingBackend)MemberwiseClone();
             view._caller = caller;
-            return view;
+            return view.Held();
         }
 
         public override string FilesystemName => name;
 
         public override string DescribeMount => $"the {name} mount";
 
-        public override async Task<long> WriteChunksAsync(
-            string path, IAsyncEnumerable<ReadOnlyMemory<byte>> chunks,
-            bool overwrite, bool createDirectories, CancellationToken ct)
+        public override Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(
+            string path, string contentBase64, long offset, bool overwrite, bool createDirectories, CancellationToken ct)
         {
-            long written = 0;
-            await foreach (var chunk in chunks.WithCancellation(ct))
+            var bytes = Convert.FromBase64String(contentBase64);
+            if (offset == 0)
             {
-                written += chunk.Length;
+                Writes.Add((path, _caller));
             }
 
-            Writes.Add((path, _caller));
-            return written;
+            return Task.FromResult<FsResult<FsBlobWriteResult>>(new FsResult<FsBlobWriteResult>.Ok(
+                new FsBlobWriteResult { Path = path, BytesWritten = bytes.Length, TotalBytes = offset + bytes.Length }));
         }
     }
 }

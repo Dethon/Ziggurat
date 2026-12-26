@@ -29,9 +29,9 @@ public class UnionFileSystemTests
 
     private UnionFileSystem Union() => new(
     [
-        new UnionFileSystem.Member("ha-watches", new FileSystemUnion(RouteBy, [], Fallback: true), _home),
+        new UnionFileSystem.Member("ha-watches", new FileSystemUnion(RouteBy, [], Fallback: true), _home.Held()),
         new UnionFileSystem.Member("sugary-watches",
-            new FileSystemUnion(RouteBy, ["glucose", "glucose_trend", "glucose_forecast", "sensor"]), _sugary)
+            new FileSystemUnion(RouteBy, ["glucose", "glucose_trend", "glucose_forecast", "sensor"]), _sugary.Held())
     ]);
 
     private static string Trigger(params string[] kinds) =>
@@ -113,7 +113,7 @@ public class UnionFileSystemTests
     public async Task AnUnclaimedCreateWithNoFallback_IsRefused()
     {
         var union = new UnionFileSystem(
-            [new UnionFileSystem.Member("sugary-watches", new FileSystemUnion(RouteBy, ["glucose"]), _sugary)]);
+            [new UnionFileSystem.Member("sugary-watches", new FileSystemUnion(RouteBy, ["glucose"]), _sugary.Held())]);
 
         Error(await union.CreateAsync("x/watch.json", Trigger("state"), false, true, CancellationToken.None))
             .ErrorCode.ShouldBe(ToolError.Codes.InvalidArgument);
@@ -374,7 +374,7 @@ public class UnionFileSystemTests
                 seen.Add(caller?.ConversationId);
             }
 
-            return inner;
+            return inner.Held();
         }
 
         public string FilesystemName => inner.FilesystemName;

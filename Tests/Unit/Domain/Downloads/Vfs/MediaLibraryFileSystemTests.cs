@@ -42,30 +42,25 @@ public class MediaLibraryFileSystemTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    // Both halves of a read of a live download's status file answer the same thing: it is a
-    // rendered view, so read it as text. The streamed half says so through the typed filesystem
-    // exception, which is the only shape its signature has.
-    [Fact]
-    public async Task ReadsOfALiveDownloadsStatusFile_AreRefusedTheSameWay()
+    // A live download's status file is a rendered view, so its bytes are refused: read it as text. Whichever
+    // way its path is spelled, since the dotted and absolute forms resolve to the same file.
+    [Theory]
+    [InlineData("downloads/42/status.json")]
+    [InlineData("downloads/42/./status.json")]
+    public async Task BlobReadOfALiveDownloadsStatusFile_IsRefusedWhicheverWayItIsSpelled(string path)
     {
         _client.Add(Item(42));
 
-        var ranged = (await _sut.ReadBlobAsync("downloads/42/status.json", 0, 10, CancellationToken.None))
+        var refused = (await _sut.ReadBlobAsync(path, 0, 10, CancellationToken.None))
             .ShouldBeOfType<FsResult<FsBlobReadResult>.Err>().Error;
-        ranged.ErrorCode.ShouldBe(ToolError.Codes.UnsupportedOperation);
-        ranged.Message.ShouldContain("fs_read");
 
-        var streamed = await Should.ThrowAsync<FileSystemOperationException>(
-            () => Collect("downloads/42/status.json"));
-        streamed.Error.ErrorCode.ShouldBe(ranged.ErrorCode);
-        streamed.Error.Message.ShouldBe(ranged.Message);
+        refused.ErrorCode.ShouldBe(ToolError.Codes.UnsupportedOperation);
+        refused.Message.ShouldContain("fs_read");
     }
 
-    // A status.json no live download owns is a leftover: an ordinary file the disk owns. A ranged
-    // read already served it while the streamed read refused it as a virtual file, so the same file
-    // read differently depending on which side of the MCP seam the caller sat on.
+    // A status.json no live download owns is a leftover: an ordinary file the disk owns.
     [Fact]
-    public async Task ReadsOfALeftoverStatusFile_BothServeTheRealFile()
+    public async Task BlobReadOfALeftoverStatusFile_ServesTheRealFile()
     {
         await WriteLeftoverStatus();
 
@@ -73,22 +68,19 @@ public class MediaLibraryFileSystemTests : IDisposable
             .ShouldBeOfType<FsResult<FsBlobReadResult>.Ok>().Value;
 
         Encoding.UTF8.GetString(Convert.FromBase64String(ranged.ContentBase64)).ShouldContain("stale");
-        (await Collect("downloads/99/status.json")).ShouldContain("stale");
     }
 
     // Only the status file of a live download is a rendered view. The payload files that download
     // is writing are plain disk entries, so reading their bytes while it runs is allowed.
     [Fact]
-    public async Task ReadsOfAPayloadInsideALiveDownload_BothServeTheRealFile()
+    public async Task BlobReadOfAPayloadInsideALiveDownload_ServesTheRealFile()
     {
         _client.Add(Item(42));
         var payload = Path.Combine(_libraryRoot, "downloads", "42", "book.epub");
         Directory.CreateDirectory(Path.GetDirectoryName(payload)!);
         await File.WriteAllTextAsync(payload, "book");
 
-        (await _sut.ReadBlobAsync("downloads/42/book.epub", 0, 1024, CancellationToken.None))
-            .ShouldBeOfType<FsResult<FsBlobReadResult>.Ok>();
-        (await Collect("downloads/42/book.epub")).ShouldBe("book");
+        (await _sut.BytesOfAsync("downloads/42/book.epub")).ShouldBe("book"u8.ToArray());
     }
 
     // A leftover download directory owns nothing, so writing into it is an ordinary write.
@@ -101,27 +93,11 @@ public class MediaLibraryFileSystemTests : IDisposable
         (await _sut.WriteBlobAsync("downloads/99/book.epub", Convert.ToBase64String("book"u8.ToArray()),
                 offset: 0, overwrite: true, createDirectories: false, CancellationToken.None))
             .ShouldBeOfType<FsResult<FsBlobWriteResult>.Ok>();
-
-        (await _sut.WriteChunksAsync("downloads/99/other.epub", Chunks("book"),
-            overwrite: true, createDirectories: false, CancellationToken.None)).ShouldBe(4);
     }
 
     // The disk resolves '.' and '..' before it writes, so a dotted spelling of the status path lands
     // on exactly the file the overlay shadows. The classifier used to read the caller's literal
     // spelling, so every refusal on this mount was one '.' away from being switched off.
-    [Theory]
-    [InlineData("downloads/42/./status.json")]
-    public async Task WriteChunks_OntoADottedSpellingOfTheVirtualStatusFile_IsRefused(string path)
-    {
-        _client.Add(Item(42));
-
-        var write = await Should.ThrowAsync<FileSystemOperationException>(() => _sut.WriteChunksAsync(
-            path, Chunks("stale snapshot"), overwrite: true, createDirectories: true, CancellationToken.None));
-
-        write.Error.Message.ShouldContain("removed when the download is cancelled");
-        File.Exists(Path.Combine(_libraryRoot, "downloads", "42", "status.json")).ShouldBeFalse();
-    }
-
     [Theory]
     [InlineData("downloads/42/./status.json")]
     public async Task BlobWrite_OntoADottedSpellingOfTheVirtualStatusFile_IsRefused(string path)
@@ -163,34 +139,18 @@ public class MediaLibraryFileSystemTests : IDisposable
         write.ShouldBeOfType<FsResult<FsBlobWriteResult>.Err>().Error.Message.ShouldContain("removed when the download is cancelled");
     }
 
-    // A read intent classifies one path, whichever way that path is spelled: the dotted and
-    // absolute forms resolve to the same file, and a directory whose name merely looks like an id
-    // is an ordinary directory no download owns.
-    [Theory]
-    [InlineData("downloads/42/./status.json")]
-    public async Task StreamedReadOfALiveStatusFile_IsRefusedWhicheverWayItIsSpelled(string path)
-    {
-        _client.Add(Item(42));
-
-        var streamed = await Should.ThrowAsync<FileSystemOperationException>(() => Collect(path));
-
-        streamed.Error.Message.ShouldContain("fs_read");
-    }
-
     // 'downloads/042' is a real directory on disk, not download 42, so a status.json under it is an
-    // ordinary file both reads serve.
+    // ordinary file.
     [Theory]
     [InlineData("042")]
-    public async Task ReadsOfAStatusFileUnderALookalikeId_ServeTheRealFile(string dir)
+    public async Task BlobReadOfAStatusFileUnderALookalikeId_ServesTheRealFile(string dir)
     {
         _client.Add(Item(42));
         var file = Path.Combine(_libraryRoot, "downloads", dir, "status.json");
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         await File.WriteAllTextAsync(file, "{\"real\":true}");
 
-        (await _sut.ReadBlobAsync($"downloads/{dir}/status.json", 0, 1024, CancellationToken.None))
-            .ShouldBeOfType<FsResult<FsBlobReadResult>.Ok>();
-        (await Collect($"downloads/{dir}/status.json")).ShouldContain("real");
+        Encoding.UTF8.GetString(await _sut.BytesOfAsync($"downloads/{dir}/status.json")).ShouldContain("real");
     }
 
     // The only text this mount reads is a status file; everything else on it is bytes. That is true
@@ -452,7 +412,7 @@ public class MediaLibraryFileSystemTests : IDisposable
 
         var registry = new Mock<IVirtualFileSystemRegistry>();
         registry.Setup(r => r.Resolve("/media/downloads/42"))
-            .Returns(Resolved(_sut, "downloads/42"));
+            .Returns(Resolved(_sut.Held(), "downloads/42"));
         registry.Setup(r => r.Resolve("/vault/42"))
             .Returns(Resolved(destination.Object, "42"));
 
@@ -479,11 +439,13 @@ public class MediaLibraryFileSystemTests : IDisposable
         source.Setup(b => b.InfoAsync("note.md", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new FsResult<FsInfoResult>.Ok(
                 new FsInfoResult { Exists = true, Path = "note.md", IsDirectory = false }));
+        source.Setup(b => b.ReadChunksAsync("note.md", It.IsAny<CancellationToken>()))
+            .Returns(new ReadOnlyMemory<byte>[] { "note"u8.ToArray() }.ToAsyncEnumerable());
 
         var registry = new Mock<IVirtualFileSystemRegistry>();
         registry.Setup(r => r.Resolve("/vault/note.md")).Returns(Resolved(source.Object, "note.md"));
         registry.Setup(r => r.Resolve("/media/downloads/42/note.md"))
-            .Returns(Resolved(_sut, "downloads/42/note.md"));
+            .Returns(Resolved(_sut.Held(), "downloads/42/note.md"));
 
         var result = await new VfsMoveTool(registry.Object)
             .RunAsync("/vault/note.md", "/media/downloads/42/note.md");
@@ -509,7 +471,7 @@ public class MediaLibraryFileSystemTests : IDisposable
 
         var registry = new Mock<IVirtualFileSystemRegistry>();
         registry.Setup(r => r.Resolve("/media/downloads/99/status.json"))
-            .Returns(Resolved(_sut, "downloads/99/status.json"));
+            .Returns(Resolved(_sut.Held(), "downloads/99/status.json"));
         registry.Setup(r => r.Resolve("/vault/status.json"))
             .Returns(Resolved(destination.Object, "status.json"));
 
@@ -538,7 +500,7 @@ public class MediaLibraryFileSystemTests : IDisposable
 
         var registry = new Mock<IVirtualFileSystemRegistry>();
         registry.Setup(r => r.Resolve("/media/downloads/42/payload.mkv"))
-            .Returns(Resolved(_sut, "downloads/42/payload.mkv"));
+            .Returns(Resolved(_sut.Held(), "downloads/42/payload.mkv"));
         registry.Setup(r => r.Resolve("/vault/payload.mkv"))
             .Returns(Resolved(destination.Object, "payload.mkv"));
 
@@ -785,27 +747,10 @@ public class MediaLibraryFileSystemTests : IDisposable
     private static FsResult<FileSystemResolution> Resolved(IFileSystemBackend backend, string relativePath) =>
         new FsResult<FileSystemResolution>.Ok(new FileSystemResolution(backend, relativePath, ""));
 
-    private async Task<string> Collect(string path)
-    {
-        var bytes = new List<byte>();
-        await foreach (var chunk in _sut.ReadChunksAsync(path, CancellationToken.None))
-        {
-            bytes.AddRange(chunk.ToArray());
-        }
-
-        return Encoding.UTF8.GetString(bytes.ToArray());
-    }
-
     private async Task WriteLeftoverStatus()
     {
         var leftover = Path.Combine(_libraryRoot, "downloads", "99", "status.json");
         Directory.CreateDirectory(Path.GetDirectoryName(leftover)!);
         await File.WriteAllTextAsync(leftover, "{\"stale\":true}");
-    }
-
-    private static async IAsyncEnumerable<ReadOnlyMemory<byte>> Chunks(string content)
-    {
-        await Task.CompletedTask;
-        yield return Encoding.UTF8.GetBytes(content);
     }
 }

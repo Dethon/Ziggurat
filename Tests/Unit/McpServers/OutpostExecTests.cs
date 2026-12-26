@@ -106,7 +106,7 @@ public sealed class OutpostExecTests : IDisposable
         var registry = new VirtualFileSystemRegistry();
         registry.Mount(
             McpFileSystemDiscovery.ReadMount(FileSystemServerResource.Describe(outpost), new HashSet<string> { "fs_exec" })!.Mount,
-            outpost);
+            outpost.Held());
 
         ExecReach.Over(registry).Of($"outpost:laptop{_workingDirectory}", "./build").ShouldBe(ShellReach.Host);
     }
@@ -129,7 +129,7 @@ public sealed class OutpostExecTests : IDisposable
             {
                 Capabilities = [VfsExecTool.Name], Workspace = "home/sandbox_user", IsLandingTarget = true
             },
-            sandbox);
+            sandbox.Held());
         var outpost = Executing(jailed: false);
         registry.Mount(
             new FileSystemMount("laptop", Mount, outpost.DescribeMount)
@@ -138,7 +138,7 @@ public sealed class OutpostExecTests : IDisposable
                 Workspace = outpost.Workspace,
                 IsLandingTarget = outpost.IsLandingTarget
             },
-            outpost);
+            outpost.Held());
 
         var outcome = await AttachmentLanding.LandAsync(
             new AttachmentLanding.Landing(
@@ -198,7 +198,7 @@ public sealed class OutpostExecTests : IDisposable
     {
         var registry = new VirtualFileSystemRegistry();
         var backend = Executing(jailed);
-        registry.Mount(new FileSystemMount("laptop", Mount, backend.DescribeMount), backend);
+        registry.Mount(new FileSystemMount("laptop", Mount, backend.DescribeMount), backend.Held());
         return registry;
     }
 
@@ -211,18 +211,13 @@ public sealed class OutpostExecTests : IDisposable
         public override bool IsLandingTarget => true;
         public override string Workspace => "home/sandbox_user";
 
-        public override async Task<long> WriteChunksAsync(
-            string path, IAsyncEnumerable<ReadOnlyMemory<byte>> chunks,
-            bool overwrite, bool createDirectories, CancellationToken ct)
+        public override Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(
+            string path, string contentBase64, long offset, bool overwrite, bool createDirectories, CancellationToken ct)
         {
-            long written = 0;
-            await foreach (var chunk in chunks.WithCancellation(ct))
-            {
-                written += chunk.Length;
-            }
-
+            var bytes = Convert.FromBase64String(contentBase64);
             Writes.Add(path);
-            return written;
+            return Task.FromResult<FsResult<FsBlobWriteResult>>(new FsResult<FsBlobWriteResult>.Ok(
+                new FsBlobWriteResult { Path = path, BytesWritten = bytes.Length, TotalBytes = offset + bytes.Length }));
         }
 
         public override Task<FsResult<FsExecResult>> ExecAsync(

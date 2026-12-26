@@ -226,35 +226,6 @@ public sealed partial class AppsFileSystem
         }
     }
 
-    public override async Task<long> WriteChunksAsync(string path, IAsyncEnumerable<ReadOnlyMemory<byte>> chunks,
-        bool overwrite, bool createDirectories, CancellationToken ct)
-    {
-        long offset = 0;
-        var first = true;
-        await foreach (var chunk in chunks.WithCancellation(ct))
-        {
-            await writeAsync(chunk.ToArray(), offset);
-            offset += chunk.Length;
-            first = false;
-        }
-
-        if (first)
-        {
-            await writeAsync([], 0);
-        }
-
-        return offset;
-
-        async Task writeAsync(byte[] bytes, long at)
-        {
-            if (!(await WriteBlobAsync(path, Convert.ToBase64String(bytes), at, overwrite, createDirectories, ct))
-                .TryGetValue(out _, out var error))
-            {
-                throw new FileSystemOperationException(error);
-            }
-        }
-    }
-
     private async Task<FsResult<FsCreateResult>> CreateAppAsync(
         Account author, string slug, string path, string manifest, CancellationToken ct)
     {

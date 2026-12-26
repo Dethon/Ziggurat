@@ -144,7 +144,7 @@ public class PrinterQueueFileSystemTests : IDisposable
     {
         var fs = Build();
         // A supported binary format (JPEG) — read-as-text still fails, info still works.
-        await fs.WriteChunksAsync("scan.jpg", Single(new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10 }), true, true, CancellationToken.None);
+        await WriteAsync(fs, "scan.jpg", [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10], overwrite: true);
 
         var read = await fs.ReadAsync("scan.jpg", null, null, CancellationToken.None);
         read.ShouldBeOfType<FsResult<FsReadResult>.Err>().Error.ErrorCode.ShouldBe("unsupported_operation");
@@ -155,12 +155,13 @@ public class PrinterQueueFileSystemTests : IDisposable
     }
 
     [Fact]
-    public async Task WriteChunks_UnsupportedFormat_IsRejected()
+    public async Task WriteBlob_UnsupportedFormat_IsRejected()
     {
         var fs = Build();
         // PDF is not in the supported set; the backend rejects it rather than spooling unprintable bytes.
-        await Should.ThrowAsync<InvalidOperationException>(
-            fs.WriteChunksAsync("scan.pdf", Single(new byte[] { 0x25, 0x50, 0x44, 0x46, 0x00, 0x01 }), true, true, CancellationToken.None));
+        (await WriteAsync(fs, "scan.pdf", [0x25, 0x50, 0x44, 0x46, 0x00, 0x01], overwrite: true))
+            .ShouldBeOfType<FsResult<FsBlobWriteResult>.Err>().Error.ErrorCode.ShouldBe("unsupported_operation");
+        (await _spool.ListAsync(CancellationToken.None)).ShouldBeEmpty();
     }
 
     // Copying a file over a queued document arrives as ranged writes: the old job is the printer's by
@@ -277,7 +278,11 @@ public class PrinterQueueFileSystemTests : IDisposable
 
     private static Task<FsResult<FsBlobWriteResult>> WriteAsync(
         PrinterQueueFileSystem fs, string name, string text, bool overwrite, long offset = 0) =>
-        fs.WriteBlobAsync(name, Convert.ToBase64String(Encoding.UTF8.GetBytes(text)), offset, overwrite, true, CancellationToken.None);
+        WriteAsync(fs, name, Encoding.UTF8.GetBytes(text), overwrite, offset);
+
+    private static Task<FsResult<FsBlobWriteResult>> WriteAsync(
+        PrinterQueueFileSystem fs, string name, byte[] bytes, bool overwrite, long offset = 0) =>
+        fs.WriteBlobAsync(name, Convert.ToBase64String(bytes), offset, overwrite, true, CancellationToken.None);
 
     private async Task<int> SubmittedAsync(PrinterQueueFileSystem fs, string name, string text)
     {
@@ -423,13 +428,6 @@ public class PrinterQueueFileSystemTests : IDisposable
         (await delete).ShouldBeOfType<FsResult<FsRemoveResult>.Ok>();
         _printer.Canceled.ShouldContain(jobId); // cancels once it can take the gate
     }
-
-    private static async IAsyncEnumerable<ReadOnlyMemory<byte>> Single(byte[] bytes)
-    {
-        yield return bytes;
-        await Task.CompletedTask;
-    }
-
     public void Dispose()
     {
         if (Directory.Exists(_root))

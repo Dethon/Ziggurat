@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using Domain.Channels;
 using Domain.Contracts;
 using Domain.DTOs.FileSystem;
@@ -128,33 +127,9 @@ public sealed class WebFilesFileSystem(WebFileAreas areas, IFileSystemClient cli
             ? Full<FsBlobWriteResult>()
             : await Disk.WriteBlobAsync(path, contentBase64, offset, overwrite, createDirectories, ct);
 
-    public override IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksAsync(string path, CancellationToken ct) =>
-        Disk.ReadChunksAsync(path, ct);
-
-    public override Task<long> WriteChunksAsync(string path, IAsyncEnumerable<ReadOnlyMemory<byte>> chunks,
-        bool overwrite, bool createDirectories, CancellationToken ct) =>
-        Disk.WriteChunksAsync(path, Bounded(chunks, Area.Room, ct), overwrite, createDirectories, ct);
-
-    private async IAsyncEnumerable<ReadOnlyMemory<byte>> Bounded(
-        IAsyncEnumerable<ReadOnlyMemory<byte>> chunks, long room, [EnumeratorCancellation] CancellationToken ct)
-    {
-        await foreach (var chunk in chunks.WithCancellation(ct))
-        {
-            room -= chunk.Length;
-            if (room < 0)
-            {
-                throw new FileSystemOperationException(FullError);
-            }
-
-            yield return chunk;
-        }
-    }
-
-    private ToolErrorResult FullError => ToolError.Result(
+    private FsResult<T> Full<T>() where T : class => Fail<T>(
         ToolError.Codes.QuotaExceeded,
         $"The browser's files for this conversation are bounded at {areas.MaxAreaBytes / (1024 * 1024)} MB, and this "
         + "would not fit.",
         "Delete what is no longer needed from /web, or copy it to another mount first.");
-
-    private FsResult<T> Full<T>() where T : class => new FsResult<T>.Err(FullError);
 }

@@ -35,8 +35,8 @@ public class VfsCopyToolTypedErrorTests : IDisposable
     public async Task CopyAsync_CrossFsSourceDenied_KeepsTheBackendsCodeAndRetryability()
     {
         var result = await TransferToolDriver.CopyAsync(
-            new FileSystemResolution(Root(_source), "/etc/passwd"),
-            new FileSystemResolution(Root(_destination), "passwd"),
+            new FileSystemResolution(Root(_source).Held(), "/etc/passwd"),
+            new FileSystemResolution(Root(_destination).Held(), "passwd"),
             "/media/etc/passwd", "/sandbox/passwd",
             overwrite: false, createDirectories: true, ct: CancellationToken.None);
 
@@ -53,8 +53,8 @@ public class VfsCopyToolTypedErrorTests : IDisposable
     public async Task CopyAsync_CrossFsSourceMissing_KeepsTheBackendsCodeAndRetryability()
     {
         var result = await TransferToolDriver.CopyAsync(
-            new FileSystemResolution(Root(_source), "gone.bin"),
-            new FileSystemResolution(Root(_destination), "gone.bin"),
+            new FileSystemResolution(Root(_source).Held(), "gone.bin"),
+            new FileSystemResolution(Root(_destination).Held(), "gone.bin"),
             "/media/gone.bin", "/sandbox/gone.bin",
             overwrite: false, createDirectories: true, ct: CancellationToken.None);
 
@@ -70,8 +70,8 @@ public class VfsCopyToolTypedErrorTests : IDisposable
         File.WriteAllText(Path.Combine(_source, "note.bin"), "payload");
 
         var result = await TransferToolDriver.CopyAsync(
-            new FileSystemResolution(Root(_source), "note.bin"),
-            new FileSystemResolution(Root(_destination), "/etc/note.bin"),
+            new FileSystemResolution(Root(_source).Held(), "note.bin"),
+            new FileSystemResolution(Root(_destination).Held(), "/etc/note.bin"),
             "/media/note.bin", "/sandbox/etc/note.bin",
             overwrite: false, createDirectories: true, ct: CancellationToken.None);
 
