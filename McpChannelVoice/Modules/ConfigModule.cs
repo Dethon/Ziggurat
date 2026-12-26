@@ -148,6 +148,7 @@ public static class ConfigModule
 
         services.AddSingleton<ReplyTextAccumulator>();
         services.AddSingleton<ReplySpeaker>();
+        services.AddSingleton<SpokenQuestion>();
 
         // The approval tool reads a spoken answer through Jev, with the word list behind it. This
         // host already takes Infrastructure for the transcription client, and the judge is the
