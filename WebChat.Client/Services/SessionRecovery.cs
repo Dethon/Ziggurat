@@ -14,7 +14,7 @@ public sealed class SessionRecovery(
     // headers as it arrives; what it does not know is the space this page is in (PageSpace), or where to push.
     public Task RecoverAsync() =>
         Task.WhenAll(
-            PageSpace.JoinAsync(topicService, spaceStore.State, dispatcher),
+            PageSpace.JoinAsync(topicService, spaceStore, dispatcher),
             ResubscribePushAsync());
 
     // Re-sends the existing push subscription without force-refreshing the push channel.

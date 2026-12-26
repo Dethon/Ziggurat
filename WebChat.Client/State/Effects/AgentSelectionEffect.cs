@@ -53,30 +53,35 @@ public sealed class AgentSelectionEffect : IDisposable
             _ => HandleAgentChangedAsync(topicsStore.State.SelectedAgentId)
                 .LogFaults(_logger, nameof(SetAgents)));
 
-        // A space opened mid-session opens on its own agent, as first load opens the first space on
-        // its own; before the catalog is known that is first load's to do.
         _spaceValidatedRegistration = dispatcher.RegisterHandler<SpaceValidated>(
-            _ => OpenSpaceOnItsAgentAsync().LogFaults(_logger, nameof(SpaceValidated)));
+            action => HandleSpaceJoinedAsync(action.Rejoined).LogFaults(_logger, nameof(SpaceValidated)));
         _reloadTopicsRegistration = dispatcher.RegisterHandler<ReloadTopics>(
             _ => LoadListAsync().LogFaults(_logger, nameof(ReloadTopics)));
     }
 
-    private async Task OpenSpaceOnItsAgentAsync()
+    private async Task HandleSpaceJoinedAsync(bool rejoined)
     {
-        var agents = _topicsStore.State.Agents;
-        if (agents.Count == 0 || _topicsStore.State.SelectedAgentId is null)
+        // Until the hub has said which agents there are this is first load's to do, whatever the last
+        // visit drew meanwhile.
+        if (_previousAgentId is null)
         {
             return;
         }
 
-        var agent = await SpaceAgent.ChooseAsync(_localStorage, agents, _spaceStore.State);
-        if (agent.Id != _topicsStore.State.SelectedAgentId)
+        // A space opened mid-session opens on its own agent, as first load opens the first space on its own.
+        if (!rejoined)
         {
-            _dispatcher.Dispatch(new SelectAgent(agent.Id, Picked: false));
-            return;
+            var agent = await SpaceAgent.ChooseAsync(_localStorage, _topicsStore.State.Agents, _spaceStore.State);
+            if (agent.Id != _topicsStore.State.SelectedAgentId)
+            {
+                _dispatcher.Dispatch(new SelectAgent(agent.Id, Picked: false));
+                return;
+            }
         }
 
-        // The same agent in another space is another list of conversations.
+        // The same agent in another space is another list of conversations. In the space rejoined it is the
+        // same list, read by the catch-up before the hub knew the page was back in it: the topics of a space
+        // the household removed are listed only for a page that has joined the default one.
         await LoadListAsync();
     }
 

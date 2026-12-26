@@ -5,7 +5,11 @@ namespace WebChat.Client.State.Space;
 
 public record SelectSpace(string Slug) : IAction;
 
-public record SpaceValidated(string Slug, string Name, string AccentColor, string? DefaultAgent = null) : IAction;
+// Rejoined is the space this page already shows, named again: the hub is told a page's space on every
+// connection, and by a first load of a page already drawn from its last visit. No other space was opened,
+// so the person stays on the list and the agent they were on.
+public record SpaceValidated(
+    string Slug, string Name, string AccentColor, string? DefaultAgent = null, bool Rejoined = false) : IAction;
 
 public record InvalidSpace : IAction;
 

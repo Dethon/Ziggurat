@@ -242,7 +242,7 @@ public sealed class TopicsStore : IDisposable
         },
 
         // Another space's list is a clean ordinary view for the same reason, on the agent already shown too.
-        SpaceValidated => state with { SearchQuery = "", ShowingArchived = false },
+        SpaceValidated { Rejoined: false } => state with { SearchQuery = "", ShowingArchived = false },
 
         CreateNewTopic => state with
         {
