@@ -22,6 +22,7 @@ public sealed class SendMessageEffect : IDisposable
     private readonly MessagesStore _messagesStore;
     private readonly IChatSessionService _sessionService;
     private readonly NewConversation _newConversation;
+    private readonly OpenConversation _openConversation;
     private readonly IStreamingService _streamingService;
     private readonly TopicStreams _topicStreams;
     private readonly ITopicService _topicService;
@@ -45,6 +46,7 @@ public sealed class SendMessageEffect : IDisposable
         MessagesStore messagesStore,
         IChatSessionService sessionService,
         NewConversation newConversation,
+        OpenConversation openConversation,
         IStreamingService streamingService,
         TopicStreams topicStreams,
         ITopicService topicService,
@@ -61,6 +63,7 @@ public sealed class SendMessageEffect : IDisposable
         _messagesStore = messagesStore;
         _sessionService = sessionService;
         _newConversation = newConversation;
+        _openConversation = openConversation;
         _streamingService = streamingService;
         _topicStreams = topicStreams;
         _topicService = topicService;
@@ -109,6 +112,8 @@ public sealed class SendMessageEffect : IDisposable
 
     private async Task HandleSendMessageAsync(SendMessage action)
     {
+        // Before anything is waited for: the words are for what is open now.
+        var asked = _openConversation.Shown;
         if (!await WaitOutAnInterruptionAsync(action))
         {
             _dispatcher.Dispatch(new ShowError(NotLiveToast.Message));
@@ -118,7 +123,7 @@ public sealed class SendMessageEffect : IDisposable
 
         try
         {
-            await SendAsync(action);
+            await SendAsync(action, asked);
         }
         catch
         {
@@ -168,7 +173,7 @@ public sealed class SendMessageEffect : IDisposable
         }
     }
 
-    private async Task SendAsync(SendMessage action)
+    private async Task SendAsync(SendMessage action, OpenConversation.Place asked)
     {
         // Read before the send, which is what clears the composer: the bubble the person sees
         // has to carry what they attached. A retry brings its own, because the message it is
@@ -178,7 +183,7 @@ public sealed class SendMessageEffect : IDisposable
                 ComposerSelectors.Ready(_composerStore.State.For(action.TopicId)))
             ?? [];
 
-        if (await ConversationForAsync(action) is not { } topic)
+        if (await ConversationForAsync(action, asked) is not { } topic)
         {
             return;
         }
@@ -210,12 +215,12 @@ public sealed class SendMessageEffect : IDisposable
 
     // Null when the words went nowhere. Nothing is drawn for them yet, so they go back where the hub
     // refuses the conversation as where it could not be asked.
-    private async Task<StoredTopic?> ConversationForAsync(SendMessage action)
+    private async Task<StoredTopic?> ConversationForAsync(SendMessage action, OpenConversation.Place asked)
     {
         try
         {
             return string.IsNullOrEmpty(action.TopicId)
-                ? await StartConversationAsync(action)
+                ? await StartConversationAsync(action, asked)
                 : await OpenConversationAsync(action, action.TopicId);
         }
         catch (HubException refused)
@@ -226,9 +231,9 @@ public sealed class SendMessageEffect : IDisposable
         }
     }
 
-    private async Task<StoredTopic?> StartConversationAsync(SendMessage action)
+    private async Task<StoredTopic?> StartConversationAsync(SendMessage action, OpenConversation.Place asked)
     {
-        var start = await _newConversation.StartWithWordsAsync(action.Message);
+        var start = await _newConversation.StartWithWordsAsync(action.Message, asked);
 
         // A server that refuses is live and has answered, and stays as silent as it is today; a start
         // that could not be made says so once.

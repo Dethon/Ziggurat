@@ -91,7 +91,7 @@ public sealed class ComposerDictationFailureTests
         client.Dispatcher.Dispatch(new CreateNewTopic());
         client.Dispatcher.Dispatch(new DictationLatched());
 
-        (await client.Service<NewConversation>().StartWithFileAsync("notes.txt"))
+        (await client.Service<NewConversation>().StartWithFileAsync("notes.txt", client.Service<OpenConversation>().Shown))
             .ShouldBeOfType<ConversationStart.Started>();
 
         await Eventually.Settle();

@@ -21,6 +21,7 @@ public sealed class AttachmentEffect : IDisposable
     private readonly TopicsStore _topicsStore;
     private readonly IChatSessionService _sessionService;
     private readonly NewConversation _newConversation;
+    private readonly OpenConversation _openConversation;
     private readonly IAttachmentService _attachmentService;
     private readonly IAttachmentUploader _uploader;
     private readonly IChatLiveConnection _liveConnection;
@@ -43,6 +44,7 @@ public sealed class AttachmentEffect : IDisposable
         TopicsStore topicsStore,
         IChatSessionService sessionService,
         NewConversation newConversation,
+        OpenConversation openConversation,
         IAttachmentService attachmentService,
         IAttachmentUploader uploader,
         IChatLiveConnection liveConnection,
@@ -53,6 +55,7 @@ public sealed class AttachmentEffect : IDisposable
         _topicsStore = topicsStore;
         _sessionService = sessionService;
         _newConversation = newConversation;
+        _openConversation = openConversation;
         _attachmentService = attachmentService;
         _uploader = uploader;
         _liveConnection = liveConnection;
@@ -90,6 +93,9 @@ public sealed class AttachmentEffect : IDisposable
 
     private async Task HandleAttachAsync(AttachFiles action)
     {
+        // Before anything is waited for: the files are for what is open now.
+        var asked = _openConversation.Shown;
+
         // A pick is the one user action that arrives from a page that was backgrounded while it
         // was being made: the picker holds the page down, and past the server's client timeout the
         // connection is gone by the time the file comes back. Everything below needs the hub — the
@@ -104,7 +110,7 @@ public sealed class AttachmentEffect : IDisposable
         try
         {
             var limits = await EnsureLimitsAsync();
-            var (topicId, refusal) = await TopicToAttachToAsync(action);
+            var (topicId, refusal) = await TopicToAttachToAsync(action, asked);
             if (topicId is null)
             {
                 _dispatcher.Dispatch(new ShowError(refusal));
@@ -133,11 +139,11 @@ public sealed class AttachmentEffect : IDisposable
     // composer with no conversation selected is a person starting a conversation with a file rather than a
     // sentence, so it is started here, one step earlier than a send would. With none to attach to, what the
     // person is told: a hub that answered no is not one that could not be reached.
-    private async Task<(string? TopicId, string Refusal)> TopicToAttachToAsync(AttachFiles action)
+    private async Task<(string? TopicId, string Refusal)> TopicToAttachToAsync(AttachFiles action, OpenConversation.Place asked)
     {
         if (string.IsNullOrEmpty(action.TopicId))
         {
-            return await _newConversation.StartWithFileAsync(action.Files[0].FileName) switch
+            return await _newConversation.StartWithFileAsync(action.Files[0].FileName, asked) switch
             {
                 ConversationStart.Started started => (started.Topic.TopicId, ""),
                 ConversationStart.Refused => (null, TopicRefusals.NoSuchConversation),

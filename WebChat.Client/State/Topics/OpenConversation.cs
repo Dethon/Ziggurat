@@ -29,17 +29,19 @@ public sealed class OpenConversation : IDisposable
         _registration = dispatcher.RegisterCatchAll(_ => Look());
     }
 
+    public Place Shown => _shown;
+
     public IObservable<Place> Left => _left.AsObservable();
 
     // A space picked is not opened until the hub has joined the page to it, which names it.
-    private Place Shown() => new(
+    private Place Now() => new(
         _space.State.Named ? _space.State.CurrentSlug : _shown.Space,
         _topics.State.SelectedAgentId, _topics.State.SelectedTopicId);
 
     private void Look()
     {
         var was = _shown;
-        _shown = Shown();
+        _shown = Now();
         if (was != _shown && !IsFirstShown(was) && !IsBegun(was))
         {
             _left.OnNext(was);
