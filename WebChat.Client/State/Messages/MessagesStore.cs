@@ -256,9 +256,7 @@ public sealed class MessagesStore : IDisposable
         var finalizedIds = state.FinalizedMessageIdsByTopic.GetValueOrDefault(topicId)
                            ?? new HashSet<string>();
 
-        // If a stream message ID is provided, check if it's already been finalized
-        // This prevents duplicates from race conditions between HandleUserMessage
-        // and StreamingService both trying to add the same assistant message
+        // A message the page has a bubble for already: a stream and the history can each bring it.
         if (!string.IsNullOrEmpty(streamMessageId) && finalizedIds.Contains(streamMessageId))
         {
             return state;

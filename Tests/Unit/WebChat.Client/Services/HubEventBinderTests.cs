@@ -1,14 +1,10 @@
 using Domain.DTOs.WebChat;
-using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Tests.Unit.WebChat.Client.Fixtures;
 using WebChat.Client.Services;
-using WebChat.Client.Services.Streaming;
 using WebChat.Client.State;
 using WebChat.Client.State.Hub;
 using WebChat.Client.State.Messages;
-using WebChat.Client.State.Pipeline;
-using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Topics;
 using WebChat.Client.State.UserIdentity;
 
@@ -26,7 +22,6 @@ public sealed class HubEventBinderTests : IDisposable
         "OnQuestionResolved",
         "OnAlertOffered",
         "OnAlertSettled",
-        "OnUserMessage",
         "OnAgentsUpdated",
         "OnAccessChanged",
         "OnHistoryChanged",
@@ -35,22 +30,12 @@ public sealed class HubEventBinderTests : IDisposable
     ];
 
     private readonly Dispatcher _dispatcher = new();
-    private readonly TopicsStore _topicsStore;
-    private readonly MessagesStore _messagesStore;
-    private readonly StreamingStore _streamingStore;
     private readonly HubEventBinder _binder;
 
     public HubEventBinderTests()
     {
-        _topicsStore = new TopicsStore(_dispatcher);
-        _messagesStore = new MessagesStore(_dispatcher);
-        _streamingStore = new StreamingStore(_dispatcher);
 
-        var topicStreams = new TopicStreams(_dispatcher, _messagesStore);
-        var pipeline = new MessagePipeline(
-            _dispatcher, _messagesStore, topicStreams, NullLogger<MessagePipeline>.Instance);
-        var hubEventDispatcher = new HubEventDispatcher(
-            _dispatcher, _topicsStore, topicStreams, pipeline, new UserIdentityStore(_dispatcher));
+        var hubEventDispatcher = new HubEventDispatcher(_dispatcher, new UserIdentityStore(_dispatcher));
 
         _binder = new HubEventBinder(hubEventDispatcher);
     }
@@ -133,8 +118,5 @@ public sealed class HubEventBinderTests : IDisposable
 
     public void Dispose()
     {
-        _topicsStore.Dispose();
-        _messagesStore.Dispose();
-        _streamingStore.Dispose();
     }
 }

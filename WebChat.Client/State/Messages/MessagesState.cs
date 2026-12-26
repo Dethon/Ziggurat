@@ -10,8 +10,6 @@ public sealed record MessagesState
     public IReadOnlySet<string> LoadedTopics { get; init; }
         = new HashSet<string>();
 
-    // Used to prevent duplicate messages when both HandleUserMessage and
-    // StreamingService try to add the same message due to race conditions.
     // Topics whose messages are the device's copy from the last visit, not yet the hub's: drawn, and
     // read again from the hub the first time it can be asked, which takes the topic out of here.
     public IReadOnlySet<string> RestoredTopics { get; init; }

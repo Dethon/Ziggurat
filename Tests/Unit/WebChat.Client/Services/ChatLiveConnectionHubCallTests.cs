@@ -2,20 +2,14 @@ using System.Net.Sockets;
 using System.Net.WebSockets;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Tests.Unit.WebChat.Client.Fixtures;
 using WebChat.Client.Contracts;
 using WebChat.Client.Services;
-using WebChat.Client.Services.Streaming;
 using WebChat.Client.State;
 using WebChat.Client.State.Connection;
 using WebChat.Client.State.Hub;
-using WebChat.Client.State.Messages;
-using WebChat.Client.State.Pipeline;
-using WebChat.Client.State.Streaming;
-using WebChat.Client.State.Topics;
 using WebChat.Client.State.UserIdentity;
 
 namespace Tests.Unit.WebChat.Client.Services;
@@ -29,23 +23,13 @@ public sealed class ChatLiveConnectionHubCallTests : IDisposable
     private readonly FakeHubConnectionFactory _factory = new();
     private readonly Dispatcher _dispatcher = new();
     private readonly ConnectionStore _connectionStore;
-    private readonly TopicsStore _topicsStore;
-    private readonly MessagesStore _messagesStore;
-    private readonly StreamingStore _streamingStore;
     private readonly ChatLiveConnection _liveConnection;
 
     public ChatLiveConnectionHubCallTests()
     {
         _connectionStore = new ConnectionStore(_dispatcher);
-        _topicsStore = new TopicsStore(_dispatcher);
-        _messagesStore = new MessagesStore(_dispatcher);
-        _streamingStore = new StreamingStore(_dispatcher);
 
-        var topicStreams = new TopicStreams(_dispatcher, _messagesStore);
-        var pipeline = new MessagePipeline(
-            _dispatcher, _messagesStore, topicStreams, NullLogger<MessagePipeline>.Instance);
-        var hubEventDispatcher = new HubEventDispatcher(
-            _dispatcher, _topicsStore, topicStreams, pipeline, new UserIdentityStore(_dispatcher));
+        var hubEventDispatcher = new HubEventDispatcher(_dispatcher, new UserIdentityStore(_dispatcher));
 
         _liveConnection = new ChatLiveConnection(
             _factory,
@@ -304,8 +288,5 @@ public sealed class ChatLiveConnectionHubCallTests : IDisposable
     public void Dispose()
     {
         _connectionStore.Dispose();
-        _topicsStore.Dispose();
-        _messagesStore.Dispose();
-        _streamingStore.Dispose();
     }
 }
