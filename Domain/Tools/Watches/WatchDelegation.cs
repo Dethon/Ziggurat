@@ -20,15 +20,16 @@ public static class WatchDelegation
     // "Warn me" is answered where it was asked. The model is never told which channel a turn came from — only
     // voice decorates the turn with its room — so a file naming no delivery takes the writer's own origin: the
     // speaking satellite on voice, Telegram on Telegram, the chat on the chat. Naming one is how the user sends
-    // the answer elsewhere. A write over a watch that names none keeps the watch's own (`replaced`): "below 65,
+    // the answer elsewhere. A write over a watch that names none keeps the watch's own (`kept`): "below 65,
     // not 70" said on Telegram must not move a warning that was asked for on voice. A call no turn makes (a
     // built app's page) answers nowhere, so its watch names none and its fire takes the delivery default.
     //
     // The watch stays on the agent that created it (`createdBy`, null for a new one), whoever rewrites it. Null
     // when no agent created it and none is writing: nobody would run its prompts.
-    public static DelegatedWatch? Resolve(WatchSpec spec, WatchSpec? replaced, string? createdBy, ConversationContext? writer) =>
+    public static DelegatedWatch? Resolve(
+        WatchSpec spec, IReadOnlyList<string>? kept, string? createdBy, ConversationContext? writer) =>
         (createdBy ?? writer?.AgentId) is { } agentId
-            ? new DelegatedWatch(agentId, spec.Prompts, spec.DeliverTo ?? replaced?.DeliverTo ?? OriginOf(writer?.AnswersAt))
+            ? new DelegatedWatch(agentId, spec.Prompts, spec.DeliverTo ?? kept ?? OriginOf(writer?.AnswersAt))
             : null;
 
     // What writing this text at this path makes the watch do, as the agent signs it. `existing` is the
@@ -41,13 +42,13 @@ public static class WatchDelegation
         var node = WatchPath.Parse(path);
         return node.Kind == WatchNodeKind.WatchFile && WatchPath.IsValidId(node.Id)
                && WatchSpec.OrNone(parse, text) is { } spec
-               && Resolve(spec, existing is null ? null : WatchSpec.OrNone(parse, existing), createdBy: null, writer) is { } watch
+               && Resolve(spec, existing is null ? null : WatchSpec.OrNone(parse, existing)?.DeliverTo, createdBy: null, writer) is { } watch
             ? Of(node.Id!, watch)
             : null;
     }
 
     public static DelegatedObject Of(IKeptWatch<WatchSpec> watch) =>
-        Of(watch.Id, new DelegatedWatch(watch.AgentId, watch.Spec.Prompts, watch.Spec.DeliverTo));
+        Of(watch.Id, new DelegatedWatch(watch.AgentId, watch.Spec.Prompts, watch.DeliverTo));
 
     public static DelegatedObject Of(string id, DelegatedWatch watch) =>
         DelegatedObject.Of(DelegatedObject.Watch, id, watch with { DeliverTo = watch.DeliverTo is { Count: > 0 } named ? named : null });

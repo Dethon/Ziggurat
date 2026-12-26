@@ -44,7 +44,7 @@ public class HaWatchesTests
         var local = client;
         var time = new FakeTimeProvider(_now);
         var provider = new HaCatalogProvider(() => local, time);
-        return new HaWatchFileSystem(provider, () => local, timeProvider: time,
+        return HaWatchMount.Over(() => local, time,
             caller: agentId is null ? null : new ConversationContext(agentId, "conv-1", "fran", origin ?? new ReplyTarget("telegram", "conv-1")));
     }
 
@@ -71,7 +71,7 @@ public class HaWatchesTests
     {
         Build(out var client);
         var time = new FakeTimeProvider(_now);
-        var page = new HaWatchFileSystem(new HaCatalogProvider(() => client, time), () => client, timeProvider: time,
+        var page = HaWatchMount.Over(() => client, time,
             caller: ConversationContext.OutsideATurnOf("jonas", IdentityClaims.Person("fran", "household", AppChannels.Apps, ["member"])));
 
         await Ok(Create(page, "blinds-when-hot", BlindsWatch));
@@ -128,7 +128,7 @@ public class HaWatchesTests
     private static HaWatchFileSystem Over(FakeHaClient client, ReplyTarget origin, string userId = "fran")
     {
         var time = new FakeTimeProvider(_now);
-        return new HaWatchFileSystem(new HaCatalogProvider(() => client, time), () => client, timeProvider: time,
+        return HaWatchMount.Over(() => client, time,
             caller: new ConversationContext("jonas", origin.ConversationId!, userId, origin));
     }
 
@@ -530,7 +530,7 @@ public class HaWatchesTests
         var logs = CapturingLoggerProvider.ForLevel(LogLevel.Warning);
         var time = new FakeTimeProvider(_now);
         var watches = new HaWatches(() => client, time, logs.CreateLogger("watches"));
-        var fs = new HaWatchFileSystem(new HaCatalogProvider(() => client, time), () => client, timeProvider: time, watches: watches);
+        var fs = HaWatchMount.Over(() => client, time, watches: watches);
         client.SeedAutomation("assistant_watch_handmade", new JsonObject
         {
             ["alias"] = "Hand made", ["description"] = "edited in the UI",
@@ -549,7 +549,7 @@ public class HaWatchesTests
     {
         var client = new FakeHaClient { EntityLagListings = 100 };
         var time = new ArmedClock(_now);
-        var fs = new HaWatchFileSystem(new HaCatalogProvider(() => client, time), () => client, timeProvider: time,
+        var fs = HaWatchMount.Over(() => client, time,
             caller: new ConversationContext("jonas", "conv-1", "fran", new ReplyTarget("telegram", "conv-1")));
 
         // Each advance waits for the write to arm the retry delay it ends; advancing on a yield

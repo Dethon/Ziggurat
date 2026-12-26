@@ -7,6 +7,7 @@ using Domain.DTOs.FileSystem;
 using Domain.Tools.HomeAssistant.Vfs;
 using Shouldly;
 using Tests.Integration.Fixtures;
+using Tests.Unit.Domain.HomeAssistant.Vfs;
 
 namespace Tests.Integration.Clients;
 
@@ -29,7 +30,7 @@ public class HomeAssistantWatchFireTests(HomeAssistantFixture fixture)
         http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", fixture.Token);
         await SetStateAsync(http, "120");
 
-        var fs = new HaWatchFileSystem(new HaCatalogProvider(() => client), () => client,
+        var fs = HaWatchMount.Over(() => client,
             // The user is a Telegram chat id, as a person with no username is known: the home
             // renders the watch's literals through a `variables` step, and this pins that a value
             // which looks like a number still reaches the callback as the string the mount wrote.
@@ -100,7 +101,7 @@ public class HomeAssistantWatchFireTests(HomeAssistantFixture fixture)
         http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", fixture.Token);
         await SetStateAsync(http, "120");
 
-        var fs = new HaWatchFileSystem(new HaCatalogProvider(() => client), () => client,
+        var fs = HaWatchMount.Over(() => client,
             caller: new ConversationContext("jonas", "conv-1", "fran", new ReplyTarget("telegram", "conv-1")));
         var created = await fs.CreateAsync($"{watchId}/watch.json", $$$"""
             {"name": "Laura's sugar above 180, once",

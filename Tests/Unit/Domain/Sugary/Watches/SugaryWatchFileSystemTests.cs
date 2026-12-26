@@ -232,7 +232,7 @@ public class SugaryWatchFileSystemTests
     public async Task ACallNamingNobody_IsRefusedEverywhere()
     {
         await CreateAsync(Tradaly, "low", LowWatch);
-        var nobody = new SugaryWatchFileSystem(_store, _voices.Object, TimeZoneInfo.Utc, _time).For(FileSystemCaller.Nobody);
+        var nobody = new SugaryWatchFileSystem(new SugaryWatchKeeper(_store, _voices.Object, TimeZoneInfo.Utc, _time)).For(FileSystemCaller.Nobody);
 
         Error(await nobody.GlobAsync("", "*", CancellationToken.None)).ErrorCode.ShouldBe(ToolError.Codes.PermissionDenied);
         Error(await nobody.ReadAsync("low/watch.json", null, null, CancellationToken.None)).ErrorCode.ShouldBe(ToolError.Codes.PermissionDenied);
@@ -403,7 +403,7 @@ public class SugaryWatchFileSystemTests
     {
         var client = new FakeHaClient();
         var time = new FakeTimeProvider(_now);
-        var home = new HaWatchFileSystem(new HaCatalogProvider(() => client, time), () => client, timeProvider: time,
+        var home = HaWatchMount.Over(() => client, time,
             caller: new ConversationContext("jonas", "conversation-1", Tradaly, new ReplyTarget("signalr", "conversation-1")));
         var union = new UnionFileSystem(
         [
@@ -615,7 +615,7 @@ public class SugaryWatchFileSystemTests
         new UnionFileSystem.Member("ha-watches", new FileSystemUnion(Watchers.RouteBy, [], Fallback: true), _home),
         new UnionFileSystem.Member(SugaryWatchFileSystem.Name, new FileSystemUnion(Watchers.RouteBy, [.. GlucoseTrigger.Kinds]),
             caller is null
-                ? new SugaryWatchFileSystem(_store, _voices.Object, TimeZoneInfo.Utc, _time).For(FileSystemCaller.Nobody)
+                ? new SugaryWatchFileSystem(new SugaryWatchKeeper(_store, _voices.Object, TimeZoneInfo.Utc, _time)).For(FileSystemCaller.Nobody)
                 : Mount(caller))
     ]);
 
@@ -626,7 +626,7 @@ public class SugaryWatchFileSystemTests
         household.Setup(h => h.SettingsAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new HouseholdSettings { Name = "Casa", TimeZone = "UTC" });
         household.Setup(h => h.SugaryPeopleAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => _people);
-        var mount = new SugaryWatchFileSystem(_store, _voices.Object, TimeZoneInfo.Utc, _time);
+        var mount = new SugaryWatchFileSystem(new SugaryWatchKeeper(_store, _voices.Object, TimeZoneInfo.Utc, _time));
         var conversation = page
             ? ConversationContext.OutsideATurnOf("jonas", IdentityClaims.Person(reader, Household, AppChannels.Apps, ["member"]))
             : new ConversationContext("jonas", "conversation-1", reader, new ReplyTarget("signalr", "conversation-1"),

@@ -90,6 +90,10 @@ public sealed record HaWatch(string Id, HaWatchSpec Spec, HaWatchMetadata Meta, 
 {
     public string AgentId => Meta.AgentId;
 
+    public IReadOnlyList<string>? DeliverTo => Meta.DeliverTo;
+
+    public string? UserId => Meta.UserId;
+
     public bool Enabled => State?.IsOn ?? true;
 
     // Spent is "fired and turned itself off", never "paused": the guide tells the agent to remove

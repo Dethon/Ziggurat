@@ -8,5 +8,9 @@ public interface IKeptWatch<out TSpec> where TSpec : WatchSpec
     // The agent that created it, which runs its prompts whoever writes it later.
     string AgentId { get; }
 
+    // Where its answers go and who its fire is for, which a write leaving either out keeps.
+    IReadOnlyList<string>? DeliverTo { get; }
+    string? UserId { get; }
+
     TSpec Spec { get; }
 }

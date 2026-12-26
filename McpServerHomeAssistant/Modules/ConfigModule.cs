@@ -67,12 +67,8 @@ public static class ConfigModule
                     timeProvider: sp.GetRequiredService<TimeProvider>(),
                     watches: sp.GetRequiredService<HaWatches>(),
                     satellites: sp.GetRequiredService<ISatelliteCatalog>()))
-                .AddSingleton(sp => new HaWatchFileSystem(
-                    sp.GetRequiredService<HaCatalogProvider>(),
-                    sp.GetRequiredService<IHomeAssistantClient>,
-                    timeProvider: sp.GetRequiredService<TimeProvider>(),
-                    watches: sp.GetRequiredService<HaWatches>(),
-                    satellites: sp.GetRequiredService<ISatelliteCatalog>()))
+                .AddSingleton<HaWatchKeeper>()
+                .AddSingleton<HaWatchFileSystem>()
                 .AddToolServer(settings, ToolResponse.Create)
                 // Broadcast, so an agent that is merely reconnecting still receives a fire; the
                 // callback answers Home Assistant 503 only when nobody is registered at all, and

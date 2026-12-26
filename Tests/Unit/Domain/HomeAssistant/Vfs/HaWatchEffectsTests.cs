@@ -28,7 +28,7 @@ public class HaWatchEffectsTests
         };
         var local = client;
         var time = new FakeTimeProvider(_now);
-        return new HaWatchFileSystem(new HaCatalogProvider(() => local, time), () => local, timeProvider: time,
+        return HaWatchMount.Over(() => local, time,
             caller: new ConversationContext("jonas", "conv-1", "fran", origin ?? new ReplyTarget("telegram", "conv-1")));
     }
 
@@ -268,7 +268,7 @@ public class HaWatchAnnounceTargetTests
         client = new FakeHaClient { States = { Entity("sensor.laura_glucose", "112") } };
         var local = client;
         var time = new FakeTimeProvider();
-        return new HaWatchFileSystem(new HaCatalogProvider(() => local, time), () => local, timeProvider: time,
+        return HaWatchMount.Over(() => local, time,
             caller: new ConversationContext("jonas", "conv-1", "fran", new ReplyTarget("signalr", "conv-1")),
             satellites: satellites);
     }
