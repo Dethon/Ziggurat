@@ -14,7 +14,8 @@ public partial class PlaywrightWebBrowser
     private async Task<(Aim? Aim, WebActionResult? Refusal)> AimAtRefAsync(WebActionRequest request, TabWorkContext ctx)
     {
         var page = ctx.Page;
-        var target = await AccessibilitySnapshotService.FindRefAsync(page, request.Ref!);
+        var target = await PageReads.AnsweredAsync(
+            page, AccessibilitySnapshotService.FindRefAsync(page, request.Ref!), ctx.Time);
         try
         {
             await target.Locator.WaitForAsync(
@@ -35,9 +36,10 @@ public partial class PlaywrightWebBrowser
         }
 
         var endTarget = request is { Action: WebActionType.Drag, EndRef: { Length: > 0 } endRef }
-            ? await AccessibilitySnapshotService.FindRefAsync(page, endRef)
+            ? await PageReads.AnsweredAsync(page, AccessibilitySnapshotService.FindRefAsync(page, endRef), ctx.Time)
             : null;
-        if (await ReusedAsync((request.Ref!, target), (request.EndRef, endTarget)) is { } reused)
+        if (await PageReads.AnsweredAsync(
+                page, ReusedAsync((request.Ref!, target), (request.EndRef, endTarget)), ctx.Time) is { } reused)
         {
             return (null, new WebActionResult(
                 request.SessionId, WebActionStatus.ElementNotFound,

@@ -62,7 +62,7 @@ public partial class PlaywrightWebBrowser(
         downloadLimit: downloadLimit);
     private readonly ModalDismisser _modalDismisser = modalDismisser ?? new ModalDismisser();
     private readonly IMetricsPublisher _metricsPublisher = metricsPublisher ?? NoOpMetricsPublisher.Instance;
-    private readonly AccessibilitySnapshotService _snapshotService = new();
+    private readonly AccessibilitySnapshotService _snapshotService = new(clock: clock);
     private bool _initialized;
     // Bumped under _initLock, so a reconnect replaces only the connection that failed, never one another
     // caller already re-established.

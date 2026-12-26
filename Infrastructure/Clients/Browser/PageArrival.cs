@@ -27,7 +27,7 @@ internal sealed class PageArrival : IDisposable
     {
         _tab = tab;
         _patience = patience;
-        _watch = new MainFrameNavigationWatch(tab.Page);
+        _watch = new MainFrameNavigationWatch(tab.Page, tab.Time);
     }
 
     // Whatever comes to stand there is to be read: a load, a window, a page nobody has read. Before the load: a
@@ -112,7 +112,7 @@ internal sealed class PageArrival : IDisposable
             await StandStillAsync(ct);
         }
 
-        _httpStatus = await SettledStatusAsync(_tab.Page, Response);
+        _httpStatus = await SettledStatusAsync(_tab.Page, Response, _tab.Time);
         return Landing;
     }
 
@@ -189,8 +189,10 @@ internal sealed class PageArrival : IDisposable
     {
         var mark = Guid.NewGuid().ToString("N");
         // What the page said of leaving before is not what moves it now, and is unsaid here.
-        await _tab.Page.EvaluateAsync(
-            $"mark => {{ document.{DocumentMark} = mark; {MainFrameNavigationWatch.Unsaid} }}", mark);
+        await PageReads.AnsweredAsync(
+            _tab.Page,
+            _tab.Page.EvaluateAsync($"mark => {{ document.{DocumentMark} = mark; {MainFrameNavigationWatch.Unsaid} }}", mark),
+            _tab.Time);
         _mark = mark;
     }
 
@@ -203,7 +205,8 @@ internal sealed class PageArrival : IDisposable
 
         try
         {
-            _tab.Replaced = !await _tab.Page.EvaluateAsync<bool>($"mark => document.{DocumentMark} === mark", _mark);
+            _tab.Replaced = !await PageReads.EvaluateAsync<bool>(
+                _tab.Page, $"mark => document.{DocumentMark} === mark", _mark, _tab.Time);
         }
         catch (PlaywrightException ex) when (!BrowserSessionManager.IsConnectionClosed(ex))
         {
@@ -214,7 +217,7 @@ internal sealed class PageArrival : IDisposable
 
     // The committed response's status, unless the page has since navigated itself on or the load gave no response:
     // then only the page can say, and one that cannot (an image document, a torn-down context) keeps the load's.
-    internal static async Task<int?> SettledStatusAsync(IPage page, IResponse? response)
+    internal static async Task<int?> SettledStatusAsync(IPage page, IResponse? response, TimeProvider time)
     {
         if (response is not null && page.Url == response.Url)
         {
@@ -223,8 +226,8 @@ internal sealed class PageArrival : IDisposable
 
         try
         {
-            return await page.EvaluateAsync<int?>(
-                "() => performance.getEntriesByType('navigation')[0]?.responseStatus || null") ?? response?.Status;
+            return await PageReads.EvaluateAsync<int?>(
+                page, "() => performance.getEntriesByType('navigation')[0]?.responseStatus || null", null, time) ?? response?.Status;
         }
         catch (PlaywrightException)
         {

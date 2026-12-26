@@ -18,17 +18,9 @@ internal static class PageReads
         var began = time.GetTimestamp();
         while (true)
         {
-            var read = page.ContentAsync();
             try
             {
-                return await read.WaitAsync(Deadline - time.GetElapsedTime(began), time);
-            }
-            catch (System.TimeoutException)
-            {
-                // The tab protocol closes the page, which faults the read nobody is waiting on now.
-                _ = read.ContinueWith(t => _ = t.Exception,
-                    CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
-                throw new PageUnresponsiveException(page.Url);
+                return await AnsweredAsync(page, page.ContentAsync(), time, Deadline - time.GetElapsedTime(began));
             }
             catch (PlaywrightException ex) when (IsBetweenDocuments(ex) && time.GetElapsedTime(began) < Deadline)
             {
@@ -36,6 +28,34 @@ internal static class PageReads
             }
         }
     }
+
+    // An evaluate has no timeout of its own either, whatever the script.
+    public static Task<T> EvaluateAsync<T>(IPage page, string script, object? argument, TimeProvider time) =>
+        AnsweredAsync(page, page.EvaluateAsync<T>(script, argument), time);
+
+    // Whatever was asked of the page or of a frame in it: its answer, or that the page is unresponsive.
+    public static Task<T> AnsweredAsync<T>(IPage page, Task<T> asked, TimeProvider time) =>
+        AnsweredAsync(page, asked, time, Deadline);
+
+    private static async Task<T> AnsweredAsync<T>(IPage page, Task<T> asked, TimeProvider time, TimeSpan within)
+    {
+        var answered = asked.WaitAsync(within, time);
+        try
+        {
+            return await answered;
+        }
+        // The bound's own end, and not one the question came to by itself.
+        catch (System.TimeoutException) when (!asked.IsCompleted)
+        {
+            Abandon(asked);
+            throw new PageUnresponsiveException(page.Url);
+        }
+    }
+
+    // The tab protocol closes the page, which faults what nobody is waiting on now.
+    private static void Abandon(Task asked) =>
+        _ = asked.ContinueWith(t => _ = t.Exception,
+            CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
 
     // Playwright's own words for a read that met a navigation: it makes the read once and does not try again.
     private static bool IsBetweenDocuments(PlaywrightException ex) =>
@@ -82,8 +102,7 @@ internal static class PageReads
         {
             await over.CancelAsync();
             // Whatever becomes of it later, nobody is waiting on it now.
-            _ = resize.ContinueWith(t => _ = t.Exception,
-                CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+            Abandon(resize);
         }
     }
 

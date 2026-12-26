@@ -11,6 +11,7 @@ namespace Infrastructure.Clients.Browser;
 internal sealed class MainFrameNavigationWatch : IDisposable
 {
     private readonly IPage _page;
+    private readonly TimeProvider _time;
     private readonly Lock _lock = new();
     private IRequest? _pending;
     private bool _expecting;
@@ -18,9 +19,10 @@ internal sealed class MainFrameNavigationWatch : IDisposable
     private int _commits;
     private TaskCompletionSource _arrived = NewSignal();
 
-    public MainFrameNavigationWatch(IPage page)
+    public MainFrameNavigationWatch(IPage page, TimeProvider time)
     {
         _page = page;
+        _time = time;
         _page.Request += OnRequest;
         _page.RequestFailed += OnRequestFailed;
         _page.FrameNavigated += OnFrameNavigated;
@@ -101,7 +103,7 @@ internal sealed class MainFrameNavigationWatch : IDisposable
                 return false;
             }
 
-            if (!await _page.EvaluateAsync<bool>("() => !!document.__zigguratLeaving"))
+            if (!await PageReads.EvaluateAsync<bool>(_page, "() => !!document.__zigguratLeaving", null, _time))
             {
                 return false;
             }
@@ -129,7 +131,7 @@ internal sealed class MainFrameNavigationWatch : IDisposable
     {
         try
         {
-            await _page.EvaluateAsync($"() => {{ {Unsaid} }}");
+            await PageReads.AnsweredAsync(_page, _page.EvaluateAsync($"() => {{ {Unsaid} }}"), _time);
         }
         catch (PlaywrightException ex) when (!BrowserSessionManager.IsConnectionClosed(ex))
         {

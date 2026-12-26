@@ -75,7 +75,7 @@ public partial class PlaywrightWebBrowser
         try
         {
             var outcome = await _sessions.OnCurrentTabAsync(request.SessionId, StampPolicy.None,
-                ctx => CaptureScreenAsync(request, ctx.Page), ct);
+                ctx => CaptureScreenAsync(request, ctx.Page, ctx.Time), ct);
 
             return outcome switch
             {
@@ -103,10 +103,10 @@ public partial class PlaywrightWebBrowser
     }
 
     // JPEG: a PNG of a photo-heavy page runs to megabytes the model sees no better.
-    private static async Task<ScreenshotResult> CaptureScreenAsync(ScreenshotRequest request, IPage page)
+    private static async Task<ScreenshotResult> CaptureScreenAsync(ScreenshotRequest request, IPage page, TimeProvider time)
     {
-        var position = await page.EvaluateAsync<int[]>(ScreenPositionScript, request.Screen);
-        int? marks = request.Marked ? await DrawMarksAsync(page) : null;
+        var position = await PageReads.EvaluateAsync<int[]>(page, ScreenPositionScript, request.Screen, time);
+        int? marks = request.Marked ? await DrawMarksAsync(page, time) : null;
         byte[] bytes;
         try
         {
@@ -121,13 +121,13 @@ public partial class PlaywrightWebBrowser
         {
             if (marks is not null)
             {
-                await page.EvaluateAsync(EraseMarksScript);
+                await PageReads.AnsweredAsync(page, page.EvaluateAsync(EraseMarksScript), time);
             }
         }
 
         return new ScreenshotResult(
             request.SessionId, ScreenshotStatus.Success, BrowserSessionManager.SafeUrl(page),
-            await page.TitleAsync(), "image/jpeg", bytes)
+            await PageReads.AnsweredAsync(page, page.TitleAsync(), time), "image/jpeg", bytes)
         {
             Screen = position[0],
             Screens = position[1],
@@ -192,14 +192,14 @@ public partial class PlaywrightWebBrowser
 
     // A frame's elements are placed by where its frame is drawn, and cut to it: what a frame has scrolled
     // out of its own box is not on screen.
-    private static async Task<int> DrawMarksAsync(IPage page)
+    private static async Task<int> DrawMarksAsync(IPage page, TimeProvider time)
     {
         var marks = new List<MarkRect>();
         foreach (var frame in page.Frames.Where(frame => !frame.IsDetached))
         {
             try
             {
-                var own = (await frame.EvaluateAsync<JsonElement>(MarkRectsScript)).EnumerateArray()
+                var own = (await PageReads.AnsweredAsync(page, frame.EvaluateAsync<JsonElement>(MarkRectsScript), time)).EnumerateArray()
                     .Select(mark => new MarkRect(
                         mark.GetProperty("ref").GetString()!, mark.GetProperty("x").GetDouble(),
                         mark.GetProperty("y").GetDouble(), mark.GetProperty("w").GetDouble(),
@@ -227,9 +227,9 @@ public partial class PlaywrightWebBrowser
         }
 
         // Spelled as the script reads them.
-        return await page.EvaluateAsync<int>(
-            DrawMarksScript,
-            marks.Select(mark => new { @ref = mark.Ref, x = mark.X, y = mark.Y, w = mark.W, h = mark.H }).ToList());
+        return await PageReads.EvaluateAsync<int>(
+            page, DrawMarksScript,
+            marks.Select(mark => new { @ref = mark.Ref, x = mark.X, y = mark.Y, w = mark.W, h = mark.H }).ToList(), time);
     }
 
     private const int ScreenshotQuality = 80;

@@ -19,7 +19,7 @@ public class SettledDocumentTests
     {
         var page = Page(Followed, navigationStatus: 403);
 
-        (await PageArrival.SettledStatusAsync(page.Object, response: null)).ShouldBe(403);
+        (await PageArrival.SettledStatusAsync(page.Object, response: null, TimeProvider.System)).ShouldBe(403);
     }
 
     [Theory]

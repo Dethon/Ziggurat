@@ -35,7 +35,7 @@ public sealed class MainFrameNavigationWatchTests
     [Fact]
     public void TheEarlierDocumentsCommit_ReportedAfterTheNextRequest_LeavesTheNextOneInFlight()
     {
-        using var watch = new MainFrameNavigationWatch(_page.Object);
+        using var watch = new MainFrameNavigationWatch(_page.Object, TimeProvider.System);
 
         Requested("https://site.test/thread?solution=1");
         Committed("https://site.test/thread");
@@ -47,7 +47,7 @@ public sealed class MainFrameNavigationWatchTests
     [Fact]
     public void ARedirectedNavigation_EndsAtTheLastHopsCommit()
     {
-        using var watch = new MainFrameNavigationWatch(_page.Object);
+        using var watch = new MainFrameNavigationWatch(_page.Object, TimeProvider.System);
 
         Requested("https://site.test/login");
         Requested("https://site.test/home");
@@ -59,7 +59,7 @@ public sealed class MainFrameNavigationWatchTests
     [Fact]
     public async Task WaitAsync_AnswersOnceTheRequestedDocumentCommits()
     {
-        using var watch = new MainFrameNavigationWatch(_page.Object);
+        using var watch = new MainFrameNavigationWatch(_page.Object, TimeProvider.System);
         Requested("https://site.test/thread?solution=1");
 
         var waiting = watch.WaitAsync(TimeSpan.FromMinutes(5), CancellationToken.None);
@@ -76,7 +76,7 @@ public sealed class MainFrameNavigationWatchTests
     [Fact]
     public async Task APageThatSaysItIsLeaving_IsInFlightUntilTheNextCommit()
     {
-        using var watch = new MainFrameNavigationWatch(_page.Object);
+        using var watch = new MainFrameNavigationWatch(_page.Object, TimeProvider.System);
 
         SaysItIsLeaving();
         (await watch.IsLeavingAsync()).ShouldBeTrue();
@@ -95,7 +95,7 @@ public sealed class MainFrameNavigationWatchTests
     [Fact]
     public async Task AnExpectedCommitWithNoRequestSeen_StillEndsTheFlight()
     {
-        using var watch = new MainFrameNavigationWatch(_page.Object);
+        using var watch = new MainFrameNavigationWatch(_page.Object, TimeProvider.System);
 
         SaysItIsLeaving();
         (await watch.IsLeavingAsync()).ShouldBeTrue();
@@ -111,7 +111,7 @@ public sealed class MainFrameNavigationWatchTests
     [Fact]
     public async Task APageThatLeftWhileItWasBeingAsked_IsThereAlready()
     {
-        using var watch = new MainFrameNavigationWatch(_page.Object);
+        using var watch = new MainFrameNavigationWatch(_page.Object, TimeProvider.System);
         _page.Setup(p => p.EvaluateAsync<bool>(It.IsAny<string>(), It.IsAny<object?>())).ReturnsAsync(() =>
         {
             Committed("https://site.test/bank");

@@ -5,7 +5,7 @@ using Microsoft.Playwright;
 
 namespace Infrastructure.Clients.Browser;
 
-public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null)
+public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null, TimeProvider? clock = null)
 {
     // What a filled password field reads as, in every snapshot and every action's diff. Fixed,
     // so it says nothing of the length either.
@@ -27,7 +27,8 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
         int startNumber = 1, bool augmentRefs = false, string? near = null)
     {
         var budget = new FrameBudget();
-        var whole = new Document(page.EvaluateAsync<JsonElement>, selector => page.Locator(selector));
+        var whole = new Document(
+            (script, args) => PageReads.EvaluateAsync<JsonElement>(page, script, args, _time), selector => page.Locator(selector));
         if (near is null)
         {
             return await CaptureFrameAsync(
@@ -35,12 +36,14 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
         }
 
         // The region is in the document its ref is in, and is read there.
-        var target = await FindRefAsync(page, near);
+        var target = await PageReads.AnsweredAsync(page, FindRefAsync(page, near), _time);
         var holder = ReferenceEquals(target.Frame, page.MainFrame)
             ? whole
-            : new Document(target.Frame.EvaluateAsync<JsonElement>, selector => target.Frame.Locator(selector));
+            : new Document(
+                (script, args) => PageReads.AnsweredAsync(page, target.Frame.EvaluateAsync<JsonElement>(script, args), _time),
+                selector => target.Frame.Locator(selector));
         return await CaptureFrameAsync(
-            holder, new Scope(null, target.Selector), await HoldsFocusAsync(target.Frame),
+            holder, new Scope(null, target.Selector), await PageReads.AnsweredAsync(page, HoldsFocusAsync(target.Frame), _time),
             preserveRefs, startNumber, augmentRefs, depth: 0, budget);
     }
 
@@ -75,6 +78,7 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
 
     // A frame that does not answer is listed without its contents; the page it sits in is still read.
     private static readonly TimeSpan _defaultFrameDeadline = TimeSpan.FromSeconds(3);
+    private readonly TimeProvider _time = clock ?? TimeProvider.System;
     private readonly TimeSpan _frameDeadline = frameDeadline ?? _defaultFrameDeadline;
 
     // The most numbers one frame draws. A frame's script that was not waited for may still run, and write
@@ -105,7 +109,8 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
         Document frame, Scope scope, bool holdsFocus, bool preserveRefs, int startNumber, bool augmentRefs, int depth,
         FrameBudget budget)
     {
-        // Only a frame is bounded, and only its script: what it stamped is counted once it has answered,
+        // The document a capture begins in is bounded as any read of the page is, and a frame shorter, by its
+        // script alone: what it stamped is counted once it has answered,
         // and a script given up on is counted as its whole block.
         var evaluating = frame.EvaluateAsync(
             AccessibilitySnapshotScripts.Snapshot,
@@ -229,7 +234,7 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
     // advert's rotation as a change.
     public async Task<string> VisibleTextAsync(IPage page, IFrame? actedIn = null)
     {
-        var text = await page.EvaluateAsync<string>(VisibleTextScript);
+        var text = await PageReads.EvaluateAsync<string>(page, VisibleTextScript, null, _time);
         if (actedIn is null || ReferenceEquals(actedIn, page.MainFrame))
         {
             return text;
@@ -237,7 +242,7 @@ public partial class AccessibilitySnapshotService(TimeSpan? frameDeadline = null
 
         try
         {
-            return text + "\n" + await actedIn.EvaluateAsync<string>(VisibleTextScript);
+            return text + "\n" + await PageReads.AnsweredAsync(page, actedIn.EvaluateAsync<string>(VisibleTextScript), _time);
         }
         catch (PlaywrightException ex) when (!BrowserSessionManager.IsConnectionClosed(ex))
         {
