@@ -153,7 +153,7 @@ public class ViewImageTool(IWebBrowser browser)
         ImageFetchStatus.Unresponsive =>
             $"{image.Ref} is on {image.Url}, which stopped responding, so its tab was closed. {WebBrowseTool.AnotherSource}",
         ImageFetchStatus.WithThePerson =>
-            $"{image.Ref} is on a page that is in the person's hands. Leave it to them: you are woken when they give it back.",
+            $"{image.Ref} is on {image.Url}, which is in the person's hands. Leave it to them: you are woken when they give it back.",
         _ =>
             $"{image.Ref} could not be shown."
     };

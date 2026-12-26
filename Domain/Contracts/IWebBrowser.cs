@@ -6,10 +6,8 @@ namespace Domain.Contracts;
 public interface IWebBrowser
 {
     Task<BrowseResult> NavigateAsync(BrowseRequest request, CancellationToken ct = default);
-    Task<BrowseResult> GetCurrentPageAsync(string sessionId, CancellationToken ct = default);
     Task<SnapshotResult> SnapshotAsync(SnapshotRequest request, CancellationToken ct = default);
     Task<WebActionResult> ActionAsync(WebActionRequest request, CancellationToken ct = default);
-    Task CloseSessionAsync(string sessionId, CancellationToken ct = default);
 
     Task<ImageFetchResult> FetchImagesAsync(ImageFetchRequest request, CancellationToken ct = default);
 
@@ -410,6 +408,9 @@ public enum WebActionStatus
 
     // The ref's tab is gone -- evicted at the cap. RefUrl names the page to browse again.
     RefClosed,
+
+    // The same for a gesture that named no ref, on the tab last touched. Url names the page.
+    TabClosed,
 
     // The page stopped answering, so its tab was closed: browsing it again tends to hang the same way.
     Unresponsive,

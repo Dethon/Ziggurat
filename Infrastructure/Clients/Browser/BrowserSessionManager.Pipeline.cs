@@ -92,12 +92,14 @@ public partial class BrowserSessionManager
             }
             catch (PageUnresponsiveException)
             {
+                tab.Hung = true;
                 await CloseUnresponsiveAsync(tab);
                 return (false, default!);
             }
         }
 
         ctx.Abandon();
+        tab.Hung = !ct.IsCancellationRequested;
         _ = work.ContinueWith(t => _ = t.Exception,
             CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
         await CloseUnresponsiveAsync(tab);

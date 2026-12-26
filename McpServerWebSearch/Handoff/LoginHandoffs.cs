@@ -91,8 +91,10 @@ public sealed class LoginHandoffs(
         Account account, ConversationContext context, string sessionId, string url, string what, bool inChatClient,
         string? delegation, CancellationToken ct)
     {
-        // Asked again for the same page: the link they lost, or a view they left. The new one is theirs instead.
-        foreach (var earlier in _live.Values.Where(h => h.Page?.SessionId == sessionId && h.Url == url))
+        // Asked again for the same page, by where it was opened or where they have got to on it: the link they lost,
+        // or a view they left. The new one is theirs instead.
+        foreach (var earlier in _live.Values.Where(h =>
+                     h.Page?.SessionId == sessionId && (h.Url == url || browser.HandoffUrls(h.Id).Contains(url))))
         {
             await ExpireAsync(earlier.Id);
         }
@@ -146,6 +148,13 @@ public sealed class LoginHandoffs(
 
     private Task AbandonAsync(string id, HandoffLease? lease) =>
         lease?.AbandonAsync(browser.HandoffVisitedHosts(id), CancellationToken.None) ?? Task.CompletedTask;
+
+    // Refused, as PersonLogins refuses it for a login under way, while they are on a page of their own context:
+    // it is made again without the login, which closes the page under them.
+    public Task<bool> ForgetLoginAsync(string person, string site) =>
+        _live.Values.Any(h => h.Person == person && h.Page is { AsPerson: true })
+            ? Task.FromResult(false)
+            : logins.ForgetAsync(person, site);
 
     // Whether the link's page is one the agent had open, which reads otherwise than a login's.
     public bool IsHandedPage(string token) => _live.Values.Any(h => h.Token == token && h.Page is not null);

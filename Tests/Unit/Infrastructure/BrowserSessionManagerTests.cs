@@ -545,6 +545,23 @@ public class BrowserSessionManagerTests
             .ShouldBeSameAs(pages[3].Mock.Object);
     }
 
+    // Browsed again while the person is on it, their page refuses, and the agent stays where it was.
+    [Fact]
+    public async Task ABrowseOfAPageAPersonHas_LeavesTheAgentOnItsOwnTab()
+    {
+        var (ctx, pages) = TabPoolFakes.CreateContext();
+        await using var manager = new BrowserSessionManager();
+        await BrowseAsync(manager, ctx, "s1", "https://a.test/");
+        (await manager.LendAsync("s1", "https://a.test/", [ctx.Object])).ShouldNotBeNull();
+        await BrowseAsync(manager, ctx, "s1", "https://b.test/");
+
+        (await manager.BrowseAsync("s1", "https://a.test/", ctx.Object, _ => Task.FromResult(true)))
+            .ShouldBeOfType<TabOutcome<bool>.WithThePerson>();
+
+        RanOn(await manager.OnCurrentTabAsync("s1", StampPolicy.None, cx => Task.FromResult(cx.Page.Playwright)))
+            .ShouldBeSameAs(pages[1].Mock.Object);
+    }
+
     [Fact]
     public async Task ASessionDoingOnlyRoutedCalls_IsNeverIdlePruned()
     {

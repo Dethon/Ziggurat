@@ -133,7 +133,7 @@ internal sealed class CamoufoxBackend
 
             if (result.Status == BrowseStatus.Success)
             {
-                await Browser.CloseSessionAsync("test-init", cts.Token);
+                await Browser.CloseSessionAsync("test-init");
                 return true;
             }
 
@@ -241,7 +241,7 @@ internal sealed class CamoufoxBackend
 
             if (result.Status == BrowseStatus.Success)
             {
-                await Browser.CloseSessionAsync("test-init", warmupCts.Token);
+                await Browser.CloseSessionAsync("test-init");
                 return true;
             }
 

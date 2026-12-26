@@ -29,48 +29,10 @@ public class WebSnapshotTool(IWebBrowser browser)
         };
         var result = await browser.SnapshotAsync(request, ct);
 
-        // The caller's mistake, said as one: a selector is written blind (no markup is ever shown), and one in
-        // another tool's dialect once came back as the browser's stack under internal_error.
-        var refused = result.Refusal switch
-        {
-            SnapshotRefusal.InvalidSelector => ToolError.Create(
-                ToolError.Codes.InvalidArgument,
-                $"'{selector}' is not a CSS selector.",
-                hint: "Name what you are looking for with `find` (its words on the page), or the ref it is beside "
-                      + "with `near`; neither needs the page's markup."),
-            SnapshotRefusal.RefGone => ToolError.Create(
-                ToolError.Codes.ElementNotFound,
-                result.ErrorMessage ?? $"Ref {near} is not on the page any more.",
-                hint: "Take the snapshot without `near` for the page as it is now."),
-            SnapshotRefusal.NoSession => ToolError.Create(
-                ToolError.Codes.SessionNotFound,
-                result.ErrorMessage ?? "No page is open in this conversation's browser.",
-                hint: "Call web_browse to open the page first."),
-            SnapshotRefusal.TabClosed => ToolError.Create(
-                ToolError.Codes.NotFound,
-                result.ErrorMessage ?? "That tab has been closed.",
-                hint: $"Browse {result.Url} again for fresh refs."),
-            SnapshotRefusal.Unresponsive => ToolError.Create(
-                ToolError.Codes.UnsupportedOperation,
-                result.ErrorMessage ?? "The page stopped responding.",
-                hint: WebBrowseTool.AnotherSource),
-            SnapshotRefusal.WithThePerson => ToolError.Create(
-                ToolError.Codes.PermissionDenied, result.ErrorMessage ?? "The page is in the person's hands."),
-            _ => null
-        };
-        if (refused is not null)
+        if (RefusalOf(result, selector, near) is { } refused)
         {
             refused["sessionId"] = result.SessionId;
             return new WebSnapshotToolResult(refused, null);
-        }
-
-        if (result.ErrorMessage is not null)
-        {
-            var error = ToolError.Create(
-                ToolError.Codes.InternalError,
-                result.ErrorMessage);
-            error["sessionId"] = result.SessionId;
-            return new WebSnapshotToolResult(error, null);
         }
 
         // An empty scoped snapshot says why, in web_browse's words for the same miss: a model told
@@ -101,4 +63,37 @@ public class WebSnapshotTool(IWebBrowser browser)
 
         return new WebSnapshotToolResult(envelope, body);
     }
+
+    // What the browser refused, for whoever asked for the snapshot; null for one it took. The caller's mistake is
+    // said as one: a selector is written blind (no markup is ever shown), and one in another tool's dialect once
+    // came back as the browser's stack under internal_error.
+    internal static JsonObject? RefusalOf(SnapshotResult result, string? selector, string? near = null) =>
+        result.Refusal switch
+        {
+            SnapshotRefusal.InvalidSelector => ToolError.Create(
+                ToolError.Codes.InvalidArgument,
+                $"'{selector}' is not a CSS selector.",
+                hint: "Name what you are looking for with `find` (its words on the page), or the ref it is beside "
+                      + "with `near`; neither needs the page's markup."),
+            SnapshotRefusal.RefGone => ToolError.Create(
+                ToolError.Codes.ElementNotFound,
+                result.ErrorMessage ?? $"Ref {near} is not on the page any more.",
+                hint: "Take the snapshot without `near` for the page as it is now."),
+            SnapshotRefusal.NoSession => ToolError.Create(
+                ToolError.Codes.SessionNotFound,
+                result.ErrorMessage ?? "No page is open in this conversation's browser.",
+                hint: "Call web_browse to open the page first."),
+            SnapshotRefusal.TabClosed => ToolError.Create(
+                ToolError.Codes.NotFound,
+                result.ErrorMessage ?? "That tab has been closed.",
+                hint: $"Browse {result.Url} again for fresh refs."),
+            SnapshotRefusal.Unresponsive => ToolError.Create(
+                ToolError.Codes.UnsupportedOperation,
+                result.ErrorMessage ?? "The page stopped responding.",
+                hint: WebBrowseTool.AnotherSource),
+            SnapshotRefusal.WithThePerson => ToolError.Create(
+                ToolError.Codes.PermissionDenied, result.ErrorMessage ?? "The page is in the person's hands."),
+            _ when result.ErrorMessage is { } failure => ToolError.Create(ToolError.Codes.InternalError, failure),
+            _ => null
+        };
 }

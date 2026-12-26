@@ -131,12 +131,9 @@ public partial class PlaywrightWebBrowser(
     public Task SendHandoffInputAsync(string handoffId, HandoffInput input, CancellationToken ct = default) =>
         HandoffTabs.SendInputAsync(handoffId, input, ct);
 
-    public IReadOnlyList<string> HandoffVisitedHosts(string handoffId) => HandoffTabs.VisitedHosts(handoffId);
+    public IReadOnlyList<string> HandoffUrls(string handoffId) => HandoffTabs.Urls(handoffId);
 
-    public async Task CloseSessionAsync(string sessionId, CancellationToken ct = default)
-    {
-        await _sessions.CloseAsync(sessionId);
-    }
+    public IReadOnlyList<string> HandoffVisitedHosts(string handoffId) => HandoffTabs.VisitedHosts(handoffId);
 
     public async ValueTask DisposeAsync()
     {

@@ -209,6 +209,9 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
         };
     }
 
+    public IReadOnlyList<string> Urls(string id) =>
+        [.. (_handoffs.GetValueOrDefault(id)?.Pages ?? []).Where(p => !p.Playwright.IsClosed).Select(p => BrowserSessionManager.SafeUrl(p.Playwright))];
+
     public IReadOnlyList<string> VisitedHosts(string id) =>
         _handoffs.GetValueOrDefault(id)?.VisitedHosts ?? [];
 

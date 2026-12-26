@@ -459,3 +459,10 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
         (await page.TitleAsync()).ShouldNotBe("CLICKED");
     }
 }
+
+file static class DismissedModals
+{
+    public static async Task<IReadOnlyList<ModalDismissed>> DismissModalsAsync(
+        this ModalDismisser dismisser, BoundedPage page, JudgmentCaller caller, CancellationToken ct) =>
+        [.. (await dismisser.DismissAsync(page, caller, ct)).Select(outcome => outcome.Dismissed).OfType<ModalDismissed>()];
+}

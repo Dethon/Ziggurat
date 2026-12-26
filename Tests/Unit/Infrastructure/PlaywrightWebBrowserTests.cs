@@ -40,6 +40,17 @@ public class PlaywrightWebBrowserTests : IAsyncLifetime
         result.ErrorMessage!.ShouldContain(expectedErrorSubstring);
     }
 
+    // Asked for while another call is replacing the connection: one the reconnect answers, never a null context.
+    [Theory]
+    [InlineData(null)]
+    [InlineData("fran")]
+    public async Task ContextForAsync_WithTheConnectionAway_FailsAsAClosedConnectionDoes(string? person)
+    {
+        var failure = await Should.ThrowAsync<PlaywrightException>(() => _browser.ContextForAsync(person));
+
+        BrowserSessionManager.IsConnectionClosed(failure).ShouldBeTrue();
+    }
+
     [Fact]
     public async Task GetCurrentPageAsync_WithNoSession_ReturnsSessionNotFound()
     {
@@ -451,8 +462,8 @@ public class PlaywrightWebBrowserTests : IAsyncLifetime
 
         var result = await browser.ActionAsync(new WebActionRequest("s", null, WebActionType.Back));
 
-        result.Status.ShouldBe(WebActionStatus.RefClosed);
-        result.RefUrl.ShouldBe("https://a.test/");
+        result.Status.ShouldBe(WebActionStatus.TabClosed);
+        result.Url.ShouldBe("https://a.test/");
     }
 
     [Fact]

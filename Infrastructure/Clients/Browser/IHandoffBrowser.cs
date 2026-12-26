@@ -33,6 +33,9 @@ public interface IHandoffBrowser
     // The person's input, dispatched to the page on top.
     Task SendHandoffInputAsync(string handoffId, HandoffInput input, CancellationToken ct = default);
 
+    // Where the handoff's open pages are now: the person goes on from the address it was opened at.
+    IReadOnlyList<string> HandoffUrls(string handoffId);
+
     // Every host a page of the handoff landed on: the sites a login there may have touched.
     IReadOnlyList<string> HandoffVisitedHosts(string handoffId);
 }

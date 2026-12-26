@@ -30,6 +30,22 @@ public class WebBrowseToolTests
         seen.ForUrl.ShouldBe("https://landed.test/final");
     }
 
+    // A refusal carries no words of its own: told as an empty listing, it reads as a page with nothing on it.
+    [Fact]
+    public async Task ASnapshotTheBrowserRefused_IsSaidSo_NotListedAsEmpty()
+    {
+        SetUpNavigate(Result("https://a.test/"));
+        _browser
+            .Setup(b => b.SnapshotAsync(It.IsAny<SnapshotRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SnapshotResult("s", "https://a.test/", null, 0, null) { Refusal = SnapshotRefusal.InvalidSelector });
+
+        var result = await new TestableWebBrowseTool(_browser.Object).RunAsync(snapshot: true);
+
+        result.Envelope["snapshotError"]!.GetValue<string>().ShouldContain("is not a CSS selector");
+        result.Envelope["refCount"].ShouldBeNull();
+        result.Snapshot.ShouldBeNull();
+    }
+
     [Fact]
     public async Task ATruncatedPage_NamesTheOffsetTheNextWindowStartsAt()
     {

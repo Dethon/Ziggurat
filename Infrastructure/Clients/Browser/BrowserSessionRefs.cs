@@ -18,7 +18,7 @@ internal abstract record RefRouting
 
     public sealed record Superseded(string Url, string? CurrentUrl = null) : RefRouting;
 
-    public sealed record Closed(string Url) : RefRouting;
+    public sealed record Closed(string Url, bool Hung) : RefRouting;
 
     public sealed record Unknown : RefRouting;
 }

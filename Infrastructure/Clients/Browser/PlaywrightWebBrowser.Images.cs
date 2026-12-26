@@ -44,8 +44,9 @@ public partial class PlaywrightWebBrowser
                     images.Add(new FetchedImage(imageRef, null, null,
                         ImageFetchStatus.Unresponsive, Url: hung.Url));
                     break;
-                case TabOutcome<FetchedImage>.WithThePerson:
-                    images.Add(new FetchedImage(imageRef, null, null, ImageFetchStatus.WithThePerson));
+                case TabOutcome<FetchedImage>.WithThePerson theirs:
+                    images.Add(new FetchedImage(imageRef, null, null,
+                        ImageFetchStatus.WithThePerson, Url: theirs.Url));
                     break;
                 default:
                     // No session, or no tab left to answer from.
