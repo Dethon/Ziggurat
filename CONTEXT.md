@@ -213,6 +213,13 @@ end it, and a stale one can do neither — once the topic has moved on to anothe
 reply, the lease that opened the old one no longer speaks for it.
 _Avoid_: stream handle, stream token, stream id
 
+**Page conversation** (chat client only):
+The page's own copy of one conversation: the messages it shows and where they came from — read from
+the hub, kept by this device on the last visit, or written here. It alone decides whether something
+that arrives is a message it shows already, where a new one goes, and whether what came replaces
+what is shown or goes on from it. It is a copy: the conversation itself is the agent's.
+_Avoid_: message list, message cache, message pipeline
+
 ## Chat attachments
 
 **Attachment**:
@@ -804,7 +811,7 @@ _Avoid_: buffered file, pending write, temp file
 **Watch**:
 A standing instruction the agent leaves behind: when what it watches meets a condition — an
 entity in the home, or a person's glucose as Sugary reads their sensor — its effects happen, in
-order. Two engines keep them, side by side under `/watchers`: a home watch is a Home Assistant
+order. Two keepers hold them, side by side under `/watchers`: a home watch is a Home Assistant
 automation the home runs, a glucose watch is Sugary's, judged on every reading of that person's
 sensor; which one keeps a watch is decided by its triggers. A watch outlives the conversation that
 created it and fires each time its condition starts, until it is removed. Any agent can see and
@@ -812,6 +819,12 @@ change any home watch; a glucose watch is shown only to the person whose sensor 
 wrote it and whoever may read everyone's Sugary log. A watch that needs an agent to fire fires on
 the agent that created it, as the person whose turn last wrote it.
 _Avoid_: automation, trigger, rule, alert, subscription
+
+**Watch keeper**:
+Who holds the watches of one kind and answers for them: the home for home watches, Sugary for
+glucose watches. It says which watches a caller may see, judges a write and keeps it; what the
+file is, and what it leaves out, is the same whoever keeps it.
+_Avoid_: watch engine, watch store, watch provider
 
 **Effect**:
 One thing a watch does when it fires; a watch lists one or more. There are three
