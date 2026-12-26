@@ -45,9 +45,15 @@ public sealed class NullThreadStateStore : IThreadStateStore
 
     public Task<bool> ExistsAsync(string key, CancellationToken ct = default) => Task.FromResult(false);
 
-    public Task SaveTopicAsync(TopicMetadata topic, bool keepTtl = false) => Task.CompletedTask;
+    public Task SaveTopicAsync(TopicMetadata topic) => Task.CompletedTask;
 
     public Task DeleteTopicAsync(string tenantId, string agentId, long chatId, string topicId) => Task.CompletedTask;
+
+    public Task<TopicMetadata?> SetTopicNameAsync(
+        string tenantId, string agentId, long chatId, string topicId, string name) => Task.FromResult<TopicMetadata?>(null);
+
+    public Task<TopicMetadata?> SetTopicSharedAsync(
+        string tenantId, string agentId, long chatId, string topicId, bool shared) => Task.FromResult<TopicMetadata?>(null);
 
     public Task<TopicMetadata?> SetTopicArchivedAsync(
         string tenantId, string agentId, long chatId, string topicId, bool archived) => Task.FromResult<TopicMetadata?>(null);

@@ -37,8 +37,8 @@ public class ChatHubUnsharedStreamTests
             NullLogger<StreamService>.Instance);
         _store.Setup(s => s.GetTopicByChatIdAndThreadIdAsync("jonas", ChatId, ThreadId)).ReturnsAsync(() => _topic);
         _store.Setup(s => s.GetTopicAsync("home", "jonas", ChatId, TopicId)).ReturnsAsync(() => _topic);
-        _store.Setup(s => s.SaveTopicAsync(It.IsAny<TopicMetadata>(), It.IsAny<bool>()))
-            .Callback<TopicMetadata, bool>((saved, _) => _topic = saved).Returns(Task.CompletedTask);
+        _store.Setup(s => s.SetTopicSharedAsync("home", "jonas", ChatId, TopicId, It.IsAny<bool>()))
+            .ReturnsAsync((string _, string _, long _, string _, bool shared) => _topic = _topic with { Shared = shared });
         _sessions.StartSession(TopicId, "jonas", ChatId, ThreadId, "default", "Cena");
     }
 

@@ -37,8 +37,8 @@ public class ConversationFactoryTests
     {
         TopicMetadata? saved = null;
         var store = new Mock<IThreadStateStore>();
-        store.Setup(s => s.SaveTopicAsync(It.IsAny<TopicMetadata>(), It.IsAny<bool>()))
-            .Callback<TopicMetadata, bool>((t, _) => saved = t)
+        store.Setup(s => s.SaveTopicAsync(It.IsAny<TopicMetadata>()))
+            .Callback<TopicMetadata>(t => saved = t)
             .Returns(Task.CompletedTask);
 
         await new ConversationFactory(store.Object, TimeProvider.System).CreateAsync(new CreateConversationParams

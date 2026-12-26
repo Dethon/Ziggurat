@@ -377,8 +377,8 @@ public class CreateConversationToolTests
         public TopicTable()
         {
             var store = new Mock<IThreadStateStore>();
-            store.Setup(s => s.SaveTopicAsync(It.IsAny<TopicMetadata>(), It.IsAny<bool>()))
-                .Callback((TopicMetadata topic, bool _) => _saved.Add(topic))
+            store.Setup(s => s.SaveTopicAsync(It.IsAny<TopicMetadata>()))
+                .Callback((TopicMetadata topic) => _saved.Add(topic))
                 .Returns(Task.CompletedTask);
             store.Setup(s => s.GetTopicByChatIdAndThreadIdAsync(
                     It.IsAny<string>(), It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))

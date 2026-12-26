@@ -187,7 +187,7 @@ public class TopicSearchDocumentsTests(TopicSearchFixture redis) : IClassFixture
     // A rename must not keep a conversation findable past the history it describes: the document
     // ages on the conversation's own writes alone.
     [Fact]
-    public async Task SaveTopicAsync_KeepingTheTtl_DoesNotExtendTheSearchDocumentsLife()
+    public async Task SetTopicNameAsync_DoesNotExtendTheSearchDocumentsLife()
     {
         var store = NewStore();
         await store.SaveTopicAsync(Topic("t-keepdoc", 780, "Quince jelly"));
@@ -195,7 +195,7 @@ public class TopicSearchDocumentsTests(TopicSearchFixture redis) : IClassFixture
         var docKey = $"topicdoc@home:{_agentId}:780:t-keepdoc";
         await db.KeyExpireAsync(docKey, TimeSpan.FromDays(10));
 
-        await store.SaveTopicAsync(Topic("t-keepdoc", 780, "Quince jelly renamed"), keepTtl: true);
+        await store.SetTopicNameAsync("home", _agentId, 780, "t-keepdoc", "Quince jelly renamed");
 
         // Redis keeps an expiry as an instant on its own clock, which a container's clock correction
         // can move by a second either way; what a refresh would have set is the archive horizon, months

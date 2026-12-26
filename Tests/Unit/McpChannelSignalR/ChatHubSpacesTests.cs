@@ -214,6 +214,8 @@ public sealed class ChatHubSpacesTests : IAsyncLifetime
         _households.Saved[Home] = new SpacesSection { Spaces = [Space("default", 0)] };
         HoldingTopics("default", "attic");
         _store.Setup(s => s.GetTopicAsync(Home, "jonas", 7, "t-attic")).ReturnsAsync(Topic("t-attic", "attic"));
+        _store.Setup(s => s.SetTopicSharedAsync(Home, "jonas", 7, "t-attic", true))
+            .ReturnsAsync(Topic("t-attic", "attic") with { Shared = true });
         var connection = await ConnectAsync();
         await connection.InvokeAsync("JoinSpace", SpaceConfig.DefaultSlug);
 

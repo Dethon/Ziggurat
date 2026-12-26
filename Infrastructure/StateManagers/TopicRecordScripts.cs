@@ -1,7 +1,7 @@
 namespace Infrastructure.StateManagers;
 
 // Each script patches only its own fields: stamp (Agent host) and mark-read (channel host) race on one record,
-// and a whole-record read-modify-write would badge the viewed conversation unread. KEEPTTL where the patch is
+// and a whole-record read-modify-write would badge the viewed conversation unread, or take back a reply's stamp. KEEPTTL where the patch is
 // no write to the conversation.
 internal static class TopicRecordScripts
 {
@@ -82,25 +82,14 @@ internal static class TopicRecordScripts
         redis.call('SET', KEYS[1], updated, 'KEEPTTL')
         """;
 
-    // KEEPTTL: archiving moves no purge date.
-    public static readonly string Archive =
+    // One field a person sets: KEEPTTL, since it moves no purge date. The value comes as JSON and is decoded here, so
+    // the record keeps it as what it is; an empty one removes the field.
+    public static readonly string Set =
         $$"""
         local json = redis.call('GET', KEYS[1])
         if not json then return nil end
         local topic = cjson.decode(json)
-        topic['ArchivedByHand'] = ARGV[1] == '1'
-        {{KeepWideIds}}
-        redis.call('SET', KEYS[1], updated, 'KEEPTTL')
-        return updated
-        """;
-
-    // KEEPTTL: picking a model moves no purge date. An empty pick removes the field: the agent's own.
-    public static readonly string Configure =
-        $$"""
-        local json = redis.call('GET', KEYS[1])
-        if not json then return nil end
-        local topic = cjson.decode(json)
-        if ARGV[1] == '' then topic['ConfigPatch'] = nil else topic['ConfigPatch'] = cjson.decode(ARGV[1]) end
+        if ARGV[2] == '' then topic[ARGV[1]] = nil else topic[ARGV[1]] = cjson.decode(ARGV[2]) end
         {{KeepWideIds}}
         redis.call('SET', KEYS[1], updated, 'KEEPTTL')
         return updated

@@ -105,7 +105,7 @@ public sealed class ChatHubTopicTests : IDisposable
         await _hub.SaveTopic(topic);
 
         var expected = topic with { OwnerId = "fran", TenantId = "home", Shared = false, OwnerName = "fran" };
-        _store.Verify(s => s.SaveTopicAsync(expected, false), Times.Once);
+        _store.Verify(s => s.SaveTopicAsync(expected), Times.Once);
     }
 
     // A topic last driven by voice or a schedule has counters the browser never saw, so the
@@ -129,12 +129,12 @@ public sealed class ChatHubTopicTests : IDisposable
             ReadPosition = 2
         };
 
+        _store.Setup(s => s.SetTopicNameAsync("home", "jack", 7, "topic-1", "Renamed")).ReturnsAsync(stored with { Name = "Renamed" });
+
         await _hub.SaveTopic(stale);
 
-        // A rename is the browser's write, not the conversation's: it keeps the TTL where it was,
-        // so only genuine writes extend a topic's life.
-        var expected = stored with { Name = "Renamed" };
-        _store.Verify(s => s.SaveTopicAsync(expected, true), Times.Once);
+        _store.Verify(s => s.SetTopicNameAsync("home", "jack", 7, "topic-1", "Renamed"), Times.Once);
+        _store.Verify(s => s.SaveTopicAsync(It.IsAny<TopicMetadata>()), Times.Never);
     }
 
     // The page size belongs to the retention policy, not to whoever is asking, so the ordinary
