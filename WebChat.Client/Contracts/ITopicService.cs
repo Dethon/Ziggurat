@@ -66,6 +66,9 @@ public interface ITopicService
 
     Task<HubResult<Nothing>> PutAsideReplyAsync(string agentId, string topicId, long chatId, string userEntryId, string? lastSeen);
 
+    Task<HubResult<Nothing>> PutAsideAfterCallAsync(
+        string agentId, string topicId, long chatId, string entryId, string callId, string? lastSeen);
+
     Task<HubResult<ForkedTopic>> ForkAsync(string agentId, string topicId, long chatId, string entryId);
 
     Task<HubResult<Nothing>> SwitchVersionAsync(

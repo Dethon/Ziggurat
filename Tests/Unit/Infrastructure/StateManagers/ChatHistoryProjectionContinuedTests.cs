@@ -68,6 +68,68 @@ public class ChatHistoryProjectionContinuedTests
             .ShouldBe([("first", false, false), ("ok", false, false), ("second", false, false), ("answered", false, false)]);
     }
 
+    // Gone on from one of its steps, a reply branched inside itself: that place is told beside the one the reply itself
+    // is a version at, which falls on the same bubble.
+    [Fact]
+    public void AReplyBranchedAtItsStart_AndAtAStep_NamesBothPlaces()
+    {
+        var shown = Project(
+            new Dictionary<string, SlotVersions> { ["u1"] = Aside("old"), ["t1"] = Aside("a2") },
+            Named("u1", Person("look it up")), Named("a1", Calls("c1")), Named("t1", Result("c1")), Named("a3", Says("Found it.")));
+
+        shown[^1].Versions.ShouldBe(new MessageVersions("u1", 1, 2));
+        shown[^1].VersionsWithin.ShouldBe([new MessageVersions("t1", 1, 2)]);
+    }
+
+    // Cut off at the step and not gone on yet, or gone on and failed: the reply as far as the step is still there, and
+    // carries its versions, never a "No reply" line under it.
+    [Fact]
+    public void AReplyThatEndsAtTheStepItBranchedAt_CarriesTheVersionsItself()
+    {
+        var versions = new Dictionary<string, SlotVersions> { ["t1"] = Aside("a2") };
+        ChatMessage[] cut =
+        [
+            Named("u1", Person("look it up")), Named("a1", Calls("c1")), Named("t1", Interrupted(Result("c1")))
+        ];
+        var ask = Ask();
+        ask.MarkFailedTurn();
+        var error = Named("err", Says("network down"));
+        error.MarkFailedTurn();
+
+        foreach (var shown in new[] { Project(versions, cut), Project(versions, [.. cut, ask, error]) })
+        {
+            shown.ShouldNotContain(h => h.NoReply);
+            shown.Where(h => h.VersionsWithin is not null).ShouldHaveSingleItem().EntryId.ShouldBe("t1");
+            shown.ShouldAllBe(h => h.Versions == null);
+        }
+    }
+
+    // A message said after the step instead begins another version of the same place: it is that message's to show.
+    [Fact]
+    public void AMessageSaidWhereAReplyBranched_CarriesTheVersions()
+    {
+        var shown = Project(
+            new Dictionary<string, SlotVersions> { ["t1"] = Aside("a2") },
+            Named("u1", Person("look it up")), Named("a1", Calls("c1")), Named("t1", Interrupted(Result("c1"))),
+            Named("u2", Person("never mind")));
+
+        shown[^1].Versions.ShouldBe(new MessageVersions("t1", 1, 2));
+        shown.ShouldAllBe(h => h.VersionsWithin == null);
+    }
+
+    private static SlotVersions Aside(string id) =>
+        new(DateTimeOffset.UnixEpoch.AddDays(1), [new HistoryVersion(DateTimeOffset.UnixEpoch, [Named(id, Says("before"))])]);
+
+    private static ChatMessage Named(string id, ChatMessage message)
+    {
+        message.SetEntryId(id);
+        return message;
+    }
+
+    private static IReadOnlyList<ChatHistoryMessage> Project(
+        IReadOnlyDictionary<string, SlotVersions> versions, params ChatMessage[] line) =>
+        ChatHistoryProjection.Project(new ConversationHistory(line, versions), chatId: 7, threadId: 42);
+
     private static IReadOnlyList<ChatHistoryMessage> Project(params ChatMessage[] line) =>
         ChatHistoryProjection.Project(
             new ConversationHistory(line, new Dictionary<string, SlotVersions>()), chatId: 7, threadId: 42);

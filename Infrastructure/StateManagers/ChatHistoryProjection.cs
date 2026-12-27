@@ -201,24 +201,33 @@ internal static class ChatHistoryProjection
     private static string BareToolName(string name) =>
         name.LastIndexOf("__", StringComparison.Ordinal) is var at and >= 0 ? name[(at + 2)..] : name;
 
-    // On the first bubble after the slot. A slot ending the line (a reroll stopped or failed) draws a NoReply
-    // line; one inside a version put aside draws nothing.
+    // On the first bubble after the slot; one inside a reply on that reply's own, beside the slot the reply itself is a
+    // version at (VersionsWithin). A slot ending the line (a reroll stopped or failed) draws a NoReply line; one inside
+    // a version put aside draws nothing.
     private static IReadOnlyList<ChatHistoryMessage> WithVersions(
         ConversationHistory conversation, IReadOnlyList<ChatMessage> readable, List<ChatHistoryMessage> projected)
     {
         var messages = conversation.Messages;
         var shown = readable.Index().ToDictionary(x => x.Item, x => x.Index, _byReference);
+        var slots = conversation.Versions.Keys
+            .Select(slot => (Slot: slot, At: slot == HistoryRewrite.Root ? -1 : HistoryEntries.IndexOf(messages, slot)))
+            .Where(s => s.At is not null)
+            .OrderBy(s => s.At);
         ChatHistoryMessage? noReply = null;
-        foreach (var slot in conversation.Versions.Keys)
+        foreach (var (slot, after) in slots)
         {
-            var after = slot == HistoryRewrite.Root ? -1 : HistoryEntries.IndexOf(messages, slot);
             if (after is not { } at || conversation.PositionAt(slot) is not { } position)
             {
                 continue;
             }
 
             var versions = new MessageVersions(slot, position.Index, position.Count);
-            if (messages.Skip(at + 1).FirstOrDefault(shown.ContainsKey) is { } first)
+            if (BubbleBranchedAt(conversation, slot, at, shown.ContainsKey) is { } reply)
+            {
+                var bubble = projected[shown[reply]];
+                projected[shown[reply]] = bubble with { VersionsWithin = [.. bubble.VersionsWithin ?? [], versions] };
+            }
+            else if (messages.Skip(at + 1).FirstOrDefault(shown.ContainsKey) is { } first)
             {
                 projected[shown[first]] = projected[shown[first]] with { Versions = versions };
             }
@@ -230,5 +239,23 @@ internal static class ChatHistoryProjection
         }
 
         return noReply is null ? projected : [.. projected, noReply];
+    }
+
+    // The bubble of the reply a slot branches inside (PutAsideAfterCall): where the reply goes on, or its last before the
+    // slot where it does not. None for a slot between turns, whose versions each begin with a message somebody said.
+    private static ChatMessage? BubbleBranchedAt(
+        ConversationHistory conversation, string slot, int at, Func<ChatMessage, bool> isShown)
+    {
+        var messages = conversation.Messages;
+        var begins = messages.ElementAtOrDefault(at + 1) ?? conversation.Versions[slot].Inactive[^1].Messages[0];
+        if (at < 0 || Transcript.StartsPersonsTurn(messages[at]) || Transcript.StartsPersonsTurn(begins))
+        {
+            return null;
+        }
+
+        bool isOfTheTurn(ChatMessage m) => !Transcript.StartsPersonsTurn(m);
+        bool isTheReplys(ChatMessage m) => isShown(m) && !m.IsFailedTurn();
+        return messages.Skip(at + 1).TakeWhile(isOfTheTurn).FirstOrDefault(isTheReplys)
+               ?? messages.Take(at + 1).Reverse().TakeWhile(isOfTheTurn).FirstOrDefault(isTheReplys);
     }
 }

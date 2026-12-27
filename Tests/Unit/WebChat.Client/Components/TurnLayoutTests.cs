@@ -296,6 +296,22 @@ public sealed class TurnLayoutTests
         Describe(rows[0]).ShouldBe(["think:Thinking"]);
     }
 
+    // The places a reply branched at a step of its own are its row's, whichever of its messages each was told on.
+    [Fact]
+    public void TheVersionsWithinAReply_AreAllOnItsRow()
+    {
+        MessageVersions first = new("t1", 1, 2), second = new("t2", 0, 3);
+
+        var rows = TurnLayout.Rows(
+        [
+            Calls(Call("c1"), Answer("c1")) with { VersionsWithin = [first] },
+            Says("Answer") with { VersionsWithin = [second] }
+        ]);
+
+        rows.ShouldHaveSingleItem().VersionsWithin.ShouldBe([first, second]);
+        TurnLayout.Rows([Says("Answer")]).ShouldHaveSingleItem().VersionsWithin.ShouldBeNull();
+    }
+
     // Words right after words, with nothing run between them, are two replies: a fire answered while the
     // person's turn ran, a refusal.
     [Fact]

@@ -345,15 +345,15 @@ public sealed record SwitchVersion(string? SlotEntryId, int Index, string? LastS
 // never deletes the others.
 public sealed record CutFrom(string EntryId, string? LastSeen) : HistoryRewrite(LastSeen)
 {
-    // A reply is one bubble over its whole turn, so it is cut from the first message after the person's.
+    // A reply is one bubble over its whole turn, so it is cut from the first message after the person's. What a person
+    // was told of a failure is a bubble of its own, under whatever the turn had said: it goes with what failed alone.
     private protected override int? Resolve(IReadOnlyList<ChatMessage> messages) =>
-        HistoryEntries.IndexOf(messages, EntryId) is not { } index
-            ? null
-            : Transcript.StartsPersonsTurn(messages[index])
-                ? index
-                : messages.Take(index).Index().LastOrDefault(x => Transcript.StartsPersonsTurn(x.Item)) is { Item: not null } user
-                    ? user.Index + 1
-                    : 0;
+        HistoryEntries.IndexOf(messages, EntryId) is not { } index ? null
+        : Transcript.StartsPersonsTurn(messages[index]) ? index
+        : messages[index].IsFailedTurn() ? index - messages.Take(index).Reverse().TakeWhile(IsOfAFailure).Count()
+        : TurnAround(messages, index).From;
+
+    private static bool IsOfAFailure(ChatMessage message) => message.IsFailedTurn() && !Transcript.StartsPersonsTurn(message);
 
     private protected override ConversationHistory Make(ConversationHistory history, int at, DateTimeOffset now)
     {

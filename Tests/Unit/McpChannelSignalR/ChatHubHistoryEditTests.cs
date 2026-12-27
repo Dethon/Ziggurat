@@ -212,6 +212,18 @@ public sealed class ChatHubHistoryEditTests : IDisposable
         _hubSender.Verify(s => s.SendToGroupAsync(It.IsAny<string>(), "OnHistoryChanged", It.IsAny<HistoryChangedNotification>()));
     }
 
+    [Fact]
+    public async Task PutAsideAfterCall_KeepsWhatFollowedTheCallAsAVersion_AndTellsTheTopicsAudience()
+    {
+        Holds(Topic());
+        Answers(new Rewritten(Empty, Empty));
+
+        await _hub.PutAsideAfterCall("jonas", TopicId, _identity.ChatId, "a1", "c1", "a1");
+
+        _store.Verify(s => s.RewriteAsync(Key, new PutAsideAfterCall("a1", "c1", "a1")));
+        _hubSender.Verify(s => s.SendToGroupAsync(It.IsAny<string>(), "OnHistoryChanged", It.IsAny<HistoryChangedNotification>()));
+    }
+
     // Seeing a topic is enough to fork it, another person's private one through sees-all included: the
     // fork is the forker's, private, with the copied line in it.
     [Fact]

@@ -434,6 +434,39 @@ public class RedisThreadStateStoreRewriteTests(TopicSearchFixture redis) : IClas
         kept.Marks!.ShouldContainKey("c1");
     }
 
+    // Gone on from a call after the summary, the model still reads the summary, which on a long conversation is all that
+    // lets it fit; from one the summary covers, the words are read as they stand.
+    [Theory]
+    [InlineData("c2", true)]
+    [InlineData("c1", false)]
+    public async Task PutAsideAfterCall_LeavesACutOffReplyAContinueCarriesOn_AndASummaryOfWhatStandsBeforeIt(
+        string callId, bool stillSummarised)
+    {
+        var store = await SeededAsync(("u1", "user", "how long is the bridge?"));
+        await store.AppendMessagesAsync(Key,
+        [
+            .. new[] { "c1", "cs", "c2", "c3" }.SelectMany(c => new[]
+            {
+                Named($"a-{c}", new ChatMessage(ChatRole.Assistant, [new FunctionCallContent(c, "look")])),
+                Named($"t-{c}", new ChatMessage(ChatRole.Tool, [new FunctionResultContent(c, "seen")]))
+            }),
+            Message("a9", "assistant", "forty metres")
+        ]);
+        await store.KeepAsync(Key, ConversationCompaction.AfterCall("cs", "They asked about a bridge."), CancellationToken.None);
+
+        (await store.RewriteAsync(Key, new PutAsideAfterCall("a9", callId, "a9"))).ShouldBeOfType<Rewritten>();
+
+        var line = (await store.GetMessagesAsync(Key))!;
+        line[^1].GetEntryId().ShouldBe($"t-{callId}");
+        Continuation.CanCarryOn(line).ShouldBeTrue();
+        var kept = (await store.FindAsync(Key, CancellationToken.None)).ShouldNotBeNull();
+        CompactedConversation.AsRead(line, kept).Any(m => m.Text.Contains("They asked about a bridge.")).ShouldBe(stillSummarised);
+        (await store.GetHistoryAsync(_agentId, _chatId, 0))[^1].VersionsWithin.ShouldBe([new MessageVersions($"t-{callId}", 1, 2)]);
+
+        await store.RewriteAsync(Key, new SwitchVersion($"t-{callId}", 0, $"t-{callId}"));
+        (await store.GetMessagesAsync(Key))![^1].Text.ShouldBe("forty metres");
+    }
+
     private async Task<RedisThreadStateStore> SeededAsync(params (string Id, string Role, string Text)[] messages)
     {
         var store = NewStore();

@@ -1,3 +1,4 @@
+using Domain.DTOs.WebChat;
 using Shouldly;
 using WebChat.Client.Components.Chat;
 using WebChat.Client.Models;
@@ -38,6 +39,21 @@ public class MessageActionsLogicTests
     public void AnError_OffersNoEdit() =>
         MessageActionsLogic.For(_stored with { Role = "assistant", IsError = true }, new MessageActionContext(false, true))
             .ShouldNotContain(MessageActionKind.Edit);
+
+    // Gone on from one of its calls, what a reply did after it is put aside, and what tools did then is not undone:
+    // asked about first, as is taking later messages off the page. A call only words or an error followed has nothing
+    // of the kind after it.
+    [Fact]
+    public void GoingOnFromACall_IsAskedAboutFirst_WhereToolsRanOrSomebodySpokeAfterIt()
+    {
+        ActivityStep call(string id) => new(ActivityKind.Tool, Tool: new ToolCallStep { CallId = id, Name = "print" });
+        var reply = _reply with { Activity = [call("c1"), new ActivityStep(ActivityKind.Words, "so"), call("c2")] };
+        var error = new ChatMessageModel { Role = "assistant", Content = "network down", IsError = true };
+
+        MessageActionsLogic.AsksBeforeGoingOnFrom([reply, error], 0, "c1").ShouldBeTrue();
+        MessageActionsLogic.AsksBeforeGoingOnFrom([reply, error], 0, "c2").ShouldBeFalse();
+        MessageActionsLogic.AsksBeforeGoingOnFrom([reply, _stored], 0, "c2").ShouldBeTrue();
+    }
 
     // Running a message again runs everything after it again: the tools every reply from there called.
     [Fact]

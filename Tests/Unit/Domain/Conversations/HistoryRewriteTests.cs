@@ -370,6 +370,30 @@ public class HistoryRewriteTests
         after.Messages.Select(m => (m.GetEntryId(), m.IsFailedTurn())).ShouldBe([("u0", false), ("a0", false), ("u1", false)]);
     }
 
+    // A Continue that failed is a bubble of its own under the reply it carried on: deleting it leaves that reply, which
+    // can be carried on again. One gone on from an earlier step shows the version it was to replace.
+    [Fact]
+    public void DeletingAFailedContinuesError_LeavesTheReplyItCarriedOn()
+    {
+        var ask = Message("ask", "user");
+        ask.MarkContinuation();
+        ask.MarkFailedTurn();
+        var error = Message("err", "assistant");
+        error.MarkFailedTurn();
+        var cut = Message("a1", "assistant");
+        cut.MarkInterrupted();
+
+        var after = Apply(Of(Message("u1", "user"), cut, ask, error), new CutFrom("err", "err"));
+
+        Ids(after.Messages).ShouldBe(["u1", "a1"]);
+        Continuation.CanCarryOn(after.Messages).ShouldBeTrue();
+
+        var whole = Of(Message("u1", "user"), Calls("a2", "c1"), Results("t1", "c1"), Message("a3", "assistant"));
+        var fromAStep = Apply(whole, new PutAsideAfterCall("a3", "c1", "a3"));
+        fromAStep = fromAStep with { Messages = [.. fromAStep.Messages, ask, error] };
+        Ids(Apply(fromAStep, new CutFrom("err", "err")).Messages).ShouldBe(Ids(whole.Messages));
+    }
+
     // A line ending on what no page shows — a tool's result a stop left, Continue's hidden ask — is seen
     // by its last shown message, which is all a page can name.
     [Fact]

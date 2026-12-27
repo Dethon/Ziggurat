@@ -1,0 +1,16 @@
+@* Every place a row's message branched: where it is one version of several, then each step of its own it was gone on from. *@
+
+@code {
+    [Parameter, EditorRequired] public ChatMessageModel Message { get; set; } = null!;
+    [Parameter] public bool Enabled { get; set; }
+    [Parameter] public EventCallback<VersionChoice> OnSwitch { get; set; }
+}
+
+@if (Message.Versions is { } versions)
+{
+    <VersionSwitcher Versions="@versions" Enabled="@Enabled" OnSwitch="@OnSwitch" />
+}
+@foreach (var within in Message.VersionsWithin ?? [])
+{
+    <VersionSwitcher @key="within.Slot" Versions="@within" Within="true" Enabled="@Enabled" OnSwitch="@OnSwitch" />
+}

@@ -59,6 +59,8 @@ public sealed class HistoryEditEffect : IDisposable
                 HandleEditInPlaceAsync(a.TopicId, a.EntryId, a.Text).LogFaults(_logger, nameof(EditMessageInPlace))),
             dispatcher.RegisterHandler<RerollLastReply>(a =>
                 HandleRerollAsync(a.TopicId, a.ConfigPatch).LogFaults(_logger, nameof(RerollLastReply))),
+            dispatcher.RegisterHandler<ContinueFromCall>(a =>
+                HandleContinueFromCallAsync(a.TopicId, a.EntryId, a.CallId).LogFaults(_logger, nameof(ContinueFromCall))),
             dispatcher.RegisterHandler<ForkFrom>(a =>
                 HandleForkAsync(a.TopicId, a.EntryId).LogFaults(_logger, nameof(ForkFrom))),
             dispatcher.RegisterHandler<SwitchMessageVersion>(a =>
@@ -113,6 +115,17 @@ public sealed class HistoryEditEffect : IDisposable
         if (putAside && named is not null)
         {
             _dispatcher.Dispatch(new SendRerun(topicId, asked.Content, asked.Attachments ?? [], named, configPatch));
+        }
+    }
+
+    // The reply is left cut off after the call, then carried on as any that was cut off.
+    public async Task HandleContinueFromCallAsync(string topicId, string entryId, string callId)
+    {
+        var putAside = await RewriteAsync(topicId, (topic, lastSeen) =>
+            _topicService.PutAsideAfterCallAsync(topic.AgentId, topic.TopicId, topic.ChatId, entryId, callId, lastSeen));
+        if (putAside)
+        {
+            _dispatcher.Dispatch(new ContinueReply(topicId));
         }
     }
 

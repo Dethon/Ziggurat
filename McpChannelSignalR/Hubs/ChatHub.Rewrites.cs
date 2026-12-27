@@ -37,6 +37,14 @@ public sealed partial class ChatHub
         await RewriteAsync(topic, key, new PutAsideReply(userEntryId, lastSeen));
     }
 
+    // Before a reply is carried on from one of its own calls (a Continue): what followed the call is kept as a version.
+    public async Task PutAsideAfterCall(
+        string agentId, string topicId, long chatId, string entryId, string callId, string? lastSeen)
+    {
+        var (topic, key) = await RewritableAsync(agentId, topicId, chatId);
+        await RewriteAsync(topic, key, new PutAsideAfterCall(entryId, callId, lastSeen));
+    }
+
     public async Task SwitchVersion(string agentId, string topicId, long chatId, string slot, int index, string? lastSeen)
     {
         var (topic, key) = await RewritableAsync(agentId, topicId, chatId);

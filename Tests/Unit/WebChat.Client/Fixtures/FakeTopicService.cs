@@ -90,6 +90,15 @@ public sealed class FakeTopicService(CallRecorder? recorder = null) : ITopicServ
         return Task.FromResult(NotLive ? HubResult<Nothing>.NotLive : HubResult<Nothing>.Answered(default));
     }
 
+    public List<(string AgentId, string TopicId, long ChatId, string EntryId, string CallId, string? LastSeen)> PutAsideAfterCalls { get; } = [];
+
+    public Task<HubResult<Nothing>> PutAsideAfterCallAsync(
+        string agentId, string topicId, long chatId, string entryId, string callId, string? lastSeen)
+    {
+        PutAsideAfterCalls.Add((agentId, topicId, chatId, entryId, callId, lastSeen));
+        return Task.FromResult(NotLive ? HubResult<Nothing>.NotLive : HubResult<Nothing>.Answered(default));
+    }
+
     public List<(string AgentId, string TopicId, long ChatId, string EntryId, string Text, string? LastSeen)> EditedInPlace { get; } = [];
 
     public Task<HubResult<Nothing>> EditInPlaceAsync(

@@ -261,13 +261,21 @@
         }
     }
 
-    private void HandleSwitchVersion(MessageVersions versions, int index)
+    private void HandleSwitchVersion(VersionChoice chosen)
     {
         if (_topicId is not null)
         {
-            Dispatcher.Dispatch(new SwitchMessageVersion(_topicId, versions.Slot, index));
+            Dispatcher.Dispatch(new SwitchMessageVersion(_topicId, chosen.Slot, chosen.Index));
         }
     }
+
+    // A reply to a person may be gone on from any of its calls, as it may be rerolled.
+    private CallContinuation? ContinuationOf(ChatMessageModel message, int index) =>
+        MayRewrite && _topicId is { } topicId && message.EntryId is { } entryId && AnswersAPerson(index)
+            ? new CallContinuation(
+                callId => MessageActionsLogic.AsksBeforeGoingOnFrom(_messages, index, callId),
+                callId => Dispatcher.Dispatch(new ContinueFromCall(topicId, entryId, callId)))
+            : null;
 
     private void HandleAction(ChatMessageModel message, MessageActionChoice choice)
     {
@@ -362,8 +370,7 @@
                     {
                         <div class="no-reply-line">
                             <span>No reply</span>
-                            <VersionSwitcher Versions="@slotVersions" Enabled="@MayRewrite"
-                                             OnSwitch="@(index => HandleSwitchVersion(slotVersions, index))" />
+                            <VersionSwitcher Versions="@slotVersions" Enabled="@MayRewrite" OnSwitch="@HandleSwitchVersion" />
                             @if (MayRewrite && index == _messages.Count - 1 && AnswersAPerson(index))
                             {
                                 <button class="btn-retry" @onclick="@(() => Reroll(null))">
@@ -394,12 +401,14 @@
                 {
                     var live = IsLive(index);
                     var answered = !string.IsNullOrEmpty(message.Content);
+                    var continueFrom = ContinuationOf(message, index);
                     // One group, or one for each side of a place the conversation was summarised while
                     // the reply was at work, with the line that says so under each but the last.
                     foreach (var segment in TurnLayout.Segments(activity, TurnLayout.KeyOf(message, index), live, answered))
                     {
                         <TurnActivity Steps="@segment.Steps" Live="@segment.Live" Answered="@segment.Answered"
-                                      GroupKey="@segment.Key" Expansion="@_expansion" OnStepsWanted="WantSteps" />
+                                      GroupKey="@segment.Key" Expansion="@_expansion" OnStepsWanted="WantSteps"
+                                      ContinueFrom="@continueFrom" />
                         if (segment.EndedBy is { } summarised)
                         {
                             <CompactionDivider Mark="@summarised" />
@@ -411,14 +420,10 @@
                         // A reply cut before it answered keeps what a bubble would offer: its versions and
                         // its actions, under the group.
                         var actions = ActionsFor(message, index);
-                        if (!live && (actions.Count > 0 || message.Versions is not null))
+                        if (!live && (actions.Count > 0 || message.Versions is not null || message.VersionsWithin is not null))
                         {
                             <div class="activity-footer">
-                                @if (message.Versions is { } versions)
-                                {
-                                    <VersionSwitcher Versions="@versions" Enabled="@MayRewrite"
-                                                     OnSwitch="@(i => HandleSwitchVersion(versions, i))" />
-                                }
+                                <VersionSwitchers Message="@message" Enabled="@MayRewrite" OnSwitch="@HandleSwitchVersion" />
                                 @if (actions.Count > 0)
                                 {
                                     <MessageActions Actions="@actions" OnAction="@(action => HandleAction(message, action))"
@@ -438,7 +443,7 @@
                                  RerollModels="@RerollModels"
                                  AgentModel="@AgentModel"
                                  MaySwitchVersions="@MayRewrite"
-                                 OnSwitchVersion="@(i => HandleSwitchVersion(message.Versions!, i))"
+                                 OnSwitchVersion="@HandleSwitchVersion"
                                  OnAction="@(action => HandleAction(message, action))"
                                  TopicOwnerId="@_topic?.OwnerId"
                                  TopicOwnerName="@_topic?.OwnerName" />
@@ -454,7 +459,7 @@
                              RerollModels="@RerollModels"
                              AgentModel="@AgentModel"
                              MaySwitchVersions="@MayRewrite"
-                             OnSwitchVersion="@(index => HandleSwitchVersion(message.Versions!, index))"
+                             OnSwitchVersion="@HandleSwitchVersion"
                              OnAction="@(action => HandleAction(message, action))"
                              TopicOwnerId="@_topic?.OwnerId"
                              TopicOwnerName="@_topic?.OwnerName"

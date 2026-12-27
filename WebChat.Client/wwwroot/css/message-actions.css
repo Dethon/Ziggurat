@@ -126,6 +126,10 @@
     color: var(--text-muted);
 }
 
+.version-switcher:has(+ .version-switcher) {
+    margin-right: 0.25rem;
+}
+
 .chat-message.user .version-switcher {
     color: rgba(255, 255, 255, 0.8);
 }

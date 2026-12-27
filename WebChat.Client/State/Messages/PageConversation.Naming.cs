@@ -65,6 +65,7 @@ public sealed partial record PageConversation
                 IsKept = message.IsKept || (!message.HasWords && !string.IsNullOrWhiteSpace(history[at].Content)),
                 EntryId = history[at].EntryId,
                 Versions = history[at].Versions,
+                VersionsWithin = history[at].VersionsWithin,
                 ToolsCalled = history[at].ToolsCalled,
                 Model = history[at].Model,
                 IsInterrupted = history[at].IsInterrupted,
