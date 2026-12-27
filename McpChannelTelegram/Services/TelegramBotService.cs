@@ -38,6 +38,9 @@ public sealed class TelegramBotService : BackgroundService
     private readonly AlbumBuffer _albums;
     private readonly Dictionary<string, Poller> _pollers = [];
 
+    // Well inside what a host waits for its services to stop.
+    private static readonly TimeSpan _letGoWithin = TimeSpan.FromSeconds(3);
+
     public TelegramBotService(
         BotRegistry botRegistry,
         ChannelNotificationEmitter notificationEmitter,
@@ -115,7 +118,9 @@ public sealed class TelegramBotService : BackgroundService
 
     private async Task PollBotAsync(TelegramBot bot, CancellationToken stoppingToken)
     {
+        // Past the last update handled, and what Telegram was last asked for: asking is what lets go of the ones before.
         int? offset = null;
+        int? asked = null;
 
         _logger.LogInformation("Started polling the bot {Bot}", bot.Key);
 
@@ -123,21 +128,17 @@ public sealed class TelegramBotService : BackgroundService
         {
             try
             {
+                asked = offset;
                 var updates = await bot.Client.GetUpdates(
                     offset: offset,
                     timeout: PollTimeoutSeconds,
                     cancellationToken: stoppingToken);
 
-                offset = updates
-                    .Select(u => u.Id + 1)
-                    .Cast<int?>()
-                    .DefaultIfEmpty(null)
-                    .Max() ?? offset;
-
                 foreach (var update in updates)
                 {
                     stoppingToken.ThrowIfCancellationRequested();
                     await ProcessOrLogAsync(bot, update, stoppingToken);
+                    offset = update.Id + 1;
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -158,7 +159,27 @@ public sealed class TelegramBotService : BackgroundService
             }
         }
 
+        if (offset != asked)
+        {
+            await LetGoOfHandledAsync(bot, offset);
+        }
+
         _logger.LogInformation("Stopped polling the bot {Bot}", bot.Key);
+    }
+
+    // Stopped partway through a batch, which Telegram would hand out again whole: the messages handled already
+    // would run a second time.
+    private async Task LetGoOfHandledAsync(TelegramBot bot, int? offset)
+    {
+        using var within = new CancellationTokenSource(_letGoWithin, _time);
+        try
+        {
+            await bot.Client.GetUpdates(offset: offset, limit: 1, timeout: 0, cancellationToken: within.Token);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "The bot {Bot} could not say which updates it had handled; Telegram will send them again", bot.Key);
+        }
     }
 
     // A failure is its own update's alone: the next poll lets go of the whole batch, whose other updates are

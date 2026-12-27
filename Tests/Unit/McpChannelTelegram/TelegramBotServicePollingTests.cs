@@ -57,6 +57,28 @@ public class TelegramBotServicePollingTests : IDisposable
         _harness.Offsets.ShouldBe([null]);
     }
 
+    // Telegram gives a batch again until it is asked for what comes after it, so one stopped partway ran its first
+    // messages a second time once the server was back.
+    [Fact]
+    public async Task AStopPartwayThroughABatch_LetsGoOfWhatWasHandled_AndOfNothingElse()
+    {
+        _harness.BotClient
+            .Setup(b => b.SendRequest(It.IsAny<AnswerCallbackQueryRequest>(), It.IsAny<CancellationToken>()))
+            .Returns((AnswerCallbackQueryRequest _, CancellationToken ct) =>
+            {
+                _harness.Stop();
+                return Task.FromException<bool>(new OperationCanceledException(ct));
+            });
+        await _harness.ReceiveAsync();
+        _harness.Enqueue(new Update { Id = 1, Message = TelegramPollingHarness.TextMessage("hola") }, Tap(2));
+
+        await _harness.RunAsync();
+
+        (await _harness.ReceiveAsync()).Select(i => i.Message!.Content).ShouldBe(["hola"]);
+        _harness.Offsets.ShouldBe([null, 2]);
+        _harness.Logs.Messages.ShouldBeEmpty();
+    }
+
     public void Dispose() => _harness.Dispose();
 
     // On an approval that ran out, whose keyboard a restart left on screen.
