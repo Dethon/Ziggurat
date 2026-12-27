@@ -2,6 +2,7 @@ using System.Text;
 using Domain.Contracts;
 using Domain.DTOs.FileSystem;
 using Domain.Tools;
+using Domain.Tools.Files;
 using Domain.Tools.Web.Vfs;
 using Infrastructure.Clients;
 using McpServerWebSearch.Services;
@@ -66,6 +67,29 @@ public sealed class WebFilesFileSystemTests : IDisposable
         over.ShouldBeOfType<FsResult<FsBlobWriteResult>.Err>().Error.ErrorCode.ShouldBe(ToolError.Codes.QuotaExceeded);
         Entries(await mine.GlobAsync("/", "*", CancellationToken.None)).ShouldBe(["a.bin"]);
     }
+
+    // By the size it has reached less what it replaces, asked of every part: the one that is too much leaves what was there.
+    [Theory]
+    [InlineData(900, true)]
+    [InlineData(1100, false)]
+    public async Task AFileSentOverOneThere_IsJudgedWithWhatItReplacesTakenOff(int bytes, bool fits)
+    {
+        var mine = _mount.For(new FileSystemCaller(TestTurns.Of("mine"), null)).Held();
+        await mine.WriteChunksAsync("a.bin", InParts(600), true, true, CancellationToken.None);
+
+        var sent = mine.WriteChunksAsync("a.bin", InParts(bytes), true, true, CancellationToken.None);
+
+        if (!fits)
+        {
+            (await Should.ThrowAsync<FileSystemOperationException>(sent)).Error.ErrorCode.ShouldBe(ToolError.Codes.QuotaExceeded);
+        }
+
+        await Task.WhenAny(sent);
+        new FileInfo(Path.Combine(_areas.For("jonas:mine").Directory, "a.bin")).Length.ShouldBe(fits ? bytes : 600);
+    }
+
+    private static IAsyncEnumerable<ReadOnlyMemory<byte>> InParts(int bytes) =>
+        new byte[bytes].Chunk(300).Select(part => new ReadOnlyMemory<byte>(part)).ToAsyncEnumerable();
 
     // Judged with what it replaces taken off, and a directory by all it holds.
     [Theory]
@@ -149,11 +173,15 @@ public sealed class WebFilesFileSystemTests : IDisposable
         File.WriteAllText(Path.Combine(fresh.Directory, "b.txt"), "x");
         var now = DateTimeOffset.UtcNow;
         File.SetLastWriteTimeUtc(Path.Combine(old.Directory, "a.txt"), now.AddHours(-30).UtcDateTime);
+        // What is still on its way has a keep time of its own, which is no area's.
+        var arriving = Directory.CreateDirectory(Path.Combine(_root, ArrivingFiles.Name)).FullName;
+        Directory.SetLastWriteTimeUtc(arriving, now.AddHours(-30).UtcDateTime);
         Directory.SetLastWriteTimeUtc(old.Directory, now.AddHours(-30).UtcDateTime);
 
         _areas.Sweep(TimeSpan.FromHours(24), now).ShouldBe(1);
 
         Directory.Exists(old.Directory).ShouldBeFalse();
+        Directory.Exists(arriving).ShouldBeTrue();
         File.Exists(Path.Combine(fresh.Directory, "b.txt")).ShouldBeTrue();
     }
 

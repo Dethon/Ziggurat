@@ -47,22 +47,18 @@ public sealed class FilesArrivingOnEveryMountTests
         var path = arrival.Path(replaces ? "old.txt" : "new.txt");
         var before = await arrival.SeenAsync();
 
-        await Should.ThrowAsync<IOException>(() => arrival.Mount.WriteChunksAsync(path, Broken(), overwrite: true, createDirectories: true, CancellationToken.None));
+        await Should.ThrowAsync<IOException>(() => arrival.SendAsync(path, true, _parts, async part =>
+        {
+            (await arrival.SeenAsync()).ShouldBe(before);
+            if (part == parts)
+            {
+                throw new IOException("the source is gone");
+            }
+        }));
 
         (await arrival.SeenAsync()).ShouldBe(before);
-        await arrival.WriteAsync(path, overwrite: true, _parts);
+        await arrival.SendAsync(path, true, _parts);
         (await arrival.ReadAsync(path)).ShouldBe(Whole(_parts));
-
-        async IAsyncEnumerable<ReadOnlyMemory<byte>> Broken()
-        {
-            foreach (var part in _parts.Take(parts))
-            {
-                yield return part;
-                (await arrival.SeenAsync()).ShouldBe(before);
-            }
-
-            throw new IOException("the source is gone");
-        }
     }
 
     // Each is whole or not there: the one that ends last is what stays, or is refused where it may not replace.
@@ -73,57 +69,29 @@ public sealed class FilesArrivingOnEveryMountTests
         await using var arrival = await ArrivalAsync(name);
         byte[][] other = [.. Enumerable.Range(1, 3).Select(i => Encoding.UTF8.GetBytes($"the other one, {i}\n"))];
 
-        await arrival.Mount.WriteChunksAsync(arrival.Path("old.txt"), With(() => arrival.WriteAsync(arrival.Path("old.txt"), true, other)),
-            overwrite: true, createDirectories: true, CancellationToken.None);
-        var refused = await Should.ThrowAsync<FileSystemOperationException>(() => arrival.Mount.WriteChunksAsync(
-            arrival.Path("new.txt"), With(() => arrival.WriteAsync(arrival.Path("new.txt"), false, other)),
-            overwrite: false, createDirectories: true, CancellationToken.None));
+        await arrival.SendAsync(arrival.Path("old.txt"), true, _parts, part => part == 2 ? arrival.SendAsync(arrival.Path("old.txt"), true, other) : Task.CompletedTask);
+        var refused = await Should.ThrowAsync<FileSystemOperationException>(() => arrival.SendAsync(
+            arrival.Path("new.txt"), false, _parts, part => part == 2 ? arrival.SendAsync(arrival.Path("new.txt"), false, other) : Task.CompletedTask));
 
         (await arrival.ReadAsync(arrival.Path("old.txt"))).ShouldBe(Whole(_parts));
         refused.Error.ErrorCode.ShouldBe(ToolError.Codes.AlreadyExists);
         (await arrival.ReadAsync(arrival.Path("new.txt"))).ShouldBe(Whole(other));
-
-        static async IAsyncEnumerable<ReadOnlyMemory<byte>> With(Func<Task> between)
-        {
-            foreach (var (part, at) in _parts.Select((part, at) => (part, at)))
-            {
-                if (at == 2)
-                {
-                    await between();
-                }
-
-                yield return part;
-            }
-        }
     }
 
     [Theory]
     [MemberData(nameof(Mounts))]
-    public async Task WhatNobodyFinishes_IsKeptAnHourAfterItsLastPart(string name)
+    public async Task WhatNobodyFinishes_IsKeptAnHour(string name)
     {
         await using var arrival = await ArrivalAsync(name);
 
-        await Should.ThrowAsync<IOException>(() => arrival.Mount.WriteChunksAsync(
-            arrival.Path("new.txt"), Slowly(), overwrite: true, createDirectories: true, CancellationToken.None));
+        await Should.ThrowAsync<IOException>(() => arrival.SendAsync(
+            arrival.Path("new.txt"), true, _parts, part => part == 2 ? throw new IOException("the source is gone") : Task.CompletedTask));
 
         arrival.Kept.Count.ShouldBe(1);
         arrival.Clock.Advance(TimeSpan.FromMinutes(59));
         arrival.Kept.Count.ShouldBe(1);
         arrival.Clock.Advance(TimeSpan.FromMinutes(2));
         arrival.Kept.ShouldBeEmpty();
-
-        async IAsyncEnumerable<ReadOnlyMemory<byte>> Slowly()
-        {
-            await Task.CompletedTask;
-            yield return _parts[0];
-            foreach (var part in _parts[1..])
-            {
-                arrival.Clock.Advance(TimeSpan.FromMinutes(40));
-                yield return part;
-            }
-
-            throw new IOException("the source is gone");
-        }
     }
 
     private static byte[] Whole(byte[][] parts) => [.. parts.SelectMany(part => part)];
@@ -135,8 +103,20 @@ public sealed class FilesArrivingOnEveryMountTests
 
         public string Path(string name) => Base.Length == 0 ? name : $"{Base}/{name}";
 
-        public Task WriteAsync(string path, bool overwrite, params byte[][] parts) =>
-            Mount.WriteChunksAsync(path, parts.Select(part => new ReadOnlyMemory<byte>(part)).ToAsyncEnumerable(), overwrite, true, CancellationToken.None);
+        // `before` runs ahead of every part, told how many have been read from the source.
+        public Task SendAsync(string path, bool overwrite, byte[][] parts, Func<int, Task>? before = null)
+        {
+            return Mount.WriteChunksAsync(path, source(), overwrite, createDirectories: true, CancellationToken.None);
+
+            async IAsyncEnumerable<ReadOnlyMemory<byte>> source()
+            {
+                foreach (var (at, part) in parts.Index())
+                {
+                    await (before?.Invoke(at) ?? Task.CompletedTask);
+                    yield return part;
+                }
+            }
+        }
 
         public async Task<byte[]> ReadAsync(string path) =>
             [.. (await Mount.ReadChunksAsync(path, CancellationToken.None).ToListAsync()).SelectMany(part => part.ToArray())];
@@ -161,7 +141,7 @@ public sealed class FilesArrivingOnEveryMountTests
     private static async Task<Arrival> ArrivalAsync(string name)
     {
         var arrival = await _mounts[name]();
-        await arrival.WriteAsync(arrival.Path("old.txt"), true, Encoding.UTF8.GetBytes(Old));
+        await arrival.SendAsync(arrival.Path("old.txt"), true, [Encoding.UTF8.GetBytes(Old)]);
         return arrival;
     }
 
@@ -181,8 +161,18 @@ public sealed class FilesArrivingOnEveryMountTests
         ["outpost"] = () => Outpost(jailed: false),
         ["jailed outpost"] = () => Outpost(jailed: true),
         ["web"] = () => OnDisk("", (root, arriving) =>
-            new WebFilesFileSystem(new WebFileAreas(root, 1 << 20), new LocalFileSystemClient(), arriving).For(Caller), beside: root => root)
+            new WebFilesFileSystem(new WebFileAreas(root, 1 << 20), new LocalFileSystemClient(), arriving).For(Caller), beside: root => root),
+        ["apps"] = Apps
     };
+
+    private static async Task<Arrival> Apps()
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var server = await AppsServer.StartAsync(services: services => services.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock)));
+        await server.AppAsync(AppsServer.Her, "glucose");
+        return new Arrival(
+            server.MountFor(AppsServer.Her), "glucose", Path.Combine(server.Settings.StoragePath, ArrivingFiles.Name), clock, server.DisposeAsync);
+    }
 
     private static FileSystemCaller Caller => new(TestTurns.Of("arriving"), null);
 

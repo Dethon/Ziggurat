@@ -32,18 +32,18 @@ public sealed class ArrivingFilesTests : IDisposable
     public async Task AnOverwrittenFile_KeepsItsMode_AndANewOneHasAWritesOwn(bool there)
     {
         Skip.If(OperatingSystem.IsWindows(), "No modes");
-        const UnixFileMode Script = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead;
+        const UnixFileMode script = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead;
         await File.WriteAllTextAsync(In("written"), "by a plain write");
         if (there)
         {
             await File.WriteAllTextAsync(In("run.sh"), "old");
-            File.SetUnixFileMode(In("run.sh"), Script);
+            File.SetUnixFileMode(In("run.sh"), script);
         }
 
         (await SendAsync("run.sh", "one ", "two")).ShouldBeNull();
 
         (await File.ReadAllTextAsync(In("run.sh"))).ShouldBe("one two");
-        File.GetUnixFileMode(In("run.sh")).ShouldBe(there ? Script : File.GetUnixFileMode(In("written")));
+        File.GetUnixFileMode(In("run.sh")).ShouldBe(there ? script : File.GetUnixFileMode(In("written")));
     }
 
     [Theory]
@@ -162,6 +162,21 @@ public sealed class ArrivingFilesTests : IDisposable
         (await TakeAsync(Part("file.txt", "three"))).ShouldBeNull();
         Kept.Count.ShouldBe(1);
         _ = new ArrivingFiles(_beside, new FakeTimeProvider(_clock.GetUtcNow() + TimeSpan.FromMinutes(61)));
+        Kept.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ASlowTransfer_IsKeptFromItsLastPart_NotItsFirst()
+    {
+        var disk = Disk(_beside);
+        foreach (var (word, at) in new[] { "one ", "two ", "3 of" }.Select((word, at) => (word, at)))
+        {
+            Refused(await disk.WriteBlobAsync(Part("file.txt", word, at * 4), CancellationToken.None)).ShouldBeNull();
+            _clock.Advance(TimeSpan.FromMinutes(40));
+        }
+
+        Kept.Count.ShouldBe(1);
+        _clock.Advance(TimeSpan.FromMinutes(21));
         Kept.ShouldBeEmpty();
     }
 

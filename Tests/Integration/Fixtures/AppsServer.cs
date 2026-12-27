@@ -11,6 +11,7 @@ using Domain.DTOs.Channel;
 using Domain.DTOs.Household;
 using Domain.Security;
 using Domain.Security.Signing;
+using Infrastructure.Agents.Mcp;
 using Infrastructure.Clients.Accounts;
 using Infrastructure.Clients.Channels;
 using McpServerApps.Asks;
@@ -435,6 +436,10 @@ public sealed class AppsServer : IAsyncDisposable
     public static ConversationContext TurnOf(Account person, string agentId = "jonas") => new(
         agentId, "conversation-1", person.UserId, new ReplyTarget("signalr", "conversation-1"),
         Principal: new Principal("signalr", person.UserId, person));
+
+    // The mount as the agent holds it on a turn of this person's.
+    public IFileSystemBackend MountFor(Account person) =>
+        new McpFileSystemBackend(_client, AppsFileSystem.Name, advertisedOperations: null).As(TurnOf(person));
 
     // A tool called as the agent calls it on a turn; null calls it for nobody.
     public async Task<JsonNode> CallAsync(string tool, Dictionary<string, object?> arguments, ConversationContext? turn)

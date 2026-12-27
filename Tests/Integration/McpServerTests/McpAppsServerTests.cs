@@ -1,13 +1,16 @@
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Domain.DTOs.Channel;
+using Domain.DTOs.FileSystem;
 using Domain.DTOs.Household;
 using Domain.Tools;
+using Domain.Tools.Files;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Tests.Integration.Fixtures;
+using Tests.Unit;
 using Tests.Unit.McpServerApps;
 
 namespace Tests.Integration.McpServerTests;
@@ -499,6 +502,44 @@ public class McpAppsServerTests
         {
             answer["message"]!.GetValue<string>().ShouldContain("bytes per repository is 524288");
         }
+    }
+
+    // By the size it has reached less what it replaces, asked of every part: the one that is too much leaves what was there.
+    [Theory]
+    [InlineData(400, true)]
+    [InlineData(600, false)]
+    public async Task AFileSentOverOneThere_IsJudgedWithWhatItReplacesTakenOff(int kilobytes, bool fits)
+    {
+        await using var server = await AppsServer.StartAsync(s => s with { Quotas = s.Quotas with { BytesPerRepository = 512 * 1024 } });
+        await server.AppAsync(AppsServer.Her, "glucose");
+        var mount = server.MountFor(AppsServer.Her);
+        await mount.WriteChunksAsync("/glucose/photo.jpg", Kilobytes(300), true, true, CancellationToken.None);
+
+        var sent = mount.WriteChunksAsync("/glucose/photo.jpg", Kilobytes(kilobytes), true, true, CancellationToken.None);
+
+        if (!fits)
+        {
+            (await Should.ThrowAsync<FileSystemOperationException>(sent)).Error.Message.ShouldContain("bytes per repository is 524288");
+        }
+
+        await Task.WhenAny(sent);
+        (await mount.InfoAsync("/glucose/photo.jpg", CancellationToken.None)).ShouldBeOk().Value.Size.ShouldBe((fits ? kilobytes : 300) * 1024L);
+    }
+
+    private static IAsyncEnumerable<ReadOnlyMemory<byte>> Kilobytes(int count) =>
+        Enumerable.Repeat(new ReadOnlyMemory<byte>(new byte[100 * 1024]), count / 100).ToAsyncEnumerable();
+
+    // The server keeps names of its own for a file on its way, and no text is written under one either.
+    [Fact]
+    public async Task ANameTheServerKeepsForItself_IsNoFileOfAnApp()
+    {
+        await using var server = await AppsServer.StartAsync();
+        await server.AppAsync(AppsServer.Her, "glucose");
+
+        var refused = await server.CreateAsync(AppsServer.Her, $"/glucose/{ArrivingFiles.Name}-x", "text");
+
+        refused["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.InvalidArgument, refused.ToJsonString());
+        refused.ToJsonString().ShouldNotContain(server.Settings.StoragePath);
     }
 
     // A file copied in is a call for each part of it, and an accounts service that takes its time to fail would
