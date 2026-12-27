@@ -141,6 +141,29 @@ public class PageAsShownTests(IsolatedSessionBrowserFixture fixture)
         }, selector: ".shelf");
     }
 
+    // What a component comes to say is told as what the page itself does, and waited for the same.
+    [Trait("Category", "External")]
+    [SkippableFact]
+    public async Task WordsThatAppearInAComponent_AreToldByTheAction_AndHeardByAWait()
+    {
+        await HermeticPage.WithMarkupAsync(fixture,
+            """
+            <div id="basket"><p>Slotted</p></div>
+            <button onclick="document.getElementById('basket').attachShadow({ mode: 'open' }).innerHTML =
+              'Added to your basket<style>p { color: red }</style><p>2 items</p><p hidden>Nothing in it</p><slot>None</slot>'">Add</button>
+            """,
+            async (sessionId, snapshot) =>
+        {
+            var added = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, SnapshotRefs.RefOf(snapshot, "Add")));
+
+            added.Snapshot.ShouldNotBeNull().ReplaceLineEndings("\n").ShouldEndWith("text appeared:\n> Added to your basket\n> 2 items");
+
+            var waited = await fixture.Browser.ActionAsync(
+                new WebActionRequest(sessionId, Action: WebActionType.Wait, Value: "added to your") { WaitLimit = TimeSpan.FromSeconds(1) });
+            waited.Status.ShouldBe(WebActionStatus.Success, waited.ErrorMessage);
+        });
+    }
+
     private async Task WithPageAsync(string site, string page, Func<string, BrowseResult, Task> test, string? selector = null)
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
