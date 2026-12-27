@@ -62,7 +62,7 @@ public sealed class ApprovalStoreTests : IDisposable
         _dispatcher.Dispatch(new ShowApproval("topic-1", Approval("approval-1")));
         _dispatcher.Dispatch(new ShowApproval("topic-2", Approval("approval-2")));
 
-        _dispatcher.Dispatch(new TopicApprovalsReconciled("topic-1", null));
+        _dispatcher.Dispatch(new TopicApprovalsReconciled("topic-1", []));
 
         _store.State.CurrentRequest?.ApprovalId.ShouldBe("approval-2");
     }
@@ -72,10 +72,20 @@ public sealed class ApprovalStoreTests : IDisposable
     {
         _dispatcher.Dispatch(new ShowApproval("topic-1", Approval("approval-1")));
 
-        _dispatcher.Dispatch(new TopicApprovalsReconciled("topic-1", Approval("approval-3")));
+        _dispatcher.Dispatch(new TopicApprovalsReconciled("topic-1", [Approval("approval-3")]));
 
         _store.State.CurrentRequest?.ApprovalId.ShouldBe("approval-3");
         _store.State.TopicId.ShouldBe("topic-1");
+    }
+
+    [Fact]
+    public void TopicApprovalsReconciled_TheServerListsTwo_KeepsAndSurfacesBoth()
+    {
+        _dispatcher.Dispatch(new ShowApproval("topic-1", Approval("approval-1")));
+
+        _dispatcher.Dispatch(new TopicApprovalsReconciled("topic-1", [Approval("approval-1"), Approval("approval-2")]));
+
+        _store.State.Pending.Select(p => p.Request.ApprovalId).ShouldBe(["approval-1", "approval-2"]);
     }
 
     [Fact]
@@ -84,7 +94,7 @@ public sealed class ApprovalStoreTests : IDisposable
         _dispatcher.Dispatch(new ShowApproval("topic-1", Approval("approval-1")));
         _dispatcher.Dispatch(new ShowApproval("topic-2", Approval("approval-2")));
 
-        _dispatcher.Dispatch(new TopicApprovalsReconciled("topic-2", Approval("approval-2")));
+        _dispatcher.Dispatch(new TopicApprovalsReconciled("topic-2", [Approval("approval-2")]));
 
         _store.State.CurrentRequest?.ApprovalId.ShouldBe("approval-1");
         _dispatcher.Dispatch(new ApprovalResolved("approval-1"));
@@ -136,7 +146,7 @@ public sealed class ApprovalStoreTests : IDisposable
         _dispatcher.Dispatch(new OfferedApprovalsReconciled([Approval("offer-2")]));
 
         _store.State.Pending.Select(p => p.Request.ApprovalId).ShouldBe(["approval-1", "offer-2"]);
-        _dispatcher.Dispatch(new TopicApprovalsReconciled("topic-1", null));
+        _dispatcher.Dispatch(new TopicApprovalsReconciled("topic-1", []));
         _store.State.CurrentRequest?.ApprovalId.ShouldBe("offer-2");
     }
 

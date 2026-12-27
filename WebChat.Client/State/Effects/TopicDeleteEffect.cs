@@ -79,7 +79,7 @@ public sealed class TopicDeleteEffect : IDisposable
 
         // A deleted conversation has nothing pending. Approvals are held per conversation, so
         // this takes only its own with it whatever the user has selected by now.
-        _dispatcher.Dispatch(new TopicApprovalsReconciled(topicId, StillPending: null));
+        _dispatcher.Dispatch(new TopicApprovalsReconciled(topicId, StillPending: []));
         _dispatcher.Dispatch(new TopicQuestionsReconciled(topicId, StillPending: []));
     }
 

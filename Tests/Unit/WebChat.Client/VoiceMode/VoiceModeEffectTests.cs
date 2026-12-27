@@ -474,6 +474,72 @@ public sealed class VoiceModeEffectTests
         reply.Release();
     }
 
+    // Two calls asked about at once: a second question is not lost to the first, which left its turn
+    // waiting for an answer nobody was asked for. Whichever way the first is settled, the next is asked.
+    [Theory]
+    [InlineData("aloud")]
+    [InlineData("on the card")]
+    [InlineData("not understood")]
+    public async Task ASecondApprovalAskedMeanwhile_IsAskedOnceTheFirstIsSettled(string settled)
+    {
+        await using var client = await StartAsync();
+        var reply = await AskedForApprovalAsync(client);
+        var voice = client.Service<VoiceModeEffect>();
+        client.Dispatcher.Dispatch(new ShowApproval("topic-1", new ToolApprovalRequestMessage(
+            "approval-2", [new ToolApprovalRequest(null, "mcp__home__open_door", new Dictionary<string, object?>())])));
+        await SaidAsync(client);
+        await TestChat.Eventually(() => client.Voice.Listens == 2);
+        client.Voice.Said.ShouldBe(["¿Apruebas turn_off? Di sí o no."]);
+
+        if (settled == "on the card")
+        {
+            client.Dispatcher.Dispatch(new ClearApproval("approval-1"));
+        }
+        else if (settled == "aloud")
+        {
+            voice.Heard("sí");
+        }
+        else
+        {
+            voice.Heard("la de la cocina");
+            await TestChat.Eventually(() => client.Voice.Said.Count == 2);
+            await SaidAsync(client);
+            await TestChat.Eventually(() => client.Voice.Listens == 3);
+            voice.HeardNothing();
+        }
+
+        await TestChat.Eventually(() => client.Voice.Said.LastOrDefault() == "¿Apruebas open_door? Di sí o no.");
+        var listens = client.Voice.Listens;
+        await SaidAsync(client);
+        await TestChat.Eventually(() => client.Voice.Listens == listens + 1);
+        voice.Heard("no");
+        await TestChat.Eventually(() => client.Transport.Calls.Any(c =>
+            c.MethodName == "RespondToApprovalAsync" && Equals(c.Arguments[0], "approval-2")
+            && Equals(c.Arguments[1], ToolApprovalResult.Rejected)));
+        reply.Release();
+    }
+
+    // Settled on the card before its turn came: it is not asked about at all.
+    [Fact]
+    public async Task ASecondApprovalSettledWhileTheFirstIsAsked_IsNeverAskedAloud()
+    {
+        await using var client = await StartAsync();
+        var reply = await AskedForApprovalAsync(client);
+        client.Dispatcher.Dispatch(new ShowApproval("topic-1", new ToolApprovalRequestMessage(
+            "approval-2", [new ToolApprovalRequest(null, "mcp__home__open_door", new Dictionary<string, object?>())])));
+        await SaidAsync(client);
+        await TestChat.Eventually(() => client.Voice.Listens == 2);
+
+        client.Dispatcher.Dispatch(new ApprovalResolved("approval-2"));
+        client.Service<VoiceModeEffect>().Heard("sí");
+
+        await TestChat.Eventually(() => client.Transport.Calls.Any(c => c.MethodName == "RespondToApprovalAsync"));
+        await Eventually.Settle();
+        client.Voice.Said.ShouldHaveSingleItem();
+        Phase(client).ShouldBe(VoiceModePhase.Thinking);
+        reply.Release();
+    }
+
     // The question has left the speaker, and the room has stopped ringing with it: its last words
     // are "sí o no", which the microphone must not hear as the answer.
     private static async Task SaidAsync(ScriptedChatClient client)

@@ -9,8 +9,8 @@ public sealed class ApprovalService(IChatLiveConnection liveConnection) : IAppro
     public Task<HubResult<bool>> RespondToApprovalAsync(string approvalId, ToolApprovalResult result) =>
         liveConnection.InvokeAsync<bool>("RespondToApprovalAsync", approvalId, result);
 
-    public Task<HubResult<ToolApprovalRequestMessage>> GetPendingApprovalForTopicAsync(string topicId) =>
-        liveConnection.InvokeAsync<ToolApprovalRequestMessage>("GetPendingApprovalForTopic", topicId);
+    public Task<HubResult<IReadOnlyList<ToolApprovalRequestMessage>>> GetPendingApprovalsForTopicAsync(string topicId) =>
+        liveConnection.InvokeAsync<IReadOnlyList<ToolApprovalRequestMessage>>("GetPendingApprovalsForTopic", topicId);
 
     public Task<HubResult<IReadOnlyList<ToolApprovalRequestMessage>>> GetOfferedApprovalsAsync() =>
         liveConnection.InvokeAsync<IReadOnlyList<ToolApprovalRequestMessage>>("GetOfferedApprovals");

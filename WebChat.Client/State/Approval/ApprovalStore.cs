@@ -14,7 +14,7 @@ public record ClearApproval(string ApprovalId) : IAction;
 // What the server says is still pending for one conversation, which is the whole truth about
 // it: anything else this client holds for that conversation was resolved or timed out while it
 // was away, and a deleted conversation leaves nothing pending at all.
-public record TopicApprovalsReconciled(string TopicId, ToolApprovalRequestMessage? StillPending) : IAction;
+public record TopicApprovalsReconciled(string TopicId, IReadOnlyList<ToolApprovalRequestMessage> StillPending) : IAction;
 
 // What the hub still offers this person, which is the whole truth about offers in the same way.
 public record OfferedApprovalsReconciled(IReadOnlyList<ToolApprovalRequestMessage> StillOffered) : IAction;
@@ -47,8 +47,8 @@ public sealed class ApprovalStore : IDisposable
         },
         ApprovalResolved resolved => state with { Pending = Drop(state.Pending, resolved.ApprovalId) },
         ClearApproval clear => state with { Pending = Drop(state.Pending, clear.ApprovalId) },
-        TopicApprovalsReconciled reconciled => state with { Pending = Reconcile(state.Pending, reconciled) },
-        OfferedApprovalsReconciled offered => state with { Pending = ReconcileOffers(state.Pending, offered.StillOffered) },
+        TopicApprovalsReconciled reconciled => state with { Pending = Reconcile(state.Pending, reconciled.TopicId, reconciled.StillPending) },
+        OfferedApprovalsReconciled offered => state with { Pending = Reconcile(state.Pending, null, offered.StillOffered) },
         _ => state
     };
 
@@ -62,26 +62,13 @@ public sealed class ApprovalStore : IDisposable
         ImmutableList<PendingApproval> pending, string approvalId) =>
         pending.RemoveAll(p => p.Request.ApprovalId == approvalId);
 
-    private static ImmutableList<PendingApproval> Reconcile(
-        ImmutableList<PendingApproval> pending, TopicApprovalsReconciled reconciled)
-    {
-        var kept = pending.RemoveAll(p =>
-            p.TopicId == reconciled.TopicId &&
-            !p.AnsweredElsewhere &&
-            p.Request.ApprovalId != reconciled.StillPending?.ApprovalId);
-
-        return reconciled.StillPending is null
-            ? kept
-            : Queue(kept, reconciled.TopicId, reconciled.StillPending);
-    }
-
     // A card saying it was answered elsewhere is the person's to close, so it is kept.
-    private static ImmutableList<PendingApproval> ReconcileOffers(
-        ImmutableList<PendingApproval> pending, IReadOnlyList<ToolApprovalRequestMessage> stillOffered)
+    private static ImmutableList<PendingApproval> Reconcile(
+        ImmutableList<PendingApproval> pending, string? topicId, IReadOnlyList<ToolApprovalRequestMessage> stillPending)
     {
-        var offered = stillOffered.Select(r => r.ApprovalId).ToHashSet();
+        var waiting = stillPending.Select(r => r.ApprovalId).ToHashSet();
         var kept = pending.RemoveAll(p =>
-            p.TopicId is null && !p.AnsweredElsewhere && !offered.Contains(p.Request.ApprovalId));
-        return stillOffered.Aggregate(kept, (queue, request) => Queue(queue, null, request));
+            p.TopicId == topicId && !p.AnsweredElsewhere && !waiting.Contains(p.Request.ApprovalId));
+        return stillPending.Aggregate(kept, (queue, request) => Queue(queue, topicId, request));
     }
 }

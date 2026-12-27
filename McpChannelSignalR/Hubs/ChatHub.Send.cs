@@ -74,10 +74,9 @@ public sealed partial class ChatHub
             yield return earlier;
         }
 
-        var pendingApproval = approvalService.GetPendingApprovalForTopic(topicId);
-        if (pendingApproval is not null)
+        foreach (var approval in approvalService.PendingApprovalsForTopic(topicId))
         {
-            yield return new ChatStreamMessage { ApprovalRequest = pendingApproval };
+            yield return new ChatStreamMessage { ApprovalRequest = approval };
         }
 
         foreach (var question in approvalService.PendingQuestionsForTopic(topicId))

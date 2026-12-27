@@ -19,6 +19,9 @@ internal sealed class ApprovalContext : IDisposable
     public Account? Asker { get; init; }
     public bool Offered { get; init; }
 
+    // Its place among everything asked here, so what waits is told oldest first.
+    public required long Order { get; init; }
+
     public bool TrySetResult(ToolApprovalResult result, bool elsewhere = false) =>
         _tcs.TrySetResult((result, elsewhere));
 

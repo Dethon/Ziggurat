@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Domain.DTOs;
 using Domain.DTOs.WebChat;
 using Domain.Speech;
@@ -70,6 +71,9 @@ public sealed class VoiceModeEffect : IDisposable
     // The question this turn is stopped at, while it is being asked aloud, and how often it has been.
     private ToolApprovalRequestMessage? _approval;
     private int _approvalAsks;
+
+    // The questions asked while that one is, oldest first: tool calls run side by side, and each waits for its answer.
+    private ImmutableList<ToolApprovalRequestMessage> _approvalsNext = [];
 
     // A satellite's two tries (RequestApprovalTool): the question, and once more when not understood.
     private const int ApprovalAsks = 2;
@@ -320,15 +324,29 @@ public sealed class VoiceModeEffect : IDisposable
     // reader was measured against, and the card on screen stays the other way to answer.
     private void OnApprovalAsked(ShowApproval asked)
     {
-        if (!_awaitingReply || asked.TopicId is null || asked.TopicId != TopicId || _approval is not null)
+        var id = asked.Request.ApprovalId;
+        if (!_awaitingReply || asked.TopicId is null || asked.TopicId != TopicId
+            || _approval?.ApprovalId == id || _approvalsNext.Any(next => next.ApprovalId == id))
         {
             return;
         }
 
         _replyBegan = true;
-        _approval = asked.Request;
+        _approvalsNext = _approvalsNext.Add(asked.Request);
+        AskNextApprovalAsync().LogFaults(_logger, nameof(OnApprovalAsked));
+    }
+
+    private async Task AskNextApprovalAsync()
+    {
+        if (_approval is not null || _approvalsNext.FirstOrDefault() is not { } next)
+        {
+            return;
+        }
+
+        _approvalsNext = _approvalsNext.RemoveAt(0);
+        _approval = next;
         _approvalAsks = 0;
-        AskApprovalAsync(again: false).LogFaults(_logger, nameof(OnApprovalAsked));
+        await AskApprovalAsync(again: false);
     }
 
     private async Task AskApprovalAsync(bool again)
@@ -370,10 +388,13 @@ public sealed class VoiceModeEffect : IDisposable
                 approval.ApprovalId,
                 answer == ApprovalResponse.Approved ? ToolApprovalResult.Approved : ToolApprovalResult.Rejected);
         }
+
+        await AskNextApprovalAsync();
     }
 
     private void OnApprovalGone(string approvalId)
     {
+        _approvalsNext = _approvalsNext.RemoveAll(next => next.ApprovalId == approvalId);
         if (_approval?.ApprovalId != approvalId)
         {
             return;
@@ -385,6 +406,8 @@ public sealed class VoiceModeEffect : IDisposable
             Show(VoiceModePhase.Thinking);
             _bridge.StopListeningAsync().LogFaults(_logger, nameof(OnApprovalGone));
         }
+
+        AskNextApprovalAsync().LogFaults(_logger, nameof(OnApprovalGone));
     }
 
     private void OnReplyGrew(ReplyGrew grew)
@@ -436,6 +459,7 @@ public sealed class VoiceModeEffect : IDisposable
         _awaitingReply = false;
 
         // A question the turn ended under (refused elsewhere, timed out) has no answer to wait for.
+        _approvalsNext = [];
         if (_approval is { } unanswered)
         {
             OnApprovalGone(unanswered.ApprovalId);
@@ -522,6 +546,7 @@ public sealed class VoiceModeEffect : IDisposable
         _narration = null;
         _ticket = null;
         _approval = null;
+        _approvalsNext = [];
         _speechUrl = null;
         _options = null;
         Show(VoiceModePhase.Off);

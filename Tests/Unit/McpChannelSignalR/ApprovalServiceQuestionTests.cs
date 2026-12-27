@@ -124,7 +124,7 @@ public class ApprovalServiceQuestionTests : IDisposable
             _fran);
 
         _sut.PendingQuestionsForTopic("topic1").Select(q => q.Question).ShouldBe(["Which jam?", "How many jars?"]);
-        _sut.GetPendingApprovalForTopic("topic1").ShouldNotBeNull();
+        _sut.PendingApprovalsForTopic("topic1").ShouldHaveSingleItem();
 
         await _sut.AnswerQuestionAsync(second.QuestionId, "Six");
 

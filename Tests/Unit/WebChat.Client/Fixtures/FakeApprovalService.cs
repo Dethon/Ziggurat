@@ -6,12 +6,12 @@ namespace Tests.Unit.WebChat.Client.Fixtures;
 
 public sealed class FakeApprovalService : IApprovalService
 {
-    private readonly Dictionary<string, ToolApprovalRequestMessage> _pendingApprovals = new();
+    private readonly Dictionary<string, List<ToolApprovalRequestMessage>> _pendingApprovals = new();
     private readonly List<(string ApprovalId, ToolApprovalResult Result)> _responses = new();
 
     public void SetPendingApproval(string topicId, ToolApprovalRequestMessage approval)
     {
-        _pendingApprovals[topicId] = approval;
+        _pendingApprovals[topicId] = [.. _pendingApprovals.GetValueOrDefault(topicId, []), approval];
     }
 
     public void ClearPendingApproval(string topicId)
@@ -79,11 +79,9 @@ public sealed class FakeApprovalService : IApprovalService
             ? HubResult<IReadOnlyList<QuestionAskedMessage>>.NotLive
             : HubResult<IReadOnlyList<QuestionAskedMessage>>.Answered([.. PendingQuestions.GetValueOrDefault(topicId, [])]));
 
-    public Task<HubResult<ToolApprovalRequestMessage>> GetPendingApprovalForTopicAsync(string topicId)
-    {
-        return Task.FromResult(NotLive
-            ? HubResult<ToolApprovalRequestMessage>.NotLive
-            : HubResult<ToolApprovalRequestMessage>.Answered(
-                _pendingApprovals.GetValueOrDefault(topicId)));
-    }
+    public Task<HubResult<IReadOnlyList<ToolApprovalRequestMessage>>> GetPendingApprovalsForTopicAsync(string topicId) =>
+        Task.FromResult(NotLive
+            ? HubResult<IReadOnlyList<ToolApprovalRequestMessage>>.NotLive
+            : HubResult<IReadOnlyList<ToolApprovalRequestMessage>>.Answered(
+                [.. _pendingApprovals.GetValueOrDefault(topicId, [])]));
 }

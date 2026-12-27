@@ -712,9 +712,9 @@ public sealed class TurnSenderTests
 
         _ = SendAsync(client, "hello");
 
-        await TestChat.Eventually(() => transport.Calls.Any(call => call.MethodName == "GetPendingApprovalForTopic"));
+        await TestChat.Eventually(() => transport.Calls.Any(call => call.MethodName == "GetPendingApprovalsForTopic"));
         transport.Calls.Select(call => call.MethodName).SkipWhile(name => name != "GetStreamState")
-            .ShouldBe(["GetStreamState", "GetPendingQuestionsForTopic", "GetPendingApprovalForTopic"]);
+            .ShouldBe(["GetStreamState", "GetPendingQuestionsForTopic", "GetPendingApprovalsForTopic"]);
     }
 
     // The push of a reply's start reaches its sender too, and it is the one the answer to the send named.
