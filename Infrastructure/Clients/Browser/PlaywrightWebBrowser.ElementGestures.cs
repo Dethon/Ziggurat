@@ -76,8 +76,10 @@ public partial class PlaywrightWebBrowser
         AccessibilitySnapshotService.RefTarget target, AccessibilitySnapshotService.RefTarget? endTarget)
     {
         // A date or a number field takes what it cannot read as nothing, and the gesture answered that it was done.
-        if (request.Action is WebActionType.Type or WebActionType.Fill
-            && await GestureFit.MisfitAsync(target, request) is { Status: WebActionStatus.InvalidRequest } unfit)
+        var control = request.Action is WebActionType.Type or WebActionType.Fill
+            ? await GestureFit.ControlAsync(target, request)
+            : null;
+        if (GestureFit.Misfit(control, request) is { Status: WebActionStatus.InvalidRequest } unfit)
         {
             return Refused(request, page, unfit);
         }
@@ -96,13 +98,32 @@ public partial class PlaywrightWebBrowser
 
                 await locator.ClickAsync(new() { Delay = heldMs, Timeout = GestureTimeoutMs + heldMs });
                 break;
-            case WebActionType.Type:
+            case WebActionType.Type when control is not { IsSetWhole: true }:
                 await locator.ClearAsync(new() { Timeout = GestureTimeoutMs });
+                if (control is { IsInParts: true })
+                {
+                    // Left at its last part, it would be typed on from there.
+                    await locator.BlurAsync(new() { Timeout = GestureTimeoutMs });
+                }
+
                 var text = request.Value ?? "";
                 await locator.PressSequentiallyAsync(
                     text, new() { Delay = KeyDelayMs, Timeout = GestureTimeoutMs + (text.Length * SlowestKeyMs) });
+                if (control is { ReadsKeys: true }
+                    && await GestureFit.ControlAsync(target, request) is { } typed
+                    && GestureFit.Misread(typed, request) is { } misread)
+                {
+                    if (typed.Held == "")
+                    {
+                        // The part of it that it did read would stay in it.
+                        await locator.ClearAsync(new() { Timeout = GestureTimeoutMs });
+                    }
+
+                    return Refused(request, page, misread);
+                }
+
                 break;
-            case WebActionType.Fill:
+            case WebActionType.Type or WebActionType.Fill:
                 await locator.FillAsync(request.Value ?? "", new() { Timeout = GestureTimeoutMs });
                 break;
             case WebActionType.Select:
