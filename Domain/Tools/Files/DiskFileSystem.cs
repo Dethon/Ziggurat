@@ -50,7 +50,7 @@ public class DiskFileSystem(
         + "Use as a cheap guard before read/edit/move/delete to avoid errors on missing paths. "
         + "Works for files and directories; never fails on missing paths — returns exists=false instead.";
 
-    private const string _ontoWhatIsThere =
+    private const string OntoWhatIsThere =
         "If the destination exists, overwrite must be true: a file then replaces the one there, and "
         + "a directory is merged into the one there. Parent directories are created automatically "
         + "when createDirectories=true (default).";
@@ -58,7 +58,7 @@ public class DiskFileSystem(
     public override string DescribeMove =>
         "Moves and/or renames a file or directory. Both arguments can be absolute paths under the "
         + "mount root, or relative paths (resolved against it). The destination is the new path "
-        + $"itself, as in 'mv -T'. {_ontoWhatIsThere}";
+        + $"itself, as in 'mv -T'. {OntoWhatIsThere}";
 
     public override string DescribeDelete =>
         "Removes a file or directory by moving it to a trash folder. The path can be absolute "
@@ -66,7 +66,7 @@ public class DiskFileSystem(
 
     public override string DescribeCopy =>
         "Copies a file or directory within this filesystem. Both arguments can be absolute paths "
-        + $"under the mount root, or relative paths (resolved against it). {_ontoWhatIsThere}";
+        + $"under the mount root, or relative paths (resolved against it). {OntoWhatIsThere}";
 
     public override string DescribeBlobRead =>
         "Reads a chunk of raw bytes from a file as base64. Used by the agent's cross-filesystem "

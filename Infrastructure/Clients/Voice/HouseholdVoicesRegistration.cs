@@ -19,9 +19,10 @@ public static class HouseholdVoicesRegistration
         var client = services.AddHttpClient(VoiceHubHttp.ClientName, client =>
         {
             client.BaseAddress = hub;
-            // Bound the wait: the hub returns 202 for announce (ringing is async) and resolves/dismisses
-            // instantly, so a slow response means the hub is unhealthy. Fail fast rather than block a
-            // fire loop (or an agent's fs_create) on the default 100s timeout.
+            // Past the longest the hub takes when it is well: an insistent announce is answered once it is
+            // known whether its words could be spoken, up to ten seconds (AlertWords.Patience), and the
+            // rest at once. Slower than that it is unhealthy, and a fire loop (or an agent's fs_create)
+            // is not held for the default 100 s to learn it.
             client.Timeout = TimeSpan.FromSeconds(15);
         });
         // A household's voice server is reached through the relay's endpoint on the agent, never at
