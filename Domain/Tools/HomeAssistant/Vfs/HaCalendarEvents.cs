@@ -17,7 +17,7 @@ internal static class HaCalendarEvents
 
     public static async Task<(int Code, string Stdout, string Stderr)> RunAsync(
         IHomeAssistantClient client, HaServiceDefinition svc, string entityId, JsonObject data,
-        TimeProvider time, CancellationToken ct)
+        TimeProvider time, TimeZoneInfo? homeZone, CancellationToken ct)
     {
         try
         {
@@ -25,7 +25,7 @@ internal static class HaCalendarEvents
             {
                 HaCalendarActions.CreateEventService => await CreateAsync(client, entityId, data, ct),
                 HaCalendarActions.DeleteEventService => await DeleteAsync(client, entityId, data, ct),
-                HaCalendarActions.GetEventsService => await ListAsync(client, entityId, data, time, ct),
+                HaCalendarActions.GetEventsService => await ListAsync(client, entityId, data, time, homeZone, ct),
                 _ => (127, "", $"command not found: {svc.Service}")
             };
         }
@@ -114,9 +114,10 @@ internal static class HaCalendarEvents
     }
 
     private static async Task<(int, string, string)> ListAsync(
-        IHomeAssistantClient client, string entityId, JsonObject data, TimeProvider time, CancellationToken ct)
+        IHomeAssistantClient client, string entityId, JsonObject data, TimeProvider time, TimeZoneInfo? homeZone,
+        CancellationToken ct)
     {
-        var start = Text(data, "start_date_time") ?? HaDateTimeText.Now(time);
+        var start = Text(data, "start_date_time") ?? HaDateTimeText.Now(time, homeZone);
         var end = Text(data, "end_date_time");
         var days = data["days"]?.GetValue<int>();
 

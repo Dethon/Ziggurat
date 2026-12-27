@@ -118,7 +118,8 @@ public sealed partial class HaFileSystem
             // Served here too: the calendar's service catalog cannot list uids or delete at all.
             if (HaCalendarActions.IsCalendarAction(svc))
             {
-                var (code, output, error) = await HaCalendarEvents.RunAsync(clientFactory(), svc, entityId, data, _time, effectiveCt);
+                var (code, output, error) = await HaCalendarEvents.RunAsync(
+                    clientFactory(), svc, entityId, data, _time, catalog.HomeZone, effectiveCt);
                 return done(code, output, error);
             }
 

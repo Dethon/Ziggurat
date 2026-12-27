@@ -191,6 +191,21 @@ public class HaCalendarActionsTests
         client.LastCalendarWindow.Value.End.ShouldBe("2026-09-09T10:00:00+00:00");
     }
 
+    // The turn prefix speaks the home's clock: a window echoed in UTC reads as hours before now.
+    [Fact]
+    public async Task GetEvents_NoStart_SaysItsWindowOnTheHomesClock()
+    {
+        var fs = Build(out var client);
+        client.TimeZone = "Europe/Madrid";
+
+        var exec = await Exec(fs, "./get_events --days 1");
+
+        exec.ExitCode.ShouldBe(0, exec.Stderr);
+        var window = JsonNode.Parse(exec.Stdout)!["window"]!;
+        window["start"]!.GetValue<string>().ShouldBe("2026-09-02T12:00:00+02:00");
+        window["end"]!.GetValue<string>().ShouldBe("2026-09-03T12:00:00+02:00");
+    }
+
     [Fact]
     public async Task GetEvents_Days_DerivesTheEndFromTheStart()
     {
