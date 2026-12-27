@@ -4,6 +4,7 @@ using Domain.Channels;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Telegram.Bot;
+using Telegram.Bot.Exceptions;
 using Telegram.Bot.Types;
 using Telegram.Bot.Types.Enums;
 using Telegram.Bot.Types.ReplyMarkups;
@@ -62,8 +63,9 @@ public sealed class ApprovalCallbackRouter
         }
     }
 
-    // The alert in its owner's private chat with this bot, with its one button, kept with its copies.
-    // False for a person who linked no Telegram; a chat they never opened with this bot throws.
+    // The alert in its owner's private chat with this bot, with its one button, in place of the message that
+    // showed it before: only a new one sounds, and the chat holds one card. False for a person who linked no
+    // Telegram; a chat they never opened with this bot throws.
     public async Task<bool> ShowAlertInPrivateChatAsync(
         string cardId, Account owner, string text, ITelegramBotClient botClient, TelegramAccess access,
         CancellationToken ct)
@@ -73,13 +75,33 @@ public sealed class ApprovalCallbackRouter
             return false;
         }
 
+        if (!_pending.TryGetValue(cardId, out var card))
+        {
+            return true;
+        }
+
+        var before = card.ShownMessages;
         var sent = await botClient.SendMessage(
             privateChat, $"\u23f0 <b>{HtmlEncode(text)}</b>", ParseMode.Html,
             replyMarkup: new InlineKeyboardMarkup(
                 [[InlineKeyboardButton.WithCallbackData("Dismiss", $"{DismissCallbackPrefix}{cardId}")]]),
             cancellationToken: CancellationToken.None);
-        Shown(cardId, botClient, privateChat, sent.MessageId);
+        await ShownAsync(card, new ShownMessage(botClient, privateChat, sent.MessageId));
+        await Task.WhenAll(before.Select(message => TakeAwayAsync(card, message)));
         return true;
+    }
+
+    // One Telegram will not take away stays with the others, and says with them what became of the alert.
+    private static async Task TakeAwayAsync(ApprovalWaiter card, ShownMessage message)
+    {
+        try
+        {
+            await message.BotClient.DeleteMessage(message.ChatId, message.MessageId, CancellationToken.None);
+            card.TakenAway(message);
+        }
+        catch (RequestException)
+        {
+        }
     }
 
     // It ended elsewhere — dismissed on another channel, by another of its people or with ./dismiss, or rung out —
@@ -114,6 +136,14 @@ public sealed class ApprovalCallbackRouter
         }
     }
 
+    // A copy that was on its way as the others were told what became of it is told too, or it would keep a button
+    // nobody waits on.
+    private static Task ShownAsync(ApprovalWaiter waiter, ShownMessage message)
+    {
+        waiter.Shown(message);
+        return waiter.Outcome is { } outcome ? EditAsync(message, outcome, CancellationToken.None) : Task.CompletedTask;
+    }
+
     // The question put in its asker's private chat with the bot, whose id is their own Telegram id,
     // on the same keyboard, and kept with its other copies: where a group's question reaches its asker
     // alone, and where another channel's is offered to them. False for a person who linked no Telegram;
@@ -129,10 +159,15 @@ public sealed class ApprovalCallbackRouter
             return false;
         }
 
+        if (!_pending.TryGetValue(approvalId, out var waiter))
+        {
+            return true;
+        }
+
         var sent = await botClient.SendMessage(
             privateChat, FormatApprovalMessage(requests), ParseMode.Html,
             replyMarkup: CreateApprovalKeyboard(approvalId), cancellationToken: CancellationToken.None);
-        Shown(approvalId, botClient, privateChat, sent.MessageId);
+        await ShownAsync(waiter, new ShownMessage(botClient, privateChat, sent.MessageId));
         return true;
     }
 
@@ -242,19 +277,23 @@ public sealed class ApprovalCallbackRouter
         return true;
     }
 
-    private static Task EditAllAsync(ApprovalWaiter waiter, string text, CancellationToken cancellationToken) =>
-        Task.WhenAll(waiter.ShownMessages.Select(async shown =>
+    private static Task EditAllAsync(ApprovalWaiter waiter, string text, CancellationToken cancellationToken)
+    {
+        waiter.Outcome = text;
+        return Task.WhenAll(waiter.ShownMessages.Select(shown => EditAsync(shown, text, cancellationToken)));
+    }
+
+    private static async Task EditAsync(ShownMessage shown, string text, CancellationToken cancellationToken)
+    {
+        try
         {
-            try
-            {
-                await shown.BotClient.EditMessageText(
-                    shown.ChatId, shown.MessageId, text, cancellationToken: cancellationToken);
-            }
-            catch
-            {
-                // Best effort — message may have been deleted
-            }
-        }));
+            await shown.BotClient.EditMessageText(shown.ChatId, shown.MessageId, text, cancellationToken: cancellationToken);
+        }
+        catch
+        {
+            // Best effort — message may have been deleted
+        }
+    }
 
     // The question as both of its senders put it: the group or chat that asked, and a private chat it is
     // offered or copied to. A group's copy is read by everyone in it, so its reason speaks of the person
@@ -375,11 +414,22 @@ public sealed class ApprovalCallbackRouter
 
         public Task<string> Task => _tcs.Task;
 
+        // What its copies were told became of it; null while it waits.
+        private volatile string? _outcome;
+
+        public string? Outcome
+        {
+            get => _outcome;
+            set => _outcome = value;
+        }
+
         private readonly ConcurrentDictionary<(long, int), ShownMessage> _shown = new();
 
         public IReadOnlyList<ShownMessage> ShownMessages => [.. _shown.Values];
 
         public void Shown(ShownMessage message) => _shown.TryAdd((message.ChatId, message.MessageId), message);
+
+        public void TakenAway(ShownMessage message) => _shown.TryRemove((message.ChatId, message.MessageId), out _);
 
         // False where it was settled, or ran out, before.
         public bool SetResult(string result) => _tcs.TrySetResult(result);

@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using Domain.Alerts;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Voice;
 using McpChannelTelegram.Services;
@@ -7,8 +8,8 @@ using ModelContextProtocol.Server;
 namespace McpChannelTelegram.McpTools;
 
 // An alert ringing for one person, put in their private chat with the bot — whose id is their own
-// Telegram id — with one Dismiss button. It waits for as long as the alert rings: their tap
-// answers it, and the agent settles it or calls it off otherwise.
+// Telegram id — with one Dismiss button, and sent again for as long as it rings (AlertReminders). It waits
+// as long: their tap answers it, and the agent settles it or calls it off otherwise.
 [McpServerToolType]
 public sealed class OfferAlertTool
 {
@@ -41,17 +42,54 @@ public sealed class OfferAlertTool
         var access = services.GetRequiredService<TelegramAccess>();
         var (cardId, dismissed) = router.RegisterAlert(access.AnswersFor(p.Owner), p.AlertId, p.Text, cancellationToken);
 
+        // Beside the wait for their tap, which a send that hangs holds up no more than it holds up the answer.
+        using var over = new CancellationTokenSource();
+        _ = ShowWhileItRingsAsync(p, cardId, router, access, services, over.Token);
+        try
+        {
+            return await dismissed == ChannelProtocol.AlertDismissed ? ChannelProtocol.AlertDismissed : ChannelProtocol.NoAnswer;
+        }
+        finally
+        {
+            await over.CancelAsync();
+        }
+    }
+
+    private static async Task ShowWhileItRingsAsync(
+        OfferAlertParams p, string cardId, ApprovalCallbackRouter router, TelegramAccess access, IServiceProvider services,
+        CancellationToken ringing)
+    {
         // By their household's bot of the agent that set it, which is the chat the person talks in,
         // else by the first other bot of their household's, or the shared bot, they opened a chat with.
         // A person with no Telegram linked is shown nothing by any bot.
         var bots = services.GetRequiredService<BotRegistry>().BotsPreferring(p.Owner.TenantId, p.AgentId);
-        if (!await PrivateChatOffer.ShowAsync(bots,
-                bot => router.ShowAlertInPrivateChatAsync(cardId, p.Owner, p.Text, bot, access, cancellationToken)))
+        var logger = services.GetRequiredService<ILogger<OfferAlertTool>>();
+        var shown = false;
+        try
         {
-            router.WithdrawAlert(cardId);
-            return ChannelProtocol.NoAnswer;
-        }
+            await foreach (var _ in AlertReminders.While(p.RingsFor, services.GetRequiredService<TimeProvider>(), ringing))
+            {
+                try
+                {
+                    shown |= await PrivateChatOffer.ShowAsync(bots,
+                        bot => router.ShowAlertInPrivateChatAsync(cardId, p.Owner, p.Text, bot, access, ringing));
+                }
+                catch (Exception ex) when (!ringing.IsCancellationRequested)
+                {
+                    // The network's, and the next one may get through.
+                    logger.LogWarning(ex, "Failed to send alert {AlertId} to its owner's Telegram", p.AlertId);
+                    continue;
+                }
 
-        return await dismissed == ChannelProtocol.AlertDismissed ? ChannelProtocol.AlertDismissed : ChannelProtocol.NoAnswer;
+                if (!shown)
+                {
+                    router.WithdrawAlert(cardId);
+                    return;
+                }
+            }
+        }
+        catch (Exception) when (ringing.IsCancellationRequested)
+        {
+        }
     }
 }

@@ -1,9 +1,13 @@
+using Domain.Alerts;
 using Domain.DTOs.Channel;
 using McpChannelTelegram.McpTools;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Shouldly;
+using Telegram.Bot.Exceptions;
 using Telegram.Bot.Requests;
+using Telegram.Bot.Types;
+using Telegram.Bot.Types.Enums;
 
 namespace Tests.Unit.McpChannelTelegram;
 
@@ -22,17 +26,20 @@ public class TelegramAlertOfferTests : IDisposable
             .AddSingleton(_harness.BotRegistry)
             .AddSingleton(_harness.CallbackRouter)
             .AddSingleton(_harness.Access)
+            .AddSingleton<TimeProvider>(_harness.Time)
+            .AddLogging()
             .BuildServiceProvider();
 
     private Task<string> OfferAsync(
-        string alertId, Account owner, string agentId = TelegramPollingHarness.AgentId, CancellationToken ct = default) =>
+        string alertId, Account owner, string agentId = TelegramPollingHarness.AgentId, int minutes = 2,
+        CancellationToken ct = default) =>
         OfferAlertTool.RunAsync(new OfferAlertParams
         {
             AlertId = alertId,
             Owner = owner,
             Text = "pasta is ready",
             AgentId = agentId,
-            RingsFor = TimeSpan.FromMinutes(2)
+            RingsFor = TimeSpan.FromMinutes(minutes)
         }, _services, ct);
 
     [Fact]
@@ -90,6 +97,73 @@ public class TelegramAlertOfferTests : IDisposable
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    // An alarm rings until it is stopped, and a message sounds once: it is sent again for as long as it rings, each
+    // in place of the one before, so the chat holds one card with a button.
+    [Fact]
+    public async Task AnAlarm_IsSentAgainEveryTwoMinutes_InPlaceOfTheOneBefore_UntilItIsDismissed()
+    {
+        var offered = OfferAsync(Guid.NewGuid().ToString("N"), _alice, minutes: 30);
+        await Eventually.Until(() => _harness.Sent.Count == 1, "the alarm to be sent");
+
+        await RemindAsync();
+        await Eventually.Until(() => _harness.Sent.Count == 2, "it to be sent again");
+        await RemindAsync();
+        await Eventually.Until(() => _harness.Sent.Count == 3, "and again");
+        await Eventually.Until(() => Deleted.Count == 2, "the ones before to go");
+        Deleted.ShouldBe([_harness.IdOf(_harness.Sent[0]), _harness.IdOf(_harness.Sent[1])]);
+        await _harness.TapAsync(TelegramPollingHarness.AliceId, "alert_dismiss");
+
+        (await offered.WaitAsync(TimeSpan.FromSeconds(30))).ShouldBe(ChannelProtocol.AlertDismissed);
+        _harness.Time.Advance(AlertReminders.Every);
+        await Eventually.Settle();
+        _harness.Sent.Count.ShouldBe(3);
+    }
+
+    // One of them failing to go is that one's: the alarm is still theirs to stop, and the next goes.
+    [Fact]
+    public async Task ASendAgainThatFails_LeavesTheAlarmRinging_AndTheNextGoes()
+    {
+        var offered = OfferAsync(Guid.NewGuid().ToString("N"), _alice, minutes: 30);
+        await Eventually.Until(() => _harness.Sent.Count == 1, "the alarm to be sent");
+        var tried = 0;
+        _harness.BotClient
+            .Setup(b => b.SendRequest(It.IsAny<SendMessageRequest>(), It.IsAny<CancellationToken>()))
+            .Returns(() => ++tried == 1
+                ? Task.FromException<Message>(new RequestException("the network is down"))
+                : Task.FromResult(new Message { Id = 90, Date = DateTime.UtcNow, Chat = new Chat { Id = 1, Type = ChatType.Private } }));
+
+        await RemindAsync();
+        await Eventually.Until(() => tried == 1, "it to be tried again");
+        await RemindAsync();
+
+        await Eventually.Until(() => tried == 2, "the next to go");
+        offered.IsCompleted.ShouldBeFalse();
+    }
+
+    // Stopped while a card is on its way: it lands with a button nobody waits on any more, so it is told too.
+    [Fact]
+    public async Task ACardThatLandsAfterTheAlarmEnded_SaysItEnded()
+    {
+        var alertId = Guid.NewGuid().ToString("N");
+        var landing = new TaskCompletionSource<Message>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sending = 0;
+        _harness.BotClient
+            .Setup(b => b.SendRequest(It.IsAny<SendMessageRequest>(), It.IsAny<CancellationToken>()))
+            .Returns(() =>
+            {
+                Interlocked.Increment(ref sending);
+                return landing.Task;
+            });
+        var offered = OfferAsync(alertId, _alice);
+        await Eventually.Until(() => sending == 1, "the card to be on its way");
+
+        await SettleAlertTool.RunAsync(alertId, dismissed: true, _services, CancellationToken.None);
+        landing.SetResult(new Message { Id = 91, Date = DateTime.UtcNow, Chat = new Chat { Id = 1, Type = ChatType.Private } });
+
+        (await offered.WaitAsync(TimeSpan.FromSeconds(30))).ShouldBe(ChannelProtocol.NoAnswer);
+        await Eventually.Until(() => Edited.Any(edit => edit.MessageId == 91 && edit.Text!.Contains("dismissed")), "the card to say so");
+    }
+
     // One alert for two people is a card in each one's own chat, and its end is said on both.
     [Fact]
     public async Task AnAlertForTwo_IsACardEach_AndItsEndIsSaidOnBoth()
@@ -133,6 +207,19 @@ public class TelegramAlertOfferTests : IDisposable
         await Eventually.Until(() => _harness.Sent.Count == 1, "the alert to be sent");
         _harness.Sent.ShouldHaveSingleItem().ChatId.ShouldNotBeNull().Identifier.ShouldBe(TelegramPollingHarness.AliceId);
     }
+
+    private async Task RemindAsync()
+    {
+        await _harness.Time.WaitForLiveAsync(AlertReminders.Every);
+        _harness.Time.Advance(AlertReminders.Every);
+    }
+
+    private IReadOnlyList<int> Deleted => [.. Requests<DeleteMessageRequest>().Select(request => request.MessageId)];
+
+    private IReadOnlyList<EditMessageTextRequest> Edited => Requests<EditMessageTextRequest>();
+
+    private IReadOnlyList<T> Requests<T>() =>
+        [.. _harness.BotClient.Invocations.ToList().Select(invocation => invocation.Arguments[0]).OfType<T>()];
 
     public void Dispose() => _harness.Dispose();
 }
