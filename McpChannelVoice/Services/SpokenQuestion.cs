@@ -44,9 +44,8 @@ public sealed class SpokenQuestion(
     ILogger<SpokenQuestion> logger,
     ISpeakerVerifier? voices = null)
 {
-    // From being queued to being heard to the end, the wait behind an alarm's ring included, and as long again
-    // for what its turn said before it. Past anything there is to say: what it bounds is a speech server that
-    // never answers.
+    // From being queued to being heard to the end, and as long again for what its turn said before it. Past
+    // anything there is to say: what it bounds is a speech server that never answers.
     public static readonly TimeSpan SayWithin = TimeSpan.FromSeconds(60);
 
     // One question at a time on a satellite. The calls of one message are asked about at once, and a
@@ -76,33 +75,34 @@ public sealed class SpokenQuestion(
     }
 
     // "Voy a abrir la puerta. ¿Apruebas unlock?": what the turn said before its question leads to it, and is
-    // not cut by it. False where an alarm came over those words, cutting them or waiting for the last of them
-    // to be heard: it takes the question too, which asked then would cut its ring. False where the satellite
-    // is gone. Words that failed, or never came, are no reason not to ask.
+    // not cut by it. Words that failed, never came, or were cut by something else said are no reason not to ask.
+    // False where an alarm rings, words before it or none: asked then, the question would cut its ring. False
+    // where the satellite is gone.
     private async Task<bool> OpenerHeardOutAsync(SatelliteSession session, CancellationToken ct)
     {
-        if (session.Playback.AnswerSoFar is not { } opener)
+        var ended = await OpenerEndedAsync(session, ct);
+        var ringing = session.Playback.IsRinging;
+        if (!ringing && ended is not PlaybackOutcomeKind.Discarded)
         {
             return true;
         }
 
+        logger.LogInformation(
+            "A question on {Id} was not asked: what its turn said before it ended {Outcome}, an alarm ringing: {Ringing}",
+            session.SatelliteId, ended, ringing);
+        return false;
+    }
+
+    // Null where nothing was said before the question, or it was still being said when the wait ran out.
+    private async Task<PlaybackOutcomeKind?> OpenerEndedAsync(SatelliteSession session, CancellationToken ct)
+    {
         try
         {
-            var outcome = await opener.WaitAsync(SayWithin, time, ct);
-            var ringing = session.Playback.IsRinging;
-            if (!ringing && outcome.Kind is not (PlaybackOutcomeKind.Preempted or PlaybackOutcomeKind.Discarded))
-            {
-                return true;
-            }
-
-            logger.LogInformation(
-                "A question on {Id} was not asked: what its turn said before it ended {Outcome}, an alarm ringing: {Ringing}",
-                session.SatelliteId, outcome.Kind, ringing);
-            return false;
+            return session.Playback.AnswerSoFar is { } opener ? (await opener.WaitAsync(SayWithin, time, ct)).Kind : null;
         }
         catch (TimeoutException)
         {
-            return true;
+            return null;
         }
     }
 

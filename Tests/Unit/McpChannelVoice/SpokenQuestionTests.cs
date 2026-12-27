@@ -615,6 +615,53 @@ public class SpokenQuestionTests
         }
     }
 
+    // The second call of a message, asked once the first question went with the alarm, and a turn that said nothing
+    // before its call: neither has words left to wait for, and the ring is no less an alarm's.
+    [Fact]
+    public async Task AnAlarmRinging_IsNotCutByAQuestionWithNothingSaidBeforeIt()
+    {
+        await using var h = new Harness();
+        var ringing = new GatedAudio();
+        var ring = h.Session.Playback.Enqueue(new PlaybackJob(
+            "ring", PlaybackKind.Alarm, AnnouncePriority.High, ringing.Play(default))).Completed;
+        await ringing.Started.WaitAsync(_patience);
+
+        (await h.AskAsync().WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Unheard());
+
+        ringing.Finish();
+        (await ring.WaitAsync(_patience)).Kind.ShouldBe(PlaybackOutcomeKind.Drained);
+        h.Speech.Said.ShouldBeEmpty();
+    }
+
+    // Cut by something said that was no alarm, or by an alert dismissed from another room: the person is there to be
+    // asked, and the question went unasked with nobody told.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WhatItsTurnSaidBeforeIt_CutByNoAlarm_HoldsUpNoQuestion(bool byAnAnnouncement)
+    {
+        await using var h = new Harness();
+        var opener = new GatedAudio();
+        var said = h.Say(opener.Play(default), PlaybackKind.Preamble);
+        await opener.Started.WaitAsync(_patience);
+
+        var asked = h.AskAsync();
+        if (byAnAnnouncement)
+        {
+            h.Session.Playback.Enqueue(PlaybackFakes.Job("dinner", PlaybackKind.Announce) with { Priority = AnnouncePriority.High });
+        }
+        else
+        {
+            h.Session.Playback.PreemptCurrent();
+        }
+
+        await h.ListeningAsync();
+        h.SaySomething();
+
+        (await asked.WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Heard("sí"));
+        (await said).Kind.ShouldBe(PlaybackOutcomeKind.Preempted);
+    }
+
     [Fact]
     public async Task AnotherChannelAnsweringWhileItWaitsForWhatItsTurnSaid_LeavesItUnsaid()
     {
