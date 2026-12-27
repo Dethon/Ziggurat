@@ -5,4 +5,6 @@ public record StreamState(
     IReadOnlyList<ChatStreamMessage> BufferedMessages,
     string CurrentMessageId,
     string? CurrentPrompt,
-    string? CurrentSenderId);
+    string? CurrentSenderId,
+    // Which of the topic's streams this is (SendReceipt.Stream).
+    long? Stream = null);

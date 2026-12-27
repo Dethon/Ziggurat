@@ -86,7 +86,7 @@ public class CreateConversationToolTests
     public async Task McpRun_AFiresAnnounceIntoARunningStream_IsNobodysToSteer()
     {
         _sessionService.StartSession("topic-1", "jack", 7, 42, "default", "Downloads");
-        _streamService.OpenOrHold("topic-1", "user prompt", "marta", new Account("home", "marta"));
+        _streamService.OpenOrHold("topic-1", new Account("home", "marta"));
 
         await CreateConversationTool.McpRun(
             "jack", string.Empty, "login", _services, initialPrompt: "[Login handoff finished]",
@@ -207,7 +207,7 @@ public class CreateConversationToolTests
             topicId, "session-1", new Principal("signalr", "fran", new Account("home", "fran")), "Fran",
             new ConversationIdentity(11, 22), "sugary", "default");
 
-        var stream = _streamService.Hold(topicId).ShouldNotBeNull();
+        var stream = _streamService.Hold(topicId).ShouldNotBeNull().Stream;
         _streamService.Enqueue(stream, sender, new TurnMessage("and dessert", null, null, null))
             .ShouldBe(Queueing.Queued);
 

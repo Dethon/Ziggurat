@@ -76,9 +76,11 @@ public sealed class QueueDispatcher(
                 }
             });
 
-            // Its sender's turn is running now, which the pages are told so its sender may steer it.
+            // Its sender's turn is running now, which the pages are told so its sender may steer it. And that the
+            // stream started, which they may not have heard: a send refused after opening it tells nobody.
             if (started)
             {
+                await news.TellStartedOrLogAsync(sender, stream);
                 await news.TellOrLogAsync(sender);
             }
         }

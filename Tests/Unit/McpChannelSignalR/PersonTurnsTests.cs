@@ -74,7 +74,7 @@ public sealed class PersonTurnsTests : IDisposable
             new Mock<IThreadStateStore>().Object, pushSubscriptionStore: null!, attachmentService: HubParts.NoUploads(),
             new Mock<IHubNotificationSender>().Object, new RetentionSettings(), new DictationSettings(), new VoiceModeSettings(), HubParts.Speech(),
             HubParts.Turns(_streamService, _emitter, _accounts),
-            HubParts.News(_streamService, new Mock<IThreadStateStore>().Object, new Mock<IHubNotificationSender>().Object),
+            HubParts.News(_streamService, new Mock<IThreadStateStore>().Object, new Mock<IHubNotificationSender>().Object), new RecentSends(TimeProvider.System),
             households, NullLogger<ChatHub>.Instance)
         {
             Context = new SignedInCaller()
@@ -131,28 +131,22 @@ public sealed class PersonTurnsTests : IDisposable
     public async Task ASnapshot_CarriesARerunAndAContinueAsTheLiveSendsDo()
     {
         var (rerun, _) = await SnapshotSentAsync(new TurnMessage("hola", null, null, null, RerunOf: "u1"));
-        var (continued, written) = await SnapshotSentAsync(
+        var (continued, _) = await SnapshotSentAsync(
             new TurnMessage(Continuation.Instruction, null, null, null, Continuation: true));
 
         rerun.RerunOf.ShouldBe("u1");
         continued.Continuation.ShouldBeTrue();
         continued.Content.ShouldBe(Continuation.Instruction);
-        written.ShouldBeNull();
     }
 
     [Fact]
-    public async Task AnAccountsServiceUnreachableWhenTheSnapshotIsSent_AnswersCouldNotBeChecked_AndSendsNothing()
+    public async Task AnAccountsServiceUnreachable_IsNotVouchedForForNow_NeverSignedOut()
     {
         var sender = Snapshot();
         _accounts.Fails = true;
 
-        var stream = await OpenStreamAsync();
-        var vouched = await Turns.VouchAsync(sender, CancellationToken.None);
-
-        vouched.ShouldBeNull();
-        (await EndOfAsync(stream))
-            .ShouldContain(c => c.Error != null && c.Error.Contains("could not be checked") && c.IsComplete);
-        (await ReceivedAsync()).ShouldBeEmpty();
+        (await Turns.VouchingAsync(sender.UserId, sender.SessionId, CancellationToken.None))
+            .ShouldBe(new NotVouched(TopicRefusals.Unvouched));
     }
 
     // A queued message is sent into a stream already running, as an enqueued one is today.
@@ -164,19 +158,6 @@ public sealed class PersonTurnsTests : IDisposable
         return channel.Subscribe();
     }
 
-    private static async Task<IReadOnlyList<ChatStreamMessage>> EndOfAsync(
-        System.Threading.Channels.ChannelReader<ChatStreamMessage> stream)
-    {
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        var chunks = new List<ChatStreamMessage>();
-        await foreach (var chunk in stream.ReadAllAsync(cts.Token))
-        {
-            chunks.Add(chunk);
-        }
-
-        return chunks;
-    }
-
     private async Task<IReadOnlyList<ChannelMessageNotification>> ReceivedAsync() =>
         [.. (await _inbox.ReceiveAsync(Subscriber, TimeSpan.Zero, CancellationToken.None))
             .Select(i => i.Message).OfType<ChannelMessageNotification>()];
@@ -186,7 +167,8 @@ public sealed class PersonTurnsTests : IDisposable
         var stream = await OpenStreamAsync();
         var sender = Snapshot();
 
-        var vouched = (await Turns.VouchAsync(sender, CancellationToken.None)).ShouldNotBeNull();
+        var vouched = new VouchedSender(sender, (await Turns.VouchingAsync(sender.UserId, sender.SessionId, CancellationToken.None))
+            .ShouldBeOfType<Vouched>().Account);
         await Turns.WriteMessageAsync(sender, message);
         (await Turns.EmitAsync(vouched, message, CancellationToken.None)).ShouldBeTrue();
 

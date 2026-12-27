@@ -110,6 +110,9 @@ public sealed partial class ChatHubQueueTests
         private readonly Lock _lock = new();
         private readonly HashSet<string> _signedOut = [];
         private HeldAnswer? _held;
+        private bool _failsNext;
+
+        public void FailNext() => Volatile.Write(ref _failsNext, true);
 
         public void SignOut(string sessionId)
         {
@@ -129,6 +132,11 @@ public sealed partial class ChatHubQueueTests
 
         public async Task<ResolvedAccount?> SessionAsync(string userId, string sessionId, CancellationToken ct)
         {
+            if (Interlocked.Exchange(ref _failsNext, false))
+            {
+                throw new IOException("the answer could not be read");
+            }
+
             HeldAnswer? held;
             lock (_lock)
             {

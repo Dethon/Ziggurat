@@ -133,6 +133,7 @@ public static class ConfigModule
             .AddSingleton<SessionConnections>()
             .AddSingleton<PersonTurns>()
             .AddSingleton<QueueNews>()
+            .AddSingleton<RecentSends>()
             .AddSignalR(options =>
             {
                 options.ClientTimeoutInterval = _frozenPageTolerance;

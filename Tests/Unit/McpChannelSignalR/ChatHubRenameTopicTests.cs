@@ -46,7 +46,7 @@ public class ChatHubRenameTopicTests
             new RetentionSettings(),
             new DictationSettings(), new VoiceModeSettings(), HubParts.Speech(),
             HubParts.Turns(streams, emitter, new VouchingAccounts()),
-            HubParts.News(streams, _store.Object, _sender.Object),
+            HubParts.News(streams, _store.Object, _sender.Object), new RecentSends(TimeProvider.System),
             new HouseholdSpacesAccounts(),
             NullLogger<ChatHub>.Instance)
         {

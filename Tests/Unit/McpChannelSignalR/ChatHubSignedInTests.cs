@@ -313,6 +313,55 @@ public sealed class ChatHubSignedInTests : IAsyncLifetime
         _store.Verify(s => s.DeleteTopicAsync(Home, "jack", 7, "topic-1"), forgotten ? Times.Once() : Times.Never());
     }
 
+    // Refused for a reason that passes, its words go back to a person who sends them again there: forgotten, the
+    // conversation they go on in would be in nobody's list.
+    [Fact]
+    public async Task ATurnRefusedForNow_KeepsItsConversation()
+    {
+        _sessionService.StartSession("topic-1", "jack", 7, 42, null);
+        _store.Setup(s => s.GetTopicAsync(Home, "jack", 7, "topic-1"))
+            .ReturnsAsync(new TopicMetadata("topic-1", 7, 42, "jack", "hello", DateTimeOffset.UnixEpoch, null)
+            {
+                MessageCount = 0, OwnerId = Fran, TenantId = Home
+            });
+        var connection = await ConnectAsync(SignedIn(), out _);
+        await ReceiveAsync();
+        _accounts.Fails = true;
+
+        var receipt = await connection.StreamAsync<SendReceipt>("SendTurn", new TurnRequest("topic-1", "c-1", "hello")).SingleAsync();
+
+        receipt.ShouldBe(new SendReceipt(SendOutcome.Refused, TopicRefusals.Unvouched));
+        _store.Verify(s => s.DeleteTopicAsync(Home, "jack", 7, "topic-1"), Times.Never());
+    }
+
+    // The hub takes one ordinary call of a connection at a time, and a send waits on the accounts service: a stop
+    // held up behind it would come once the turn is the agent's.
+    [Fact]
+    public async Task AStop_ReachesTheHub_WhileTheSameConnectionsSendIsStillBeingChecked()
+    {
+        _sessionService.StartSession("topic-1", "jack", 7, 42, null);
+        var connection = await ConnectAsync(SignedIn(), out _);
+        await ReceiveAsync();
+        // A start returns at the handshake: a call answered says the connection's own person was asked about already.
+        await connection.InvokeAsync<bool>("Ping");
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _accounts.Meanwhile = () =>
+        {
+            asked.TrySetResult();
+            return answer.Task;
+        };
+        var sending = connection.StreamAsync<SendReceipt>("SendTurn", new TurnRequest("topic-1", "c-1", "hello")).SingleAsync().AsTask();
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        await connection.InvokeAsync("CancelTopic", "topic-1").WaitAsync(TimeSpan.FromSeconds(10));
+
+        answer.SetResult();
+        (await sending).Outcome.ShouldBe(SendOutcome.Queued);
+        (await connection.InvokeAsync<IReadOnlyList<ReturnedMessage>>("TakeReturned", "topic-1"))
+            .Select(m => m.Content).ShouldBe(["hello"]);
+    }
+
     // An assertion that names no session is nobody's session to refresh: an assertion the session
     // check signed names its session, so one naming none did not come from a sign-in this connection
     // can keep being vouched for.

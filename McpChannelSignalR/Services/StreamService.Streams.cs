@@ -20,29 +20,35 @@ public sealed partial class StreamService
                 QueueChanged(topicId);
             }
 
-            if (_streams.TryGetValue(topicId, out var existing))
-            {
-                _currentPrompts[topicId] = currentPrompt;
-                if (currentSenderId is not null)
-                {
-                    _currentSenderIds[topicId] = currentSenderId;
-                }
-
-                return existing.Channel;
-            }
-
-            var opened = LiveStream.Open();
-            _streams[topicId] = opened;
-            TopicOf(topicId).Running = new RunningQueue(new StreamKey(topicId, ++_lastStreamId));
-
-            _currentPrompts[topicId] = currentPrompt;
-            if (currentSenderId is not null)
-            {
-                _currentSenderIds[topicId] = currentSenderId;
-            }
-
-            return opened.Channel;
+            var stream = _streams.TryGetValue(topicId, out var existing) ? existing : Open(topicId);
+            Prompted(topicId, currentPrompt, currentSenderId);
+            return stream.Channel;
         }
+    }
+
+    // Under _streamLock.
+    private LiveStream Open(string topicId)
+    {
+        var opened = LiveStream.Open(++_lastStreamId);
+        _streams[topicId] = opened;
+        TopicOf(topicId).Running = new RunningQueue(new StreamKey(topicId, opened.Number));
+        return opened;
+    }
+
+    // What a joining page draws of the running turn before the stream carries it. Under _streamLock.
+    private void Prompted(string topicId, string prompt, string? senderId)
+    {
+        _currentPrompts[topicId] = prompt;
+        if (senderId is not null)
+        {
+            _currentSenderIds[topicId] = senderId;
+        }
+    }
+
+    private void Unprompted(string topicId)
+    {
+        _currentPrompts.TryRemove(topicId, out _);
+        _currentSenderIds.TryRemove(topicId, out _);
     }
 
     // False after a stop (and maybe a new send) while a queued turn's sender was being vouched for.
@@ -60,7 +66,7 @@ public sealed partial class StreamService
         lock (_writeLock)
         {
             // ReSharper disable once InconsistentlySynchronizedField
-            if (!_streams.TryGetValue(topicId, out var stream))
+            if (!_streams.TryGetValue(topicId, out var stream) || (seen?.Stream is { } of && of != stream.Number))
             {
                 return null;
             }
@@ -149,7 +155,7 @@ public sealed partial class StreamService
 
     // A turn the agent announces, a fire's, counted as a turn of the topic's stream. Opening the stream it
     // is the running turn, its person's to steer (`actsFor`: none for a fire nobody vouched for).
-    public void AttachTurn(string topicId, string prompt, string? sender, Account? actsFor)
+    public StreamKey AttachTurn(string topicId, string prompt, string? sender, Account? actsFor)
     {
         lock (_streamLock)
         {
@@ -162,6 +168,7 @@ public sealed partial class StreamService
             }
 
             running.AddPending();
+            return running.Stream;
         }
     }
 
@@ -179,7 +186,7 @@ public sealed partial class StreamService
         var messages = stream.Written.GetAll();
         var lastMessageId = messages.LastOrDefault()?.MessageId ?? string.Empty;
 
-        return new StreamState(true, messages, lastMessageId, currentPrompt, currentSenderId);
+        return new StreamState(true, messages, lastMessageId, currentPrompt, currentSenderId, stream.Number);
     }
 
     private IReadOnlyList<ChatStreamMessage> WrittenOn(string topicId) =>
@@ -193,8 +200,7 @@ public sealed partial class StreamService
             stream.Channel.Complete();
         }
 
-        _currentPrompts.TryRemove(topicId, out _);
-        _currentSenderIds.TryRemove(topicId, out _);
+        Unprompted(topicId);
         _audiences.TryRemove(topicId, out _);
         if (_topics.GetValueOrDefault(topicId) is { } topic)
         {

@@ -88,13 +88,13 @@ public sealed class StreamServiceSteerHeardTests : IDisposable
     // A person's turn running on the topic, whose own it is, its message drawn.
     private void Open()
     {
-        _streams.OpenOrHold(Topic, "first", _fran.UserId, _fran);
+        _streams.OpenOrHold(Topic, _fran);
         _streams.WriteMessageAsync(Topic, PersonTurns.MessageOf(Sender(), new TurnMessage("first", null, null, null), DateTimeOffset.UtcNow));
     }
 
     private QueuedMessage Queue(string words)
     {
-        var held = _streams.Hold(Topic)!.Value;
+        var held = _streams.Hold(Topic)!.Stream;
         _streams.Enqueue(held, Sender(), new TurnMessage(words, null, null, null));
         return _streams.QueueOf(Topic).Messages.Last();
     }

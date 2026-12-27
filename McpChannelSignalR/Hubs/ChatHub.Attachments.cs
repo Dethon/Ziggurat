@@ -66,13 +66,9 @@ public sealed partial class ChatHub
         return attachmentService.MintDownload(attachmentId, CurrentSpaceSlug ?? AttachmentService.SpaceDefault, SignedIn.UserId);
     }
 
-    // Asked before anything of a message is written, queued or emitted. A file the model cannot read
-    // is no refusal: the agent puts it in the sandbox and names it to the model.
-    private string? AdmissionRefusal(ChannelSession session, IReadOnlyList<AttachmentReference>? attachments) =>
-        NamesAnotherConversationsFile(session, attachments) ? TopicRefusals.NotYourFiles : null;
-
     // The agent fetches whatever id is named, so another conversation's file would leak into this line.
-    // An unknown id (swept since) passes: the agent gets nothing and says so.
+    // An unknown id (swept since) passes: the agent gets nothing and says so. So does a file the model cannot
+    // read, which the agent puts in the sandbox and names to the model.
     private bool NamesAnotherConversationsFile(ChannelSession session, IReadOnlyList<AttachmentReference>? attachments) =>
         (attachments ?? []).Any(a => attachmentService.ConversationOf(a.Id) is { } held
                                      && held.ConversationId != session.Identity.ConversationId);

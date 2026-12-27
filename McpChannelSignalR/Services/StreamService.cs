@@ -25,9 +25,9 @@ public sealed partial class StreamService(
 {
     // A topic's stream and what it has written so far, opened and ended as one: a writer holding a stream that
     // has since ended adds to what nobody reads any more, never to the topic.
-    private sealed record LiveStream(BroadcastChannel<ChatStreamMessage> Channel, StreamBuffer Written)
+    private sealed record LiveStream(long Number, BroadcastChannel<ChatStreamMessage> Channel, StreamBuffer Written)
     {
-        public static LiveStream Open() => new(new BroadcastChannel<ChatStreamMessage>(), new StreamBuffer());
+        public static LiveStream Open(long number) => new(number, new BroadcastChannel<ChatStreamMessage>(), new StreamBuffer());
     }
 
     private readonly ConcurrentDictionary<string, LiveStream> _streams = new();
@@ -41,7 +41,6 @@ public sealed partial class StreamService(
     // Each topic's queue and what hangs off it, kept under _streamLock with the stream itself: a message
     // is queued only while the topic streams, and the stream ends only once nothing is pending or queued.
     private readonly Dictionary<string, TopicQueue> _topics = new();
-    private long _lastStreamId;
 
     // What unsharing took out, by sender (no longer theirs to take from the topic). Under _streamLock.
     private readonly Dictionary<Account, List<QueuedMessage>> _unshared = new();
@@ -56,6 +55,9 @@ public sealed partial class StreamService(
 
     // From the clock, so a page that heard the previous process never takes a restarted hub's changes for older.
     private long _queueRevision = time.GetUtcNow().UtcTicks;
+
+    // From the clock for the same reason (SendReceipt.Stream).
+    private long _lastStreamId = time.GetUtcNow().UtcTicks;
 
     // Heads for QueueDispatcher to send. A channel, not a call, so send_reply's completion waits on
     // nothing the head's sending does, and the dispatcher (which writes on these streams) is no dependency.

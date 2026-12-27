@@ -3,13 +3,13 @@ using Domain.DTOs.WebChat;
 
 namespace McpChannelSignalR.Services;
 
-// A turn starting in a topic, told to whoever may see it, whoever started it. One in a topic somebody
+// A turn starting on a topic's stream, told to whoever may see it, whoever started it. One in a topic somebody
 // archived brings it back, and that is told first: a page that let the row go has nothing to follow the
 // stream by. The agent's write as the turn ends would bring it back too, but not until then.
 internal static class TurnStarts
 {
     public static async Task TellTurnStartedAsync(
-        this IHubNotificationSender sender, IThreadStateStore store, TopicMetadata? topic, string topicId, string spaceSlug)
+        this IHubNotificationSender sender, IThreadStateStore store, TopicMetadata? topic, StreamKey stream, string spaceSlug)
     {
         if (topic is { ArchivedByHand: true, TenantId: { } household }
             && await store.SetTopicArchivedAsync(household, topic.AgentId, topic.ChatId, topic.TopicId, archived: false)
@@ -20,6 +20,6 @@ internal static class TurnStarts
         }
 
         await sender.SendToTopicAsync(
-            topic, spaceSlug, "OnStreamStarted", new StreamStartedNotification(topicId, spaceSlug));
+            topic, spaceSlug, "OnStreamStarted", new StreamStartedNotification(stream.TopicId, spaceSlug, stream.Number));
     }
 }

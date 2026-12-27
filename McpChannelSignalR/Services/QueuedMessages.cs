@@ -36,14 +36,21 @@ public enum Queueing
 public sealed record Unsharing(IReadOnlyList<QueuedMessage> Moved, bool QueueChanged);
 
 // What became of a person's send that opened the stream, once vouched for: started on it, handed back to
-// its sender because a stop ended that stream while it was being vouched for, or dropped by that stop — a
-// reroll's message, already on the line, and a Continue's ask, nobody's words.
+// its sender because a stop ended that stream while it was being vouched for, or dropped, its stream gone with
+// its topic or stopped under a reroll's message, already on the line, or a Continue's ask, nobody's words.
 public enum SendStart
 {
     Started,
     Returned,
-    Dropped
+    Dropped,
+
+    // No agent was listening, so nobody has it and nothing is drawn.
+    Unheard
 }
+
+// A place on a topic's stream for a send still being admitted. Opened: by this send, whose turn it then is;
+// otherwise another's turn runs, and the send waits behind it.
+public sealed record HeldPlace(StreamKey Stream, BroadcastChannel<ChatStreamMessage> Channel, bool Opened);
 
 // The head of a queue, taken as the turn before it ended, on the stream it was taken from: a stream
 // stopped or replaced while its dispatch was being vouched for is not the one to write it on.

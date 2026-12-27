@@ -5,8 +5,11 @@ namespace Domain.DTOs.WebChat;
 // its wire, and whatever the stream carried between the two was on neither — Carlos, opening a topic
 // mid-reply, had 34 characters missing from the middle of a word. The hub, subscribing, hands the page
 // the rest (Since) under the same lock as its subscription.
-public sealed record StreamSeen(int Count, IReadOnlyList<SeenMessage> Messages)
+// Stream: the one that state was of. Another may have followed it since, which the page knows nothing of.
+public sealed record StreamSeen(int Count, IReadOnlyList<SeenMessage> Messages, long? Stream = null)
 {
+    public static StreamSeen Of(StreamState state) => Of(state.BufferedMessages) with { Stream = state.Stream };
+
     public static StreamSeen Of(IReadOnlyList<ChatStreamMessage> buffered) => new(
         buffered.Count,
         [
