@@ -18,7 +18,16 @@ public sealed partial class HaFileSystem
             return ExecResult(exitCode, stdout, stderr, timedOut, sw.ElapsedMilliseconds, path);
         }
 
-        var catalog = await catalogProvider.GetAsync(ct);
+        HaCatalog catalog;
+        try
+        {
+            catalog = await catalogProvider.GetAsync(ct);
+        }
+        catch (HomeAssistantException ex)
+        {
+            return done(1, "", ex.Message);
+        }
+
         var node = HaVfsPath.Parse(path);
         if (node.Kind != HaVfsKind.EntityDir)
         {
