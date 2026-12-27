@@ -44,8 +44,15 @@ internal sealed class SpacedText(Func<Gap, string> spell)
     // Its hidden parts still to be spelled (ReadText).
     public override string ToString()
     {
-        Unhide(_hidden);
+        Tell(hidden: false);
         return _text.ToString();
+    }
+
+    // To begin another, of the same part of the page.
+    public void Clear()
+    {
+        _text.Clear();
+        Before = _gap = Gap.None;
     }
 
     // What is written of a part the page hides, or of one it shows within such a part.
@@ -121,7 +128,7 @@ internal sealed class SpacedText(Func<Gap, string> spell)
         }
         else
         {
-            Unhide(_hidden && !_hiding);
+            Tell(_hidden && _hiding);
             _text.Append(mark);
         }
     }
@@ -133,7 +140,7 @@ internal sealed class SpacedText(Func<Gap, string> spell)
             return;
         }
 
-        Unhide(_hidden && !_hiding);
+        Tell(_hidden && _hiding);
         if (IsEmpty)
         {
             Before = _gap;
@@ -143,28 +150,25 @@ internal sealed class SpacedText(Func<Gap, string> spell)
             _text.Append(spell(_gap));
         }
 
-        // A hidden part begins after what was opened around it and before what is opened within it.
-        var openers = _prefix is { } prefix ? _marks.Prepend(prefix) : _marks;
-        if (_hiding && !_hidden)
+        // A hidden part begins with the first that was opened in it: hidden or shown, a text is written in one order.
+        foreach (var opener in _prefix is { } prefix ? _marks.Prepend(prefix) : _marks)
         {
-            _text.AppendJoin("", openers.Where(opener => !opener.Hidden).Select(opener => opener.Text));
-            ReadText.Open(_text);
-            openers = openers.Where(opener => opener.Hidden);
-            _hidden = true;
+            Tell(_hidden || (_hiding && opener.Hidden));
+            _text.Append(opener.Text);
         }
 
-        _text.AppendJoin("", openers.Select(opener => opener.Text));
+        Tell(_hiding);
         _gap = Gap.None;
         _prefix = null;
         _marks.Clear();
     }
 
-    private void Unhide(bool ended)
+    private void Tell(bool hidden)
     {
-        if (ended)
+        if (hidden != _hidden)
         {
-            ReadText.Close(_text);
-            _hidden = false;
+            _ = hidden ? ReadText.Open(_text) : ReadText.Close(_text);
+            _hidden = hidden;
         }
     }
 }

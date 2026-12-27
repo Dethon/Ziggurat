@@ -91,7 +91,9 @@ internal sealed class PageText
     }
 
     // A heading is one line, however its words are laid out.
-    private Gap OnItsLine(Gap gap) => _inHeading && gap > Gap.Space ? Gap.Space : gap;
+    private Gap OnItsLine(Gap gap) => _inHeading ? InLine(gap) : gap;
+
+    private static Gap InLine(Gap gap) => gap > Gap.Space ? Gap.Space : gap;
 
     private void ReadAsWhatItIs(IElement part)
     {
@@ -316,56 +318,42 @@ internal sealed class PageText
             return;
         }
 
-        var words = new StringBuilder();
+        var words = new SpacedText(gap => gap == Gap.None ? "" : " ");
         ReadCodeIn(code, words);
         WriteCode(words);
     }
 
-    // The code around a link, a picture or a hidden part is marked apart from it: nothing within the marks is read as
-    // any of them.
-    private void ReadCodeIn(IElement code, StringBuilder words)
+    // The code around a link or a picture is marked apart from it: nothing within the marks is read as either.
+    private void ReadCodeIn(IElement code, SpacedText words)
     {
         foreach (var child in code.ChildNodes)
         {
             switch (child)
             {
                 case IText text:
-                    words.Append(text.Data);
+                    words.Words(text.Data);
                     break;
                 case IElement element:
                     var (before, after) = PageMarks.GapsAround(element);
-                    words.Append(before == Gap.None ? "" : " ");
-                    if (PageMarks.IsHidden(element) is { } hidden && hidden != _text.Hides)
-                    {
-                        WriteCode(words);
-                        _text.Hiding(hidden, () =>
-                        {
-                            ReadPartOfCode(element, words);
-                            WriteCode(words);
-                        });
-                    }
-                    else
-                    {
-                        ReadPartOfCode(element, words);
-                    }
-
-                    words.Append(after == Gap.None ? "" : " ");
+                    words.Leave(InLine(before));
+                    words.Hiding(PageMarks.IsHidden(element) ?? words.Hides, () => ReadPartOfCode(element, words));
+                    words.Leave(InLine(after));
                     break;
             }
         }
     }
 
-    private void ReadPartOfCode(IElement part, StringBuilder words)
+    private void ReadPartOfCode(IElement part, SpacedText words)
     {
         switch (part)
         {
             case IHtmlAnchorElement link when link.HasAttribute("href"):
                 WriteCode(words);
-                ReadLink(link, name => $"[`{name}`]", breaksItsLine: false);
+                _text.Hiding(_text.Hides || words.Hides, () => ReadLink(link, name => $"[`{name}`]", breaksItsLine: false));
                 break;
             case IHtmlImageElement picture:
                 WriteCode(words);
-                List(picture);
+                _text.Hiding(_text.Hides || words.Hides, () => List(picture));
                 break;
             default:
                 ReadCodeIn(part, words);
@@ -373,14 +361,12 @@ internal sealed class PageText
         }
     }
 
-    private void WriteCode(StringBuilder words)
+    private void WriteCode(SpacedText words)
     {
-        var code = new SpacedText(gap => gap == Gap.None ? "" : " ");
-        code.Words(words.ToString());
+        _text.Leave(words.Before);
+        _text.Piece(_shape == Shape.Name || words.IsEmpty ? words.ToString() : $"`{words}`");
+        _text.Leave(words.After);
         words.Clear();
-        _text.Leave(code.Before);
-        _text.Piece(_shape == Shape.Name || code.IsEmpty ? code.ToString() : $"`{code}`");
-        _text.Leave(code.After);
     }
 
     private void WriteLines(IElement code, string lines)
@@ -404,18 +390,18 @@ internal sealed class PageText
     private string LinesOf(IElement code)
     {
         var lines = new CodeText();
-        ReadLinesIn(code, lines, _text.Hides);
+        ReadLinesIn(code, lines, isHidden: false);
         return lines.ToString();
     }
 
-    private static void ReadLinesIn(INode code, CodeText lines, bool hiding)
+    private static void ReadLinesIn(INode code, CodeText lines, bool isHidden)
     {
         foreach (var child in code.ChildNodes)
         {
             switch (child)
             {
                 case IText text:
-                    lines.Write(text.Data);
+                    lines.Write(text.Data, isHidden);
                     break;
                 case IElement { TagName: "BR" }:
                     lines.BreakLine();
@@ -424,19 +410,8 @@ internal sealed class PageText
                 case IHtmlButtonElement:
                     break;
                 case IElement element:
-                    var hidden = PageMarks.IsHidden(element) ?? hiding;
                     var (before, after) = GapsInCode(element);
-                    lines.Apart(before, after, () =>
-                    {
-                        if (hidden == hiding)
-                        {
-                            ReadLinesIn(element, lines, hidden);
-                        }
-                        else
-                        {
-                            lines.Hiding(hidden, () => ReadLinesIn(element, lines, hidden));
-                        }
-                    });
+                    lines.Apart(before, after, () => ReadLinesIn(element, lines, PageMarks.IsHidden(element) ?? isHidden));
                     break;
             }
         }

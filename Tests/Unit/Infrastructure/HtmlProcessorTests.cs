@@ -379,6 +379,50 @@ public class HtmlProcessorTests
         static string wordsOf(string text) => Regex.Replace(text.Replace("[hidden: ", "").Replace("]", ""), @"\s", "");
     }
 
+    // Each window reads the page again, and a carousel turns between two of them: what one hid the next shows.
+    [Theory]
+    [InlineData("<p>shown <span{0}>slide{1} lorem ipsum</span></p>")]
+    [InlineData("<ul><li{0}>slide{1} lorem</li></ul>")]
+    [InlineData("<b><li{0}>slide{1} lorem</li></b>")]
+    [InlineData("<p><i><b{0}>slide{1}</b> lorem</i></p>")]
+    [InlineData("<blockquote{0}><p{0}>slide{1}</p><p{0}>lorem</p></blockquote>")]
+    [InlineData("<table><tr{0}><td{0}>slide{1}</td><td{0}>lorem</td></tr></table>")]
+    [InlineData("<table><tr><td{0}>slide{1}</td><td>lorem</td></tr></table>")]
+    [InlineData("<a href='/{1}'>shown <span{0}>slide{1} lorem</span></a>")]
+    [InlineData("<p><code>shown<i{0}> slide{1} <a href='/{1}'{0}>lorem</a> ipsum</i></code></p>")]
+    [InlineData("<pre>shown <i{0}>slide{1}\n  lorem</i></pre>")]
+    [InlineData("<a href='/{1}'><pre>shown <i{0}> slide{1} </i></pre></a>")]
+    [InlineData("<table><tr><td><pre>shown <i{0}> slide{1} </i></pre></td></tr></table>")]
+    public async Task ProcessAsync_WhatIsHiddenInOneWindowAndShownInTheNext_MovesNothing(string slide)
+    {
+        var slides = Enumerable.Range(1, 12).ToList();
+        var all = await windowsAsync(_ => false);
+        var odd = await windowsAsync(i => i % 2 == 1);
+        var even = await windowsAsync(i => i % 2 == 0);
+
+        odd.ShouldBe(all);
+        even.ShouldBe(all);
+        all.Count.ShouldBeGreaterThan(3);
+
+        // Where each window begins, and what it holds without its marks.
+        async Task<List<(int From, string Read)>> windowsAsync(Func<int, bool> isHidden)
+        {
+            var html = "<html><body>" + string.Concat(slides.Select(i =>
+                string.Format(slide, isHidden(i) ? $" {PageMarks.Hidden}" : "", i))) + "</body></html>";
+            var windows = new List<(int From, string Read)>();
+            for (int? offset = 0; offset is { } from;)
+            {
+                var window = await HtmlProcessor.ProcessAsync(
+                    new BrowseRequest("t", "http://example.com/", MaxLength: 70, Offset: from) { Caller = JudgmentCaller.None },
+                    html, CancellationToken.None);
+                windows.Add((from, Regex.Replace(window.Content!, @"\[hidden: ((?:[^\[\]]|\[[^\[\]]*\])*)\]", "$1")));
+                offset = window.NextOffset;
+            }
+
+            return windows;
+        }
+    }
+
     // However the page is read: whole, the part a selector names, or the article taken out of it.
     [Theory]
     [InlineData(null, false)]

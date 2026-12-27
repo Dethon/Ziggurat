@@ -150,7 +150,7 @@ public class HtmlConverterTests
     [InlineData("ul", "<ul><li>uno</li></ul>", "- uno")]
     [InlineData("td", "<table><tr><td><b>Abrigo</b><br>450 €</td></tr></table>", "**Abrigo**  \n450 €")]
     public void APartOfAPage_IsReadAsItIsWithinIt(string selector, string markup, string read) =>
-        HtmlConverter.Convert(new HtmlParser().ParseDocument(markup).QuerySelector(selector)!).Text.ShouldBe(read);
+        HtmlConverter.Convert(new HtmlParser().ParseDocument(markup).QuerySelector(selector)!).ToString().ShouldBe(read);
 
     // What the page's styles set apart, marked on the copy that is read (PageCopy): a span is a line of its own or a
     // column of a row as often as a div is.
@@ -196,7 +196,7 @@ public class HtmlConverterTests
     [InlineData("<div data-ziggurat-hidden><table><tr data-ziggurat-hidden><td data-ziggurat-hidden>a</td></tr></table></div>", "[hidden: | a |\n| --- |]")]
     [InlineData("<blockquote>uno <i data-ziggurat-hidden>dos</i></blockquote>", "> uno [hidden: *dos*]")]
     [InlineData("<pre>uno <i data-ziggurat-hidden>dos</i></pre>", "```\nuno [hidden: dos]\n```")]
-    [InlineData("<p><code>uno<i data-ziggurat-hidden> dos</i></code></p>", "`uno` [hidden: `dos`]")]
+    [InlineData("<p><code>uno<i data-ziggurat-hidden> dos</i></code></p>", "`uno [hidden: dos]`")]
     [InlineData("<p><code>uno <a href='/d' data-ziggurat-hidden>dos</a></code></p>", "`uno` [hidden: [`dos`](/d)]")]
     [InlineData("<pre><i data-ziggurat-hidden>uno <b data-ziggurat-hidden='no'>dos</b></i></pre>", "```\n[hidden: uno] dos\n```")]
     public void WhatThePageHides_IsReadAndMarked_OnceForEachPart(string markup, string read) => Read(markup).ShouldBe(read);
@@ -216,7 +216,7 @@ public class HtmlConverterTests
     [Fact]
     public void APartOfWhatIsHidden_IsReadAsHidden() =>
         HtmlConverter.Convert(new HtmlParser().ParseDocument("<nav data-ziggurat-hidden><a href='/x'>Tienda</a></nav>").QuerySelector("a")!)
-            .Text.ShouldBe("[hidden: [Tienda](/x)]");
+            .ToString().ShouldBe("[hidden: [Tienda](/x)]");
 
     // A link with no words is named by what it says of itself, or by its picture: unnamed, its address went unread.
     [Theory]
@@ -242,5 +242,5 @@ public class HtmlConverterTests
             new BrowseRequest("t", "http://example.com/") { Caller = JudgmentCaller.None },
             $"<html><body>{markup}</body></html>", CancellationToken.None)).Content.ShouldBe(read);
 
-    private static string Read(string markup) => HtmlConverter.Convert(markup).Text;
+    private static string Read(string markup) => HtmlConverter.Convert(markup).ToString();
 }

@@ -2,17 +2,19 @@ using System.Text;
 
 namespace Infrastructure.HtmlProcessing;
 
-// What is read of a page, whole: its hidden parts marked, "[hidden: Sold out]", and any window of it.
+// What is read of a page, whole, and any window of it. Its hidden parts are marked, "[hidden: Sold out]", as it is
+// told and not in it: every window reads the page again, and what is hidden in one may be shown in the next, so no
+// position and no length counts a mark.
 internal sealed record ReadText(string Text, IReadOnlyList<ReadText.Part> Parts)
 {
-    // From the mark's first character to past its last.
+    // From its first character to past its last.
     internal readonly record struct Part(int Start, int End);
 
     private const string Marking = "[hidden: ";
     private const string Closing = "]";
 
-    // The mark and the first words of a hidden part, in an opening.
-    private const int HiddenInOpening = 80;
+    // The first words of a hidden part, in an opening.
+    private const int HiddenInOpening = 70;
 
     // While a text is put together, out of names, cells and quotes read by themselves, a hidden part stands between
     // these two, which are no characters of any writing: which of them mark a part of its own is only known of the whole.
@@ -23,25 +25,32 @@ internal sealed record ReadText(string Text, IReadOnlyList<ReadText.Part> Parts)
 
     public static StringBuilder Close(StringBuilder text) => text.Append(Closes);
 
-    public static string Around(string text) => string.IsNullOrWhiteSpace(text) ? text : $"{Opens}{text}{Closes}";
+    // Close against its words, as white space at its ends is no part of it.
+    public static string Around(string text) =>
+        text.Trim() is { Length: > 0 } words ? text.Replace(words, $"{Opens}{words}{Closes}") : text;
 
-    // As much of it from `offset` on as a window of this length takes. It is read without the others, so it is marked
-    // by itself where it begins or ends within a hidden part, and such a mark counts for no position. `next` is where
-    // the window after it begins, the text's end where there is none; never within a mark.
+    public override string ToString() => Told(0, Text.Length);
+
+    // As much of it from `offset` on as a window of this length takes. It is read without the others, so a hidden part
+    // cut by it is marked in it by itself. `next` is where the window after it begins, the text's end where there is
+    // none.
     public string Window(int offset, int maxLength, out int next)
     {
-        var window = Slice(offset, maxLength, out next);
+        var from = Math.Min(offset, Text.Length);
+        next = from + CutOf(Text[from..], maxLength);
+        var window = Told(from, next);
         return next == Text.Length ? window : window.TrimEnd() + "\n\n[Content truncated...]";
     }
 
-    // How it begins, for who asked what it shows and not for a window of it: a hidden part, a closed menu before all
-    // the rest, is told by its first words.
+    // How it begins, its marks within the length, for who asked what it shows and not for a window of it: a hidden
+    // part, a closed menu before all the rest, is told by its first words.
     public string Opening(int maxLength, out bool truncated)
     {
         var told = ToldByFirstWords();
-        var opening = told.Slice(0, maxLength, out var next);
-        truncated = next < told.Text.Length;
-        return opening.TrimEnd();
+        var room = told.Parts.Aggregate(maxLength, (left, part) => part.Start < left ? left - Marking.Length - Closing.Length : left);
+        var end = CutOf(told.Text, room);
+        truncated = end < told.Text.Length;
+        return told.Told(0, end).TrimEnd();
     }
 
     public bool ShowsAnything => Shown().Any(between => !string.IsNullOrWhiteSpace(between));
@@ -78,29 +87,27 @@ internal sealed record ReadText(string Text, IReadOnlyList<ReadText.Part> Parts)
 
         var words = hidden[..WordEndBy(hidden, HiddenInOpening)];
         var partial = PageImageEntry.PartialEntryStart(words);
-        return (partial < 0 ? words : words[..partial]).TrimEnd() + "…" + Closing;
+        return (partial < 0 ? words : words[..partial]).TrimEnd() + "…";
     }
 
-    private string Slice(int offset, int maxLength, out int next)
+    // This stretch of it, each hidden part marked close against its words.
+    private string Told(int from, int to)
     {
-        var from = Math.Min(offset, Text.Length);
-        var opened = "";
-        if (PartAround(from) is { } begun)
+        var told = new StringBuilder();
+        var at = from;
+        foreach (var part in Parts.Where(part => part.Start < to && part.End > from))
         {
-            from = Math.Max(from, begun.Start + Marking.Length);
-            (from, opened) = from < begun.End - Closing.Length ? (from, Marking) : (begun.End, "");
+            var held = Text[Math.Max(from, part.Start)..Math.Min(to, part.End)];
+            var words = held.Trim();
+            if (words.Length > 0)
+            {
+                var start = Math.Max(from, part.Start) + held.IndexOf(words, StringComparison.Ordinal);
+                told.Append(Text, at, start - at).Append(Marking).Append(words).Append(Closing);
+                at = start + words.Length;
+            }
         }
 
-        next = from + CutOf(Text[from..], maxLength);
-        var closed = "";
-        if (PartAround(next) is { } cut && next > cut.Start)
-        {
-            (next, closed) = next < cut.Start + Marking.Length ? (cut.Start, "")
-                : next == cut.End - Closing.Length ? (cut.End, "")
-                : (next, Closing);
-        }
-
-        return opened + Text[from..next] + closed;
+        return told.Append(Text, at, to - at).ToString();
     }
 
     // How much of a text a window of this length takes: all of it, or less than the window by the room of the note.
@@ -153,9 +160,6 @@ internal sealed record ReadText(string Text, IReadOnlyList<ReadText.Part> Parts)
         return close < 0 ? text : text[..(close + 1)];
     }
 
-    private Part? PartAround(int position) =>
-        Parts.Where(part => part.Start <= position && position < part.End).Select(part => (Part?)part).FirstOrDefault();
-
     // One mark for all of a part: none for a part of it, and none between two with nothing shown between them.
     public static ReadText Spell(string built)
     {
@@ -189,7 +193,6 @@ internal sealed record ReadText(string Text, IReadOnlyList<ReadText.Part> Parts)
                     else if (depth > 0 && start is null)
                     {
                         start = text.Length;
-                        text.Append(Marking);
                     }
 
                     text.Append(letter);
@@ -205,12 +208,10 @@ internal sealed record ReadText(string Text, IReadOnlyList<ReadText.Part> Parts)
 
         return new ReadText(text.ToString(), parts);
 
-        // Against its last word, before the white space that followed it.
+        // Ended by its last word, before the white space that followed it.
         void close(int opened)
         {
-            var end = text.Length - blank;
-            text.Insert(end, Closing);
-            parts.Add(new Part(opened, end + Closing.Length));
+            parts.Add(new Part(opened, text.Length - blank));
             start = null;
         }
     }

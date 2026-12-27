@@ -13,7 +13,7 @@ internal sealed class CodeText
     // Its hidden parts still to be spelled (ReadText).
     public override string ToString() => _text.ToString().Trim('\r', '\n');
 
-    public void Write(string words)
+    public void Write(string words, bool isHidden)
     {
         if (words.Length == 0)
         {
@@ -22,7 +22,7 @@ internal sealed class CodeText
 
         // The line break written between two lines is the end of the first.
         Part(words[0]);
-        _text.Append(words);
+        _text.Append(isHidden ? ReadText.Around(words) : words);
         _last = words[^1];
     }
 
@@ -43,16 +43,6 @@ internal sealed class CodeText
 
         write();
         Leave(after);
-    }
-
-    // What is written of a part the page hides, or of one it shows within such a part.
-    public void Hiding(bool hiding, Action write)
-    {
-        mark(hiding);
-        write();
-        mark(!hiding);
-
-        void mark(bool opens) => _ = opens ? ReadText.Open(_text) : ReadText.Close(_text);
     }
 
     private void Leave(Gap gap) => _gap = gap > _gap ? gap : _gap;
