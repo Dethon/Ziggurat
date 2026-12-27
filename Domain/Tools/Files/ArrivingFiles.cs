@@ -76,13 +76,13 @@ public sealed partial class ArrivingFiles
     private async Task<FsResult<FsBlobWriteResult>> KeepAsync(
         BlobPart part, byte[] bytes, string name, IArrivalPlace place, CancellationToken ct)
     {
-        var goesOn = false;
+        var stays = false;
         try
         {
             var refused = await place.RefusalAsync(part, bytes, ct)
                           ?? await AppendAsync(part, bytes, name, ct)
                           ?? (part.Last ? await place.PlaceAsync(part, Kept(name)!, ct) : null);
-            goesOn = refused is null && !part.Last;
+            stays = refused is null && !part.Last;
             return refused is not null
                 ? new FsResult<FsBlobWriteResult>.Err(refused)
                 : new FsResult<FsBlobWriteResult>.Ok(new FsBlobWriteResult
@@ -92,6 +92,13 @@ public sealed partial class ArrivingFiles
                     TotalBytes = part.Offset + bytes.Length
                 });
         }
+        catch (HalfWrittenException ex)
+        {
+            stays = true;
+            return FsError.Fail<FsBlobWriteResult>(
+                ToolError.Codes.PartialSuccess, $"'{part.Path}' may be left half written.",
+                $"{Said(ex)}. What was there before could not be put back: the server keeps it, and tries again every hour until it can.");
+        }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException and not FileSystemOperationException)
         {
             return FsError.Fail<FsBlobWriteResult>(
@@ -99,7 +106,7 @@ public sealed partial class ArrivingFiles
         }
         finally
         {
-            if (!goesOn && Kept(name) is { } left)
+            if (!stays && Kept(name) is { } left)
             {
                 Delete(left);
             }

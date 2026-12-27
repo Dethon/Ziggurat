@@ -16,7 +16,7 @@ public static class WholeFile
     // The places something is being put in now, by a name two spellings of one share where the disk ignores case.
     private static readonly HashSet<string> _taken = new(StringComparer.OrdinalIgnoreCase);
 
-    // False where a file is there that it may not replace.
+    // False where a file is there that it may not replace. Fails with the place as it was, or as a HalfWrittenException.
     public static bool Put(string file, string place, bool overwrite) => Alone(place, () =>
     {
         if (!File.Exists(place))
@@ -132,25 +132,43 @@ public static class WholeFile
         {
             Copy(place, file + Before);
             using var _ = Noted(file, place);
-            try
-            {
-                Fill(there, file);
-            }
-            catch
-            {
-                Fill(there, file + Before);
-                throw;
-            }
+            Change(there, file);
         }
-        finally
+        catch (Exception ex) when (ex is not HalfWrittenException)
         {
             Settle(file);
+            throw;
+        }
+
+        Settle(file);
+    }
+
+    private static void Change(FileStream there, string file)
+    {
+        try
+        {
+            Fill(there, file);
+        }
+        catch (Exception refused)
+        {
+            try
+            {
+                Fill(there, file + Before);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                throw new HalfWrittenException(refused);
+            }
+
+            throw;
         }
     }
 
+    // Of a file that is gone there is nothing to put back. One whose directory is gone too may be on a disk that is away,
+    // which fails and is tried again.
     private static bool PutBack(string file, string place)
     {
-        var cutShort = File.Exists(place) && IsCutShort(place, file);
+        var cutShort = (File.Exists(place) || !Directory.Exists(Path.GetDirectoryName(place))) && IsCutShort(place, file);
         if (cutShort)
         {
             using var there = Written(place);
@@ -222,3 +240,7 @@ public static class WholeFile
 
     private static FileStream Read(string path) => new(path, FileMode.Open, FileAccess.Read, Shared);
 }
+
+// Neither the new file nor what was there before could be written in its place. Both are still beside each other where the
+// file was kept, for WholeFile.UndoHalves to try again.
+public sealed class HalfWrittenException(Exception refused) : IOException(refused.Message, refused);

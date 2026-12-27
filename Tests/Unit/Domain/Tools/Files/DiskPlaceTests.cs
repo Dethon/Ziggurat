@@ -46,14 +46,39 @@ public sealed class DiskPlaceTests : IDisposable
         (await File.ReadAllTextAsync(In("place/file.txt"))).ShouldBe("the second");
     }
 
-    // Its disk as it is at that moment, which is what the next server finds. While the one that writes is still at work,
-    // another of the same person's that starts leaves it to it.
     [SkippableTheory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task AServerKilledHalfway_LeavesNothingOfIt_OnceTheNextStarts(bool there)
     {
         Skip.If(OperatingSystem.IsWindows(), "No pipes");
+        await KilledHalfwayAsync(there);
+
+        _ = new ArrivingFiles(In("kept"), TimeProvider.System);
+
+        Placed.ShouldBe(there ? [$"file.txt={Old}"] : []);
+        Directory.GetFiles(Path.GetDirectoryName(Kept("file"))!).ShouldBe([Kept("halfway")]);
+    }
+
+    // A disk somebody unplugged takes what was there before once it is back.
+    [SkippableFact]
+    public async Task AServerKilledHalfway_WhoseDiskIsAway_KeepsWhatWasThereUntilItIsBack()
+    {
+        Skip.If(OperatingSystem.IsWindows(), "No pipes");
+        await KilledHalfwayAsync(there: true);
+        Directory.Move(In("place"), In("away"));
+        _ = new ArrivingFiles(In("kept"), TimeProvider.System);
+
+        Directory.Move(In("away"), In("place"));
+        _ = new ArrivingFiles(In("kept"), TimeProvider.System);
+
+        Placed.ShouldBe([$"file.txt={Old}"]);
+    }
+
+    // The disk as it is at that moment, which is what the next server finds. While the one that writes is still at work,
+    // another of the same person's that starts leaves it to it.
+    private async Task KilledHalfwayAsync(bool there)
+    {
         if (there)
         {
             await File.WriteAllTextAsync(In("place/file.txt"), Old);
@@ -81,12 +106,10 @@ public sealed class DiskPlaceTests : IDisposable
         Directory.Move(In("kept.then"), In("kept"));
         File.Delete(Kept("halfway"));
         await File.WriteAllTextAsync(Kept("halfway"), "the first, whole");
-        _ = new ArrivingFiles(In("kept"), TimeProvider.System);
-
-        Directory.GetFiles(In("place")).Select(file => $"{Path.GetFileName(file)}={File.ReadAllText(file)}")
-            .ShouldBe(there ? [$"file.txt={Old}"] : []);
-        Directory.GetFiles(Path.GetDirectoryName(Kept("file"))!).ShouldBe([Kept("halfway")]);
     }
+
+    private IReadOnlyList<string> Placed =>
+        [.. Directory.GetFiles(In("place")).Select(file => $"{Path.GetFileName(file)}={File.ReadAllText(file)}")];
 
     private string In(string path) => Path.Combine(_root, path);
 

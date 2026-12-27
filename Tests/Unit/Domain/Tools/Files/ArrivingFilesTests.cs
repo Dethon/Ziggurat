@@ -181,6 +181,25 @@ public sealed class ArrivingFilesTests : IDisposable
         Kept.ShouldBeEmpty();
     }
 
+    // A file its own owner may open for writing and the kernel lets nobody write: neither the new one nor, after it, the
+    // old one. The only whole copy of that is then the server's.
+    [SkippableFact]
+    public async Task WhereWhatWasThereCannotBePutBack_ItIsKept_AndTheFileIsNotSaidToBeAsItWas()
+    {
+        const string place = "/proc/self/uid_map";
+        Skip.IfNot(File.Exists(place), "No such file");
+        var before = await File.ReadAllTextAsync(place);
+
+        var refused = (await SendAsync(Disk(_beside, "/proc/self"), "uid_map", "one ", "two")).ShouldNotBeNull();
+        _clock.Advance(TimeSpan.FromHours(3));
+
+        refused.ErrorCode.ShouldBe(ToolError.Codes.PartialSuccess);
+        refused.Message.ShouldBe("'uid_map' may be left half written.");
+        refused.Hint.ShouldBe(
+            "Access to the path is denied. What was there before could not be put back: the server keeps it, and tries again every hour until it can.");
+        Kept.Select(File.ReadAllText).ShouldContain(before);
+    }
+
     // What the parts are kept as is on disk alone, so an outpost that came back goes on with one.
     [Fact]
     public async Task AServerStartedAgain_GoesOnWithWhatItHadKept_AndDropsWhatIsOld()
