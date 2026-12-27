@@ -7,8 +7,8 @@ namespace Domain.Tools.Files;
 // there yet or not. `room` refuses the root as many more bytes than it holds now, where its owner bounds it.
 public sealed class DiskPlace(DiskEnd at, Func<long, Task<ToolErrorResult?>>? room = null) : IArrivalPlace
 {
-    // Linux's number for EBUSY: what a rename onto a mount of its own answers.
-    private const int Busy = 16;
+    // Whatever another program has a file open for, it is no reason not to write what the file holds.
+    private const FileShare Shared = FileShare.ReadWrite | FileShare.Delete;
 
     // Held to look at a place and take it, so that of two files that may not replace anything the second finds the first.
     private static readonly Lock _taking = new();
@@ -45,7 +45,7 @@ public sealed class DiskPlace(DiskEnd at, Func<long, Task<ToolErrorResult?>>? ro
     {
         if (File.Exists(place))
         {
-            Opened(place).Dispose();
+            Written(place).Dispose();
         }
         else if (!isWhole)
         {
@@ -55,140 +55,81 @@ public sealed class DiskPlace(DiskEnd at, Func<long, Task<ToolErrorResult?>>? ro
         }
     }
 
-    private static SafeFileHandle Opened(string path) =>
-        File.OpenHandle(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+    // Unbuffered, so that a write the disk refused is not tried again with whatever is written next.
+    private static FileStream Written(string path) => new(path, FileMode.Open, FileAccess.Write, Shared, bufferSize: 0);
 
     private static string Beside(string directory) => Path.Combine(directory, $"{ArrivingFiles.Name}-{Guid.NewGuid():N}");
 
     public Task<ToolErrorResult?> PlaceAsync(BlobPart part, string file, CancellationToken ct)
     {
-        var place = at.Path;
-        Directory.CreateDirectory(Path.GetDirectoryName(place)!);
-        if (File.Exists(place) && !IsOrdinary(place))
-        {
-            using var device = Written(place);
-            Pour(file, device);
-            return Task.FromResult<ToolErrorResult?>(null);
-        }
-
-        if (part.Overwrite && File.Exists(place) && !IsOurs(place))
-        {
-            WriteOver(file, place);
-            return Task.FromResult<ToolErrorResult?>(null);
-        }
-
-        try
-        {
-            return Task.FromResult(Placed(file, place, part.Overwrite));
-        }
-        // Its directory takes no new entry, or it is a mount of its own: only what the file there holds can change.
-        catch (Exception ex) when (part.Overwrite && File.Exists(place) && ex is UnauthorizedAccessException or IOException { HResult: Busy })
-        {
-            WriteOver(file, place);
-            return Task.FromResult<ToolErrorResult?>(null);
-        }
-    }
-
-    // A file that is somebody else's, which its group lets the server write, stays theirs: put in its place, one of the
-    // server's own would shut out whoever works with it. Only a file's owner may set its mode, or root, who is not told
-    // whose it is.
-    private static bool IsOurs(string path)
-    {
-        if (OperatingSystem.IsWindows())
-        {
-            return true;
-        }
-
-        try
-        {
-            File.SetUnixFileMode(path, File.GetUnixFileMode(path));
-            return !Environment.IsPrivilegedProcess;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return false;
-        }
-    }
-
-    // A device is written to and never replaced by a file.
-    private static bool IsOrdinary(string path)
-    {
-        using var open = Opened(path);
-        return open.Type == FileHandleType.RegularFile;
-    }
-
-    private ToolErrorResult? Placed(string file, string place, bool overwrite)
-    {
-        try
-        {
-            return Taken(file, place, overwrite);
-        }
-        catch (IOException ex) when (DiskTransfer.IsAnotherDisk(ex, file, place))
-        {
-            var beside = Beside(Path.GetDirectoryName(place)!);
-            try
-            {
-                File.Copy(file, beside);
-                return Taken(beside, place, overwrite);
-            }
-            finally
-            {
-                File.Delete(beside);
-            }
-        }
-    }
-
-    private ToolErrorResult? Taken(string file, string place, bool overwrite)
-    {
+        Directory.CreateDirectory(Path.GetDirectoryName(at.Path)!);
         lock (_taking)
         {
-            if (!File.Exists(place))
+            if (File.Exists(at.Path) && !part.Overwrite)
             {
-                DiskTransfer.Rename(file, place);
-                return null;
+                return Task.FromResult<ToolErrorResult?>(AlreadyThere);
             }
 
-            if (!overwrite)
+            if (File.Exists(at.Path))
             {
-                return AlreadyThere;
+                WriteOver(file);
+            }
+            else
+            {
+                PutNew(file);
             }
 
-            KeepMode(place, file);
-            // Fails between two disks, where a move would go on to copy in place.
-            File.Replace(file, place, destinationBackupFileName: null);
-            return null;
+            return Task.FromResult<ToolErrorResult?>(null);
         }
     }
 
-    // Who may read, change or run the file stays as it was; a disk that knows no modes has none to keep.
-    private static void KeepMode(string from, string to)
+    // Made in its own directory, which gives it the group and the access any file made there gets, and named once whole.
+    private void PutNew(string file)
     {
-        if (OperatingSystem.IsWindows())
+        var beside = Beside(Path.GetDirectoryName(at.Path)!);
+        try
         {
+            using (var made = new FileStream(beside, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                Pour(file, made);
+            }
+
+            DiskTransfer.Rename(beside, at.Path);
+        }
+        finally
+        {
+            File.Delete(beside);
+        }
+    }
+
+    // Never replaced by another file: whose it is, its group, its access list and its label stay its own, none of which
+    // can be asked from here to be given to another, and a program that has it open keeps it.
+    private void WriteOver(string file)
+    {
+        using var there = Written(at.Path);
+        if (there.SafeFileHandle.Type != FileHandleType.RegularFile)
+        {
+            Pour(file, there);
             return;
         }
 
-        try
-        {
-            File.SetUnixFileMode(to, File.GetUnixFileMode(from) & ~(UnixFileMode.SetUser | UnixFileMode.SetGroup));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-        }
-    }
-
-    private static void WriteOver(string file, string place)
-    {
         var before = $"{file}.before";
-        File.Copy(place, before);
         try
         {
-            Fill(place, file);
-        }
-        catch
-        {
-            Fill(place, before);
-            throw;
+            using (var kept = new FileStream(before, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                Pour(at.Path, kept);
+            }
+
+            try
+            {
+                Fill(there, file);
+            }
+            catch
+            {
+                Fill(there, before);
+                throw;
+            }
         }
         finally
         {
@@ -197,19 +138,16 @@ public sealed class DiskPlace(DiskEnd at, Func<long, Task<ToolErrorResult?>>? ro
     }
 
     // Cut to its length only at the end: a disk that fills on the way still has the room of what was there, to put back.
-    private static void Fill(string place, string with)
+    private static void Fill(FileStream there, string with)
     {
-        using var there = Written(place);
+        there.Position = 0;
         Pour(with, there);
         there.SetLength(there.Position);
     }
 
-    private static FileStream Written(string path) =>
-        new(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
-
     private static void Pour(string from, Stream into)
     {
-        using var source = File.OpenRead(from);
+        using var source = new FileStream(from, FileMode.Open, FileAccess.Read, Shared);
         source.CopyTo(into);
     }
 

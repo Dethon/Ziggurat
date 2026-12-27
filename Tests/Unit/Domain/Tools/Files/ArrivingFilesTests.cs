@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.Versioning;
 using System.Text;
 using Domain.DTOs;
@@ -44,6 +45,37 @@ public sealed class ArrivingFilesTests : IDisposable
 
         (await File.ReadAllTextAsync(In("run.sh"))).ShouldBe("one two");
         File.GetUnixFileMode(In("run.sh")).ShouldBe(there ? script : File.GetUnixFileMode(In("written")));
+    }
+
+    // Whose it is, its group, its access list and its label are the file's own, and so is every other name it has.
+    [Fact]
+    public async Task AnOverwrittenFile_IsTheFileItWas()
+    {
+        await File.WriteAllTextAsync(In("file.txt"), "old, and longer than what comes after it");
+        File.CreateHardLink(In("same.txt"), In("file.txt"));
+
+        (await SendAsync("file.txt", "one ", "two")).ShouldBeNull();
+
+        (await File.ReadAllTextAsync(In("same.txt"))).ShouldBe("one two");
+    }
+
+    // A directory shared by a group gives it to every file made there.
+    [SkippableTheory]
+    [InlineData("shared/file.txt")]
+    [InlineData("shared/deeper/file.txt")]
+    public async Task ANewFile_IsWhatItsDirectoryMakesOfOne(string path)
+    {
+        Skip.If(DiskModes.AreIgnored, "No modes hold this process");
+        var groups = (await RunAsync("id", "-G")).Split(' ');
+        Skip.If(groups.Length < 2, "One group alone");
+        Directory.CreateDirectory(In("shared"));
+        await RunAsync("chgrp", groups[^1], In("shared"));
+        await RunAsync("chmod", "g+s", In("shared"));
+
+        (await SendAsync(path, "one ", "two")).ShouldBeNull();
+
+        await File.WriteAllTextAsync(In("shared/written"), "by a plain write");
+        (await RunAsync("stat", "-c", "%g %a", In(path))).ShouldBe(await RunAsync("stat", "-c", "%g %a", In("shared/written")));
     }
 
     [Theory]
@@ -266,6 +298,15 @@ public sealed class ArrivingFilesTests : IDisposable
         }
 
         return null;
+    }
+
+    private static async Task<string> RunAsync(string program, params string[] arguments)
+    {
+        using var run = Process.Start(new ProcessStartInfo(program, arguments) { RedirectStandardOutput = true })!;
+        var said = await run.StandardOutput.ReadToEndAsync();
+        await run.WaitForExitAsync();
+        run.ExitCode.ShouldBe(0);
+        return said.Trim();
     }
 
     private static ToolErrorResult? Refused<T>(FsResult<T> result) where T : class => result is FsResult<T>.Err { Error: var error } ? error : null;

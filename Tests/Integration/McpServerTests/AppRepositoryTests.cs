@@ -1,3 +1,4 @@
+using Domain.Tools.Files;
 using McpServerApps.Store;
 using Shouldly;
 
@@ -38,12 +39,14 @@ public sealed class AppRepositoryTests : IDisposable
     }
 
     // What a check ran on and what a publish serves are compared by these two: one tree is one list, whichever
-    // way it is read, for a file git would ignore, a name git would quote and an empty file alike.
+    // way it is read, for a file git would ignore, a name git would quote and an empty file alike. One still on its way
+    // into the tree is in neither.
     [Fact]
     public async Task TheFilesOfTheWorkingTree_AreThoseOfItsCommit()
     {
         var repository = await RepositoryAsync(
-            ("index.html", "<h1>One</h1>"), (".gitignore", "dist/\n"), ("dist/app.js", "1"), ("año nuevo \"1\".js", "2"), ("empty.js", ""));
+            ("index.html", "<h1>One</h1>"), (".gitignore", "dist/\n"), ("dist/app.js", "1"), ("año nuevo \"1\".js", "2"), ("empty.js", ""),
+            ($"{ArrivingFiles.Name}-1", "ha"), ($"dist/{ArrivingFiles.Name}-2", "ha"));
 
         var tree = await repository.TreeFilesAsync(CancellationToken.None);
         var commit = await repository.CommitAllAsync("one", CancellationToken.None);
