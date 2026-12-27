@@ -23,26 +23,33 @@ public abstract record HaWatchEffect
         }
 
         var kind = StringOf(effect, "kind", where);
-        return kind switch
+        switch (kind)
         {
-            PromptKind => new HaPromptEffect(RequiredText(effect, "prompt", where)),
-            AnnounceKind => new HaAnnounceEffect(
-                RequiredText(effect, "text", where),
-                effect["target"] as JsonObject ?? throw new WatchSpecException(
-                    $"{where}.target is required: an object with satelliteId, satelliteIds, room or all"),
-                effect["insistent"] switch
-                {
-                    null => null,
-                    JsonObject insistent => insistent.DeepClone().AsObject(),
-                    _ => throw new WatchSpecException($"{where}.insistent must be an object (use {{}} for the defaults)")
-                }),
-            ActionsKind => new HaActionsEffect(
-                effect["actions"] is JsonArray { Count: > 0 } actions
-                    ? [.. actions.Select((action, index) => ActionOf(action, $"{where}.actions[{index}]"))]
-                    : throw new WatchSpecException($"{where}.actions must be a non-empty list of Home Assistant actions")),
-            _ => throw new WatchSpecException(
-                $"{where}.kind '{kind}' is not one of {PromptKind}, {AnnounceKind}, {ActionsKind}")
-        };
+            case PromptKind:
+                WatchSpec.OnlyFields(effect, where, "prompt");
+                return new HaPromptEffect(RequiredText(effect, "prompt", where));
+            case AnnounceKind:
+                WatchSpec.OnlyFields(effect, where, "text", "target", "insistent");
+                return new HaAnnounceEffect(
+                    RequiredText(effect, "text", where),
+                    effect["target"] as JsonObject ?? throw new WatchSpecException(
+                        $"{where}.target is required: an object with satelliteId, satelliteIds, room or all"),
+                    effect["insistent"] switch
+                    {
+                        null => null,
+                        JsonObject insistent => insistent.DeepClone().AsObject(),
+                        _ => throw new WatchSpecException($"{where}.insistent must be an object (use {{}} for the defaults)")
+                    });
+            case ActionsKind:
+                WatchSpec.OnlyFields(effect, where, "actions");
+                return new HaActionsEffect(
+                    effect["actions"] is JsonArray { Count: > 0 } actions
+                        ? [.. actions.Select((action, index) => ActionOf(action, $"{where}.actions[{index}]"))]
+                        : throw new WatchSpecException($"{where}.actions must be a non-empty list of Home Assistant actions"));
+            default:
+                throw new WatchSpecException(
+                    $"{where}.kind '{kind}' is not one of {PromptKind}, {AnnounceKind}, {ActionsKind}");
+        }
     }
 
     // A service named bare is a word, not an action, and the home would refuse the whole automation for it.

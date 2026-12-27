@@ -82,4 +82,20 @@ public class WatchSpecTests
         Should.Throw<WatchSpecException>(() => HaWatchSpec.Parse(content)).Message.ShouldContain(says);
         Should.Throw<WatchSpecException>(() => GlucoseWatchSpec.Parse(content)).Message.ShouldContain(says);
     }
+
+    // A misspelt `insistent` was dropped without a word, and its alarm was said once instead of ringing.
+    [Theory]
+    [InlineData("""{"kind":"announce","text":"Low","target":{"all":true},"insistant":{}}""", "insistant", "text, target, insistent")]
+    [InlineData("""{"kind":"prompt","prompt":"look","text":"Low"}""", "text", "kind, prompt")]
+    public void AnEffectsFieldNobodyReads_IsNamedWithTheOnesThereAre_ForBothKeepers(string effect, string field, string fields)
+    {
+        var content = $$"""{"name":"Low","triggers":[{"trigger":"glucose","below":70}],"effects":[{"kind":"prompt","prompt":"one"},{{effect}}]}""";
+
+        foreach (var keeper in new[] { Home, Glucose })
+        {
+            var said = Should.Throw<WatchSpecException>(() => Parse(keeper, content), keeper).Message;
+            said.ShouldContain($"effects[1].{field}", customMessage: keeper);
+            said.ShouldContain(fields, customMessage: keeper);
+        }
+    }
 }

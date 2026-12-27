@@ -412,10 +412,10 @@ public abstract record GlucoseWatchEffect
         switch (kind)
         {
             case PromptKind:
-                Fields(effect, where, "prompt");
+                WatchSpec.OnlyFields(effect, where, "prompt");
                 return new GlucosePromptEffect(Text(effect, "prompt", where));
             case AnnounceKind:
-                Fields(effect, where, "text", "target", "insistent");
+                WatchSpec.OnlyFields(effect, where, "text", "target", "insistent");
                 return new GlucoseAnnounceEffect(
                     Text(effect, "text", where),
                     effect["target"] switch
@@ -438,15 +438,6 @@ public abstract record GlucoseWatchEffect
                     + "on the home's own glucose entity, with no glucose trigger in it");
             default:
                 throw new WatchSpecException($"{where}.kind '{kind}' is not one of {PromptKind}, {AnnounceKind}");
-        }
-    }
-
-    private static void Fields(JsonObject effect, string where, params string[] fields)
-    {
-        if (effect.Select(field => field.Key).FirstOrDefault(key => key != "kind" && !fields.Contains(key, StringComparer.Ordinal)) is { } unknown)
-        {
-            throw new WatchSpecException(
-                $"{where}.{unknown} is not a field of a {effect["kind"]} effect; its fields are kind, {string.Join(", ", fields)}");
         }
     }
 
