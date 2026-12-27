@@ -11,6 +11,7 @@ import { askNow, changeNow, type Behind } from "../edit";
 import { canStopNow, duration, restored as restoredSession, running, sessionMinutes, sessionName, startNow } from "../exercise";
 import { errorMessage } from "../errors";
 import { byDay, matches, pendingOutcomes, timeline, withDose, withoutDose } from "../log";
+import { readAgain, readOlder, type Held, type Logged } from "../logged";
 import { useMinute } from "../clock";
 import { exerciseRecord, mealRecord } from "../records";
 import { useSettings } from "../settings";
@@ -25,14 +26,6 @@ import { MealSheet } from "./log/MealSheet";
 import { MealView } from "./log/MealView";
 import { PendingSection } from "./log/PendingSection";
 import { RecordSection, RunningCard, type Shortcut } from "./log/RecordSection";
-
-const PAGE = 50;
-
-// The start of the phone's day a meal was eaten on, so the doses of that whole day are shown with it.
-function startOfDay(iso: string): string {
-  const date = new Date(iso);
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).toISOString();
-}
 
 const withoutId = <T extends { id: string }>(list: readonly T[], id: string): T[] => list.filter((one) => one.id !== id);
 
@@ -51,11 +44,11 @@ export function LogScreen({
 }) {
   const { t } = useSettings();
   const toast = useToast();
-  const [meals, setMeals] = useState<Meal[] | null>(null);
-  const loaded = useRef<Meal[]>([]);
-  const [doses, setDoses] = useState<Dose[]>([]);
-  const [sessions, setSessions] = useState<Exercise[]>([]);
-  const [readings, setReadings] = useState<BloodReading[]>([]);
+  const [meals, setMeals] = useState<readonly Meal[] | null>(null);
+  const loaded = useRef<Held["current"]>({ meals: [], more: false });
+  const [doses, setDoses] = useState<readonly Dose[]>([]);
+  const [sessions, setSessions] = useState<readonly Exercise[]>([]);
+  const [readings, setReadings] = useState<readonly BloodReading[]>([]);
   // Her glucose unit, to say her blood readings in; null until read, and the sheet then reads it itself.
   const [unit, setUnit] = useState<GlucoseUnit | null>(null);
   const [bloodSheet, setBloodSheet] = useState<BloodReading | "new" | null>(null);
@@ -70,26 +63,16 @@ export function LogScreen({
   const [query, setQuery] = useState("");
   const now = new Date(useMinute());
 
-  const loadPage = useCallback(
-    async (skip: number) => {
+  const read = useCallback(
+    async (part: (held: Held) => Promise<Logged>) => {
       try {
-        const page = await api.meals(skip, PAGE);
-        const all = skip === 0 ? page : [...loaded.current, ...page];
-        const hasMore = page.length === PAGE;
-        // The doses of the days the loaded meals span, and every dose once there are no older meals.
-        const oldest = all.at(-1);
-        const since = hasMore && oldest ? startOfDay(oldest.eatenAt) : null;
-        const [taken, done, pricked] = await Promise.all([
-          api.allDoses(since),
-          api.allExercise(since),
-          api.allBloodReadings(since),
-        ]);
-        loaded.current = all;
-        setMeals(all);
-        setDoses(taken);
-        setSessions(done);
-        setReadings(pricked);
-        setMore(hasMore);
+        const log = await part(loaded);
+        loaded.current = log;
+        setMeals(log.meals);
+        setDoses(log.doses);
+        setSessions(log.sessions);
+        setReadings(log.readings);
+        setMore(log.more);
         unread(null);
       } catch (failure) {
         unread(errorMessage(failure, t));
@@ -99,20 +82,19 @@ export function LogScreen({
   );
 
   useEffect(() => {
-    void loadPage(0);
+    void read(readAgain);
     api.periods().then(setPeriods, () => {});
     api.glucoseNow().then((now) => setUnit(now.unit), () => {});
-  }, [loadPage]);
+  }, [read]);
 
   // A dose saved or deleted moves on or off the meal it is linked to, so the meal's insulin shows
   // without a reload.
-  function relink(change: (meals: Meal[]) => Meal[]) {
-    loaded.current = change(loaded.current);
-    setMeals(loaded.current);
+  function relink(change: (meals: readonly Meal[]) => readonly Meal[]) {
+    loaded.current = { ...loaded.current, meals: change(loaded.current.meals) };
+    setMeals(loaded.current.meals);
   }
 
-  // Refused over something the list did not show: it is read again from its newest, where what is in the way is.
-  const reread = () => loadPage(0);
+  const reread = () => void read(readAgain);
 
   // Shown as noted at once, and as it was again if that could not be saved.
   async function note(meal: Meal, outcome: Outcome, noted: (saved: Meal) => void = () => {}) {
@@ -395,7 +377,7 @@ export function LogScreen({
           ))}
 
           {more && (
-            <button type="button" className="button button-secondary" onClick={() => loadPage(meals?.length ?? 0)}>
+            <button type="button" className="button button-secondary" onClick={() => void read(readOlder)}>
               {t(searching ? "logSearchOlder" : "loadMore")}
             </button>
           )}
@@ -455,7 +437,7 @@ export function LogScreen({
             setOpenMeal(null);
             say(null);
             onChanged();
-            void loadPage(0);
+            reread();
           }}
         />
       )}
