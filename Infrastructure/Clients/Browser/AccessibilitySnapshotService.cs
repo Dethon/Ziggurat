@@ -186,8 +186,13 @@ public class AccessibilitySnapshotService(TimeSpan? frameDeadline = null)
                 child, Scope.Whole, holdsFocus, preserveRefs, startNumber, augmentRefs, depth, budget)
             : null;
 
-    // What a person could read on the page, a line a block: innerText leaves out what is not rendered.
-    private const string VisibleTextScript = "() => document.body ? document.body.innerText : ''";
+    private const string VisibleTextScript = $$"""
+        () => {
+            {{RefScripts.Deep}}
+            {{RefScripts.ShownWords}}
+            return shownWords();
+        }
+        """;
 
     // The page's own words, and those of the frame acted in when it is another: every frame's would tell an
     // advert's rotation as a change.

@@ -122,8 +122,13 @@ public partial class PlaywrightWebBrowser
 
     private static readonly TimeSpan _wordsPollInterval = TimeSpan.FromMilliseconds(300);
 
-    private const string SaysScript =
-        "(words) => !!document.body && document.body.innerText.toLowerCase().includes(words)";
+    private const string SaysScript = $$"""
+        (words) => {
+            {{RefScripts.Deep}}
+            {{RefScripts.ShownWords}}
+            return shownWords().toLowerCase().includes(words);
+        }
+        """;
 
     // In any document of the page: a booking widget's "Confirmed" is in its frame.
     private async Task<bool> SaysWithinAsync(BoundedPage page, string words, TimeSpan limit, CancellationToken ct)

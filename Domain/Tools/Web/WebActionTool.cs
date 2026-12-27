@@ -174,7 +174,8 @@ public class WebActionTool(IWebBrowser browser)
         var shot = await browser.ScreenshotAsync(new ScreenshotRequest(sessionId), ct);
         if (shot is not { Status: ScreenshotStatus.Success, Bytes: { } bytes, MediaType: { } mediaType })
         {
-            answer["screenshotError"] = shot.ErrorMessage ?? "The screenshot failed.";
+            var (_, message, hint) = WebScreenshotTool.WallOf(shot);
+            answer["screenshotError"] = hint is null ? message : $"{message} {hint}";
             return new WebActionToolResult(answer, null);
         }
 

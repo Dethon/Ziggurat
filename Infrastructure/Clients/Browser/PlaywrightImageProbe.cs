@@ -26,7 +26,8 @@ internal sealed class PlaywrightImageProbe(BoundedPage page, TimeSpan? patience 
         var payload = await page.EvaluateAsync<string?>(
             $$"""
               (ref) => {
-                  const img = document.querySelector(`[{{PageImageEntry.RefAttribute}}="${ref}"]`);
+                  {{RefScripts.Deep}}
+                  const img = findDeep(`[{{PageImageEntry.RefAttribute}}="${ref}"]`);
                   if (!img) return null;
                   const src = img.getAttribute('src');
                   if (!src) return null;
@@ -112,7 +113,8 @@ internal sealed class PlaywrightImageProbe(BoundedPage page, TimeSpan? patience 
         var payload = await page.EvaluateAsync<string?>(
             $$"""
               async ({ ref, url, patienceMs }) => {
-                  const img = document.querySelector(`[{{PageImageEntry.RefAttribute}}="${ref}"]`);
+                  {{RefScripts.Deep}}
+                  const img = findDeep(`[{{PageImageEntry.RefAttribute}}="${ref}"]`);
                   if (!img) return JSON.stringify({ kind: 'failed' });
                   try {
                       const drawn = await new Promise((resolve) => {

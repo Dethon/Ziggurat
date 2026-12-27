@@ -651,6 +651,12 @@ picture is worth asking for. A picture too small to be about anything gets no en
 and no ref.
 _Avoid_: image listing, image catalogue, thumbnail, image placeholder
 
+**Hidden part**:
+Text a page holds and does not show now: a closed menu or tab, a notice for another case. It is
+read in its place with the rest, and marked once, however much is in it. What is only out of view,
+below the fold or behind a cookie wall, is shown; so is what is written for a screen reader.
+_Avoid_: invisible text, collapsed content
+
 **Label**:
 The best name a page gives a picture: the words its image entry speaks, and the words
 the note that replaces a fetched picture uses. One picture, one label — the entry and

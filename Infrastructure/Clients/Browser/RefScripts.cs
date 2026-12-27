@@ -1,6 +1,6 @@
 namespace Infrastructure.Clients.Browser;
 
-// Finding a stamped element from page script. A ref may sit inside a component's open shadow root, which
+// Looking into a page from page script, its components' open shadow roots with it. A ref may sit inside a component's open shadow root, which
 // document.querySelector does not look into (Playwright's own locators do), so every script that goes from
 // a ref to its element starts with these.
 internal static class RefScripts
@@ -22,6 +22,23 @@ internal static class RefScripts
                 if (inner) return inner;
             }
             return null;
+        };
+        """;
+
+    // shownWords(): what a person could read on the page, a line a block. innerText leaves out what is not rendered,
+    // and what a component draws in its shadow root. Needs Deep.
+    public const string ShownWords = """
+        const shownWords = () => {
+            const range = document.createRange();
+            const isDrawn = node => { range.selectNodeContents(node); return range.getClientRects().length > 0; };
+            const said = [document.body ? document.body.innerText : ''];
+            eachDeep(el => {
+                if (!el.shadowRoot) return;
+                for (const node of el.shadowRoot.childNodes) {
+                    if (isDrawn(node)) said.push(node.innerText ?? node.data ?? '');
+                }
+            });
+            return said.join('\n');
         };
         """;
 

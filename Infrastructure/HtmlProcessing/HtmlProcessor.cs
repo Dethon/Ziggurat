@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using AngleSharp.Dom;
 using AngleSharp.Html.Parser;
 using Domain.Contracts;
@@ -28,12 +27,12 @@ public record HtmlProcessingResult(
     public int? NextOffset { get; init; }
 }
 
-public static partial class HtmlProcessor
+public static class HtmlProcessor
 {
     public static async Task<HtmlProcessingResult> ProcessAsync(BrowseRequest request, string html,
         CancellationToken ct, Uri? pageAddress = null)
     {
-        // Parse the string directly. The html came from page.ContentAsync() and is already a
+        // Parse the string directly. The html came from the browser and is already a
         // correctly-decoded Unicode string; round-tripping it through a byte stream (req.Content)
         // makes AngleSharp re-decode it per the document's <meta charset>, double-encoding accents
         // on pages that declare a legacy charset (e.g. aemet.es / ISO-8859-15).
@@ -47,10 +46,24 @@ public static partial class HtmlProcessor
 
         if (request.UseReadability)
         {
-            return await ProcessWithReadabilityAsync(request, document.DocumentElement.OuterHtml, document, ct);
+            return await ProcessWithReadabilityAsync(request, document, ct);
         }
 
         return ProcessFullBody(request, document);
+    }
+
+    // How a page an action led to begins. A site's menus come first in its body and would be all an opening held, so
+    // its own part where it names one that shows anything.
+    public static PageOpening OpeningOf(string html, Uri? pageAddress)
+    {
+        var document = new HtmlParser().ParseDocument(html);
+        StripNoise(document, pageAddress);
+
+        var read = document.QuerySelectorAll("main, [role='main']").Select(main => HtmlConverter.Convert(main))
+                       .FirstOrDefault(main => main.ShowsAnything)
+                   ?? HtmlConverter.Convert(document.Body ?? document.DocumentElement);
+
+        return new PageOpening(document.Title, read.Opening(PageOpening.MaxLength, out var truncated), truncated);
     }
 
     // What is not the page's text, taken out of the copy being read and never out of the page (the browser
@@ -58,10 +71,6 @@ public static partial class HtmlProcessor
     // to be listed, which would only lengthen the markdown.
     private static readonly string[] _bloatingImageAttributes =
         ["srcset", "data-src", "data-image", "data-mediabook", "data-path"];
-
-    // On a frame a person can see, written by the browse: what the page calls it and whose it is. Its own
-    // document is another read; the text says the frame is there, so its reader knows to look in it.
-    public const string FrameMarkAttribute = "data-ziggurat-frame";
 
     // What follows a visitor around and says nothing of where a link leads.
     private static readonly HashSet<string> _trackingParameters = new(StringComparer.Ordinal)
@@ -81,11 +90,22 @@ public static partial class HtmlProcessor
             }
         }
 
-        foreach (var frame in document.QuerySelectorAll($"iframe[{FrameMarkAttribute}]").ToList())
+        foreach (var frame in document.QuerySelectorAll($"iframe[{PageMarks.Frame}]").ToList())
         {
             var note = document.CreateElement("p");
-            note.TextContent = $"[frame {frame.GetAttribute(FrameMarkAttribute)}: web_snapshot lists what is in it]";
+            note.TextContent = $"[frame {frame.GetAttribute(PageMarks.Frame)}: web_snapshot lists what is in it]";
             frame.Replace(note);
+        }
+
+        // The name of a link that is an icon, and so its address, would go with the drawing.
+        foreach (var drawing in document.QuerySelectorAll("a[href] svg").ToList())
+        {
+            if (LinkName.DrawnIn(drawing) is { } name)
+            {
+                var picture = document.CreateElement("img");
+                picture.SetAttribute("alt", name);
+                drawing.Replace(picture);
+            }
         }
 
         foreach (var noise in document.QuerySelectorAll("script, style, noscript, iframe, svg").ToList())
@@ -169,10 +189,7 @@ public static partial class HtmlProcessor
                 $"CSS selector '{request.Selector}' did not match any elements");
         }
 
-        var contentParts = elements.Select(e => HtmlConverter.Convert(e)).ToList();
-        var content = string.Join("\n\n---\n\n", contentParts);
-
-        return CreateSuccessResult(request.MaxLength, request.Offset, document.Title, content,
+        return CreateSuccessResult(request.MaxLength, request.Offset, document.Title, HtmlConverter.Convert(elements),
             ExtractMetadata(document));
     }
 
@@ -205,9 +222,16 @@ public static partial class HtmlProcessor
     }
 
     private static async Task<HtmlProcessingResult> ProcessWithReadabilityAsync(
-        BrowseRequest request, string html, IDocument document, CancellationToken ct)
+        BrowseRequest request, IDocument document, CancellationToken ct)
     {
-        var article = await new Reader(request.Url, html).GetArticleAsync(ct);
+        // Readability leaves out what the page's own markup hides, which is read and marked here as in any reading.
+        foreach (var marked in document.QuerySelectorAll($"[{PageMarks.Hidden}]"))
+        {
+            marked.RemoveAttribute("hidden");
+            marked.RemoveAttribute("style");
+        }
+
+        var article = await new Reader(request.Url, document.DocumentElement.OuterHtml).GetArticleAsync(ct);
 
         if (string.IsNullOrEmpty(article.Content))
         {
@@ -305,45 +329,21 @@ public static partial class HtmlProcessor
     }
 
     private static HtmlProcessingResult CreateSuccessResult(
-        int maxLength, int offset, string? title, string content, WebPageMetadata metadata)
+        int maxLength, int offset, string? title, ReadText content, WebPageMetadata metadata)
     {
-        // Stripped before any offset math, so every position — the caller's offset, the total,
-        // the next offset — lives in one coordinate space. Stripping the window after slicing
-        // made a control-char page report itself truncated with a next offset already read.
-        content = ControlCharsRegex().Replace(content, "");
-
-        var totalLength = content.Length;
-
-        if (offset > 0 && offset < content.Length)
-        {
-            content = content[offset..];
-        }
-        else if (offset >= content.Length)
-        {
-            content = "";
-        }
-
-        // Counted from the offset on, before truncation slices the tail: "beyond the window"
-        // promises that paging forward reaches them, so entries already paged past must not be in
-        // the count -- they would send the model forward chasing pictures that are behind it.
-        var totalImages = PageImageEntry.Count(content);
-
-        var truncated = content.Length > maxLength;
-        var consumed = content.Length;
-        if (truncated)
-        {
-            content = HtmlConverter.Truncate(content, maxLength, out consumed);
-        }
+        var window = content.Window(offset, maxLength, out var next);
+        var truncated = next < content.Text.Length;
 
         // Counted off the markdown rather than tracked through the walk: the entry shape is the
         // one both this and truncation agree on, so counting what actually reached the model
-        // cannot disagree with what it can read.
-        var listed = PageImageEntry.Count(content);
+        // cannot disagree with what it can read. "Beyond the window" promises that paging forward
+        // reaches them, so what was already paged past is in neither count.
+        var listed = PageImageEntry.Count(window);
 
         return new HtmlProcessingResult(
             Title: title,
-            Content: content,
-            ContentLength: totalLength,
+            Content: window,
+            ContentLength: content.Text.Length,
             Truncated: truncated,
             Metadata: metadata,
             IsPartial: false,
@@ -351,8 +351,8 @@ public static partial class HtmlProcessor
         )
         {
             ImageCount = listed,
-            ImagesBeyondWindow = Math.Max(0, totalImages - listed),
-            NextOffset = truncated ? offset + consumed : null
+            ImagesBeyondWindow = PageImageEntry.Count(content.Text[next..]),
+            NextOffset = truncated ? next : null
         };
     }
 
@@ -369,8 +369,4 @@ public static partial class HtmlProcessor
             ErrorMessage: errorMessage
         );
     }
-
-    // Matches control chars U+0000-U+001F except \t (0x09), \n (0x0A), \r (0x0D)
-    [GeneratedRegex(@"[\x00-\x08\x0B\x0C\x0E-\x1F]")]
-    private static partial Regex ControlCharsRegex();
 }

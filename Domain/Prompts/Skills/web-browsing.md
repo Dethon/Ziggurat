@@ -12,8 +12,9 @@ description-budget: 130
 # Raised to 2,750 for what the browser learnt to do and say: steps, a page's questions, gestures on
 # the page itself, find/near, frames, the marked screenshot and a click at a point, and what the diff
 # and a navigating action now carry (~532 tokens, paid on a load). Raised to 2,800 for files: where a
-# download is kept and how a page is given one (~71 tokens, paid on a load).
-body-budget: 2800
+# download is kept and how a page is given one (~71 tokens, paid on a load). Raised to 2,840 for the
+# mark on text a page hides (~33 tokens, paid on a load).
+body-budget: 2840
 served-by: mcp-websearch
 claims:
 # The trigger claim: a request of this kind loads the skill. Cited by every web scenario, so a skill
@@ -23,6 +24,7 @@ claims:
 # from, and how an interaction is aimed - and only the second fails loudly, because a ref that was
 # never in a snapshot simply misses.
 - web-browsing.answer-comes-from-what-was-read: The answer states what the page said, not what the search result summarised.
+- web-browsing.a-hidden-notice-is-not-so: A notice the page holds but does not show is never reported as the state of things.
 - web-browsing.raw-content-is-never-dumped: A reply answers the question rather than pasting the page back.
 - web-browsing.refs-come-from-a-snapshot: An element is acted on by a ref that came from a snapshot of the page, taken before the action.
 - web-browsing.actions-chain-from-the-diff: Refs from an action's diff are reused rather than a fresh snapshot being taken between every action.
@@ -81,7 +83,8 @@ for a clean article without ads and navigation, `scrollToLoad` for lazy-loaded c
 `offset` (the `nextOffset` the previous call returned) for the remainder. When the page you
 opened for an answer arrives truncated, read its remainder before opening a different
 page — the answer is usually in the tail you have not read, and another page's snippet is
-a promise, not the page.
+a promise, not the page. `[hidden: …]` is text the page holds but does not show now: a closed
+tab's can be answered from, a notice's ("Sold out") is not so.
 
 **Looking at a picture.** web_browse lists each image where it sits in the page text, as
 `[image i-1: what the page calls it]`. Pass those refs to view_image to see the pictures

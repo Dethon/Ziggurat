@@ -1,0 +1,111 @@
+using Domain.Contracts;
+using Shouldly;
+using Tests.Integration.Fixtures;
+using static Tests.Integration.Clients.SnapshotRefs;
+
+namespace Tests.Integration.Clients;
+
+// A gesture its control does not take fails the same however often it is tried, and each of these answered "try again"
+// or that the page was slow.
+[Collection(PlaywrightCollections.IsolatedSessionsG)]
+public class GestureFitTests(IsolatedSessionBrowserFixture fixture)
+{
+    private const string Form =
+        """
+        <a href="#sizes">Size guide</a>
+        <button>Pay now</button>
+        <div role="combobox" tabindex="0" aria-label="Colour">Pick one</div>
+        <input role="combobox" aria-label="City">
+        <label><input type="checkbox"> Gift wrap</label>
+        <input type="radio" aria-label="Express">
+        <input type="file" aria-label="Receipt">
+        <input type="number" aria-label="Quantity" value="1">
+        <input type="date" aria-label="Arrival">
+        <input type="range" aria-label="Budget" min="0" max="50" value="10">
+        <input aria-label="Day" readonly value="Monday">
+        <input aria-label="Name">
+        <select aria-label="Size"><option value="">Pick a size</option><option value="s">Small  one</option>
+          <option value="m" disabled>Medium</option><option value="l">Large</option></select>
+        """;
+
+    private sealed record Misfit(string Control, WebActionType Action, string? Value, WebActionStatus Status, string Said, string Hinted);
+
+    private static readonly IReadOnlyList<Misfit> _refused =
+    [
+        new("Size guide", WebActionType.Select, "Small", WebActionStatus.InvalidRequest, "is a link", "Click it"),
+        new("Colour", WebActionType.Select, "Red", WebActionStatus.InvalidRequest, "is no <select>", "click the option"),
+        new("City", WebActionType.Select, "Madrid", WebActionStatus.InvalidRequest, "is no <select>", "Type into it"),
+        new("Pay now", WebActionType.Fill, "yes", WebActionStatus.InvalidRequest, "is a button", "Click it"),
+        new("Pay now", WebActionType.Clear, null, WebActionStatus.InvalidRequest, "is a button", "Click it"),
+        new("Gift wrap", WebActionType.Fill, "true", WebActionStatus.InvalidRequest, "is a checkbox", "Click it"),
+        new("Express", WebActionType.Type, "true", WebActionStatus.InvalidRequest, "is a radio button", "Click it"),
+        new("Receipt", WebActionType.Fill, "/web/a.pdf", WebActionStatus.InvalidRequest, "takes a file", "upload"),
+        new("Size", WebActionType.Fill, "Large", WebActionStatus.InvalidRequest, "is a <select>", "Large"),
+        new("Quantity", WebActionType.Fill, "two boxes", WebActionStatus.InvalidRequest, "takes a number", "decimals"),
+        new("Quantity", WebActionType.Type, "two boxes", WebActionStatus.InvalidRequest, "takes a number", "decimals"),
+        new("Arrival", WebActionType.Fill, "27/12/2026", WebActionStatus.InvalidRequest, "takes a date", "2026-01-31"),
+        new("Budget", WebActionType.Fill, "80", WebActionStatus.InvalidRequest, "takes a number", "from 0 to 50")
+    ];
+
+    // Each waits for its control to become ready, as one that is still loading would.
+    private static readonly IReadOnlyList<Misfit> _waitedOn =
+    [
+        new("Size", WebActionType.Select, "Enormous", WebActionStatus.InvalidRequest, "has no such option", "\"Small one\", \"Large\""),
+        new("Size", WebActionType.Select, "Medium", WebActionStatus.NotActionable, "is disabled", "\"Small one\", \"Large\""),
+        new("Day", WebActionType.Fill, "Tuesday", WebActionStatus.NotActionable, "read-only", "Click it")
+    ];
+
+    [Trait("Category", "External")]
+    [SkippableFact]
+    public async Task AGestureItsControlDoesNotTake_IsRefusedAsThat_WithWhatToDoInstead()
+    {
+        await HermeticPage.WithMarkupAsync(fixture, Form, async (sessionId, snapshot) =>
+        {
+            foreach (var refused in _refused)
+            {
+                await ShouldRefuseAsync(sessionId, snapshot, refused);
+            }
+
+            // What fits is done as before.
+            var picked = await ActAsync(sessionId, snapshot, "Size", WebActionType.Select, "Small one");
+            picked.Status.ShouldBe(WebActionStatus.Success, picked.ErrorMessage);
+            var arrived = await ActAsync(sessionId, snapshot, "Arrival", WebActionType.Fill, "2026-12-27");
+            arrived.Status.ShouldBe(WebActionStatus.Success, arrived.ErrorMessage);
+            var counted = await ActAsync(sessionId, snapshot, "Quantity", WebActionType.Type, "2.5");
+            counted.Status.ShouldBe(WebActionStatus.Success, counted.ErrorMessage);
+        });
+    }
+
+    [Trait("Category", "External")]
+    [SkippableFact]
+    public async Task AnOptionThatIsNotThere_AndAFieldThatIsReadOnly_AreSaidOnceWaitedFor()
+    {
+        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
+        await Task.WhenAll(_waitedOn.Select(async refused =>
+        {
+            var sessionId = $"test-{Guid.NewGuid():N}";
+            try
+            {
+                await HermeticPage.PrepareAsync(fixture.Browser, sessionId, Form);
+                await ShouldRefuseAsync(
+                    sessionId, (await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId))).Snapshot, refused);
+            }
+            finally
+            {
+                await fixture.Browser.CloseSessionAsync(sessionId);
+            }
+        }));
+    }
+
+    private async Task ShouldRefuseAsync(string sessionId, string? snapshot, Misfit refused)
+    {
+        var answer = await ActAsync(sessionId, snapshot, refused.Control, refused.Action, refused.Value);
+
+        answer.Status.ShouldBe(refused.Status, $"{refused}: {answer.ErrorMessage}");
+        answer.ErrorMessage.ShouldNotBeNull().ShouldContain(refused.Said, Case.Sensitive, refused.ToString());
+        answer.Hint.ShouldNotBeNull(refused.ToString()).ShouldContain(refused.Hinted, Case.Sensitive, refused.ToString());
+    }
+
+    private Task<WebActionResult> ActAsync(string sessionId, string? snapshot, string control, WebActionType action, string? value) =>
+        fixture.Browser.ActionAsync(new WebActionRequest(sessionId, RefOf(snapshot, control), action, value));
+}

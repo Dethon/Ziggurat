@@ -20,6 +20,7 @@ internal sealed class PageText
     private readonly Shape _shape;
     private readonly SpacedText _text;
     private int _listDepth;
+    private bool _inHeading;
 
     private PageText(Shape shape)
     {
@@ -39,13 +40,14 @@ internal sealed class PageText
         });
     }
 
-    public static string Of(INode part) => Read(part, Shape.Page)._text.ToString();
-
-    private static PageText Read(INode part, Shape shape)
+    // Its hidden parts still to be spelled, once it stands in the whole that is read (ReadText.Spell). What hides
+    // it may be around it.
+    public static string Of(INode part)
     {
-        var read = new PageText(shape);
-        read.Read(part);
-        return read;
+        var read = new PageText(Shape.Page);
+        var marked = part.Ancestors<IElement>().FirstOrDefault(around => PageMarks.IsHidden(around) is not null);
+        read._text.Hiding(marked is not null && PageMarks.IsHidden(marked) is true, () => read.Read(part));
+        return read._text.ToString();
     }
 
     private static PageText ReadWithin(INode part, Shape shape)
@@ -70,24 +72,50 @@ internal sealed class PageText
             case IText words:
                 _text.Words(words.Data);
                 break;
+            case IElement element when PageMarks.IsHidden(element) is { } hidden:
+                _text.Hiding(hidden, () => ReadApart(element));
+                break;
+            case IElement element:
+                ReadApart(element);
+                break;
+        }
+    }
+
+    // As the page's styles set it apart, beside what its own kind does.
+    private void ReadApart(IElement element)
+    {
+        var (before, after) = PageMarks.GapsAround(element);
+        _text.Leave(OnItsLine(before));
+        ReadAsWhatItIs(element);
+        _text.Leave(OnItsLine(after));
+    }
+
+    // A heading is one line, however its words are laid out.
+    private Gap OnItsLine(Gap gap) => _inHeading && gap > Gap.Space ? Gap.Space : gap;
+
+    private void ReadAsWhatItIs(IElement part)
+    {
+        switch (part)
+        {
             // A button is not a link: it has no address to write, and rendered as its bare text a row of them reads
             // as a list of names — a model then composes the urls it cannot see. Marked, the text says it is
             // something to click, through a snapshot's ref.
             case IHtmlButtonElement button:
                 ReadNamed(button, name => $"[button: {name}]", breaksItsLine: false);
                 break;
+            case IHtmlAnchorElement link when link.GetAttribute("href") is { Length: > 0 }:
+                ReadLink(link, name => $"[{name}]", breaksItsLine: true);
+                break;
             case IHtmlAnchorElement link:
-                ReadNamed(
-                    link, name => link.GetAttribute("href") is { Length: > 0 } address ? $"[{name}]({address})" : name,
-                    breaksItsLine: true);
+                ReadNamed(link, name => name, breaksItsLine: true);
                 break;
             // An entry, not a markdown image: the model reaches the picture by ref through the session that listed
             // it, and the address it would otherwise carry costs context on every browse to buy nothing.
             case IHtmlImageElement picture:
                 List(picture);
                 break;
-            case IElement element:
-                Read(element);
+            default:
+                ReadByTag(part);
                 break;
         }
     }
@@ -95,33 +123,74 @@ internal sealed class PageText
     // Named by its words on one line, whatever it is made of, and its pictures after it: they have no part in a
     // name, and a catalogue links its photos far more often than not. A block in a link breaks the line around it; a
     // button keeps what is in it to itself.
-    private void ReadNamed(IElement element, Func<string, string> write, bool breaksItsLine)
+    private void ReadNamed(IElement element, Func<string, string> write, bool breaksItsLine, Action? nameless = null)
     {
         var name = ReadWithin(element, Shape.Name)._text;
         _text.Leave(breaksItsLine ? name.Before : Gap.None);
-        _text.Piece(_shape == Shape.Name || name.IsEmpty ? name.ToString() : write(name.ToString()));
-        element.QuerySelectorAll("img").OfType<IHtmlImageElement>().ToList().ForEach(List);
+        if (name.IsEmpty && nameless is not null)
+        {
+            nameless();
+        }
+        else
+        {
+            _text.Piece(_shape == Shape.Name || name.IsEmpty ? name.ToString() : write(name.ToString()));
+            PicturesOf(element).ForEach(List);
+        }
+
         _text.Leave(breaksItsLine ? name.After : Gap.None);
     }
 
-    private void List(IHtmlImageElement picture)
+    // With no words of its own, it is told by what it says of itself, or by its picture: its address is the page's
+    // to give either way.
+    private void ReadLink(IHtmlAnchorElement link, Func<string, string> writeName, bool breaksItsLine)
+    {
+        var address = $"({link.GetAttribute("href")})";
+        ReadNamed(link, write, breaksItsLine, () =>
+        {
+            var pictures = PicturesOf(link);
+            var said = LinkName.SaidOf(link);
+            var shown = _shape == Shape.Name ? null : pictures.FirstOrDefault(picture => PageImageEntry.EntryFor(picture) is not null);
+            if (shown is not null && (said is null || said.Equals(PageImageEntry.LabelFor(shown), StringComparison.OrdinalIgnoreCase)))
+            {
+                List(shown, address);
+                pictures.Where(picture => picture != shown).ToList().ForEach(List);
+                return;
+            }
+
+            if ((said ?? LinkName.PicturedOf(link)) is { } name)
+            {
+                _text.Piece(_shape == Shape.Name ? name : write(name));
+            }
+
+            pictures.ForEach(List);
+        });
+
+        string write(string name) => writeName(name) + address;
+    }
+
+    private static List<IHtmlImageElement> PicturesOf(IElement element) =>
+        element.QuerySelectorAll("img").OfType<IHtmlImageElement>().ToList();
+
+    private void List(IHtmlImageElement picture) => List(picture, address: "");
+
+    private void List(IHtmlImageElement picture, string address)
     {
         if (_shape != Shape.Name && PageImageEntry.EntryFor(picture) is { } entry)
         {
             _text.Leave(Gap.Space);
-            _text.Piece(entry);
+            _text.Piece(entry + address);
             _text.Leave(Gap.Space);
         }
     }
 
-    private void Read(IElement element)
+    private void ReadByTag(IElement element)
     {
         switch (element.TagName.ToUpperInvariant())
         {
             case "SCRIPT" or "STYLE" or "NOSCRIPT":
                 break;
             case ['H', >= '1' and <= '6'] heading:
-                Apart(Gap.Paragraph, () => Line(_shape == Shape.Page ? new string('#', heading[1] - '0') + " " : "", element));
+                Apart(Gap.Paragraph, () => ReadHeading(_shape == Shape.Page ? new string('#', heading[1] - '0') + " " : "", element));
                 break;
             case "P" or "DIV" or "ARTICLE" or "SECTION" or "MAIN" or "ASIDE" or "HEADER" or "FOOTER" or "NAV" or "FORM"
                 or "FIELDSET" or "LEGEND" or "ADDRESS" or "DETAILS" or "SUMMARY" or "DIALOG" or "HGROUP" or "SEARCH"
@@ -199,6 +268,13 @@ internal sealed class PageText
         _text.EndLine();
     }
 
+    private void ReadHeading(string prefix, IElement heading)
+    {
+        _inHeading = true;
+        Line(prefix, heading);
+        _inHeading = false;
+    }
+
     private void Marked(string mark, IElement element)
     {
         if (_shape == Shape.Page)
@@ -256,11 +332,14 @@ internal sealed class PageText
                     break;
                 case IHtmlAnchorElement link when link.HasAttribute("href"):
                     WriteCode(words);
-                    ReadNamed(link, name => $"[`{name}`]({link.GetAttribute("href")})", breaksItsLine: false);
+                    ReadLink(link, name => $"[`{name}`]", breaksItsLine: false);
                     break;
                 case IHtmlImageElement picture:
                     WriteCode(words);
                     List(picture);
+                    break;
+                case IElement element when PageMarks.IsHidden(element) is true && element.QuerySelector("a[href], img") is null:
+                    words.Append(ReadText.Around(element.TextContent));
                     break;
                 case IElement element:
                     ReadCodeIn(element, words);
@@ -297,11 +376,11 @@ internal sealed class PageText
                 break;
         }
 
-        code.QuerySelectorAll("img").OfType<IHtmlImageElement>().ToList().ForEach(List);
+        PicturesOf(code).ForEach(List);
     }
 
     // As it is written, its lines told by a break or by a block of their own as often as by the text.
-    private static void AppendLines(INode node, StringBuilder lines)
+    private static void AppendLines(INode node, StringBuilder lines, bool hidden = false)
     {
         foreach (var child in node.ChildNodes)
         {
@@ -316,13 +395,19 @@ internal sealed class PageText
                 // A button to copy it is none of it.
                 case IHtmlButtonElement:
                     break;
-                case IElement { TagName: "DIV" or "P" or "LI" or "TR" }:
+                case IElement element when !hidden && PageMarks.IsHidden(element) is true:
+                    var unseen = new StringBuilder();
+                    AppendLines(element, unseen, hidden: true);
+                    lines.Append(ReadText.Around(unseen.ToString()));
+                    break;
+                case IElement element when element.TagName is "DIV" or "P" or "LI" or "TR"
+                                           || PageMarks.GapsAround(element).Before == Gap.Line:
                     BeginLine(lines);
-                    AppendLines(child, lines);
+                    AppendLines(child, lines, hidden);
                     BeginLine(lines);
                     break;
                 default:
-                    AppendLines(child, lines);
+                    AppendLines(child, lines, hidden);
                     break;
             }
         }
@@ -342,23 +427,28 @@ internal sealed class PageText
     {
         table.Children.Where(child => child.TagName == "CAPTION").ToList().ForEach(Read);
         var rows = table.QuerySelectorAll("tr").Where(row => row.Closest("table") == table)
-            .Select(CellsOf).Where(cells => cells.Any(cell => cell.Length > 0)).ToList();
+            .Select(row => (Cells: CellsOf(row), Hidden: PageMarks.IsHidden(row) is true))
+            .Where(row => row.Cells.Any(cell => cell.Length > 0)).ToList();
         if (_shape == Shape.Page && rows.Count > 0)
         {
-            var under = "|" + string.Concat(rows[0].Select(_ => " --- |"));
-            _text.Piece(string.Join("\n", rows.Select(Row).Take(1).Append(under).Concat(rows.Skip(1).Select(Row))));
+            var under = "|" + string.Concat(rows[0].Cells.Select(_ => " --- |"));
+            var lines = rows.Select(row => row.Hidden ? ReadText.Around(Row(row.Cells)) : Row(row.Cells)).ToList();
+            _text.Piece(string.Join("\n", lines.Take(1).Append(under).Concat(lines.Skip(1))));
             return;
         }
 
-        rows.ForEach(cells => Apart(Gap.Line, () => _text.Piece(Row(cells))));
+        rows.ForEach(row => Apart(Gap.Line, () => _text.Piece(Row(row.Cells))));
     }
 
     private IReadOnlyList<string> CellsOf(IElement row) =>
         [.. row.QuerySelectorAll("th, td").Where(cell => cell.Closest("tr") == row).Select(Cell)];
 
-    private string Cell(IElement cell) =>
-        ReadWithin(cell, _shape == Shape.Name ? Shape.Name : Shape.Cell)._text.ToString()
+    private string Cell(IElement cell)
+    {
+        var text = ReadWithin(cell, _shape == Shape.Name ? Shape.Name : Shape.Cell)._text.ToString()
             .Replace("\n", "<br>").Replace("|", _shape == Shape.Page ? "\\|" : "|");
+        return PageMarks.IsHidden(cell) is true ? ReadText.Around(text) : text;
+    }
 
     private string Row(IReadOnlyList<string> cells) => _shape switch
     {

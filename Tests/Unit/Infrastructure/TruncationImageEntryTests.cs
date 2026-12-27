@@ -17,7 +17,7 @@ public class TruncationImageEntryTests
         var text = "\n" + new string('a', 200) + " " + PageImageEntry.Write(PageImageEntry.RefFor(1), "A harbour at dusk");
 
         // Lands inside the entry: past its opening bracket, short of its closing one.
-        var truncated = HtmlConverter.Truncate(text, 225);
+        var truncated = Cut(text, 225);
 
         truncated.ShouldNotContain("[image");
         truncated.ShouldContain("[Content truncated...]");
@@ -30,7 +30,7 @@ public class TruncationImageEntryTests
         var text = "\n" + new string('a', 200) + " " + entry;
 
         // maxLength reserves 20 for the suffix, so the cut lands exactly on the entry's close.
-        var truncated = HtmlConverter.Truncate(text + new string('b', 500), text.Length + 20);
+        var truncated = Cut(text + new string('b', 500), text.Length + 20);
 
         truncated.ShouldContain(entry);
     }
@@ -42,7 +42,7 @@ public class TruncationImageEntryTests
         var second = PageImageEntry.Write(PageImageEntry.RefFor(2), "Second picture");
         var text = "\n" + first + " " + new string('a', 200) + " " + second;
 
-        var truncated = HtmlConverter.Truncate(text, 250);
+        var truncated = Cut(text, 250);
 
         truncated.ShouldContain(first);
         truncated.ShouldNotContain("[image i-2");
@@ -58,7 +58,7 @@ public class TruncationImageEntryTests
                    + PageImageEntry.Write(PageImageEntry.RefFor(123), "A harbour at dusk");
 
         // maxLength reserves 20 for the suffix, so the cut lands after "[image i-12".
-        var truncated = HtmlConverter.Truncate(text, 200 + "[image i-12".Length + 20);
+        var truncated = Cut(text, 200 + "[image i-12".Length + 20);
 
         truncated.ShouldNotContain("[image");
         truncated.ShouldContain("[Content truncated...]");
@@ -70,7 +70,7 @@ public class TruncationImageEntryTests
         // "[image " in ordinary page text is page text. Only the entry's real shape counts.
         var text = "\n" + new string('a', 180) + " see the [image gallery for more of these";
 
-        var truncated = HtmlConverter.Truncate(text, 225);
+        var truncated = Cut(text, 225);
 
         truncated.ShouldContain("[image gallery");
     }
@@ -125,6 +125,8 @@ public class TruncationImageEntryTests
 
         window.ContentLength.ShouldBe(whole.ContentLength);
     }
+
+    private static string Cut(string text, int maxLength) => ReadText.Spell(text).Window(0, maxLength, out _);
 
     private static string Page(string body) =>
         $"""

@@ -44,16 +44,21 @@ public sealed class BoundedPage(IPage page, TimeProvider time)
 
     public Task KeyboardAsync(Func<IKeyboard, Task> gesture) => Main.AnsweredAsync(gesture(Playwright.Keyboard));
 
+    public Task<string> ContentAsync() => ReadAsync(() => Playwright.ContentAsync());
+
+    // What a script reads of whichever document stands there, or follows.
+    public Task<string> ReadAsync(string script) => ReadAsync(() => Playwright.MainFrame.EvaluateAsync<string>(script));
+
     // A page between two documents (one that sent itself on as it loaded) refuses the read rather than
     // answering it; the read is then made of the document that follows, inside the same bound.
-    public async Task<string> ContentAsync()
+    private async Task<string> ReadAsync(Func<Task<string>> readAsync)
     {
         var began = Time.GetTimestamp();
         while (true)
         {
             try
             {
-                return await Main.AnsweredAsync(Playwright.ContentAsync(), left());
+                return await Main.AnsweredAsync(readAsync(), left());
             }
             catch (PlaywrightException ex) when (IsNavigating(ex) && left() > TimeSpan.Zero)
             {
@@ -68,9 +73,10 @@ public sealed class BoundedPage(IPage page, TimeProvider time)
         TimeSpan left() => Deadline - Time.GetElapsedTime(began);
     }
 
-    // Playwright's own words for a read that met a navigation: it makes the read once and does not try again.
+    // Playwright's own words for a read, and for a script, that met a navigation: it asks once and does not try again.
     private static bool IsNavigating(PlaywrightException ex) =>
-        ex.Message.Contains("page is navigating", StringComparison.OrdinalIgnoreCase);
+        ex.Message.Contains("page is navigating", StringComparison.OrdinalIgnoreCase)
+        || ex.Message.Contains("because of a navigation", StringComparison.OrdinalIgnoreCase);
 
     private async Task NextDocumentAsync(TimeSpan within)
     {

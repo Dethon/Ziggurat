@@ -486,6 +486,29 @@ public class WebActionToolTests
         order.ShouldBe(["act"]);
     }
 
+    // Asked for beside an action, a picture says which wall it met in the words web_screenshot has for it.
+    [Theory]
+    [InlineData(ScreenshotStatus.TabClosed, null, "https://a.test/map, has since been closed", "Browse https://a.test/map again")]
+    [InlineData(ScreenshotStatus.SessionNotFound, null, "No page is open", "Call web_browse")]
+    [InlineData(ScreenshotStatus.Unresponsive, "The page at https://a.test/map stopped responding.", "stopped responding", WebBrowseTool.AnotherSource)]
+    [InlineData(ScreenshotStatus.WithThePerson, "It is in the person's hands.", "in the person's hands", "")]
+    [InlineData(ScreenshotStatus.Error, null, "The screenshot failed", "")]
+    public async Task APictureAskedForWithAnAction_SaysWhichWallItMet(
+        ScreenshotStatus status, string? told, string said, string hinted)
+    {
+        _browser.Setup(b => b.ActionAsync(It.IsAny<WebActionRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new WebActionResult("s", WebActionStatus.Success, "https://a.test/map", false, "[Click on e-1]", null));
+        _browser.Setup(b => b.ScreenshotAsync(It.IsAny<ScreenshotRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ScreenshotResult("s", status, "https://a.test/map", ErrorMessage: told));
+
+        var seen = await new TestableWebActionTool(_browser.Object).SeenAsync();
+
+        seen.Envelope["status"]!.GetValue<string>().ShouldBe("success");
+        var error = seen.Envelope["screenshotError"]!.GetValue<string>();
+        error.ShouldContain(said);
+        error.ShouldContain(hinted);
+    }
+
     // A form of eight fields was eight calls, each a turn of the model: the fields go in one.
     [Fact]
     public async Task Steps_RunInOrder_AndAnswerWithWhatEachChanged()
