@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import { errorMessage } from "../errors";
+import { askNow } from "../edit";
 import { pushState, turnOn, type PushState } from "../push";
 import { useSettings } from "../settings";
+import { useTries } from "../trying";
 import { Icon } from "./Icon";
 
 // Her phones told three days before her period (the server's PeriodReminders): off until she turns it
@@ -12,7 +13,7 @@ export function PeriodReminder() {
   const [on, setOn] = useState<boolean | null>(null);
   const [phone, setPhone] = useState<PushState | null>(null);
   const [publicKey, setPublicKey] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, tap } = useTries();
 
   useEffect(() => {
     api.cycleReminder().then(({ on }) => setOn(on), () => setOn(null));
@@ -26,16 +27,12 @@ export function PeriodReminder() {
   }, []);
 
   async function change(next: boolean) {
-    setError(null);
-    try {
-      if (next && phone === "off" && publicKey) {
-        setPhone(await turnOn(publicKey, language));
-      }
-      setOn((await api.setCycleReminder(next)).on);
-    } catch (failure) {
-      setError(errorMessage(failure, t, "save"));
+    if (next && phone === "off" && publicKey) {
+      setPhone(await turnOn(publicKey, language));
     }
+    return api.setCycleReminder(next);
   }
+  const turn = (next: boolean) => void tap(() => askNow(change(next), t, { saved: ({ on }) => setOn(on) }));
 
   if (on === null || phone === null || phone === "unavailable") {
     return null;
@@ -46,12 +43,12 @@ export function PeriodReminder() {
         <p className="period-reminder-on">
           <Icon name="bell" size={18} />
           <span>{t("periodReminderOn")}</span>
-          <button type="button" className="button button-quiet button-small" onClick={() => void change(false)}>
+          <button type="button" className="button button-quiet button-small" disabled={busy} onClick={() => turn(false)}>
             {t("remindersTurnOff")}
           </button>
         </p>
       ) : (
-        <button type="button" className="button button-secondary" onClick={() => void change(true)}>
+        <button type="button" className="button button-secondary" disabled={busy} onClick={() => turn(true)}>
           <Icon name="bell" size={20} />
           {t("periodReminderTurnOn")}
         </button>
@@ -59,7 +56,7 @@ export function PeriodReminder() {
       {on && phone === "off" && (
         <p className="period-reminder-here muted small">
           <span>{t("periodReminderNotHere")}</span>
-          <button type="button" className="button button-quiet button-small" onClick={() => void change(true)}>
+          <button type="button" className="button button-quiet button-small" disabled={busy} onClick={() => turn(true)}>
             {t("remindersTurnOn")}
           </button>
         </p>

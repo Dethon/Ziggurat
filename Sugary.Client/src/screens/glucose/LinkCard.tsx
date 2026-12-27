@@ -3,10 +3,11 @@ import { api } from "../../api";
 import { useConfirm } from "../../components/Confirm";
 import { Fold } from "../../components/Fold";
 import { Icon } from "../../components/Icon";
-import { errorMessage } from "../../errors";
+import { askNow } from "../../edit";
 import { linkFailureText } from "../../glucose";
 import { useSettings } from "../../settings";
 import { useToast } from "../../toast";
+import { useTries } from "../../trying";
 import type { GlucoseLink, GlucoseNow } from "../../types";
 import { LinkForm } from "./LinkForm";
 import { RangeForm } from "./RangeForm";
@@ -19,31 +20,35 @@ export function LinkCard({ now, onChanged }: { now: GlucoseNow; onChanged: () =>
   const { t } = useSettings();
   const toast = useToast();
   const [confirm, confirming] = useConfirm();
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, tap, say } = useTries();
   const [relinking, setRelinking] = useState(false);
   const link = now.link;
 
-  async function choose(patientId: string) {
-    setError(null);
-    try {
-      await api.chooseGlucoseConnection(patientId);
-      onChanged();
-    } catch (failure) {
-      setError(errorMessage(failure, t, "save"));
-    }
+  const choose = (patientId: string) => tap(() => askNow(api.chooseGlucoseConnection(patientId), t, { saved: onChanged }));
+
+  // From one of the forms, which say their own failures: whatever failed in the card before it is behind her.
+  function changed() {
+    say(null);
+    onChanged();
+  }
+
+  function linked() {
+    setRelinking(false);
+    changed();
   }
 
   async function unlink() {
     if (!(await confirm({ title: t("glucoseUnlinkTitle"), body: t("glucoseUnlinkBody"), confirm: t("glucoseUnlink") }))) {
       return;
     }
-    try {
-      await api.unlinkGlucose();
-      toast({ text: t("glucoseUnlinked") });
-      onChanged();
-    } catch (failure) {
-      setError(errorMessage(failure, t, "save"));
-    }
+    await tap(() =>
+      askNow(api.unlinkGlucose(), t, {
+        saved: () => {
+          toast({ text: t("glucoseUnlinked") });
+          onChanged();
+        },
+      }),
+    );
   }
 
   // A password refused, or one this server can no longer open: either way she types it again.
@@ -67,10 +72,7 @@ export function LinkCard({ now, onChanged }: { now: GlucoseNow; onChanged: () =>
           </p>
         )}
         {relinking && now.canLink ? (
-          <LinkForm email={link.email} onLinked={() => {
-            setRelinking(false);
-            onChanged();
-          }} />
+          <LinkForm email={link.email} onLinked={linked} />
         ) : (
           now.canLink && (
             <button type="button" className="button button-quiet" onClick={() => setRelinking(true)}>
@@ -79,8 +81,8 @@ export function LinkCard({ now, onChanged }: { now: GlucoseNow; onChanged: () =>
             </button>
           )
         )}
-        <RangeForm link={link} onChanged={onChanged} />
-        <button type="button" className="button button-quiet danger" onClick={() => void unlink()}>
+        <RangeForm link={link} onChanged={changed} />
+        <button type="button" className="button button-quiet danger" disabled={busy} onClick={() => void unlink()}>
           <Icon name="trash" size={20} />
           {t("glucoseUnlink")}
         </button>
@@ -107,7 +109,7 @@ export function LinkCard({ now, onChanged }: { now: GlucoseNow; onChanged: () =>
           <span>{now.reading ? `${t("glucoseLinkingOffNote")} ${t("linkingOff")}` : t("linkingOff")}</span>
         </p>
       )}
-      {!link && now.canLink && <LinkForm onLinked={onChanged} />}
+      {!link && now.canLink && <LinkForm onLinked={linked} />}
 
       {link && link.patientId === null && (
         <div className="glucose-choose">
@@ -116,7 +118,7 @@ export function LinkCard({ now, onChanged }: { now: GlucoseNow; onChanged: () =>
           <ul className="rows">
             {link.connections.map((connection) => (
               <li key={connection.patientId}>
-                <button type="button" className="row-link glucose-connection" onClick={() => void choose(connection.patientId)}>
+                <button type="button" className="row-link glucose-connection" disabled={busy} onClick={() => void choose(connection.patientId)}>
                   <Icon name="person" />
                   <span>{connection.name}</span>
                   <Icon name="chevronRight" size={20} />
@@ -134,10 +136,7 @@ export function LinkCard({ now, onChanged }: { now: GlucoseNow; onChanged: () =>
             <span className="item-meta">{link.email}</span>
           </div>
           {(refused || relinking) && now.canLink ? (
-            <LinkForm email={link.email} onLinked={() => {
-              setRelinking(false);
-              onChanged();
-            }} />
+            <LinkForm email={link.email} onLinked={linked} />
           ) : (
             now.canLink && (
               <button type="button" className="button button-quiet" onClick={() => setRelinking(true)}>
@@ -146,12 +145,12 @@ export function LinkCard({ now, onChanged }: { now: GlucoseNow; onChanged: () =>
               </button>
             )
           )}
-          <RangeForm link={link} onChanged={onChanged} />
+          <RangeForm link={link} onChanged={changed} />
         </>
       )}
 
       {link && (
-        <button type="button" className="button button-quiet danger" onClick={() => void unlink()}>
+        <button type="button" className="button button-quiet danger" disabled={busy} onClick={() => void unlink()}>
           <Icon name="trash" size={20} />
           {t("glucoseUnlink")}
         </button>
