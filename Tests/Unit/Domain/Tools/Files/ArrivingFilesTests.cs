@@ -145,7 +145,7 @@ public sealed class ArrivingFilesTests : IDisposable
         var full = (await SendAsync(Disk(_beside, "/dev"), "full", "one ", "two")).ShouldNotBeNull();
 
         full.Message.ShouldBe("'full' was not written.");
-        full.Hint.ShouldBe("No space left on device What was there before is as it was.");
+        full.Hint.ShouldBe("No space left on device. What was there before is as it was.");
         Kept.ShouldBeEmpty();
     }
 

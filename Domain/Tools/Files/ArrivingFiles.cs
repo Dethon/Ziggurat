@@ -14,7 +14,7 @@ namespace Domain.Tools.Files;
 // else is temporary, for a mount whose own disk is watched by something that would take them for its own.
 public sealed partial class ArrivingFiles
 {
-    // The start of every name anything has here before it is a file of its mount's.
+    // The start of every name an arriving file has beside a mount's own.
     public const string Name = ".ziggurat-arriving";
 
     private static readonly TimeSpan _keep = TimeSpan.FromHours(1);
@@ -39,7 +39,7 @@ public sealed partial class ArrivingFiles
     // Each user's own: what one makes there another could not write to.
     private static string Aside => Path.Combine(Path.GetTempPath(), $"{Name}-{Environment.UserName}");
 
-    // Whether an entry of a directory is what files are kept in here, or one on its way from there into its place.
+    // Whether an entry of a directory is what files are kept in, or one on its way from there into its place.
     public static bool IsOne(ReadOnlySpan<char> name) => name.StartsWith(Name, StringComparison.Ordinal);
 
     // Whether a path under a root goes through one.
@@ -90,7 +90,7 @@ public sealed partial class ArrivingFiles
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException and not FileSystemOperationException)
         {
             return FsError.Fail<FsBlobWriteResult>(
-                ToolError.CodeFor(ex), $"'{part.Path}' was not written.", $"{Said(ex)} What was there before is as it was.");
+                ToolError.CodeFor(ex), $"'{part.Path}' was not written.", $"{Said(ex)}. What was there before is as it was.");
         }
         finally
         {
@@ -208,7 +208,7 @@ public sealed partial class ArrivingFiles
     }
 
     // The disk's words without the place they name, which is the server's and no path of the caller's.
-    private static string Said(Exception failure) => QuotedPath.Replace(failure.Message, "");
+    private static string Said(Exception failure) => QuotedPath.Replace(failure.Message, "").TrimEnd('.');
 
     [GeneratedRegex("( :)? '.*'", RegexOptions.Singleline)]
     private static partial Regex QuotedPath { get; }
