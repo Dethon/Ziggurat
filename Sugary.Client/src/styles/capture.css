@@ -261,8 +261,13 @@ h1.title-small {
   transition: transform var(--dur-fast) var(--ease-out);
 }
 
-.tile:active {
+.tile:active:not(:disabled) {
   transform: scale(0.98);
+}
+
+.tile:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .tile .icon {

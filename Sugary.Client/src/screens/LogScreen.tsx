@@ -15,6 +15,7 @@ import { useMinute } from "../clock";
 import { exerciseRecord, mealRecord } from "../records";
 import { useSettings } from "../settings";
 import { useToast } from "../toast";
+import { useTries } from "../trying";
 import type { BloodReading, Dose, Exercise, GlucoseUnit, Meal, Outcome, Period } from "../types";
 import { BloodSheet } from "./BloodSheet";
 import { DoseSheet } from "./DoseSheet";
@@ -63,7 +64,7 @@ export function LogScreen({
   const [periods, setPeriods] = useState<Period[]>([]);
   const [doseSheet, setDoseSheet] = useState<Dose | "new" | null>(null);
   const [more, setMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, tap, say } = useTries();
   // The meal open in its sheet, drawn from the list so a dose changed from the sheet shows in it.
   const [openMeal, setOpenMeal] = useState<Meal | null>(null);
   const [query, setQuery] = useState("");
@@ -89,12 +90,12 @@ export function LogScreen({
         setSessions(done);
         setReadings(pricked);
         setMore(hasMore);
-        setError(null);
+        say(null);
       } catch (failure) {
-        setError(errorMessage(failure, t));
+        say(errorMessage(failure, t));
       }
     },
-    [t],
+    [t, say],
   );
 
   useEffect(() => {
@@ -117,7 +118,7 @@ export function LogScreen({
   async function note(meal: Meal, outcome: Outcome, noted: (saved: Meal) => void = () => {}) {
     const show = (outcome: Outcome) => relink((current) => current.map((m) => (m.id === meal.id ? { ...m, outcome } : m)));
     show(outcome);
-    setError(
+    say(
       await changeNow(mealRecord, meal, { outcome }, t, {
         saved: (saved) => {
           relink((current) => current.map((m) => (m.id === saved.id ? saved : m)));
@@ -153,34 +154,34 @@ export function LogScreen({
 
   // What is on the list as it was last saved or deleted, so a failure said before it is no longer so.
   function putDose(dose: Dose) {
-    setError(null);
+    say(null);
     setDoses((current) => [dose, ...withoutId(current, dose.id)]);
     relink((current) => withDose(current, dose));
   }
 
   function dropDose(id: string) {
-    setError(null);
+    say(null);
     setDoses((current) => withoutId(current, id));
     relink((current) => withoutDose(current, id));
   }
 
   function putSession(session: Exercise) {
-    setError(null);
+    say(null);
     setSessions((current) => [session, ...withoutId(current, session.id)]);
   }
 
   function dropSession(id: string) {
-    setError(null);
+    say(null);
     setSessions((current) => withoutId(current, id));
   }
 
   function putReading(reading: BloodReading) {
-    setError(null);
+    say(null);
     setReadings((current) => [reading, ...withoutId(current, reading.id)]);
   }
 
   function dropReading(id: string) {
-    setError(null);
+    say(null);
     setReadings((current) => withoutId(current, id));
   }
 
@@ -193,7 +194,7 @@ export function LogScreen({
   // A dose, session or reading deleted goes at once; the toast offers it back, saved again with every
   // value she recorded.
   async function putBack<R>(sent: Promise<R>, saved: (record: R) => void) {
-    setError(await askNow(sent, t, { saved, reread }));
+    say(await askNow(sent, t, { saved, reread }));
   }
 
   async function removeDose(dose: Dose) {
@@ -210,13 +211,13 @@ export function LogScreen({
       });
     } catch (failure) {
       setDoseSheet(null);
-      setError(errorMessage(failure, t, "save"));
+      say(errorMessage(failure, t, "save"));
     }
   }
 
   async function startExercise(kind: Shortcut) {
-    setError(
-      await askNow(api.createExercise(startNow(kind)), t, {
+    await tap(() =>
+      askNow(api.createExercise(startNow(kind)), t, {
         saved: (started) => {
           putSession(started);
           toast({
@@ -226,7 +227,7 @@ export function LogScreen({
               run: () =>
                 void api.deleteExercise(started.id).then(
                   () => dropSession(started.id),
-                  (failure) => setError(errorMessage(failure, t, "save")),
+                  (failure) => say(errorMessage(failure, t, "save")),
                 ),
             },
           });
@@ -243,8 +244,8 @@ export function LogScreen({
       setExerciseSheet({ mode: "edit", session });
       return;
     }
-    setError(
-      await changeNow(exerciseRecord, session, { endedAt: new Date().toISOString() }, t, {
+    await tap(() =>
+      changeNow(exerciseRecord, session, { endedAt: new Date().toISOString() }, t, {
         saved: (stopped) => {
           putSession(stopped);
           toast({
@@ -273,7 +274,7 @@ export function LogScreen({
       });
     } catch (failure) {
       setExerciseSheet(null);
-      setError(errorMessage(failure, t, "save"));
+      say(errorMessage(failure, t, "save"));
     }
   }
 
@@ -297,7 +298,7 @@ export function LogScreen({
       });
     } catch (failure) {
       setBloodSheet(null);
-      setError(errorMessage(failure, t, "save"));
+      say(errorMessage(failure, t, "save"));
     }
   }
 
@@ -331,6 +332,7 @@ export function LogScreen({
             <RunningCard
               session={current}
               now={now}
+              busy={busy}
               onStop={() => void stopExercise(current)}
               onOpen={() => setExerciseSheet({ mode: "edit", session: current })}
             />
@@ -339,6 +341,7 @@ export function LogScreen({
           {meals !== null && !readOnly && (
             <RecordSection
               current={current}
+              busy={busy}
               onDose={() => setDoseSheet("new")}
               onBlood={() => setBloodSheet("new")}
               onStart={(kind) => void startExercise(kind)}

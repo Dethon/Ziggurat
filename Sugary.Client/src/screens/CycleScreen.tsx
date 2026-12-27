@@ -15,6 +15,7 @@ import { useMinute } from "../clock";
 import { periodRecord } from "../records";
 import { useSettings } from "../settings";
 import { useToast } from "../toast";
+import { useTries } from "../trying";
 import type { CyclePhases, DayNote, Period, SavePeriod } from "../types";
 import { DaySheet } from "./DaySheet";
 import { PeriodSheet } from "./PeriodSheet";
@@ -33,9 +34,8 @@ export function CycleScreen({ readOnly = false }: { readOnly?: boolean }) {
   const { t, language } = useSettings();
   const toast = useToast();
   const [periods, setPeriods] = useState<Period[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, tap, say } = useTries();
   const [sheet, setSheet] = useState<Opened | null>(null);
-  const [busy, setBusy] = useState(false);
   const [notes, setNotes] = useState<DayNote[]>([]);
   const [openDay, setOpenDay] = useState<string | null>(null);
   const [allPeriods, setAllPeriods] = useState(false);
@@ -52,12 +52,12 @@ export function CycleScreen({ readOnly = false }: { readOnly?: boolean }) {
       const [recorded, written] = await Promise.all([api.periods(), api.dayNotes()]);
       setPeriods(recorded);
       setNotes(written);
-      setError(null);
+      say(null);
       void loadPhases();
     } catch (failure) {
-      setError(errorMessage(failure, t));
+      say(errorMessage(failure, t));
     }
-  }, [t, loadPhases]);
+  }, [t, say, loadPhases]);
 
   useEffect(() => {
     void load();
@@ -84,20 +84,15 @@ export function CycleScreen({ readOnly = false }: { readOnly?: boolean }) {
   function periodSaved(period: Period) {
     setSheet(null);
     setOpenDay(null);
-    setError(null);
+    say(null);
     putPeriod(period.id, period);
     toast({ text: t("periodSaved") });
   }
 
   // One tap records today, or a day from its sheet. What to say of it, or null once saved.
-  async function quick(values: SavePeriod, period?: Period): Promise<string | null> {
+  function quick(values: SavePeriod, period?: Period): Promise<string | null> {
     const after = { ...behind, saved: periodSaved };
-    setBusy(true);
-    try {
-      return await (period ? changeNow(periodRecord(today), period, values, t, after) : askNow(api.createPeriod(values), t, after));
-    } finally {
-      setBusy(false);
-    }
+    return period ? changeNow(periodRecord(today), period, values, t, after) : askNow(api.createPeriod(values), t, after);
   }
 
   // Gone at once; the toast offers it back with the days she recorded.
@@ -111,12 +106,12 @@ export function CycleScreen({ readOnly = false }: { readOnly?: boolean }) {
         action: {
           label: t("undo"),
           run: async () =>
-            setError(await askNow(api.createPeriod({ start: period.start, end: period.end }), t, { saved: load, reread: load })),
+            say(await askNow(api.createPeriod({ start: period.start, end: period.end }), t, { saved: load, reread: load })),
         },
       });
     } catch (failure) {
       setSheet(null);
-      setError(errorMessage(failure, t, "save"));
+      say(errorMessage(failure, t, "save"));
     }
   }
 
@@ -165,7 +160,7 @@ export function CycleScreen({ readOnly = false }: { readOnly?: boolean }) {
                     type="button"
                     className="button button-primary"
                     disabled={busy}
-                    onClick={async () => setError(await quick({ start: status.period.start, end: today }, status.period))}
+                    onClick={() => void tap(() => quick({ start: status.period.start, end: today }, status.period))}
                   >
                     {t("periodEndToday")}
                   </button>
@@ -180,7 +175,7 @@ export function CycleScreen({ readOnly = false }: { readOnly?: boolean }) {
               ) : (
                 status.kind !== "period" && (
                   <div className="cycle-actions">
-                    <button type="button" className="button button-primary" disabled={busy} onClick={async () => setError(await quick({ start: today, end: null }))}>
+                    <button type="button" className="button button-primary" disabled={busy} onClick={() => void tap(() => quick({ start: today, end: null }))}>
                       {t("periodStartToday")}
                     </button>
                     <button type="button" className="button button-quiet" onClick={() => setSheet({ initial: { start: today, end: null } })}>
