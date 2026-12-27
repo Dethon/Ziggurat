@@ -143,6 +143,20 @@ public class HaStatisticsActionTests
         client.LastStatisticsWindow.ShouldBeNull();
     }
 
+    [Theory]
+    [InlineData("--limit 1.5", "--limit expects a whole number")]
+    [InlineData("--days 99999999999", "--days reaches")]
+    public async Task ANumberTheReadCannotUse_IsABadArgumentSayingWhatToWrite(string arguments, string says)
+    {
+        var fs = Build(out var client);
+
+        var exec = await Exec(fs, $"./statistics {arguments}");
+
+        exec.ExitCode.ShouldBe(2);
+        exec.Stderr.ShouldContain(says);
+        client.LastStatisticsWindow.ShouldBeNull();
+    }
+
     [Fact]
     public async Task AnUnknownPeriod_IsABadArgument()
     {

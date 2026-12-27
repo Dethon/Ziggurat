@@ -217,6 +217,22 @@ public class HaCalendarActionsTests
         client.LastCalendarWindow!.Value.End.ShouldBe("2026-09-03 00:00:00");
     }
 
+    [Theory]
+    [InlineData("--days 1.5", "--days expects a whole number")]
+    [InlineData("--days 0", "--days expects a positive number")]
+    [InlineData("--days 999999999", "--days reaches")]
+    [InlineData("--start_date_time \"9999-12-30 00:00:00\"", "--days reaches")]
+    public async Task GetEvents_ALengthNoWindowHas_IsABadArgumentSayingWhatToWrite(string arguments, string says)
+    {
+        var fs = Build(out var client);
+
+        var exec = await Exec(fs, $"./get_events {arguments}");
+
+        exec.ExitCode.ShouldBe(2);
+        exec.Stderr.ShouldContain(says);
+        client.LastCalendarWindow.ShouldBeNull();
+    }
+
     [Fact]
     public async Task DeleteEvent_ByUid_DeletesThatEvent()
     {

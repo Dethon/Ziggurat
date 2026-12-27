@@ -25,11 +25,11 @@ internal static class HaPodcastEpisodes
             return (2, "", "Missing required argument '--podcast' (the show's name, or its Music Assistant uri).");
         }
 
-        var limit = data["limit"]?.GetValue<int>() ?? HaMusicActions.DefaultEpisodeLimit;
         var match = data["match"]?.GetValue<string>();
 
         try
         {
+            var limit = HaWindow.WholeNumber(data, "limit") ?? HaMusicActions.DefaultEpisodeLimit;
             var show = await ResolveShowAsync(client, podcast, ct);
             if (show is null)
             {
@@ -41,6 +41,10 @@ internal static class HaPodcastEpisodes
             var shown = filtered.Take(limit).ToList();
 
             return (0, Render(show, episodes.Count, filtered.Count, shown, match), "");
+        }
+        catch (ArgumentException ex)
+        {
+            return (2, "", ex.Message);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
