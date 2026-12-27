@@ -246,6 +246,27 @@ public sealed class VoiceModeTurnsTests
         resumed.Release();
     }
 
+    // Answered on another of its asker's devices, or over, as the page was away: nobody is asking any more.
+    [Fact]
+    public async Task AnApprovalSettledWhileTheWireWasLost_IsNoLongerAskedAloud()
+    {
+        await using var client = await StartAsync();
+        var reply = await AskedAsync(client, "apaga la luz");
+        reply.Write(Approval("fran"));
+        await TestChat.Eventually(() => client.Voice.Calls.Contains("finish"));
+        client.Service<VoiceModeEffect>().Said();
+        await client.Clock.AdvancePastAsync(TimeSpan.FromMilliseconds(Options.PlaybackTailMs));
+        await TestChat.Eventually(() => client.Voice.Listens == 2);
+        client.Transport.Answer("GetPendingApprovalsForTopic", (IReadOnlyList<ToolApprovalRequestMessage>)[]);
+        await LoseWireAsync(client, reply);
+
+        var resumed = await BackAsync(client, history: [], carried: [HubSends.MessageOf(client.Transport.Sends.Single())]);
+
+        await TestChat.Eventually(() => client.Voice.Calls.Contains("stop-listening"));
+        Phase(client).ShouldBe(VoiceModePhase.Thinking);
+        resumed.Release();
+    }
+
     // A service's turn over long since is no news either: the conversation goes on once the stream ends.
     [Fact]
     public async Task AReplySaidBeforeItsStreamEnds_IsFollowedUp_WhenTheWireIsLostBetween()

@@ -150,6 +150,7 @@ public sealed class VoiceModeEffect : IDisposable
             // Settled on the card, by somebody else or by time: nobody is waiting on a spoken answer.
             dispatcher.RegisterHandler<ClearApproval>(cleared => OnApprovalGone(cleared.ApprovalId)),
             dispatcher.RegisterHandler<ApprovalResolved>(resolved => OnApprovalGone(resolved.ApprovalId)),
+            dispatcher.RegisterHandler<TopicApprovalsReconciled>(OnApprovalsReconciled),
 
             // Its reply failed with nothing said of it: there is nothing left to wait for.
             dispatcher.RegisterHandler<ReplyFailed>(failed =>
@@ -408,6 +409,19 @@ public sealed class VoiceModeEffect : IDisposable
         }
 
         await AskNextApprovalAsync();
+    }
+
+    // Settled while this page was away, which told it nothing.
+    private void OnApprovalsReconciled(TopicApprovalsReconciled reconciled)
+    {
+        if (reconciled.TopicId == TopicId)
+        {
+            _approvalsNext.Prepend(_approval).OfType<ToolApprovalRequestMessage>()
+                .Select(asked => asked.ApprovalId)
+                .Except(reconciled.StillPending.Select(pending => pending.ApprovalId))
+                .ToList()
+                .ForEach(OnApprovalGone);
+        }
     }
 
     private void OnApprovalGone(string approvalId)
