@@ -170,10 +170,14 @@ public static class HtmlProcessor
 
     private static HtmlProcessingResult ProcessWithSelector(BrowseRequest request, IDocument document)
     {
+        // What it names on the page; and where that is nothing, what is so named as the page is read, a component's
+        // children within what it draws around them.
         IHtmlCollection<IElement> elements;
         try
         {
-            elements = document.QuerySelectorAll(request.Selector!);
+            elements = document.QuerySelectorAll($"[{PageMarks.Named}]") is { Length: > 0 } named
+                ? named
+                : document.QuerySelectorAll(request.Selector!);
         }
         catch (DomException)
         {

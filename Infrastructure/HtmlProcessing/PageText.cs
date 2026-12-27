@@ -91,7 +91,9 @@ internal sealed class PageText
     }
 
     // A heading is one line, however its words are laid out.
-    private Gap OnItsLine(Gap gap) => _inHeading && gap > Gap.Space ? Gap.Space : gap;
+    private Gap OnItsLine(Gap gap) => _inHeading ? InLine(gap) : gap;
+
+    private static Gap InLine(Gap gap) => gap > Gap.Space ? Gap.Space : gap;
 
     private void ReadAsWhatItIs(IElement part)
     {
@@ -213,7 +215,7 @@ internal sealed class PageText
                 ReadCode(element);
                 break;
             case "PRE":
-                ReadLinesOfCode(element);
+                WriteLines(element, LinesOf(element));
                 break;
             case "BLOCKQUOTE":
                 Apart(Gap.Paragraph, () => ReadQuote(element));
@@ -309,116 +311,120 @@ internal sealed class PageText
     // Shown over several lines, it is a block of code that says so by its line breaks alone.
     private void ReadCode(IElement code)
     {
-        if (code.QuerySelector("br, div, p") is not null)
+        if (code.QuerySelector($"br, div, p, [{PageMarks.Apart}={PageMarks.Line}]") is not null
+            && LinesOf(code) is var lines && lines.Contains('\n'))
         {
-            ReadLinesOfCode(code);
+            WriteLines(code, lines);
             return;
         }
 
-        var words = new StringBuilder();
+        var words = new SpacedText(gap => gap == Gap.None ? "" : " ");
         ReadCodeIn(code, words);
         WriteCode(words);
     }
 
     // The code around a link or a picture is marked apart from it: nothing within the marks is read as either.
-    private void ReadCodeIn(IElement code, StringBuilder words)
+    private void ReadCodeIn(IElement code, SpacedText words)
     {
         foreach (var child in code.ChildNodes)
         {
             switch (child)
             {
                 case IText text:
-                    words.Append(text.Data);
-                    break;
-                case IHtmlAnchorElement link when link.HasAttribute("href"):
-                    WriteCode(words);
-                    ReadLink(link, name => $"[`{name}`]", breaksItsLine: false);
-                    break;
-                case IHtmlImageElement picture:
-                    WriteCode(words);
-                    List(picture);
-                    break;
-                case IElement element when PageMarks.IsHidden(element) is true && element.QuerySelector("a[href], img") is null:
-                    words.Append(ReadText.Around(element.TextContent));
+                    words.Words(text.Data);
                     break;
                 case IElement element:
-                    ReadCodeIn(element, words);
+                    var (before, after) = PageMarks.GapsAround(element);
+                    words.Leave(InLine(before));
+                    words.Hiding(PageMarks.IsHidden(element) ?? words.Hides, () => ReadPartOfCode(element, words));
+                    words.Leave(InLine(after));
                     break;
             }
         }
     }
 
-    private void WriteCode(StringBuilder words)
+    private void ReadPartOfCode(IElement part, SpacedText words)
     {
-        var code = new SpacedText(gap => gap == Gap.None ? "" : " ");
-        code.Words(words.ToString());
-        words.Clear();
-        _text.Leave(code.Before);
-        _text.Piece(_shape == Shape.Name || code.IsEmpty ? code.ToString() : $"`{code}`");
-        _text.Leave(code.After);
+        switch (part)
+        {
+            case IHtmlAnchorElement link when link.HasAttribute("href"):
+                WriteCode(words);
+                _text.Hiding(_text.Hides || words.Hides, () => ReadLink(link, name => $"[`{name}`]", breaksItsLine: false));
+                break;
+            case IHtmlImageElement picture:
+                WriteCode(words);
+                _text.Hiding(_text.Hides || words.Hides, () => List(picture));
+                break;
+            default:
+                ReadCodeIn(part, words);
+                break;
+        }
     }
 
-    private void ReadLinesOfCode(IElement code)
+    private void WriteCode(SpacedText words)
     {
-        var lines = new StringBuilder();
-        AppendLines(code, lines);
-        var text = lines.ToString().Trim('\r', '\n');
+        _text.Leave(words.Before);
+        _text.Piece(_shape == Shape.Name || words.IsEmpty ? words.ToString() : $"`{words}`");
+        _text.Leave(words.After);
+        words.Clear();
+    }
+
+    private void WriteLines(IElement code, string lines)
+    {
         switch (_shape)
         {
-            case Shape.Page when text.Trim().Length > 0:
-                Apart(Gap.Paragraph, () => _text.Piece($"```\n{text}\n```"));
+            case Shape.Page when lines.Trim().Length > 0:
+                Apart(Gap.Paragraph, () => _text.Piece($"```\n{lines}\n```"));
                 break;
             case Shape.Cell:
-                Apart(Gap.Line, () => _text.Piece(text.Trim()));
+                Apart(Gap.Line, () => _text.Piece(lines.Trim()));
                 break;
             case Shape.Name:
-                Apart(Gap.Space, () => _text.Words(text));
+                Apart(Gap.Space, () => _text.Words(lines));
                 break;
         }
 
         PicturesOf(code).ForEach(List);
     }
 
-    // As it is written, its lines told by a break or by a block of their own as often as by the text.
-    private static void AppendLines(INode node, StringBuilder lines, bool hidden = false)
+    private string LinesOf(IElement code)
     {
-        foreach (var child in node.ChildNodes)
+        var lines = new CodeText();
+        ReadLinesIn(code, lines, isHidden: false);
+        return lines.ToString();
+    }
+
+    private static void ReadLinesIn(INode code, CodeText lines, bool isHidden)
+    {
+        foreach (var child in code.ChildNodes)
         {
             switch (child)
             {
                 case IText text:
-                    lines.Append(text.Data);
+                    lines.Write(text.Data, isHidden);
                     break;
                 case IElement { TagName: "BR" }:
-                    lines.Append('\n');
+                    lines.BreakLine();
                     break;
                 // A button to copy it is none of it.
                 case IHtmlButtonElement:
                     break;
-                case IElement element when !hidden && PageMarks.IsHidden(element) is true:
-                    var unseen = new StringBuilder();
-                    AppendLines(element, unseen, hidden: true);
-                    lines.Append(ReadText.Around(unseen.ToString()));
-                    break;
-                case IElement element when element.TagName is "DIV" or "P" or "LI" or "TR"
-                                           || PageMarks.GapsAround(element).Before == Gap.Line:
-                    BeginLine(lines);
-                    AppendLines(child, lines, hidden);
-                    BeginLine(lines);
-                    break;
-                default:
-                    AppendLines(child, lines, hidden);
+                case IElement element:
+                    var (before, after) = GapsInCode(element);
+                    lines.Apart(before, after, () => ReadLinesIn(element, lines, PageMarks.IsHidden(element) ?? isHidden));
                     break;
             }
         }
     }
 
-    private static void BeginLine(StringBuilder lines)
+    // Lines are told by a block of their own as often as by the text, and those beside other lines cannot be read there.
+    private static (Gap Before, Gap After) GapsInCode(IElement element)
     {
-        if (lines.Length > 0 && lines[^1] != '\n')
-        {
-            lines.Append('\n');
-        }
+        var isMarked = element.HasAttribute(PageMarks.Apart);
+        var isLines = isMarked
+            ? element.GetAttribute(PageMarks.Apart) == PageMarks.Space && element.TextContent.Trim().Contains('\n')
+            : element.TagName is "DIV" or "P" or "LI" or "TR";
+        return isLines ? (Gap.Line, Gap.Line) : PageMarks.GapsAround(element);
     }
 
     // Its own rows, and each row's own cells: a table in a cell is that cell's to read, and read again by the ones

@@ -100,7 +100,7 @@ public partial class PlaywrightWebBrowser
 
     // No navigation, overlay pass or restamp: a later window lists pictures by the refs the load stamped.
     private async Task<BrowseResult> ReadAsItStandsAsync(BrowseRequest request, TabWorkContext ctx, CancellationToken ct) =>
-        await ProcessAsItStandsAsync(request, ctx, await PageCopy.OfAsync(ctx.Page), ct);
+        await ProcessAsItStandsAsync(request, ctx, await PageCopy.OfAsync(ctx.Page, request.Selector), ct);
 
     private static async Task<BrowseResult> ProcessAsItStandsAsync(
         BrowseRequest request, TabWorkContext ctx, string html, CancellationToken ct)
@@ -140,7 +140,7 @@ public partial class PlaywrightWebBrowser
         var outcome = await _sessions.OnUrlAsync(request.SessionId, request.Url, context, StampPolicy.None,
             async ctx =>
             {
-                var html = await PageCopy.OfAsync(ctx.Page);
+                var html = await PageCopy.OfAsync(ctx.Page, request.Selector);
                 return ReadMarkOf(html) == ctx.Page.Url ? await ProcessAsItStandsAsync(request, ctx, html, ct) : null;
             }, ct);
 

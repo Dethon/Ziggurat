@@ -18,16 +18,18 @@ internal static class GestureFit
             if (!el) return null;
             const fields = 'input, textarea, select, button, a, [role=button], [role=link], [role=checkbox], [role=radio]';
             if (!el.matches(fields) && !el.isContentEditable) el = el.closest('label')?.control ?? el;
-            const isOf = (types, roles) => (el.localName === 'input' && types.includes(el.type))
-                || roles.includes(el.getAttribute('role'));
-            const kind = el.localName === 'select' ? 'select'
-                : isOf(['checkbox'], ['checkbox', 'switch']) ? 'checkbox'
-                : isOf(['radio'], ['radio']) ? 'radio'
-                : isOf(['file'], []) ? 'file'
-                : el.localName === 'button' || isOf(['button', 'submit', 'reset', 'image'], ['button']) ? 'button'
-                : el.localName === 'a' || isOf([], ['link']) ? 'link'
-                : el.localName === 'input' || el.localName === 'textarea' || el.isContentEditable ? 'field'
-                : 'other';
+            // Its role says what it is to who uses it, and is asked only of an element that is no control by itself: a
+            // field that opens a calendar calls itself a button, and takes text.
+            const inputs = new Map([['checkbox', 'checkbox'], ['radio', 'radio'], ['file', 'file'],
+                ['button', 'button'], ['submit', 'button'], ['reset', 'button'], ['image', 'button']]);
+            const roles = new Map([['checkbox', 'checkbox'], ['switch', 'checkbox'], ['radio', 'radio'],
+                ['button', 'button'], ['link', 'link']]);
+            const kind = el.localName === 'input' ? inputs.get(el.type) ?? 'field'
+                : el.localName === 'select' ? 'select'
+                : el.localName === 'textarea' || el.isContentEditable ? 'field'
+                : el.localName === 'button' ? 'button'
+                : el.localName === 'a' ? 'link'
+                : roles.get(el.getAttribute('role')) ?? 'other';
             const oneLine = text => text.trim().replace(/\s+/g, ' ');
             const isNamed = option => option.value === value || oneLine(option.label) === oneLine(value);
             // One of these takes a value it cannot read as none, and says nothing.
@@ -45,6 +47,7 @@ internal static class GestureFit
                 kind,
                 type: kind === 'field' ? el.type ?? '' : '',
                 takesValue: kind === 'field' && takes(),
+                held: kind === 'field' ? String(el.value ?? '') : '',
                 readOnly: el.readOnly === true || el.getAttribute('aria-readonly') === 'true',
                 min: el.min ?? '',
                 max: el.max ?? '',
@@ -54,27 +57,54 @@ internal static class GestureFit
         }
         """;
 
-    private sealed record Option(string Label, bool Named, bool Disabled);
+    internal sealed record Option(string Label, bool Named, bool Disabled);
 
-    private sealed record Control(
-        string Kind, string Type, bool TakesValue, bool ReadOnly, string Min, string Max, IReadOnlyList<Option> Options);
+    // The value is the gesture's: takesValue, whether the control reads it as it is written.
+    internal sealed record Control(
+        string Kind, string Type, bool TakesValue, string Held, bool ReadOnly, string Min, string Max, IReadOnlyList<Option> Options)
+    {
+        // Typed part by part, in the order the page shows them.
+        public bool IsInParts => Type is "date" or "time" or "datetime-local" or "month" or "week";
+
+        // What it makes of the keys typed in it is only known from what it holds after them.
+        public bool ReadsKeys => IsInParts || Type is "number";
+
+        // Keys do nothing to it, or something else.
+        public bool IsSetWhole => Type is "color" or "range" || (IsInParts && TakesValue);
+    }
+
+    // Null where there is none to ask.
+    public static async Task<Control?> ControlAsync(AccessibilitySnapshotService.RefTarget target, WebActionRequest request)
+    {
+        var asked = new { selector = target.Selector, value = request.Value ?? "" };
+        var told = await target.Frame.EvaluateAsync<JsonElement?>(ControlScript, asked).IfBetweenDocumentsAsync(null);
+        return told?.Deserialize<Control>(JsonSerializerOptions.Web);
+    }
 
     // Null where the control takes the gesture, whatever else stopped it.
     public static async Task<GestureBlock?> MisfitAsync(
-        AccessibilitySnapshotService.RefTarget target, WebActionRequest request)
-    {
-        var isText = request.Action is WebActionType.Fill or WebActionType.Type or WebActionType.Clear;
-        if (!isText && request.Action is not WebActionType.Select)
-        {
-            return null;
-        }
-
-        var asked = new { selector = target.Selector, value = request.Value ?? "" };
-        return await target.Frame.EvaluateAsync<JsonElement?>(ControlScript, asked).IfBetweenDocumentsAsync(null) is { } told
-               && told.Deserialize<Control>(JsonSerializerOptions.Web) is { } control
-            ? isText ? OfText(request.Ref!, control) : OfSelect(request.Ref!, control)
+        AccessibilitySnapshotService.RefTarget target, WebActionRequest request) =>
+        TakesText(request) || request.Action is WebActionType.Select
+            ? Misfit(await ControlAsync(target, request), request)
             : null;
-    }
+
+    public static GestureBlock? Misfit(Control? control, WebActionRequest request) => control switch
+    {
+        null => null,
+        _ when !TakesText(request) => OfSelect(request.Ref!, control),
+        // Typed as the page shows it, and not as the field takes it whole: whether it reads that is seen after.
+        { ReadsKeys: true } when request.Action is WebActionType.Type => OfText(request.Ref!, control with { TakesValue = true }),
+        _ => OfText(request.Ref!, control)
+    };
+
+    // Null where the control, asked once the value was typed in it, holds that.
+    public static GestureBlock? Misread(Control control, WebActionRequest request) =>
+        !control.ReadsKeys || TypedValue.IsHeld(request.Value ?? "", control.Held, control.Type == "number") ? null
+        : control.Held == "" ? OfText(request.Ref!, control with { TakesValue = false })
+        : Unfit($"{request.Ref} holds {control.Held} now, and not what was typed.", Written(control));
+
+    private static bool TakesText(WebActionRequest request) =>
+        request.Action is WebActionType.Fill or WebActionType.Type or WebActionType.Clear;
 
     private static GestureBlock? OfText(string @ref, Control control) => control switch
     {

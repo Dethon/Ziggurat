@@ -1,8 +1,8 @@
 namespace Infrastructure.Clients.Browser;
 
-// Looking into a page from page script, its components' open shadow roots with it. A ref may sit inside a component's open shadow root, which
-// document.querySelector does not look into (Playwright's own locators do), so every script that goes from
-// a ref to its element starts with these.
+// Looking into a page from page script, its components' open shadow roots with it. A ref may sit inside one, which
+// document.querySelector does not look into (Playwright's own locators do), so every script that goes from a ref to
+// its element starts with these.
 internal static class RefScripts
 {
     // findDeep(selector): the first match in the document or in any open shadow root under it.

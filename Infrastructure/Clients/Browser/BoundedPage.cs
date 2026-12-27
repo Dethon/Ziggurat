@@ -47,7 +47,8 @@ public sealed class BoundedPage(IPage page, TimeProvider time)
     public Task<string> ContentAsync() => ReadAsync(() => Playwright.ContentAsync());
 
     // What a script reads of whichever document stands there, or follows.
-    public Task<string> ReadAsync(string script) => ReadAsync(() => Playwright.MainFrame.EvaluateAsync<string>(script));
+    public Task<string> ReadAsync(string script, object? argument = null) =>
+        ReadAsync(() => Playwright.MainFrame.EvaluateAsync<string>(script, argument));
 
     // A page between two documents (one that sent itself on as it loaded) refuses the read rather than
     // answering it; the read is then made of the document that follows, inside the same bound.
