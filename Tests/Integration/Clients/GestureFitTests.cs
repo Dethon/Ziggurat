@@ -24,6 +24,12 @@ public class GestureFitTests(IsolatedSessionBrowserFixture fixture)
         <input type="range" aria-label="Budget" min="0" max="50" value="10">
         <input aria-label="Day" readonly value="Monday">
         <input aria-label="Name">
+        <input role="button" aria-label="Guests">
+        <div contenteditable="true" role="button" aria-label="Note"></div>
+        <div lang="es"><input type="number" aria-label="Precio" step="any"></div>
+        <input type="time" aria-label="Hour">
+        <input type="datetime-local" aria-label="Moment">
+        <input type="color" aria-label="Paint">
         <select aria-label="Size"><option value="">Pick a size</option><option value="s">Small  one</option>
           <option value="m" disabled>Medium</option><option value="l">Large</option></select>
         """;
@@ -43,6 +49,8 @@ public class GestureFitTests(IsolatedSessionBrowserFixture fixture)
         new("Size", WebActionType.Fill, "Large", WebActionStatus.InvalidRequest, "is a <select>", "Large"),
         new("Quantity", WebActionType.Fill, "two boxes", WebActionStatus.InvalidRequest, "takes a number", "decimals"),
         new("Quantity", WebActionType.Type, "two boxes", WebActionStatus.InvalidRequest, "takes a number", "decimals"),
+        new("Quantity", WebActionType.Type, "12,5", WebActionStatus.InvalidRequest, "takes a number", "decimals"),
+        new("Precio", WebActionType.Fill, "12,5", WebActionStatus.InvalidRequest, "takes a number", "decimals"),
         new("Arrival", WebActionType.Fill, "27/12/2026", WebActionStatus.InvalidRequest, "takes a date", "2026-01-31"),
         new("Budget", WebActionType.Fill, "80", WebActionStatus.InvalidRequest, "takes a number", "from 0 to 50")
     ];
@@ -76,6 +84,24 @@ public class GestureFitTests(IsolatedSessionBrowserFixture fixture)
         });
     }
 
+    // Each done as it was asked, by who writes a value as its own kind of control wants it.
+    [Trait("Category", "External")]
+    [SkippableTheory]
+    [InlineData("Guests", WebActionType.Fill, "2 adults", "2 adults")]
+    [InlineData("Guests", WebActionType.Type, "2 adults", "2 adults")]
+    [InlineData("Note", WebActionType.Fill, "By the door", "By the door")]
+    [InlineData("Quantity", WebActionType.Type, "12.5", "12.5")]
+    [InlineData("Precio", WebActionType.Type, "-1234.5", "-1234.5")]
+    public async Task AFieldIsKnownByWhatItIs_AndHoldsWhatItWasGiven(string control, WebActionType action, string value, string held)
+    {
+        await HermeticPage.WithMarkupAsync(fixture, Form, async (sessionId, snapshot) =>
+        {
+            var answer = await ActAsync(sessionId, snapshot, control, action, value);
+            answer.Status.ShouldBe(WebActionStatus.Success, answer.ErrorMessage);
+            (await HeldAsync(sessionId, control)).ShouldBe(held);
+        });
+    }
+
     [Trait("Category", "External")]
     [SkippableFact]
     public async Task AnOptionThatIsNotThere_AndAFieldThatIsReadOnly_AreSaidOnceWaitedFor()
@@ -105,6 +131,9 @@ public class GestureFitTests(IsolatedSessionBrowserFixture fixture)
         answer.ErrorMessage.ShouldNotBeNull().ShouldContain(refused.Said, Case.Sensitive, refused.ToString());
         answer.Hint.ShouldNotBeNull(refused.ToString()).ShouldContain(refused.Hinted, Case.Sensitive, refused.ToString());
     }
+
+    private Task<string> HeldAsync(string sessionId, string control) => fixture.Browser.EvaluateOnSessionAsync<string>(sessionId,
+        $$"""() => { const el = document.querySelector('[aria-label="{{control}}"]'); return el.value ?? el.textContent; }""");
 
     private Task<WebActionResult> ActAsync(string sessionId, string? snapshot, string control, WebActionType action, string? value) =>
         fixture.Browser.ActionAsync(new WebActionRequest(sessionId, RefOf(snapshot, control), action, value));

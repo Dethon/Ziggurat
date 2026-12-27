@@ -18,16 +18,18 @@ internal static class GestureFit
             if (!el) return null;
             const fields = 'input, textarea, select, button, a, [role=button], [role=link], [role=checkbox], [role=radio]';
             if (!el.matches(fields) && !el.isContentEditable) el = el.closest('label')?.control ?? el;
-            const isOf = (types, roles) => (el.localName === 'input' && types.includes(el.type))
-                || roles.includes(el.getAttribute('role'));
-            const kind = el.localName === 'select' ? 'select'
-                : isOf(['checkbox'], ['checkbox', 'switch']) ? 'checkbox'
-                : isOf(['radio'], ['radio']) ? 'radio'
-                : isOf(['file'], []) ? 'file'
-                : el.localName === 'button' || isOf(['button', 'submit', 'reset', 'image'], ['button']) ? 'button'
-                : el.localName === 'a' || isOf([], ['link']) ? 'link'
-                : el.localName === 'input' || el.localName === 'textarea' || el.isContentEditable ? 'field'
-                : 'other';
+            // Its role says what it is to who uses it, and is asked only of an element that is no control by itself: a
+            // field that opens a calendar calls itself a button, and takes text.
+            const inputs = new Map([['checkbox', 'checkbox'], ['radio', 'radio'], ['file', 'file'],
+                ['button', 'button'], ['submit', 'button'], ['reset', 'button'], ['image', 'button']]);
+            const roles = new Map([['checkbox', 'checkbox'], ['switch', 'checkbox'], ['radio', 'radio'],
+                ['button', 'button'], ['link', 'link']]);
+            const kind = el.localName === 'input' ? inputs.get(el.type) ?? 'field'
+                : el.localName === 'select' ? 'select'
+                : el.localName === 'textarea' || el.isContentEditable ? 'field'
+                : el.localName === 'button' ? 'button'
+                : el.localName === 'a' ? 'link'
+                : roles.get(el.getAttribute('role')) ?? 'other';
             const oneLine = text => text.trim().replace(/\s+/g, ' ');
             const isNamed = option => option.value === value || oneLine(option.label) === oneLine(value);
             // One of these takes a value it cannot read as none, and says nothing.
