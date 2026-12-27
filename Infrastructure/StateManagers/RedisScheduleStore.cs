@@ -152,8 +152,24 @@ public sealed class RedisScheduleStore(IConnectionMultiplexer redis, TimeProvide
         var schedules = await Task.WhenAll(due
             .Select(member => member.ToString())
             .Where(member => member.Contains(':'))
-            .Select(member => GetAsync(member[..member.IndexOf(':')], member[(member.IndexOf(':') + 1)..], ct)));
-        return schedules.OfType<Schedule>().ToList();
+            .Select(member => (TenantId: member[..member.IndexOf(':')], Id: member[(member.IndexOf(':') + 1)..]))
+            .Select(async named => (Named: named, Kept: await GetAsync(named.TenantId, named.Id, ct))));
+
+        // A one-shot nobody took expires by itself and stays named here, ahead of everything due after it: a hundred
+        // of them would be all this ever answered. What waited behind them is the next tick's.
+        await Task.WhenAll(schedules
+            .Where(schedule => schedule.Kept is null)
+            .Select(schedule => ForgetExpiredAsync(schedule.Named.TenantId, schedule.Named.Id)));
+        return [.. schedules.Select(schedule => schedule.Kept).OfType<Schedule>()];
+    }
+
+    // Unless one was written under the id since.
+    private Task ForgetExpiredAsync(string tenantId, string id)
+    {
+        var removal = _db.CreateTransaction();
+        removal.AddCondition(Condition.KeyNotExists(ScheduleKey(tenantId, id)));
+        Remove(removal, tenantId, id);
+        return removal.ExecuteAsync();
     }
 
     public async Task<bool> TryBeginFireAsync(Schedule due, CancellationToken ct = default)

@@ -195,6 +195,28 @@ public class RedisScheduleStoreTests(RedisFixture fixture) : IClassFixture<Redis
         updated.NextRunAt.ShouldBe(newNextRun);
     }
 
+    // A one-shot nobody was there to take is gone an hour after it was due, and its place among what is due with it:
+    // a hundred of them were all the dispatcher was ever answered, and nothing fired again.
+    [Fact]
+    public async Task GetDueSchedulesAsync_OneShotsThatExpired_HoldNothingBack()
+    {
+        var expired = Enumerable.Range(0, 100)
+            .Select(_ => CreateTestSchedule() with { CronExpression = null, RunAt = DateTime.UtcNow, NextRunAt = DateTime.UtcNow.AddHours(-2) })
+            .ToList();
+        await Task.WhenAll(expired.Select(s => _store.CreateAsync(s)));
+        await fixture.Connection.GetDatabase().KeyDeleteAsync(
+            [.. expired.Select(s => (StackExchange.Redis.RedisKey)RedisScheduleStore.ScheduleKey(_home, s.Id))]);
+        var due = CreateTestSchedule() with { NextRunAt = DateTime.UtcNow.AddMinutes(-1) };
+        _createdIds.Add((_home, due.Id));
+        await _store.CreateAsync(due);
+
+        await _store.GetDueSchedulesAsync(DateTime.UtcNow);
+
+        (await _store.GetDueSchedulesAsync(DateTime.UtcNow)).Select(s => s.Id).ShouldContain(due.Id);
+        (await fixture.Connection.GetDatabase().SetMembersAsync(RedisScheduleStore.HouseholdSetKey(_home)))
+            .Select(id => id.ToString()).ShouldBe([due.Id]);
+    }
+
     // Whoever comes second to an id is told so, and what is kept under it stays.
     [Fact]
     public async Task AnIdAnotherScheduleHas_IsTakenFromIt_ByNeitherACreateNorARename()
