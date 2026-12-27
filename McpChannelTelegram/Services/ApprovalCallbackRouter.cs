@@ -64,7 +64,7 @@ public sealed class ApprovalCallbackRouter
         }
 
         var sent = await botClient.SendMessage(
-            privateChat, AlertLine(text, null), ParseMode.Html,
+            privateChat, $"\u23f0 <b>{HtmlEncode(text)}</b>", ParseMode.Html,
             replyMarkup: new InlineKeyboardMarkup(
                 [[InlineKeyboardButton.WithCallbackData("Dismiss", $"{DismissCallbackPrefix}{alertId}")]]),
             cancellationToken: CancellationToken.None);
@@ -82,13 +82,11 @@ public sealed class ApprovalCallbackRouter
         }
 
         waiter.SetResult(ChannelProtocol.NoAnswer);
-        await EditAllAsync(waiter, AlertLine(waiter.AlertText ?? "", dismissed ? "dismissed" : "stopped ringing"), cancellationToken);
+        await EditAllAsync(waiter, EndedAlertLine(waiter.AlertText ?? "", dismissed ? "dismissed" : "stopped ringing"), cancellationToken);
     }
 
-    private static string AlertLine(string text, string? outcome) =>
-        outcome is null
-            ? $"\u23f0 <b>{HtmlEncode(text)}</b>"
-            : $"\u23f0 {HtmlEncode(text)} \u2014 {outcome}";
+    // Plain text, as every edit is (EditAllAsync).
+    private static string EndedAlertLine(string text, string outcome) => $"\u23f0 {text} \u2014 {outcome}";
 
     private string Mint(ApprovalWaiter waiter)
     {
@@ -210,7 +208,7 @@ public sealed class ApprovalCallbackRouter
 
         var answered = result == "denied" ? "\u274c Rejected" : "\u2705 Approved";
         var (told, outcome) = waiter.AlertText is { } alertText
-            ? ("Dismissed", AlertLine(alertText, "dismissed"))
+            ? ("Dismissed", EndedAlertLine(alertText, "dismissed"))
             : (answered, answered);
         try
         {

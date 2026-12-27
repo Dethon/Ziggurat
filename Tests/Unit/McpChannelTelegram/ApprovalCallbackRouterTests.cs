@@ -133,12 +133,12 @@ public class ApprovalCallbackRouterTests
     // would say it is still asked, and the next tap is told it expired.
     [Theory]
     [InlineData("tool_approve", "approved", "Approved")]
-    [InlineData("alert_dismiss", "dismissed", "dismissed")]
+    [InlineData("alert_dismiss", "dismissed", "Rice & peas \u2014 dismissed")]
     public async Task HandleCallbackQueryAsync_ATapTelegramTakesNoAnswerTo_StillSettlesAndEditsEveryCopy(
         string button, string result, string said)
     {
         var (id, resultTask) = button == "alert_dismiss"
-            ? _sut.RegisterAlert((_, _) => Task.FromResult(true), Guid.NewGuid().ToString("N"), "Pasta", CancellationToken.None)
+            ? _sut.RegisterAlert((_, _) => Task.FromResult(true), Guid.NewGuid().ToString("N"), "Rice & peas", CancellationToken.None)
             : _sut.RegisterApproval(TimeSpan.FromSeconds(30), _asker, CancellationToken.None);
         _sut.Shown(id, _botClient.Object, -200, 9);
         _botClient
