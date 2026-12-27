@@ -234,6 +234,28 @@ public class InsistentAnnouncementControllerTests
         h.Publisher.Events.ShouldContain(e => e.Metric == VoiceMetric.AlarmUnacknowledged);
     }
 
+    // One that is connected and takes nothing it is sent never says its round. The other has said its own, and
+    // is given its speaker back.
+    [Fact]
+    public async Task LastRound_OnASatelliteThatTakesNothing_KeepsNoOthersSpeaker()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var h = BuildHarness(time, online: true, satelliteIds: ["dead-01", "kitchen-01"]);
+        var actions = RecordVolumeActions(h.Sessions.Get("kitchen-01")!);
+        var (pump, _, run) = PumpPlays(h.Sessions.Get("kitchen-01")!, time);
+        using var gone = new CancellationTokenSource();
+        _ = h.Sessions.Get("dead-01")!.Playback.RunAsync((_, _) => Task.Delay(Timeout.Infinite), gone.Token, time);
+
+        await h.Controller.StartAsync(
+            Alarm("wake up", gapSeconds: 10, repeats: 1) with { Target = new() { All = true } }, CancellationToken.None);
+
+        await AdvanceUntilAsync(time, () => actions().Contains("alert-release"), TimeSpan.FromSeconds(10));
+        actions().ShouldBe(["alert-hold", "alert-release"]);
+        h.Alerts.CountFor("dead-01").ShouldBe(0);
+        await gone.CancelAsync();
+        await DrainPumpAsync(pump, time, run);
+    }
+
     // Stopped at one satellite, the alert is over on all of them, and what another of them is saying by then
     // is an answer somebody there asked for.
     [Fact]
