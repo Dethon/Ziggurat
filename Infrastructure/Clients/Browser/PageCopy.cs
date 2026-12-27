@@ -33,19 +33,16 @@ internal static class PageCopy
             // A document no script runs in and nothing is loaded for.
             const paper = document.implementation.createHTMLDocument('');
             // Ours to write: the page's own say nothing.
-            const unmarked = copy => {
+            const marked = (el, copy) => {
                 MARKS.forEach(mark => copy.removeAttribute(mark));
-                return copy;
-            };
-            const copied = (el, deep) => {
-                const copy = unmarked(paper.importNode(el, deep));
                 if (named.has(el)) copy.setAttribute(NAMED, '');
                 return copy;
             };
             // Read as it is written, whatever its styles do with it.
             const whole = el => {
-                const copy = copied(el, true);
-                copy.querySelectorAll(MARKS.map(mark => `[${mark}]`).join()).forEach(unmarked);
+                const copy = marked(el, paper.importNode(el, true));
+                const within = el.querySelectorAll('*');
+                copy.querySelectorAll('*').forEach((part, i) => marked(within[i], part));
                 // Where scripts run it holds one text, which would be written out as words of the page.
                 copy.querySelectorAll('noscript').forEach(el => el.remove());
                 return copy;
@@ -170,7 +167,7 @@ internal static class PageCopy
 
                 // Its choices are read as a list of them, however its own box draws them.
                 const isChoice = el.localName === 'select' || el.localName === 'datalist';
-                const copy = isChoice ? whole(el) : copied(el, false);
+                const copy = isChoice ? whole(el) : marked(el, paper.importNode(el, false));
                 into.append(copy);
                 if (hidden) copy.setAttribute(HIDDEN, '');
                 else if (around.hidden) copy.setAttribute(HIDDEN, '{{PageMarks.Shown}}');
@@ -230,7 +227,7 @@ internal static class PageCopy
                 read(root, copy);
                 copy = copy.firstElementChild;
             } else {
-                copy = copied(document.documentElement, false);
+                copy = marked(document.documentElement, paper.importNode(document.documentElement, false));
                 for (const child of document.documentElement.children) {
                     if (child === root) read(child, copy);
                     else copy.append(whole(child));

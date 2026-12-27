@@ -167,12 +167,13 @@ public class PageAsShownTests(IsolatedSessionBrowserFixture fixture)
     [SkippableTheory]
     [InlineData("t-post > h2", "## Coat")]
     [InlineData("t-post > h2, article > b", "## Coat\n\n---\n\n**New in**")]
+    [InlineData("t-post > h2, option", "## Coat\n\n---\n\nSmall")]
     [InlineData("article h2", "## Coat")]
     public async Task ASelector_NamesWhatItDoesOnThePage_OrWhereAComponentDrawsIt(string selector, string read)
     {
         const string post =
             """
-            <!doctype html><html><body><t-post><h2>Coat</h2><p data-ziggurat-named>A warm one</p></t-post><script>
+            <!doctype html><html><body><t-post><h2>Coat</h2><p data-ziggurat-named>A warm one</p></t-post><select><option data-ziggurat-named>Small</option></select><script>
               customElements.define('t-post', class extends HTMLElement {
                 connectedCallback() {
                   this.attachShadow({ mode: 'open' }).innerHTML = '<article><slot></slot><b>New in</b></article>';
