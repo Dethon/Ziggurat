@@ -116,11 +116,11 @@ public sealed class DiskTransferTests : IDisposable
     [Theory]
     [InlineData(Way.Copy, "new", "old", "old/z")]
     [InlineData(Way.Move, "new", "old", "old/z")]
-    [InlineData(Way.Copy, "new/a.txt", "old", "old")]
-    [InlineData(Way.Move, "new/a.txt", "old", "old")]
-    [InlineData(Way.Copy, "new", "file.txt", "file.txt")]
-    [InlineData(Way.Move, "new", "file.txt", "file.txt")]
-    public async Task ADirectoryAndAFileOfOneName_AreNeverTakenForEachOther(Way way, string source, string destination, string named)
+    [InlineData(Way.Copy, "new/a.txt", "old", null)]
+    [InlineData(Way.Move, "new/a.txt", "old", null)]
+    [InlineData(Way.Copy, "new", "file.txt", null)]
+    [InlineData(Way.Move, "new", "file.txt", null)]
+    public async Task ADirectoryAndAFileOfOneName_AreNeverTakenForEachOther(Way way, string source, string destination, string? within)
     {
         Write(("new/a.txt", "1"), ("new/z/deep.txt", "1"), ("old/z", "0"), ("file.txt", "0"));
         var before = Held();
@@ -128,7 +128,14 @@ public sealed class DiskTransferTests : IDisposable
         var refused = await TransferAsync(way, source, destination, overwrite: true);
 
         refused!.ErrorCode.ShouldBe(ToolError.Codes.AlreadyExists);
-        refused.Message.ShouldContain($"'{named}'");
+        refused.Message.ShouldContain($"'{destination}'");
+        // A name its caller did not give is told apart from what is kept of a failure.
+        if (within is not null)
+        {
+            refused.Message.ShouldNotContain(within);
+            refused.Hint.ShouldNotBeNull().ShouldContain($"'{within}'");
+        }
+
         Held().ShouldBe(before);
     }
 
@@ -231,6 +238,28 @@ public sealed class DiskTransferTests : IDisposable
         Directory.Exists(Path.Combine(_root, "src")).ShouldBe(way == Way.Copy);
     }
 
+    // Put where the file it leads to is, a link takes the only copy's place and leads to itself.
+    [Theory]
+    [InlineData(Way.Copy, "v2", "v1")]
+    [InlineData(Way.Move, "v2", "v1")]
+    [InlineData(Way.Copy, "v3", "v1")]
+    [InlineData(Way.Move, "v3", "v1")]
+    [InlineData(Way.Copy, "v2/data.bin", "v1/data.bin")]
+    [InlineData(Way.Move, "v2/data.bin", "v1/data.bin")]
+    public async Task ALinkOntoTheFileItLeadsTo_IsRefused(Way way, string source, string destination)
+    {
+        Write(("v1/data.bin", "the only copy"), ("v2/a.txt", "1"), ("v3/a.txt", "1"));
+        File.CreateSymbolicLink(Path.Combine(_root, "v2", "data.bin"), Path.Combine("..", "v1", "data.bin"));
+        // By another link, and through a directory that is one.
+        Directory.CreateSymbolicLink(Path.Combine(_root, "latest"), Path.Combine(_root, "v2"));
+        File.CreateSymbolicLink(Path.Combine(_root, "v3", "data.bin"), Path.Combine(_root, "latest", "data.bin"));
+        var before = Held();
+
+        (await TransferAsync(way, source, destination, overwrite: true))!.ErrorCode.ShouldBe(ToolError.Codes.InvalidArgument);
+
+        Held().ShouldBe(before);
+    }
+
     // Written through, the file it leads to would be the one replaced, wherever that is.
     [Theory]
     [InlineData(Way.Copy)]
@@ -281,13 +310,10 @@ public sealed class DiskTransferTests : IDisposable
     }
 
     // Half a copy left where nothing was reads as the whole of it.
-    [Fact]
+    [SkippableFact]
     public async Task AMoveToAnotherDiskThatFails_LeavesTheSource_AndNothingWhereItWasGoing()
     {
-        if (OperatingSystem.IsWindows() || Environment.IsPrivilegedProcess)
-        {
-            return;
-        }
+        Skip.If(OperatingSystem.IsWindows() || Environment.IsPrivilegedProcess, "needs a file its owner cannot read");
 
         Write(("src/a.txt", "1"), ("src/z.txt", "1"));
         File.SetUnixFileMode(Path.Combine(_root, "src", "z.txt"), UnixFileMode.None);
@@ -298,6 +324,33 @@ public sealed class DiskTransferTests : IDisposable
         refused!.ErrorCode.ShouldBe(ToolError.Codes.PermissionDenied);
         Directory.Exists(destination).ShouldBeFalse();
         Directory.GetFiles(Path.Combine(_root, "src")).Length.ShouldBe(2);
+    }
+
+    // The disk's own words hold the place on disk, which nobody asked by.
+    [SkippableTheory]
+    [InlineData(Way.Copy)]
+    [InlineData(Way.Move)]
+    public async Task WhatTheDiskRefuses_IsToldByTheNamesItWasAskedBy(Way way)
+    {
+        Skip.If(OperatingSystem.IsWindows() || Environment.IsPrivilegedProcess, "needs a directory its owner cannot write to");
+
+        Write(("src/a.txt", "1"), ("shut/x.txt", "0"));
+        var shut = Path.Combine(_root, "shut");
+        File.SetUnixFileMode(shut, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            var refused = await TransferAsync(way, "src/a.txt", "shut/a.txt");
+            var kept = await new RemoveTool(new LocalFileSystemClient(), new LibraryPathConfig(_root)).Run("shut/x.txt", CancellationToken.None);
+
+            refused!.ErrorCode.ShouldBe(ToolError.Codes.PermissionDenied);
+            $"{refused.Message} {refused.Hint}".ShouldNotContain(_root);
+            kept.TryGetValue(out _, out var notRemoved).ShouldBeFalse();
+            $"{notRemoved!.Message} {notRemoved.Hint}".ShouldNotContain(_root);
+        }
+        finally
+        {
+            File.SetUnixFileMode(shut, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
     }
 
     // What a transfer to another filesystem could not carry has to be told of by the listing it goes by.

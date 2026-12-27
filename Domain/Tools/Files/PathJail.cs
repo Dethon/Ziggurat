@@ -47,6 +47,13 @@ public sealed class PathJail
         TryResolvePhysical(Path.TrimEndingDirectorySeparator(fullPath), out var physical) &&
         IsUnder(physical, _physicalRoot.Value.Root, _physicalRoot.Value.WithSeparator);
 
+    // Where a path's own entry is: its directory resolved, and the last name not followed when it is a link. Null
+    // where that cannot be established.
+    public static string? EntryAt(string fullPath) =>
+        Path.GetDirectoryName(fullPath) is { Length: > 0 } parent
+            ? TryResolvePhysical(parent, out var physical) ? Path.Combine(physical, Path.GetFileName(fullPath)) : null
+            : fullPath;
+
     // A path whose physical location cannot be established — a symlink cycle has no final target,
     // and resolving one throws — is not a path this jail can vouch for, so it is outside. Callers
     // ask this before every operation and already answer "denied"; an exception here would come out

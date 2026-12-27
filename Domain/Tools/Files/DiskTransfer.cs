@@ -3,7 +3,18 @@ using Domain.DTOs.FileSystem;
 namespace Domain.Tools.Files;
 
 // One end of a transfer: where it is on disk, and what its caller calls it, which is what an answer says.
-public readonly record struct DiskEnd(string Path, string Name);
+public readonly record struct DiskEnd(string Path, string Name)
+{
+    // The disk's own words of a failure, without the place on disk it keeps the caller's names under: nobody asked by
+    // that. Null where the two cannot be told apart.
+    public string? Retold(Exception failure)
+    {
+        var name = Name.TrimStart('/').Replace('/', System.IO.Path.DirectorySeparatorChar);
+        return name.Length == 0 || !Path.EndsWith(name, StringComparison.Ordinal) ? null
+            : Path.Length == name.Length ? failure.Message
+            : failure.Message.Replace(Path[..^name.Length], "", StringComparison.Ordinal);
+    }
+}
 
 // A file or a whole directory copied or moved from one place on disk to another. Everything that refuses it is asked
 // before a byte or a directory is made, so a refused transfer leaves both ends as they were; and what lands is the whole
@@ -13,6 +24,11 @@ public readonly record struct DiskEnd(string Path, string Name);
 // caller is kept in or back to its own parent.
 public static class DiskTransfer
 {
+    // Linux's numbers: EPERM, EACCES and EXDEV.
+    private const int NotPermitted = 1;
+    private const int AccessDenied = 13;
+    private const int AcrossDevices = 18;
+
     public static FsResult<FsCopyResult> Copy(DiskEnd source, DiskEnd destination, bool overwrite, bool createDirectories) =>
         Refusal(source, Directory.Exists(source.Path), destination, overwrite, createDirectories) is { } refused
             ? new FsResult<FsCopyResult>.Err(refused)
@@ -46,6 +62,11 @@ public static class DiskTransfer
         {
             CopyWhole(source, destination, CopyEntry);
             Delete(source);
+        }
+        // A rename alone answers a permission it lacks as any other failure of the disk, which reads as one to try again.
+        catch (IOException ex) when (!OperatingSystem.IsWindows() && ex.HResult is NotPermitted or AccessDenied)
+        {
+            throw new UnauthorizedAccessException(ex.Message, ex);
         }
     }
 
@@ -92,11 +113,12 @@ public static class DiskTransfer
         }
 
         return overwrite
-            ? Clash(source.Path, isDirectory, destination, Directory.Exists(destination.Path), source)
+            ? Clash(source.Path, isDirectory, destination, Directory.Exists(destination.Path), source, destination)
             : AlreadyThere(destination.Name);
     }
 
-    private static ToolErrorResult Invalid(string message) => ToolError.Result(ToolError.Codes.InvalidArgument, message);
+    private static ToolErrorResult Invalid(string message, string? hint = null) =>
+        ToolError.Result(ToolError.Codes.InvalidArgument, message, hint);
 
     private static string? NearestThere(string? path) =>
         path is null || Exists(path) ? path : NearestThere(Path.GetDirectoryName(path));
@@ -113,28 +135,59 @@ public static class DiskTransfer
         && !(source.Equals(destination, StringComparison.OrdinalIgnoreCase)
              && !Entries(Path.GetDirectoryName(destination)!).Contains(destination, StringComparer.Ordinal));
 
-    // The first name two merged directories both hold for things of a different kind, or that would have the source
-    // written over itself, which raising a directory into the one around it can.
+    // The first name two merged directories both hold for things of a different kind, or that would have something
+    // written over itself: the source, which raising a directory into the one around it can, or the file a link leads
+    // to, whose place the link would take. An entry's own name is a hint's to say, never a message's: its caller named
+    // the two ends alone.
     private static ToolErrorResult? Clash(
-        string from, bool fromDirectory, DiskEnd to, bool toDirectory, DiskEnd source)
+        string from, bool fromDirectory, DiskEnd to, bool toDirectory, DiskEnd source, DiskEnd destination)
     {
         if (fromDirectory != toDirectory)
         {
-            return OfAnotherKind(to.Name, toDirectory);
+            var taken = OfAnotherKind(to.Name, toDirectory);
+            return to == destination
+                ? taken
+                : ToolError.Result(
+                    ToolError.Codes.AlreadyExists,
+                    $"'{source.Name}' and '{destination.Name}' hold a file and a directory of one name, and neither can take the other's place.",
+                    $"{taken.Message} {taken.Hint}");
         }
 
         if (!fromDirectory)
         {
-            return null;
+            return LeadsTo(from, to.Path)
+                ? Invalid(
+                    $"'{source.Name}' is a link, or holds one, to what it would replace at '{destination.Name}': in its place it would lead to itself.",
+                    $"It leads to '{to.Name}': remove the link first, or use another name.")
+                : null;
         }
 
         return to.Path == source.Path
-            ? Invalid($"'{source.Name}' holds a directory that would be written over '{to.Name}' itself.")
+            ? Invalid($"'{source.Name}' holds a directory that would be written over '{source.Name}' itself.")
             : Entries(from)
                 .Select(entry => (From: entry, To: Within(to, Path.GetFileName(entry))))
                 .Where(pair => Exists(pair.To.Path))
-                .Select(pair => Clash(pair.From, IsDirectory(pair.From), pair.To, IsDirectory(pair.To.Path), source))
+                .Select(pair => Clash(
+                    pair.From, IsDirectory(pair.From), pair.To, IsDirectory(pair.To.Path), source, destination))
                 .FirstOrDefault(clash => clash is not null);
+    }
+
+    // Hop by hop, since the place to be taken may be a link on the way as well as where the last one ends. As many as
+    // Linux itself follows.
+    private static bool LeadsTo(string link, string place)
+    {
+        var there = PathJail.EntryAt(place);
+        var at = PathJail.EntryAt(link);
+        for (var hops = 0; hops < 40 && at is not null && LinkTarget(at) is { } target; hops++)
+        {
+            at = PathJail.EntryAt(Path.GetFullPath(target, Path.GetDirectoryName(at)!));
+            if (at == there)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static DiskEnd Within(DiskEnd directory, string name) =>
@@ -151,12 +204,13 @@ public static class DiskTransfer
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            var said = source.Retold(ex) ?? destination.Retold(ex);
             return Exists(destination.Path)
                 ? FsError.Fail<T>(
                     ToolError.Codes.PartialSuccess,
-                    $"'{source.Name}' was only partly {done} to '{destination.Name}': {ex.Message}",
-                    "Compare the two before going on: nothing that did not arrive was removed.")
-                : FsError.Fail<T>(ToolError.CodeFor(ex), $"'{source.Name}' was not {done}: {ex.Message}");
+                    $"'{source.Name}' was only partly {done} to '{destination.Name}'.",
+                    $"{said} Compare the two before going on: nothing that did not arrive was removed.".TrimStart())
+                : FsError.Fail<T>(ToolError.CodeFor(ex), $"'{source.Name}' was not {done} to '{destination.Name}'.", said);
         }
     }
 
@@ -264,5 +318,5 @@ public static class DiskTransfer
         OperatingSystem.IsWindows()
             ? (ex.HResult & 0xFFFF) == 17
               || !string.Equals(Path.GetPathRoot(source), Path.GetPathRoot(destination), StringComparison.OrdinalIgnoreCase)
-            : ex.HResult == 18;
+            : ex.HResult == AcrossDevices;
 }

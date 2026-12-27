@@ -21,6 +21,7 @@ public class RemoveTool(IFileSystemClient client, LibraryPathConfig libraryPath,
         // No '..' screening here, exactly as in MoveTool: the jail judges the canonical resolved
         // path, so a traversal segment is caught by where it lands, and a name like v1..2.mkv is
         // just a name — one this tool used to refuse for a file it had happily created and moved.
+        var asked = path;
         path = Path.IsPathRooted(path) ? path : Path.Combine(libraryPath.BaseLibraryPath, path);
         var canonical = Path.GetFullPath(path);
 
@@ -40,8 +41,10 @@ public class RemoveTool(IFileSystemClient client, LibraryPathConfig libraryPath,
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return FsError.Fail<FsRemoveResult>(
-                ex is FileNotFoundException ? ToolError.Codes.NotFound : ToolError.CodeFor(ex), ex.Message);
+            return ex is FileNotFoundException
+                ? FsError.Fail<FsRemoveResult>(ToolError.Codes.NotFound, $"Path not found: {asked}")
+                : FsError.Fail<FsRemoveResult>(
+                    ToolError.CodeFor(ex), $"'{asked}' was not removed.", new DiskEnd(canonical, asked).Retold(ex));
         }
 
         // No trash path: it sits outside every mount, so no virtual path for it exists and the model
