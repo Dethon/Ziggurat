@@ -16,3 +16,4 @@ paths:
 - **Nothing awaited between deciding to say a run and handing it to the bridge**: runs are played in the order the bridge receives them.
 - No barge-in. A spoken approval is settled only on a word-list yes or no; anything else is left to the card.
 - Speech is the household's voice server's, never the deployment's; none is 503. `ComposerState.Speech` defaults true so a hub not asked yet costs nobody a control.
+- **A person's message on the stream names its send (`CorrelationId`), a fire's prompt never does**: the first is drawn as its own turn starts, so the reply being said is over; the second lands in the middle of the reply it waits behind, which goes on.

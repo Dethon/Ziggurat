@@ -15,6 +15,7 @@ using WebChat.Client.State.Space;
 using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Toast;
 using WebChat.Client.State.Topics;
+using WebChat.Client.State.UserIdentity;
 using WebChat.Client.State.VoiceMode;
 
 namespace WebChat.Client.State.Effects;
@@ -41,6 +42,7 @@ public sealed class VoiceModeEffect : IDisposable
     private readonly SpaceStore _spaceStore;
     private readonly StreamingStore _streamingStore;
     private readonly MessagesStore _messagesStore;
+    private readonly UserIdentityStore _identity;
     private readonly IDictationService _tickets;
     private readonly IVoiceModeService _voiceMode;
     private readonly TurnSender _turns;
@@ -88,6 +90,7 @@ public sealed class VoiceModeEffect : IDisposable
         SpaceStore spaceStore,
         StreamingStore streamingStore,
         MessagesStore messagesStore,
+        UserIdentityStore identity,
         OpenConversation openConversation,
         IDictationService tickets,
         IVoiceModeService voiceMode,
@@ -105,6 +108,7 @@ public sealed class VoiceModeEffect : IDisposable
         _spaceStore = spaceStore;
         _streamingStore = streamingStore;
         _messagesStore = messagesStore;
+        _identity = identity;
         _tickets = tickets;
         _voiceMode = voiceMode;
         _turns = turns;
@@ -120,6 +124,8 @@ public sealed class VoiceModeEffect : IDisposable
             dispatcher.RegisterHandler<ToggleVoiceMode>(_ =>
                 (_store.State.IsOn ? EndAsync(done: true) : StartAsync()).LogFaults(_logger, nameof(ToggleVoiceMode))),
             dispatcher.RegisterHandler<ReplyGrew>(OnReplyGrew),
+            dispatcher.RegisterHandler<PersonsMessageStreamed>(streamed =>
+                OnPersonsMessageAsync(streamed).LogFaults(_logger, nameof(PersonsMessageStreamed))),
             dispatcher.RegisterHandler<StreamCompleted>(completed =>
                 OnCompletedAsync(completed.TopicId).LogFaults(_logger, nameof(StreamCompleted))),
             dispatcher.RegisterHandler<ReplySettled>(settled =>
@@ -424,6 +430,18 @@ public sealed class VoiceModeEffect : IDisposable
     private static IReadOnlyList<string> Heard(ReplyNarration narration, ChatMessageModel message) =>
         narration.Heard(message.MessageId, message.Content, message.Tools is { Count: > 0 });
 
+    // Somebody else's queued message, drawn as its turn comes: what follows on the stream answers them, so the reply
+    // to what was heard is over with no end told. One's own typed meanwhile is part of one's own conversation, and a
+    // fire's prompt, which is nobody's send, is drawn in the middle of the reply it waits behind.
+    private async Task OnPersonsMessageAsync(PersonsMessageStreamed streamed)
+    {
+        if (_awaitingReply && _replyBegan && streamed.TopicId == TopicId && streamed.Message.CorrelationId is not null
+            && streamed.Message.SenderId != _identity.State.SignedIn?.UserId)
+        {
+            await SayWhatIsLeftAsync();
+        }
+    }
+
     private async Task OnCompletedAsync(string topicId)
     {
         if (!_awaitingReply || topicId != TopicId)
@@ -503,8 +521,9 @@ public sealed class VoiceModeEffect : IDisposable
             return;
         }
 
-        // A turn nothing was said to has no follow-up to wait for, and a conversation has a last one.
-        if (_narration is not { SpokeAny: true } || ++_followUps > _options.MaxTurns)
+        // A turn nothing was said to has no follow-up to wait for, a conversation has a last one, and words heard
+        // while somebody else is being answered would wait behind that (StartAsync).
+        if (_narration is not { SpokeAny: true } || Streaming(TopicId) || ++_followUps > _options.MaxTurns)
         {
             await EndAsync(done: true);
             return;
