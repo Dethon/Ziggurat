@@ -44,9 +44,17 @@ public sealed class OfferAlertTool
 
         // Beside the wait for their tap, which a send that hangs holds up no more than it holds up the answer.
         using var over = new CancellationTokenSource();
-        _ = ShowWhileItRingsAsync(p, cardId, router, access, services, over.Token);
+        var showing = ShowWhileItRingsAsync(p, cardId, router, access, services, over.Token);
         try
         {
+            // It could not be shown just now, and nobody has a card to tap: the agent offers it again.
+            await Task.WhenAny(dismissed, showing);
+            if (showing.IsFaulted)
+            {
+                router.WithdrawAlert(cardId);
+                await showing;
+            }
+
             return await dismissed == ChannelProtocol.AlertDismissed ? ChannelProtocol.AlertDismissed : ChannelProtocol.NoAnswer;
         }
         finally
@@ -74,10 +82,10 @@ public sealed class OfferAlertTool
                     shown |= await PrivateChatOffer.ShowAsync(bots,
                         bot => router.ShowAlertInPrivateChatAsync(cardId, p.Owner, p.Text, bot, access, ringing));
                 }
-                catch (Exception ex) when (!ringing.IsCancellationRequested)
+                catch (Exception ex) when (shown && !ringing.IsCancellationRequested)
                 {
-                    // The network's, and the next one may get through.
-                    logger.LogWarning(ex, "Failed to send alert {AlertId} to its owner's Telegram", p.AlertId);
+                    // The card before it is there to dismiss it by, and the next one may get through.
+                    logger.LogWarning(ex, "Failed to send alert {AlertId} to its owner's Telegram again", p.AlertId);
                     continue;
                 }
 

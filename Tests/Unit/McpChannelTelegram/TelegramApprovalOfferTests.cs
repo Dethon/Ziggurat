@@ -142,6 +142,17 @@ public class TelegramApprovalOfferTests : IDisposable
         _harness.Sent.ShouldBeEmpty();
     }
 
+    // Which chat is theirs could not be asked just now: shown to nobody, never thrown out of the tool.
+    [Fact]
+    public async Task AnOfferWhileTheAccountsServiceCannotBeAsked_IsNoAnswerAtOnce()
+    {
+        _harness.Accounts.Unreachable = true;
+
+        (await OfferAsync(Guid.NewGuid().ToString("N"), _alice)).ShouldBe(ChannelProtocol.NoAnswer);
+
+        _harness.Sent.ShouldBeEmpty();
+    }
+
     // Answered aloud first, the keyboard in the private chat says so and asks nothing more.
     [Fact]
     public async Task AnOfferAnsweredElsewhere_SaysSoAndIsNoAnswerHere()
