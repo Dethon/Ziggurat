@@ -35,8 +35,10 @@ public sealed class AlertService(
         await hub.SendToGroupAsync(
             TopicAudience.Account(p.Owner.UserId), "OnAlertOffered",
             new AlertOfferedNotification(p.AlertId, p.Text, p.Kind), CancellationToken.None);
+
+        // Beside the wait for its answer, which no push service holds up.
         using var over = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var telling = TellPhonesAsync(p, over.Token);
+        _ = TellPhonesAsync(p, over.Token);
 
         try
         {
@@ -52,7 +54,6 @@ public sealed class AlertService(
         finally
         {
             await over.CancelAsync();
-            await telling;
         }
     }
 
@@ -98,7 +99,6 @@ public sealed class AlertService(
         return true;
     }
 
-    // Until it is over: beside the wait for its answer, which no push service holds up.
     private async Task TellPhonesAsync(OfferAlertParams p, CancellationToken ringing)
     {
         try
@@ -108,7 +108,7 @@ public sealed class AlertService(
                 await PushAsync(p, heldFor, ringing);
             }
         }
-        catch (OperationCanceledException) when (ringing.IsCancellationRequested)
+        catch (Exception) when (ringing.IsCancellationRequested)
         {
         }
     }

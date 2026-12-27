@@ -108,7 +108,7 @@ public class AlertServiceTests
     {
         var alertId = Guid.NewGuid().ToString("N");
         _push.Setup(push => push.SendToEveryPhoneAsync(It.IsAny<Account>(), It.IsAny<PushNotice>(), It.IsAny<CancellationToken>()))
-            .Returns((Account _, PushNotice _, CancellationToken ct) => Task.Delay(Timeout.Infinite, ct));
+            .Returns(Task.Delay(Timeout.Infinite));
         var offered = _sut.OfferAlertAsync(Low(alertId), CancellationToken.None);
         await Eventually.Until(() => Pushed == 1, "the push");
 
