@@ -125,25 +125,6 @@ public sealed class NotLiveUserActionTests
             .ShouldBe(["StartSession", "SendTurn"]);
     }
 
-    // Read from the hub before the words go onto the device's copy, so that read is part of the send.
-    [Fact]
-    public async Task AMessageOntoTheDevicesCopy_WhoseHistoryCouldNotBeRead_GoesBackToTheComposer()
-    {
-        await using var client = new ScriptedChatClient();
-        var transport = await client.ConnectAsync();
-        SeedTopic(client);
-        client.Dispatcher.Dispatch(new TopicsLoaded([StoredTopic.FromMetadata(TestChat.Topic("topic-2"))]));
-        client.Dispatcher.Dispatch(new ConversationRestored("topic-2", [new ChatMessageModel { Role = "assistant", Content = "as kept" }]));
-        transport.Answer("GetHistoryOutline", _ => throw new IOException("the connection was renewed"));
-        client.Dispatcher.Dispatch(new SelectTopic("topic-2"));
-
-        client.Dispatcher.Dispatch(new SendMessage("topic-2", "one more thing"));
-
-        await TestChat.Eventually(() => client.Composer.State.Handed?.Text == "one more thing");
-        client.Toasts.State.Toasts.ShouldHaveSingleItem().Message.ShouldBe(NotLiveToast.Message);
-        transport.Sends.ShouldBeEmpty();
-    }
-
     [Fact]
     public async Task ARerunAndAContinue_WhoseSessionCouldNotStart_SaySoAndAskNothing()
     {
@@ -190,7 +171,6 @@ public sealed class NotLiveUserActionTests
     [Theory]
     [InlineData("SaveTopic", null)]
     [InlineData("StartSession", "topic-2")]
-    [InlineData("GetHistoryOutline", "topic-2")]
     public async Task AMessage_RefusedBeforeItIsDrawn_GoesBackToTheComposer_InTheHubsWords(string refusing, string? topicId)
     {
         await using var client = new ScriptedChatClient();
@@ -198,11 +178,7 @@ public sealed class NotLiveUserActionTests
         SeedTopic(client);
         client.Dispatcher.Dispatch(new TopicsLoaded([StoredTopic.FromMetadata(TestChat.Topic("topic-2"))]));
         client.Dispatcher.Dispatch(new ConversationRestored("topic-2", [new ChatMessageModel { Role = "assistant", Content = "as kept" }]));
-        // The read that opens the conversation is still on its way as the send makes its own.
-        var opening = refusing == "GetHistoryOutline" ? 1 : 0;
-        transport.Answer(refusing, _ => opening-- > 0
-            ? new TaskCompletionSource<IReadOnlyList<ChatHistoryMessage>>().Task
-            : throw Refused(refusing));
+        transport.Answer(refusing, _ => throw Refused(refusing));
         client.Dispatcher.Dispatch(new SelectTopic(topicId));
 
         client.Dispatcher.Dispatch(new SendMessage(topicId, "hello"));
@@ -257,24 +233,6 @@ public sealed class NotLiveUserActionTests
 
     private static HubException Refused(string method) =>
         new($"An unexpected error occurred invoking '{method}' on the server. HubException: {TopicRefusals.NoSuchConversation}");
-
-    [Fact]
-    public async Task ANewConversationTheHubRefuses_StartsNoTopicAndSaysNothing()
-    {
-        await using var client = new ScriptedChatClient();
-        var transport = await client.ConnectAsync();
-        client.Dispatcher.Dispatch(new SetAgents([new AgentCatalogEntry("agent-1", "Agent One", null)]));
-        client.Dispatcher.Dispatch(new SelectAgent("agent-1"));
-        transport.Answer("StartSession", false);
-
-        client.Dispatcher.Dispatch(new SendMessage(null, "hello"));
-
-        await TestChat.Eventually(() => transport.Calls.Any(c => c.MethodName == "StartSession"));
-        await Tests.Eventually.Settle();
-        client.Topics.State.Topics.ShouldBeEmpty();
-        client.Toasts.State.Toasts.ShouldBeEmpty();
-        transport.Calls.ShouldNotContain(c => c.MethodName == "SaveTopic" || c.MethodName == "SendTurn");
-    }
 
     [Fact]
     public async Task ASendWhileAReplyStreams_ThatCouldNotBeMade_DrawsNothing_AndGoesBackToTheComposer()

@@ -116,7 +116,7 @@ public sealed class TopicSelectionEffect : IDisposable
             {
                 var history = await _topicService.GetHistoryAsync(topic.AgentId, topic.ChatId, topic.ThreadId);
 
-                // Re-check after async work - SendMessageEffect might have added messages.
+                // Re-check after async work - a send might have added messages.
                 if (history.IsLive && ShowsNothing(topicId))
                 {
                     _dispatcher.Dispatch(MessagesLoaded.Of(topicId, history.Value!));

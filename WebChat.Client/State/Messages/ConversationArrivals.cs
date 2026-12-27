@@ -34,25 +34,24 @@ public sealed record ReplyWritten(string TopicId, ChatMessageModel Piece) : Conv
 // whatever refuses it speak of it by that name.
 public sealed record MessageSent(string TopicId, ChatMessageModel Message) : ConversationArrival(TopicId)
 {
-    public static MessageSent Of(
-        string topicId, string content, string? senderId, IReadOnlyList<AttachmentReference>? attachments) =>
-        new(topicId, new ChatMessageModel
+    public static MessageSent Of(TurnRequest turn, string? senderId) =>
+        new(turn.TopicId, new ChatMessageModel
         {
             Role = "user",
-            Content = content,
-            CorrelationId = Guid.NewGuid().ToString("N"),
+            Content = turn.Message,
+            CorrelationId = turn.SentAs,
             SenderId = senderId,
             Timestamp = DateTimeOffset.UtcNow,
-            Attachments = attachments is { Count: > 0 } ? attachments : null
+            Attachments = turn.Attachments is { Count: > 0 } files ? files : null
         });
 
     public string SentAs => Message.CorrelationId!;
 }
 
 // A message the person sends from this page that is not drawn as sent: a reply runs, or the hub said one does, and it
-// waits in the hub's queue. The hub writes it on the stream under this name as its turn starts. Spoken: said aloud
-// in voice mode, and queued by the hub behind a reply the page had not heard of.
-public sealed record MessageQueued(string TopicId, string SentAs, bool Spoken = false) : ConversationArrival(TopicId);
+// waits in the hub's queue; or the page shows the device's copy alone, which a resume is to replace. The hub writes it
+// on the stream under this name as its turn starts.
+public sealed record MessageQueued(string TopicId, string SentAs) : ConversationArrival(TopicId);
 
 // A person's message off the topic's stream. The page that sent it shows it already; anybody else's —
 // another person's in a shared topic, this person's on another device — reaches the page here and nowhere else.

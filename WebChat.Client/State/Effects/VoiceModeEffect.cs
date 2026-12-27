@@ -6,6 +6,7 @@ using WebChat.Client.Contracts;
 using WebChat.Client.Extensions;
 using WebChat.Client.Models;
 using WebChat.Client.Services;
+using WebChat.Client.Services.Streaming;
 using WebChat.Client.State.Approval;
 using WebChat.Client.State.Connection;
 using WebChat.Client.State.Messages;
@@ -22,8 +23,9 @@ namespace WebChat.Client.State.Effects;
 // them: listen, send what was heard as the person's own turn, say the reply in runs as it is
 // written, and open the microphone again for a follow-up until nobody speaks into it.
 //
-// What was heard goes through the ordinary send (SendMessage, marked spoken), so the queue, the
-// vouching and a new conversation's creation are the typed path's and not a second one.
+// What was heard goes through the ordinary send (TurnSender), so the queue, the vouching and a new
+// conversation's creation are the typed path's and not a second one, and what became of it is that
+// send's answer: anything else that goes wrong on the page is not this conversation's to hear.
 //
 // No barge-in, as on a satellite: the microphone is not streamed while the turn is thought about or
 // said. The button, leaving the conversation and any failure end it at once.
@@ -40,6 +42,7 @@ public sealed class VoiceModeEffect : IDisposable
     private readonly MessagesStore _messagesStore;
     private readonly IDictationService _tickets;
     private readonly IVoiceModeService _voiceMode;
+    private readonly TurnSender _turns;
     private readonly AttachmentEndpointResolver _endpoints;
     private readonly IVoiceModeBridge _bridge;
     private readonly ApprovalResponder _approvals;
@@ -84,6 +87,7 @@ public sealed class VoiceModeEffect : IDisposable
         OpenConversation openConversation,
         IDictationService tickets,
         IVoiceModeService voiceMode,
+        TurnSender turns,
         AttachmentEndpointResolver endpoints,
         IVoiceModeBridge bridge,
         ApprovalResponder approvals,
@@ -99,6 +103,7 @@ public sealed class VoiceModeEffect : IDisposable
         _messagesStore = messagesStore;
         _tickets = tickets;
         _voiceMode = voiceMode;
+        _turns = turns;
         _endpoints = endpoints;
         _bridge = bridge;
         _approvals = approvals;
@@ -116,15 +121,6 @@ public sealed class VoiceModeEffect : IDisposable
             dispatcher.RegisterHandler<ReplySettled>(settled =>
                 OnSettledAsync(settled.TopicId).LogFaults(_logger, nameof(ReplySettled))),
 
-            // Queued behind a reply this page had not heard start, as where it had (Heard).
-            dispatcher.RegisterHandler<MessageQueued>(queued =>
-            {
-                if (queued.Spoken && _awaitingReply && queued.TopicId == TopicId)
-                {
-                    EndAsync(done: true).LogFaults(_logger, nameof(MessageQueued));
-                }
-            }),
-
             // Words meant for one conversation must never be heard into another.
             openConversation.Left.Subscribe(_ =>
                 EndAsync(done: false).LogFaults(_logger, nameof(OpenConversation))),
@@ -134,13 +130,12 @@ public sealed class VoiceModeEffect : IDisposable
             dispatcher.RegisterHandler<ClearApproval>(cleared => OnApprovalGone(cleared.ApprovalId)),
             dispatcher.RegisterHandler<ApprovalResolved>(resolved => OnApprovalGone(resolved.ApprovalId)),
 
-            // A send that could not be made says so itself (TurnSender) and no reply follows
-            // it: whatever went wrong while the turn was away, there is nothing left to wait for.
-            dispatcher.RegisterHandler<ShowError>(_ =>
+            // Its reply failed with nothing said of it: there is nothing left to wait for.
+            dispatcher.RegisterHandler<ReplyFailed>(failed =>
             {
-                if (_awaitingReply && !_replyBegan)
+                if (_awaitingReply && !_replyBegan && failed.TopicId == TopicId)
                 {
-                    EndAsync(done: false).LogFaults(_logger, nameof(ShowError));
+                    EndAsync(done: false).LogFaults(_logger, nameof(ReplyFailed));
                 }
             })
         ];
@@ -272,16 +267,26 @@ public sealed class VoiceModeEffect : IDisposable
         // not its answer: the words still go, as typed ones would, and the conversation is not spoken.
         if (Streaming(TopicId))
         {
-            _dispatcher.Dispatch(new SendMessage(TopicId, text, []));
+            _turns.SendAsync(TopicId, text, []).LogFaults(_logger, nameof(Heard));
             EndAsync(done: true).LogFaults(_logger, nameof(Heard));
             return;
         }
 
         GiveUpUnansweredAsync(++_turn, _options.ReplyTimeoutMs).LogFaults(_logger, "voice reply timeout");
+        SendAsync(_turn, text).LogFaults(_logger, nameof(Heard));
+    }
 
-        // No attachments of its own, and none of the composer's: what is waiting there was put
-        // there to be sent by hand.
-        _dispatcher.Dispatch(new SendMessage(TopicId, text, [], Spoken: true));
+    // No attachments of its own, and none of the composer's: what is waiting there was put
+    // there to be sent by hand.
+    private async Task SendAsync(int turn, string words)
+    {
+        var outcome = await _turns.SendAsync(TopicId, words, [], spoken: true);
+        if (turn == _turn && outcome is not TurnOutcome.Started)
+        {
+            // Queued behind a reply this page had not heard start, as behind one it had (Heard). One that went
+            // nowhere has said so itself, and no reply follows it.
+            await EndAsync(done: outcome is TurnOutcome.Queued);
+        }
     }
 
     // A window nobody spoke into: the conversation is over, as a satellite's is.

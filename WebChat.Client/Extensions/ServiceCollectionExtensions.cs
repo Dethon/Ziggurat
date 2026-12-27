@@ -110,7 +110,6 @@ public static class ServiceCollectionExtensions
             services.AddScoped<TopicStreams>();
             services.AddScoped<StreamResumeService>();
             services.AddScoped<IStreamResumeService>(sp => sp.GetRequiredService<StreamResumeService>());
-            services.AddScoped<SendHold>();
             services.AddScoped<TurnSender>();
 
             return services;

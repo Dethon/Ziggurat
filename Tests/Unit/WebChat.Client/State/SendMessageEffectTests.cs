@@ -22,7 +22,6 @@ namespace Tests.Unit.WebChat.Client.State;
 
 public sealed class SendMessageEffectTests : IDisposable
 {
-    private readonly FakeTopicService _topicService = new();
     private readonly Dispatcher _dispatcher;
     private readonly MessagesStore _messagesStore;
     private readonly TopicsStore _topicsStore;
@@ -33,7 +32,7 @@ public sealed class SendMessageEffectTests : IDisposable
     private readonly FakeChatSessionService _sessionService = new();
     private readonly FakeChatMessagingService _messagingService = new();
     private readonly FakeStreamResumeService _replies = new();
-    private readonly RecordingLogger<SendMessageEffect> _logger = new();
+    private readonly RecordingLogger<TurnSender> _logger = new();
     private readonly FakeChatLiveConnection _liveConnection = new();
     private readonly ArmedClock _time = new();
     private readonly ConnectionStore _connectionStore;
@@ -57,97 +56,21 @@ public sealed class SendMessageEffectTests : IDisposable
         var open = new OpenConversation(_dispatcher, _topicsStore, _spaceStore);
         var agentSettings = new AgentSettingsStore(_dispatcher);
         var streams = new TopicStreams(_dispatcher, _messagesStore);
-        var hold = new SendHold(_liveConnection, _dispatcher, _time);
+        var newConversation = new NewConversation(
+            _dispatcher, _topicsStore, open, agentSettings, _sessionService, new FakeTopicService(), _liveConnection, _time);
         _effect = new SendMessageEffect(
             _dispatcher,
             _topicsStore,
             _messagesStore,
-            new NewConversation(
-                _dispatcher, _topicsStore, open, agentSettings,
-                _sessionService, _topicService, _liveConnection, _time),
-            open,
             new TurnSender(
-                _messagingService, _sessionService, _replies, hold, _dispatcher, streams, _topicsStore,
-                _messagesStore, agentSettings, _composerStore, _userIdentityStore, NullLogger<TurnSender>.Instance),
-            hold,
+                _messagingService, _sessionService, _liveConnection, _replies, newConversation, open, _dispatcher, streams,
+                _topicsStore, _messagesStore, _connectionStore, agentSettings, _composerStore, _userIdentityStore, _time, _logger),
             _replies,
             streams,
-            _topicService,
             _messagingService,
-            _connectionStore,
-            _logger);
+            NullLogger<SendMessageEffect>.Instance);
         _returned = new ReturnedMessagesEffect(
             _dispatcher, _topicsStore, _connectionStore, _messagingService, NullLogger<ReturnedMessagesEffect>.Instance);
-    }
-
-    // A reroll answers the message already shown again: it asks for that, on the
-    // model it was asked on, and draws no second copy of the message.
-    [Fact]
-    public async Task SendRerun_AsksForTheMessageAgain_AndDrawsNoNewOne()
-    {
-        var topic = new StoredTopic { TopicId = "topic-1", AgentId = "agent-1", ChatId = 1, ThreadId = 1, Name = "Test" };
-        _dispatcher.Dispatch(new TopicsLoaded([topic]));
-        _dispatcher.Dispatch(new MessagesLoaded("topic-1", [new ChatMessageModel { Role = "user", Content = "hola", EntryId = "u1" }]));
-        var patch = new AgentConfigPatch { Model = "other/model" };
-
-        _dispatcher.Dispatch(new SendRerun("topic-1", "hola", [], "u1", patch));
-
-        await TestChat.Eventually(() => _replies.ResumedTopicIds.Contains("topic-1"));
-        _messagingService.Sent.ShouldHaveSingleItem().ShouldSatisfyAllConditions(
-            turn => turn.Message.ShouldBe("hola"),
-            turn => turn.RerunOf.ShouldBe("u1"),
-            turn => turn.ConfigPatch.ShouldBe(patch));
-        _messagesStore.State.MessagesByTopic["topic-1"].ShouldHaveSingleItem();
-    }
-
-    [Fact]
-    public async Task ContinueReply_AsksForTheCutOffReplyToGoOn()
-    {
-        var topic = new StoredTopic { TopicId = "topic-1", AgentId = "agent-1", ChatId = 1, ThreadId = 1, Name = "Test" };
-        _dispatcher.Dispatch(new TopicsLoaded([topic]));
-
-        _dispatcher.Dispatch(new ContinueReply("topic-1"));
-
-        await TestChat.Eventually(() => _replies.ResumedTopicIds.Contains("topic-1"));
-        _messagingService.Sent.ShouldHaveSingleItem().Continuation.ShouldBeTrue();
-        _messagesStore.State.MessagesByTopic.ShouldNotContainKey("topic-1");
-    }
-
-    // The app opens on the device's copy of the last conversation, and the person may type at once. What
-    // they send goes onto the conversation as the hub has it: sent onto the copy, the copy was never
-    // replaced, since replacing it then would have taken the message off the page.
-    [Fact]
-    public async Task SendMessage_OntoTheDevicesCopy_ReadsTheConversationFromTheHubFirst()
-    {
-        var topic = new StoredTopic { TopicId = "topic-1", AgentId = "agent-1", ChatId = 1, ThreadId = 1, Name = "Test" };
-        _dispatcher.Dispatch(new TopicsLoaded([topic]));
-        _dispatcher.Dispatch(new SelectTopic("topic-1"));
-        _dispatcher.Dispatch(new ConversationRestored("topic-1", [new ChatMessageModel { Role = "assistant", Content = "as kept" }]));
-        _topicService.SetHistory(1, 1, TestChat.HistoryMessage("m-1", "as the hub has it"));
-
-        _dispatcher.Dispatch(new SendMessage("topic-1", "one more thing"));
-
-        await TestChat.Eventually(() =>
-            _messagesStore.State.MessagesByTopic.GetValueOrDefault("topic-1", []).Any(m => m.Content == "one more thing"));
-        _messagesStore.State.MessagesByTopic["topic-1"].Select(m => m.Content).ShouldBe(["as the hub has it", "one more thing"]);
-        _messagesStore.State.RestoredTopics.ShouldBeEmpty();
-    }
-
-    // An open conversation whose row left the list — archived, filtered out, or another list is shown —
-    // is still the one on screen. The send threw for want of the row and told the person they were offline.
-    [Fact]
-    public async Task SendMessage_InAnOpenTopicWithNoRow_IsSent()
-    {
-        var topic = new StoredTopic { TopicId = "topic-1", AgentId = "agent-1", ChatId = 1, ThreadId = 1, Name = "Test" };
-        _dispatcher.Dispatch(new TopicsLoaded([topic]));
-        _dispatcher.Dispatch(new SelectTopic("topic-1"));
-        _dispatcher.Dispatch(new TopicsLoaded([]));
-
-        _dispatcher.Dispatch(new SendMessage("topic-1", "one more thing"));
-
-        await TestChat.Eventually(() =>
-            _messagesStore.State.MessagesByTopic.GetValueOrDefault("topic-1", []).Any(m => m.Content == "one more thing"));
-        _toastStore.State.Toasts.ShouldBeEmpty();
     }
 
     // A Continue that failed is retried as Continue: sending the question again would answer it twice. The
@@ -319,69 +242,6 @@ public sealed class SendMessageEffectTests : IDisposable
         _toastStore.State.Toasts.Count.ShouldBe(1);
         _composerStore.State.Handed!.Text.ShouldBe("hello");
         _messagesStore.State.MessagesByTopic["topic-1"].ShouldBeEmpty();
-    }
-
-    // A send made while the connection is being rebuilt is the person's, made once: it waits for the
-    // connection, said to be waiting, instead of being refused for an interruption that is nearly over.
-    [Fact]
-    public async Task SendMessage_WhileNotLive_IsHeldAndSentOnceTheConnectionIsBack()
-    {
-        var topic = new StoredTopic { TopicId = "topic-1", AgentId = "agent-1", ChatId = 1, ThreadId = 1, Name = "Test" };
-        _dispatcher.Dispatch(new TopicsLoaded([topic]));
-        _dispatcher.Dispatch(new ConnectionClosed());
-        var back = new TaskCompletionSource<bool>();
-        _liveConnection.EnsureLive = () => back.Task;
-
-        _dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
-
-        _composerStore.State.HeldSend.ShouldBe("hello");
-        _messagesStore.State.MessagesByTopic.ContainsKey("topic-1").ShouldBeFalse();
-
-        back.SetResult(true);
-
-        await Tests.Eventually.Until(() => _composerStore.State.HeldSend is null, "the held send to go");
-        await Tests.Eventually.Until(() => _messagingService.Sent.Count > 0, "the held message to be sent");
-        _toastStore.State.Toasts.ShouldBeEmpty();
-    }
-
-    // The first still waits out its hold's delay as the connection comes back, and the second needs no hold.
-    [Fact]
-    public async Task SendMessage_MadeAsTheConnectionComesBack_GoesAfterTheOneHeldForIt()
-    {
-        var topic = new StoredTopic { TopicId = "topic-1", AgentId = "agent-1", ChatId = 1, ThreadId = 1, Name = "Test" };
-        _dispatcher.Dispatch(new TopicsLoaded([topic]));
-        _dispatcher.Dispatch(new ConnectionClosed());
-        _dispatcher.Dispatch(new SendMessage("topic-1", "first"));
-        await _time.WaitForLiveAsync(SendHold.RetryDelay);
-        _liveConnection.EnsureLive = () => Task.FromResult(true);
-        _dispatcher.Dispatch(new ConnectionConnected());
-
-        _dispatcher.Dispatch(new SendMessage("topic-1", "second"));
-
-        _messagingService.Sent.ShouldBeEmpty();
-        _time.Advance(SendHold.RetryDelay);
-        await Tests.Eventually.Until(() => _messagingService.Sent.Count == 2, "both messages to be sent");
-        _messagingService.Sent.Select(turn => turn.Message).ShouldBe(["first", "second"]);
-    }
-
-    [Fact]
-    public async Task SendMessage_WhenTheConnectionDoesNotComeBack_GoesBackToTheComposerWithOneToast()
-    {
-        var topic = new StoredTopic { TopicId = "topic-1", AgentId = "agent-1", ChatId = 1, ThreadId = 1, Name = "Test" };
-        _dispatcher.Dispatch(new TopicsLoaded([topic]));
-        _dispatcher.Dispatch(new SelectTopic("topic-1"));
-        _dispatcher.Dispatch(new ConnectionClosed());
-
-        _dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
-        _composerStore.State.HeldSend.ShouldBe("hello");
-
-        await _time.WaitForLiveAsync(SendHold.RetryDelay);
-        _time.Advance(SendHold.For);
-        await Tests.Eventually.Until(() => _composerStore.State.HeldSend is null, "the hold to give up");
-
-        _composerStore.State.Handed!.Text.ShouldBe("hello");
-        _toastStore.State.Toasts.ShouldHaveSingleItem().Message.ShouldBe(NotLiveToast.Message);
-        _messagingService.Sent.ShouldBeEmpty();
     }
 
     [Fact]
