@@ -200,38 +200,7 @@ public sealed partial class McpChannelConnection
             return;
         }
 
-        var message = new ChannelMessage
-        {
-            ConversationId = notification.ConversationId,
-            Content = notification.Content,
-            Sender = notification.Sender,
-            ChannelId = ChannelId,
-            AgentId = notification.AgentId,
-            UserId = notification.UserId,
-            Principal = notification.Principal,
-            Assertion = notification.Assertion,
-            CheckCallToken = notification.CheckCallToken,
-            Delegation = notification.Delegation,
-            FireReport = notification.FireReport,
-            HouseholdId = notification.HouseholdId,
-            ReplyTo = notification.ReplyTo,
-            Origin = notification.Origin,
-            Location = notification.Location,
-            SatelliteId = notification.SatelliteId,
-            DismissedAlert = notification.DismissedAlert,
-            ConfigPatch = notification.ConfigPatch,
-            RerunOf = notification.RerunOf,
-            Continuation = notification.Continuation,
-            Spoken = notification.Spoken,
-            Steer = notification.Steer,
-            ResponseFormat = notification.ResponseFormat,
-            AppTurn = notification.AppTurn,
-            ReviewCopy = notification.ReviewCopy,
-            TurnKey = notification.TurnKey,
-            Attachments = notification.Attachments
-        };
-
-        _messageChannel.Writer.TryWrite(message);
+        _messageChannel.Writer.TryWrite(ChannelMessage.Of(ChannelId, notification));
     }
 
     public void HandleChannelCancelNotification(JsonElement payload)

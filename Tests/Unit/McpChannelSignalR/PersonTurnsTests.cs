@@ -167,10 +167,8 @@ public sealed class PersonTurnsTests : IDisposable
         var stream = await OpenStreamAsync();
         var sender = Snapshot();
 
-        var vouched = new VouchedSender(sender, (await Turns.VouchingAsync(sender.UserId, sender.SessionId, CancellationToken.None))
-            .ShouldBeOfType<Vouched>().Account);
-        await Turns.WriteMessageAsync(sender, message);
-        (await Turns.EmitAsync(vouched, message, CancellationToken.None)).ShouldBeTrue();
+        var vouched = await Turns.VouchingAsync(sender.UserId, sender.SessionId, CancellationToken.None);
+        (await Turns.StartAsync(QueuedMessage.Of(sender, message, DateTimeOffset.UtcNow), vouched)).Refusal.ShouldBeNull();
 
         var sent = (await ReceivedAsync()).ShouldHaveSingleItem();
         stream.TryRead(out var written);

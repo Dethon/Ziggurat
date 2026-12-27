@@ -86,30 +86,7 @@ public sealed partial class ChatHub
             throw new HubException(unvouched.Refusal);
         }
 
-        var outcome = await streamService.InAgentOrderAsync(async () =>
-        {
-            var steering = streamService.Steer(topicId, queuedId, SignedIn.Account);
-            if (steering is not Steered { Message: var steer })
-            {
-                return steering;
-            }
-
-            // Unvouched only if it was not queued as the caller's a moment ago: it had left the queue, so it was sent.
-            if (vouching is not Vouched { Account: var vouched })
-            {
-                streamService.Unsteer(topicId, steer);
-                return new SteerRefused(TopicRefusals.AlreadySent);
-            }
-
-            if (!await turns.SteerAsync(new VouchedSender(steer.Sender, vouched), steer, CancellationToken.None))
-            {
-                streamService.Unsteer(topicId, steer);
-                return new SteerRefused(TopicRefusals.NotLive);
-            }
-
-            streamService.SteerHeard(topicId, steer);
-            return steering;
-        });
+        var outcome = await streamService.InAgentOrderAsync(() => Task.FromResult(SteerAs(vouching, topicId, queuedId)));
         switch (outcome)
         {
             case SteerRefused refused:
@@ -124,6 +101,31 @@ public sealed partial class ChatHub
                 await queueNews.TellOrLogAsync(steered.Message.Sender);
                 break;
         }
+    }
+
+    private Steering SteerAs(Vouching? vouching, string topicId, string queuedId)
+    {
+        var steering = streamService.Steer(topicId, queuedId, SignedIn.Account);
+        if (steering is not Steered { Message: var steer })
+        {
+            return steering;
+        }
+
+        // Unvouched only if it was not queued as the caller's a moment ago: it had left the queue, so it was sent.
+        if (vouching is not Vouched { Account: var vouched })
+        {
+            streamService.Unsteer(topicId, steer);
+            return new SteerRefused(TopicRefusals.AlreadySent);
+        }
+
+        if (!turns.SteerIfHeard(new VouchedSender(steer.Sender, vouched), steer))
+        {
+            streamService.Unsteer(topicId, steer);
+            return new SteerRefused(TopicRefusals.NotLive);
+        }
+
+        streamService.SteerHeard(topicId, steer);
+        return steering;
     }
 
     // Visibility is checked before anything is taken, so a refusal leaves the words held, not lost.
