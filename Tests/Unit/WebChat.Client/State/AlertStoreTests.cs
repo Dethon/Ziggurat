@@ -10,7 +10,7 @@ using WebChat.Client.State.Toast;
 
 namespace Tests.Unit.WebChat.Client.State;
 
-// A timer ringing for this person rings on this client until it ends: dismissed here or anywhere
+// An alert ringing for this person rings on this client until it ends: dismissed here or anywhere
 // else, or rung out. A client that was not open when it began catches up on what still rings.
 public sealed class AlertStoreTests : IDisposable
 {
@@ -35,18 +35,17 @@ public sealed class AlertStoreTests : IDisposable
     }
 
     [Fact]
-    public void AlertsRing_OldestOnScreen_AndEachEndsByItsOwnId()
+    public void AlertsRing_OldestFirst_AndEachEndsByItsOwnId()
     {
         _dispatcher.Dispatch(new AlertRang(new AlertOfferedNotification("pasta", "pasta is ready")));
         _dispatcher.Dispatch(new AlertRang(new AlertOfferedNotification("tea", "tea is ready")));
         _dispatcher.Dispatch(new AlertRang(new AlertOfferedNotification("pasta", "pasta is ready")));
 
-        _store.State.Current.ShouldNotBeNull().Text.ShouldBe("pasta is ready");
-        _store.State.Ringing.Count.ShouldBe(2);
+        _store.State.Ringing.Select(alert => alert.Text).ShouldBe(["pasta is ready", "tea is ready"]);
 
         _dispatcher.Dispatch(new AlertEnded("pasta"));
 
-        _store.State.Current.ShouldNotBeNull().AlertId.ShouldBe("tea");
+        _store.State.Ringing.ShouldHaveSingleItem().AlertId.ShouldBe("tea");
     }
 
     [Fact]
@@ -69,7 +68,7 @@ public sealed class AlertStoreTests : IDisposable
 
         _dispatcher.Dispatch(new ConnectionConnected());
 
-        await Eventually.Until(() => _store.State.Current?.AlertId == "pasta", "the alert to ring");
+        await Eventually.Until(() => _store.State.Ringing.Any(alert => alert.AlertId == "pasta"), "the alert to ring");
     }
 
     [Fact]
@@ -81,7 +80,7 @@ public sealed class AlertStoreTests : IDisposable
         await new AlertDismisser(_alerts, _dispatcher).DismissAsync("pasta");
 
         _alerts.Dismissed.ShouldBe(["pasta"]);
-        _store.State.Current.ShouldBeNull();
+        _store.State.Ringing.ShouldBeEmpty();
     }
 
     // A dismiss that could not reach the hub stopped nothing anywhere, so the alert stays up and the
@@ -94,7 +93,7 @@ public sealed class AlertStoreTests : IDisposable
 
         await new AlertDismisser(_alerts, _dispatcher).DismissAsync("pasta");
 
-        _store.State.Current.ShouldNotBeNull();
+        _store.State.Ringing.ShouldNotBeEmpty();
         _toasts.State.Toasts.ShouldNotBeEmpty();
     }
 }
