@@ -87,6 +87,7 @@ public sealed class NotLiveUserActionTests
         SeedTopic(client);
         client.Dispatcher.Dispatch(new TopicsLoaded(
             [StoredTopic.FromMetadata(TestChat.Topic("topic-1")), StoredTopic.FromMetadata(TestChat.Topic("topic-2"))]));
+        client.Dispatcher.Dispatch(new SelectTopic("topic-2"));
 
         client.LoseTheServer();
         client.Dispatcher.Dispatch(new SendMessage("topic-2", "hello again"));
@@ -134,6 +135,7 @@ public sealed class NotLiveUserActionTests
         client.Dispatcher.Dispatch(new TopicsLoaded([StoredTopic.FromMetadata(TestChat.Topic("topic-2"))]));
         client.Dispatcher.Dispatch(new ConversationRestored("topic-2", [new ChatMessageModel { Role = "assistant", Content = "as kept" }]));
         transport.Answer("GetHistoryOutline", _ => throw new IOException("the connection was renewed"));
+        client.Dispatcher.Dispatch(new SelectTopic("topic-2"));
 
         client.Dispatcher.Dispatch(new SendMessage("topic-2", "one more thing"));
 
@@ -196,7 +198,12 @@ public sealed class NotLiveUserActionTests
         SeedTopic(client);
         client.Dispatcher.Dispatch(new TopicsLoaded([StoredTopic.FromMetadata(TestChat.Topic("topic-2"))]));
         client.Dispatcher.Dispatch(new ConversationRestored("topic-2", [new ChatMessageModel { Role = "assistant", Content = "as kept" }]));
-        transport.Answer(refusing, _ => throw Refused(refusing));
+        // The read that opens the conversation is still on its way as the send makes its own.
+        var opening = refusing == "GetHistoryOutline" ? 1 : 0;
+        transport.Answer(refusing, _ => opening-- > 0
+            ? new TaskCompletionSource<IReadOnlyList<ChatHistoryMessage>>().Task
+            : throw Refused(refusing));
+        client.Dispatcher.Dispatch(new SelectTopic(topicId));
 
         client.Dispatcher.Dispatch(new SendMessage(topicId, "hello"));
 
@@ -217,6 +224,7 @@ public sealed class NotLiveUserActionTests
             [new PickedFile("notes.txt", "text/plain", 5, _ => Task.FromResult<Stream>(new MemoryStream()))]));
         await TestChat.Eventually(() => client.Composer.State.For("topic-1").Any(a => a.Status == AttachmentStatus.Ready));
         transport.Answer("SendTurn", _ => throw Refused("SendTurn"));
+        client.Dispatcher.Dispatch(new SelectTopic("topic-1"));
 
         client.Dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
 
@@ -276,6 +284,7 @@ public sealed class NotLiveUserActionTests
         SeedTopic(client);
         var stream = new GatedChatStream();
         transport.StartsSends(stream);
+        client.Dispatcher.Dispatch(new SelectTopic("topic-1"));
         client.Dispatcher.Dispatch(new SendMessage("topic-1", "first"));
         await TestChat.Eventually(() => client.Streaming.State.StreamingTopics.Contains("topic-1"));
 

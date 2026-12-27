@@ -46,6 +46,19 @@ public sealed class PageConversationTests
             .ShowsPersonsMessage(Said("ok", queued.SentAs)).ShouldBeTrue();
     }
 
+    // Joined as its turn is about to start, the page draws it from the stream's state, and the stream brings it next.
+    [Fact]
+    public void AMessageThisPageQueued_DrawnAsTheStreamsPrompt_IsNotDrawnAgainByItsWire()
+    {
+        var page = PageConversation.Nothing
+            .Take(new MessagesLoaded("topic-1", []))
+            .Take(new MessageQueued("topic-1", "sent-1"))
+            .Take(new ReplyResumed("topic-1", new StreamState(true, [], "", "ok", "user-1", Stream: 7, CurrentPromptSentAs: "sent-1")))
+            .Take(new PersonsMessageStreamed("topic-1", Said("ok", "sent-1")));
+
+        page.Messages.ShouldHaveSingleItem().Content.ShouldBe("ok");
+    }
+
     // A page that holds nothing but the name of a send it queued has still to read the conversation.
     [Fact]
     public void AMessageQueued_DrawsNothing()

@@ -12,9 +12,9 @@ using WebChat.Client.State.Topics;
 
 namespace WebChat.Client.State.Effects;
 
-// Messages a stop handed back to the person who queued them, taken into the composer of the topic they
-// were queued in. The hub hands them over once, to whichever of the person's pages asks first, so a
-// page asks only where it can place them: on the topic it shows.
+// Words back in the composer of the conversation they were written in: a send's this page could not make, and
+// messages a stop handed back to the person who queued them. The hub hands those over once, to whichever of the
+// person's pages asks first, so a page asks only where it can place them: on the topic it shows.
 public sealed class ReturnedMessagesEffect : IDisposable
 {
     private readonly Dispatcher _dispatcher;
@@ -22,6 +22,8 @@ public sealed class ReturnedMessagesEffect : IDisposable
     private readonly IChatMessagingService _messagingService;
     private readonly ILogger<ReturnedMessagesEffect> _logger;
     private readonly Dictionary<string, IReadOnlyList<ReturnedMessage>> _held = new();
+    private readonly IDisposable _givenBack;
+    private readonly IDisposable _opened;
     private readonly IDisposable _returned;
     private readonly IDisposable _shown;
     private readonly IDisposable _unshared;
@@ -40,6 +42,21 @@ public sealed class ReturnedMessagesEffect : IDisposable
         _topics = topics;
         _messagingService = messagingService;
         _logger = logger;
+        _givenBack = dispatcher.RegisterHandler<WordsGivenBack>(a =>
+        {
+            if (a.ConversationGone && a.TopicId != OnScreen)
+            {
+                // The files were that conversation's, and no other would take them (TopicRefusals.NotYourFiles).
+                _dispatcher.Dispatch(new ReturnToComposer(OnScreen, WordsAlone(a.Messages)));
+                return;
+            }
+
+            Place(a.TopicId, a.Messages);
+        });
+        _opened = topics.StateObservable
+            .Select(_ => OnScreen)
+            .DistinctUntilChanged()
+            .Subscribe(topicId => Place(topicId, []));
         _returned = dispatcher.RegisterHandler<QueueReturned>(a =>
         {
             // Whichever page takes the words, the one that drew a send as sent takes it off: it was never
@@ -79,6 +96,36 @@ public sealed class ReturnedMessagesEffect : IDisposable
             .Subscribe(_ => TakeUnsharedAsync(unsharedTopicId: null).LogFaults(_logger, "unshared messages"));
     }
 
+    // The conversation whose composer is on screen: "" for one not started yet.
+    private string OnScreen => _topics.State.SelectedTopicId ?? "";
+
+    private static IReadOnlyList<ReturnedMessage> WordsAlone(IEnumerable<ReturnedMessage> messages) =>
+        [.. messages.Select(m => m with { Attachments = [] })];
+
+    // With whatever waited for it: at once where it is on screen, else once it is.
+    private void Place(string topicId, IReadOnlyList<ReturnedMessage> messages)
+    {
+        IReadOnlyList<ReturnedMessage> waiting;
+        lock (_held)
+        {
+            waiting = [.. _held.GetValueOrDefault(topicId) ?? [], .. messages];
+            if (waiting.Count == 0)
+            {
+                return;
+            }
+
+            if (topicId != OnScreen)
+            {
+                _held[topicId] = waiting;
+                return;
+            }
+
+            _held.Remove(topicId);
+        }
+
+        _dispatcher.Dispatch(new ReturnToComposer(topicId, waiting));
+    }
+
     // Into whatever composer is on screen, the words alone: the files were added to the unshared topic's
     // conversation, and no other would take them (TopicRefusals.NotYourFiles). Never that topic's composer.
     private async Task TakeUnsharedAsync(string? unsharedTopicId)
@@ -101,7 +148,7 @@ public sealed class ReturnedMessagesEffect : IDisposable
 
         // Someone who sees every topic may still be reading it, in a composer they can no longer send from:
         // the words wait for another to be on screen.
-        IReadOnlyList<ReturnedMessage> words = [.. taken.Select(m => m with { Attachments = [] })];
+        var words = WordsAlone(taken);
         _waitingForAnotherComposer.Add(_topics.StateObservable
             .Select(state => state.SelectedTopicId)
             .Where(selected => unsharedTopicId is null || selected != unsharedTopicId)
@@ -118,47 +165,34 @@ public sealed class ReturnedMessagesEffect : IDisposable
     // here for theirs, never placed in the composer of the topic now on screen.
     private async Task TakeAsync(string topicId)
     {
-        IReadOnlyList<ReturnedMessage> taken = [];
+        IReadOnlyList<ReturnedMessage> taken;
         try
         {
-            if (await _messagingService.TakeReturnedAsync(topicId) is { IsLive: true, Value: { } answered })
+            if (await _messagingService.TakeReturnedAsync(topicId) is not { IsLive: true, Value: { Count: > 0 } answered })
             {
-                taken = answered;
+                return;
             }
+
+            taken = answered;
         }
         catch (HubException refused)
         {
             _logger.LogInformation("Returned messages of topic {TopicId} not taken: {Reason}", topicId, refused.Message);
+            return;
         }
 
-        IReadOnlyList<ReturnedMessage> waiting;
-        lock (_held)
-        {
-            waiting = [.. _held.GetValueOrDefault(topicId) ?? [], .. taken];
-            if (waiting.Count == 0)
-            {
-                return;
-            }
-
-            if (_topics.State.SelectedTopicId != topicId)
-            {
-                _held[topicId] = waiting;
-                return;
-            }
-
-            _held.Remove(topicId);
-        }
-
-        if (waiting.Select(m => m.CorrelationId).OfType<string>().ToList() is { Count: > 0 } drawn)
+        if (taken.Select(m => m.CorrelationId).OfType<string>().ToList() is { Count: > 0 } drawn)
         {
             _dispatcher.Dispatch(new TakeOffSentMessages(topicId, drawn));
         }
 
-        _dispatcher.Dispatch(new ReturnToComposer(topicId, waiting));
+        Place(topicId, taken);
     }
 
     public void Dispose()
     {
+        _givenBack.Dispose();
+        _opened.Dispose();
         _returned.Dispose();
         _shown.Dispose();
         _unshared.Dispose();

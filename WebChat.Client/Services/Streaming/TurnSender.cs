@@ -25,6 +25,7 @@ public sealed class TurnSender(
     IDispatcher dispatcher,
     TopicStreams topicStreams,
     TopicsStore topicsStore,
+    MessagesStore messagesStore,
     AgentSettingsStore agentSettingsStore,
     ComposerStore composerStore,
     UserIdentityStore identityStore,
@@ -77,6 +78,7 @@ public sealed class TurnSender(
 
     private async Task SendAsync(StoredTopic topic, MessageSent message, bool drawn, TurnRequest turn)
     {
+        var asWritten = messagesStore.State.For(topic.TopicId).Revision;
         Answer answer;
         try
         {
@@ -88,13 +90,14 @@ public sealed class TurnSender(
             throw;
         }
 
-        // An answer lost was the connection's end, and the page reads the conversation again once it is back: whether
-        // the message stands there is what that read says, and the answer is the one to the first asking.
-        var (receipt, oneWasLost) = answer;
+        // An answer lost was the connection's end, and the page reads the conversation on screen again once it is back:
+        // whether the message stands there is then what that read says, and the answer is the one to the first asking.
+        var receipt = answer.Receipt;
+        var readAgain = answer.OneWasLost && messagesStore.State.For(topic.TopicId).Revision != asWritten;
         switch (receipt?.Outcome)
         {
             case SendOutcome.Started:
-                if (!drawn && !oneWasLost)
+                if (!drawn && !readAgain)
                 {
                     topicStreams.FinalizeCurrent(topic.TopicId);
                     dispatcher.Dispatch(message);
@@ -104,7 +107,7 @@ public sealed class TurnSender(
                 break;
             case SendOutcome.Queued:
                 dispatcher.Dispatch(new MessageQueued(topic.TopicId, turn.SentAs, turn.Spoken));
-                if (drawn && !oneWasLost)
+                if (drawn && !readAgain)
                 {
                     dispatcher.Dispatch(new TakeOffSentMessages(topic.TopicId, [turn.SentAs]));
                 }
@@ -113,7 +116,7 @@ public sealed class TurnSender(
                 break;
             default:
                 dispatcher.Dispatch(new ShowError(receipt?.Refusal ?? NotLiveToast.Message));
-                GiveBack(turn);
+                GiveBack(turn, conversationGone: receipt?.Refusal == TopicRefusals.NoSuchConversation);
                 break;
         }
     }
@@ -181,11 +184,11 @@ public sealed class TurnSender(
         replies.FollowAsync(topic, receipt.Stream).LogFaults(logger, "following a sent turn");
 
     // Never taken, so its words and files are where they were written, and nowhere else.
-    private void GiveBack(TurnRequest turn)
+    private void GiveBack(TurnRequest turn, bool conversationGone = false)
     {
         dispatcher.Dispatch(new TakeOffSentMessages(turn.TopicId, [turn.SentAs]));
-        dispatcher.Dispatch(new ReturnToComposer(turn.TopicId,
-            [new ReturnedMessage(turn.SentAs, turn.Message, turn.Attachments ?? [], null, turn.SentAs)]));
+        dispatcher.Dispatch(new WordsGivenBack(turn.TopicId,
+            [new ReturnedMessage(turn.SentAs, turn.Message, turn.Attachments ?? [], null, turn.SentAs)], conversationGone));
     }
 
     // The conversation's pick as this page holds it now: the caller's copy may predate it.

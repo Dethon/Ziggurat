@@ -39,6 +39,7 @@ public sealed class SendMessageEffectTests : IDisposable
     private readonly ConnectionStore _connectionStore;
     private readonly ComposerStore _composerStore;
     private readonly SendMessageEffect _effect;
+    private readonly ReturnedMessagesEffect _returned;
 
     public SendMessageEffectTests()
     {
@@ -67,7 +68,7 @@ public sealed class SendMessageEffectTests : IDisposable
             open,
             new TurnSender(
                 _messagingService, _sessionService, _replies, hold, _dispatcher, streams, _topicsStore,
-                agentSettings, _composerStore, _userIdentityStore, NullLogger<TurnSender>.Instance),
+                _messagesStore, agentSettings, _composerStore, _userIdentityStore, NullLogger<TurnSender>.Instance),
             hold,
             _replies,
             streams,
@@ -75,6 +76,8 @@ public sealed class SendMessageEffectTests : IDisposable
             _messagingService,
             _connectionStore,
             _logger);
+        _returned = new ReturnedMessagesEffect(
+            _dispatcher, _topicsStore, _connectionStore, _messagingService, NullLogger<ReturnedMessagesEffect>.Instance);
     }
 
     // A reroll answers the message already shown again: it asks for that, on the
@@ -306,6 +309,7 @@ public sealed class SendMessageEffectTests : IDisposable
         var topic = new StoredTopic
         { TopicId = "topic-1", AgentId = "agent-1", ChatId = 1, ThreadId = 1, Name = "Test" };
         _dispatcher.Dispatch(new TopicsLoaded([topic]));
+        _dispatcher.Dispatch(new SelectTopic("topic-1"));
         _messagingService.Answer = _ => throw new InvalidOperationException("send faulted");
 
         _dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
@@ -365,6 +369,7 @@ public sealed class SendMessageEffectTests : IDisposable
     {
         var topic = new StoredTopic { TopicId = "topic-1", AgentId = "agent-1", ChatId = 1, ThreadId = 1, Name = "Test" };
         _dispatcher.Dispatch(new TopicsLoaded([topic]));
+        _dispatcher.Dispatch(new SelectTopic("topic-1"));
         _dispatcher.Dispatch(new ConnectionClosed());
 
         _dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
@@ -396,6 +401,7 @@ public sealed class SendMessageEffectTests : IDisposable
     public void Dispose()
     {
         _effect.Dispose();
+        _returned.Dispose();
         _messagesStore.Dispose();
         _topicsStore.Dispose();
         _streamingStore.Dispose();

@@ -47,9 +47,13 @@ public record DictationTranscribed(string Text) : IAction;
 // land in the box as a transcript does, for the person to send.
 public record OfferComposerText(string Text) : IAction;
 
-// Queued messages given back to their sender's composer on a topic — one taken back to be edited —
-// in the order they were queued: their words before whatever is typed there, each joined by a blank
-// line, and their files back as ready attachments, already uploaded.
+// Words that went nowhere, a send's or a queued message's, for the composer of the conversation they were written in:
+// they wait for it to be on screen (ReturnedMessagesEffect), since the one box is whichever conversation's is open.
+// "" is the conversation not started yet. One that is gone has no composer to wait for.
+public record WordsGivenBack(string TopicId, IReadOnlyList<ReturnedMessage> Messages, bool ConversationGone = false) : IAction;
+
+// Their landing in the composer on screen, in the order they were queued: their words before whatever is typed
+// there, each joined by a blank line, and their files back as ready attachments, already uploaded.
 public record ReturnToComposer(string TopicId, IReadOnlyList<ReturnedMessage> Messages) : IAction;
 
 // Thrown away: slid to discard, the trash button, Escape, a topic change, or a hidden tab. No

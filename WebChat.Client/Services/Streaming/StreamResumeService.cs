@@ -35,14 +35,17 @@ public sealed class StreamResumeService(
             ? Task.CompletedTask
             : ResumeAsync(topic, topicId => topicStreams.TryBeginFollowing(topicId, started), toldOfAStart: true);
 
+    // A hub that could not say where a reply is may a moment later.
+    private static readonly TimeSpan[] _askAgainAfter = [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(5)];
+
     private async Task ResumeAsync(
-        StoredTopic topic, Func<string, StreamLease?> claim, bool toldOfAStart, bool wasAway = false)
+        StoredTopic topic, Func<string, StreamLease?> claim, bool toldOfAStart, bool wasAway = false, int unsaid = 0)
     {
         // One question, not three. Nothing back means the topic is already resuming or already
         // streaming, and either way this resume has nothing to do.
         // A reply this page was showing when its wire was lost: the page has been away since, for as
         // long as a phone sleeps.
-        wasAway |= topicStreams.Snapshot(topic.TopicId).AwaitsItsWire;
+        wasAway |= awaitsItsWire();
         if (claim(topic.TopicId) is not { } lease)
         {
             return;
@@ -69,16 +72,34 @@ public sealed class StreamResumeService(
             dispatcher.Dispatch(new TopicRemoved(topic.TopicId));
             dispatcher.Dispatch(new ClearMessages(topic.TopicId));
         }
+        catch (HubException failed) when (!failed.Message.Contains(TopicRefusals.NoSuchConversation, StringComparison.Ordinal))
+        {
+            // Which is no word that the reply is over: one shown as running goes on waiting for its wire.
+            logger.LogWarning(failed, "The hub could not say where the reply of topic {TopicId} is", topic.TopicId);
+            resume = Resume.Unsaid;
+        }
         finally
         {
             if (resume is Resume.NothingToFollow)
             {
                 startedSince = lease.Complete();
             }
-            else if (resume is Resume.NotLive)
+            else if (resume is Resume.NotLive or Resume.Unsaid)
             {
                 lease.LoseWire(topic);
             }
+        }
+
+        if (resume is Resume.Unsaid && unsaid < _askAgainAfter.Length && awaitsItsWire())
+        {
+            await Task.Delay(_askAgainAfter[unsaid]);
+            // Unless a push, an opening or a stop saw to it meanwhile.
+            if (awaitsItsWire())
+            {
+                await ResumeAsync(topic, topicStreams.TryBeginResume, toldOfAStart, unsaid: unsaid + 1);
+            }
+
+            return;
         }
 
         // A reply that started while this was asking: the hub's "nothing" may be from before it began, and the
@@ -90,11 +111,13 @@ public sealed class StreamResumeService(
         }
 
         // A turn over before this page asked about it — a reply in milliseconds — left nothing to follow,
-        // and no wire will bring it here.
-        if (resume is Resume.NothingToFollow && toldOfAStart && !wasAway && messagesStore.State.For(topic.TopicId).IsHeld)
+        // and no wire will bring it here. It ended all the same, and is settled as one read to its end is.
+        if (resume is Resume.NothingToFollow && toldOfAStart && messagesStore.State.For(topic.TopicId).IsHeld)
         {
-            await CatchUpWithHistoryAsync(topic);
+            await _settling.SettleAsync(topic);
         }
+
+        bool awaitsItsWire() => topicStreams.Snapshot(topic.TopicId).AwaitsItsWire;
     }
 
     private Task FollowNextAsync(StoredTopic topic) =>
@@ -104,7 +127,10 @@ public sealed class StreamResumeService(
     {
         HandedOver,
         NothingToFollow,
-        NotLive
+        NotLive,
+
+        // The hub was asked and could not answer.
+        Unsaid
     }
 
     // What the page shows of the conversation is the device's copy from the last visit.

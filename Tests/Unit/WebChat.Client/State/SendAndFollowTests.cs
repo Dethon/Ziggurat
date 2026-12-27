@@ -2,6 +2,7 @@ using System.Net.WebSockets;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
+using Microsoft.AspNetCore.SignalR;
 using Shouldly;
 using Tests.Unit.WebChat.Client.Fixtures;
 using WebChat.Client.Extensions;
@@ -142,6 +143,7 @@ public sealed class SendAndFollowTests
             Reference = _photo
         }));
         transport.RefusesSends(TopicRefusals.SignedOut);
+        client.Dispatcher.Dispatch(new SelectTopic("topic-1"));
 
         client.Dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
 
@@ -151,6 +153,50 @@ public sealed class SendAndFollowTests
         client.Toasts.State.Toasts.ShouldHaveSingleItem().Message.ShouldBe(TopicRefusals.SignedOut);
         client.Composer.State.For("topic-1").ShouldHaveSingleItem().Reference.ShouldBe(_photo);
         client.Streaming.State.StreamingTopics.ShouldBeEmpty();
+    }
+
+    // The answer can be ten seconds away, and the person elsewhere by then: one conversation's words in front of
+    // what is typed in another are one Enter from being sent to the wrong people.
+    [Fact]
+    public async Task WordsGivenBackOnceThePersonMovedOn_WaitForThemInTheirOwnConversation()
+    {
+        await using var client = new ScriptedChatClient();
+        var transport = await SeededAsync(client);
+        client.Dispatcher.Dispatch(new SelectTopic("topic-1"));
+        var answer = new TaskCompletionSource<SendReceipt>();
+        transport.Answer("SendTurn", answer.Task);
+        client.Dispatcher.Dispatch(new SendMessage("topic-1", "hello", [_photo]));
+        await TestChat.Eventually(() => transport.Sends.Count == 1);
+
+        client.Dispatcher.Dispatch(new SelectTopic("topic-2"));
+        answer.SetResult(SendReceipt.Refused(TopicRefusals.SignedOut));
+
+        await TestChat.Eventually(() => client.Toasts.State.Toasts.Any());
+        await Eventually.Settle();
+        client.Composer.State.Handed.ShouldBeNull();
+        client.Dispatcher.Dispatch(new SelectTopic("topic-1"));
+        await TestChat.Eventually(() => client.Composer.State.Handed?.Text == "hello");
+        client.Composer.State.For("topic-1").ShouldHaveSingleItem().Reference.ShouldBe(_photo);
+    }
+
+    // A conversation that is gone has no composer to wait for, and the words are the person's all the same. Its
+    // files went with it.
+    [Fact]
+    public async Task WordsSentIntoAConversationThatIsGone_GoToTheComposerOnScreen()
+    {
+        await using var client = new ScriptedChatClient();
+        var transport = await SeededAsync(client);
+        client.Dispatcher.Dispatch(new SelectTopic("topic-1"));
+        var answer = new TaskCompletionSource<SendReceipt>();
+        transport.Answer("SendTurn", answer.Task);
+        client.Dispatcher.Dispatch(new SendMessage("topic-1", "hello", [_photo]));
+        await TestChat.Eventually(() => transport.Sends.Count == 1);
+        client.Dispatcher.Dispatch(new SelectTopic("topic-2"));
+
+        answer.SetResult(SendReceipt.Refused(TopicRefusals.NoSuchConversation));
+
+        await TestChat.Eventually(() => client.Composer.State.Handed?.Text == "hello");
+        client.Composer.State.For("topic-2").ShouldBeEmpty();
     }
 
     // The connection went between the send and its answer, which says nothing of whether the hub took it: asked
@@ -195,6 +241,25 @@ public sealed class SendAndFollowTests
         reply.Release();
     }
 
+    // Only the conversation on screen is read again as the connection comes back.
+    [Fact]
+    public async Task ASendAskedAgain_AnsweredQueued_OnceThePersonMovedOn_LeavesTheConversation()
+    {
+        await using var client = new ScriptedChatClient();
+        var lost = await SeededAsync(client);
+        client.Dispatcher.Dispatch(new SelectTopic("topic-1"));
+        LosesTheAnswer(client, lost, onceBack: back =>
+        {
+            client.Dispatcher.Dispatch(new SelectTopic("topic-2"));
+            back.QueuesSends(behind: 7);
+        });
+
+        client.Dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
+
+        await TestChat.Eventually(() => client.Transport != lost && client.Transport.Sends.Count == 1);
+        await TestChat.Eventually(() => Shown(client).Count == 0);
+    }
+
     // The connection went before the hub was asked at all: its one answer is the first.
     [Fact]
     public async Task ASendFirstAskedOnceTheConnectionIsBack_AnsweredQueued_LeavesTheConversation()
@@ -222,6 +287,7 @@ public sealed class SendAndFollowTests
     {
         await using var client = new ScriptedChatClient();
         var transport = await SeededAsync(client);
+        client.Dispatcher.Dispatch(new SelectTopic("topic-1"));
         transport.Answer("SendTurn", _ =>
         {
             client.LoseTheServer();
@@ -251,6 +317,35 @@ public sealed class SendAndFollowTests
         client.Dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
 
         await TestChat.Eventually(() => Shown(client).SequenceEqual(["user: hello", "assistant: Hi"]));
+        await IsIdleAsync(client);
+    }
+
+    // A hub that could not say where the reply is has not said it is over: it is asked again, with nothing done.
+    [Fact]
+    public async Task AReplyTheHubCouldNotSpeakOf_IsAskedAfterAgain()
+    {
+        await using var client = new ScriptedChatClient();
+        var transport = await SeededAsync(client);
+        var reply = new GatedChatStream();
+        var asked = 0;
+        transport.StartsSends(reply);
+        client.Dispatcher.Dispatch(new SelectTopic("topic-1"));
+        transport.Answer("SendTurn", args =>
+        {
+            transport.Runs("topic-1", reply, 1, HubSends.MessageOf((TurnRequest)args[0]!));
+            var answers = transport.AnswerTo("GetStreamState");
+            transport.Answer("GetStreamState", state => Interlocked.Increment(ref asked) == 1
+                ? throw new HubException("the store timed out")
+                : answers(state));
+            return new SendReceipt(SendOutcome.Started, Stream: 1);
+        });
+
+        client.Dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
+
+        await TestChat.Eventually(() => Volatile.Read(ref asked) == 1);
+        client.Streaming.State.StreamingTopics.ShouldContain("topic-1");
+        await TestChat.Eventually(() => client.Streaming.State.StreamingByTopic.GetValueOrDefault("topic-1")?.Content == "thinking");
+        reply.Release();
         await IsIdleAsync(client);
     }
 

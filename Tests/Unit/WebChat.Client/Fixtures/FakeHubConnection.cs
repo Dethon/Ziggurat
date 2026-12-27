@@ -27,6 +27,10 @@ public sealed class FakeHubConnection : IChatHubConnection
     public void Answer(string methodName, object? answer) => _answers[methodName] = _ => answer;
 
     public void Answer(string methodName, Func<object?[], object?> answer) => _answers[methodName] = answer;
+
+    // As scripted so far, for a test that puts something in front of it.
+    public Func<object?[], object?> AnswerTo(string methodName) => _answers[methodName];
+
     public HubConnectionState State { get; set; } = HubConnectionState.Disconnected;
     public Func<CancellationToken, Task> StartBehavior { get; set; } = _ => Task.CompletedTask;
     public Func<CancellationToken, Task<bool>> PingBehavior { get; set; } = _ => Task.FromResult(true);

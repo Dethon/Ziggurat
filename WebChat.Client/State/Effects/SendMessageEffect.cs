@@ -211,7 +211,7 @@ public sealed class SendMessageEffect : IDisposable
     // The send took the words out of the composer, and they went nowhere: they go back where they were typed, as
     // a stop's returned messages do. What the composer held beside them never left it.
     private void GiveBack(SendMessage action) =>
-        _dispatcher.Dispatch(new ReturnToComposer(action.TopicId ?? "",
+        _dispatcher.Dispatch(new WordsGivenBack(action.TopicId ?? "",
             [new ReturnedMessage(Guid.NewGuid().ToString("N"), action.Message, action.Attachments ?? [], null)]));
 
     // Picking a file with nothing selected starts the conversation there and then, before a word

@@ -647,4 +647,23 @@ public sealed class StreamResumeServiceTests : IDisposable
             () => _messagesStore.State.MessagesByTopic[topic.TopicId].Any(m => m.Content == "Ana's"), "Ana's turn to be drawn");
         _messagesStore.State.MessagesByTopic[topic.TopicId].Select(m => m.EntryId).ShouldBe(["e1", "e2", "e3"]);
     }
+
+    // It ended all the same: unread on the person's other devices, and its row without the reply, if nobody said so.
+    [Fact]
+    public async Task AReplyOverBeforeItIsFollowed_IsReadAndItsRowRefreshed_AsAnyThatEnds()
+    {
+        var topic = CreateTopic();
+        _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
+        _dispatcher.Dispatch(new SelectTopic(topic.TopicId));
+        var refreshed = 0;
+        using var counting = _dispatcher.RegisterHandler<RefreshTopicList>(_ => Interlocked.Increment(ref refreshed));
+        _topicService.SetHistory(topic.ChatId, topic.ThreadId,
+            new ChatHistoryMessage(null, "user", "hello", "fran", null, EntryId: "e1"),
+            new ChatHistoryMessage("r1", "assistant", "Hi", null, null, EntryId: "e2"));
+
+        await _resumeService.FollowAsync(topic, started: 1);
+
+        await Eventually.Until(() => Volatile.Read(ref refreshed) == 1, "the topic's row to be read again");
+        _topicService.MarkedReadTopicIds.ShouldBe([topic.TopicId]);
+    }
 }
