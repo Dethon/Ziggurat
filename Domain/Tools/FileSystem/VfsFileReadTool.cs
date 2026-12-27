@@ -40,7 +40,7 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
     // something false about the deployment. It means the tool ran outside a tool call — a harness or
     // a direct invocation — so there is no call id to key the bytes under.
     private const string NoCallIdNote =
-        "This read did not run as a tool call, so there was nowhere to key the image and it was not "
+        "This read did not run as a tool call, so there was nowhere to key what the file holds and it was not "
         + "shown. Say so rather than describing what the file might contain.";
 
     // A fifth reason: the bytes are keyed by the conversation id the turn's own context carries,
@@ -48,7 +48,7 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
     // benchmark) would store bytes no send can ever fetch — and the model, told the image was
     // shown, would wait for a picture that cannot arrive.
     private const string NoConversationNote =
-        "This run carries no conversation context, so there was nowhere to key the image and it "
+        "This run carries no conversation context, so there was nowhere to key what the file holds and it "
         + "was not shown. Say so rather than describing what the file might contain.";
 
     private const string EmptyFileNote =

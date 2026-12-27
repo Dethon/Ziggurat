@@ -1,6 +1,6 @@
 import { formatGrams, fromFood, newId, parseAmount } from "./carbs";
 import { countedByPortion } from "./foods";
-import type { Translate } from "./i18n";
+import type { StringKey, Translate } from "./i18n";
 import type { DraftItem, Food, Recipe, RecipeIngredient, SaveRecipe } from "./types";
 
 const round1 = (value: number) => Math.round(value * 10) / 10;
@@ -111,6 +111,39 @@ export interface RecipeDraft {
   servings: string;
 }
 
+// The server's bounds (RecipeEndpoints): a slipped digit, said while she types.
+const MAX_NAME = 200;
+const MAX_AMOUNT = 5000;
+const MAX_COOKED_GRAMS = 50000;
+const MAX_SERVINGS = 100;
+const MAX_INGREDIENTS = 60;
+
+export interface RecipeProblem {
+  says: Extract<
+    StringKey,
+    "recipeNameTooLong" | "recipeTooManyIngredients" | "recipeAmountTooMuch" | "recipeCookedTooMuch" | "recipeTooManyServings"
+  >;
+  max: number;
+}
+
+// Which of the server's bounds what she typed is past, or null. What is still missing is not a problem yet.
+export function recipeProblem(draft: RecipeDraft): RecipeProblem | null {
+  const over = (text: string, max: number) => (parseAmount(text) ?? 0) > max;
+  if (draft.name.trim().length > MAX_NAME) {
+    return { says: "recipeNameTooLong", max: MAX_NAME };
+  }
+  if (draft.rows.length > MAX_INGREDIENTS) {
+    return { says: "recipeTooManyIngredients", max: MAX_INGREDIENTS };
+  }
+  if (draft.rows.some((row) => over(row.amount, MAX_AMOUNT))) {
+    return { says: "recipeAmountTooMuch", max: MAX_AMOUNT };
+  }
+  if (draft.byWeight) {
+    return over(draft.cooked, MAX_COOKED_GRAMS) ? { says: "recipeCookedTooMuch", max: MAX_COOKED_GRAMS } : null;
+  }
+  return over(draft.servings, MAX_SERVINGS) ? { says: "recipeTooManyServings", max: MAX_SERVINGS } : null;
+}
+
 // The recipe she would save as the sheet stands, whether every amount is in (so the pot can be
 // counted) and whether it can be saved at all.
 export function readDraft(draft: RecipeDraft): { recipe: SaveRecipe; counted: boolean; valid: boolean } {
@@ -126,6 +159,6 @@ export function readDraft(draft: RecipeDraft): { recipe: SaveRecipe; counted: bo
       ingredients: draft.rows.map((row, index) => ({ foodId: row.foodId, amount: amounts[index] ?? 0 })),
     },
     counted,
-    valid: draft.name.trim() !== "" && counted && positive(made),
+    valid: draft.name.trim() !== "" && counted && positive(made) && recipeProblem(draft) === null,
   };
 }

@@ -235,7 +235,8 @@ public class ToolApprovalChatClientTests
             => Task.FromResult(ToolApprovalResult.Rejected);
 
         public async Task NotifyAutoApprovedAsync(
-            string conversationId, IReadOnlyList<ToolApprovalRequest> requests, CancellationToken cancellationToken)
+            string conversationId, IReadOnlyList<ToolApprovalRequest> requests, ConversationContext? turn,
+            CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref NotifyCalls);
             await gate;

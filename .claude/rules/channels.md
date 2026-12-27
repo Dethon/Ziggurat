@@ -39,7 +39,7 @@ A new transport is a new channel server and no agent change; `ChannelProtocol` i
 
 - An approval's `Screen` carries codes, never prose; a channel skips an unknown one.
 - **An approval or alert is offered on the deployment's channels and its household's own only**; whoever sees all is never offered another person's question.
-- **The anchor is authoritative**: its answer, refusal and time-out settle every offer.
+- **The anchor, the channel the turn in flight delivers to, is authoritative**: its answer, refusal and time-out settle every offer.
 - `ask_question` is asked of the anchor alone. A turn spoken to a satellite asks nobody, wherever it anchors (user's decision, 2026-12-14); its group is built without `ask` for life. An answer counts only while its asker's standing reads Active.
 
 ## Turns

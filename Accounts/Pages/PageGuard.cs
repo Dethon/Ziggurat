@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Antiforgery;
 
 namespace Accounts.Pages;
 
-// Who a request to the account or members page is from. The proxy does not put /accounts/* behind
+// Who a request to the account page is from. The proxy does not put /accounts/* behind
 // the session check, since sign-in and enrollment must open signed out, so these pages read the
 // session cookie themselves, as the check does.
 //
@@ -14,7 +14,7 @@ namespace Accounts.Pages;
 public sealed class PageGuard(SessionStore sessions, IAntiforgery antiforgery, AccountsSettings settings)
 {
     public async Task<(SessionIdentity? Viewer, IResult? Refusal)> CheckAsync(
-        HttpContext http, string returnTo, bool ownersOnly, CancellationToken ct, bool refuseSuspended = true)
+        HttpContext http, string returnTo, CancellationToken ct, bool refuseSuspended = true)
     {
         var token = http.Request.Cookies[SessionCookie.Name];
         var viewer = string.IsNullOrEmpty(token) ? null : await sessions.VerifyAsync(token, ct);
@@ -44,18 +44,6 @@ public sealed class PageGuard(SessionStore sessions, IAntiforgery antiforgery, A
                  </main>
                  """,
                 StatusCodes.Status400BadRequest));
-        }
-
-        if (ownersOnly && !viewer.Roles.Contains(Roles.Owner))
-        {
-            return (null, AccountsPages.Page(http, "Owners only",
-                $"""
-                 <main class="card">
-                   <h1>Only an owner manages the household</h1>
-                   <a class="button primary" href="{AccountPage.Url}">Back to your account</a>
-                 </main>
-                 """,
-                StatusCodes.Status403Forbidden));
         }
 
         return (viewer, null);

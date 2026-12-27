@@ -481,6 +481,21 @@ public sealed class ChatGptPlanSocketTests : IAsyncLifetime
         _openAi.Requests.Select(a => (a.By, PicturesIn(a.Held))).ShouldBe([("socket", 5), ("openrouter", 1)]);
     }
 
+    // Its last try's word, though the tries before it went silent.
+    [Fact]
+    public async Task WhereAPlanGoneSilentStandsAside_OpenRouterIsAskedWithWhatItHasRoomFor()
+    {
+        using var client = Client(answerWithin: TimeSpan.FromMilliseconds(500));
+        List<ChatMessage> talk = [.. Talk("look at these"), .. Enumerable.Range(0, 5).SelectMany(round => Read($"call-{round}"))];
+        _openAi.Answers = asked => asked.By == "openrouter"
+            ? FakeOpenAiSocket.Said("ok")
+            : FakeOpenAiSocket.Said("late") with { ThinksFor = TimeSpan.FromMinutes(1) };
+
+        (await SayAsync(client, talk, _inConversation)).ShouldBe("ok");
+
+        _openAi.Requests.Select(a => (a.By, PicturesIn(a.Held))).ShouldBe([("socket", 5), ("socket", 5), ("openrouter", 1)]);
+    }
+
     // Known beforehand, it is asked there at once, and holds on to the prompt cached there.
     [Fact]
     public async Task WhileThePlanIsLeftAlone_AConversationIsHeldToItsVendorsLimits()

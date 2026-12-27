@@ -63,13 +63,13 @@ public sealed class AccountPage(
 
     private async Task<IResult> ShowAsync(HttpContext http, CancellationToken ct)
     {
-        var (viewer, refusal) = await guard.CheckAsync(http, Here(http), ownersOnly: false, ct);
+        var (viewer, refusal) = await guard.CheckAsync(http, Here(http), ct);
         return viewer is null ? refusal! : await RenderAsync(http, viewer, telegramCode: null, ct);
     }
 
     private async Task<IResult> RevokeSessionAsync(HttpContext http, string sessionId, CancellationToken ct)
     {
-        var (viewer, refusal) = await guard.CheckAsync(http, Here(http), ownersOnly: false, ct);
+        var (viewer, refusal) = await guard.CheckAsync(http, Here(http), ct);
         if (viewer is null)
         {
             return refusal!;
@@ -88,7 +88,7 @@ public sealed class AccountPage(
     // suspended household's person can still sign a shared device out.
     private async Task<IResult> SignOutAsync(HttpContext http, CancellationToken ct)
     {
-        var (viewer, refusal) = await guard.CheckAsync(http, Here(http), ownersOnly: false, ct, refuseSuspended: false);
+        var (viewer, refusal) = await guard.CheckAsync(http, Here(http), ct, refuseSuspended: false);
         if (viewer is null)
         {
             // No session left to end is signed out already; a stale form is told so, and nothing ends.
@@ -109,7 +109,7 @@ public sealed class AccountPage(
 
     private async Task<IResult> RevokePasskeyAsync(HttpContext http, string passkeyId, CancellationToken ct)
     {
-        var (viewer, refusal) = await guard.CheckAsync(http, Here(http), ownersOnly: false, ct);
+        var (viewer, refusal) = await guard.CheckAsync(http, Here(http), ct);
         if (viewer is null)
         {
             return refusal!;
@@ -143,7 +143,7 @@ public sealed class AccountPage(
     // account's own row, so what is saved here is what they show.
     private async Task<IResult> SetProfileAsync(HttpContext http, CancellationToken ct)
     {
-        var (viewer, refusal) = await guard.CheckAsync(http, Here(http), ownersOnly: false, ct);
+        var (viewer, refusal) = await guard.CheckAsync(http, Here(http), ct);
         if (viewer is null)
         {
             return refusal!;
@@ -172,7 +172,7 @@ public sealed class AccountPage(
     // can be shown once, and a page view that wrote a link each time would fill the store.
     private async Task<IResult> TelegramCodeAsync(HttpContext http, CancellationToken ct)
     {
-        var (viewer, refusal) = await guard.CheckAsync(http, Here(http), ownersOnly: false, ct);
+        var (viewer, refusal) = await guard.CheckAsync(http, Here(http), ct);
         if (viewer is null)
         {
             return refusal!;

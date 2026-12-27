@@ -168,6 +168,33 @@ public class SubAgentRunsTests
         result["runId"].ShouldNotBeNull();
     }
 
+    // Kept as far as it got, as one out of time is.
+    [Fact]
+    public async Task ARunThatFailedPartWay_NamesItself_SoItCanBeContinued()
+    {
+        _worker.Says(new TextContent("found a.txt, and"));
+        _worker.FailsWith = new InvalidOperationException("The model's host went silent.");
+
+        var result = await Tool(_parent).RunAsync("researcher", "find it", arguments: Called("call-1"));
+
+        result["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.InternalError);
+        result["message"]!.GetValue<string>().ShouldContain("went silent");
+        result["hint"]!.GetValue<string>().ShouldContain("runId");
+        result["runId"]!.GetValue<string>().ShouldBe(_builtFor.ShouldHaveSingleItem()!.Value.RunId);
+    }
+
+    // The model reads nothing of a turn that failed before a word, so there is no run to carry on.
+    [Fact]
+    public async Task ARunThatFailedBeforeAWord_NamesNone()
+    {
+        _worker.FailsWith = new InvalidOperationException("The model's host went silent.");
+
+        var result = await Tool(_parent).RunAsync("researcher", "find it", arguments: Called("call-1"));
+
+        result["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.InternalError);
+        result.AsObject().ContainsKey("runId").ShouldBeFalse();
+    }
+
     private sealed class ScriptedWorker : DisposableAgent
     {
         private AIContent[] _says = [];
@@ -176,6 +203,7 @@ public class SubAgentRunsTests
         public List<ChatMessage> Asked { get; } = [];
         public IReadOnlyList<ChatMessage> Kept { get; set; } = [];
         public bool Hangs { get; set; }
+        public Exception? FailsWith { get; set; }
 
         public void Says(params AIContent[] contents) => _says = contents;
 
@@ -220,6 +248,11 @@ public class SubAgentRunsTests
             foreach (var content in _says)
             {
                 yield return new AgentResponseUpdate { Role = ChatRole.Assistant, Contents = [content] };
+            }
+
+            if (FailsWith is { } failure)
+            {
+                throw failure;
             }
         }
     }

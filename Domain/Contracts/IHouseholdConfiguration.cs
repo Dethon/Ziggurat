@@ -76,8 +76,8 @@ public interface IHouseholdConfiguration
 }
 
 // What a shared server holds that names a household: the agent's call token it was called with, the
-// accounts service's assertion of the person it serves on its own channel, or — for a schedule's fire,
-// which no call raised — the delegation the agent signed for the schedule's last write. Exactly one.
+// accounts service's assertion of the person it serves on its own channel, or — for a schedule or a glucose
+// watch, which act for no call — the delegation the agent signed for its last write. Exactly one.
 public sealed record HouseholdProof
 {
     private HouseholdProof(string? callToken, string? assertion, string? delegation)

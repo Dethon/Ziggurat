@@ -73,13 +73,13 @@ public sealed class TelegramLinks(IDbContextFactory<AccountsDbContext> contexts,
             return new StartRedemption(StartOutcome.CodeRefused);
         }
 
-        var identity = IdentityOf(telegramId);
-        await using var db = await contexts.CreateDbContextAsync(ct);
-        if (await SuspendedAsync(db, link.TenantId, ct))
+        if (link.HouseholdSuspended)
         {
             return new StartRedemption(StartOutcome.Suspended);
         }
 
+        var identity = IdentityOf(telegramId);
+        await using var db = await contexts.CreateDbContextAsync(ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var holder = await db.LinkedIdentities
             .Where(i => i.Channel == Channel && i.Identity == identity)
@@ -93,12 +93,7 @@ public sealed class TelegramLinks(IDbContextFactory<AccountsDbContext> contexts,
             return new StartRedemption(StartOutcome.TelegramTaken);
         }
 
-        var person = link.Kind == LinkKind.Invite
-            ? await links.RedeemInviteAsync(db, link.LinkId, Tokens.NewId(), ct)
-            : await links.SpendAsync(db, link.LinkId, ct)
-                ? await db.Users.SingleAsync(u => u.Id == link.UserId, ct)
-                : null;
-        if (person is null)
+        if (await links.RedeemAsync(db, link.LinkId, Tokens.NewId(), ct) is not { } person)
         {
             return new StartRedemption(StartOutcome.CodeRefused);
         }
@@ -155,7 +150,7 @@ public sealed class TelegramLinks(IDbContextFactory<AccountsDbContext> contexts,
 
         await using (var db = await contexts.CreateDbContextAsync(ct))
         {
-            if (await SuspendedAsync(db, person.TenantId, ct))
+            if (await db.Tenants.AnyAsync(t => t.Id == person.TenantId && t.SuspendedAt != null, ct))
             {
                 return new WebLink(WebLinkOutcome.Suspended);
             }
@@ -165,9 +160,6 @@ public sealed class TelegramLinks(IDbContextFactory<AccountsDbContext> contexts,
             ? new WebLink(WebLinkOutcome.Minted, link)
             : new WebLink(WebLinkOutcome.NotLinked);
     }
-
-    private static Task<bool> SuspendedAsync(AccountsDbContext db, string tenantId, CancellationToken ct) =>
-        db.Tenants.AnyAsync(t => t.Id == tenantId && t.SuspendedAt != null, ct);
 
     public async Task<GroupBinding> BindGroupAsync(long chatId, string code, CancellationToken ct)
     {

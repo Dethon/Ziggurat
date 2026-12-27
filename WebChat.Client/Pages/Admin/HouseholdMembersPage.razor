@@ -5,6 +5,7 @@
 @using WebChat.Client.Components.Admin
 @using WebChat.Client.State.Admin
 @inject HouseholdMembersStore Store
+@inject UserIdentityStore Identity
 @inject IDispatcher Dispatcher
 
 <PageTitle>Household members</PageTitle>
@@ -58,7 +59,8 @@
                 <form class="admin-form" @onsubmit="() => Save(member)">
                     <label class="admin-field">
                         <span class="admin-field-label">Role</span>
-                        <select name="role" @bind="draft.Role">
+                        @* The operator's is theirs alone to change. *@
+                        <select name="role" @bind="draft.Role" disabled="@(member.IsOperator && member.Id != Identity.State.SignedIn?.UserId)">
                             <option value="@AdminMember.Member">Member</option>
                             <option value="@AdminMember.Owner">Owner</option>
                         </select>

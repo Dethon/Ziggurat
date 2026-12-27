@@ -51,7 +51,7 @@ public sealed record HouseholdMembersState
 
 // The household's people as the admin area's members page shows them: only ever what the admin API
 // answered. A minted link is kept here alone — in memory, for this page — since the API never shows it
-// again; a later change clears it.
+// again; a later change clears it, and so does opening the page again.
 public sealed class HouseholdMembersStore : IDisposable
 {
     private readonly Store<HouseholdMembersState> _store;
@@ -71,7 +71,7 @@ public sealed class HouseholdMembersStore : IDisposable
 
     private static HouseholdMembersState Reduce(HouseholdMembersState state, IAction action) => action switch
     {
-        LoadHouseholdMembers => state with { Notice = null },
+        LoadHouseholdMembers => state with { Notice = null, Minted = null, GroupCode = null },
         HouseholdMembersLoaded a => state with { Members = a.Members },
         InviteHouseholdMember or SaveHouseholdMember or DisableHouseholdMember or EnableHouseholdMember or MintMemberRecovery
             or MintTelegramGroupCode =>

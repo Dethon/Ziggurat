@@ -75,7 +75,7 @@ public class ChatMonitorDeliveryIdentityTests
         // minted id — the conversation the answer lands in, not the scheduling origin
         // (which auto-approves silently and would hide the tool calls from the user).
         await created.ApprovalHandler.NotifyAutoApprovedAsync(
-            created.Key.ConversationId, [_anyRequest], CancellationToken.None);
+            created.Key.ConversationId, [_anyRequest], turn: null, CancellationToken.None);
         webchat.NotifyAutoApprovedCalls.ShouldHaveSingleItem()
             .ConversationId.ShouldBe(_mintedKey.ConversationId);
     }

@@ -141,12 +141,13 @@ public class ToolApprovalChatClientQuestionTests
         }
 
         public Task NotifyAutoApprovedAsync(
-            string conversationId, IReadOnlyList<ToolApprovalRequest> requests, CancellationToken cancellationToken) =>
+            string conversationId, IReadOnlyList<ToolApprovalRequest> requests, ConversationContext? turn,
+            CancellationToken cancellationToken) =>
             Task.CompletedTask;
 
         public bool TakesFiles { get; init; } = true;
 
-        public Task<bool> TakesFilesAsync(CancellationToken cancellationToken) => Task.FromResult(TakesFiles);
+        public Task<bool> TakesFilesAsync(ConversationContext? turn, CancellationToken cancellationToken) => Task.FromResult(TakesFiles);
 
         public Task<string?> AskQuestionAsync(QuestionAsk ask, CancellationToken cancellationToken)
         {

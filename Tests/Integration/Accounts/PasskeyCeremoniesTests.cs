@@ -207,19 +207,21 @@ public class PasskeyCeremoniesTests : IAsyncLifetime
         var passkeys = server.Service<PasskeyStore>();
         var passkey = (await passkeys.ListAsync(fran.UserId, CancellationToken.None)).ShouldHaveSingleItem();
 
-        (await passkeys.RevokeAsync(fran.UserId, passkey.Id, CancellationToken.None)).ShouldBeTrue();
+        await SeedSecondPasskeyAsync(server, fran.UserId);
+
+        (await passkeys.RevokeOwnAsync(fran.UserId, passkey.Id, CancellationToken.None)).ShouldBe(OwnRevocation.Revoked);
 
         (await server.VerifyAsync(enrolled, accept: "application/json")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
         (await server.VerifyAsync(signedIn, accept: "application/json")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
         (await server.VerifyAsync(minted)).StatusCode.ShouldBe(HttpStatusCode.OK, "a session the passkey did not begin");
-        (await passkeys.ListAsync(fran.UserId, CancellationToken.None)).ShouldBeEmpty();
+        (await passkeys.ListAsync(fran.UserId, CancellationToken.None)).ShouldNotContain(p => p.Id == passkey.Id);
 
         await context.ClearCookiesAsync();
         await page.GotoAsync(new Uri(server.Address, "/accounts/sign-in").ToString());
         await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = SignInButton }).ClickAsync();
         await Assertions.Expect(page.GetByRole(AriaRole.Status)).ToContainTextAsync("not recognised");
-        // Somebody who revoked their only passkey has no way back but an owner's recovery link, and the
-        // refusal said nothing of it.
+        // Somebody left with no passkey has no way back but an owner's recovery link, and the refusal
+        // said nothing of it.
         await Assertions.Expect(page.GetByRole(AriaRole.Status)).ToContainTextAsync("recovery link");
         (await context.CookiesAsync()).ShouldNotContain(c => c.Name == SessionCookie.Name);
     }
@@ -405,6 +407,78 @@ public class PasskeyCeremoniesTests : IAsyncLifetime
         (await server.VerifyAsync(await SessionOfAsync(lauraContext))).Headers.GetValues("X-Ziggurat-User")
             .ShouldBe([lauraId]);
         (await server.Service<PasskeyStore>().ListAsync(lauraId, CancellationToken.None)).ShouldHaveSingleItem();
+    }
+
+    public enum Meanwhile { MinterDisabled, MinterDemoted, HouseholdSuspended }
+
+    // A link is judged as it is used, not only as it is opened: the ceremony between the two waits on a
+    // person for up to five minutes, and an owner disabled in them had still made another owner.
+    [Theory]
+    [InlineData(Meanwhile.MinterDisabled)]
+    [InlineData(Meanwhile.MinterDemoted)]
+    [InlineData(Meanwhile.HouseholdSuspended)]
+    public async Task AnInviteThatClosesWhileItsPasskeyIsBeingMade_MakesNobody(Meanwhile what)
+    {
+        await using var server = await AccountsServer.StartAsync();
+        var (casa, _) = await server.SeedHouseholdAsync("Casa", "Lola");
+        var pablo = await server.SeedPersonAsync(casa, "Pablo", Role.Owner);
+        var invite = await server.Service<global::Accounts.Links.LinkStore>()
+            .MintInviteAsync(casa, pablo, "Zoe", Role.Owner, CancellationToken.None);
+
+        await FinishAfterAsync(invite.Url, () => server.ChangeAsync(async db =>
+        {
+            var minter = await db.Users.SingleAsync(u => u.Id == pablo);
+            switch (what)
+            {
+                case Meanwhile.MinterDisabled:
+                    minter.DisabledAt = server.Clock.GetUtcNow();
+                    break;
+                case Meanwhile.MinterDemoted:
+                    minter.Role = Role.Member;
+                    break;
+                case Meanwhile.HouseholdSuspended:
+                    (await db.Tenants.SingleAsync(t => t.Id == casa)).SuspendedAt = server.Clock.GetUtcNow();
+                    break;
+            }
+        }));
+
+        (await PeopleAsync(server, casa)).ShouldBe(["Lola", "Pablo"]);
+    }
+
+    [Fact]
+    public async Task ARecoveryOfSomebodyDisabledWhileTheirPasskeyIsBeingMade_AddsNone()
+    {
+        await using var server = await AccountsServer.StartAsync();
+        var sara = await server.SeedMemberAsync("Sara");
+        var link = (await server.Service<global::Accounts.Links.LinkStore>().MintRecoveryAsync(sara, CancellationToken.None))
+            .ShouldBeOfType<global::Accounts.Links.RecoveryMint.Minted>().Link;
+
+        await FinishAfterAsync(link.Url, () => server.ChangeAsync(async db =>
+            (await db.Users.SingleAsync(u => u.Id == sara)).DisabledAt = server.Clock.GetUtcNow()));
+
+        (await server.Service<PasskeyStore>().ListAsync(sara, CancellationToken.None)).ShouldBeEmpty();
+    }
+
+    // Through the ceremony a browser runs, with something changed between the passkey being made and its
+    // answer reaching the server.
+    private async Task FinishAfterAsync(Uri link, Func<Task> change)
+    {
+        var (_, page) = await DeviceAsync();
+        await page.RouteAsync("**/accounts/api/enroll", async route =>
+        {
+            await change();
+            await route.ContinueAsync();
+        });
+        await page.GotoAsync(link.ToString());
+        await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = CreateButton }).ClickAsync();
+        await Assertions.Expect(page.Locator("#status")).ToContainTextAsync(
+            "The passkey was not added", new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
+    }
+
+    private static async Task<IReadOnlyList<string>> PeopleAsync(AccountsServer server, string household)
+    {
+        await using var db = await server.Service<IDbContextFactory<AccountsDbContext>>().CreateDbContextAsync();
+        return await db.Users.Where(u => u.TenantId == household).Select(u => u.DisplayName).Order().ToListAsync();
     }
 
     private static async Task<MemberLink> MintAsync(AccountsServer server, string ownerId, string path, object body)

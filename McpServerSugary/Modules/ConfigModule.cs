@@ -61,6 +61,7 @@ public static class ConfigModule
             .AddSingleton<IGlucoseWatchEffects, GlucoseWatchEffects>()
             // Which households turn Sugary off, for the poller and the engine, which hold no proof of one.
             .AddSingleton<SugaryOff>()
+            .AddSingleton<WatchedHouseholdClocks>()
             .AddSingleton<GlucoseWatchEngine>()
             .AddSingleton<IGlucosePollObserver>(sp => sp.GetRequiredService<GlucoseWatchEngine>())
             .AddSingleton<GlucosePoller>()

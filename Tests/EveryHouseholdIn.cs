@@ -17,7 +17,8 @@ namespace Tests;
 // caps on its apps' asks, and `appStorage` its apps' own storage limits, asked each time likewise (none set by
 // default). `appsFeature` whether each
 // household's apps feature is on, asked each time likewise (on by default). `paying` what every household
-// pays for its models with, asked each time likewise (unsaid by default, which offers every model).
+// pays for its models with, asked each time likewise (unsaid by default, which offers every model). `settings`
+// each household's settings section in place of one naming its zone, asked each time likewise.
 internal sealed class EveryHouseholdIn(
     TimeZoneInfo zone, IReadOnlyList<HouseholdAgentName>? agents = null,
     IReadOnlyDictionary<string, TimeZoneInfo>? zones = null, HouseholdSugaryPeople? sugaryPeople = null,
@@ -28,7 +29,8 @@ internal sealed class EveryHouseholdIn(
     Func<string, AppStorageSection>? appStorage = null,
     Func<string, AppsFeature>? appsFeature = null,
     Func<bool>? agentNamesDown = null,
-    Func<HouseholdPaying?>? paying = null) : IHouseholdConfiguration
+    Func<HouseholdPaying?>? paying = null,
+    Func<string, HouseholdSettings>? settings = null) : IHouseholdConfiguration
 {
     public Task<BraveSearchKey?> BraveSearchKeyAsync(string householdId, HouseholdProof proof, CancellationToken ct) =>
         Task.FromResult(braveKeys is null ? new BraveSearchKey("stand-in") : braveKeys.GetValueOrDefault(householdId));
@@ -40,7 +42,8 @@ internal sealed class EveryHouseholdIn(
         throw new NotSupportedException("a shared server's stand-in answers no agent");
 
     public Task<HouseholdSettings> SettingsAsync(string householdId, HouseholdProof proof, CancellationToken ct) =>
-        Task.FromResult(new HouseholdSettings { Name = "Casa", TimeZone = (zones?.GetValueOrDefault(householdId) ?? zone).Id });
+        Task.FromResult(settings?.Invoke(householdId)
+                        ?? new HouseholdSettings { Name = "Casa", TimeZone = (zones?.GetValueOrDefault(householdId) ?? zone).Id });
 
     public Task<IdealistaKeys?> IdealistaKeysAsync(string householdId, HouseholdProof proof, CancellationToken ct) =>
         Task.FromResult<IdealistaKeys?>(null);

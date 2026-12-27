@@ -2,6 +2,7 @@ import { api } from "../api";
 import { accountUrl } from "../signin";
 import { Icon } from "../components/Icon";
 import { SliceMark } from "../components/Wordmark";
+import { EXPORTS } from "../exports";
 import type { Language } from "../i18n";
 import { useSettings, type RationSize } from "../settings";
 import { THEMES } from "../theme";
@@ -9,21 +10,6 @@ import type { Profile } from "../types";
 import { PensCard } from "./PensCard";
 import { ProfileCard } from "./ProfileCard";
 import { WidgetCard } from "./WidgetCard";
-
-const EXPORTS = [
-  { table: "meals", label: "exportMeals" },
-  { table: "items", label: "exportItems" },
-  { table: "doses", label: "exportDoses" },
-  { table: "exercise", label: "exportExercise" },
-  { table: "blood-readings", label: "exportBloodReadings" },
-  { table: "periods", label: "exportPeriods" },
-  { table: "day-notes", label: "exportDayNotes" },
-  { table: "foods", label: "exportFoods" },
-  { table: "profile", label: "exportProfile" },
-  { table: "heights", label: "exportHeights" },
-  { table: "weights", label: "exportWeights" },
-  { table: "pens", label: "exportPens" },
-] as const;
 
 const RATION_SIZES: RationSize[] = [10, 15];
 const LANGUAGES: { code: Language; name: string }[] = [

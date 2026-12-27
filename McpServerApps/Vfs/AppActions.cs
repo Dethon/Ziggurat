@@ -376,7 +376,7 @@ public sealed class AppActions(
                 "Other checks ran for the whole of this one's deadline, waiting for a slot; check again once they have finished."),
             CheckOutcome.Ran { Report: var report } => Exec(cwd,
                 ranOf + CheckWords.Summary(app, report, request.Assertions.Count) + CheckWords.LeftUncaught(report) + await MetAsync(app, "the served version", ct),
-                report.Error ?? "", report.DeadlineHit || report.Error is not null || report.Viewports.Any(v => v.Assertions.Any(a => !a.Passed))
+                report.Error ?? "", report.DeadlineHit || report.Error is not null || report.Viewports.Any(v => v.Error is not null || v.Assertions.Any(a => !a.Passed))
                 || report.Background is { Passed: false } || CheckWords.LeftUncaught(report).Length > 0
                     ? 1
                     : 0),

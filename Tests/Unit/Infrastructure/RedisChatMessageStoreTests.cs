@@ -107,13 +107,20 @@ public class RedisChatMessageStoreTests
     {
         var logs = new CapturingLoggerProvider(LogLevel.Information);
         var history = new RedisChatMessageStore(_store.Object, logger: logs.CreateLogger(nameof(RedisChatMessageStore)));
-        var agent = new TwoWords(new OperationCanceledException()).AsAIAgent(new ChatClientAgentOptions { ChatHistoryProvider = history });
+        var agent = new TwoWords(null).AsAIAgent(new ChatClientAgentOptions { ChatHistoryProvider = history });
         var session = await agent.CreateSessionAsync();
         session.StateBag.SetValue(RedisChatMessageStore.StateKey, Key);
+        using var stop = new CancellationTokenSource();
 
-        await Should.ThrowAsync<OperationCanceledException>(async () => await history.Keeping(
-            session, agent.RunStreamingAsync([new ChatMessage(ChatRole.User, "hola")], session),
-            new TurnSteering(() => new TurnEnding.HandedBack())).ToListAsync());
+        await Should.ThrowAsync<OperationCanceledException>(async () =>
+        {
+            await foreach (var _ in history.Keeping(
+                               session, agent.RunStreamingAsync([new ChatMessage(ChatRole.User, "hola")], session, cancellationToken: stop.Token),
+                               new TurnSteering(() => new TurnEnding.HandedBack())))
+            {
+                await stop.CancelAsync();
+            }
+        });
 
         _calls.ShouldBe(["mark", "read", "clear"]);
         logs.Messages.ShouldContain(m => m.Contains("not kept") && m.Contains("handed back"));

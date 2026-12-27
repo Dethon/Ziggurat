@@ -6,7 +6,7 @@ import { Icon } from "../components/Icon";
 import { Sheet } from "../components/Sheet";
 import { SheetError } from "../components/SheetError";
 import { useEdit } from "../editing";
-import { asFood, carbsOf, ingredientUnit, perHelping, readDraft, withIngredient } from "../recipes";
+import { asFood, carbsOf, ingredientUnit, perHelping, readDraft, recipeProblem, withIngredient } from "../recipes";
 import { blankRecipe, recipeRecord } from "../records";
 import { useSettings } from "../settings";
 import type { Food, Recipe } from "../types";
@@ -47,6 +47,7 @@ export function RecipeSheet({
 
   const kept = new Map(foods.map((food) => [food.id, food]));
   const draft = readDraft(edit.fields);
+  const problem = recipeProblem(edit.fields);
   const total = draft.counted ? carbsOf(draft.recipe.ingredients, foods) : null;
   // What a helping carries, worked out as the pantry list will once it is saved.
   const share = draft.valid ? asFood(draft.recipe, foods) : null;
@@ -210,6 +211,11 @@ export function RecipeSheet({
           {share && <span className="muted small recipe-share">{perHelping(share, t, language)}</span>}
         </p>
 
+        {problem && (
+          <p className="field-problem" role="alert">
+            {t(problem.says, { max: problem.max })}
+          </p>
+        )}
         <SheetError text={edit.error} />
         {recipe && (
           <button

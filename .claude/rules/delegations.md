@@ -23,7 +23,7 @@ paths:
 
 A schedule's fire, a login wake or a watch's fire acts for a person only on a **delegation**: signed by the agent while that person's turn wrote the object, over a digest of its description.
 
-- **The description is computed on both ends by one Domain function per kind** (`ScheduleDelegation`, `WatchDelegation`, `LoginDelegation`); any drift makes the fire act for nobody. The traps: a watch naming no `deliverTo` takes its writer's origin (a schedule never does); a `runAt` with no offset is read in the agent's zone, so compose's `TZ` must be the scheduling server's; a watch file is taken without the mount's line numbers.
+- **The description is computed on both ends by one Domain function per kind** (`ScheduleDelegation`, `WatchDelegation`, `LoginDelegation`); any drift makes the fire act for nobody. The traps: a watch naming no `deliverTo` takes its writer's origin (a schedule never does); a `runAt` with no offset is read in the household's zone, and in compose's `TZ`, which must be the scheduling server's, where it has none; a watch file is taken without the mount's line numbers.
 - **`Content` is the object's own words; anything learned at fire time is `FireReport`**, framed only after the check.
 - The transport strips both `_meta` keys from every call, so no model or caller can plant one.
 - **A built app's ask delegates nothing; its page's own write does** (`DelegatedWrites.MayBeLeftBy`).

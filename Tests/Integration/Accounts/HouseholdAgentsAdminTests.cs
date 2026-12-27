@@ -12,6 +12,7 @@ using Domain.Prompts;
 using Infrastructure.Agents;
 using Infrastructure.Clients.Accounts;
 using Infrastructure.StateManagers;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
@@ -351,6 +352,23 @@ public sealed class HouseholdAgentsAdminTests(RedisFixture redis) : IClassFixtur
             "The household's Telegram bot answers as Chef, so it stays: bind the bot to another agent first.");
         (await AgentsAsync(admin)).Agents.Select(a => a.Id).ShouldContain("jonas-2");
         (await SendAsync(admin, HttpMethod.Delete, AdminProtocol.Agent("sugary"))).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    // Its bots are in the household's keys, which a deployment holding another master key cannot open.
+    [Fact]
+    public async Task WhileTheHouseholdsKeysCannotBeOpened_AnAgentIsNotRemoved_AndSaysWhy()
+    {
+        await using var server = await StartAsync();
+        var (household, ana) = await server.SeedHouseholdAsync("Casa", "Ana");
+        var admin = server.Admin(await server.MintSessionAsync(ana));
+        await SetAsync(server, household, HouseholdSections.Keys, """{ "telegramBots": { "jonas": { "token": "1:jonas" } } }""");
+        await server.ChangeAsync(db => db.HouseholdDataKeys.ExecuteUpdateAsync(set => set.SetProperty(k => k.MasterKeyId, "another")));
+
+        var refused = await SendAsync(admin, HttpMethod.Delete, AdminProtocol.Agent("sugary"));
+
+        refused.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+        (await refused.Content.ReadFromJsonAsync<AdminRefusal>())!.Message.ShouldStartWith("The household's keys cannot be opened");
+        (await AgentsAsync(admin)).Agents.Select(a => a.Id).ShouldContain("sugary");
     }
 
     private static Schedule Scheduled(string household, string id, string agentId) => new()

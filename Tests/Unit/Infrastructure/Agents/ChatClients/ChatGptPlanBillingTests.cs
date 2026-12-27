@@ -313,6 +313,42 @@ public sealed class ChatGptPlanBillingTests
         _wire.Hosts.ShouldBe(["openai.test", "openrouter.test"]);
     }
 
+    // A plan that says it has begun and no more is waited on twice: the wait runs out on the whole request, which
+    // hid from here that it was the plan's to lose, and it was asked four times over and OpenRouter never
+    // (user's decision, 2026-12-27).
+    [Fact]
+    public async Task APlanSilentTwiceBeforeAWord_IsAskedOfOpenRouter()
+    {
+        _wire.OpenAi = _ => Silent();
+
+        (await SayAsync(Client(answerWithin: TimeSpan.FromMilliseconds(500)))).ShouldBe("ok");
+
+        _wire.Hosts.ShouldBe(["openai.test", "openai.test", "openrouter.test"]);
+    }
+
+    [Fact]
+    public async Task WithOpenRouterNotAllowed_APlanSilentTwiceBeforeAWord_IsTheTurnsFailure()
+    {
+        _wire.OpenAi = _ => Silent();
+
+        await Should.ThrowAsync<HostSilentException>(() =>
+            SayAsync(Client(allowsOpenRouter: false, answerWithin: TimeSpan.FromMilliseconds(500))));
+
+        _wire.Hosts.ShouldBe(["openai.test", "openai.test"]);
+    }
+
+    // The pipeline hands back every try's failure together, which read as one nobody could mend.
+    [Fact]
+    public async Task APlanSilentOnceAndThenAtItsLimit_IsSaidAsTheLimit()
+    {
+        _wire.OpenAi = _ => _wire.Sent.Count == 1 ? Silent() : Refused(HttpStatusCode.TooManyRequests, LimitReached);
+
+        var refused = await Should.ThrowAsync<TurnRefusedException>(() =>
+            SayAsync(Client(allowsOpenRouter: false, answerWithin: TimeSpan.FromMilliseconds(500))));
+
+        refused.Message.ShouldBe(RefusalAnswers.PlanLimitReached);
+    }
+
     // The accounts service away, or the sign-in ended since the household was read.
     [Theory]
     [InlineData(true)]
@@ -737,12 +773,13 @@ public sealed class ChatGptPlanBillingTests
     private OpenRouterChatClient Client(
         string model = Luna, bool key = true, string? sessionId = null, IReadOnlyList<string>? efforts = null,
         string connection = "connection-1", IReadOnlyList<string>? ownEfforts = null, ConversationSummaries? summaries = null,
-        IReadImageStore? readImages = null, bool allowsOpenRouter = true, TimeProvider? clock = null) =>
+        IReadImageStore? readImages = null, bool allowsOpenRouter = true, TimeProvider? clock = null, TimeSpan? answerWithin = null) =>
         new("https://openrouter.test/api/v1", key ? "or-key" : "", model, sessionId: sessionId, transportHandler: _wire,
             modelOwnEfforts: _ => ownEfforts ?? [],
             summaries: summaries,
             readImageStore: readImages,
             timeProvider: clock,
+            answerWithin: answerWithin,
             chatGptPlan: new ChatGptPlanPayment(
                 Household,
                 new ChatGptPlan(connection, [new("gpt-6-luna", Efforts: efforts), new("gpt-6.3-astra", Efforts: efforts)])
@@ -802,6 +839,12 @@ public sealed class ChatGptPlanBillingTests
     private static HttpResponseMessage Sse(string events) =>
         new(HttpStatusCode.OK) { Content = new StringContent(events, Encoding.UTF8, "text/event-stream") };
 
+    private static HttpResponseMessage Silent() =>
+        new(HttpStatusCode.OK)
+        {
+            Content = new StreamContent(new SilentAfter(Encoding.UTF8.GetBytes(Opened))) { Headers = { { "Content-Type", "text/event-stream" } } }
+        };
+
     private static HttpResponseMessage Refused(HttpStatusCode status, string? code) =>
         new(status)
         {
@@ -829,6 +872,20 @@ public sealed class ChatGptPlanBillingTests
                 (await JsonNode.ParseAsync(body, cancellationToken: cancellationToken))!.AsObject());
             Sent.Add(sent);
             return request.RequestUri.Host == "openai.test" ? OpenAi(sent) : OpenRouter(sent);
+        }
+    }
+
+    private sealed class SilentAfter(byte[] said) : MemoryStream(said)
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            var read = await base.ReadAsync(buffer, cancellationToken);
+            if (read == 0)
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            }
+
+            return read;
         }
     }
 

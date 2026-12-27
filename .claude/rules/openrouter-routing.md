@@ -37,9 +37,9 @@ paths:
 
 ## A household's ChatGPT plan
 
-- **The plan pays first for the models OpenAI lists for it; OpenRouter takes over** at its limit, refused or out of reach (user's decision, 2026-12-13), unless an owner forbids it for OpenAI's models (`ChatGptPlan.AllowsOpenRouter`, 2026-12-24). **Sound a model read never moves a turn there** (2026-12-23).
+- **The plan pays first for the models OpenAI lists for it; OpenRouter takes over** at its limit, refused, out of reach or silent twice before a word (user's decisions, 2026-12-13/27), unless an owner forbids it for OpenAI's models (`ChatGptPlan.AllowsOpenRouter`, 2026-12-24). **Sound a model read never moves a turn there** (2026-12-23).
 - **`ModelAccess` is the one judgment of what a household can pay for**: picker, patch whitelist and fallback all ask it.
-- An overload with nobody else to ask is waited out, and an answer whose connection was lost is taken up where it stopped (`AnswerSoFar`; user's decisions, 2026-12-23/24). Any other failure after words is the turn's.
+- An overload with nobody else to ask is waited out, and an answer whose connection was lost, or whose host went silent, is taken up where it stopped (`AnswerSoFar`; user's decisions, 2026-12-23/24/27). Any other failure after words is the turn's.
 - **Sealed reasoning opens only for the account it was sealed for**: the plan's is marked with its sign-in, and must never reach OpenRouter.
 - **The context window OpenAI lists for a plan is not where it refuses** (listed 272,000, took 791,745; 2026-12-13): no conversation is trimmed to it. How a plan words a request too long is unseen.
 - **The `session-id` header is what finds the cached prompt**: `prompt_cache_key` alone reused 18%, both 68%.

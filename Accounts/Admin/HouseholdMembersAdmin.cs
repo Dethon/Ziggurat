@@ -95,6 +95,12 @@ public static class HouseholdMembersAdmin
                 return Results.NotFound(_nobody);
             }
 
+            // Not by another owner, as disabling them is not (user's decision, 2026-12-27).
+            if (role is { } theirs && theirs != before.Role && before.IsOperator && caller.UserId != userId)
+            {
+                return Results.Json(_operator, statusCode: StatusCodes.Status403Forbidden);
+            }
+
             // Checked before anything is written: an owner, or one this save makes, keeps WebChat.
             if (edit.UsesWebChat is false && ((role ?? before.Role) == Role.Owner || before.IsOperator))
             {

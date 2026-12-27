@@ -1,5 +1,6 @@
 using Domain.Contracts;
 using Domain.DTOs;
+using Domain.DTOs.Channel;
 using Infrastructure.Agents.ChatClients;
 using Microsoft.Extensions.AI;
 
@@ -28,6 +29,7 @@ internal sealed class TestApprovalHandler(ToolApprovalResult result) : IToolAppr
     public Task NotifyAutoApprovedAsync(
         string conversationId,
         IReadOnlyList<ToolApprovalRequest> requests,
+        ConversationContext? turn,
         CancellationToken cancellationToken)
     {
         lock (RequestedApprovals)

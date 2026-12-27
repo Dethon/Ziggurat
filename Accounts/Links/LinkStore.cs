@@ -25,7 +25,12 @@ public abstract record RecoveryMint
 
 // A link still waiting to be redeemed. An invite names nobody yet, so its display name and role are
 // the ones it will create the person with; any other kind is for the person it names.
-public sealed record OpenLink(string LinkId, LinkKind Kind, string TenantId, string? UserId, string DisplayName, Role? Role);
+public sealed record OpenLink(
+    string LinkId, LinkKind Kind, string TenantId, string? UserId, string DisplayName, Role? Role, bool HouseholdSuspended)
+{
+    // Nobody new joins a suspended household; the invite waits until it is resumed (user's decision, 2026-12-27).
+    public bool Waits => Kind == LinkKind.Invite && HouseholdSuspended;
+}
 
 public sealed class LinkStore(IDbContextFactory<AccountsDbContext> contexts, AccountsSettings settings, AccountsClock clock)
 {
@@ -140,7 +145,31 @@ public sealed class LinkStore(IDbContextFactory<AccountsDbContext> contexts, Acc
 
     public Task<OpenLink?> FindOpenAsync(string token, CancellationToken ct) => FindOpenAsync(token, Enrollable, ct);
 
-    // A link naming a member an owner disabled opens nothing while they are: a recovery link would add
+    // One whose household is suspended is found all the same, and says so (OpenLink.Waits): whoever opened it
+    // is told to come back rather than that it is over.
+    public async Task<OpenLink?> FindOpenAsync(string token, IReadOnlyCollection<LinkKind> kinds, CancellationToken ct)
+    {
+        var hash = Tokens.Hash(token);
+        await using var db = await contexts.CreateDbContextAsync(ct);
+        var found = await Standing(db)
+            .Where(l => l.TokenHash == hash)
+            .Select(l => new
+            {
+                Link = l,
+                Named = db.Users.Where(u => u.Id == l.UserId).Select(u => u.DisplayName).FirstOrDefault(),
+                Suspended = db.Tenants.Any(t => t.Id == l.TenantId && t.SuspendedAt != null)
+            })
+            .SingleOrDefaultAsync(ct);
+        return found is null || !kinds.Contains(found.Link.Kind)
+            ? null
+            : new OpenLink(found.Link.Id, found.Link.Kind, found.Link.TenantId, found.Link.UserId,
+                found.Named ?? found.Link.DisplayName ?? "", found.Link.Role, found.Suspended);
+    }
+
+    // The links that may still be used, asked where one is opened and again in the statement that uses it: a
+    // passkey takes its person minutes to make, and an owner disabled in them had still made another owner.
+    //
+    // One naming a member an owner disabled is not among them while they are: a recovery link would add
     // them a way in, and a Telegram code a way to be somebody on Telegram. One still in date opens again
     // once they are re-enabled.
     //
@@ -149,27 +178,15 @@ public sealed class LinkStore(IDbContextFactory<AccountsDbContext> contexts, Acc
     // somebody an owner after the fact. The operator's links, the command's (minted by nobody) and a
     // person's own Telegram code or web link are left alone; one still in date opens again once its
     // owner is (user's decision, 2026-11-05).
-    public async Task<OpenLink?> FindOpenAsync(string token, IReadOnlyCollection<LinkKind> kinds, CancellationToken ct)
+    private IQueryable<Link> Standing(AccountsDbContext db)
     {
-        var hash = Tokens.Hash(token);
         var now = clock.Time.GetUtcNow();
-        await using var db = await contexts.CreateDbContextAsync(ct);
-        var found = await db.Links
-            .Where(l => l.TokenHash == hash && l.UsedAt == null && l.ExpiresAt > now)
-            .Select(l => new
-            {
-                Link = l,
-                Named = db.Users.Where(u => u.Id == l.UserId).Select(u => u.DisplayName).FirstOrDefault(),
-                Disabled = db.Users.Any(u => u.Id == l.UserId && u.DisabledAt != null),
-                MinterStands = l.CreatedBy == null || l.CreatedBy == l.UserId || db.Users.Any(u =>
-                    u.Id == l.CreatedBy && u.DisabledAt == null
-                    && (u.IsOperator || (u.TenantId == l.TenantId && u.Role == Role.Owner)))
-            })
-            .SingleOrDefaultAsync(ct);
-        return found is null || found.Disabled || !found.MinterStands || !kinds.Contains(found.Link.Kind)
-            ? null
-            : new OpenLink(found.Link.Id, found.Link.Kind, found.Link.TenantId, found.Link.UserId,
-                found.Named ?? found.Link.DisplayName ?? "", found.Link.Role);
+        return db.Links
+            .Where(l => l.UsedAt == null && l.ExpiresAt > now)
+            .Where(l => !db.Users.Any(u => u.Id == l.UserId && u.DisabledAt != null))
+            .Where(l => l.CreatedBy == null || l.CreatedBy == l.UserId || db.Users.Any(u =>
+                u.Id == l.CreatedBy && u.DisabledAt == null
+                && (u.IsOperator || (u.TenantId == l.TenantId && u.Role == Role.Owner))));
     }
 
     // Spends the link inside the caller's transaction, so the passkey it enrolls and the link being
@@ -177,31 +194,38 @@ public sealed class LinkStore(IDbContextFactory<AccountsDbContext> contexts, Acc
     public async Task<bool> SpendAsync(AccountsDbContext db, string linkId, CancellationToken ct)
     {
         var now = clock.Time.GetUtcNow();
-        return await db.Links
-            .Where(l => l.Id == linkId && l.UsedAt == null && l.ExpiresAt > now)
+        return await Standing(db)
+            .Where(l => l.Id == linkId)
+            .Where(l => l.Kind != LinkKind.Invite || !db.Tenants.Any(t => t.Id == l.TenantId && t.SuspendedAt != null))
             .ExecuteUpdateAsync(l => l.SetProperty(x => x.UsedAt, now), ct) == 1;
     }
 
-    // Spends an invite and creates the person it names, with the id the caller chose, inside the
-    // caller's transaction: the passkey ceremony adds the passkey in it, and Telegram's start
-    // parameter will add the chat's id, so a person never exists without the way in that made them.
-    public async Task<User?> RedeemInviteAsync(AccountsDbContext db, string linkId, string userId, CancellationToken ct)
+    // Spends a link that is somebody's and answers with them: the person it names, or the one an invite
+    // creates, with the id the caller chose. Inside the caller's transaction: the passkey ceremony adds the
+    // passkey in it and Telegram the chat's id, so a person never exists without the way in that made them.
+    // Null where the link may no longer be used.
+    public async Task<User?> RedeemAsync(AccountsDbContext db, string linkId, string newPersonsId, CancellationToken ct)
     {
-        var invite = await db.Links.FirstOrDefaultAsync(l => l.Id == linkId && l.Kind == LinkKind.Invite, ct);
-        if (invite is null || !await SpendAsync(db, linkId, ct))
+        if (!await SpendAsync(db, linkId, ct))
         {
             return null;
         }
 
+        var link = await db.Links.AsNoTracking().SingleAsync(l => l.Id == linkId, ct);
+        if (link.Kind != LinkKind.Invite)
+        {
+            return await db.Users.SingleAsync(u => u.Id == link.UserId, ct);
+        }
+
         var user = new User
         {
-            Id = userId,
-            TenantId = invite.TenantId,
-            DisplayName = invite.DisplayName ?? "",
-            Role = invite.Role ?? Role.Member,
+            Id = newPersonsId,
+            TenantId = link.TenantId,
+            DisplayName = link.DisplayName ?? "",
+            Role = link.Role ?? Role.Member,
             // Off for a member: an owner turns WebChat on for whoever is to chat, so somebody invited to
             // use Sugary alone is let into nothing else.
-            UsesWebChat = invite.Role == Role.Owner,
+            UsesWebChat = link.Role == Role.Owner,
             CreatedAt = clock.Time.GetUtcNow()
         };
         db.Users.Add(user);

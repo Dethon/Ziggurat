@@ -29,7 +29,7 @@ paths:
 ## Glucose
 
 - The LibreLinkUp password is sealed and **no route answers it**. A Sugary-off household is still polled (user's decision, 2026-11-18); only its watches go quiet.
-- **Watches** judge her own raw readings, never imports. Unreadable features count as **on** (a medical alarm must not go silent). A trigger with no state row is judged without firing; one that cannot be judged gets no row, which would fake a crossing. **A fire that reached nobody leaves its episode unfired.**
+- **Watches** judge her own raw readings, never imports. Unreadable features count as **on** (a medical alarm must not go silent). A trigger with no state row is judged without firing; one that cannot be judged gets no row, which would fake a crossing. **A fire that reached nobody leaves its episode unfired.** A watch's hours are its household's, proved by its delegation; accounts away, the last zone it named, never no alarm (user's decision, 2026-12-27).
 - Readings are mg/dL everywhere; mmol/L is ÷ 18.016 to one decimal in both app and mount.
 - **Smoothing** (user's decision, 2026-11-23): `GlucoseSmoothing` moves a reading at most 4 mg/dL, so a real low still reads under 70. **Stored readings, `/current` and watches stay raw.**
 - **Blood readings** stay apart from the sensor's everywhere, typed in her unit, never guessed or prefilled (user's decisions, 2026-12-02).

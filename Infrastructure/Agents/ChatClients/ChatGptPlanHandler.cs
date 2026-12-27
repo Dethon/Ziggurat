@@ -18,7 +18,8 @@ namespace Infrastructure.Agents.ChatClients;
 // OpenAI down, a request it refuses — goes on to OpenRouter as it was written, where the household has
 // a key there and lets it answer for OpenAI's models (ChatGptPlan.AllowsOpenRouter). Nothing is sent
 // twice that was answered: a plan's answer is taken only once it has begun to say something, and a
-// failure after that is the turn's; a connection lost there is taken up by the client (AnswerSoFar).
+// failure after that is the turn's; a connection lost or a host gone silent there is taken up by the client (AnswerSoFar). One that
+// says nothing is waited on twice (user's decision, 2026-12-27).
 //
 // Where there is nothing to fall back on, what a person can mend is said to them in a sentence
 // (RefusalAnswers), and any other failure stands, for the client's own retries.
@@ -32,7 +33,13 @@ internal sealed class ChatGptPlanHandler(
     // OpenAI refuses a plain body much over a mebibyte on this route and takes it compressed.
     private const int CompressedFrom = 512 * 1024;
 
+    private const int SilencesWaitedOut = 2;
+
     private readonly HttpMessageInvoker _openAi = new(transport, disposeHandler: false);
+
+    // What the plan last went silent over, and how often. The wait is the pipeline's, on the whole of a try, and
+    // so is trying again: silences are counted here across its tries, which all ask the same.
+    private (string Asked, int Times) _silent = ("", 0);
 
     private ChatGptPlanSessions Sessions => payment.Sessions;
 
@@ -55,7 +62,15 @@ internal sealed class ChatGptPlanHandler(
         PlanAnswer answer;
         try
         {
-            answer = await AskAsync(connection => ChatGptPlanWire.AsPlan(body, model, connection, sessionId, Sessions.Now), cancellationToken);
+            answer = SilencesOver(text) < SilencesWaitedOut
+                ? await AskAsync(connection => ChatGptPlanWire.AsPlan(body, model, connection, sessionId, Sessions.Now), cancellationToken)
+                : new PlanAnswer(null, "it began and said no more for all of two waits");
+        }
+        // The wait running out, which cancels the try, or a person's stop, after which nothing asks this again.
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            _silent = (text, SilencesOver(text) + 1);
+            throw;
         }
         catch (Exception ex) when (openRouterAnswers && !cancellationToken.IsCancellationRequested
                                    && ex is HttpRequestException or SocketException or IOException or OperationCanceledException
@@ -87,12 +102,16 @@ internal sealed class ChatGptPlanHandler(
 
         if (answer.Told is null)
         {
-            return answer.Response!;
+            // Forgotten as it is told: the person's own retry is waited on afresh.
+            _silent = ("", 0);
+            return answer.Response ?? throw new HostSilentException();
         }
 
         answer.Response?.Dispose();
         throw new TurnRefusedException(answer.Told);
     }
+
+    private int SilencesOver(string text) => _silent.Asked == text ? _silent.Times : 0;
 
     // An overload told by a status, said as OpenAI says it in a stream, which is how the client waits one out
     // (AnswerSoFar). Left as a status, the pipeline would ask again by itself first, on a count of its own.

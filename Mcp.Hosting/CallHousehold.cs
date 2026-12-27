@@ -7,7 +7,7 @@ namespace Mcp.Hosting;
 // The one place a shared server reads its section of a household's configuration
 // (.claude/rules/household-config.md): over something signed that names the household — the call
 // token the gate verified (call.Household, CallTurn), the accounts service's assertion of the person
-// a server's own app serves, or the delegation stored with a schedule that fires with no call — and
+// a server's own app serves, or the delegation stored with a schedule or a watch, which no call raises — and
 // never over a household the server names, since the accounts service believes only the proof. What
 // it is answered is the reader's to keep and drop (IHouseholdConfiguration). A tool reads
 // configuration through here and nowhere else (CallHouseholdConformanceTests), so none can ask about
@@ -49,7 +49,7 @@ public sealed class CallHousehold : ICallHousehold
     public static CallHousehold OfPerson(string householdId, string assertion, IHouseholdConfiguration configuration) =>
         new(householdId, HouseholdProof.OfAssertion(assertion), () => configuration);
 
-    // A schedule's fire, which no call raised: the delegation the agent signed for its last write
+    // A schedule's fire or a watch's judgement, which no call raised: the delegation the agent signed for its last write
     // names the person behind it, and so their household.
     public static CallHousehold OfFire(string householdId, string delegation, IHouseholdConfiguration configuration) =>
         new(householdId, HouseholdProof.OfDelegation(delegation), () => configuration);

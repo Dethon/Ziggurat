@@ -2,6 +2,7 @@ using Domain.Contracts;
 using Domain.Conversations;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
+using Domain.Extensions;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 
@@ -84,8 +85,17 @@ internal sealed partial class ConversationGroup
         }
     }
 
-    private static ChatMessage PersonsMessageOf(AdmittedTurn turn) =>
-        PersonsMessage(turn.Message, [], turn.Identity, HouseholdChannels.HouseholdOf(turn.Channel).HouseholdId);
+    // A summary ask no run took is kept as one: as words, the page would offer to continue it.
+    private static ChatMessage PersonsMessageOf(AdmittedTurn turn)
+    {
+        var message = PersonsMessage(turn.Message, [], turn.Identity, HouseholdChannels.HouseholdOf(turn.Channel).HouseholdId);
+        if (AsksForASummary(turn.Message))
+        {
+            message.MarkCompaction();
+        }
+
+        return message;
+    }
 
     // A failed setup ends the group, so the next message opens a fresh one.
     private async Task EndFailedSetupAsync()

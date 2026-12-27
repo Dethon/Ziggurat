@@ -99,6 +99,7 @@ public class AppManifestTests
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","reads":["sugary"]}""", "'sugary' is no mount point")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","reads":["/sugary/glucose"]}""", "'/sugary/glucose' is no mount point")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","reads":["/sugary","/sugary"]}""", "'/sugary' is named twice")]
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","connect":["https://münchen.example"]}""", "'https://münchen.example' is no bare https origin: write https://xn--mnchen-3ya.example")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","connect":["http://api.example.com"]}""", "'http://api.example.com' is no bare https origin")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","connect":["https://*.example.com"]}""", "'https://*.example.com' is no bare https origin")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","connect":["https://api.example.com/"]}""", "'https://api.example.com/' is no bare https origin")]

@@ -121,12 +121,35 @@ public class LinkStoreTests
         (await pablosAsync()).ShouldAllBe(s => s == HttpStatusCode.Gone, "disabled");
     }
 
-    private static async Task SetAsync(AccountsServer server, string userId, Action<User> change)
+    // Nobody new joins a household the operator suspended, by the passkey page as by Telegram; the invite
+    // opens again once it is resumed. A recovery link still opens: the person is there already, and their
+    // account page is theirs all along (user's decision, 2026-12-27).
+    [Fact]
+    public async Task AnInviteToASuspendedHousehold_WaitsUntilItIsResumed()
     {
-        await using var db = await server.Service<Microsoft.EntityFrameworkCore.IDbContextFactory<AccountsDbContext>>().CreateDbContextAsync();
-        change(await db.Users.SingleAsync(u => u.Id == userId));
-        await db.SaveChangesAsync();
+        await using var server = await AccountsServer.StartAsync();
+        var (casa, lola) = await server.SeedHouseholdAsync("Casa", "Lola");
+        var links = server.Service<global::Accounts.Links.LinkStore>();
+        var invite = await links.MintInviteAsync(casa, lola, "Iker", Role.Member, CancellationToken.None);
+        var recovery = Minted(await links.MintRecoveryAsync(lola, CancellationToken.None));
+
+        async Task suspendAsync(DateTimeOffset? at) =>
+            await server.ChangeAsync(async db => (await db.Tenants.SingleAsync(t => t.Id == casa)).SuspendedAt = at);
+
+        await suspendAsync(server.Clock.GetUtcNow());
+        var page = await server.Client().GetAsync(invite.Url);
+        page.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await page.Content.ReadAsStringAsync()).ShouldContain("this link opens again");
+        (await BeginAsync(server, invite.Token)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await server.Client().GetAsync(recovery.Url)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await BeginAsync(server, recovery.Url.Segments[^1])).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        await suspendAsync(null);
+        (await server.Client().GetAsync(invite.Url)).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
+
+    private static Task SetAsync(AccountsServer server, string userId, Action<User> change) =>
+        server.ChangeAsync(async db => change(await db.Users.SingleAsync(u => u.Id == userId)));
 
     private static global::Accounts.Links.MintedLink Minted(global::Accounts.Links.RecoveryMint mint) =>
         mint.ShouldBeOfType<global::Accounts.Links.RecoveryMint.Minted>().Link;

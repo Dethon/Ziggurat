@@ -35,7 +35,7 @@ public sealed record HouseholdServersState
 
 // The household's own servers as the admin area's servers page shows them: only ever what the admin
 // API answered. A minted credential is kept here alone — in memory, for this page — since the API
-// never shows it again; a later change clears it, and the reload that follows a mint keeps it.
+// never shows it again; a later change or opening the page again clears it, and the reload that follows a mint keeps it.
 public sealed class HouseholdServersStore : IDisposable
 {
     private readonly Store<HouseholdServersState> _store;
@@ -55,7 +55,7 @@ public sealed class HouseholdServersStore : IDisposable
 
     private static HouseholdServersState Reduce(HouseholdServersState state, IAction action) => action switch
     {
-        LoadHouseholdServers => state with { Notice = null },
+        LoadHouseholdServers => state with { Notice = null, Minted = null },
         HouseholdServersLoaded a => state with { Servers = a.Servers },
         AddHouseholdServer or RevokeServerCredential => state with { Saving = true, Notice = null, Minted = null },
         HouseholdServersSaved a => state with

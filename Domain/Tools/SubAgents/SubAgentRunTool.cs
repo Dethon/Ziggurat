@@ -17,6 +17,8 @@ public class SubAgentRunTool(
 {
     public const string Name = "run_subagent";
 
+    private const string CarryOn = "Continue the run by its runId to have it carry on from where it stopped.";
+
     private readonly SubAgentDefinition[] _profiles = registryOptions.SubAgents;
 
     public string Description
@@ -77,6 +79,7 @@ public class SubAgentRunTool(
         }
 
         WorkerRunKey? run = kept is { } parent ? new WorkerRunKey(parent, runId ?? WorkerRunKey.NewRunId()) : null;
+        List<AgentResponseUpdate> said = [];
         try
         {
             await using var agent = featureConfig.SubAgentFactory(profile, run);
@@ -93,7 +96,6 @@ public class SubAgentRunTool(
 
             var activity = WorkerActivity.Of(arguments);
             var userMessage = new ChatMessage(ChatRole.User, prompt);
-            userMessage.SetSenderId(featureConfig.UserId);
             // Which call this part of the run answers, on the run's own line: a reload draws what the
             // worker did for it inside that call.
             userMessage.SetWorkerCallId(activity?.CallId);
@@ -104,6 +106,7 @@ public class SubAgentRunTool(
             // behalf, which makes parent attribution the correct one, not a shortcut.
             var context = featureConfig.ConversationContextProvider?.Invoke();
             userMessage.SetConversationContext(context);
+            userMessage.SetSenderId(context?.UserId);
             // A worker runs its parent's model, and on a turn the person moved to another one
             // that is the model the turn asked for. The worker's request is new and carries no
             // patch, so the turn's is written onto it; the worker resolves it against the same
@@ -116,7 +119,6 @@ public class SubAgentRunTool(
             // Streamed, so what the worker does is said inside its parent's reply as it does it rather
             // than after its answer.
             var steps = new WorkerSteps();
-            List<AgentResponseUpdate> said = [];
             try
             {
                 await foreach (var update in agent.RunStreamingAsync(
@@ -146,14 +148,17 @@ public class SubAgentRunTool(
                 ToolError.Create(
                     ToolError.Codes.Timeout,
                     $"Subagent '{profile.Id}' exceeded its maximum execution time of {profile.MaxExecutionSeconds}s",
-                    run is null ? null : "Continue the run by its runId to have it carry on from where it stopped."),
+                    run is null ? null : CarryOn),
                 run?.RunId);
         }
         catch (Exception ex)
         {
-            return ToolError.Create(
-                ToolError.Codes.InternalError,
-                ex.Message);
+            // Named as one out of time is, where it holds anything a worker would read: a run that failed before
+            // a word leaves nothing (FailedTurns), and one carried on has what it held before.
+            var carriesOn = said.Count > 0 || runId is not null ? run : null;
+            return Named(
+                ToolError.Create(ToolError.Codes.InternalError, ex.Message, carriesOn is null ? null : CarryOn),
+                carriesOn?.RunId);
         }
     }
 

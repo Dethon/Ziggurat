@@ -63,6 +63,24 @@ public class McpAgentConversationContextTests
         logs.ShouldBeEmpty();
     }
 
+    // Two steers go in as one turn, which runs on the last one's model (TurnConfigResolver): what its calls and
+    // its workers are told of the turn is that message's too, or a worker runs on the model the person left.
+    [Fact]
+    public async Task RunStreaming_SteersThatWentInTogether_CarryTheLastOnesContext()
+    {
+        var (agent, captured, _) = CreateAgent();
+        await using var __ = agent;
+        var first = new ChatMessage(ChatRole.User, "no, the other one");
+        first.SetConversationContext(_context with { ConfigPatchModel = "openai/gpt-6-luna" });
+        var last = new ChatMessage(ChatRole.User, "and in red");
+        last.SetConversationContext(_context with { ConfigPatchModel = "z-ai/glm-5.3" });
+
+        await agent.RunStreamingAsync([first, last]).ToListAsync();
+
+        captured.ShouldHaveSingleItem()!.AdditionalProperties![ConversationContextMeta.OptionsKey]
+            .ShouldBeOfType<ConversationContext>().ConfigPatchModel.ShouldBe("z-ai/glm-5.3");
+    }
+
     [Fact]
     public async Task RunStreaming_WithoutStampedMessage_SetsAdditionalPropertiesAndLogsError()
     {

@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Text;
 using System.Text.Json;
 using Domain.DTOs;
 using Domain.DTOs.Tunnel;
@@ -140,7 +142,7 @@ public sealed record AppManifest
                 .Select(r => $"reads: '{r}' is no mount point: write a slash and a mount's name, such as /sugary."));
             problems.AddRange(Twice(reads).Select(r => $"reads: '{r}' is named twice."));
             problems.AddRange(connect.Where(c => !IsBareHttpsOrigin(c))
-                .Select(c => $"connect: '{c}' is no bare https origin: write https://host or https://host:port, with no path, no trailing slash and no wildcard."));
+                .Select(c => $"connect: '{c}' is no bare https origin: {OriginRule(c)}"));
             problems.AddRange(Twice(connect).Select(c => $"connect: '{c}' is named twice."));
 
             if (icon is not null && !AppIcon.IsServedPath(icon))
@@ -229,12 +231,19 @@ public sealed record AppManifest
     // The apps server's own mount: what an app is built on, never what it writes.
     private const string AppsMount = "apps";
 
-    public static bool IsBareHttpsOrigin(string value) =>
-        Uri.TryCreate(value, UriKind.Absolute, out var uri)
+    // In ASCII, as a header is: an app whose policy named https://münchen.de answered every page with an error.
+    public static bool IsBareHttpsOrigin(string value) => IsHttpsOrigin(value, out _) && Ascii.IsValid(value);
+
+    private static bool IsHttpsOrigin(string value, [NotNullWhen(true)] out Uri? uri) =>
+        Uri.TryCreate(value, UriKind.Absolute, out uri)
         && uri.Scheme == Uri.UriSchemeHttps
         && !value.Contains('*')
         && uri.UserInfo.Length == 0
         && uri.GetLeftPart(UriPartial.Authority).Equals(value, StringComparison.OrdinalIgnoreCase);
+
+    private static string OriginRule(string refused) => IsHttpsOrigin(refused, out var uri)
+        ? $"write https://{uri.IdnHost}{(uri.IsDefaultPort ? "" : $":{uri.Port}")}, the host's ASCII name."
+        : "write https://host or https://host:port, with no path, no trailing slash and no wildcard.";
 
     private static bool IsServedDirectory(string path) =>
         path.Length == 0

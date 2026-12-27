@@ -45,6 +45,19 @@ public static class AccountsPages
                     StatusCodes.Status410Gone);
             }
 
+            if (link.Waits)
+            {
+                return Page(http, "Household suspended",
+                    $"""
+                     <main class="card">
+                       {Mark(Icons.Pause)}
+                       <h1>Household suspended</h1>
+                       <p>{PasskeyEndpoints.WaitingLink}</p>
+                     </main>
+                     """,
+                    StatusCodes.Status403Forbidden);
+            }
+
             // A link opened where somebody else is signed in — an owner trying the link they meant to send,
             // a link sent to the wrong person — would sign this device in as the link's person without a
             // word: Hugo opened Sara's and was Sara afterwards.

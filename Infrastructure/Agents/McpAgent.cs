@@ -315,12 +315,12 @@ public sealed class McpAgent : DisposableAgent
         // Said on the turn's own message, never in the instructions: the system prompt is the cached
         // prefix every turn shares, and which of a household's machines are on is this turn's news.
         // Stamped as data and rendered by the decoration, so the persisted message stays as typed.
-        messageList.LastOrDefault(m => m.Role == ChatRole.User)
-            ?.SetOfflineServers(reconciled?.Reach.OwnServers.Offline ?? []);
+        var turnsMessage = messageList.LastOrDefault(m => m.Role == ChatRole.User);
+        turnsMessage?.SetOfflineServers(reconciled?.Reach.OwnServers.Offline ?? []);
 
-        var conversationContext = messageList
-            .Select(m => m.GetConversationContext())
-            .FirstOrDefault(c => c is not null);
+        // Of the message the turn's config is resolved from (TurnConfigResolver), so a worker is told the model
+        // the turn runs on: steers that went in together may each name one.
+        var conversationContext = turnsMessage?.GetConversationContext();
 
         var steering = (options as TurnRunOptions)?.Steering;
         var mocked = (options as TurnRunOptions)?.MockedWrites;

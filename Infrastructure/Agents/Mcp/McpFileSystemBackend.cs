@@ -20,7 +20,7 @@ namespace Infrastructure.Agents.Mcp;
 // built, which is the shape of unreachable guard ADR-0015 exists to remove. Null says "nothing
 // listed" out loud.
 //
-// `localZone` is the zone the agent tells the model its time in (its TimeProvider's), which a write's
+// `localZone` is the zone the agent tells the model its time in (the household's), which a write's
 // offset-less runAt is read in when it is delegated; a backend built outside a session takes the
 // machine's. `link` is the way to the server as its session reached it (ServerLink); none for a server
 // not on a tunnel.

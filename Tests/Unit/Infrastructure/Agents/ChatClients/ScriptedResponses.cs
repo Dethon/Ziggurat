@@ -5,16 +5,20 @@ using System.Text.Json.Nodes;
 namespace Tests.Unit.Infrastructure.Agents.ChatClients;
 
 // Answers each request with the next script of events, and loses the line at the end of a script that says so,
-// as a socket closed under an answer does.
+// as a socket closed under an answer does, or says no more and keeps it open.
 internal sealed class ScriptedResponses(params ScriptedResponses.Script[] scripts) : HttpMessageHandler
 {
-    internal sealed record Script(string Events, bool LosesTheLine);
+    internal enum End { Whole, Lost, Silent }
+
+    internal sealed record Script(string Events, End End);
 
     public List<JsonObject> Asked { get; } = [];
 
-    public static Script Whole(params string[] events) => new(Written(events), LosesTheLine: false);
+    public static Script Whole(params string[] events) => new(Written(events), End.Whole);
 
-    public static Script Lost(params string[] events) => new(Written(events), LosesTheLine: true);
+    public static Script Lost(params string[] events) => new(Written(events), End.Lost);
+
+    public static Script Silent(params string[] events) => new(Written(events), End.Silent);
 
     public static string Word(string text) =>
         $$$$"""{"type":"response.output_text.delta","item_id":"msg_1","output_index":0,"content_index":0,"delta":"{{{{text}}}}"}""";
@@ -50,21 +54,27 @@ internal sealed class ScriptedResponses(params ScriptedResponses.Script[] script
     {
         Asked.Add(JsonNode.Parse(await request.Content!.ReadAsStringAsync(cancellationToken))!.AsObject());
         var script = scripts[Asked.Count - 1];
-        var content = new StreamContent(new Line(Encoding.UTF8.GetBytes(script.Events), script.LosesTheLine));
+        var content = new StreamContent(new Line(Encoding.UTF8.GetBytes(script.Events), script.End));
         content.Headers.ContentType = new("text/event-stream");
         return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
     }
 
-    private sealed class Line(byte[] said, bool isLost) : MemoryStream(said)
+    private sealed class Line(byte[] said, End end) : MemoryStream(said)
     {
-        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
-            Held(await base.ReadAsync(buffer, cancellationToken));
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            var read = await base.ReadAsync(buffer, cancellationToken);
+            if (read == 0 && end == End.Silent)
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            }
 
-        public override async Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
-            Held(await base.ReadAsync(buffer.AsMemory(offset, count), cancellationToken));
+            return read > 0 || end != End.Lost
+                ? read
+                : throw new HttpIOException(HttpRequestError.ResponseEnded, "OpenAI closed the socket in the middle of an answer.");
+        }
 
-        private int Held(int read) => read > 0 || !isLost
-            ? read
-            : throw new HttpIOException(HttpRequestError.ResponseEnded, "OpenAI closed the socket in the middle of an answer.");
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
     }
 }

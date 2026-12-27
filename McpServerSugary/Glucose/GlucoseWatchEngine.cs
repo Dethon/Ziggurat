@@ -26,7 +26,7 @@ namespace McpServerSugary.Glucose;
 public sealed class GlucoseWatchEngine(
     IDbContextFactory<SugaryDbContext> contexts,
     IGlucoseWatchEffects effects,
-    HomeCalendar calendar,
+    WatchedHouseholdClocks clocks,
     SugaryOff sugaryOff,
     TimeProvider clock,
     ILogger<GlucoseWatchEngine> logger) : IGlucosePollObserver
@@ -95,7 +95,8 @@ public sealed class GlucoseWatchEngine(
                     .Where(s => s.TenantId == person.TenantId && ids.Contains(s.WatchId))
                     .ToListAsync(ct))
                 .ToLookup(s => s.WatchId);
-            var facts = await FactsAsync(db, person, poll, now, ct);
+            var facts = await FactsAsync(
+                db, person, poll, now, await ZoneAsync(db, person, [.. watches.Select(w => w.Delegation).OfType<string>()], ct), ct);
             // What a fire tells the agent is in the unit she reads, her link's; mg/dL without one.
             var unit = await db.GlucoseLinks.IgnoreQueryFilters().AsNoTracking()
                 .Where(l => l.UserId == person.UserId && l.TenantId == person.TenantId)
@@ -121,10 +122,20 @@ public sealed class GlucoseWatchEngine(
                 .Any(w => w.TenantId == s.TenantId && w.Id == s.WatchId && w.SubjectUserId == person.UserId))
             .ExecuteDeleteAsync(ct);
 
+    private async Task<TimeZoneInfo> ZoneAsync(
+        SugaryDbContext db, Account person, IReadOnlyList<string> delegations, CancellationToken ct) =>
+        await clocks.ZoneOfAsync(
+            person, delegations,
+            await db.PushSubscriptions.IgnoreQueryFilters().AsNoTracking()
+                .Where(p => p.UserId == person.UserId && p.TenantId == person.TenantId)
+                .Select(p => p.TimeZone)
+                .ToListAsync(ct),
+            ct);
+
     // Her own readings only: an imported one is history brought in, and can be minutes old when Home
     // Assistant's history reaches now.
     private async Task<GlucoseTriggerFacts> FactsAsync(
-        SugaryDbContext db, Account person, GlucosePoll? poll, DateTimeOffset now, CancellationToken ct)
+        SugaryDbContext db, Account person, GlucosePoll? poll, DateTimeOffset now, TimeZoneInfo zone, CancellationToken ct)
     {
         var hers = db.GlucoseReadings.IgnoreQueryFilters().AsNoTracking()
             .Where(r => r.UserId == person.UserId && r.TenantId == person.TenantId
@@ -153,15 +164,10 @@ public sealed class GlucoseWatchEngine(
         var lastSeen = sensors.Count == 0 ? (DateTimeOffset?)null : sensors.Max(s => s.LastSeenAt);
         var worn = sensors.Where(s => s.LastSeenAt == lastSeen).MaxBy(s => s.ActivatedAt);
 
-        var zones = await db.PushSubscriptions.IgnoreQueryFilters().AsNoTracking()
-            .Where(p => p.UserId == person.UserId && p.TenantId == person.TenantId)
-            .Select(p => p.TimeZone)
-            .ToListAsync(ct);
-
         return new GlucoseTriggerFacts
         {
             Now = now,
-            Zone = calendar.OnSaved(zones).Zone,
+            Zone = zone,
             Occasion = poll is null ? GlucoseOccasion.Clock : GlucoseOccasion.Poll,
             Recent = recent,
             Newest = newest,

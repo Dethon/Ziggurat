@@ -115,6 +115,14 @@ public static class InternalCallers
         [Apps] = AppChannels.Apps
     };
 
+    // What a caller keeps for a person that acts with no call behind it, whose delegation then proves their
+    // household: a schedule's cron and a glucose watch's hours are read on the household's clock.
+    private static readonly Dictionary<string, string> _delegatedKinds = new(StringComparer.Ordinal)
+    {
+        [Scheduling] = DelegatedObject.Schedule,
+        [Sugary] = DelegatedObject.Watch
+    };
+
     // The entries whose credential this request presented; none is a caller this service does not know.
     public static IReadOnlyList<string> Presenting(HttpContext http, AccountsSettings settings)
     {
@@ -171,6 +179,8 @@ public static class InternalCallers
         http.Items.TryGetValue(ItemKey, out var item) && item is IReadOnlyList<string> callers
             ? [.. callers.Where(caller => _views.TryGetValue(caller, out var views) && views.Contains(view))]
             : [];
+
+    public static string? DelegatedKindOf(string caller) => _delegatedKinds.GetValueOrDefault(caller);
 
     public static string? AssertionChannelOf(string caller) => _assertionChannels.GetValueOrDefault(caller);
 
