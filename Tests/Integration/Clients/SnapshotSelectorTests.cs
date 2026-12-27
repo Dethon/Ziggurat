@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Domain.Contracts;
 using Shouldly;
 using Tests.Integration.Fixtures;
@@ -33,6 +34,32 @@ public class SnapshotSelectorTests(IsolatedSessionBrowserFixture fixture)
 
             result.SelectorMatches.ShouldBe(2);
             result.RefCount.ShouldBe(0);
+        });
+    }
+
+    // A browse with the same selector reads it. Listed in the page's order, and once where a match holds another across
+    // the edge of a component.
+    [SkippableFact]
+    public async Task ASelector_NamesWhatAComponentDraws()
+    {
+        await HermeticPage.WithMarkupAsync(
+            fixture, "<x-offers id='offers'><button class='offer'>Slotted</button></x-offers><button class='offer'>Last</button>",
+            async (sessionId, _) =>
+        {
+            await fixture.Browser.EvaluateOnSessionAsync<int>(sessionId,
+                """
+                () => {
+                    document.getElementById('offers').attachShadow({ mode: 'open' }).innerHTML =
+                        '<button class="offer">First</button><section class="offer"><slot></slot></section>';
+                    return document.body.offsetHeight;
+                }
+                """);
+
+            var result = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId, ".offer"));
+
+            result.SelectorMatches.ShouldBe(4);
+            Regex.Matches(result.Snapshot.ShouldNotBeNull(), "button \"(\\w+)\"").Select(button => button.Groups[1].Value)
+                .ShouldBe(["First", "Slotted", "Last"]);
         });
     }
 

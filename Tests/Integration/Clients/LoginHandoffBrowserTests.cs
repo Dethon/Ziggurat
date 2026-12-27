@@ -43,6 +43,15 @@ public class LoginHandoffBrowserTests(IsolatedSessionBrowserFixture fixture, Red
                   <button type="submit" style="position:absolute;left:0;top:600px">Sign in</button>
                 </form></body></html>
                 """,
+            // The same form, drawn by a component.
+            "/login-component" =>
+                """
+                <!DOCTYPE html><html><body style="margin:0"><div id="login"></div><script>
+                  document.getElementById('login').attachShadow({ mode: 'open' }).innerHTML =
+                    `<input aria-label="Username" style="position:absolute;left:0;top:0;width:100%;height:200px">
+                     <input type="password" aria-label="Password" style="position:absolute;left:0;top:300px;width:100%;height:200px">`;
+                </script></body></html>
+                """,
             _ => "<!DOCTYPE html><html><body><p id='c'></p><script>document.getElementById('c').textContent='cookies:'+(document.cookie||'none')</script></body></html>"
         }
     });
@@ -161,7 +170,7 @@ public class LoginHandoffBrowserTests(IsolatedSessionBrowserFixture fixture, Red
     // readable scale, not a desktop page shrunk to a strip, and the view is told where its fields are,
     // so a tap on one brings up the right keyboard. A phone that comes back from its authenticator app
     // opens a second view before the first one's socket is noticed gone; the first one's ending must not
-    // stop the second's frames.
+    // stop the second's frames. A form a component draws is a form like any other.
     [Trait("Category", "External")]
     [SkippableFact]
     public async Task ANewerView_KeepsItsFramesWhenTheOlderEnds_IsDrawnAtItsSize_ToldItsFields_AndShowsTheTyping()
@@ -170,7 +179,7 @@ public class LoginHandoffBrowserTests(IsolatedSessionBrowserFixture fixture, Red
 
         var person = $"fran-{Guid.NewGuid():N}";
         await fixture.Browser.RouteOnContextAsync($"{Site}/**", ServeAsync, person);
-        var handoff = await fixture.Browser.OpenHandoffAsync(person, $"{Site}/login");
+        var handoff = await fixture.Browser.OpenHandoffAsync(person, $"{Site}/login-component");
         try
         {
             var older = await fixture.Browser.StreamHandoffAsync(handoff, _ => Task.CompletedTask);
@@ -201,6 +210,7 @@ public class LoginHandoffBrowserTests(IsolatedSessionBrowserFixture fixture, Red
 
             await Eventually.Until(() => Volatile.Read(ref frames) > settled,
                 $"a frame after the typing (frames: {settled} before it)");
+            await Eventually.Until(() => Volatile.Read(ref fields) is [{ Focused: true }, { Focused: false }], "the field typed in told as the one in use");
         }
         finally
         {

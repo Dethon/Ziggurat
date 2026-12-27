@@ -35,6 +35,7 @@ internal static class AccessibilitySnapshotScripts
             const MIN_FRAME_SIDE = 30;
             {{RefScripts.Deep}}
             {{RefScripts.Reuse}}
+            {{PageShown.Script}}
             if (!preserveRefs && !augmentRefs) {
                 eachDeep(el => el.removeAttribute('data-ref'));
             }
@@ -60,8 +61,7 @@ internal static class AccessibilitySnapshotScripts
                 });
             }
 
-            let focused = holdsFocus ? document.activeElement : null;
-            while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+            const focused = holdsFocus ? focusedDeep() : null;
 
             const implicitRoles = {
                 'A': (el) => el.hasAttribute('href') ? 'link' : null,
@@ -266,11 +266,10 @@ internal static class AccessibilitySnapshotScripts
                 return null;
             }
 
-            function isHidden(el) {
-                if (el.tagName === 'SCRIPT' || el.tagName === 'STYLE' || el.tagName === 'NOSCRIPT') return true;
-                if (el.hidden || el.getAttribute('aria-hidden') === 'true') return true;
-                const cs = getComputedStyle(el);
-                return cs.display === 'none' || cs.visibility === 'hidden';
+            // Left out with all that is in it: what a screen reader is told nothing of.
+            function isLeftOut(el, style) {
+                return ['SCRIPT', 'STYLE', 'NOSCRIPT'].includes(el.tagName)
+                    || el.hidden || el.getAttribute('aria-hidden') === 'true' || style.display === 'none';
             }
 
             // No looser than Playwright's visible (both box dimensions positive): web_action resolves a
@@ -303,17 +302,27 @@ internal static class AccessibilitySnapshotScripts
                 return { role: 'iframe', name: name ? name.trim() : null, ref: null, frame: el, children: [] };
             }
 
-            function buildTree(el) {
-                if (isHidden(el)) return null;
-                if (el.tagName === 'IFRAME' || el.tagName === 'FRAME') return frameNode(el);
-                let role = getRole(el);
-                if (!role || (!interactiveRoles.has(role) && !structuralRoles.has(role))) {
+            // around: the look of what it is in (PageShown). What the page holds in a part that is shut is listed, and
+            // marked as that: the ref it has is the one it is acted on by once that part is open.
+            function buildTree(el, around) {
+                const style = getComputedStyle(el);
+                if (isLeftOut(el, style)) return null;
+                const look = lookOf(el, style, around);
+                // Not shown itself, it may hold what is.
+                const isUnseen = style.visibility === 'hidden';
+                if (el.tagName === 'IFRAME' || el.tagName === 'FRAME') {
+                    const frame = isUnseen ? null : frameNode(el);
+                    return frame && { ...frame, hidden: look.hidden };
+                }
+                let role = isUnseen ? null : getRole(el);
+                if (!isUnseen && (!role || (!interactiveRoles.has(role) && !structuralRoles.has(role)))) {
                     role = inferClickable(el) || role;
                 }
+                const isShut = shutAway(el, style);
                 // What is written in an editable element is its value, not a tree of its own.
                 const children = isEditingHost(el)
                     ? []
-                    : shownChildren(el).map(c => buildTree(c)).filter(Boolean);
+                    : shownChildren(el).map(c => buildTree(c, isShut(c) ? OUT_OF_SIGHT : look)).filter(Boolean);
 
                 if (!role && children.length === 1) return children[0];
                 if (!role && children.length === 0) return null;
@@ -340,7 +349,7 @@ internal static class AccessibilitySnapshotScripts
                         }
                     }
 
-                    return { role, name: getName(el), state: getState(el), focused: el === focused,
+                    return { role, name: getName(el), state: getState(el), hidden: look.hidden, focused: el === focused,
                              value: getValue(el), ref, children };
                 }
 
@@ -348,15 +357,13 @@ internal static class AccessibilitySnapshotScripts
             }
 
             // What a control belongs to, for a look at just that: the nearest thing around it a person would
-            // call one piece of the page. A shadow root's host is the way up out of it.
+            // call one piece of the page.
             const regionRoles = new Set(['form','dialog','alertdialog','row','table','grid','list','listbox','menu',
                 'menubar','toolbar','tablist','tabpanel','group','radiogroup','tree','navigation','main','banner',
                 'contentinfo','complementary','region','search','article']);
 
             function regionAround(el) {
-                const above = node => node.parentElement
-                    || (node.getRootNode() instanceof ShadowRoot ? node.getRootNode().host : null);
-                for (let node = above(el); node && node !== document.body; node = above(node)) {
+                for (let node = aboveOf(el); node && node !== document.body; node = aboveOf(node)) {
                     if (regionRoles.has(getRole(node))) return node;
                 }
                 return document.body;
@@ -388,10 +395,11 @@ internal static class AccessibilitySnapshotScripts
                     frames.push(nodes.length);
                 }
                 if (!skipped) {
+                    const state = [...(node.hidden ? ['hidden'] : []), ...(node.state ?? []).map(unbroken)];
                     nodes.push({
                         depth, role: node.role, name: node.name ? oneLine(node.name) : undefined, ref: node.ref ?? undefined,
                         value: node.value ? oneLine(node.value) : undefined,
-                        state: node.state?.length > 0 ? node.state.map(unbroken) : undefined,
+                        state: state.length > 0 ? state : undefined,
                         focused: node.focused || undefined
                     });
                 }
@@ -410,16 +418,23 @@ internal static class AccessibilitySnapshotScripts
                 roots = [regionAround(el)];
             } else if (selectorScope) {
                 try {
-                    matched = [...document.querySelectorAll(selectorScope)];
+                    const named = new Set(allDeep(selectorScope));
+                    matched = [];
+                    eachDeep(el => { if (named.has(el)) matched.push(el); });
                 } catch {
                     // Written blind, and often in another tool's dialect (":has-text"): the caller's to mend.
                     return told({ refusal: '{{nameof(SnapshotRefusal.InvalidSelector)}}' });
                 }
                 if (matched.length === 0) return told({ matched: 0 });
                 // One inside another is listed in it already; listed again, its frames would be marked twice.
-                roots = matched.filter(root => !matched.some(other => other !== root && other.contains(root)));
+                const named = new Set(matched);
+                roots = matched.filter(root => {
+                    let above = shownIn(root);
+                    while (above && !named.has(above)) above = shownIn(above);
+                    return !above;
+                });
             }
-            for (const root of roots) list(buildTree(root), 0);
+            for (const root of roots) list(buildTree(root, lookAround(root)), 0);
             // What the refs read as is written down with the numbers.
             if (!preserveRefs) readRefs();
             return told({ matched: matched?.length, cut, focusedFrame });

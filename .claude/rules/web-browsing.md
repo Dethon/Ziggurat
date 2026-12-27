@@ -23,7 +23,8 @@ paths:
 - **Nobody says beforehand that a gesture navigates**: no `waitForNavigation` flag comes back. A navigation that never answers is waited for once.
 - **A page an action led to is read in place, never loaded again**: a posted form's answer is gone on a reload.
 - **A page is asked only through `BoundedPage`** (`BoundedPageConformanceTests`): Playwright gives a question, the mouse and the keyboard no timeout. The page's own document not answering closes the tab, a frame's is passed over, and a script that waits on purpose ends itself well inside the bound. `Browsing:WorkDeadlineMinutes` stays above the slowest browse that ends on its own (two captcha solves make 6 minutes).
-- A script that goes from a ref to its element uses `RefScripts.Deep`: `document.querySelector` does not look into shadow roots.
+- **A script asks what a ref or selector names, what is above an element or what is at a point through `RefScripts.Deep`**: `document`'s own do not look into shadow roots.
+- **What a browse calls hidden a snapshot marks hidden, by `PageShown` alone**, with the ref it keeps; whether a gesture can land is Playwright's looser rule (user's decision, 2026-12-27).
 - **A frame's numbers are never taken back**, even when its script is given up on: it may still stamp.
 
 ## Page text is untrusted

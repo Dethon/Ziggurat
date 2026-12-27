@@ -9,17 +9,11 @@ internal sealed class UnderPoint
 {
     private const int MaxFrameDepth = 3;
 
-    private const string AtScript =
-        """
+    private const string AtScript = $$"""
         ([x, y]) => {
+            {{RefScripts.Deep}}
             if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return null;
-            let el = document.elementFromPoint(x, y);
-            for (let inner = el; inner?.shadowRoot;) {
-                inner = inner.shadowRoot.elementFromPoint(x, y);
-                if (!inner || inner === el) break;
-                el = inner;
-            }
-            return el || document.documentElement;
+            return atPoint(x, y) || document.documentElement;
         }
         """;
 
@@ -33,14 +27,12 @@ internal sealed class UnderPoint
         """;
 
     // Null once it has left the page.
-    private const string NameScript =
-        """
+    private const string NameScript = $$"""
         el => {
+            {{RefScripts.Deep}}
             if (!el.isConnected) return null;
             let stamped = el;
-            while (stamped && !stamped.getAttribute('data-ref')) {
-                stamped = stamped.parentElement || stamped.getRootNode().host || null;
-            }
+            while (stamped && !stamped.getAttribute('data-ref')) stamped = aboveOf(stamped);
             const named = stamped || el;
             const words = (named.getAttribute('aria-label') || named.innerText || '').trim().replace(/\s+/g, ' ');
             return (stamped ? stamped.getAttribute('data-ref') + ', ' : '') + 'a ' + named.tagName.toLowerCase()
