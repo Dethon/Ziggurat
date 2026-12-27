@@ -215,10 +215,10 @@ public sealed class OutpostExecTests : IDisposable
     private static string Physical(string path) => new DirectoryInfo(path).ResolveLinkTarget(true)?.FullName ?? path;
 
     private OutpostFileSystem Plain() =>
-        new("laptop", new LocalFileSystemClient(), _workingDirectory, [".md"]);
+        new("laptop", new LocalFileSystemClient(), _workingDirectory, [".md"], Arriving.Aside);
 
     private ExecutingOutpostFileSystem Executing(bool jailed) =>
-        new("laptop", new LocalFileSystemClient(), _workingDirectory, [".md"], jailed,
+        new("laptop", new LocalFileSystemClient(), _workingDirectory, [".md"], Arriving.Aside, jailed,
             new BashRunner(new BashRunnerOptions
             {
                 ContainerRoot = OutpostFileSystem.MountRoot,

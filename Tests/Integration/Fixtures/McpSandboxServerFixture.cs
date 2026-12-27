@@ -78,7 +78,8 @@ public class McpSandboxServerFixture : IAsyncLifetime
                     sp.GetRequiredService<IFileSystemClient>(),
                     new LibraryPathConfig(settings.ContainerRoot),
                     sp.GetRequiredService<ICommandRunner>(),
-                    settings.Directories))
+                    settings.Directories,
+                    Arriving.Aside))
                 .AddToolServer(settings, ToolResponse.Create)
                 .AddFileSystemTools<SandboxFileSystem>()
                 .AddFileSystemResource<SandboxFileSystem>()

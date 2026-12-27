@@ -87,11 +87,11 @@ public class McpFileSystemBackendChunkTests
     {
         var backend = new RecordingBackend();
 
-        await backend.WriteChunksAsync("a.bin", OneBuffer(), overwrite: true, createDirectories: true, CancellationToken.None);
+        await backend.WriteChunksAsync("a.bin", oneBuffer(), overwrite: true, createDirectories: true, CancellationToken.None);
 
         backend.Calls.Select(call => call["contentBase64"]).ShouldBe([Convert.ToBase64String([1]), Convert.ToBase64String([2])]);
 
-        static async IAsyncEnumerable<ReadOnlyMemory<byte>> OneBuffer()
+        static async IAsyncEnumerable<ReadOnlyMemory<byte>> oneBuffer()
         {
             await Task.CompletedTask;
             var buffer = new byte[1];

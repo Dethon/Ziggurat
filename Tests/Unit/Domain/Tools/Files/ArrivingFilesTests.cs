@@ -1,0 +1,257 @@
+using System.Runtime.Versioning;
+using System.Text;
+using Domain.DTOs;
+using Domain.DTOs.FileSystem;
+using Domain.Tools;
+using Domain.Tools.Config;
+using Domain.Tools.Files;
+using Infrastructure.Clients;
+using Microsoft.Extensions.Time.Testing;
+using Shouldly;
+
+namespace Tests.Unit.Domain.Tools.Files;
+
+// What the disk itself makes of a file that arrives in parts. That one cut halfway leaves its mount as it was is held on
+// every mount at once (FilesArrivingOnEveryMountTests).
+public sealed class ArrivingFilesTests : IDisposable
+{
+    private readonly string _root = Directory.CreateTempSubdirectory("arrives-").FullName;
+    private readonly string _beside = Directory.CreateTempSubdirectory("arrives-beside-").FullName;
+    private readonly FakeTimeProvider _clock = new(DateTimeOffset.UtcNow);
+
+    public void Dispose()
+    {
+        Directory.Delete(_root, true);
+        Directory.Delete(_beside, true);
+    }
+
+    [SkippableTheory]
+    [UnsupportedOSPlatform("windows")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnOverwrittenFile_KeepsItsMode_AndANewOneHasAWritesOwn(bool there)
+    {
+        Skip.If(OperatingSystem.IsWindows(), "No modes");
+        const UnixFileMode Script = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead;
+        await File.WriteAllTextAsync(In("written"), "by a plain write");
+        if (there)
+        {
+            await File.WriteAllTextAsync(In("run.sh"), "old");
+            File.SetUnixFileMode(In("run.sh"), Script);
+        }
+
+        (await SendAsync("run.sh", "one ", "two")).ShouldBeNull();
+
+        (await File.ReadAllTextAsync(In("run.sh"))).ShouldBe("one two");
+        File.GetUnixFileMode(In("run.sh")).ShouldBe(there ? Script : File.GetUnixFileMode(In("written")));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ALink_StaysTheLinkItIs_AndWhatItLeadsToIsWritten(bool leadsSomewhere)
+    {
+        Directory.CreateDirectory(In("real"));
+        if (leadsSomewhere)
+        {
+            await File.WriteAllTextAsync(In("real/file.txt"), "old");
+        }
+
+        File.CreateSymbolicLink(In("link.txt"), "real/file.txt");
+
+        (await SendAsync("link.txt", "one ", "two")).ShouldBeNull();
+
+        new FileInfo(In("link.txt")).LinkTarget.ShouldBe("real/file.txt");
+        (await File.ReadAllTextAsync(In("real/file.txt"))).ShouldBe("one two");
+    }
+
+    // Before the rest of a long file is sent for nothing, and by the disk's own word for it.
+    [SkippableTheory]
+    [InlineData("old.txt", UnixFileMode.UserRead, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute)]
+    [InlineData("new.txt", UnixFileMode.UserRead | UnixFileMode.UserWrite, UnixFileMode.UserRead | UnixFileMode.UserExecute)]
+    [InlineData("deeper/new.txt", UnixFileMode.UserRead | UnixFileMode.UserWrite, UnixFileMode.UserRead | UnixFileMode.UserExecute)]
+    public async Task WhereNothingMayBeWritten_TheFirstPartIsRefused(string path, UnixFileMode file, UnixFileMode directory)
+    {
+        Skip.If(DiskModes.AreIgnored, "No modes hold this process");
+        await File.WriteAllTextAsync(In("old.txt"), "old");
+
+        var refused = (await DiskModes.WithAsync(In("old.txt"), file, () => DiskModes.WithAsync(_root, directory, () => TakeAsync(Part(path, "one ")))))
+            .ShouldNotBeNull();
+
+        refused.ErrorCode.ShouldBe(ToolError.Codes.PermissionDenied);
+        refused.Message.ShouldBe($"'{path}' was not written.");
+        refused.Hint.ShouldNotBeNull().ShouldNotContain(_root);
+        (await File.ReadAllTextAsync(In("old.txt"))).ShouldBe("old");
+        Kept.ShouldBeEmpty();
+    }
+
+    // Only what the file holds can change there, and none of it is a file beside it.
+    [SkippableFact]
+    public async Task AFileOneMayWrite_WhereNoNewOneMayBeMade_IsWritten()
+    {
+        Skip.If(DiskModes.AreIgnored, "No modes hold this process");
+        await File.WriteAllTextAsync(In("old.txt"), "old, and longer than what comes after it");
+
+        (await DiskModes.WithAsync(_root, UnixFileMode.UserRead | UnixFileMode.UserExecute, () => SendAsync("old.txt", "one ", "two"))).ShouldBeNull();
+
+        (await File.ReadAllTextAsync(In("old.txt"))).ShouldBe("one two");
+        Kept.ShouldBeEmpty();
+    }
+
+    [SkippableTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AFileKeptOnAnotherDisk_LandsWhole_AndLeavesNothingOnEither(bool there)
+    {
+        Skip.IfNot(Directory.Exists("/dev/shm"), "No second disk");
+        if (there)
+        {
+            await File.WriteAllTextAsync(In("file.txt"), "old");
+        }
+
+        var other = Directory.CreateDirectory($"/dev/shm/arrives-{Guid.NewGuid():N}").FullName;
+        try
+        {
+            (await SendAsync(Disk(other), "file.txt", "one ", "two")).ShouldBeNull();
+
+            (await File.ReadAllTextAsync(In("file.txt"))).ShouldBe("one two");
+            Directory.GetFileSystemEntries(_root).ShouldBe([In("file.txt")]);
+            Directory.GetFiles(other, "*", SearchOption.AllDirectories).ShouldBeEmpty();
+        }
+        finally
+        {
+            Directory.Delete(other, true);
+        }
+    }
+
+    [SkippableFact]
+    public async Task ADiskThatTakesNoDirectoryOfTheServers_StillTakesAFileDeeperIn()
+    {
+        Skip.If(DiskModes.AreIgnored, "No modes hold this process");
+        Directory.CreateDirectory(In("open"));
+
+        (await DiskModes.WithAsync(_root, UnixFileMode.UserRead | UnixFileMode.UserExecute, () => SendAsync(Disk(_root), "open/file.txt", "one ", "two")))
+            .ShouldBeNull();
+
+        (await File.ReadAllTextAsync(In("open/file.txt"))).ShouldBe("one two");
+    }
+
+    [SkippableFact]
+    public async Task ADevice_IsWrittenTo_AndNeverReplaced()
+    {
+        Skip.IfNot(File.Exists("/dev/full"), "No devices");
+
+        (await SendAsync(Disk(_beside, "/dev"), "null", "one ", "two")).ShouldBeNull();
+        var full = (await SendAsync(Disk(_beside, "/dev"), "full", "one ", "two")).ShouldNotBeNull();
+
+        full.Message.ShouldBe("'full' was not written.");
+        full.Hint.ShouldBe("No space left on device What was there before is as it was.");
+        Kept.ShouldBeEmpty();
+    }
+
+    // What the parts are kept as is on disk alone, so an outpost that came back goes on with one.
+    [Fact]
+    public async Task AServerStartedAgain_GoesOnWithWhatItHadKept_AndDropsWhatIsOld()
+    {
+        (await TakeAsync(Part("file.txt", "one "))).ShouldBeNull();
+        (await SendAsync("whole.txt", "all of it")).ShouldBeNull();
+
+        (await Disk(_beside).WriteBlobAsync(Part("file.txt", "two", 4, last: true), CancellationToken.None)).ShouldBeOk();
+        (await File.ReadAllTextAsync(In("file.txt"))).ShouldBe("one two");
+
+        (await TakeAsync(Part("file.txt", "three"))).ShouldBeNull();
+        Kept.Count.ShouldBe(1);
+        _ = new ArrivingFiles(_beside, new FakeTimeProvider(_clock.GetUtcNow() + TimeSpan.FromMinutes(61)));
+        Kept.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(3)]
+    [InlineData(5)]
+    public async Task APartThatDoesNotGoOnFromTheLast_IsRefused_AndTheRestIsDropped(int offset)
+    {
+        await File.WriteAllTextAsync(In("file.txt"), "old");
+        (await TakeAsync(Part("file.txt", "one "))).ShouldBeNull();
+
+        var refused = (await TakeAsync(Part("file.txt", "two", offset, last: true))).ShouldNotBeNull();
+
+        refused.ErrorCode.ShouldBe(ToolError.Codes.InvalidArgument);
+        refused.Hint.ShouldNotBeNull().ShouldContain("from its start");
+        (await File.ReadAllTextAsync(In("file.txt"))).ShouldBe("old");
+        Kept.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AFileThatCameToThePlaceMeanwhile_IsNotReplacedByOneThatMayNot()
+    {
+        (await TakeAsync(Part("file.txt", "one ", overwrite: false))).ShouldBeNull();
+        await File.WriteAllTextAsync(In("file.txt"), "somebody else's");
+
+        (await TakeAsync(Part("file.txt", "two", 4, overwrite: false))).ShouldNotBeNull().ErrorCode.ShouldBe(ToolError.Codes.AlreadyExists);
+
+        (await File.ReadAllTextAsync(In("file.txt"))).ShouldBe("somebody else's");
+        Kept.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AnEmptyFile_IsAFile()
+    {
+        (await SendAsync("empty.txt")).ShouldBeNull();
+
+        new FileInfo(In("empty.txt")).Length.ShouldBe(0);
+    }
+
+    // Kept on the mount's own disk, so that its place is a rename away: no path of the mount's leads to them, by any name.
+    [Fact]
+    public async Task WhatIsKeptUnderTheRoot_HasNoPathOnTheMount()
+    {
+        var disk = Disk(_root);
+        await File.WriteAllTextAsync(In("file.txt"), "old");
+        File.CreateSymbolicLink(In("link"), ArrivingFiles.Name);
+        (await disk.WriteBlobAsync(Part("file.txt", "one "), CancellationToken.None)).ShouldBeOk();
+        var kept = Directory.GetFiles(In(ArrivingFiles.Name)).ShouldHaveSingleItem();
+
+        foreach (var name in new[] { ArrivingFiles.Name, "link" })
+        {
+            var path = $"{name}/{Path.GetFileName(kept)}";
+            Refused(await disk.InfoAsync(path, CancellationToken.None)).ShouldNotBeNull();
+            Refused(await disk.ReadBlobAsync(path, 0, 10, CancellationToken.None)).ShouldNotBeNull();
+            Refused(await disk.DeleteAsync(path, CancellationToken.None)).ShouldNotBeNull();
+            Refused(await disk.CopyAsync(path, "copy.txt", true, true, CancellationToken.None)).ShouldNotBeNull();
+            Refused(await disk.GlobAsync(name, "**/*", CancellationToken.None)).ShouldNotBeNull();
+        }
+
+        (await disk.GlobAsync("", "**/*", CancellationToken.None)).ShouldBeOk().Value.Entries.ShouldBe(["file.txt"]);
+        File.Exists(kept).ShouldBeTrue();
+    }
+
+    private IReadOnlyList<string> Kept => Directory.GetFiles(_beside, "*", SearchOption.AllDirectories);
+
+    private string In(string path) => Path.Combine(_root, path);
+
+    private DiskFileSystem Disk(string beside, string? root = null) =>
+        new("disk", "A disk.", new LocalFileSystemClient(), new LibraryPathConfig(root ?? _root), new ArrivingFiles(beside, _clock));
+
+    private static BlobPart Part(string path, string text, long offset = 0, bool last = false, bool overwrite = true) =>
+        new(path, Convert.ToBase64String(Encoding.UTF8.GetBytes(text)), offset, overwrite) { Transfer = "one", Last = last };
+
+    private async Task<ToolErrorResult?> TakeAsync(BlobPart part) => Refused(await Disk(_beside).WriteBlobAsync(part, CancellationToken.None));
+
+    private Task<ToolErrorResult?> SendAsync(string path, params string[] parts) => SendAsync(Disk(_beside), path, parts);
+
+    private static async Task<ToolErrorResult?> SendAsync(DiskFileSystem disk, string path, params string[] parts)
+    {
+        await foreach (var part in BlobPart.OfAsync(
+                           path, parts.Select(part => new ReadOnlyMemory<byte>(Encoding.UTF8.GetBytes(part))).ToAsyncEnumerable(), true, true, CancellationToken.None))
+        {
+            if (Refused(await disk.WriteBlobAsync(part, CancellationToken.None)) is { } refused)
+            {
+                return refused;
+            }
+        }
+
+        return null;
+    }
+
+    private static ToolErrorResult? Refused<T>(FsResult<T> result) where T : class => result is FsResult<T>.Err { Error: var error } ? error : null;
+}

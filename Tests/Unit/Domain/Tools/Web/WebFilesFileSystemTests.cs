@@ -21,7 +21,7 @@ public sealed class WebFilesFileSystemTests : IDisposable
     public WebFilesFileSystemTests()
     {
         _areas = new WebFileAreas(_root, maxAreaBytes: 1000);
-        _mount = new WebFilesFileSystem(_areas, new LocalFileSystemClient());
+        _mount = new WebFilesFileSystem(_areas, new LocalFileSystemClient(), Arriving.Aside);
     }
 
     public void Dispose()

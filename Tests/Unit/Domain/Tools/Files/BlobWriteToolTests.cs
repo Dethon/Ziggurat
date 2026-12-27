@@ -6,143 +6,90 @@ using Shouldly;
 
 namespace Tests.Unit.Domain.Tools.Files;
 
+// Parts that name no transfer, as an agent older than the name sends them: each is written where it belongs as it comes.
+// Those that name one are ArrivingFilesTests'.
 public class BlobWriteToolTests : IDisposable
 {
-    private readonly string _root;
-    private readonly TestableBlobWriteTool _tool;
+    private readonly string _root = Directory.CreateTempSubdirectory("blobwrite-").FullName;
 
-    public BlobWriteToolTests()
-    {
-        _root = Path.Combine(Path.GetTempPath(), $"blobwrite-{Guid.NewGuid()}");
-        Directory.CreateDirectory(_root);
-        _tool = new TestableBlobWriteTool(_root);
-    }
+    public void Dispose() => Directory.Delete(_root, true);
 
-    public void Dispose()
-    {
-        if (Directory.Exists(_root))
-        {
-            Directory.Delete(_root, true);
-        }
-    }
+    private async Task<JsonNode> WriteAsync(string path, byte[] bytes, long offset = 0, bool overwrite = false) =>
+        (await new BlobWriteTool(_root, Arriving.Aside).RunAsync(
+            new BlobPart(path, Convert.ToBase64String(bytes), offset, overwrite), CancellationToken.None)).ToNode();
+
+    private string In(params string[] segments) => Path.Combine([_root, .. segments]);
 
     [Fact]
-    public void Run_FirstChunkCreatesFile()
+    public async Task TheFirstPart_CreatesTheFile()
     {
-        var data = new byte[] { 1, 2, 3, 4 };
-        var b64 = Convert.ToBase64String(data);
+        var result = await WriteAsync("out.bin", [1, 2, 3, 4]);
 
-        var result = _tool.TestRun("out.bin", b64, offset: 0, overwrite: false, createDirectories: true);
-
-        File.ReadAllBytes(Path.Combine(_root, "out.bin")).ShouldBe(data);
+        File.ReadAllBytes(In("out.bin")).ShouldBe([1, 2, 3, 4]);
         result["bytesWritten"]!.GetValue<int>().ShouldBe(4);
         result["totalBytes"]!.GetValue<long>().ShouldBe(4);
     }
 
-    [Fact]
-    public void Run_OffsetZeroOverwriteFalseAndExists_ReturnsAlreadyExists()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFileThere_IsReplacedOnlyWhenToldTo(bool overwrite)
     {
-        File.WriteAllBytes(Path.Combine(_root, "out.bin"), new byte[] { 1 });
-        var b64 = Convert.ToBase64String(new byte[] { 9 });
+        File.WriteAllBytes(In("out.bin"), [1, 2, 3]);
 
-        _tool.TestRun("out.bin", b64, offset: 0, overwrite: false, createDirectories: true)
-            .ShouldBeError(ToolError.Codes.AlreadyExists);
+        var result = await WriteAsync("out.bin", [9], overwrite: overwrite);
+
+        result["errorCode"]?.GetValue<string>().ShouldBe(ToolError.Codes.AlreadyExists);
+        (result["errorCode"] is null).ShouldBe(overwrite);
+        File.ReadAllBytes(In("out.bin")).ShouldBe(overwrite ? [9] : [1, 2, 3]);
     }
 
     [Fact]
-    public void Run_OffsetZeroOverwriteTrueAndExists_Replaces()
+    public async Task TheDirectoriesOnTheWay_AreMade()
     {
-        File.WriteAllBytes(Path.Combine(_root, "out.bin"), new byte[] { 1, 2, 3 });
-        var b64 = Convert.ToBase64String(new byte[] { 9 });
+        await WriteAsync("nested/dir/out.bin", [1]);
 
-        _tool.TestRun("out.bin", b64, offset: 0, overwrite: true, createDirectories: true);
-
-        File.ReadAllBytes(Path.Combine(_root, "out.bin")).ShouldBe(new byte[] { 9 });
+        File.Exists(In("nested", "dir", "out.bin")).ShouldBeTrue();
     }
 
     [Fact]
-    public void Run_CreatesParentDirectories()
+    public async Task ASiblingWhoseNameBeginsLikeTheRoots_IsOutside()
     {
-        var b64 = Convert.ToBase64String(new byte[] { 1 });
+        (await WriteAsync($"../{Path.GetFileName(_root)}-evil/out.bin", [1])).ShouldBeError(ToolError.Codes.InvalidArgument);
 
-        _tool.TestRun("nested/dir/out.bin", b64, offset: 0, overwrite: false, createDirectories: true);
-
-        File.Exists(Path.Combine(_root, "nested", "dir", "out.bin")).ShouldBeTrue();
+        Directory.Exists(_root + "-evil").ShouldBeFalse();
     }
 
     [Fact]
-    public void Run_PathToSiblingDirectoryWithRootPrefix_ReturnsInvalidArgument()
-    {
-        var sibling = _root + "-evil";
-        Directory.CreateDirectory(sibling);
-        try
-        {
-            var rootName = Path.GetFileName(_root);
-            var malicious = $"../{rootName}-evil/out.bin";
-            var b64 = Convert.ToBase64String(new byte[] { 1 });
-
-            _tool.TestRun(malicious, b64, offset: 0, overwrite: false, createDirectories: true)
-                .ShouldBeError(ToolError.Codes.InvalidArgument);
-        }
-        finally
-        {
-            if (Directory.Exists(sibling))
-            {
-                Directory.Delete(sibling, true);
-            }
-        }
-    }
-
-    [Fact]
-    public void Run_NegativeOffset_ReturnsInvalidArgument()
-    {
-        var b64 = Convert.ToBase64String(new byte[] { 1 });
-
-        _tool.TestRun("out.bin", b64, offset: -1, overwrite: false, createDirectories: true)
-            .ShouldBeError(ToolError.Codes.InvalidArgument);
-    }
+    public async Task ANegativeOffset_IsRefused() =>
+        (await WriteAsync("out.bin", [1], offset: -1)).ShouldBeError(ToolError.Codes.InvalidArgument);
 
     // A chunked upload with overwrite=false is the normal cross-filesystem copy: the guard's
     // decision at offset 0 governs, and each later chunk continues exactly at the current end.
     [Fact]
-    public void Run_ContinuationChunksWithoutOverwrite_AppendAtTheCurrentEnd()
+    public async Task LaterParts_AppendAtTheCurrentEnd()
     {
-        _tool.TestRun("multi.bin", Convert.ToBase64String([1, 2, 3]), offset: 0,
-            overwrite: false, createDirectories: true);
-        var last = _tool.TestRun("multi.bin", Convert.ToBase64String([4, 5]), offset: 3,
-            overwrite: false, createDirectories: true);
+        await WriteAsync("multi.bin", [1, 2, 3]);
+        var last = await WriteAsync("multi.bin", [4, 5], offset: 3);
 
-        File.ReadAllBytes(Path.Combine(_root, "multi.bin")).ShouldBe(new byte[] { 1, 2, 3, 4, 5 });
+        File.ReadAllBytes(In("multi.bin")).ShouldBe([1, 2, 3, 4, 5]);
         last["totalBytes"]!.GetValue<long>().ShouldBe(5);
     }
 
     // A cold nonzero-offset call is not a continuation of anything: the file's end is not at the
     // offset, so with overwrite=false it must not touch the existing file.
-    [Fact]
-    public void Run_NonzeroOffsetIntoAnExistingFileWithoutOverwrite_RefusesAndLeavesTheFileAlone()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task APartThatContinuesNothing_IsRefused_AndLeavesWhatIsThere(bool there)
     {
-        File.WriteAllBytes(Path.Combine(_root, "out.bin"), [1, 2, 3, 4]);
+        if (there)
+        {
+            File.WriteAllBytes(In("out.bin"), [1, 2, 3, 4]);
+        }
 
-        _tool.TestRun("out.bin", Convert.ToBase64String([9]), offset: 2,
-                overwrite: false, createDirectories: true)
-            .ShouldBeError(ToolError.Codes.InvalidArgument);
+        (await WriteAsync("out.bin", [9], offset: 2)).ShouldBeError(ToolError.Codes.InvalidArgument);
 
-        File.ReadAllBytes(Path.Combine(_root, "out.bin")).ShouldBe(new byte[] { 1, 2, 3, 4 });
-    }
-
-    [Fact]
-    public void Run_NonzeroOffsetIntoAMissingFileWithoutOverwrite_Refuses()
-    {
-        _tool.TestRun("missing.bin", Convert.ToBase64String([9]), offset: 2,
-                overwrite: false, createDirectories: true)
-            .ShouldBeError(ToolError.Codes.InvalidArgument);
-
-        File.Exists(Path.Combine(_root, "missing.bin")).ShouldBeFalse();
-    }
-
-    private class TestableBlobWriteTool(string root) : BlobWriteTool(root)
-    {
-        public JsonNode TestRun(string path, string contentBase64, long offset, bool overwrite, bool createDirectories)
-            => Run(new BlobPart(path, contentBase64, offset, overwrite, createDirectories)).ToNode();
+        (File.Exists(In("out.bin")) ? File.ReadAllBytes(In("out.bin")) : null).ShouldBe(there ? [1, 2, 3, 4] : null);
     }
 }

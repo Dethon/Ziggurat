@@ -29,7 +29,7 @@ public class MediaLibraryFileSystemTests : IDisposable
         _libraryRoot = Path.Combine(Path.GetTempPath(), $"media-fs-{Guid.NewGuid()}");
         Directory.CreateDirectory(_libraryRoot);
         var overlay = BuildOverlay(_libraryRoot, out _client, out _, out _disk);
-        _sut = new MediaLibraryDiskFileSystem(_disk, new LibraryPathConfig(_libraryRoot), overlay);
+        _sut = new MediaLibraryDiskFileSystem(_disk, new LibraryPathConfig(_libraryRoot), overlay, Arriving.Aside);
     }
 
     public void Dispose()

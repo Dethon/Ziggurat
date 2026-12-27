@@ -81,5 +81,5 @@ public class VfsCopyToolTypedErrorTests : IDisposable
     }
 
     private static DiskFileSystem Root(string path) =>
-        new("disk", "A disk root.", new LocalFileSystemClient(), new LibraryPathConfig(path));
+        new("disk", "A disk root.", new LocalFileSystemClient(), new LibraryPathConfig(path), Arriving.Aside);
 }

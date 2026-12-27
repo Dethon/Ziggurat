@@ -29,7 +29,7 @@ public sealed class DiskTransferTests : IDisposable
         Move
     }
 
-    private static DiskFileSystem Mount(string root) => new("disk", "A disk.", new LocalFileSystemClient(), new LibraryPathConfig(root));
+    private static DiskFileSystem Mount(string root) => new("disk", "A disk.", new LocalFileSystemClient(), new LibraryPathConfig(root), Arriving.Aside);
 
     private async Task<ToolErrorResult?> TransferAsync(
         Way way, string source, string destination, bool overwrite = false, bool createDirectories = true, string? root = null)

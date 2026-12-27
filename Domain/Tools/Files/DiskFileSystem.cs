@@ -12,11 +12,14 @@ namespace Domain.Tools.Files;
 // Read is not here: reading bytes as text needs a rule about which files are text, and that rule is
 // what TextDiskFileSystem adds. A plain disk root advertises no fs_read, which is correct — the
 // registrar derives the surface from what is overridden.
+//
+// `arriving` is where a file copied in from another mount rests until all of it is there.
 public class DiskFileSystem(
     string filesystemName,
     string mountDescription,
     IFileSystemClient client,
-    LibraryPathConfig root) : FileSystemBackendBase
+    LibraryPathConfig root,
+    ArrivingFiles arriving) : FileSystemBackendBase
 {
     public override string FilesystemName => filesystemName;
 
@@ -28,7 +31,7 @@ public class DiskFileSystem(
     private readonly CopyTool _copy = new(root.BaseLibraryPath);
     private readonly FileInfoTool _info = new(root.BaseLibraryPath);
     private readonly BlobReadTool _blobRead = new(root.BaseLibraryPath);
-    private readonly BlobWriteTool _blobWrite = new(root.BaseLibraryPath);
+    private readonly BlobWriteTool _blobWrite = new(root.BaseLibraryPath, arriving);
 
     public override string DescribeGlob =>
         "Searches for files and directories matching a glob pattern relative to the mount root. "
@@ -75,8 +78,9 @@ public class DiskFileSystem(
 
     public override string DescribeBlobWrite =>
         "Writes a chunk of raw bytes (base64-encoded) to a file at the given offset. Used by the "
-        + "agent's cross-filesystem transfer machinery to stream binary content. offset=0 creates "
-        + "(or, with overwrite=true, truncates) the file; later calls append at offset. "
+        + "agent's cross-filesystem transfer machinery to stream binary content. offset=0 begins the "
+        + "file (over one already there only with overwrite=true); later calls append at offset. The "
+        + "chunks of one `transfer` are at its path once the one with last=true has come. "
         + "Returns { path, bytesWritten, totalBytes }.";
 
     public override Task<FsResult<FsGlobResult>> GlobAsync(string basePath, string pattern, CancellationToken ct) =>
@@ -100,5 +104,5 @@ public class DiskFileSystem(
         Task.FromResult(_blobRead.Run(path, offset, length));
 
     public override Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(BlobPart part, CancellationToken ct) =>
-        Task.FromResult(_blobWrite.Run(part));
+        _blobWrite.RunAsync(part, ct);
 }

@@ -1,0 +1,215 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using Domain.DTOs.FileSystem;
+
+namespace Domain.Tools.Files;
+
+// The files on their way to one mount from another, a part a call. Until the part that says it is the last one a file is
+// kept aside, under a name no mount has a path to, and what is at its place stays as it was; then it takes that place in
+// one step. A transfer that breaks off or is refused leaves the place alone, and what it brought goes: at once where it
+// was refused, and an hour after its last part where nobody finished it.
+//
+// `beside`: a directory of the disk the files end on, so that taking their place is a rename. Null keeps them with what
+// else is temporary, for a mount whose own disk is watched by something that would take them for its own.
+public sealed partial class ArrivingFiles
+{
+    // The start of every name anything has here before it is a file of its mount's.
+    public const string Name = ".ziggurat-arriving";
+
+    private static readonly TimeSpan _keep = TimeSpan.FromHours(1);
+
+    private readonly TimeProvider _clock;
+    private readonly ITimer _sweep;
+    private readonly Lock _sweeping = new();
+    private bool _armed;
+
+    // Where files are kept, the one to keep the next in first.
+    private IReadOnlyList<string> _kept;
+
+    public ArrivingFiles(string? beside, TimeProvider clock)
+    {
+        _kept = [beside is null ? Aside : Path.Combine(beside, Name)];
+        _clock = clock;
+        _sweep = clock.CreateTimer(_ => Sweep(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        // What a server that stopped had kept.
+        Sweep();
+    }
+
+    // Each user's own: what one makes there another could not write to.
+    private static string Aside => Path.Combine(Path.GetTempPath(), $"{Name}-{Environment.UserName}");
+
+    // Whether an entry of a directory is what files are kept in here, or one on its way from there into its place.
+    public static bool IsOne(ReadOnlySpan<char> name) => name.StartsWith(Name, StringComparison.Ordinal);
+
+    // Whether a path under a root goes through one.
+    public static bool Holds(string relative) =>
+        IsOne(relative) || relative.Contains($"{Path.DirectorySeparatorChar}{Name}", StringComparison.Ordinal);
+
+    public async Task<FsResult<FsBlobWriteResult>> TakeAsync(BlobPart part, IArrivalPlace place, CancellationToken ct)
+    {
+        if (part.Offset < 0)
+        {
+            return FsError.Invalid<FsBlobWriteResult>("offset must not be negative.");
+        }
+
+        byte[] bytes;
+        try
+        {
+            bytes = Convert.FromBase64String(part.ContentBase64);
+        }
+        catch (FormatException ex)
+        {
+            return FsError.Invalid<FsBlobWriteResult>($"contentBase64 is not valid base64: {ex.Message}");
+        }
+
+        return part.Transfer is { } transfer
+            ? await KeepAsync(part, bytes, NameOf(transfer, place), place, ct)
+            : await place.WriteAsync(part, bytes, ct);
+    }
+
+    private async Task<FsResult<FsBlobWriteResult>> KeepAsync(
+        BlobPart part, byte[] bytes, string name, IArrivalPlace place, CancellationToken ct)
+    {
+        var goesOn = false;
+        try
+        {
+            var refused = await place.RefusalAsync(part, bytes, ct)
+                          ?? await AppendAsync(part, bytes, name, ct)
+                          ?? (part.Last ? await place.PlaceAsync(part, Kept(name)!, ct) : null);
+            goesOn = refused is null && !part.Last;
+            return refused is not null
+                ? new FsResult<FsBlobWriteResult>.Err(refused)
+                : new FsResult<FsBlobWriteResult>.Ok(new FsBlobWriteResult
+                {
+                    Path = part.Path,
+                    BytesWritten = bytes.Length,
+                    TotalBytes = part.Offset + bytes.Length
+                });
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException and not FileSystemOperationException)
+        {
+            return FsError.Fail<FsBlobWriteResult>(
+                ToolError.CodeFor(ex), $"'{part.Path}' was not written.", $"{Said(ex)} What was there before is as it was.");
+        }
+        finally
+        {
+            if (!goesOn && Kept(name) is { } left)
+            {
+                Delete(left);
+            }
+        }
+    }
+
+    private async Task<ToolErrorResult?> AppendAsync(BlobPart part, byte[] bytes, string name, CancellationToken ct)
+    {
+        var kept = Kept(name);
+        var length = kept is null ? 0 : new FileInfo(kept).Length;
+        if (length != part.Offset)
+        {
+            return ToolError.Result(
+                ToolError.Codes.InvalidArgument,
+                $"offset {part.Offset} does not continue this transfer to {part.Path}, of which {length} bytes are kept.",
+                "Send the file again from its start: what nobody goes on with is dropped after an hour.");
+        }
+
+        await using (var file = kept is null ? Begun(name) : new FileStream(kept, FileMode.Append, FileAccess.Write, FileShare.None))
+        {
+            kept = file.Name;
+            await file.WriteAsync(bytes, ct);
+        }
+
+        File.SetLastWriteTimeUtc(kept, _clock.GetUtcNow().UtcDateTime);
+        lock (_sweeping)
+        {
+            Arm(_keep);
+        }
+
+        return null;
+    }
+
+    // By what only its own parts share, so that no two transfers are ever one file.
+    private static string NameOf(string transfer, IArrivalPlace place) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{transfer}\n{place.Key}")));
+
+    private string? Kept(string name) => _kept.Select(directory => Path.Combine(directory, name)).FirstOrDefault(File.Exists);
+
+    // A disk that takes no directory of the server's at its root may still take the file deeper in, so such a file is kept
+    // with what else is temporary.
+    private FileStream Begun(string name)
+    {
+        try
+        {
+            return BegunIn(_kept[0], name);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && _kept[0] != Aside)
+        {
+            _kept = [_kept[0], Aside];
+            return BegunIn(Aside, name);
+        }
+    }
+
+    // Open to the server alone.
+    private static FileStream BegunIn(string directory, string name)
+    {
+        _ = OperatingSystem.IsWindows()
+            ? Directory.CreateDirectory(directory)
+            : Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        return new FileStream(Path.Combine(directory, name), FileMode.CreateNew, FileAccess.Write, FileShare.None);
+    }
+
+    // One that cannot be deleted now is met again by the next sweep.
+    private static void Delete(string file)
+    {
+        try
+        {
+            File.Delete(file);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private void Sweep()
+    {
+        lock (_sweeping)
+        {
+            _armed = false;
+            var kept = _kept.SelectMany(FilesIn)
+                .Select(file => (File: file, Left: File.GetLastWriteTimeUtc(file) + _keep - _clock.GetUtcNow().UtcDateTime))
+                .ToLookup(file => file.Left > TimeSpan.Zero);
+            kept[false].ToList().ForEach(file => Delete(file.File));
+            if (kept[true].Any())
+            {
+                Arm(kept[true].Min(file => file.Left));
+            }
+        }
+    }
+
+    // Nothing answers for a sweep that fails: it runs on a timer, and as a server starts.
+    private static string[] FilesIn(string directory)
+    {
+        try
+        {
+            return Directory.GetFiles(directory);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
+    private void Arm(TimeSpan due)
+    {
+        if (!_armed)
+        {
+            _armed = _sweep.Change(due, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    // The disk's words without the place they name, which is the server's and no path of the caller's.
+    private static string Said(Exception failure) => QuotedPath.Replace(failure.Message, "");
+
+    [GeneratedRegex("( :)? '.*'", RegexOptions.Singleline)]
+    private static partial Regex QuotedPath { get; }
+}

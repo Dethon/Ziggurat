@@ -15,8 +15,9 @@ public class SandboxFileSystem(
     IFileSystemClient client,
     LibraryPathConfig root,
     ICommandRunner runner,
-    SandboxDirectories directories)
-    : TextDiskFileSystem(filesystemName, mountDescription, client, root, allowedExtensions: null)
+    SandboxDirectories directories,
+    ArrivingFiles arriving)
+    : TextDiskFileSystem(filesystemName, mountDescription, client, root, allowedExtensions: null, arriving)
 {
     // The volumes are the writable, persistent places in the container; everything else is root-owned
     // or reset with it. Each arrives as the container path the server is configured with and is
@@ -149,7 +150,11 @@ public class SandboxFileSystem(
             : await act(onDisk) switch
             {
                 FsResult<T>.Ok ok => new FsResult<T>.Ok(spell(_own!, ok.Value)),
-                FsResult<T>.Err failed => new FsResult<T>.Err(failed.Error with { Message = _own!.Spelled(failed.Error.Message) }),
+                FsResult<T>.Err failed => new FsResult<T>.Err(failed.Error with
+                {
+                    Message = _own!.Spelled(failed.Error.Message),
+                    Hint = failed.Error.Hint is { } hint ? _own.Spelled(hint) : null
+                }),
                 _ => throw new InvalidOperationException("Unreachable FsResult variant.")
             };
 
@@ -276,7 +281,11 @@ public class SandboxFileSystem(
         Within([path], on => base.ReadBlobAsync(on[0], offset, length, ct), (_, r) => r);
 
     public override Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(BlobPart part, CancellationToken ct) =>
-        Within([part.Path], async on => Wrote(await base.WriteBlobAsync(part with { Path = on[0] }, ct), on[0]),
+        Within([part.Path], async on =>
+            {
+                var written = await base.WriteBlobAsync(part with { Path = on[0] }, ct);
+                return part.Lands ? Wrote(written, on[0]) : written;
+            },
             (own, r) => r with { Path = own.Spelled(r.Path) });
 
     private FsResult<T> Wrote<T>(FsResult<T> result, string path) where T : class

@@ -49,15 +49,15 @@ public sealed partial class AppsFileSystem
         };
     }
 
-    private async Task<FsResult<T>?> OverQuotaAsync<T>(BuiltApp app, long growth, CancellationToken ct) where T : class =>
+    private async Task<ToolErrorResult?> OverQuotaAsync(BuiltApp app, long growth, CancellationToken ct) =>
         await limits.BytesOfAsync(app, _household, ct) is var limit && store.SizeOf(app) + growth > limit
-            ? Quota<T>("bytes per repository", limit,
+            ? Quota("bytes per repository", limit,
                 "Remove what the app no longer needs (old build output, large images) before adding more; or, once the app "
                 + "is published, ask an owner of the household to raise its storage limit on the apps page.")
             : null;
 
-    internal static FsResult<T> Quota<T>(string limit, long value, string hint) where T : class =>
-        Fail<T>(ToolError.Codes.PermissionDenied, $"Refused: the limit of {limit} is {value}, and this would pass it.", hint);
+    internal static ToolErrorResult Quota(string limit, long value, string hint) =>
+        ToolError.Result(ToolError.Codes.PermissionDenied, $"Refused: the limit of {limit} is {value}, and this would pass it.", hint);
 
     // The disk tools name a file as it was handed to them, which here is its place on the server's volume.
     private static FsResult<T> AsAsked<T>(FsResult<T> answered, string full, string path) where T : class =>

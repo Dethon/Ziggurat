@@ -23,11 +23,11 @@ public class DiskFileSystemTests : IDisposable
     }
 
     private DiskFileSystem PlainRoot() =>
-        new("media", "A plain disk root.", new LocalFileSystemClient(), new LibraryPathConfig(_root));
+        new("media", "A plain disk root.", new LocalFileSystemClient(), new LibraryPathConfig(_root), Arriving.Aside);
 
     private TextDiskFileSystem TextRoot() =>
         new("vault", "A text disk root.", new LocalFileSystemClient(), new LibraryPathConfig(_root),
-            [".md", ".txt"]);
+            [".md", ".txt"], Arriving.Aside);
 
     // A plain disk root has no text tooling, so read, create, edit and search are left unoverridden
     // and the base answers them. That is what keeps /media from advertising operations it never had.

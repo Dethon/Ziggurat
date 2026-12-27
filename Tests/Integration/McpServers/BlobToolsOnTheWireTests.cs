@@ -42,7 +42,7 @@ public sealed class BlobToolsOnTheWireTests : IDisposable
             States = { Entity("light.kitchen", "off", ("friendly_name", JsonValue.Create("Kitchen"))) },
             AreaTemplateJson = """{"areas":[]}"""
         };
-        services.AddSingleton(new DiskFileSystem("disk", "A disk.", new LocalFileSystemClient(), new LibraryPathConfig(_root)));
+        services.AddSingleton(new DiskFileSystem("disk", "A disk.", new LocalFileSystemClient(), new LibraryPathConfig(_root), Arriving.Aside));
         services.AddSingleton(new HaFileSystem(new HaCatalogProvider(() => home, new FakeTimeProvider()), () => home));
         services.AddSingleton<BytelessFileSystem>();
         services.AddToolServer(new ProbeSettings("probe"))

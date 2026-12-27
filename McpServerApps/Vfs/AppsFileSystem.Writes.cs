@@ -57,9 +57,9 @@ public sealed partial class AppsFileSystem
                 }
 
                 var bytes = System.Text.Encoding.UTF8.GetByteCount(content);
-                if (await OverQuotaAsync<FsCreateResult>(entry.App, bytes - ExistingLength(entry.Full), ct) is { } quota)
+                if (await OverQuotaAsync(entry.App, bytes - ExistingLength(entry.Full), ct) is { } quota)
                 {
-                    return quota;
+                    return new FsResult<FsCreateResult>.Err(quota);
                 }
 
                 Directory.CreateDirectory(parent);
@@ -116,10 +116,10 @@ public sealed partial class AppsFileSystem
                     return manifest;
                 }
 
-                if (await OverQuotaAsync<FsEditResult>(
+                if (await OverQuotaAsync(
                         entry.App, System.Text.Encoding.UTF8.GetByteCount(applied.Content) - ExistingLength(entry.Full), ct) is { } quota)
                 {
-                    return quota;
+                    return new FsResult<FsEditResult>.Err(quota);
                 }
 
                 await File.WriteAllTextAsync(entry.Full, applied.Content, ct);
@@ -188,7 +188,7 @@ public sealed partial class AppsFileSystem
     // A copy from another mount, or a sandbox command writing anything not text, streams here a chunk at a time.
     public override async Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(BlobPart part, CancellationToken ct)
     {
-        var (path, contentBase64, offset, overwrite, _) = part;
+        var path = part.Path;
         if (_author is null)
         {
             return Nobody<FsBlobWriteResult>();
@@ -210,16 +210,8 @@ public sealed partial class AppsFileSystem
                     return refused;
                 }
 
-                var added = (long)(contentBase64.Length / 4 * 3);
-                var replaced = offset == 0 ? ExistingLength(entry.Full) : 0;
-                if (await OverQuotaAsync<FsBlobWriteResult>(entry.App, added - replaced, ct) is { } quota)
-                {
-                    return quota;
-                }
-
-                var written = new BlobWriteTool(store.Repository(entry.App).WorkTree)
-                    .Run(part with { Path = entry.Full });
-                return AsAsked(written, entry.Full, path).Map(w => w with { Path = path });
+                return await new BlobWriteTool(store.Repository(entry.App).WorkTree, arriving).RunAsync(
+                    part, ct, entry.Full, growth => OverQuotaAsync(entry.App, growth, ct));
             default:
                 return Invalid<FsBlobWriteResult>($"Write a file inside an app: /<slug>/<file> (got '{path}').");
         }
@@ -249,13 +241,14 @@ public sealed partial class AppsFileSystem
 
             if (household.Count >= store.Quotas.AppsPerHousehold)
             {
-                return Quota<FsCreateResult>("apps per household", store.Quotas.AppsPerHousehold,
-                    "Delete an app the household no longer uses before creating another.");
+                return new FsResult<FsCreateResult>.Err(Quota("apps per household", store.Quotas.AppsPerHousehold,
+                    "Delete an app the household no longer uses before creating another."));
             }
 
             if (System.Text.Encoding.UTF8.GetByteCount(manifest) > store.Quotas.BytesPerRepository)
             {
-                return Quota<FsCreateResult>("bytes per repository", store.Quotas.BytesPerRepository, "Keep the manifest small.");
+                return new FsResult<FsCreateResult>.Err(
+                    Quota("bytes per repository", store.Quotas.BytesPerRepository, "Keep the manifest small."));
             }
 
             var app = await store.CreateAsync(author.TenantId, author, _agentId!, slug, manifest, ct);

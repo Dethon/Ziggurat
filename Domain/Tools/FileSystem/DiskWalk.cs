@@ -1,4 +1,5 @@
 using System.IO.Enumeration;
+using Domain.Tools.Files;
 
 namespace Domain.Tools.FileSystem;
 
@@ -11,6 +12,8 @@ namespace Domain.Tools.FileSystem;
 // like, and without the skip the walk keeps returning plausible entries and simply never ends.
 // AttributesToSkip is set explicitly because the default also skips hidden and system entries,
 // which these walks have always included.
+//
+// What is still on its way to a mount is left out as well, wherever under the root it is kept.
 public static class DiskWalk
 {
     // What a walk over a disk root may cost, whatever the caller asked for. A mount whose root is a
@@ -55,8 +58,8 @@ public static class DiskWalk
             (ref entry) => entry.ToFullPath(),
             new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = true })
         {
-            ShouldIncludePredicate = (ref entry) => entry.Attributes.HasFlag(FileAttributes.ReparsePoint),
-            ShouldRecursePredicate = (ref entry) => !entry.Attributes.HasFlag(FileAttributes.ReparsePoint)
+            ShouldIncludePredicate = (ref entry) => entry.Attributes.HasFlag(FileAttributes.ReparsePoint) && !ArrivingFiles.IsOne(entry.FileName),
+            ShouldRecursePredicate = (ref entry) => !entry.Attributes.HasFlag(FileAttributes.ReparsePoint) && !ArrivingFiles.IsOne(entry.FileName)
         };
 
     // A directory under the root that stops answering mid-walk is left out, and the walk goes on. A
@@ -73,6 +76,10 @@ public static class DiskWalk
         private bool _rootRead;
 
         protected override Entry TransformEntry(ref FileSystemEntry entry) => new(entry.ToFullPath(), entry.IsDirectory);
+
+        protected override bool ShouldIncludeEntry(ref FileSystemEntry entry) => !ArrivingFiles.IsOne(entry.FileName);
+
+        protected override bool ShouldRecurseIntoEntry(ref FileSystemEntry entry) => !ArrivingFiles.IsOne(entry.FileName);
 
         protected override void OnDirectoryFinished(ReadOnlySpan<char> directory) => _rootRead = true;
 

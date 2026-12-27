@@ -57,13 +57,22 @@ public static class DiskTransfer
     {
         try
         {
-            // A file or a link as well as a directory, which File.Move is not: between disks it follows the link.
-            landed.By(destination, () => Directory.Move(source, destination));
+            landed.By(destination, () => Rename(source, destination));
         }
         catch (IOException ex) when (IsAnotherDisk(ex, source, destination))
         {
             CopyWhole(source, destination, landed, CopyEntry);
             Delete(source);
+        }
+    }
+
+    // Within a disk, to a place where nothing is.
+    public static void Rename(string source, string destination)
+    {
+        try
+        {
+            // A file or a link as well as a directory, which File.Move is not: between disks it follows the link.
+            Directory.Move(source, destination);
         }
         // A rename alone answers a permission it lacks as any other failure of the disk, which reads as one to try again.
         catch (IOException ex) when (!OperatingSystem.IsWindows() && ex.HResult is NotPermitted or AccessDenied)
@@ -104,20 +113,14 @@ public static class DiskTransfer
             return ToolError.Result(ToolError.Codes.NotFound, $"Path not found: {source.Name}");
         }
 
-        var parent = Path.GetDirectoryName(destination.Path);
-        if (NearestThere(parent) is { } nearest && !Directory.Exists(nearest))
-        {
-            return Invalid($"'{destination.Name}' cannot be made: part of its path is a file.");
-        }
-
         if (source.Path == destination.Path || LandsWithin(source.Path, isDirectory, destination.Path))
         {
             return Invalid($"'{destination.Name}' is '{source.Name}' itself, or inside it.");
         }
 
-        if (!createDirectories && !Directory.Exists(parent))
+        if (NoWayTo(destination, createDirectories) is { } noWay)
         {
-            return ToolError.Result(ToolError.Codes.NotFound, $"The directory of '{destination.Name}' does not exist.");
+            return noWay;
         }
 
         if (!IsTaken(source.Path, destination.Path))
@@ -130,10 +133,21 @@ public static class DiskTransfer
             : AlreadyThere(destination.Name);
     }
 
+    // Why nothing can be made at a place, whatever would go there: the directories on the way to it.
+    public static ToolErrorResult? NoWayTo(DiskEnd destination, bool createDirectories)
+    {
+        var parent = Path.GetDirectoryName(destination.Path);
+        return NearestThere(parent) is { } nearest && !Directory.Exists(nearest)
+            ? Invalid($"'{destination.Name}' cannot be made: part of its path is a file.")
+            : createDirectories || Directory.Exists(parent)
+                ? null
+                : ToolError.Result(ToolError.Codes.NotFound, $"The directory of '{destination.Name}' does not exist.");
+    }
+
     private static ToolErrorResult Invalid(string message, string? hint = null) =>
         ToolError.Result(ToolError.Codes.InvalidArgument, message, hint);
 
-    private static string? NearestThere(string? path) =>
+    public static string? NearestThere(string? path) =>
         path is null || Exists(path) ? path : NearestThere(Path.GetDirectoryName(path));
 
     // By where both really are, since a link can lead back inside. Of a link that is moved it is not asked: the link
@@ -338,7 +352,8 @@ public static class DiskTransfer
     }
 
     // Read to its end at once: a merge changes what it walks.
-    private static string[] Entries(string directory) => Directory.GetFileSystemEntries(directory);
+    private static string[] Entries(string directory) =>
+        [.. Directory.GetFileSystemEntries(directory).Where(entry => !ArrivingFiles.IsOne(Path.GetFileName(entry.AsSpan())))];
 
     private static bool Exists(string path) => Path.Exists(path) || IsLink(path);
 
@@ -351,7 +366,7 @@ public static class DiskTransfer
 
     // What a rename answers between two disks: EXDEV, and on Windows ERROR_NOT_SAME_DEVICE or, between two drive
     // letters, no number at all.
-    private static bool IsAnotherDisk(IOException ex, string source, string destination) =>
+    public static bool IsAnotherDisk(IOException ex, string source, string destination) =>
         OperatingSystem.IsWindows()
             ? (ex.HResult & 0xFFFF) == 17
               || !string.Equals(Path.GetPathRoot(source), Path.GetPathRoot(destination), StringComparison.OrdinalIgnoreCase)

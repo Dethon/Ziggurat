@@ -22,6 +22,7 @@ public class OutpostFileSystem(
     IFileSystemClient client,
     string workingDirectory,
     string[]? allowedExtensions,
+    ArrivingFiles arriving,
     bool jailed = false)
     : TextDiskFileSystem(
         filesystemName,
@@ -30,7 +31,8 @@ public class OutpostFileSystem(
         "",
         client,
         new LibraryPathConfig(MountRoot),
-        allowedExtensions)
+        allowedExtensions,
+        arriving)
 {
     public const string MountRoot = "/";
 

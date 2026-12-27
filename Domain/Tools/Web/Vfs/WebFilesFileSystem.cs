@@ -9,7 +9,7 @@ namespace Domain.Tools.Web.Vfs;
 // The browser's file area as a mount: what a page handed over is read or copied out of here, and what
 // a page is to be given is copied in first. Each call sees its own conversation's directory as the
 // whole mount, so no path of one reaches another's.
-public sealed class WebFilesFileSystem(WebFileAreas areas, IFileSystemClient client) : FileSystemBackendBase
+public sealed class WebFilesFileSystem(WebFileAreas areas, IFileSystemClient client, ArrivingFiles arriving) : FileSystemBackendBase
 {
     public const string Name = "web";
 
@@ -25,7 +25,7 @@ public sealed class WebFilesFileSystem(WebFileAreas areas, IFileSystemClient cli
     // The registrar reads what each operation says from the mount itself, which is nobody's view: the
     // words are the disk root's, asked of one that serves no call.
     private readonly TextDiskFileSystem _prose = new(
-        Name, MountDescription, client, new LibraryPathConfig(areas.Root), allowedExtensions: null);
+        Name, MountDescription, client, new LibraryPathConfig(areas.Root), allowedExtensions: null, arriving);
 
     private TextDiskFileSystem? _disk;
     private WebFileArea? _area;
@@ -44,7 +44,7 @@ public sealed class WebFilesFileSystem(WebFileAreas areas, IFileSystemClient cli
         var view = (WebFilesFileSystem)MemberwiseClone();
         view._area = areas.For(ConversationScope.Build(conversation.AgentId, conversation.ConversationId));
         view._disk = new TextDiskFileSystem(
-            Name, MountDescription, client, new LibraryPathConfig(view._area.Directory), allowedExtensions: null);
+            Name, MountDescription, client, new LibraryPathConfig(view._area.Directory), allowedExtensions: null, arriving);
         return view;
     }
 
@@ -116,19 +116,17 @@ public sealed class WebFilesFileSystem(WebFileAreas areas, IFileSystemClient cli
         new PathJail(Area.Directory) is var jail
         && jail.TryResolve(sourcePath, out var source) && jail.TryResolve(destinationPath, out var destination)
         && DiskTransfer.Growth(source, destination) > Area.Room
-            ? Full<FsCopyResult>()
+            ? new FsResult<FsCopyResult>.Err(Full)
             : await Disk.CopyAsync(sourcePath, destinationPath, overwrite, createDirectories, ct);
 
     public override Task<FsResult<FsBlobReadResult>> ReadBlobAsync(string path, long offset, int length, CancellationToken ct) =>
         Disk.ReadBlobAsync(path, offset, length, ct);
 
-    // base64 spells three bytes in four characters; the padding makes this an over-count by at most two.
-    public override async Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(BlobPart part, CancellationToken ct) =>
-        part.ContentBase64.Length / 4 * 3 > Area.Room
-            ? Full<FsBlobWriteResult>()
-            : await Disk.WriteBlobAsync(part, ct);
+    public override Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(BlobPart part, CancellationToken ct) =>
+        new BlobWriteTool(Area.Directory, arriving).RunAsync(
+            part, ct, room: growth => Task.FromResult(growth > Area.Room ? Full : null));
 
-    private FsResult<T> Full<T>() where T : class => Fail<T>(
+    private ToolErrorResult Full => ToolError.Result(
         ToolError.Codes.QuotaExceeded,
         $"The browser's files for this conversation are bounded at {areas.MaxAreaBytes / (1024 * 1024)} MB, and this "
         + "would not fit.",

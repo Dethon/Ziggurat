@@ -354,22 +354,22 @@ public class FileSystemServerConformanceTests
                 Mock.Of<IFileSystemClient>(), new LibraryPathConfig("/media"),
                 new DownloadsOverlay(
                     Mock.Of<IDownloadClient>(), Mock.Of<IDownloadRoutingStore>(),
-                    Mock.Of<IFileSystemClient>(), new LibraryPathConfig("/media"))),
+                    Mock.Of<IFileSystemClient>(), new LibraryPathConfig("/media")), Arriving.Aside),
             ["vault"] = new TextDiskFileSystem(
                 "vault", "A personal vault.", Mock.Of<IFileSystemClient>(),
-                new LibraryPathConfig("/vault"), [".md"]),
+                new LibraryPathConfig("/vault"), [".md"], Arriving.Aside),
             ["sandbox"] = new SandboxFileSystem(
                 "sandbox", "A sandbox container.", Mock.Of<IFileSystemClient>(),
                 new LibraryPathConfig("/sandbox"), Mock.Of<ICommandRunner>(),
                 new SandboxDirectories(
-                    "/sandbox/home/sandbox_user", "/sandbox/workspace", "/sandbox/workspaces", "/sandbox/tmp", "/sandbox/tmps")),
+                    "/sandbox/home/sandbox_user", "/sandbox/workspace", "/sandbox/workspaces", "/sandbox/tmp", "/sandbox/tmps"), Arriving.Aside),
             ["outpost"] = new OutpostFileSystem(
-                "outpost", Mock.Of<IFileSystemClient>(), "/home/someone/project", [".py"]),
+                "outpost", Mock.Of<IFileSystemClient>(), "/home/someone/project", [".py"], Arriving.Aside),
             ["sugary"] = new SugaryFileSystem(Mock.Of<ISugaryLog>(), TimeZoneInfo.Utc, Mock.Of<ITableEngine>(), new ReadSnapshots(TimeProvider.System)),
             ["sugary-watches"] = new SugaryWatchFileSystem(new SugaryWatchKeeper(
                 Mock.Of<IGlucoseWatches>(), Mock.Of<IHouseholdVoices>(), TimeZoneInfo.Utc, TimeProvider.System)),
             ["apps"] = AppsMount(),
-            ["web"] = new WebFilesFileSystem(new WebFileAreas("/web-files", 1024), Mock.Of<IFileSystemClient>())
+            ["web"] = new WebFilesFileSystem(new WebFileAreas("/web-files", 1024), Mock.Of<IFileSystemClient>(), Arriving.Aside)
         };
 
     // As its own server registers it: its checks reach most of that server.

@@ -13,7 +13,8 @@ namespace Domain.Tools.Downloads.Vfs;
 public sealed class MediaLibraryDiskFileSystem(
     IFileSystemClient client,
     LibraryPathConfig root,
-    DownloadsOverlay downloads) : DiskFileSystem(Name, Mount(root), client, root)
+    DownloadsOverlay downloads,
+    ArrivingFiles arriving) : DiskFileSystem(Name, Mount(root), client, root, arriving)
 {
     public const string Name = "media";
 

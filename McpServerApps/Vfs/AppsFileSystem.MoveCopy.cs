@@ -97,9 +97,9 @@ public sealed partial class AppsFileSystem
                     return NodeModules<FsCopyResult>();
                 }
 
-                if (await OverQuotaAsync<FsCopyResult>(to.App, DiskTransfer.Growth(from.Full, to.Full), ct) is { } quota)
+                if (await OverQuotaAsync(to.App, DiskTransfer.Growth(from.Full, to.Full), ct) is { } quota)
                 {
-                    return quota;
+                    return new FsResult<FsCopyResult>.Err(quota);
                 }
 
                 return DiskTransfer.Copy(
