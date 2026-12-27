@@ -209,23 +209,17 @@ public sealed class TurnSender(
 
         return new Answer(receipt, OneWasLost: asked > 1);
 
-        // A hub that came back from a restart holds no session of this page's. A session it refuses is gone on from:
-        // the turn is refused then too, for want of the session, which is a conversation the person no longer sees.
+        // A hub that came back from a restart holds no session of this page's. One it refuses is gone on from: the
+        // hub answers the turn itself, for a conversation the person no longer sees, or that no longer is.
         async Task<bool> askAsync()
         {
-            var session = await sessionService.EnsureCurrentAsync(topic);
-            if (session is SessionStart.NotLive)
+            if (await sessionService.EnsureCurrentAsync(topic) is SessionStart.NotLive)
             {
                 return false;
             }
 
             asked++;
             receipt = (await messagingService.SendTurnAsync(picked)).Value;
-            if (session is SessionStart.Refused && receipt is { Outcome: SendOutcome.Refused })
-            {
-                receipt = SendReceipt.Refused(TopicRefusals.NoSuchConversation);
-            }
-
             return receipt is not null;
         }
     }

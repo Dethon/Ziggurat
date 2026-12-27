@@ -422,23 +422,6 @@ public sealed class TurnSenderTests
         transport.Sends.ShouldBeEmpty();
     }
 
-    // The hub refuses a session on a conversation the person may no longer see, and then the turn for want of one,
-    // which is no reason a person can act on.
-    [Fact]
-    public async Task WordsForAConversationTheHubOpensNoSessionOn_AreToldItIsGone_AndGoToTheComposerOnScreen()
-    {
-        await using var client = new ScriptedChatClient();
-        var transport = await SeededAsync(client);
-        client.Dispatcher.Dispatch(new SelectTopic("topic-2"));
-        transport.Answer("StartSession", args => (string)args[1]! != "topic-1");
-        transport.RefusesSends("Session not found. Please start a session first.");
-
-        (await SendAsync(client, "hello")).ShouldBe(TurnOutcome.Refused);
-
-        client.Composer.State.Handed!.Text.ShouldBe("hello");
-        client.Toasts.State.Toasts.ShouldHaveSingleItem().Message.ShouldBe(TopicRefusals.NoSuchConversation);
-    }
-
     // Nothing of the conversation exists, so there is nothing to show and the words are still the person's.
     [Fact]
     public async Task WordsForANewConversationTheHubRefuses_SaySo_AndGoBack()

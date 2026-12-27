@@ -94,6 +94,7 @@ public sealed partial class ChatHubQueueTests : IAsyncLifetime
             } }]
         };
         _sessionService.StartSession(TopicId, "jack", 7, 42, "default", "Chat");
+        GivenTheTopic(owner: null, shared: false);
 
         _store.Setup(s => s.GetConversationAsync(It.IsAny<string>()))
             .ReturnsAsync(new ConversationHistory([], new Dictionary<string, SlotVersions>()));

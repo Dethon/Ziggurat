@@ -146,6 +146,11 @@ public sealed partial class ChatHub(
 
     private Task<ChannelSession?> SessionToContinueAsync(string topicId) => SessionHeldToAsync(topicId, RequireMayContinue);
 
+    // A page saves a conversation before it sends anything in it, so one no topic holds was deleted, and its turn would
+    // run in nobody's list. No session either: it went with the topic, unless a page still showing a copy opened another.
+    private Task<ChannelSession?> SessionToSendInAsync(string topicId) =>
+        SessionHeldToAsync(topicId, topic => RequireMayContinue(topic ?? throw new HubException(NoSuchConversation)));
+
     private async Task<ChannelSession?> SessionHeldToAsync(string topicId, Action<TopicMetadata?> require)
     {
         if (!sessionService.TryGetSession(topicId, out var session) || session is null)

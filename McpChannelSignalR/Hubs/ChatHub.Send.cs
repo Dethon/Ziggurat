@@ -120,9 +120,9 @@ public sealed partial class ChatHub
     {
         try
         {
-            if (await SessionToContinueAsync(request.TopicId) is not { } session)
+            if (await SessionToSendInAsync(request.TopicId) is not { } session)
             {
-                return SendReceipt.Refused(NoSession);
+                return SendReceipt.Refused(NoSuchConversation);
             }
 
             if (request.Continuation)
