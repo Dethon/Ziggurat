@@ -347,6 +347,28 @@ public class AppsBackgroundCheckTests(AppsRunnerContainer container, ITestOutput
         order.Take(3).ShouldBe(["at check", "at check", "at timer"]);
     }
 
+    // No process ready for it in the runner's few seconds is the machine's doing and none of the script's: a timer's
+    // run is made again later, and a check, whose author waits for it, asks again there and then. A runner that
+    // can start none is still told.
+    [Theory]
+    [InlineData(1, 3, 0)]
+    [InlineData(int.MaxValue, 6, 1)]
+    public async Task ARunNoProcessWasStartedFor_IsAskedForAgain_ThoughNotForEver(int unstarted, int asked, int expected)
+    {
+        var left = unstarted;
+        Runner.Rewriting = said => said.Contains("\"type\":\"end\"") && left-- > 0 ? """{"type":"end","outcome":"unstarted"}""" : said;
+        await using var server = await RunningAsync(script: null);
+        await CreateAsync(server, "const nothing = 0;");
+        var before = Runner.Runs;
+
+        var (exit, stdout, report) = await CheckAsync(server);
+
+        exit.ShouldBe(expected, stdout);
+        (Runner.Runs - before).ShouldBe(asked);
+        report["background"]!["runs"]!.AsArray().Select(run => run!["ended"]!.GetValue<string>())
+            .ShouldAllBe(ended => ended == (expected == 0 ? "done" : "unstarted"));
+    }
+
     // Waiting and running are both within the check's own deadline, and the report says which of its runs
     // that cut short, keeping what it had said, and which it left unstarted.
     [Theory]

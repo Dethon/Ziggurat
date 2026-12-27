@@ -33,6 +33,9 @@ public sealed class BackgroundChecks(
 {
     private static readonly TimeSpan _busy = TimeSpan.FromSeconds(1);
 
+    // How often a run is asked for that no process could be started for. The runner tries for seconds each time.
+    private const int StartTries = 3;
+
     // Null where the app has no script. `stopped` is the check's end.
     public async Task<CheckScript?> RunAsync(BuiltApp app, CheckRequest request, CancellationToken stopped)
     {
@@ -118,12 +121,20 @@ public sealed class BackgroundChecks(
         {
             stopped.ThrowIfCancellationRequested();
             ended = CheckScriptRun.CutShort;
-            // Busy with a script it is still ending, which it was cut off from: none of this one ran.
-            while ((end = await runner.RunAsync(ScriptLibrary.With(script),
-                       (name, args, running) => calls.AnswerAsync(caller, name, args, running), stopped, record)).Outcome == ScriptEnd.Busy)
+            // None of the script ran in either, and neither is its doing: busy with one the runner is still ending,
+            // which it was cut off from, or with a machine too loaded to start a process in time.
+            var unstarted = 0;
+            do
             {
-                await Task.Delay(_busy, clock, stopped);
+                if (end?.Outcome == ScriptEnd.Busy)
+                {
+                    await Task.Delay(_busy, clock, stopped);
+                }
+
+                end = await runner.RunAsync(
+                    ScriptLibrary.With(script), (name, args, running) => calls.AnswerAsync(caller, name, args, running), stopped, record);
             }
+            while (end.Outcome == ScriptEnd.Busy || (end.Outcome == ScriptEnd.Unstarted && ++unstarted < StartTries));
 
             ended = end.Outcome;
         }
