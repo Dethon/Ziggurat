@@ -140,7 +140,7 @@ public sealed partial class HaFileSystem
 
             IReadOnlyDictionary<string, JsonNode?> payload = data.ToDictionary(kvp => kvp.Key, kvp => kvp.Value?.DeepClone());
             var result = await clientFactory().CallServiceAsync(svc.Domain, svc.Service, entityId, payload, effectiveCt);
-            var changed = new JsonArray(result.ChangedEntities
+            var changed = new JsonArray(catalog.WithLive(result.ChangedEntities).Entities
                 .Select(e => (JsonNode?)$"{e.EntityId} → {e.State}").ToArray());
             var stdout = new JsonObject { ["ok"] = true, ["changed"] = changed };
             if (result.Response is not null)
