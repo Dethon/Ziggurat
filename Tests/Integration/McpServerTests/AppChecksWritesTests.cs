@@ -291,11 +291,12 @@ public sealed class AppChecksWritesTests(PlaywrightBrowserServer browserServer) 
         ran["exitCode"]!.GetValue<int>().ShouldBe(1, ran.ToJsonString());
     }
 
-    // What the check reads of the page's writes is out of the page's hands. A page whose own script runs before the
-    // library (finding no `apps` yet) and pins one of its own, its `writes` answering a fake, then writes around the
-    // library, shows the assertions and the report alike the write the server forwarded, never the fake.
+    // What the check reads of the page's writes is out of the page's hands. A page whose first script pins an `apps`
+    // of its own over the library's (which is there before it, though it stands before the page's <head>), its
+    // `writes` answering a fake, then writes around the library, shows the assertions and the report alike the write
+    // the server forwarded, never the fake.
     [Fact]
-    public async Task APageDefiningItsOwnAppsFirst_CannotShowTheCheckAFakeWrite()
+    public async Task APagePinningItsOwnAppsFirst_CannotShowTheCheckAFakeWrite()
     {
         await using var household = await WritingHousehold.StartAsync();
         await using var server = await StartAsync(s => s with { AgentUrl = household.Agent.Address });
@@ -314,7 +315,7 @@ public sealed class AppChecksWritesTests(PlaywrightBrowserServer browserServer) 
 
         var viewport = (await ReportAsync(server, "forged"))["viewports"]!.AsArray().Single()!;
         string said(string file) => viewport["assertions"]!.AsArray().Single(a => a!["file"]!.GetValue<string>() == file)!["message"]!.GetValue<string>();
-        said("checks/first.js").ShouldBe("false", viewport.ToJsonString());
+        said("checks/first.js").ShouldBe("true", viewport.ToJsonString());
         string[] written = ["""{"operation":"run","path":"/ha/light.kitchen/turn_on","args":[],"exitCode":0,"mocked":true}"""];
         said("checks/writes.js").ShouldBe($"[{written[0]}]", viewport.ToJsonString());
         viewport["writes"]!.AsArray().Select(w => w!.ToJsonString()).ShouldBe(written, viewport.ToJsonString());

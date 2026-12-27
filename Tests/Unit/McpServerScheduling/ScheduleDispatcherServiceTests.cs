@@ -35,6 +35,19 @@ public class ScheduleDispatcherServiceTests
             Times.Once);
     }
 
+    // Kept from before such a cron was refused, and due only because somebody ran it now: it fires once and has no
+    // next run.
+    [Fact]
+    public async Task DispatchDueAsync_ACronNoDateMatches_FiresAndIsDueNoMore()
+    {
+        var store = StoreWithDue(Recurring() with { CronExpression = "0 0 30 2 *" });
+
+        var delivered = await BuildDispatcher(store.Object, Probe(delivers: true), new CronValidator()).DispatchDueAsync(CancellationToken.None);
+
+        delivered.ShouldBeTrue();
+        store.Verify(s => s.UpdateLastRunAsync("home", "daily", It.IsAny<DateTime>(), null, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Fact]
     public async Task DispatchDueAsync_WhenEmitFails_DoesNotMutateStore()
     {

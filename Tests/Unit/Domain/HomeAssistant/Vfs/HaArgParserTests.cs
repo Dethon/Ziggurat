@@ -33,6 +33,18 @@ public class HaArgParserTests
         data["name"]!.GetValue<string>().ShouldBe("Lamp");
     }
 
+    // Sent on as the text it is, as other words that are no JSON are, it would name nothing and no one would say why.
+    [Theory]
+    [InlineData("""{"id":"song \ud83d"}""")]
+    [InlineData("\"song \\ud83d\"")]
+    public void Parse_AnObjectHoldingHalfOfACharacter_IsRefusedNamingTheFlag(string value)
+    {
+        var message = Should.Throw<ArgumentException>(() => HaArgParser.Parse(["--advanced", value], Svc())).Message;
+
+        message.ShouldStartWith("--advanced");
+        message.ShouldContain("half of a character");
+    }
+
     [Theory]
     [InlineData(new[] { "--on", "yes" }, "on")]                            // bad boolean
     [InlineData(new[] { "--brightness_pct", "NaN" }, "brightness_pct")]   // bad number

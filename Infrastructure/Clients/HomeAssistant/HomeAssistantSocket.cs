@@ -51,7 +51,7 @@ internal sealed class HomeAssistantSocket(Uri? home, string token, TimeSpan time
                 {
                     return frame["result"];
                 }
-                throw CommandFailure(frame["error"]);
+                throw CommandFailure(command, frame["error"]);
             }
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -80,7 +80,8 @@ internal sealed class HomeAssistantSocket(Uri? home, string token, TimeSpan time
     }
 
     // HA's error codes are strings; the two a caller acts on differently keep their HTTP meaning.
-    private static HomeAssistantException CommandFailure(JsonNode? error)
+    // Any other names the command by its own type: a calendar's and a sensor's statistics are refused alike here.
+    private static HomeAssistantException CommandFailure(JsonObject command, JsonNode? error)
     {
         var code = error?["code"]?.GetValue<string>() ?? "unknown_error";
         var message = error?["message"]?.GetValue<string>() ?? "no reason given";
@@ -88,7 +89,7 @@ internal sealed class HomeAssistantSocket(Uri? home, string token, TimeSpan time
         {
             "not_found" => new HomeAssistantNotFoundException($"Home Assistant returned 404: {message}"),
             "unauthorized" => new HomeAssistantUnauthorizedException("Home Assistant rejected the access token (401)."),
-            _ => new HomeAssistantException($"Home Assistant rejected the calendar call ({code}): {message}")
+            _ => new HomeAssistantException($"Home Assistant rejected {command["type"]} ({code}): {message}")
         };
     }
 

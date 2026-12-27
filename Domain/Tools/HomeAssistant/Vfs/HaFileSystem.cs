@@ -168,10 +168,7 @@ public sealed partial class HaFileSystem(
         // Search must reflect live state — values change within a single agent loop. Fetch fresh
         // states (one bulk GET /api/states) and overlay them on the cached structure (areas/services
         // rarely change). glob/info keep the cached catalog; read is already a live per-entity GET.
-        var catalog = (await catalogProvider.GetAsync(ct)) with
-        {
-            Entities = await clientFactory().ListStatesAsync(ct)
-        };
+        var catalog = (await catalogProvider.GetAsync(ct)).WithLive(await clientFactory().ListStatesAsync(ct));
 
         if (!CompileFilePattern(filePattern).TryGetValue(out var admits, out var patternError))
         {

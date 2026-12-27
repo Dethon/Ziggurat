@@ -413,6 +413,50 @@ public class ScheduleFileSystemJourneyTests
         store.Items["morning-news"].NextRunAt.ShouldNotBe(nextRun);
     }
 
+    // The 30th of February is a well-formed cron that never comes: created all the same, it is a task its person waits
+    // for and nobody says will not run.
+    [Fact]
+    public async Task ACronNoDateMatches_IsRefusedWrittenAndEdited_NamingTheField()
+    {
+        const string never = """{"prompt":"pay the rent","cron":"0 0 30 2 *"}""";
+        var store = new FakeScheduleStore();
+        await store.CreateAsync(SeedSchedule());
+        var fs = Build(store);
+
+        var created = await fs.CreateAsync("/jonas/rent/schedule.json", never, false, true, CancellationToken.None);
+        var edited = await fs.EditAsync("/jonas/morning-news/schedule.json",
+            [new TextEdit("0 8 * * *", "0 0 31 4,6 *")], CancellationToken.None);
+
+        var refused = created.ShouldBeOfType<FsResult<FsCreateResult>.Err>().Error;
+        refused.ErrorCode.ShouldBe(ToolError.Codes.InvalidArgument);
+        refused.Message.ShouldBe("cron never runs: no date matches '0 0 30 2 *'");
+        edited.ShouldBeOfType<FsResult<FsEditResult>.Err>().Error.Message
+            .ShouldBe("cron never runs: no date matches '0 0 31 4,6 *'");
+        store.Items.Keys.ShouldBe(["morning-news"]);
+        store.Items["morning-news"].CronExpression.ShouldBe("0 8 * * *");
+    }
+
+    [Fact]
+    public async Task ACronNoDateMatches_KeptAlready_IsReadEditedMendedAndDeleted()
+    {
+        const string file = "/jonas/morning-news/schedule.json";
+        var store = new FakeScheduleStore();
+        await store.CreateAsync(SeedSchedule(cron: "0 0 30 2 *"));
+        var fs = Build(store);
+
+        (await fs.ReadAsync(file, null, null, CancellationToken.None)).ShouldBeOfType<FsResult<FsReadResult>.Ok>()
+            .Value.Content.ShouldContain("0 0 30 2 *");
+        var reworded = await fs.EditAsync(file, [new TextEdit("summarize news", "summarize sports")], CancellationToken.None);
+        store.Items["morning-news"].Prompt.ShouldBe("summarize sports");
+        reworded.ShouldBeOfType<FsResult<FsEditResult>.Ok>().Value.Note
+            .ShouldBe("It never runs: no date matches its cron '0 0 30 2 *'.");
+
+        await fs.EditAsync(file, [new TextEdit("30 2", "28 2")], CancellationToken.None);
+        store.Items["morning-news"].NextRunAt.ShouldNotBeNull();
+
+        (await fs.DeleteAsync("/jonas/morning-news", CancellationToken.None)).ShouldBeOfType<FsResult<FsRemoveResult>.Ok>();
+    }
+
     // The schedule's file is edited as every rendered record is (TextEdits.Apply): an old text that is not there is
     // the caller's error, named, and nothing is saved — never an edit answered as done that changed nothing — and
     // one there twice has its first occurrence replaced.
@@ -609,6 +653,23 @@ public class ScheduleFileSystemJourneyTests
 
         result.ExitCode.ShouldBe(0);
         (store.Items["n"].NextRunAt <= DateTime.UtcNow).ShouldBeTrue();
+    }
+
+    // The listing gives the action a path of its own, and a call that names it there runs it: the schedule's directory
+    // is where it runs either way.
+    [Fact]
+    public async Task Exec_AtTheActionsOwnPath_RunsItAsFromItsDirectory()
+    {
+        var store = new FakeScheduleStore();
+        await store.CreateAsync(SeedSchedule(id: "n", prompt: "p", nextRunAt: DateTime.UtcNow.AddDays(1)));
+        var fs = Build(store);
+
+        var ran = await fs.ExecAsync("/jonas/n/run_now", "./run_now", null, CancellationToken.None);
+        var ghost = await fs.ExecAsync("/jonas/ghost/run_now", "./run_now", null, CancellationToken.None);
+
+        ran.ShouldBeOfType<FsResult<FsExecResult>.Ok>().Value.ExitCode.ShouldBe(0);
+        store.Items["n"].NextRunAt.ShouldBe(new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        ghost.ShouldBeOfType<FsResult<FsExecResult>.Err>().Error.ErrorCode.ShouldBe(ToolError.Codes.NotFound);
     }
 
     // The action lost its suffix, so the old name runs nothing and the refusal names the new one.

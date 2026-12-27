@@ -160,6 +160,15 @@ public class AppManifestTests
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","colour":"#abc"}""", "colour")]
     [InlineData("""[1, 2]""", "a JSON object")]
     [InlineData("""{"name":""", "not JSON")]
+    // A field given twice, whichever object it is in and however it is spelled: one of the two would be dropped unsaid.
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","reads":["/sugary"],"reads":[]}""", "'reads'")]
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","reads":["/sugary"],"\u0072eads":[]}""", "'reads'")]
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","background":{"script":"a.js","everyMinutes":15,"everyMinutes":30}}""", "'everyMinutes'")]
+    // Half of a character, wherever it is spelled: a value, a list's item, a field's own name, a nested object's.
+    [InlineData("""{"name":"A \ud83d","accentColor":"#abc","description":"B"}""", "\\ud83d on line 1 is half of a character")]
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","reads":["/\ude00"]}""", "\\ude00 on line 1 is half of a character")]
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","\ud83d":1}""", "half of a character")]
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","background":{"script":"\ud83d.js","everyMinutes":15}}""", "half of a character")]
     public void ABrokenRule_IsRefusedInItsOwnWords(string json, string words)
     {
         var refused = AppManifest.Parse(json).ShouldBeOfType<AppManifestParse.Refused>();

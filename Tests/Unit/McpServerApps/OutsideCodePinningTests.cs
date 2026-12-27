@@ -107,6 +107,19 @@ public class OutsideCodePinningTests
     public void AnImportMapThatIsNotJson_IsRefused() =>
         Check(Page("""<script type="importmap">{ imports: </script>""")).ShouldHaveSingleItem().ShouldContain("import map");
 
+    // A string cut through an emoji: valid JSON to a browser, and none that a string here holds.
+    [Theory]
+    [InlineData("""{ "imports": { "lib": "/lib/\ud83d.js" } }""")]
+    [InlineData("""{ "imports": { "\ud83d": "/lib/a.js" } }""")]
+    [InlineData("""{ "imports": {}, "integrity": { "\ud83d": "sha384-x" } }""")]
+    public void AnImportMapHoldingHalfOfACharacter_IsRefusedInThoseWords(string map)
+    {
+        var problem = Check(Page($"""<script type="importmap">{map}</script>""")).ShouldHaveSingleItem();
+
+        problem.ShouldStartWith("index.html: an import map ");
+        problem.ShouldContain("half of a character");
+    }
+
     // What passed is what the page's policy loads, from the same pass that judged it: pinned scripts, module
     // preloads and import-mapped modules as code, pinned stylesheets as styles, and nothing that failed.
     [Fact]

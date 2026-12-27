@@ -1,8 +1,10 @@
 using System.Net.WebSockets;
+using System.Text;
 using System.Text.Json;
 using Domain.Contracts;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Tunnel;
+using Domain.Json;
 using Infrastructure.Clients.Browser;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -359,8 +361,13 @@ public static class HandoffInputMessage
     {
         try
         {
-            using var document = JsonDocument.Parse(json);
+            using var document = WrittenJson.Document(Encoding.UTF8.GetString(json));
             var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+
             double number(string name) => root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : 0;
             string? text(string name) => root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 

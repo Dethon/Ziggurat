@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Domain.Json;
 
 namespace Domain.Extensions;
 
@@ -24,7 +25,7 @@ public static class StringExtensions
 
             try
             {
-                using var document = JsonDocument.Parse(str);
+                using var document = JsonDocument.Parse(HalfCharacters.Replaced(str));
                 if (document.RootElement.ValueKind != JsonValueKind.Object)
                 {
                     return null;

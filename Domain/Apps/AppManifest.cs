@@ -4,6 +4,7 @@ using System.Text.Json;
 using Domain.DTOs;
 using Domain.DTOs.Tunnel;
 using Domain.DTOs.WebChat;
+using Domain.Json;
 using Domain.Tools.FileSystem;
 
 namespace Domain.Apps;
@@ -72,12 +73,18 @@ public sealed record AppManifest
         ["name", "shortName", "accentColor", "description", "root", "reads", "connect", "icon", "instructions", "asks", "model", "writes",
             AppBackground.Field];
 
-    public static AppManifestParse Parse(string json)
+    public static AppManifestParse Parse(string json) => Parse(json, WrittenJson.EachFieldOnce);
+
+    // One a commit holds, which an app may be served by already: a field it gives twice is the last of them, as it
+    // was when it was published.
+    public static AppManifestParse ParsePublished(string json) => Parse(json, default);
+
+    private static AppManifestParse Parse(string json, JsonDocumentOptions options)
     {
         JsonDocument document;
         try
         {
-            document = JsonDocument.Parse(json);
+            document = WrittenJson.Document(json, options);
         }
         catch (JsonException ex)
         {

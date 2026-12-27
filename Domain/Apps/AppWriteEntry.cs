@@ -62,7 +62,8 @@ public sealed record AppWriteEntry
             ? new AppWriteEntry
             {
                 Operation = AppCalls.Operations.Run,
-                Path = Text(call.Arguments, AppCalls.Arguments.Path) is { } cwd ? $"{cwd.TrimEnd('/')}/{action.Name}" : action.Name,
+                // By the directory the answer says it ran in: the call may have named the action's own path.
+                Path = Text(call.Answer, "cwd") is { } cwd ? $"{cwd.TrimEnd('/')}/{action.Name}" : action.Name,
                 Args = action.Args,
                 ExitCode = ExitCodeOf(call.Answer),
                 Mocked = true

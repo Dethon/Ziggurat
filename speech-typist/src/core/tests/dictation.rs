@@ -44,7 +44,7 @@ async fn cues_can_be_turned_off_without_giving_up_anything_else() {
     driver.hold(SPANISH, &[speech(500)]).await;
     host.wait_for_idle().await;
 
-    assert!(!host.actions().iter().any(|a| matches!(a, Action::Cue(_))));
+    assert!(host.cues().is_empty());
     assert_eq!(host.injected(), ["hola"]);
     driver.stop().await;
 }

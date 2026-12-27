@@ -48,7 +48,7 @@ public class HomeAssistantCalendarClientTests
         var ex = await Should.ThrowAsync<HomeAssistantException>(
             () => Client(server).DeleteCalendarEventAsync(Alarms, "nope"));
 
-        ex.Message.ShouldContain("nope not found");
+        ex.Message.ShouldBe("Home Assistant rejected calendar/event/delete (failed): Event nope not found");
     }
 
     [Fact]

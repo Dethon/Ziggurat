@@ -1,6 +1,6 @@
 using System.Text;
 using System.Text.Json;
-using McpServerApps.Background;
+using Domain.Json;
 
 namespace McpServerApps.Store;
 
@@ -8,7 +8,7 @@ namespace McpServerApps.Store;
 internal static class KeptJson
 {
     // Deeper is refused: what it is answered inside is deeper still.
-    private static readonly JsonDocumentOptions _takes = new() { MaxDepth = 32, AllowDuplicateProperties = false };
+    private static readonly JsonDocumentOptions _takes = WrittenJson.EachFieldOnce with { MaxDepth = 32 };
 
     // The JSON those bytes are, or null where they are not one value that may be kept.
     public static string? Of(byte[] bytes, int maxBytes)
@@ -24,17 +24,17 @@ internal static class KeptJson
         }
     }
 
-    // One JSON value of at most that many bytes, which can be read back (HalfCharacters).
+    // One JSON value of at most that many bytes, which can be read back.
     public static bool IsOne(string json, int maxBytes)
     {
-        if (Encoding.UTF8.GetByteCount(json) > maxBytes || HalfCharacters.In(json))
+        if (Encoding.UTF8.GetByteCount(json) > maxBytes)
         {
             return false;
         }
 
         try
         {
-            using var _ = JsonDocument.Parse(json, _takes);
+            using var _ = WrittenJson.Document(json, _takes);
             return true;
         }
         catch (JsonException)

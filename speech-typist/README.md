@@ -34,6 +34,8 @@ settings travel if you carry the executable on a stick.
   `curl -s http://192.168.5.45:13305/api/v1/health | grep -o '"model_loaded":"[^"]*"'`.
 - `audio.device_name` — a case-insensitive fragment of a microphone's name. Empty means the system
   default. The tray's **Microphones** submenu lists what Windows calls the devices it can see.
+- `audio.cues.enabled` — a short high tone once the microphone is open and you can speak, and a longer
+  low one when a key was not taken because the last dictation is still being written.
 - `detector.*` — where a dictation is cut into segments. Raise the thresholds in a loud room.
 - `gate.*` — what a transcript has to look like to be typed at all. This is what stops the fan and
   the keyboard putting a stock "Thank you." into your document.
