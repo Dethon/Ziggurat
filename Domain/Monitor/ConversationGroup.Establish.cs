@@ -37,7 +37,7 @@ internal sealed partial class ConversationGroup
             throw new AgentNotFoundException(x.Message.AgentId, tenantId);
         }
 
-        var targets = await targetResolver.ResolveAsync(x.Message, x.Channel, x.Identity, _groupCt);
+        var targets = _shownOn = await targetResolver.ResolveAsync(x.Message, x.Channel, x.Identity, _groupCt);
         var (approvalChannel, deliveryKey) = targets.Count > 0
             ? (targets[0].Channel, new AgentKey(targets[0].ConversationId, x.Message.AgentId))
             : (x.Channel, agentKey);

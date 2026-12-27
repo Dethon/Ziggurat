@@ -45,7 +45,7 @@ internal sealed partial class ConversationGroup
         {
             await channel.SettleStopAsync(agentKey.ConversationId, agentKey.AgentId, _groupCt);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!_groupCt.IsCancellationRequested)
         {
             logger.LogWarning(ex, "Settling the stop of conversation {ConversationId} with {ChannelId} failed",
                 agentKey.ConversationId, channel.ChannelId);
@@ -134,26 +134,37 @@ internal sealed partial class ConversationGroup
         await TellRefusedAsync(first.Channel, first.Message, told);
         foreach (var joined in together.Skip(1))
         {
-            await EndTurnKeyAsync(joined);
+            await EndTurnKeyAsync(joined.Channel, joined.Message.ConversationId, joined.Message);
         }
     }
 
-    private async Task EndTurnKeyAsync(AdmittedTurn turn)
+    // A turn that ended before it ran, on the channels showing it beside its own: each opened a stream for it as its
+    // targets were resolved. Its own is told apart (RefuseAsync), and one that stopped it closed its stream then.
+    private async Task EndWhereShownAsync(AdmittedTurn turn)
+    {
+        foreach (var target in _shownOn.Where(t => t.Channel != turn.Channel && t.Channel != _stoppedBy))
+        {
+            await EndTurnKeyAsync(target.Channel, target.ConversationId, turn.Message);
+        }
+    }
+
+    private async Task EndTurnKeyAsync(IChannelConnection channel, string conversationId, ChannelMessage message)
     {
         try
         {
-            await turn.Channel.SendReplyAsync(new SendReplyParams
+            await channel.SendReplyAsync(new SendReplyParams
             {
-                ConversationId = turn.Message.ConversationId,
+                ConversationId = conversationId,
                 Content = string.Empty,
                 ContentType = ReplyContentType.StreamComplete,
                 IsComplete = true,
-                TurnKey = turn.Message.TurnKey
+                TurnKey = message.TurnKey,
+                AgentInitiated = message.Origin is not null
             }, _groupCt);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogWarning(ex, "Ending a steer's turn on {ChannelId} failed", turn.Channel.ChannelId);
+            logger.LogWarning(ex, "Ending a turn that never ran on {ChannelId} failed", channel.ChannelId);
         }
     }
 

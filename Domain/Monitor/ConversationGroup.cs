@@ -98,6 +98,9 @@ internal sealed partial class ConversationGroup(
 
     private volatile RunningTurn? _running;
 
+    // Where the turn being set up is shown, once that is known (EndWhereShownAsync). The turn loop's alone.
+    private IReadOnlyList<DeliveryTarget> _shownOn = [];
+
     // Turn keys a stop handed back to their senders, kept for the group's life: such a turn keeps nothing.
     private readonly ConcurrentDictionary<string, byte> _returnedTurnKeys = new();
 
@@ -272,6 +275,7 @@ internal sealed partial class ConversationGroup(
 
                 var steering = new TurnSteering(() => LetGoOf(x));
                 _running = new RunningTurn(x.Person, steering);
+                _shownOn = [];
                 IAsyncEnumerable<TurnUpdate> turn;
                 try
                 {
@@ -281,6 +285,7 @@ internal sealed partial class ConversationGroup(
                 {
                     // A /cancel or /clear mid-setup already completed the group. The filter tells it from an
                     // HttpClient timeout while establishing (on the group token), which must end the group below.
+                    await EndWhereShownAsync(x);
                     await ObserveAbandonedWarmupAsync();
                     unstarted.AddRange(together);
                     break;
@@ -289,6 +294,7 @@ internal sealed partial class ConversationGroup(
                 {
                     // Ends as a failed setup, so the next message is built afresh once a key is set.
                     await RefuseAsync(together, _refusals.WithoutKey(x.Channel, x.Message, ex.HouseholdId));
+                    await EndWhereShownAsync(x);
                     await EndFailedSetupAsync();
                     break;
                 }
@@ -296,6 +302,7 @@ internal sealed partial class ConversationGroup(
                 {
                     // Ends as a failed setup, so the agent answers once an owner adds it.
                     await RefuseAsync(together, _refusals.WithoutAgent(x.Channel, x.Message, ex));
+                    await EndWhereShownAsync(x);
                     await EndFailedSetupAsync();
                     break;
                 }
@@ -307,6 +314,7 @@ internal sealed partial class ConversationGroup(
                         "Turn setup failed for conversation {ConversationId} and agent {AgentId}; ending the group",
                         agentKey.ConversationId, agentKey.AgentId);
                     await RefuseAsync(together, RefusalAnswers.SetupFailed);
+                    await EndWhereShownAsync(x);
                     await EndFailedSetupAsync();
                     break;
                 }
