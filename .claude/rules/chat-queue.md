@@ -29,6 +29,7 @@ Hub, page and agent share these contracts; every wire field added here stays opt
 
 - **Stop returns the queue**: one locked step hands every queued and unstarted message back to its sender's composer for that topic, before the agent is told to cancel. Unsharing hands members' waiting words back too (user's decision, 2026-11-16).
 - **One order to the agent** (`InAgentOrderAsync`, across topics): a stop's cancel, a queued start and a send's emit never interleave; the agent's `_drawnBefore` rests on it.
+- **A turn a service started is announced (`create_conversation`) before its first reply**: the hub takes a reply under a key it was not told to expect for a turn cut by a stop, which goes on at the agent, and keeps it off the stream running since.
 - A cancel names every turn key it handed back (`ReturnedTurnKeys`, and again in the `ReplyReceipt`), and the agent keeps nothing for them. **A message the hub drew always survives a stop.**
 
 ## Steering

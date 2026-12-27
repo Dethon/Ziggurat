@@ -1,5 +1,6 @@
 using Domain.Contracts;
 using Domain.DTOs;
+using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
 using McpChannelSignalR.McpTools;
 using McpChannelSignalR.Services;
@@ -97,6 +98,52 @@ public class AgentInitiatedStreamingFlowTests
         hubSender.Verify(s => s.SendToGroupAsync(
             "space:home:default", "OnStopSettled", new StopSettledNotification("topic-1", "default"),
             It.IsAny<CancellationToken>()), Times.Exactly(settled));
+    }
+
+    // The fire a stop cut from the topic goes on at the agent, and what it says then is no part of the reply somebody asked
+    // for since, nor its end that reply's. Its first word may come before the stop or after it.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AFireThatGoesOnAfterItsTopicWasStopped_LeavesTheReplyRunningThereSinceAlone(bool saidSomething)
+    {
+        var sessionService = new SessionService();
+        var streamService = new StreamService(
+            sessionService, new Mock<IThreadStateStore>().Object, new Mock<IPushNotificationService>().Object,
+            TimeProvider.System, new Mock<ILogger<StreamService>>().Object);
+        var hubSender = new Mock<IHubNotificationSender>();
+        var services = new ServiceCollection()
+            .AddLogging()
+            .AddSingleton(sessionService)
+            .AddSingleton(streamService)
+            .AddSingleton<IStreamService>(streamService)
+            .AddSingleton(hubSender.Object)
+            .AddSingleton(SharedTopic())
+            .AddSingleton<StopNews>()
+            .BuildServiceProvider();
+        sessionService.StartSession("topic-1", "jack", 7, 42, "default", "Downloads");
+        await CreateConversationTool.McpRun(
+            "jack", string.Empty, "fran", services,
+            initialPrompt: "[download-complete] film.mkv", address: null, existingConversationId: "7:42");
+        if (saidSomething)
+        {
+            await SendReplyTool.McpRun("7:42", "Your download", ReplyContentType.Text, false, "m1", services, "fire", true);
+        }
+
+        await streamService.StopAsync("topic-1", _ => Task.CompletedTask);
+        streamService.OpenOrHold("topic-1", new Account("home", "fran"));
+        await SendReplyTool.McpRun("7:42", "It is", ReplyContentType.Text, false, "m2", services, "asked", false);
+        await SendReplyTool.McpRun("7:42", " finished", ReplyContentType.Text, false, "m1", services, "fire", true);
+        await SendReplyTool.McpRun("7:42", string.Empty, ReplyContentType.StreamComplete, true, null, services, "fire", true);
+
+        var running = streamService.GetStreamState("topic-1").ShouldNotBeNull();
+        running.BufferedMessages.Select(m => m.Content).ShouldBe(["It is"]);
+        hubSender.Verify(s => s.SendToGroupAsync(
+            "space:home:default", "OnStopSettled", new StopSettledNotification("topic-1", "default"),
+            It.IsAny<CancellationToken>()), Times.Once);
+
+        await SendReplyTool.McpRun("7:42", string.Empty, ReplyContentType.StreamComplete, true, null, services, "asked", false);
+        streamService.IsStreaming("topic-1").ShouldBeFalse();
     }
 
     // The conversation's topic, which the household shares: its news is its household's space's.
