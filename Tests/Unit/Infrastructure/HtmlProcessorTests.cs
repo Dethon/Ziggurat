@@ -407,6 +407,36 @@ public class HtmlProcessorTests
         read.ShouldContain("[hidden: Only in the shop, which is closed on Sundays, and on Mondays too.]");
     }
 
+    // The page an action led to is told by its beginning, read as a browse of it would be: its own part, where it
+    // names one that says anything.
+    [Theory]
+    [InlineData("<nav>Sitemap</nav><main></main><main><h1>Thank you</h1><p>Order <a href='https://shop.test/o/4471?utm_source=x'>4471</a></p></main>", "# Thank you\n\nOrder [4471](/o/4471)")]
+    [InlineData("<nav>Sitemap</nav><main data-ziggurat-hidden>Loading</main><p>Thank you</p>", "Sitemap\n\n[hidden: Loading]\n\nThank you")]
+    public void OpeningOf_APage_IsReadAsABrowseReadsIt(string body, string read)
+    {
+        var opening = HtmlProcessor.OpeningOf($"<html><head><title>Shop</title></head><body>{body}</body></html>", new Uri("https://shop.test/placed"));
+
+        opening.Title.ShouldBe("Shop");
+        opening.Text.ShouldBe(read);
+        opening.Truncated.ShouldBeFalse();
+    }
+
+    // What came of the action is what the page shows: a closed menu before it would be all the opening held.
+    [Fact]
+    public void OpeningOf_ALongHiddenPart_IsToldByItsFirstWords()
+    {
+        var menu = string.Join(" ", Enumerable.Range(1, 900).Select(i => $"Brand{i}"));
+
+        var opening = HtmlProcessor.OpeningOf(
+            $"<html><body><div {PageMarks.Hidden}>{menu}</div><p>3 results</p><p>{string.Join(" ", Enumerable.Repeat("Coat", 900))}</p></body></html>", null);
+
+        opening.Text.ShouldStartWith("[hidden: Brand1 Brand2 ");
+        opening.Text.IndexOf("…]\n\n3 results", StringComparison.Ordinal).ShouldBeInRange(1, 200);
+        opening.Truncated.ShouldBeTrue();
+        opening.Text.Length.ShouldBeLessThanOrEqualTo(PageOpening.MaxLength);
+        opening.Text.ShouldEndWith("Coat");
+    }
+
     [Fact]
     public async Task ProcessAsync_APageThatFitsWhole_HasNoNextOffset()
     {

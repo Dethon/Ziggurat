@@ -52,6 +52,20 @@ public static class HtmlProcessor
         return ProcessFullBody(request, document);
     }
 
+    // How a page an action led to begins. A site's menus come first in its body and would be all an opening held, so
+    // its own part where it names one that shows anything.
+    public static PageOpening OpeningOf(string html, Uri? pageAddress)
+    {
+        var document = new HtmlParser().ParseDocument(html);
+        StripNoise(document, pageAddress);
+
+        var read = document.QuerySelectorAll("main, [role='main']").Select(main => HtmlConverter.Convert(main))
+                       .FirstOrDefault(main => main.ShowsAnything)
+                   ?? HtmlConverter.Convert(document.Body ?? document.DocumentElement);
+
+        return new PageOpening(document.Title, read.Opening(PageOpening.MaxLength, out var truncated), truncated);
+    }
+
     // What is not the page's text, taken out of the copy being read and never out of the page (the browser
     // goes on acting on that): styles, scripts, frames and drawings, and the address of a picture too small
     // to be listed, which would only lengthen the markdown.

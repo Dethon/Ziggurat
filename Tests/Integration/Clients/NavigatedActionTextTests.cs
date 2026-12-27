@@ -17,7 +17,7 @@ public class NavigatedActionTextTests(IsolatedSessionBrowserFixture fixture)
 
     private static Task ServeAsync(IRoute route) => route.FulfillAsync(new RouteFulfillOptions
     {
-        ContentType = "text/html",
+        ContentType = "text/html; charset=utf-8",
         Status = new Uri(route.Request.Url).AbsolutePath == "/pay" ? 503 : 200,
         Body = new Uri(route.Request.Url).AbsolutePath switch
         {
@@ -25,7 +25,8 @@ public class NavigatedActionTextTests(IsolatedSessionBrowserFixture fixture)
                 """
                 <!doctype html><html><head><title>Order placed</title></head><body>
                 <nav><a href="/">Sitemap</a> <a href="/long">Terms</a></nav>
-                <main><h1>Thank you</h1><p>Your order 4471 arrives on Tuesday.</p></main>
+                <main><h1>Thank you</h1><p style="display:flex"><span>2</span><span>450 €</span></p>
+                <p hidden>Your card was refused.</p><p>Your order <a href="/o/4471">4471</a> arrives on Tuesday.</p></main>
                 </body></html>
                 """,
             "/long" =>
@@ -66,14 +67,17 @@ public class NavigatedActionTextTests(IsolatedSessionBrowserFixture fixture)
             placed.NavigationOccurred.ShouldBeTrue();
             var text = placed.PageText.ShouldNotBeNull();
             text.Title.ShouldBe("Order placed");
-            text.Text.ShouldContain("Your order 4471 arrives on Tuesday.");
-            // The page's own part, where it names one.
-            text.Text.ShouldNotContain("Sitemap");
+            // The page's own part, where it names one, read as web_browse reads it.
+            text.Text.ShouldBe(
+                "# Thank you\n\n2 450 €\n\n[hidden: Your card was refused.]\n\nYour order [4471](/o/4471) arrives on Tuesday.");
+            var browsed = await fixture.Browser.NavigateAsync(
+                new BrowseRequest(sessionId, $"{Site}/placed", Selector: "main") { Caller = JudgmentCaller.None });
+            browsed.Content.ShouldBe(text.Text);
             text.Truncated.ShouldBeFalse();
 
             var terms = await pressAsync(placed.Snapshot, "Terms");
             var opening = terms.PageText.ShouldNotBeNull();
-            opening.Text.ShouldStartWith("Terms");
+            opening.Text.ShouldStartWith("# Terms");
             opening.Text.Length.ShouldBeLessThanOrEqualTo(PageOpening.MaxLength);
             opening.Truncated.ShouldBeTrue();
 

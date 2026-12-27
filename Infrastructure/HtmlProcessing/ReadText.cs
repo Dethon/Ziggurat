@@ -8,8 +8,11 @@ internal sealed record ReadText(string Text, IReadOnlyList<ReadText.Part> Parts)
     // From the mark's first character to past its last.
     internal readonly record struct Part(int Start, int End);
 
-    private const string Opening = "[hidden: ";
+    private const string Marking = "[hidden: ";
     private const string Closing = "]";
+
+    // The mark and the first words of a hidden part, in an opening.
+    private const int HiddenInOpening = 80;
 
     // While a text is put together, out of names, cells and quotes read by themselves, a hidden part stands between
     // these two, which are no characters of any writing: which of them mark a part of its own is only known of the whole.
@@ -27,25 +30,77 @@ internal sealed record ReadText(string Text, IReadOnlyList<ReadText.Part> Parts)
     // the window after it begins, the text's end where there is none; never within a mark.
     public string Window(int offset, int maxLength, out int next)
     {
+        var window = Slice(offset, maxLength, out next);
+        return next == Text.Length ? window : window.TrimEnd() + "\n\n[Content truncated...]";
+    }
+
+    // How it begins, for who asked what it shows and not for a window of it: a hidden part, a closed menu before all
+    // the rest, is told by its first words.
+    public string Opening(int maxLength, out bool truncated)
+    {
+        var told = ToldByFirstWords();
+        var opening = told.Slice(0, maxLength, out var next);
+        truncated = next < told.Text.Length;
+        return opening.TrimEnd();
+    }
+
+    public bool ShowsAnything => Shown().Any(between => !string.IsNullOrWhiteSpace(between));
+
+    // What stands before, between and after its hidden parts.
+    private IEnumerable<string> Shown() =>
+        Parts.Select(part => part.End).Prepend(0)
+            .Zip(Parts.Select(part => part.Start).Append(Text.Length), (from, to) => Text[from..to]);
+
+    private ReadText ToldByFirstWords()
+    {
+        var text = new StringBuilder();
+        var parts = new List<Part>();
+        foreach (var (shown, i) in Shown().Select((shown, i) => (shown, i)))
+        {
+            text.Append(shown);
+            if (i < Parts.Count)
+            {
+                var start = text.Length;
+                text.Append(FirstWords(Text[Parts[i].Start..Parts[i].End]));
+                parts.Add(new Part(start, text.Length));
+            }
+        }
+
+        return new ReadText(text.ToString(), parts);
+    }
+
+    private static string FirstWords(string hidden)
+    {
+        if (hidden.Length <= HiddenInOpening)
+        {
+            return hidden;
+        }
+
+        var words = hidden[..WordEndBy(hidden, HiddenInOpening)];
+        var partial = PageImageEntry.PartialEntryStart(words);
+        return (partial < 0 ? words : words[..partial]).TrimEnd() + "…" + Closing;
+    }
+
+    private string Slice(int offset, int maxLength, out int next)
+    {
         var from = Math.Min(offset, Text.Length);
         var opened = "";
         if (PartAround(from) is { } begun)
         {
-            from = Math.Max(from, begun.Start + Opening.Length);
-            (from, opened) = from < begun.End - Closing.Length ? (from, Opening) : (begun.End, "");
+            from = Math.Max(from, begun.Start + Marking.Length);
+            (from, opened) = from < begun.End - Closing.Length ? (from, Marking) : (begun.End, "");
         }
 
         next = from + CutOf(Text[from..], maxLength);
         var closed = "";
         if (PartAround(next) is { } cut && next > cut.Start)
         {
-            (next, closed) = next < cut.Start + Opening.Length ? (cut.Start, "")
+            (next, closed) = next < cut.Start + Marking.Length ? (cut.Start, "")
                 : next == cut.End - Closing.Length ? (cut.End, "")
                 : (next, Closing);
         }
 
-        var window = opened + Text[from..next] + closed;
-        return next == Text.Length ? window : window.TrimEnd() + "\n\n[Content truncated...]";
+        return opened + Text[from..next] + closed;
     }
 
     // How much of a text a window of this length takes: all of it, or less than the window by the room of the note.
@@ -60,10 +115,7 @@ internal sealed record ReadText(string Text, IReadOnlyList<ReadText.Part> Parts)
         var truncated = text[..targetLength];
 
         var lastNewline = truncated.LastIndexOf('\n');
-        if (lastNewline > targetLength * 0.7)
-        {
-            truncated = truncated[..lastNewline];
-        }
+        truncated = truncated[..(lastNewline > targetLength * 0.7 ? lastNewline : WordEndBy(text, targetLength))];
 
         // The same backing-up the newline rule does, for the other thing a cut must not land
         // inside. A half-written entry hands the model a ref it can read and cannot use, and it
@@ -85,6 +137,12 @@ internal sealed record ReadText(string Text, IReadOnlyList<ReadText.Part> Parts)
         var trimmed = truncated.TrimEnd();
         return trimmed.Length > 0 ? trimmed.Length : truncated.Length;
     }
+
+    // The last place by this one where no word is cut in two, short of giving up half of the text for it.
+    private static int WordEndBy(string text, int position) =>
+        Enumerable.Range(0, position / 2).Select(back => position - back)
+            .Where(end => !(char.IsLetterOrDigit(text[end - 1]) && char.IsLetterOrDigit(text[end])))
+            .FirstOrDefault(position);
 
     // The entry the window opens on, whole, because a fraction of one is a ref the model cannot
     // use and nothing of it is a window that never advances. Its closing bracket ends the slice;
@@ -131,7 +189,7 @@ internal sealed record ReadText(string Text, IReadOnlyList<ReadText.Part> Parts)
                     else if (depth > 0 && start is null)
                     {
                         start = text.Length;
-                        text.Append(Opening);
+                        text.Append(Marking);
                     }
 
                     text.Append(letter);
