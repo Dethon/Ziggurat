@@ -3,34 +3,49 @@ using Infrastructure.HtmlProcessing;
 namespace Infrastructure.Clients.Browser;
 
 // The page's document as markup to be read, with what only the live page knows written in: what its styles set apart
-// and hide (PageMarks), what its components draw in open shadow roots, in its place, and which frames a person can
-// see. All of it on a copy: a mark on the page itself is one its own scripts are told of.
+// and hide (PageMarks), what its components draw in open shadow roots, in its place, which frames a person can see,
+// and what a selector names. All of it on a copy: a mark on the page itself is one its own scripts are told of.
 internal static class PageCopy
 {
-    public static Task<string> OfAsync(BoundedPage page) => page.ReadAsync(Script);
+    public static Task<string> OfAsync(BoundedPage page, string? selector = null) => page.ReadAsync(Script, selector);
 
     private const string Script = $$"""
-        () => {
+        selector => {
+            {{RefScripts.Deep}}
             if (!document.documentElement) return '';
             const HTML = 'http://www.w3.org/1999/xhtml';
             const APART = '{{PageMarks.Apart}}', HIDDEN = '{{PageMarks.Hidden}}', FRAME = '{{PageMarks.Frame}}';
+            const NAMED = '{{PageMarks.Named}}', MARKS = [APART, HIDDEN, FRAME, NAMED];
             // No text of the page's.
             const CODE = new Set(['script', 'style', 'noscript', 'template']);
             // What is in them stands for them where they cannot be shown.
             const REPLACED = new Set(['canvas', 'video', 'audio']);
 
+            const named = new Set();
+            const nameIn = root => root.querySelectorAll(selector).forEach(el => named.add(el));
+            if (selector) {
+                try {
+                    nameIn(document);
+                    eachDeep(el => el.shadowRoot && nameIn(el.shadowRoot));
+                } catch { /* none the browser knows, which its reader says */ }
+            }
+
             // A document no script runs in and nothing is loaded for.
             const paper = document.implementation.createHTMLDocument('');
             // Ours to write: the page's own say nothing.
-            const unmarked = el => {
-                [APART, HIDDEN, FRAME].forEach(mark => el.removeAttribute(mark));
-                return el;
+            const unmarked = copy => {
+                MARKS.forEach(mark => copy.removeAttribute(mark));
+                return copy;
             };
-            const alone = el => unmarked(paper.importNode(el, false));
+            const copied = (el, deep) => {
+                const copy = unmarked(paper.importNode(el, deep));
+                if (named.has(el)) copy.setAttribute(NAMED, '');
+                return copy;
+            };
             // Read as it is written, whatever its styles do with it.
             const whole = el => {
-                const copy = unmarked(paper.importNode(el, true));
-                copy.querySelectorAll(`[${APART}],[${HIDDEN}],[${FRAME}]`).forEach(unmarked);
+                const copy = copied(el, true);
+                copy.querySelectorAll(MARKS.map(mark => `[${mark}]`).join()).forEach(unmarked);
                 // Where scripts run it holds one text, which would be written out as words of the page.
                 copy.querySelectorAll('noscript').forEach(el => el.remove());
                 return copy;
@@ -155,7 +170,7 @@ internal static class PageCopy
 
                 // Its choices are read as a list of them, however its own box draws them.
                 const isChoice = el.localName === 'select' || el.localName === 'datalist';
-                const copy = isChoice ? whole(el) : alone(el);
+                const copy = isChoice ? whole(el) : copied(el, false);
                 into.append(copy);
                 if (hidden) copy.setAttribute(HIDDEN, '');
                 else if (around.hidden) copy.setAttribute(HIDDEN, '{{PageMarks.Shown}}');
@@ -212,7 +227,7 @@ internal static class PageCopy
                 read(root, copy);
                 copy = copy.firstElementChild;
             } else {
-                copy = alone(document.documentElement);
+                copy = copied(document.documentElement, false);
                 for (const child of document.documentElement.children) {
                     if (child === root) read(child, copy);
                     else copy.append(whole(child));

@@ -25,6 +25,10 @@ internal static class PageMarks
     // text says the frame is there, so its reader knows to look in it.
     public const string Frame = "data-ziggurat-frame";
 
+    // On what the browse's selector names on the page. A component's children are read where it draws them, and are no
+    // children of its own on the copy.
+    public const string Named = "data-ziggurat-named";
+
     // Null where the mark does not say, and it is as what is around it.
     public static bool? IsHidden(IElement element) =>
         element.GetAttribute(Hidden) is { } mark ? mark != Shown : null;
