@@ -655,6 +655,23 @@ public class ScheduleFileSystemJourneyTests
         (store.Items["n"].NextRunAt <= DateTime.UtcNow).ShouldBeTrue();
     }
 
+    // The listing gives the action a path of its own, and a call that names it there runs it: the schedule's directory
+    // is where it runs either way.
+    [Fact]
+    public async Task Exec_AtTheActionsOwnPath_RunsItAsFromItsDirectory()
+    {
+        var store = new FakeScheduleStore();
+        await store.CreateAsync(SeedSchedule(id: "n", prompt: "p", nextRunAt: DateTime.UtcNow.AddDays(1)));
+        var fs = Build(store);
+
+        var ran = await fs.ExecAsync("/jonas/n/run_now", "./run_now", null, CancellationToken.None);
+        var ghost = await fs.ExecAsync("/jonas/ghost/run_now", "./run_now", null, CancellationToken.None);
+
+        ran.ShouldBeOfType<FsResult<FsExecResult>.Ok>().Value.ExitCode.ShouldBe(0);
+        store.Items["n"].NextRunAt.ShouldBe(new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        ghost.ShouldBeOfType<FsResult<FsExecResult>.Err>().Error.ErrorCode.ShouldBe(ToolError.Codes.NotFound);
+    }
+
     // The action lost its suffix, so the old name runs nothing and the refusal names the new one.
     [Theory]
     [InlineData("./run_now.sh")]

@@ -522,7 +522,7 @@ public sealed class ScheduleFileSystem(
     public override async Task<FsResult<FsExecResult>> ExecAsync(string path, string command, int? timeoutSeconds, CancellationToken ct)
     {
         var node = SchedulePath.Parse(path);
-        if (node.Kind != ScheduleNodeKind.ScheduleDir || await GetScheduleAsync(node, ct) is null)
+        if (node.Kind is not (ScheduleNodeKind.ScheduleDir or ScheduleNodeKind.RunNowFile) || await GetScheduleAsync(node, ct) is null)
         {
             return NotFound<FsExecResult>(path);
         }
