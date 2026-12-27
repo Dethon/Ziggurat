@@ -7,6 +7,7 @@ using Mcp.Hosting;
 using McpChannelSignalR.Hubs;
 using McpChannelSignalR.Services;
 using McpChannelSignalR.Settings;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
@@ -124,6 +125,19 @@ public class ChatHubUnsharedStreamTests
         await _streams.WriteMessageAsync(TopicId, new ChatStreamMessage { Content = "Después", MessageId = "m1" });
 
         (await next).ShouldBeFalse();
+    }
+
+    // The reply so far comes with the state too, which a page reads first.
+    [Fact]
+    public async Task ATopicMadePrivateAsAPageAsksWhereItsReplyIs_TellsThatPageNothingOfIt()
+    {
+        await StartReplyAsync("vino");
+        _onceRead = () => HubOf("ana").SetTopicShared("jonas", ChatId, TopicId, shared: false);
+
+        await Should.ThrowAsync<HubException>(() => HubOf("carlos").GetStreamState(TopicId));
+
+        _onceRead.ShouldBeNull();
+        (await HubOf("ana").GetStreamState(TopicId))!.BufferedMessages.ShouldHaveSingleItem().Content.ShouldBe("vino");
     }
 
     private Task StartReplyAsync(string asked)

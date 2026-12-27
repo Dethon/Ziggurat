@@ -23,7 +23,15 @@ public sealed partial class ChatHub
 
     public async Task<StreamState?> GetStreamState(string topicId)
     {
-        await SessionToReadAsync(topicId);
+        // It says the whole reply so far, so an unshare made while their right to see it was being answered has it
+        // asked again.
+        int audience;
+        do
+        {
+            audience = streamService.AudienceOf(topicId);
+            await SessionToReadAsync(topicId);
+        } while (audience != streamService.AudienceOf(topicId));
+
         return streamService.GetStreamState(topicId);
     }
 
