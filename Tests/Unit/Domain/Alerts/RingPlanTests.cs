@@ -63,6 +63,14 @@ public class RingPlanTests
             MaxDurationSeconds = int.MaxValue
         }).Length.ShouldBe(TimeSpan.FromDays(1));
 
+    // Its last round's gap would run past the end: it is over by then, whatever is left of the gap.
+    [Theory]
+    [InlineData(1200, null, 1800)]
+    [InlineData(50, 120, 120)]
+    public void AGapThatDoesNotDivideTheTimeItRings_DoesNotMakeItRingLonger(int gap, int? duration, int seconds) =>
+        RingPlan.Of(new InsistentOptions { GapSeconds = gap, MaxDurationSeconds = duration }).Length
+            .ShouldBe(TimeSpan.FromSeconds(seconds));
+
     [Fact]
     public void Gain_RisesFromHalfToFullOverTheFirstFourRounds()
     {

@@ -4,7 +4,7 @@ namespace Domain.Alerts;
 
 // How an alert rings: a round every Gap until somebody stops it or its rounds are over. The satellites that sound
 // it and the channels that show it both read it here, so neither falls silent before the other.
-public sealed record RingPlan(TimeSpan Gap, int Rounds, double RampStart)
+public sealed record RingPlan(TimeSpan Gap, int Rounds, TimeSpan Length, double RampStart)
 {
     // What was left out, or was below one: an alarm of no rounds would be over with nobody having heard it.
     private const int DefaultGapSeconds = 15;
@@ -15,18 +15,18 @@ public sealed record RingPlan(TimeSpan Gap, int Rounds, double RampStart)
     // The longest of any: past it lie numbers a timer cannot wait for, and an alert that throws rings nowhere.
     private static readonly TimeSpan _longest = TimeSpan.FromDays(1);
 
-    public TimeSpan Length => Gap * Rounds;
-
     public static RingPlan Of(InsistentOptions? options)
     {
         var count = Written(options?.MaxRepeats);
         var duration = Seconds(options?.MaxDurationSeconds);
         var gap = Seconds(options?.GapSeconds) ?? TimeSpan.FromSeconds(DefaultGapSeconds);
         var within = duration ?? (count is null ? _untilStopped : _longest);
+        var rounds = (int)Math.Min(count ?? int.MaxValue, Math.Ceiling(within / gap));
 
         return new RingPlan(
             gap,
-            (int)Math.Min(count ?? int.MaxValue, Math.Ceiling(within / gap)),
+            rounds,
+            TimeSpan.FromTicks(Math.Min((gap * rounds).Ticks, within.Ticks)),
             Math.Clamp(options?.RampStartPercent ?? DefaultRampStartPercent, 1, 100) / 100.0);
     }
 
