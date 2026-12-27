@@ -141,7 +141,8 @@ public class ToolApprovalChatClientQuestionTests
         }
 
         public Task NotifyAutoApprovedAsync(
-            string conversationId, IReadOnlyList<ToolApprovalRequest> requests, CancellationToken cancellationToken) =>
+            string conversationId, IReadOnlyList<ToolApprovalRequest> requests, ConversationContext? turn,
+            CancellationToken cancellationToken) =>
             Task.CompletedTask;
 
         public bool TakesFiles { get; init; } = true;

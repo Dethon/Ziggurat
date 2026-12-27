@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Domain.Agents;
 using Domain.Contracts;
 using Domain.DTOs;
+using Domain.DTOs.Channel;
 using Domain.Extensions;
 using Domain.Prompts;
 using Domain.Tools;
@@ -321,6 +322,7 @@ file sealed class AutoApproveHandler : IToolApprovalHandler
         => Task.FromResult(ToolApprovalResult.Approved);
 
     public Task NotifyAutoApprovedAsync(
-        string conversationId, IReadOnlyList<ToolApprovalRequest> requests, CancellationToken cancellationToken)
+        string conversationId, IReadOnlyList<ToolApprovalRequest> requests, ConversationContext? turn,
+        CancellationToken cancellationToken)
         => Task.CompletedTask;
 }

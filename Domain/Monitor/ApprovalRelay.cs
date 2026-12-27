@@ -126,8 +126,9 @@ public sealed class ApprovalRelay(
 
     // Told where the turn asked alone: an auto-approval is what the turn is doing, shown with it.
     public Task NotifyAutoApprovedAsync(
-        string conversationId, IReadOnlyList<ToolApprovalRequest> requests, CancellationToken cancellationToken) =>
-        opening.NotifyAutoApprovedAsync(conversationId, requests, cancellationToken);
+        string conversationId, IReadOnlyList<ToolApprovalRequest> requests, ConversationContext? turn,
+        CancellationToken cancellationToken) =>
+        DeliveredTo(turn).NotifyAutoApprovedAsync(conversationId, requests, cancellationToken);
 
     // Asked where the turn asked alone: a question belongs to the work in front of the person, and
     // nothing waits on it but that work.

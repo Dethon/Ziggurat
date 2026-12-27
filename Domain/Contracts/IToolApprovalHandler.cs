@@ -10,6 +10,7 @@ public interface IToolApprovalHandler
     Task NotifyAutoApprovedAsync(
         string conversationId,
         IReadOnlyList<ToolApprovalRequest> requests,
+        ConversationContext? turn,
         CancellationToken cancellationToken);
 
     // The model's own question for the turn's person (QuestionAsk), answered in their words. Null is

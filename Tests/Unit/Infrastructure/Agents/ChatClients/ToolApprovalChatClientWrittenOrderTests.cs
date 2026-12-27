@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Domain.Contracts;
 using Domain.DTOs;
+using Domain.DTOs.Channel;
 using Domain.Tools;
 using Infrastructure.Agents.ChatClients;
 using Microsoft.Extensions.AI;
@@ -330,7 +331,8 @@ public class ToolApprovalChatClientWrittenOrderTests
             Task.FromResult(decide(ask.Requests[0].ToolName));
 
         public Task NotifyAutoApprovedAsync(
-            string conversationId, IReadOnlyList<ToolApprovalRequest> requests, CancellationToken cancellationToken) =>
+            string conversationId, IReadOnlyList<ToolApprovalRequest> requests, ConversationContext? turn,
+            CancellationToken cancellationToken) =>
             Task.CompletedTask;
     }
 }

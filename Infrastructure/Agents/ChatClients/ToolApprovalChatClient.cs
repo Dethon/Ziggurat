@@ -245,7 +245,8 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
     {
         var notifyTask = AsksNobody(context.Options)
             ? Task.CompletedTask
-            : _approvalHandler.NotifyAutoApprovedAsync(_conversationId, [request], cancellationToken);
+            : _approvalHandler.NotifyAutoApprovedAsync(
+                _conversationId, [request], ConversationContextMeta.TryRead(context.Options), cancellationToken);
         var invokeTask = InvokeInTurnAsync(context, request.ToolName, place, cancellationToken).AsTask();
         await Task.WhenAll(notifyTask, invokeTask);
         return await invokeTask;

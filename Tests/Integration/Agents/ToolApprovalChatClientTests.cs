@@ -1,5 +1,6 @@
 using Domain.Contracts;
 using Domain.DTOs;
+using Domain.DTOs.Channel;
 using Domain.Extensions;
 using Infrastructure.Agents;
 using Infrastructure.Agents.ChatClients;
@@ -81,6 +82,7 @@ public class ToolApprovalChatClientTests(McpVaultServerFixture mcpFixture, Redis
         public Task NotifyAutoApprovedAsync(
             string conversationId,
             IReadOnlyList<ToolApprovalRequest> requests,
+            ConversationContext? turn,
             CancellationToken cancellationToken)
         {
             return Task.CompletedTask;

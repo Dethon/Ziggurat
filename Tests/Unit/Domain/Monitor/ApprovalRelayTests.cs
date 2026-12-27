@@ -102,6 +102,8 @@ public class ApprovalRelayTests
         (await relay.TakesFilesAsync(typed, CancellationToken.None)).ShouldBeTrue();
         (await relay.AskQuestionAsync(QuestionAsk.For("1:2", "Which?", [], typed), CancellationToken.None)).ShouldBe("plum");
         (webchat.QuestionsAsked, voice.QuestionsAsked).ShouldBe((1, 0));
+        await relay.NotifyAutoApprovedAsync("1:2", _buy, typed, CancellationToken.None);
+        (webchat.Notified.Count, voice.Notified.Count).ShouldBe((1, 0));
         _ = relay.RequestApprovalAsync(Ask(typed), CancellationToken.None);
         await Eventually.Until(() => webchat.Asked.Count == 1 && voice.Offered.Count == 1, "the chat to be asked");
         (webchat.Offered.Count, voice.Asked.Count).ShouldBe((0, 0));
@@ -311,7 +313,7 @@ public class ApprovalRelayTests
         var webchat = new ApprovalChannel("signalr");
         var telegram = new ApprovalChannel("telegram");
 
-        await Relay(webchat, telegram).NotifyAutoApprovedAsync("1:2", _buy, CancellationToken.None);
+        await Relay(webchat, telegram).NotifyAutoApprovedAsync("1:2", _buy, PersonsTurn("signalr", _fran), CancellationToken.None);
 
         webchat.Notified.ShouldHaveSingleItem().ShouldBe("1:2");
         telegram.Notified.ShouldBeEmpty();
