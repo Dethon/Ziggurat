@@ -33,6 +33,37 @@ public class ChatMonitorToolLoopTests
         run.Channel.AskedApprovals.ShouldBeEmpty();
     }
 
+    // A channel read aloud says what the turn said before a call as the call reaches it, and puts its question after
+    // those words: asked first, the question would be put over them.
+    [Fact]
+    public async Task ACallToBeAskedAbout_ReachesTheChannel_BeforeItIsAsked()
+    {
+        var unlock = LocalTool.Answering("unlock", "never run");
+        var model = new ScriptedModel([new TextContent("Opening the door."), unlock.Call("call-1")]);
+        var arriving = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var taken = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var run = new ToolLoopRun(model, [], refused: [unlock], showsToolCalls: true, holdReply: reply =>
+        {
+            if (reply.ContentType != ReplyContentType.ToolCall)
+            {
+                return Task.CompletedTask;
+            }
+
+            arriving.TrySetResult();
+            return taken.Task;
+        });
+
+        run.Send("open the door");
+        await arriving.Task.WaitAsync(TimeSpan.FromSeconds(60));
+        await Eventually.Settle();
+        run.Replies.Select(r => r.Content).ShouldBe(["Opening the door."]);
+        run.Channel.AskedApprovals.ShouldBeEmpty();
+
+        taken.SetResult();
+        await run.FinishAsync();
+        run.Channel.AskedApprovals.Count.ShouldBe(1);
+    }
+
     // Steering ends a turn at a tool boundary through FunctionInvocationContext.Terminate, the flag a
     // turned-down approval sets. With concurrency on — the approval client's setting — the library runs
     // every call of the batch to its end before it looks at the flag, wherever in the batch the call that
