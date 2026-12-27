@@ -55,6 +55,32 @@ public class HtmlProcessorStripNoiseTests
         document.GetElementById("link")!.GetAttribute("href").ShouldBe(read);
     }
 
+    // Another port is another server, whatever it is called, and the scheme's own port is the site's.
+    [Theory]
+    [InlineData("https://shop.test:8443/admin", "https://shop.test:8443/admin")]
+    [InlineData("https://shop.test:8443/admin?utm_source=x", "https://shop.test:8443/admin")]
+    [InlineData("http://shop.test/p", "/p")]
+    [InlineData("//cdn.test/a", "https://cdn.test/a")]
+    public void ALinkToAnotherServer_KeepsWhereItLeads(string written, string read) =>
+        ReadLink($"""<a id="link" href="{written}">Go</a>""").ShouldBe(read);
+
+    // A page may say what its links are relative to, and a person's click follows that.
+    [Theory]
+    [InlineData("/catalogue/", "item", "/catalogue/item")]
+    [InlineData("https://other.test/docs/", "item", "https://other.test/docs/item")]
+    [InlineData("https://other.test/docs/", "/item", "https://other.test/item")]
+    [InlineData("https://other.test/docs/", "https://shop.test/p", "/p")]
+    [InlineData("not a web address:", "item", "/coats/item")]
+    public void ALink_LeadsWhereThePagesBaseSays(string pageBase, string written, string read) =>
+        ReadLink($"""<base href="{pageBase}"><a id="link" href="{written}">Go</a>""").ShouldBe(read);
+
+    private static string? ReadLink(string markup)
+    {
+        var document = new HtmlParser().ParseDocument(markup);
+        HtmlProcessor.StripNoise(document, new Uri("https://shop.test/coats/winter"));
+        return document.GetElementById("link")!.GetAttribute("href");
+    }
+
     [Fact]
     public void APictureTooSmallToList_LosesItsAddress_AndAListedOneKeepsIt()
     {
