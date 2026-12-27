@@ -95,7 +95,8 @@ public sealed class ReplySpeaker(
         AccumulateUntilTerminalAsync(p.ConversationId, p,
             deliver: speakAndEndStream,
             onError: appendError,
-            onStreamedChunk: () => SpeakReadySegments(session, p.ConversationId))
+            onStreamedChunk: () => SpeakReadySegments(session, p.ConversationId),
+            onToolCall: () => SpeakPreamble(session, p.ConversationId))
             .GetAwaiter().GetResult();
     }
 
@@ -103,11 +104,11 @@ public sealed class ReplySpeaker(
     // hears that something started. Text chunks are buffered until StreamComplete, so without
     // this flush that word is spoken glued to the front of the answer — after the wait it exists
     // to cover, costing words and buying nothing. The first tool call of the turn is the moment
-    // the wait becomes real, so the approval tool calls this then — and only the first claims:
-    // mid-run narration stays buffered for the answer. It is a cue, not the reply: it must not
-    // resolve the turn handshake (that would end FollowUpConversation and re-arm the mic
-    // mid-turn) and it must not publish the reply-latency metrics, which measure time-to-answer.
-    public void SpeakPreamble(SatelliteSession session, string conversationId)
+    // the wait becomes real, asked about or not — and only the first claims: mid-run narration
+    // stays buffered for the answer. It is a cue, not the reply: it must not resolve the turn
+    // handshake (that would end FollowUpConversation and re-arm the mic mid-turn) and it must not
+    // publish the reply-latency metrics, which measure time-to-answer.
+    private void SpeakPreamble(SatelliteSession session, string conversationId)
     {
         if (session.Turn.TryClaimPreamble())
         {
@@ -119,17 +120,25 @@ public sealed class ReplySpeaker(
     // dedicated StreamComplete event (empty content, no messageId), text chunks accumulate under
     // bufferKey until then, and an event a transport explicitly flags complete is honored as the
     // end too — including an error, whose own handler decides what error text (or silence) means
-    // for its path. Reasoning is never spoken.
+    // for its path. Text alone is ever spoken: a tool call is JSON for a channel that draws one, and
+    // here only marks where what was said before it ends.
     private async Task AccumulateUntilTerminalAsync(
         string bufferKey,
         SendReplyParams p,
         Func<Task> deliver,
         Func<Task> onError,
-        Action? onStreamedChunk = null)
+        Action? onStreamedChunk = null,
+        Action? onToolCall = null)
     {
         switch (p.ContentType)
         {
             case ReplyContentType.Reasoning:
+            case ReplyContentType.ToolResult:
+            case ReplyContentType.Data:
+                return;
+
+            case ReplyContentType.ToolCall:
+                onToolCall?.Invoke();
                 return;
 
             case ReplyContentType.Error:

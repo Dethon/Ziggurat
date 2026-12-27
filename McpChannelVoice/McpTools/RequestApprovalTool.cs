@@ -59,19 +59,15 @@ public sealed class RequestApprovalTool
 
         var satelliteId = manager.ResolveSatelliteId(p.ConversationId);
         var session = satelliteId is null ? null : sessions.Get(satelliteId);
+        if (p.Mode == ApprovalMode.Notify)
+        {
+            return "notified";
+        }
+
         if (session is null)
         {
             // Nobody could be asked: no answer, which ends it unless its asker is offered it elsewhere.
-            return p.Mode == ApprovalMode.Notify ? "notified" : ChannelProtocol.NoAnswer;
-        }
-
-        if (p.Mode == ApprovalMode.Notify)
-        {
-            // The tool name itself is never narrated. An acknowledgement the agent wrote before
-            // this auto-approved call is the turn's preamble, and the preamble is the reply
-            // speaker's to deliver — once per turn, under its own playback kind.
-            services.GetRequiredService<ReplySpeaker>().SpeakPreamble(session, p.ConversationId);
-            return "notified";
+            return ChannelProtocol.NoAnswer;
         }
 
         var questions = services.GetRequiredService<SpokenQuestion>();

@@ -86,7 +86,7 @@ public partial class ReplySpeakerTests
         _clock.Advance(TimeSpan.FromSeconds(2));
 
         Say(_speaker, "Buscando.", ReplyContentType.Text, false);
-        Preamble(_speaker);
+        CallTool(_speaker);
         Say(_speaker, "Veintiún grados.", ReplyContentType.Text, false);
         Say(_speaker, "", ReplyContentType.StreamComplete, true);
 

@@ -74,7 +74,6 @@ public class RequestApprovalToolTests : IDisposable
 
         _services = new ServiceCollection()
             .AddSingleton(_sessions)
-            .AddSingleton(_accumulator)
             .AddSingleton(_manager)
             .AddSingleton(_tts.Object)
             .AddSingleton(voice)
@@ -85,8 +84,6 @@ public class RequestApprovalToolTests : IDisposable
             .AddSingleton(sp => _reader)
             .AddSingleton<ISpeakerVerifier>(_verifier)
             .AddSingleton<ILogger<RequestApprovalTool>>(NullLogger<RequestApprovalTool>.Instance)
-            .AddSingleton<ILogger<ReplySpeaker>>(NullLogger<ReplySpeaker>.Instance)
-            .AddSingleton<ReplySpeaker>()
             .AddSingleton<SpokenQuestion>()
             .AddSingleton<ILogger<SpokenQuestion>>(NullLogger<SpokenQuestion>.Instance)
             .AddSingleton(TimeProvider.System)
@@ -260,85 +257,6 @@ public class RequestApprovalToolTests : IDisposable
 
         result.ShouldBe(ChannelProtocol.NoAnswer);
         Spoken().Count.ShouldBe(1);
-    }
-
-    [Fact]
-    public async Task NotifyMode_DoesNotSpeakOrWaitForResponse()
-    {
-        var result = await RequestApprovalTool.RunAsync(
-            _conversationId, ApprovalMode.Notify,
-            [MakeRequest()],
-            caller: JudgmentCaller.None, _services);
-
-        result.ShouldBe("notified");
-        // Auto-approved tool calls must not be narrated over voice — with no pending
-        // reply text there is nothing to speak (the tool name itself is never read out).
-        _tts.Verify(
-            t => t.SynthesizeAsync(It.IsAny<string>(), It.IsAny<SynthesisOptions>(), It.IsAny<CancellationToken>()),
-            Times.Never);
-    }
-
-    // The acknowledgement before slow tool work is the turn's preamble, and the preamble is owed
-    // once per turn: the first tool call flushes it, mid-run narration stays buffered for the
-    // answer. The notify branch used to speak on every call.
-    [Fact]
-    public async Task NotifyMode_SecondCallOfTheTurn_KeepsNarrationBuffered()
-    {
-        _accumulator.Append(_conversationId, "Dame un momento");
-        await RequestApprovalTool.RunAsync(_conversationId, ApprovalMode.Notify, [MakeRequest()], caller: JudgmentCaller.None, _services);
-
-        _accumulator.Append(_conversationId, "Ahora miro el termostato");
-        var result = await RequestApprovalTool.RunAsync(
-            _conversationId, ApprovalMode.Notify, [MakeRequest()], caller: JudgmentCaller.None, _services);
-
-        result.ShouldBe("notified");
-        _tts.Verify(
-            t => t.SynthesizeAsync("Ahora miro el termostato", It.IsAny<SynthesisOptions>(), It.IsAny<CancellationToken>()),
-            Times.Never);
-    }
-
-    // An acknowledgement is an acknowledgement, not an approval prompt: the queue reads the kind
-    // for its depth allowance and routing, so the cue must carry the preamble kind. The per-job
-    // error hook is the one place the queue hands the job itself back, so a throwing synthesis is
-    // how the kind is observed.
-    [Fact]
-    public async Task NotifyMode_SpeaksThePreambleUnderItsOwnPlaybackKind()
-    {
-        var session = new SatelliteSession("office-01",
-            new SatelliteConfig { Identity = "household", Room = "Office" });
-        _sessions.Register(session);
-        var conversationId = await _manager.GetOrCreateAsync(session, "agent-1", default);
-        _accumulator.Append(conversationId, "Dame un momento");
-        _tts.Setup(t => t.SynthesizeAsync("Dame un momento", It.IsAny<SynthesisOptions>(), It.IsAny<CancellationToken>()))
-            .Returns(PlaybackFakes.ThrowingAudio());
-
-        var seen = new TaskCompletionSource<PlaybackJob>(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var pump = new CancellationTokenSource();
-        var pumpTask = session.Playback.RunAsync(
-            new PlaybackSink(
-                async (_, _) => await Task.Yield(),
-                OnError: (job, _) =>
-                {
-                    seen.TrySetResult(job);
-                    return Task.CompletedTask;
-                }),
-            pump.Token);
-
-        try
-        {
-            (await RequestApprovalTool.RunAsync(conversationId, ApprovalMode.Notify, [MakeRequest()], caller: JudgmentCaller.None, _services))
-                .ShouldBe("notified");
-
-            var job = await seen.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            job.Kind.ShouldBe(PlaybackKind.Preamble);
-        }
-        finally
-        {
-            pump.Cancel();
-            try
-            { await pumpTask; }
-            catch { /* OCE on teardown */ }
-        }
     }
 
     [Fact]
