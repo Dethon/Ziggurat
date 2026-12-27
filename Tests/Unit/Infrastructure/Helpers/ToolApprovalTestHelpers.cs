@@ -9,7 +9,6 @@ namespace Tests.Unit.Infrastructure.Helpers;
 internal sealed class TestApprovalHandler(ToolApprovalResult result) : IToolApprovalHandler
 {
     public List<IReadOnlyList<ToolApprovalRequest>> RequestedApprovals { get; } = [];
-    public List<IReadOnlyList<ToolApprovalRequest>> AutoApprovedNotifications { get; } = [];
     public List<string> ConversationIds { get; } = [];
     public List<ApprovalAsk> Asks { get; } = [];
 
@@ -24,21 +23,6 @@ internal sealed class TestApprovalHandler(ToolApprovalResult result) : IToolAppr
         }
 
         return Task.FromResult(result);
-    }
-
-    public Task NotifyAutoApprovedAsync(
-        string conversationId,
-        IReadOnlyList<ToolApprovalRequest> requests,
-        ConversationContext? turn,
-        CancellationToken cancellationToken)
-    {
-        lock (RequestedApprovals)
-        {
-            ConversationIds.Add(conversationId);
-            AutoApprovedNotifications.Add(requests);
-        }
-
-        return Task.CompletedTask;
     }
 }
 

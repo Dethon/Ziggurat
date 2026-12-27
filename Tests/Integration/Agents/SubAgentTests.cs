@@ -321,8 +321,4 @@ file sealed class AutoApproveHandler : IToolApprovalHandler
     public Task<ToolApprovalResult> RequestApprovalAsync(ApprovalAsk ask, CancellationToken cancellationToken)
         => Task.FromResult(ToolApprovalResult.Approved);
 
-    public Task NotifyAutoApprovedAsync(
-        string conversationId, IReadOnlyList<ToolApprovalRequest> requests, ConversationContext? turn,
-        CancellationToken cancellationToken)
-        => Task.CompletedTask;
 }

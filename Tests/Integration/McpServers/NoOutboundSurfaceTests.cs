@@ -51,10 +51,8 @@ public class NoOutboundSurfaceTests
         InMemoryMcpServer.Text(result).ShouldBe("ok");
     }
 
-    [Theory]
-    [InlineData("request", "approved")]
-    [InlineData("notify", "notified")]
-    public async Task AnApprovalRequest_IsAnsweredWithoutAsking(string mode, string expected)
+    [Fact]
+    public async Task AnApprovalRequest_IsAnsweredWithoutAsking()
     {
         await using var server = await StartAsync();
 
@@ -63,11 +61,10 @@ public class NoOutboundSurfaceTests
             new Dictionary<string, object?>
             {
                 ["conversationId"] = "conv-1",
-                ["mode"] = mode,
                 ["requests"] = Array.Empty<object>()
             });
 
-        InMemoryMcpServer.Text(result).ShouldBe(expected);
+        InMemoryMcpServer.Text(result).ShouldBe("approved");
     }
 
     private static Task<RunningServer> StartAsync() =>

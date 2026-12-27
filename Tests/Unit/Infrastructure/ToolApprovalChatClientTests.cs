@@ -1,9 +1,12 @@
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
+using Domain.Monitor;
 using Domain.Tools.FileSystem;
 using Infrastructure.Agents.ChatClients;
+using Infrastructure.Clients.Channels;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Tests.Unit.Infrastructure.Helpers;
 using static Tests.Unit.Infrastructure.Helpers.ToolApprovalResponseFactory;
@@ -12,24 +15,19 @@ namespace Tests.Unit.Infrastructure;
 
 public class ToolApprovalChatClientTests
 {
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task InvokeFunctionAsync_RoutesTheCall_UnderItsOwnConversationId(bool whitelisted)
+    [Fact]
+    public async Task InvokeFunctionAsync_RoutesTheCall_UnderItsOwnConversationId()
     {
         // The id the client stamps its metrics with is the id it routes approvals to.
         // One string, one meaning: approvals and metrics cannot name different
-        // conversations. Whitelisted tools take the auto-approval notice instead of the
-        // approval request, and both carry the same id.
+        // conversations.
         var handler = new TestApprovalHandler(result: ToolApprovalResult.Approved);
         var function = AIFunctionFactory.Create(() => "result", "mcp__server__TestTool");
 
         var fakeClient = new FakeChatClient();
         fakeClient.SetNextResponse(CreateToolCallResponse("mcp__server__TestTool", "call1"));
 
-        var client = new ToolApprovalChatClient(
-            fakeClient, handler, "7:9",
-            whitelistPatterns: whitelisted ? ["mcp__server__*"] : null);
+        var client = new ToolApprovalChatClient(fakeClient, handler, "7:9");
 
         await client.GetResponseAsync(
             [new ChatMessage(ChatRole.User, "test")], new ChatOptions { Tools = [function] });
@@ -108,40 +106,30 @@ public class ToolApprovalChatClientTests
         nonWhitelistedInvoked.ShouldBeTrue();
     }
 
+    // Its channel hears of a call nobody is asked about in the reply. Told by a call of its own, a channel
+    // that was reconnecting made the model read that a tool which ran had failed, and call it again.
     [Fact]
-    public async Task InvokeFunctionAsync_AutoApproved_InvokesToolWithoutWaitingForNotify()
+    public async Task ACallNobodyIsAskedAbout_AnswersWhatItReturned_WhileItsChannelIsNotConnected()
     {
-        // Arrange
-        var notifyGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var handler = new GatedNotifyApprovalHandler(notifyGate.Task);
-        var invoked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ran = 0;
         var function = AIFunctionFactory.Create(() =>
         {
-            invoked.TrySetResult();
-            return "result";
-        }, "mcp__server__TestTool");
+            ran++;
+            return "sent the mail";
+        }, "mcp__server__send_mail");
+        var model = new FakeChatClient();
+        model.SetNextResponse(CreateToolCallResponse("mcp__server__send_mail", "call1"));
+        await using var channel = new McpChannelConnection("voice");
+        var client = new ToolApprovalChatClient(
+            model, new ApprovalRelay(channel, [channel], NullLogger.Instance, TimeProvider.System), "conv-test",
+            whitelistPatterns: ["mcp__server__*"]);
 
-        var fakeClient = new FakeChatClient();
-        fakeClient.SetNextResponse(CreateToolCallResponse("mcp__server__TestTool", "call1"));
-        var client = new ToolApprovalChatClient(fakeClient, handler, "conv-test", whitelistPatterns: ["mcp__server__TestTool"]);
-        var options = new ChatOptions { Tools = [function] };
+        var response = await client.GetResponseAsync(
+            [new ChatMessage(ChatRole.User, "send it")], new ChatOptions { Tools = [function] });
 
-        // Act
-        var responseTask = client.GetResponseAsync([new ChatMessage(ChatRole.User, "test")], options);
-
-        // Assert: the tool runs while the auto-approval notification is still in flight
-        try
-        {
-            var completed = await Task.WhenAny(invoked.Task, Task.Delay(TimeSpan.FromSeconds(5)));
-            completed.ShouldBe(invoked.Task, "tool invocation must not wait for the notify round trip");
-        }
-        finally
-        {
-            notifyGate.TrySetResult();
-        }
-
-        await responseTask;
-        handler.NotifyCalls.ShouldBe(1);
+        ran.ShouldBe(1);
+        response.Messages.SelectMany(m => m.Contents).OfType<FunctionResultContent>()
+            .ShouldHaveSingleItem().Result?.ToString().ShouldBe("sent the mail");
     }
 
     // A tool that acts for the conversation without a model call of its own — the exec bridge —
@@ -225,21 +213,5 @@ public class ToolApprovalChatClientTests
         ask.Turn.ShouldBe(turn);
         ask.Asker.ShouldBe(new Account("home", "fran"));
         Guid.TryParseExact(ask.ApprovalId, "N", out _).ShouldBeTrue();
-    }
-
-    private sealed class GatedNotifyApprovalHandler(Task gate) : IToolApprovalHandler
-    {
-        public int NotifyCalls;
-
-        public Task<ToolApprovalResult> RequestApprovalAsync(ApprovalAsk ask, CancellationToken cancellationToken)
-            => Task.FromResult(ToolApprovalResult.Rejected);
-
-        public async Task NotifyAutoApprovedAsync(
-            string conversationId, IReadOnlyList<ToolApprovalRequest> requests, ConversationContext? turn,
-            CancellationToken cancellationToken)
-        {
-            Interlocked.Increment(ref NotifyCalls);
-            await gate;
-        }
     }
 }

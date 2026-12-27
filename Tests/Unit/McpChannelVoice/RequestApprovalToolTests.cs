@@ -152,7 +152,7 @@ public class RequestApprovalToolTests : IDisposable
     // voice nobody enrolled — is not theirs, so the question is put again rather than taken as
     // answered, and two such answers end it refused.
     [Fact]
-    public async Task RequestMode_AnotherPersonsYes_IsIgnoredForAnAccountsQuestion()
+    public async Task AnotherPersonsYes_IsIgnoredForAnAccountsQuestion()
     {
         _stt.Setup(s => s.TranscribeAsync(It.IsAny<IAsyncEnumerable<AudioChunk>>(), It.IsAny<TranscriptionOptions>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TranscriptionResult { Text = "sí, claro", Confidence = 0.9 });
@@ -161,7 +161,7 @@ public class RequestApprovalToolTests : IDisposable
         _ = FeedAnswersAsync(feed.Token);
 
         var result = await RequestApprovalTool.RunAsync(
-            _conversationId, ApprovalMode.Request, [MakeRequest()], caller: JudgmentCaller.None, _services,
+            _conversationId, [MakeRequest()], caller: JudgmentCaller.None, _services,
             asker: _fran);
 
         await feed.CancelAsync();
@@ -172,7 +172,7 @@ public class RequestApprovalToolTests : IDisposable
     }
 
     [Fact]
-    public async Task RequestMode_TheAskersOwnYes_Approves()
+    public async Task TheAskersOwnYes_Approves()
     {
         _stt.Setup(s => s.TranscribeAsync(It.IsAny<IAsyncEnumerable<AudioChunk>>(), It.IsAny<TranscriptionOptions>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TranscriptionResult { Text = "sí, claro", Confidence = 0.9 });
@@ -181,7 +181,7 @@ public class RequestApprovalToolTests : IDisposable
         _ = FeedAnswersAsync(feed.Token);
 
         var result = await RequestApprovalTool.RunAsync(
-            _conversationId, ApprovalMode.Request, [MakeRequest()], caller: JudgmentCaller.None, _services,
+            _conversationId, [MakeRequest()], caller: JudgmentCaller.None, _services,
             asker: _fran);
 
         await feed.CancelAsync();
@@ -191,7 +191,7 @@ public class RequestApprovalToolTests : IDisposable
     // The question is Spanish around tool names that are English, as many as the agent asks about:
     // its language is not left to be told from its letters, it says what it is.
     [Fact]
-    public async Task RequestMode_TheQuestion_SaysItIsSpanish()
+    public async Task TheQuestion_SaysItIsSpanish()
     {
         _stt.Setup(s => s.TranscribeAsync(It.IsAny<IAsyncEnumerable<AudioChunk>>(), It.IsAny<TranscriptionOptions>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TranscriptionResult { Text = "sí, claro", Confidence = 0.9 });
@@ -200,7 +200,7 @@ public class RequestApprovalToolTests : IDisposable
         _ = FeedAnswersAsync(feed.Token);
 
         await RequestApprovalTool.RunAsync(
-            _conversationId, ApprovalMode.Request, [MakeRequest()], caller: JudgmentCaller.None, _services,
+            _conversationId, [MakeRequest()], caller: JudgmentCaller.None, _services,
             asker: _fran);
 
         await feed.CancelAsync();
@@ -231,13 +231,13 @@ public class RequestApprovalToolTests : IDisposable
     // The question was heard, and met with silence twice: whoever it was put to let it pass, which is as
     // good as a no.
     [Fact]
-    public async Task RequestMode_HeardAndMetWithSilenceTwice_IsRejected()
+    public async Task HeardAndMetWithSilenceTwice_IsRejected()
     {
         using var feed = new CancellationTokenSource();
         _ = FeedRoomToneAsync(feed.Token);
 
         var result = await RequestApprovalTool.RunAsync(
-            _conversationId, ApprovalMode.Request, [MakeRequest()], caller: JudgmentCaller.None, _services);
+            _conversationId, [MakeRequest()], caller: JudgmentCaller.None, _services);
 
         await feed.CancelAsync();
         result.ShouldBe("rejected");
@@ -247,13 +247,13 @@ public class RequestApprovalToolTests : IDisposable
     // Nobody could be asked, which is nobody's no: the question is left to wherever else its asker is
     // offered it.
     [Fact]
-    public async Task RequestMode_AQuestionNobodyHeard_IsNoAnswer_AndIsNotAskedAgain()
+    public async Task AQuestionNobodyHeard_IsNoAnswer_AndIsNotAskedAgain()
     {
         _tts.Setup(t => t.SynthesizeAsync(It.IsAny<string>(), It.IsAny<SynthesisOptions>(), It.IsAny<CancellationToken>()))
             .Returns(PlaybackFakes.ThrowingAudio());
 
         var result = await RequestApprovalTool.RunAsync(
-            _conversationId, ApprovalMode.Request, [MakeRequest()], caller: JudgmentCaller.None, _services);
+            _conversationId, [MakeRequest()], caller: JudgmentCaller.None, _services);
 
         result.ShouldBe(ChannelProtocol.NoAnswer);
         Spoken().Count.ShouldBe(1);
@@ -263,7 +263,7 @@ public class RequestApprovalToolTests : IDisposable
     public async Task McpRun_UnknownConversation_IsNoAnswer()
     {
         var result = await RequestApprovalTool.RunAsync(
-            "ghost-01:999", ApprovalMode.Request, [MakeRequest()], caller: JudgmentCaller.None, _services);
+            "ghost-01:999", [MakeRequest()], caller: JudgmentCaller.None, _services);
 
         result.ShouldBe(ChannelProtocol.NoAnswer);
     }
@@ -272,7 +272,7 @@ public class RequestApprovalToolTests : IDisposable
     // hears "adelante" as a sure yes approves, and "sí, pero la de la cocina no" — a yes to the
     // word list — re-asks and then, on a second narrowed answer, rejects.
     [Fact]
-    public async Task RequestMode_TheReaderDecides_NotTheWordList()
+    public async Task TheReaderDecides_NotTheWordList()
     {
         _stt.SetupSequence(s => s.TranscribeAsync(It.IsAny<IAsyncEnumerable<AudioChunk>>(), It.IsAny<TranscriptionOptions>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TranscriptionResult { Text = "sí, pero la de la cocina no", Confidence = 0.9 })
@@ -286,7 +286,7 @@ public class RequestApprovalToolTests : IDisposable
         var feeder = FeedAnswersAsync(feed.Token);
 
         var result = await RequestApprovalTool.RunAsync(
-            _conversationId, ApprovalMode.Request, [MakeRequest("mcp__lights__turn_off")], caller: JudgmentCaller.None, _services);
+            _conversationId, [MakeRequest("mcp__lights__turn_off")], caller: JudgmentCaller.None, _services);
 
         await feed.CancelAsync();
         result.ShouldBe("approved");
@@ -304,7 +304,7 @@ public class RequestApprovalToolTests : IDisposable
     // time. The reader is still handed the question alone: that is the prompt its probe measured,
     // and a reason folded into it would be a prompt nobody has measured.
     [Fact]
-    public async Task RequestMode_AScreenedRequest_SpeaksTheReasonFirst_AndTheReaderHearsTheQuestionAlone()
+    public async Task AScreenedRequest_SpeaksTheReasonFirst_AndTheReaderHearsTheQuestionAlone()
     {
         _stt.SetupSequence(s => s.TranscribeAsync(It.IsAny<IAsyncEnumerable<AudioChunk>>(), It.IsAny<TranscriptionOptions>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TranscriptionResult { Text = "mmm", Confidence = 0.9 })
@@ -319,7 +319,7 @@ public class RequestApprovalToolTests : IDisposable
         var feeder = FeedAnswersAsync(feed.Token);
 
         var result = await RequestApprovalTool.RunAsync(
-            _conversationId, ApprovalMode.Request, [request], caller: JudgmentCaller.None, _services);
+            _conversationId, [request], caller: JudgmentCaller.None, _services);
 
         await feed.CancelAsync();
         result.ShouldBe("approved");
@@ -340,7 +340,7 @@ public class RequestApprovalToolTests : IDisposable
     [InlineData(ExecScreenCodes.ReachesLan, "Entraría en aparatos de la red de casa.")]
     [InlineData(ExecScreenCodes.Unjudged, "Se ejecuta en tu ordenador y no he podido comprobarlo.")]
     [InlineData(ExecScreenCodes.AsPerson, "Entraría en esa web con tu cuenta.")]
-    public async Task RequestMode_EachScreenCode_IsSpokenInSpanish(string code, string sentence)
+    public async Task EachScreenCode_IsSpokenInSpanish(string code, string sentence)
     {
         _stt.Setup(s => s.TranscribeAsync(It.IsAny<IAsyncEnumerable<AudioChunk>>(), It.IsAny<TranscriptionOptions>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TranscriptionResult { Text = "sí", Confidence = 0.9 });
@@ -349,14 +349,14 @@ public class RequestApprovalToolTests : IDisposable
         using var feed = new CancellationTokenSource();
         var feeder = FeedAnswersAsync(feed.Token);
 
-        await RequestApprovalTool.RunAsync(_conversationId, ApprovalMode.Request, [request], caller: JudgmentCaller.None, _services);
+        await RequestApprovalTool.RunAsync(_conversationId, [request], caller: JudgmentCaller.None, _services);
 
         await feed.CancelAsync();
         Spoken().ShouldBe([$"{sentence} ¿Apruebas exec? Di sí o no."]);
     }
 
     [Fact]
-    public async Task RequestMode_WithoutScreen_SpeaksTheQuestionAlone()
+    public async Task WithoutScreen_SpeaksTheQuestionAlone()
     {
         _stt.Setup(s => s.TranscribeAsync(It.IsAny<IAsyncEnumerable<AudioChunk>>(), It.IsAny<TranscriptionOptions>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TranscriptionResult { Text = "sí", Confidence = 0.9 });
@@ -364,7 +364,7 @@ public class RequestApprovalToolTests : IDisposable
         using var feed = new CancellationTokenSource();
         var feeder = FeedAnswersAsync(feed.Token);
 
-        await RequestApprovalTool.RunAsync(_conversationId, ApprovalMode.Request, [MakeRequest()], caller: JudgmentCaller.None, _services);
+        await RequestApprovalTool.RunAsync(_conversationId, [MakeRequest()], caller: JudgmentCaller.None, _services);
 
         await feed.CancelAsync();
         Spoken().ShouldBe(["¿Apruebas download? Di sí o no."]);
@@ -378,7 +378,7 @@ public class RequestApprovalToolTests : IDisposable
     ];
 
     [Fact]
-    public async Task RequestMode_TheMetric_SaysWhoDecided_AndWhatJevAnswered()
+    public async Task TheMetric_SaysWhoDecided_AndWhatJevAnswered()
     {
         _stt.Setup(s => s.TranscribeAsync(It.IsAny<IAsyncEnumerable<AudioChunk>>(), It.IsAny<TranscriptionOptions>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TranscriptionResult { Text = "sí sí", Confidence = 0.9 });
@@ -390,7 +390,7 @@ public class RequestApprovalToolTests : IDisposable
         var feeder = FeedAnswersAsync(feed.Token);
 
         var result = await RequestApprovalTool.RunAsync(
-            _conversationId, ApprovalMode.Request, [MakeRequest()], caller: JudgmentCaller.None, _services);
+            _conversationId, [MakeRequest()], caller: JudgmentCaller.None, _services);
 
         await feed.CancelAsync();
         result.ShouldBe("approved");
@@ -405,7 +405,7 @@ public class RequestApprovalToolTests : IDisposable
     }
 
     [Fact]
-    public async Task RequestMode_JevAbsent_TheMetric_SaysTheWordListDecided_WithNoProbability()
+    public async Task JevAbsent_TheMetric_SaysTheWordListDecided_WithNoProbability()
     {
         _stt.Setup(s => s.TranscribeAsync(It.IsAny<IAsyncEnumerable<AudioChunk>>(), It.IsAny<TranscriptionOptions>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TranscriptionResult { Text = "no thanks", Confidence = 0.9 });
@@ -414,7 +414,7 @@ public class RequestApprovalToolTests : IDisposable
         var feeder = FeedAnswersAsync(feed.Token);
 
         var result = await RequestApprovalTool.RunAsync(
-            _conversationId, ApprovalMode.Request, [MakeRequest()], caller: JudgmentCaller.None, _services);
+            _conversationId, [MakeRequest()], caller: JudgmentCaller.None, _services);
 
         await feed.CancelAsync();
         result.ShouldBe("rejected");

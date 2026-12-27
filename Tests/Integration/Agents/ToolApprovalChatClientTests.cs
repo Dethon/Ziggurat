@@ -78,14 +78,5 @@ public class ToolApprovalChatClientTests(McpVaultServerFixture mcpFixture, Redis
             RequestedApprovals.Add(ask.Requests);
             return Task.FromResult(result);
         }
-
-        public Task NotifyAutoApprovedAsync(
-            string conversationId,
-            IReadOnlyList<ToolApprovalRequest> requests,
-            ConversationContext? turn,
-            CancellationToken cancellationToken)
-        {
-            return Task.CompletedTask;
-        }
     }
 }

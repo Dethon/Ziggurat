@@ -65,9 +65,6 @@ public interface IChannelConnection : IHouseholdChannel
     // connected.
     Task SettleApprovalAsync(string approvalId, ToolApprovalResult result, CancellationToken ct);
 
-    Task NotifyAutoApprovedAsync(
-        string conversationId, IReadOnlyList<ToolApprovalRequest> requests, CancellationToken ct);
-
     // The model's question for the turn's person, put where the turn's delivery anchors and answered in
     // their own words. Null is "nobody answered here": a channel that asks no questions (voice, a
     // dual-role server), nobody it could show one to, or a wait it gave up.

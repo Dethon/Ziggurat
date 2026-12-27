@@ -20,7 +20,6 @@ public sealed class RequestApprovalTool
     [Description("Request user approval via voice")]
     public static Task<string> McpRun(
         [Description("Satellite ID owning the conversation")] string conversationId,
-        [Description("Whether to ask the user or just notify them")] ApprovalMode mode,
         [Description("Tool requests to approve")] IReadOnlyList<ToolApprovalRequest> requests,
         RequestContext<CallToolRequestParams> context,
         IServiceProvider services,
@@ -31,7 +30,7 @@ public sealed class RequestApprovalTool
         // whose question it is says whose spoken answer counts.
         var turn = context.Turn;
         return RunAsync(
-            conversationId, mode, requests, JudgmentCaller.For(turn), services, cancellationToken,
+            conversationId, requests, JudgmentCaller.For(turn), services, cancellationToken,
             Principal.Of(turn)?.Account);
     }
 
@@ -40,7 +39,6 @@ public sealed class RequestApprovalTool
     // the open microphone alike, and nothing more is said.
     public static async Task<string> RunAsync(
         string conversationId,
-        ApprovalMode mode,
         IReadOnlyList<ToolApprovalRequest> requests,
         JudgmentCaller caller,
         IServiceProvider services,
@@ -50,7 +48,6 @@ public sealed class RequestApprovalTool
         var p = new RequestApprovalParams
         {
             ConversationId = conversationId,
-            Mode = mode,
             Requests = requests
         };
 
@@ -59,11 +56,6 @@ public sealed class RequestApprovalTool
 
         var satelliteId = manager.ResolveSatelliteId(p.ConversationId);
         var session = satelliteId is null ? null : sessions.Get(satelliteId);
-        if (p.Mode == ApprovalMode.Notify)
-        {
-            return "notified";
-        }
-
         if (session is null)
         {
             // Nobody could be asked: no answer, which ends it unless its asker is offered it elsewhere.

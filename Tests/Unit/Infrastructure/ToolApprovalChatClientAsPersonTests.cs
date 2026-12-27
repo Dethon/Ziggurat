@@ -59,7 +59,6 @@ public class ToolApprovalChatClientAsPersonTests
         var asked = handler.RequestedApprovals.ShouldHaveSingleItem().ShouldHaveSingleItem();
         asked.ToolName.ShouldBe(Browse);
         asked.Screen.ShouldBe([ExecScreenCodes.AsPerson]);
-        handler.AutoApprovedNotifications.ShouldBeEmpty();
         _browsed.ShouldBe(["https://shop.com/orders"]);
     }
 
@@ -76,7 +75,7 @@ public class ToolApprovalChatClientAsPersonTests
     }
 
     [Fact]
-    public async Task ARememberedSite_RunsUnasked_AndIsStillNotified()
+    public async Task ARememberedSite_RunsUnasked()
     {
         var handler = new TestApprovalHandler(ToolApprovalResult.ApprovedAndRemember);
         var model = new FakeChatClient();
@@ -86,7 +85,6 @@ public class ToolApprovalChatClientAsPersonTests
         await CallAsync(client, model, Args("https://www.shop.com/account"));
 
         handler.RequestedApprovals.Count.ShouldBe(1);
-        handler.AutoApprovedNotifications.ShouldHaveSingleItem().ShouldHaveSingleItem().ToolName.ShouldBe(Browse);
         _browsed.Count.ShouldBe(2);
     }
 
@@ -101,7 +99,6 @@ public class ToolApprovalChatClientAsPersonTests
         await CallAsync(client, model, Args("https://mail.google.com/mail/u/0"));
 
         handler.RequestedApprovals.Count.ShouldBe(2);
-        handler.AutoApprovedNotifications.ShouldBeEmpty();
     }
 
     // A plain yes covers the site for the rest of the turn it was given in: a profile read as
@@ -195,10 +192,6 @@ public class ToolApprovalChatClientAsPersonTests
                 ? Task.FromException<ToolApprovalResult>(new InvalidOperationException("channel down"))
                 : Task.FromResult(ToolApprovalResult.Approved);
 
-        public Task NotifyAutoApprovedAsync(
-            string conversationId, IReadOnlyList<ToolApprovalRequest> requests, ConversationContext? turn,
-            CancellationToken cancellationToken) =>
-            Task.CompletedTask;
     }
 
     private sealed class StreamingModel(params ChatResponse[] rounds) : IChatClient
@@ -289,7 +282,6 @@ public class ToolApprovalChatClientAsPersonTests
         await CallAsync(client, model, Args("https://shop.com/orders", asMe));
 
         handler.RequestedApprovals.ShouldBeEmpty();
-        handler.AutoApprovedNotifications.ShouldHaveSingleItem().ShouldHaveSingleItem().Screen.ShouldBeNull();
         _browsed.ShouldBe(["https://shop.com/orders"]);
     }
 

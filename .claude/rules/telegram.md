@@ -8,7 +8,7 @@ paths:
 - **A message is admitted only when `From.Id` is linked to an account**, never by username or name (changeable, reassignable). In a group the person must also belong to the bound household. An accounts outage or a WebChat-off answer is never cached.
 - **`LinkCache:Linked` stays at most half an assertion's lifetime**: a turn carries the cached answer's assertion.
 - The ways in (`/start <code>`, `/web`, `/bind <code>`) are answered before any lookup and are never turns. `/web` sends no link in a group: whoever opens it gets into the account.
-- In a group only a command or a forum thread is addressed to the bot, and a notify-mode `request_approval` is posted nowhere (user's decisions, 2026-11-06).
+- In a group only a command or a forum thread is addressed to the bot, and a tool call is never posted as a line of its own (user's decisions, 2026-11-06).
 - **One shared bot plus every household's bots.** A household's bot admits only its household and never writes first for another. A person's private chat id is the same on every bot, so two bots share one conversation; a reply goes through the bot the chat last wrote through.
 - `Principal` `Sender`/`UserId` stay the username: the approval router is keyed by it. Who may answer comes from the call token, never the emitted sender.
 - Callback data is 64 bytes: ids and a choice's place, never its text.

@@ -102,8 +102,6 @@ public class ApprovalRelayTests
         (await relay.TakesFilesAsync(typed, CancellationToken.None)).ShouldBeTrue();
         (await relay.AskQuestionAsync(QuestionAsk.For("1:2", "Which?", [], typed), CancellationToken.None)).ShouldBe("plum");
         (webchat.QuestionsAsked, voice.QuestionsAsked).ShouldBe((1, 0));
-        await relay.NotifyAutoApprovedAsync("1:2", _buy, typed, CancellationToken.None);
-        (webchat.Notified.Count, voice.Notified.Count).ShouldBe((1, 0));
         _ = relay.RequestApprovalAsync(Ask(typed), CancellationToken.None);
         await Eventually.Until(() => webchat.Asked.Count == 1 && voice.Offered.Count == 1, "the chat to be asked");
         (webchat.Offered.Count, voice.Asked.Count).ShouldBe((0, 0));
@@ -307,18 +305,6 @@ public class ApprovalRelayTests
         telegram.CalledOff.ShouldBeTrue();
     }
 
-    [Fact]
-    public async Task AutoApprovals_AreToldWhereTheTurnAskedAlone()
-    {
-        var webchat = new ApprovalChannel("signalr");
-        var telegram = new ApprovalChannel("telegram");
-
-        await Relay(webchat, telegram).NotifyAutoApprovedAsync("1:2", _buy, PersonsTurn("signalr", _fran), CancellationToken.None);
-
-        webchat.Notified.ShouldHaveSingleItem().ShouldBe("1:2");
-        telegram.Notified.ShouldBeEmpty();
-    }
-
     // A member disabled while their question waits: nobody can answer it any more — their sessions
     // ended and their phones stopped hearing — and the agent acts for them no longer, so it is
     // refused everywhere it is showing rather than holding the turn until they are re-enabled.
@@ -423,7 +409,6 @@ internal sealed class ApprovalChannel(string channelId) : IChannelConnection
     private readonly List<ApprovalAsk> _asked = [];
     private readonly List<ApprovalAsk> _offered = [];
     private readonly List<(string, ToolApprovalResult)> _settled = [];
-    private readonly List<string> _notified = [];
     private readonly List<CancellationToken> _waits = [];
 
     public Exception? OfferFailure { get; init; }
@@ -457,7 +442,6 @@ internal sealed class ApprovalChannel(string channelId) : IChannelConnection
     public IReadOnlyList<ApprovalAsk> Asked => Snapshot(_asked);
     public IReadOnlyList<ApprovalAsk> Offered => Snapshot(_offered);
     public IReadOnlyList<(string ApprovalId, ToolApprovalResult Result)> Settled => Snapshot(_settled);
-    public IReadOnlyList<string> Notified => Snapshot(_notified);
     // Called off is the token a wait was handed being cancelled, read off the token itself. A flag set
     // by a callback registered on it raced the wait's own: cancellation runs the later registration
     // first, the wait it ends disposed the flag's registration on the way out, and under load the
@@ -487,17 +471,6 @@ internal sealed class ApprovalChannel(string channelId) : IChannelConnection
         {
             _settled.Add((approvalId, result));
         }
-    }
-
-    public Task NotifyAutoApprovedAsync(
-        string conversationId, IReadOnlyList<ToolApprovalRequest> requests, CancellationToken ct)
-    {
-        lock (_gate)
-        {
-            _notified.Add(conversationId);
-        }
-
-        return Task.CompletedTask;
     }
 
     private async Task<ToolApprovalResult?> WaitAsync(List<ApprovalAsk> into, ApprovalAsk ask, CancellationToken ct)

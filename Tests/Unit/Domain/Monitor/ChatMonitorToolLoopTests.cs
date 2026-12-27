@@ -30,7 +30,7 @@ public class ChatMonitorToolLoopTests
         ]);
         model.Requests.Count.ShouldBe(2);
         ToolLoopRun.Render(model.Requests[1]).ShouldContain("tool: result call-1 = 42");
-        run.Channel.NotifyAutoApprovedCalls.SelectMany(n => n.Requests).Select(r => r.ToolName).ShouldBe(["look_up"]);
+        run.Channel.AskedApprovals.ShouldBeEmpty();
     }
 
     // Steering ends a turn at a tool boundary through FunctionInvocationContext.Terminate, the flag a

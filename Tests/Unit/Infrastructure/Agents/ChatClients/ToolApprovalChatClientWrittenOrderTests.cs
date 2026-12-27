@@ -330,9 +330,5 @@ public class ToolApprovalChatClientWrittenOrderTests
         public Task<ToolApprovalResult> RequestApprovalAsync(ApprovalAsk ask, CancellationToken cancellationToken) =>
             Task.FromResult(decide(ask.Requests[0].ToolName));
 
-        public Task NotifyAutoApprovedAsync(
-            string conversationId, IReadOnlyList<ToolApprovalRequest> requests, ConversationContext? turn,
-            CancellationToken cancellationToken) =>
-            Task.CompletedTask;
     }
 }

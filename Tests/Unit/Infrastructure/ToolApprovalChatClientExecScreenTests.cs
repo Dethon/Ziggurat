@@ -67,7 +67,6 @@ public class ToolApprovalChatClientExecScreenTests
         var asked = handler.RequestedApprovals.ShouldHaveSingleItem().ShouldHaveSingleItem();
         asked.ToolName.ShouldBe(Exec);
         asked.Screen.ShouldBe([ExecScreenCodes.NotRequested, ExecScreenCodes.SendsOut]);
-        handler.AutoApprovedNotifications.ShouldBeEmpty();
         ran.ShouldHaveSingleItem();
     }
 
@@ -94,7 +93,7 @@ public class ToolApprovalChatClientExecScreenTests
     }
 
     [Fact]
-    public async Task AnUnflaggedExec_OnlyNotifies()
+    public async Task AnUnflaggedExec_RunsUnasked()
     {
         var handler = new TestApprovalHandler(ToolApprovalResult.Rejected);
         var screen = new ScriptedExecScreen(_ => ExecScreenVerdict.Run);
@@ -105,7 +104,6 @@ public class ToolApprovalChatClientExecScreenTests
         await AskAsync(Client(inner, handler, screen), ExecFunction(ran));
 
         handler.RequestedApprovals.ShouldBeEmpty();
-        handler.AutoApprovedNotifications.ShouldHaveSingleItem().ShouldHaveSingleItem().Screen.ShouldBeNull();
         ran.ShouldBe(["ls"]);
         screen.Screened.ShouldHaveSingleItem().Reach.ShouldBe(ShellReach.Contained);
     }

@@ -20,7 +20,6 @@ public sealed partial class McpChannelConnection
             Arguments = Arguments(new RequestApprovalParams
             {
                 ConversationId = ask.ConversationId,
-                Mode = ApprovalMode.Request,
                 Requests = ask.Requests,
                 ApprovalId = ask.ApprovalId
             }),
@@ -84,23 +83,6 @@ public sealed partial class McpChannelConnection
         await client.CallToolAsync(
             ChannelProtocol.SettleApprovalTool,
             ChannelProtocol.ToArguments(new SettleApprovalParams { ApprovalId = approvalId, Result = result }),
-            cancellationToken: ct);
-    }
-
-    public async Task NotifyAutoApprovedAsync(
-        string conversationId,
-        IReadOnlyList<ToolApprovalRequest> requests,
-        CancellationToken ct)
-    {
-        var client = RequireClient();
-        await client.CallToolAsync(
-            ChannelProtocol.RequestApprovalTool,
-            ChannelProtocol.ToArguments(new RequestApprovalParams
-            {
-                ConversationId = conversationId,
-                Mode = ApprovalMode.Notify,
-                Requests = requests
-            }),
             cancellationToken: ct);
     }
 
