@@ -41,6 +41,9 @@ The client's reconciliation goes with the second route: the topic-keyed `Append`
 tool-call memory, the glue-and-move step in the turn boundary and the second-delivery suppressor
 are all deleted. A tool call is now an ordinary chunk of the reply.
 
+Since 2026-12-27 the one route holds for every channel: `request_approval` only asks, and a call
+nobody is asked about is told by the reply alone, voice taking its cue to speak from it.
+
 ## Considered options
 
 **Keep both routes and make them agree.** Label the stream copy with its message id and leave the

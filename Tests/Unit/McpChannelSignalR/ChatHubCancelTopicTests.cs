@@ -82,7 +82,7 @@ public class ChatHubCancelTopicTests : IDisposable
         IReadOnlyList<ToolApprovalRequest> requests =
             [new ToolApprovalRequest("msg-1", "mcp__server__tool", new Dictionary<string, object?>())];
         var approvalTask = _approvalService.RequestApprovalAsync(
-            new RequestApprovalParams { ConversationId = "7:42", Mode = ApprovalMode.Request, Requests = requests });
+            new RequestApprovalParams { ConversationId = "7:42", Requests = requests });
 
         await _hub.CancelTopic(TopicId);
 
@@ -119,7 +119,7 @@ public class ChatHubCancelTopicTests : IDisposable
             [new ToolApprovalRequest("msg-1", "mcp__server__tool", new Dictionary<string, object?>())];
 
         var approvalTask = _approvalService.RequestApprovalAsync(
-            new RequestApprovalParams { ConversationId = "7:42", Mode = ApprovalMode.Request, Requests = requests });
+            new RequestApprovalParams { ConversationId = "7:42", Requests = requests });
 
         _approvalService.GetPendingApprovalForTopic(TopicId).ShouldNotBeNull();
 

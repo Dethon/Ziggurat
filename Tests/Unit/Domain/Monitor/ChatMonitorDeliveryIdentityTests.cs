@@ -73,10 +73,10 @@ public class ChatMonitorDeliveryIdentityTests
 
         // The approval route the turn was built with reaches the minted channel under the
         // minted id — the conversation the answer lands in, not the scheduling origin
-        // (which auto-approves silently and would hide the tool calls from the user).
-        await created.ApprovalHandler.NotifyAutoApprovedAsync(
-            created.Key.ConversationId, [_anyRequest], turn: null, CancellationToken.None);
-        webchat.NotifyAutoApprovedCalls.ShouldHaveSingleItem()
+        // (which approves whatever it is asked, with nobody having seen it).
+        await created.ApprovalHandler.RequestApprovalAsync(
+            ApprovalAsk.For(created.Key.ConversationId, [_anyRequest], turn: null), CancellationToken.None);
+        webchat.AskedApprovals.ShouldHaveSingleItem()
             .ConversationId.ShouldBe(_mintedKey.ConversationId);
     }
 

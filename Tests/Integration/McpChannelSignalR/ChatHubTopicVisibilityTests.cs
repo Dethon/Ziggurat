@@ -542,7 +542,6 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
         var asked = _app.Services.GetRequiredService<ApprovalService>().RequestApprovalAsync(new RequestApprovalParams
         {
             ConversationId = new ConversationIdentity(topic.ChatId, topic.ThreadId).ConversationId,
-            Mode = ApprovalMode.Request,
             Requests = [new ToolApprovalRequest("msg-1", "mcp__shop__buy", new Dictionary<string, object?>())]
         });
 
@@ -576,7 +575,6 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
             new RequestApprovalParams
             {
                 ConversationId = new ConversationIdentity(topic.ChatId, topic.ThreadId).ConversationId,
-                Mode = ApprovalMode.Request,
                 Requests = _buy
             },
             new Account(Home, Fran));

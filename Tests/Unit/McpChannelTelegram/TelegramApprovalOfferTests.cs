@@ -54,7 +54,7 @@ public class TelegramApprovalOfferTests : IDisposable
     public async Task AnAccountsApproval_AnotherLinkedMembersTapIsIgnored_AndTheAskersSettlesIt()
     {
         var approval = RequestApprovalTool.RunAsync(
-            Group, ApprovalMode.Request, _buy, TurnIn(Group, _alice), _services);
+            Group, _buy, TurnIn(Group, _alice), _services);
 
         await _harness.TapAsync(TelegramPollingHarness.BobId, "tool_approve");
         await Eventually.Settle();
@@ -73,7 +73,7 @@ public class TelegramApprovalOfferTests : IDisposable
     public async Task AFiresApproval_IsTheSchedulesCreatorsAlone()
     {
         var approval = RequestApprovalTool.RunAsync(
-            Group, ApprovalMode.Request, _buy, TurnIn(Group, _alice, MessageOriginKind.Schedule), _services);
+            Group, _buy, TurnIn(Group, _alice, MessageOriginKind.Schedule), _services);
 
         await _harness.TapAsync(TelegramPollingHarness.BobId, "tool_approve");
         await Eventually.Settle();
@@ -89,7 +89,7 @@ public class TelegramApprovalOfferTests : IDisposable
     public async Task AnAccountsApprovalInAGroup_IsAlsoShownInTheAskersPrivateChat()
     {
         var approval = RequestApprovalTool.RunAsync(
-            Group, ApprovalMode.Request, _buy, TurnIn(Group, _alice), _services);
+            Group, _buy, TurnIn(Group, _alice), _services);
 
         await Eventually.Until(() => _harness.Sent.Count(s => s.ReplyMarkup is not null) == 2, "both keyboards to be sent");
         _harness.Sent.Select(s => s.ChatId?.Identifier).ShouldBe(
@@ -104,7 +104,7 @@ public class TelegramApprovalOfferTests : IDisposable
     {
         _harness.Accounts.Unreachable = true;
 
-        var approval = RequestApprovalTool.RunAsync(Group, ApprovalMode.Request, _buy, TurnIn(Group, _alice), _services);
+        var approval = RequestApprovalTool.RunAsync(Group, _buy, TurnIn(Group, _alice), _services);
 
         await Eventually.Until(() => _harness.Sent.Any(s => s.ReplyMarkup is not null), "the group's keyboard to be sent");
         await Eventually.Settle();

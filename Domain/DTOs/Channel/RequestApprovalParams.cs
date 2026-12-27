@@ -7,7 +7,6 @@ namespace Domain.DTOs.Channel;
 public record RequestApprovalParams
 {
     public required string ConversationId { get; init; }
-    public required ApprovalMode Mode { get; init; }
     public required IReadOnlyList<ToolApprovalRequest> Requests { get; init; }
 
     // The question's own id wherever it is shown, so a settle_approval can name it here; a channel

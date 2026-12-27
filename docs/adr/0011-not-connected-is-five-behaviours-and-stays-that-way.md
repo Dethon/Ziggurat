@@ -13,8 +13,8 @@ Between them they describe none of what the connection does when it has no clien
 There is no client between construction and the first `ConnectAsync`, and again for the
 whole of a reconnect. In that window the type behaves five different ways:
 
-- `SendReplyAsync`, `AskApprovalAsync` and `NotifyAutoApprovedAsync` throw
-  `InvalidOperationException`, via the private `NotConnected` (`BeginReply`, `RequireClient`)
+- `SendReplyAsync` and `AskApprovalAsync` throw `InvalidOperationException`, via the private
+  `NotConnected` (`BeginReply`, `RequireClient`)
 - `CreateConversationAsync` returns null
 - `RegisterAgentsAsync` returns silently
 - `IsHealthyAsync` returns false

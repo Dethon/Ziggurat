@@ -14,7 +14,6 @@ public class ToolApprovalRequestWireTests
         var sent = new RequestApprovalParams
         {
             ConversationId = "7:42",
-            Mode = ApprovalMode.Request,
             Requests = [new ToolApprovalRequest(null, "domain__filesystem__exec", new Dictionary<string, object?>()) { Screen = [ExecScreenCodes.SendsOut] }]
         };
 

@@ -136,7 +136,7 @@ public class McpChannelConnectionApprovalMetaTests
         [McpServerTool(Name = ChannelProtocol.RequestApprovalTool)]
         [Description("Approves when the caller's turn asked for a Lemonade model.")]
         public static async Task<string> RequestApproval(
-            string conversationId, ApprovalMode mode, IReadOnlyList<ToolApprovalRequest> requests,
+            string conversationId, IReadOnlyList<ToolApprovalRequest> requests,
             RequestContext<CallToolRequestParams> context, string? approvalId = null,
             CancellationToken cancellationToken = default)
         {

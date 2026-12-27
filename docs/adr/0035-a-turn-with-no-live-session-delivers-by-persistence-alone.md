@@ -42,8 +42,8 @@ the browser catches up from history.
 
 An approval request on this path is answered immediately with a denial naming the reason, rather
 than registered and awaited. A question nobody can see must not hold the turn; the denial is
-visible in the persisted reply. Auto-approval notifications stay fire-and-forget and simply do
-not render.
+visible in the persisted reply. A call nobody is asked about is told by the reply alone (ADR 0018),
+so on this path it simply does not render.
 
 ## Considered options
 

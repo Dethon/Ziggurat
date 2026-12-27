@@ -32,7 +32,8 @@ A new transport is a new channel server and no agent change; `ChannelProtocol` i
 - **On a paused tunnel what continues something waits, and what would start something is answered not connected** (ADR 0011).
 - **Anything picking a connection by channel id picks it by household too** (`HouseholdChannels.Serving`/`Find`).
 - `showsToolCalls` defaults off: a channel server that does not know those kinds refuses the whole `send_reply`. An `attachOnly` channel never mints the primary target.
-- Telegram sends what a reply said before a call as its own message when the call arrives (user's decision, 2026-12-11).
+- **A channel hears of a tool call by the reply alone** (ADR 0018); `request_approval` only asks.
+- What a reply said before a call goes out when the call arrives: on Telegram as its own message (user's decision, 2026-12-11), by voice once a turn.
 - Dialling a dual-role server as a tool server does not route its channel: `agentDefaults` alone does.
 
 ## Approvals and alerts

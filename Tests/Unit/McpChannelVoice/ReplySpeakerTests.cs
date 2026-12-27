@@ -108,10 +108,10 @@ public partial class ReplySpeakerTests
             AgentInitiated = agentInitiated
         });
 
-    // The public preamble entry: what the voice approval tool's notify branch calls on the
-    // first tool call of a turn.
-    private void Preamble(ReplySpeaker speaker) =>
-        speaker.SpeakPreamble(_sessions.Get("kitchen-01")!, _conversationId);
+    // A tool call as the agent sends one: JSON for a channel that draws calls, never words to say.
+    private const string ToolCall = """{"callId":"call-1","name":"mcp__home__call","arguments":{"entity":"light.kitchen"}}""";
+
+    private void CallTool(ReplySpeaker speaker) => Say(speaker, ToolCall, ReplyContentType.ToolCall, false);
 
     private static async IAsyncEnumerable<AudioChunk> EmptyAudio(string label)
     {

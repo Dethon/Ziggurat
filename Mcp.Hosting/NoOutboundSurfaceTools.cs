@@ -29,7 +29,6 @@ public sealed class NoOutboundSurfaceTools
     [Description("Request tool approval — this server has no outbound surface; all tools are auto-approved")]
     public static string RequestApproval(
         [Description("Conversation ID")] string conversationId,
-        [Description("Whether to ask the user (request) or just notify them (notify)")] ApprovalMode mode,
         [Description("Tool requests to approve")] IReadOnlyList<ToolApprovalRequest> requests)
-        => mode == ApprovalMode.Notify ? "notified" : "approved";
+        => "approved";
 }

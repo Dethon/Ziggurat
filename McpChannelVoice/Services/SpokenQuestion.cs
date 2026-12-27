@@ -44,8 +44,9 @@ public sealed class SpokenQuestion(
     ILogger<SpokenQuestion> logger,
     ISpeakerVerifier? voices = null)
 {
-    // From being queued to being heard to the end, the wait behind an alarm's ring included. Past any
-    // question there is to say: what it bounds is a speech server that never answers.
+    // From being queued to being heard to the end, the wait behind an alarm's ring included, and as long again
+    // for what its turn said before it. Past anything there is to say: what it bounds is a speech server that
+    // never answers.
     public static readonly TimeSpan SayWithin = TimeSpan.FromSeconds(60);
 
     // One question at a time on a satellite. The calls of one message are asked about at once, and a
@@ -62,7 +63,9 @@ public sealed class SpokenQuestion(
         await line.WaitAsync(ct);
         try
         {
-            return CanBeAnswered(session) && await SayAsync(session, question, language, ct)
+            return await OpenerHeardOutAsync(session, ct)
+                   && CanBeAnswered(session)
+                   && await SayAsync(session, question, language, ct)
                 ? await ListenAsync(session, asker, ct)
                 : new SpokenAnswer.Unheard();
         }
@@ -72,7 +75,38 @@ public sealed class SpokenQuestion(
         }
     }
 
-    // Asked before anything is said. A satellite that went back to waiting for its wake word would say the
+    // "Voy a abrir la puerta. ¿Apruebas unlock?": what the turn said before its question leads to it, and is
+    // not cut by it. False where an alarm came over those words, cutting them or waiting for the last of them
+    // to be heard: it takes the question too, which asked then would cut its ring. False where the satellite
+    // is gone. Words that failed, or never came, are no reason not to ask.
+    private async Task<bool> OpenerHeardOutAsync(SatelliteSession session, CancellationToken ct)
+    {
+        if (session.Playback.AnswerSoFar is not { } opener)
+        {
+            return true;
+        }
+
+        try
+        {
+            var outcome = await opener.WaitAsync(SayWithin, time, ct);
+            var ringing = session.Playback.IsRinging;
+            if (!ringing && outcome.Kind is not (PlaybackOutcomeKind.Preempted or PlaybackOutcomeKind.Discarded))
+            {
+                return true;
+            }
+
+            logger.LogInformation(
+                "A question on {Id} was not asked: what its turn said before it ended {Outcome}, an alarm ringing: {Ringing}",
+                session.SatelliteId, outcome.Kind, ringing);
+            return false;
+        }
+        catch (TimeoutException)
+        {
+            return true;
+        }
+    }
+
+    // Asked before the question is said. A satellite that went back to waiting for its wake word would say the
     // question and send no answer to it; one listening to somebody already is on a later turn than this
     // question's, and they are not talked over.
     private bool CanBeAnswered(SatelliteSession session)
@@ -100,12 +134,15 @@ public sealed class SpokenQuestion(
             Audio: tts.SynthesizeAsync(
                 question,
                 new SynthesisOptions { Voice = session.ResolveVoice(settings), Language = language },
-                deadline.Token)));
+                deadline.Token),
+            CalledOff: ct));
 
         // The token is this caller's own reason to stop waiting — the question called off — not a
         // guard against hanging: the queue settles every job it is handed, refused and torn down alike,
-        // once its audio ends, which the deadline sees to.
+        // once its audio ends, which the deadline sees to. It ends the job as well, so which is seen first is
+        // no answer: called off is called off, never a question that went unheard.
         var outcome = await ticket.Completed.WaitAsync(ct);
+        ct.ThrowIfCancellationRequested();
         if (outcome is { Kind: PlaybackOutcomeKind.Drained, ChunksWritten: > 0 })
         {
             return true;
