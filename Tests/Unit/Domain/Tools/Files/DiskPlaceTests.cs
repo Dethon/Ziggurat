@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 using Domain.DTOs.FileSystem;
 using Domain.Tools.Files;
 using Microsoft.Extensions.Time.Testing;
@@ -48,6 +49,38 @@ public sealed class DiskPlaceTests : IDisposable
         second.Join();
 
         (await File.ReadAllTextAsync(In("place/file.txt"))).ShouldBe("the second");
+    }
+
+    // Its reader takes whatever opens it and closes it for all there is to come.
+    [SkippableTheory]
+    [InlineData("one two")]
+    [InlineData("one ", "two")]
+    public async Task APipe_IsGivenTheWholeFileAtOnce(params string[] parts)
+    {
+        Skip.If(OperatingSystem.IsWindows(), "No pipes");
+        await RunAsync("mkfifo", In("place/pipe"));
+        var arriving = new ArrivingFiles(In("kept"), _clock);
+        var place = new DiskPlace(new DiskEnd(In("place/pipe"), "pipe"));
+        var read = Task.Factory.StartNew(() => File.ReadAllText(In("place/pipe")), TaskCreationOptions.LongRunning);
+
+        var sent = Task.Factory.StartNew(() => parts.Index().Select(part => arriving.TakeAsync(
+            new BlobPart("pipe", Convert.ToBase64String(Encoding.UTF8.GetBytes(part.Item)), parts.Take(part.Index).Sum(before => before.Length), Overwrite: true)
+            {
+                Transfer = "one",
+                Last = part.Index == parts.Length - 1
+            }, place, CancellationToken.None).Result).ToList(), TaskCreationOptions.LongRunning);
+        try
+        {
+            (await read).ShouldBe("one two");
+        }
+        finally
+        {
+            // Lets go of one still waiting for a reader.
+            await using var end = new FileStream(In("place/pipe"), FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite, bufferSize: 0);
+            await sent;
+        }
+
+        (await sent).ForEach(taken => taken.ShouldBeOk());
     }
 
     [SkippableTheory]
