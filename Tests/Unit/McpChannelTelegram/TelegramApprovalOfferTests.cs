@@ -4,6 +4,7 @@ using McpChannelTelegram.McpTools;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Shouldly;
+using Telegram.Bot.Exceptions;
 using Telegram.Bot.Requests;
 
 namespace Tests.Unit.McpChannelTelegram;
@@ -151,6 +152,17 @@ public class TelegramApprovalOfferTests : IDisposable
         (await OfferAsync(Guid.NewGuid().ToString("N"), _alice)).ShouldBe(ChannelProtocol.NoAnswer);
 
         _harness.Sent.ShouldBeEmpty();
+    }
+
+    // Nor could the message be sent just now: it was asked elsewhere too, and is offered here once.
+    [Fact]
+    public async Task AnOfferTelegramCannotTakeJustNow_IsNoAnswerAtOnce()
+    {
+        _harness.BotClient
+            .Setup(b => b.SendRequest(It.IsAny<SendMessageRequest>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ApiRequestException("Internal Server Error", 500));
+
+        (await OfferAsync(Guid.NewGuid().ToString("N"), _alice).WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe(ChannelProtocol.NoAnswer);
     }
 
     // Answered aloud first, the keyboard in the private chat says so and asks nothing more.

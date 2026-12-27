@@ -5,6 +5,7 @@ using Domain.Exceptions;
 using McpChannelTelegram.Services;
 using ModelContextProtocol.Server;
 using Telegram.Bot;
+using Telegram.Bot.Exceptions;
 
 namespace McpChannelTelegram.McpTools;
 
@@ -61,9 +62,9 @@ public sealed class OfferApprovalTool
             return await PrivateChatOffer.ShowAsync(bots,
                 bot => router.ShowInPrivateChatAsync(approvalId, p.Asker, p.Requests, bot, access, ct));
         }
-        catch (AccountsUnavailableException)
+        catch (Exception ex) when (ex is AccountsUnavailableException or ApiRequestException)
         {
-            // Which chat is theirs is not known, so it is shown in none; it was asked elsewhere too.
+            // Which chat is theirs is not known, or Telegram takes nothing just now; it was asked elsewhere too.
             return false;
         }
     }

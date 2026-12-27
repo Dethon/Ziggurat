@@ -79,16 +79,13 @@ public class TelegramAlertOfferTests : IDisposable
     // Which chat is theirs could not be asked, or the message could not be sent: said as a failure, which the agent
     // tries again, and never as an answer, after which it does not.
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task AnAlertThatCouldNotBeShownJustNow_Fails(bool accountsAway)
+    [MemberData(nameof(NotNow))]
+    public async Task AnAlertThatCouldNotBeShownJustNow_Fails(Exception? sending)
     {
-        _harness.Accounts.Unreachable = accountsAway;
-        if (!accountsAway)
+        _harness.Accounts.Unreachable = sending is null;
+        if (sending is not null)
         {
-            _harness.BotClient
-                .Setup(b => b.SendRequest(It.IsAny<SendMessageRequest>(), It.IsAny<CancellationToken>()))
-                .ThrowsAsync(new RequestException("the network is down"));
+            SendsFailWith(sending);
         }
 
         var offered = OfferAsync(Guid.NewGuid().ToString("N"), _alice, minutes: 30);
@@ -96,6 +93,50 @@ public class TelegramAlertOfferTests : IDisposable
         await Should.ThrowAsync<Exception>(() => offered.WaitAsync(TimeSpan.FromSeconds(5)));
         offered.IsFaulted.ShouldBeTrue();
     }
+
+    public static TheoryData<Exception?> NotNow => new(
+        null,
+        new RequestException("the network is down"),
+        new ApiRequestException("Internal Server Error", 500),
+        new ApiRequestException("Too Many Requests: retry after 300", 429));
+
+    // They never opened a chat with the bot, or blocked it: nothing to try again.
+    [Theory]
+    [InlineData(400, "Bad Request: chat not found")]
+    [InlineData(403, "Forbidden: bot was blocked by the user")]
+    public async Task AnAlertTelegramRefusesToSend_IsNoAnswerAtOnce(int status, string why)
+    {
+        SendsFailWith(new ApiRequestException(why, status));
+
+        (await OfferAsync(Guid.NewGuid().ToString("N"), _alice, minutes: 30).WaitAsync(TimeSpan.FromSeconds(5)))
+            .ShouldBe(ChannelProtocol.NoAnswer);
+    }
+
+    // Telegram holds back one bot and not the next, whose chat is as much theirs.
+    [Fact]
+    public async Task AnAlertOneBotCannotSendJustNow_IsSentByTheNext()
+    {
+        _harness.Households.SaveBots(
+            new(FakeTelegramAccounts.Household, TelegramPollingHarness.AgentId, TelegramPollingHarness.JackToken),
+            new(FakeTelegramAccounts.Household, "jonas", "1002:jonas-token"));
+        _harness.BotRegistry.Replace(await _harness.Households.TelegramBotsAsync(CancellationToken.None));
+        SendsFailWith(new ApiRequestException("Too Many Requests: retry after 300", 429));
+        var sent = 0;
+        _harness.OtherBots["1002:jonas-token"]
+            .Setup(b => b.SendRequest(It.IsAny<SendMessageRequest>(), It.IsAny<CancellationToken>()))
+            .Callback(() => sent++)
+            .ReturnsAsync(new Message { Id = 1, Date = DateTime.UtcNow, Chat = new Chat { Id = 1, Type = ChatType.Private } });
+
+        var offered = OfferAsync(Guid.NewGuid().ToString("N"), _alice);
+
+        await Eventually.Until(() => sent == 1, "the next bot to send it");
+        offered.IsCompleted.ShouldBeFalse();
+    }
+
+    private void SendsFailWith(Exception failure) =>
+        _harness.BotClient
+            .Setup(b => b.SendRequest(It.IsAny<SendMessageRequest>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(failure);
 
     // Dismissed in the chat client first, or rung out, the message says what became of it and asks
     // nothing more.
