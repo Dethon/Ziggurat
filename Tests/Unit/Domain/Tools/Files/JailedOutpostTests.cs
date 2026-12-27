@@ -154,6 +154,27 @@ public sealed class JailedOutpostTests : IDisposable
         allowed.ShouldBeOfType<FsResult<FsMoveOutCheckResult>.Ok>();
     }
 
+    // A link out of a directory that is itself reached through one: its `..` leaves where the link is kept, and what is
+    // written is what was judged, whether the parts name their transfer or not.
+    [Theory]
+    [InlineData("one")]
+    [InlineData(null)]
+    public async Task AFileSentThroughALinkInALinkedDirectory_LandsWhereTheJailJudgedIt(string? transfer)
+    {
+        Directory.CreateDirectory(Path.Combine(_workingDirectory, "x", "y", "z"));
+        Directory.CreateSymbolicLink(Path.Combine(_workingDirectory, "d"), "x/y/z");
+        File.CreateSymbolicLink(Path.Combine(_workingDirectory, "x", "y", "z", "link"), "../../secrets.md");
+        await File.WriteAllTextAsync(Path.Combine(_machine, "secrets.md"), "the person's own");
+
+        var sent = await Outpost(jailed: true).WriteBlobAsync(
+            new BlobPart(Path.Combine(_workingDirectory, "d", "link"), Convert.ToBase64String("sent"u8), Overwrite: true) { Transfer = transfer, Last = true },
+            TestCt);
+
+        sent.ShouldBeOfType<FsResult<FsBlobWriteResult>.Ok>();
+        (await File.ReadAllTextAsync(Path.Combine(_machine, "secrets.md"))).ShouldBe("the person's own");
+        (await File.ReadAllTextAsync(Path.Combine(_workingDirectory, "x", "secrets.md"))).ShouldBe("sent");
+    }
+
     private static CancellationToken TestCt => CancellationToken.None;
 
     private IEnumerable<string> Outside() =>

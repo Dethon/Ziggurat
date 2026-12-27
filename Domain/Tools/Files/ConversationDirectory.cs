@@ -100,11 +100,13 @@ public sealed class ConversationDirectory
             : pattern;
 
     // Whether the path lands outside every conversation's directory of this kind, or inside this one. Asked of where it lands:
-    // a command can leave a link to a sibling's directory anywhere it can write.
+    // a command can leave a link to a sibling's directory anywhere it can write. And of where its own entry is, since a
+    // sibling's link is the sibling's wherever it leads.
     public bool Admits(string onDisk)
     {
         var full = _root.Combine(onDisk);
-        return !_store.PhysicallyContains(full) || _own.PhysicallyContains(full);
+        return (!_store.PhysicallyContains(full) || _own.PhysicallyContains(full))
+               && (!_store.HoldsEntry(full) || _own.HoldsEntry(full));
     }
 
     public bool Owns(string onDisk) => _own.Contains(_root.Combine(onDisk));

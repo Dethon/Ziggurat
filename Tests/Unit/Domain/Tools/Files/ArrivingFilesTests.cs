@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.Versioning;
 using System.Text;
 using Domain.DTOs;
@@ -44,6 +45,37 @@ public sealed class ArrivingFilesTests : IDisposable
 
         (await File.ReadAllTextAsync(In("run.sh"))).ShouldBe("one two");
         File.GetUnixFileMode(In("run.sh")).ShouldBe(there ? script : File.GetUnixFileMode(In("written")));
+    }
+
+    // Whose it is, its group, its access list and its label are the file's own, and so is every other name it has.
+    [Fact]
+    public async Task AnOverwrittenFile_IsTheFileItWas()
+    {
+        await File.WriteAllTextAsync(In("file.txt"), "old, and longer than what comes after it");
+        File.CreateHardLink(In("same.txt"), In("file.txt"));
+
+        (await SendAsync("file.txt", "one ", "two")).ShouldBeNull();
+
+        (await File.ReadAllTextAsync(In("same.txt"))).ShouldBe("one two");
+    }
+
+    // A directory shared by a group gives it to every file made there.
+    [SkippableTheory]
+    [InlineData("shared/file.txt")]
+    [InlineData("shared/deeper/file.txt")]
+    public async Task ANewFile_IsWhatItsDirectoryMakesOfOne(string path)
+    {
+        Skip.If(DiskModes.AreIgnored, "No modes hold this process");
+        var groups = (await RunAsync("id", "-G")).Split(' ');
+        Skip.If(groups.Length < 2, "One group alone");
+        Directory.CreateDirectory(In("shared"));
+        await RunAsync("chgrp", groups[^1], In("shared"));
+        await RunAsync("chmod", "g+s", In("shared"));
+
+        (await SendAsync(path, "one ", "two")).ShouldBeNull();
+
+        await File.WriteAllTextAsync(In("shared/written"), "by a plain write");
+        (await RunAsync("stat", "-c", "%g %a", In(path))).ShouldBe(await RunAsync("stat", "-c", "%g %a", In("shared/written")));
     }
 
     [Theory]
@@ -149,6 +181,27 @@ public sealed class ArrivingFilesTests : IDisposable
         Kept.ShouldBeEmpty();
     }
 
+    // A file its own owner may open for writing and the kernel lets nobody write: neither the new one nor, after it, the
+    // old one. The only whole copy of that is then the server's.
+    [SkippableFact]
+    public async Task WhereWhatWasThereCannotBePutBack_ItIsKept_AndTheFileIsNotSaidToBeAsItWas()
+    {
+        const string place = "/proc/self/uid_map";
+        Skip.IfNot(File.Exists(place), "No such file");
+        var before = await File.ReadAllTextAsync(place);
+
+        var refused = (await SendAsync(Disk(_beside, "/proc/self"), "uid_map", "one ", "two")).ShouldNotBeNull();
+        _clock.Advance(TimeSpan.FromDays(6));
+
+        refused.ErrorCode.ShouldBe(ToolError.Codes.PartialSuccess);
+        refused.Message.ShouldBe("'uid_map' may be left half written.");
+        refused.Hint.ShouldBe(
+            "Access to the path is denied. What was there before could not be put back: the server keeps it, and tries again every hour for a week.");
+        Kept.Select(File.ReadAllText).ShouldContain(before);
+        _clock.Advance(TimeSpan.FromDays(2));
+        Kept.ShouldBeEmpty();
+    }
+
     // What the parts are kept as is on disk alone, so an outpost that came back goes on with one.
     [Fact]
     public async Task AServerStartedAgain_GoesOnWithWhatItHadKept_AndDropsWhatIsOld()
@@ -180,6 +233,23 @@ public sealed class ArrivingFilesTests : IDisposable
         Kept.ShouldBeEmpty();
     }
 
+    // A copy that keeps failing is tried again under a new name each time, and each would hold its parts for an hour.
+    [Fact]
+    public async Task ATransferToOnePlaceAgainAndAgain_KeepsTheLastTwoAlone()
+    {
+        foreach (var transfer in new[] { "first", "second", "third" })
+        {
+            (await TakeAsync(Part("file.txt", "one ") with { Transfer = transfer })).ShouldBeNull();
+            (await TakeAsync(Part("other.txt", "one ") with { Transfer = "other" + transfer })).ShouldBeNull();
+            _clock.Advance(TimeSpan.FromSeconds(1));
+        }
+
+        Kept.Count.ShouldBe(4);
+        (await TakeAsync(Part("file.txt", "two", 4) with { Transfer = "second" })).ShouldBeNull();
+        (await TakeAsync(Part("file.txt", "two", 4) with { Transfer = "third" })).ShouldBeNull();
+        (await TakeAsync(Part("file.txt", "two", 4) with { Transfer = "first" })).ShouldNotBeNull();
+    }
+
     [Theory]
     [InlineData(3)]
     [InlineData(5)]
@@ -191,7 +261,7 @@ public sealed class ArrivingFilesTests : IDisposable
         var refused = (await TakeAsync(Part("file.txt", "two", offset, last: true))).ShouldNotBeNull();
 
         refused.ErrorCode.ShouldBe(ToolError.Codes.InvalidArgument);
-        refused.Hint.ShouldNotBeNull().ShouldContain("from its start");
+        refused.Hint.ShouldBe("Send the file again from its start: no part of it is kept any more.");
         (await File.ReadAllTextAsync(In("file.txt"))).ShouldBe("old");
         Kept.ShouldBeEmpty();
     }
@@ -216,7 +286,8 @@ public sealed class ArrivingFilesTests : IDisposable
         new FileInfo(In("empty.txt")).Length.ShouldBe(0);
     }
 
-    // Kept on the mount's own disk, so that its place is a rename away: no path of the mount's leads to them, by any name.
+    // Kept in a directory of the mount's own: no path of the mount's leads to them, by any name, nor by another case of
+    // it, which some disks take for the same.
     [Fact]
     public async Task WhatIsKeptUnderTheRoot_HasNoPathOnTheMount()
     {
@@ -226,7 +297,7 @@ public sealed class ArrivingFilesTests : IDisposable
         (await disk.WriteBlobAsync(Part("file.txt", "one "), CancellationToken.None)).ShouldBeOk();
         var kept = Directory.GetFiles(In(ArrivingFiles.Name)).ShouldHaveSingleItem();
 
-        foreach (var name in new[] { ArrivingFiles.Name, "link" })
+        foreach (var name in new[] { ArrivingFiles.Name, ArrivingFiles.Name.ToUpperInvariant(), "link" })
         {
             var path = $"{name}/{Path.GetFileName(kept)}";
             Refused(await disk.InfoAsync(path, CancellationToken.None)).ShouldNotBeNull();
@@ -266,6 +337,15 @@ public sealed class ArrivingFilesTests : IDisposable
         }
 
         return null;
+    }
+
+    private static async Task<string> RunAsync(string program, params string[] arguments)
+    {
+        using var run = Process.Start(new ProcessStartInfo(program, arguments) { RedirectStandardOutput = true })!;
+        var said = await run.StandardOutput.ReadToEndAsync();
+        await run.WaitForExitAsync();
+        run.ExitCode.ShouldBe(0);
+        return said.Trim();
     }
 
     private static ToolErrorResult? Refused<T>(FsResult<T> result) where T : class => result is FsResult<T>.Err { Error: var error } ? error : null;

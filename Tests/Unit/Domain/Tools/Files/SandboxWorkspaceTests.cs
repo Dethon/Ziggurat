@@ -109,10 +109,13 @@ public sealed class SandboxWorkspaceTests : IDisposable
     {
         await As("two").CreateAsync("workspace/secret.md", "theirs", false, true, CancellationToken.None);
         await As("one").CreateAsync("workspace/mine.md", "mine", false, true, CancellationToken.None);
+        await As("one").CreateAsync("home/shared.md", "theirs, and everybody's", false, true, CancellationToken.None);
+        // A link of theirs is theirs too, wherever it leads.
+        File.CreateSymbolicLink(In("workspaces", Key("two"), "out.md"), In("home", "shared.md"));
         Directory.CreateSymbolicLink(In("home", "door"), In("workspaces", Key("two")));
         Directory.CreateSymbolicLink(In("workspaces", Key("one"), "door"), In("workspaces", Key("two")));
 
-        foreach (var path in new[] { $"workspaces/{Key("two")}/secret.md", "home/door/secret.md", "workspace/door/secret.md" })
+        foreach (var path in new[] { $"workspaces/{Key("two")}/secret.md", "home/door/secret.md", "workspace/door/secret.md", "workspace/door/out.md" })
         {
             var refused = await _reaching[operation](As("one"), path);
 
@@ -123,6 +126,23 @@ public sealed class SandboxWorkspaceTests : IDisposable
         }
 
         File.ReadAllText(In("workspaces", Key("two"), "secret.md")).ShouldBe("theirs");
+        new FileInfo(In("workspaces", Key("two"), "out.md")).LinkTarget.ShouldBe(In("home", "shared.md"));
+    }
+
+    // A command makes the links, so what a file sent through them lands on is what was judged and nothing else.
+    [Fact]
+    public async Task AFileSentThroughALinkInALinkedDirectory_IsNeverWrittenIntoAnothersWorkspace()
+    {
+        await As("two").CreateAsync("workspace/notes.md", "theirs", false, true, CancellationToken.None);
+        Directory.CreateDirectory(In("workspaces", Key("one"), "x", "y", "z"));
+        Directory.CreateSymbolicLink(In("workspaces", Key("one"), "d"), "x/y/z");
+        File.CreateSymbolicLink(In("workspaces", Key("one"), "x", "y", "z", "link"), $"../../{Key("two")}/notes.md");
+
+        await As("one").WriteBlobAsync(
+            new BlobPart("workspace/d/link", Convert.ToBase64String("mine"u8), Overwrite: true) { Transfer = "one", Last = true }, CancellationToken.None);
+
+        (await File.ReadAllTextAsync(In("workspaces", Key("two"), "notes.md"))).ShouldBe("theirs");
+        (await File.ReadAllTextAsync(In("workspaces", Key("one"), "x", Key("two"), "notes.md"))).ShouldBe("mine");
     }
 
     // A schedule's or watch's fire is a conversation of its own, and works where the conversation

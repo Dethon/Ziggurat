@@ -203,9 +203,9 @@ public sealed class PrinterQueueFileSystem(
             return AlreadyQueued<FsCreateResult>(node.FileName!);
         }
 
-        await Place(node.FileName!).CancelIfSubmittedAsync(ct);
+        await Place(node.FileName!).CancelIfSubmittedAsync();
         var bytes = Encoding.UTF8.GetBytes(content);
-        await spool.WriteBytesAsync(node.FileName!, "text/plain", bytes, 0, ct);
+        await spool.WriteBytesAsync(node.FileName!, "text/plain", bytes, 0, CancellationToken.None);
 
         return new FsResult<FsCreateResult>.Ok(new FsCreateResult
         {
@@ -263,8 +263,8 @@ public sealed class PrinterQueueFileSystem(
         }
 
         // Replacing the spooled bytes (offset 0) resets the lifecycle to unsubmitted; cancel any in-flight job first.
-        await Place(node.FileName!).CancelIfSubmittedAsync(ct);
-        await spool.WriteBytesAsync(node.FileName!, "text/plain", Encoding.UTF8.GetBytes(text), 0, ct);
+        await Place(node.FileName!).CancelIfSubmittedAsync();
+        await spool.WriteBytesAsync(node.FileName!, "text/plain", Encoding.UTF8.GetBytes(text), 0, CancellationToken.None);
 
         return new FsResult<FsEditResult>.Ok(new FsEditResult
         {
@@ -360,8 +360,8 @@ public sealed class PrinterQueueFileSystem(
         }
 
         // The crux: cancelling before the printer finishes means it will not print.
-        await Place(node.FileName!).CancelIfSubmittedAsync(ct);
-        await spool.RemoveAsync(node.FileName!, ct);
+        await Place(node.FileName!).CancelIfSubmittedAsync();
+        await spool.RemoveAsync(node.FileName!, CancellationToken.None);
 
         return new FsResult<FsRemoveResult>.Ok(new FsRemoveResult
         {
@@ -397,8 +397,8 @@ public sealed class PrinterQueueFileSystem(
         // No format check needed: the source is already a spooled document, so it passed the
         // format gate on the way in and cannot introduce an unsupported payload.
         var srcEntry = await spool.GetAsync(src.FileName!, ct);
-        await Place(dst.FileName!).CancelIfSubmittedAsync(ct);
-        await spool.WriteBytesAsync(dst.FileName!, srcEntry!.ContentType, bytes, 0, ct);
+        await Place(dst.FileName!).CancelIfSubmittedAsync();
+        await spool.WriteBytesAsync(dst.FileName!, srcEntry!.ContentType, bytes, 0, CancellationToken.None);
 
         return new FsResult<FsCopyResult>.Ok(new FsCopyResult
         {

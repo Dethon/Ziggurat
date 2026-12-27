@@ -39,8 +39,7 @@ internal sealed class QueuedDocumentPlace(
             return queued;
         }
 
-        await CancelIfSubmittedAsync(ct);
-        await spool.PutAsync(fileName, ContentType, file, ct);
+        await spool.PutAsync(fileName, ContentType, file, CancelIfSubmittedAsync, ct);
         return null;
     }
 
@@ -69,8 +68,8 @@ internal sealed class QueuedDocumentPlace(
 
         // A later chunk too: writes that went quiet past the debounce had their first part submitted, and
         // the document is printed whole or not at all.
-        await CancelIfSubmittedAsync(ct);
-        await spool.WriteBytesAsync(fileName, ContentType, bytes, part.Offset, ct);
+        await CancelIfSubmittedAsync();
+        await spool.WriteBytesAsync(fileName, ContentType, bytes, part.Offset, CancellationToken.None);
         return new FsResult<FsBlobWriteResult>.Ok(new FsBlobWriteResult
         {
             Path = part.Path,
@@ -79,11 +78,13 @@ internal sealed class QueuedDocumentPlace(
         });
     }
 
-    public async Task CancelIfSubmittedAsync(CancellationToken ct)
+    // Takes no token, and what follows it is given none: a job the printer has cancelled is not printed any more, so what
+    // it was cancelled for is seen to its end.
+    public async Task CancelIfSubmittedAsync()
     {
-        if (await spool.GetAsync(fileName, ct) is { IsSubmitted: true } entry)
+        if (await spool.GetAsync(fileName, CancellationToken.None) is { IsSubmitted: true } entry)
         {
-            await printer.CancelAsync(entry.JobId!.Value, ct);
+            await printer.CancelAsync(entry.JobId!.Value, CancellationToken.None);
         }
     }
 }

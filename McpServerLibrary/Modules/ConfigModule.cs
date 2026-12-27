@@ -34,7 +34,7 @@ public static class ConfigModule
                 sp.GetRequiredService<IFileSystemClient>(),
                 new LibraryPathConfig(settings.BaseLibraryPath),
                 sp.GetRequiredService<DownloadsOverlay>(),
-                // In the library itself: a film kept anywhere else would be copied once more into it.
+                // In the library itself, whose disk has the room for a film.
                 new ArrivingFiles(settings.BaseLibraryPath, TimeProvider.System)))
             .AddHostedService<DownloadCompletionWatcher>()
             .AddToolServer(settings, ToolResponse.Create)

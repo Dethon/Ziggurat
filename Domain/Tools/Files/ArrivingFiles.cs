@@ -6,18 +6,23 @@ using Domain.DTOs.FileSystem;
 namespace Domain.Tools.Files;
 
 // The files on their way to one mount from another, a part a call. Until the part that says it is the last one a file is
-// kept aside, under a name no mount has a path to, and what is at its place stays as it was; then it takes that place in
-// one step. A transfer that breaks off or is refused leaves the place alone, and what it brought goes: at once where it
-// was refused, and an hour after its last part where nobody finished it.
+// kept aside, under a name no mount has a path to, and what is at its place stays as it was; then it is put there
+// whole (WholeFile). A transfer that breaks off or is refused leaves the place alone, and what it brought goes: at once
+// where it was refused, and an hour after its last part where nobody finished it.
 //
-// `beside`: a directory of the disk the files end on, so that taking their place is a rename. Null keeps them with what
-// else is temporary, for a mount whose own disk is watched by something that would take them for its own.
+// `beside`: a directory of the mount's own, which has the room for what is to end there and outlives the server. Null
+// keeps them with what else is temporary, for a mount watched by something that would take them for its own.
 public sealed partial class ArrivingFiles
 {
     // The start of every name an arriving file has beside a mount's own.
     public const string Name = ".ziggurat-arriving";
 
+    private const UnixFileMode ServerAlone = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+
     private static readonly TimeSpan _keep = TimeSpan.FromHours(1);
+
+    // What could not be undone yet, which may be all there is of the file that was there: its disk may be away.
+    private static readonly TimeSpan _keepHalves = TimeSpan.FromDays(7);
 
     private readonly TimeProvider _clock;
     private readonly ITimer _sweep;
@@ -39,12 +44,16 @@ public sealed partial class ArrivingFiles
     // Each user's own: what one makes there another could not write to.
     private static string Aside => Path.Combine(Path.GetTempPath(), $"{Name}-{Environment.UserName}");
 
-    // Whether an entry of a directory is what files are kept in, or one on its way from there into its place.
-    public static bool IsOne(ReadOnlySpan<char> name) => name.StartsWith(Name, StringComparison.Ordinal);
+    // A name of its own for one on its way from there into its place, in the directory that place is in.
+    public static string Beside(string directory) => Path.Combine(directory, $"{Name}-{Guid.NewGuid():N}");
+
+    // Whether an entry of a directory is what files are kept in, or one on its way from there into its place. In any case:
+    // some disks find it by each.
+    public static bool IsOne(ReadOnlySpan<char> name) => name.StartsWith(Name, StringComparison.OrdinalIgnoreCase);
 
     // Whether a path under a root goes through one.
     public static bool Holds(string relative) =>
-        IsOne(relative) || relative.Contains($"{Path.DirectorySeparatorChar}{Name}", StringComparison.Ordinal);
+        IsOne(relative) || relative.Contains($"{Path.DirectorySeparatorChar}{Name}", StringComparison.OrdinalIgnoreCase);
 
     public async Task<FsResult<FsBlobWriteResult>> TakeAsync(BlobPart part, IArrivalPlace place, CancellationToken ct)
     {
@@ -71,13 +80,13 @@ public sealed partial class ArrivingFiles
     private async Task<FsResult<FsBlobWriteResult>> KeepAsync(
         BlobPart part, byte[] bytes, string name, IArrivalPlace place, CancellationToken ct)
     {
-        var goesOn = false;
+        var stays = false;
         try
         {
             var refused = await place.RefusalAsync(part, bytes, ct)
                           ?? await AppendAsync(part, bytes, name, ct)
                           ?? (part.Last ? await place.PlaceAsync(part, Kept(name)!, ct) : null);
-            goesOn = refused is null && !part.Last;
+            stays = refused is null && !part.Last;
             return refused is not null
                 ? new FsResult<FsBlobWriteResult>.Err(refused)
                 : new FsResult<FsBlobWriteResult>.Ok(new FsBlobWriteResult
@@ -87,6 +96,13 @@ public sealed partial class ArrivingFiles
                     TotalBytes = part.Offset + bytes.Length
                 });
         }
+        catch (HalfWrittenException ex)
+        {
+            stays = true;
+            return FsError.Fail<FsBlobWriteResult>(
+                ToolError.Codes.PartialSuccess, $"'{part.Path}' may be left half written.",
+                $"{Said(ex)}. What was there before could not be put back: the server keeps it, and tries again every hour for a week.");
+        }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException and not FileSystemOperationException)
         {
             return FsError.Fail<FsBlobWriteResult>(
@@ -94,7 +110,7 @@ public sealed partial class ArrivingFiles
         }
         finally
         {
-            if (!goesOn && Kept(name) is { } left)
+            if (!stays && Kept(name) is { } left)
             {
                 Delete(left);
             }
@@ -109,8 +125,8 @@ public sealed partial class ArrivingFiles
         {
             return ToolError.Result(
                 ToolError.Codes.InvalidArgument,
-                $"offset {part.Offset} does not continue this transfer to {part.Path}, of which {length} bytes are kept.",
-                "Send the file again from its start: what nobody goes on with is dropped after an hour.");
+                $"offset {part.Offset} does not continue this transfer to {part.Path}, of which {length} bytes were kept.",
+                "Send the file again from its start: no part of it is kept any more.");
         }
 
         await using (var file = kept is null ? Begun(name) : new FileStream(kept, FileMode.Append, FileAccess.Write, FileShare.None))
@@ -128,9 +144,19 @@ public sealed partial class ArrivingFiles
         return null;
     }
 
-    // By what only its own parts share, so that no two transfers are ever one file.
-    private static string NameOf(string transfer, IArrivalPlace place) =>
-        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{transfer}\n{place.Key}")));
+    // By what only its own parts share, so that no two transfers are ever one file, after what all to its place do.
+    private static string NameOf(string transfer, IArrivalPlace place) => $"{Digest(place.Key)}-{Digest(transfer)}";
+
+    private static string Digest(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+
+    // Two transfers to one place may both be on their way. Of more, what was heard of longest ago is a copy that failed and
+    // was tried again, and an hour of those would fill the disk.
+    private void MakeWay(string name) =>
+        _kept.SelectMany(FilesIn)
+            .Where(file => Path.GetFileName(file.AsSpan()).StartsWith(name.AsSpan(0, name.IndexOf('-')), StringComparison.Ordinal))
+            .Where(file => !Path.HasExtension(file) && !WholeFile.IsHalfway(file))
+            .OrderByDescending(File.GetLastWriteTimeUtc).Skip(1).ToList()
+            .ForEach(Delete);
 
     private string? Kept(string name) => _kept.Select(directory => Path.Combine(directory, name)).FirstOrDefault(File.Exists);
 
@@ -138,6 +164,7 @@ public sealed partial class ArrivingFiles
     // with what else is temporary.
     private FileStream Begun(string name)
     {
+        MakeWay(name);
         try
         {
             return BegunIn(_kept[0], name);
@@ -152,10 +179,19 @@ public sealed partial class ArrivingFiles
     // Open to the server alone.
     private static FileStream BegunIn(string directory, string name)
     {
-        _ = OperatingSystem.IsWindows()
-            ? Directory.CreateDirectory(directory)
-            : Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        _ = OperatingSystem.IsWindows() ? Directory.CreateDirectory(directory) : Directory.CreateDirectory(directory, ServerAlone);
+        Claim(directory);
         return new FileStream(Path.Combine(directory, name), FileMode.CreateNew, FileAccess.Write, FileShare.None);
+    }
+
+    // Anybody of the machine can make the temporary one first, and what is kept there says what the server writes next, and
+    // where. Only a directory's owner may set its mode.
+    private static void Claim(string directory)
+    {
+        if (!OperatingSystem.IsWindows() && directory == Aside)
+        {
+            File.SetUnixFileMode(directory, ServerAlone);
+        }
     }
 
     // One that cannot be deleted now is met again by the next sweep.
@@ -175,13 +211,16 @@ public sealed partial class ArrivingFiles
         lock (_sweeping)
         {
             _armed = false;
+            // Aside too, where a server that is gone may have had to keep them.
+            WholeFile.UndoHalves(_kept.Append(Aside).Distinct().SelectMany(FilesIn));
             var kept = _kept.SelectMany(FilesIn)
-                .Select(file => (File: file, Left: File.GetLastWriteTimeUtc(file) + _keep - _clock.GetUtcNow().UtcDateTime))
+                .Select(file => (File: file, Left: File.GetLastWriteTimeUtc(file)
+                    + (WholeFile.IsHalfway(file) ? _keepHalves : _keep) - _clock.GetUtcNow().UtcDateTime))
                 .ToLookup(file => file.Left > TimeSpan.Zero);
             kept[false].ToList().ForEach(file => Delete(file.File));
             if (kept[true].Any())
             {
-                Arm(kept[true].Min(file => file.Left));
+                Arm(kept[true].Select(file => file.Left).Append(_keep).Min());
             }
         }
     }
@@ -191,6 +230,7 @@ public sealed partial class ArrivingFiles
     {
         try
         {
+            Claim(directory);
             return Directory.GetFiles(directory);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

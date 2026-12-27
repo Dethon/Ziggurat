@@ -116,7 +116,7 @@ public sealed class BlobToolsOnTheWireTests : IDisposable
             .ShouldBe("""{"path":"b.bin","bytesWritten":3,"totalBytes":3}""");
         File.Exists(file).ShouldBeFalse();
         (await CallAsync(server, "fs_blob_write", """{"path":"b.bin","contentBase64":"BAU=","offset":9,"transfer":"two","filesystem":"disk"}""", refused: true))
-            .ShouldBe("""{"ok":false,"errorCode":"invalid_argument","message":"offset 9 does not continue this transfer to b.bin, of which 0 bytes are kept.","retryable":false,"hint":"Send the file again from its start: what nobody goes on with is dropped after an hour."}""");
+            .ShouldBe("""{"ok":false,"errorCode":"invalid_argument","message":"offset 9 does not continue this transfer to b.bin, of which 0 bytes were kept.","retryable":false,"hint":"Send the file again from its start: no part of it is kept any more."}""");
         (await CallAsync(server, "fs_blob_write", """{"path":"b.bin","contentBase64":"BAU=","offset":3,"transfer":"one","last":true,"filesystem":"disk"}"""))
             .ShouldBe("""{"path":"b.bin","bytesWritten":2,"totalBytes":5}""");
         (await File.ReadAllBytesAsync(file)).ShouldBe([1, 2, 3, 4, 5]);

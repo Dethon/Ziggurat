@@ -94,6 +94,20 @@ public class PathJailTests : IDisposable
         _jail.TryResolve("alias/note.md", out _).ShouldBeTrue();
     }
 
+    // What is moved or removed there is the link itself, which is outside whatever it leads to.
+    [Fact]
+    public void Contains_ALinkBackInFromOutside_IsOutside()
+    {
+        File.WriteAllText(Path.Combine(_root, "note.md"), "inside");
+        if (!TryCreateSymlink(Path.Combine(_root, "escape"), _outside, directory: true)
+            || !TryCreateSymlink(Path.Combine(_outside, "back.md"), Path.Combine(_root, "note.md"), directory: false))
+        {
+            return;
+        }
+
+        _jail.Contains(Path.Combine(_root, "escape", "back.md")).ShouldBeFalse();
+    }
+
     // A leaf that does not exist yet is judged by where its parent physically lives — writing
     // "escape/new.bin" would create the file outside.
     [Fact]
@@ -118,6 +132,24 @@ public class PathJailTests : IDisposable
         }
 
         _jail.Contains(Path.Combine(_root, "dangling.txt")).ShouldBeFalse();
+    }
+
+    // A link's own target is walked like any path: through the links on it, and back out of where they led.
+    [Theory]
+    [InlineData("escape/secret.txt", false)]
+    [InlineData("deep/../../secret.txt", true)]
+    [InlineData("deep/../../../secret.txt", false)]
+    public void Contains_ALinkWhoseTargetGoesThroughAnotherLink_IsWhereTheDiskFindsIt(string target, bool inside)
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "a", "b"));
+        if (!TryCreateSymlink(Path.Combine(_root, "escape"), _outside, directory: true)
+            || !TryCreateSymlink(Path.Combine(_root, "deep"), "a/b", directory: true)
+            || !TryCreateSymlink(Path.Combine(_root, "alias.txt"), target, directory: false))
+        {
+            return;
+        }
+
+        _jail.Contains(Path.Combine(_root, "alias.txt")).ShouldBe(inside);
     }
 
     // A pair of symlinks pointing at each other has no final target, and asking for one throws.

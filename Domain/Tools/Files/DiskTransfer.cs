@@ -87,8 +87,7 @@ public static class DiskTransfer
             ? Entries(source).Sum(entry => IsLink(entry)
                 ? -LengthOf(Path.Combine(destination, Path.GetFileName(entry)))
                 : Growth(entry, Path.Combine(destination, Path.GetFileName(entry))))
-            : LengthOf(IsLink(source) ? new FileInfo(source).ResolveLinkTarget(returnFinalTarget: true)!.FullName : source)
-              - LengthOf(destination);
+            : LengthOf(PathJail.LandingOf(source) ?? source) - LengthOf(destination);
 
     private static long LengthOf(string path) => new FileInfo(path) is { Exists: true, LinkTarget: null } file ? file.Length : 0;
 
@@ -207,7 +206,7 @@ public static class DiskTransfer
         var at = PathJail.EntryAt(link);
         for (var hops = 0; hops < 40 && at is not null && LinkTarget(at) is { } target; hops++)
         {
-            at = PathJail.EntryAt(Path.GetFullPath(target, Path.GetDirectoryName(at)!));
+            at = PathJail.EntryAt(Path.Combine(Path.GetDirectoryName(at)!, target));
             if (at == there)
             {
                 return true;
@@ -366,7 +365,7 @@ public static class DiskTransfer
 
     // What a rename answers between two disks: EXDEV, and on Windows ERROR_NOT_SAME_DEVICE or, between two drive
     // letters, no number at all.
-    public static bool IsAnotherDisk(IOException ex, string source, string destination) =>
+    private static bool IsAnotherDisk(IOException ex, string source, string destination) =>
         OperatingSystem.IsWindows()
             ? (ex.HResult & 0xFFFF) == 17
               || !string.Equals(Path.GetPathRoot(source), Path.GetPathRoot(destination), StringComparison.OrdinalIgnoreCase)
