@@ -210,7 +210,7 @@ public sealed class MetricsHubBinder(
             evt => Holds(families.Tools.Store.State.Events, evt),
             async evt =>
             {
-                metricsStore.IncrementToolCall(!evt.Success);
+                metricsStore.IncrementToolCall();
                 families.Tools.Store.AppendEvent(evt);
                 await RefreshAsync(families.Tools);
             })));

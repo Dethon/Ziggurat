@@ -6,7 +6,6 @@ public record MetricsState
     public long OutputTokens { get; init; }
     public decimal Cost { get; init; }
     public long ToolCalls { get; init; }
-    public long ToolErrors { get; init; }
     public long TotalRecalls { get; init; }
     public long TotalExtractions { get; init; }
     public long TotalDreamings { get; init; }

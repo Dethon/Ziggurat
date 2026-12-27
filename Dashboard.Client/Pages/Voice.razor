@@ -21,7 +21,7 @@
         <ChildContent Context="state">
             <section class="kpi-row">
                 <KpiCard Label="Utterances" Value="@state.Events.Count(e => e.Metric == VoiceMetric.UtteranceTranscribed).ToString("N0")" Color="var(--accent-blue)" />
-                <KpiCard Label="Median speech → audio" Value="@($"{MedianLatency(state):N0} ms")" Color="var(--accent-yellow)" />
+                <KpiCard Label="Median speech → audio" Value="@($"{VoiceFigures.MedianWaitMs(state.Events):N0} ms")" Color="var(--accent-yellow)" />
                 <KpiCard Label="STT errors" Value="@state.Events.Count(e => e.Metric == VoiceMetric.SttError).ToString("N0")" Color="var(--accent-red)" />
                 <KpiCard Label="TTS errors" Value="@state.Events.Count(e => e.Metric == VoiceMetric.TtsError).ToString("N0")" Color="var(--accent-red)" />
             </section>
@@ -129,19 +129,6 @@
         new("P95", nameof(Aggregation.P95)),
         new("Max", nameof(Aggregation.Max)),
     ];
-
-    // WakeToFirstAudioMs starts at mic-open, so its median is inflated by however long the user
-    // spoke. SpeechEndToFirstAudioMs is the wait. Wake → audio stays available in the chart's
-    // metric selector.
-    private static double MedianLatency(VoiceState state)
-    {
-        var durations = state.Events
-            .Where(e => e.Metric == VoiceMetric.SpeechEndToFirstAudioMs && e.DurationMs is not null)
-            .Select(e => e.DurationMs!.Value)
-            .OrderBy(x => x)
-            .ToList();
-        return durations.Count > 0 ? durations[durations.Count / 2] : 0;
-    }
 
     // Mirrors the query service: any metric whose name ends in Ms is a duration.
     private static string GetMetricUnit(VoiceState state) =>
