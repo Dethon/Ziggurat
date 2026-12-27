@@ -18,8 +18,8 @@ public static class FailedTurns
         line.Reverse().TakeWhile(m => m.IsFailedTurn()).Count();
 
     // What a request retries: the failed turn the line ends on, where it says again what the turn's person said
-    // last in it (all of it, or its last messages, as a page retries a turn of several by its last), or carries
-    // on a turn whose error alone failed.
+    // last in it, files and all (all of it, or its last messages, as a page retries a turn of several by its last),
+    // or carries on a turn whose error alone failed.
     public static FailedRetry? RetriedBy(IReadOnlyList<ChatMessage> request, IReadOnlyList<ChatMessage> line)
     {
         var last = LastOf(line);
@@ -32,13 +32,18 @@ public static class FailedTurns
 
         return said.Count == 0
             ? asked.All(m => m.IsContinuation()) ? new FailedRetry(last.Count, [], []) : null
-            : said.TakeLast(asked.Count).Select(m => m.Text).SequenceEqual(asked.Select(m => m.Text))
+            : said.Count >= asked.Count && said.TakeLast(asked.Count).Zip(asked, SayTheSame).All(same => same)
                 ? new FailedRetry(
                     last.Count,
                     [.. said.SkipLast(asked.Count)],
                     [.. said.TakeLast(asked.Count).Select(m => m.GetEntryId()).OfType<string>()])
                 : null;
     }
+
+    private static bool SayTheSame(ChatMessage one, ChatMessage other) =>
+        one.Text == other.Text && FilesOf(one).SequenceEqual(FilesOf(other));
+
+    private static IEnumerable<string> FilesOf(ChatMessage message) => message.GetAttachments()?.Select(a => a.Id) ?? [];
 
     // One turn alone — what its person said and what they were told — however many failed before it: a different
     // message sent after a failed turn leaves that turn where it is, and if it fails too, its own failure is the

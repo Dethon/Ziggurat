@@ -123,6 +123,30 @@ public sealed partial class ChatHubQueueTests
         _lines.Line(_line)[0].IsCompaction().ShouldBeTrue();
     }
 
+    // Each waited in the queue as a message of its own, two people's or two photos sent without a word: the second is
+    // no retry of the first.
+    [Theory]
+    [InlineData("ok", false)]
+    [InlineData("", true)]
+    public async Task TwoQueuedMessagesOfTheSameWords_BothRefused_AreBothKept(string words, bool withPhotos)
+    {
+        var fran = HubFor(new SignedInCaller());
+        var marta = HubFor(CallerAs("marta", "session-2"), "Marta");
+        var luis = HubFor(CallerAs("luis", "session-3"), "Luis");
+        var wire = Read(fran.SendMessage(TopicId, "first", "c-1", null, null, CancellationToken.None));
+        await AgentWasSentAsync("first");
+        (await marta.EnqueueMessage(TopicId, words, "c-2", null, withPhotos ? [await UploadAsync()] : null)).ShouldBeTrue();
+        (await luis.EnqueueMessage(TopicId, words, "c-3", null, withPhotos ? [await UploadAsync()] : null)).ShouldBeTrue();
+
+        _accounts.SignOut("session-2");
+        _accounts.SignOut("session-3");
+        await FinishTurnAsync("answer one");
+        await wire.Ended;
+
+        _lines.Line(_line).Where(m => m.Role == ChatRole.User).Select(m => (m.GetSenderId(), m.Text, m.IsFailedTurn()))
+            .ShouldBe([("Marta", words, true), ("Luis", words, true)]);
+    }
+
     [Fact]
     public async Task ARefusalThatCannotBeKept_IsToldAllTheSame_AndTheQueueGoesOn()
     {

@@ -16,9 +16,11 @@ public sealed record TurnNotKept(string Why) : TurnOutcome;
 // its reply streams, and told how it ended. The request may be the retry of the failed turn the line
 // ends on (FailedTurns.RetriedBy), or a reroll: the message the line ends on, carried again under its name.
 // It works on copies: the framework writes into the messages it is handed.
-public sealed class TurnOnLine(IReadOnlyList<ChatMessage> line, IReadOnlyList<ChatMessage> request)
+//
+// retries: false for a request known to say something of its own, whatever the failed turn before it said.
+public sealed class TurnOnLine(IReadOnlyList<ChatMessage> line, IReadOnlyList<ChatMessage> request, bool retries = true)
 {
-    private readonly FailedRetry? _retry = FailedTurns.RetriedBy(request, line);
+    private readonly FailedRetry? _retry = retries ? FailedTurns.RetriedBy(request, line) : null;
 
     // The name of the person's message a reroll answers again. Never a reply's, which would hide nothing.
     private readonly string? _again =

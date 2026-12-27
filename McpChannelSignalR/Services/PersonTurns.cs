@@ -79,7 +79,8 @@ public sealed class PersonTurns(
     }
 
     // Kept first, as the failed turn it is, so whoever looks once it was told finds it. One that could not be kept
-    // is told all the same, or its turn would hold the stream open for good.
+    // is told all the same, or its turn would hold the stream open for good. It waited behind another turn, so it is
+    // no retry of the one refused before it, whose words may be the same.
     public async Task RefuseAsync(QueuedTurn turn, DateTimeOffset drawnAt, string refusal)
     {
         var (queued, stream) = turn;
@@ -93,7 +94,7 @@ public sealed class PersonTurns(
             await threads.KeepUnansweredAsync(
                 new AgentKey(sender.Conversation.ConversationId, sender.AgentId),
                 [PersonsMessage.OfNoRun(message, identity: null, channelHouseholdId: null, drawnAt)],
-                new TurnEnding.Failed(refusal), time.GetUtcNow());
+                new TurnEnding.Failed(refusal), time.GetUtcNow(), retries: false);
         }
         catch (Exception ex)
         {

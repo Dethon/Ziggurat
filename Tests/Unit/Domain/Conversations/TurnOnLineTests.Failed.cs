@@ -1,5 +1,6 @@
 using Domain.Conversations;
 using Domain.DTOs;
+using Domain.DTOs.Channel;
 using Domain.Extensions;
 using Microsoft.Extensions.AI;
 using Shouldly;
@@ -40,6 +41,28 @@ public partial class TurnOnLineTests
 
         _line.Select(m => (m.Text, m.IsFailedTurn())).ShouldBe([("Hola", false), ("answer", false)]);
         _line[0].GetEntryId().ShouldBe(failed);
+    }
+
+    // Photos sent without a word say the same words; another photo is another message.
+    [Fact]
+    public void AnotherPhotoSentAfterAFailedOne_IsNoRetryOfIt()
+    {
+        Take(new TurnEnding.Failed(Refusal), Photo("cat"));
+
+        Take(Answered("A dog."), Photo("dog"));
+        _line.Select(m => (m.GetAttachments()?.Single().Id, m.IsFailedTurn()))
+            .ShouldBe([("cat", true), (null, true), ("dog", false), (null, false)]);
+
+        Take(new TurnEnding.Failed(Refusal), Photo("cow"));
+        Take(Answered("A cow."), Photo("cow"));
+        _line.Count(m => m.GetAttachments()?.Single().Id == "cow").ShouldBe(1);
+    }
+
+    private static ChatMessage Photo(string id)
+    {
+        var message = Said("");
+        message.SetAttachments([new AttachmentReference { Id = id, FileName = $"{id}.png", MediaType = "image/png", SizeBytes = 4 }]);
+        return message;
     }
 
     // Two failed turns one after another are two turns: retrying the second takes its place alone, and the
