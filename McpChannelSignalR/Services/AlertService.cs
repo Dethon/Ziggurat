@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Domain.Alerts;
 using Domain.Contracts;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Voice;
@@ -15,6 +16,7 @@ namespace McpChannelSignalR.Services;
 public sealed class AlertService(
     IHubNotificationSender hub,
     IPushNotificationService push,
+    TimeProvider time,
     ILogger<AlertService> logger)
 {
     // By whom it rings for too: one alert rings under one id for each of its people.
@@ -33,7 +35,8 @@ public sealed class AlertService(
         await hub.SendToGroupAsync(
             TopicAudience.Account(p.Owner.UserId), "OnAlertOffered",
             new AlertOfferedNotification(p.AlertId, p.Text, p.Kind), CancellationToken.None);
-        await PushAsync(p);
+        using var over = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var telling = TellPhonesAsync(p, over.Token);
 
         try
         {
@@ -45,6 +48,11 @@ public sealed class AlertService(
         {
             await EndAsync(offered, dismissed: false);
             throw;
+        }
+        finally
+        {
+            await over.CancelAsync();
+            await telling;
         }
     }
 
@@ -90,15 +98,29 @@ public sealed class AlertService(
         return true;
     }
 
-    // Held no longer than it rings: an alarm for a phone out of reach until after is not told late.
-    private async Task PushAsync(OfferAlertParams p)
+    // Until it is over: beside the wait for its answer, which no push service holds up.
+    private async Task TellPhonesAsync(OfferAlertParams p, CancellationToken ringing)
+    {
+        try
+        {
+            await foreach (var heldFor in AlertReminders.While(p.RingsFor, time, ringing))
+            {
+                await PushAsync(p, heldFor, ringing);
+            }
+        }
+        catch (OperationCanceledException) when (ringing.IsCancellationRequested)
+        {
+        }
+    }
+
+    private async Task PushAsync(OfferAlertParams p, TimeSpan heldFor, CancellationToken ringing)
     {
         try
         {
             await push.SendToEveryPhoneAsync(p.Owner, new PushNotice(
-                p.Kind == AnnounceKind.Alarm ? "Alarm" : "Timer", p.Text, "/", HeldFor: p.RingsFor));
+                p.Kind == AnnounceKind.Alarm ? "Alarm" : "Timer", p.Text, "/", HeldFor: heldFor, AlertId: p.AlertId), ringing);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!ringing.IsCancellationRequested)
         {
             logger.LogWarning(ex, "Failed to push alert {AlertId} to its owner's devices", p.AlertId);
         }

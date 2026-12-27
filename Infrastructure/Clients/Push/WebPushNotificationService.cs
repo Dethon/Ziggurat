@@ -44,6 +44,7 @@ public sealed class WebPushNotificationService(
             spaceSlug,
             agentId = notice.Topic?.AgentId,
             topicId = notice.Topic?.TopicId,
+            alertId = notice.AlertId,
             reply = notice.Reply
         });
 
@@ -66,7 +67,7 @@ public sealed class WebPushNotificationService(
         {
             await store.RemoveUnchangedAsync(userId, subscription, ct);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             logger.LogWarning(ex, "Failed to send push notification to {Endpoint}", subscription.Endpoint);
         }

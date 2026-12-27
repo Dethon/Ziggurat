@@ -37,20 +37,25 @@ self.addEventListener('push', event => {
     event.waitUntil(
         self.clients.matchAll({ type: 'window', includeUncontrolled: false })
             .then(clients => {
-                const isOnSpace = clients.some(
-                    c => c.visibilityState === 'visible' && spacePage(new URL(c.url).pathname) === spacePage(notificationUrl)
-                );
-                if (isOnSpace) return;
+                const isOnScreen = clients.some(c => {
+                    if (c.visibilityState !== 'visible') return false;
+                    const page = new URL(c.url);
+                    // A ringing alert rings on every page of WebChat's, whatever space it shows.
+                    return data.alertId ? isWebChats(page) : spacePage(page.pathname) === spacePage(notificationUrl);
+                });
+                if (isOnScreen) return;
                 // One notification per conversation: a later reply in it replaces the earlier one. Whether
                 // it tells of a finished reply is kept for the page, which takes a reply's away once its
-                // conversation is read and leaves an ask's (pushNotifications.closeFor).
+                // conversation is read and leaves an ask's (pushNotifications.closeFor). One per alert too, which
+                // is told again for as long as it rings.
                 const options = {
                     body: data.body,
                     icon: '/icon.svg',
                     data: { url: openUrl, reply: data.reply === true }
                 };
-                if (data.topicId) {
-                    options.tag = `topic:${data.topicId}`;
+                const tag = data.alertId ? `alert:${data.alertId}` : data.topicId && `topic:${data.topicId}`;
+                if (tag) {
+                    options.tag = tag;
                     options.renotify = true;
                 }
                 return self.registration.showNotification(title, options);

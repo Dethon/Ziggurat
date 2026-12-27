@@ -1,5 +1,7 @@
+using Domain.Alerts;
 using Domain.Contracts;
 using Domain.DTOs.Channel;
+using Domain.DTOs.Voice;
 using Domain.DTOs.WebChat;
 using McpChannelSignalR.Services;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -18,10 +20,20 @@ public class AlertServiceTests
 
     private readonly Mock<IHubNotificationSender> _hub = new();
     private readonly Mock<IPushNotificationService> _push = new();
+    private readonly ArmedClock _clock = new();
     private readonly AlertService _sut;
 
     public AlertServiceTests() =>
-        _sut = new AlertService(_hub.Object, _push.Object, NullLogger<AlertService>.Instance);
+        _sut = new AlertService(_hub.Object, _push.Object, _clock, NullLogger<AlertService>.Instance);
+
+    private static OfferAlertParams Low(string alertId) => Pasta(alertId) with
+    {
+        Text = "Glucose is low",
+        Kind = AnnounceKind.Alarm,
+        RingsFor = TimeSpan.FromMinutes(30)
+    };
+
+    private int Pushed => _push.Invocations.Count;
 
     private static OfferAlertParams Pasta(string alertId) => new()
     {
@@ -53,6 +65,56 @@ public class AlertServiceTests
             Times.Once);
         _sut.OfferedTo(_fran).ShouldHaveSingleItem().AlertId.ShouldBe(alertId);
         _sut.OfferedTo(_laura).ShouldBeEmpty();
+    }
+
+    // An alarm rings until it is stopped, and a notification sounds once: their phones are told again for as long as
+    // it rings, each naming the alert so it takes the place of the one before, and no more once it is dismissed.
+    [Fact]
+    public async Task AnAlarm_IsPushedAgainEveryTwoMinutes_UntilItIsDismissed()
+    {
+        var alertId = Guid.NewGuid().ToString("N");
+        var offered = _sut.OfferAlertAsync(Low(alertId), CancellationToken.None);
+        await Eventually.Until(() => Pushed == 1, "the first push");
+
+        await _clock.WaitForLiveAsync(AlertReminders.Every);
+        _clock.Advance(AlertReminders.Every);
+        await Eventually.Until(() => Pushed == 2, "the second push");
+        _push.Verify(push => push.SendToEveryPhoneAsync(
+            _fran, It.Is<PushNotice>(n => n.AlertId == alertId && n.HeldFor == AlertReminders.Every), It.IsAny<CancellationToken>()),
+            Times.Exactly(2));
+        await _sut.DismissAsync(alertId, _fran);
+        (await offered).ShouldBe(ChannelProtocol.AlertDismissed);
+        _clock.Advance(AlertReminders.Every);
+        await Eventually.Settle();
+
+        Pushed.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task ATimer_IsPushedOnce()
+    {
+        _ = _sut.OfferAlertAsync(Pasta(Guid.NewGuid().ToString("N")), CancellationToken.None);
+        await Eventually.Until(() => Pushed == 1, "the push");
+
+        _clock.Advance(AlertReminders.Every);
+        await Eventually.Settle();
+
+        Pushed.ShouldBe(1);
+    }
+
+    // A push service that does not answer keeps nobody ringing: their dismissal is answered meanwhile.
+    [Fact]
+    public async Task APushThatHangs_DoesNotHoldUpTheDismissal()
+    {
+        var alertId = Guid.NewGuid().ToString("N");
+        _push.Setup(push => push.SendToEveryPhoneAsync(It.IsAny<Account>(), It.IsAny<PushNotice>(), It.IsAny<CancellationToken>()))
+            .Returns((Account _, PushNotice _, CancellationToken ct) => Task.Delay(Timeout.Infinite, ct));
+        var offered = _sut.OfferAlertAsync(Low(alertId), CancellationToken.None);
+        await Eventually.Until(() => Pushed == 1, "the push");
+
+        (await _sut.DismissAsync(alertId, _fran)).ShouldBeTrue();
+
+        (await offered.WaitAsync(TimeSpan.FromSeconds(60))).ShouldBe(ChannelProtocol.AlertDismissed);
     }
 
     [Fact]
