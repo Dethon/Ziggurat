@@ -69,19 +69,20 @@ public sealed class HouseholdProofs
         if (new[] { query.CallToken, query.Assertion, query.Delegation }.Count(proof => proof is not null) != 1
             || query is { CallToken.Length: 0 } or { Assertion.Length: 0 } or { Delegation.Length: 0 })
         {
-            return BadQuery("a shared server presents a call token, an assertion or a schedule's delegation, exactly one");
+            return BadQuery("a shared server presents a call token, an assertion or a delegation, exactly one");
         }
 
-        if (query.Delegation is not null && !callers.Contains(InternalCallers.Scheduling))
+        IReadOnlyList<string> kept = [.. callers.Select(InternalCallers.DelegatedKindOf).OfType<string>()];
+        if (query.Delegation is not null && kept.Count == 0)
         {
-            return BadQuery("only the scheduling server proves a household with a schedule's delegation");
+            return BadQuery("only a server that keeps what a delegation is for proves a household with one");
         }
 
         return query switch
         {
             { CallToken: { } token } => await CallTokenAsync(token, callers, ct),
             { Assertion: { } assertion } => await AssertionAsync(assertion, callers, ct),
-            _ => await DelegationAsync(query.Delegation!, ct)
+            _ => await DelegationAsync(query.Delegation!, kept, ct)
         };
     }
 
@@ -131,16 +132,16 @@ public sealed class HouseholdProofs
         return NotVerified("the call token", refusal);
     }
 
-    // The agent signs one for whatever a person's turn writes; only a schedule's names a schedule's
-    // household, so a watch's or a login's handed on by the scheduling server proves nothing here.
-    private async Task<HouseholdProven> DelegationAsync(string delegation, CancellationToken ct)
+    // The agent signs one for whatever a person's turn writes, and it proves their household to the server that
+    // keeps that kind of thing: a watch's or a login's handed on by the scheduling server proves nothing here.
+    private async Task<HouseholdProven> DelegationAsync(string delegation, IReadOnlyList<string> kept, CancellationToken ct)
     {
         var verified = await _agent.VerifyAsync<Delegation>(delegation, TokenAudiences.Delegation, ct);
         return verified switch
         {
             { IsVerified: false } => NotVerified("the delegation", verified.Refusal.Value),
-            { Claims.Kind: DelegatedObject.Schedule } => HouseholdOf(verified.Claims),
-            _ => Unproven($"the delegation is for a {verified.Claims.Kind}, not a schedule")
+            { Claims: var claims } when kept.Contains(claims.Kind) => HouseholdOf(claims),
+            _ => Unproven($"the delegation is for a {verified.Claims.Kind}, which the asker keeps none of")
         };
     }
 

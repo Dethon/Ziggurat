@@ -31,7 +31,7 @@ paths:
 ## Who reads what
 
 - **Each view is answered only to its callers** (`InternalCallers`' table); a secret appears only in its own server's view.
-- **The household comes from something signed, never a parameter**: a call token for the server's own audience, an assertion on its own channel, or a schedule's delegation. The agent names one by id but proves itself with its own token, since SexyTime holds `CALLERS__agent` too.
+- **The household comes from something signed, never a parameter**: a call token for the server's own audience, an assertion on its own channel, or the delegation of what it keeps (a schedule's, a glucose watch's). The agent names one by id but proves itself with its own token, since SexyTime holds `CALLERS__agent` too.
 - 400/404 is a refusal (`HouseholdConfigRefusedException`), 503 an outage (`AccountsUnavailableException`, keys it could not fetch included); neither is ever a household with nothing set.
 - A reader hearing any announcement drops **everything** it kept of that household; an answer asked while a save was announced is not kept. Idealista and Sugary get no Redis, deliberately.
 - Tool code reaches it through `Mcp.Hosting/CallHousehold.cs` alone.

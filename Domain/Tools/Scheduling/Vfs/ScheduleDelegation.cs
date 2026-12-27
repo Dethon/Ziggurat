@@ -13,8 +13,7 @@ public static class ScheduleDelegation
 
     // What writing this text at this path makes the schedule do: a create's or an edit's
     // schedule.json (or the directory a create may name instead), a move's destination directory.
-    // A runAt with no offset is read in the zone given — the agent's own, which compose sets to the
-    // scheduling server's. Null when the path names no schedule or the text is not one, which the
+    // A runAt with no offset is read in the zone given, the household's, as the mount reads it. Null when the path names no schedule or the text is not one, which the
     // mount refuses to write anyway.
     public static DelegatedObject? OfWrite(string path, string text, TimeZoneInfo zone)
     {

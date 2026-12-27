@@ -1,6 +1,9 @@
 using Domain.Contracts;
 using Domain.DTOs.Channel;
+using Domain.DTOs.Household;
 using Domain.DTOs.Sugary;
+using Domain.Exceptions;
+using Domain.Security;
 using Domain.Security.Sealing;
 using Domain.Tools.Sugary.Watches;
 using McpServerSugary.Glucose;
@@ -68,6 +71,8 @@ public class SugaryGlucoseWatchEngineTests
     private sealed class Harness(FakeLibreLinkUp fake, SugaryServer server, FakeTimeProvider clock, RecordingEffects effects)
         : IAsyncDisposable
     {
+        // Her household's settings as the accounts service answers a proof of it; a test changes or fails them.
+        public Func<HouseholdSettings> Settings { get; set; } = () => new HouseholdSettings { TimeZone = "Europe/Madrid" };
         public FakeLibreLinkUp Fake => fake;
         public SugaryServer Server => server;
         public FakeTimeProvider Clock => clock;
@@ -83,7 +88,8 @@ public class SugaryGlucoseWatchEngineTests
         public IGlucoseWatches Watches => server.Services.GetRequiredService<IGlucoseWatches>();
 
         public async Task WatchAsync(
-            string id, string triggers, string extra = "", Account? subject = null, bool enabled = true, bool spent = false)
+            string id, string triggers, string extra = "", Account? subject = null, bool enabled = true, bool spent = false,
+            bool delegated = false)
         {
             var spec = GlucoseWatchSpec.Parse(
                 $$"""{"name":"{{id}}","triggers":[{{triggers}}],"effects":[{"kind":"prompt","prompt":"Tell her"}]{{extra}}}""");
@@ -97,9 +103,23 @@ public class SugaryGlucoseWatchEngineTests
                 Spec = spec.ToJson(),
                 Enabled = enabled,
                 Once = spec.Once,
+                Delegation = delegated
+                    ? TestDelegations.For(person, ChannelIds.SignalR, new DelegatedObject(DelegatedObject.Watch, id, "{}"))
+                    : null,
                 CreatedAt = Now,
                 Spent = spent
             }, CancellationToken.None)).ShouldBeTrue();
+        }
+
+        public async Task PhoneSavedAsync(string zone)
+        {
+            await using var db = Factory();
+            db.PushSubscriptions.Add(new PushSubscription
+            {
+                UserId = SugaryServer.Her.UserId, TenantId = SugaryServer.Her.TenantId, Endpoint = "https://push.example/her",
+                TimeZone = zone
+            });
+            await db.SaveChangesAsync();
         }
 
         public async Task KeepAsync(Account person, DateTimeOffset at, double mgPerDl, GlucoseSource source = GlucoseSource.Current)
@@ -172,6 +192,7 @@ public class SugaryGlucoseWatchEngineTests
         var clock = new FakeTimeProvider(_start);
         var fake = await FakeLibreLinkUp.StartAsync(clock);
         var effects = new RecordingEffects();
+        Harness? harness = null;
         var server = await SugaryServer.StartAsync(
             configure: s => s with { SealingKey = _key },
             services: c =>
@@ -181,8 +202,10 @@ public class SugaryGlucoseWatchEngineTests
                 c.Replace(ServiceDescriptor.Singleton(sp => ActivatorUtilities.CreateInstance<GlucosePoller>(sp, (TimeProvider)clock)));
                 c.Replace(ServiceDescriptor.Singleton(sp => ActivatorUtilities.CreateInstance<GlucoseWatchEngine>(sp, (TimeProvider)clock)));
                 c.Replace(ServiceDescriptor.Singleton<IGlucoseWatchEffects>(effects));
+                c.Replace(ServiceDescriptor.Singleton<IHouseholdConfiguration>(
+                    new EveryHouseholdIn(TimeZoneInfo.Utc, sugaryOff: () => harness!.Server.SugaryOff.Answer(), settings: _ => harness!.Settings())));
             });
-        return new Harness(fake, server, clock, effects);
+        return harness = new Harness(fake, server, clock, effects);
     }
 
     [Fact]
@@ -695,23 +718,43 @@ public class SugaryGlucoseWatchEngineTests
         };
     }
 
-    // A watch's hours are her household's, as her phone last saved its zone: 12:00 UTC on Wednesday the
-    // 18th is Thursday 01:00 in Auckland and Wednesday 13:00 on the server's (Madrid).
-    [Fact]
-    public async Task TimeConditions_AreReadOnTheZoneHerPhoneSaved()
+    // A watch's hours are her household's: 12:00 UTC on Wednesday the 18th is Thursday 01:00 in Auckland and
+    // Wednesday 13:00 on the server's (Madrid), where her phone, not opened since the household moved, still is.
+    // The watch's delegation proves the household; while the accounts service cannot be asked, what it said last holds.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TimeConditions_AreReadOnTheHouseholdsClock_AndOnItsLastKnownOneWhileItCannotBeAsked(bool accountsAway)
+    {
+        await using var harness = await StartAsync();
+        harness.Settings = () => new HouseholdSettings { TimeZone = "Pacific/Auckland" };
+        await harness.PhoneSavedAsync("Europe/Madrid");
+        await harness.WatchAsync("thursday", """{"trigger":"glucose","below":70}""",
+            extra: ""","conditions":[{"condition":"time","weekday":["thu"]}]""", delegated: true);
+        await harness.PollAsync(100);
+
+        if (accountsAway)
+        {
+            harness.Settings = () => throw AccountsAway.Failure();
+        }
+
+        harness.Clock.Advance(TimeSpan.FromMinutes(1));
+        await harness.PollAsync(60);
+
+        harness.Effects.Fires.ShouldHaveSingleItem().Watch.Zone.Id.ShouldBe("Pacific/Auckland");
+    }
+
+    // Its key retired, or written by a turn the agent signed nothing for.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TimeConditions_OfAWatchNothingProvesAHouseholdFor_AreReadOnTheZoneHerPhoneSaved(bool refused)
     {
         await using var harness = await StartAsync();
         await harness.WatchAsync("thursday", """{"trigger":"glucose","below":70}""",
-            extra: ""","conditions":[{"condition":"time","weekday":["thu"]}]""");
-        await using (var db = harness.Factory())
-        {
-            db.PushSubscriptions.Add(new PushSubscription
-            {
-                UserId = SugaryServer.Her.UserId, TenantId = SugaryServer.Her.TenantId, Endpoint = "https://push.example/her",
-                TimeZone = "Pacific/Auckland"
-            });
-            await db.SaveChangesAsync();
-        }
+            extra: ""","conditions":[{"condition":"time","weekday":["thu"]}]""", delegated: refused);
+        harness.Settings = () => throw new HouseholdConfigRefusedException(new HouseholdConfigRefused(HouseholdConfigRefusal.Unproven, "no"));
+        await harness.PhoneSavedAsync("Pacific/Auckland");
 
         await harness.PollAsync(100);
         harness.Clock.Advance(TimeSpan.FromMinutes(1));

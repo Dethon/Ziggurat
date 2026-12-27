@@ -252,6 +252,25 @@ public partial class HouseholdConfigurationTests
         (await RefusalAsync(twoProofs, HttpStatusCode.BadRequest)).Reason.ShouldBe(HouseholdConfigRefusal.BadQuery);
     }
 
+    // Nor is a glucose watch judged for any call: Sugary holds the delegation of the watch's last write.
+    [Fact]
+    public async Task AWatchsDelegation_ProvesTheHouseholdToSugaryAlone()
+    {
+        await using var server = await StartAsync();
+        var (household, person) = await server.SeedHouseholdAsync("Casa", "Ana");
+        await SetAsync(server, household, HouseholdSections.Settings, """{ "name": "Casa", "timeZone": "Asia/Tokyo" }""");
+        var account = new Account(household, person);
+        var watch = TestDelegations.For(account, "signalr", new DelegatedObject(DelegatedObject.Watch, "low", "{}"));
+        var schedule = TestDelegations.For(account, "signalr", new DelegatedObject(DelegatedObject.Schedule, "nightly", "{}"));
+
+        var answered = await AskAsync<HouseholdConfigAnswer<HouseholdSettings>>(server, Sugary, HouseholdConfigProtocol.SettingsView,
+            new HouseholdConfigQuery(Delegation: watch));
+        var aSchedule = await PostAsync(server, Sugary, HouseholdConfigProtocol.SettingsView, new HouseholdConfigQuery(Delegation: schedule));
+
+        answered.ShouldBe(new HouseholdConfigAnswer<HouseholdSettings>(household, new HouseholdSettings { Name = "Casa", TimeZone = "Asia/Tokyo" }));
+        (await RefusalAsync(aSchedule, HttpStatusCode.NotFound)).Reason.ShouldBe(HouseholdConfigRefusal.Unproven);
+    }
+
     // The agent's keys could not be fetched, as just after this service starts before the agent: nothing is known of
     // a proof the agent signed, so the asker is told to come again and not that it holds a bad one. A schedule told
     // the latter was fired on the server's clock instead of its household's.
