@@ -18,14 +18,7 @@ public class SugaryFailedSaveE2ETests(WebChatE2EFixture fixture)
     {
         Skip.If(string.IsNullOrEmpty(fixture.SugaryUrl), "Sugary stack not available");
 
-        var person = await fixture.AccountForAsync(fixture.NextUserIndex());
-        var browser = (await fixture.CreatePageAsync()).Context.Browser!;
-        await using var phone = await browser.NewContextAsync(new BrowserNewContextOptions
-        {
-            ViewportSize = new ViewportSize { Width = 390, Height = 844 },
-            ServiceWorkers = ServiceWorkerPolicy.Block,
-            ExtraHTTPHeaders = Headers(person)
-        });
+        await using var phone = await PhoneAsync();
         var opened = await phone.APIRequest.PostAsync($"{fixture.SugaryUrl}/api/pens", new APIRequestContextOptions
         {
             DataObject = new
@@ -49,6 +42,51 @@ public class SugaryFailedSaveE2ETests(WebChatE2EFixture fixture)
         {
             await page.Locator(".pen-row .button-small").ClickAsync(new LocatorClickOptions { Timeout = 60_000 });
             await page.Locator("dialog[open]").GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "New pen" }).ClickAsync();
+        });
+    }
+
+    // Two taps on Walk before the first was answered asked for two walks, and the second was refused over the first.
+    [SkippableFact]
+    public async Task WalkTappedTwice_IsOneWalk_WithNothingRefused()
+    {
+        Skip.If(string.IsNullOrEmpty(fixture.SugaryUrl), "Sugary stack not available");
+
+        await using var phone = await PhoneAsync();
+        var page = await phone.NewPageAsync();
+        var asked = 0;
+        var tappedTwice = new TaskCompletionSource();
+        await page.RouteAsync("**/api/exercise", async route =>
+        {
+            if (route.Request.Method == "POST")
+            {
+                Interlocked.Increment(ref asked);
+                await tappedTwice.Task;
+            }
+
+            await route.ContinueAsync();
+        });
+
+        await page.GotoAsync($"{fixture.SugaryUrl}/#log");
+        var walk = page.Locator(".tile-exercise").First;
+        await walk.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
+        await walk.EvaluateAsync("tile => { tile.click(); tile.click(); }");
+        tappedTwice.SetResult();
+
+        await Assertions.Expect(page.Locator(".exercise-running"))
+            .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
+        await Assertions.Expect(page.Locator(".notice-error")).ToHaveCountAsync(0);
+        Assert.Equal(1, asked);
+    }
+
+    private async Task<IBrowserContext> PhoneAsync()
+    {
+        var person = await fixture.AccountForAsync(fixture.NextUserIndex());
+        var browser = (await fixture.CreatePageAsync()).Context.Browser!;
+        return await browser.NewContextAsync(new BrowserNewContextOptions
+        {
+            ViewportSize = new ViewportSize { Width = 390, Height = 844 },
+            ServiceWorkers = ServiceWorkerPolicy.Block,
+            ExtraHTTPHeaders = Headers(person)
         });
     }
 
