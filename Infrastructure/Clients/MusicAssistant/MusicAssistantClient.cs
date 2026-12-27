@@ -1,5 +1,4 @@
 using System.Net.WebSockets;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Domain.Contracts;
@@ -113,7 +112,7 @@ public sealed class MusicAssistantClient(string baseUrl, string token, TimeSpan?
 
             // MA greets every connection with an unsolicited server-info frame that carries no
             // message_id; read it off before correlating anything.
-            await ReceiveAsync(socket, callCt);
+            await socket.ReceiveJsonAsync(callCt);
 
             await RequestAsync(socket, "auth", "1", new JsonObject { ["token"] = token }, callCt);
             await RequestAsync(socket, command, "2", args, callCt);
@@ -153,7 +152,7 @@ public sealed class MusicAssistantClient(string baseUrl, string token, TimeSpan?
             ["message_id"] = messageId,
             ["args"] = args
         };
-        await socket.SendAsync(Encoding.UTF8.GetBytes(payload.ToJsonString()), WebSocketMessageType.Text, true, ct);
+        await socket.SendJsonAsync(payload, ct);
 
         if (command == "auth")
         {
@@ -170,7 +169,7 @@ public sealed class MusicAssistantClient(string baseUrl, string token, TimeSpan?
 
         while (true)
         {
-            var frame = await ReceiveAsync(socket, ct)
+            var frame = await socket.ReceiveJsonAsync(ct)
                         ?? throw new MusicAssistantException("Music Assistant closed the connection before replying.");
 
             if (frame["message_id"]?.GetValue<string>() != messageId)
@@ -204,25 +203,6 @@ public sealed class MusicAssistantClient(string baseUrl, string token, TimeSpan?
             if (!partial)
             {
                 return accumulated;
-            }
-        }
-    }
-
-    private static async Task<JsonNode?> ReceiveAsync(ClientWebSocket socket, CancellationToken ct)
-    {
-        var buffer = new byte[32 * 1024];
-        var builder = new StringBuilder();
-        while (true)
-        {
-            var received = await socket.ReceiveAsync(buffer, ct);
-            if (received.MessageType == WebSocketMessageType.Close)
-            {
-                return null;
-            }
-            builder.Append(Encoding.UTF8.GetString(buffer, 0, received.Count));
-            if (received.EndOfMessage)
-            {
-                return JsonNode.Parse(builder.ToString());
             }
         }
     }

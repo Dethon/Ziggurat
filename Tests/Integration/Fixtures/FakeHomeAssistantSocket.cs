@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Net;
 using System.Net.WebSockets;
 using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -322,9 +324,12 @@ public sealed class FakeHomeAssistantSocket : IAsyncDisposable
             ["error"] = new JsonObject { ["code"] = code, ["message"] = message }
         };
 
+    // The real one writes an accented letter as its bytes, never as an escape.
+    private static readonly JsonSerializerOptions _asItIsWritten = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
     private static async Task SendAsync(WebSocket socket, JsonNode payload, CancellationToken ct)
     {
-        var bytes = Encoding.UTF8.GetBytes(payload.ToJsonString());
+        var bytes = Encoding.UTF8.GetBytes(payload.ToJsonString(_asItIsWritten));
         await socket.SendAsync(bytes, WebSocketMessageType.Text, true, ct);
     }
 

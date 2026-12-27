@@ -1,5 +1,4 @@
 using System.Net.WebSockets;
-using System.Text;
 using System.Text.Json.Nodes;
 using Domain.Exceptions;
 
@@ -24,25 +23,25 @@ internal sealed class HomeAssistantSocket(Uri? home, string token, TimeSpan time
         {
             await socket.ConnectAsync(uri, callCt);
 
-            var hello = await ReceiveFrameAsync(socket, callCt);
+            var hello = await socket.ReceiveJsonAsync(callCt);
             if (hello?["type"]?.GetValue<string>() != "auth_required")
             {
                 throw new HomeAssistantException("Home Assistant's websocket did not ask for authentication.");
             }
 
-            await SendFrameAsync(socket, new JsonObject { ["type"] = "auth", ["access_token"] = token }, callCt);
-            var auth = await ReceiveFrameAsync(socket, callCt);
+            await socket.SendJsonAsync(new JsonObject { ["type"] = "auth", ["access_token"] = token }, callCt);
+            var auth = await socket.ReceiveJsonAsync(callCt);
             if (auth?["type"]?.GetValue<string>() != "auth_ok")
             {
                 throw new HomeAssistantUnauthorizedException("Home Assistant rejected the access token (401).");
             }
 
             command["id"] = 1;
-            await SendFrameAsync(socket, command, callCt);
+            await socket.SendJsonAsync(command, callCt);
 
             while (true)
             {
-                var frame = await ReceiveFrameAsync(socket, callCt)
+                var frame = await socket.ReceiveJsonAsync(callCt)
                             ?? throw new HomeAssistantException("Home Assistant closed the websocket before answering.");
                 if (frame["id"]?.GetValue<int>() != 1 || frame["type"]?.GetValue<string>() != "result")
                 {
@@ -104,27 +103,5 @@ internal sealed class HomeAssistantSocket(Uri? home, string token, TimeSpan time
             Query = ""
         };
         return builder.Uri;
-    }
-
-    private static async Task SendFrameAsync(ClientWebSocket socket, JsonNode payload, CancellationToken ct) =>
-        await socket.SendAsync(Encoding.UTF8.GetBytes(payload.ToJsonString()), WebSocketMessageType.Text, true, ct);
-
-    private static async Task<JsonNode?> ReceiveFrameAsync(ClientWebSocket socket, CancellationToken ct)
-    {
-        var buffer = new byte[32 * 1024];
-        var builder = new StringBuilder();
-        while (true)
-        {
-            var received = await socket.ReceiveAsync(buffer, ct);
-            if (received.MessageType == WebSocketMessageType.Close)
-            {
-                return null;
-            }
-            builder.Append(Encoding.UTF8.GetString(buffer, 0, received.Count));
-            if (received.EndOfMessage)
-            {
-                return JsonNode.Parse(builder.ToString());
-            }
-        }
     }
 }
