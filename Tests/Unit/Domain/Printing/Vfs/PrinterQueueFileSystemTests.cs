@@ -227,6 +227,36 @@ public class PrinterQueueFileSystemTests : IDisposable
         Directory.GetFiles(_root).Length.ShouldBe(2);
     }
 
+    // The printer has given the old one up by then, so the new one is all there is to print.
+    [Theory]
+    [InlineData("create")]
+    [InlineData("edit")]
+    [InlineData("copy")]
+    [InlineData("an older agent's part")]
+    [InlineData("remove")]
+    public async Task AWriteCutOffAsTheOldJobIsCancelled_GoesOnToItsEnd(string way)
+    {
+        using var cut = new CancellationTokenSource();
+        var fs = Build();
+        await fs.CreateAsync("other.txt", "new", overwrite: true, true, CancellationToken.None);
+        await fs.CreateAsync("note.txt", "old", overwrite: true, true, CancellationToken.None);
+        await _spool.MarkSubmittedAsync("note.txt", 7, _clock.GetUtcNow(), CancellationToken.None);
+        _printer.Cancelling = cut.Cancel;
+
+        await (way switch
+        {
+            "create" => (Task)fs.CreateAsync("note.txt", "new", overwrite: true, true, cut.Token),
+            "edit" => fs.EditAsync("note.txt", [new TextEdit("old", "new")], cut.Token),
+            "copy" => fs.CopyAsync("other.txt", "note.txt", overwrite: true, true, cut.Token),
+            "remove" => fs.DeleteAsync("note.txt", cut.Token),
+            _ => fs.WriteBlobAsync(new BlobPart("note.txt", Convert.ToBase64String("new"u8), Overwrite: true), cut.Token)
+        });
+
+        cut.IsCancellationRequested.ShouldBeTrue();
+        (await _spool.ReadAllBytesAsync("note.txt", CancellationToken.None)).ShouldBe(way == "remove" ? null : "new"u8.ToArray());
+        (await _spool.GetAsync("note.txt", CancellationToken.None))?.JobId.ShouldBeNull();
+    }
+
     private sealed class AskedClock : FakeTimeProvider
     {
         public Action? Asked { get; set; }
