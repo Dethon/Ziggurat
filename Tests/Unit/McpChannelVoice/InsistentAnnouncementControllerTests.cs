@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Domain.Contracts;
 using Domain.DTOs.Metrics;
 using Domain.DTOs.Metrics.Enums;
@@ -259,10 +260,10 @@ public class InsistentAnnouncementControllerTests
         await DrainPumpAsync(pump, time, run);
     }
 
-    // An alert whose loop dies before it ever sent a hold — synthesis failing is the realistic
-    // case — must not release the hold a concurrent alert is relying on.
+    // Speech failing costs an alert its words and nothing else: it rings its rounds beside the one
+    // already ringing, and its end leaves that one's hold alone.
     [Fact]
-    public async Task Start_AlertFailingBeforeItsHold_KeepsAConcurrentAlertsHold()
+    public async Task Start_AWordlessAlertBesideAnother_KeepsTheOthersHold()
     {
         var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
         var h = BuildHarness(time, online: true, satelliteIds: "kitchen-01");
@@ -270,39 +271,177 @@ public class InsistentAnnouncementControllerTests
         var actions = RecordVolumeActions(session);
         var (pump, _, run) = PumpPlays(session, time);
 
-        await h.Controller.StartAsync(
-            new AnnounceRequest
-            {
-                Target = new() { SatelliteId = "kitchen-01" },
-                Text = "wake up",
-                Kind = AnnounceKind.Alarm,
-                Insistent = new() { GapSeconds = 30, MaxRepeats = 12 }
-            },
-            CancellationToken.None);
+        await h.Controller.StartAsync(Alarm("wake up", gapSeconds: 30, repeats: 12), CancellationToken.None);
         await WaitUntilAsync(() => actions().Contains("alert-hold"), TimeSpan.FromSeconds(5));
 
-        h.Tts.Setup(t => t.SynthesizeAsync("boom", It.IsAny<SynthesisOptions>(), It.IsAny<CancellationToken>()))
-            .Throws(new InvalidOperationException("tts down"));
-        await h.Controller.StartAsync(
-            new AnnounceRequest
-            {
-                Target = new() { SatelliteId = "kitchen-01" },
-                Text = "boom",
-                Kind = AnnounceKind.Timer,
-                Insistent = new() { MaxRepeats = 1 }
-            },
-            CancellationToken.None);
+        SpeechFailsFor(h, "boom");
+        await h.Controller.StartAsync(Alarm("boom", gapSeconds: 30, repeats: 1), CancellationToken.None);
 
-        // The failing alert is gone from the registry; only the ringing alarm is left.
         await WaitUntilAsync(() => h.Alerts.CountFor("kitchen-01") == 1, TimeSpan.FromSeconds(5));
-        await Task.Delay(200); // give a wrongly-fired release a chance to surface
-
+        await Eventually.Settle();
         actions().ShouldNotContain("alert-release");
 
         h.Alerts.DismissAll();
         await WaitUntilAsync(() => actions().Contains("alert-release"), TimeSpan.FromSeconds(5));
 
         await DrainPumpAsync(pump, time, run);
+    }
+
+    private static AnnounceRequest Alarm(string text, int gapSeconds, int repeats, params string[] alertIds) => new()
+    {
+        Target = new() { SatelliteId = "kitchen-01" },
+        Text = text,
+        Kind = AnnounceKind.Alarm,
+        Insistent = new() { GapSeconds = gapSeconds, MaxRepeats = repeats, RampStartPercent = 100 },
+        AlertIds = alertIds
+    };
+
+    private static void SpeechFailsFor(Harness h, string text) =>
+        h.Tts.Setup(t => t.SynthesizeAsync(text, It.IsAny<SynthesisOptions>(), It.IsAny<CancellationToken>()))
+            .Throws(new InvalidOperationException("tts down"));
+
+    // Speech that never answers and never fails, which ends only when it is no longer waited for.
+    private static async IAsyncEnumerable<AudioChunk> Hangs([EnumeratorCancellation] CancellationToken ct = default)
+    {
+        await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+        yield break;
+    }
+
+    private static readonly byte[] _tone = PcmGain.Apply(AlarmTone.Pcm(AnnounceKind.Alarm), 1).ToArray();
+
+    // The tone is made here and needs nobody: with the speech server down an alarm still rings, every
+    // round of it, and is reported as any alarm that nobody dismissed.
+    [Fact]
+    public async Task Start_WithSpeechDown_StillRingsItsToneEveryRound()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var h = BuildHarness(time, online: true, satelliteIds: "kitchen-01");
+        SpeechFailsFor(h, "Glucose is low");
+        var (pump, chunks, run) = PumpCaptures(h.Sessions.Get("kitchen-01")!, time);
+
+        await h.Controller.StartAsync(Alarm("Glucose is low", gapSeconds: 10, repeats: 2), CancellationToken.None);
+
+        await AdvanceUntilAsync(time, () => chunks().Count == 2, TimeSpan.FromSeconds(5));
+        chunks().ShouldAllBe(chunk => chunk.SequenceEqual(_tone));
+        await AdvanceUntilAsync(
+            time, () => h.Publisher.Events.Any(e => e.Metric == VoiceMetric.AlarmUnacknowledged), TimeSpan.FromSeconds(5));
+        await DrainPumpAsync(pump, time, run);
+    }
+
+    // The tone does not wait for the words: speech that takes its time, or never answers, still lets
+    // the alarm be heard at once.
+    [Fact]
+    public async Task Start_WithSpeechThatHangs_SoundsTheToneAtOnce()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var h = BuildHarness(time, online: true, satelliteIds: "kitchen-01");
+        h.Tts.Setup(t => t.SynthesizeAsync(It.IsAny<string>(), It.IsAny<SynthesisOptions>(), It.IsAny<CancellationToken>()))
+            .Returns((string _, SynthesisOptions _, CancellationToken ct) => Hangs(ct));
+        var (pump, chunks, run) = PumpCaptures(h.Sessions.Get("kitchen-01")!, time);
+
+        await h.Controller.StartAsync(Alarm("Glucose is low", gapSeconds: 10, repeats: 12), CancellationToken.None);
+
+        await WaitUntilAsync(() => chunks().Count == 1, TimeSpan.FromSeconds(5));
+        chunks()[0].ShouldBe(_tone);
+        h.Alerts.DismissAll();
+        await DrainPumpAsync(pump, time, run);
+    }
+
+    // A speech server that comes back while the alarm rings gives it its words from the next round.
+    [Fact]
+    public async Task Start_WithSpeechBackAfterTheFirstRound_SpeaksFromTheNext()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var h = BuildHarness(time, online: true, satelliteIds: "kitchen-01");
+        h.Tts.SetupSequence(t => t.SynthesizeAsync(It.IsAny<string>(), It.IsAny<SynthesisOptions>(), It.IsAny<CancellationToken>()))
+            .Throws(new InvalidOperationException("tts down"))
+            .Returns(OneChunk());
+        var (pump, chunks, run) = PumpCaptures(h.Sessions.Get("kitchen-01")!, time);
+
+        await h.Controller.StartAsync(Alarm("Glucose is low", gapSeconds: 10, repeats: 3), CancellationToken.None);
+
+        await AdvanceUntilAsync(time, () => chunks().Count == 5, TimeSpan.FromSeconds(5));
+        chunks().Select(chunk => chunk.SequenceEqual(_tone)).ShouldBe([true, true, false, true, false]);
+        await DrainPumpAsync(pump, time, run);
+    }
+
+    // Whoever raised it can ring its people elsewhere, so it is told when the tone is all there was.
+    [Fact]
+    public async Task Start_ForARaiserWithAnAlertElsewhere_SaysTheWordsNeverCame()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var h = BuildHarness(time, online: true, satelliteIds: "kitchen-01");
+        SpeechFailsFor(h, "Glucose is low");
+
+        var rung = await h.Controller.StartAsync(
+            Alarm("Glucose is low", gapSeconds: 10, repeats: 12, "alert-1"), CancellationToken.None);
+
+        rung.Wordless.ShouldBeTrue();
+        rung.Satellites.ShouldHaveSingleItem().Status.ShouldBe(AnnouncementOutcome.Started);
+        h.Alerts.DismissAll();
+    }
+
+    [Fact]
+    public async Task Start_ForARaiserWithAnAlertElsewhere_WaitsTenSecondsForTheWordsAndNoLonger()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var h = BuildHarness(time, online: true, satelliteIds: "kitchen-01");
+        h.Tts.Setup(t => t.SynthesizeAsync(It.IsAny<string>(), It.IsAny<SynthesisOptions>(), It.IsAny<CancellationToken>()))
+            .Returns((string _, SynthesisOptions _, CancellationToken ct) => Hangs(ct));
+
+        var starting = h.Controller.StartAsync(
+            Alarm("Glucose is low", gapSeconds: 60, repeats: 12, "alert-1"), CancellationToken.None);
+
+        time.Advance(TimeSpan.FromSeconds(9));
+        await Eventually.Settle();
+        starting.IsCompleted.ShouldBeFalse();
+        await AdvanceUntilAsync(time, () => starting.IsCompleted, TimeSpan.FromSeconds(5));
+        (await starting).Wordless.ShouldBeTrue();
+        h.Alerts.DismissAll();
+    }
+
+    [Fact]
+    public async Task Start_WithItsWords_SaysNothingIsMissing()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var h = BuildHarness(time, online: true, satelliteIds: "kitchen-01");
+
+        var rung = await h.Controller.StartAsync(
+            Alarm("Glucose is low", gapSeconds: 10, repeats: 12, "alert-1"), CancellationToken.None);
+
+        rung.Wordless.ShouldBeFalse();
+        h.Alerts.DismissAll();
+    }
+
+    // Somebody at the satellite stopped it before its words were given up on: nobody is left to tell.
+    [Fact]
+    public async Task Start_DismissedWhileItsWordsAreAwaited_SaysNothingIsMissing()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var h = BuildHarness(time, online: true, satelliteIds: "kitchen-01");
+        h.Tts.Setup(t => t.SynthesizeAsync(It.IsAny<string>(), It.IsAny<SynthesisOptions>(), It.IsAny<CancellationToken>()))
+            .Returns((string _, SynthesisOptions _, CancellationToken ct) => Hangs(ct));
+
+        var starting = h.Controller.StartAsync(
+            Alarm("Glucose is low", gapSeconds: 10, repeats: 12, "alert-1"), CancellationToken.None);
+        h.Alerts.Acknowledge("kitchen-01");
+
+        (await starting.WaitAsync(TimeSpan.FromSeconds(5))).Wordless.ShouldBeFalse();
+    }
+
+    // Home Assistant's own bridge rings here too, naming no alert and giving up on a slow answer: it
+    // is answered at once, as it always was.
+    [Fact]
+    public async Task Start_ForARaiserWithNoAlertElsewhere_IsAnsweredAtOnce()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var h = BuildHarness(time, online: true, satelliteIds: "kitchen-01");
+        h.Tts.Setup(t => t.SynthesizeAsync(It.IsAny<string>(), It.IsAny<SynthesisOptions>(), It.IsAny<CancellationToken>()))
+            .Returns((string _, SynthesisOptions _, CancellationToken ct) => Hangs(ct));
+
+        await h.Controller.StartAsync(Alarm("Trash", gapSeconds: 10, repeats: 12), CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(5));
+        h.Alerts.DismissAll();
     }
 
     // Like PumpPlays, but records the alert flag the playback loop reports for each job — the bit
