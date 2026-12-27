@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Moq;
 using Shouldly;
 using Telegram.Bot.Exceptions;
@@ -42,11 +43,7 @@ public class TelegramBotServicePollingTests : IDisposable
     {
         _harness.BotClient
             .Setup(b => b.SendRequest(It.IsAny<AnswerCallbackQueryRequest>(), It.IsAny<CancellationToken>()))
-            .Returns((AnswerCallbackQueryRequest _, CancellationToken ct) =>
-            {
-                _harness.Stop();
-                return Task.FromException<bool>(new OperationCanceledException(ct));
-            });
+            .Returns((AnswerCallbackQueryRequest _, CancellationToken ct) => _harness.StoppedDuringAsync<bool>(ct));
         await _harness.ReceiveAsync();
         _harness.Enqueue(Tap(1), new Update { Id = 2, Message = TelegramPollingHarness.TextMessage("hola") });
 
@@ -64,11 +61,7 @@ public class TelegramBotServicePollingTests : IDisposable
     {
         _harness.BotClient
             .Setup(b => b.SendRequest(It.IsAny<AnswerCallbackQueryRequest>(), It.IsAny<CancellationToken>()))
-            .Returns((AnswerCallbackQueryRequest _, CancellationToken ct) =>
-            {
-                _harness.Stop();
-                return Task.FromException<bool>(new OperationCanceledException(ct));
-            });
+            .Returns((AnswerCallbackQueryRequest _, CancellationToken ct) => _harness.StoppedDuringAsync<bool>(ct));
         await _harness.ReceiveAsync();
         _harness.Enqueue(new Update { Id = 1, Message = TelegramPollingHarness.TextMessage("hola") }, Tap(2));
 
@@ -112,6 +105,36 @@ public class TelegramBotServicePollingTests : IDisposable
 
         _harness.Sent.ShouldHaveSingleItem().Text.ShouldContain("send it again");
         (await _harness.ReceiveAsync()).ShouldBeEmpty();
+    }
+
+    // Its chat's next message found the lane's own wait already gone, which ended the lane with everything behind it.
+    [Fact]
+    public async Task AMessageBehindAVoiceNoteTheStopOutlasted_IsAskedForAgainToo()
+    {
+        var asked = new ConcurrentQueue<int>();
+        var saying = new TaskCompletionSource<Message>();
+        _harness.BotClient
+            .Setup(b => b.SendRequest(It.IsAny<SendMessageRequest>(), It.IsAny<CancellationToken>()))
+            .Returns((SendMessageRequest request, CancellationToken _) =>
+            {
+                asked.Enqueue(request.ReplyParameters!.MessageId!.Value);
+                return saying.Task;
+            });
+        _harness.Transcriber.Answers = new TaskCompletionSource().Task;
+        await _harness.ReceiveAsync();
+        var behind = TelegramPollingHarness.TextMessage("y leche");
+        behind.Id = 11;
+        _harness.Enqueue(VoiceNote(1), new Update { Id = 2, Message = behind });
+
+        var run = _harness.RunAsync();
+        await _harness.Time.AdvancePastAsync(TimeSpan.FromSeconds(3));
+        // The poller's second wait, armed beside the first message's own.
+        await _harness.Time.AdvancePastAsync(TimeSpan.FromSeconds(3), previously: 2);
+        await run;
+        saying.SetResult(new Message());
+
+        await Eventually.Until(() => asked.Count == 2, "both are asked for again");
+        asked.ShouldBe([10, 11]);
     }
 
     private Update VoiceNote(int id)

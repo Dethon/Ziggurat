@@ -14,13 +14,13 @@ internal sealed class FakeTranscriber : IAudioTranscriber
     public TranscriptionResult Result { get; set; } = new() { Text = "" };
     public Exception? Fails { get; set; }
 
-    // Answers only once this has run, or gives up as a hung whisper does.
+    // Answers only once this has run.
     public Task Answers { get; set; } = Task.CompletedTask;
 
     public async Task<TranscriptionResult> TranscribeAsync(TranscriptionRequest request, CancellationToken ct)
     {
         _requests.Add(request);
-        await Answers.WaitAsync(TimeSpan.FromSeconds(5), ct);
+        await Answers.WaitAsync(ct);
         return Fails is null ? Result : throw Fails;
     }
 }

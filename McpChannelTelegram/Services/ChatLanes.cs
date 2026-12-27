@@ -2,7 +2,7 @@ namespace McpChannelTelegram.Services;
 
 // The messages a voice note holds up while it is read: its own chat's, handled in the order they were sent, while
 // every other chat goes on. A chat has a lane for as long as something is in it.
-internal sealed class ChatLanes
+internal sealed class ChatLanes(ILogger logger)
 {
     private readonly Lock _gate = new();
     private readonly Dictionary<(string Bot, long Chat), Lane> _lanes = [];
@@ -45,7 +45,15 @@ internal sealed class ChatLanes
     {
         while (Next(chat, lane) is { } handle)
         {
-            await handle();
+            try
+            {
+                await handle();
+            }
+            catch (Exception ex)
+            {
+                // A lane it ended would hold its chat up for good, with whatever waits in it.
+                logger.LogError(ex, "A message of chat {Chat} was lost in its lane", chat);
+            }
         }
     }
 

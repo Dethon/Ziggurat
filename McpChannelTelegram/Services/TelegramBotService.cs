@@ -36,7 +36,7 @@ public sealed class TelegramBotService : BackgroundService
     private readonly TimeProvider _time;
     private readonly ILogger<TelegramBotService> _logger;
     private readonly AlbumBuffer _albums;
-    private readonly ChatLanes _lanes = new();
+    private readonly ChatLanes _lanes;
     private readonly Dictionary<string, Poller> _pollers = [];
 
     // Well inside what a host waits for its services to stop.
@@ -66,6 +66,7 @@ public sealed class TelegramBotService : BackgroundService
         _settings = settings;
         _time = timeProvider;
         _logger = logger;
+        _lanes = new ChatLanes(logger);
         _albums = new AlbumBuffer(timeProvider, ReleaseAlbumAsync);
     }
 
@@ -123,6 +124,8 @@ public sealed class TelegramBotService : BackgroundService
         int? offset = null;
         int? asked = null;
         using var lanesGiveUp = new CancellationTokenSource();
+        // Taken here: a lane can outlast the poller, and what is left in it reads this after the source is gone.
+        var giveUp = lanesGiveUp.Token;
 
         _logger.LogInformation("Started polling the bot {Bot}", bot.Key);
 
@@ -141,7 +144,7 @@ public sealed class TelegramBotService : BackgroundService
                     stoppingToken.ThrowIfCancellationRequested();
                     if (WaitsForAVoiceNote(bot, update) is { } message)
                     {
-                        _lanes.Add(bot.Key, message.Chat.Id, () => HandleInItsLaneAsync(bot, update, message, lanesGiveUp.Token));
+                        _lanes.Add(bot.Key, message.Chat.Id, () => HandleInItsLaneAsync(bot, update, message, giveUp));
                     }
                     else
                     {
