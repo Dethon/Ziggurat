@@ -2,7 +2,6 @@ using Domain.Contracts;
 using Domain.Conversations;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
-using Domain.Extensions;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 

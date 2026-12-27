@@ -1,3 +1,5 @@
+using Domain.Agents;
+using Domain.Conversations;
 using Domain.DTOs.WebChat;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Time.Testing;
@@ -78,6 +80,35 @@ public partial class RedisThreadStateStoreTests
         var topic = (await store.GetTopicPageAsync("agent-drop", "default", _anyone, null, 10)).Topics.ShouldHaveSingleItem();
         topic.MessageCount.ShouldBe(2);
         topic.ReadPosition.ShouldBe(2);
+    }
+
+    // Refused where no agent ran it, by the hub or the agent: unread and shown in the topic list as any turn is, and
+    // the retry takes its place.
+    [Fact]
+    public async Task KeepUnansweredAsync_ARefusedMessage_IsTheTopicsLatest_UntilItsRetryTakesItsPlace()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 3, 3, 9, 0, 0, TimeSpan.Zero));
+        var store = NewStore(clock);
+        await store.SaveTopicAsync(new TopicMetadata(
+            "t-refused", 595, 0, "agent-refused", "Refused", clock.GetUtcNow(), null, TenantId: "home"));
+        var key = new AgentKey("595:0", "agent-refused");
+        await store.AppendMessagesAsync(key.ToString(), [new ChatMessage(ChatRole.User, "one"), new ChatMessage(ChatRole.Assistant, "two")]);
+        await store.MarkTopicReadAsync("home", "agent-refused", 595, "t-refused", _anyone.UserId);
+        clock.Advance(TimeSpan.FromMinutes(1));
+
+        await refuse("Signed out");
+        await refuse("Not live");
+
+        (await store.GetMessagesAsync(key.ToString()))!.Select(m => m.Text)
+            .ShouldBe(["one", "two", "Hola", "Not live"]);
+        var topic = (await store.GetTopicPageAsync("agent-refused", "default", _anyone, null, 10)).Topics.ShouldHaveSingleItem();
+        topic.MessageCount.ShouldBe(4);
+        topic.ReadPosition.ShouldBe(2);
+        topic.LastMessageSnippet.ShouldBe("Not live");
+        topic.LastMessageAt.ShouldBe(clock.GetUtcNow());
+
+        Task refuse(string why) => store.KeepUnansweredAsync(
+            key, [new ChatMessage(ChatRole.User, "Hola")], new TurnEnding.Failed(why), clock.GetUtcNow());
     }
 
     // Between a retry's last look at the line and its trim a schedule can deliver into the conversation, and
