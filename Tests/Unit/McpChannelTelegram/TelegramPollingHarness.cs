@@ -123,7 +123,7 @@ internal sealed class TelegramPollingHarness : IDisposable
     public RecordingMetricsPublisher Metrics { get; } = new();
     public DictationSettings Dictation { get; } = new();
     public ChannelSettings Settings { get; }
-    public FakeTimeProvider Time { get; } = new();
+    public ArmedClock Time { get; } = new();
     public ApprovalCallbackRouter CallbackRouter { get; } = new();
 
     // A question's wait is the one timer on this clock, so a test ends it by its exact span.
