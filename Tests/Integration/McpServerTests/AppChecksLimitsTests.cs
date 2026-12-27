@@ -84,7 +84,11 @@ public sealed class AppChecksLimitsTests(PlaywrightBrowserServer browserServer) 
             """<!doctype html><html lang="en"><head><title>Glucose</title><script type="module" src="/main.js"></script></head><body><h1>Glucose</h1></body></html>""");
         await server.CreateAsync(AppsServer.Her, "/glucose/main.js", $"location.href = '{cdnOrigin}/';");
 
-        await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600");
+        var checkedApp = await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600");
+
+        // Nothing of the page was seen, so it is no pass, and the answer says why without a read of the report.
+        checkedApp["exitCode"]!.GetValue<int>().ShouldBe(1);
+        checkedApp["stdout"]!.GetValue<string>().ShouldContain("  failed: the page left the preview");
 
         var viewport = (await ReportAsync(server, "glucose"))["viewports"]![0]!;
         viewport["accessibility"]?.GetValue<string>().ShouldNotContain("secrets");
@@ -94,6 +98,24 @@ public sealed class AppChecksLimitsTests(PlaywrightBrowserServer browserServer) 
         (await server.GlobAsync(AppsServer.Her, "*", "/glucose/.checks/latest")).ShouldBe(
             ["/glucose/.checks/latest/icon-512.png", "/glucose/.checks/latest/icon-64.png", "/glucose/.checks/latest/report.json"],
             ignoreOrder: true);
+    }
+
+    // The first load is interrupted, which the browser calls an error, and what the check shows is still the app's.
+    [Fact]
+    public async Task APageThatGoesToARouteOfItsOwnAsItLoads_IsCheckedThere()
+    {
+        await using var server = await StartAsync();
+        await server.AppAsync(AppsServer.Her, "glucose");
+        await server.CreateAsync(AppsServer.Her, "/glucose/index.html",
+            """<!doctype html><html lang="en"><head><title>Glucose</title><script type="module" src="/main.js"></script></head><body><h1>Glucose</h1></body></html>""");
+        await server.CreateAsync(AppsServer.Her, "/glucose/main.js", "if (location.pathname === '/') location.replace('/today');");
+
+        var checkedApp = await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600");
+
+        var viewport = (await ReportAsync(server, "glucose"))["viewports"]![0]!;
+        viewport["error"].ShouldBeNull(viewport.ToJsonString());
+        viewport["accessibility"]!.GetValue<string>().ShouldContain("Glucose");
+        checkedApp["exitCode"]!.GetValue<int>().ShouldBe(0, checkedApp.ToJsonString());
     }
 
     // In the deployment the check's browser has no way out but the apps server's egress proxy, which reaches

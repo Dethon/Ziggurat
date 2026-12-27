@@ -75,13 +75,14 @@ public sealed record ViewportReport
 public sealed record ConsoleEntry(string Type, string Text, string? Location)
 {
     public const string Uncaught = "uncaught";
+    public const string Error = "error";
 
     // The most a report holds, in the order it was said: what is left out is the page's chatter before its errors,
     // since a page that logs on every row fills a report before the error that breaks it.
     public static IReadOnlyList<ConsoleEntry> Kept(IEnumerable<ConsoleEntry> said, int most) =>
     [
         .. said.Index()
-            .OrderBy(entry => entry.Item.Type switch { Uncaught => 0, "error" => 1, _ => 2 })
+            .OrderBy(entry => entry.Item.Type switch { Uncaught => 0, Error => 1, _ => 2 })
             .Take(most)
             .OrderBy(entry => entry.Index)
             .Select(entry => entry.Item)

@@ -16,7 +16,7 @@ internal static class CheckWords
         var detailed = new List<(string Viewport, IReadOnlyList<string> Lines)>();
         var lines = report.Viewports.SelectMany(v =>
         {
-            var counts = $"- {v.Name}: {v.Console.Count(c => c.Type is "error" or ConsoleEntry.Uncaught)} console errors, {v.FailedRequests.Count} failed requests, "
+            var counts = $"- {v.Name}: {v.Console.Count(c => c.Type is ConsoleEntry.Error or ConsoleEntry.Uncaught)} console errors, {v.FailedRequests.Count} failed requests, "
                          + $"{v.PolicyViolations.Count} policy violations, {v.RefusedReads.Count} refused reads, "
                          + $"{v.FailedAsks.Count} failed asks, {v.Writes.Count(w => w.ErrorCode is null)} mocked and "
                          + $"{v.Writes.Count(w => w.ErrorCode is not null)} refused writes, "
@@ -132,8 +132,9 @@ internal static class CheckWords
 
     private static IReadOnlyList<string> Details(ViewportReport v, string preview)
     {
-        var all = v.Assertions.Where(a => !a.Passed).Select(a => $"failed: {a.File}: {a.Message}")
-            .Concat(v.Console.Where(c => c.Type is "error" or ConsoleEntry.Uncaught)
+        IEnumerable<string> unseen = v.Error is { } left ? [$"failed: {left}"] : [];
+        var all = unseen.Concat(v.Assertions.Where(a => !a.Passed).Select(a => $"failed: {a.File}: {a.Message}"))
+            .Concat(v.Console.Where(c => c.Type is ConsoleEntry.Error or ConsoleEntry.Uncaught)
                 .Select(c => c.Type == ConsoleEntry.Uncaught ? $"uncaught: {c.Text}" : $"console error{Where(c.Location, preview)}: {c.Text}"))
             .Concat(v.FailedRequests.Select(r => $"failed request: {r.Method} {r.Url}: {(r.Status is { } status ? status : r.Error)}"))
             .Concat(v.PolicyViolations.Select(p => $"policy violation: {p.Directive} {p.BlockedUri ?? p.SourceFile ?? "inline"}"))

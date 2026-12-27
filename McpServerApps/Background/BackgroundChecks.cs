@@ -148,7 +148,7 @@ public sealed class BackgroundChecks(
                         ScriptStack.Places(error.Stack, path, script).FirstOrDefault()?.ToString(),
                         Clip(ScriptStack.Readable(error.Stack, path, script), AppErrorReport.MaxStack))
                     : null,
-                Console = [.. record.Console.Select(line => new ConsoleEntry(line.Level, line.Text, null))],
+                Console = ConsoleEntry.Kept(record.Console.Select(line => new ConsoleEntry(line.Level, line.Text, null)), ScriptRecord.MaxEntries),
                 RefusedCalls = record.Refused,
                 Notifications = [.. notifications]
             }, state.Set ?? starting);

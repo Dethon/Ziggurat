@@ -78,6 +78,21 @@ public class AppsBackgroundCheckTests(AppsRunnerContainer container, ITestOutput
         never.Where(secret => Runner.SentToRunner.Any(message => message.Contains(secret, StringComparison.OrdinalIgnoreCase))).ShouldBeEmpty();
     }
 
+    // A script that logs on every row fills what a report keeps before the line that says what broke.
+    [Fact]
+    public async Task AnErrorPastWhatAReportKeepsOfAScriptsConsole_IsInIt()
+    {
+        await using var server = await RunningAsync(script: null);
+        await CreateAsync(server, "for (let i = 0; i < 250; i++) console.log(`row ${i}`);\nconsole.error('no rows for today');");
+
+        var (_, stdout, report) = await CheckAsync(server);
+
+        var console = report["background"]!["runs"]![0]!["console"]!.AsArray();
+        console.Count.ShouldBe(200, stdout);
+        console[0]!["text"]!.GetValue<string>().ShouldBe("row 0");
+        console[^1]!.ToJsonString().ShouldBe("""{"type":"error","text":"no rows for today"}""");
+    }
+
     // What her own runs remember, and how often they told her, are neither read nor changed by a check, whose
     // script is the tree's and not what is served.
     [Fact]
