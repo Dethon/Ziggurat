@@ -14,11 +14,14 @@ namespace Domain.Alerts;
 //
 // One attempt, and it never throws but for the caller's own cancellation: what it came to is the
 // answer, and whether to try again is the caller's.
-public sealed class AlertRinger(IHouseholdVoices voices, IChannelAlerts channels, ILogger<AlertRinger> logger)
+public sealed class AlertRinger(
+    IHouseholdVoices voices, IChannelAlerts channels, TimeProvider time, ILogger<AlertRinger> logger)
 {
     public async Task<AlertRang> RingAsync(Alert alert, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(alert);
+        var now = time.GetUtcNow();
+        var length = RingPlan.Of(alert.Insistent).Length;
         // One id before anything rings, so the satellites and every channel know it by the same one and a
         // dismissal in any place ends it in all.
         var raised = new ChannelAlertNotification
@@ -29,7 +32,8 @@ public sealed class AlertRinger(IHouseholdVoices voices, IChannelAlerts channels
             Text = alert.Text,
             Kind = alert.Kind,
             AgentId = alert.AgentId,
-            RingsFor = RingPlan.Of(alert.Insistent).Length
+            EndsAt = now + length,
+            ChannelsFrom = now
         };
 
         var rung = alert.Target is { } target ? await OnSatellitesAsync(alert, target, raised.AlertId, ct) : null;
@@ -38,13 +42,13 @@ public sealed class AlertRinger(IHouseholdVoices voices, IChannelAlerts channels
             : AlertRang.Nowhere;
         if (heard == AlertRang.Nowhere || rung is { Wordless: true })
         {
-            return await OnChannelsAsync(raised, ct) ? heard | AlertRang.Channels : heard;
+            return await OnChannelsAsync(raised, heard, ct) ? heard | AlertRang.Channels : heard;
         }
 
         // A timer, or an alarm written shorter than that, is over by then.
-        if (raised.RingsFor > Alert.UnansweredAfter)
+        if (length > Alert.UnansweredAfter)
         {
-            await OnChannelsAsync(raised with { ChannelsAfter = Alert.UnansweredAfter }, ct);
+            await OnChannelsAsync(raised with { ChannelsFrom = now + Alert.UnansweredAfter }, heard, ct);
         }
 
         return heard;
@@ -73,11 +77,19 @@ public sealed class AlertRinger(IHouseholdVoices voices, IChannelAlerts channels
         }
     }
 
-    private async Task<bool> OnChannelsAsync(ChannelAlertNotification raised, CancellationToken ct)
+    private async Task<bool> OnChannelsAsync(ChannelAlertNotification raised, AlertRang heard, CancellationToken ct)
     {
+        var held = heard != AlertRang.Nowhere;
         try
         {
-            return await channels.RingAsync(raised, ct);
+            var taken = await channels.RingAsync(raised, held, ct);
+            if (held && !taken)
+            {
+                logger.LogWarning(
+                    "No agent is there to take alert {AlertId} to its people's channels; it is handed over when one is", raised.AlertId);
+            }
+
+            return taken;
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {

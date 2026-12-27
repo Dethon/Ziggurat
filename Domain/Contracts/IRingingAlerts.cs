@@ -1,17 +1,21 @@
+using Domain.DTOs.Channel;
+
 namespace Domain.Contracts;
 
-// The alerts the agent is ringing now, found by id when one is stopped somewhere else: by the server
-// that raised it, or on a satellite ringing the same one. A table that outlives every ring and is found
-// by key is state, so it lives in Infrastructure (RingingAlerts); what a ring does is AlertRelay's.
+// The alerts the agent is ringing now, found by id when one is stopped on a satellite ringing the same one, and
+// by person when they stop what rings for them. A table that outlives every ring and is found by key is state,
+// so it lives in Infrastructure (RingingAlerts); what a ring does is AlertRelay's.
 public interface IRingingAlerts
 {
-    // What its being stopped elsewhere cancels, cancelled already when that came first; null when the id
-    // rings already, since a second ring of one alert is the same alert and is offered once.
-    CancellationToken? Begin(string alertId);
+    // What its being stopped elsewhere cancels, cancelled already when it is over: its stop may come first, over
+    // another connection, and a copy of it later than its end. Null when the id rings already, since a second
+    // ring of one alert is the same alert and is offered once.
+    CancellationToken? Begin(ChannelAlertNotification alert);
 
-    // Of an id not ringing it is remembered for a moment: the alert may be on its way, over another
-    // connection than its stop.
     Task StopAsync(string alertId);
+
+    // Every one ringing for this person, or that will once the satellites' time with it is up.
+    Task<IReadOnlyList<ChannelAlertNotification>> StopForAsync(Account person);
 
     void End(string alertId);
 }

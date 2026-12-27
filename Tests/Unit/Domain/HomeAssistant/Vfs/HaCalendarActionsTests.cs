@@ -105,6 +105,9 @@ public class HaCalendarActionsTests
     [Theory]
     [InlineData("Bring the blue folder")]
     [InlineData("[1, 2]")]
+    // Half of a character, which no name or word of it can be read past.
+    [InlineData("""{"target":{"room":"Kitchen"},"\ud83d":1,"insistent":{}}""")]
+    [InlineData("""{"target":{"room":"Kitchen"},"insistent":{"\ud83d":1}}""")]
     [InlineData("""{"target":{"room":"Kitchen"},"insistent":{"gapSeconds":30,"maxRepeats":5,"maxDurationSeconds":null}}""")]
     public async Task CreateEvent_AnyOtherDescription_IsKeptAsWritten(string description)
     {

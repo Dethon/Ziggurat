@@ -1,5 +1,6 @@
-using System.Collections.Concurrent;
+using Domain.Alerts;
 using Domain.Contracts;
+using Domain.DTOs.Channel;
 
 namespace Infrastructure.Timers;
 
@@ -7,60 +8,78 @@ namespace Infrastructure.Timers;
 // what still rings by the server that raised it (ChannelAlerts).
 public sealed class RingingAlerts(TimeProvider time) : IRingingAlerts
 {
-    // Far longer than an alert takes to come after its own stop. Every alert dismissed on a satellite is stopped here
-    // and few of them ring here too, so none is kept for good.
-    public static readonly TimeSpan StopRemembered = TimeSpan.FromMinutes(1);
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, (ChannelAlertNotification Alert, CancellationTokenSource Stopped)> _ringing = [];
 
-    private readonly ConcurrentDictionary<string, long> _stoppedFirst = new();
-    private readonly ConcurrentDictionary<string, CancellationTokenSource> _ringing = new();
+    // The alerts that are over, and since when: for as long as one can ring, a copy of it may still be on its way.
+    private readonly Dictionary<string, long> _over = [];
 
-    public CancellationToken? Begin(string alertId)
+    public CancellationToken? Begin(ChannelAlertNotification alert)
     {
-        if (_stoppedFirst.TryRemove(alertId, out _))
+        lock (_gate)
         {
-            return new CancellationToken(canceled: true);
-        }
+            if (_ringing.ContainsKey(alert.AlertId))
+            {
+                return null;
+            }
 
-        var stopped = new CancellationTokenSource();
-        if (_ringing.TryAdd(alertId, stopped))
-        {
+            if (_over.ContainsKey(alert.AlertId))
+            {
+                return new CancellationToken(canceled: true);
+            }
+
+            var stopped = new CancellationTokenSource();
+            _ringing[alert.AlertId] = (alert, stopped);
             return stopped.Token;
         }
-
-        stopped.Dispose();
-        return null;
     }
 
-    public async Task StopAsync(string alertId)
+    public Task StopAsync(string alertId)
     {
-        foreach (var (old, _) in _stoppedFirst.Where(entry => time.GetElapsedTime(entry.Value) >= StopRemembered))
+        lock (_gate)
         {
-            _stoppedFirst.TryRemove(old, out _);
-        }
-
-        if (!_ringing.TryGetValue(alertId, out var stopped))
-        {
-            _stoppedFirst[alertId] = time.GetTimestamp();
-            return;
-        }
-
-        try
-        {
-            await stopped.CancelAsync();
-        }
-        catch (ObjectDisposedException)
-        {
-            // It ended between being found and being stopped.
+            Over(alertId);
+            return _ringing.TryGetValue(alertId, out var ringing) ? ringing.Stopped.CancelAsync() : Task.CompletedTask;
         }
     }
 
-    public bool Remembers(string alertId) => _stoppedFirst.ContainsKey(alertId);
+    public async Task<IReadOnlyList<ChannelAlertNotification>> StopForAsync(Account person)
+    {
+        IReadOnlyList<ChannelAlertNotification> theirs;
+        lock (_gate)
+        {
+            theirs = [.. _ringing.Values.Select(ringing => ringing.Alert)
+                .Where(alert => alert.People.Contains(person) && !_over.ContainsKey(alert.AlertId))];
+        }
+
+        await Task.WhenAll(theirs.Select(alert => StopAsync(alert.AlertId)));
+        return theirs;
+    }
+
+    public bool Remembers(string alertId)
+    {
+        lock (_gate)
+        {
+            return _over.ContainsKey(alertId);
+        }
+    }
 
     public void End(string alertId)
     {
-        if (_ringing.TryRemove(alertId, out var stopped))
+        lock (_gate)
         {
-            stopped.Dispose();
+            Over(alertId);
+            _ringing.Remove(alertId);
         }
+    }
+
+    private void Over(string alertId)
+    {
+        foreach (var (old, _) in _over.Where(entry => time.GetElapsedTime(entry.Value) >= RingPlan.Longest).ToList())
+        {
+            _over.Remove(old);
+        }
+
+        _over[alertId] = time.GetTimestamp();
     }
 }

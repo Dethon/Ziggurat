@@ -30,17 +30,17 @@ public record ChannelAlertNotification
     // The agent of the turn that set it, which on Telegram says which bot speaks to the person.
     public string? AgentId { get; init; }
 
-    // How long it rings from being raised, as the satellites do.
-    public required TimeSpan RingsFor { get; init; }
+    // When it stops ringing by itself, as the satellites do. A moment and not a length: it may be handed over
+    // late, or twice.
+    public required DateTimeOffset EndsAt { get; init; }
 
-    // How much of that the satellites have to themselves: stopped there meanwhile, it never reaches a channel.
-    public TimeSpan ChannelsAfter { get; init; }
+    // Until when the satellites have it to themselves: stopped there meanwhile, it never reaches a channel.
+    public required DateTimeOffset ChannelsFrom { get; init; }
 
     public static string NewId() => Guid.NewGuid().ToString("N");
 }
 
-// The alert was stopped — by ./dismiss where it was raised, or on a satellite ringing it — so wherever
-// it still shows, it stops.
+// The alert was stopped on a satellite ringing it, so wherever it still shows, it stops.
 [PublicAPI]
 public record ChannelAlertStoppedNotification
 {

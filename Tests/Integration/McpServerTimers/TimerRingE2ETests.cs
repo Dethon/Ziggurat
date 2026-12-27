@@ -22,6 +22,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Tests.Integration.Fixtures;
+using Tests.Unit.Domain.Alerts;
 using Tests.Unit.McpChannelVoice;
 
 namespace Tests.Integration.McpServerTimers;
@@ -139,13 +140,13 @@ public class TimerRingE2ETests
         var channels = new ChannelAlerts(new ChannelNotificationEmitter(new ChannelInbox(), DeliveryPolicy.GateOnLive), timers);
         // As the registrar hands the mount every call: as the person the call's token names, whose
         // household's hub this one is.
-        var fs = (TimerFileSystem)new TimerFileSystem(store, timers, voices, channels).For(new FileSystemCaller(
+        var fs = (TimerFileSystem)new TimerFileSystem(store, timers, voices, new QuietChannels()).For(new FileSystemCaller(
             new ConversationContext("nabu", "conv-1", "f1", new ReplyTarget("voice", "conv-1"),
                 Principal: new Principal("voice", "f1", new Account("0a1b", "f1")),
                 Identity: IdentityClaims.Person("f1", "0a1b", "voice", [])),
             null));
         var fireLoop = new TimerFireService(
-            store, new AlertRinger(voices, channels, NullLogger<AlertRinger>.Instance), timers, NullLogger<TimerFireService>.Instance);
+            store, new AlertRinger(voices, channels, timers, NullLogger<AlertRinger>.Instance), timers, NullLogger<TimerFireService>.Instance);
         await fireLoop.StartAsync(ct);
 
         // Arm through the VFS — CreateAsync resolves {room: Kitchen} against the hub's /satellites.

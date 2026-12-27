@@ -51,21 +51,29 @@ internal sealed class AlertingChannels : IChannelAlerts
 
     public Func<ChannelAlertNotification, bool> Takes { get; set; } = _ => true;
 
+    // Whether the last was to be kept for an agent that comes later.
+    public bool Held { get; private set; }
+
     public IReadOnlyList<ChannelAlertNotification> Rung
     {
         get { lock (_rung) { return [.. _rung]; } }
     }
 
-    public Task<bool> RingAsync(ChannelAlertNotification alert, CancellationToken ct)
+    public Task<bool> RingAsync(ChannelAlertNotification alert, bool held, CancellationToken ct)
     {
         lock (_rung)
         {
             _rung.Add(alert);
+            Held = held;
         }
 
         return Task.FromResult(Takes(alert));
     }
+}
 
-    public Task<IReadOnlyList<DismissedAlert>> StopAllAsync(string tenantId, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<DismissedAlert>>([]);
+// The agent asked to stop what rings for a person, with nothing ringing for anyone.
+internal sealed class QuietChannels : IChannelAlertDismisser
+{
+    public Task<IReadOnlyList<DismissedAlert>?> DismissAsync(Account person, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<DismissedAlert>?>([]);
 }

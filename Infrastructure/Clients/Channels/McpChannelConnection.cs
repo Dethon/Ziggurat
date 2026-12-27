@@ -45,6 +45,7 @@ public sealed partial class McpChannelConnection(
     private readonly Channel<ChannelMessage> _messageChannel = Channel.CreateUnbounded<ChannelMessage>();
     private readonly Channel<AlertSignal> _alertChannel = Channel.CreateUnbounded<AlertSignal>();
     private McpClient? _client;
+    private TaskCompletionSource _nextConnection = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     // While reconnecting after a failed check, still the client the check was made on: a failed check says
     // only that it was not answered in time, and a busy server still takes replies.
@@ -103,6 +104,8 @@ public sealed partial class McpChannelConnection(
     public IChannelLink? Link => _replies is null ? null : _opening;
 
     public IAsyncEnumerable<ChannelMessage> Messages => _messageChannel.Reader.ReadAllAsync();
+
+    public Task NextConnection => Volatile.Read(ref _nextConnection).Task;
 
     public IAsyncEnumerable<AlertSignal> Alerts => _alertChannel.Reader.ReadAllAsync();
 

@@ -5,9 +5,9 @@ using ModelContextProtocol.Server;
 
 namespace Mcp.Hosting;
 
-// The agent's word that an alert this server raised ended on the channels — dismissed on one of
-// them, or rung out — so the server's own stop no longer reports it as ringing. The one alert tool a
-// raising server answers: it shows the alert nowhere, so it is never offered one.
+// The agent's word that an alert this server raised ended, dismissed in one place or rung out, so the server
+// hands it to no agent that comes later. The one alert tool a raising server answers: it shows the alert
+// nowhere, so it is never offered one.
 [McpServerToolType]
 public sealed class ChannelAlertSettleTool
 {

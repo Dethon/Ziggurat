@@ -1,8 +1,10 @@
 using System.ComponentModel;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
+using Domain.Exceptions;
 using McpChannelTelegram.Services;
 using ModelContextProtocol.Server;
+using Telegram.Bot;
 
 namespace McpChannelTelegram.McpTools;
 
@@ -40,8 +42,7 @@ public sealed class OfferApprovalTool
         var bots = services.GetRequiredService<BotRegistry>().BotsPreferring(p.Asker.TenantId, p.AgentId);
         var (approvalId, resultTask) = router.RegisterApproval(
             Timeout.InfiniteTimeSpan, access.AnswersFor(p.Asker), cancellationToken, p.ApprovalId);
-        if (!await PrivateChatOffer.ShowAsync(bots,
-                bot => router.ShowInPrivateChatAsync(approvalId, p.Asker, p.Requests, bot, access, cancellationToken)))
+        if (!await ShownAsync(approvalId, p, bots, router, access, cancellationToken))
         {
             // A question that reached nobody is withdrawn as one answered elsewhere would be.
             await router.SettleAsync(approvalId, CancellationToken.None);
@@ -49,5 +50,21 @@ public sealed class OfferApprovalTool
         }
 
         return await resultTask;
+    }
+
+    private static async Task<bool> ShownAsync(
+        string approvalId, OfferApprovalParams p, IReadOnlyList<ITelegramBotClient> bots, ApprovalCallbackRouter router,
+        TelegramAccess access, CancellationToken ct)
+    {
+        try
+        {
+            return await PrivateChatOffer.ShowAsync(bots,
+                bot => router.ShowInPrivateChatAsync(approvalId, p.Asker, p.Requests, bot, access, ct));
+        }
+        catch (AccountsUnavailableException)
+        {
+            // Which chat is theirs is not known, so it is shown in none; it was asked elsewhere too.
+            return false;
+        }
     }
 }

@@ -344,7 +344,7 @@ public class FileSystemServerConformanceTests
         {
             ["timers"] = new TimerFileSystem(
                 Mock.Of<ITimerStore>(), TimeProvider.System, Mock.Of<IHouseholdVoices>(),
-                Mock.Of<IChannelAlerts>()),
+                Mock.Of<IChannelAlertDismisser>()),
             ["schedules"] = new ScheduleFileSystem(
                 Mock.Of<IScheduleStore>(), Mock.Of<IAgentCatalog>(), Mock.Of<ICronValidator>(),
                 TimeProvider.System),

@@ -8,7 +8,7 @@ namespace Tests.Unit.Mcp.Hosting;
 
 // Any server that holds no channel rings a person's alert the same way: into its own inbox for the
 // agent, which offers it wherever the person is. What the server keeps is which of its alerts still
-// ring, by household, so a stop there finds them and a settle from the agent forgets one.
+// ring, for an agent that arrives, and a settle from the agent forgets one.
 public class ChannelAlertsTests
 {
     private const string Agent = ChannelProtocol.ChannelClientNamePrefix + "sugary";
@@ -27,15 +27,15 @@ public class ChannelAlertsTests
         _alerts = new ChannelAlerts(new ChannelNotificationEmitter(_inbox, DeliveryPolicy.GateOnLive), _clock);
     }
 
-    private static ChannelAlertNotification Low(Account? person = null) => new()
+    private ChannelAlertNotification Low(Account? person = null) => new()
     {
         AlertId = ChannelAlertNotification.NewId(),
         TenantId = (person ?? _her).TenantId,
         People = [person ?? _her],
         Text = "Glucose is low",
         Kind = AnnounceKind.Alarm,
-        RingsFor = TimeSpan.FromMinutes(30),
-        ChannelsAfter = TimeSpan.FromMinutes(3)
+        EndsAt = _clock.GetUtcNow() + TimeSpan.FromMinutes(30),
+        ChannelsFrom = _clock.GetUtcNow() + TimeSpan.FromMinutes(3)
     };
 
     [Fact]
@@ -44,84 +44,74 @@ public class ChannelAlertsTests
         await AgentPollsAsync();
         var low = Low();
 
-        (await _alerts.RingAsync(low, CancellationToken.None)).ShouldBeTrue();
+        (await _alerts.RingAsync(low, held: false, CancellationToken.None)).ShouldBeTrue();
 
         (await AgentPollsAsync()).ShouldHaveSingleItem().Alert.ShouldBe(low);
     }
 
     // Gate-on-live: an alert no agent was there to take rings nowhere, and nothing holds it as ringing.
     [Fact]
-    public async Task ARingNoAgentTook_IsNotRung_AndNothingIsLeftToStop()
+    public async Task ARingNoAgentTook_IsNotRung_ThenOrLater()
     {
-        (await _alerts.RingAsync(Low(), CancellationToken.None)).ShouldBeFalse();
+        (await _alerts.RingAsync(Low(), held: false, CancellationToken.None)).ShouldBeFalse();
 
-        (await _alerts.StopAllAsync(_her.TenantId, CancellationToken.None)).ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task AStop_StopsTheHouseholdsAlertsAlone_AndTellsTheAgent()
-    {
-        await AgentPollsAsync();
-        await _alerts.RingAsync(Low(), CancellationToken.None);
-        await _alerts.RingAsync(
-            Low(_neighbour) with { Text = "tea timer", Kind = AnnounceKind.Timer }, CancellationToken.None);
-        var hers = (await AgentPollsAsync()).Select(item => item.Alert!).Single(alert => alert.TenantId == _her.TenantId);
-
-        (await _alerts.StopAllAsync(_her.TenantId, CancellationToken.None))
-            .ShouldBe([new DismissedAlert("Glucose is low", AnnounceKind.Alarm)]);
-
-        (await AgentPollsAsync()).ShouldHaveSingleItem().AlertStopped.ShouldNotBeNull().AlertId.ShouldBe(hers.AlertId);
-        (await _alerts.StopAllAsync(_neighbour.TenantId, CancellationToken.None))
-            .ShouldBe([new DismissedAlert("tea timer", AnnounceKind.Timer)]);
-    }
-
-    // The agent's word that it ended on a channel: a later stop has nothing of it to stop.
-    [Fact]
-    public async Task ASettledAlert_IsNoLongerStoppedHere()
-    {
-        await AgentPollsAsync();
-        await _alerts.RingAsync(Low(), CancellationToken.None);
-        var alert = (await AgentPollsAsync()).ShouldHaveSingleItem().Alert!;
-
-        _alerts.Settle(alert.AlertId);
-
-        (await _alerts.StopAllAsync(_her.TenantId, CancellationToken.None)).ShouldBeEmpty();
-    }
-
-    // The agent never said how it ended: it could not be told, or began again and forgot. It is over all the same.
-    [Fact]
-    public async Task AnAlertThatHasRungItsTime_IsNoLongerStoppedHere()
-    {
-        await AgentPollsAsync();
-        await _alerts.RingAsync(Low(), CancellationToken.None);
-
-        _clock.Advance(TimeSpan.FromMinutes(30));
-
-        (await _alerts.StopAllAsync(_her.TenantId, CancellationToken.None)).ShouldBeEmpty();
+        (await AgentPollsAsync()).ShouldBeEmpty();
     }
 
     // An agent keeps what it rings in memory. One that began again while an alarm rings is handed it at its first
-    // poll, for what is left of it; what ended meanwhile, and an agent still the same, are not.
+    // poll, as it was raised; what ended meanwhile, and an agent still the same, are not.
     [Fact]
-    public async Task AnAgentThatBeganAgain_IsHandedWhatStillRings_ForWhatIsLeftOfIt()
+    public async Task AnAgentThatBeganAgain_IsHandedWhatStillRings()
     {
         await AgentPollsAsync("before");
         var (low, ended) = (Low(), Low());
-        await _alerts.RingAsync(low, CancellationToken.None);
-        await _alerts.RingAsync(ended, CancellationToken.None);
+        await _alerts.RingAsync(low, held: false, CancellationToken.None);
+        await _alerts.RingAsync(ended, held: false, CancellationToken.None);
         (await AgentPollsAsync("before")).Count.ShouldBe(2);
         _alerts.Settle(ended.AlertId);
         _clock.Advance(TimeSpan.FromMinutes(1));
         (await AgentPollsAsync("before")).ShouldBeEmpty();
 
-        var again = (await AgentPollsAsync("after")).ShouldHaveSingleItem().Alert;
-
-        again.ShouldBe(low with { RingsFor = TimeSpan.FromMinutes(29), ChannelsAfter = TimeSpan.FromMinutes(2) });
-        _clock.Advance(TimeSpan.FromMinutes(4));
-        (await AgentPollsAsync("last")).ShouldHaveSingleItem().Alert
-            .ShouldBe(low with { RingsFor = TimeSpan.FromMinutes(25), ChannelsAfter = TimeSpan.Zero });
-        _clock.Advance(TimeSpan.FromMinutes(25));
+        (await AgentPollsAsync("after")).ShouldHaveSingleItem().Alert.ShouldBe(low);
+        _clock.Advance(TimeSpan.FromMinutes(28));
+        (await AgentPollsAsync("last")).ShouldHaveSingleItem().Alert.ShouldBe(low);
+        _clock.Advance(TimeSpan.FromMinutes(1));
         (await AgentPollsAsync("too late")).ShouldBeEmpty();
+    }
+
+    // It rings at the satellites, and its people's turn comes later: an agent away as it starts is handed it when it
+    // is back, the same one or another, or the first there ever was.
+    [Theory]
+    [InlineData("before", "before")]
+    [InlineData("before", "after")]
+    [InlineData(null, "first")]
+    public async Task AnAlertHeldWhileNoAgentListens_IsHandedToTheNextOneThatDoes(string? before, string next)
+    {
+        if (before is not null)
+        {
+            await AgentPollsAsync(before);
+            _clock.Advance(TimeSpan.FromSeconds(90));
+        }
+
+        var low = Low();
+        (await _alerts.RingAsync(low, held: true, CancellationToken.None)).ShouldBeFalse();
+        _clock.Advance(TimeSpan.FromSeconds(30));
+
+        (await AgentPollsAsync(next)).ShouldHaveSingleItem().Alert.ShouldBe(low);
+    }
+
+    // Taken for an agent that was already going: the next one is handed the copy that waited, and what is raised
+    // again as it comes. Whichever it goes by, the alert ends when it was to end as it was raised.
+    [Fact]
+    public async Task AnAlertRaisedAsTheAgentGoes_IsTheSameAlertInEveryCopyTheNextOneGets()
+    {
+        await AgentPollsAsync("before");
+        (await _alerts.RingAsync(Low(), held: false, CancellationToken.None)).ShouldBeTrue();
+        _clock.Advance(TimeSpan.FromSeconds(40));
+
+        var copies = await AgentPollsAsync("after");
+
+        copies.Select(item => item.Alert).Distinct().ShouldHaveSingleItem();
     }
 
     // As a process that names itself, and the last batch it received.

@@ -29,6 +29,10 @@ public sealed class InsistentAnnouncementController(
     ChannelNotificationEmitter emitter,
     ILogger<InsistentAnnouncementController> logger) : IInsistentAnnouncer
 {
+    // Longer than any alert's words take to be spoken and said: a satellite still not done with the last round by
+    // then takes nothing it is sent, though it is connected.
+    private static readonly TimeSpan _lastRoundWithin = TimeSpan.FromMinutes(1);
+
     public async Task<AnnounceResponse> StartAsync(AnnounceRequest request, CancellationToken ct)
     {
         var targetIds = registry.Resolve(request.Target);
@@ -110,7 +114,7 @@ public sealed class InsistentAnnouncementController(
     }
 
     // It is over once its last round is, on every satellite that had one (heard, failed, or gone with its
-    // satellite), or once somebody stops it.
+    // satellite, or not taken within _lastRoundWithin), or once somebody stops it.
     private async Task RingAsync(
         string announcementId, RingPlan plan, AlertHandle handle, AlertWords words, Task<IReadOnlyList<AudioChunk>?> first)
     {
@@ -133,7 +137,7 @@ public sealed class InsistentAnnouncementController(
 
                 if (handle.Rounds >= plan.Rounds)
                 {
-                    await Task.WhenAll(said).WaitAsync(handle.Token);
+                    await Task.WhenAll(said).WaitAsync(_lastRoundWithin, time, handle.Token);
                     return;
                 }
 
@@ -141,6 +145,9 @@ public sealed class InsistentAnnouncementController(
             }
         }
         catch (OperationCanceledException) when (handle.Token.IsCancellationRequested)
+        {
+        }
+        catch (TimeoutException)
         {
         }
     }

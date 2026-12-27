@@ -28,9 +28,10 @@ public sealed class ChannelInbox(
     private readonly ConcurrentDictionary<string, Subscriber> _subscribers = new();
     private readonly int _capacity = ValidateCapacity(capacity);
 
-    // A subscriber's poller is another than the one that polled before it: the process behind it began again. Raised
-    // before that poll drains, so whatever is enqueued on it goes with its answer.
-    public event Action? PollerReplaced;
+    // Somebody polls who was not there before: the first, one back after having been gone (not live), or another than
+    // the one before it, whose process began again. Raised before that poll drains, so whatever is enqueued on it
+    // goes with its answer.
+    public event Action? PollerArrived;
 
     // How long a subscriber still counts as "someone is actually listening" after its last poll.
     // Sized to the worst legitimate quiet gap rather than a round number: a subscriber is stamped
@@ -216,11 +217,11 @@ public sealed class ChannelInbox(
             // every cutoff, so a concurrent Enqueue's prune could retire and remove it in the window
             // before TryTouch and then broadcast to a snapshot that excludes it — dropping the item.
             var subscriber = _subscribers.GetOrAdd(subscriberId, _ => new Subscriber(now));
-            if (subscriber.TryTouch(now))
+            if (subscriber.TryTouch(now, now - _liveSubscriberFreshness, cursor?.Poller, out var arrived))
             {
-                if (cursor is not null && subscriber.Replaces(cursor.Poller))
+                if (arrived)
                 {
-                    PollerReplaced?.Invoke();
+                    PollerArrived?.Invoke();
                 }
 
                 return subscriber.ReceiveAsync(
@@ -292,10 +293,11 @@ public sealed class ChannelInbox(
         private (string Poller, long Number, IReadOnlyList<ChannelInboxItem> Items)? _handedOut;
         private long _batches = createdAt.UtcTicks;
 
-        public bool TryTouch(DateTimeOffset now)
+        public bool TryTouch(DateTimeOffset now, DateTimeOffset liveCutoff, string? poller, out bool arrived)
         {
             lock (_gate)
             {
+                arrived = !_hasPolled || _lastPolledAt < liveCutoff || (_poller ?? poller) != poller;
                 if (_retired)
                 {
                     return false;
@@ -303,18 +305,8 @@ public sealed class ChannelInbox(
 
                 _lastPolledAt = now;
                 _hasPolled = true;
-                return true;
-            }
-        }
-
-        // Whether this poller took over from another. The first there ever was replaces nobody.
-        public bool Replaces(string poller)
-        {
-            lock (_gate)
-            {
-                var before = _poller;
                 _poller = poller;
-                return before is not null && before != poller;
+                return true;
             }
         }
 

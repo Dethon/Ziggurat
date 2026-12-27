@@ -44,6 +44,7 @@ public sealed partial class McpChannelConnection
         _pumpCts = new CancellationTokenSource();
         // Handed its own generation's client rather than reading the field, which a reconnect nulls.
         _pumpTask = PumpAsync(client, _pumpCts.Token);
+        Interlocked.Exchange(ref _nextConnection, new(TaskCreationOptions.RunContinuationsAsynchronously)).SetResult();
     }
 
     public async Task<bool> IsHealthyAsync(CancellationToken ct)

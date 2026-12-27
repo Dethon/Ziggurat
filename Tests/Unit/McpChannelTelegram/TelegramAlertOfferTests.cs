@@ -76,6 +76,27 @@ public class TelegramAlertOfferTests : IDisposable
         _harness.Sent.ShouldBeEmpty();
     }
 
+    // Which chat is theirs could not be asked, or the message could not be sent: said as a failure, which the agent
+    // tries again, and never as an answer, after which it does not.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnAlertThatCouldNotBeShownJustNow_Fails(bool accountsAway)
+    {
+        _harness.Accounts.Unreachable = accountsAway;
+        if (!accountsAway)
+        {
+            _harness.BotClient
+                .Setup(b => b.SendRequest(It.IsAny<SendMessageRequest>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new RequestException("the network is down"));
+        }
+
+        var offered = OfferAsync(Guid.NewGuid().ToString("N"), _alice, minutes: 30);
+
+        await Should.ThrowAsync<Exception>(() => offered.WaitAsync(TimeSpan.FromSeconds(5)));
+        offered.IsFaulted.ShouldBeTrue();
+    }
+
     // Dismissed in the chat client first, or rung out, the message says what became of it and asks
     // nothing more.
     [Theory]

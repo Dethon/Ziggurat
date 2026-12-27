@@ -15,6 +15,9 @@ public sealed class McpCredentials(IReadOnlyDictionary<string, string> byName)
 
     public string? For(ServerAddress server) => _byName.GetValueOrDefault(server.Name);
 
+    // By where the agent dials it; none for a server it dials nowhere.
+    public string? ForUrl(string? url) => url is not null && ServerAddress.FromUrl(url) is { } server ? For(server) : null;
+
     public IReadOnlyList<string> MissingFor(IEnumerable<string> addresses) =>
     [
         .. addresses

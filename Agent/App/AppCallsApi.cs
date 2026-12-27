@@ -62,8 +62,6 @@ public static class AppCallsApi
 
     // The credential the agent holds for the apps server it dials, and none where it dials none.
     private static bool FromTheAppsServer(HttpRequest request, McpCredentials credentials, SharedServers shared) =>
-        shared.Apps is { } apps
-        && ServerAddress.FromUrl(apps) is { } server
-        && credentials.For(server) is { } credential
+        credentials.ForUrl(shared.Apps) is { } credential
         && SharedSecret.Matches(request.Headers.Authorization.ToString(), credential);
 }
