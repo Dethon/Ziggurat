@@ -66,6 +66,21 @@ public class ChatHistoryProjectionContinuedTests
             .ShouldBe([(null, false, false, null), ("m-c1", true, false, 1), (null, false, true, null)]);
     }
 
+    // Asked to answer again from a message, the page says what may be done twice: what a reply called after its last words
+    // was named on its error, or on nothing where a stop or a Continue cut it there.
+    [Fact]
+    public void WhatAReplyCalledAfterItsLastWords_IsNamedOnThem_HoweverTheTurnEnded()
+    {
+        ChatMessage[][] endings = [[Failed(Says("refused"))], [], [Ask(), Says("Found it.")]];
+        foreach (var ending in endings)
+        {
+            var shown = Project([Person("look it up"), Says("Let me look."), Calls("c1"), Interrupted(Result("c1")), .. ending]);
+
+            shown.Where(h => h.ToolsCalled is not null).Select(h => (h.Content, string.Join(",", h.ToolsCalled!)))
+                .ShouldBe([("Let me look.", "search")], $"{ending.Length} more");
+        }
+    }
+
     // With words before those calls, what it did after them stays under them.
     [Fact]
     public void ATurnThatFailedAfterItsWordsAndCalls_KeepsThoseCallsUnderItsWords()
