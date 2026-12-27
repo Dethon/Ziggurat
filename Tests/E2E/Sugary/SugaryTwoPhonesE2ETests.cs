@@ -189,6 +189,79 @@ public class SugaryTwoPhonesE2ETests(WebChatE2EFixture fixture)
             .ShouldBe(eatenAt, "neither phone changed when it was eaten");
     }
 
+    // A walk going on one phone, and the gym started from the other, whose log had not heard of it: it was
+    // told to check the numbers, with no session on its screen to stop.
+    [SkippableFact]
+    public async Task ASessionStartedWhileOneRunsOnTheOtherPhone_IsRefusedOverTheOneRunning_WhichIsThenShown()
+    {
+        Skip.If(string.IsNullOrEmpty(fixture.SugaryUrl), "Sugary stack not available");
+
+        var eva = await fixture.AccountForAsync(fixture.NextUserIndex());
+        using var api = ApiOf(eva);
+        var browser = (await fixture.CreatePageAsync()).Context.Browser!;
+        await using var phone = await PhoneAsync(browser, eva);
+        var page = await LogAsync(phone);
+        await Assertions.Expect(page.Locator(".tile-exercise").First)
+            .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
+        (await api.PostAsJsonAsync("/api/exercise", new JsonObject
+        {
+            ["kind"] = "walk",
+            ["startedAt"] = DateTimeOffset.UtcNow.AddMinutes(-20).ToString("O", CultureInfo.InvariantCulture)
+        })).EnsureSuccessStatusCode();
+
+        await page.Locator(".tile-exercise").Nth(1).ClickAsync();
+
+        await Assertions.Expect(page.Locator(".notice-error"))
+            .ToContainTextAsync("already a session going", new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
+        await Assertions.Expect(page.Locator(".exercise-running")).ToBeVisibleAsync();
+        await page.Locator(".exercise-stop").ClickAsync();
+        await Assertions.Expect(page.Locator(".exercise-running")).ToHaveCountAsync(0);
+        await Assertions.Expect(page.Locator(".notice-error")).ToHaveCountAsync(0);
+    }
+
+    // The meal a dose was for, deleted on the other phone while the dose was typed: what she typed stays, the
+    // meal is off the sheet, and the dose is saved without it.
+    [SkippableFact]
+    public async Task ADoseForAMealTheOtherPhoneDeleted_SaysTheMealIsGone_AndIsThenSavedWithoutIt()
+    {
+        Skip.If(string.IsNullOrEmpty(fixture.SugaryUrl), "Sugary stack not available");
+
+        var tag = Guid.NewGuid().ToString("N")[..4];
+        var eva = await fixture.AccountForAsync(fixture.NextUserIndex());
+        using var api = ApiOf(eva);
+        var created = await api.PostAsJsonAsync("/api/meals", new JsonObject
+        {
+            ["eatenAt"] = DateTimeOffset.UtcNow.AddMinutes(-10).ToString("O", CultureInfo.InvariantCulture),
+            ["outcome"] = "unknown",
+            ["items"] = new JsonArray(new JsonObject
+            {
+                ["name"] = $"soup {tag}", ["carbsLow"] = 20, ["carbs"] = 20, ["carbsHigh"] = 20, ["source"] = "manual"
+            })
+        });
+        created.EnsureSuccessStatusCode();
+        var meal = (await created.Content.ReadFromJsonAsync<JsonNode>())!["id"]!.GetValue<string>();
+        var browser = (await fixture.CreatePageAsync()).Context.Browser!;
+        await using var phone = await PhoneAsync(browser, eva);
+        var page = await LogAsync(phone);
+        await page.Locator(".tile-dose").ClickAsync(new LocatorClickOptions { Timeout = 30_000 });
+        var sheet = page.Locator("dialog[open]");
+        await sheet.GetByLabel("Units").FillAsync("7");
+        await sheet.GetByText($"soup {tag}").ClickAsync();
+        (await api.DeleteAsync($"/api/meals/{meal}")).EnsureSuccessStatusCode();
+
+        await SaveAsync(page, "Save dose");
+
+        await Assertions.Expect(sheet.GetByRole(AriaRole.Alert))
+            .ToContainTextAsync("isn't in your log any more", new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
+        await Assertions.Expect(sheet.GetByLabel("Units")).ToHaveValueAsync("7");
+        await Assertions.Expect(sheet.GetByText($"soup {tag}")).ToHaveCountAsync(0);
+        await SaveAsync(page, "Save dose");
+        await ClosedAsync(page);
+        var dose = (await api.GetFromJsonAsync<JsonArray>("/api/doses"))!.ShouldHaveSingleItem()!;
+        dose["units"]!.GetValue<double>().ShouldBe(7);
+        dose["mealIds"]!.AsArray().ShouldBeEmpty();
+    }
+
     private HttpClient ApiOf(Account person)
     {
         var api = new HttpClient { BaseAddress = new Uri(fixture.SugaryUrl) };
@@ -257,14 +330,20 @@ public class SugaryTwoPhonesE2ETests(WebChatE2EFixture fixture)
 
     private async Task<IPage> LogSheetAsync(IBrowserContext phone, string row, string tag, string save)
     {
-        var page = await phone.NewPageAsync();
-        await page.GotoAsync(fixture.SugaryUrl);
-        await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Log", Exact = true }).Last
-            .ClickAsync(new LocatorClickOptions { Timeout = 60_000 });
+        var page = await LogAsync(phone);
         await page.Locator(row, new PageLocatorOptions { HasText = tag }).First
             .ClickAsync(new LocatorClickOptions { Timeout = 30_000 });
         await Assertions.Expect(page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = save }))
             .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
+        return page;
+    }
+
+    private async Task<IPage> LogAsync(IBrowserContext phone)
+    {
+        var page = await phone.NewPageAsync();
+        await page.GotoAsync(fixture.SugaryUrl);
+        await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Log", Exact = true }).Last
+            .ClickAsync(new LocatorClickOptions { Timeout = 60_000 });
         return page;
     }
 

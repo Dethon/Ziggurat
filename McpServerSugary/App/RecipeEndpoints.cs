@@ -1,3 +1,4 @@
+using McpServerSugary.Refusals;
 using McpServerSugary.Store;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -27,6 +28,7 @@ public record SaveRecipeRequest(
 // what the pot makes. The app works out the carbs from the foods as they are now.
 public static class RecipeEndpoints
 {
+    private const int MaxName = 200;
     private const double MaxAmount = 5000;
     private const double MaxCookedGrams = 50000;
     private const double MaxServings = 100;
@@ -57,7 +59,7 @@ public static class RecipeEndpoints
     {
         if (await ValidateAsync(request, db, ct) is { } problem)
         {
-            return Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest);
+            return problem.Answer();
         }
 
         var recipe = new Recipe { Id = Guid.NewGuid(), CreatedAt = clock.GetUtcNow() };
@@ -93,7 +95,7 @@ public static class RecipeEndpoints
 
         if (await ValidateAsync(request, db, ct) is { } problem)
         {
-            return Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest);
+            return problem.Answer();
         }
 
         Apply(request, recipe);
@@ -135,7 +137,7 @@ public static class RecipeEndpoints
             [.. recipe.Ingredients.OrderBy(i => i.Position)], use?.Count ?? 0, use?.Last);
     }
 
-    private static async Task<string?> ValidateAsync(SaveRecipeRequest request, SugaryDbContext db, CancellationToken ct)
+    private static async Task<Refusal?> ValidateAsync(SaveRecipeRequest request, SugaryDbContext db, CancellationToken ct)
     {
         if (Validate(request) is { } problem)
         {
@@ -143,26 +145,37 @@ public static class RecipeEndpoints
         }
 
         var wanted = request.Ingredients!.Select(i => i.FoodId).Distinct().ToList();
-        var kept = await db.Foods.CountAsync(f => wanted.Contains(f.Id), ct);
-        return kept == wanted.Count ? null : "Every ingredient must be a food in the pantry.";
+        var kept = await db.Foods.Where(f => wanted.Contains(f.Id)).Select(f => f.Id).ToListAsync(ct);
+        var gone = wanted.Except(kept).ToList();
+        return gone.Count == 0
+            ? null
+            : new Refusal(RefusalCode.IngredientGone, "Every ingredient must be a food in the pantry.", ("foodIds", gone));
     }
 
-    private static string? Validate(SaveRecipeRequest request) => request switch
+    private static Refusal? Validate(SaveRecipeRequest request) => request switch
     {
-        _ when string.IsNullOrWhiteSpace(request.Name) || request.Name.Length > 200 =>
-            "A recipe needs a name of at most 200 characters.",
+        _ when string.IsNullOrWhiteSpace(request.Name) || request.Name.Length > MaxName => new Refusal(
+            RefusalCode.BadName, $"A recipe needs a name of at most {MaxName} characters.", ("max", MaxName)),
         // The yield is what turns the pot's carbs into a helping's, and there is one way to say it.
         { CookedGrams: null, Servings: null } or { CookedGrams: not null, Servings: not null } =>
-            "A recipe needs either its cooked weight or how many servings it makes.",
-        { CookedGrams: <= 0 or > MaxCookedGrams } => $"A cooked weight must be above 0 and at most {MaxCookedGrams}.",
-        { Servings: <= 0 or > MaxServings } => $"Servings must be above 0 and at most {MaxServings}.",
-        { Ingredients: null or { Count: 0 } } => "A recipe needs at least one ingredient.",
-        { Ingredients.Count: > MaxIngredients } => $"A recipe takes at most {MaxIngredients} ingredients.",
-        _ when request.Ingredients.Any(i => i.Amount is <= 0 or > MaxAmount) =>
-            $"An ingredient's amount must be above 0 and at most {MaxAmount}.",
+            new Refusal(RefusalCode.RecipeWithoutYield,
+                "A recipe needs either its cooked weight or how many servings it makes."),
+        { CookedGrams: <= 0 or > MaxCookedGrams } => new Refusal(
+            RefusalCode.CookedWeightOutOfRange, $"A cooked weight must be above 0 and at most {MaxCookedGrams}.",
+            ("max", MaxCookedGrams)),
+        { Servings: <= 0 or > MaxServings } => new Refusal(
+            RefusalCode.ServingsOutOfRange, $"Servings must be above 0 and at most {MaxServings}.", ("max", MaxServings)),
+        { Ingredients: null or { Count: 0 } } => new Refusal(
+            RefusalCode.NoIngredients, "A recipe needs at least one ingredient."),
+        { Ingredients.Count: > MaxIngredients } => new Refusal(
+            RefusalCode.TooManyIngredients, $"A recipe takes at most {MaxIngredients} ingredients.",
+            ("max", MaxIngredients)),
+        _ when request.Ingredients.Any(i => i.Amount is <= 0 or > MaxAmount) => new Refusal(
+            RefusalCode.AmountOutOfRange, $"An ingredient's amount must be above 0 and at most {MaxAmount}.",
+            ("max", MaxAmount)),
         // Twice the same food would count it twice; she changes its amount instead.
         _ when request.Ingredients.DistinctBy(i => i.FoodId).Count() < request.Ingredients.Count =>
-            "A recipe takes each food once.",
+            new Refusal(RefusalCode.IngredientTwice, "A recipe takes each food once."),
         _ => null
     };
 }

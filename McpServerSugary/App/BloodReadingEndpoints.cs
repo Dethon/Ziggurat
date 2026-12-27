@@ -1,3 +1,4 @@
+using McpServerSugary.Refusals;
 using McpServerSugary.Store;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -47,7 +48,7 @@ public static class BloodReadingEndpoints
     {
         if (BloodReadingRules.Problem(request.MgPerDl, request.MeasuredAt, request.Note, calendar.Now) is { } problem)
         {
-            return Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest);
+            return problem.Answer();
         }
 
         var reading = new BloodReading { Id = Guid.NewGuid() };
@@ -80,7 +81,7 @@ public static class BloodReadingEndpoints
 
         if (BloodReadingRules.Problem(request.MgPerDl, request.MeasuredAt, request.Note, calendar.Now) is { } problem)
         {
-            return Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest);
+            return problem.Answer();
         }
 
         Apply(request, reading);

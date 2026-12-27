@@ -80,17 +80,17 @@ public class SugaryRecipeApiTests
     }
 
     [Theory]
-    [InlineData("name", " ")]
-    [InlineData("cookedGrams", 0)]
-    [InlineData("servings", 4)]
-    public async Task ARecipeThatMakesNoSense_IsRejected(string field, object value)
+    [InlineData("name", " ", "bad-name")]
+    [InlineData("cookedGrams", 0, "cooked-weight-out-of-range")]
+    [InlineData("servings", 4, "recipe-without-yield")]
+    public async Task ARecipeThatMakesNoSense_IsRefused(string field, object value, string code)
     {
         await using var server = await SugaryServer.StartAsync();
         var client = await server.SignedInAsync();
         var recipe = Stew((await FoodAsync(client, Lentils()), 300));
         recipe[field] = JsonValue.Create(value);
 
-        (await client.PostAsJsonAsync("/api/recipes", recipe)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        await (await client.PostAsJsonAsync("/api/recipes", recipe)).ShouldBeRefusedAsync(code);
     }
 
     [Fact]
@@ -101,7 +101,10 @@ public class SugaryRecipeApiTests
         var recipe = Stew((await FoodAsync(client, Lentils()), 300));
         recipe["cookedGrams"] = null;
 
-        (await client.PostAsJsonAsync("/api/recipes", recipe)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        await (await client.PostAsJsonAsync("/api/recipes", recipe)).ShouldBeRefusedAsync("recipe-without-yield");
+
+        recipe["servings"] = 101;
+        await (await client.PostAsJsonAsync("/api/recipes", recipe)).ShouldBeRefusedAsync("servings-out-of-range");
     }
 
     [Fact]
@@ -111,11 +114,16 @@ public class SugaryRecipeApiTests
         var client = await server.SignedInAsync();
         var lentils = await FoodAsync(client, Lentils());
 
-        (await client.PostAsJsonAsync("/api/recipes", Stew())).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await client.PostAsJsonAsync("/api/recipes", Stew((Guid.NewGuid().ToString(), 300))))
-            .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await client.PostAsJsonAsync("/api/recipes", Stew((lentils, 0))))
-            .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        await (await client.PostAsJsonAsync("/api/recipes", Stew())).ShouldBeRefusedAsync("no-ingredients");
+        var gone = await FoodAsync(client, Potato());
+        await client.DeleteAsync($"/api/foods/{gone}");
+        var refused = await client.PostAsJsonAsync("/api/recipes", Stew((lentils, 300), (gone, 200)));
+        (await refused.ShouldBeRefusedAsync("ingredient-gone"))["foodIds"]!.AsArray()
+            .Select(id => id!.GetValue<string>()).ShouldBe([gone]);
+        await (await client.PostAsJsonAsync("/api/recipes", Stew((lentils, 0))))
+            .ShouldBeRefusedAsync("amount-out-of-range");
+        await (await client.PostAsJsonAsync("/api/recipes", Stew([.. Enumerable.Repeat((lentils, 1.0), 61)])))
+            .ShouldBeRefusedAsync("too-many-ingredients");
     }
 
     [Fact]
@@ -125,8 +133,8 @@ public class SugaryRecipeApiTests
         var client = await server.SignedInAsync();
         var lentils = await FoodAsync(client, Lentils());
 
-        (await client.PostAsJsonAsync("/api/recipes", Stew((lentils, 300), (lentils, 100))))
-            .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        await (await client.PostAsJsonAsync("/api/recipes", Stew((lentils, 300), (lentils, 100))))
+            .ShouldBeRefusedAsync("ingredient-twice");
     }
 
     [Fact]
@@ -155,7 +163,8 @@ public class SugaryRecipeApiTests
         var recipe = (await ReadAsync(await client.PostAsJsonAsync("/api/recipes", Stew((lentils, 300)))))["id"]!
             .GetValue<string>();
 
-        (await client.DeleteAsync($"/api/foods/{lentils}")).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        await (await client.DeleteAsync($"/api/foods/{lentils}"))
+            .ShouldBeRefusedAsync("food-in-use", HttpStatusCode.Conflict);
         (await ReadAsync(await client.GetAsync("/api/foods"))).AsArray().ShouldHaveSingleItem();
 
         (await client.DeleteAsync($"/api/recipes/{recipe}")).StatusCode.ShouldBe(HttpStatusCode.NoContent);

@@ -19,7 +19,7 @@ paths:
 - A refusal's `code` is worded by the app in her language (`errors.ts`), never the agent's English.
 - **The mount answers for the call's `_meta` principal**; a call naming nobody is `permission_denied`, never an empty log: a false fact about a health record. Whatever could not be read is said, never shown as nothing logged.
 - Every model call runs on the agent's own model, and a barcode-less food's estimate is answered, never kept (user's decisions, 2026-12-04).
-- Kept in step with the app's twins: `CycleForecast` and `CycleCounting` through `Sugary.Client/src/cases/*.json`; `GlucoseStatistics` with the README's `GlucoseQueries`.
+- Kept in step with the app's twins: `CycleForecast`, `CycleCounting` and `RefusalCode` through `Sugary.Client/src/cases/*.json`; `GlucoseStatistics` with the README's `GlucoseQueries`.
 
 ## Who has it
 

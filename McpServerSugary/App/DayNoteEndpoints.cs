@@ -1,4 +1,5 @@
 using System.Globalization;
+using McpServerSugary.Refusals;
 using McpServerSugary.Store;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -50,7 +51,7 @@ public static class DayNoteEndpoints
     {
         if (Parse(day) is not { } key)
         {
-            return Results.Problem(NotADay, statusCode: StatusCodes.Status400BadRequest);
+            return _notADay.Answer();
         }
 
         // The day is a note's key within one person's log, and the context is that person's.
@@ -77,7 +78,7 @@ public static class DayNoteEndpoints
         var symptoms = request.Symptoms ?? [];
         if (Problem(key, text, request.Flow, symptoms, calendar) is { } problem)
         {
-            return Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest);
+            return problem.Answer();
         }
 
         if (text == "" && request.Flow is null && symptoms.Count == 0)
@@ -112,23 +113,22 @@ public static class DayNoteEndpoints
 
     private static async Task<IResult> DeleteAsync(string day, SugaryDbContext db, CancellationToken ct) =>
         Parse(day) is not { } key
-            ? Results.Problem(NotADay, statusCode: StatusCodes.Status400BadRequest)
+            ? _notADay.Answer()
             : await db.DayNotes.Where(n => n.Day == key).ExecuteDeleteAsync(ct) > 0
                 ? Results.NoContent()
                 : Results.NotFound();
 
-    private const string NotADay = "A day is written as yyyy-MM-dd.";
+    private static readonly Refusal _notADay = new(RefusalCode.NoDay, "A day is written as yyyy-MM-dd.");
 
-    private static string? Problem(
+    private static Refusal? Problem(
         DateOnly day, string text, string? flow, IReadOnlyList<string> symptoms, HomeCalendar calendar) =>
         day switch
         {
-            _ when day > calendar.Today.AddDays(PeriodRules.FutureSlackDays) => "A note can't be for a day after today.",
-            _ when text.Length > MaxLength => $"A note can be at most {MaxLength} characters.",
-            _ when flow is not null && !DayEntries.Flows.Contains(flow) => DayEntries.UnknownFlow,
-            _ => symptoms.FirstOrDefault(code => !DayEntries.Symptoms.Contains(code)) is { } unknown
-                ? DayEntries.UnknownSymptom(unknown)
-                : null
+            _ when day > calendar.Today.AddDays(PeriodRules.FutureSlackDays) => new Refusal(
+                RefusalCode.InFuture, "A note can't be for a day after today."),
+            _ when text.Length > MaxLength => new Refusal(
+                RefusalCode.NoteTooLong, $"A note can be at most {MaxLength} characters.", ("max", MaxLength)),
+            _ => DayEntries.Problem(flow, symptoms)
         };
 
     private static DateOnly? Parse(string day) =>

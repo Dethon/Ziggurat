@@ -2,10 +2,12 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import { useConfirm } from "../components/Confirm";
 import { Icon } from "../components/Icon";
+import { askNow } from "../edit";
 import { errorMessage } from "../errors";
 import { formatDayTime } from "../format";
 import { useSettings } from "../settings";
 import { useToast } from "../toast";
+import { useTries } from "../trying";
 import { widgetImageAddress } from "../widget";
 
 // The address a KWGT widget reads this log's glucose by. It is answered once, when made, and held here
@@ -17,24 +19,24 @@ export function WidgetCard() {
   const [confirm, confirming] = useConfirm();
   const [createdAt, setCreatedAt] = useState<string | null | undefined>(undefined);
   const [address, setAddress] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, tap, say } = useTries();
 
   useEffect(() => {
     api.widget().then(
       (state) => setCreatedAt(state.createdAt),
-      (failure) => setError(errorMessage(failure, t)),
+      (failure) => say(errorMessage(failure, t)),
     );
-  }, [t]);
+  }, [t, say]);
 
   async function mint() {
-    setError(null);
-    try {
-      const minted = await api.mintWidget();
-      setCreatedAt(minted.createdAt);
-      setAddress(widgetImageAddress(window.location.origin, minted.token));
-    } catch (failure) {
-      setError(errorMessage(failure, t, "save"));
-    }
+    await tap(() =>
+      askNow(api.mintWidget(), t, {
+        saved: (minted) => {
+          setCreatedAt(minted.createdAt);
+          setAddress(widgetImageAddress(window.location.origin, minted.token));
+        },
+      }),
+    );
   }
 
   async function replace() {
@@ -47,23 +49,30 @@ export function WidgetCard() {
     if (!(await confirm({ title: t("widgetRemoveTitle"), body: t("widgetRemoveBody"), confirm: t("widgetRemove") }))) {
       return;
     }
-    setError(null);
-    try {
-      await api.removeWidget();
-      setCreatedAt(null);
-      setAddress(null);
-    } catch (failure) {
-      setError(errorMessage(failure, t, "save"));
-    }
+    await tap(() =>
+      askNow(api.removeWidget(), t, {
+        saved: () => {
+          setCreatedAt(null);
+          setAddress(null);
+        },
+      }),
+    );
   }
 
-  async function copy(text: string) {
-    try {
-      await navigator.clipboard.writeText(text);
+  const copy = (text: string) =>
+    tap(async () => {
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        return t("widgetCopyFailed");
+      }
       toast({ text: t("widgetCopied") });
-    } catch {
-      setError(t("widgetCopyFailed"));
-    }
+      return null;
+    });
+
+  function done() {
+    say(null);
+    setAddress(null);
   }
 
   return (
@@ -92,12 +101,13 @@ export function WidgetCard() {
               type="button"
               className="button button-quiet"
               aria-label={t("widgetCopy", { what: t("widgetImage") })}
+              disabled={busy}
               onClick={() => void copy(address)}
             >
               <Icon name="copy" size={20} />
             </button>
           </div>
-          <button type="button" className="button button-secondary" onClick={() => setAddress(null)}>
+          <button type="button" className="button button-secondary" onClick={done}>
             {t("widgetDone")}
           </button>
         </>
@@ -105,16 +115,16 @@ export function WidgetCard() {
         <>
           <p className="small">{t("widgetActive", { date: formatDayTime(createdAt, language) })}</p>
           <div className="widget-actions">
-            <button type="button" className="button button-secondary" onClick={() => void replace()}>
+            <button type="button" className="button button-secondary" disabled={busy} onClick={() => void replace()}>
               {t("widgetReplace")}
             </button>
-            <button type="button" className="button button-quiet danger" onClick={() => void remove()}>
+            <button type="button" className="button button-quiet danger" disabled={busy} onClick={() => void remove()}>
               {t("widgetRemove")}
             </button>
           </div>
         </>
       ) : createdAt === null ? (
-        <button type="button" className="button button-secondary" onClick={() => void mint()}>
+        <button type="button" className="button button-secondary" disabled={busy} onClick={() => void mint()}>
           {t("widgetCreate")}
         </button>
       ) : null}

@@ -3,7 +3,7 @@ import { api } from "../api";
 import { Icon } from "../components/Icon";
 import { Sheet } from "../components/Sheet";
 import { SheetError } from "../components/SheetError";
-import type { After } from "../edit";
+import type { Behind } from "../edit";
 import { useEdit } from "../editing";
 import { duration, endsLater, EXERCISE_ICON, MAX_MINUTES, MAX_NAME, MAX_NOTE, readMinutes } from "../exercise";
 import { toLocalInput } from "../format";
@@ -23,14 +23,14 @@ export function ExerciseSheet({
   opening,
   onClose,
   onSaved,
-  onElsewhere,
+  behind,
   onDelete,
 }: {
   opening: ExerciseOpening;
   onClose: () => void;
   // Started says the session is running from now; saved, that it was added or changed.
   onSaved: (session: Exercise, how: "started" | "saved") => void;
-  onElsewhere: After<Exercise>["elsewhere"];
+  behind: Behind<Exercise>;
   onDelete: (session: Exercise) => void;
 }) {
   const { t } = useSettings();
@@ -89,7 +89,7 @@ export function ExerciseSheet({
         onSubmit={(event) => {
           event.preventDefault();
           if (ready) {
-            void edit.save({ saved: (saved) => onSaved(saved, starting ? "started" : "saved"), elsewhere: onElsewhere });
+            void edit.save({ ...behind, saved: (saved) => onSaved(saved, starting ? "started" : "saved") });
           }
         }}
       >

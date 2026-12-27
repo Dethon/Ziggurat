@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { SheetError } from "../../components/SheetError";
 import { useEdit } from "../../editing";
-import { glucoseErrorMessage, HIGHEST, LOWEST, rangeProblem, retypeRange, shownRange, switchRangeUnit, UNIT_LABEL } from "../../glucose";
+import { HIGHEST, LOWEST, rangeProblem, retypeRange, shownRange, switchRangeUnit, UNIT_LABEL } from "../../glucose";
 import { rangeRecord } from "../../records";
 import { useSettings } from "../../settings";
 import { useToast } from "../../toast";
@@ -32,7 +32,7 @@ export function RangeForm({ link, onChanged }: { link: GlucoseLink; onChanged: (
       onSubmit={(event) => {
         event.preventDefault();
         if (!wrong) {
-          void edit.save({ saved, elsewhere: onChanged, said: (failure) => glucoseErrorMessage(failure, t) });
+          void edit.save({ saved, elsewhere: onChanged, reread: onChanged });
         }
       }}
     >

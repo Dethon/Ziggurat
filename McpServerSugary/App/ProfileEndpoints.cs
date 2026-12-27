@@ -1,5 +1,6 @@
 using Domain.DTOs.Sugary;
 using Domain.Tools.Sugary;
+using McpServerSugary.Refusals;
 using McpServerSugary.Store;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -58,7 +59,7 @@ public static class ProfileEndpoints
         if (ProfileRules.ProfileProblem(
                 request.Sex, request.DiabetesType, request.DiagnosedOn, request.BornOn, calendar.Today) is { } problem)
         {
-            return Refuse(problem);
+            return problem.Answer();
         }
 
         if (profile is null)
@@ -87,7 +88,7 @@ public static class ProfileEndpoints
     {
         if (await ValidateAsync(request, null, db, calendar, ct) is { } problem)
         {
-            return Refuse(problem);
+            return problem.Answer();
         }
 
         var measurement = new BodyMeasurement
@@ -127,7 +128,7 @@ public static class ProfileEndpoints
         request = request with { Kind = SugaryTables.Word(measurement.Kind) };
         if (await ValidateAsync(request, id, db, calendar, ct) is { } problem)
         {
-            return Refuse(problem);
+            return problem.Answer();
         }
 
         measurement.On = request.On!.Value;
@@ -141,7 +142,7 @@ public static class ProfileEndpoints
             ? Results.NoContent()
             : Results.NotFound();
 
-    private static async Task<string?> ValidateAsync(
+    private static async Task<Refusal?> ValidateAsync(
         SaveMeasurementRequest request, Guid? self, SugaryDbContext db, HomeCalendar calendar, CancellationToken ct)
     {
         if (ProfileRules.MeasurementProblem(request.Kind, request.On, request.Value, calendar.Today) is { } problem)
@@ -152,7 +153,7 @@ public static class ProfileEndpoints
         var kind = ProfileRules.Word<BodyMeasure>(request.Kind)!.Value;
         var day = request.On!.Value;
         return await db.BodyMeasurements.AnyAsync(m => m.Kind == kind && m.On == day && m.Id != self, ct)
-            ? ProfileRules.DayTaken(kind)
+            ? ProfileRules.DayTaken(kind, day)
             : null;
     }
 
@@ -161,9 +162,6 @@ public static class ProfileEndpoints
         profile.DiabetesType is { } type ? SugaryTables.Word(type) : null,
         profile.DiagnosedOn,
         profile.BornOn);
-
-    private static IResult Refuse(string problem) =>
-        Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest);
 
     private static ProfileDto ToDto(Profile? profile) =>
         new(profile?.Sex, profile?.DiabetesType, profile?.DiagnosedOn, profile?.BornOn);

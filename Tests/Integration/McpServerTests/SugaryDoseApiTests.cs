@@ -85,31 +85,46 @@ public class SugaryDoseApiTests
         (await ListAsync(client, $"?from={from}")).Select(d => d!["units"]!.GetValue<double>()).ShouldBe([3, 2]);
     }
 
-    public static TheoryData<string, JsonObject, string> Refusals => new()
+    public static TheoryData<string, JsonObject, string, string> Refusals => new()
     {
-        { "no units", Without(Dose(), "units"), "A dose needs a number of units above 0." },
-        { "zero", Dose(units: 0), "A dose needs a number of units above 0." },
-        { "over 100", Dose(units: 100.5), "A dose can be at most 100 units." },
-        { "three decimals", Dose(units: 1.125), "Units can have at most two decimals." },
-        { "unknown kind", Dose(kind: "mixed"), "A dose is rapid or basal." },
-        { "no time", Without(Dose(), "takenAt"), "A dose needs the time it was taken." },
-        { "long note", Dose(note: new string('x', 201)), "A note can be at most 200 characters." },
-        { "unknown meal", WithMeals(Dose(), Guid.NewGuid().ToString()), "There is no such meal to link the dose to." },
-        { "unknown meal, sent the old way", With(Dose(), "mealId", Guid.NewGuid().ToString()), "There is no such meal to link the dose to." }
+        { "no units", Without(Dose(), "units"), "units-not-above-zero", "A dose needs a number of units above 0." },
+        { "zero", Dose(units: 0), "units-not-above-zero", "A dose needs a number of units above 0." },
+        { "over 100", Dose(units: 100.5), "too-many-units", "A dose can be at most 100 units." },
+        { "three decimals", Dose(units: 1.125), "units-too-fine", "Units can have at most two decimals." },
+        { "unknown kind", Dose(kind: "mixed"), "unknown-word", "A dose is rapid or basal." },
+        { "no time", Without(Dose(), "takenAt"), "no-time", "A dose needs the time it was taken." },
+        { "long note", Dose(note: new string('x', 201)), "note-too-long", "A note can be at most 200 characters." },
+        { "unknown meal", WithMeals(Dose(), Guid.NewGuid().ToString()), "meal-gone", "There is no such meal to link the dose to." },
+        { "unknown meal, sent the old way", With(Dose(), "mealId", Guid.NewGuid().ToString()), "meal-gone", "There is no such meal to link the dose to." }
     };
 
     [Theory]
     [MemberData(nameof(Refusals))]
-    public async Task ARefusedDose_SaysWhyAndStoresNothing(string _, JsonObject dose, string sentence)
+    public async Task ARefusedDose_SaysWhyAndStoresNothing(string _, JsonObject dose, string code, string sentence)
     {
         await using var server = await SugaryServer.StartAsync();
         var client = await server.SignedInAsync();
 
         var response = await client.PostAsJsonAsync("/api/doses", dose);
 
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await ReadAsync(response))["detail"]!.GetValue<string>().ShouldBe(sentence);
+        await response.ShouldBeRefusedAsync(code, sentence);
         (await ListAsync(client)).ShouldBeEmpty();
+    }
+
+    // The sheet unticks the meals that are gone and keeps the others, so it is told which.
+    [Fact]
+    public async Task ADoseForAMealThatIsGone_IsToldWhichOfItsMealsAre()
+    {
+        await using var server = await SugaryServer.StartAsync();
+        var client = await server.SignedInAsync();
+        var kept = await MealAsync(client, "2026-10-11T13:30:00+02:00");
+        var gone = await MealAsync(client, "2026-10-11T13:30:00+02:00");
+        await client.DeleteAsync($"/api/meals/{gone}");
+
+        var response = await client.PostAsJsonAsync("/api/doses", WithMeals(Dose(), kept, gone));
+
+        (await response.ShouldBeRefusedAsync("meal-gone"))["mealIds"]!.AsArray()
+            .Select(id => id!.GetValue<string>()).ShouldBe([gone]);
     }
 
     // The bounds refuse; they never round or clamp what she typed into something she did not take.
@@ -161,8 +176,7 @@ public class SugaryDoseApiTests
 
         var response = await client.PutAsJsonAsync($"/api/doses/{id}", Dose(units: 100.5));
 
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await ReadAsync(response))["detail"]!.GetValue<string>().ShouldBe("A dose can be at most 100 units.");
+        await response.ShouldBeRefusedAsync("too-many-units", "A dose can be at most 100 units.");
         var kept = (await ListAsync(client)).Single()!;
         kept["units"]!.GetValue<double>().ShouldBe(14);
         kept["kind"]!.GetValue<string>().ShouldBe("basal");

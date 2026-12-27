@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Domain.Contracts;
 using Domain.DTOs.Channel;
+using McpServerSugary.Refusals;
 using McpServerSugary.Store;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -19,8 +20,6 @@ namespace McpServerSugary.App;
 // and a suspended household reads nothing until it is resumed: neither is the person signing out.
 internal static class WidgetAccess
 {
-    public const string Suspended = "household-suspended";
-
     public static string NewToken() => Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
 
     public static string Hash(string token) =>
@@ -54,13 +53,11 @@ internal static class WidgetAccess
 
         if (session.HouseholdSuspended)
         {
-            return Refuse(StatusCodes.Status403Forbidden, Suspended, "This household is suspended.");
+            return new Refusal(RefusalCode.HouseholdSuspended, "This household is suspended.")
+                .Answer(StatusCodes.Status403Forbidden);
         }
 
         var person = new Person(session.Account, session.Assertion) { SessionId = row.SessionId };
         return await SugaryAccess.AdmitAsync(http, person, row.LogUserId, ct);
     }
-
-    private static IResult Refuse(int status, string code, string detail) =>
-        Results.Problem(detail, statusCode: status, extensions: new Dictionary<string, object?> { ["code"] = code });
 }

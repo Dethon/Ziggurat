@@ -4,7 +4,7 @@ import { bloodBounds, inFuture, MAX_NOTE, readBlood } from "../blood";
 import { Icon } from "../components/Icon";
 import { Sheet } from "../components/Sheet";
 import { SheetError } from "../components/SheetError";
-import type { After } from "../edit";
+import type { Behind } from "../edit";
 import { useEdit } from "../editing";
 import { toLocalInput } from "../format";
 import { UNIT_LABEL } from "../glucose";
@@ -20,7 +20,7 @@ export function BloodSheet({
   unit: known,
   onClose,
   onSaved,
-  onElsewhere,
+  behind,
   onDelete,
 }: {
   reading?: BloodReading;
@@ -28,7 +28,7 @@ export function BloodSheet({
   unit?: GlucoseUnit;
   onClose: () => void;
   onSaved: (reading: BloodReading) => void;
-  onElsewhere: After<BloodReading>["elsewhere"];
+  behind: Behind<BloodReading>;
   onDelete?: (reading: BloodReading) => void;
 }) {
   const { t } = useSettings();
@@ -72,7 +72,7 @@ export function BloodSheet({
             unit={unit}
             onReady={setReady}
             onSaved={onSaved}
-            onElsewhere={onElsewhere}
+            behind={behind}
             onDelete={onDelete}
           />
         )
@@ -87,7 +87,7 @@ function BloodForm({
   unit,
   onReady,
   onSaved,
-  onElsewhere,
+  behind,
   onDelete,
 }: {
   formId: string;
@@ -95,7 +95,7 @@ function BloodForm({
   unit: GlucoseUnit;
   onReady: (ready: boolean) => void;
   onSaved: (reading: BloodReading) => void;
-  onElsewhere: After<BloodReading>["elsewhere"];
+  behind: Behind<BloodReading>;
   onDelete?: (reading: BloodReading) => void;
 }) {
   const { t } = useSettings();
@@ -122,7 +122,7 @@ function BloodForm({
       onSubmit={(event) => {
         event.preventDefault();
         if (ready) {
-          void edit.save({ saved: onSaved, elsewhere: onElsewhere });
+          void edit.save({ ...behind, saved: onSaved });
         }
       }}
     >

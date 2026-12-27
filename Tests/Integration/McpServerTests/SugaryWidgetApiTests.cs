@@ -232,8 +232,7 @@ public class SugaryWidgetApiTests
 
         var response = await server.As(SugaryServer.Her).PutAsync("/api/widget", null);
 
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await response.Content.ReadFromJsonAsync<JsonNode>())!["code"]!.GetValue<string>().ShouldBe("no-session");
+        await response.ShouldBeRefusedAsync("no-session");
     }
 
     [Fact]
@@ -264,8 +263,7 @@ public class SugaryWidgetApiTests
         sessions.Down = false;
         var after = await NowAsync(server, token);
 
-        during.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
-        (await during.Content.ReadFromJsonAsync<JsonNode>())!["code"]!.GetValue<string>().ShouldBe("accounts-unavailable");
+        await during.ShouldBeRefusedAsync("accounts-unavailable", HttpStatusCode.ServiceUnavailable);
         after.StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 

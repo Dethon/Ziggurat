@@ -91,20 +91,21 @@ public class SugaryFoodApiTests
     }
 
     [Theory]
-    [InlineData("name", " ")]
-    [InlineData("carbsPer100g", 140)]
-    [InlineData("portionGrams", 0)]
-    [InlineData("unit", "oz")]
-    [InlineData("barcode", "12ab")]
-    [InlineData("source", "guess")]
-    public async Task AFoodThatMakesNoSense_IsRejected(string field, object value)
+    [InlineData("name", " ", "bad-name")]
+    [InlineData("carbsPer100g", 140, "density-out-of-range")]
+    [InlineData("portionGrams", 0, "portion-out-of-range")]
+    [InlineData("portionCarbs", 2001, "portion-carbs-out-of-range")]
+    [InlineData("unit", "oz", "unknown-word")]
+    [InlineData("barcode", "12ab", "bad-barcode")]
+    [InlineData("source", 99, "unknown-word")]
+    public async Task AFoodThatMakesNoSense_IsRefused(string field, object value, string code)
     {
         await using var server = await SugaryServer.StartAsync();
         var client = await server.SignedInAsync();
         var food = Bread();
         food[field] = JsonValue.Create(value);
 
-        (await client.PostAsJsonAsync("/api/foods", food)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        await (await client.PostAsJsonAsync("/api/foods", food)).ShouldBeRefusedAsync(code);
     }
 
     [Fact]
@@ -114,6 +115,17 @@ public class SugaryFoodApiTests
         var client = await server.SignedInAsync();
         var food = Toast();
         food["portionCarbs"] = null;
+
+        await (await client.PostAsJsonAsync("/api/foods", food)).ShouldBeRefusedAsync("food-without-carbs");
+    }
+
+    [Fact]
+    public async Task ASourceItCannotRead_IsRejected()
+    {
+        await using var server = await SugaryServer.StartAsync();
+        var client = await server.SignedInAsync();
+        var food = Bread();
+        food["source"] = "guess";
 
         (await client.PostAsJsonAsync("/api/foods", food)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }

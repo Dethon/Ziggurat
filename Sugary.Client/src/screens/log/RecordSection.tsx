@@ -13,12 +13,15 @@ export type Shortcut = (typeof SHORTCUTS)[number];
 // starts at once.
 export function RecordSection({
   current,
+  busy,
   onDose,
   onBlood,
   onStart,
   onExercise,
 }: {
   current: Exercise | null;
+  // A session is being started or stopped: neither is asked again until that is answered.
+  busy: boolean;
   onDose: () => void;
   onBlood: () => void;
   onStart: (kind: Shortcut) => void;
@@ -73,7 +76,7 @@ export function RecordSection({
               {t("recordBlood")}
             </button>
             {SHORTCUTS.map((kind) => (
-              <button key={kind} type="button" className="tile tile-exercise" onClick={() => onStart(kind)}>
+              <button key={kind} type="button" className="tile tile-exercise" disabled={busy} onClick={() => onStart(kind)}>
                 <Icon name={EXERCISE_ICON[kind]} size={26} />
                 {t(`exercise_${kind}`)}
               </button>
@@ -99,7 +102,19 @@ export function RecordSection({
 }
 
 // The session going now. Past the longest a session can be, it says so instead of offering to stop it now.
-export function RunningCard({ session, now, onStop, onOpen }: { session: Exercise; now: Date; onStop: () => void; onOpen: () => void }) {
+export function RunningCard({
+  session,
+  now,
+  busy,
+  onStop,
+  onOpen,
+}: {
+  session: Exercise;
+  now: Date;
+  busy: boolean;
+  onStop: () => void;
+  onOpen: () => void;
+}) {
   const { t, language } = useSettings();
   const name = sessionName(session, t);
   return (
@@ -120,7 +135,7 @@ export function RunningCard({ session, now, onStop, onOpen }: { session: Exercis
           </span>
         </button>
         {canStopNow(session, now) ? (
-          <button type="button" className="button button-primary exercise-stop" onClick={onStop}>
+          <button type="button" className="button button-primary exercise-stop" disabled={busy} onClick={onStop}>
             <Icon name="stop" size={20} />
             {t("exerciseStop")}
           </button>

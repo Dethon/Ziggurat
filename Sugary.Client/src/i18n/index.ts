@@ -47,12 +47,17 @@ export type Language = "en" | "es";
 
 export const dictionaries: Record<Language, Strings> = { en, es };
 
-export type Translate = (key: StringKey, values?: Record<string, string | number>) => string;
+export interface Translate {
+  (key: StringKey, values?: Record<string, string | number>): string;
+  // The language it says things in, for a day or a time put in a sentence.
+  readonly language: Language;
+}
 
 export function translator(language: Language): Translate {
-  return (key, values = {}) =>
+  const say = (key: StringKey, values: Record<string, string | number> = {}) =>
     Object.entries(values).reduce(
       (text, [name, value]) => text.replaceAll(`{${name}}`, String(value)),
       dictionaries[language][key],
     );
+  return Object.assign(say, { language });
 }

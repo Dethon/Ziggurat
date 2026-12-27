@@ -1,15 +1,16 @@
-import { useId, useState } from "react";
+import { useId } from "react";
 import { Icon } from "../components/Icon";
 import { Sheet } from "../components/Sheet";
 import { SheetError } from "../components/SheetError";
 import { dayAction, dayDate } from "../cycle";
 import { FLOWS, nothingSaid, SYMPTOMS, toggled } from "../days";
-import type { After } from "../edit";
+import type { Behind } from "../edit";
 import { useEdit } from "../editing";
 import { formatDay, formatDays } from "../format";
 import { sentence } from "../meal";
 import { dayRecord } from "../records";
 import { useSettings } from "../settings";
+import { useTries } from "../trying";
 import type { DayNote, Flow, Period, SavePeriod } from "../types";
 
 export const MAX_DAY_NOTE = 500;
@@ -27,7 +28,7 @@ export function DaySheet({
   today,
   onClose,
   onSaved,
-  onElsewhere,
+  behind,
   onPeriod,
   onOpenPeriod,
 }: {
@@ -39,7 +40,7 @@ export function DaySheet({
   onClose: () => void;
   // The day as it was saved; closing is the sheet's own (onClose), which may go on to the day's period.
   onSaved: (note: DayNote) => void;
-  onElsewhere: After<DayNote>["elsewhere"];
+  behind: Behind<DayNote>;
   // Save these days at once (start on this day, or end the ongoing period on it): what to say of it, or
   // null once saved.
   onPeriod: (values: SavePeriod, period?: Period) => Promise<string | null>;
@@ -50,7 +51,8 @@ export function DaySheet({
   const { day } = note;
   const edit = useEdit(dayRecord, { record: note });
   const entry = edit.fields;
-  const [periodRefused, setPeriodRefused] = useState<string | null>(null);
+  // Its period started or ended on this day, with one tap.
+  const period = useTries();
   const formId = useId();
   const action = dayAction(day, periods, today);
 
@@ -62,11 +64,11 @@ export function DaySheet({
       return;
     }
     void edit.save({
+      ...behind,
       saved: (kept) => {
         onSaved(kept);
         go();
       },
-      elsewhere: onElsewhere,
     });
   }
 
@@ -150,12 +152,13 @@ export function DaySheet({
           <button
             type="button"
             className="button button-secondary"
+            disabled={edit.busy || period.busy}
             onClick={() =>
-              leaving(async () => {
+              leaving(() => {
                 if (action.kind === "end") {
-                  setPeriodRefused(await onPeriod({ start: action.period.start, end: day }, action.period));
+                  void period.tap(() => onPeriod({ start: action.period.start, end: day }, action.period));
                 } else if (action.ongoing) {
-                  setPeriodRefused(await onPeriod({ start: day, end: null }));
+                  void period.tap(() => onPeriod({ start: day, end: null }));
                 } else {
                   onOpenPeriod(undefined, { start: day, end: day });
                 }
@@ -218,7 +221,7 @@ export function DaySheet({
             onChange={(event) => edit.set({ text: event.target.value })}
           />
         </label>
-        <SheetError text={edit.error ?? periodRefused} />
+        <SheetError text={edit.error ?? period.error} />
       </form>
     </Sheet>
   );

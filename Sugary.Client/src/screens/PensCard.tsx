@@ -4,7 +4,7 @@ import { useConfirm } from "../components/Confirm";
 import { Icon } from "../components/Icon";
 import { localDay } from "../cycle";
 import { DOSE_ICON } from "../dose";
-import type { Opening } from "../edit";
+import { askNow, type Opening } from "../edit";
 import { errorMessage } from "../errors";
 import { useMinute } from "../clock";
 import { formatDays } from "../format";
@@ -14,6 +14,7 @@ import { pushState, turnOff, turnOn, type PushState } from "../push";
 import type { PenFields } from "../records";
 import { useSettings } from "../settings";
 import { useToast } from "../toast";
+import { useTries } from "../trying";
 import { PenSheet } from "./PenSheet";
 import type { DoseKind, Pen, SavePen } from "../types";
 
@@ -43,17 +44,18 @@ export function PensCard({ readOnly = false }: { readOnly?: boolean }) {
   const [pens, setPens] = useState<Pen[] | null>(null);
   const [publicKey, setPublicKey] = useState<string | null>(null);
   const [reminders, setReminders] = useState<PushState | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, tap, say } = useTries();
   const [sheet, setSheet] = useState<Opening<Pen, PenFields, SavePen> | null>(null);
   const day = (value: string) => formatDays(value, value, language, thisYear);
 
   const load = useCallback(async () => {
     try {
       setPens(await api.pens());
+      say(null);
     } catch (failure) {
-      setError(errorMessage(failure, t));
+      say(errorMessage(failure, t));
     }
-  }, [t]);
+  }, [t, say]);
 
   useEffect(() => {
     void load();
@@ -73,44 +75,36 @@ export function PensCard({ readOnly = false }: { readOnly?: boolean }) {
     if (!(await confirm({ title: t("penNewTitle", { insulin: pen.insulin }), body: t("penNewBody"), confirm: t("penNew") }))) {
       return;
     }
-    setError(null);
-    try {
-      await api.createPen(nextPen(pen, today));
-      toast({ text: t("penSaved") });
-      await load();
-    } catch (failure) {
-      setError(errorMessage(failure, t, "save"));
-    }
+    await tap(() =>
+      askNow(api.createPen(nextPen(pen, today)), t, {
+        saved: () => {
+          toast({ text: t("penSaved") });
+          void load();
+        },
+        reread: load,
+      }),
+    );
   }
 
   async function remove(pen: Pen) {
     if (!(await confirm({ title: t("penDeleteTitle"), body: t("penDeleteBody"), confirm: t("deletePen") }))) {
       return;
     }
-    setError(null);
+    say(null);
     try {
       await api.deletePen(pen.id);
       setSheet(null);
       await load();
     } catch (failure) {
       setSheet(null);
-      setError(errorMessage(failure, t, "save"));
+      say(errorMessage(failure, t, "save"));
     }
   }
 
-  async function switchReminders(on: boolean) {
-    setError(null);
-    try {
-      if (on && publicKey) {
-        setReminders(await turnOn(publicKey, language));
-      } else {
-        await turnOff();
-        setReminders("off");
-      }
-    } catch (failure) {
-      setError(errorMessage(failure, t, "save"));
-    }
-  }
+  const switchReminders = (on: boolean) =>
+    tap(() =>
+      askNow(on && publicKey ? turnOn(publicKey, language) : turnOff().then(() => "off" as const), t, { saved: setReminders }),
+    );
 
   const open = openPens(pens ?? []);
   const add = (kind: DoseKind) =>
@@ -152,7 +146,7 @@ export function PensCard({ readOnly = false }: { readOnly?: boolean }) {
                   </button>
                 )}
                 {!readOnly && pen && canStartNext(pen, today) && (
-                  <button type="button" className="button button-small" onClick={() => void startNext(pen)}>
+                  <button type="button" className="button button-small" disabled={busy} onClick={() => void startNext(pen)}>
                     <Icon name="insulin" size={18} />
                     {t("penNew")}
                   </button>
@@ -180,7 +174,7 @@ export function PensCard({ readOnly = false }: { readOnly?: boolean }) {
           </ul>
         </details>
       )}
-      {!readOnly && reminders && <Reminders state={reminders} onSwitch={(on) => void switchReminders(on)} t={t} />}
+      {!readOnly && reminders && <Reminders state={reminders} busy={busy} onSwitch={(on) => void switchReminders(on)} t={t} />}
       {!readOnly && sheet && (
         <PenSheet
           opening={sheet}
@@ -188,11 +182,11 @@ export function PensCard({ readOnly = false }: { readOnly?: boolean }) {
           onClose={() => setSheet(null)}
           onSaved={() => {
             setSheet(null);
-            setError(null);
+            say(null);
             toast({ text: t("penSaved") });
             void load();
           }}
-          onElsewhere={() => void load()}
+          behind={{ elsewhere: () => void load(), reread: load }}
           onDelete={(pen) => void remove(pen)}
         />
       )}
@@ -234,21 +228,31 @@ function PenRowText({
   );
 }
 
-function Reminders({ state, onSwitch, t }: { state: PushState; onSwitch: (on: boolean) => void; t: Translate }) {
+function Reminders({
+  state,
+  busy,
+  onSwitch,
+  t,
+}: {
+  state: PushState;
+  busy: boolean;
+  onSwitch: (on: boolean) => void;
+  t: Translate;
+}) {
   switch (state) {
     case "on":
       return (
         <p className="pen-reminders">
           <Icon name="checkCircle" size={18} />
           <span>{t("remindersOn")}</span>
-          <button type="button" className="button button-quiet button-small" onClick={() => onSwitch(false)}>
+          <button type="button" className="button button-quiet button-small" disabled={busy} onClick={() => onSwitch(false)}>
             {t("remindersTurnOff")}
           </button>
         </p>
       );
     case "off":
       return (
-        <button type="button" className="button button-primary" onClick={() => onSwitch(true)}>
+        <button type="button" className="button button-primary" disabled={busy} onClick={() => onSwitch(true)}>
           <Icon name="bell" size={20} />
           {t("remindersTurnOn")}
         </button>
