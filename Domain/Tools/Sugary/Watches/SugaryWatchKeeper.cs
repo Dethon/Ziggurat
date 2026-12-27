@@ -59,7 +59,12 @@ public sealed class SugaryWatchKeeper(
 
     public string Original => "the stored watch";
 
-    public GlucoseWatchSpec Parse(string content) => GlucoseWatchSpec.Parse(content);
+    public GlucoseWatchSpec Parse(string content)
+    {
+        var spec = GlucoseWatchSpec.Parse(content);
+        WatchSpec.CheckInsistent(spec.Effects.Select(e => (e as GlucoseAnnounceEffect)?.Insistent));
+        return spec;
+    }
 
     public async Task<FsResult<IReadOnlyList<string>>> ListAsync(FileSystemCaller caller, CancellationToken ct) =>
         await PeopleAsync(caller, ct) is { } people

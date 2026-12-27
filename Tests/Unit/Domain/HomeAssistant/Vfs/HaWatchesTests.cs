@@ -408,6 +408,8 @@ public class HaWatchesTests
     [InlineData("""{"name":"x","triggers":[{"trigger":"state"}],"effects":[{"kind":"prompt","prompt":"x"}],"userId":7}""", "userId must be a string")]
     [InlineData("""{"name":"x","triggers":[{"trigger":"state"}],"effects":[{"kind":"prompt","prompt":"x"}],"once":"yes"}""", "once must be true or false")]
     [InlineData("""{"name":"x","triggers":[{"trigger":"state"}],"effects":[{"kind":"announce","text":"hi","target":{"all":true},"insistent":true}]}""", "effects[0].insistent must be an object")]
+    [InlineData("""{"name":"x","triggers":[{"trigger":"state"}],"effects":[{"kind":"prompt","prompt":"x"},{"kind":"announce","text":"hi","target":{"all":true},"insistent":{"maxRepeats":0}}]}""", "effects[1].insistent.maxRepeats must be a whole number of 1 or more")]
+    [InlineData("""{"name":"x","triggers":[{"trigger":"state"}],"effects":[{"kind":"announce","text":"hi","target":{"all":true},"insistent":{"gapSeconds":-5}}]}""", "effects[0].insistent.gapSeconds must be a whole number of 1 or more")]
     [InlineData("""{"name":"x","triggers":[{"trigger":"state"}],"effects":[{"kind":"prompt","prompt":"   "}]}""", "effects[0].prompt must not be empty")]
     [InlineData("""{"name":"x","triggers":[{"trigger":"state"}],"effects":[{"prompt":"x"}]}""", "effects[0].kind is required")]
     [InlineData("""{"name":"x","triggers":[{"trigger":"state"}],"effects":["prompt"]}""", "effects[0] must be an object with a kind")]

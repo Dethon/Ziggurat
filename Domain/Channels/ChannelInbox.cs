@@ -28,6 +28,10 @@ public sealed class ChannelInbox(
     private readonly ConcurrentDictionary<string, Subscriber> _subscribers = new();
     private readonly int _capacity = ValidateCapacity(capacity);
 
+    // A subscriber's poller is another than the one that polled before it: the process behind it began again. Raised
+    // before that poll drains, so whatever is enqueued on it goes with its answer.
+    public event Action? PollerReplaced;
+
     // How long a subscriber still counts as "someone is actually listening" after its last poll.
     // Sized to the worst legitimate quiet gap rather than a round number: a subscriber is stamped
     // when its poll *starts*, so a healthy pump can go a fully held poll plus one failed call's
@@ -214,6 +218,11 @@ public sealed class ChannelInbox(
             var subscriber = _subscribers.GetOrAdd(subscriberId, _ => new Subscriber(now));
             if (subscriber.TryTouch(now))
             {
+                if (cursor is not null && subscriber.Replaces(cursor.Poller))
+                {
+                    PollerReplaced?.Invoke();
+                }
+
                 return subscriber.ReceiveAsync(
                     maxWait, _timeProvider, project, batch => Restore(subscriberId, batch), cursor, ct);
             }
@@ -273,6 +282,7 @@ public sealed class ChannelInbox(
         private readonly Queue<ChannelInboxItem> _items = new();
         private TaskCompletionSource<bool>? _waiter;
         private DateTimeOffset _lastPolledAt = createdAt;
+        private string? _poller;
         private bool _hasPolled;
         private bool _retired;
 
@@ -294,6 +304,17 @@ public sealed class ChannelInbox(
                 _lastPolledAt = now;
                 _hasPolled = true;
                 return true;
+            }
+        }
+
+        // Whether this poller took over from another. The first there ever was replaces nobody.
+        public bool Replaces(string poller)
+        {
+            lock (_gate)
+            {
+                var before = _poller;
+                _poller = poller;
+                return before is not null && before != poller;
             }
         }
 

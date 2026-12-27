@@ -5,13 +5,13 @@ using ModelContextProtocol.Server;
 
 namespace McpChannelVoice.McpTools;
 
-// An alert ringing here also rang on its person's channels and ended there. Dismissed, it stops here
+// An alert ringing here also rang on its people's channels and ended there. Dismissed, it stops here
 // too; rung out, or shown to nobody, it goes on for its own rounds.
 [McpServerToolType]
 public sealed class SettleAlertTool
 {
     [McpServerTool(Name = ChannelProtocol.SettleAlertTool)]
-    [Description("Stop an alert on the satellites once its person has dismissed it on another channel")]
+    [Description("Stop an alert on the satellites once one of its people has dismissed it on another channel")]
     public static string McpRun(
         [Description("The alert's own id")] string alertId,
         IServiceProvider services,

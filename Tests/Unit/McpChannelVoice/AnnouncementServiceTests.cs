@@ -115,8 +115,8 @@ public class AnnouncementServiceTests
                 OnFirstAudio: _ => { started.TrySetResult(); return Task.CompletedTask; }));
 
         // Wait until the playback loop has actually picked up the ongoing job
-        // before issuing the high-priority preemption (otherwise PreemptCurrent
-        // has no current playback to cancel).
+        // before issuing the high-priority preemption (otherwise it has no current
+        // playback to cancel).
         (await Task.WhenAny(started.Task, Task.Delay(2_000))).ShouldBe(started.Task);
 
         await sut.AnnounceAsync(

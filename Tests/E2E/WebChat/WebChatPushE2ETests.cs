@@ -98,6 +98,40 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
             new { data, open });
     }
 
+    // An alarm is told of again for as long as it rings: each takes the place of the one before, and sounds. A page
+    // of WebChat's on screen rings it already, whatever space it shows, and the worker stays quiet; a login handed
+    // over, or a page behind another window, rings nothing.
+    [SkippableFact]
+    public async Task AnAlertsPush_IsOneNotificationThatSoundsAgain_AndNoneOnAnyPageOfWebChatsOnScreen()
+    {
+        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
+        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
+        await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
+
+        (await pushedAsync("visible", "/garden")).ShouldBeEmpty();
+        (await pushedAsync("hidden", "/garden")).ShouldBe(["Alarm: Glucose is low, alert:a1, again"]);
+        (await pushedAsync("visible", "/browse/handoff/h1")).ShouldBe(["Alarm: Glucose is low, alert:a1, again"]);
+
+        Task<string[]> pushedAsync(string visibility, string path) => page.EvaluateAsync<string[]>(
+            """
+            async ({ visibility, path }) => {
+              const shown = [], handlers = {}, waits = [];
+              const self = {
+                location, addEventListener: (type, handler) => { handlers[type] = handler; },
+                clients: { matchAll: async () => [{ url: new URL(path, location.href).href, visibilityState: visibility }] },
+                registration: { showNotification: async (title, options) =>
+                  { shown.push(`${title}: ${options.body}, ${options.tag}, ${options.renotify ? 'again' : 'once'}`); } }
+              };
+              new Function('self', await (await fetch('/push-handler.js')).text())(self);
+              const data = { title: 'Alarm', body: 'Glucose is low', url: '/', spaceSlug: null, alertId: 'a1' };
+              handlers.push({ data: { json: () => data }, waitUntil: promise => waits.push(promise) });
+              await Promise.all(waits);
+              return shown;
+            }
+            """,
+            new { visibility, path });
+    }
+
     // A notification stayed in the tray after its conversation was read, to be swiped away by hand. A
     // finished reply's goes when the hub says its conversation is read, here by the person's other device
     // opening it; an ask's waits for its answer through that, and goes like any when its conversation is

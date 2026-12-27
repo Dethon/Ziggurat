@@ -17,12 +17,12 @@ public interface IAlertChannel : IHouseholdChannel
     // ring, and alerts stopped at it, raised there or not (a satellite's dismissal).
     IAsyncEnumerable<AlertSignal> Alerts { get; }
 
-    // The alert put to its person here, held until they dismiss it here (true) or it is called off.
+    // The alert put to one of its people here, held until they dismiss it here (true) or it is called off.
     // False is every other way of not being dismissed here — a channel that shows no alert, one that
     // could not reach the person, a refusal, not connected — and never ends the alert.
-    Task<bool> OfferAlertAsync(ChannelAlertNotification alert, CancellationToken ct);
+    Task<bool> OfferAlertAsync(OfferAlertParams offer, CancellationToken ct);
 
-    // The alert ended elsewhere: whatever still shows it here stops, saying whether it was dismissed
-    // or rang out. A no-op for an alert this channel never showed.
+    // The alert ended: whatever still shows it here, to any of its people, stops, saying whether it was
+    // dismissed or rang out. A no-op for an alert this channel never showed.
     Task SettleAlertAsync(string alertId, bool dismissed, CancellationToken ct);
 }

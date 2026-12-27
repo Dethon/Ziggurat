@@ -35,7 +35,7 @@ public class AlertRingerTests
     private static readonly AnnounceTarget _bedroom = new() { Room = "Bedroom" };
 
     [Fact]
-    public async Task HeardAtASatellite_RingsThereAlone()
+    public async Task HeardAtASatellite_RingsThere_AsItWasRaised()
     {
         _voices.Answers(AnnouncementOutcome.Started, AnnouncementOutcome.Offline);
 
@@ -47,20 +47,44 @@ public class AlertRingerTests
         request.Text.ShouldBe("Glucose is low");
         request.Kind.ShouldBe(AnnounceKind.Alarm);
         request.Insistent.ShouldBe(new InsistentOptions { GapSeconds = 30 });
+    }
+
+    // Nobody may be there to stop it: its people's channels ring too after three minutes, for what is left of
+    // it, unless a satellite's stop reaches the agent first, by the id both know it by.
+    [Fact]
+    public async Task HeardAtASatellite_IsRaisedForItsPeoplesChannels_ThreeMinutesLater()
+    {
+        (await RingAsync(Low(_bedroom, _her, _him))).ShouldBe(AlertRang.Satellites);
+
+        var raised = _channels.Rung.ShouldHaveSingleItem();
+        raised.ChannelsAfter.ShouldBe(TimeSpan.FromMinutes(3));
+        raised.RingsFor.ShouldBe(TimeSpan.FromMinutes(30));
+        raised.People.ShouldBe([_her, _him]);
+        raised.AlertId.ShouldBe(_voices.Requests.ShouldHaveSingleItem().Request.AlertId);
+    }
+
+    // A timer, or an alarm written with a short count, has rung out by then.
+    [Fact]
+    public async Task HeardAtASatellite_AndOverWithinThreeMinutes_IsRaisedForNoChannel()
+    {
+        (await RingAsync(Low(_bedroom) with { Insistent = Alert.TimerRing })).ShouldBe(AlertRang.Satellites);
+        (await RingAsync(Low(_bedroom) with { Insistent = new() { GapSeconds = 30, MaxRepeats = 6 } })).ShouldBe(AlertRang.Satellites);
+
         _channels.Rung.ShouldBeEmpty();
     }
 
     [Fact]
-    public async Task WithNoTarget_RingsOnItsPeoplesChannelsAndAsksNoVoiceServer()
+    public async Task WithNoTarget_RingsOnItsPeoplesChannelsAtOnceAndAsksNoVoiceServer()
     {
         (await RingAsync(Low(target: null, _her, _him))).ShouldBe(AlertRang.Channels);
 
         _voices.Requests.ShouldBeEmpty();
-        _channels.Rung.Select(alert => (alert.Owner, alert.Text, alert.Kind, alert.AgentId)).ShouldBe(
-        [
-            (_her, "Glucose is low", AnnounceKind.Alarm, "jonas"),
-            (_him, "Glucose is low", AnnounceKind.Alarm, "jonas")
-        ], ignoreOrder: true);
+        var raised = _channels.Rung.ShouldHaveSingleItem();
+        (raised.TenantId, raised.Text, raised.Kind, raised.AgentId)
+            .ShouldBe((_her.TenantId, "Glucose is low", AnnounceKind.Alarm, "jonas"));
+        raised.People.ShouldBe([_her, _him]);
+        raised.ChannelsAfter.ShouldBe(TimeSpan.Zero);
+        raised.RingsFor.ShouldBe(TimeSpan.FromMinutes(30));
     }
 
     [Fact]
@@ -91,34 +115,26 @@ public class AlertRingerTests
 
         (await RingAsync(Low(_bedroom, _her, _him))).ShouldBe(AlertRang.Channels);
 
-        _channels.Rung.Count.ShouldBe(2);
+        var raised = _channels.Rung.ShouldHaveSingleItem();
+        raised.People.ShouldBe([_her, _him]);
+        raised.ChannelsAfter.ShouldBe(TimeSpan.Zero);
     }
 
-    // Its tone sounds and says nothing of what it is about, so the channels do. Each person's alert is
-    // the one the satellite knows by its id, so a dismissal in either place ends it in both.
+    // Its tone sounds and says nothing of what it is about, so the channels do, at once. It is the one the
+    // satellite knows by its id, so a dismissal in either place ends it in both.
     [Fact]
-    public async Task RingingWithoutItsWords_RingsOnChannelsToo_UnderTheSameIds()
+    public async Task RingingWithoutItsWords_RingsOnChannelsToo_UnderTheSameId()
     {
         _voices.Answers(AnnouncementOutcome.Started);
         _voices.Wordless = true;
 
         (await RingAsync(Low(_bedroom, _her, _him))).ShouldBe(AlertRang.Both);
 
-        var known = _voices.Requests.ShouldHaveSingleItem().Request.AlertIds;
-        known.Distinct().Count().ShouldBe(2);
-        known.ShouldAllBe(id => id.Length == 32);
-        _channels.Rung.Select(alert => alert.AlertId).ShouldBe(known, ignoreOrder: true);
-    }
-
-    // One person's channels taking it is not the other person told.
-    [Fact]
-    public async Task EveryPersonIsRung_WhateverAnothersCameTo()
-    {
-        _channels.Takes = alert => alert.Owner == _her ? throw new InvalidOperationException("the inbox is gone") : true;
-
-        (await RingAsync(Low(target: null, _her, _him))).ShouldBe(AlertRang.Channels);
-
-        _channels.Rung.Count.ShouldBe(2);
+        var known = _voices.Requests.ShouldHaveSingleItem().Request.AlertId.ShouldNotBeNull();
+        known.Length.ShouldBe(32);
+        var raised = _channels.Rung.ShouldHaveSingleItem();
+        raised.AlertId.ShouldBe(known);
+        raised.ChannelsAfter.ShouldBe(TimeSpan.Zero);
     }
 
     [Fact]

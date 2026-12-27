@@ -122,8 +122,7 @@ public sealed class SpokenQuestion(
     }
 
     // Whether it was heard to the end, which is what makes a silence after it the person's. One cut
-    // short by an alarm or an alert being dismissed was not, and is not said again: saying it would cut
-    // the alarm's next ring in turn.
+    // short by an alarm was not, and is not said again: saying it would cut the alarm's next ring in turn.
     private async Task<bool> SayAsync(SatelliteSession session, string question, string language, CancellationToken ct)
     {
         using var deadline = new CancellationTokenSource(SayWithin, time);

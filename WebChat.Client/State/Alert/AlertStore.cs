@@ -4,15 +4,13 @@ using Domain.DTOs.WebChat;
 
 namespace WebChat.Client.State.Alert;
 
-// A timer ringing for this person, which this client shows insistently until it ends.
+// An alert ringing for this person, which this client shows insistently until it ends.
 public sealed record RingingAlert(string AlertId, string Text, AnnounceKind Kind);
 
 public sealed record AlertState
 {
-    // Every alert ringing for this person, oldest first: dismissing the one on screen surfaces the next.
+    // Every alert ringing for this person, oldest first.
     public ImmutableList<RingingAlert> Ringing { get; init; } = [];
-
-    public RingingAlert? Current => Ringing.FirstOrDefault();
 
     public static AlertState Initial => new();
 }

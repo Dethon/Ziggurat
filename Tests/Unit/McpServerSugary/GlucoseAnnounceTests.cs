@@ -37,25 +37,23 @@ public class GlucoseAnnounceTests
         request.Target.Room.ShouldBe("Bedroom");
         request.Text.ShouldBe("Glucose is low");
         request.Kind.ShouldBe(AnnounceKind.Alarm);
-        _channels.Rung.ShouldBeEmpty();
     }
 
-    // Left out, it rings as a timer does: at once, at full volume, until somebody stops it — never a
-    // one-shot announcement nothing could dismiss. One that does not read is left out too, rather than
-    // the alarm not ringing.
+    // Left out, it rings as one with nothing written does: until somebody stops it. Never a one-shot
+    // announcement nothing could dismiss. One that does not read is left out too, rather than the alarm
+    // not ringing.
     [Theory]
     [InlineData(null)]
     [InlineData("""{"gapSeconds": "often"}""")]
-    public async Task NoInsistentOptionsToRead_RingsInsistentlyAsATimerDoes(string? insistent)
+    public async Task NoInsistentOptionsToRead_RingsUntilItIsStopped(string? insistent)
     {
         await Announce().RingAsync(Fired(), Effect("""{"all": true}""", insistent), Report(), CancellationToken.None);
 
-        _voices.Requests.ShouldHaveSingleItem().Request.Insistent
-            .ShouldBe(new InsistentOptions { GapSeconds = 10, MaxRepeats = 12, RampStartPercent = 100 });
+        _voices.Requests.ShouldHaveSingleItem().Request.Insistent.ShouldBe(new InsistentOptions());
     }
 
-    // Given, its fields are hers and what it leaves out is the voice server's alarm default, as a home
-    // watch's announcement reads it.
+    // Given, its fields are hers and what it leaves out is every alarm's default, as a home watch's
+    // announcement reads it.
     [Fact]
     public async Task InsistentOptions_AreTheWatchsOwn()
     {
@@ -75,7 +73,7 @@ public class GlucoseAnnounceTests
         rang.ShouldBeTrue();
         _voices.Requests.ShouldBeEmpty();
         var rung = _channels.Rung.ShouldHaveSingleItem();
-        (rung.Owner, rung.Text, rung.Kind, rung.AgentId).ShouldBe((_her, "Glucose is low", AnnounceKind.Alarm, "jonas"));
+        (rung.People.ShouldHaveSingleItem(), rung.Text, rung.Kind, rung.AgentId).ShouldBe((_her, "Glucose is low", AnnounceKind.Alarm, "jonas"));
     }
 
     // The room it names was renamed since the watch was written: a medical alarm never goes silent over it.
@@ -87,7 +85,7 @@ public class GlucoseAnnounceTests
         (await Announce().RingAsync(Fired(writer: Writer), Effect("""{"room": "Attic"}"""), Report(), CancellationToken.None))
             .ShouldBeTrue();
 
-        _channels.Rung.Select(alert => alert.Owner.UserId).ShouldBe([_her.UserId, Writer], ignoreOrder: true);
+        _channels.Rung.ShouldHaveSingleItem().People.Select(person => person.UserId).ShouldBe([_her.UserId, Writer], ignoreOrder: true);
     }
 
     [Fact]

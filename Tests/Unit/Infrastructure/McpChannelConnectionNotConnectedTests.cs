@@ -63,11 +63,12 @@ public class McpChannelConnectionNotConnectedTests
     {
         // An alert is offered beside every other channel's, off any turn: a channel that is down has
         // simply not been dismissed on, and the relay waits on the others rather than catching.
-        var dismissed = await NeverConnected().OfferAlertAsync(new ChannelAlertNotification
+        var dismissed = await NeverConnected().OfferAlertAsync(new OfferAlertParams
         {
             AlertId = Guid.NewGuid().ToString("N"),
             Owner = new Account("home", "fran"),
-            Text = "pasta is ready"
+            Text = "pasta is ready",
+            RingsFor = TimeSpan.FromMinutes(2)
         }, CancellationToken.None);
 
         dismissed.ShouldBeFalse();

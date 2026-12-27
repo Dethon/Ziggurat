@@ -128,7 +128,7 @@ public sealed partial class McpChannelConnection
 
     // Signed for nobody: an alert is no turn, and whom it is for is named in the offer, as an approval's
     // asker is.
-    public async Task<bool> OfferAlertAsync(ChannelAlertNotification alert, CancellationToken ct)
+    public async Task<bool> OfferAlertAsync(OfferAlertParams offer, CancellationToken ct)
     {
         var client = Startable;
         if (client is null || !await StartAsync(client, ChannelProtocol.OfferAlertTool, ct))
@@ -138,14 +138,7 @@ public sealed partial class McpChannelConnection
 
         var result = await client.CallToolAsync(
             ChannelProtocol.OfferAlertTool,
-            ChannelProtocol.ToArguments(new OfferAlertParams
-            {
-                AlertId = alert.AlertId,
-                Owner = alert.Owner,
-                Text = alert.Text,
-                Kind = alert.Kind,
-                AgentId = alert.AgentId
-            }),
+            ChannelProtocol.ToArguments(offer),
             cancellationToken: ct);
 
         return result.IsError != true

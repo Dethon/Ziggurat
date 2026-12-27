@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Domain.Alerts;
 using Domain.Contracts;
 using Domain.DTOs.Metrics;
 using Domain.DTOs.Metrics.Enums;
@@ -93,8 +94,14 @@ public class InsistentAnnouncementControllerTests
     // be waiting out a job's nominal audio duration on the injected clock when the cancellation
     // arrives, and that wait is registered asynchronously after the job's last chunk — so push the
     // clock while the cancellation takes effect rather than once.
-    private static async Task DrainPumpAsync(Task pump, FakeTimeProvider time, CancellationTokenSource run)
+    private static async Task DrainPumpAsync(
+        Task pump, FakeTimeProvider time, CancellationTokenSource run, Task? until = null)
     {
+        if (until is not null)
+        {
+            await AdvanceUntilAsync(time, () => until.IsCompleted, TimeSpan.FromSeconds(30));
+        }
+
         await run.CancelAsync();
         var sw = System.Diagnostics.Stopwatch.StartNew();
         while (!pump.IsCompleted)
@@ -120,14 +127,14 @@ public class InsistentAnnouncementControllerTests
     // single Advance can land before either timer exists — and then nothing ever moves the clock
     // again, leaving the ring loop and the pump waiting on each other until the test times out.
     private static async Task AdvanceUntilAsync(
-        FakeTimeProvider time, Func<bool> condition, TimeSpan timeout)
+        FakeTimeProvider time, Func<bool> condition, TimeSpan timeout, TimeSpan? step = null)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
         while (!condition())
         {
             if (sw.Elapsed > timeout)
             { throw new TimeoutException("condition not met while advancing the clock"); }
-            time.Advance(TimeSpan.FromSeconds(1));
+            time.Advance(step ?? TimeSpan.FromSeconds(1));
             await Task.Delay(20);
         }
     }
@@ -183,10 +190,134 @@ public class InsistentAnnouncementControllerTests
             },
             CancellationToken.None);
 
-        await WaitUntilAsync(() => actions().Contains("alert-release"), TimeSpan.FromSeconds(5));
+        await AdvanceUntilAsync(time, () => actions().Contains("alert-release"), TimeSpan.FromSeconds(5));
         actions().ShouldBe(["alert-hold", "alert-release"]);
 
         await DrainPumpAsync(pump, time, run);
+    }
+
+    // The last round is as much of the alert as the others: until it has been heard the speaker is kept
+    // unmuted for it, and whoever hears it can stop it.
+    [Fact]
+    public async Task LastRound_KeepsTheSpeakerAndCanBeStopped_UntilItIsOver()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var h = BuildHarness(time, online: true, satelliteIds: "kitchen-01");
+        var session = h.Sessions.Get("kitchen-01")!;
+        var actions = RecordVolumeActions(session);
+
+        await h.Controller.StartAsync(Alarm("wake up", gapSeconds: 10, repeats: 1, "alert-1"), CancellationToken.None);
+        await Eventually.Until(() => session.Playback.IsRinging, "the round to be queued");
+        await Eventually.Settle();
+
+        actions().ShouldBe(["alert-hold"]);
+        h.Alerts.Acknowledge("kitchen-01").ShouldHaveSingleItem().Text.ShouldBe("wake up");
+        await Eventually.Until(() => actions().Contains("alert-release"), "the speaker to be given back");
+        h.Publisher.Events.ShouldContain(e => e.Metric == VoiceMetric.AlarmAcknowledged);
+        h.Stopped().ShouldBe(["alert-1"]);
+    }
+
+    // A round nobody will hear any more ends the alert too: its satellite went away with it unsaid.
+    [Fact]
+    public async Task LastRound_OnASatelliteThatGoesAway_EndsTheAlert()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var h = BuildHarness(time, online: true, satelliteIds: "kitchen-01");
+        var session = h.Sessions.Get("kitchen-01")!;
+
+        await h.Controller.StartAsync(Alarm("wake up", gapSeconds: 10, repeats: 1), CancellationToken.None);
+        await Eventually.Until(() => session.Playback.IsRinging, "the round to be queued");
+        session.Playback.CompleteAndDiscardQueued();
+        session.Playback.DiscardUnplayed();
+
+        await Eventually.Until(() => h.Alerts.CountFor("kitchen-01") == 0, "the alert to be over");
+        h.Publisher.Events.ShouldContain(e => e.Metric == VoiceMetric.AlarmUnacknowledged);
+    }
+
+    // Stopped at one satellite, the alert is over on all of them, and what another of them is saying by then
+    // is an answer somebody there asked for.
+    [Fact]
+    public async Task Dismissed_AtOneSatellite_LeavesWhatAnotherIsSaying()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var h = BuildHarness(time, online: true, satelliteIds: ["kitchen-01", "office-01"]);
+        var office = h.Sessions.Get("office-01")!.Playback;
+        var (pump, plays, run) = PumpPlays(h.Sessions.Get("office-01")!, time);
+        await h.Controller.StartAsync(
+            Alarm("wake up", gapSeconds: 60, repeats: 10) with { Target = new() { All = true } }, CancellationToken.None);
+        await Eventually.Until(() => plays() == 2, "the round to be said");
+        await AdvanceUntilAsync(time, () => !office.IsRinging, TimeSpan.FromSeconds(30));
+        var answer = new GatedAudio();
+        var said = office.Enqueue(PlaybackFakes.Job("answer", PlaybackKind.Reply) with { Audio = answer.Play(default) });
+        await answer.Started;
+
+        h.Alerts.Acknowledge("kitchen-01").ShouldNotBeEmpty();
+        await Eventually.Until(
+            () => h.Publisher.Events.Any(e => e.Metric == VoiceMetric.AlarmAcknowledged), "the alert to be over");
+        answer.Finish();
+        await DrainPumpAsync(pump, time, run, until: said.Completed);
+
+        (await said.Completed).Kind.ShouldBe(PlaybackOutcomeKind.Drained);
+    }
+
+    // It can be stopped between a round being queued and the satellite reaching it.
+    [Fact]
+    public async Task Dismissed_BeforeASatelliteReachedItsRound_IsNeverHeardThere()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var h = BuildHarness(time, online: true, satelliteIds: "kitchen-01");
+        var session = h.Sessions.Get("kitchen-01")!;
+        await h.Controller.StartAsync(Alarm("wake up", gapSeconds: 60, repeats: 10), CancellationToken.None);
+        await Eventually.Until(() => session.Playback.IsRinging, "the round to be queued");
+
+        h.Alerts.Acknowledge("kitchen-01").ShouldNotBeEmpty();
+        var (pump, plays, run) = PumpPlays(session, time);
+
+        await Eventually.Until(() => !session.Playback.IsRinging, "the round to be let go");
+        plays().ShouldBe(0);
+        await DrainPumpAsync(pump, time, run);
+    }
+
+    // Nobody who left the count out, or wrote one of none, asked for an alarm that ends by itself in a few minutes.
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0)]
+    public async Task Start_WithNoCountToGoBy_RingsForHalfAnHour(int? repeats)
+    {
+        var time = new ArmedClock();
+        var h = BuildHarness(time, online: true, satelliteIds: "kitchen-01");
+        var (pump, plays, run) = PumpPlays(h.Sessions.Get("kitchen-01")!, time);
+
+        await h.Controller.StartAsync(
+            new AnnounceRequest
+            {
+                Target = new() { SatelliteId = "kitchen-01" },
+                Text = "wake up",
+                Insistent = new() { GapSeconds = 300, MaxRepeats = repeats }
+            },
+            CancellationToken.None);
+        await AdvanceUntilAsync(
+            time, () => h.Publisher.Events.Any(e => e.Metric == VoiceMetric.AlarmUnacknowledged), TimeSpan.FromSeconds(60),
+            step: TimeSpan.FromSeconds(30));
+
+        plays().ShouldBe(2 * 6);
+        await DrainPumpAsync(pump, time, run);
+    }
+
+    // A satellite that lost its power leaves whatever is written to it unanswered for minutes. The others
+    // ring meanwhile.
+    [Fact]
+    public async Task Start_WithASatelliteThatTakesNothing_RingsTheOthersAtOnce()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var h = BuildHarness(time, online: true, satelliteIds: ["dead-01", "kitchen-01"]);
+        h.Sessions.Get("dead-01")!.ControlWriter = (_, _) => Task.Delay(Timeout.Infinite);
+
+        await h.Controller.StartAsync(
+            Alarm("wake up", gapSeconds: 10, repeats: 10) with { Target = new() { All = true } }, CancellationToken.None);
+
+        await Eventually.Until(() => h.Sessions.Get("kitchen-01")!.Playback.IsRinging, "the kitchen to ring");
+        h.Alerts.DismissAll();
     }
 
     // The release lives in the loop's finally, so it has to fire on the path that ends an alarm in
@@ -251,10 +382,10 @@ public class InsistentAnnouncementControllerTests
             },
             CancellationToken.None);
 
-        await WaitUntilAsync(
-            () => h.Publisher.Events.Any(e => e.Metric == VoiceMetric.AlarmUnacknowledged),
+        await AdvanceUntilAsync(
+            time, () => h.Publisher.Events.Any(e => e.Metric == VoiceMetric.AlarmUnacknowledged),
             TimeSpan.FromSeconds(5));
-        await Task.Delay(200); // give a wrongly-fired release a chance to surface
+        await Eventually.Settle();
 
         actions().ShouldNotContain("alert-release");
 
@@ -281,7 +412,7 @@ public class InsistentAnnouncementControllerTests
         SpeechFailsFor(h, "boom");
         await h.Controller.StartAsync(Alarm("boom", gapSeconds: 30, repeats: 1), CancellationToken.None);
 
-        await WaitUntilAsync(() => h.Alerts.CountFor("kitchen-01") == 1, TimeSpan.FromSeconds(5));
+        await AdvanceUntilAsync(time, () => h.Alerts.CountFor("kitchen-01") == 1, TimeSpan.FromSeconds(5));
         await Eventually.Settle();
         actions().ShouldNotContain("alert-release");
 
@@ -291,13 +422,13 @@ public class InsistentAnnouncementControllerTests
         await DrainPumpAsync(pump, time, run);
     }
 
-    private static AnnounceRequest Alarm(string text, int gapSeconds, int repeats, params string[] alertIds) => new()
+    private static AnnounceRequest Alarm(string text, int gapSeconds, int repeats, string? alertId = null) => new()
     {
         Target = new() { SatelliteId = "kitchen-01" },
         Text = text,
         Kind = AnnounceKind.Alarm,
         Insistent = new() { GapSeconds = gapSeconds, MaxRepeats = repeats, RampStartPercent = 100 },
-        AlertIds = alertIds
+        AlertId = alertId
     };
 
     private static void SpeechFailsFor(Harness h, string text) =>
@@ -434,7 +565,7 @@ public class InsistentAnnouncementControllerTests
     }
 
     // The same alert rings on its people's channels too, and one dismissal ends it in both places:
-    // stopped at the satellite, every channel showing it is told, by each id it shows under.
+    // stopped at the satellite, every channel showing it is told.
     [Fact]
     public async Task Dismissed_AtASatellite_EndsItOnItsPeoplesChannels()
     {
@@ -442,15 +573,15 @@ public class InsistentAnnouncementControllerTests
         var h = BuildHarness(time, online: true, satelliteIds: "kitchen-01");
 
         await h.Controller.StartAsync(
-            Alarm("Glucose is low", gapSeconds: 10, repeats: 12, "alert-1", "alert-2"), CancellationToken.None);
+            Alarm("Glucose is low", gapSeconds: 10, repeats: 12, "alert-1"), CancellationToken.None);
         h.Alerts.Acknowledge("kitchen-01");
 
-        await WaitUntilAsync(() => h.Stopped().Count == 2, TimeSpan.FromSeconds(5));
-        h.Stopped().ShouldBe(["alert-1", "alert-2"]);
+        await WaitUntilAsync(() => h.Stopped().Count == 1, TimeSpan.FromSeconds(5));
+        h.Stopped().ShouldBe(["alert-1"]);
     }
 
-    // Dismissed on a channel, it falls silent here and nobody is told again: another person's card of the
-    // same alert is still theirs to answer.
+    // Dismissed on a channel, it falls silent here and nobody is told again: the agent, which said so, tells
+    // the rest.
     [Fact]
     public async Task Dismissed_OnAChannel_StopsTheRingAndTellsNoChannel()
     {
@@ -458,8 +589,8 @@ public class InsistentAnnouncementControllerTests
         var h = BuildHarness(time, online: true, satelliteIds: "kitchen-01");
 
         await h.Controller.StartAsync(
-            Alarm("Glucose is low", gapSeconds: 10, repeats: 12, "alert-1", "alert-2"), CancellationToken.None);
-        h.Alerts.DismissedOnAChannel("alert-2");
+            Alarm("Glucose is low", gapSeconds: 10, repeats: 12, "alert-1"), CancellationToken.None);
+        h.Alerts.DismissedOnAChannel("alert-1");
 
         await WaitUntilAsync(
             () => h.Publisher.Events.Any(e => e.Metric == VoiceMetric.AlarmAcknowledged), TimeSpan.FromSeconds(5));
@@ -474,14 +605,16 @@ public class InsistentAnnouncementControllerTests
     {
         var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
         var h = BuildHarness(time, online: true, satelliteIds: "kitchen-01");
+        var (pump, _, run) = PumpPlays(h.Sessions.Get("kitchen-01")!, time);
 
         await h.Controller.StartAsync(
             Alarm("Glucose is low", gapSeconds: 10, repeats: 1, "alert-1"), CancellationToken.None);
 
-        await WaitUntilAsync(
-            () => h.Publisher.Events.Any(e => e.Metric == VoiceMetric.AlarmUnacknowledged), TimeSpan.FromSeconds(5));
+        await AdvanceUntilAsync(
+            time, () => h.Publisher.Events.Any(e => e.Metric == VoiceMetric.AlarmUnacknowledged), TimeSpan.FromSeconds(5));
         await Eventually.Settle();
         h.Stopped().ShouldBeEmpty();
+        await DrainPumpAsync(pump, time, run);
     }
 
     // Home Assistant's own bridge rings here too, naming no alert and giving up on a slow answer: it
@@ -585,8 +718,8 @@ public class InsistentAnnouncementControllerTests
             () => actions().Count(a => a == "alert-hold") >= 2, TimeSpan.FromSeconds(5));
         await AdvanceUntilAsync(time, () => plays() >= 6, TimeSpan.FromSeconds(5)); // round 3 (== cap)
 
-        await WaitUntilAsync(
-            () => h.Publisher.Events.Any(e => e.Metric == VoiceMetric.AlarmUnacknowledged),
+        await AdvanceUntilAsync(
+            time, () => h.Publisher.Events.Any(e => e.Metric == VoiceMetric.AlarmUnacknowledged),
             TimeSpan.FromSeconds(5));
 
         time.Advance(TimeSpan.FromSeconds(60));
@@ -660,12 +793,6 @@ public class InsistentAnnouncementControllerTests
         await WaitUntilAsync(() => chunks().Count >= 2, TimeSpan.FromSeconds(5)); // tone + TTS chunk
         chunks()[0].ShouldBe(PcmGain.Apply(AlarmTone.Pcm(AnnounceKind.Alarm), 0.5).ToArray());
 
-        // The single round is the last one (MaxRepeats=1), so RunLoopAsync never advances fake time
-        // for a gap delay; nothing else unblocks the playback loop's playback-completion wait
-        // (chunks written -> waits out totalAudio, real "the satellite finished playing" semantics)
-        // for this round's job. Advance past that nominal duration so the loop reaches the next
-        // ReadAllAsync iteration and observes the queue's completion.
-        time.Advance(TimeSpan.FromSeconds(2));
         await DrainPumpAsync(pump, time, run);
     }
 
@@ -694,17 +821,36 @@ public class InsistentAnnouncementControllerTests
             },
             CancellationToken.None);
 
-        await WaitUntilAsync(() => http.Requests.Count == 1, TimeSpan.FromSeconds(5));
+        await AdvanceUntilAsync(time, () => http.Requests.Count == 1, TimeSpan.FromSeconds(5));
 
         http.Requests[0].Uri!.ToString().ShouldBe("http://ha:8123/api/webhook/alarm-unacked");
         http.Requests[0].Body.ShouldContain("Take out the trash");
         http.Requests[0].Body.ShouldContain("kitchen-01");
         http.Requests[0].Body.ShouldContain("\"rounds\":1");
 
-        // MaxRepeats=1, so RunLoopAsync never advances fake time itself; nothing else unblocks
-        // the playback loop's playback-completion wait for round 1's job (see
-        // Start_AlarmRound_PlaysToneBeforeSpeech). Advance past its nominal duration first.
-        time.Advance(TimeSpan.FromSeconds(2));
+        await DrainPumpAsync(pump, time, run);
+    }
+
+    // Three minutes with nobody at a satellite is somebody to be looked for elsewhere, whatever is left of the
+    // ring; and its end says nothing more.
+    [Fact]
+    public async Task Unanswered_ForThreeMinutes_PostsTheWebhookOnce_AndRingsOn()
+    {
+        var time = new ArmedClock();
+        var http = new RecordingHandler();
+        var h = BuildHarness(time, online: true, SettingsWithEscalation(), http, "kitchen-01");
+        var (pump, _, run) = PumpPlays(h.Sessions.Get("kitchen-01")!, time);
+        var began = time.GetUtcNow();
+
+        await h.Controller.StartAsync(Alarm("Take out the trash", gapSeconds: 60, repeats: 6), CancellationToken.None);
+        await AdvanceUntilAsync(time, () => http.Requests.Count == 1, TimeSpan.FromSeconds(60));
+
+        (time.GetUtcNow() - began).ShouldBeInRange(Alert.UnansweredAfter, Alert.UnansweredAfter + TimeSpan.FromSeconds(30));
+        h.Alerts.CountFor("kitchen-01").ShouldBe(1);
+        await AdvanceUntilAsync(
+            time, () => h.Publisher.Events.Any(e => e.Metric == VoiceMetric.AlarmUnacknowledged), TimeSpan.FromSeconds(60));
+        await Eventually.Settle();
+        http.Requests.Count.ShouldBe(1);
         await DrainPumpAsync(pump, time, run);
     }
 
@@ -725,7 +871,8 @@ public class InsistentAnnouncementControllerTests
             },
             CancellationToken.None);
 
-        await http.Entered.WaitAsync(TimeSpan.FromSeconds(5)); // escalation POST started but not finished
+        await AdvanceUntilAsync(
+            time, () => http.Entered.IsCompleted, TimeSpan.FromSeconds(5)); // escalation POST started but not finished
 
         // The alarm loop already decided "unacknowledged" before the slow POST — its handle must be
         // out of the registry so a wake during the hung webhook can't dismiss a dead alarm.
@@ -736,9 +883,6 @@ public class InsistentAnnouncementControllerTests
             () => h.Publisher.Events.Any(e => e.Metric == VoiceMetric.AlarmUnacknowledged),
             TimeSpan.FromSeconds(5));
 
-        // MaxRepeats=1, so RunLoopAsync never advances fake time itself; unblock round 1's
-        // playback-completion wait before draining (see Start_AlarmRound_PlaysToneBeforeSpeech).
-        time.Advance(TimeSpan.FromSeconds(2));
         await DrainPumpAsync(pump, time, run);
     }
 
@@ -760,13 +904,11 @@ public class InsistentAnnouncementControllerTests
             },
             CancellationToken.None);
 
-        await WaitUntilAsync(
-            () => h.Publisher.Events.Any(e => e.Metric == VoiceMetric.AlarmUnacknowledged),
+        await AdvanceUntilAsync(
+            time, () => h.Publisher.Events.Any(e => e.Metric == VoiceMetric.AlarmUnacknowledged),
             TimeSpan.FromSeconds(5));
         http.Requests.ShouldBeEmpty();
 
-        // Same fake-time gotcha as above: unblock round 1's playback-completion wait before draining.
-        time.Advance(TimeSpan.FromSeconds(2));
         await DrainPumpAsync(pump, time, run);
     }
 
@@ -795,9 +937,6 @@ public class InsistentAnnouncementControllerTests
 
         http.Requests.ShouldBeEmpty();
 
-        // Same fake-time gotcha (see Acknowledge_StopsLoopAndMarksAcknowledged): unblock round 1's
-        // playback-completion wait before draining.
-        time.Advance(TimeSpan.FromSeconds(2));
         await DrainPumpAsync(pump, time, run);
     }
 

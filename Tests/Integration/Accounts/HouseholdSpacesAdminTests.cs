@@ -81,8 +81,8 @@ public sealed class HouseholdSpacesAdminTests(RedisFixture redis) : IClassFixtur
         (await ChangesAsync(admin)).Select(c => c.Summary).ShouldBe(["Removed space attic", "Added space attic"]);
     }
 
-    // The default space is where a removed space's topics are listed, where an alarm's push lands
-    // and what the chat's own address opens: it is renamed and recoloured, never removed.
+    // The default space is where a removed space's topics are listed and what the chat's own address
+    // opens: it is renamed and recoloured, never removed.
     [Fact]
     public async Task TheDefaultSpace_IsNotRemoved_AndSaysWhy()
     {

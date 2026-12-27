@@ -158,6 +158,8 @@ public class SugaryWatchFileSystemTests
     [Theory]
     [InlineData("""{"name":"Low","triggers":[{"trigger":"glucose","below":"low"}],"effects":[{"kind":"prompt","prompt":"x"}]}""", "triggers[0].below must be a number")]
     [InlineData("""{"name":"Low","triggers":[{"trigger":"glucose","below":70}],"effects":[{"kind":"actions","actions":[{"action":"light.turn_on"}]}]}""", "effects[0].kind 'actions'")]
+    [InlineData("""{"name":"Low","triggers":[{"trigger":"glucose","below":70}],"effects":[{"kind":"announce","text":"Low","insistent":{"maxRepeats":0}}]}""", "effects[0].insistent.maxRepeats must be a whole number of 1 or more")]
+    [InlineData("""{"name":"Low","triggers":[{"trigger":"glucose","below":70}],"effects":[{"kind":"prompt","prompt":"x"},{"kind":"announce","text":"Low","insistent":{"gapSeconds":0}}]}""", "effects[1].insistent.gapSeconds must be a whole number of 1 or more")]
     public async Task ARefusedField_IsNamed_AndNothingIsKept(string content, string expected)
     {
         var refused = Error(await Union(Tradaly).CreateAsync("bad/watch.json", content, false, true, CancellationToken.None));
@@ -483,6 +485,24 @@ public class SugaryWatchFileSystemTests
 
         _store.Put(Household, _store.Stored(Household, "low")! with { Spec = """{"name":"Low"}""" });
         Ok(await Mount(Tradaly).DeleteAsync("low", CancellationToken.None));
+    }
+
+    // One kept with a count nothing can ring by is still read, seen and warned by, and rings by the default
+    // (RingPlan): only a write is refused for it.
+    [Fact]
+    public async Task AStoredCountBelowOne_IsStillRead_AndAnEditThatLeavesItIsRefused()
+    {
+        await CreateAsync(Tradaly, "low", Announcing("""{"room":"kitchen"}"""));
+        var stored = _store.Stored(Household, "low")!;
+        var spec = JsonNode.Parse(stored.Spec)!;
+        spec["effects"]![0]!["insistent"] = new JsonObject { ["maxRepeats"] = 0 };
+        _store.Put(Household, stored with { Spec = spec.ToJsonString() });
+
+        Ok(await Mount(Tradaly).ReadAsync("low/watch.json", null, null, CancellationToken.None)).Content.ShouldContain("maxRepeats");
+        var refused = Error(await Mount(Tradaly).EditAsync(
+            "low/watch.json", [new TextEdit("\"name\": \"Low\"", "\"name\": \"Under seventy\"")], CancellationToken.None));
+
+        refused.Message.ShouldContain("effects[0].insistent.maxRepeats");
     }
 
     // A one-shot that fired stays spent while written off, and a write turning it on arms it again.

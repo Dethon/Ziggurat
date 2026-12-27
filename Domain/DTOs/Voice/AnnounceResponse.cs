@@ -10,6 +10,6 @@ public record AnnounceResponse
     public static readonly TimeSpan WordsWithin = TimeSpan.FromSeconds(10);
 
     // The alert rings with its tone alone: speech failed, so nobody there can tell what it is about.
-    // Only said of an alert that came with AlertIds, whose words the hub waits for.
+    // Only said of an alert that came with an AlertId, whose words the hub waits for.
     public bool Wordless { get; init; }
 }

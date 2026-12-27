@@ -47,16 +47,16 @@ internal sealed class AlertingVoices : IHouseholdVoices
 // The agent's side of an alert on channels: what it was asked to ring, taken as told.
 internal sealed class AlertingChannels : IChannelAlerts
 {
-    private readonly List<ChannelAlertRequest> _rung = [];
+    private readonly List<ChannelAlertNotification> _rung = [];
 
-    public Func<ChannelAlertRequest, bool> Takes { get; set; } = _ => true;
+    public Func<ChannelAlertNotification, bool> Takes { get; set; } = _ => true;
 
-    public IReadOnlyList<ChannelAlertRequest> Rung
+    public IReadOnlyList<ChannelAlertNotification> Rung
     {
         get { lock (_rung) { return [.. _rung]; } }
     }
 
-    public Task<bool> RingAsync(ChannelAlertRequest alert, CancellationToken ct)
+    public Task<bool> RingAsync(ChannelAlertNotification alert, CancellationToken ct)
     {
         lock (_rung)
         {

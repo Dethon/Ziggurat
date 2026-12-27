@@ -84,6 +84,38 @@ public class HaCalendarActionsTests
         client.LastCall.ShouldBeNull();
     }
 
+    // An alarm the voice hub cannot read, or one of no rounds, is a morning nobody is woken: said now, while there
+    // is somebody to write it again.
+    [Theory]
+    [InlineData("""{"target":{"room":"Kitchen"},"insistent":{"maxRepeats":0}}""", "insistent.maxRepeats")]
+    [InlineData("""{"target":{"room":"Kitchen"},"insistent":{"gapSeconds":-1,"maxRepeats":5}}""", "insistent.gapSeconds")]
+    [InlineData("""{"target":{"room":"Kitchen"},"insistent":{"maxDurationSeconds":"ten minutes"}}""", "insistent.maxDurationSeconds")]
+    [InlineData("""{"target":{"room":"Kitchen"},"insistent":true}""", "insistent must be an object")]
+    public async Task CreateEvent_AnAlarmThatCouldNotRing_IsRefusedNamingTheField(string description, string named)
+    {
+        var fs = Build(out var client);
+
+        var exec = await Exec(fs, $"./create_event --summary Wake --start_date_time \"2026-09-02 21:30:00\" --description '{description}'");
+
+        exec.ExitCode.ShouldBe(2);
+        exec.Stderr.ShouldContain(named);
+        client.CreatedEvents.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("Bring the blue folder")]
+    [InlineData("[1, 2]")]
+    [InlineData("""{"target":{"room":"Kitchen"},"insistent":{"gapSeconds":30,"maxRepeats":5,"maxDurationSeconds":null}}""")]
+    public async Task CreateEvent_AnyOtherDescription_IsKeptAsWritten(string description)
+    {
+        var fs = Build(out var client);
+
+        var exec = await Exec(fs, $"./create_event --summary Dentist --start_date_time \"2026-09-02 21:30:00\" --description '{description}'");
+
+        exec.ExitCode.ShouldBe(0, exec.Stderr);
+        client.CreatedEvents.Single().Draft.Description.ShouldBe(description);
+    }
+
     [Fact]
     public async Task CreateEvent_WithAnOffset_KeepsTheOffsetOnTheDerivedEnd()
     {

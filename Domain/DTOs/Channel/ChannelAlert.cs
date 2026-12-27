@@ -3,39 +3,38 @@ using JetBrains.Annotations;
 
 namespace Domain.DTOs.Channel;
 
-// An insistent alert a server raises for one person — a timer or a glucose alarm no satellite can ring,
-// or can say the words of — and the agent rings wherever that person is. Only the agent holds the channels and
-// their credentials, so the server puts it in its inbox like a fire; the agent offers it on every
-// channel that can show one (offer_alert) and settles it everywhere on the first dismissal
-// (settle_alert), as an approval settles (AlertRelay). No turn is run and no model is asked.
+// An insistent alert a server raises for its people's channels — a timer or a glucose alarm no satellite can
+// ring, can say the words of, or was heard on — and the agent rings wherever they are. Only the agent holds the
+// channels and their credentials, so the server puts it in its inbox like a fire; the agent offers it to each
+// of its people on every channel that can show one (offer_alert) and settles it everywhere on the first
+// dismissal (settle_alert), as an approval settles (AlertRelay). No turn is run and no model is asked.
 [PublicAPI]
 public record ChannelAlertNotification
 {
-    // A whole GUID, 32 hex characters: the id every channel shows it under and a dismissal names,
+    // A whole GUID, 32 hex characters: the id every satellite and channel knows it by and a dismissal names,
     // which on Telegram rides a button's 64 bytes of callback data.
     public required string AlertId { get; init; }
 
-    // The person it rings for, as the verified call that set it named them: whose chat clients are
-    // told, whose Telegram private chat it is put in, and whose dismissal counts.
-    public required Account Owner { get; init; }
+    // Whose alert it is: the household the verified call that set it named.
+    public required string TenantId { get; init; }
 
-    // What the person is told: a timer's text, or its id when it was given none; an alarm's words.
+    // Whom it rings for: whose chat clients are told, whose Telegram private chats it is put in, and whose
+    // dismissal counts, any one's for all of them.
+    public required IReadOnlyList<Account> People { get; init; }
+
+    // What they are told: a timer's text, or its id when it was given none; an alarm's words.
     public required string Text { get; init; }
 
     public AnnounceKind Kind { get; init; } = AnnounceKind.Timer;
 
     // The agent of the turn that set it, which on Telegram says which bot speaks to the person.
     public string? AgentId { get; init; }
-}
 
-// What a server asks to ring on one person's channels: the id it shows under, which a satellite
-// ringing the same alert knows it by too, whose channels they are (and so which household's alert it
-// is, the household the verified call that set it named), what they are told, whether it is a timer or
-// an alarm, and the agent of the turn that set it.
-[PublicAPI]
-public sealed record ChannelAlertRequest(string AlertId, Account Owner, string Text, AnnounceKind Kind, string? AgentId)
-{
-    public string TenantId => Owner.TenantId;
+    // How long it rings from being raised, as the satellites do.
+    public required TimeSpan RingsFor { get; init; }
+
+    // How much of that the satellites have to themselves: stopped there meanwhile, it never reaches a channel.
+    public TimeSpan ChannelsAfter { get; init; }
 
     public static string NewId() => Guid.NewGuid().ToString("N");
 }
@@ -58,8 +57,9 @@ public abstract record AlertSignal
     public sealed record Stop(string AlertId) : AlertSignal;
 }
 
-// An alert offered to its person on a channel. Answered "dismissed" when they dismissed it there;
-// "no_answer" when it could not be shown, or was settled or called off before they did.
+// An alert offered to one of its people on a channel, which shows it for as long as it rings and tells their
+// phone of it again meanwhile (AlertReminders). Answered "dismissed" when they dismissed it there; "no_answer"
+// when it could not be shown, or was settled or called off before they did.
 [PublicAPI]
 public record OfferAlertParams
 {
@@ -68,6 +68,7 @@ public record OfferAlertParams
     public required string Text { get; init; }
     public AnnounceKind Kind { get; init; } = AnnounceKind.Timer;
     public string? AgentId { get; init; }
+    public required TimeSpan RingsFor { get; init; }
 }
 
 // The alert ended elsewhere: whatever still shows it here stops. Dismissed says whether a person

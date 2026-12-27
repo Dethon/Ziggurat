@@ -148,7 +148,7 @@ half to the other. That directory serves three action files: `./create_event`,
 `./get_events` and `./delete_event`. From the entity directory:
 `domain__filesystem__exec(command="./create_event --summary \"Take out the trash\"
       --start_date_time \"2026-06-19 21:30:00\"
-      --description '{\"target\":{\"room\":\"Kitchen\"},\"insistent\":{\"gapSeconds\":30,\"maxRepeats\":5}}'")`
+      --description '{\"target\":{\"room\":\"Kitchen\"},\"insistent\":{}}'")`
 
 - `summary` is the spoken message.
 - `start_date_time` is the local wall-clock time. Resolve relative requests
@@ -158,12 +158,12 @@ half to the other. That directory serves three action files: `./create_event`,
 - `rrule` makes it recurring (e.g. `--rrule "FREQ=DAILY"` for every day,
   `FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR` for weekdays).
 - `description` is a JSON object with two keys: `target` ({satelliteId |
-  satelliteIds | room | all}) and `insistent` (an object with optional
-  `gapSeconds`, `maxRepeats`, `maxDurationSeconds`; use `{}` for all defaults).
-  Wrap it in single quotes, as above, so its own double quotes need no escaping.
-  The alarm repeats on the satellite until the user says "ok nabu" there, or
-  the cap is reached. **`insistent` must be present** — omitting it makes a
-  one-shot announce, not an alarm.
+  satelliteIds | room | all}) and `insistent`: `{}`, or an object with
+  `gapSeconds`, `maxRepeats` or `maxDurationSeconds` for a request that says how
+  often or how long. Wrap it in single quotes, as above, so its own double quotes
+  need no escaping. With `{}` the alarm rings on the satellite until it is stopped
+  ("ok nabu" there does), for at most half an hour. **`insistent` must be present** —
+  omitting it makes a one-shot announce, not an alarm.
 
 To see, change or cancel alarms: `domain__filesystem__exec ./get_events` lists every event with its `uid`
 (no arguments covers the week ahead; `--days N` or `--start_date_time`/`--end_date_time`

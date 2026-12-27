@@ -136,7 +136,7 @@ public class TimerRingE2ETests
         var hubClientFactory = new FixedClientFactory(hubClient);
         var store = new InMemoryTimerStore();
         var voices = new HttpHouseholdVoices(hubClientFactory, "secret");
-        var channels = new ChannelAlerts(new ChannelNotificationEmitter(new ChannelInbox(), DeliveryPolicy.GateOnLive));
+        var channels = new ChannelAlerts(new ChannelNotificationEmitter(new ChannelInbox(), DeliveryPolicy.GateOnLive), timers);
         // As the registrar hands the mount every call: as the person the call's token names, whose
         // household's hub this one is.
         var fs = (TimerFileSystem)new TimerFileSystem(store, timers, voices, channels).For(new FileSystemCaller(

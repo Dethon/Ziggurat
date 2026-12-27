@@ -27,6 +27,14 @@ public sealed class ChannelNotificationEmitter
 
     public DeliveryPolicy Policy => _policy;
 
+    // The agent polling here is another than before: it began again, and holds nothing of what it was told in
+    // memory alone. What is emitted meanwhile reaches it with this very poll.
+    public event Action AgentReplaced
+    {
+        add => _inbox.PollerReplaced += value;
+        remove => _inbox.PollerReplaced -= value;
+    }
+
     // The token is honoured, not decorative: the callers that pass a real one settle a durable
     // record on the answer — a schedule is deleted or stamped, a routing entry removed, a broker
     // message completed. Delivering on the way down and reporting live would settle those records

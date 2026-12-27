@@ -37,7 +37,7 @@ Routes and merging: `admin.md`. **A recorded summary names ids and changed field
 
 ## Spaces
 
-- **The default space is never removed** (removed spaces' topics are listed there, alarms push there); a slug is never edited, nor an app space's app.
+- **The default space is never removed** (removed spaces' topics are listed there); a slug is never edited, nor an app space's app.
 - **An app space's approved reach is only what the page sent**, never stamped from the listing, or a publish between load and save is approved unseen. Its name and colour come from the app.
 - An unreachable apps listing refuses only a new app space or a changed approval.
 - A features save strips the `apps` feature and keeps it as stored.

@@ -765,7 +765,10 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
 
         var ringing = Alerts.OfferAlertAsync(new OfferAlertParams
         {
-            AlertId = alertId, Owner = new Account(Home, Fran), Text = "pasta is ready"
+            AlertId = alertId,
+            Owner = new Account(Home, Fran),
+            Text = "pasta is ready",
+            RingsFor = TimeSpan.FromMinutes(2)
         }, CancellationToken.None);
 
         await Eventually.Until(() => rung.Count == 2, "both of Fran's connections to ring");
