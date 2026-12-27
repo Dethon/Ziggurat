@@ -194,6 +194,59 @@ public sealed partial class ChatHubQueueTests
         (await ArrivedSoFarAsync()).ShouldBe(["cancel"]);
     }
 
+    // Sent and stopped in one breath: the stop is no wait for the lookup the send is still in, and what it stopped is
+    // the reply the message was sent behind.
+    [Fact]
+    public async Task AStopThatOvertakesASend_HandsItBack_AndNothingRunsBehindTheCancel()
+    {
+        GivenTheTopic(owner: "fran", shared: true);
+        var fran = HubFor(new SignedInCaller());
+        await SendAsync(fran, "first", "c-1");
+        await AgentWasSentAsync("first");
+        var lookup = new TaskCompletionSource();
+        _store.Setup(s => s.GetTopicByChatIdAndThreadIdAsync("jack", 7, 42)).Returns(async () =>
+        {
+            await lookup.Task;
+            return (TopicMetadata?)null;
+        });
+        var sending = SendAsync(fran, "second", "c-2").AsTask();
+        GivenTheTopic(owner: "fran", shared: true);
+
+        await fran.CancelTopic(TopicId);
+        lookup.SetResult();
+
+        (await sending).Outcome.ShouldBe(SendOutcome.Queued);
+        (await fran.TakeReturned(TopicId)).Select(m => m.Content).ShouldBe(["second"]);
+        (await ArrivedSoFarAsync()).ShouldBe(["first", "cancel"]);
+        _streamService.IsStreaming(TopicId).ShouldBeFalse();
+    }
+
+    // Between the refusal of the send before it and its own start, a page joining draws the message from its name in
+    // the state, and then has it from the wire: one message, by the id it was sent with.
+    [Fact]
+    public async Task AMessageAboutToRun_IsNamedToAJoiningPage_ByTheIdItWasSentWith()
+    {
+        GivenTheTopic(owner: "fran", shared: true);
+        var fran = HubFor(new SignedInCaller());
+        var marta = HubFor(CallerAs("marta", "session-2"), "Marta");
+        var vouching = _accounts.HoldNext();
+        var refused = SendAsync(fran, "from fran", "c-1");
+        await vouching.Asked;
+        await SendAsync(marta, "from marta", "c-2");
+        _accounts.SignOut("session-1");
+        var starting = _accounts.HoldNext();
+        vouching.Answer();
+        await refused;
+        await starting.Asked;
+
+        var state = (await marta.GetStreamState(TopicId)).ShouldNotBeNull();
+
+        (state.CurrentPrompt, state.CurrentPromptSentAs).ShouldBe(("from marta", "c-2"));
+        starting.Answer();
+        await AgentWasSentAsync("from marta");
+        (await marta.GetStreamState(TopicId))!.CurrentPromptSentAs.ShouldBe("c-2");
+    }
+
     // The stream the refused send opened was told to nobody, and the message behind it is its first turn.
     [Fact]
     public async Task AMessageQueuedBehindASendThenRefused_Runs_AndThePagesAreToldItsStreamStarted()
@@ -249,7 +302,26 @@ public sealed partial class ChatHubQueueTests
         (await fran.GetStreamState(TopicId))!.CurrentPrompt.ShouldBeNullOrEmpty();
     }
 
-    // The page's state is of the reply before: its wire is over, and the page is told of the one that follows.
+    // A page reads a reply's state and then opens its wire. Over in between, the reply would stay cut where the
+    // state left it, with nothing to say so.
+    [Fact]
+    public async Task AReplyOverBetweenItsStateAndItsWire_IsCarriedToItsEnd()
+    {
+        var fran = HubFor(new SignedInCaller());
+        await SendAsync(fran, "a story", "c-1");
+        await AgentWasSentAsync("a story");
+        await StreamAsync("Once upon", messageId: "m-1");
+        var seen = StreamSeen.Of((await fran.GetStreamState(TopicId))!);
+        await StreamAsync(" a time", messageId: "m-1");
+        await FinishTurnAsync("The end");
+
+        var wire = Read(fran.ResumeStreamFrom(TopicId, seen, CancellationToken.None));
+
+        await wire.Ended.WaitAsync(TimeSpan.FromSeconds(5));
+        wire.Said().ShouldBe(["agent:  a time", "agent: The end"]);
+    }
+
+    // The page's state is of the reply before: it is handed the rest of that one, and told of the one that follows.
     [Fact]
     public async Task AResumeOfAReplyAnotherHasFollowed_EndsAtOnce_AndCarriesNothingOfTheNext()
     {
@@ -263,7 +335,7 @@ public sealed partial class ChatHubQueueTests
         var wire = Read(fran.ResumeStreamFrom(TopicId, seen, CancellationToken.None));
 
         await wire.Ended.WaitAsync(TimeSpan.FromSeconds(5));
-        wire.Said().ShouldBeEmpty();
+        wire.Said().ShouldBe(["agent: answer one"]);
     }
 
     // The place it held on the stream would otherwise keep the topic answering for good.

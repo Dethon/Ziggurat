@@ -7,12 +7,28 @@ namespace McpChannelSignalR.Services;
 
 public sealed partial class StreamService
 {
-    // A held place keeps the running stream from ending during admission; Enqueue, StartSendAsync or Release
-    // settles it. One opened says nothing of the send yet: refused, nobody but its sender hears of it.
-    public HeldPlace OpenOrHold(string topicId, Account person)
+    // The stream a send is made behind, asked as it arrives.
+    public StreamKey? RunningNow(string topicId)
     {
         lock (_streamLock)
         {
+            return RunningOf(topicId)?.Stream;
+        }
+    }
+
+    // A held place keeps the running stream from ending during admission; Enqueue, StartSendAsync or Release
+    // settles it. One opened says nothing of the send yet: refused, nobody but its sender hears of it.
+    // `sentBehind`: a stop of that stream meanwhile was pressed after the send, which has no place then but goes back
+    // with the rest of what the stop took (Enqueue).
+    public HeldPlace OpenOrHold(string topicId, Account person, StreamKey? sentBehind = null)
+    {
+        lock (_streamLock)
+        {
+            if (sentBehind is { } behind && _topics.GetValueOrDefault(topicId)?.LastStopped?.Stream == behind)
+            {
+                return new HeldPlace(behind, Opened: false);
+            }
+
             var opened = !_streams.TryGetValue(topicId, out var stream);
             stream ??= Open(topicId);
             var running = RunningOf(topicId)!;
@@ -22,7 +38,7 @@ public sealed partial class StreamService
             }
 
             running.AddPending();
-            return new HeldPlace(running.Stream, stream.Channel, opened);
+            return new HeldPlace(running.Stream, opened);
         }
     }
 
@@ -36,7 +52,7 @@ public sealed partial class StreamService
             }
 
             running.AddPending();
-            return new HeldPlace(running.Stream, _streams[topicId].Channel, Opened: false);
+            return new HeldPlace(running.Stream, Opened: false);
         }
     }
 
@@ -197,7 +213,7 @@ public sealed partial class StreamService
                 }
 
                 // Before it is sent: an answer in milliseconds could end the stream, and take the prompt with it, first.
-                Prompted(sender.TopicId, turn.Continuation ? "" : turn.Content, sender.UserId);
+                Prompted(sender.TopicId, turn.Continuation ? "" : turn.Content, sender.UserId, turn.Continuation ? null : turn.CorrelationId);
             }
 
             if (DrawnOnceSent(sender, turn, send))

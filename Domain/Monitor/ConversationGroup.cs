@@ -85,6 +85,10 @@ internal sealed partial class ConversationGroup(
         // A steer refused as it arrived, queued only so a turn gathering steers stops waiting for it. Never run.
         public bool Refused { get; init; }
 
+        // What it is told in place of running, where its household or its feature turned it down as it arrived. It is
+        // kept and told in its turn, as any answer is: behind the turn still running, and not once a stop handed it back.
+        public string? Refusal { get; init; }
+
         // Its place in the order the pump admitted the group's turns.
         public long Order { get; init; }
     }
@@ -249,6 +253,12 @@ internal sealed partial class ConversationGroup(
                 if (IsReturned(x))
                 {
                     LogDroppedTurn(logger, x.Message);
+                    continue;
+                }
+
+                if (x.Refusal is { } refusal)
+                {
+                    await RefuseAsync([x], refusal);
                     continue;
                 }
 

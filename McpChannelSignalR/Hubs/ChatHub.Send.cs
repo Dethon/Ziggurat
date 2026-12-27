@@ -39,14 +39,13 @@ public sealed partial class ChatHub
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         await SessionToReadAsync(topicId);
-        var state = streamService.GetStreamState(topicId);
-        if (state is null || !state.IsProcessing)
-        {
-            yield break;
-        }
-
         if (streamService.Join(topicId, seen) is not var (liveStream, carried))
         {
+            foreach (var rest in seen is null ? [] : streamService.RestOf(topicId, seen).Where(m => m.ApprovalRequest is null))
+            {
+                yield return rest;
+            }
+
             yield break;
         }
 
@@ -101,10 +100,12 @@ public sealed partial class ChatHub
     // accounts service while the person may press Stop.
     public async IAsyncEnumerable<SendReceipt> SendTurn(TurnRequest request)
     {
-        yield return await recentSends.OnceAsync(SignedIn.Account, request.SentAs, () => AnswerAsync(request));
+        // Before anything is waited for, so a Stop that passes it is known to have come after it.
+        var sentBehind = streamService.RunningNow(request.TopicId);
+        yield return await recentSends.OnceAsync(SignedIn.Account, request.SentAs, () => AnswerAsync(request, sentBehind));
     }
 
-    private async Task<SendReceipt> AnswerAsync(TurnRequest request)
+    private async Task<SendReceipt> AnswerAsync(TurnRequest request, StreamKey? sentBehind)
     {
         try
         {
@@ -120,7 +121,7 @@ public sealed partial class ChatHub
 
             return await TakeAsync(
                 session,
-                streamService.OpenOrHold(request.TopicId, SignedIn.Account),
+                streamService.OpenOrHold(request.TopicId, SignedIn.Account, sentBehind),
                 new TurnMessage(
                     request.Continuation ? Continuation.Instruction : request.Message, request.SentAs, request.ConfigPatch,
                     request.Attachments, request.RerunOf, request.Continuation, request.Spoken));
@@ -271,9 +272,10 @@ public sealed partial class ChatHub
             yield break;
         }
 
-        // Subscribed before the turn is sent, so no early reply chunk is lost.
+        // Joined before the turn is sent, so no early reply chunk is lost, and with what came before it where it is
+        // sent into another's stream.
         var place = streamService.OpenOrHold(topicId, SignedIn.Account);
-        var (subscription, carried) = streamService.Join(topicId, place.Channel);
+        var joined = streamService.Join(topicId, StreamSeen.NothingOf(place.Stream.Number));
         if ((await TakeAsync(session, place, turn)).Refusal is { } refusal)
         {
             // Only words of the person's are given back.
@@ -281,6 +283,11 @@ public sealed partial class ChatHub
             {
                 Error = refusal, IsComplete = place.Opened, RefusedSend = turn is { RerunOf: null, Continuation: false }
             };
+        }
+
+        if (joined is not var (subscription, carried))
+        {
+            yield break;
         }
 
         // An approval it carried is the other person's, shown to them where it was asked. It ends when the

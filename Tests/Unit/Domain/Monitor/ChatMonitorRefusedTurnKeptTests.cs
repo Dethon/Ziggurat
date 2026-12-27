@@ -9,6 +9,7 @@ using Domain.Extensions;
 using Domain.Monitor;
 using Domain.Security;
 using Infrastructure.Metrics;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
@@ -58,6 +59,45 @@ public class ChatMonitorRefusedTurnKeptTests
 
         _lines.Told.ShouldBe(["failed user: hola", $"failed assistant: {RefusalAnswers.Suspended}"]);
         _lines.Line(new AgentKey(Conversation, "jonas").ToString())[0].GetEntryId().ShouldBe(name.ShouldNotBeNull());
+    }
+
+    // A steer refused while the turn it was sent into still runs has its answer where its turn would have come: kept
+    // at once, it stood above the turn it was sent into.
+    [Fact]
+    public async Task ASteerRefusedWhileATurnRuns_IsKeptAfterThatTurn()
+    {
+        var model = new ScriptedModel([new TextContent("One")]);
+        var finish = model.Hold(0);
+        await using var run = await SteeredAndRefusedAsync(model);
+
+        finish();
+        await run.FinishAsync();
+
+        run.StoredLine().ShouldBe(["user: first", "assistant: One", "user: and then", $"assistant: {RefusalAnswers.Suspended}"]);
+    }
+
+    // The words are in the composer: kept as well, they would be in the conversation twice once sent.
+    [Fact]
+    public async Task ASteerRefusedWhileATurnRuns_ThenHandedBackByAStop_IsNotKept()
+    {
+        var model = new ScriptedModel([new TextContent("One")]);
+        model.Hold(0);
+        await using var run = await SteeredAndRefusedAsync(model);
+
+        run.Stop(returned: ["steer-1"]);
+        await run.FinishAsync();
+
+        run.StoredLine().ShouldNotContain(line => line.Contains("and then"));
+    }
+
+    private static async Task<ToolLoopRun> SteeredAndRefusedAsync(ScriptedModel model)
+    {
+        var run = new ToolLoopRun(model, [], households: MonitorTestMocks.Households(ToolLoopRun.Person.TenantId, from: 2));
+        run.Send("first");
+        await Eventually.Until(() => model.Requests.Count == 1, "the first turn to run");
+        run.Send("and then", steer: true, turnKey: "steer-1");
+        await run.AdmittedSoFarAsync();
+        return run;
     }
 
     // Whoever sent it may not write there, or could not be shown to.

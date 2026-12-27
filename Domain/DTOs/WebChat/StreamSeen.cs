@@ -8,6 +8,8 @@ namespace Domain.DTOs.WebChat;
 // Stream: the one that state was of. Another may have followed it since, which the page knows nothing of.
 public sealed record StreamSeen(int Count, IReadOnlyList<SeenMessage> Messages, long? Stream = null)
 {
+    public static StreamSeen NothingOf(long stream) => new(0, [], stream);
+
     public static StreamSeen Of(StreamState state) => Of(state.BufferedMessages) with { Stream = state.Stream };
 
     public static StreamSeen Of(IReadOnlyList<ChatStreamMessage> buffered) => new(

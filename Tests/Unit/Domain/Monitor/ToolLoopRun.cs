@@ -50,7 +50,8 @@ internal sealed class ToolLoopRun : IAsyncDisposable
         ScriptedModel model, IReadOnlyList<LocalTool> tools, IReadOnlyList<LocalTool>? refused = null,
         Worker? worker = null, Func<SendReplyParams, ReplyReceipt>? receipts = null,
         IMemoryRecallHook? recall = null, Func<SendReplyParams, Task>? holdReply = null,
-        Func<IReadOnlyList<ChatMessage>, CancellationToken, Task>? beforeRun = null)
+        Func<IReadOnlyList<ChatMessage>, CancellationToken, Task>? beforeRun = null,
+        IAgentDefinitionProvider? households = null)
     {
         Channel = new FakeChannelConnection
         {
@@ -61,7 +62,8 @@ internal sealed class ToolLoopRun : IAsyncDisposable
         _threads = new ChatThreadResolver(_lines.Store);
         var monitor = new ChatMonitor(
             [Channel], agents, _threads, NoOpMetricsPublisher.Instance, recall,
-            NullLogger<ChatMonitor>.Instance, MonitorTestMocks.Assertions, delegations: TestDelegations.Verifier());
+            NullLogger<ChatMonitor>.Instance, MonitorTestMocks.Assertions, delegations: TestDelegations.Verifier(),
+            agentDefinitions: households);
         _monitor = Task.Run(() => monitor.Monitor(_stop.Token));
     }
 

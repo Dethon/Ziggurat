@@ -31,8 +31,16 @@ public sealed partial class StreamService(
     }
 
     private readonly ConcurrentDictionary<string, LiveStream> _streams = new();
-    private readonly ConcurrentDictionary<string, string> _currentPrompts = new();
-    private readonly ConcurrentDictionary<string, string> _currentSenderIds = new();
+
+    // What the running turn answers, for a page that joins before the stream carries it.
+    private sealed record Prompt(string Words, string? SenderId, string? SentAs);
+
+    private readonly ConcurrentDictionary<string, Prompt> _prompts = new();
+
+    // Streams just over, for a page that has read one's state and is still opening its wire (RestOf).
+    private sealed record OverStream(LiveStream Stream, DateTimeOffset At);
+
+    private readonly ConcurrentDictionary<string, OverStream> _justOver = new();
     private readonly ReplyPush _push = new(threadStore, pushNotificationService, logger);
 
     // A phone draws a line or two of the finished reply.

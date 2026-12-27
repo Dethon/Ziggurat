@@ -209,14 +209,14 @@ public sealed partial class ChatHubQueueTests
         });
 
     // As send_reply streams a turn's words, the turn not over yet.
-    private Task StreamAsync(string words, string? turnKey = null, bool? agentInitiated = null) =>
+    private Task StreamAsync(string words, string? turnKey = null, bool? agentInitiated = null, string? messageId = null) =>
         _streamService.WriteReplyAsync(new SendReplyParams
         {
             ConversationId = ConversationId,
             Content = words,
             ContentType = ReplyContentType.Text,
             IsComplete = false,
-            MessageId = words,
+            MessageId = messageId ?? words,
             TurnKey = turnKey,
             AgentInitiated = agentInitiated
         });

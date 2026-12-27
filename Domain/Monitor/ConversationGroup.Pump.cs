@@ -44,7 +44,7 @@ internal sealed partial class ConversationGroup
                         if (await AdmitAsync(x) is { } admitted)
                         {
                             // Before it is queued: once queued it may be the running turn, which it must not cut.
-                            if (admitted.Message.Steer)
+                            if (admitted is { Message.Steer: true, Refusal: null })
                             {
                                 SteerRunningTurn(admitted);
                             }
@@ -128,7 +128,7 @@ internal sealed partial class ConversationGroup
                    && pending.TryPeek(out var next)
                    && next.Message is { Steer: true, TurnKey: { } nextKey }
                    && awaited.Contains(nextKey)
-                   && (next.Refused || next.Person == first.Person))
+                   && (next.Refused || next is { Refusal: null } && next.Person == first.Person))
             {
                 pending.TryRead(out _);
                 awaited.Remove(nextKey);

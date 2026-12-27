@@ -42,7 +42,7 @@ public sealed partial class StreamService
         if (running is not null && TakeHead(running) is { } head)
         {
             running.PendingOnlyTheHead();
-            Prompted(topicId, head.Message.Message.Content, head.Message.Sender.UserId);
+            Prompted(topicId, head.Message.Message.Content, head.Message.Sender.UserId, head.Message.Message.CorrelationId);
             _dispatches.Writer.TryWrite(head);
             return null;
         }

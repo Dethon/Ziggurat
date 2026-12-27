@@ -63,9 +63,12 @@ internal sealed partial class ConversationGroup
                 }
 
                 var told = _refusals.ByStanding(x.Channel, x.Message, refusal);
-                await (refusal is StandingRefusal.Disabled
-                    ? TellRefusedAsync(x.Channel, x.Message, told)
-                    : RefuseAsync([turn], told));
+                if (refusal is not StandingRefusal.Disabled)
+                {
+                    return turn with { Refusal = told };
+                }
+
+                await TellRefusedAsync(x.Channel, x.Message, told);
                 return null;
             case TurnAdmission.Refused { Reason: var reason }:
                 await TellRefusedAsync(x.Channel, x.Message, _refusals.Unbelieved(x.Channel, x.Message, reason));
