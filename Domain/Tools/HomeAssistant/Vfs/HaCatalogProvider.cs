@@ -105,11 +105,15 @@ public sealed class HaCatalogProvider(
         // Let cancellation propagate without writing the cache — otherwise a cancelled request would
         // poison the (process-wide) cache with a failure for the negative TTL, for subsequent,
         // non-cancelled callers. An HttpClient giving up is a cancellation too, with a timeout inside.
-        catch (Exception ex) when (ex is not OperationCanceledException || ex.InnerException is TimeoutException)
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException { InnerException: TimeoutException })
         {
-            var failure = ex as HomeAssistantException ?? new HomeAssistantException(
-                $"Home Assistant can't be reached: {(ex is OperationCanceledException ? ex.InnerException! : ex).Message}", inner: ex);
-            return (HaCatalog.Empty, ExceptionDispatchInfo.Capture(failure));
+            return (HaCatalog.Empty, ExceptionDispatchInfo.Capture(new HomeAssistantException(
+                $"Home Assistant can't be reached: {(ex is OperationCanceledException ? ex.InnerException! : ex).Message}", inner: ex)));
+        }
+        // Its own refusal, or a fault of ours in reading what it answered: as it is, since neither is a home that is away.
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return (HaCatalog.Empty, ExceptionDispatchInfo.Capture(ex));
         }
     }
 

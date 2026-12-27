@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Domain.Contracts;
 using Domain.Exceptions;
@@ -322,6 +323,19 @@ public class HaCatalogProviderTests
             new HaCatalogProvider(() => refused, new FakeTimeProvider()).GetAsync(CancellationToken.None));
     }
 
+    // An answer that cannot be read is a home that answered: told as away, a fault of ours would read as an outage.
+    [Fact]
+    public async Task GetAsync_AnsweredWithWhatCannotBeRead_IsNotAHomeThatIsAway()
+    {
+        var garbled = new FlakyClient { Failure = new JsonException("'<' is an invalid start of a value.") };
+        var provider = new HaCatalogProvider(() => garbled, new FakeTimeProvider());
+
+        await Should.ThrowAsync<JsonException>(() => provider.GetAsync(CancellationToken.None));
+        await Should.ThrowAsync<JsonException>(() => provider.GetAsync(CancellationToken.None));
+
+        garbled.StateCalls.ShouldBe(1);
+    }
+
     [Fact]
     public async Task GetAsync_Cancelled_PropagatesAndDoesNotPoisonCache()
     {
@@ -350,7 +364,7 @@ public class HaCatalogProviderTests
     {
         public int StateCalls { get; private set; }
         public bool Throw { get; set; } = true;
-        public Exception Failure { get; init; } = new InvalidOperationException("HA down");
+        public Exception Failure { get; init; } = new HttpRequestException("HA down");
 
         public override Task<IReadOnlyList<HaEntityState>> ListStatesAsync(CancellationToken ct = default)
         {
