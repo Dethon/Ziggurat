@@ -337,6 +337,18 @@ public sealed class ChatGptPlanBillingTests
         _wire.Hosts.ShouldBe(["openai.test", "openai.test"]);
     }
 
+    // The pipeline hands back every try's failure together, which read as one nobody could mend.
+    [Fact]
+    public async Task APlanSilentOnceAndThenAtItsLimit_IsSaidAsTheLimit()
+    {
+        _wire.OpenAi = _ => _wire.Sent.Count == 1 ? Silent() : Refused(HttpStatusCode.TooManyRequests, LimitReached);
+
+        var refused = await Should.ThrowAsync<TurnRefusedException>(() =>
+            SayAsync(Client(allowsOpenRouter: false, answerWithin: TimeSpan.FromMilliseconds(500))));
+
+        refused.Message.ShouldBe(RefusalAnswers.PlanLimitReached);
+    }
+
     // The accounts service away, or the sign-in ended since the household was read.
     [Theory]
     [InlineData(true)]

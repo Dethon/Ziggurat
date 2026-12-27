@@ -71,6 +71,7 @@ internal sealed class OpenRouterHost(IChatClient turns, IChatClient summaries, p
         // longer, provider-hinted one for a 429 (OpenRouterRetryPolicy). Zero is for a host that
         // must never see a turn twice.
         options.RetryPolicy = retries;
+        options.AddPolicy(new LastTrysWordPolicy(), PipelinePosition.PerCall);
 
         return new ResponsesClient(new ApiKeyCredential(apiKey), options)
             .AsIChatClient(model);

@@ -18,7 +18,7 @@ namespace Infrastructure.Agents.ChatClients;
 // OpenAI down, a request it refuses — goes on to OpenRouter as it was written, where the household has
 // a key there and lets it answer for OpenAI's models (ChatGptPlan.AllowsOpenRouter). Nothing is sent
 // twice that was answered: a plan's answer is taken only once it has begun to say something, and a
-// failure after that is the turn's; a connection lost there is taken up by the client (AnswerSoFar). One that
+// failure after that is the turn's; a connection lost or a host gone silent there is taken up by the client (AnswerSoFar). One that
 // says nothing is waited on twice (user's decision, 2026-12-27).
 //
 // Where there is nothing to fall back on, what a person can mend is said to them in a sentence
