@@ -38,7 +38,9 @@ public class SpokenQuestionTests
         public readonly SilenceGateFactory Gates;
         public readonly SatelliteSession Session;
 
-        public Harness(int playbackTailMs = 0, double? demoteMarginDb = null, GateSettings? gate = null)
+        // A satellite plays what it was sent in real time; hearsOnTheClock has that wait on the test's clock.
+        public Harness(
+            int playbackTailMs = 0, double? demoteMarginDb = null, GateSettings? gate = null, bool hearsOnTheClock = false)
         {
             var settings = new VoiceSettings
             {
@@ -69,7 +71,8 @@ public class SpokenQuestionTests
             Send(0, 1);
             _sut = new SpokenQuestion(
                 Speech, Speech, Gates, settings, Clock, Metrics, NullLogger<SpokenQuestion>.Instance, Voices);
-            _playing = Session.Playback.RunAsync((_, _) => Task.CompletedTask, _pump.Token);
+            _playing = Session.Playback.RunAsync(
+                (_, _) => Task.CompletedTask, _pump.Token, hearsOnTheClock ? Clock : TimeProvider.System);
         }
 
         public Task<SpokenAnswer> AskAsync(string question = Download, Account? asker = null, CancellationToken ct = default) =>
@@ -307,6 +310,23 @@ public class SpokenQuestionTests
 
         await Should.ThrowAsync<OperationCanceledException>(asked);
         h.Session.Mic.IsOpen.ShouldBeFalse();
+    }
+
+    // Answered on Telegram while the satellite was still asking: it went on asking a question nobody waited on,
+    // and what was said next waited behind it.
+    [Fact]
+    public async Task CalledOffWhileItIsBeingSaid_IsSaidNoFurther()
+    {
+        await using var h = new Harness();
+        using var calledOff = new CancellationTokenSource();
+        var said = h.Speech.SaysUntilLetGo();
+
+        var asked = h.AskAsync(ct: calledOff.Token);
+        await said.Started.WaitAsync(_patience);
+        await calledOff.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(asked);
+        (await h.Say(PlaybackFakes.Audio(), PlaybackKind.Reply).WaitAsync(_patience)).Kind.ShouldBe(PlaybackOutcomeKind.Drained);
     }
 
     // The calls of one message are asked about at once, and a question cuts in on whatever is being said: the
@@ -568,6 +588,33 @@ public class SpokenQuestionTests
         h.Speech.Said.ShouldBeEmpty();
     }
 
+    // Speech is written faster than it plays, so an alarm mostly comes once the opener is all sent and is
+    // still being heard: it then ends heard out, and the question after it cut the ring that waited for it.
+    [Fact]
+    public async Task AnAlarmWhileTheLastOfWhatItsTurnSaidIsHeard_IsNotCutByTheQuestion()
+    {
+        var second = TimeSpan.FromSeconds(1);
+        await using var h = new Harness(hearsOnTheClock: true);
+        var ringing = new GatedAudio();
+        var said = h.Say(written(new AudioChunk { Data = new byte[32_000], Format = AudioFormat.WyomingStandard }), PlaybackKind.Preamble);
+        await h.Clock.WaitForLiveAsync(second);
+
+        var asked = h.AskAsync();
+        _ = h.Session.Playback.Enqueue(new PlaybackJob(
+            "ring", PlaybackKind.Alarm, AnnouncePriority.High, ringing.Play(default)));
+        h.Clock.Advance(second);
+
+        (await asked.WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Unheard());
+        (await said).Kind.ShouldBe(PlaybackOutcomeKind.Drained);
+        h.Speech.Said.ShouldBeEmpty();
+
+        static async IAsyncEnumerable<AudioChunk> written(AudioChunk chunk)
+        {
+            yield return chunk;
+            await Task.Yield();
+        }
+    }
+
     [Fact]
     public async Task AnotherChannelAnsweringWhileItWaitsForWhatItsTurnSaid_LeavesItUnsaid()
     {
@@ -641,8 +688,8 @@ public class SpokenQuestionTests
         await opener.Started.WaitAsync(_patience);
 
         var asked = h.AskAsync();
-        await h.Clock.WaitForLiveAsync(SpokenQuestion.OpenerWithin);
-        h.Clock.Advance(SpokenQuestion.OpenerWithin - TimeSpan.FromSeconds(1));
+        await h.Clock.WaitForLiveAsync(SpokenQuestion.SayWithin);
+        h.Clock.Advance(SpokenQuestion.SayWithin - TimeSpan.FromSeconds(1));
         h.Speech.Said.ShouldBeEmpty();
         h.Send(0, 1);
         h.Clock.Advance(TimeSpan.FromSeconds(1));

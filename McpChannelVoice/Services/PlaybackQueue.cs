@@ -24,13 +24,16 @@ public enum PlaybackKind
 // exclusive with nothing in the type saying so, and each of six producers worked the rule out again.
 // OnFirstAudio survives because it is the one genuinely non-terminal observation: it reports timing
 // from between two audio writes and cannot end anything.
+// CalledOff withdraws the job, queued or being said, once what it says has nobody waiting on it: it ends
+// preempted, as anything cut short does.
 public sealed record PlaybackJob(
     string Label,
     PlaybackKind Kind,
     AnnouncePriority Priority,
     IAsyncEnumerable<AudioChunk> Audio,
     Func<FirstAudioTiming, Task>? OnFirstAudio = null,
-    long EnqueuedAt = 0);
+    long EnqueuedAt = 0,
+    CancellationToken CalledOff = default);
 
 // The wire side of the loop, as one collaborator: where chunks go, the audio envelope around
 // them, and the per-job error report. These are the connection's hooks and the only callbacks
@@ -183,12 +186,28 @@ public sealed class PlaybackQueue(
         {
             lock (_gate)
             {
-                return _pending.Prepend(_inFlight).OfType<QueuedJob>()
+                return UnendedLocked()
                     .LastOrDefault(queued => queued.Job.Kind is PlaybackKind.Reply or PlaybackKind.Preamble)
                     ?.Completed;
             }
         }
     }
+
+    // Whether an alarm is being heard, or waits for the last of what was sent before it to be.
+    public bool IsRinging
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return UnendedLocked().Any(queued => queued.Job.Kind == PlaybackKind.Alarm);
+            }
+        }
+    }
+
+    // In play order.
+    private IEnumerable<QueuedJob> UnendedLocked() =>
+        _pending.Prepend(_inFlight).OfType<QueuedJob>().Where(queued => !queued.Completed.IsCompleted);
 
     // Which limit this kind's job is measured against — the depth it is measured on is the whole
     // queue's either way. Only an answer's segments get the reply limit. The preamble cue is one job
@@ -434,7 +453,7 @@ public sealed class PlaybackQueue(
             // it really did (see CompleteAndDiscardQueued), and cancelling its source would turn a
             // fully-written job into a cancellation. What a drop must not do is leave the loop
             // WAITING on the socket — that is AwaitSocketWriteAsync's job.
-            var jobCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var jobCts = CancellationTokenSource.CreateLinkedTokenSource(ct, queued.Job.CalledOff);
             if (TakeAsCurrent(queued, jobCts))
             {
                 jobCts.Cancel();
