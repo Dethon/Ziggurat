@@ -28,3 +28,4 @@ paths:
 - **Only the voice hub resolves targets**, so create-time validation matches fire-time routing; unreachable at create arms nothing. Keep the voice contracts household-free: `IHouseholdVoices.For` binds them.
 - Reached only through the agent's relay (`tunnel-forwarding.md`).
 - **Channel alerts**: one no agent took is logged as not rung, never rung late, unless it rings at the satellites meanwhile; only its people's dismissal counts, any one's for all of them. An agent that arrives (`ChannelInbox.PollerArrived`) is handed all that still rings, so one alert may come in several copies: it carries moments, never lengths of time.
+- **`no_answer` from `offer_alert` is never, an error is not now**: the relay (`AlertRelay`) alone tries again, an offer and a settle alike, until the alert could ring no longer.

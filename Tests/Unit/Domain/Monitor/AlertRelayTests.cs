@@ -3,6 +3,7 @@ using Domain.Contracts;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Voice;
 using Domain.Monitor;
+using Infrastructure.Clients.Channels;
 using Infrastructure.Timers;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
@@ -19,6 +20,9 @@ public class AlertRelayTests
 
     private static readonly TimeSpan _timerRings = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan _alarmRings = TimeSpan.FromMinutes(30);
+
+    // How long a channel that did not take what it was asked is left alone.
+    private static readonly TimeSpan _askAgain = TimeSpan.FromSeconds(30);
 
     private readonly ArmedClock _clock = new();
 
@@ -393,17 +397,122 @@ public class AlertRelayTests
         await stop.CancelAsync();
     }
 
-    // Two channels that cannot show it — not connected, or offering no alert tool — answer at once,
-    // and an async method answering false at once hands back the runtime's one cached task: the
-    // relay must tell them apart by channel, not by task, or the person's open chat client is never
-    // given the chance to ring.
+    // Its server is starting, or began again: the alert is put to it once it is there, for what is left of it.
+    [Fact]
+    public async Task AChannelNotConnectedAsAnAlertRings_IsOfferedItWhenItIs()
+    {
+        var sugary = new AlertChannel("sugary");
+        var webchat = new AlertChannel("signalr") { Connected = false };
+        var (_, stop) = Run(sugary, webchat);
+        var low = Low();
+        sugary.Raise(new AlertSignal.Ring(low));
+        await _clock.WaitForLiveAsync(_askAgain);
+        _clock.Advance(TimeSpan.FromSeconds(20));
+        webchat.Offered.ShouldBeEmpty();
+
+        webchat.Connect();
+
+        await Eventually.Until(() => webchat.Offered.Count == 1, "the offer to go out");
+        webchat.Offered.ShouldHaveSingleItem().RingsFor.ShouldBe(_alarmRings - TimeSpan.FromSeconds(20));
+        webchat.Dismiss();
+        await Eventually.Until(() => sugary.Settled.Count == 1, "its origin to be told");
+        sugary.Settled.ShouldHaveSingleItem().ShouldBe((low.AlertId, true));
+        await stop.CancelAsync();
+    }
+
+    // Connected, and it could not be taken there just now: the call broke off, or the channel could not tell where
+    // its person is.
+    [Fact]
+    public async Task AnOfferThatFails_IsMadeAgain_UntilTheAlertIsOver()
+    {
+        var sugary = new AlertChannel("sugary");
+        var webchat = new AlertChannel("signalr") { OfferFailure = new InvalidOperationException("the call broke off") };
+        var telegram = new AlertChannel("telegram");
+        var (_, stop) = Run(sugary, webchat, telegram);
+        sugary.Raise(new AlertSignal.Ring(Low()));
+        await Eventually.Until(() => webchat.Offered.Count == 1, "the first offer to fail");
+
+        await _clock.AdvancePastLiveAsync(_askAgain, _askAgain);
+        await Eventually.Until(() => webchat.Offered.Count == 2, "the second to be made");
+        webchat.OfferFailure = null;
+        await _clock.AdvancePastLiveAsync(_askAgain, _askAgain);
+        await Eventually.Until(() => webchat.Offered.Count == 3, "the third to be made");
+        await Eventually.Settle();
+        _clock.IsLive(_askAgain).ShouldBeFalse();
+        webchat.OfferFailure = new InvalidOperationException("its server went away");
+        telegram.Dismiss();
+
+        await Eventually.Until(() => sugary.Settled.Count == 1, "its origin to be told");
+        webchat.Connect();
+        await Eventually.Settle();
+        webchat.Offered.Count.ShouldBe(3);
+        await stop.CancelAsync();
+    }
+
+    // The voice server is away as its person dismisses it on their phone, and its satellites would ring on.
+    [Fact]
+    public async Task AChannelNotConnectedAsAnAlertEnds_IsToldWhenItIs()
+    {
+        var sugary = new AlertChannel("sugary");
+        var voice = new AlertChannel("voice") { Household = ChannelHousehold.Own("home", home: true), Connected = false };
+        var telegram = new AlertChannel("telegram");
+        var (_, stop) = Run(sugary, voice, telegram);
+        var low = Low();
+        sugary.Raise(new AlertSignal.Ring(low));
+        await Eventually.Until(() => telegram.Offered.Count == 1, "the offer to go out");
+        telegram.Dismiss();
+        await Eventually.Until(() => sugary.Settled.Count == 1, "its origin to be told");
+
+        voice.Connect();
+
+        await Eventually.Until(() => voice.Settled.Count == 1, "the voice server to be told");
+        voice.Settled.ShouldHaveSingleItem().ShouldBe((low.AlertId, true));
+        voice.Offered.ShouldBeEmpty();
+        await stop.CancelAsync();
+    }
+
+    // A household's own server has no connection at all until its tunnel first opens, as after the agent began again.
+    [Fact]
+    public async Task AChannelTheAgentFirstHoldsAfterAnAlertEnded_IsToldOfItWhileItCouldRing()
+    {
+        var sugary = new AlertChannel("sugary");
+        var telegram = new AlertChannel("telegram");
+        var channels = new LiveConnectionSet<IAlertChannel>([sugary, telegram]);
+        using var stop = new CancellationTokenSource();
+        _ = new AlertRelay(channels, new RingingAlerts(_clock), NullLogger<AlertRelay>.Instance, _clock).RunAsync(stop.Token);
+        var low = Low();
+        sugary.Raise(new AlertSignal.Ring(low));
+        await Eventually.Until(() => telegram.Offered.Count == 1, "the offer to go out");
+        telegram.Dismiss();
+        await Eventually.Until(() => sugary.Settled.Count == 1, "its origin to be told");
+        var (voice, neighbours, late) = (OwnVoice("home"), OwnVoice("casa"), OwnVoice("home"));
+
+        channels.Add(neighbours);
+        channels.Add(voice);
+        await Eventually.Until(() => voice.Settled.Count == 1, "the voice server to be told");
+        voice.Settled.ShouldHaveSingleItem().ShouldBe((low.AlertId, true));
+        _clock.Advance(_alarmRings + TimeSpan.FromMinutes(1));
+        channels.Add(late);
+        await Eventually.Settle();
+
+        neighbours.Settled.ShouldBeEmpty();
+        late.Settled.ShouldBeEmpty();
+        await stop.CancelAsync();
+    }
+
+    private static AlertChannel OwnVoice(string household) =>
+        new("voice") { Household = ChannelHousehold.Own(household, home: household == "home") };
+
+    // Two channels that can show no alert answer at once, and an async method answering at once may hand
+    // back the runtime's one cached task: the relay must tell them apart by channel, not by task, or the
+    // person's open chat client is never given the chance to ring.
     [Fact]
     public async Task TwoChannelsAnsweringAtOnce_LeaveTheAlertToTheOneShowingIt()
     {
         var timers = new AlertChannel("timers");
         var webchat = new AlertChannel("signalr");
-        var telegram = new AlertChannel("telegram") { NotConnected = true };
-        var voice = new AlertChannel("voice") { NotConnected = true };
+        var telegram = new AlertChannel("telegram") { ShowsNone = true };
+        var voice = new AlertChannel("voice") { ShowsNone = true };
         var (_, stop) = Run(timers, webchat, telegram, voice);
         var pasta = Pasta();
 
@@ -425,16 +534,29 @@ internal sealed class AlertChannel(string channelId) : IAlertChannel
 
     private readonly System.Threading.Channels.Channel<AlertSignal> _raised =
         System.Threading.Channels.Channel.CreateUnbounded<AlertSignal>();
-    private readonly TaskCompletionSource<bool> _answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource<AlertAnswer> _answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Lock _gate = new();
     private readonly List<OfferAlertParams> _offered = [];
     private readonly List<(string, bool)> _settled = [];
     private volatile bool _calledOff;
 
-    public Exception? OfferFailure { get; init; }
+    public Exception? OfferFailure { get; set; }
 
-    // Answers as McpChannelConnection does with no client: false, before anything is awaited.
-    public bool NotConnected { get; init; }
+    // Offers no alert tool: answered before anything is awaited.
+    public bool ShowsNone { get; init; }
+
+    // Whether its server is, as McpChannelConnection holds it.
+    public bool Connected { get; set; } = true;
+
+    public Task NextConnection => _connected.Task;
+
+    private TaskCompletionSource _connected = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public void Connect()
+    {
+        Connected = true;
+        Interlocked.Exchange(ref _connected, new(TaskCreationOptions.RunContinuationsAsynchronously)).SetResult();
+    }
 
     // Until when telling it waits, as a channel whose tunnel is paused does.
     public Task Settling { get; init; } = Task.CompletedTask;
@@ -451,15 +573,15 @@ internal sealed class AlertChannel(string channelId) : IAlertChannel
 
     public void Raise(AlertSignal signal) => _raised.Writer.TryWrite(signal);
 
-    public void Dismiss() => _answer.TrySetResult(true);
+    public void Dismiss() => _answer.TrySetResult(AlertAnswer.Dismissed);
 
-    public void NotShown() => _answer.TrySetResult(false);
+    public void NotShown() => _answer.TrySetResult(AlertAnswer.NotDismissed);
 
-    public async Task<bool> OfferAlertAsync(OfferAlertParams offer, CancellationToken ct)
+    public async Task<AlertAnswer> OfferAlertAsync(OfferAlertParams offer, CancellationToken ct)
     {
-        if (NotConnected)
+        if (!Connected || ShowsNone)
         {
-            return false;
+            return Connected ? AlertAnswer.NotDismissed : AlertAnswer.NotNow;
         }
 
         lock (_gate)
@@ -483,13 +605,20 @@ internal sealed class AlertChannel(string channelId) : IAlertChannel
         }
     }
 
-    public async Task SettleAlertAsync(string alertId, bool dismissed, CancellationToken ct)
+    public async Task<bool> SettleAlertAsync(string alertId, bool dismissed, CancellationToken ct)
     {
         await Settling;
+        if (!Connected)
+        {
+            return false;
+        }
+
         lock (_gate)
         {
             _settled.Add((alertId, dismissed));
         }
+
+        return true;
     }
 
     private IReadOnlyList<T> Snapshot<T>(List<T> list)

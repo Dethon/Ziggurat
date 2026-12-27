@@ -1,3 +1,4 @@
+using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Infrastructure.Clients.Channels;
@@ -59,11 +60,11 @@ public class McpChannelConnectionNotConnectedTests
     }
 
     [Fact]
-    public async Task OfferAlertAsync_NotConnected_IsNotDismissedHere()
+    public async Task OfferAlertAsync_NotConnected_IsNotToBeTakenNow()
     {
-        // An alert is offered beside every other channel's, off any turn: a channel that is down has
-        // simply not been dismissed on, and the relay waits on the others rather than catching.
-        var dismissed = await NeverConnected().OfferAlertAsync(new OfferAlertParams
+        // An alert rings for a while, so the relay offers it again once the channel is connected: it must tell
+        // that from a channel that can show none, which it never asks twice.
+        var answer = await NeverConnected().OfferAlertAsync(new OfferAlertParams
         {
             AlertId = Guid.NewGuid().ToString("N"),
             Owner = new Account("home", "fran"),
@@ -71,14 +72,15 @@ public class McpChannelConnectionNotConnectedTests
             RingsFor = TimeSpan.FromMinutes(2)
         }, CancellationToken.None);
 
-        dismissed.ShouldBeFalse();
+        answer.ShouldBe(AlertAnswer.NotNow);
     }
 
     [Fact]
-    public async Task SettleAlertAsync_NotConnected_ReturnsSilently()
+    public async Task SettleAlertAsync_NotConnected_WasNotTold()
     {
-        await Should.NotThrowAsync(() => NeverConnected().SettleAlertAsync(
-            Guid.NewGuid().ToString("N"), dismissed: true, CancellationToken.None));
+        // What it rings meanwhile rings on, so the relay tells it once it is connected.
+        (await NeverConnected().SettleAlertAsync(
+            Guid.NewGuid().ToString("N"), dismissed: true, CancellationToken.None)).ShouldBeFalse();
     }
 
     [Fact]

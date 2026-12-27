@@ -43,6 +43,10 @@ public sealed class ChannelAlertsTests : IAsyncLifetime
     private AlertProbe _webchat = null!;
     private AlertProbe _telegram = null!;
 
+    // A channel whose server the agent is not connected to as the test begins.
+    private AlertProbe _starting = null!;
+    private Func<Task> _started = null!;
+
     public async Task InitializeAsync()
     {
         _timers = await InMemoryMcpServer.StartAsync(services =>
@@ -52,12 +56,16 @@ public sealed class ChannelAlertsTests : IAsyncLifetime
         });
         (_webchat, var webchat) = await StartChannelAsync();
         (_telegram, var telegram) = await StartChannelAsync();
+        (_starting, var starting) = await StartChannelAsync();
+        var unconnected = Connection("starting");
+        _started = () => unconnected.ConnectAsync(starting.Endpoint, CancellationToken.None);
 
         var connections = new[]
         {
             await ConnectAsync("timers", _timers.Endpoint),
             await ConnectAsync("signalr", webchat.Endpoint),
-            await ConnectAsync("telegram", telegram.Endpoint)
+            await ConnectAsync("telegram", telegram.Endpoint),
+            unconnected
         };
         _ = new AlertRelay(ConnectionSet.Of<IAlertChannel>(connections), new RingingAlerts(_clock), NullLogger<AlertRelay>.Instance, _clock).RunAsync(_stopping.Token);
 
@@ -96,7 +104,9 @@ public sealed class ChannelAlertsTests : IAsyncLifetime
         await Eventually.Until(() => _telegram.CalledOff.Contains(offer.AlertId), "the Telegram offer to be called off");
         _telegram.Settles.ShouldHaveSingleItem().ShouldBe((offer.AlertId, true));
         // The timers server was told too, so the timer is no longer anything to silence.
-        (await DismissAsync(_fran)).ShouldContain("nothing is ringing on the household's chat clients or Telegram");
+        await Eventually.Until(
+            async () => (await DismissAsync(_fran)).Contains("nothing is ringing on the household's chat clients or Telegram"),
+            "the timers server to be told");
     }
 
     // "Stop the timer" typed in any chat runs ./dismiss on the timers server, and every channel still
@@ -119,6 +129,23 @@ public sealed class ChannelAlertsTests : IAsyncLifetime
         await Eventually.Settle();
         _webchat.Settles.ShouldHaveSingleItem().ShouldBe((alertId, true));
         _telegram.Settles.ShouldHaveSingleItem().ShouldBe((alertId, true));
+    }
+
+    // One that starts while a timer rings shows it then, and is told of its end like the others.
+    [Fact]
+    public async Task ATimerThatRings_IsOfferedOnAChannelOnceTheAgentIsConnectedToIt()
+    {
+        await ArmAsync(_fran, """{"durationSeconds": 2, "text": "pasta is ready"}""");
+        await AdvanceUntilAsync(() => !_webchat.Offers.IsEmpty, "the alert to be offered");
+        var alertId = _webchat.Offers.Single().AlertId;
+        _starting.Offers.ShouldBeEmpty();
+
+        await _started();
+
+        await Eventually.Until(() => !_starting.Offers.IsEmpty, "it to be offered on the channel that started");
+        _webchat.Dismiss(alertId);
+        await Eventually.Until(() => !_starting.Settles.IsEmpty, "the channel that started to be told");
+        _starting.Settles.ShouldHaveSingleItem().ShouldBe((alertId, true));
     }
 
     // What one household has ringing is that household's to silence.
@@ -171,8 +198,14 @@ public sealed class ChannelAlertsTests : IAsyncLifetime
 
     private async Task<McpChannelConnection> ConnectAsync(string channelId, string endpoint)
     {
-        var connection = new McpChannelConnection(channelId, mcpSecret: McpTestSecret.Value, callTokens: McpTestSecret.CallTokens);
+        var connection = Connection(channelId);
         await connection.ConnectAsync(endpoint, CancellationToken.None);
+        return connection;
+    }
+
+    private McpChannelConnection Connection(string channelId)
+    {
+        var connection = new McpChannelConnection(channelId, mcpSecret: McpTestSecret.Value, callTokens: McpTestSecret.CallTokens);
         _owned.Add(connection);
         return connection;
     }

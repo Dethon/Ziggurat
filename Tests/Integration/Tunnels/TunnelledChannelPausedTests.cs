@@ -236,7 +236,7 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
         ((IChannelConnection)_connection).Link.ShouldNotBeNull().IsConnected.ShouldBeFalse();
         (await CreateAsync().WaitAsync(_atOnce)).ShouldBeNull();
         (await _connection.OfferApprovalAsync(Ask(), CancellationToken.None).WaitAsync(_atOnce)).ShouldBeNull();
-        (await _connection.OfferAlertAsync(Alert("pasta"), CancellationToken.None).WaitAsync(_atOnce)).ShouldBeFalse();
+        (await _connection.OfferAlertAsync(Alert("pasta"), CancellationToken.None).WaitAsync(_atOnce)).ShouldBe(AlertAnswer.NotNow);
         await CarryOnAsync(opening);
 
         _asked.Count(ChannelProtocol.CreateConversationTool).ShouldBe(1, "nothing of it arrives later");
@@ -244,7 +244,7 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
         _asked.Count(ChannelProtocol.OfferAlertTool).ShouldBe(0);
         (await CreateAsync().WaitAsync(_promptly)).ShouldNotBeNull();
         (await _connection.OfferApprovalAsync(Ask(), CancellationToken.None).WaitAsync(_promptly)).ShouldBe(ToolApprovalResult.Approved);
-        (await _connection.OfferAlertAsync(Alert("pasta"), CancellationToken.None).WaitAsync(_promptly)).ShouldBeTrue();
+        (await _connection.OfferAlertAsync(Alert("pasta"), CancellationToken.None).WaitAsync(_promptly)).ShouldBe(AlertAnswer.Dismissed);
     }
 
     // Others of the same fan-out wait for a conversation being made here, whenever its tunnel drops.

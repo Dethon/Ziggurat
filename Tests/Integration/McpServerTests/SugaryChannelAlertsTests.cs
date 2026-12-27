@@ -180,12 +180,15 @@ public class SugaryChannelAlertsTests
 
         public IAsyncEnumerable<AlertSignal> Alerts => inner.Alerts;
 
-        public Task<bool> OfferAlertAsync(OfferAlertParams offer, CancellationToken ct) => inner.OfferAlertAsync(offer, ct);
+        public Task NextConnection => inner.NextConnection;
 
-        public async Task SettleAlertAsync(string alertId, bool dismissed, CancellationToken ct)
+        public Task<AlertAnswer> OfferAlertAsync(OfferAlertParams offer, CancellationToken ct) => inner.OfferAlertAsync(offer, ct);
+
+        public async Task<bool> SettleAlertAsync(string alertId, bool dismissed, CancellationToken ct)
         {
-            await inner.SettleAlertAsync(alertId, dismissed, ct);
+            var told = await inner.SettleAlertAsync(alertId, dismissed, ct);
             settled.Enqueue(alertId);
+            return told;
         }
     }
 
