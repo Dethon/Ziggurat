@@ -32,6 +32,7 @@ public class AlertRelayTests
         TenantId = _fran.TenantId,
         People = [_fran],
         Text = "pasta is ready",
+        Kind = AnnounceKind.Timer,
         AgentId = "jonas",
         EndsAt = _clock.GetUtcNow() + _timerRings,
         ChannelsFrom = _clock.GetUtcNow()
@@ -206,10 +207,11 @@ public class AlertRelayTests
         await stop.CancelAsync();
     }
 
-    // Asked by one of its people, whoever raised it: every channel still showing it stops, and so does what waits
-    // out the satellites' time with it. What rings for somebody else at home alone rings on.
+    // Asked for by one of its people, whoever raised it: every channel still showing it stops, and so does what waits
+    // out the satellites' time with it. A timer is the household's, so anyone there stops anybody's; an alarm on
+    // somebody's channels is theirs, and nobody else at home is told it rings.
     [Fact]
-    public async Task WhatRingsForAPerson_IsStoppedAtTheirWord_AndNobodyElses()
+    public async Task WhatRingsOnTheChannels_IsStoppedAtTheWordOfWhoseItIs()
     {
         var timers = new AlertChannel("timers");
         var sugary = new AlertChannel("sugary");
@@ -218,24 +220,46 @@ public class AlertRelayTests
         var relay = new AlertRelay(
             ConnectionSet.Of<IAlertChannel>([timers, sugary, webchat]), new RingingAlerts(_clock), NullLogger<AlertRelay>.Instance, _clock);
         _ = relay.RunAsync(stop.Token);
-        var (pasta, low, hers) = (
+        var (pasta, tea, low) = (
             Pasta(),
-            Low() with { AlertId = "low", ChannelsFrom = _clock.GetUtcNow() + Alert.UnansweredAfter },
-            Pasta() with { AlertId = "hers", People = [_laura], Text = "tea" });
-
+            Pasta() with { AlertId = "tea", People = [_laura], Text = "tea" },
+            Low() with { AlertId = "low", ChannelsFrom = _clock.GetUtcNow() + Alert.UnansweredAfter });
         timers.Raise(new AlertSignal.Ring(pasta));
-        timers.Raise(new AlertSignal.Ring(hers));
+        timers.Raise(new AlertSignal.Ring(tea));
         sugary.Raise(new AlertSignal.Ring(low));
         await Eventually.Until(() => webchat.Offered.Count == 2, "the offers to go out");
         await _clock.WaitForLiveAsync(Alert.UnansweredAfter);
 
-        (await relay.DismissAsync(_fran)).ShouldBe(
-            [new DismissedAlert(pasta.Text, pasta.Kind), new DismissedAlert(low.Text, low.Kind)], ignoreOrder: true);
+        (await relay.DismissAsync(new AlertDismissal("elsewhere", new Account("elsewhere", "fran")))).ShouldBeEmpty();
+        (await relay.DismissAsync(new AlertDismissal("home", _laura))).ShouldBe(
+            [new DismissedAlert(pasta.Text, pasta.Kind), new DismissedAlert(tea.Text, tea.Kind)], ignoreOrder: true);
+        (await relay.DismissAsync(new AlertDismissal("home", null))).ShouldBeEmpty();
+        await Eventually.Until(() => webchat.Settled.Count == 2, "the timers to be settled");
+        (await relay.DismissAsync(new AlertDismissal("home", _fran))).ShouldBe([new DismissedAlert(low.Text, low.Kind)]);
 
-        await Eventually.Until(() => webchat.Settled.Count == 2 && sugary.Settled.Count == 2, "everything to be settled");
-        webchat.Settled.ShouldBe([(pasta.AlertId, true), (low.AlertId, true)], ignoreOrder: true);
-        (await relay.DismissAsync(_fran)).ShouldBeEmpty();
-        (await relay.DismissAsync(_laura)).ShouldBe([new DismissedAlert(hers.Text, hers.Kind)]);
+        await Eventually.Until(() => webchat.Settled.Count == 3 && sugary.Settled.Count == 3, "everything to be settled");
+        webchat.Settled.ShouldBe([(pasta.AlertId, true), (tea.AlertId, true), (low.AlertId, true)], ignoreOrder: true);
+        (await relay.DismissAsync(new AlertDismissal("home", _fran))).ShouldBeEmpty();
+        await stop.CancelAsync();
+    }
+
+    // Whoever speaks at a satellite unknown is of the household all the same.
+    [Fact]
+    public async Task ATimerOnSomebodysChannels_IsStoppedByAGuestAtHome()
+    {
+        var timers = new AlertChannel("timers");
+        var webchat = new AlertChannel("signalr");
+        var stop = new CancellationTokenSource();
+        var relay = new AlertRelay(
+            ConnectionSet.Of<IAlertChannel>([timers, webchat]), new RingingAlerts(_clock), NullLogger<AlertRelay>.Instance, _clock);
+        _ = relay.RunAsync(stop.Token);
+        var pasta = Pasta();
+        timers.Raise(new AlertSignal.Ring(pasta));
+        await Eventually.Until(() => webchat.Offered.Count == 1, "the offer to go out");
+
+        (await relay.DismissAsync(new AlertDismissal("home", null))).ShouldBe([new DismissedAlert(pasta.Text, pasta.Kind)]);
+
+        await Eventually.Until(() => webchat.Settled.Count == 1, "the channel to be told");
         await stop.CancelAsync();
     }
 

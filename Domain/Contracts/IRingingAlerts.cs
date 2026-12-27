@@ -3,7 +3,7 @@ using Domain.DTOs.Channel;
 namespace Domain.Contracts;
 
 // The alerts the agent is ringing now, found by id when one is stopped on a satellite ringing the same one, and
-// by person when they stop what rings for them. A table that outlives every ring and is found by key is state,
+// by whose they are when somebody asks for theirs to stop. A table that outlives every ring and is found by key is state,
 // so it lives in Infrastructure (RingingAlerts); what a ring does is AlertRelay's.
 public interface IRingingAlerts
 {
@@ -14,8 +14,8 @@ public interface IRingingAlerts
 
     Task StopAsync(string alertId);
 
-    // Every one ringing for this person, or that will once the satellites' time with it is up.
-    Task<IReadOnlyList<ChannelAlertNotification>> StopForAsync(Account person);
+    // Every such one ringing, or that will once the satellites' time with it is up.
+    Task<IReadOnlyList<ChannelAlertNotification>> StopAllAsync(Func<ChannelAlertNotification, bool> which);
 
     void End(string alertId);
 }

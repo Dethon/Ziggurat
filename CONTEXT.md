@@ -546,7 +546,8 @@ A timer that came due or an alarm, ringing until somebody dismisses it or its ro
 timer's in two minutes, an alarm's in half an hour unless it was written shorter or longer.
 It rings on the satellites it names, and on its people's chat clients and Telegram where none
 of those can be heard or can say what it is about, or where nobody stopped a glucose alarm on them
-for three minutes. Dismissed in one place, by any one of its people, it ends everywhere.
+for three minutes. Dismissed in one place it ends everywhere: on a satellite by anyone at home, on
+a channel by any one of its people, and a timer by anyone at home who asks the agent.
 _Avoid_: notification, announcement (that is said once and needs no dismissal), reminder
 
 **Outbound surface**:

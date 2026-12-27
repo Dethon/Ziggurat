@@ -13,9 +13,9 @@ namespace Domain.Tools.Timers.Vfs;
 
 // A household's countdown timers as a VFS: create /<id>/timer.json to arm, read status.json for
 // time left, delete the directory to cancel. Timers are immutable (delete and recreate) and fire
-// once. /dismiss (exec) silences every alert, alarms and timers alike, on the household's satellites
-// and on the caller's own channels, so "stop the alarm" works from any room or channel, not just by
-// waking a targeted satellite.
+// once. /dismiss (exec) silences every alert, alarms and timers alike, on the household's satellites,
+// and on its people's channels the household's timers and the caller's own alarms, so "stop the alarm"
+// works from any room or channel, not just by waking a targeted satellite.
 public sealed class TimerFileSystem(
     ITimerStore store, TimeProvider timeProvider, IHouseholdVoices voices,
     IChannelAlertDismisser channels) : FileSystemBackendBase
@@ -375,15 +375,15 @@ public sealed class TimerFileSystem(
                 "",
                 script == TimerPath.DismissFileName
                     ? $"{TimerPath.DismissFileName} takes no arguments: it already silences every "
-                      + "alert on every satellite and on this person's channels. Run it on its own."
+                      + "alert that is this caller's to stop, wherever it rings. Run it on its own."
                     : BareAction.NotFound(script, [TimerPath.DismissFileName]),
                 BareAction.NotFoundExit,
                 path);
         }
 
-        // What rings on the person's channels is stopped whether or not their household's voice server can be
-        // reached: a household with none still has timers, and those are the whole of it. A guest has no channels.
-        var onChannels = _owner is { } person ? await channels.DismissAsync(person, ct) : [];
+        // What rings on people's channels is stopped whether or not the household's voice server can be reached: a
+        // household with none still has timers, and those are the whole of it.
+        var onChannels = await channels.DismissAsync(new AlertDismissal(household, _owner), ct);
         IReadOnlyList<DismissedAlert> onSatellites = [];
         Exception? unreached = null;
         try
@@ -395,56 +395,67 @@ public sealed class TimerFileSystem(
             unreached = ex;
         }
 
+        return Dismissed(onSatellites, onChannels, unreached, path);
+    }
+
+    // What came of it, told as it is: a place that could not be reached may ring on, and an answer that closes the
+    // task is given only where every place was asked.
+    private FsResult<FsExecResult> Dismissed(
+        IReadOnlyList<DismissedAlert> onSatellites, IReadOnlyList<DismissedAlert>? onChannels, Exception? unreached, string path)
+    {
         // One ringing in both places is one alert.
-        IReadOnlyList<DismissedAlert> dismissed = [.. onSatellites.Union(onChannels ?? [])];
-        var elsewhere = OnTheirChannels(onChannels);
-        if (dismissed.Count == 0 && (unreached is not null || onChannels is null))
+        var stopped = string.Join(" and ", onSatellites.Union(onChannels ?? [])
+            .Select(alert => $"{alert.Kind.ToString().ToLowerInvariant()} \"{alert.Text}\""));
+        var elsewhere = OnTheChannels(asked: onChannels is not null);
+        if (unreached is not null)
         {
-            return new FsResult<FsExecResult>.Err(NothingSilenced(unreached, elsewhere, channelsAsked: onChannels is not null));
+            var (code, why, advice) = OutOfReach(unreached, channelsAsked: onChannels is not null);
+            return stopped.Length == 0
+                ? new FsResult<FsExecResult>.Err(Error(code, $"{why}, so nothing ringing on a satellite was dismissed; {elsewhere}.", advice))
+                : Exec($"dismissed {stopped} on chat clients and Telegram. {why}, so what rings on a satellite rings on. {advice}\n", "", 0, path);
         }
 
-        // Two of the three end the same way on purpose. "nothing is ringing" alone reads as a failure
+        if (onChannels is null)
+        {
+            return stopped.Length == 0
+                ? new FsResult<FsExecResult>.Err(Error(
+                    ToolError.Codes.TransientDependency, $"Nothing is ringing on a satellite; {elsewhere}.",
+                    "The same call works once the agent answers the timers server again; the alert's own Dismiss button works meanwhile."))
+                : Exec($"dismissed {stopped}; {elsewhere}: run it again in a moment\n", "", 0, path);
+        }
+
+        // Both lines end the same way on purpose. "nothing is ringing" alone reads as a failure
         // to find the alert rather than as the silence itself, and a model that cannot tell those
         // apart goes looking for what was ringing somewhere else — through /ha, in practice. This
         // call silences everything on every satellite in one go, so there is never a second place
-        // to look, and no reason to run it twice unless the person's channels could not be asked.
-        var what = dismissed.Count == 0
-            ? $"nothing is ringing on a satellite; {elsewhere}"
-            : "dismissed " + string.Join(
-                " and ", dismissed.Select(d => $"{d.Kind.ToString().ToLowerInvariant()} \"{d.Text}\""));
-
-        return Exec($"{what}; {(onChannels is null ? $"{elsewhere}: run it again in a moment" : "nothing further to do")}\n", "", 0, path);
+        // to look and never a reason to run it twice.
+        var what = stopped.Length == 0 ? $"nothing is ringing on a satellite; {elsewhere}" : $"dismissed {stopped}";
+        return Exec($"{what}; nothing further to do\n", "", 0, path);
     }
 
-    // What the answer may say of the channels once nothing was stopped there. Somebody else's alert ringing on
-    // theirs is no business of the caller's, and is not told.
-    private string OnTheirChannels(IReadOnlyList<DismissedAlert>? dismissed) => (_owner, dismissed) switch
+    // What the answer says of the channels once nothing was stopped there. An alarm ringing on somebody else's is not
+    // told of, so the words are the same whether one does or not, and claim no more than what was the caller's to stop.
+    private string OnTheChannels(bool asked) => (asked, _owner) switch
     {
-        (null, _) => "what rings on a person's chat clients or Telegram is theirs alone to stop",
-        (_, null) => "the agent could not be asked what rings on this person's chat clients or Telegram, so nothing was stopped there",
-        _ => "nothing is ringing on this person's chat clients or Telegram"
+        (false, _) => "the agent could not be asked what rings on chat clients or Telegram, so nothing was stopped there",
+        (_, null) => "no timer of the household's is ringing on a chat client or Telegram, and an alarm there is its own person's to stop",
+        _ => "neither a timer of the household's nor an alarm of this person's is ringing on a chat client or Telegram"
     };
 
-    // A household with no voice server is told its hub is unreachable every time nothing rings, and what is said of
-    // the channels is its whole answer; one whose server is down or refuses learns its satellites were not reached.
-    private static ToolErrorResult NothingSilenced(Exception? unreached, string elsewhere, bool channelsAsked)
+    // Why the satellites were not silenced, and what to do about it. A household with no voice server is told its hub is
+    // unreachable every time, and that it has nothing more to silence once the channels were asked.
+    private static (string Code, string Why, string Advice) OutOfReach(Exception failure, bool channelsAsked) => failure switch
     {
-        var nothing = $"so nothing ringing on a satellite was dismissed; {elsewhere}.";
-        return unreached switch
-        {
-            null => Error(ToolError.Codes.TransientDependency, $"Nothing is ringing on a satellite; {elsewhere}.",
-                "The same call works once the agent answers the timers server again; the alert's own Dismiss button works meanwhile."),
-            VoiceHubRejectedException { TokenRefused: true } refused => Error(
-                ToolError.Codes.Authentication, $"The voice hub answered {refused.StatusCode}, {nothing}",
-                "It refused the timers server's token, which is the deployment's to fix: the same call is refused until it is."),
-            VoiceHubRejectedException refused => Error(
-                ToolError.Codes.TransientDependency, $"The voice hub answered {refused.StatusCode}, {nothing}",
-                "Try again in a moment."),
-            _ => Error(ToolError.Codes.TransientDependency, $"The voice hub is unreachable, {nothing}",
-                "The hub is what reaches the satellites; the same call works once it answers again."
-                + (channelsAsked ? " A household with no satellites has nothing more to silence." : ""))
-        };
-    }
+        VoiceHubRejectedException { TokenRefused: true } refused => (
+            ToolError.Codes.Authentication, $"The voice hub answered {refused.StatusCode}",
+            "It refused the timers server's token, which is the deployment's to fix: the same call is refused until it is."),
+        VoiceHubRejectedException refused => (
+            ToolError.Codes.TransientDependency, $"The voice hub answered {refused.StatusCode}", "Run it again in a moment."),
+        _ => (
+            ToolError.Codes.TransientDependency, "The voice hub is unreachable",
+            "The hub is what reaches the satellites. Run it again in a moment: the same call works once it answers."
+            + (channelsAsked ? " A household with no satellites has nothing more to silence." : ""))
+    };
 
     private sealed record SpecDto
     {

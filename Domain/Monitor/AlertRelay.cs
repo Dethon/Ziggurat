@@ -12,7 +12,7 @@ namespace Domain.Monitor;
 // dismissal, any one's, ends it everywhere, as an approval's first answer does (ApprovalRelay): every
 // channel, the one that raised it included, is settled and its offers called off.
 //
-// It ends three other ways: it is stopped by one of its people asking for it (./dismiss) or at a satellite
+// It ends three other ways: somebody whose it is to stop asks for it (./dismiss), or it is stopped at a satellite
 // ringing it too, before the channels' turn came or after, and every channel still showing it stops; nothing
 // could show it, and the server is told at once rather than holding it as ringing; or nobody dismissed it for
 // as long as it rings, and it rings out everywhere. No turn is run and no model is asked.
@@ -45,9 +45,9 @@ public sealed class AlertRelay(
         await Task.WhenAll(listening);
     }
 
-    // Stopped by one of its people wherever they are, as their dismissal on a channel would.
-    public async Task<IReadOnlyList<DismissedAlert>> DismissAsync(Account person) =>
-        [.. (await ringing.StopForAsync(person)).Select(alert => new DismissedAlert(alert.Text, alert.Kind))];
+    // Stopped by whoever may wherever they are, as a dismissal on a channel would.
+    public async Task<IReadOnlyList<DismissedAlert>> DismissAsync(AlertDismissal asked) =>
+        [.. (await ringing.StopAllAsync(asked.MayStop)).Select(alert => new DismissedAlert(alert.Text, alert.Kind))];
 
     private async Task ListenAsync(IAlertChannel origin, CancellationToken ct)
     {

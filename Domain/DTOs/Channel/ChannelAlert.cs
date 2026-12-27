@@ -19,13 +19,14 @@ public record ChannelAlertNotification
     public required string TenantId { get; init; }
 
     // Whom it rings for: whose chat clients are told, whose Telegram private chats it is put in, and whose
-    // dismissal counts, any one's for all of them.
+    // dismissal there counts, any one's for all of them.
     public required IReadOnlyList<Account> People { get; init; }
 
     // What they are told: a timer's text, or its id when it was given none; an alarm's words.
     public required string Text { get; init; }
 
-    public AnnounceKind Kind { get; init; } = AnnounceKind.Timer;
+    // Who else may stop it goes by this (AlertDismissal), so it is never left to a default.
+    public required AnnounceKind Kind { get; init; }
 
     // The agent of the turn that set it, which on Telegram says which bot speaks to the person.
     public string? AgentId { get; init; }

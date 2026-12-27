@@ -7,6 +7,7 @@ using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Tunnel;
+using Domain.DTOs.Voice;
 using Infrastructure.Clients.Channels;
 using Infrastructure.Tunnels;
 using Microsoft.Extensions.DependencyInjection;
@@ -424,6 +425,7 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
         TenantId = _fran.TenantId,
         People = [_fran],
         Text = text,
+        Kind = AnnounceKind.Timer,
         EndsAt = DateTimeOffset.UtcNow + TimeSpan.FromMinutes(2),
         ChannelsFrom = DateTimeOffset.UtcNow
     };

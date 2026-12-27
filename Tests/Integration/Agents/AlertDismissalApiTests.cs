@@ -58,7 +58,8 @@ public sealed class AlertDismissalApiTests
             .AddChannelAlertDismisser(new AgentClientConfig { BaseUrl = $"http://localhost:{port}" }, presented)
             .BuildServiceProvider();
 
-        var answer = await timers.GetRequiredService<IChannelAlertDismisser>().DismissAsync(_her, CancellationToken.None);
+        var answer = await timers.GetRequiredService<IChannelAlertDismisser>().DismissAsync(
+            new AlertDismissal(_her.TenantId, _her), CancellationToken.None);
 
         answer.ShouldBe(stops ? [new DismissedAlert("Glucose is low", AnnounceKind.Alarm)] : null);
         stopped.IsCancellationRequested.ShouldBe(stops);
