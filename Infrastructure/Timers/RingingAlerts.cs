@@ -43,17 +43,17 @@ public sealed class RingingAlerts(TimeProvider time) : IRingingAlerts
         }
     }
 
-    public async Task<IReadOnlyList<ChannelAlertNotification>> StopForAsync(Account person)
+    public async Task<IReadOnlyList<ChannelAlertNotification>> StopAllAsync(Func<ChannelAlertNotification, bool> which)
     {
-        IReadOnlyList<ChannelAlertNotification> theirs;
+        IReadOnlyList<ChannelAlertNotification> stopping;
         lock (_gate)
         {
-            theirs = [.. _ringing.Values.Select(ringing => ringing.Alert)
-                .Where(alert => alert.People.Contains(person) && !_over.ContainsKey(alert.AlertId))];
+            stopping = [.. _ringing.Values.Select(ringing => ringing.Alert)
+                .Where(alert => which(alert) && !_over.ContainsKey(alert.AlertId))];
         }
 
-        await Task.WhenAll(theirs.Select(alert => StopAsync(alert.AlertId)));
-        return theirs;
+        await Task.WhenAll(stopping.Select(alert => StopAsync(alert.AlertId)));
+        return stopping;
     }
 
     public bool Remembers(string alertId)

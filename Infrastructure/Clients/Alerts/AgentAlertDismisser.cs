@@ -15,18 +15,18 @@ public sealed class AgentAlertDismisser(IHttpClientFactory clients, ILogger<Agen
 {
     public const string ClientName = "agent-alerts";
 
-    public async Task<IReadOnlyList<DismissedAlert>?> DismissAsync(Account person, CancellationToken ct)
+    public async Task<IReadOnlyList<DismissedAlert>?> DismissAsync(AlertDismissal asked, CancellationToken ct)
     {
         try
         {
-            using var response = await clients.CreateClient(ClientName).PostAsJsonAsync(AlertDismissal.Path, person, ct);
+            using var response = await clients.CreateClient(ClientName).PostAsJsonAsync(AlertDismissal.Path, asked, ct);
             response.EnsureSuccessStatusCode();
             return await response.Content.ReadFromJsonAsync<List<DismissedAlert>>(ct);
         }
         catch (Exception ex) when (
             ex is HttpRequestException or JsonException || (ex is OperationCanceledException && !ct.IsCancellationRequested))
         {
-            logger.LogWarning(ex, "The agent could not be asked to stop what rings on a person's channels");
+            logger.LogWarning(ex, "The agent could not be asked to stop what rings on people's channels");
             return null;
         }
     }

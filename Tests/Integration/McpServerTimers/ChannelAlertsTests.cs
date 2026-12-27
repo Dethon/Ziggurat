@@ -43,6 +43,10 @@ public sealed class ChannelAlertsTests : IAsyncLifetime
     // TimerFireService's own poll cadence.
     private static readonly TimeSpan _poll = TimeSpan.FromSeconds(1);
 
+    // What a person is told of the channels where nothing of theirs rings.
+    private const string Quiet =
+        "neither a timer of the household's nor an alarm of this person's is ringing on a chat client or Telegram";
+
     private readonly ArmedClock _clock = new();
     private readonly CancellationTokenSource _stopping = new();
     private readonly List<IAsyncDisposable> _owned = [];
@@ -141,20 +145,22 @@ public sealed class ChannelAlertsTests : IAsyncLifetime
         _telegram.Settles.ShouldHaveSingleItem().ShouldBe((offer.AlertId, true));
         // The timers server was told too, so the timer is no longer anything to silence.
         await Eventually.Until(
-            async () => (await DismissAsync(_fran)).Contains("nothing is ringing on this person's chat clients or Telegram"),
+            async () => (await DismissAsync(_fran)).Contains(Quiet),
             "the timers server to be told");
     }
 
     // "Stop the timer" typed in any chat runs ./dismiss on the timers server, and every channel still
     // showing the alert stops.
-    [Fact]
-    public async Task ATimerStoppedByDismiss_StopsOnEveryChannelShowingIt()
+    [Theory]
+    [InlineData("f1")]
+    [InlineData("l1")]
+    public async Task ATimerStoppedByDismiss_StopsOnEveryChannelShowingIt_WhoeverAtHomeAsks(string asker)
     {
         await ArmAsync(_fran, """{"durationSeconds": 2, "text": "pasta is ready"}""");
         await AdvanceUntilAsync(() => !_webchat.Offers.IsEmpty && !_telegram.Offers.IsEmpty, "the alert to be offered on both channels");
         var alertId = _webchat.Offers.Single().AlertId;
 
-        (await DismissAsync(_fran)).ShouldContain("timer \"pasta is ready\"");
+        (await DismissAsync(new Account(_fran.TenantId, asker))).ShouldContain("timer \"pasta is ready\"");
 
         // A stop calls the offers off at once and settles them after, so the settles are waited for in
         // their own right rather than read the moment the offers went.
@@ -185,14 +191,14 @@ public sealed class ChannelAlertsTests : IAsyncLifetime
         await Eventually.Until(() => !_webchat.Offers.IsEmpty && !_telegram.Offers.IsEmpty, "the alarm to be offered on both channels");
         var alertId = _webchat.Offers.Single().AlertId;
 
-        (await DismissAsync(_laura)).ShouldContain("nothing is ringing on this person's chat clients or Telegram");
+        (await DismissAsync(_laura)).ShouldContain(Quiet);
         await Eventually.Settle();
         _webchat.Settles.ShouldBeEmpty();
         (await DismissAsync(_fran)).ShouldContain("alarm \"Glucose is low\"");
 
         await Eventually.Until(() => !_webchat.Settles.IsEmpty && !_telegram.Settles.IsEmpty, "both channels to be told");
         _webchat.Settles.ShouldHaveSingleItem().ShouldBe((alertId, true));
-        (await DismissAsync(_fran)).ShouldContain("nothing is ringing on this person's chat clients or Telegram");
+        (await DismissAsync(_fran)).ShouldContain(Quiet);
     }
 
     // One that starts while a timer rings shows it then, and is told of its end like the others.
@@ -219,7 +225,7 @@ public sealed class ChannelAlertsTests : IAsyncLifetime
         await ArmAsync(_fran, """{"durationSeconds": 2, "text": "pasta is ready"}""");
         await AdvanceUntilAsync(() => !_webchat.Offers.IsEmpty, "the alert to be offered");
 
-        (await DismissAsync(_ana)).ShouldContain("nothing is ringing on this person's chat clients or Telegram");
+        (await DismissAsync(_ana)).ShouldContain(Quiet);
 
         await Eventually.Settle();
         _webchat.Settles.ShouldBeEmpty();
