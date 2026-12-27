@@ -44,12 +44,12 @@ public sealed class ApprovalRelay(
         var anchor = DeliveredTo(ask.Turn);
         if (ask.Asker is not { } asker)
         {
-            return await anchor.AskApprovalAsync(ask, ct) ?? ToolApprovalResult.Rejected;
+            return await AskAsync(anchor, ask, ct) ?? ToolApprovalResult.Rejected;
         }
 
         var asking = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var offered = channels.Where(c => c != anchor).ToList();
-        var anchorTask = anchor.AskApprovalAsync(ask, asking.Token);
+        var anchorTask = AskAsync(anchor, ask, asking.Token);
         var waiting = offered
             .Select(channel => (Channel: channel, Task: channel.OfferApprovalAsync(ask, asking.Token)))
             .Prepend((Channel: anchor, Task: anchorTask))
@@ -107,13 +107,13 @@ public sealed class ApprovalRelay(
             // Nobody answered anywhere. An anchor that failed fails the call as it always did, so a
             // channel that is not connected still reads as one; one that only could not show the
             // question is a refusal, as a question nobody can see always was (ADR-0035).
-            await asking.CancelAsync();
-            asking.Dispose();
             if (anchorFailure is not null)
             {
                 ExceptionDispatchInfo.Throw(anchorFailure);
             }
 
+            await asking.CancelAsync();
+            asking.Dispose();
             return ToolApprovalResult.Rejected;
         }
         catch
@@ -179,6 +179,22 @@ public sealed class ApprovalRelay(
         turn is null || turn.Origin.ChannelId == opening.ChannelId
             ? opening
             : channels.FirstOrDefault(c => c.ChannelId == turn.Origin.ChannelId) ?? opening;
+
+    // A connection replaced while the question waits ends its call cancelled, as a stop does, with nobody having
+    // stopped anything. It is said as the failure it is: a cancellation names no failure, and is a turn's stop to
+    // whoever catches it.
+    private static async Task<ToolApprovalResult?> AskAsync(IChannelConnection anchor, ApprovalAsk ask, CancellationToken ct)
+    {
+        try
+        {
+            return await anchor.AskApprovalAsync(ask, ct);
+        }
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+        {
+            throw new InvalidOperationException(
+                $"The connection to {anchor.ChannelId} was lost while the approval waited; nobody answered it.", ex);
+        }
+    }
 
     // A channel that failed, or was called off, has not answered; what it failed with is logged and
     // nothing more, since the question may still be answered somewhere else.
