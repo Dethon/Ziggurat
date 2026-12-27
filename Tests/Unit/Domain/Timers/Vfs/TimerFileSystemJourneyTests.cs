@@ -438,36 +438,31 @@ public class TimerFileSystemJourneyTests
         mount.Channels.Ringing.ShouldBeEmpty();
     }
 
-    // A household with no voice server connected may still have timers ringing on its channels, and
-    // a dismiss that stopped them did its whole task.
-    [Fact]
-    public async Task Exec_Dismiss_WithTheVoiceServerOffline_StillStopsWhatRingsOnChannels()
+    // Stopped on the channels while the satellites could not be reached is half the task, and an alarm that never got
+    // past them may be ringing there: the answer says what was stopped, that they ring on, and what to do about it. A
+    // household with no voice server is answered the same, so it is told that it has nothing more to silence.
+    [Theory]
+    [InlineData(null, "voice hub is unreachable", "Run it again", "no satellites has nothing more to silence")]
+    [InlineData(500, "voice hub answered 500", "Run it again", "in a moment")]
+    [InlineData(401, "voice hub answered 401", "deployment's to fix", "refused until it is")]
+    public async Task Exec_Dismiss_WithTheSatellitesOutOfReach_SaysWhatItStoppedAndThatTheyRingOn(
+        int? status, string why, string advice, string more)
     {
         var mount = BuildMount();
-        mount.Voices.Households.Remove(Home);
-        mount.Channels.Ring(_fran, "bread is ready", AnnounceKind.Timer);
+        mount.Voices.Households[Home] = (status is { } answered ? FailingDismisser.Answering(answered) : FailingDismisser.Away(), Kitchen());
+        mount.Channels.Ring(_fran, "Glucose is low", AnnounceKind.Alarm);
 
         var result = (await mount.As(PersonOf(_fran)).ExecAsync("/", "./dismiss", null, CancellationToken.None))
             .ShouldBeOfType<FsResult<FsExecResult>.Ok>().Value;
 
         result.ExitCode.ShouldBe(0);
-        result.Stdout.ShouldContain("timer \"bread is ready\"");
-    }
-
-    // What the dismiss did stop is its answer though the voice server refused its part: an error alone would say
-    // nothing was silenced, and the alert that was is gone.
-    [Fact]
-    public async Task Exec_Dismiss_WithTheVoiceServerRefusing_StillSaysWhatItStoppedOnChannels()
-    {
-        var mount = BuildMount();
-        mount.Voices.Households[Home] = (FailingDismisser.Answering(401), Kitchen());
-        mount.Channels.Ring(_fran, "bread is ready", AnnounceKind.Timer);
-
-        var result = (await mount.As(PersonOf(_fran)).ExecAsync("/", "./dismiss", null, CancellationToken.None))
-            .ShouldBeOfType<FsResult<FsExecResult>.Ok>().Value;
-
-        result.ExitCode.ShouldBe(0);
-        result.Stdout.ShouldContain("timer \"bread is ready\"");
+        result.Stdout.ShouldContain("dismissed alarm \"Glucose is low\" on chat clients and Telegram");
+        result.Stdout.ShouldContain(why);
+        result.Stdout.ShouldContain("what rings on a satellite rings on");
+        result.Stdout.ShouldContain(advice);
+        result.Stdout.ShouldContain(more);
+        result.Stdout.ShouldNotContain("nothing further to do");
+        mount.Channels.Ringing.ShouldBeEmpty();
     }
 
     [Theory]
