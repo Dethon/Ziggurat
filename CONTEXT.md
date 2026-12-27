@@ -891,7 +891,8 @@ _Avoid_: action (that is the home-action kind), consequence, handler
 One change of a Sugary record, from the sheet that opens on it, or the tap that makes it, to the
 server's answer. It sends what was changed beside what it opened with; when somebody else changed the
 same thing meanwhile nothing is saved, and it goes on from the record as it is now, without what was
-typed.
+typed. Refused over something else in the log, such as a session already running or a meal deleted, it
+keeps what was typed, and the list behind it is read again.
 _Avoid_: form state, draft (that is a new meal not saved yet), stale save (for the edit itself)
 
 ## Home Assistant
