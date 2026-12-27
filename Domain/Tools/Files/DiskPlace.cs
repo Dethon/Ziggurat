@@ -10,8 +10,8 @@ public sealed class DiskPlace(DiskEnd at, Func<long, Task<ToolErrorResult?>>? ro
     // Whatever another program has a file open for, it is no reason not to write what the file holds.
     private const FileShare Shared = FileShare.ReadWrite | FileShare.Delete;
 
-    // Held to look at a place and take it, so that of two files that may not replace anything the second finds the first.
-    private static readonly Lock _taking = new();
+    // The places something is being put in now, by a name two spellings of one share where the disk ignores case.
+    private static readonly HashSet<string> _taken = new(StringComparer.OrdinalIgnoreCase);
 
     public string Key => at.Path;
 
@@ -63,24 +63,50 @@ public sealed class DiskPlace(DiskEnd at, Func<long, Task<ToolErrorResult?>>? ro
     public Task<ToolErrorResult?> PlaceAsync(BlobPart part, string file, CancellationToken ct)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(at.Path)!);
-        lock (_taking)
+        return Task.FromResult(Alone(at.Path, () => Put(part, file)));
+    }
+
+    // One file at a time in one place: two would mix what they write over it, and of two that may not replace anything the
+    // second has to find the first.
+    private static T Alone<T>(string place, Func<T> act)
+    {
+        lock (_taken)
         {
-            if (File.Exists(at.Path) && !part.Overwrite)
+            while (!_taken.Add(place))
             {
-                return Task.FromResult<ToolErrorResult?>(AlreadyThere);
+                System.Threading.Monitor.Wait(_taken);
             }
-
-            if (File.Exists(at.Path))
-            {
-                WriteOver(file);
-            }
-            else
-            {
-                PutNew(file);
-            }
-
-            return Task.FromResult<ToolErrorResult?>(null);
         }
+
+        try
+        {
+            return act();
+        }
+        finally
+        {
+            lock (_taken)
+            {
+                _taken.Remove(place);
+                System.Threading.Monitor.PulseAll(_taken);
+            }
+        }
+    }
+
+    private ToolErrorResult? Put(BlobPart part, string file)
+    {
+        if (!File.Exists(at.Path))
+        {
+            PutNew(file);
+            return null;
+        }
+
+        if (!part.Overwrite)
+        {
+            return AlreadyThere;
+        }
+
+        WriteOver(file);
+        return null;
     }
 
     // Made in its own directory, which gives it the group and the access any file made there gets, and named once whole.
