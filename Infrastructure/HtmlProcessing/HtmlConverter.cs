@@ -6,7 +6,7 @@ namespace Infrastructure.HtmlProcessing;
 public static class HtmlConverter
 {
     // Any part of a page as text (PageText), the whole of it included.
-    public static string Convert(IElement? element) => element is null ? string.Empty : PageText.Of(element);
+    public static string Convert(IElement? element) => element is null ? string.Empty : HiddenText.Spell(PageText.Of(element)).Text;
 
     public static string Convert(string html)
     {

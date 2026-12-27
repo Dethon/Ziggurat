@@ -150,5 +150,55 @@ public class HtmlConverterTests
     public void APartOfAPage_IsReadAsItIsWithinIt(string selector, string markup, string read) =>
         HtmlConverter.Convert(new HtmlParser().ParseDocument(markup).QuerySelector(selector)).ShouldBe(read);
 
+    // What the page's styles set apart, marked on the copy that is read (PageCopy): a span is a line of its own or a
+    // column of a row as often as a div is.
+    [Theory]
+    [InlineData("<div><span data-ziggurat-apart='space'>2</span><span data-ziggurat-apart='space'>450 €</span></div>", "2 450 €")]
+    [InlineData("<p><span data-ziggurat-apart='line'>Lunes</span><span data-ziggurat-apart='line'>12:30</span></p>", "Lunes\n12:30")]
+    [InlineData("<p><b data-ziggurat-apart='line'>Lunes</b><a href='/l' data-ziggurat-apart='line'>12:30</a></p>", "**Lunes**\n[12:30](/l)")]
+    [InlineData("<p>a<i data-ziggurat-apart='space-after'>b</i>c</p>", "a*b* c")]
+    [InlineData("<p>a<i data-ziggurat-apart='space-before'>b</i>c</p>", "a *b*c")]
+    [InlineData("<a href='/p'><span data-ziggurat-apart='line'>Abrigo</span><span data-ziggurat-apart='line'>450 €</span></a>", "[Abrigo 450 €](/p)")]
+    [InlineData("<h1><span data-ziggurat-apart='line'>Gran</span><span data-ziggurat-apart='line'>venta</span></h1>", "# Gran venta")]
+    [InlineData("<table><tr><td><span data-ziggurat-apart='line'>a</span><span data-ziggurat-apart='line'>b</span></td></tr></table>", "| a<br>b |\n| --- |")]
+    [InlineData("<pre><code><span data-ziggurat-apart='line'>a</span><span data-ziggurat-apart='line'>b</span></code></pre>", "```\na\nb\n```")]
+    [InlineData("<p>H<sub>2</sub>O</p>", "H2O")]
+    public void WhatTheStylesSetApart_IsReadApart(string markup, string read) => Read(markup).ShouldBe(read);
+
+    // Text the page does not show is read and marked, once for all of a part: every element of one carries the mark.
+    [Theory]
+    [InlineData("<p><span data-ziggurat-hidden data-ziggurat-apart='space'>Agotado</span><span>Disponible</span></p>", "[hidden: Agotado] Disponible")]
+    [InlineData("<p>uno <b data-ziggurat-hidden>dos</b> tres</p>", "uno [hidden: **dos**] tres")]
+    [InlineData("<p><b>uno <i data-ziggurat-hidden>dos</i></b> tres</p>", "**uno [hidden: *dos*]** tres")]
+    [InlineData("<p><b><span data-ziggurat-hidden>uno</span></b></p>", "**[hidden: uno]**")]
+    [InlineData("<ul data-ziggurat-hidden><li data-ziggurat-hidden>uno</li><li data-ziggurat-hidden>dos</li></ul><p>tres</p>", "[hidden: - uno\n- dos]\n\ntres")]
+    [InlineData("<ul><li>uno</li><li data-ziggurat-hidden>dos</li><li data-ziggurat-hidden>tres</li></ul>", "- uno\n[hidden: - dos\n- tres]")]
+    [InlineData("<ul><li>uno<p data-ziggurat-hidden>dos</p></li><li>tres</li></ul>", "- uno\n\n[hidden: dos]\n- tres")]
+    [InlineData("<h2 data-ziggurat-hidden>uno</h2><p data-ziggurat-hidden>dos</p>", "[hidden: ## uno\n\ndos]")]
+    [InlineData("<div data-ziggurat-hidden> <span data-ziggurat-hidden></span></div><p>uno</p>", "uno")]
+    [InlineData("<div data-ziggurat-hidden>uno <i data-ziggurat-hidden='no'>dos</i> tres</div>", "[hidden: uno] *dos* [hidden: tres]")]
+    [InlineData("<div data-ziggurat-hidden><table><tr data-ziggurat-hidden><td data-ziggurat-hidden>a</td></tr></table></div>", "[hidden: | a |\n| --- |]")]
+    [InlineData("<blockquote>uno <i data-ziggurat-hidden>dos</i></blockquote>", "> uno [hidden: *dos*]")]
+    [InlineData("<pre>uno <i data-ziggurat-hidden>dos</i></pre>", "```\nuno [hidden: dos]\n```")]
+    [InlineData("<p><code>uno<i data-ziggurat-hidden> dos</i></code></p>", "`uno [hidden: dos]`")]
+    public void WhatThePageHides_IsReadAndMarked_OnceForEachPart(string markup, string read) => Read(markup).ShouldBe(read);
+
+    // In a name and in a cell as anywhere else.
+    [Theory]
+    [InlineData("<a href='/p'>Abrigo <i data-ziggurat-hidden>agotado</i></a>", "[Abrigo [hidden: agotado]](/p)")]
+    [InlineData("<a href='/p' data-ziggurat-hidden>Abrigo <i data-ziggurat-hidden>agotado</i></a>", "[hidden: [Abrigo agotado](/p)]")]
+    [InlineData("<button><i data-ziggurat-hidden>Cargando</i> Pagar</button>", "[button: [hidden: Cargando] Pagar]")]
+    [InlineData(
+        "<table><tr><td>a</td><td data-ziggurat-hidden>b</td></tr><tr data-ziggurat-hidden><td data-ziggurat-hidden>c</td><td data-ziggurat-hidden>d</td></tr>"
+        + "<tr data-ziggurat-hidden><td data-ziggurat-hidden>e</td></tr></table>",
+        "| a | [hidden: b] |\n| --- | --- |\n[hidden: | c | d |\n| e |]")]
+    public void WhatIsHiddenInANameOrACell_IsMarkedThere(string markup, string read) => Read(markup).ShouldBe(read);
+
+    // A part named by a selector may be hidden by what is around it.
+    [Fact]
+    public void APartOfWhatIsHidden_IsReadAsHidden() =>
+        HtmlConverter.Convert(new HtmlParser().ParseDocument("<nav data-ziggurat-hidden><a href='/x'>Tienda</a></nav>").QuerySelector("a"))
+            .ShouldBe("[hidden: [Tienda](/x)]");
+
     private static string Read(string markup) => HtmlConverter.Convert(markup);
 }
