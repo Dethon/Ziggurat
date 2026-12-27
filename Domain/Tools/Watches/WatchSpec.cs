@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Domain.Alerts;
 
 namespace Domain.Tools.Watches;
 
@@ -48,6 +49,21 @@ public abstract record WatchSpec
             ["deliverTo"] = DeliverTo is null ? null : new JsonArray([.. DeliverTo.Select(d => (JsonNode)d)]),
             ["userId"] = UserId
         }.ToJsonString(_json);
+    }
+
+    // Each effect's `insistent`, null where it has none, as a file is written. A keeper reads its kept watches without
+    // this: one written before still warns.
+    public static void CheckInsistent(IEnumerable<JsonObject?> ofEffects)
+    {
+        var refused = ofEffects
+            .Select((insistent, index) => insistent is null || WrittenInsistent.Refusal(insistent) is not { } refusal
+                ? null
+                : $"effects[{index}].{refusal}")
+            .FirstOrDefault(refusal => refusal is not null);
+        if (refused is not null)
+        {
+            throw new WatchSpecException(refused);
+        }
     }
 
     // The text as `parse` reads it, or null where it is no watch.
