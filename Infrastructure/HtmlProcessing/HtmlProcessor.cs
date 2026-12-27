@@ -169,7 +169,7 @@ public static partial class HtmlProcessor
                 $"CSS selector '{request.Selector}' did not match any elements");
         }
 
-        var contentParts = elements.Select(e => HtmlConverter.Convert(e, WebFetchOutputFormat.Markdown)).ToList();
+        var contentParts = elements.Select(e => HtmlConverter.Convert(e)).ToList();
         var content = string.Join("\n\n---\n\n", contentParts);
 
         return CreateSuccessResult(request.MaxLength, request.Offset, document.Title, content,
@@ -178,7 +178,7 @@ public static partial class HtmlProcessor
 
     private static HtmlProcessingResult ProcessFullBody(BrowseRequest request, IDocument document)
     {
-        var content = HtmlConverter.Convert(document.Body ?? document.DocumentElement, WebFetchOutputFormat.Markdown);
+        var content = HtmlConverter.Convert(document.Body ?? document.DocumentElement);
 
         return CreateSuccessResult(request.MaxLength, request.Offset, document.Title, content,
             ExtractMetadata(document));
@@ -198,7 +198,7 @@ public static partial class HtmlProcessor
         if (landmarks is [var main] && main.TextContent.Trim().Length >= MinTrustedExtractionChars)
         {
             return CreateSuccessResult(request.MaxLength, request.Offset, document.Title,
-                HtmlConverter.Convert(main, WebFetchOutputFormat.Markdown), ExtractMetadata(document));
+                HtmlConverter.Convert(main), ExtractMetadata(document));
         }
 
         return ProcessFullBody(request, document);
@@ -227,7 +227,7 @@ public static partial class HtmlProcessor
         }
 
         var metadata = UpdateMetadataFromArticle(ExtractMetadata(document), article);
-        var articleContent = HtmlConverter.Convert(article.Content, WebFetchOutputFormat.Markdown);
+        var articleContent = HtmlConverter.Convert(article.Content);
 
         return CreateSuccessResult(request.MaxLength, request.Offset, article.Title, articleContent, metadata);
     }

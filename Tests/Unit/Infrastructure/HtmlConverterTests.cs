@@ -1,4 +1,4 @@
-using Domain.DTOs;
+using AngleSharp.Html.Parser;
 using Infrastructure.HtmlProcessing;
 using Shouldly;
 
@@ -13,8 +13,7 @@ public class HtmlConverterTests
     public void Convert_AnImageInsideAButton_IsStillListed()
     {
         var markdown = HtmlConverter.Convert(
-            """<html><body><button><img src="/thumb.jpg" alt="Vista de la sala" data-img-w="300" data-img-h="300" data-img-ref="i-4"></button></body></html>""",
-            WebFetchOutputFormat.Markdown);
+            """<html><body><button><img src="/thumb.jpg" alt="Vista de la sala" data-img-w="300" data-img-h="300" data-img-ref="i-4"></button></body></html>""");
 
         markdown.ShouldContain("i-4");
         markdown.ShouldContain("Vista de la sala");
@@ -26,8 +25,7 @@ public class HtmlConverterTests
     public void Convert_AButtonWrittenAcrossLines_IsMarkedOnOneLine()
     {
         var markdown = HtmlConverter.Convert(
-            "<html><body><button>\n  <span>Icono</span>\n  Comprar ahora\n</button></body></html>",
-            WebFetchOutputFormat.Markdown);
+            "<html><body><button>\n  <span>Icono</span>\n  Comprar ahora\n</button></body></html>");
 
         markdown.ShouldContain("[button: Icono Comprar ahora]");
     }
@@ -45,7 +43,7 @@ public class HtmlConverterTests
                    </html>
                    """;
 
-        var markdown = HtmlConverter.Convert(html, WebFetchOutputFormat.Markdown);
+        var markdown = HtmlConverter.Convert(html);
 
         markdown.ShouldNotContain("Ã");
         markdown.ShouldNotContain("Â");
@@ -53,4 +51,90 @@ public class HtmlConverterTests
         markdown.ShouldContain("Cáceres");
         markdown.ShouldContain("30°C");
     }
+
+    // Two things a person sees apart are read apart: the space between them is a text of its own, and was dropped
+    // as empty, so "2 at 450 €" was read as "2450 €".
+    [Theory]
+    [InlineData("<p><span>2</span> <span>450 €</span></p>", "2 450 €")]
+    [InlineData("<p><span>2</span>\n   <span>450 €</span></p>", "2 450 €")]
+    [InlineData("<p><b>Lunes</b> <i>12:30</i></p>", "**Lunes** *12:30*")]
+    [InlineData("<p>De<b> lunes </b>a viernes</p>", "De **lunes** a viernes")]
+    [InlineData("<p><a href='/1'>uno</a> <a href='/2'>dos</a></p>", "[uno](/1) [dos](/2)")]
+    [InlineData("<p><a href='/1'>uno </a><a href='/2'>dos</a></p>", "[uno](/1) [dos](/2)")]
+    [InlineData("<select><option>S</option><option>M</option></select>", "S M")]
+    [InlineData("<form>Name</form><form>City</form>", "Name\n\nCity")]
+    [InlineData("<p>uno<b></b> dos</p>", "uno dos")]
+    [InlineData("<p>one line\n   of the markup</p>", "one line of the markup")]
+    [InlineData("<p>escribe &amp;lt;br&amp;gt;</p>", "escribe &lt;br&gt;")]
+    public void WhatStandsApartOnThePage_IsReadApart(string markup, string read) => Read(markup).ShouldBe(read);
+
+    // What a link holds is its name, on one line, whatever it is made of.
+    [Theory]
+    [InlineData("<a href='/p'><h3>Abrigo</h3><p>450 €</p></a>", "[Abrigo 450 €](/p)")]
+    [InlineData("<a href='/1'><div>uno</div></a><a href='/2'><div>dos</div></a>", "[uno](/1)\n\n[dos](/2)")]
+    [InlineData("<button>Añadir<br>a la cesta</button>", "[button: Añadir a la cesta]")]
+    public void ALinkOrAButton_IsNamedOnOneLine(string markup, string read) => Read(markup).ShouldBe(read);
+
+    // A cell is one line of its row, its own lines with <br> between them.
+    [Theory]
+    [InlineData("10<br>20", "10<br>20")]
+    [InlineData("<div>10</div><div>20</div>", "10<br>20")]
+    [InlineData("<p>10</p>\n<p>20</p>", "10<br>20")]
+    [InlineData("<ul><li>10</li><li>20</li></ul>", "- 10<br>- 20")]
+    [InlineData("<a href='/p'>Abrigo</a> 450 €", "[Abrigo](/p) 450 €")]
+    [InlineData("<b>10</b> <h3>20</h3>", "10<br>20")]
+    [InlineData("a|b", "a\\|b")]
+    [InlineData("<table><tr><td>a</td><td>b</td></tr><tr><td>c</td></tr></table>", "a \\| b<br>c")]
+    [InlineData("<pre>one\ntwo</pre>", "one<br>two")]
+    [InlineData("Sala <img alt='Vista' data-img-w='300' data-img-h='300' data-img-ref='i-4'> este", "Sala [image i-4: Vista] este")]
+    public void ACell_IsReadOnOneLine_WithItsLinksItsPicturesAndItsLines(string cell, string read) =>
+        Read($"<table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>{cell}</td></tr></table>")
+            .ShouldBe($"| A | B |\n| --- | --- |\n| 1 | {read} |");
+
+    [Fact]
+    public void ATable_SaysItsCaption_AndNoEmptyRow() =>
+        Read("<table><caption>Precios</caption><tr><td></td><td> </td></tr><tr><td>Abrigo</td><td>450 €</td></tr></table>")
+            .ShouldBe("Precios\n\n| Abrigo | 450 € |\n| --- | --- |");
+
+    [Fact]
+    public void AQuote_KeepsItsLinksItsParagraphsAndItsPictures() =>
+        Read("""
+             <blockquote><p>Lo dice <a href="/boe">el BOE</a></p>
+             <p>y <img alt="Portada" data-img-w="300" data-img-h="300" data-img-ref="i-1"></p></blockquote>
+             """)
+            .ShouldBe("> Lo dice [el BOE](/boe)\n>\n> y [image i-1: Portada]");
+
+    // Each pair is often in a wrapper of its own, which took the whole list with it.
+    [Theory]
+    [InlineData("<dl><dt>Peso</dt><dd>2 kg</dd><dt>Color</dt><dd><a href='/azul'>azul</a></dd></dl>")]
+    [InlineData("<dl><div><dt>Peso</dt><dd>2 kg</dd></div><div><dt>Color</dt><dd><p><a href='/azul'>azul</a></p></dd></div></dl>")]
+    public void ADefinitionList_IsRead_HoweverItsPairsAreWrapped(string markup) =>
+        Read(markup).Replace("\n\n", "\n").ShouldBe("**Peso**\n: 2 kg\n**Color**\n: [azul](/azul)");
+
+    [Theory]
+    [InlineData("<pre>a\n\n\n\n  b</pre>", "```\na\n\n\n\n  b\n```")]
+    [InlineData("<pre>a<br>b</pre>", "```\na\nb\n```")]
+    [InlineData("<pre><code><div>a</div><div>b</div></code></pre>", "```\na\nb\n```")]
+    [InlineData("<p>run <code>dotnet\n  test</code> now</p>", "run `dotnet test` now")]
+    public void Code_KeepsTheLinesItIsShownIn(string markup, string read) => Read(markup).ShouldBe(read);
+
+    [Theory]
+    [InlineData("<ul><li>uno</li><li><p>dos</p></li><li></li></ul>", "- uno\n- dos")]
+    [InlineData("<ul><li><div>uno</div></li><li><div>dos</div></li></ul>", "- uno\n- dos")]
+    [InlineData("<ul><li>uno<ol><li>dos</li></ol></li><li>tres</li></ul>", "- uno\n  1. dos\n- tres")]
+    [InlineData("<p>uno<br>dos<br><br>tres</p>", "uno  \ndos\n\ntres")]
+    [InlineData("<h2><span> Título </span></h2><h3></h3><p>texto</p>", "## Título\n\ntexto")]
+    public void ListsLinesAndHeadings_AreReadAsTheyAreShown(string markup, string read) => Read(markup).ShouldBe(read);
+
+    // A browse of one part names it by a selector, and that part is read as it would be within its page.
+    [Theory]
+    [InlineData("table", "<table><tr><td>Abrigo</td><td>450 €</td></tr></table>", "| Abrigo | 450 € |\n| --- | --- |")]
+    [InlineData("tr", "<table><tr><td>Abrigo</td><td>450 €</td></tr></table>", "| Abrigo | 450 € |")]
+    [InlineData("a", "<p>ver <a href='/p'>Abrigo</a></p>", "[Abrigo](/p)")]
+    [InlineData("ul", "<ul><li>uno</li></ul>", "- uno")]
+    [InlineData("td", "<table><tr><td><b>Abrigo</b><br>450 €</td></tr></table>", "**Abrigo**  \n450 €")]
+    public void APartOfAPage_IsReadAsItIsWithinIt(string selector, string markup, string read) =>
+        HtmlConverter.Convert(new HtmlParser().ParseDocument(markup).QuerySelector(selector)).ShouldBe(read);
+
+    private static string Read(string markup) => HtmlConverter.Convert(markup);
 }
