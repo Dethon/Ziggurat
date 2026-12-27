@@ -9,6 +9,7 @@ import {
   ingredientUnit,
   missing,
   readDraft,
+  recipeProblem,
   shelf,
   startingAmount,
   usedIn,
@@ -145,6 +146,21 @@ describe("a recipe being written", () => {
     expect(readDraft({ ...draft, name: " " }).valid).toBe(false);
     expect(readDraft({ ...draft, cooked: "0" }).valid).toBe(false);
     expect(readDraft({ ...draft, rows: [] })).toMatchObject({ counted: false, valid: false });
+  });
+
+  // The server's bounds, said while she types: past one, the save came back with a sentence that named nothing.
+  it("says which of the server's bounds it is past, and is not saved", () => {
+    const draft = { name: "Lentejas", rows, byWeight: true, cooked: "1800", servings: "" };
+    const many = Array.from({ length: 61 }, (_, index) => ({ key: String(index), foodId: String(index), amount: "1" }));
+    expect(recipeProblem(draft)).toBeNull();
+    expect(recipeProblem({ ...draft, name: "x".repeat(201) })).toEqual({ says: "recipeNameTooLong", max: 200 });
+    expect(recipeProblem({ ...draft, cooked: "50001" })).toEqual({ says: "recipeCookedTooMuch", max: 50000 });
+    expect(recipeProblem({ ...draft, byWeight: false, servings: "101" })).toEqual({ says: "recipeTooManyServings", max: 100 });
+    expect(recipeProblem({ ...draft, rows: [{ key: "a", foodId: "Lentejas", amount: "5001" }] })).toEqual({ says: "recipeAmountTooMuch", max: 5000 });
+    expect(recipeProblem({ ...draft, rows: many })).toEqual({ says: "recipeTooManyIngredients", max: 60 });
+    // Not read: she chose to count servings.
+    expect(recipeProblem({ ...draft, byWeight: false, cooked: "50001", servings: "4" })).toBeNull();
+    expect(readDraft({ ...draft, cooked: "50001" })).toMatchObject({ counted: true, valid: false });
   });
 
   it("is not counted while an amount is still being typed", () => {
