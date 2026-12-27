@@ -121,21 +121,21 @@ public sealed class TurnSender(
         // Behind a reply running, or a turn whose answer is not in, it most likely waits in the queue: drawn now it
         // would cut the reply in two. Nor is it drawn onto the device's copy, which a resume replaces whole.
         var message = MessageSent.Of(turn, identityStore.State.SignedIn?.UserId);
-        var drawn = place.Before.IsCompleted && !topicStreams.Snapshot(topic.TopicId).IsShown && !Shown().IsTheDevicesCopy;
+        var drawn = place.Before.IsCompleted && !topicStreams.Snapshot(topic.TopicId).IsShown && !shown().IsTheDevicesCopy;
         dispatcher.Dispatch<IAction>(drawn ? message : new MessageQueued(topic.TopicId, turn.SentAs));
         await place.Before;
 
-        var asWritten = Shown().Revision;
+        var asWritten = shown().Revision;
         var (receipt, oneWasLost) = await AskAsync(topic, turn, waiting: drawn ? null : turn.Message);
 
         // An answer lost was the connection's end, and the page reads the conversation on screen again once it is back:
         // whether the message stands there is then what that read says, and the answer is the one to the first asking.
-        var readAgain = oneWasLost && Shown().Revision != asWritten;
+        var readAgain = oneWasLost && shown().Revision != asWritten;
         switch (receipt?.Outcome)
         {
             case SendOutcome.Started:
                 // Onto the device's copy it is drawn by the resume that follows, with the rest of the conversation.
-                if (!drawn && !readAgain && !Shown().IsTheDevicesCopy)
+                if (!drawn && !readAgain && !shown().IsTheDevicesCopy)
                 {
                     topicStreams.FinalizeCurrent(topic.TopicId);
                     dispatcher.Dispatch(message);
@@ -156,7 +156,7 @@ public sealed class TurnSender(
                 return GiveBack(turn, receipt?.Refusal);
         }
 
-        PageConversation Shown() => messagesStore.State.For(topic.TopicId);
+        PageConversation shown() => messagesStore.State.For(topic.TopicId);
     }
 
     private async Task<TurnOutcome> AskAgainAsync(TurnRequest turn)

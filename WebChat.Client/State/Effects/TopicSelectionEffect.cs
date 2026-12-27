@@ -112,14 +112,18 @@ public sealed class TopicSelectionEffect : IDisposable
             // where it is instead, for the resume below to replace once with the conversation and the
             // reply it is running: the history holds nothing of a turn still running, and drawn alone it
             // took the question and the reply off the page until the resume had asked what was in flight.
-            if (ShowsNothing(topicId))
+            if (!IsTheKeptCopy(topicId))
             {
+                var revision = _messagesStore.State.For(topicId).Revision;
                 var history = await _topicService.GetHistoryAsync(topic.AgentId, topic.ChatId, topic.ThreadId);
 
-                // Re-check after async work - a send might have added messages.
-                if (history.IsLive && ShowsNothing(topicId))
+                // Words sent meanwhile are on the page already, and their turn is in no history yet: what was said
+                // before goes in beside them, since drawn whole it would take them off.
+                if (history.IsLive)
                 {
-                    _dispatcher.Dispatch(MessagesLoaded.Of(topicId, history.Value!));
+                    _dispatcher.Dispatch<IAction>(ShowsNothing(topicId)
+                        ? MessagesLoaded.Of(topicId, history.Value!)
+                        : new EntryIdsLearned(topicId, history.Value!, revision));
                 }
             }
         }

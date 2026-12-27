@@ -83,6 +83,31 @@ public sealed class TopicSelectionEffectTests : IDisposable
         _messagesStore.State.MessagesByTopic["topic-1"].Single().Content.ShouldBe("local");
     }
 
+    // Words sent before the conversation was read, over a slow connection or one just back, are drawn at once: what was
+    // said before them was then left off the page until their reply had ended.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HandleSelectTopicAsync_WordsSentBeforeItIsRead_AreDrawnAfterWhatWasSaidBefore(bool sentMeanwhile)
+    {
+        GivenTopic("topic-1");
+        _topicService.SetHistory(10, 20,
+            new ChatHistoryMessage(null, "user", "dinner?", "fran", null, EntryId: "e1"),
+            new ChatHistoryMessage("m-1", "assistant", "Soup", null, null, EntryId: "e2"));
+        _topicService.HistoryGate = new TaskCompletionSource();
+        var opening = _effect.HandleSelectTopicAsync("topic-1");
+        if (sentMeanwhile)
+        {
+            _dispatcher.Dispatch(MessageSent.Of(new TurnRequest("topic-1", "sent-1", "and dessert"), "fran"));
+        }
+
+        _topicService.HistoryGate.SetResult();
+        await opening;
+
+        _messagesStore.State.MessagesByTopic["topic-1"].Select(m => m.Content)
+            .ShouldBe(sentMeanwhile ? ["dinner?", "Soup", "and dessert"] : ["dinner?", "Soup"]);
+    }
+
     [Fact]
     public async Task HandleSelectTopicAsync_UnreadMessages_MarksTheTopicAsRead()
     {
