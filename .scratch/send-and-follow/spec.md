@@ -30,7 +30,8 @@ f8a3010f4, e4327557a, 06e2474b4, af293261e, c8f172e01, e31cc0a5a.
    never reads it), **before** the refusal is told, so a page that follows too late finds it in the history.
    On every channel. Left out: a sender who was not verified, a disabled member, another household's
    conversation. Never a schedule's or another fire's, nor an app's ask.
-7. **A reply over before it is followed** is read from the history. The hub keeps no ended stream.
+7. **A reply over before it is followed** is read from the history. The hub keeps an ended stream for one minute,
+   and only for a page that read its state before it ended and joins after: that page is given the rest.
 8. **Answer lost** (the connection drops between the send and its answer): the page asks again under the same
    id once it is live, within the ten seconds a send already waits, else the words go back to the composer.
    The hub remembers recent ids for a few minutes and repeats its first answer. A hub restart forgets them:

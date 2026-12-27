@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Domain.Agents;
 using Domain.Contracts;
+using Domain.Conversations;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Household;
@@ -59,6 +60,27 @@ public class ChatMonitorRefusedTurnKeptTests
 
         _lines.Told.ShouldBe(["failed user: hola", $"failed assistant: {RefusalAnswers.Suspended}"]);
         _lines.Line(new AgentKey(Conversation, "jonas").ToString())[0].GetEntryId().ShouldBe(name.ShouldNotBeNull());
+    }
+
+    // The reply is still cut off where it was, so it is offered again; asked again, one refusal takes the other's place.
+    [Fact]
+    public async Task AContinueRefused_LeavesTheReplyToBeCarriedOnStill()
+    {
+        var key = new AgentKey(Conversation, "jonas").ToString();
+        var cutOff = new ChatMessage(ChatRole.Assistant, "Once upon ");
+        cutOff.MarkInterrupted();
+        await _lines.Store.AppendMessagesAsync(key, [new ChatMessage(ChatRole.User, "un cuento"), cutOff]);
+        var asked = Hello() with { Content = Continuation.Instruction, Continuation = true };
+
+        await RunAsync("no key", asked);
+        await RunAsync("suspended", asked);
+
+        _lines.Told.ShouldBe(
+        [
+            "user: un cuento", "assistant: Once upon ",
+            $"failed user: {Continuation.Instruction}", $"failed assistant: {RefusalAnswers.Suspended}"
+        ]);
+        Continuation.CanCarryOn(_lines.Line(key)).ShouldBeTrue();
     }
 
     // A steer refused while the turn it was sent into still runs has its answer where its turn would have come: kept
