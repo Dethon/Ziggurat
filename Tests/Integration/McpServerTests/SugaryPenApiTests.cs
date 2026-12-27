@@ -79,8 +79,7 @@ public class SugaryPenApiTests
 
         var again = await client.PostAsJsonAsync("/api/pens", Pen(insulin: "Lyumjev"));
 
-        again.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        Text(await ReadAsync(again), "detail").ShouldBe(PenEndpoints.OpenedBeforeCurrent);
+        Text(await again.ShouldBeRefusedAsync("pen-not-newer"), "openedOn").ShouldBe("2026-10-01");
         (await ListAsync(client)).Single()!["replacedOn"].ShouldBeNull();
     }
 
@@ -111,8 +110,9 @@ public class SugaryPenApiTests
 
         var refused = await client.PostAsJsonAsync("/api/pens", Pen(insulin: null));
 
-        refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        Text(await ReadAsync(refused), "detail").ShouldBe(PenRules.NoInsulin);
+        await refused.ShouldBeRefusedAsync("bad-name", "A pen needs the insulin's name.");
+        await (await client.PostAsJsonAsync("/api/pens", Pen(days: 121)))
+            .ShouldBeRefusedAsync("pen-days-out-of-range", "A pen lasts between 1 and 120 days.");
         (await ListAsync(client)).ShouldBeEmpty();
     }
 
@@ -124,8 +124,7 @@ public class SugaryPenApiTests
 
         var refused = await client.PostAsJsonAsync("/api/pens", Pen(kind: "inhaled"));
 
-        refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        Text(await ReadAsync(refused), "detail").ShouldBe(PenEndpoints.UnknownKind);
+        await refused.ShouldBeRefusedAsync("unknown-word", "A pen is rapid or basal.");
     }
 
     // A correction keeps its kind: the insulin, the day and the days are hers to change.
@@ -155,8 +154,7 @@ public class SugaryPenApiTests
 
         var refused = await client.PutAsJsonAsync($"/api/pens/{old}", Pen(openedOn: "2026-10-21"));
 
-        refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        Text(await ReadAsync(refused), "detail").ShouldBe(PenEndpoints.OpenedAfterReplaced);
+        Text(await refused.ShouldBeRefusedAsync("pen-after-replacement"), "replacedOn").ShouldBe("2026-10-20");
     }
 
     [Fact]

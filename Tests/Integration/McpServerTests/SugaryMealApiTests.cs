@@ -170,15 +170,15 @@ public class SugaryMealApiTests
         saved["doses"]!.AsArray().Single()!["units"]!.GetValue<double>().ShouldBe(4.5);
     }
 
-    public static TheoryData<double, string?, string> RefusedDoses => new()
+    public static TheoryData<double, string?, string, string> RefusedDoses => new()
     {
-        { 0, null, "A dose needs a number of units above 0." }
+        { 0, null, "units-not-above-zero", "A dose needs a number of units above 0." }
     };
 
     // A failure never leaves the meal saved and her dose silently lost.
     [Theory]
     [MemberData(nameof(RefusedDoses))]
-    public async Task AMealSavedWithARefusedDose_StoresNeither(double units, string? note, string sentence)
+    public async Task AMealSavedWithARefusedDose_StoresNeither(double units, string? note, string code, string sentence)
     {
         await using var server = await SugaryServer.StartAsync();
         var client = await server.SignedInAsync();
@@ -187,8 +187,7 @@ public class SugaryMealApiTests
 
         var response = await client.PostAsJsonAsync("/api/meals", meal);
 
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await ReadAsync(response))["detail"]!.GetValue<string>().ShouldBe(sentence);
+        await response.ShouldBeRefusedAsync(code, sentence);
         (await client.GetFromJsonAsync<JsonNode>("/api/meals"))!.AsArray().ShouldBeEmpty();
         (await client.GetFromJsonAsync<JsonNode>("/api/doses"))!.AsArray().ShouldBeEmpty();
     }
@@ -334,7 +333,7 @@ public class SugaryMealApiTests
     }
 
     [Fact]
-    public async Task AMealWithoutItemsOrWithInconsistentCarbs_IsRejected()
+    public async Task AMealThatMakesNoSense_IsRefused()
     {
         await using var server = await SugaryServer.StartAsync();
         var client = await server.SignedInAsync();
@@ -343,8 +342,21 @@ public class SugaryMealApiTests
         var inverted = Meal();
         inverted["items"]![0]!["carbsLow"] = 90;
 
-        (await client.PostAsJsonAsync("/api/meals", empty)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await client.PostAsJsonAsync("/api/meals", inverted)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        var endless = Meal();
+        endless["items"] = new JsonArray([.. Enumerable.Range(0, 51).Select(_ => Meal()["items"]![0]!.DeepClone())]);
+        var nameless = Meal();
+        nameless["items"]![0]!["name"] = " ";
+        var wordy = Meal();
+        wordy["notes"] = new string('x', 2001);
+        var unseen = Meal();
+        unseen["photo"] = "data:image/png;base64,AAAA";
+
+        await (await client.PostAsJsonAsync("/api/meals", empty)).ShouldBeRefusedAsync("no-items");
+        await (await client.PostAsJsonAsync("/api/meals", inverted)).ShouldBeRefusedAsync("carbs-out-of-order");
+        await (await client.PostAsJsonAsync("/api/meals", endless)).ShouldBeRefusedAsync("too-many-items");
+        await (await client.PostAsJsonAsync("/api/meals", nameless)).ShouldBeRefusedAsync("bad-name");
+        await (await client.PostAsJsonAsync("/api/meals", wordy)).ShouldBeRefusedAsync("note-too-long");
+        await (await client.PostAsJsonAsync("/api/meals", unseen)).ShouldBeRefusedAsync("bad-photo");
     }
 
     // What she saves in the app is what another agent reads at /sugary, with nothing in between.

@@ -2,6 +2,7 @@ using Domain.Contracts;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Household;
 using Mcp.Hosting;
+using McpServerSugary.Refusals;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -27,9 +28,6 @@ namespace McpServerSugary.App;
 internal static class SugaryAccess
 {
     public const string PersonParameter = "person";
-    public const string NotYours = "sugary-not-yours";
-    public const string ReadOnly = "viewing-read-only";
-    public const string NotGranted = "not-granted";
 
     // The household's, not a person's log: the pantry and what fills it.
     private static readonly string[] _household = ["/api/foods", "/api/recipes", "/api/products", "/api/labels", "/api/food-estimates"];
@@ -52,7 +50,8 @@ internal static class SugaryAccess
         var granted = me?.ReadsEveryLog ?? false;
         if (!usesSugary && !granted)
         {
-            return Refuse(StatusCodes.Status403Forbidden, NotYours, "Sugary is not on for you.");
+            return new Refusal(RefusalCode.SugaryNotYours, "Sugary is not on for you.")
+                .Answer(StatusCodes.Status403Forbidden);
         }
 
         var admitted = person with { UsesSugary = usesSugary, Readable = granted ? [.. people.Where(p => p.UsesSugary)] : [] };
@@ -66,7 +65,8 @@ internal static class SugaryAccess
         {
             if (!usesSugary && !http.Request.Path.Equals("/api/session", StringComparison.OrdinalIgnoreCase))
             {
-                return Refuse(StatusCodes.Status403Forbidden, NotYours, "Sugary is not on for you: you have no log of your own.");
+                return new Refusal(RefusalCode.SugaryNotYours, "Sugary is not on for you: you have no log of your own.")
+                    .Answer(StatusCodes.Status403Forbidden);
             }
 
             Person.Admitted(http, admitted);
@@ -75,18 +75,17 @@ internal static class SugaryAccess
 
         if (!HttpMethods.IsGet(http.Request.Method) && !HttpMethods.IsHead(http.Request.Method) && !WritesOnlyTheirOwn(http))
         {
-            return Refuse(StatusCodes.Status403Forbidden, ReadOnly, "Somebody else's log is read, never written, from here.");
+            return new Refusal(RefusalCode.ViewingReadOnly, "Somebody else's log is read, never written, from here.")
+                .Answer(StatusCodes.Status403Forbidden);
         }
 
         if (admitted.Readable.FirstOrDefault(p => p.UserId == named) is not { } other)
         {
-            return Refuse(StatusCodes.Status403Forbidden, NotGranted, "That log is not one you may read.");
+            return new Refusal(RefusalCode.NotGranted, "That log is not one you may read.")
+                .Answer(StatusCodes.Status403Forbidden);
         }
 
         Person.Admitted(http, admitted with { Log = new Account(person.Account.TenantId, other.UserId) });
         return null;
     }
-
-    private static IResult Refuse(int status, string code, string detail) =>
-        Results.Problem(detail, statusCode: status, extensions: new Dictionary<string, object?> { ["code"] = code });
 }

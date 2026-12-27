@@ -1,3 +1,5 @@
+using McpServerSugary.Refusals;
+
 namespace McpServerSugary.Store;
 
 // What a day of her calendar can say besides her words. The codes are the wire's and the mount's; the
@@ -12,9 +14,12 @@ public static class DayEntries
         "cravings", "acne"
     ];
 
-    public const string UnknownFlow = "A flow is spotting, light, medium or heavy.";
-
-    public static string UnknownSymptom(string code) => $"Not a symptom Sugary knows: {code}.";
+    public static Refusal? Problem(string? flow, IEnumerable<string> symptoms) =>
+        flow is not null && !Flows.Contains(flow)
+            ? new Refusal(RefusalCode.UnknownWord, "A flow is spotting, light, medium or heavy.", ("field", "flow"))
+            : symptoms.FirstOrDefault(code => !Symptoms.Contains(code)) is { } unknown
+                ? new Refusal(RefusalCode.UnknownWord, $"Not a symptom Sugary knows: {unknown}.", ("field", "symptoms"))
+                : null;
 
     public static IReadOnlyList<string> Ordered(IEnumerable<string> codes)
     {

@@ -94,24 +94,23 @@ public class SugaryDayNoteApiTests
         (await ListAsync(client)).Single()!["text"]!.GetValue<string>().Length.ShouldBe(500);
     }
 
-    public static TheoryData<string, string, string?, string> Refusals => new()
+    public static TheoryData<string, string, string?, string, string> Refusals => new()
     {
-        { "too long", "2026-10-12", new string('x', 501), "A note can be at most 500 characters." },
-        { "in the future", FromToday(2), "cramps", "A note can't be for a day after today." },
-        { "not a day", "2026-13-40", "cramps", "A day is written as yyyy-MM-dd." }
+        { "too long", "2026-10-12", new string('x', 501), "note-too-long", "A note can be at most 500 characters." },
+        { "in the future", FromToday(2), "cramps", "in-future", "A note can't be for a day after today." },
+        { "not a day", "2026-13-40", "cramps", "no-day", "A day is written as yyyy-MM-dd." }
     };
 
     [Theory]
     [MemberData(nameof(Refusals))]
-    public async Task ARefusedNote_SaysWhyAndStoresNothing(string _, string day, string? text, string sentence)
+    public async Task ARefusedNote_SaysWhyAndStoresNothing(string _, string day, string? text, string code, string sentence)
     {
         await using var server = await SugaryServer.StartAsync();
         var client = await server.SignedInAsync();
 
         var response = await PutAsync(client, day, text);
 
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await response.Content.ReadFromJsonAsync<JsonNode>(_json))!["detail"]!.GetValue<string>().ShouldBe(sentence);
+        await response.ShouldBeRefusedAsync(code, sentence);
         (await ListAsync(client)).ShouldBeEmpty();
     }
 
@@ -165,9 +164,9 @@ public class SugaryDayNoteApiTests
     }
 
     [Theory]
-    [InlineData("flow", "gushing", "A flow is spotting, light, medium or heavy.")]
-    [InlineData("symptoms", "sneezing", "Not a symptom Sugary knows: sneezing.")]
-    public async Task AFlowOrSymptomItDoesNotKnow_IsRefused(string field, string value, string sentence)
+    [InlineData("flow", "gushing", "unknown-word", "A flow is spotting, light, medium or heavy.")]
+    [InlineData("symptoms", "sneezing", "unknown-word", "Not a symptom Sugary knows: sneezing.")]
+    public async Task AFlowOrSymptomItDoesNotKnow_IsRefused(string field, string value, string code, string sentence)
     {
         await using var server = await SugaryServer.StartAsync();
         var client = await server.SignedInAsync();
@@ -176,8 +175,7 @@ public class SugaryDayNoteApiTests
 
         var response = await SaveAsync(client, "2026-10-12", body);
 
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await response.Content.ReadFromJsonAsync<JsonNode>(_json))!["detail"]!.GetValue<string>().ShouldBe(sentence);
+        await response.ShouldBeRefusedAsync(code, sentence);
         (await ListAsync(client)).ShouldBeEmpty();
     }
 

@@ -1,4 +1,5 @@
 using Domain.DTOs.Sugary;
+using McpServerSugary.Refusals;
 using McpServerSugary.Store;
 using Shouldly;
 
@@ -63,27 +64,27 @@ public class PenRulesTests
 
     [Theory]
     [InlineData("Fiasp", 28, null)]
-    [InlineData(" ", 28, PenRules.NoInsulin)]
-    [InlineData(null, 28, PenRules.NoInsulin)]
-    [InlineData("Fiasp", 0, PenRules.DaysOutOfRange)]
-    [InlineData("Fiasp", 121, PenRules.DaysOutOfRange)]
-    [InlineData("Fiasp", null, PenRules.DaysOutOfRange)]
-    public void APen_NeedsAnInsulinAndItsDays(string? insulin, int? days, string? problem) =>
-        PenRules.Problem(insulin, _opened, days, today: _opened).ShouldBe(problem);
+    [InlineData(" ", 28, RefusalCode.BadName)]
+    [InlineData(null, 28, RefusalCode.BadName)]
+    [InlineData("Fiasp", 0, RefusalCode.PenDaysOutOfRange)]
+    [InlineData("Fiasp", 121, RefusalCode.PenDaysOutOfRange)]
+    [InlineData("Fiasp", null, RefusalCode.PenDaysOutOfRange)]
+    public void APen_NeedsAnInsulinAndItsDays(string? insulin, int? days, RefusalCode? code) =>
+        (PenRules.Problem(insulin, _opened, days, today: _opened)?.Code).ShouldBe(code);
 
     [Fact]
     public void APen_IsNotOpenedAfterTomorrow()
     {
         PenRules.Problem("Fiasp", _opened.AddDays(1), 28, today: _opened).ShouldBeNull();
-        PenRules.Problem("Fiasp", _opened.AddDays(2), 28, today: _opened).ShouldBe(PenRules.OpenedInFuture);
+        PenRules.Problem("Fiasp", _opened.AddDays(2), 28, today: _opened)!.Code.ShouldBe(RefusalCode.InFuture);
     }
 
     [Fact]
     public void APen_NeedsTheDayItWasOpened() =>
-        PenRules.Problem("Fiasp", null, 28, today: _opened).ShouldBe(PenRules.NoOpenedOn);
+        PenRules.Problem("Fiasp", null, 28, today: _opened)!.Code.ShouldBe(RefusalCode.NoDay);
 
     [Fact]
     public void AnInsulinName_IsKeptShort() =>
-        PenRules.Problem(new string('x', PenRules.MaxInsulin + 1), _opened, 28, today: _opened)
-            .ShouldBe(PenRules.InsulinTooLong);
+        PenRules.Problem(new string('x', PenRules.MaxInsulin + 1), _opened, 28, today: _opened)!
+            .Code.ShouldBe(RefusalCode.BadName);
 }

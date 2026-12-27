@@ -126,43 +126,42 @@ public class SugaryExerciseApiTests
             .ShouldBe(HttpStatusCode.Created);
     }
 
-    public static TheoryData<string, JsonObject, string> Refusals => new()
+    public static TheoryData<string, JsonObject, string, string> Refusals => new()
     {
-        { "no start", Session(startedAt: null), "A session needs the time it started." },
-        { "an unknown kind", Session("swim"), "A session is a walk, the gym or another kind." },
-        { "other with no name", Session("other", name: "  "), "Another kind of exercise needs a name." },
-        { "a name too long", Session("other", name: new string('a', 41)), "A name can be at most 40 characters." },
-        { "a note too long", Session(note: new string('a', 201)), "A note can be at most 200 characters." },
+        { "no start", Session(startedAt: null), "no-time", "A session needs the time it started." },
+        { "an unknown kind", Session("swim"), "unknown-word", "A session is a walk, the gym or another kind." },
+        { "other with no name", Session("other", name: "  "), "bad-name", "Another kind of exercise needs a name." },
+        { "a name too long", Session("other", name: new string('a', 41)), "bad-name", "A name can be at most 40 characters." },
+        { "a note too long", Session(note: new string('a', 201)), "note-too-long", "A note can be at most 200 characters." },
         {
             "an end at its start", Session(startedAt: "2026-10-11T10:00:00Z", endedAt: "2026-10-11T10:00:00Z"),
-            "A session has to end after it starts."
+            "ends-before-start", "A session has to end after it starts."
         },
         {
             "over twelve hours", Session(startedAt: "2026-10-11T06:00:00Z", endedAt: "2026-10-11T18:00:01Z"),
-            "A session can be at most 12 hours."
+            "session-too-long", "A session can be at most 12 hours."
         },
         {
             "a start in the future", Session(startedAt: Ago(TimeSpan.FromHours(-1)), endedAt: null),
-            "A session can't start or end in the future."
+            "in-future", "A session can't start or end in the future."
         },
         {
             "an end in the future",
             Session(startedAt: Ago(TimeSpan.FromMinutes(20)), endedAt: Ago(TimeSpan.FromHours(-1))),
-            "A session can't start or end in the future."
+            "in-future", "A session can't start or end in the future."
         }
     };
 
     [Theory]
     [MemberData(nameof(Refusals))]
-    public async Task ARefusedSession_SaysWhyAndStoresNothing(string _, JsonObject session, string sentence)
+    public async Task ARefusedSession_SaysWhyAndStoresNothing(string _, JsonObject session, string code, string sentence)
     {
         await using var server = await SugaryServer.StartAsync();
         var client = await server.SignedInAsync();
 
         var response = await client.PostAsJsonAsync("/api/exercise", session);
 
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await ReadAsync(response))["detail"]!.GetValue<string>().ShouldBe(sentence);
+        await response.ShouldBeRefusedAsync(code, sentence);
         (await ListAsync(client)).ShouldBeEmpty();
     }
 
@@ -177,8 +176,7 @@ public class SugaryExerciseApiTests
         var response = await client.PutAsJsonAsync($"/api/exercise/{id}",
             Session(startedAt: "2026-10-11T06:00:00Z", endedAt: "2026-10-11T18:00:01Z"));
 
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await ReadAsync(response))["detail"]!.GetValue<string>().ShouldBe("A session can be at most 12 hours.");
+        await response.ShouldBeRefusedAsync("session-too-long", "A session can be at most 12 hours.");
         var kept = (await ListAsync(client)).Single()!;
         kept["kind"]!.GetValue<string>().ShouldBe("walk");
         Instant(kept, "endedAt").ShouldBe(DateTimeOffset.Parse("2026-10-11T08:45:00Z", CultureInfo.InvariantCulture));
@@ -197,10 +195,11 @@ public class SugaryExerciseApiTests
 
         var response = await client.PostAsJsonAsync("/api/exercise", Session("gym", Ago(TimeSpan.Zero), null));
 
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        var problem = await response.ShouldBeRefusedAsync("session-running");
         var home = TimeZoneInfo.ConvertTime(started, TimeZoneInfo.FindSystemTimeZoneById("Europe/Madrid"));
-        (await ReadAsync(response))["detail"]!.GetValue<string>().ShouldBe(
+        problem["detail"]!.GetValue<string>().ShouldBe(
             $"Another session has been running since {home:yyyy-MM-dd HH:mm}. Stop it first.");
+        Instant(problem, "since").ShouldBe(started);
         (await ListAsync(client)).Count.ShouldBe(1);
     }
 

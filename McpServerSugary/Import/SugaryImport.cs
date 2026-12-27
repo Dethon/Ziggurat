@@ -79,7 +79,7 @@ public static class SugaryImport
         };
         if (MealRules.MealProblem(meal.Items, meal.FirstEstimate, meal.Notes, meal.Outcome) is { } problem)
         {
-            throw row.Refused(problem);
+            throw row.Refused(problem.Detail);
         }
 
         MealRules.Total(meal);
@@ -103,7 +103,7 @@ public static class SugaryImport
         {
             Position = (int)row.RequiredNumber("position") - 1
         };
-        return MealRules.ItemProblem(item) is { } problem ? throw row.Refused(problem) : item;
+        return MealRules.ItemProblem(item) is { } problem ? throw row.Refused(problem.Detail) : item;
     }
 
     // The export has no creation time for a food, so it is the moment it arrived here.

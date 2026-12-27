@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Domain.Exceptions;
+using McpServerSugary.Refusals;
 using McpServerSugary.Settings;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -17,8 +18,6 @@ namespace McpServerSugary.App;
 // service's, once for every app of the deployment.
 public static class SugaryApp
 {
-    public const string AccountsUnavailable = "accounts-unavailable";
-
     public static IServiceCollection AddSugaryApp(this IServiceCollection services, SugarySettings settings)
     {
         services.TryAddSingleton(TimeProvider.System);
@@ -57,9 +56,9 @@ public static class SugaryApp
             catch (AccountsUnansweredException ex) when (!context.Response.HasStarted)
             {
                 app.Logger.LogWarning(ex, "The accounts service did not answer for a {Method} request to Sugary", context.Request.Method);
-                await Results.Problem("Your household could not be read just now. Try again in a moment.",
-                        statusCode: StatusCodes.Status503ServiceUnavailable,
-                        extensions: new Dictionary<string, object?> { ["code"] = AccountsUnavailable })
+                await new Refusal(
+                        RefusalCode.AccountsUnavailable, "Your household could not be read just now. Try again in a moment.")
+                    .Answer(StatusCodes.Status503ServiceUnavailable)
                     .ExecuteAsync(context);
             }
         });

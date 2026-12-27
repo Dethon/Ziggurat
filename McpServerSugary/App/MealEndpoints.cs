@@ -1,4 +1,5 @@
 using Domain.DTOs.Sugary;
+using McpServerSugary.Refusals;
 using McpServerSugary.Store;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -90,7 +91,7 @@ public static class MealEndpoints
         // to record with it.
         if ((Validate(request) ?? DoseProblem(request.Dose)) is { } problem)
         {
-            return Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest);
+            return problem.Answer();
         }
 
         // The first estimate is a record of what happened, so it is set here and never edited.
@@ -146,7 +147,7 @@ public static class MealEndpoints
 
         if (Validate(request) is { } problem)
         {
-            return Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest);
+            return problem.Answer();
         }
 
         Apply(request, meal);
@@ -192,7 +193,7 @@ public static class MealEndpoints
             .ToLookup(entry => entry.meal, entry => entry.linked);
     }
 
-    private static string? DoseProblem(MealDoseRequest? dose) =>
+    private static Refusal? DoseProblem(MealDoseRequest? dose) =>
         dose is null ? null : DoseRules.Problem(dose.Units, DoseKind.Rapid, dose.Note);
 
     private static async Task<IResult> PhotoAsync(Guid id, SugaryDbContext db, CancellationToken ct) =>
@@ -215,10 +216,10 @@ public static class MealEndpoints
 
     private static IReadOnlyList<MealItem> InOrder(IEnumerable<MealItem> items) => [.. items.OrderBy(i => i.Position)];
 
-    private static string? Validate(SaveMealRequest request) =>
+    private static Refusal? Validate(SaveMealRequest request) =>
         MealRules.MealProblem(request.Items, request.FirstEstimate, request.Notes, request.Outcome)
         ?? (request.Photo is not null && DecodePhoto(request.Photo) is null
-            ? "The photo must be a JPEG data URL under 400 KB."
+            ? new Refusal(RefusalCode.BadPhoto, "The photo must be a JPEG data URL under 400 KB.")
             : null);
 
     private static byte[]? DecodePhoto(string? dataUrl)
