@@ -121,13 +121,20 @@ public sealed class PathJail
             }
             else
             {
-                at = Path.IsPathRooted(target) ? Path.GetPathRoot(target)! : at;
+                at = Path.IsPathRooted(target) ? Path.GetPathRoot(TargetFrom(at, target))! : at;
                 NamesFromLast(target).ForEach(ahead.Push);
             }
         }
 
         return at;
     }
+
+    // What a link kept in a directory leads to, its `..` left to whoever follows it. On Windows it may be rooted and name
+    // no drive, and is then on the link's.
+    public static string TargetFrom(string directory, string target) =>
+        Path.IsPathRooted(target) && !Path.IsPathFullyQualified(target)
+            ? Path.Join(Path.GetPathRoot(directory), target)
+            : Path.Combine(directory, target);
 
     private static List<string> NamesFromLast(string path) =>
     [

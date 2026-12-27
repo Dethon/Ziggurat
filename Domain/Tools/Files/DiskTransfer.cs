@@ -206,7 +206,7 @@ public static class DiskTransfer
         var at = PathJail.EntryAt(link);
         for (var hops = 0; hops < 40 && at is not null && LinkTarget(at) is { } target; hops++)
         {
-            at = PathJail.EntryAt(Path.Combine(Path.GetDirectoryName(at)!, target));
+            at = PathJail.EntryAt(PathJail.TargetFrom(Path.GetDirectoryName(at)!, target));
             if (at == there)
             {
                 return true;
