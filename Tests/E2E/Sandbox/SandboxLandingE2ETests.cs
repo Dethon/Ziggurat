@@ -1,5 +1,6 @@
 using Domain.Agents;
 using Domain.DTOs.Channel;
+using Domain.Tools;
 using Domain.Tools.FileSystem;
 using Infrastructure.Agents;
 using Infrastructure.Agents.Mcp;
@@ -104,8 +105,7 @@ public class SandboxLandingE2ETests(SandboxE2EFixture fixture)
         // The reason is named rather than "some error", so this cannot pass for something that has
         // nothing to do with who the container runs as.
         created!["ok"]!.GetValue<bool>().ShouldBeFalse(created.ToJsonString());
-        created["message"]!.GetValue<string>().ShouldContain("/uploads");
-        created["message"]!.GetValue<string>().ShouldContain("denied");
+        created["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.PermissionDenied);
     }
 
     private static async Task<VirtualFileSystemRegistry> MountAsync(

@@ -17,7 +17,7 @@ public abstract class TextToolBase(string vaultPath, string[]? allowedExtensions
     {
         if (!Jail.TryResolve(filePath, out var fullPath))
         {
-            return FsError.Invalid<string>(Jail.DeniedMessage);
+            return FsError.Invalid<string>(PathJail.DeniedMessage);
         }
 
         if (!File.Exists(fullPath))

@@ -1,9 +1,11 @@
 using Domain.DTOs.WebChat;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Tests.Unit.WebChat.Client.Fixtures;
 using WebChat.Client.Contracts;
 using WebChat.Client.Models;
+using WebChat.Client.Services.Streaming;
 using WebChat.Client.State;
 using WebChat.Client.State.Connection;
 using WebChat.Client.State.Effects;
@@ -50,6 +52,8 @@ public sealed class TopicSelectionEffectTests : IDisposable
             _sessionService,
             _topicService,
             _streamResumeService,
+            new ConversationReads(
+                _dispatcher, _topicService, _topicsStore, _messagesStore, _pageVisibility, NullLogger<ConversationReads>.Instance),
             _lastVisit,
             _liveConnection,
             _pageVisibility,

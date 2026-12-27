@@ -2,6 +2,7 @@ using System.Reactive.Disposables;
 using WebChat.Client.Contracts;
 using WebChat.Client.Extensions;
 using WebChat.Client.Models;
+using WebChat.Client.Services.Streaming;
 using WebChat.Client.State.Connection;
 using WebChat.Client.State.Messages;
 using WebChat.Client.State.Toast;
@@ -18,6 +19,7 @@ public sealed class TopicSelectionEffect : IDisposable
     private readonly IChatSessionService _sessionService;
     private readonly ITopicService _topicService;
     private readonly IStreamResumeService _streamResumeService;
+    private readonly ConversationReads _reads;
     private readonly ILastVisitStorage _lastVisit;
     private readonly IChatLiveConnection _liveConnection;
     private readonly IPageVisibility _pageVisibility;
@@ -31,6 +33,7 @@ public sealed class TopicSelectionEffect : IDisposable
         IChatSessionService sessionService,
         ITopicService topicService,
         IStreamResumeService streamResumeService,
+        ConversationReads reads,
         ILastVisitStorage lastVisit,
         IChatLiveConnection liveConnection,
         IPageVisibility pageVisibility,
@@ -43,6 +46,7 @@ public sealed class TopicSelectionEffect : IDisposable
         _sessionService = sessionService;
         _topicService = topicService;
         _streamResumeService = streamResumeService;
+        _reads = reads;
         _lastVisit = lastVisit;
         _liveConnection = liveConnection;
         _pageVisibility = pageVisibility;
@@ -114,17 +118,7 @@ public sealed class TopicSelectionEffect : IDisposable
             // took the question and the reply off the page until the resume had asked what was in flight.
             if (!IsTheKeptCopy(topicId))
             {
-                var revision = _messagesStore.State.For(topicId).Revision;
-                var history = await _topicService.GetHistoryAsync(topic.AgentId, topic.ChatId, topic.ThreadId);
-
-                // Words sent meanwhile are on the page already, and their turn is in no history yet: what was said
-                // before goes in beside them, since drawn whole it would take them off.
-                if (history.IsLive)
-                {
-                    _dispatcher.Dispatch<IAction>(ShowsNothing(topicId)
-                        ? MessagesLoaded.Of(topicId, history.Value!)
-                        : new EntryIdsLearned(topicId, history.Value!, revision));
-                }
+                await _reads.OpenedAsync(topic);
             }
         }
 
@@ -136,9 +130,6 @@ public sealed class TopicSelectionEffect : IDisposable
     }
 
     private bool IsTheKeptCopy(string topicId) => _messagesStore.State.For(topicId).IsTheDevicesCopy;
-
-    private bool ShowsNothing(string topicId) =>
-        _messagesStore.State.For(topicId) is { IsTheDevicesCopy: false, Messages.Count: 0 };
 
     private async Task DrawWhatWasKeptAsync(string topicId)
     {

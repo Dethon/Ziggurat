@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Domain.DTOs;
 using Domain.DTOs.FileSystem;
+using Domain.Tools.Files;
 using Domain.Tools.FileSystem;
 
 namespace Domain.Tools.Text;
@@ -331,7 +332,7 @@ public class TextSearchTool(string vaultPath, string[]? allowedExtensions)
 
         if (!Jail.Contains(fullPath))
         {
-            return FsError.Invalid<string>(Jail.DeniedMessage);
+            return FsError.Invalid<string>(PathJail.DeniedMessage);
         }
 
         return Directory.Exists(fullPath)

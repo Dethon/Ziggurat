@@ -108,6 +108,7 @@ public static class ServiceCollectionExtensions
         public IServiceCollection AddWebChatStreaming()
         {
             services.AddScoped<TopicStreams>();
+            services.AddScoped<ConversationReads>();
             services.AddScoped<StreamResumeService>();
             services.AddScoped<IStreamResumeService>(sp => sp.GetRequiredService<StreamResumeService>());
             services.AddScoped<TurnSender>();

@@ -14,11 +14,14 @@ public class BlobReadTool(string rootPath)
         Returns { contentBase64, eof, totalBytes }.
         """;
 
-    public FsResult<FsBlobReadResult> Run(string path, long offset, int length)
+    public FsResult<FsBlobReadResult> Run(string path, long offset, int length) =>
+        DiskFailure.Reading(path, () => Read(path, offset, length));
+
+    private FsResult<FsBlobReadResult> Read(string path, long offset, int length)
     {
         if (!_jail.TryResolve(path, out var resolved))
         {
-            return FsError.Invalid<FsBlobReadResult>(_jail.DeniedMessage);
+            return FsError.Invalid<FsBlobReadResult>(PathJail.DeniedMessage);
         }
 
         if (offset < 0 || length < 0)

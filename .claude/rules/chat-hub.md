@@ -38,6 +38,7 @@ paths:
 ## The line and the page
 
 - **Every page follows a reply by the resume wire, its sender's included** (user's decision, 2026-12-27). A reply over before a page asked after it is read from the history, so whatever a stream tells must be kept before it is told; one over between its state and its wire is handed over for a minute (`RestOf`), only to a page that names the stream.
+- **A stop alone ends a stream before its turn is kept**: the agent says when it is (`settle_stop`), and the hub tells the pages (`OnStopSettled`; user's decision, 2026-12-27). No page waits or asks again for it.
 - **A turn asked for on a page is `TurnSender`'s from the press**: whoever asks waits for nothing first, so its order and its conversation are the press's.
 - **A topic's streams are numbered, the later the greater, across restarts too**: a send's answer, a start's push and the state all name theirs, and the page asks after each once. A resume that saw another stream than the one running is ended at once.
 - **A person's message keeps the id its page sent it under (`SentAs`), send to history**: a page finds its own by that alone, never by its words.

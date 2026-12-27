@@ -96,6 +96,10 @@ public interface IChannelConnection : IHouseholdChannel
     // drawn, or sent as itself.
     Task<bool> TakesFilesAsync(CancellationToken ct) => Task.FromResult(ShowsToolCalls && ShowsToolResults);
 
+    // A stop this channel sent is over: what it cut is in the conversation's history now, or never will be. Said to a
+    // channel that keeps pages of its conversations, which read it then; a no-op everywhere else, and when not connected.
+    Task SettleStopAsync(string conversationId, string? agentId, CancellationToken ct) => Task.CompletedTask;
+
     // The principal is the turn's, so a channel that keeps topics can say whose a minted one is —
     // the review host decides that from the turn, never the channel that asked (ADR 0046). `group`
     // says the conversation is several people's (ReviewCopy.Group), which the host decides from too.

@@ -25,6 +25,12 @@ public sealed record Rewritten(ConversationHistory Before, ConversationHistory A
 {
     // The files the conversation held before and holds nowhere now, on its line or in a version.
     public IReadOnlyList<string> AttachmentsNoLongerHeld() => [.. Before.HeldAttachments().Except(After.HeldAttachments())];
+
+    // What the messages taken off the line were sent under, and what the provider called them.
+    public IReadOnlyList<string> NamesNoLongerOnTheLine() => [.. NamesOn(Before).Except(NamesOn(After))];
+
+    private static IEnumerable<string> NamesOn(ConversationHistory history) =>
+        history.Messages.SelectMany(m => new[] { m.GetSentAs(), m.MessageId }).OfType<string>();
 }
 
 public sealed record RewriteRefused(RewriteRefusal Reason) : RewriteOutcome;

@@ -15,5 +15,5 @@ public class BlobWriteTool(string rootPath, ArrivingFiles arriving)
         BlobPart part, CancellationToken ct, string? onDisk = null, Func<long, Task<ToolErrorResult?>>? room = null) =>
         _jail.TryLand(onDisk ?? part.Path, out var place)
             ? arriving.TakeAsync(part, new DiskPlace(new DiskEnd(place, part.Path), room), ct)
-            : Task.FromResult(FsError.Invalid<FsBlobWriteResult>(_jail.DeniedMessage));
+            : Task.FromResult(FsError.Invalid<FsBlobWriteResult>(PathJail.DeniedMessage));
 }

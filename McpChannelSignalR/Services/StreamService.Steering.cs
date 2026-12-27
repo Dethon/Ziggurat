@@ -96,6 +96,7 @@ public sealed partial class StreamService
             QueueChanged(topicId);
             var sender = steer.Message.Sender;
             Write(topicId, PersonTurns.MessageOf(sender, steer.Message.Message, time.GetUtcNow()));
+            Carries(topicId, steer.Message.Id);
             steer.Held.ForEach(chunk => Write(topicId, chunk));
             Prompted(topicId, steer.Message.Message.Content, sender.UserId, steer.Message.Message.CorrelationId);
             if (!steer.Answered)

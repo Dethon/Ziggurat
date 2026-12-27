@@ -111,7 +111,7 @@ public class BashRunnerTests
 
         result["ok"]!.GetValue<bool>().ShouldBeFalse();
         result["errorCode"]!.GetValue<string>().ShouldBe("invalid_argument");
-        result["message"]!.GetValue<string>().ShouldContain(root.Path);
+        result["message"]!.GetValue<string>().ShouldBe(PathJail.DeniedMessage);
     }
 
     [SkippableFact]

@@ -229,6 +229,15 @@ internal sealed class FakeChannelConnection : IChannelConnection
         return Task.FromResult(true);
     }
 
+    // What is run as the agent says a stop is settled, with the conversation it was in.
+    public Action<string, string?>? OnStopSettled { get; set; }
+
+    public Task SettleStopAsync(string conversationId, string? agentId, CancellationToken ct)
+    {
+        OnStopSettled?.Invoke(conversationId, agentId);
+        return Task.CompletedTask;
+    }
+
     public Task<string?> CreateConversationAsync(string agentId, string topicName, string sender, string? initialPrompt, string? address, string? existingConversationId, Principal? principal, bool group, CancellationToken ct)
     {
         CreatedConversations.Add((agentId, topicName, sender, initialPrompt, existingConversationId));

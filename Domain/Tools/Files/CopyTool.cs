@@ -9,5 +9,5 @@ public class CopyTool(string rootPath)
     public FsResult<FsCopyResult> Run(string sourcePath, string destinationPath, bool overwrite, bool createDirectories) =>
         _jail.TryResolve(sourcePath, out var source) && _jail.TryResolve(destinationPath, out var destination)
             ? DiskTransfer.Copy(new DiskEnd(source, sourcePath), new DiskEnd(destination, destinationPath), overwrite, createDirectories)
-            : FsError.Invalid<FsCopyResult>(_jail.DeniedMessage);
+            : FsError.Invalid<FsCopyResult>(PathJail.DeniedMessage);
 }

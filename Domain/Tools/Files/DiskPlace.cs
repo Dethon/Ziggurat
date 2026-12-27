@@ -37,19 +37,14 @@ public sealed class DiskPlace(DiskEnd at, Func<long, Task<ToolErrorResult?>>? ro
     // be a pipe, whose reader takes the trial's end for that of the file.
     private static void TryWriting(string place)
     {
-        if (File.Exists(place))
+        if (File.Exists(place) && (LengthOf(place) == 0 || WholeFile.IsWrittenInto(place)))
         {
-            if (LengthOf(place) > 0)
-            {
-                WholeFile.Written(place).Dispose();
-            }
+            return;
         }
-        else
-        {
-            var tried = ArrivingFiles.Beside(DiskTransfer.NearestThere(Path.GetDirectoryName(place))!);
-            Directory.CreateDirectory(tried);
-            Directory.Delete(tried);
-        }
+
+        var tried = ArrivingFiles.Beside(DiskTransfer.NearestThere(Path.GetDirectoryName(place))!);
+        Directory.CreateDirectory(tried);
+        Directory.Delete(tried);
     }
 
     public Task<ToolErrorResult?> PlaceAsync(BlobPart part, string file, CancellationToken ct)

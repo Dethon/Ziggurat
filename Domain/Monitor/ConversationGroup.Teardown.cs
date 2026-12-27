@@ -17,11 +17,11 @@ internal sealed partial class ConversationGroup
         var drawn = IsCleared ? [] : unsettled.Concat(unstarted).Where(DrawnAtStop).ToList();
         logger.LogDebug(
             "Group of conversation {ConversationId} ends: {Unsettled} unsettled, {Unstarted} unstarted, {Drawn} drawn at the stop, stopped {Stopped}",
-            agentKey.ConversationId, unsettled.Count, unstarted.Count, drawn.Count, _stopped);
+            agentKey.ConversationId, unsettled.Count, unstarted.Count, drawn.Count, _stoppedBy is not null);
         unstarted.Except(drawn).ToList().ForEach(t => LogDroppedTurn(logger, t.Message));
         // A stopped turn the history never kept and the page did not draw is named: nothing else would tell.
         // A clear's turn goes with the conversation it discards.
-        unsettled.Except(drawn).Where(_ => _stopped).ToList().ForEach(t => logger.LogWarning(
+        unsettled.Except(drawn).Where(_ => _stoppedBy is not null).ToList().ForEach(t => logger.LogWarning(
             "Group teardown dropped a stopped turn the history never kept for conversation {ConversationId} and agent {AgentId}",
             t.Message.ConversationId, t.Message.AgentId));
         if (drawn.Count == 0)
@@ -30,6 +30,26 @@ internal sealed partial class ConversationGroup
         }
 
         await KeepUnansweredAsync(drawn, new TurnEnding.Stopped());
+    }
+
+    // The word to whoever stopped it that the history holds what the stop cut, which nothing on the reply's stream can
+    // say: it was closed as the stop was pressed. After the group's end, which the conversation's next turn waits for.
+    private async Task SettleStopAsync()
+    {
+        if (_stoppedBy is not { } channel)
+        {
+            return;
+        }
+
+        try
+        {
+            await channel.SettleStopAsync(agentKey.ConversationId, agentKey.AgentId, _groupCt);
+        }
+        catch (Exception ex) when (!_groupCt.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Settling the stop of conversation {ConversationId} with {ChannelId} failed",
+                agentKey.ConversationId, channel.ChannelId);
+        }
     }
 
     // Messages no run took, kept as a turn that ended so is. A person's own always land in the group's conversation.
@@ -53,7 +73,7 @@ internal sealed partial class ConversationGroup
     // A person's own message the stop's channel sent before its cancel and did not hand back. Never a fire,
     // Continue's ask, a reroll (already held), nor another channel's, which that cancel says nothing about.
     private bool DrawnAtStop(AdmittedTurn turn) =>
-        _drawnBefore is { } before && turn.Order < before && turn.Channel.ChannelId == _stoppedOn
+        _drawnBefore is { } before && turn.Order < before && turn.Channel.ChannelId == _stoppedBy?.ChannelId
         && turn.Message is { Origin: null, Continuation: false, RerunOf: null } && !IsReturned(turn);
 
     // What a stopped turn is where nothing of it is kept.
@@ -114,26 +134,37 @@ internal sealed partial class ConversationGroup
         await TellRefusedAsync(first.Channel, first.Message, told);
         foreach (var joined in together.Skip(1))
         {
-            await EndTurnKeyAsync(joined);
+            await EndTurnKeyAsync(joined.Channel, joined.Message.ConversationId, joined.Message);
         }
     }
 
-    private async Task EndTurnKeyAsync(AdmittedTurn turn)
+    // A turn that ended before it ran, on the channels showing it beside its own: each opened a stream for it as its
+    // targets were resolved. Its own is told apart (RefuseAsync), and one that stopped it closed its stream then.
+    private async Task EndWhereShownAsync(AdmittedTurn turn)
+    {
+        foreach (var target in _shownOn.Where(t => t.Channel != turn.Channel && t.Channel != _stoppedBy))
+        {
+            await EndTurnKeyAsync(target.Channel, target.ConversationId, turn.Message);
+        }
+    }
+
+    private async Task EndTurnKeyAsync(IChannelConnection channel, string conversationId, ChannelMessage message)
     {
         try
         {
-            await turn.Channel.SendReplyAsync(new SendReplyParams
+            await channel.SendReplyAsync(new SendReplyParams
             {
-                ConversationId = turn.Message.ConversationId,
+                ConversationId = conversationId,
                 Content = string.Empty,
                 ContentType = ReplyContentType.StreamComplete,
                 IsComplete = true,
-                TurnKey = turn.Message.TurnKey
+                TurnKey = message.TurnKey,
+                AgentInitiated = message.Origin is not null
             }, _groupCt);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogWarning(ex, "Ending a steer's turn on {ChannelId} failed", turn.Channel.ChannelId);
+            logger.LogWarning(ex, "Ending a turn that never ran on {ChannelId} failed", channel.ChannelId);
         }
     }
 

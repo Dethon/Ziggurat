@@ -17,6 +17,11 @@ public sealed record MessagesLoaded(string TopicId, IReadOnlyList<ChatMessageMod
         new(topicId, [.. history.Select(kept => kept.ToChatMessageModel())]);
 }
 
+// The conversation as the hub keeps it now that somebody rewrote it, read over what the page shows of it.
+// GoneUnlessKept: the names of what the page showed that was rewritten away where the history has it no more.
+public sealed record ConversationReadAgain(
+    string TopicId, IReadOnlyList<ChatHistoryMessage> History, IReadOnlySet<string> GoneUnlessKept) : ConversationArrival(TopicId);
+
 // A conversation opened before the hub could be asked for it, drawn as this device last kept it.
 public sealed record ConversationRestored(string TopicId, IReadOnlyList<ChatMessageModel> Messages) : ConversationArrival(TopicId);
 

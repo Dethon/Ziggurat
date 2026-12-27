@@ -1,4 +1,5 @@
 using Domain.DTOs.FileSystem;
+using Domain.Tools.Files;
 
 namespace Domain.Tools.Text;
 
@@ -22,7 +23,10 @@ public class TextReadTool(string vaultPath, string[]? allowedExtensions)
     // Lines alone bound nothing: a generated file is often a single one, however large it is.
     private const int MaxReturnCharacters = 100_000;
 
-    public FsResult<FsReadResult> Run(string filePath, int? offset = null, int? limit = null)
+    public FsResult<FsReadResult> Run(string filePath, int? offset = null, int? limit = null) =>
+        DiskFailure.Reading(filePath, () => Read(filePath, offset, limit));
+
+    private FsResult<FsReadResult> Read(string filePath, int? offset, int? limit)
     {
         if (!ResolveExistingFile(filePath).TryGetValue(out var fullPath, out var error))
         {

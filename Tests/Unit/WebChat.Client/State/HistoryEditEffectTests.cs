@@ -23,7 +23,6 @@ public sealed class HistoryEditEffectTests : IDisposable
     private readonly MessagesStore _messagesStore;
     private readonly ToastStore _toastStore;
     private readonly FakeTopicService _topicService = new();
-    private readonly TopicStreams _topicStreams;
     private readonly HistoryEditEffect _effect;
     private readonly StoredTopic _topic = new() { TopicId = "t", AgentId = "jonas", ChatId = 7, ThreadId = 8 };
 
@@ -32,10 +31,12 @@ public sealed class HistoryEditEffectTests : IDisposable
         _topicsStore = new TopicsStore(_dispatcher);
         _messagesStore = new MessagesStore(_dispatcher);
         _toastStore = new ToastStore(_dispatcher);
-        _topicStreams = new TopicStreams(_dispatcher, _messagesStore);
         _effect = new HistoryEditEffect(
-            _dispatcher, _topicsStore, _messagesStore, _topicStreams, _topicService,
-            NullLogger<HistoryEditEffect>.Instance);
+            _dispatcher, _topicsStore, _messagesStore,
+            new ConversationReads(
+                _dispatcher, _topicService, _topicsStore, _messagesStore, new FakePageVisibility(),
+                NullLogger<ConversationReads>.Instance),
+            _topicService, NullLogger<HistoryEditEffect>.Instance);
         _dispatcher.Dispatch(new AddTopic(_topic));
         _dispatcher.Dispatch(new MessagesLoaded("t",
         [
@@ -212,88 +213,24 @@ public sealed class HistoryEditEffectTests : IDisposable
     {
         _topicService.SetHistory(7, 8, new ChatHistoryMessage(null, "user", "otra", null, null, EntryId: "e9"));
 
-        await _effect.HandleHistoryChangedAsync("t");
-
-        _messagesStore.State.MessagesByTopic["t"].Select(m => m.Content).ShouldBe(["otra"]);
-    }
-
-    // A second page opened on a conversation as another deleted from it: the word of the delete reached it
-    // before its first read of the conversation did, was dropped as a topic the page did not hold, and the
-    // page drew what it had read before the delete, for good (ChatEditsE2ETests, once under load).
-    [Fact]
-    public async Task HistoryChanged_BeforeThePagesFirstReadOfTheTopicIsIn_IsReadAgainOnceItIs()
-    {
-        _dispatcher.Dispatch(new AddTopic(new StoredTopic { TopicId = "u", AgentId = "jonas", ChatId = 9, ThreadId = 10 }));
-        _topicService.SetHistory(9, 10, new ChatHistoryMessage(null, "user", "after", null, null, EntryId: "e9"));
-
-        await _effect.HandleHistoryChangedAsync("u");
-        _dispatcher.Dispatch(new MessagesLoaded("u", [new ChatMessageModel { Role = "user", Content = "before", EntryId = "e1" }]));
+        _dispatcher.Dispatch(new HistoryChanged("t"));
 
         await Eventually.Until(
-            () => _messagesStore.State.MessagesByTopic["u"].Select(m => m.Content).SequenceEqual(["after"]),
-            "the conversation is read again once the read the change overtook is in");
+            () => _messagesStore.State.MessagesByTopic["t"].Select(m => m.Content).SequenceEqual(["otra"]),
+            "the conversation is read again");
     }
 
-    // A page that opens a conversation asks the hub whether a reply is in flight, and holds the topic as
-    // one being resumed while it asks: the word of a delete that came in that moment was dropped as one for
-    // a topic with a reply running, the answer was that nothing ran, and the page showed what was deleted
-    // for good (ChatEditsE2ETests' second page, twice under the full suite).
+    // The hub tells the page that rewrote the conversation too, and it may be sending the edited words by then.
     [Fact]
-    public async Task HistoryChanged_WhileThePageAsksWhetherAReplyIsInFlight_IsReadOnceTheAnswerIsThatNoneIs()
+    public async Task TheEchoOfThePagesOwnRewrite_LeavesTheWordsItIsSendingOnThePage()
     {
-        _topicService.SetHistory(7, 8, new ChatHistoryMessage(null, "user", "after", null, null, EntryId: "e9"));
-        var asking = _topicStreams.TryBeginResume("t").ShouldNotBeNull();
-
-        var told = _effect.HandleHistoryChangedAsync("t");
-        _messagesStore.State.MessagesByTopic["t"].Select(m => m.Content).ShouldNotContain("after");
-        asking.Complete();
-        await told;
-
-        _messagesStore.State.MessagesByTopic["t"].Select(m => m.Content).ShouldBe(["after"]);
-    }
-
-    // The answer may be that a reply is running: it is read to its end first, and the agent keeps a turn a
-    // moment after its stream ends. Read in that moment, the conversation does not hold the reply the page
-    // has just drawn, and showing it as read took the reply off the page: it is read again until it does.
-    [Fact]
-    public async Task HistoryChanged_WhileAReplyTurnsOutToBeRunning_IsReadOnceTheReplyIsKept_WhichNeverLeavesThePage()
-    {
-        var asking = _topicStreams.TryBeginResume("t").ShouldNotBeNull();
-        var told = _effect.HandleHistoryChangedAsync("t");
-        _dispatcher.Dispatch(new MessagesLoaded("t",
-        [
-            new ChatMessageModel { Role = "user", Content = "after", EntryId = "e9" },
-            new ChatMessageModel { Role = "assistant", Content = "streamed", MessageId = "m9" }
-        ]));
-        var left = false;
-        using var watching = _messagesStore.StateObservable.Subscribe(state =>
-            left |= !state.MessagesByTopic["t"].Any(m => m.Content == "streamed"));
-        var asked = new ChatHistoryMessage(null, "user", "after", null, null, EntryId: "e9");
-        _topicService.HistoryAnswers.Enqueue([asked]);
-        _topicService.SetHistory(7, 8, asked, new ChatHistoryMessage("m9", "assistant", "streamed", null, null, EntryId: "e10"));
-
-        asking.Complete();
-        await told;
-
-        _messagesStore.State.MessagesByTopic["t"].Select(m => m.EntryId).ShouldBe(["e9", "e10"]);
-        left.ShouldBeFalse();
-    }
-
-    // The page that rewrote the conversation shows the result already, and may already be sending the
-    // edited words: the echo of its own rewrite reads nothing over them.
-    [Fact]
-    public async Task HistoryChanged_ForThePagesOwnRewrite_ReadsNothing()
-    {
+        _topicService.SetHistory(7, 8, new ChatHistoryMessage(null, "user", "hola", null, null, EntryId: "e1"));
         await _effect.HandleDeleteFromAsync("t", "e2");
-        _topicService.SetHistory(7, 8, new ChatHistoryMessage(null, "user", "otra", null, null, EntryId: "e9"));
-        _dispatcher.Dispatch(new MessagesLoaded("t", [new ChatMessageModel { Role = "user", Content = "sending", EntryId = "x" }]));
+        _dispatcher.Dispatch(MessageSent.Of(new TurnRequest("t", "sent-1", "sending"), "fran"));
 
-        await _effect.HandleHistoryChangedAsync("t");
+        _dispatcher.Dispatch(new HistoryChanged("t"));
+        await Eventually.Settle();
 
-        _messagesStore.State.MessagesByTopic["t"].Select(m => m.Content).ShouldBe(["sending"]);
-
-        await _effect.HandleHistoryChangedAsync("t");
-
-        _messagesStore.State.MessagesByTopic["t"].Select(m => m.Content).ShouldBe(["otra"]);
+        _messagesStore.State.MessagesByTopic["t"].Select(m => m.Content).ShouldBe(["hola", "sending"]);
     }
 }

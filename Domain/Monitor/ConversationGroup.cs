@@ -98,6 +98,9 @@ internal sealed partial class ConversationGroup(
 
     private volatile RunningTurn? _running;
 
+    // Where the turn being set up is shown, once that is known (EndWhereShownAsync). The turn loop's alone.
+    private IReadOnlyList<DeliveryTarget> _shownOn = [];
+
     // Turn keys a stop handed back to their senders, kept for the group's life: such a turn keeps nothing.
     private readonly ConcurrentDictionary<string, byte> _returnedTurnKeys = new();
 
@@ -105,16 +108,16 @@ internal sealed partial class ConversationGroup(
     // key: whichever is taken first runs as one turn with the rest.
     private readonly ConcurrentDictionary<string, IReadOnlyList<string>> _steeredTogether = new();
 
+    // The channel whose stop (/cancel) ended the group; none where a clear did, which discards the conversation whole.
+    // Pump-only until the group ends, as the two below are.
+    private IChannelConnection? _stoppedBy;
+
     // How many turns the pump admitted, and, once a stop's cancel named what it handed back, how many it had
-    // admitted by then and on which channel. Such a channel sends nothing after its cancel but a new
+    // admitted by then. Such a channel sends nothing after its cancel but a new
     // stream's, so a person's message from before it that it does not name was drawn on their page and is
-    // kept as stopped (KeepDrawnAsync). A cancel without ReturnedTurnKeys keeps nothing. Pump-only until the group ends.
+    // kept as stopped (KeepDrawnAsync). A cancel without ReturnedTurnKeys keeps nothing.
     private long _admitted;
     private long? _drawnBefore;
-    private string? _stoppedOn;
-
-    // A stop (/cancel) ended the group, rather than a clear, which discards the conversation whole.
-    private bool _stopped;
 
     private sealed record GroupState(
         ChannelMessage AnchorMessage,
@@ -272,6 +275,7 @@ internal sealed partial class ConversationGroup(
 
                 var steering = new TurnSteering(() => LetGoOf(x));
                 _running = new RunningTurn(x.Person, steering);
+                _shownOn = [];
                 IAsyncEnumerable<TurnUpdate> turn;
                 try
                 {
@@ -281,6 +285,7 @@ internal sealed partial class ConversationGroup(
                 {
                     // A /cancel or /clear mid-setup already completed the group. The filter tells it from an
                     // HttpClient timeout while establishing (on the group token), which must end the group below.
+                    await EndWhereShownAsync(x);
                     await ObserveAbandonedWarmupAsync();
                     unstarted.AddRange(together);
                     break;
@@ -289,6 +294,7 @@ internal sealed partial class ConversationGroup(
                 {
                     // Ends as a failed setup, so the next message is built afresh once a key is set.
                     await RefuseAsync(together, _refusals.WithoutKey(x.Channel, x.Message, ex.HouseholdId));
+                    await EndWhereShownAsync(x);
                     await EndFailedSetupAsync();
                     break;
                 }
@@ -296,6 +302,7 @@ internal sealed partial class ConversationGroup(
                 {
                     // Ends as a failed setup, so the agent answers once an owner adds it.
                     await RefuseAsync(together, _refusals.WithoutAgent(x.Channel, x.Message, ex));
+                    await EndWhereShownAsync(x);
                     await EndFailedSetupAsync();
                     break;
                 }
@@ -307,6 +314,7 @@ internal sealed partial class ConversationGroup(
                         "Turn setup failed for conversation {ConversationId} and agent {AgentId}; ending the group",
                         agentKey.ConversationId, agentKey.AgentId);
                     await RefuseAsync(together, RefusalAnswers.SetupFailed);
+                    await EndWhereShownAsync(x);
                     await EndFailedSetupAsync();
                     break;
                 }
@@ -319,7 +327,7 @@ internal sealed partial class ConversationGroup(
                 _running = null;
                 logger.LogDebug(
                     "Turn of conversation {ConversationId} ended: cancelled {Cancelled}, stopped {Stopped}, by the history {Ending}",
-                    agentKey.ConversationId, _turnCt.IsCancellationRequested, _stopped,
+                    agentKey.ConversationId, _turnCt.IsCancellationRequested, _stoppedBy is not null,
                     steering.Ending?.GetType().Name ?? "never reached");
 
                 if (_turnCt.IsCancellationRequested && steering.Ending is null)
@@ -339,6 +347,7 @@ internal sealed partial class ConversationGroup(
                 // Ended only after the group before it, so a group waiting on this one waits on all before it.
                 await PredecessorEnded;
                 _context?.End();
+                await SettleStopAsync();
             }
         }
 

@@ -91,14 +91,13 @@ public partial class ModalDismisser
             controls,
             $$"""
             (els, [containerSelector, currentUrl, maxControls]) => {
+                {{RefScripts.Deep}}
                 const nameOf = {{ModalPageScripts.AccessibleNameJs}};
                 const isOverlay = {{ModalPageScripts.OverlayPredicateJs}};
                 const navigatesAway = {{ModalPageScripts.NavigatesAwayJs}};
                 const inOverlay = el => {
-                    let c = el;
-                    while (c) {
-                        c = c.parentElement ?? c.getRootNode()?.host ?? null;
-                        if (c && c.matches && c.matches(containerSelector) && isOverlay(c)) return true;
+                    for (let c = aboveOf(el); c; c = aboveOf(c)) {
+                        if (c.matches(containerSelector) && isOverlay(c)) return true;
                     }
                     return false;
                 };

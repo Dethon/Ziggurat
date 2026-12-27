@@ -16,7 +16,7 @@ public class FileInfoTool(string rootPath)
     {
         if (!_jail.TryResolve(path, out var fullPath))
         {
-            return FsError.Invalid<FsInfoResult>(_jail.DeniedMessage);
+            return FsError.Invalid<FsInfoResult>(PathJail.DeniedMessage);
         }
 
         if (File.Exists(fullPath))

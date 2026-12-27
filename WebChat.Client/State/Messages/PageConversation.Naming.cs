@@ -7,23 +7,31 @@ namespace WebChat.Client.State.Messages;
 // What the page drew, read against the history that has kept it since.
 public sealed partial record PageConversation
 {
-    // Nothing the page drew waits for the agent to keep it. A call drawn last with nothing said under it is a
-    // reply whose words this page never got (it ended while the page was taking it up again): it still waits,
-    // however much is named.
-    public bool AllItDrewIsKept =>
-        Messages.LastOrDefault() is not
-        { Role: "assistant", EntryId: null, IsError: false, NoReply: false, Tools.Count: > 0, HasWords: false }
-        && Messages.All(m => m.EntryId is not null || m.IsError || m.NoReply
-                             || m is { HasWords: false, Attachments: not { Count: > 0 } });
-
-    // A history read in the moment between a reply's end and its keeping lacks the reply: drawn, it would take
-    // it off the page.
-    public bool DrewAReplyMissingFrom(IReadOnlyList<ChatHistoryMessage> history)
+    // The history, and under it what the page drew that it does not hold yet: a turn still running, one stopped and not
+    // kept yet, a message on its way, one kept since it was read. What went wrong with a reply is the history's to say.
+    private IReadOnlyList<ChatMessageModel> ReadAgain(ConversationReadAgain a)
     {
-        var kept = history.Select(h => h.MessageId).OfType<string>().ToHashSet();
-        return Messages.Any(m =>
-            m is { Role: "assistant", EntryId: null, IsError: false, HasWords: true, MessageId: { } drawn }
-            && !kept.Contains(drawn));
+        IReadOnlyList<ChatMessageModel> kept = [.. a.History.Select(entry => entry.ToChatMessageModel())];
+        var known = KnownSteps.Of(kept);
+        IReadOnlyList<ChatMessageModel> unkept =
+            [.. Messages.Reverse().TakeWhile(m => !isGone(m) && !isKept(m)).Reverse()];
+
+        // Under one that is gone, what follows up to the next message is of its turn, and went with it: a reply stopped as
+        // it thought, or at a call nobody answered, is in no history to have a name from.
+        var ofAnotherTurn = Messages.SkipLast(unkept.Count).LastOrDefault() is { } before && !isKept(before)
+            ? unkept.SkipWhile(m => m.Role != "user")
+            : unkept;
+        return
+        [
+            .. kept,
+            .. ofAnotherTurn
+                .Where(m => m is { IsError: false, NoReply: false })
+                .Select(m => m.Role == "user" ? m : known.Without(m))
+                .Where(m => m.Role == "user" || m.HasContent)
+        ];
+
+        bool isKept(ChatMessageModel m) => PlaceIn(a.History, m, [], last: -1) >= 0;
+        bool isGone(ChatMessageModel m) => NamesOf(m).Any(a.GoneUnlessKept.Contains);
     }
 
     private IReadOnlyList<ChatMessageModel> Named(EntryIdsLearned a)

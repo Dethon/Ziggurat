@@ -26,7 +26,10 @@ public record ForkFrom(string TopicId, string EntryId) : IAction;
 public record SwitchMessageVersion(string TopicId, string Slot, int Index) : IAction;
 
 // Somebody rewrote a conversation, so a page holding it reads it again (HistoryEditEffect).
-public record HistoryChanged(string TopicId) : IAction;
+public record HistoryChanged(string TopicId, IReadOnlyList<string>? Gone = null) : IAction;
+
+// What a stop cut is kept, which it was not as the reply's stream ended: a page holding it reads what it is named by.
+public record StopSettled(string TopicId) : IAction;
 
 public record RetryLastMessage(string TopicId) : IAction;
 

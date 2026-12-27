@@ -29,8 +29,16 @@ public record StreamStartedNotification(
 public record ForkedTopic(TopicMetadata Topic, string? ComposerText);
 
 // A person rewrote the conversation — deleted, edited, rerolled, switched a version — so every page on
-// it reads its history again.
+// it reads its history again. Gone: what the messages no longer in it were sent under and what the provider called them,
+// for a page that has not read yet what the history does. A hub from before does not say.
 public record HistoryChangedNotification(
+    string TopicId,
+    string? SpaceSlug = null,
+    IReadOnlyList<string>? Gone = null);
+
+// What a stop cut is in the conversation's history now: the stream ended as the stop was pressed, before the agent had
+// kept any of it, so each page on it reads the history again. A page from before does not hear it, and asks a few times.
+public record StopSettledNotification(
     string TopicId,
     string? SpaceSlug = null);
 

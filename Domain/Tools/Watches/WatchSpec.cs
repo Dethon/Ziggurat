@@ -49,6 +49,16 @@ public abstract record WatchSpec
         }.ToJsonString(_json);
     }
 
+    // An effect holds its kind and `fields`, and nothing else: a misspelt one would be dropped without a word.
+    public static void OnlyFields(JsonObject effect, string where, params IEnumerable<string> fields)
+    {
+        if (effect.Select(field => field.Key).FirstOrDefault(key => key != "kind" && !fields.Contains(key, StringComparer.Ordinal)) is { } unknown)
+        {
+            throw new WatchSpecException(
+                $"{where}.{unknown} is not a field of a {effect["kind"]} effect; its fields are kind, {string.Join(", ", fields)}");
+        }
+    }
+
     // Each effect's `insistent`, null where it has none, as a file is written. A keeper reads its kept watches without
     // this: one written before still warns.
     public static void CheckInsistent(IEnumerable<JsonObject?> ofEffects)

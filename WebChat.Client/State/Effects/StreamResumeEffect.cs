@@ -2,6 +2,7 @@ using WebChat.Client.Contracts;
 using WebChat.Client.Extensions;
 using WebChat.Client.Models;
 using WebChat.Client.Services.Streaming;
+using WebChat.Client.State.Messages;
 using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Topics;
 
@@ -14,6 +15,7 @@ public sealed class StreamResumeEffect : IDisposable
     private readonly IDisposable _startedRegistration;
     private readonly IDisposable _addedRegistration;
     private readonly IDisposable _updatedRegistration;
+    private readonly IDisposable _settledRegistration;
 
     // Streams reported started on topics whose rows this client is not holding yet. The push
     // that reports them also triggers the refresh that upserts the row, so the resume waits
@@ -25,6 +27,7 @@ public sealed class StreamResumeEffect : IDisposable
         TopicsStore topicsStore,
         TopicStreams topicStreams,
         IStreamResumeService streamResumeService,
+        ConversationReads reads,
         ILogger<StreamResumeEffect> logger)
     {
         _streamResumeService = streamResumeService;
@@ -46,6 +49,9 @@ public sealed class StreamResumeEffect : IDisposable
         // for a bumped row, or the add for one just created.
         _addedRegistration = dispatcher.RegisterHandler<AddTopic>(action => FollowIfPending(action.Topic));
         _updatedRegistration = dispatcher.RegisterHandler<UpdateTopic>(action => FollowIfPending(action.Topic));
+
+        _settledRegistration = dispatcher.RegisterHandler<StopSettled>(action =>
+            reads.StopSettledAsync(action.TopicId).LogFaults(_logger, nameof(StopSettled)));
     }
 
     private void FollowIfPending(StoredTopic topic)
@@ -66,5 +72,6 @@ public sealed class StreamResumeEffect : IDisposable
         _startedRegistration.Dispose();
         _addedRegistration.Dispose();
         _updatedRegistration.Dispose();
+        _settledRegistration.Dispose();
     }
 }

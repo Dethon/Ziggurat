@@ -24,8 +24,17 @@ public partial class PlaywrightWebBrowser
         foreach (var imageRef in request.Refs)
         {
             ct.ThrowIfCancellationRequested();
-            var outcome = await _sessions.OnRefAsync(request.SessionId, imageRef, StampPolicy.None,
-                ctx => FetchOneAsync(ctx.Page, imageRef), ct);
+            TabOutcome<FetchedImage> outcome;
+            try
+            {
+                outcome = await _sessions.OnRefAsync(request.SessionId, imageRef, StampPolicy.None,
+                    ctx => FetchOneAsync(ctx.Page, imageRef), ct);
+            }
+            catch (PlaywrightException ex) when (IsConnectionClosed(ex))
+            {
+                _sessions.Remove(request.SessionId);
+                return new ImageFetchResult(request.SessionId, [], SessionMissing: true);
+            }
 
             switch (outcome)
             {
@@ -64,7 +73,7 @@ public partial class PlaywrightWebBrowser
         {
             return await ImageAcquisition.FetchAsync(new PlaywrightImageProbe(page), imageRef);
         }
-        catch (PlaywrightException)
+        catch (PlaywrightException ex) when (!IsConnectionClosed(ex))
         {
             return new FetchedImage(imageRef, null, null, ImageFetchStatus.SiteRefused);
         }

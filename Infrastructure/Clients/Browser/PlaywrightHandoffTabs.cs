@@ -35,9 +35,9 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
     // The text fields of the page as fractions of the viewport, with the keyboard each wants: where and
     // what kind, never a value — and whether the page is scrolled. Main frame only — a login form
     // inside a frame is typed into through the view's keyboard button instead.
-    private const string FieldsScript =
-        """
+    private const string FieldsScript = $$"""
         () => {
+          {{RefScripts.Deep}}
           // A scroll anywhere — the page, or a box of its own that scrolls — leaves the screencast behind,
           // so the first one seen is kept for the page's life.
           if (!window.__handoffScrollWatch) {
@@ -59,13 +59,13 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
             if (type === 'url' || mode === 'url') return 'url';
             return 'text';
           };
-          const fields = [];
-          for (const e of document.querySelectorAll('input, textarea, [contenteditable=""], [contenteditable="true"]')) {
+          const fields = [], inUse = focusedDeep();
+          for (const e of allDeep('input, textarea, [contenteditable=""], [contenteditable="true"]')) {
             if (e.tagName === 'INPUT' && skip.has((e.getAttribute('type') || 'text').toLowerCase())) continue;
             if (e.disabled || e.readOnly) continue;
             const r = e.getBoundingClientRect();
             if (r.width < 4 || r.height < 4 || r.bottom <= 0 || r.right <= 0 || r.top >= h || r.left >= w) continue;
-            fields.push({ x: r.left / w, y: r.top / h, width: r.width / w, height: r.height / h, kind: kindOf(e), focused: e === document.activeElement });
+            fields.push({ x: r.left / w, y: r.top / h, width: r.width / w, height: r.height / h, kind: kindOf(e), focused: e === inUse });
             if (fields.length === 40) break;
           }
           return { scrolled: window.scrollX !== 0 || window.scrollY !== 0 || window.__handoffScrolled === true, fields };

@@ -28,7 +28,7 @@ internal sealed partial class ConversationGroup
         await PredecessorEnded.WaitAsync(_turnCt);
 
         var state = _state is { } established ? await RebuildIfStaleAsync(established) : await EnsureEstablishedAsync(x);
-        var targets = await ResolveTurnTargetsAsync(x, state);
+        var targets = _shownOn = await ResolveTurnTargetsAsync(x, state);
         // The turn's own window to its first delivered chunk: neither the queue wait nor establishing the
         // group is in it. Anchored on the conversation this turn's reply lands in.
         var firstReply = state.Metrics.MeasureLatency(

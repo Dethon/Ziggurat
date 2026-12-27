@@ -11,6 +11,9 @@ public abstract record HaWatchEffect
 
     public abstract string Kind { get; }
 
+    // What an effect of its kind may hold beside it.
+    public abstract IReadOnlyList<string> Fields { get; }
+
     // The effect exactly as it was authored: what the automation's description keeps and what
     // watch.json reads back.
     public abstract JsonObject ToJson();
@@ -71,12 +74,16 @@ public sealed record HaPromptEffect(string Prompt) : HaWatchEffect
 {
     public override string Kind => PromptKind;
 
+    public override IReadOnlyList<string> Fields => ["prompt"];
+
     public override JsonObject ToJson() => new() { ["kind"] = Kind, ["prompt"] = Prompt };
 }
 
 public sealed record HaAnnounceEffect(string Text, JsonObject Target, JsonObject? Insistent) : HaWatchEffect
 {
     public override string Kind => AnnounceKind;
+
+    public override IReadOnlyList<string> Fields => ["text", "target", "insistent"];
 
     public override JsonObject ToJson()
     {
@@ -92,6 +99,8 @@ public sealed record HaAnnounceEffect(string Text, JsonObject Target, JsonObject
 public sealed record HaActionsEffect(IReadOnlyList<JsonObject> Actions) : HaWatchEffect
 {
     public override string Kind => ActionsKind;
+
+    public override IReadOnlyList<string> Fields => ["actions"];
 
     public override JsonObject ToJson() => new() { ["kind"] = Kind, ["actions"] = new JsonArray([.. Actions.Select(a => a.DeepClone())]) };
 }
@@ -112,8 +121,16 @@ public sealed record HaWatchSpec : WatchSpec
         Triggers = ListOf(watch, "triggers", " of Home Assistant triggers").DeepClone().AsArray(),
         Conditions = OptionalListOf(watch, "conditions", "a list of Home Assistant conditions")?.DeepClone().AsArray(),
         Effects = [.. ListOf(watch, "effects", ", each {kind: prompt|announce|actions, ...}")
-            .Select((effect, index) => HaWatchEffect.Parse(effect, $"effects[{index}]"))]
+            .Select((effect, index) => Written(effect, $"effects[{index}]"))]
     });
+
+    // Asked of the file somebody writes alone: a watch the home keeps with a field nobody reads is one all the same.
+    private static HaWatchEffect Written(JsonNode? effect, string where)
+    {
+        var read = HaWatchEffect.Parse(effect, where);
+        OnlyFields(effect!.AsObject(), where, read.Fields);
+        return read;
+    }
 
     protected override (JsonArray Triggers, JsonArray Conditions, JsonArray Effects) Lists() =>
         (Triggers.DeepClone().AsArray(), Conditions?.DeepClone().AsArray() ?? [], [.. Effects.Select(e => (JsonNode)e.ToJson())]);

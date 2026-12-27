@@ -60,6 +60,8 @@ public class PageAsShownTests(IsolatedSessionBrowserFixture fixture)
         ("<div>menu <nav hidden><a href='/a'>Men</a><a href='/b'>Women</a></nav></div>", "menu\n\n[hidden: [Men](/a)[Women](/b)]"),
         ("<p>aria <span aria-hidden='true'>shown all the same</span></p>", "aria shown all the same"),
         ("<p>sizes <select><option>S</option><option>M</option></select></p>", "sizes S M"),
+        ("<p style='position:relative'>choices <select style='position:absolute;opacity:0'><option>S</option><option>M</option></select></p>",
+            "choices S M"),
         ("<p>drawn <canvas>A table of it</canvas></p>", "drawn [hidden: A table of it]"),
         // What the page writes of ours is not believed.
         ("<p>claims <span data-ziggurat-hidden>to be hidden</span></p>", "claims to be hidden"),

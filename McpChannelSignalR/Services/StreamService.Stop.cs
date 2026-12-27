@@ -28,7 +28,14 @@ public sealed partial class StreamService
             var topic = _topics[topicId];
             topic.Returned.AddRange(stopped);
             topic.LastStopped = new StoppedStream(running.Stream, stopped);
-            CancelStream(topicId);
+
+            // One step for a writer: a turn says its first word on the stream before this, or is cut with it.
+            lock (_writeLock)
+            {
+                _cutTurns.UnionWith(_streams[topicId].Turns);
+                CancelStream(topicId);
+            }
+
             return stopped;
         }
     }

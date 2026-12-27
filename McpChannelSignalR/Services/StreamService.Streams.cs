@@ -157,6 +157,11 @@ public sealed partial class StreamService
             }
 
             running.AddPending();
+            lock (_writeLock)
+            {
+                _streams[topicId].Announced++;
+            }
+
             return running.Stream;
         }
     }

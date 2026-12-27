@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using Microsoft.Win32.SafeHandles;
 
 namespace Domain.Tools.Files;
@@ -36,7 +37,29 @@ public static class WholeFile
     });
 
     // Unbuffered, so that a write the disk refused is not tried again with whatever is written next.
-    public static FileStream Written(string path) => new(path, FileMode.Open, FileAccess.Write, Shared, bufferSize: 0);
+    private static FileStream Written(string path) => new(path, FileMode.Open, FileAccess.Write, Shared, bufferSize: 0);
+
+    // Null where another user owns a file and lets nobody else write into it, as a command's are in a sandbox: what it
+    // copies or unpacks keeps the 0644 it came with. Another may still be put in its place, where its directory is ours to
+    // write in. One its owner may not write either is marked read-only, and refused.
+    private static FileStream? WrittenInto(string place)
+    {
+        try
+        {
+            return Written(place);
+        }
+        catch (UnauthorizedAccessException) when (!OperatingSystem.IsWindows() && File.GetUnixFileMode(place).HasFlag(UnixFileMode.UserWrite))
+        {
+            return null;
+        }
+    }
+
+    // Fails as writing over the file would, but for what putting another in its place would (see WrittenInto): then false.
+    public static bool IsWrittenInto(string place)
+    {
+        using var there = WrittenInto(place);
+        return there is not null;
+    }
 
     public static bool IsHalfway(string kept) => File.Exists(NoteOf(kept));
 
@@ -111,15 +134,43 @@ public static class WholeFile
         }
     }
 
+    private static void PutNew(string file, string place) =>
+        PutBeside(file, place, beside => DiskTransfer.Rename(beside, place));
+
+    private static void Replace(string file, string place) => PutBeside(file, place, beside =>
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(beside, SharedAsItsDirectory(place));
+        }
+
+        File.Move(beside, place, overwrite: true);
+    });
+
+    // The mode of the file there, and for the group what its owner may do where the directory is the group's to write in:
+    // the new file is ours, and whose it was has to go on writing it.
+    [UnsupportedOSPlatform("windows")]
+    private static UnixFileMode SharedAsItsDirectory(string place)
+    {
+        const UnixFileMode owners = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+        const UnixFileMode everybodys = owners
+            | UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute
+            | UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
+        var mode = File.GetUnixFileMode(place) & everybodys;
+        return File.GetUnixFileMode(Path.GetDirectoryName(place)!).HasFlag(UnixFileMode.GroupWrite)
+            ? mode | (UnixFileMode)((int)(mode & owners) >> 3)
+            : mode;
+    }
+
     // Made in its own directory, which gives it the group and the access any file made there gets, and named once whole.
-    private static void PutNew(string file, string place)
+    private static void PutBeside(string file, string place, Action<string> name)
     {
         var beside = ArrivingFiles.Beside(Path.GetDirectoryName(place)!);
         try
         {
             using var _ = Noted(file, beside);
             Copy(file, beside);
-            DiskTransfer.Rename(beside, place);
+            name(beside);
         }
         finally
         {
@@ -128,11 +179,17 @@ public static class WholeFile
         }
     }
 
-    // Never replaced by another file: whose it is, its group, its access list and its label stay its own, none of which
-    // can be asked from here to be given to another, and a program that has it open keeps it.
+    // Replaced by another file only where it cannot be written into: whose it is, its group, its access list and its label
+    // stay its own, none of which can be asked from here to be given to another, and a program that has it open keeps it.
     private static void WriteOver(string file, string place)
     {
-        using var there = Written(place);
+        using var there = WrittenInto(place);
+        if (there is null)
+        {
+            Replace(file, place);
+            return;
+        }
+
         if (there.SafeFileHandle.Type != FileHandleType.RegularFile)
         {
             Pour(file, there);

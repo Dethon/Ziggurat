@@ -45,7 +45,7 @@ public sealed partial class FollowedReplyTests
         _topicService.SetHistory(topic.ChatId, topic.ThreadId,
             new ChatHistoryMessage(null, "user", "Ask me.", null, null, EntryId: "e1"),
             new ChatHistoryMessage("m2", "assistant", "You answered: Yes", null, null, EntryId: "e2"));
-        await _service.CatchUpWithHistoryAsync(topic);
+        await _reads.CatchUpAsync(topic);
         _messagingService.EnqueueMessages(
             new ChatStreamMessage { Tools = [call with { Result = "Yes" }], MessageId = "m1" },
             new ChatStreamMessage { Content = "You answered: ", MessageId = "m2" },

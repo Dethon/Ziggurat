@@ -740,6 +740,22 @@ public class HaWatchesTests
         (await Ok(fs.GlobAsync("", "*/", CancellationToken.None))).Entries.ShouldBe(["blinds-when-hot/"]);
     }
 
+    // Refused in a file somebody writes, and passed over in a watch already kept, which would be in the home and nowhere
+    // in the list.
+    [Fact]
+    public async Task Glob_AWatchKeptWithAFieldNobodyReads_IsStillListed()
+    {
+        var fs = Build(out var client);
+        client.SeedAutomation("assistant_watch_edited", new JsonObject
+        {
+            ["alias"] = "Edited",
+            ["description"] = """{"watch": {"agentId": "jonas", "effects": [{"kind": "prompt", "prompt": "p", "note": "mine"}]}}""",
+            ["triggers"] = new JsonArray(new JsonObject { ["trigger"] = "state" }), ["actions"] = new JsonArray()
+        });
+
+        (await Ok(fs.GlobAsync("", "*/", CancellationToken.None))).Entries.ShouldBe(["edited/"]);
+    }
+
     [Fact]
     public async Task Create_WithAnEmptyDeliverTo_TakesTheCallersOwnChannel()
     {

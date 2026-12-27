@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Microsoft.Extensions.AI;
@@ -121,4 +122,59 @@ public class ChatMonitorStopTests
         AgentId = ToolLoopRun.AgentId,
         TurnKey = turnKey
     };
+
+    // The hub ends a stopped reply's stream before the agent hears of the stop, so nothing on the stream can say that the
+    // turn is kept: the agent says it apart, to whoever stopped it, and once, when all the stop leaves is in the history.
+    [Fact]
+    public async Task AStop_IsSettledWithItsChannel_OnceWhatItCutIsKept()
+    {
+        var lookUp = LocalTool.HeldPastAStop("look_up", "42");
+        var model = new ScriptedModel([lookUp.Call("call-1")]);
+        await using var run = new ToolLoopRun(model, [lookUp]);
+        ConcurrentQueue<(string ConversationId, string? AgentId, IReadOnlyList<string> Kept)> settled = [];
+        run.Channel.OnStopSettled = (conversationId, agentId) => settled.Enqueue((conversationId, agentId, run.StoredLine()));
+
+        run.Send("look it up");
+        await lookUp.Started;
+        run.Send("and this, which never runs");
+        await run.AdmittedSoFarAsync();
+        run.Stop(returned: []);
+        await run.CancelHeardAsync();
+        await Eventually.Settle();
+        settled.ShouldBeEmpty();
+        lookUp.Finish();
+        await run.FinishAsync();
+
+        var (conversationId, agentId, kept) = settled.ShouldHaveSingleItem();
+        (conversationId, agentId).ShouldBe((ToolLoopRun.ConversationId, ToolLoopRun.AgentId));
+        kept.ShouldBe([
+            "user: look it up", "assistant: call look_up#call-1", "tool: result call-1 = 42", "user: and this, which never runs"
+        ]);
+        run.StoredLine().ShouldBe(kept);
+    }
+
+    // Nothing of the conversation runs here, as where the agent was started again under the reply: the stop is settled all
+    // the same, since whoever stopped it waits for the word. A turn that ends by itself has none to give.
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public async Task OnlyAStop_IsSettled_WhateverWasRunning(bool stopped, int settledTimes)
+    {
+        await using var run = new ToolLoopRun(new ScriptedModel([new TextContent("Hello")]), []);
+        var settled = 0;
+        run.Channel.OnStopSettled = (_, _) => Interlocked.Increment(ref settled);
+
+        if (stopped)
+        {
+            run.Stop(returned: []);
+        }
+        else
+        {
+            run.Send("hi");
+        }
+
+        await run.FinishAsync();
+
+        settled.ShouldBe(settledTimes);
+    }
 }

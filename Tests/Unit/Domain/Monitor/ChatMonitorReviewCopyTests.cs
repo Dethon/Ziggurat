@@ -72,6 +72,36 @@ public class ChatMonitorReviewCopyTests
         webchat.SentReplies.Where(r => r.ContentType == ReplyContentType.StreamComplete).Count().ShouldBe(2);
     }
 
+    // The review host opened a stream for the turn as its targets were resolved, before the agent was ready to run it: a
+    // turn that ends there was told to the sending channel alone, and the review's page went on writing for good.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ATurnThatEndsBeforeItRuns_EndsOnTheReviewHostToo(bool stopped)
+    {
+        var sugary = new FakeChannelConnection { ChannelId = "sugary" };
+        var webchat = ReviewHost();
+        var agent = stopped
+            ? new FakeAiAgent { WarmupDelay = TimeSpan.FromMinutes(5) }
+            : new FakeAiAgent { WarmupExceptionToThrow = new InvalidOperationException("no such server") };
+        var running = RunAsync([sugary, webchat], MonitorTestMocks.CreateAgentFactory(agent));
+
+        sugary.WriteMessage(Turn("a plate of paella") with { ReviewCopy = _review, TurnKey = "turn-1" });
+        if (stopped)
+        {
+            await Eventually.Until(() => agent.WarmupCalls > 0, "the turn to be set up");
+            sugary.WriteUnsigned(Turn("/cancel"));
+        }
+
+        await Eventually.Until(() => webchat.SentReplies.Count > 0, "the review host to be told");
+        sugary.Complete();
+        await running;
+
+        var end = webchat.SentReplies.ShouldHaveSingleItem();
+        (end.ConversationId, end.ContentType, end.IsComplete, end.TurnKey)
+            .ShouldBe((Conversation, ReplyContentType.StreamComplete, true, "turn-1"));
+    }
+
     [Fact]
     public async Task ATurnNotAskingForAReviewCopy_GetsNone()
     {

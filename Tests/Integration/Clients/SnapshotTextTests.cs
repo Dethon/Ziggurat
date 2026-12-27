@@ -195,7 +195,7 @@ public class SnapshotTextTests(IsolatedSessionBrowserFixture fixture)
                - link "Terms" [ref=e-32]
                - textbox "Message" [ref=e-33]: Hello you
                - button "Clickable" [ref=e-34]
-               - button "Flat"
+               - button "Flat" [hidden]
                - iframe "The \"first\" frame"
              {Under(2, FirstFrame)}
                - iframe "empty"

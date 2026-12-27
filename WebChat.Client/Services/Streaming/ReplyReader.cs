@@ -14,7 +14,7 @@ namespace WebChat.Client.Services.Streaming;
 internal sealed class ReplyReader(
     IDispatcher dispatcher,
     MessagesStore messagesStore,
-    ReplySettling settling)
+    ConversationReads reads)
 {
     // True when another reply started on the topic meanwhile, which nobody follows yet (StreamLease.Complete).
     public async Task<bool> ReadAsync(StoredTopic topic, IAsyncEnumerable<ChatStreamMessage> chunks, StreamLease lease)
@@ -86,7 +86,7 @@ internal sealed class ReplyReader(
                 startedSince = lease.Complete();
 
                 // Not awaited: ending this reader waits on nothing the next turn does not need.
-                _ = settling.SettleAsync(topic);
+                _ = reads.ReplyOverAsync(topic);
             }
         }
 

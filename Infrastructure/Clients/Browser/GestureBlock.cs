@@ -13,19 +13,10 @@ internal sealed record GestureBlock(string Message, string Hint, WebActionStatus
     private const string ProbeScript = $$"""
         (selector) => {
             {{RefScripts.Deep}}
-            // Through shadow roots, both ways: the point's innermost element, and whether one holds the other.
-            const at = (x, y) => {
-                let top = document.elementFromPoint(x, y);
-                while (top && top.shadowRoot) {
-                    const inner = top.shadowRoot.elementFromPoint(x, y);
-                    if (!inner || inner === top) break;
-                    top = inner;
-                }
-                return top;
-            };
-            const up = node => node.parentNode || node.host || null;
+            {{RefScripts.ShownWords}}
+            {{PageShown.Script}}
             const holds = (outer, inner) => {
-                for (let node = inner; node; node = up(node)) if (node === outer) return true;
+                for (let node = inner; node; node = aboveOf(node)) if (node === outer) return true;
                 return false;
             };
             const el = findDeep(selector);
@@ -35,22 +26,22 @@ internal sealed record GestureBlock(string Message, string Hint, WebActionStatus
             }
             const box = el.getBoundingClientRect();
             const style = getComputedStyle(el);
-            if (box.width === 0 || box.height === 0 || style.visibility === 'hidden' || style.display === 'none') {
+            if (box.width === 0 || box.height === 0 || style.visibility === 'hidden' || lookOf(el, style, lookAround(el)).hidden) {
                 return { reason: 'hidden' };
             }
-            const top = at(box.left + box.width / 2, box.top + box.height / 2);
+            const top = atPoint(box.left + box.width / 2, box.top + box.height / 2);
             if (!top || holds(el, top) || holds(top, el)) return { reason: 'unknown' };
             // The cover itself, not the leaf of it under the pointer.
             let cover = top;
-            while (cover.parentElement && !holds(cover.parentElement, el)) cover = cover.parentElement;
+            for (let above = aboveOf(cover); above && !holds(above, el); above = aboveOf(above)) cover = above;
             const classes = typeof cover.className === 'string'
                 ? cover.className.trim().split(/\s+/).filter(Boolean).slice(0, 2) : [];
-            const refs = [...cover.querySelectorAll('[data-ref]')].map(e => e.getAttribute('data-ref'));
-            if (cover.hasAttribute('data-ref')) refs.unshift(cover.getAttribute('data-ref'));
+            const refs = [];
+            eachDeep(e => { if (e.hasAttribute('data-ref')) refs.push(e.getAttribute('data-ref')); }, cover);
             return {
                 reason: 'covered',
                 cover: cover.tagName.toLowerCase() + (cover.id ? '#' + cover.id : '') + classes.map(c => '.' + c).join(''),
-                text: (cover.innerText || '').replace(/\s+/g, ' ').trim().substring(0, 80),
+                text: shownWords(cover).replace(/\s+/g, ' ').trim().substring(0, 80),
                 refs: refs.slice(0, 8)
             };
         }
@@ -79,7 +70,7 @@ internal sealed record GestureBlock(string Message, string Hint, WebActionStatus
                 + "to see its state.",
                 WebActionStatus.NotActionable),
             "hidden" => new GestureBlock(
-                $"Element {@ref} is not shown on the page any more.",
+                $"Element {@ref} is not shown on the page now.",
                 "Call web_snapshot to see what replaced it; it may sit behind a menu or tab that has to be opened.",
                 WebActionStatus.NotActionable),
             "covered" => Covered(@ref, probe),

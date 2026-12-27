@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Domain.Channels;
+using Domain.Tools;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using Shouldly;
@@ -308,6 +309,49 @@ public class SandboxLauncherE2ETests(SandboxE2EFixture fixture)
         Parse(edited).TryGetProperty("ok", out var ok).ShouldBeFalse(Parse(edited).ToString());
         Stdout(read).ShouldBe("after\n");
     }
+
+    // What a command copies or unpacks keeps the mode it came with, 0644 as a mount gives every file, and the server is
+    // another user: it may not write into such a file, though in that directory it may put another in its place.
+    [SkippableFact]
+    public async Task ACommandsFileThatOnlyItsOwnerMayWrite_IsEdited_AndStaysTheCommands()
+    {
+        Skip.IfNot(fixture.Available, "Docker is not available");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        await using var client = await fixture.ConnectAsync(cts.Token);
+        var name = $"unpacked-{Guid.NewGuid():N}.sh";
+        await ExecAsync(client, $"echo before > ~/{name} && chmod 744 ~/{name}", cts.Token);
+
+        var edited = await EditAsync(client, name, cts.Token);
+        var after = await ExecAsync(client, $"cat ~/{name}; stat -c '%U %a' ~/{name}; id -un; echo more >> ~/{name} && echo written", cts.Token);
+
+        Parse(edited).TryGetProperty("ok", out _).ShouldBeFalse(Parse(edited).ToString());
+        var said = Stdout(after).TrimEnd().Split('\n');
+        said[0].ShouldBe("after");
+        said[1].ShouldBe($"{said[2]} 774");
+        said[3].ShouldBe("written");
+    }
+
+    [SkippableFact]
+    public async Task ACommandsFileMarkedReadOnly_IsNotEdited()
+    {
+        Skip.IfNot(fixture.Available, "Docker is not available");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        await using var client = await fixture.ConnectAsync(cts.Token);
+        var name = $"read-only-{Guid.NewGuid():N}.md";
+        await ExecAsync(client, $"echo before > ~/{name} && chmod 444 ~/{name}", cts.Token);
+
+        var edited = Parse(await EditAsync(client, name, cts.Token));
+
+        edited.GetProperty("errorCode").GetString().ShouldBe(ToolError.Codes.PermissionDenied, edited.ToString());
+        Stdout(await ExecAsync(client, $"cat ~/{name}", cts.Token)).ShouldBe("before\n");
+    }
+
+    private static async Task<CallToolResult> EditAsync(McpClient client, string name, CancellationToken ct) =>
+        await client.CallToolAsync("fs_edit", new Dictionary<string, object?>
+        {
+            ["path"] = $"workspace/{name}",
+            ["edits"] = new[] { new Dictionary<string, object?> { ["oldString"] = "before", ["newString"] = "after" } }
+        }, cancellationToken: ct);
 
     // A command still running goes on with a file copied over the one it opened: whose it is and who may write it are as
     // they were at once, and not from the next command on.

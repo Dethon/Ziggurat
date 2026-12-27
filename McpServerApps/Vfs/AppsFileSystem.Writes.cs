@@ -40,36 +40,23 @@ public sealed partial class AppsFileSystem
                     return FsError.AlreadyExists<FsCreateResult>($"'{path}' already exists: set overwrite to replace it.");
                 }
 
-                if (Directory.Exists(entry.Full))
-                {
-                    return Invalid<FsCreateResult>($"'{path}' is a directory.");
-                }
-
                 if (entry.Relative == AppManifest.FileName && await ManifestRefusalAsync<FsCreateResult>(content, ct) is { } manifest)
                 {
                     return manifest;
                 }
 
-                var parent = Path.GetDirectoryName(entry.Full)!;
-                if (!Directory.Exists(parent) && !createDirectories)
-                {
-                    return NotFound<FsCreateResult>(Path.GetDirectoryName(path)!.Replace('\\', '/'));
-                }
-
-                var bytes = System.Text.Encoding.UTF8.GetByteCount(content);
-                if (await OverQuotaAsync(entry.App, bytes - ExistingLength(entry.Full), ct) is { } quota)
-                {
-                    return new FsResult<FsCreateResult>.Err(quota);
-                }
-
-                Directory.CreateDirectory(parent);
                 var existed = File.Exists(entry.Full);
-                await File.WriteAllTextAsync(entry.Full, content, ct);
+                var part = BlobPart.Whole(path, TextFile.Unmarked.GetBytes(content), overwrite, createDirectories);
+                if (!(await PutAsync(entry, part, ct)).TryGetValue(out var made, out var unwritten))
+                {
+                    return new FsResult<FsCreateResult>.Err(unwritten);
+                }
+
                 return new FsResult<FsCreateResult>.Ok(new FsCreateResult
                 {
                     Status = existed ? "overwritten" : "created",
                     FilePath = path,
-                    Size = bytes.ToString(),
+                    Size = made.TotalBytes.ToString(),
                     Lines = content.Split('\n').Length
                 });
             default:
@@ -101,12 +88,12 @@ public sealed partial class AppsFileSystem
                     return Invalid<FsEditResult>("edits must contain at least one entry.");
                 }
 
-                if (!TextFile.Whole(entry.Full, path).TryGetValue(out var text, out var notText))
+                if (!TextFile.Whole(entry.Full, path).TryGetValue(out var whole, out var notText))
                 {
                     return new FsResult<FsEditResult>.Err(notText);
                 }
 
-                if (!TextEditTool.Apply(text, edits).TryGetValue(out var applied, out var error))
+                if (!TextEditTool.Apply(whole.Text, edits).TryGetValue(out var applied, out var error))
                 {
                     return new FsResult<FsEditResult>.Err(error);
                 }
@@ -116,13 +103,12 @@ public sealed partial class AppsFileSystem
                     return manifest;
                 }
 
-                if (await OverQuotaAsync(
-                        entry.App, System.Text.Encoding.UTF8.GetByteCount(applied.Content) - ExistingLength(entry.Full), ct) is { } quota)
+                var part = BlobPart.Whole(path, whole.With(applied.Content), overwrite: true, createDirectories: false);
+                if (!(await PutAsync(entry, part, ct)).TryGetValue(out _, out var unwritten))
                 {
-                    return new FsResult<FsEditResult>.Err(quota);
+                    return new FsResult<FsEditResult>.Err(unwritten);
                 }
 
-                await File.WriteAllTextAsync(entry.Full, applied.Content, ct);
                 return new FsResult<FsEditResult>.Ok(new FsEditResult
                 {
                     Status = "success",
@@ -210,8 +196,7 @@ public sealed partial class AppsFileSystem
                     return refused;
                 }
 
-                return await new BlobWriteTool(store.Repository(entry.App).WorkTree, arriving).RunAsync(
-                    part, ct, entry.Full, growth => OverQuotaAsync(entry.App, growth, ct));
+                return await PutAsync(entry, part, ct);
             default:
                 return Invalid<FsBlobWriteResult>($"Write a file inside an app: /<slug>/<file> (got '{path}').");
         }
@@ -264,7 +249,10 @@ public sealed partial class AppsFileSystem
         }, ct);
     }
 
-    private static long ExistingLength(string full) => File.Exists(full) ? new FileInfo(full).Length : 0;
+    // Bytes and text alike: in the app's place for it, within its quota.
+    private Task<FsResult<FsBlobWriteResult>> PutAsync(AppNode.Entry entry, BlobPart part, CancellationToken ct) =>
+        new BlobWriteTool(store.Repository(entry.App).WorkTree, arriving).RunAsync(
+            part, ct, entry.Full, growth => OverQuotaAsync(entry.App, growth, ct));
 
     private static FsResult<FsRemoveResult> Removed(string path, string message) =>
         new FsResult<FsRemoveResult>.Ok(new FsRemoveResult { Status = "deleted", Message = message, OriginalPath = path, TrashPath = "" });

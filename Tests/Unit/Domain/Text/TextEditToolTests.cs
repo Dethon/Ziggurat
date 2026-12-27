@@ -239,11 +239,11 @@ public class TextEditToolTests : IDisposable
     }
 
     private class TestableTextEditTool(string vaultPath, string[]? allowedExtensions)
-        : TextEditTool(vaultPath, allowedExtensions)
+        : TextEditTool(vaultPath, allowedExtensions, Arriving.Aside)
     {
         public JsonNode TestRun(string filePath, IReadOnlyList<TextEdit> edits)
         {
-            return Run(filePath, edits).ToNode();
+            return RunAsync(filePath, edits, CancellationToken.None).GetAwaiter().GetResult().ToNode();
         }
     }
 }

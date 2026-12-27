@@ -108,6 +108,7 @@ internal sealed class ThreadSessionBuilder(
         ChannelProtocol.AskQuestionTool,
         ChannelProtocol.OfferAlertTool,
         ChannelProtocol.SettleAlertTool,
+        ChannelProtocol.SettleStopTool,
         ChannelProtocol.CreateConversationTool,
         ChannelProtocol.RegisterAgentsTool,
         ChannelProtocol.ReceiveTool,

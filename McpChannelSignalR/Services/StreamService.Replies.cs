@@ -7,7 +7,7 @@ namespace McpChannelSignalR.Services;
 
 public sealed partial class StreamService
 {
-    public async Task WriteReplyAsync(SendReplyParams p)
+    public async Task<bool> WriteReplyAsync(SendReplyParams p)
     {
         var conversationId = p.ConversationId;
         var content = p.Content;
@@ -22,7 +22,7 @@ public sealed partial class StreamService
             logger.LogDebug(
                 "WriteReply: no live session for conversation {ConversationId}; delivering by persistence alone",
                 conversationId);
-            return;
+            return false;
         }
 
         // The agent's message id (AgentResponseUpdate.MessageId) groups chunks into one bubble.
@@ -43,25 +43,24 @@ public sealed partial class StreamService
         if (message is null)
         {
             logger.LogWarning("WriteReply: a {ContentType} for {TopicId} that is no tool step was dropped", contentType, topicId);
-            return;
+            return false;
         }
 
         message = message with { AgentInitiated = p.AgentInitiated == true };
         if (HeldForSteer(topicId, p.TurnKey, message, isComplete))
         {
-            return;
+            return true;
         }
 
         // A steer drawn together with others ends under its own key after their one answer: counted, not drawn.
-        if (!(contentType == ReplyContentType.StreamComplete && isComplete && IsJoined(topicId, p.TurnKey)))
-        {
-            await WriteMessageAsync(topicId, message);
-        }
+        var streamed = (contentType == ReplyContentType.StreamComplete && isComplete && IsJoined(topicId, p.TurnKey))
+                       || WriteOfItsTurn(topicId, message, p);
 
-        // Counting a refused turn's Error too would start two queued turns at once (chat-queue.md).
-        if (!isComplete)
+        // Counting a refused turn's Error too would start two queued turns at once (chat-queue.md). One that is not on
+        // the stream ends nothing there: a stream running now is another turn's.
+        if (!isComplete || !streamed)
         {
-            return;
+            return streamed;
         }
 
         if (contentType is not ReplyContentType.StreamComplete)
@@ -73,6 +72,60 @@ public sealed partial class StreamService
         }
 
         CompleteStream(topicId, agentStarted: p.AgentInitiated == true, p.TurnKey);
+        return true;
+    }
+
+    // False for a turn that is not the running stream's: one a stop cut, or a fire that was never announced on it.
+    private bool WriteOfItsTurn(string topicId, ChatStreamMessage message, SendReplyParams p)
+    {
+        lock (_writeLock)
+        {
+            if (p.TurnKey is { } key && !IsCarried(topicId, key, aFires: p.AgentInitiated == true))
+            {
+                logger.LogDebug("WriteReply: turn {TurnKey} is not on topicId {TopicId}'s stream", key, topicId);
+                if (p.IsComplete)
+                {
+                    _cutTurns.Remove(key);
+                }
+
+                return false;
+            }
+
+            return Write(topicId, message);
+        }
+    }
+
+    // A person's turn has no key the hub knows before its first word. A fire's has none either, but was announced.
+    private bool IsCarried(string topicId, string key, bool aFires)
+    {
+        if (_cutTurns.Contains(key))
+        {
+            return false;
+        }
+
+        // ReSharper disable once InconsistentlySynchronizedField
+        var stream = _streams.GetValueOrDefault(topicId);
+        if (aFires && stream?.Turns.Contains(key) != true)
+        {
+            if (stream is not { Announced: > 0 })
+            {
+                _cutTurns.Add(key);
+                return false;
+            }
+
+            stream.Announced--;
+        }
+
+        stream?.Turns.Add(key);
+        return true;
+    }
+
+    private void Carries(string topicId, string turnKey)
+    {
+        lock (_writeLock)
+        {
+            _streams.GetValueOrDefault(topicId)?.Turns.Add(turnKey);
+        }
     }
 
     private static ToolCallStep? ToolStepOf(string content)

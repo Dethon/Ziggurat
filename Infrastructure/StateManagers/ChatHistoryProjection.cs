@@ -42,8 +42,8 @@ internal static class ChatHistoryProjection
         var readable = Readable(messages);
         var drawn = readable.ToHashSet(_byReference);
 
-        // Tool calls are hidden; the reply they lead to names them, or their last result standing for a
-        // wordless reply.
+        // Tool calls are hidden; the reply they lead to names them, or their last result standing for a wordless reply.
+        // Those after a turn's last words are named on them, as their steps are drawn (TranscriptSteps).
         var tools = new Dictionary<ChatMessage, IReadOnlyList<string>>(ReferenceEqualityComparer.Instance);
         List<string> calling = [];
 
@@ -51,18 +51,38 @@ internal static class ChatHistoryProjection
         // (PageConversation) and rewrites from it are not taken for stale.
         var wordlessIds = new Dictionary<ChatMessage, string?>(ReferenceEqualityComparer.Instance);
         string? callingId = null;
+        ChatMessage? lastWords = null;
+        void settle()
+        {
+            if (lastWords is not null && calling.Count > 0)
+            {
+                tools[lastWords] = [.. tools.GetValueOrDefault(lastWords, []).Union(calling)];
+            }
+
+            calling.Clear();
+            lastWords = null;
+        }
+
         bool saysSomething(ChatMessage m) => m.Role == ChatRole.Assistant && !string.IsNullOrWhiteSpace(TextOf(m));
         bool standsForAWordlessReply(ChatMessage m) =>
             m.Role == ChatRole.Tool && drawn.Contains(m) && string.IsNullOrWhiteSpace(TextOf(m));
         foreach (var message in messages)
         {
+            if (message.Role == ChatRole.User || (message.IsFailedTurn() && lastWords is not null))
+            {
+                settle();
+                continue;
+            }
+
             calling.AddRange(message.Contents.OfType<FunctionCallContent>().Select(c => BareToolName(c.Name)));
             callingId = message.Contents.OfType<FunctionCallContent>().Any() ? message.MessageId : callingId;
-            if (message.Role == ChatRole.User)
+            if (!saysSomething(message) && !standsForAWordlessReply(message))
             {
-                calling.Clear();
+                continue;
             }
-            else if (calling.Count > 0 && (saysSomething(message) || standsForAWordlessReply(message)))
+
+            lastWords = message;
+            if (calling.Count > 0)
             {
                 tools[message] = [.. calling.Distinct()];
                 calling.Clear();
@@ -72,6 +92,8 @@ internal static class ChatHistoryProjection
                 }
             }
         }
+
+        settle();
 
         // What followed a Continue is its turn's, cut off only where the turn last was.
         var continues = Continued(messages);

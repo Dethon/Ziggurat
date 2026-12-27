@@ -56,6 +56,11 @@ public static class ChannelProtocol
     public const string OfferAlertTool = "offer_alert";
     public const string SettleAlertTool = "settle_alert";
 
+    // A stop's end: what it cut is in the conversation's history now, or never will be (IChannelConnection.SettleStopAsync).
+    // Advertised by the chat client alone, whose pages read the history then. Hidden from the model like every
+    // other channel-protocol tool.
+    public const string SettleStopTool = "settle_stop";
+
     // What a channel answers an offered alert with when the person dismissed it there. Anything else
     // — no_answer above, a refusal of the call — is not a dismissal and ends nothing.
     public const string AlertDismissed = "dismissed";

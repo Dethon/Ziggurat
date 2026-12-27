@@ -15,9 +15,10 @@ public sealed class SendMessageEffect : IDisposable
     private readonly Dispatcher _dispatcher;
     private readonly TopicsStore _topicsStore;
     private readonly MessagesStore _messagesStore;
-    private readonly IStreamResumeService _replies;
+    private readonly ConversationReads _reads;
     private readonly TopicStreams _topicStreams;
     private readonly IChatMessagingService _messagingService;
+    private readonly ILogger<SendMessageEffect> _logger;
     private readonly IReadOnlyList<IDisposable> _registrations;
 
     public SendMessageEffect(
@@ -25,7 +26,7 @@ public sealed class SendMessageEffect : IDisposable
         TopicsStore topicsStore,
         MessagesStore messagesStore,
         TurnSender turns,
-        IStreamResumeService replies,
+        ConversationReads reads,
         TopicStreams topicStreams,
         IChatMessagingService messagingService,
         ILogger<SendMessageEffect> logger)
@@ -33,9 +34,10 @@ public sealed class SendMessageEffect : IDisposable
         _dispatcher = dispatcher;
         _topicsStore = topicsStore;
         _messagesStore = messagesStore;
-        _replies = replies;
+        _reads = reads;
         _topicStreams = topicStreams;
         _messagingService = messagingService;
+        _logger = logger;
 
         _registrations =
         [
@@ -83,7 +85,14 @@ public sealed class SendMessageEffect : IDisposable
         var drawn = Components.Chat.TurnLayout.Rows(_messagesStore.State.MessagesByTopic.GetValueOrDefault(action.TopicId, []));
         if (Components.Chat.MessageActionsLogic.EndsUnnamed(drawn) && _topicsStore.State.Find(action.TopicId) is { } topic)
         {
-            await _replies.CatchUpWithHistoryAsync(topic);
+            try
+            {
+                await _reads.CatchUpAsync(topic);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Topic {TopicId} was not read before its last message was tried again", topic.TopicId);
+            }
         }
 
         _dispatcher.Dispatch(new RemoveTrailingErrors(action.TopicId));

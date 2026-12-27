@@ -27,8 +27,8 @@ public class McpChannelConnectionReplyReceiptTests
     // the turn's end drew two steers together, which it is answered with.
     private sealed class StoppedStreams : IStreamService
     {
-        public Task WriteReplyAsync(SendReplyParams p) =>
-            p.ConversationId == Refused ? throw new InvalidOperationException("no such conversation") : Task.CompletedTask;
+        public Task<bool> WriteReplyAsync(SendReplyParams p) =>
+            p.ConversationId == Refused ? throw new InvalidOperationException("no such conversation") : Task.FromResult(true);
 
         public ReplyReceipt ReceiptFor(SendReplyParams p) => p switch
         {

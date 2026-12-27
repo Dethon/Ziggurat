@@ -27,6 +27,12 @@ public sealed partial class StreamService(
     // has since ended adds to what nobody reads any more, never to the topic.
     private sealed record LiveStream(long Number, BroadcastChannel<ChatStreamMessage> Channel, StreamBuffer Written)
     {
+        // The keys of the turns it has carried, and how many the agent announced that have said nothing yet, whose keys
+        // nobody has told the hub. Under _writeLock.
+        public HashSet<string> Turns { get; } = [];
+
+        public int Announced { get; set; }
+
         public static LiveStream Open(long number) => new(number, new BroadcastChannel<ChatStreamMessage>(), new StreamBuffer());
     }
 
@@ -87,6 +93,10 @@ public sealed partial class StreamService(
     // Buffer-and-write is one step and a join's take-buffer-and-subscribe is one, so a joiner misses
     // nothing and sees nothing twice.
     private readonly Lock _writeLock = new();
+
+    // Turns whose stream a stop took and which have not ended: the agent may go on with one (a fire runs in a
+    // conversation of its own), whose words and end are no part of a stream opened since. Under _writeLock.
+    private readonly HashSet<string> _cutTurns = [];
     private bool _disposed;
 
     public async Task<T> InAgentOrderAsync<T>(Func<Task<T>> step)

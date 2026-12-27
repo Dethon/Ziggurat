@@ -2,17 +2,45 @@ namespace Infrastructure.Clients.Browser;
 
 // Looking into a page from page script, its components' open shadow roots with it. A ref may sit inside one, which
 // document.querySelector does not look into (Playwright's own locators do), so every script that goes from a ref to
-// its element starts with these.
+// its element, or asks what a selector names, what is above an element or what is at a point, starts with these.
 internal static class RefScripts
 {
+    // eachDeep(visit, root): every element, shadow trees included, and the root itself where it is one.
     // findDeep(selector): the first match in the document or in any open shadow root under it.
-    // eachDeep(visit): every element, shadow trees included.
+    // allDeep(selector, roots): every match, the document's own first. Throws for what is no selector to the browser.
+    // deepRoots(): the document and every open shadow root, for one who asks for many selectors.
+    // aboveOf(el): what it is written in, a shadow root's host for what is at its top.
+    // atPoint(x, y): the innermost element drawn there. focusedDeep(): the one the keyboard is in.
     public const string Deep = """
         const eachDeep = (visit, root = document) => {
-            for (const el of root.querySelectorAll('*')) {
+            const visitIn = el => {
                 visit(el);
                 if (el.shadowRoot) eachDeep(visit, el.shadowRoot);
+            };
+            if (root.nodeType === Node.ELEMENT_NODE) visitIn(root);
+            root.querySelectorAll('*').forEach(visitIn);
+        };
+        const deepRoots = () => {
+            const roots = [document];
+            eachDeep(el => { if (el.shadowRoot) roots.push(el.shadowRoot); });
+            return roots;
+        };
+        const allDeep = (selector, roots = deepRoots()) => roots.flatMap(root => [...root.querySelectorAll(selector)]);
+        const aboveOf = el => el.parentElement
+            || (el.getRootNode() instanceof ShadowRoot ? el.getRootNode().host : null);
+        const atPoint = (x, y) => {
+            let top = document.elementFromPoint(x, y);
+            for (let inner = top; inner?.shadowRoot;) {
+                inner = inner.shadowRoot.elementFromPoint(x, y);
+                if (!inner || inner === top) break;
+                top = inner;
             }
+            return top;
+        };
+        const focusedDeep = () => {
+            let focused = document.activeElement;
+            while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+            return focused;
         };
         const findDeep = (selector, root = document) => {
             const hit = root.querySelector(selector);
@@ -25,19 +53,19 @@ internal static class RefScripts
         };
         """;
 
-    // shownWords(): what a person could read on the page, a line a block. innerText leaves out what is not rendered,
-    // and what a component draws in its shadow root. Needs Deep.
+    // shownWords(root): what a person could read on the page, or in one element of it, a line a block. innerText leaves
+    // out what is not rendered, and what a component draws in its shadow root. Needs Deep.
     public const string ShownWords = """
-        const shownWords = () => {
+        const shownWords = (root = document.body) => {
             const range = document.createRange();
             const isDrawn = node => { range.selectNodeContents(node); return range.getClientRects().length > 0; };
-            const said = [document.body ? document.body.innerText : ''];
+            const said = [root?.innerText ?? ''];
             eachDeep(el => {
                 if (!el.shadowRoot) return;
                 for (const node of el.shadowRoot.childNodes) {
                     if (isDrawn(node)) said.push(node.innerText ?? node.data ?? '');
                 }
-            });
+            }, root ?? document);
             return said.join('\n');
         };
         """;
@@ -50,8 +78,6 @@ internal static class RefScripts
     public const string Reuse = """
         const oneLineOf = text => (text || '').replace(/\s+/g, ' ').trim();
         const labelOf = el => oneLineOf(el.getAttribute('aria-label') || el.textContent);
-        const aboveOf = el => el.parentElement
-            || (el.getRootNode() instanceof ShadowRoot ? el.getRootNode().host : null);
         const wordsOf = text => new Set(text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w => /\p{L}/u.test(w)));
         // Past this the lookalikes sit far apart, in no list.
         const MAX_ROW_TEXT = 2000;

@@ -61,20 +61,16 @@ public partial class ModalDismisser
         string urlBefore)
     {
         var raw = await page.EvaluateAsync<JsonElement?>(
-            """
+            $$"""
             ([selectors, currentUrl]) => {
-                // querySelectorAll stops at shadow roots, and a CMP can be a web component: collect them once.
-                const roots = [document];
-                (function collect(root) {
-                    root.querySelectorAll('*').forEach(e => {
-                        if (e.shadowRoot) { roots.push(e.shadowRoot); collect(e.shadowRoot); }
-                    });
-                })(document);
-                const queryAllDeep = sel => roots.flatMap(r => Array.from(r.querySelectorAll(sel)));
+                {{RefScripts.Deep}}
+                const navigatesAway = {{ModalPageScripts.NavigatesAwayJs}};
+                // A consent wall can be a web component; walked once for all the selectors.
+                const roots = deepRoots();
 
                 return selectors.map(selector => {
                 let el;
-                try { el = queryAllDeep(selector)[0]; }
+                try { el = allDeep(selector, roots)[0]; }
                 catch { return { outcome: 2, text: null }; }
                 if (!el) return { outcome: 0, text: null };
 
@@ -82,26 +78,7 @@ public partial class ModalDismisser
                 if (r.width <= 0 || r.height <= 0) return { outcome: 0, text: null };
                 if (getComputedStyle(el).visibility === 'hidden') return { outcome: 0, text: null };
 
-                if (el.tagName.toLowerCase() === 'a') {
-                    const href = el.getAttribute('href');
-                    if (href) {
-                        const lower = href.toLowerCase();
-                        if (!lower.startsWith('javascript:') && !href.startsWith('#')) {
-                            let absolute = null;
-                            try { absolute = new URL(href); } catch { absolute = null; }
-                            if (absolute) {
-                                const current = new URL(currentUrl);
-                                if (absolute.host !== current.host ||
-                                    absolute.pathname !== current.pathname) {
-                                    return { outcome: 0, text: null };
-                                }
-                            } else {
-                                return { outcome: 0, text: null };
-                            }
-                        }
-                    }
-                }
-
+                if (navigatesAway(el, currentUrl)) return { outcome: 0, text: null };
                 return { outcome: 1, text: el.textContent };
                 });
             }
@@ -131,19 +108,14 @@ public partial class ModalDismisser
             $$"""
             ([selectors, maxScanned]) => {
                 const isOverlay = {{ModalPageScripts.OverlayPredicateJs}};
+                {{RefScripts.Deep}}
                 // Shadow roots: as in ProbeButtonsAsync.
-                const roots = [document];
-                (function collect(root) {
-                    root.querySelectorAll('*').forEach(e => {
-                        if (e.shadowRoot) { roots.push(e.shadowRoot); collect(e.shadowRoot); }
-                    });
-                })(document);
-                const queryAllDeep = sel => roots.flatMap(r => Array.from(r.querySelectorAll(sel)));
+                const roots = deepRoots();
 
                 return selectors.map(selector => {
                 if (!selector) return true;
                 let elements;
-                try { elements = queryAllDeep(selector); }
+                try { elements = allDeep(selector, roots); }
                 catch { return false; }
                 const limit = Math.min(elements.length, maxScanned);
                 // No small cap: a real banner can sit behind many same-class elements. That is why a
@@ -164,23 +136,10 @@ public partial class ModalDismisser
         page.Main.IsVisibleAsync(locator).IfBetweenDocumentsAsync(false);
 
     // A link that is gone, or cannot be asked, is taken for safe.
-    private static async Task<bool> WouldCauseNavigationAsync(BoundedPage page, ILocator element, string currentUrl)
-    {
-        var href = await page.Main.EvaluateAllAsync<string?>(
-                element, "([el]) => el?.tagName.toLowerCase() === 'a' ? el.getAttribute('href') : null")
-            .IfBetweenDocumentsAsync(null);
-        if (string.IsNullOrEmpty(href)
-            || href.StartsWith("javascript:", StringComparison.OrdinalIgnoreCase)
-            || href.StartsWith('#'))
-        {
-            return false;
-        }
-
-        var current = new Uri(currentUrl);
-        return !Uri.TryCreate(href, UriKind.Absolute, out var leadsTo)
-               || leadsTo.Host != current.Host
-               || leadsTo.AbsolutePath != current.AbsolutePath;
-    }
+    private static Task<bool> WouldCauseNavigationAsync(BoundedPage page, ILocator element, string currentUrl) =>
+        page.Main.EvaluateAllAsync<bool>(
+                element, $"([el], currentUrl) => !!el && ({ModalPageScripts.NavigatesAwayJs})(el, currentUrl)", currentUrl)
+            .IfBetweenDocumentsAsync(false);
 
     private static bool IsSamePageNavigation(string urlBefore, string urlAfter)
     {
