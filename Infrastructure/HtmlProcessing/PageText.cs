@@ -6,7 +6,8 @@ namespace Infrastructure.HtmlProcessing;
 
 // Any part of a page as text, the part itself and what is in it: one walk whether the part is the whole page, a cell
 // that must stay on its row's line, or a link's name. A picture is listed where it sits and a link keeps its address
-// in all of them but a name, whose pictures its owner lists after it.
+// in all of them but two: a name, whose pictures its owner lists after it, and a block of code, which is as it was
+// written, with its pictures after it.
 internal sealed class PageText
 {
     private enum Shape
@@ -238,11 +239,44 @@ internal sealed class PageText
             return;
         }
 
-        var name = new SpacedText(gap => gap == Gap.None ? "" : " ");
-        name.Words(code.TextContent);
-        _text.Leave(name.Before);
-        _text.Piece(_shape == Shape.Name || name.IsEmpty ? name.ToString() : $"`{name}`");
-        _text.Leave(name.After);
+        var words = new StringBuilder();
+        ReadCodeIn(code, words);
+        WriteCode(words);
+    }
+
+    // The code around a link or a picture is marked apart from it: nothing within the marks is read as either.
+    private void ReadCodeIn(IElement code, StringBuilder words)
+    {
+        foreach (var child in code.ChildNodes)
+        {
+            switch (child)
+            {
+                case IText text:
+                    words.Append(text.Data);
+                    break;
+                case IHtmlAnchorElement link when link.HasAttribute("href"):
+                    WriteCode(words);
+                    ReadNamed(link, name => $"[`{name}`]({link.GetAttribute("href")})", breaksItsLine: false);
+                    break;
+                case IHtmlImageElement picture:
+                    WriteCode(words);
+                    List(picture);
+                    break;
+                case IElement element:
+                    ReadCodeIn(element, words);
+                    break;
+            }
+        }
+    }
+
+    private void WriteCode(StringBuilder words)
+    {
+        var code = new SpacedText(gap => gap == Gap.None ? "" : " ");
+        code.Words(words.ToString());
+        words.Clear();
+        _text.Leave(code.Before);
+        _text.Piece(_shape == Shape.Name || code.IsEmpty ? code.ToString() : $"`{code}`");
+        _text.Leave(code.After);
     }
 
     private void ReadLinesOfCode(IElement code)
@@ -262,6 +296,8 @@ internal sealed class PageText
                 Apart(Gap.Space, () => _text.Words(text));
                 break;
         }
+
+        code.QuerySelectorAll("img").OfType<IHtmlImageElement>().ToList().ForEach(List);
     }
 
     // As it is written, its lines told by a break or by a block of their own as often as by the text.

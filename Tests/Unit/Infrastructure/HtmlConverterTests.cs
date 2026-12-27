@@ -118,6 +118,20 @@ public class HtmlConverterTests
     [InlineData("<p>run <code>dotnet\n  test</code> now</p>", "run `dotnet test` now")]
     public void Code_KeepsTheLinesItIsShownIn(string markup, string read) => Read(markup).ShouldBe(read);
 
+    // How a reference names its types and its parameters, in a table's cell as often as not.
+    [Theory]
+    [InlineData("<p>a <code><a href='/foo'>Foo</a></code> b</p>", "a [`Foo`](/foo) b")]
+    [InlineData("<p><code><span>List</span>&lt;<a href='/foo'>Foo</a>&gt;</code></p>", "`List<`[`Foo`](/foo)`>`")]
+    [InlineData("<table><tr><td><code><a href='/foo'>Foo</a></code></td></tr></table>", "| [`Foo`](/foo) |\n| --- |")]
+    [InlineData("<p><a href='/foo'><code>Foo</code></a></p>", "[Foo](/foo)")]
+    public void CodeThatIsALink_KeepsItsAddress(string markup, string read) => Read(markup).ShouldBe(read);
+
+    [Theory]
+    [InlineData("<pre>a{0}\nb</pre>", "```\na\nb\n```\n\n[image i-1: Portada]")]
+    [InlineData("<p><code>a{0}</code></p>", "`a` [image i-1: Portada]")]
+    public void APictureInCode_IsListed(string markup, string read) =>
+        Read(string.Format(markup, "<img alt='Portada' data-img-w='300' data-img-h='300' data-img-ref='i-1'>")).ShouldBe(read);
+
     [Theory]
     [InlineData("<ul><li>uno</li><li><p>dos</p></li><li></li></ul>", "- uno\n- dos")]
     [InlineData("<ul><li><div>uno</div></li><li><div>dos</div></li></ul>", "- uno\n- dos")]
