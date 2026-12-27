@@ -98,7 +98,6 @@ public sealed partial class ArrivingFiles
         }
         catch (HalfWrittenException ex)
         {
-            stays = true;
             return FsError.Fail<FsBlobWriteResult>(
                 ToolError.Codes.PartialSuccess, $"'{part.Path}' may be left half written.",
                 $"{Said(ex)}. What was there before could not be put back: the server keeps it, and tries again every hour for a week.");

@@ -60,17 +60,38 @@ public sealed class DiskPlaceTests : IDisposable
         Directory.GetFiles(Path.GetDirectoryName(Kept("file"))!).ShouldBe([Kept("halfway")]);
     }
 
+    // Emptied, trimmed, mended with something of both, sent again, or cut where the mark was left in: whoever did it has the
+    // last word, and no trace is kept of the rest.
+    [SkippableTheory]
+    [InlineData("")]
+    [InlineData("the first, ")]
+    [InlineData("the  and longer than what comes after it")]
+    [InlineData("the first, whole")]
+    [InlineData(null)]
+    public async Task AFileLeftHalfway_AndChangedSince_IsLeftAsItIs(string? since)
+    {
+        Skip.If(OperatingSystem.IsWindows(), "No pipes");
+        await KilledHalfwayAsync(there: true);
+        since ??= (await File.ReadAllTextAsync(In("place/file.txt")))["the first, ".Length..];
+        await File.WriteAllTextAsync(In("place/file.txt"), since);
+
+        _ = new ArrivingFiles(In("kept"), TimeProvider.System);
+
+        Placed.ShouldBe([$"file.txt={since}"]);
+        Directory.GetFiles(Path.GetDirectoryName(Kept("file"))!).ShouldBe([Kept("halfway")]);
+    }
+
     // Where a mount's own directory takes nothing of the server's its files are kept with what is temporary, and the next
     // one looks there before it has anything to keep.
     [SkippableFact]
     public async Task AServerKilledHalfway_ThatKeptItsFilesElsewhere_LeavesNothingOfItEither()
     {
         Skip.If(OperatingSystem.IsWindows(), "No pipes");
-        await KilledHalfwayAsync(there: true);
-        var aside = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), $"{ArrivingFiles.Name}-{Environment.UserName}")).FullName;
         var name = $"place-{Guid.NewGuid():N}";
+        await KilledHalfwayAsync(there: true, name);
+        var aside = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), $"{ArrivingFiles.Name}-{Environment.UserName}")).FullName;
         Directory.GetFiles(Path.GetDirectoryName(Kept("file"))!).ToList()
-            .ForEach(file => File.Move(file, Path.Combine(aside, name + Path.GetExtension(file))));
+            .ForEach(file => File.Move(file, Path.Combine(aside, Path.GetFileName(file))));
 
         _ = new ArrivingFiles(In("kept"), TimeProvider.System);
 
@@ -95,15 +116,15 @@ public sealed class DiskPlaceTests : IDisposable
 
     // The disk as it is at that moment, which is what the next server finds. While the one that writes is still at work,
     // another of the same person's that starts leaves it to it.
-    private async Task KilledHalfwayAsync(bool there)
+    private async Task KilledHalfwayAsync(bool there, string file = "halfway")
     {
         if (there)
         {
             await File.WriteAllTextAsync(In("place/file.txt"), Old);
         }
 
-        await using var pipe = Pipe("halfway");
-        var first = Put("halfway", "place/file.txt");
+        await using var pipe = Pipe(file);
+        var first = Put(file, "place/file.txt");
         pipe.Write("the first, "u8);
         await Eventually.Until(
             () => there ? File.ReadAllText(In("place/file.txt")).StartsWith("the first, ") : Directory.GetFiles(In("place")).Length > 0,
@@ -122,8 +143,8 @@ public sealed class DiskPlaceTests : IDisposable
         Directory.Delete(In("kept"), true);
         Directory.Move(In("place.then"), In("place"));
         Directory.Move(In("kept.then"), In("kept"));
-        File.Delete(Kept("halfway"));
-        await File.WriteAllTextAsync(Kept("halfway"), "the first, whole");
+        File.Delete(Kept(file));
+        await File.WriteAllTextAsync(Kept(file), "the first, whole");
     }
 
     private IReadOnlyList<string> Placed =>
