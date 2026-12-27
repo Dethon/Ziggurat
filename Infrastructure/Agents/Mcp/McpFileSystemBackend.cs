@@ -5,6 +5,7 @@ using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.FileSystem;
+using Domain.Json;
 using Domain.Security;
 using Domain.Tools;
 using Domain.Tools.FileSystem;
@@ -504,7 +505,7 @@ internal class McpFileSystemBackend(
     {
         try
         {
-            return JsonNode.Parse(text);
+            return JsonNode.Parse(HalfCharacters.Replaced(text));
         }
         catch (JsonException)
         {

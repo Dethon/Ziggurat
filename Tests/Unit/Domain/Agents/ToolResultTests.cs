@@ -47,6 +47,17 @@ public class ToolResultTests
             ImageRef = "i-1", Label = label, MediaType = "image/jpeg", SizeBytes = 4, Shown = shown, Screenshot = screenshot
         }).ToJsonString();
 
+    // A server that writes half of a character (Python's json does, of a string cut through an emoji) still says
+    // what it says: the half is what is lost, not the answer.
+    [Fact]
+    public void HalfOfACharacter_IsReplacedInTheJsonItsWordsAre()
+    {
+        var read = Read("""{"ok":false,"errorCode":"not_found","message":"cut \ud83d","\ude00":1}""");
+
+        read.Failure.ShouldBe(new ToolFailure("not_found", "cut \uFFFD", Hinted: false));
+        read.Json!.ToJsonString().ShouldNotContain("ud83d");
+    }
+
     [Fact]
     public void WhatItSays_IsItsWords_WhateverShapeTheyCameIn()
     {

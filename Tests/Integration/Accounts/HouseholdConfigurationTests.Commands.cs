@@ -78,6 +78,7 @@ public partial class HouseholdConfigurationTests
     {
         { HouseholdSections.Settings, """{ "name": "Casa", "timezone": "Europe/Madrid", "tz": "x" }""", "tz" },
         { HouseholdSections.Features, """{ "schemaVersion": 99 }""", "schema version 99" },
+        { HouseholdSections.Settings, "{ \"name\": \"Casa\",\n  \"timezone\": \"cut \\ud83d\" }", "is not a JSON object (line 2)" },
         { HouseholdSections.Agents, """{ "agents": [ { "id": "jonas" } ] }""", "exactly one" },
         { HouseholdSections.Agents,
             """{ "agents": [ { "id": "jack", "definition": { "id": "jack", "name": "Jack", "model": "m", "mcpServerEndpoints": [], "telegramBotToken": "1:x" } } ] }""",

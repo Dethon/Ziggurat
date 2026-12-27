@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Domain.DTOs.FileSystem;
+using Domain.Json;
 using Microsoft.Extensions.AI;
 
 namespace Domain.Agents;
@@ -16,9 +17,6 @@ public sealed class ToolResult
 {
     private const string BetweenBlocks = "\n\n";
     private const string UnannouncedLabel = "an image the tool returned";
-
-    // One field twice makes a node that throws at whoever looks into it.
-    private static readonly JsonDocumentOptions _eachFieldOnce = new() { AllowDuplicateProperties = false };
 
     private readonly string _callId;
 
@@ -168,11 +166,13 @@ public sealed class ToolResult
             ? said.GetString()
             : null;
 
+    // One field twice makes a node that throws at whoever looks into it, and so does half of a character: what is
+    // around that one is still what the tool said.
     private static JsonNode? Parsed(string text)
     {
         try
         {
-            return JsonNode.Parse(text, documentOptions: _eachFieldOnce);
+            return JsonNode.Parse(HalfCharacters.Replaced(text), documentOptions: WrittenJson.EachFieldOnce);
         }
         catch (JsonException)
         {

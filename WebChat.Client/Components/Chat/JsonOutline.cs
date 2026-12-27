@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Domain.Json;
 
 namespace WebChat.Client.Components.Chat;
 
@@ -20,7 +21,7 @@ public static partial class JsonOutline
 
         try
         {
-            using var document = JsonDocument.Parse(content);
+            using var document = JsonDocument.Parse(HalfCharacters.Replaced(content));
             return document.RootElement.ValueKind == JsonValueKind.Object ? Fields(document.RootElement) : null;
         }
         catch (JsonException)

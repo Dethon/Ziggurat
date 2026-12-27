@@ -38,6 +38,18 @@ public class McpFileSystemBackendResultTests
         node["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.InternalError);
     }
 
+    // A third party's server may write half of a character: what is around it still stands.
+    [Theory]
+    [InlineData("""{"ok":false,"errorCode":"not_found","message":"no such path \ud83d","retryable":false}""")]
+    [InlineData("""{"ok":false,"errorCode":"not_found","message":"no such path \uFFFD","retryable":false,"\ud83d":1}""")]
+    public void InterpretResult_HalfOfACharacter_IsReplaced(string envelope)
+    {
+        var node = _backend.InterpretResult(Result(isError: true, envelope), "fs_glob");
+
+        node["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.NotFound);
+        node["message"]!.GetValue<string>().ShouldBe("no such path \uFFFD");
+    }
+
     [Fact]
     public void InterpretResult_ServerErrorEnvelope_PassesThroughUnchanged()
     {
