@@ -1,11 +1,14 @@
 using Domain.DTOs;
 using Domain.DTOs.FileSystem;
+using Domain.Tools.Files;
 
 namespace Domain.Tools.Text;
 
-public class TextEditTool(string vaultPath, string[]? allowedExtensions)
+public class TextEditTool(string vaultPath, string[]? allowedExtensions, ArrivingFiles arriving)
     : TextToolBase(vaultPath, allowedExtensions)
 {
+    private readonly BlobWriteTool _write = new(vaultPath, arriving);
+
     protected const string Description = """
                                          Edits a text file by applying a non-empty list of edits in order, atomically.
 
@@ -35,7 +38,7 @@ public class TextEditTool(string vaultPath, string[]? allowedExtensions)
     // The one text tool that holds a file whole, and more than once while it writes it back.
     public const long MaxEditBytes = 16 * 1024 * 1024;
 
-    public FsResult<FsEditResult> Run(string filePath, IReadOnlyList<TextEdit> edits)
+    public async Task<FsResult<FsEditResult>> RunAsync(string filePath, IReadOnlyList<TextEdit> edits, CancellationToken ct)
     {
         if (edits is null || edits.Count == 0)
         {
@@ -47,20 +50,22 @@ public class TextEditTool(string vaultPath, string[]? allowedExtensions)
             return new FsResult<FsEditResult>.Err(resolveError);
         }
 
-        if (!TextFile.Whole(fullPath, filePath).TryGetValue(out var text, out var notText))
+        if (!TextFile.Whole(fullPath, filePath).TryGetValue(out var whole, out var notText))
         {
             return new FsResult<FsEditResult>.Err(notText);
         }
 
-        if (!Apply(text, edits).TryGetValue(out var applied, out var applyError))
+        if (!Apply(whole.Text, edits).TryGetValue(out var applied, out var applyError))
         {
             return new FsResult<FsEditResult>.Err(applyError);
         }
 
-        var content = applied.Content;
-        var tempPath = fullPath + ".tmp";
-        File.WriteAllText(tempPath, content);
-        File.Move(tempPath, fullPath, overwrite: true);
+        var written = await _write.RunAsync(
+            BlobPart.Whole(filePath, whole.With(applied.Content), overwrite: true, createDirectories: false), ct);
+        if (!written.TryGetValue(out _, out var unwritten))
+        {
+            return new FsResult<FsEditResult>.Err(unwritten);
+        }
 
         return new FsResult<FsEditResult>.Ok(new FsEditResult
         {

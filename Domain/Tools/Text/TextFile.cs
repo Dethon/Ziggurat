@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Text;
 using Domain.DTOs.FileSystem;
 using Domain.Tools.Files;
 
@@ -13,6 +14,9 @@ namespace Domain.Tools.Text;
 // takes nothing.
 public static class TextFile
 {
+    // What a new file is written in.
+    public static Encoding Unmarked { get; } = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+
     // As far as git looks before it calls a file binary.
     private const int SniffedBytes = 8_000;
 
@@ -71,26 +75,34 @@ public static class TextFile
     // The whole of a file as text, for the one thing that writes it back from that text. So all of it
     // is looked at, not its start: binary anywhere in it would be written back damaged. And it has a
     // most, being held whole more than once while it is rewritten.
-    public static FsResult<string> Whole(string fullPath, string path)
+    public static FsResult<WholeText> Whole(string fullPath, string path)
     {
         if (PathJail.FileAt(fullPath).Length > TextEditTool.MaxEditBytes)
         {
-            return FsError.Invalid<string>(
+            return FsError.Invalid<WholeText>(
                 $"'{path}' is too large to edit as text: the most is {TextEditTool.MaxEditBytes / (1024 * 1024)} MB.");
         }
 
         var bytes = File.ReadAllBytes(fullPath);
         if (HoldsBinary(bytes))
         {
-            return FsError.Invalid<string>(NotText(path));
+            return FsError.Invalid<WholeText>(NotText(path));
         }
 
-        using var reader = new StreamReader(new MemoryStream(bytes));
-        return new FsResult<string>.Ok(reader.ReadToEnd());
+        // The encoding asked for has no mark, so that one read out of the file is the file's own.
+        using var reader = new StreamReader(new MemoryStream(bytes), Unmarked);
+        var text = reader.ReadToEnd();
+        return new FsResult<WholeText>.Ok(new WholeText(text, reader.CurrentEncoding));
     }
 
     // UTF-16 and UTF-32 are zero bytes through and through (a Windows machine's redirected output is
     // kept in the first), and the mark they open with is how the reader knows to decode them.
     private static bool StartsWide(ReadOnlySpan<byte> bytes) =>
         bytes.StartsWith<byte>([0xFF, 0xFE]) || bytes.StartsWith<byte>([0xFE, 0xFF]) || bytes.StartsWith<byte>([0, 0, 0xFE, 0xFF]);
+}
+
+// A file's text, and what it is kept in: its encoding, and with it whether it opens with a mark.
+public sealed record WholeText(string Text, Encoding Encoding)
+{
+    public byte[] With(string text) => [.. Encoding.GetPreamble(), .. Encoding.GetBytes(text)];
 }

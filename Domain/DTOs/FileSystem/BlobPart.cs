@@ -19,6 +19,10 @@ public sealed record BlobPart(
     // How much of the file has been sent with it.
     public long End => Offset + (Base64.IsValid(ContentBase64, out var bytes) ? bytes : 0);
 
+    // A file whose whole content is in hand: its first part, and its last.
+    public static BlobPart Whole(string path, byte[] content, bool overwrite, bool createDirectories) =>
+        new(path, Convert.ToBase64String(content), 0, overwrite, createDirectories) { Transfer = Guid.NewGuid().ToString("N"), Last = true };
+
     // A file as its writer sends it: a part is held until the one after it is read, so the last one says so itself and
     // no source that breaks off ever has one. An empty file is one empty part.
     public static async IAsyncEnumerable<BlobPart> OfAsync(

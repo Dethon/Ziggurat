@@ -122,7 +122,7 @@ public class TextCreateToolTests : IDisposable
     }
 
     private class TestableTextCreateTool(string vaultPath, string[]? allowedExtensions)
-        : TextCreateTool(vaultPath, allowedExtensions)
+        : TextCreateTool(vaultPath, allowedExtensions, Arriving.Aside)
     {
         public JsonNode TestRun(
             string filePath,
@@ -130,7 +130,7 @@ public class TextCreateToolTests : IDisposable
             bool overwrite = false,
             bool createDirectories = true)
         {
-            return Run(filePath, content, overwrite, createDirectories).ToNode();
+            return RunAsync(filePath, content, overwrite, createDirectories, CancellationToken.None).GetAwaiter().GetResult().ToNode();
         }
     }
 }

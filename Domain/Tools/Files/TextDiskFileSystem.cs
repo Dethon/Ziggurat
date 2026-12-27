@@ -19,8 +19,8 @@ public class TextDiskFileSystem(
     ArrivingFiles arriving) : DiskFileSystem(filesystemName, mountDescription, client, root, arriving)
 {
     private readonly TextReadTool _read = new(root.BaseLibraryPath, allowedExtensions);
-    private readonly TextCreateTool _create = new(root.BaseLibraryPath, allowedExtensions);
-    private readonly TextEditTool _edit = new(root.BaseLibraryPath, allowedExtensions);
+    private readonly TextCreateTool _create = new(root.BaseLibraryPath, allowedExtensions, arriving);
+    private readonly TextEditTool _edit = new(root.BaseLibraryPath, allowedExtensions, arriving);
     private readonly TextSearchTool _search = new(root.BaseLibraryPath, allowedExtensions);
 
     public override string DescribeRead =>
@@ -58,10 +58,10 @@ public class TextDiskFileSystem(
 
     public override Task<FsResult<FsCreateResult>> CreateAsync(string path, string content, bool overwrite,
         bool createDirectories, CancellationToken ct) =>
-        Task.FromResult(_create.Run(path, content, overwrite, createDirectories));
+        _create.RunAsync(path, content, overwrite, createDirectories, ct);
 
     public override Task<FsResult<FsEditResult>> EditAsync(string path, IReadOnlyList<TextEdit> edits, CancellationToken ct) =>
-        Task.FromResult(_edit.Run(path, edits));
+        _edit.RunAsync(path, edits, ct);
 
     // A mount's extensions gate only what the agent authors as text. The inherited blob writes
     // stay ungated on purpose: they are the transfer path — cross-mount copy and move stream

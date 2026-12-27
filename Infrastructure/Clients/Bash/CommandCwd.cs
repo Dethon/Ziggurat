@@ -24,7 +24,7 @@ internal sealed class CommandCwd(string containerRoot)
 
         if (!_jail.Contains(cwd))
         {
-            return FsError.Invalid<string>(_jail.DeniedMessage);
+            return FsError.Invalid<string>(PathJail.DeniedMessage);
         }
 
         return !mustExist || Directory.Exists(cwd)

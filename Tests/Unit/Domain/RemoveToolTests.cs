@@ -68,7 +68,7 @@ public class RemoveToolTests
         // Act & Assert
         (await tool.TestRun(maliciousPath, CancellationToken.None))
             .ShouldBeError(ToolError.Codes.InvalidArgument)["message"]!.GetValue<string>()
-            .ShouldContain("must be within the library");
+            .ShouldBe(PathJail.DeniedMessage);
         _fileSystemClientMock.Verify(m => m.MoveToTrash(It.IsAny<string>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }

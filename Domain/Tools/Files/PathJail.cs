@@ -39,7 +39,8 @@ public sealed class PathJail
 
     public string Root { get; }
 
-    public string DeniedMessage => $"Access denied: path must be within {Root}";
+    // Without the root, which is the server's place and no path of the caller's.
+    public const string DeniedMessage = "Access denied: the path leads outside this filesystem.";
 
     // What is still arriving is nobody's path yet, though it may be kept under the root.
     public bool Contains(string fullPath) => Landing(Path.TrimEndingDirectorySeparator(fullPath)) is not null;

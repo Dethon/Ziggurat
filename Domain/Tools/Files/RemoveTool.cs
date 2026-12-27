@@ -27,10 +27,7 @@ public class RemoveTool(IFileSystemClient client, LibraryPathConfig libraryPath,
 
         if (!_jail.Contains(canonical))
         {
-            return FsError.Invalid<FsRemoveResult>($"""
-                                                    {nameof(RemoveTool)} path must be within the library.
-                                                    Resolved path '{canonical}' is not under library path '{_jail.Root}'.
-                                                    """);
+            return FsError.Invalid<FsRemoveResult>(PathJail.DeniedMessage);
         }
 
         try

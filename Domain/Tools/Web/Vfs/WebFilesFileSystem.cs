@@ -86,7 +86,7 @@ public sealed class WebFilesFileSystem(WebFileAreas areas, IFileSystemClient cli
         var jail = new PathJail(Area.Directory);
         if (!jail.TryResolve(path.TrimStart('/'), out var resolved) || resolved == jail.Root)
         {
-            return Task.FromResult(Invalid<FsRemoveResult>(jail.DeniedMessage));
+            return Task.FromResult(Invalid<FsRemoveResult>(PathJail.DeniedMessage));
         }
 
         if (File.Exists(resolved))

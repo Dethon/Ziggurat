@@ -3,9 +3,10 @@ using Domain.Tools.Files;
 
 namespace Domain.Tools.Text;
 
-public class TextCreateTool(string vaultPath, string[]? allowedExtensions)
+public class TextCreateTool(string vaultPath, string[]? allowedExtensions, ArrivingFiles arriving)
 {
     private readonly PathJail _jail = new(vaultPath);
+    private readonly BlobWriteTool _write = new(vaultPath, arriving);
 
     protected const string Description = """
                                          Creates a new text or markdown file in the vault.
@@ -23,11 +24,12 @@ public class TextCreateTool(string vaultPath, string[]? allowedExtensions)
                                          - Create config: filePath="config/settings.json", content="{\"key\": \"value\"}"
                                          """;
 
-    public FsResult<FsCreateResult> Run(string filePath, string content, bool overwrite = false, bool createDirectories = true)
+    public async Task<FsResult<FsCreateResult>> RunAsync(
+        string filePath, string content, bool overwrite, bool createDirectories, CancellationToken ct)
     {
         if (!_jail.TryResolve(filePath, out var fullPath))
         {
-            return FsError.Invalid<FsCreateResult>(_jail.DeniedMessage);
+            return FsError.Invalid<FsCreateResult>(PathJail.DeniedMessage);
         }
 
         if (!TextFile.Admits(allowedExtensions, fullPath))
@@ -41,24 +43,18 @@ public class TextCreateTool(string vaultPath, string[]? allowedExtensions)
             return FsError.AlreadyExists<FsCreateResult>(AlreadyExistsMessage(filePath));
         }
 
-        var directory = Path.GetDirectoryName(fullPath);
-        if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
+        var written = await _write.RunAsync(
+            BlobPart.Whole(filePath, TextFile.Unmarked.GetBytes(content), overwrite, createDirectories), ct);
+        if (!written.TryGetValue(out var made, out var unwritten))
         {
-            if (!createDirectories)
-            {
-                return FsError.NotFound<FsCreateResult>(directory);
-            }
-
-            Directory.CreateDirectory(directory);
+            return new FsResult<FsCreateResult>.Err(unwritten);
         }
-
-        File.WriteAllText(fullPath, content);
 
         return new FsResult<FsCreateResult>.Ok(new FsCreateResult
         {
             Status = "created",
             FilePath = Path.GetRelativePath(vaultPath, fullPath).Replace('\\', '/'),
-            Size = FormatFileSize(PathJail.FileAt(fullPath).Length),
+            Size = FormatFileSize(made.TotalBytes),
             Lines = content.Split('\n').Length
         });
     }

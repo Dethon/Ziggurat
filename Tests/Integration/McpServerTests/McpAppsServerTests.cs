@@ -68,6 +68,28 @@ public class McpAppsServerTests
         server.StoredDirectories(AppsServer.Her).Count.ShouldBe(2);
     }
 
+    // Text goes the way bytes do: a place no file can be is said by the app's path, and an edited file stays in its encoding.
+    [Fact]
+    public async Task ATextFile_IsPutInItsPlaceAsACopiedOneIs()
+    {
+        await using var server = await AppsServer.StartAsync();
+        await server.AppAsync(AppsServer.Her, "glucose");
+        await server.CreateAsync(AppsServer.Her, "/glucose/page.html", "\uFEFFold words");
+
+        var under = await server.CreateAsync(AppsServer.Her, "/glucose/page.html/inner.html", "new");
+        var edited = await server.CallAsync("fs_edit", new Dictionary<string, object?>
+        {
+            ["path"] = "/glucose/page.html", ["edits"] = new[] { new Dictionary<string, object?> { ["oldString"] = "old", ["newString"] = "new" } }
+        }, AppsServer.TurnOf(AppsServer.Her));
+
+        under["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.InvalidArgument, under.ToJsonString());
+        under["message"]!.GetValue<string>().ShouldBe("'/glucose/page.html/inner.html' cannot be made: part of its path is a file.");
+        edited["status"]!.GetValue<string>().ShouldBe("success", edited.ToJsonString());
+        var app = server.StoredDirectories(AppsServer.Her).ShouldHaveSingleItem();
+        var kept = Directory.GetFiles(app, "page.html", SearchOption.AllDirectories).ShouldHaveSingleItem();
+        (await File.ReadAllBytesAsync(kept)).ShouldBe([0xEF, 0xBB, 0xBF, .. "new words"u8]);
+    }
+
     [Fact]
     public async Task ABrokenManifest_IsRefusedInTheRulesWords_AndNothingIsStored()
     {
