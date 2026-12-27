@@ -125,6 +125,22 @@ public sealed class SandboxWorkspaceTests : IDisposable
         File.ReadAllText(In("workspaces", Key("two"), "secret.md")).ShouldBe("theirs");
     }
 
+    // A command makes the links, so what a file sent through them lands on is what was judged and nothing else.
+    [Fact]
+    public async Task AFileSentThroughALinkInALinkedDirectory_IsNeverWrittenIntoAnothersWorkspace()
+    {
+        await As("two").CreateAsync("workspace/notes.md", "theirs", false, true, CancellationToken.None);
+        Directory.CreateDirectory(In("workspaces", Key("one"), "x", "y", "z"));
+        Directory.CreateSymbolicLink(In("workspaces", Key("one"), "d"), "x/y/z");
+        File.CreateSymbolicLink(In("workspaces", Key("one"), "x", "y", "z", "link"), $"../../{Key("two")}/notes.md");
+
+        await As("one").WriteBlobAsync(
+            new BlobPart("workspace/d/link", Convert.ToBase64String("mine"u8), Overwrite: true) { Transfer = "one", Last = true }, CancellationToken.None);
+
+        (await File.ReadAllTextAsync(In("workspaces", Key("two"), "notes.md"))).ShouldBe("theirs");
+        (await File.ReadAllTextAsync(In("workspaces", Key("one"), "x", Key("two"), "notes.md"))).ShouldBe("mine");
+    }
+
     // A schedule's or watch's fire is a conversation of its own, and works where the conversation
     // that wrote it works: its file tools reach that workspace, and its command is run as the fire in
     // that workspace. A fire of something nobody recorded the writer of has its own.

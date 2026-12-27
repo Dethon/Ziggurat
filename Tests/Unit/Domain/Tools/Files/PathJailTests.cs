@@ -120,6 +120,24 @@ public class PathJailTests : IDisposable
         _jail.Contains(Path.Combine(_root, "dangling.txt")).ShouldBeFalse();
     }
 
+    // A link's own target is walked like any path: through the links on it, and back out of where they led.
+    [Theory]
+    [InlineData("escape/secret.txt", false)]
+    [InlineData("deep/../../secret.txt", true)]
+    [InlineData("deep/../../../secret.txt", false)]
+    public void Contains_ALinkWhoseTargetGoesThroughAnotherLink_IsWhereTheDiskFindsIt(string target, bool inside)
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "a", "b"));
+        if (!TryCreateSymlink(Path.Combine(_root, "escape"), _outside, directory: true)
+            || !TryCreateSymlink(Path.Combine(_root, "deep"), "a/b", directory: true)
+            || !TryCreateSymlink(Path.Combine(_root, "alias.txt"), target, directory: false))
+        {
+            return;
+        }
+
+        _jail.Contains(Path.Combine(_root, "alias.txt")).ShouldBe(inside);
+    }
+
     // A pair of symlinks pointing at each other has no final target, and asking for one throws.
     // Containment is a question every tool asks before it does anything, so the answer has to be
     // "no" — the denied envelope the tool sites already handle — never an exception out of the jail.

@@ -13,7 +13,7 @@ public class BlobWriteTool(string rootPath, ArrivingFiles arriving)
     // root as many more bytes than it holds now, where its owner bounds it.
     public Task<FsResult<FsBlobWriteResult>> RunAsync(
         BlobPart part, CancellationToken ct, string? onDisk = null, Func<long, Task<ToolErrorResult?>>? room = null) =>
-        _jail.TryResolve(onDisk ?? part.Path, out var resolved)
-            ? arriving.TakeAsync(part, new DiskPlace(new DiskEnd(resolved, part.Path), room), ct)
+        _jail.TryLand(onDisk ?? part.Path, out var place)
+            ? arriving.TakeAsync(part, new DiskPlace(new DiskEnd(place, part.Path), room), ct)
             : Task.FromResult(FsError.Invalid<FsBlobWriteResult>(_jail.DeniedMessage));
 }

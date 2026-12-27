@@ -246,13 +246,18 @@ public sealed class DiskTransferTests : IDisposable
     [InlineData(Way.Move, "v3", "v1")]
     [InlineData(Way.Copy, "v2/data.bin", "v1/data.bin")]
     [InlineData(Way.Move, "v2/data.bin", "v1/data.bin")]
+    [InlineData(Way.Copy, "v4", "far/v1")]
+    [InlineData(Way.Move, "v4", "far/v1")]
     public async Task ALinkOntoTheFileItLeadsTo_IsRefused(Way way, string source, string destination)
     {
-        Write(("v1/data.bin", "the only copy"), ("v2/a.txt", "1"), ("v3/a.txt", "1"));
+        Write(("v1/data.bin", "the only copy"), ("v2/a.txt", "1"), ("v3/a.txt", "1"), ("v4/a.txt", "1"), ("far/v1/data.bin", "another"));
         File.CreateSymbolicLink(Path.Combine(_root, "v2", "data.bin"), Path.Combine("..", "v1", "data.bin"));
         // By another link, and through a directory that is one.
         Directory.CreateSymbolicLink(Path.Combine(_root, "latest"), Path.Combine(_root, "v2"));
         File.CreateSymbolicLink(Path.Combine(_root, "v3", "data.bin"), Path.Combine(_root, "latest", "data.bin"));
+        // Out of where a linked directory really is.
+        Directory.CreateSymbolicLink(Path.Combine(_root, "near"), "far/v1");
+        File.CreateSymbolicLink(Path.Combine(_root, "v4", "data.bin"), "../near/../v1/data.bin");
         var before = Held();
 
         (await TransferAsync(way, source, destination, overwrite: true))!.ErrorCode.ShouldBe(ToolError.Codes.InvalidArgument);

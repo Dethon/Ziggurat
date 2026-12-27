@@ -3,7 +3,8 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Domain.Tools.Files;
 
-// A file's place on disk. `room` refuses the root as many more bytes than it holds now, where its owner bounds it.
+// A file's place on disk, which no link leads to: a link sent to stays the link it is, and what it leads to is the place,
+// there yet or not. `room` refuses the root as many more bytes than it holds now, where its owner bounds it.
 public sealed class DiskPlace(DiskEnd at, Func<long, Task<ToolErrorResult?>>? room = null) : IArrivalPlace
 {
     // Linux's number for EBUSY: what a rename onto a mount of its own answers.
@@ -14,11 +15,6 @@ public sealed class DiskPlace(DiskEnd at, Func<long, Task<ToolErrorResult?>>? ro
 
     public string Key => at.Path;
 
-    // A link stays the link it is, and what it leads to is what is written, there yet or not.
-    private string Place => new FileInfo(at.Path) is { LinkTarget: not null } link
-        ? link.ResolveLinkTarget(returnFinalTarget: true)!.FullName
-        : at.Path;
-
     public async Task<ToolErrorResult?> RefusalAsync(BlobPart part, ReadOnlyMemory<byte> bytes, CancellationToken ct)
     {
         if (Refusal(part) is { } refused)
@@ -26,14 +22,13 @@ public sealed class DiskPlace(DiskEnd at, Func<long, Task<ToolErrorResult?>>? ro
             return refused;
         }
 
-        var place = Place;
         // Before the rest of a long file is sent for nothing.
         if (part.Offset == 0)
         {
-            TryWriting(place, isWhole: part.Last);
+            TryWriting(at.Path, isWhole: part.Last);
         }
 
-        return room is null ? null : await room(part.End - LengthOf(place));
+        return room is null ? null : await room(part.End - LengthOf(at.Path));
     }
 
     private ToolErrorResult? Refusal(BlobPart part) =>
@@ -67,7 +62,7 @@ public sealed class DiskPlace(DiskEnd at, Func<long, Task<ToolErrorResult?>>? ro
 
     public Task<ToolErrorResult?> PlaceAsync(BlobPart part, string file, CancellationToken ct)
     {
-        var place = Place;
+        var place = at.Path;
         Directory.CreateDirectory(Path.GetDirectoryName(place)!);
         if (File.Exists(place) && !IsOrdinary(place))
         {
