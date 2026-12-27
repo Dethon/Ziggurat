@@ -49,6 +49,7 @@ public sealed partial class ChatHubQueueTests
         kept.GetSenderId().ShouldBe(drawn.UserMessage.SenderName);
         kept.GetTimestamp().ShouldBe(drawn.UserMessage.Timestamp);
         kept.GetAttachments().ShouldBe([photo]);
+        kept.GetSentAs().ShouldBe(drawn.UserMessage.CorrelationId);
         // Retried from the conversation, it must not run a second time for an agent that comes back.
         (await SentSoFarAsync()).ShouldBe(["first"]);
     }

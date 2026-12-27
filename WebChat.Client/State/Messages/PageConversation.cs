@@ -67,7 +67,7 @@ public sealed partial record PageConversation
     public bool ShowsPersonsMessage(ChatMessageModel said) => PlaceOfPersons(Messages, said) >= 0;
 
     // A message drawn from a send carries that send's id, so it is the one shown exactly when the ids match —
-    // the same words sent again ("ok", twice) are a message of their own. One loaded with the history carries
+    // the same words sent again ("ok", twice) are a message of their own. One kept before sends were named carries
     // none, and is matched by who sent it and its words among the page's last few, past the place after which
     // it can be. One this page queued is known by its own id alone, the same words loaded with the history being
     // an earlier message, unless the history holds its turn (isKept).

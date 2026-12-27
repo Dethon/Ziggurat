@@ -73,6 +73,9 @@ public record ChannelMessage
     // group mints one as it builds the turn.
     public string? TurnKey { get; init; }
 
+    // The id the sending page gave it (ChannelMessageNotification.SentAs).
+    public string? SentAs { get; init; }
+
     // On a cancel: the turn keys of the messages the stop handed back to their senders, of which the
     // agent keeps no turn (ChannelCancelNotification.ReturnedTurnKeys).
     public IReadOnlyList<string>? ReturnedTurnKeys { get; init; }
@@ -111,6 +114,7 @@ public record ChannelMessage
         AppTurn = notification.AppTurn,
         ReviewCopy = notification.ReviewCopy,
         TurnKey = notification.TurnKey,
+        SentAs = notification.SentAs,
         Attachments = notification.Attachments
     };
 }

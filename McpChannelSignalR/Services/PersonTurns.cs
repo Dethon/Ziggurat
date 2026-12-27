@@ -165,6 +165,7 @@ public sealed class PersonTurns(
         Continuation = message.Continuation,
         Spoken = message.Spoken,
         Attachments = message.Attachments,
+        SentAs = message.CorrelationId,
         Timestamp = time.GetUtcNow()
     };
 }

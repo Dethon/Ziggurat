@@ -16,7 +16,7 @@ using WebChat.Client.State.UserIdentity;
 namespace WebChat.Client.Services.Streaming;
 
 // What became of a turn the person asked for. Refused: the hub, or the page, said why. NeverSent: the connection did
-// not come back in time, or a reply began meanwhile and there was nothing left to ask.
+// not come back in time to say that it was, or a reply began meanwhile and there was nothing left to ask.
 public enum TurnOutcome
 {
     Started,
@@ -56,6 +56,9 @@ public sealed class TurnSender(
     private readonly SendOrder _order = new();
     private readonly SendHold _hold = new(liveConnection, dispatcher, time);
 
+    // By topic, the send given back with its answer lost: the hub may have taken it.
+    private readonly Dictionary<string, TurnRequest> _unanswered = [];
+
     // topicId: null for words that start a conversation, with the agent and in the space shown now. attachments: null
     // for what the composer holds, which leaves it with the words; a retry brings its own, and the composer's then wait
     // for their own send.
@@ -65,8 +68,9 @@ public sealed class TurnSender(
         var shown = openConversation.Shown;
         var topic = topicsStore.State.Find(topicId);
         using var place = topicId is null ? null : _order.Take(topicId);
+        var files = attachments ?? TakenFromTheComposer(topicId);
         var turn = new TurnRequest(
-            topicId ?? NotStarted, NewId(), words, Attachments: attachments ?? TakenFromTheComposer(topicId), Spoken: spoken);
+            topicId ?? NotStarted, UnansweredIdOf(topicId, words, files) ?? NewId(), words, Attachments: files, Spoken: spoken);
         try
         {
             if (topicId is not null && topic is null)
@@ -207,6 +211,15 @@ public sealed class TurnSender(
             await _hold.OutlastAsync(askAsync, waiting);
         }
 
+        if (receipt is null && asked > 0)
+        {
+            _unanswered[topic.TopicId] = turn;
+        }
+        else if (_unanswered.GetValueOrDefault(topic.TopicId)?.SentAs == turn.SentAs)
+        {
+            _unanswered.Remove(topic.TopicId);
+        }
+
         return new Answer(receipt, OneWasLost: asked > 1);
 
         // A hub that came back from a restart holds no session of this page's. One it refuses is gone on from: the
@@ -223,6 +236,16 @@ public sealed class TurnSender(
             return receipt is not null;
         }
     }
+
+    // The same words and files sent again after they were given back unanswered are the message the hub may have, and
+    // go under its id: a hub that took it answers as it did then, instead of running it twice. Not once the page shows
+    // that it arrived, when they are said a second time.
+    private string? UnansweredIdOf(string? topicId, string words, IReadOnlyList<AttachmentReference>? files) =>
+        topicId is not null && _unanswered.GetValueOrDefault(topicId) is { } sent
+        && sent.Message == words && IdsOf(sent.Attachments).SequenceEqual(IdsOf(files))
+        && messagesStore.State.For(topicId).Messages.All(m => m.CorrelationId != sent.SentAs)
+            ? sent.SentAs
+            : null;
 
     private void Follow(StoredTopic topic, SendReceipt receipt) =>
         replies.FollowAsync(topic, receipt.Stream).LogFaults(logger, "following a sent turn");
@@ -291,6 +314,8 @@ public sealed class TurnSender(
         AgentSettingsSelectors.GetConfigPatch(
             agentSettingsStore.State, topicsStore.State.Agents, topic.AgentId,
             topicsStore.State.Find(topic.TopicId) ?? topic);
+
+    private static IEnumerable<string> IdsOf(IReadOnlyList<AttachmentReference>? files) => files?.Select(f => f.Id) ?? [];
 
     private static string NewId() => Guid.NewGuid().ToString("N");
 }

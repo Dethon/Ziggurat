@@ -14,6 +14,7 @@ public static class ChatHistoryMessageExtensions
             MessageId = history.MessageId,
             Role = history.Role,
             Content = history.Content,
+            CorrelationId = history.SentAs,
             SenderId = history.SenderId,
             SenderName = history.SenderName,
             Timestamp = history.Timestamp,

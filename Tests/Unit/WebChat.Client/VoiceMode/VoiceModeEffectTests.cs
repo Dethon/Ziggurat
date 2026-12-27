@@ -138,8 +138,7 @@ public sealed class VoiceModeEffectTests
         await ListeningAsync(client);
         client.Service<VoiceModeEffect>().Heard("hola");
         await TestChat.Eventually(() => client.Transport.Sends.Count > 0);
-        client.Transport.Answer("GetHistoryOutline", (IReadOnlyList<ChatHistoryMessage>)
-            [new ChatHistoryMessage(null, "user", "hola", null, null, EntryId: "u1")]);
+        client.Transport.Keeps(new ChatHistoryMessage(null, "user", "hola", null, null, EntryId: "u1"));
 
         reply.Release();
         await TestChat.Eventually(() => client.Voice.Calls.Contains("finish"));
@@ -254,11 +253,9 @@ public sealed class VoiceModeEffectTests
     public async Task AReplyOverBeforeItCouldBeFollowed_IsSaidFromTheConversation_AndFollowedUp()
     {
         await using var client = await StartAsync();
-        client.Transport.Answer("GetHistoryOutline", (IReadOnlyList<ChatHistoryMessage>)
-        [
+        client.Transport.Keeps(
             new ChatHistoryMessage(null, "user", "hola", null, null, EntryId: "u1"),
-            new ChatHistoryMessage("m1", "assistant", "Hola. ¿En qué te ayudo?", null, null, EntryId: "a1")
-        ]);
+            new ChatHistoryMessage("m1", "assistant", "Hola. ¿En qué te ayudo?", null, null, EntryId: "a1"));
         await ListeningAsync(client);
 
         client.Service<VoiceModeEffect>().Heard("hola");

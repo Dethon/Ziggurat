@@ -20,6 +20,7 @@ public static class PersonsMessage
         userMessage.SetLocation(message.Location);
         userMessage.SetSatelliteId(message.SatelliteId);
         userMessage.SetDismissedAlert(message.DismissedAlert);
+        userMessage.SetSentAs(message.SentAs);
         userMessage.SetConfigPatch(message.ConfigPatch);
 
         // A reroll's message goes as itself, by its entry id.

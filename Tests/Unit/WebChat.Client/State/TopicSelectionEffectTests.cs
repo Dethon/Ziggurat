@@ -108,6 +108,25 @@ public sealed class TopicSelectionEffectTests : IDisposable
             .ShouldBe(sentMeanwhile ? ["dinner?", "Soup", "and dessert"] : ["dinner?", "Soup"]);
     }
 
+    // Taken for the earlier one, the words just sent were drawn in its place, and an edit or a delete of them was its.
+    [Fact]
+    public async Task HandleSelectTopicAsync_WordsSentBeforeItIsRead_AreNotTakenForTheSameWordsSaidBefore()
+    {
+        GivenTopic("topic-1");
+        _topicService.SetHistory(10, 20,
+            new ChatHistoryMessage(null, "user", "ok", "fran", null, EntryId: "e1"),
+            new ChatHistoryMessage("m-1", "assistant", "Soup", null, null, EntryId: "e2"));
+        _topicService.HistoryGate = new TaskCompletionSource();
+        var opening = _effect.HandleSelectTopicAsync("topic-1");
+        _dispatcher.Dispatch(MessageSent.Of(new TurnRequest("topic-1", "sent-1", "ok"), "fran"));
+
+        _topicService.HistoryGate.SetResult();
+        await opening;
+
+        _messagesStore.State.MessagesByTopic["topic-1"].Select(m => (m.Content, m.EntryId))
+            .ShouldBe([("ok", "e1"), ("Soup", "e2"), ("ok", null)]);
+    }
+
     [Fact]
     public async Task HandleSelectTopicAsync_UnreadMessages_MarksTheTopicAsRead()
     {

@@ -37,7 +37,8 @@ public sealed partial record PageConversation
     // ran, the page's own send). The page's order and its bubbles stay as they are: two people's turns in a
     // shared topic are drawn in the order they streamed, not the order they were kept, and a bubble drawn
     // twice would leave two with one provider id. A bubble is found by its entry id, a reply by the provider's
-    // id the stream grouped it by, anything else by role and words, nearest after the last found first. A
+    // id the stream grouped it by, a person's message by the id it was sent under, anything else by role and
+    // words, nearest after the last found first. A
     // bubble the history does not hold (an error that was only shown) stays as it was. The "No reply" line is
     // the history's alone: it goes, unless the history ends on one.
     private static IReadOnlyList<ChatMessageModel> Named(
@@ -153,6 +154,13 @@ public sealed partial record PageConversation
         if (message.MessageId is not null)
         {
             return free.FirstOrDefault(i => history[i].MessageId == message.MessageId, -1);
+        }
+
+        // The same words may have been said before, and this page may not have read that far: a message it holds the
+        // send of is found by the send alone, and is in no history until its turn is over.
+        if (message.CorrelationId is { } sentAs)
+        {
+            return free.FirstOrDefault(i => history[i].SentAs == sentAs, -1);
         }
 
         var same = free.Where(i => history[i].Role == message.Role && history[i].Content == message.Content).ToList();

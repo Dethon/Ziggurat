@@ -109,7 +109,7 @@ public sealed class PageConversationTests
             }));
         IReadOnlyList<ChatHistoryMessage> kept =
         [
-            new(null, "user", "Hello", "user-1", null, EntryId: "u1"),
+            new(null, "user", "Hello", "user-1", null, EntryId: "u1", SentAs: "sent-1"),
             new("m2", "assistant", "Done.", null, null, EntryId: "e1")
         ];
 
@@ -142,7 +142,7 @@ public sealed class PageConversationTests
         var sent = MessageSent.Of(new TurnRequest("topic-1", "sent-1", "Hello"), "user-1");
         var kept = new EntryIdsLearned("topic-1",
         [
-            new ChatHistoryMessage(null, "user", "Hello", "user-1", null, EntryId: "u1"),
+            new ChatHistoryMessage(null, "user", "Hello", "user-1", null, EntryId: "u1", SentAs: "sent-1"),
             new ChatHistoryMessage(null, "assistant", "Refused", null, null, IsError: true, EntryId: "e1")
         ], Revision: 0);
 

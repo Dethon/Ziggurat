@@ -97,7 +97,8 @@ internal static class ChatHistoryProjection
                 ContinuesPrevious: continues.ContainsKey(m),
                 Steps: steps.GetValueOrDefault(m)?.Before,
                 StepsAfter: steps.GetValueOrDefault(m)?.After,
-                StepsOutlined: outlined && steps.ContainsKey(m)))
+                StepsOutlined: outlined && steps.ContainsKey(m),
+                SentAs: m.GetSentAs()))
             .ToList();
 
         return WithVersions(conversation, readable, projected);

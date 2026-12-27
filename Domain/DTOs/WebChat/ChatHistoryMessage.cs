@@ -58,6 +58,9 @@ public record ChatHistoryMessage(
 
     // The steps say only what a folded group draws: which calls, how each ended and what it showed, a thought
     // as a blank. The rest is read as the group is opened (EntrySteps).
-    bool StepsOutlined = false);
+    bool StepsOutlined = false,
+
+    // The id its page sent a person's message under (TurnRequest.SentAs); none on one kept before it was.
+    string? SentAs = null);
 
 public sealed record MessageVersions(string Slot, int Index, int Count);

@@ -36,6 +36,16 @@ public static class HubSends
             transport.Answer("ResumeStreamFrom", _ => reply.Chunks());
         }
 
+        // The conversation as the agent kept it, a message sent on this connection under the id it was sent by.
+        public void Keeps(params ChatHistoryMessage[] history) =>
+            transport.Answer("GetHistoryOutline", _ => (IReadOnlyList<ChatHistoryMessage>)
+            [
+                .. history.Select(kept => kept with
+                {
+                    SentAs = kept.Role == "user" ? transport.Sends.LastOrDefault(turn => turn.Message == kept.Content)?.SentAs : null
+                })
+            ]);
+
         public void RunsNothing() => transport.Answer("GetStreamState", (StreamState?)null);
 
         public void QueuesSends(long behind) =>

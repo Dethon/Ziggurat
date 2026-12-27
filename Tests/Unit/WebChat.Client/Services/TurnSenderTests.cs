@@ -577,17 +577,54 @@ public sealed class TurnSenderTests
         client.Toasts.State.Toasts.ShouldHaveSingleItem().Message.ShouldBe(NotLiveToast.Message);
     }
 
+    // The words are back in the composer and nobody knows whether the hub has them. Sent again they are the same
+    // message, which a hub that took it runs once; not once the page has seen it arrive, when they are said again.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WordsGivenBackUnanswered_SentAgain_AreTheSameMessage_UnlessItIsKnownToHaveArrived(bool arrived)
+    {
+        await using var client = new ScriptedChatClient();
+        var lost = await SeededAsync(client);
+        var ordinary = client.Factory.CreateBehavior;
+        lost.Answer("SendTurn", _ =>
+        {
+            client.LoseTheServer();
+            throw new WebSocketException(WebSocketError.ConnectionClosedPrematurely);
+        });
+        var outcome = SendAsync(client, "hello", [_photo]);
+        await client.GiveUpHoldingAsync();
+        (await outcome).ShouldBe(TurnOutcome.NeverSent);
+        client.Factory.CreateBehavior = () =>
+        {
+            var back = ordinary();
+            back.Answer("GetTopicPageFiltered", new TopicPage([TestChat.Topic("topic-1")], null));
+            return back;
+        };
+        var sent = lost.Sends[0].SentAs;
+        if (arrived)
+        {
+            client.Dispatcher.Dispatch(new MessagesLoaded("topic-1",
+                [new ChatMessageModel { Role = "user", Content = "hello", EntryId = "e1", CorrelationId = sent }]));
+        }
+
+        (await SendAsync(client, "another")).ShouldBe(TurnOutcome.Started);
+        (await SendAsync(client, "hello", [_photo with { Id = "7-42/other" }])).ShouldBe(TurnOutcome.Started);
+        (await SendAsync(client, "hello", [_photo with { FileName = "the same.png" }])).ShouldBe(TurnOutcome.Started);
+        (await SendAsync(client, "hello", [_photo])).ShouldBe(TurnOutcome.Started);
+
+        client.Transport.Sends.Select(turn => turn.SentAs == sent).ShouldBe([false, false, !arrived, false]);
+    }
+
     // Answered in milliseconds, the reply was over before the page asked after it: it comes with the conversation.
     [Fact]
     public async Task AReplyOverBeforeItIsFollowed_IsReadFromTheHistory()
     {
         await using var client = new ScriptedChatClient();
         var transport = await SeededAsync(client);
-        transport.Answer("GetHistoryOutline", (IReadOnlyList<ChatHistoryMessage>)
-        [
+        transport.Keeps(
             new ChatHistoryMessage(null, "user", "hello", "fran", null, EntryId: "e1"),
-            new ChatHistoryMessage("m-1", "assistant", "Hi", null, null, EntryId: "e2")
-        ]);
+            new ChatHistoryMessage("m-1", "assistant", "Hi", null, null, EntryId: "e2"));
 
         _ = SendAsync(client, "hello");
 
@@ -630,11 +667,9 @@ public sealed class TurnSenderTests
     {
         await using var client = new ScriptedChatClient();
         var transport = await SeededAsync(client);
-        transport.Answer("GetHistoryOutline", (IReadOnlyList<ChatHistoryMessage>)
-        [
+        transport.Keeps(
             new ChatHistoryMessage(null, "user", "hello", "fran", null, EntryId: "e1"),
-            new ChatHistoryMessage(null, "assistant", "This agent is gone.", null, null, IsError: true, EntryId: "e2")
-        ]);
+            new ChatHistoryMessage(null, "assistant", "This agent is gone.", null, null, IsError: true, EntryId: "e2"));
 
         _ = SendAsync(client, "hello");
 
