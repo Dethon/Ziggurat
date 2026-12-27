@@ -16,22 +16,34 @@ public sealed class StreamResumeService(
     IChatMessagingService messagingService,
     ITopicService topicService,
     IApprovalService approvalService,
-    IStreamingService streamingService,
     IDispatcher dispatcher,
     TopicStreams topicStreams,
     TopicsStore topicsStore,
     MessagesStore messagesStore,
+    IPageVisibility pageVisibility,
     ILogger<StreamResumeService> logger) : IStreamResumeService
 {
-    public async Task TryResumeStreamAsync(StoredTopic topic, bool toldOfATurn = false, bool wasAway = false)
+    private readonly ReplySettling _settling = new(dispatcher, topicService, topicsStore, messagesStore, pageVisibility);
+
+    public Task CatchUpWithHistoryAsync(StoredTopic topic) => _settling.LearnEntryIdsAsync(topic);
+
+    public Task TryResumeStreamAsync(StoredTopic topic, bool wasAway = false) =>
+        ResumeAsync(topic, topicStreams.TryBeginResume, toldOfAStart: false, wasAway);
+
+    public Task FollowAsync(StoredTopic topic, long? started) =>
+        topicStreams.ToldOfAStart(topic.TopicId, started)
+            ? Task.CompletedTask
+            : ResumeAsync(topic, topicId => topicStreams.TryBeginFollowing(topicId, started), toldOfAStart: true);
+
+    private async Task ResumeAsync(
+        StoredTopic topic, Func<string, StreamLease?> claim, bool toldOfAStart, bool wasAway = false)
     {
         // One question, not three. Nothing back means the topic is already resuming or already
         // streaming, and either way this resume has nothing to do.
         // A reply this page was showing when its wire was lost: the page has been away since, for as
         // long as a phone sleeps.
         wasAway |= topicStreams.Snapshot(topic.TopicId).AwaitsItsWire;
-        var lease = topicStreams.TryBeginResume(topic.TopicId);
-        if (lease is null)
+        if (claim(topic.TopicId) is not { } lease)
         {
             return;
         }
@@ -40,11 +52,11 @@ public sealed class StreamResumeService(
         // this method's to release, or a resume that finds nothing would hold the topic forever. One
         // that could not ask says nothing about the reply: a reply it claimed while it waited for its
         // wire goes back to waiting, where ending it would draw a running reply as over.
-        var resume = Resume.NothingInFlight;
-        var startedMeanwhile = false;
+        var resume = Resume.NothingToFollow;
+        var startedSince = false;
         try
         {
-            resume = await ResumeAsync(topic, lease, wasAway);
+            resume = await TakeUpAsync(topic, lease, wasAway);
         }
         catch (HubException refused) when (
             refused.Message.Contains(TopicRefusals.NoSuchConversation, StringComparison.Ordinal)
@@ -59,9 +71,9 @@ public sealed class StreamResumeService(
         }
         finally
         {
-            if (resume is Resume.NothingInFlight)
+            if (resume is Resume.NothingToFollow)
             {
-                startedMeanwhile = lease.Complete();
+                startedSince = lease.Complete();
             }
             else if (resume is Resume.NotLive)
             {
@@ -69,26 +81,29 @@ public sealed class StreamResumeService(
             }
         }
 
-        // A reply reported started while this was asking: the hub's "nothing" may be from before it began,
-        // and the report was swallowed for this resume's sake, so the asking is this resume's to do again.
-        if (startedMeanwhile)
+        // A reply that started while this was asking: the hub's "nothing" may be from before it began, and the
+        // word of it was left with this resume, so the asking is this resume's to do again.
+        if (startedSince)
         {
-            await TryResumeStreamAsync(topic, toldOfATurn: true);
+            await FollowNextAsync(topic);
             return;
         }
 
         // A turn over before this page asked about it — a reply in milliseconds — left nothing to follow,
         // and no wire will bring it here.
-        if (resume is Resume.NothingInFlight && toldOfATurn && !wasAway && messagesStore.State.For(topic.TopicId).IsHeld)
+        if (resume is Resume.NothingToFollow && toldOfAStart && !wasAway && messagesStore.State.For(topic.TopicId).IsHeld)
         {
-            await streamingService.CatchUpWithHistoryAsync(topic);
+            await CatchUpWithHistoryAsync(topic);
         }
     }
+
+    private Task FollowNextAsync(StoredTopic topic) =>
+        ResumeAsync(topic, topicId => topicStreams.TryBeginFollowing(topicId, started: null), toldOfAStart: true);
 
     private enum Resume
     {
         HandedOver,
-        NothingInFlight,
+        NothingToFollow,
         NotLive
     }
 
@@ -100,12 +115,16 @@ public sealed class StreamResumeService(
     // is the device's copy of one, so the conversation is read again and the reply drawn over that, in one
     // step: drawn over what the page showed, a message cut mid-word kept only what came after the cut, and
     // the conversation drawn before its reply took the running turn off the page in between.
-    private async Task<Resume> ResumeAsync(StoredTopic topic, StreamLease lease, bool wasAway)
+    private async Task<Resume> TakeUpAsync(StoredTopic topic, StreamLease lease, bool wasAway)
     {
         // Asked again after every wait: the copy may be drawn, or replaced by a send's own read, meanwhile.
         bool showsAnOldOne() => wasAway || ShowsTheDevicesCopy(topic.TopicId);
 
-        var streamState = await messagingService.GetStreamStateAsync(topic.TopicId);
+        // Asked together, since each on its own is a round trip before the reply's first words.
+        var asksForState = messagingService.GetStreamStateAsync(topic.TopicId);
+        var asksForQuestions = AskedAlongsideAsync(() => approvalService.GetPendingQuestionsForTopicAsync(topic.TopicId));
+        var asksForApproval = AskedAlongsideAsync(() => approvalService.GetPendingApprovalForTopicAsync(topic.TopicId));
+        var streamState = await asksForState;
 
         // A null answer already means something real — there is no stream in progress —
         // so not live has to stay its own case rather than fold into the same return.
@@ -117,7 +136,7 @@ public sealed class StreamResumeService(
         // Asked whether or not a reply is in flight here: a question asked while no page had the
         // conversation open has no stream to arrive on, and one answered or ended while this page
         // was away told it nothing. A read that could not be made says nothing either way.
-        var pendingQuestions = await PendingQuestionsAsync(topic.TopicId);
+        var pendingQuestions = await asksForQuestions;
         if (pendingQuestions.IsLive)
         {
             dispatcher.Dispatch(new TopicQuestionsReconciled(topic.TopicId, pendingQuestions.Value ?? []));
@@ -127,7 +146,7 @@ public sealed class StreamResumeService(
         var nothingInFlight = state is null || state is { IsProcessing: false, BufferedMessages.Count: 0 };
         if (nothingInFlight && !showsAnOldOne())
         {
-            return Resume.NothingInFlight;
+            return Resume.NothingToFollow;
         }
 
         IReadOnlyList<ChatHistoryMessage>? history = null;
@@ -150,13 +169,13 @@ public sealed class StreamResumeService(
                 dispatcher.Dispatch(MessagesLoaded.Of(topic.TopicId, history!));
             }
 
-            return Resume.NothingInFlight;
+            return Resume.NothingToFollow;
         }
 
         // The server's answer is the whole truth for this conversation, so it both surfaces
         // a prompt this client never saw and takes away one that was answered or timed out
         // while it was disconnected. A read that could not be made says nothing either way.
-        var pendingApproval = await approvalService.GetPendingApprovalForTopicAsync(topic.TopicId);
+        var pendingApproval = await asksForApproval;
         if (pendingApproval.IsLive)
         {
             dispatcher.Dispatch(new TopicApprovalsReconciled(topic.TopicId, pendingApproval.Value));
@@ -174,20 +193,34 @@ public sealed class StreamResumeService(
         // The conversation and the reply are drawn in one step: drawn without the reply in between, every
         // message of the reply was taken off the page and put back. It comes before opening the wire because
         // opening it waits for the reply's next chunk, and the whole point of a resume is that a client joining
-        // mid-reply sees the reply now. Refused only to a lease that no longer holds the topic, which has
-        // nothing left to release.
+        // mid-reply sees the reply now. Refused only to a lease that no longer holds the topic: a stop or a
+        // delete ended it meanwhile.
         if (!topicStreams.TryShowResumed(lease, new ReplyResumed(topic.TopicId, state!, history, wasAway)))
         {
-            return Resume.HandedOver;
+            return Resume.NothingToFollow;
         }
 
         // A wire that cannot be opened leaves the reply shown and waiting for one: what was just drawn
         // stays as messages, and the reply is asked about again when the page is next live.
         // The wire starts with whatever the stream carried after the state just drawn: opening it
         // took round trips, and a page opening a topic mid-reply lost what was written meanwhile.
-        return await streamingService.TryReadResumedStreamAsync(lease, topic, StreamSeen.Of(state!.BufferedMessages))
-            ? Resume.HandedOver
-            : Resume.NotLive;
+        var chunks = await messagingService.ResumeStreamAsync(topic.TopicId, StreamSeen.Of(state!));
+        if (!chunks.IsLive)
+        {
+            return Resume.NotLive;
+        }
+
+        topicStreams.Read(lease, reading => ReadAsync(topic, chunks.Value!, reading));
+        return Resume.HandedOver;
+    }
+
+    // Another reply may have started while this one was still being read: it is followed next.
+    private async Task ReadAsync(StoredTopic topic, IAsyncEnumerable<ChatStreamMessage> chunks, StreamLease lease)
+    {
+        if (await new ReplyReader(dispatcher, messagesStore, _settling).ReadAsync(topic, chunks, lease))
+        {
+            FollowNextAsync(topic).LogFaults(logger, "next reply");
+        }
     }
 
     // Pushes on their way meanwhile are kept or not by revision.
@@ -201,15 +234,15 @@ public sealed class StreamResumeService(
 
     // A hub that refuses the read, one older than this page among them, has said nothing about the
     // cards. It must not end the resume either: a reply still running would be drawn as over.
-    private async Task<HubResult<IReadOnlyList<QuestionAskedMessage>>> PendingQuestionsAsync(string topicId)
+    private static async Task<HubResult<T>> AskedAlongsideAsync<T>(Func<Task<HubResult<T>>> ask)
     {
         try
         {
-            return await approvalService.GetPendingQuestionsForTopicAsync(topicId);
+            return await ask();
         }
         catch (HubException)
         {
-            return HubResult<IReadOnlyList<QuestionAskedMessage>>.NotLive;
+            return HubResult<T>.NotLive;
         }
     }
 }

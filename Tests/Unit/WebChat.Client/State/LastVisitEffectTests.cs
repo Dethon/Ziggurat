@@ -206,7 +206,7 @@ public sealed class LastVisitEffectTests : IDisposable
     {
         await ALiveVisitAsync();
         var topic = _topics.State.Find("topic-2")!;
-        _topicStreams.TryOpen(topic.TopicId, _ => Task.CompletedTask);
+        _topicStreams.TryBeginFollowing(topic.TopicId, started: 1);
         _dispatcher.Dispatch(new StreamChunk(topic.TopicId, "half a", null, null, "m-2"));
 
         _dispatcher.Dispatch(new PageHidden());

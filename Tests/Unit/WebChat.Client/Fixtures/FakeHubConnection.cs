@@ -100,10 +100,19 @@ public sealed class FakeHubConnection : IChatHubConnection
     public async Task<HubResult<IAsyncEnumerable<T>>> StreamAsync<T>(string methodName, params object?[] args)
     {
         Record(methodName, args);
-        var stream = _answers.TryGetValue(methodName, out var scripted)
-            ? (IAsyncEnumerable<T>)scripted(args)!
-            : EmptyStream<T>();
+        var stream = (_answers.TryGetValue(methodName, out var scripted) ? scripted(args) : null) switch
+        {
+            null => EmptyStream<T>(),
+            IAsyncEnumerable<T> items => items,
+            Task<T> onItsWay => StreamOf(onItsWay),
+            var one => StreamOf(Task.FromResult((T)one))
+        };
         return HubResult<IAsyncEnumerable<T>>.Answered(await HubStream.OpenAsync(stream));
+    }
+
+    private static async IAsyncEnumerable<T> StreamOf<T>(Task<T> one)
+    {
+        yield return await one;
     }
 
     private void Record(string methodName, object?[] args)

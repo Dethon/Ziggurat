@@ -159,6 +159,16 @@ public sealed class ScriptedChatClient : IAsyncDisposable
         await Clock.AdvancePastAsync(retry, previously: 2);
     }
 
+    // A send gives up only after its hold, which asks for the connection again and again on the same clock.
+    public async Task GiveUpHoldingAsync()
+    {
+        for (var waits = 0; waits < 200 && Toasts.State.Toasts.Count == 0; waits++)
+        {
+            Clock.Advance(TimeSpan.FromMilliseconds(500));
+            await Task.Delay(5);
+        }
+    }
+
     // As the save goes out the connection stops being live, and the call fails on the wire.
     public void CutOffTheSave(Action andThen) => CutOffTheSave(Transport, andThen);
 
@@ -215,10 +225,7 @@ public sealed class ScriptedChatClient : IAsyncDisposable
         services.AddWebChatStores();
         services.AddWebChatEffects();
 
-        services.AddScoped<TopicStreams>();
-        services.AddScoped<IStreamingService, StreamingService>();
-        services.AddScoped<StreamResumeService>();
-        services.AddScoped<IStreamResumeService>(sp => sp.GetRequiredService<StreamResumeService>());
+        services.AddWebChatStreaming();
 
         // Substituted last so they win: only the browser and the transport are fake.
         services.AddScoped<IHubConnectionFactory>(_ => Factory);
@@ -263,7 +270,7 @@ public sealed class ScriptedChatClient : IAsyncDisposable
         connection.Answer("CreateAttachmentDownload",
             (object?[] args) => new AttachmentDownload(
                 $"/api/attachments/{args[0]}?ticket=download-1", DateTimeOffset.UtcNow.AddMinutes(15)));
-        connection.Answer("EnqueueMessage", false);
+        connection.Answer("SendTurn", new SendReceipt(SendOutcome.Started, Stream: 1));
         connection.Answer("TakeReturned", (IReadOnlyList<ReturnedMessage>)[]);
         connection.Answer("TakeUnshared", (IReadOnlyList<ReturnedMessage>)[]);
         connection.Answer("RespondToApprovalAsync", true);

@@ -1,9 +1,8 @@
 using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
-using Moq;
+using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Tests.Unit.WebChat.Client.Fixtures;
-using WebChat.Client.Contracts;
 using WebChat.Client.Models;
 using WebChat.Client.Services.Streaming;
 using WebChat.Client.State;
@@ -32,7 +31,8 @@ public sealed class SendMessageEffectTests : IDisposable
     private readonly UserIdentityStore _userIdentityStore;
     private readonly ToastStore _toastStore;
     private readonly FakeChatSessionService _sessionService = new();
-    private readonly Mock<IStreamingService> _mockStreamingService;
+    private readonly FakeChatMessagingService _messagingService = new();
+    private readonly FakeStreamResumeService _replies = new();
     private readonly RecordingLogger<SendMessageEffect> _logger = new();
     private readonly FakeChatLiveConnection _liveConnection = new();
     private readonly ArmedClock _time = new();
@@ -52,48 +52,48 @@ public sealed class SendMessageEffectTests : IDisposable
         _connectionStore = new ConnectionStore(_dispatcher);
         _composerStore = new ComposerStore(_dispatcher);
         _dispatcher.Dispatch(new ConnectionConnected());
-        _mockStreamingService = new Mock<IStreamingService>();
 
         var open = new OpenConversation(_dispatcher, _topicsStore, _spaceStore);
+        var agentSettings = new AgentSettingsStore(_dispatcher);
+        var streams = new TopicStreams(_dispatcher, _messagesStore);
+        var hold = new SendHold(_liveConnection, _dispatcher, _time);
         _effect = new SendMessageEffect(
             _dispatcher,
             _topicsStore,
             _messagesStore,
-            _sessionService,
             new NewConversation(
-                _dispatcher, _topicsStore, open, new AgentSettingsStore(_dispatcher),
+                _dispatcher, _topicsStore, open, agentSettings,
                 _sessionService, _topicService, _liveConnection, _time),
             open,
-            _mockStreamingService.Object,
-            new TopicStreams(_dispatcher, _messagesStore),
+            new TurnSender(
+                _messagingService, _sessionService, _replies, hold, _dispatcher, streams, _topicsStore,
+                agentSettings, _composerStore, _userIdentityStore, NullLogger<TurnSender>.Instance),
+            hold,
+            _replies,
+            streams,
             _topicService,
-            new FakeChatMessagingService(),
-            _liveConnection,
+            _messagingService,
             _connectionStore,
-            _userIdentityStore,
-            _composerStore,
-            _time,
             _logger);
     }
 
-    // A reroll answers the message already shown again: it opens the stream asking for that, on the
+    // A reroll answers the message already shown again: it asks for that, on the
     // model it was asked on, and draws no second copy of the message.
     [Fact]
-    public async Task SendRerun_OpensARerunStream_AndDrawsNoNewMessage()
+    public async Task SendRerun_AsksForTheMessageAgain_AndDrawsNoNewOne()
     {
         var topic = new StoredTopic { TopicId = "topic-1", AgentId = "agent-1", ChatId = 1, ThreadId = 1, Name = "Test" };
         _dispatcher.Dispatch(new TopicsLoaded([topic]));
         _dispatcher.Dispatch(new MessagesLoaded("topic-1", [new ChatMessageModel { Role = "user", Content = "hola", EntryId = "u1" }]));
         var patch = new AgentConfigPatch { Model = "other/model" };
-        var rerun = new TaskCompletionSource();
-        _mockStreamingService
-            .Setup(s => s.RerunAsync(It.IsAny<StoredTopic>(), "hola", "u1", patch, It.IsAny<IReadOnlyList<AttachmentReference>>()))
-            .Callback(() => rerun.TrySetResult())
-            .Returns(Task.CompletedTask);
 
         _dispatcher.Dispatch(new SendRerun("topic-1", "hola", [], "u1", patch));
-        await rerun.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
+        await TestChat.Eventually(() => _replies.ResumedTopicIds.Contains("topic-1"));
+        _messagingService.Sent.ShouldHaveSingleItem().ShouldSatisfyAllConditions(
+            turn => turn.Message.ShouldBe("hola"),
+            turn => turn.RerunOf.ShouldBe("u1"),
+            turn => turn.ConfigPatch.ShouldBe(patch));
         _messagesStore.State.MessagesByTopic["topic-1"].ShouldHaveSingleItem();
     }
 
@@ -102,13 +102,12 @@ public sealed class SendMessageEffectTests : IDisposable
     {
         var topic = new StoredTopic { TopicId = "topic-1", AgentId = "agent-1", ChatId = 1, ThreadId = 1, Name = "Test" };
         _dispatcher.Dispatch(new TopicsLoaded([topic]));
-        var asked = new TaskCompletionSource();
-        _mockStreamingService.Setup(s => s.ContinueAsync(It.IsAny<StoredTopic>()))
-            .Callback(() => asked.TrySetResult()).Returns(Task.CompletedTask);
 
         _dispatcher.Dispatch(new ContinueReply("topic-1"));
 
-        await asked.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await TestChat.Eventually(() => _replies.ResumedTopicIds.Contains("topic-1"));
+        _messagingService.Sent.ShouldHaveSingleItem().Continuation.ShouldBeTrue();
+        _messagesStore.State.MessagesByTopic.ShouldNotContainKey("topic-1");
     }
 
     // The app opens on the device's copy of the last conversation, and the person may type at once. What
@@ -199,14 +198,12 @@ public sealed class SendMessageEffectTests : IDisposable
     public async Task RetryLastMessage_BeforeTheFailedTurnIsNamed_ContinuesWhatItKept()
     {
         LoadAFailureAfterWords();
-        _mockStreamingService.Setup(s => s.CatchUpWithHistoryAsync(It.IsAny<StoredTopic>()))
-            .Callback(() => _dispatcher.Dispatch(new EntryIdsLearned("topic-1",
-            [
-                new ChatHistoryMessage(null, "user", "a story", null, null, EntryId: "u1"),
-                new ChatHistoryMessage("m1", "assistant", "Once upon ", null, null, EntryId: "a1", IsInterrupted: true),
-                new ChatHistoryMessage(null, "assistant", "failed", null, null, IsError: true, EntryId: "e1")
-            ])))
-            .Returns(Task.CompletedTask);
+        _replies.OnCatchUp = _ => _dispatcher.Dispatch(new EntryIdsLearned("topic-1",
+        [
+            new ChatHistoryMessage(null, "user", "a story", null, null, EntryId: "u1"),
+            new ChatHistoryMessage("m1", "assistant", "Once upon ", null, null, EntryId: "a1", IsInterrupted: true),
+            new ChatHistoryMessage(null, "assistant", "failed", null, null, IsError: true, EntryId: "e1")
+        ]));
         var continued = new TaskCompletionSource<ContinueReply>();
         var sent = 0;
         using var a = _dispatcher.RegisterHandler<ContinueReply>(x => continued.TrySetResult(x));
@@ -223,7 +220,6 @@ public sealed class SendMessageEffectTests : IDisposable
     public async Task RetryLastMessage_BeforeTheFailedTurnIsNamed_AsksAgainWhenNothingWasKept()
     {
         LoadAFailureAfterWords();
-        _mockStreamingService.Setup(s => s.CatchUpWithHistoryAsync(It.IsAny<StoredTopic>())).Returns(Task.CompletedTask);
         var sent = new TaskCompletionSource<SendMessage>();
         var continued = 0;
         using var a = _dispatcher.RegisterHandler<ContinueReply>(_ => continued++);
@@ -305,20 +301,20 @@ public sealed class SendMessageEffectTests : IDisposable
     }
 
     [Fact]
-    public async Task Dispatch_SendMessageWhoseSendTaskFaults_LogsTheFaultAndRaisesTheToast()
+    public async Task SendMessage_WhoseSendFaults_LogsTheFault_RaisesTheToast_AndGivesTheWordsBack()
     {
         var topic = new StoredTopic
         { TopicId = "topic-1", AgentId = "agent-1", ChatId = 1, ThreadId = 1, Name = "Test" };
         _dispatcher.Dispatch(new TopicsLoaded([topic]));
-        _mockStreamingService
-            .Setup(s => s.SendMessageAsync(It.IsAny<StoredTopic>(), It.IsAny<string>(), It.IsAny<string?>()))
-            .Returns(Task.FromException(new InvalidOperationException("send faulted")));
+        _messagingService.Answer = _ => throw new InvalidOperationException("send faulted");
 
         _dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
 
         var entry = await _logger.WaitForEntryAsync();
         entry.Exception.ShouldBeOfType<InvalidOperationException>().Message.ShouldBe("send faulted");
         _toastStore.State.Toasts.Count.ShouldBe(1);
+        _composerStore.State.Handed!.Text.ShouldBe("hello");
+        _messagesStore.State.MessagesByTopic["topic-1"].ShouldBeEmpty();
     }
 
     // A send made while the connection is being rebuilt is the person's, made once: it waits for the
@@ -340,10 +336,28 @@ public sealed class SendMessageEffectTests : IDisposable
         back.SetResult(true);
 
         await Tests.Eventually.Until(() => _composerStore.State.HeldSend is null, "the held send to go");
-        await Tests.Eventually.Until(
-            () => _mockStreamingService.Invocations.Any(i => i.Method.Name == nameof(IStreamingService.SendMessageAsync)),
-            "the held message to be sent");
+        await Tests.Eventually.Until(() => _messagingService.Sent.Count > 0, "the held message to be sent");
         _toastStore.State.Toasts.ShouldBeEmpty();
+    }
+
+    // The first still waits out its hold's delay as the connection comes back, and the second needs no hold.
+    [Fact]
+    public async Task SendMessage_MadeAsTheConnectionComesBack_GoesAfterTheOneHeldForIt()
+    {
+        var topic = new StoredTopic { TopicId = "topic-1", AgentId = "agent-1", ChatId = 1, ThreadId = 1, Name = "Test" };
+        _dispatcher.Dispatch(new TopicsLoaded([topic]));
+        _dispatcher.Dispatch(new ConnectionClosed());
+        _dispatcher.Dispatch(new SendMessage("topic-1", "first"));
+        await _time.WaitForLiveAsync(SendHold.RetryDelay);
+        _liveConnection.EnsureLive = () => Task.FromResult(true);
+        _dispatcher.Dispatch(new ConnectionConnected());
+
+        _dispatcher.Dispatch(new SendMessage("topic-1", "second"));
+
+        _messagingService.Sent.ShouldBeEmpty();
+        _time.Advance(SendHold.RetryDelay);
+        await Tests.Eventually.Until(() => _messagingService.Sent.Count == 2, "both messages to be sent");
+        _messagingService.Sent.Select(turn => turn.Message).ShouldBe(["first", "second"]);
     }
 
     [Fact]
@@ -356,13 +370,13 @@ public sealed class SendMessageEffectTests : IDisposable
         _dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
         _composerStore.State.HeldSend.ShouldBe("hello");
 
-        await _time.WaitForLiveAsync(SendMessageEffect.HoldRetryDelay);
-        _time.Advance(SendMessageEffect.HoldFor);
+        await _time.WaitForLiveAsync(SendHold.RetryDelay);
+        _time.Advance(SendHold.For);
         await Tests.Eventually.Until(() => _composerStore.State.HeldSend is null, "the hold to give up");
 
         _composerStore.State.Handed!.Text.ShouldBe("hello");
         _toastStore.State.Toasts.ShouldHaveSingleItem().Message.ShouldBe(NotLiveToast.Message);
-        _mockStreamingService.Invocations.ShouldNotContain(i => i.Method.Name == nameof(IStreamingService.SendMessageAsync));
+        _messagingService.Sent.ShouldBeEmpty();
     }
 
     [Fact]
@@ -376,9 +390,7 @@ public sealed class SendMessageEffectTests : IDisposable
         _dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
 
         await Task.Delay(50);
-        _mockStreamingService.Verify(
-            s => s.SendMessageAsync(It.IsAny<StoredTopic>(), It.IsAny<string>(), It.IsAny<string?>()),
-            Times.Never);
+        _messagingService.Sent.ShouldBeEmpty();
     }
 
     public void Dispose()

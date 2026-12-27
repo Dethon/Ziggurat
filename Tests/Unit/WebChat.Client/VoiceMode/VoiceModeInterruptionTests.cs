@@ -97,6 +97,7 @@ public sealed class VoiceModeInterruptionTests
         var reply = await AskedAsync(client, "qué tiempo hará");
         reply.Write(new ChatStreamMessage { MessageId = "m1", Content = First + "Lleva" });
         await TestChat.Eventually(() => client.Voice.Said.Count == 1);
+        client.Transport.RunsNothing();
         client.Transport.Answer("GetHistoryOutline", (IReadOnlyList<ChatHistoryMessage>)
         [
             new ChatHistoryMessage("m0", "assistant", "Lo de ayer.", null, null, EntryId: "e0"),
@@ -130,6 +131,7 @@ public sealed class VoiceModeInterruptionTests
         var reply = await AskedAsync(client, "sí");
         reply.Write(new ChatStreamMessage { MessageId = "m1", Content = First });
         await TestChat.Eventually(() => client.Voice.Said.Count == 1);
+        client.Transport.RunsNothing();
         client.Transport.Answer("GetHistoryOutline", (IReadOnlyList<ChatHistoryMessage>)before);
         await LoseWireAsync(client, reply);
 

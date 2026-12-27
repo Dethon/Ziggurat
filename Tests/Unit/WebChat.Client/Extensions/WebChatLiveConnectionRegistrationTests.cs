@@ -104,10 +104,7 @@ public sealed class WebChatLiveConnectionRegistrationTests
         services.AddWebChatStores();
         services.AddWebChatEffects();
 
-        services.AddScoped<TopicStreams>();
-        services.AddScoped<IStreamingService, StreamingService>();
-        services.AddScoped<StreamResumeService>();
-        services.AddScoped<IStreamResumeService>(sp => sp.GetRequiredService<StreamResumeService>());
+        services.AddWebChatStreaming();
 
         services.AddScoped<PushNotificationService>();
         services.AddScoped<IPushSubscriptionService>(sp => sp.GetRequiredService<PushNotificationService>());

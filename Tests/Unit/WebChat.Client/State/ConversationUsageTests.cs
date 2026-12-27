@@ -55,7 +55,7 @@ public sealed class ConversationUsageTests
         Seed(client, open: "topic-1");
         await TestChat.Eventually(() => transport.Calls.Any(call => call.MethodName == "GetConversationUsage"));
         var reply = new GatedChatStream();
-        transport.Answer("SendMessage", _ => reply.Chunks());
+        transport.StartsSends(reply);
         client.Dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
         await TestChat.Eventually(() => client.Streaming.State.StreamingTopics.Contains("topic-1"));
         transport.Answer("GetConversationUsage", _first);
@@ -75,7 +75,7 @@ public sealed class ConversationUsageTests
         Seed(client, open: "topic-1");
         await TestChat.Eventually(() => Asked(transport) == 1);
         var reply = new GatedChatStream();
-        transport.Answer("SendMessage", _ => reply.Chunks());
+        transport.StartsSends(reply);
         client.Dispatcher.Dispatch(new SendMessage("topic-1", "look around"));
         await TestChat.Eventually(() => client.Streaming.State.StreamingTopics.Contains("topic-1"));
 
@@ -214,7 +214,7 @@ public sealed class ConversationUsageTests
         Seed(client, open: "topic-1");
         await TestChat.Eventually(() => Asked(transport) == 1);
         var reply = new GatedChatStream();
-        transport.Answer("SendMessage", _ => reply.Chunks());
+        transport.StartsSends(reply);
         client.Dispatcher.Dispatch(new SendMessage("topic-1", "look around"));
         await TestChat.Eventually(() => client.Streaming.State.StreamingTopics.Contains("topic-1"));
         return reply;

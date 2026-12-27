@@ -60,9 +60,8 @@ public sealed class VoiceModeEffect : IDisposable
     private string? _speechUrl;
     private bool _replyBegan;
 
-    // The send is reading its own wire beside the stream that holds the conversation, and has yet to
-    // say what it carried: until it does, that stream ending with nothing is not the reply ending.
-    private bool _sendsWireOwed;
+    // The reply was over before this page could follow it, so it comes with the conversation, which is read next.
+    private bool _overUnheard;
     private int _followUps;
 
     // The question this turn is stopped at, while it is being asked aloud, and how often it has been.
@@ -114,15 +113,17 @@ public sealed class VoiceModeEffect : IDisposable
             dispatcher.RegisterHandler<ReplyGrew>(OnReplyGrew),
             dispatcher.RegisterHandler<StreamCompleted>(completed =>
                 OnCompletedAsync(completed.TopicId).LogFaults(_logger, nameof(StreamCompleted))),
-            dispatcher.RegisterHandler<SendReadsItsOwnWire>(reading =>
+            dispatcher.RegisterHandler<ReplySettled>(settled =>
+                OnSettledAsync(settled.TopicId).LogFaults(_logger, nameof(ReplySettled))),
+
+            // Queued behind a reply this page had not heard start, as where it had (Heard).
+            dispatcher.RegisterHandler<MessageQueued>(queued =>
             {
-                if (_awaitingReply && reading.TopicId == TopicId)
+                if (queued.Spoken && _awaitingReply && queued.TopicId == TopicId)
                 {
-                    _sendsWireOwed = true;
+                    EndAsync(done: true).LogFaults(_logger, nameof(MessageQueued));
                 }
             }),
-            dispatcher.RegisterHandler<ReplyReadOffTheSendsWire>(read =>
-                OnReadWholeAsync(read).LogFaults(_logger, nameof(ReplyReadOffTheSendsWire))),
 
             // Words meant for one conversation must never be heard into another.
             openConversation.Left.Subscribe(_ =>
@@ -133,7 +134,7 @@ public sealed class VoiceModeEffect : IDisposable
             dispatcher.RegisterHandler<ClearApproval>(cleared => OnApprovalGone(cleared.ApprovalId)),
             dispatcher.RegisterHandler<ApprovalResolved>(resolved => OnApprovalGone(resolved.ApprovalId)),
 
-            // A send that could not be made says so itself (SendMessageEffect) and no reply follows
+            // A send that could not be made says so itself (TurnSender) and no reply follows
             // it: whatever went wrong while the turn was away, there is nothing left to wait for.
             dispatcher.RegisterHandler<ShowError>(_ =>
             {
@@ -265,7 +266,7 @@ public sealed class VoiceModeEffect : IDisposable
         _before = OnThePage().Select(message => message.MessageId).ToHashSet();
         _awaitingReply = true;
         _replyBegan = false;
-        _sendsWireOwed = false;
+        _overUnheard = false;
 
         // Behind a reply somebody else's turn started, this one waits in the queue and that reply is
         // not its answer: the words still go, as typed ones would, and the conversation is not spoken.
@@ -397,7 +398,32 @@ public sealed class VoiceModeEffect : IDisposable
 
     private async Task OnCompletedAsync(string topicId)
     {
-        if (!_awaitingReply || topicId != TopicId || _narration is not { } narration || (_sendsWireOwed && !_replyBegan))
+        if (!_awaitingReply || topicId != TopicId)
+        {
+            return;
+        }
+
+        if (!_replyBegan && !ReplyOnThePage().Any())
+        {
+            _overUnheard = true;
+            return;
+        }
+
+        await SayWhatIsLeftAsync();
+    }
+
+    // Read now, the reply is on the page or there was none to say.
+    private async Task OnSettledAsync(string topicId)
+    {
+        if (_awaitingReply && _overUnheard && !_replyBegan && topicId == TopicId && !Streaming(topicId))
+        {
+            await SayWhatIsLeftAsync();
+        }
+    }
+
+    private async Task SayWhatIsLeftAsync()
+    {
+        if (_narration is not { } narration)
         {
             return;
         }
@@ -429,35 +455,6 @@ public sealed class VoiceModeEffect : IDisposable
 
     private IReadOnlyList<ChatMessageModel> OnThePage() =>
         TopicId is { } topicId ? _messagesStore.State.For(topicId).Messages : [];
-
-    // The reply never streamed on this page: it is said from the copy the send's own wire read.
-    // One already being said as it is written is the same reply, and is left to its stream.
-    private async Task OnReadWholeAsync(ReplyReadOffTheSendsWire read)
-    {
-        if (read.TopicId != TopicId)
-        {
-            return;
-        }
-
-        _sendsWireOwed = false;
-        if (!_awaitingReply || _replyBegan || _narration is not { } narration)
-        {
-            return;
-        }
-
-        // A wire that carried nothing leaves the reply to the stream still writing it, if one is.
-        if (read.Messages.Count == 0 && Streaming(TopicId))
-        {
-            return;
-        }
-
-        _awaitingReply = false;
-        Say([
-            .. read.Messages.SelectMany(message => Heard(narration, message)),
-            .. narration.Ended()
-        ]);
-        await _bridge.FinishSayingAsync();
-    }
 
     private void Say(IReadOnlyList<string> runs)
     {

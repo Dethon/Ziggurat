@@ -1,6 +1,6 @@
 # A send is taken; its reply is followed by one wire
 
-Status: ready-for-agent
+Status: implemented, not deployed
 Date: 2026-12-27
 
 Agreed with the user in a grilling session on 2026-12-27, from the architecture review of that day.

@@ -139,40 +139,29 @@ public sealed class QueuedWithdrawalTests
         var transport = await client.ConnectAsync();
         Seed(client, new AgentCatalogEntry("agent-1", "Agent One", null, DefaultModel: "agent/default"));
         transport.Answer("TakeBackQueued", new ReturnedMessage("q1", "the queued words", [], new AgentConfigPatch { Model = "picked/then" }));
-        transport.Answer("EnqueueMessage", true);
         var replies = AnswerEverySend(transport);
         client.Dispatcher.Dispatch(new SendMessage("topic-1", "first"));
         await TestChat.Eventually(() => client.Streaming.State.StreamingTopics.Contains("topic-1"));
+        transport.QueuesSends(behind: 1);
         client.Dispatcher.Dispatch(new PickModel("agent-1", "topic-1", "picked/now"));
         client.Dispatcher.Dispatch(new EditQueuedMessage("topic-1", "q1"));
         await TestChat.Eventually(() => client.Composer.State.Handed is not null);
 
         client.Dispatcher.Dispatch(new SendMessage("topic-1", "the queued words"));
-        await TestChat.Eventually(() => Queued(transport).Count == 1);
+        await TestChat.Eventually(() => Sends(transport).Count == 2);
         replies.ReleaseAll();
 
-        Queued(transport).ShouldBe([("the queued words", new AgentConfigPatch { Model = "picked/now" })]);
+        Sends(transport)[1].ShouldBe(("the queued words", new AgentConfigPatch { Model = "picked/now" }));
     }
 
-    private static IReadOnlyList<(string Message, AgentConfigPatch? Patch)> Queued(FakeHubConnection transport) =>
-    [
-        .. transport.Calls
-            .Where(call => call.MethodName == "EnqueueMessage")
-            .Select(call => ((string)call.Arguments[1]!, (AgentConfigPatch?)call.Arguments[3]))
-    ];
-
     private static IReadOnlyList<(string Message, AgentConfigPatch? Patch)> Sends(FakeHubConnection transport) =>
-    [
-        .. transport.Calls
-            .Where(call => call.MethodName == "SendMessage")
-            .Select(call => ((string)call.Arguments[1]!, (AgentConfigPatch?)call.Arguments[3]))
-    ];
+        [.. transport.Sends.Select(turn => (turn.Message, turn.ConfigPatch))];
 
     // Each send's reply stays open until the test releases every reply so far.
     private static Replies AnswerEverySend(FakeHubConnection transport)
     {
         var replies = new Replies();
-        transport.Answer("SendMessage", _ => replies.Next().Chunks());
+        transport.StartsSends(replies.Next);
         return replies;
     }
 

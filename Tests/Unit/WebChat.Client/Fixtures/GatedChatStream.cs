@@ -21,7 +21,13 @@ public sealed class GatedChatStream
 
     public void Write(ChatStreamMessage chunk) => _chunks.Writer.TryWrite(chunk);
 
-    public void Release() => _chunks.Writer.TryComplete();
+    public void Release()
+    {
+        IsOver = true;
+        _chunks.Writer.TryComplete();
+    }
+
+    public bool IsOver { get; private set; }
 
     // The transport dying under a stream that was being read: the next pull faults.
     public void Fault(Exception fault) => _chunks.Writer.TryComplete(fault);

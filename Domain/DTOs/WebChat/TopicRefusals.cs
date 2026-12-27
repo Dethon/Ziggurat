@@ -39,8 +39,8 @@ public static class TopicRefusals
     // member's turn, nor a turn an agent started for a schedule or a watch.
     public const string NotYourTurn = "Only a reply to your own message can be steered. This message waits its turn.";
 
-    // Nothing answered the turn's emit. The message may still sit in a buffer for an agent that comes
-    // back, so this says the turn cannot be answered now rather than claiming it was thrown away.
+    // Nothing answered the turn's emit. One sent just now was not taken; one that waited in the queue may still sit
+    // in a buffer for an agent that comes back, so this says only that it has not been answered.
     public const string NotLive = "No agent is connected right now, so this message has not been answered.";
 
     // The accounts service could not vouch for the person just now, so no turn could carry its word;

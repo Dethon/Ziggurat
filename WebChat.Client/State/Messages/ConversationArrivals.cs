@@ -27,13 +27,8 @@ public sealed record ReplyResumed(
     string TopicId, StreamState State, IReadOnlyList<ChatHistoryMessage>? History = null, bool WasAway = false)
     : ConversationArrival(TopicId);
 
-// More of one message of a reply, by the id its provider groups it by. FromItsStart: the wire says the message
-// from its first word, rather than going on from what was drawn of it.
-public sealed record ReplyWritten(string TopicId, ChatMessageModel Piece, bool FromItsStart = false) : ConversationArrival(TopicId);
-
-// A reply read whole off its own send's wire while another held the topic, for whatever of it the holder never
-// drew.
-public sealed record ReplyMissed(string TopicId, IReadOnlyList<ChatMessageModel> Messages) : ConversationArrival(TopicId);
+// More of one message of a reply, by the id its provider groups it by.
+public sealed record ReplyWritten(string TopicId, ChatMessageModel Piece) : ConversationArrival(TopicId);
 
 // A message the person sends from this page, on its way to the hub: named here, since the stream and
 // whatever refuses it speak of it by that name.
@@ -54,21 +49,17 @@ public sealed record MessageSent(string TopicId, ChatMessageModel Message) : Con
     public string SentAs => Message.CorrelationId!;
 }
 
-// A message the person sends from this page behind a reply still running: it waits in the hub's queue and is
-// drawn by nobody now. The hub writes it on the stream as its turn starts, under this name.
-public sealed record MessageQueued(string TopicId, string SentAs) : ConversationArrival(TopicId)
-{
-    public static MessageQueued Of(string topicId) => new(topicId, Guid.NewGuid().ToString("N"));
-}
+// A message the person sends from this page that is not drawn as sent: a reply runs, or the hub said one does, and it
+// waits in the hub's queue. The hub writes it on the stream under this name as its turn starts. Spoken: said aloud
+// in voice mode, and queued by the hub behind a reply the page had not heard of.
+public sealed record MessageQueued(string TopicId, string SentAs, bool Spoken = false) : ConversationArrival(TopicId);
 
 // A person's message off the topic's stream. The page that sent it shows it already; anybody else's —
 // another person's in a shared topic, this person's on another device — reaches the page here and nowhere else.
 public sealed record PersonsMessageStreamed(string TopicId, ChatMessageModel Message) : ConversationArrival(TopicId);
 
-// What went wrong with a reply, or with the send that asked for one. SentAs: the send whose own wire said so,
-// where another member's turn may have been drawn after that send's message meanwhile.
-public sealed record ReplyFailed(string TopicId, string Error, DateTimeOffset At, string? SentAs = null)
-    : ConversationArrival(TopicId);
+// What went wrong with a reply.
+public sealed record ReplyFailed(string TopicId, string Error, DateTimeOffset At) : ConversationArrival(TopicId);
 
 // The history read once a streamed turn was stored, naming the messages the stream drew. Revision: the
 // conversation's as the read was asked for; with nothing taken away since, the turns no wire brought here
@@ -84,7 +75,7 @@ public sealed record StepsRead(string TopicId, IReadOnlyList<string> Asked, IRea
     : ConversationArrival(TopicId);
 
 // The person's own messages this page drew as sent, by the correlation ids the page sent them with, that
-// the hub never took after all: handed back to the composer by a stop, or refused as they were queued.
+// are not in the conversation after all: refused, handed back to the composer by a stop, or waiting in the queue.
 public sealed record TakeOffSentMessages(string TopicId, IReadOnlyList<string> CorrelationIds) : ConversationArrival(TopicId);
 
 public sealed record RemoveTrailingErrors(string TopicId) : ConversationArrival(TopicId);

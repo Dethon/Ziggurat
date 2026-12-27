@@ -42,10 +42,10 @@ internal static class SpokenChat
     public static async Task<GatedChatStream> AskedAsync(ScriptedChatClient client, string words)
     {
         var reply = new GatedChatStream { Opening = null };
-        client.Transport.Answer("SendSpoken", _ => reply.Chunks());
+        client.Transport.StartsSends(reply);
         await ListeningAsync(client);
         client.Service<VoiceModeEffect>().Heard(words);
-        await TestChat.Eventually(() => client.Transport.Calls.Any(c => c.MethodName == "SendSpoken"));
+        await TestChat.Eventually(() => client.Transport.Sends.Any(turn => turn.Spoken));
         return reply;
     }
 

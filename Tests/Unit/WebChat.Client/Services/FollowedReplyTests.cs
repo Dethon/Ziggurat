@@ -1,5 +1,6 @@
 using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
+using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Tests.Unit.WebChat.Client.Fixtures;
 using WebChat.Client.Models;
@@ -16,11 +17,13 @@ using WebChat.Client.State.UserIdentity;
 
 namespace Tests.Unit.WebChat.Client.Services;
 
-//   StreamingServiceTests.cs               harness, and the send's entry point
-//   StreamingServiceTests.History.cs       others' messages on the stream, and naming bubbles from the kept history
-//   StreamingServiceTests.Accumulation.cs  what a send's stream builds, and its errors
-//   StreamingServiceTests.Resume.cs        resuming a stream, and a resume racing a send
-public sealed partial class StreamingServiceTests : IDisposable
+// What a page draws of a reply it follows (StreamResumeService), from the hub's state of its stream and its wire.
+//   FollowedReplyTests.cs                harness, and what a reply's wire does to the page as it opens and breaks
+//   FollowedReplyTests.History.cs        others' messages on the stream, and naming bubbles from the kept history
+//   FollowedReplyTests.Accumulation.cs   what the stream builds, and its errors
+//   FollowedReplyTests.Resume.cs         a stream taken up mid-reply, over what the page shows of it
+//   FollowedReplyTests.SteeredResume.cs  the same anywhere in a long steered reply
+public sealed partial class FollowedReplyTests : IDisposable
 {
     private readonly FakeChatMessagingService _messagingService = new();
     private readonly Dispatcher _dispatcher = new();
@@ -29,33 +32,29 @@ public sealed partial class StreamingServiceTests : IDisposable
     private readonly StreamingStore _streamingStore;
     private readonly ToastStore _toastStore;
     private readonly ApprovalStore _approvalStore;
-    private readonly UserIdentityStore _userIdentityStore;
-    private readonly AgentSettingsStore _agentSettingsStore;
     private readonly FakeTopicService _topicService = new();
     private readonly TopicStreams _topicStreams;
     private readonly FakePageVisibility _pageVisibility = new();
-    private readonly StreamingService _service;
+    private readonly StreamResumeService _service;
 
-    public StreamingServiceTests()
+    public FollowedReplyTests()
     {
         _topicsStore = new TopicsStore(_dispatcher);
         _messagesStore = new MessagesStore(_dispatcher);
         _streamingStore = new StreamingStore(_dispatcher);
         _toastStore = new ToastStore(_dispatcher);
         _approvalStore = new ApprovalStore(_dispatcher);
-        _userIdentityStore = new UserIdentityStore(_dispatcher);
-        _agentSettingsStore = new AgentSettingsStore(_dispatcher);
         _topicStreams = new TopicStreams(_dispatcher, _messagesStore);
-        _service = new StreamingService(
+        _service = new StreamResumeService(
             _messagingService,
-            _dispatcher,
             _topicService,
+            new FakeApprovalService(),
+            _dispatcher,
+            _topicStreams,
             _topicsStore,
             _messagesStore,
-            _agentSettingsStore,
-            new ComposerStore(_dispatcher),
-            _topicStreams,
-            _pageVisibility);
+            _pageVisibility,
+            NullLogger<StreamResumeService>.Instance);
     }
 
     public void Dispose()
@@ -65,8 +64,6 @@ public sealed partial class StreamingServiceTests : IDisposable
         _streamingStore.Dispose();
         _toastStore.Dispose();
         _approvalStore.Dispose();
-        _userIdentityStore.Dispose();
-        _agentSettingsStore.Dispose();
     }
 
     private StoredTopic CreateTopic(string? topicId = null, string agentId = "test-agent")
@@ -87,10 +84,11 @@ public sealed partial class StreamingServiceTests : IDisposable
     private IReadOnlyList<ChatMessageModel> MessagesFor(string topicId)
         => _messagesStore.State.MessagesByTopic.GetValueOrDefault(topicId) ?? [];
 
-    // The entry points return once the stream is open, not once it has finished.
-    private async Task SendAndDrainAsync(StoredTopic topic, string message = "test")
+    // A reply that has just started, from its first chunk to its end.
+    private async Task FollowAndDrainAsync(StoredTopic topic)
     {
-        await _service.SendMessageAsync(topic, message);
+        _messagingService.SetStreamState(topic.TopicId, Resumed(topic).State);
+        await _service.FollowAsync(topic, started: null);
         await DrainAsync(topic);
     }
 
@@ -98,23 +96,11 @@ public sealed partial class StreamingServiceTests : IDisposable
     private static ReplyResumed Resumed(StoredTopic topic, params ChatStreamMessage[] buffer) =>
         new(topic.TopicId, new StreamState(true, buffer, buffer.LastOrDefault()?.MessageId ?? "", null, null));
 
-    private async Task<bool> ResumeAndDrainAsync(StoredTopic topic, ReplyResumed resumed)
+    private async Task ResumeAndDrainAsync(StoredTopic topic, ReplyResumed resumed)
     {
-        var lease = _topicStreams.TryBeginResume(topic.TopicId);
-        if (lease is null)
-        {
-            return false;
-        }
-
-        _topicStreams.TryShowResumed(lease, resumed);
-        var started = await _service.TryReadResumedStreamAsync(lease, topic);
-        if (!started)
-        {
-            lease.Complete();
-        }
-
+        _messagingService.SetStreamState(topic.TopicId, resumed.State);
+        await _service.TryResumeStreamAsync(topic);
         await DrainAsync(topic);
-        return started;
     }
 
     // The stream's own ending, not a timed look for its after-effects.
@@ -134,53 +120,33 @@ public sealed partial class StreamingServiceTests : IDisposable
         NonTransient
     }
 
-    // Announce marks the topic streaming before the body runs; a fault in the body must not strand it busy.
     [Fact]
-    public async Task SendMessageAsync_ExceptionMidStream_LeavesNoActiveStream()
+    public async Task AReplyWhoseReadingFaults_LeavesNoActiveStream()
     {
         var topic = CreateTopic();
         _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
         _messagingService.SetExceptionToThrow(new InvalidOperationException("mid-stream fault"));
 
-        await _service.SendMessageAsync(topic, "test");
+        await FollowAndDrainAsync(topic);
 
         _topicStreams.Snapshot(topic.TopicId).HasStream.ShouldBeFalse();
         _streamingStore.State.StreamingTopics.Contains(topic.TopicId).ShouldBeFalse();
     }
 
-    // The store buffers only a topic it knows is streaming, so the send announces before the first chunk.
+    // The store buffers only a topic it knows is streaming, so the reply is shown before its first chunk.
     [Fact]
-    public async Task SendMessageAsync_WhileTheReplyArrives_TheChunksReachTheStreamingBuffer()
+    public async Task AReplyArriving_ReachesTheStreamingBufferChunkByChunk()
     {
         var topic = CreateTopic();
         _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
         var buffered = new List<string?>();
         using var subscription = _streamingStore.StateObservable.Subscribe(state =>
             buffered.Add(state.StreamingByTopic.GetValueOrDefault(topic.TopicId)?.Content));
-
         _messagingService.EnqueueContent("Hello");
 
-        await _service.SendMessageAsync(topic, "test");
-        await DrainAsync(topic);
+        await FollowAndDrainAsync(topic);
 
         buffered.ShouldContain("Hello");
-    }
-
-    // Read off the conversation as it stands, not the copy the caller holds: a pick made since is sent.
-    [Fact]
-    public async Task SendMessageAsync_TheConversationsPick_IsItsConfigPatch()
-    {
-        var agent = new AgentCatalogEntry("jack", "Jack", null, DefaultModel: "luna", DefaultReasoningEffort: "low");
-        _dispatcher.Dispatch(new SetAgents([agent]));
-        var topic = CreateTopic(agentId: "jack");
-        _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
-        _dispatcher.Dispatch(new UpdateTopic(topic.WithConfigPatch(new AgentConfigPatch { Model = "z-ai/glm-5.2" })));
-
-        _messagingService.EnqueueContent("Response");
-
-        await _service.SendMessageAsync(topic, "hello");
-
-        _messagingService.LastConfigPatch.ShouldBe(new AgentConfigPatch { Model = "z-ai/glm-5.2" });
     }
 
     private static Exception ExceptionFor(ExceptionKind kind) => kind switch

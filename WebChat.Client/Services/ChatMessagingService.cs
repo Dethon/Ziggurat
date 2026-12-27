@@ -1,4 +1,3 @@
-using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
 using WebChat.Client.Contracts;
 
@@ -6,25 +5,21 @@ namespace WebChat.Client.Services;
 
 public sealed class ChatMessagingService(IChatLiveConnection liveConnection) : IChatMessagingService
 {
-    public Task<HubResult<IAsyncEnumerable<ChatStreamMessage>>> SendMessageAsync(string topicId, string message,
-        string? correlationId = null, AgentConfigPatch? configPatch = null,
-        IReadOnlyList<AttachmentReference>? attachments = null) =>
-        liveConnection.StreamAsync<ChatStreamMessage>(
-            "SendMessage", topicId, message, correlationId, configPatch, attachments);
+    // The hub answers as a stream of one item, which leaves a Stop free to pass it. A stream that ends without
+    // that item is a connection closed under it.
+    public async Task<HubResult<SendReceipt>> SendTurnAsync(TurnRequest turn)
+    {
+        var answers = await liveConnection.StreamAsync<SendReceipt>("SendTurn", turn);
+        if (answers.IsLive)
+        {
+            await foreach (var receipt in answers.Value!)
+            {
+                return HubResult<SendReceipt>.Answered(receipt);
+            }
+        }
 
-    public Task<HubResult<IAsyncEnumerable<ChatStreamMessage>>> SendSpokenAsync(
-        string topicId, string message, string? correlationId, AgentConfigPatch? configPatch) =>
-        liveConnection.StreamAsync<ChatStreamMessage>("SendSpoken", topicId, message, correlationId, configPatch);
-
-    public Task<HubResult<IAsyncEnumerable<ChatStreamMessage>>> SendRerunAsync(
-        string topicId, string message, string? correlationId, AgentConfigPatch? configPatch,
-        IReadOnlyList<AttachmentReference>? attachments, string rerunOf) =>
-        liveConnection.StreamAsync<ChatStreamMessage>(
-            "SendRerun", topicId, message, correlationId, configPatch, attachments, rerunOf);
-
-    public Task<HubResult<IAsyncEnumerable<ChatStreamMessage>>> SendContinueAsync(
-        string topicId, string? correlationId, AgentConfigPatch? configPatch) =>
-        liveConnection.StreamAsync<ChatStreamMessage>("SendContinue", topicId, correlationId, configPatch);
+        return HubResult<SendReceipt>.NotLive;
+    }
 
     public Task<HubResult<IAsyncEnumerable<ChatStreamMessage>>> ResumeStreamAsync(string topicId, StreamSeen? seen = null) =>
         liveConnection.StreamAsync<ChatStreamMessage>("ResumeStreamFrom", topicId, seen);
@@ -34,12 +29,6 @@ public sealed class ChatMessagingService(IChatLiveConnection liveConnection) : I
 
     public Task<HubResult<Nothing>> CancelTopicAsync(string topicId) =>
         liveConnection.InvokeAsync("CancelTopic", topicId);
-
-    public Task<HubResult<bool>> EnqueueMessageAsync(
-        string topicId, string message, string? correlationId = null, AgentConfigPatch? configPatch = null,
-        IReadOnlyList<AttachmentReference>? attachments = null) =>
-        liveConnection.InvokeAsync<bool>(
-            "EnqueueMessage", topicId, message, correlationId, configPatch, attachments);
 
     public Task<HubResult<QueueChangedNotification>> GetQueueAsync(string topicId) =>
         liveConnection.InvokeAsync<QueueChangedNotification>("GetQueue", topicId);

@@ -30,10 +30,7 @@ public sealed class StreamResumeServiceTests : IDisposable
     private readonly MessagesStore _messagesStore;
     private readonly StreamingStore _streamingStore;
     private readonly ToastStore _toastStore;
-    private readonly UserIdentityStore _userIdentityStore;
-    private readonly AgentSettingsStore _agentSettingsStore;
     private readonly TopicStreams _topicStreams;
-    private readonly TaskCompletionSource _running = new();
     private readonly StreamResumeService _resumeService;
 
     public StreamResumeServiceTests()
@@ -42,40 +39,25 @@ public sealed class StreamResumeServiceTests : IDisposable
         _messagesStore = new MessagesStore(_dispatcher);
         _streamingStore = new StreamingStore(_dispatcher);
         _toastStore = new ToastStore(_dispatcher);
-        _userIdentityStore = new UserIdentityStore(_dispatcher);
-        _agentSettingsStore = new AgentSettingsStore(_dispatcher);
         _topicStreams = new TopicStreams(_dispatcher, _messagesStore);
-        var streamingService = new StreamingService(
-            _messagingService,
-            _dispatcher,
-            _topicService,
-            _topicsStore,
-            _messagesStore,
-            _agentSettingsStore,
-            new ComposerStore(_dispatcher),
-            _topicStreams,
-            new FakePageVisibility());
         _resumeService = new StreamResumeService(
             _messagingService,
             _topicService,
             _approvalService,
-            streamingService,
             _dispatcher,
             _topicStreams,
             _topicsStore,
             _messagesStore,
+            new FakePageVisibility(),
             NullLogger<StreamResumeService>.Instance);
     }
 
     public void Dispose()
     {
-        _running.TrySetResult();
         _topicsStore.Dispose();
         _messagesStore.Dispose();
         _streamingStore.Dispose();
         _toastStore.Dispose();
-        _userIdentityStore.Dispose();
-        _agentSettingsStore.Dispose();
     }
 
     private StoredTopic CreateTopic(string? topicId = null)
@@ -101,7 +83,8 @@ public sealed class StreamResumeServiceTests : IDisposable
     public async Task TryResumeStreamAsync_ATopicAlreadyStreaming_ProcessesNoBuffer()
     {
         var topic = CreateTopic(topicId: "topic-1");
-        _topicStreams.TryOpen("topic-1", _ => _running.Task);
+        _topicStreams.TryShowResumed(
+            _topicStreams.TryBeginResume("topic-1")!, new ReplyResumed("topic-1", new StreamState(true, [], "", null, null)));
         _messagingService.SetStreamState("topic-1", new StreamState(
             true,
             [new ChatStreamMessage { Content = "buffered" }],
@@ -658,7 +641,7 @@ public sealed class StreamResumeServiceTests : IDisposable
             new ChatHistoryMessage(null, "user", "Ana's", "ana", null, EntryId: "e2"),
             new ChatHistoryMessage("r1", "assistant", "OK", null, null, EntryId: "e3"));
 
-        await _resumeService.TryResumeStreamAsync(topic, toldOfATurn: true);
+        await _resumeService.FollowAsync(topic, started: 1);
 
         await Eventually.Until(
             () => _messagesStore.State.MessagesByTopic[topic.TopicId].Any(m => m.Content == "Ana's"), "Ana's turn to be drawn");

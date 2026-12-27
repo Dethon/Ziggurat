@@ -7,9 +7,9 @@ namespace WebChat.Client.State.Streaming;
 
 public record StreamStarted(string TopicId) : IAction;
 
-// The server pushed a stream start. StreamResumeEffect turns it into either a resume or a
-// plain StreamStarted; nothing else should react to it.
-public record RemoteStreamStarted(string TopicId) : IAction;
+// The hub pushed a stream's start, numbered among the topic's. StreamResumeEffect follows it; nothing else
+// should react to it.
+public record RemoteStreamStarted(string TopicId, long? Stream = null) : IAction;
 
 public record StreamChunk(
     string TopicId,
@@ -27,15 +27,9 @@ public record StreamCompleted(string TopicId) : IAction;
 
 public record ResetStreamingContent(string TopicId) : IAction;
 
-// Another stream held the conversation as a send's reply opened, so the send reads its own wire
-// beside it (StreamingService.ShowWhatTheHolderMissesAsync). Whoever follows a reply rather than
-// draws it is told both ends: that the wire is being read, and what it carried once it has ended —
-// always, with nothing when it carried nothing — before it is known whether the holder drew the
-// reply. A fast reply to a new conversation's first message arrives this way and as nothing else,
-// and the holder may end, having read nothing, on either side of it.
-public record SendReadsItsOwnWire(string TopicId) : IAction;
-
-public record ReplyReadOffTheSendsWire(string TopicId, IReadOnlyList<ChatMessageModel> Messages) : IAction;
+// The conversation was read once a reply of it ended, and shows what was kept of it: a reply over before this page
+// could follow it is on the page from here on, and nowhere before.
+public record ReplySettled(string TopicId) : IAction;
 
 // Attachments are normally read from the composer at send time; they ride the action only when
 // the caller already knows them and the composer no longer does — a retry of a message that was
@@ -44,7 +38,7 @@ public record SendMessage(
     string? TopicId,
     string Message,
     IReadOnlyList<AttachmentReference>? Attachments = null,
-    // Said aloud in voice mode: the agent answers it to be heard (ChatHub.SendSpoken).
+    // Said aloud in voice mode: the agent answers it to be heard.
     bool Spoken = false) : IAction;
 
 // A reroll's turn: the message the conversation ends on (rerunOf, its entry id) answered again, with its

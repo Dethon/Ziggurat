@@ -66,6 +66,7 @@ public sealed class TopicStreamLostWireTests
         await using var client = new ScriptedChatClient();
         await LoseTheWireMidReplyAsync(client);
         var read = client.Transport.Calls.Count(call => call.MethodName == "GetHistoryOutline");
+        client.Transport.RunsNothing();
 
         await client.Transport.RaiseReconnectedAsync("connection-2");
         await TestChat.Eventually(() => !client.Streaming.State.StreamingTopics.Contains("topic-1"));
@@ -157,7 +158,7 @@ public sealed class TopicStreamLostWireTests
         client.Dispatcher.Dispatch(new TopicsLoaded([StoredTopic.FromMetadata(TestChat.Topic("topic-1"))]));
         client.Dispatcher.Dispatch(new MessagesLoaded("topic-1", []));
         var reply = opening is null ? new GatedChatStream() : new GatedChatStream { Opening = opening };
-        transport.Answer("SendMessage", _ => reply.Chunks());
+        transport.StartsSends(reply);
         client.Dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
         await TestChat.Eventually(() => client.Streaming.State.StreamingByTopic.GetValueOrDefault("topic-1") is { } drawn
             && (opening is null ? drawn.Content == "thinking" : drawn.Tools is { Count: > 0 }));

@@ -210,11 +210,7 @@ public class ConversationModelPickTests
     ];
 
     private static IReadOnlyList<AgentConfigPatch?> Sends(FakeHubConnection transport) =>
-    [
-        .. transport.Calls
-            .Where(call => call.MethodName == "SendMessage")
-            .Select(call => (AgentConfigPatch?)call.Arguments[3])
-    ];
+        [.. transport.Sends.Select(turn => turn.ConfigPatch)];
 
     private static void Seed(ScriptedChatClient client, AgentConfigPatch? pick = null)
     {

@@ -2,6 +2,7 @@ using WebChat.Client.Contracts;
 using WebChat.Client.Models;
 using WebChat.Client.State;
 using WebChat.Client.State.Messages;
+using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Topics;
 
 namespace WebChat.Client.Services.Streaming;
@@ -74,9 +75,11 @@ internal sealed class ReplySettling(
                 dispatcher.Dispatch(new EntryIdsLearned(topic.TopicId, history.Value!, revision));
                 if (messagesStore.State.For(topic.TopicId).AllItDrewIsKept)
                 {
-                    return;
+                    break;
                 }
             }
+
+            dispatcher.Dispatch(new ReplySettled(topic.TopicId));
         }
         catch (Exception)
         {

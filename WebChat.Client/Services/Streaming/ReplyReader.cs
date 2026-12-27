@@ -6,6 +6,7 @@ using WebChat.Client.State;
 using WebChat.Client.State.Approval;
 using WebChat.Client.State.Messages;
 using WebChat.Client.State.Question;
+using WebChat.Client.State.Toast;
 
 namespace WebChat.Client.Services.Streaming;
 
@@ -13,20 +14,13 @@ namespace WebChat.Client.Services.Streaming;
 internal sealed class ReplyReader(
     IDispatcher dispatcher,
     MessagesStore messagesStore,
-    ReplyErrors errors,
     ReplySettling settling)
 {
-    public ReplyErrors Errors => errors;
-    public ReplySettling Settling => settling;
-
-    // giveBack: for the wire of a send of this page's own, what a refusal of that send is given to.
-    public async Task ReadAsync(
-        StoredTopic topic,
-        IAsyncEnumerable<ChatStreamMessage> chunks,
-        StreamLease lease,
-        Action<string>? giveBack = null)
+    // True when another reply started on the topic meanwhile, which nobody follows yet (StreamLease.Complete).
+    public async Task<bool> ReadAsync(StoredTopic topic, IAsyncEnumerable<ChatStreamMessage> chunks, StreamLease lease)
     {
         var wireLost = false;
+        var startedSince = false;
 
         try
         {
@@ -45,17 +39,11 @@ internal sealed class ReplyReader(
                     continue;
                 }
 
-                if (chunk is { RefusedSend: true, Error: { } refusal } && giveBack is not null)
-                {
-                    giveBack(refusal);
-                    continue;
-                }
-
                 if (chunk.Error is not null)
                 {
                     if (!TransientErrorFilter.IsTransientErrorMessage(chunk.Error))
                     {
-                        errors.Show(topic.TopicId, chunk.Error);
+                        Tell(topic.TopicId, chunk.Error);
                     }
 
                     continue;
@@ -77,7 +65,7 @@ internal sealed class ReplyReader(
         }
         catch (Exception ex) when (!TransientErrorFilter.IsTransientException(ex))
         {
-            errors.Show(topic.TopicId, ex.Message);
+            Tell(topic.TopicId, ex.Message);
         }
         catch
         {
@@ -95,12 +83,21 @@ internal sealed class ReplyReader(
             {
                 // The single ending. A lease that no longer holds the topic — because the stop
                 // button or a delete already ended this stream — changes nothing here.
-                lease.Complete();
+                startedSince = lease.Complete();
 
                 // Not awaited: ending this reader waits on nothing the next turn does not need.
                 _ = settling.SettleAsync(topic);
             }
         }
+
+        return startedSince;
+    }
+
+    // What went wrong with a reply, told as a toast and drawn in its conversation.
+    private void Tell(string topicId, string error)
+    {
+        dispatcher.Dispatch(new ShowError(error));
+        dispatcher.Dispatch(new ReplyFailed(topicId, error, DateTimeOffset.UtcNow));
     }
 
     // A person's message closes off the assistant content written so far; what follows it is mostly a new

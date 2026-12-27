@@ -12,7 +12,7 @@ using WebChat.Client.State.Messages;
 
 namespace Tests.Unit.WebChat.Client.Services;
 
-public sealed partial class StreamingServiceTests
+public sealed partial class FollowedReplyTests
 {
     // One chunk of a stream, the stored message it completes, and whether it ends a turn (which is when the
     // history keeps that turn).
@@ -122,11 +122,11 @@ public sealed partial class StreamingServiceTests
         {
             var written = reply.Take(k).ToList();
 
-            using var stayed = new StreamingServiceTests();
+            using var stayed = new FollowedReplyTests();
             var topic = stayed.CreateTopic();
             stayed._dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
             stayed._messagingService.EnqueueMessages([.. written.Select(w => w.Chunk)]);
-            await stayed.SendAndDrainAsync(topic);
+            await stayed.FollowAndDrainAsync(topic);
             var expected = Drawn(stayed.MessagesFor(topic.TopicId));
 
             var kept = written.Take(written.FindLastIndex(w => w.EndsTurn) + 1).Select(w => w.Kept).OfType<ChatMessage>().ToList();
@@ -159,11 +159,11 @@ public sealed partial class StreamingServiceTests
     [MemberData(nameof(Replies))]
     public async Task APageComingBackMidReply_ReadsTheRestToWhatAPageThatStayedDrew(string _, IReadOnlyList<Wrote> reply, int step)
     {
-        using var stayed = new StreamingServiceTests();
+        using var stayed = new FollowedReplyTests();
         var whole = stayed.CreateTopic();
         stayed._dispatcher.Dispatch(new MessagesLoaded(whole.TopicId, []));
         stayed._messagingService.EnqueueMessages([.. reply.Select(w => w.Chunk)]);
-        await stayed.SendAndDrainAsync(whole);
+        await stayed.FollowAndDrainAsync(whole);
         var expected = Drawn(stayed.MessagesFor(whole.TopicId));
 
         var differences = new List<string>();
@@ -178,7 +178,7 @@ public sealed partial class StreamingServiceTests
             var buffer = new StreamBuffer();
             written.Select((w, i) => w.Chunk with { SequenceNumber = i + 1 }).ToList().ForEach(buffer.Add);
 
-            using var returned = new StreamingServiceTests();
+            using var returned = new FollowedReplyTests();
             var topic = returned.CreateTopic();
             returned._dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, history));
             returned._messagingService.EnqueueMessages([.. reply.Skip(k).Select(w => w.Chunk)]);

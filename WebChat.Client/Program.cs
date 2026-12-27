@@ -53,10 +53,7 @@ builder.Services.AddWebChatStores();
 builder.Services.AddWebChatEffects();
 builder.Services.AddWebChatAdmin();
 
-builder.Services.AddScoped<TopicStreams>();
-builder.Services.AddScoped<IStreamingService, StreamingService>();
-builder.Services.AddScoped<StreamResumeService>();
-builder.Services.AddScoped<IStreamResumeService>(sp => sp.GetRequiredService<StreamResumeService>());
+builder.Services.AddWebChatStreaming();
 
 builder.Services.AddScoped<PushNotificationService>();
 builder.Services.AddScoped<IPushSubscriptionService>(sp => sp.GetRequiredService<PushNotificationService>());

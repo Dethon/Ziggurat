@@ -37,6 +37,8 @@ paths:
 
 ## The line and the page
 
+- **Every page follows a reply by the resume wire, its sender's included** (user's decision, 2026-12-27). The hub keeps no ended stream, so a reply over before it is followed is read from the history: whatever a stream tells must be kept before it is told.
+- **A topic's streams are numbered, the later the greater, across restarts too**: a send's answer, a start's push and the state all name theirs, and the page asks after each once. A resume that saw another stream than the one running is ended at once.
 - **The history holds nothing of a turn still running**: a page's own copy, or an open conversation after an interruption, is replaced by a resume alone, in one step. Drawn by itself the history takes the question and the reply off the page. A lost wire (`HubStreamLostException`) is not a reply ending or failing.
 - Live and reloaded steps share `ToolSteps`, so a reload draws what streamed. **Anything new a folded group draws must be in the outline** (`GetHistoryOutline`), and anything new said on a step must count in `ToolCallStep.Progress`, or no page draws it.
 - What is said beside a reply (a worker's steps, a summary's mark) rides the existing tool-call kinds and is never collected into the history the model reads.

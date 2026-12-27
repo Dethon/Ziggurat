@@ -146,7 +146,7 @@ public sealed class ComposerDictationFailureTests
         client.Dispatcher.Dispatch(new StopDictation());
 
         await TestChat.Eventually(() => client.Dictation.Stops == 1);
-        client.Transport.Calls.ShouldNotContain(call => call.MethodName == "SendMessage");
+        client.Transport.Sends.ShouldBeEmpty();
     }
 
     private static async Task<ScriptedChatClient> StartAsync()
