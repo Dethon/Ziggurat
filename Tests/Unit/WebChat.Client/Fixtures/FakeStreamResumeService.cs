@@ -23,8 +23,6 @@ public sealed class FakeStreamResumeService : IStreamResumeService
         }
     }
 
-    public Action<StoredTopic>? OnCatchUp { get; set; }
-
     public void Release() => _gate.TrySetResult();
 
     public async Task TryResumeStreamAsync(StoredTopic topic, bool wasAway = false)
@@ -41,10 +39,4 @@ public sealed class FakeStreamResumeService : IStreamResumeService
     }
 
     public Task FollowAsync(StoredTopic topic, long? started) => TryResumeStreamAsync(topic);
-
-    public Task CatchUpWithHistoryAsync(StoredTopic topic)
-    {
-        OnCatchUp?.Invoke(topic);
-        return Task.CompletedTask;
-    }
 }

@@ -30,6 +30,7 @@ public sealed class SendMessageEffectTests : IDisposable
     private readonly FakeChatSessionService _sessionService = new();
     private readonly FakeChatMessagingService _messagingService = new();
     private readonly FakeStreamResumeService _replies = new();
+    private readonly FakeTopicService _topicService = new();
     private readonly RecordingLogger<TurnSender> _logger = new();
     private readonly FakeChatLiveConnection _liveConnection = new();
     private readonly ArmedClock _time = new();
@@ -55,7 +56,7 @@ public sealed class SendMessageEffectTests : IDisposable
         var agentSettings = new AgentSettingsStore(_dispatcher);
         var streams = new TopicStreams(_dispatcher, _messagesStore);
         var newConversation = new NewConversation(
-            _dispatcher, _topicsStore, open, agentSettings, _sessionService, new FakeTopicService(), _liveConnection, _time);
+            _dispatcher, _topicsStore, open, agentSettings, _sessionService, _topicService, _liveConnection, _time);
         _effect = new SendMessageEffect(
             _dispatcher,
             _topicsStore,
@@ -63,7 +64,8 @@ public sealed class SendMessageEffectTests : IDisposable
             new TurnSender(
                 _messagingService, _sessionService, _liveConnection, _replies, newConversation, open, _dispatcher, streams,
                 _topicsStore, _messagesStore, _connectionStore, agentSettings, _composerStore, _userIdentityStore, _time, _logger),
-            _replies,
+            new ConversationReads(
+                _dispatcher, _topicService, _topicsStore, _messagesStore, new FakePageVisibility(), NullLogger<ConversationReads>.Instance),
             streams,
             _messagingService,
             NullLogger<SendMessageEffect>.Instance);
@@ -122,12 +124,10 @@ public sealed class SendMessageEffectTests : IDisposable
     public async Task RetryLastMessage_BeforeTheFailedTurnIsNamed_ContinuesWhatItKept()
     {
         LoadAFailureAfterWords();
-        _replies.OnCatchUp = _ => _dispatcher.Dispatch(new EntryIdsLearned("topic-1",
-        [
+        _topicService.SetHistory(1, 1,
             new ChatHistoryMessage(null, "user", "a story", null, null, EntryId: "u1"),
             new ChatHistoryMessage("m1", "assistant", "Once upon ", null, null, EntryId: "a1", IsInterrupted: true),
-            new ChatHistoryMessage(null, "assistant", "failed", null, null, IsError: true, EntryId: "e1")
-        ]));
+            new ChatHistoryMessage(null, "assistant", "failed", null, null, IsError: true, EntryId: "e1"));
         var continued = new TaskCompletionSource<ContinueReply>();
         var sent = 0;
         using var a = _dispatcher.RegisterHandler<ContinueReply>(x => continued.TrySetResult(x));

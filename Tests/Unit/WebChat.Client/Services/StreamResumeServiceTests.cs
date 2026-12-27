@@ -42,13 +42,13 @@ public sealed class StreamResumeServiceTests : IDisposable
         _topicStreams = new TopicStreams(_dispatcher, _messagesStore);
         _resumeService = new StreamResumeService(
             _messagingService,
-            _topicService,
             _approvalService,
             _dispatcher,
             _topicStreams,
             _topicsStore,
             _messagesStore,
-            new FakePageVisibility(),
+            new ConversationReads(
+                _dispatcher, _topicService, _topicsStore, _messagesStore, new FakePageVisibility(), NullLogger<ConversationReads>.Instance),
             NullLogger<StreamResumeService>.Instance);
     }
 

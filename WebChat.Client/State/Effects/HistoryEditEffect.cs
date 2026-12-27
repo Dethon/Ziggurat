@@ -20,33 +20,23 @@ public sealed class HistoryEditEffect : IDisposable
     private readonly Dispatcher _dispatcher;
     private readonly TopicsStore _topicsStore;
     private readonly MessagesStore _messagesStore;
-    private readonly TopicStreams _topicStreams;
+    private readonly ConversationReads _reads;
     private readonly ITopicService _topicService;
     private readonly ILogger<HistoryEditEffect> _logger;
     private readonly IDisposable[] _registrations;
-
-    // The echoes still to come of rewrites this page made, by topic: the hub tells the topic's whole
-    // audience, this page included, and this page shows the result already — and may be sending the
-    // edited words by the time its echo lands.
-    private readonly Dictionary<string, int> _ownEchoes = [];
-
-    // The topics told rewritten before this page had read them: a second page opening on a conversation
-    // is told of a rewrite while its first read is still on its way, and that read may hold the line as
-    // it was before. Each is read again as soon as it is in.
-    private readonly HashSet<string> _changedBeforeRead = [];
 
     public HistoryEditEffect(
         Dispatcher dispatcher,
         TopicsStore topicsStore,
         MessagesStore messagesStore,
-        TopicStreams topicStreams,
+        ConversationReads reads,
         ITopicService topicService,
         ILogger<HistoryEditEffect> logger)
     {
         _dispatcher = dispatcher;
         _topicsStore = topicsStore;
         _messagesStore = messagesStore;
-        _topicStreams = topicStreams;
+        _reads = reads;
         _topicService = topicService;
         _logger = logger;
         _registrations =
@@ -66,11 +56,7 @@ public sealed class HistoryEditEffect : IDisposable
             dispatcher.RegisterHandler<SwitchMessageVersion>(a =>
                 HandleSwitchVersionAsync(a.TopicId, a.Slot, a.Index).LogFaults(_logger, nameof(SwitchMessageVersion))),
             dispatcher.RegisterHandler<HistoryChanged>(a =>
-                HandleHistoryChangedAsync(a.TopicId).LogFaults(_logger, nameof(HistoryChanged))),
-            dispatcher.RegisterHandler<MessagesLoaded>(a =>
-                ReadAgainIfChangedBeforeAsync(a.TopicId).LogFaults(_logger, nameof(MessagesLoaded))),
-            dispatcher.RegisterHandler<ReplyResumed>(a =>
-                ReadAgainIfChangedBeforeAsync(a.TopicId).LogFaults(_logger, nameof(ReplyResumed)))
+                _reads.RewrittenElsewhereAsync(a.TopicId).LogFaults(_logger, nameof(HistoryChanged)))
         ];
     }
 
@@ -168,146 +154,32 @@ public sealed class HistoryEditEffect : IDisposable
         RewriteAsync(topicId, (topic, lastSeen) =>
             _topicService.SwitchVersionAsync(topic.AgentId, topic.TopicId, topic.ChatId, slot, index, lastSeen));
 
-    public async Task HandleHistoryChangedAsync(string topicId)
-    {
-        lock (_ownEchoes)
-        {
-            if (_ownEchoes.GetValueOrDefault(topicId) > 0)
-            {
-                _ownEchoes[topicId]--;
-                return;
-            }
-        }
-
-        if (!_messagesStore.State.For(topicId).IsLoaded)
-        {
-            lock (_changedBeforeRead)
-            {
-                _changedBeforeRead.Add(topicId);
-            }
-        }
-        else
-        {
-            await ReloadOnceNothingIsReadAsync(topicId);
-        }
-    }
-
-    private async Task ReadAgainIfChangedBeforeAsync(string topicId)
-    {
-        bool changed;
-        lock (_changedBeforeRead)
-        {
-            changed = _changedBeforeRead.Remove(topicId);
-        }
-
-        if (changed)
-        {
-            await ReloadOnceNothingIsReadAsync(topicId);
-        }
-    }
-
-    // A topic holding a stream is not read over it, and is not left unread either: a page that opens a
-    // conversation holds it as one being resumed for as long as it asks the hub whether a reply is in
-    // flight, and the word that came while it asked was dropped for a reply that was never there. The
-    // conversation is read once whatever holds the topic has let it go; a reply waiting for its wire holds
-    // it until a resume claims it, which reads the conversation itself.
-    private async Task ReloadOnceNothingIsReadAsync(string topicId)
-    {
-        while (_topicStreams.Snapshot(topicId) is { HasStream: true } held)
-        {
-            if (held is not { AwaitsItsWire: false, Completion: { IsCompleted: false } over })
-            {
-                return;
-            }
-
-            await over;
-        }
-
-        // The agent keeps a turn a moment after its stream ends: a read that does not hold a reply the page
-        // has just drawn is one made in that moment, and drawn it would take the reply off the page.
-        foreach (var wait in _keptWithin)
-        {
-            await Task.Delay(wait);
-            if (await ReloadAsync(topicId, unlessItLacksAReplyDrawn: true))
-            {
-                return;
-            }
-        }
-
-        await ReloadAsync(topicId);
-    }
-
-    private static readonly TimeSpan[] _keptWithin =
-        [TimeSpan.Zero, TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(1.5), TimeSpan.FromSeconds(4)];
-
-    // Whether the rewrite was made.
+    // Whether the rewrite was made. Refused or not, the page shows what the server holds: a refusal for a line that moved
+    // on is answered by showing the line as it is, and a rewrite before a turn is shown before the turn.
     private async Task<bool> RewriteAsync(
-        string topicId, Func<Models.StoredTopic, string?, Task<HubResult<Nothing>>> rewrite)
-    {
-        if (_topicsStore.State.Find(topicId) is not { } topic)
+        string topicId, Func<Models.StoredTopic, string?, Task<HubResult<Nothing>>> rewrite) =>
+        _topicsStore.State.Find(topicId) is { } topic
+        && await _reads.RewriteAsync(topic, async () =>
         {
-            return false;
-        }
-
-        // Counted before the call: the hub tells the audience before it answers its caller.
-        var made = false;
-        Expect(topicId, +1);
-        try
-        {
-            if (!(await rewrite(topic, LastSeen(topicId))).IsLive)
+            try
             {
-                Expect(topicId, -1);
+                if ((await rewrite(topic, LastSeen(topicId))).IsLive)
+                {
+                    return true;
+                }
+
                 _dispatcher.Dispatch(new ShowError(NotLiveToast.Message));
-                return false;
+            }
+            catch (HubException refused)
+            {
+                _dispatcher.Dispatch(new ShowError(HubRefusal.MessageOf(refused)));
             }
 
-            made = true;
-        }
-        catch (HubException refused)
-        {
-            Expect(topicId, -1);
-            _dispatcher.Dispatch(new ShowError(HubRefusal.MessageOf(refused)));
-        }
-
-        // Refused or not, the page shows what the server holds: a refusal for a line that moved on is
-        // answered by showing the line as it is, and a rewrite before a turn is shown before the turn.
-        await ReloadAsync(topicId);
-        return made;
-    }
-
-    private void Expect(string topicId, int echoes)
-    {
-        lock (_ownEchoes)
-        {
-            _ownEchoes[topicId] = Math.Max(0, _ownEchoes.GetValueOrDefault(topicId) + echoes);
-        }
-    }
+            return false;
+        });
 
     private string? LastSeen(string topicId) =>
         _messagesStore.State.MessagesByTopic.GetValueOrDefault(topicId, []).LastOrDefault(m => m.EntryId is not null)?.EntryId;
-
-    // Whether the conversation was read, or there is nothing more to wait for.
-    private async Task<bool> ReloadAsync(string topicId, bool unlessItLacksAReplyDrawn = false)
-    {
-        if (_topicsStore.State.Find(topicId) is not { } topic)
-        {
-            return true;
-        }
-
-        var history = await _topicService.GetHistoryAsync(topic.AgentId, topic.ChatId, topic.ThreadId);
-        if (!history.IsLive)
-        {
-            return true;
-        }
-
-        if (unlessItLacksAReplyDrawn && _messagesStore.State.For(topicId).DrewAReplyMissingFrom(history.Value!))
-        {
-            return false;
-        }
-
-        _dispatcher.Dispatch(MessagesLoaded.Of(topicId, history.Value!));
-        return true;
-    }
 
     public void Dispose()
     {

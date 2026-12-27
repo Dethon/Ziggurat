@@ -55,6 +55,14 @@ public sealed partial record PageConversation
     // not that: a resume that built on it would pass it off as read.
     public bool IsHeld => IsDrawn && !IsTheDevicesCopy;
 
+    public IReadOnlySet<string> EntryIds => Messages.Select(m => m.EntryId).OfType<string>().ToHashSet();
+
+    // Every name each of its messages goes by.
+    public IReadOnlySet<string> Names => Messages.SelectMany(NamesOf).ToHashSet();
+
+    private static IEnumerable<string> NamesOf(ChatMessageModel message) =>
+        new[] { message.EntryId, message.MessageId, message.CorrelationId }.OfType<string>();
+
     public bool Shows(string? messageId) => PlaceOf(Messages, messageId) >= 0;
 
     public ChatMessageModel? Shown(string? messageId) => Messages.ElementAtOrDefault(PlaceOf(Messages, messageId));
@@ -94,6 +102,9 @@ public sealed partial record PageConversation
     public PageConversation Take(ConversationArrival arrival) => arrival switch
     {
         MessagesLoaded a => this with { From = Source.TheHub, Messages = a.Messages, Revision = Revision + 1 },
+        ConversationReadAgain a => IsHeld
+            ? this with { From = Source.TheHub, Messages = ReadAgain(a), Revision = Revision + 1 }
+            : this,
         ConversationRestored a => IsDrawn ? this : this with { From = Source.TheDevice, Messages = a.Messages },
         ReplyResumed a => this with { From = Source.TheHub, Messages = TakenUp(a).Messages, Revision = Revision + 1 },
         ReplyWritten a => Written(a),

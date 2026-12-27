@@ -14,19 +14,14 @@ namespace WebChat.Client.Services.Streaming;
 
 public sealed class StreamResumeService(
     IChatMessagingService messagingService,
-    ITopicService topicService,
     IApprovalService approvalService,
     IDispatcher dispatcher,
     TopicStreams topicStreams,
     TopicsStore topicsStore,
     MessagesStore messagesStore,
-    IPageVisibility pageVisibility,
+    ConversationReads reads,
     ILogger<StreamResumeService> logger) : IStreamResumeService
 {
-    private readonly ReplySettling _settling = new(dispatcher, topicService, topicsStore, messagesStore, pageVisibility);
-
-    public Task CatchUpWithHistoryAsync(StoredTopic topic) => _settling.LearnEntryIdsAsync(topic);
-
     public Task TryResumeStreamAsync(StoredTopic topic, bool wasAway = false) =>
         ResumeAsync(topic, topicStreams.TryBeginResume, toldOfAStart: false, wasAway);
 
@@ -114,7 +109,7 @@ public sealed class StreamResumeService(
         // and no wire will bring it here. It ended all the same, and is settled as one read to its end is.
         if (resume is Resume.NothingToFollow && toldOfAStart && messagesStore.State.For(topic.TopicId).IsHeld)
         {
-            await _settling.SettleAsync(topic);
+            await reads.ReplyOverAsync(topic);
         }
 
         bool awaitsItsWire() => topicStreams.Snapshot(topic.TopicId).AwaitsItsWire;
@@ -185,13 +180,11 @@ public sealed class StreamResumeService(
         IReadOnlyList<ChatHistoryMessage>? history = null;
         if (showsAnOldOne() || !messagesStore.State.For(topic.TopicId).IsHeld)
         {
-            var read = await topicService.GetHistoryAsync(topic.AgentId, topic.ChatId, topic.ThreadId);
-            if (!read.IsLive)
+            history = await reads.ForAResumeAsync(topic);
+            if (history is null)
             {
                 return Resume.NotLive;
             }
-
-            history = read.Value!;
         }
 
         // The reply ended while the page was away: the conversation as it was kept is what is left of it.
@@ -241,7 +234,7 @@ public sealed class StreamResumeService(
     // Another reply may have started while this one was still being read: it is followed next.
     private async Task ReadAsync(StoredTopic topic, IAsyncEnumerable<ChatStreamMessage> chunks, StreamLease lease)
     {
-        if (await new ReplyReader(dispatcher, messagesStore, _settling).ReadAsync(topic, chunks, lease))
+        if (await new ReplyReader(dispatcher, messagesStore, reads).ReadAsync(topic, chunks, lease))
         {
             FollowNextAsync(topic).LogFaults(logger, "next reply");
         }

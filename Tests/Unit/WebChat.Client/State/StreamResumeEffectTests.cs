@@ -1,3 +1,5 @@
+using Domain.DTOs.WebChat;
+using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Tests.Unit.WebChat.Client.Fixtures;
 using WebChat.Client.Models;
@@ -19,6 +21,7 @@ public sealed class StreamResumeEffectTests : IDisposable
     private readonly TopicStreams _topicStreams;
     private readonly TaskCompletionSource _running = new();
     private readonly FakeStreamResumeService _streamResumeService = new();
+    private readonly FakeTopicService _topicService = new();
     private readonly RecordingLogger<StreamResumeEffect> _logger = new();
     private readonly StreamResumeEffect _effect;
 
@@ -30,7 +33,11 @@ public sealed class StreamResumeEffectTests : IDisposable
         _topicStreams = new TopicStreams(_dispatcher, _messagesStore);
 
         _effect = new StreamResumeEffect(
-            _dispatcher, _topicsStore, _topicStreams, _streamResumeService, _logger);
+            _dispatcher, _topicsStore, _topicStreams, _streamResumeService,
+            new ConversationReads(
+                _dispatcher, _topicService, _topicsStore, _messagesStore, new FakePageVisibility(),
+                NullLogger<ConversationReads>.Instance),
+            _logger);
     }
 
     [Fact]
@@ -52,6 +59,23 @@ public sealed class StreamResumeEffectTests : IDisposable
         _dispatcher.Dispatch(new AddTopic(Topic("topic-1")));
 
         await TestChat.Eventually(() => _streamResumeService.ResumedTopicIds.Contains("topic-1"));
+    }
+
+    // The stream ended as Stop was pressed, before the agent had kept what it cut, and no page asks for it again unasked.
+    [Fact]
+    public async Task StopSettled_NamesWhatThePageDrewOfTheReplyStopped()
+    {
+        _dispatcher.Dispatch(new AddTopic(Topic("topic-1")));
+        _dispatcher.Dispatch(new MessagesLoaded("topic-1", []));
+        _dispatcher.Dispatch(new ReplyWritten("topic-1",
+            new ChatMessageModel { Role = "assistant", Content = "Once upon ", MessageId = "m1" }));
+        var topic = _topicsStore.State.Find("topic-1")!;
+        _topicService.SetHistory(topic.ChatId, topic.ThreadId,
+            new ChatHistoryMessage("m1", "assistant", "Once upon ", null, null, EntryId: "e1", IsInterrupted: true));
+
+        _dispatcher.Dispatch(new StopSettled("topic-1"));
+
+        await TestChat.Eventually(() => _messagesStore.State.MessagesByTopic["topic-1"].Single() is { EntryId: "e1", IsInterrupted: true });
     }
 
     // The wait is settled by the first arrival; later copies of the row are ordinary upserts.

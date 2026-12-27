@@ -35,6 +35,7 @@ public sealed partial class FollowedReplyTests : IDisposable
     private readonly FakeTopicService _topicService = new();
     private readonly TopicStreams _topicStreams;
     private readonly FakePageVisibility _pageVisibility = new();
+    private readonly ConversationReads _reads;
     private readonly StreamResumeService _service;
 
     public FollowedReplyTests()
@@ -45,15 +46,16 @@ public sealed partial class FollowedReplyTests : IDisposable
         _toastStore = new ToastStore(_dispatcher);
         _approvalStore = new ApprovalStore(_dispatcher);
         _topicStreams = new TopicStreams(_dispatcher, _messagesStore);
+        _reads = new ConversationReads(
+            _dispatcher, _topicService, _topicsStore, _messagesStore, _pageVisibility, NullLogger<ConversationReads>.Instance);
         _service = new StreamResumeService(
             _messagingService,
-            _topicService,
             new FakeApprovalService(),
             _dispatcher,
             _topicStreams,
             _topicsStore,
             _messagesStore,
-            _pageVisibility,
+            _reads,
             NullLogger<StreamResumeService>.Instance);
     }
 

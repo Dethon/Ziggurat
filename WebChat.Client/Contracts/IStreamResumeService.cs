@@ -15,7 +15,4 @@ public interface IStreamResumeService
     // The hub said a reply started on the topic, on the stream `started` numbers (null: it did not say). Followed
     // unless this page asked after that one already; one over before it could be asked after is read from the history.
     Task FollowAsync(StoredTopic topic, long? started);
-
-    // Reads the history and names what the page drew, putting in any turn no wire brought here.
-    Task CatchUpWithHistoryAsync(StoredTopic topic);
 }

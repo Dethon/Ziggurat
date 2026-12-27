@@ -675,7 +675,7 @@ public sealed class TurnSenderTests
 
         await TestChat.Eventually(() => Shown(client).SequenceEqual(["user: hello", "assistant: This agent is gone."]));
         client.Messages.State.MessagesByTopic["topic-1"][^1].IsError.ShouldBeTrue();
-        await client.Service<StreamResumeService>().CatchUpWithHistoryAsync(client.Topics.State.Find("topic-1")!);
+        await client.Service<ConversationReads>().CatchUpAsync(client.Topics.State.Find("topic-1")!);
         Shown(client).ShouldBe(["user: hello", "assistant: This agent is gone."]);
     }
 
