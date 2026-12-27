@@ -11,6 +11,10 @@ public partial class PlaywrightWebBrowser
     // the context's 15 s was all dead wait before "Operation timed out."
     internal const float GestureTimeoutMs = 5_000;
 
+    // Between two keys typed one by one, and what a key may take in all on a page that answers each.
+    private const float KeyDelayMs = 50;
+    private const float SlowestKeyMs = 250;
+
     private async Task<(Aim? Aim, WebActionResult? Refusal)> AimAtRefAsync(WebActionRequest request, TabWorkContext ctx)
     {
         var page = ctx.Page;
@@ -83,7 +87,9 @@ public partial class PlaywrightWebBrowser
                 break;
             case WebActionType.Type:
                 await locator.ClearAsync(new() { Timeout = GestureTimeoutMs });
-                await locator.PressSequentiallyAsync(request.Value ?? "", new() { Delay = 50 });
+                var text = request.Value ?? "";
+                await locator.PressSequentiallyAsync(
+                    text, new() { Delay = KeyDelayMs, Timeout = GestureTimeoutMs + (text.Length * SlowestKeyMs) });
                 break;
             case WebActionType.Fill:
                 await locator.FillAsync(request.Value ?? "", new() { Timeout = GestureTimeoutMs });
