@@ -552,8 +552,10 @@ public class MemoryRecallHookTests
     }
 
     // Continue's ask is stored as the person's and is nobody's words: searched by, it brought memories of nothing said.
-    [Fact]
-    public async Task EnrichAsync_SearchesByWhatThePersonSaid_NeverByContinuesHiddenAsk()
+    [Theory]
+    [InlineData(false, "beaches near Lisbon?\nwhich has the best surf?\nand for beginners?")]
+    [InlineData(true, "beaches near Lisbon?\nwhich has the best surf?")]
+    public async Task EnrichAsync_SearchesByWhatThePersonSaid_NeverByContinuesHiddenAsk(bool continues, string said)
     {
         var session = CreateSessionWithStateKey("state-continued");
         var ask = new ChatMessage(ChatRole.User, Continuation.Instruction);
@@ -576,10 +578,9 @@ public class MemoryRecallHookTests
             .ReturnsAsync([]);
 
         await EnrichAndExtractAsync(
-            new ChatMessage(ChatRole.User, "and for beginners?"), _user1, "conv_1", null, session, CancellationToken.None);
+            continues ? ask : new ChatMessage(ChatRole.User, "and for beginners?"), _user1, "conv_1", null, session, CancellationToken.None);
 
-        searchedBy.ShouldNotBeNull()
-            .ShouldEndWith("beaches near Lisbon?\nwhich has the best surf?\nand for beginners?");
+        searchedBy.ShouldBe(MemoryRecallHook.QueryInstruction + said);
     }
 
     [Fact]
