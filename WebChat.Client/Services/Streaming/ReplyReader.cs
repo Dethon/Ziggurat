@@ -43,7 +43,7 @@ internal sealed class ReplyReader(
                 {
                     if (!TransientErrorFilter.IsTransientErrorMessage(chunk.Error))
                     {
-                        Tell(topic.TopicId, chunk.Error);
+                        Tell(topic.TopicId, chunk.Error, chunk.AgentInitiated);
                     }
 
                     continue;
@@ -65,7 +65,7 @@ internal sealed class ReplyReader(
         }
         catch (Exception ex) when (!TransientErrorFilter.IsTransientException(ex))
         {
-            Tell(topic.TopicId, ex.Message);
+            Tell(topic.TopicId, ex.Message, agentInitiated: false);
         }
         catch
         {
@@ -94,10 +94,10 @@ internal sealed class ReplyReader(
     }
 
     // What went wrong with a reply, told as a toast and drawn in its conversation.
-    private void Tell(string topicId, string error)
+    private void Tell(string topicId, string error, bool agentInitiated)
     {
         dispatcher.Dispatch(new ShowError(error));
-        dispatcher.Dispatch(new ReplyFailed(topicId, error, DateTimeOffset.UtcNow));
+        dispatcher.Dispatch(new ReplyFailed(topicId, error, DateTimeOffset.UtcNow, agentInitiated));
     }
 
     // A person's message closes off the assistant content written so far; what follows it is mostly a new

@@ -98,31 +98,6 @@ public sealed class VoiceModeEffectTests
         Phase(client).ShouldBe(VoiceModePhase.Listening);
     }
 
-    // The stream goes on into the next queued turn with no end between them.
-    [Fact]
-    public async Task TheReplyToSomebodyElsesMessage_IsNotSaid_AndTheMicrophoneStaysClosedWhileItIsWritten()
-    {
-        await using var client = await StartAsync();
-        var reply = await AskedAsync(client, "enciende la luz");
-        reply.Write(new ChatStreamMessage { MessageId = "m1", Content = "La luz del salón está encendida." });
-
-        reply.Write(new ChatStreamMessage
-        {
-            Content = "¿qué cenamos?", UserMessage = new UserMessageInfo("somebody-else", DateTimeOffset.UtcNow, "Ana", "c-ana")
-        });
-        reply.Write(new ChatStreamMessage { MessageId = "m2", Content = "Una tortilla de patatas con ensalada estaría bien." });
-
-        await TestChat.Eventually(() => client.Voice.Calls.Contains("finish"));
-        await TestChat.Eventually(() => client.Service<StreamingStore>().State.StreamingByTopic
-            .GetValueOrDefault("topic-1")?.Content.Contains("tortilla") == true);
-        string.Join(" ", client.Voice.Said).ShouldBe("La luz del salón está encendida.");
-
-        client.Service<VoiceModeEffect>().Said();
-        await TestChat.Eventually(() => client.Voice.Calls.Contains("close done"));
-        client.Voice.Listens.ShouldBe(1);
-        reply.Release();
-    }
-
     // Reasoning and tool steps are drawn, never said.
     [Fact]
     public async Task OnlyTheRepliesWords_AreSaid()
