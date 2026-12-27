@@ -149,7 +149,7 @@ public static class ServiceCollectionExtensions
             services.AddScoped<TopicShareEffect>();
             services.AddScoped<TopicArchiveEffect>();
             services.AddScoped<TopicConfigEffect>();
-            services.AddScoped<OfferedApprovalsEffect>();
+            services.AddScoped<WaitingApprovalsEffect>();
             services.AddScoped<WaitingQuestionsEffect>();
             services.AddScoped<RingingAlertsEffect>();
             services.AddScoped<QueueEffect>();
