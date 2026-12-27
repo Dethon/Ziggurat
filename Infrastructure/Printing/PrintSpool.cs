@@ -179,9 +179,12 @@ public sealed class PrintSpool(string rootPath, TimeProvider clock) : IPrintSpoo
     private async Task<SpoolEntry?> ReadMetaByEscapedAsync(string escapedName, CancellationToken ct)
         => await ReadMetaAsync(Uri.UnescapeDataString(escapedName), ct);
 
+    // Swapped in rather than written over: whoever lists the queue meanwhile has the old one open, and would keep the
+    // write out.
     private async Task WriteMetaAsync(SpoolEntry entry, CancellationToken ct)
     {
-        await using var stream = File.Create(MetaPath(entry.FileName));
-        await JsonSerializer.SerializeAsync(stream, entry, _json, ct);
+        var next = $"{MetaPath(entry.FileName)}.next";
+        await File.WriteAllBytesAsync(next, JsonSerializer.SerializeToUtf8Bytes(entry, _json), ct);
+        File.Move(next, MetaPath(entry.FileName), overwrite: true);
     }
 }
