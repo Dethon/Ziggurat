@@ -20,8 +20,7 @@ public sealed class PasskeyStore(IDbContextFactory<AccountsDbContext> contexts, 
 
     // Named by its owner as well as its id, so one person can never revoke another's. Every session
     // the passkey began ends with it, in the same change: a key that might be compromised closes
-    // what it opened.
-    // A person's own revocation: their last passkey stays, since nothing but an owner's recovery link
+    // what it opened. Their last passkey stays, since nothing but an owner's recovery link
     // would let them back in. Counted inside the revocation's transaction, so two revocations at once
     // cannot take the last two.
     public async Task<OwnRevocation> RevokeOwnAsync(string userId, string passkeyId, CancellationToken ct)
@@ -42,20 +41,6 @@ public sealed class PasskeyStore(IDbContextFactory<AccountsDbContext> contexts, 
         await RevokeWithinAsync(db, passkeyId, ct);
         await transaction.CommitAsync(ct);
         return OwnRevocation.Revoked;
-    }
-
-    public async Task<bool> RevokeAsync(string userId, string passkeyId, CancellationToken ct)
-    {
-        await using var db = await contexts.CreateDbContextAsync(ct);
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        if (!await db.Credentials.AnyAsync(c => c.Id == passkeyId && c.UserId == userId && c.RevokedAt == null, ct))
-        {
-            return false;
-        }
-
-        await RevokeWithinAsync(db, passkeyId, ct);
-        await transaction.CommitAsync(ct);
-        return true;
     }
 
     private async Task RevokeWithinAsync(AccountsDbContext db, string passkeyId, CancellationToken ct)

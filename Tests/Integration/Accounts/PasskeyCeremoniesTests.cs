@@ -207,19 +207,21 @@ public class PasskeyCeremoniesTests : IAsyncLifetime
         var passkeys = server.Service<PasskeyStore>();
         var passkey = (await passkeys.ListAsync(fran.UserId, CancellationToken.None)).ShouldHaveSingleItem();
 
-        (await passkeys.RevokeAsync(fran.UserId, passkey.Id, CancellationToken.None)).ShouldBeTrue();
+        await SeedSecondPasskeyAsync(server, fran.UserId);
+
+        (await passkeys.RevokeOwnAsync(fran.UserId, passkey.Id, CancellationToken.None)).ShouldBe(OwnRevocation.Revoked);
 
         (await server.VerifyAsync(enrolled, accept: "application/json")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
         (await server.VerifyAsync(signedIn, accept: "application/json")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
         (await server.VerifyAsync(minted)).StatusCode.ShouldBe(HttpStatusCode.OK, "a session the passkey did not begin");
-        (await passkeys.ListAsync(fran.UserId, CancellationToken.None)).ShouldBeEmpty();
+        (await passkeys.ListAsync(fran.UserId, CancellationToken.None)).ShouldNotContain(p => p.Id == passkey.Id);
 
         await context.ClearCookiesAsync();
         await page.GotoAsync(new Uri(server.Address, "/accounts/sign-in").ToString());
         await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = SignInButton }).ClickAsync();
         await Assertions.Expect(page.GetByRole(AriaRole.Status)).ToContainTextAsync("not recognised");
-        // Somebody who revoked their only passkey has no way back but an owner's recovery link, and the
-        // refusal said nothing of it.
+        // Somebody left with no passkey has no way back but an owner's recovery link, and the refusal
+        // said nothing of it.
         await Assertions.Expect(page.GetByRole(AriaRole.Status)).ToContainTextAsync("recovery link");
         (await context.CookiesAsync()).ShouldNotContain(c => c.Name == SessionCookie.Name);
     }

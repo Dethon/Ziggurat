@@ -60,7 +60,7 @@ public static class PasskeyEndpoints
         // Adding a passkey from the account page: the signed-in person's, never one the request names.
         api.MapPost("/passkeys/options", async (HttpContext http, PageGuard guard, PasskeyCeremonies ceremonies, CancellationToken ct) =>
         {
-            var (viewer, refusal) = await guard.CheckAsync(http, AccountPage.Url, ownersOnly: false, ct);
+            var (viewer, refusal) = await guard.CheckAsync(http, AccountPage.Url, ct);
             if (viewer is null)
             {
                 return refusal!;
@@ -72,7 +72,7 @@ public static class PasskeyEndpoints
         api.MapPost("/passkeys", async (
             AdditionRequest request, HttpContext http, PageGuard guard, PasskeyCeremonies ceremonies, CancellationToken ct) =>
         {
-            var (viewer, refusal) = await guard.CheckAsync(http, AccountPage.Url, ownersOnly: false, ct);
+            var (viewer, refusal) = await guard.CheckAsync(http, AccountPage.Url, ct);
             if (viewer is null)
             {
                 return refusal!;
