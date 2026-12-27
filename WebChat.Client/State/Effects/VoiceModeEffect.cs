@@ -334,7 +334,7 @@ public sealed class VoiceModeEffect : IDisposable
     private void OnApprovalAsked(ShowApproval asked)
     {
         var id = asked.Request.ApprovalId;
-        if (asked.TopicId is null || !Awaits(asked.TopicId)
+        if (asked.TopicId is null || !Awaits(asked.TopicId) || asked.Request.IsSomebodyElses(Me)
             || _approval?.ApprovalId == id || _approvalsNext.Any(next => next.ApprovalId == id))
         {
             return;

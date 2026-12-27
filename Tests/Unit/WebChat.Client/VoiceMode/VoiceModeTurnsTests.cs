@@ -1,6 +1,8 @@
+using Domain.DTOs;
 using Domain.DTOs.WebChat;
 using Shouldly;
 using Tests.Unit.WebChat.Client.Fixtures;
+using WebChat.Client.State.Approval;
 using WebChat.Client.State.Effects;
 using WebChat.Client.State.VoiceMode;
 using static Tests.Unit.WebChat.Client.VoiceMode.SpokenChat;
@@ -225,6 +227,25 @@ public sealed class VoiceModeTurnsTests
             await TestChat.Eventually(() => client.Voice.Said.Count == 1);
         }
 
+        reply.Release();
+    }
+
+    // Offered to them on their own page and channels, and the hub takes no answer to it from anybody else.
+    [Fact]
+    public async Task AnApprovalAskedOfSomebodyElse_IsNotAskedAloud()
+    {
+        await using var client = await StartAsync();
+        var reply = await AskedAsync(client, "qué tiempo hará");
+        reply.Write(new ChatStreamMessage
+        {
+            ApprovalRequest = new ToolApprovalRequestMessage(
+                "approval-1", [new ToolApprovalRequest(null, "mcp__home__turn_off", new Dictionary<string, object?>())], "ana")
+        });
+        reply.Write(Text("m1", First));
+
+        await TestChat.Eventually(() => client.Voice.Said.Count > 0);
+        client.Voice.Said.ShouldBe([First.Trim()]);
+        client.Service<ApprovalStore>().State.Pending.ShouldHaveSingleItem();
         reply.Release();
     }
 

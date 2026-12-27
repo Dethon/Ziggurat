@@ -6,4 +6,7 @@ namespace Domain.DTOs.WebChat;
 public record ToolApprovalRequestMessage(
     string ApprovalId,
     IReadOnlyList<ToolApprovalRequest> Requests,
-    string? AskedBy = null);
+    string? AskedBy = null)
+{
+    public bool IsSomebodyElses(string? viewerId) => AskedBy is { } asker && asker != viewerId;
+}
