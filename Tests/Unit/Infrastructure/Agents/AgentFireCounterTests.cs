@@ -45,6 +45,12 @@ public class AgentFireCounterTests
             Channel("homeassistant", ChannelHousehold.Own(Casa, false), [Watch("washer", "chef"), Watch("door", "jonas")])))
         .ShouldBe(1);
 
+    // Fired once and kept until somebody clears it away, it needs no agent.
+    [Fact]
+    public async Task ASpentOneShot_IsNotCounted() =>
+        (await CountAsync("sugary", Channel("sugary", ChannelHousehold.Every,
+            [Watch("low", "chef", Casa), Watch("tonight", "chef", Casa) with { Spent = true }]))).ShouldBe(1);
+
     [Fact]
     public async Task AServerThatKeepsNothingOfTheirs_CountsNone() =>
         (await CountAsync("sugary", Channel("sugary", ChannelHousehold.Every, [Watch("theirs", "chef", Otra)]))).ShouldBe(0);

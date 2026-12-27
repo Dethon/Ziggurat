@@ -10,7 +10,8 @@ public interface IDelegationStore
 {
     Task<IReadOnlyList<StoredDelegation>> ListAsync(CancellationToken ct);
 
-    // Replaces the delegation of an object that still exists; false when there is none by that id.
+    // Replaces the delegation of an object that still exists; false when there is none by that id, or it was being
+    // fired or edited.
     Task<bool> ReplaceAsync(string kind, string id, string token, CancellationToken ct);
 }
 
@@ -22,5 +23,8 @@ public interface IDelegationStore
 // And the agent it fires at, of the household it is kept for: whoever counts what needs an agent goes by
 // these (AgentFireCounter), and an answer that leaves the agent out says nothing about any. A household's own
 // server names no household, not knowing its own; a deployment's server, keeping every household's, names each.
+//
+// Spent: a one-shot that fired and is kept until somebody removes it. It fires at nobody unless it is written again.
 public sealed record StoredDelegation(
-    string Kind, string Id, string? Token, string Description, Principal? Writer, string? AgentId, string? Household = null);
+    string Kind, string Id, string? Token, string Description, Principal? Writer, string? AgentId, string? Household = null,
+    bool Spent = false);

@@ -82,17 +82,18 @@ public sealed class AgentHolders(
         && (await members.ListAsync(agent.HouseholdId, ct)).Any(m => m.UsesSugary)
             ? Running(
                 agent, await FiresAsync(agent, ChannelIds.Sugary, ct), "watch on glucose", "watches on glucose",
-                "ask whoever set each one up to delete it first, and to have another agent write it again if it is still wanted.")
+                "ask whoever set each one up to delete it first, and to have another agent write it again if it is still wanted."
+                + " Whoever the members page lets read everyone's Sugary log can delete one for somebody who is gone.")
             : null;
 
     // Kept in the household's own Home Assistant and read down its tunnel, so a household holding no credential
-    // for one keeps none, and one that is not connected cannot say.
+    // for one keeps none. One not connected cannot say, nor can one from before a watch's agent was listed.
     private async Task<AgentHold?> HomeWatchesAsync(LeavingAgent agent, CancellationToken ct) =>
         (await servers.SetUpServersAsync(agent.HouseholdId, ct)).Contains(HouseholdServerNames.HomeAssistant)
             ? Running(
                 agent, await FiresAsync(agent, HouseholdServerNames.HomeAssistant, ct), "watch on the home", "watches on the home",
                 "ask it to delete each one first, and another agent to write again any still wanted.",
-                " The household's Home Assistant server has to be connected.")
+                " The household's Home Assistant server has to be connected and up to date.")
             : null;
 
     private async Task<int?> FiresAsync(LeavingAgent agent, string channelId, CancellationToken ct) =>

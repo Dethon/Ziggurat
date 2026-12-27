@@ -13,7 +13,7 @@ public sealed class WatchDelegationStore(HaWatches watches) : IDelegationStore
     public async Task<IReadOnlyList<StoredDelegation>> ListAsync(CancellationToken ct) =>
     [
         .. (await watches.ListAsync(ct)).Select(w => new StoredDelegation(
-            DelegatedObject.Watch, w.Id, w.Meta.Delegation, WatchDelegation.Of(w).Description, null, w.AgentId))
+            DelegatedObject.Watch, w.Id, w.Meta.Delegation, WatchDelegation.Of(w).Description, null, w.AgentId, Spent: w.Spent))
     ];
 
     public async Task<bool> ReplaceAsync(string kind, string id, string token, CancellationToken ct)

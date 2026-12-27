@@ -45,12 +45,13 @@ public sealed class AgentRemovalTests(RedisFixture redis) : IClassFixture<RedisF
         var watches = sugary.Services.GetRequiredService<IGlucoseWatches>();
         await watches.AddAsync(new Account(casa, ana), Glucose("low", ana, "jonas-2"), CancellationToken.None);
         await watches.AddAsync(new Account(casa, ana), Glucose("high", ana, "jonas-2"), CancellationToken.None);
+        await watches.AddAsync(new Account(casa, ana), Glucose("tonight", ana, "jonas-2") with { Spent = true }, CancellationToken.None);
         await watches.AddAsync(new Account(casa, ana), Glucose("plain", ana, "jonas"), CancellationToken.None);
         await watches.AddAsync(new Account(otra, bea), Glucose("theirs", bea, "jonas-2"), CancellationToken.None);
         await watches.AddAsync(new Account(otra, bea), Glucose("also-theirs", bea, "sugary"), CancellationToken.None);
 
         await RefusedAsync(admin, "jonas-2", HttpStatusCode.BadRequest,
-            "Chef runs 2 watches on glucose, so it stays: ask whoever set each one up to delete it first, and to have another agent write it again if it is still wanted.");
+            "Chef runs 2 watches on glucose, so it stays: ask whoever set each one up to delete it first, and to have another agent write it again if it is still wanted. Whoever the members page lets read everyone's Sugary log can delete one for somebody who is gone.");
 
         await RemovedAsync(admin, "sugary");
         await watches.RemoveAsync(new Account(casa, ana), "low", CancellationToken.None);
@@ -86,7 +87,7 @@ public sealed class AgentRemovalTests(RedisFixture redis) : IClassFixture<RedisF
 
         // No connection to Casa's home yet, as before its first tunnel since the agent started.
         await RefusedAsync(admin, "jonas-2", HttpStatusCode.ServiceUnavailable,
-            "Chef was not removed: whether it still runs watches on the home could not be checked right now. The household's Home Assistant server has to be connected.");
+            "Chef was not removed: whether it still runs watches on the home could not be checked right now. The household's Home Assistant server has to be connected and up to date.");
 
         agent.Channels.Add(tunnelled.ConnectionOf("homeassistant", casa)!);
         await RemovedAsync(admin, "sugary");

@@ -36,7 +36,7 @@ public sealed class DelegationStoreTools(IDelegationStore store)
             ? $"refused: the delegation does not name {kind} {id}"
             : await store.ReplaceAsync(kind, id, token, ct)
                 ? "replaced"
-                : $"refused: there is no {kind} {id}";
+                : $"refused: there is no {kind} {id}, or it was being fired or edited just now";
 }
 
 public static class DelegationStoreExtensions
