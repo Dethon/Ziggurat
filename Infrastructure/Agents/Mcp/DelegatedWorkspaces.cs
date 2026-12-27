@@ -1,10 +1,7 @@
-using System.Text.Json;
 using Domain.Contracts;
 using Domain.DTOs.Channel;
 using Domain.Exceptions;
 using Domain.Security.Signing;
-using ModelContextProtocol.Client;
-using ModelContextProtocol.Protocol;
 
 namespace Infrastructure.Agents.Mcp;
 
@@ -20,8 +17,6 @@ public sealed class DelegatedWorkspaces(
     IReadOnlyList<OwnChannelServer> ownChannelServers,
     Func<string, CancellationToken, Task<IReadOnlyList<string>>> householdsHolding)
 {
-    private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web);
-
     public async Task<IReadOnlyList<ConversationRef>?> OfAsync(string household, CancellationToken ct)
     {
         var serving = channels
@@ -46,33 +41,18 @@ public sealed class DelegatedWorkspaces(
             return null;
         }
 
-        var named = await Task.WhenAll(serving.Select(c => c is IKeepsDelegations keeper
-            ? keeper.NamedWorkspacesAsync(ct)
-            : Task.FromResult<IReadOnlyList<ConversationRef>?>([])));
-        return named.Any(n => n is null) ? null : [.. named.SelectMany(n => n!).Distinct()];
-    }
-
-    public static async Task<IReadOnlyList<ConversationRef>?> NamedByAsync(
-        McpClient client, bool offersTheList, CancellationToken ct)
-    {
-        if (!offersTheList)
-        {
-            return [];
-        }
-
-        var answer = await client.CallToolAsync(ChannelProtocol.ListDelegationsTool, cancellationToken: ct);
-        if (answer.IsError == true || answer.Content.OfType<TextContentBlock>().FirstOrDefault()?.Text is not { } text)
-        {
-            return null;
-        }
-
-        return
-        [
-            .. (JsonSerializer.Deserialize<List<StoredDelegation>>(text, _json) ?? [])
-            .Select(stored => Delegation.Unverified(stored.Token)?.Workspace)
-            .OfType<ConversationRef>()
-            .Distinct()
-        ];
+        var kept = await Task.WhenAll(serving.Select(c => c is IKeepsDelegations keeper
+            ? keeper.KeptAsync(ct)
+            : Task.FromResult<IReadOnlyList<StoredDelegation>?>([])));
+        return kept.Any(k => k is null)
+            ? null
+            :
+            [
+                .. kept.SelectMany(k => k!)
+                    .Select(stored => Delegation.Unverified(stored.Token)?.Workspace)
+                    .OfType<ConversationRef>()
+                    .Distinct()
+            ];
     }
 }
 

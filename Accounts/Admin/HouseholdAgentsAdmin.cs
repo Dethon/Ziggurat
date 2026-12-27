@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Accounts.Configuration;
 using Accounts.Settings;
 using Domain.Agents;
+using Domain.Apps;
 using Domain.DTOs.Admin;
 using Domain.DTOs.Household;
 using Domain.Editing;
@@ -72,7 +73,7 @@ public static class HouseholdAgentsAdmin
 
         household.MapDelete(agent, async (
             AdminCaller caller, string agentId, HttpContext http, HouseholdConfigStore store, AdminLog log, AgentVersions versions,
-            HouseholdSchedules schedules, AccountsSettings settings, CancellationToken ct) =>
+            AgentHolders holders, AccountsSettings settings, CancellationToken ct) =>
         {
             if (await SectionAsync(store, caller, ct) is not { } section)
             {
@@ -84,52 +85,10 @@ public static class HouseholdAgentsAdmin
                 return Results.NotFound(_noSuchAgent);
             }
 
-            // A household always has an agent that answers when nobody named one; and a section with
-            // no agent at all is read as the starting templates, which would bring back two agents.
-            if (section.DefaultAgent == agentId)
+            if (await holders.FirstAsync(new LeavingAgent(caller.HouseholdId, section, agentId, Shown(removing).Name), ct) is { } hold)
             {
-                return Results.BadRequest(new AdminRefusal(
-                    $"{Shown(removing).Name} answers by default, so it stays: rename it or change its instructions instead.", []));
-            }
-
-            // A space opening on an agent the household no longer has would open on whatever came first.
-            if (await store.ReadAsync(caller.HouseholdId, HouseholdSections.SpacesSchema, ct) is { } spaces
-                && spaces.Spaces.FirstOrDefault(s => s.DefaultAgent == agentId) is { } space)
-            {
-                return Results.BadRequest(new AdminRefusal(
-                    $"The {space.Name} space opens on {Shown(removing).Name}, so it stays: pick another agent for that space first.", []));
-            }
-
-            if (section.Agents.Count == 1)
-            {
-                return Results.BadRequest(new AdminRefusal("A household keeps at least one agent.", []));
-            }
-
-            // A bot bound to it would answer nobody, its id never being another agent's again.
-            try
-            {
-                if (await store.ReadAsync(caller.HouseholdId, HouseholdSections.KeysSchema, ct) is { } keys
-                    && keys.TelegramBots.ContainsKey(agentId))
-                {
-                    return Results.BadRequest(new AdminRefusal(
-                        $"The household's Telegram bot answers as {Shown(removing).Name}, so it stays: bind the bot to another agent first.", []));
-                }
-            }
-            catch (HouseholdSecretsUnavailableException)
-            {
-                return KeysAdmin.SecretsUnavailable();
-            }
-
-            // Its schedules would stay and be refused at every fire, with nobody told.
-            switch (await schedules.CountOfAgentAsync(caller.HouseholdId, agentId, ct))
-            {
-                case null:
-                    return Results.Json(new AdminRefusal(
-                        $"{Shown(removing).Name} was not removed: whether it still runs schedules could not be checked right now.", []),
-                        statusCode: StatusCodes.Status503ServiceUnavailable);
-                case > 0 and var count:
-                    return Results.BadRequest(new AdminRefusal(
-                        $"{Shown(removing).Name} runs {count} schedule{(count == 1 ? "" : "s")}, so it stays: ask it to delete them, or to move them to another agent, first.", []));
+                return Results.Json(new AdminRefusal(hold.Message, []),
+                    statusCode: hold.Unknown ? StatusCodes.Status503ServiceUnavailable : StatusCodes.Status400BadRequest);
             }
 
             // The mark goes with the agent, in the same save: the satellites fall back as if none were marked.
@@ -169,6 +128,12 @@ public static class HouseholdAgentsAdmin
                 agentId is null ? "Marked no agent to answer aloud" : $"Marked agent {agentId} to answer aloud", ct);
         });
 
+        household.MapGet(AdminApi.Under(AdminProtocol.Household, AdminProtocol.AgentAppsRoute), async (
+            AdminCaller caller, string agentId, HouseholdConfigStore store, HouseholdAppsClient apps, CancellationToken ct) =>
+            await SectionAsync(store, caller, ct) is { } section && section.Agents.Any(a => a.Id == agentId)
+                ? Results.Ok(BuiltBy(agentId, await HouseholdPublishedApps.ReadAsync(store, apps, caller, ct)))
+                : Results.NotFound(_noSuchAgent));
+
         household.MapGet(AdminApi.Under(AdminProtocol.Household, AdminProtocol.AgentVersionsRoute), async (
             AdminCaller caller, string agentId, HouseholdConfigStore store, AgentVersions versions, CancellationToken ct) =>
             await SectionAsync(store, caller, ct) is { } section && section.Agents.Any(a => a.Id == agentId)
@@ -183,6 +148,14 @@ public static class HouseholdAgentsAdmin
                     settings, ct, _ => $"Restored a version of agent {agentId}")
                 : Results.NotFound(new AdminRefusal("The agent has no such version.", [])));
     }
+
+    // They do not hold the agent (AgentHolders), since no app can be moved to another: its owner is told which
+    // stop with it (user's decision, 2026-12-27).
+    private static AdminAgentApps BuiltBy(string agentId, IReadOnlyList<PublishedApp>? published) =>
+        published is null || published.Any(app => app.BuildingAgent is null)
+            ? new AdminAgentApps(null)
+            : new AdminAgentApps([.. published.Where(app => app.BuildingAgent == agentId).Select(app => app.Name)
+                .Order(StringComparer.OrdinalIgnoreCase)]);
 
     // A change to an agent's name and instructions: held to the admin API's limits, saved, and what it
     // replaced kept as a version, so the change can be undone — a restore's too.

@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Domain.Agents;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
+using Domain.DTOs.Tunnel;
 using Domain.Prompts;
 using Domain.Tools.FileSystem;
 using global::Agent.Modules;
@@ -373,6 +374,17 @@ public class AgentAppSettingsTests
         apps.AttachOnly.ShouldBeFalse();
         apps.HostsReviewCopies.ShouldBeFalse();
         settings.AgentDefaults.For(global::Domain.Security.AppChannels.Apps).ShouldBeNull();
+    }
+
+    // The accounts service names these channels when it asks what still fires at an agent (AgentHolders):
+    // under another id the agent finds no connection, and no agent of a household with watches is ever removed.
+    [Fact]
+    public void TheChannelsThatKeepWatches_GoByTheIdsTheirWatchesAreAskedForUnder()
+    {
+        var endpoints = BoundConfig().Get<AgentSettings>()!.ChannelEndpoints;
+
+        endpoints.ShouldContain(e => e.ChannelId == ChannelIds.Sugary);
+        endpoints.Single(e => e.ChannelId == HouseholdServerNames.HomeAssistant).Endpoint.ShouldBe(HouseholdServerNames.HomeAssistant);
     }
 
     // The Sugary server refuses a photo for a model that cannot see one, and asks the catalogue about

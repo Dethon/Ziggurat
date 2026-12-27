@@ -15,6 +15,9 @@ public static class HouseholdServerNames
     // The one server whose exec bridge back-call is its own: its FUSE daemon reads the session's mounts.
     public const string Sandbox = "sandbox";
 
+    // Its watches are asked for before one of the household's agents is removed, on the channel of its name.
+    public const string HomeAssistant = "homeassistant";
+
     // A household's own Lemonade box, through its forwarder: the agent asks it for its models and runs
     // that household's Lemonade turns on it. Never a tool server.
     public const string Lemonade = "lemonade";

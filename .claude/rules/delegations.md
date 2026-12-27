@@ -27,6 +27,7 @@ A schedule's fire, a login wake or a watch's fire acts for a person only on a **
 - **`Content` is the object's own words; anything learned at fire time is `FireReport`**, framed only after the check.
 - The transport strips both `_meta` keys from every call, so no model or caller can plant one.
 - **A built app's ask delegates nothing; its page's own write does** (`DelegatedWrites.MayBeLeftBy`).
+- **Each object `delegations_list` answers names its agent, and on a shared server its household**: one left out makes that household's agents unremovable (`AgentFireCounter`).
 - Every write replaces the stored delegation (none clears it). `CreatedBy` is never what a fire acts as.
 - **A suspended household, disabled member or unreadable standing is refused, not run as nobody**: a nobody fire still speaks on the home's agent. Only integrity refusals run as nobody. A refused fire still counts as emitted.
 - **Delegations hold only against an honest server**: they bound *what* a fire does, never *whether* or *when*.

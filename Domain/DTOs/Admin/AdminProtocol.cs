@@ -78,6 +78,8 @@ public static class AdminProtocol
     public const string Agents = Household + "/agents";
     public const string AgentRoute = Agents + "/{agentId}";
     public const string AgentVersionsRoute = AgentRoute + "/versions";
+    // The apps that stop with an agent (AdminAgentApps), asked before it is removed.
+    public const string AgentAppsRoute = AgentRoute + "/apps";
     public const string RestoreAgentVersionRoute = AgentVersionsRoute + "/{versionId}/restore";
 
     public static string Agent(string agentId) => $"{Agents}/{Uri.EscapeDataString(agentId)}";
@@ -85,6 +87,8 @@ public static class AdminProtocol
     // Which agent answers the household's satellites (VoiceAgentChoice). Beside the agents rather than
     // under them, where it would read as an agent's id.
     public const string VoiceAgent = Household + "/voice-agent";
+
+    public static string AgentApps(string agentId) => $"{Agent(agentId)}/apps";
 
     public static string AgentVersions(string agentId) => $"{Agent(agentId)}/versions";
 

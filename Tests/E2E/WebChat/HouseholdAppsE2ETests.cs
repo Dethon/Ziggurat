@@ -13,7 +13,8 @@ namespace Tests.E2E.WebChat;
 // app turn of it), put back as found; and sets a published app's own limit and removes one kept for an app no
 // longer listed, against an answer routed in place of the admin API's, since the stack's households publish
 // no apps. What a limit does to an ask is the origin's seam (AppAskCapsOverTheWireTests); the merge, bounds
-// and apps of the household the admin API's (HouseholdAppLimitsAdminTests).
+// and apps of the household the admin API's (HouseholdAppLimitsAdminTests). And the apps an agent built, as the
+// question before removing it names them, answered the same way.
 [Collection(WebChatE2ECollections.Hearth)]
 [Trait("Category", "E2E")]
 public class HouseholdAppsE2ETests(WebChatE2EFixture fixture)
@@ -101,6 +102,45 @@ public class HouseholdAppsE2ETests(WebChatE2EFixture fixture)
         body = await storageSaved.WaitAsync(TimeSpan.FromSeconds(30));
         Caps(body).ShouldBe([("a1b2c3", 4096), ("d4e5f6", 2048)]);
         Caps(body[AdminEdit.Loaded]!).ShouldBe([("d4e5f6", 2048), ("g7h8i9", 100)]);
+    }
+
+    // The question before an agent is removed waits for the apps it built and names them, so nobody confirms
+    // without being told. Its words are AgentAppsTextTests', whose apps they are AgentRemovalTests'.
+    [SkippableFact]
+    public async Task AnOwnerRemovingAnAgent_IsToldTheAppsThatStopWithIt_BeforeTheyCanConfirm()
+    {
+        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
+
+        var (_, session) = await fixture.PersonElsewhereAsync($"Owner {Guid.NewGuid().ToString("N")[..6]}", "owner");
+        var page = await fixture.CreatePageSignedInAsync(session);
+        await AnswerAsync(page, AdminProtocol.Agents, new AdminAgents("jonas",
+        [
+            new AdminAgent("jonas", "Jonas", null, "jonas", null, "a/model"), new AdminAgent("jonas-2", "Chef", null, "jonas", null, "a/model")
+        ], [], 4000));
+        var lookedUp = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await page.RouteAsync(url => new Uri(url).AbsolutePath == AdminProtocol.AgentApps("jonas-2"), async route =>
+        {
+            await lookedUp.Task;
+            await route.FulfillAsync(new RouteFulfillOptions
+            {
+                Status = 200, ContentType = "application/json",
+                Body = JsonSerializer.Serialize(new AdminAgentApps(["Carbs", "Lights"]), _json)
+            });
+        });
+
+        await page.GotoAsync(fixture.DefaultSpaceUrl + "admin/agents");
+        await page.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = "Chef" })
+            .GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Remove", Exact = true })
+            .ClickAsync(new LocatorClickOptions { Timeout = 60_000 });
+        var question = page.GetByRole(AriaRole.Group, new PageGetByRoleOptions { Name = "Remove Chef" });
+        var confirm = question.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Remove Chef" });
+        await Assertions.Expect(question).ToContainTextAsync("Looking up the apps it built");
+        await Assertions.Expect(confirm).ToBeDisabledAsync();
+
+        lookedUp.SetResult();
+
+        await Assertions.Expect(question).ToContainTextAsync("The apps it built, Carbs and Lights, will stop reading and writing");
+        await Assertions.Expect(confirm).ToBeEnabledAsync();
     }
 
     // The admin API's answer to the page, the same after a save, and what the page saved.

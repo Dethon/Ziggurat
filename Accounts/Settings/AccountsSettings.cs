@@ -58,14 +58,14 @@ public record AccountsSettings
     // with one of its own. Per deployment (AGENTKEYSURL in compose); the default is compose's value.
     public string AgentKeysUrl { get; init; } = DefaultAgentKeysUrl;
 
-    // Where the agent answers on the deployment's network: its relay knows which of a household's
-    // own servers are connected now (ConnectedServers.Path), asked with the credential the agent
-    // presents here, CALLERS__agent, which is the agent API's own secret. Per deployment (AGENTURL in
-    // compose); the default is compose's value.
+    // Where the agent answers on the deployment's network: it knows which of a household's own servers
+    // are connected now (ConnectedServers.Path) and what their watches still fire at (AgentFires.Path),
+    // asked with the credential the agent presents here, CALLERS__agent, which is the agent API's own
+    // secret. Per deployment (AGENTURL in compose); the default is compose's value.
     public string AgentUrl { get; init; } = DefaultAgentUrl;
 
-    // How long the operator's household list waits on the agent's listing before it shows the
-    // servers as unknown: the relay asks each server for its tools, up to ten seconds.
+    // How long the agent is waited on before a page shows the servers as unknown, or an agent's removal
+    // is refused as unchecked: the relay asks each server for its tools, up to ten seconds.
     public TimeSpan AgentListingTimeout { get; init; } = TimeSpan.FromSeconds(15);
 
     // Where the Observability host answers on the deployment's network: an owner's usage is read
