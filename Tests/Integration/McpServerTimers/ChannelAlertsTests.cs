@@ -88,12 +88,12 @@ public sealed class ChannelAlertsTests : IAsyncLifetime
         offer.Owner.ShouldBe(_fran);
         offer.Text.ShouldBe("pasta is ready");
         offer.AgentId.ShouldBe("jonas");
+        offer.RingsFor.ShouldBe(TimeSpan.FromMinutes(2));
         _telegram.Offers.ShouldHaveSingleItem().AlertId.ShouldBe(offer.AlertId);
         _webchat.Dismiss(offer.AlertId);
 
         await Eventually.Until(() => _telegram.CalledOff.Contains(offer.AlertId), "the Telegram offer to be called off");
         _telegram.Settles.ShouldHaveSingleItem().ShouldBe((offer.AlertId, true));
-        _webchat.Settles.ShouldBeEmpty();
         // The timers server was told too, so the timer is no longer anything to silence.
         (await DismissAsync(_fran)).ShouldContain("nothing is ringing on the household's chat clients or Telegram");
     }
@@ -234,10 +234,18 @@ public sealed class AlertProbeTools
     [McpServerTool(Name = ChannelProtocol.OfferAlertTool)]
     [Description("Shows an alert to its person until they dismiss it.")]
     public static Task<string> OfferAlert(
-        string alertId, Account owner, string text, IServiceProvider services,
+        string alertId, Account owner, string text, TimeSpan ringsFor, IServiceProvider services,
         AnnounceKind kind = AnnounceKind.Timer, string? agentId = null, CancellationToken cancellationToken = default) =>
         services.GetRequiredService<AlertProbe>().OfferAsync(
-            new OfferAlertParams { AlertId = alertId, Owner = owner, Text = text, Kind = kind, AgentId = agentId },
+            new OfferAlertParams
+            {
+                AlertId = alertId,
+                Owner = owner,
+                Text = text,
+                Kind = kind,
+                AgentId = agentId,
+                RingsFor = ringsFor
+            },
             cancellationToken);
 
     [McpServerTool(Name = ChannelProtocol.SettleAlertTool)]

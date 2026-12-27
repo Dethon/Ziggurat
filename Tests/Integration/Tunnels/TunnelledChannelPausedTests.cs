@@ -208,9 +208,9 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
         (await _server.Emitter.EmitAsync(Message("one"))).ShouldBeTrue();
         (await _server.Emitter.EmitAsync(Message("two"))).ShouldBeTrue();
         (await _server.Emitter.EmitCancelAsync(new ChannelCancelNotification { ConversationId = "conv-1" })).ShouldBeTrue();
-        (await _server.Emitter.EmitAlertAsync(Alert("pasta"))).ShouldBeTrue();
+        (await _server.Emitter.EmitAlertAsync(Raised("pasta"))).ShouldBeTrue();
         (await _server.Emitter.EmitAsync(Message("three"))).ShouldBeTrue();
-        (await _server.Emitter.EmitAlertAsync(Alert("rice"))).ShouldBeTrue();
+        (await _server.Emitter.EmitAlertAsync(Raised("rice"))).ShouldBeTrue();
         await Eventually.Settle();
         messages.ShouldBeEmpty();
         await CarryOnAsync(opening);
@@ -418,9 +418,22 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
         ConversationId = "conv-1", Sender = "fran", Content = content, AgentId = "jonas"
     };
 
-    private static ChannelAlertNotification Alert(string text) => new()
+    private static ChannelAlertNotification Raised(string text) => new()
     {
-        AlertId = Guid.NewGuid().ToString("N"), Owner = _fran, Text = text, AgentId = "jonas"
+        AlertId = ChannelAlertNotification.NewId(),
+        TenantId = _fran.TenantId,
+        People = [_fran],
+        Text = text,
+        RingsFor = TimeSpan.FromMinutes(2)
+    };
+
+    private static OfferAlertParams Alert(string text) => new()
+    {
+        AlertId = Guid.NewGuid().ToString("N"),
+        Owner = _fran,
+        Text = text,
+        AgentId = "jonas",
+        RingsFor = TimeSpan.FromMinutes(2)
     };
 
     // What the server was asked, a tool by its name, and the one thing it does not answer until it is let.

@@ -62,7 +62,7 @@ public sealed class InsistentAnnouncementController(
         }
 
         var plan = RingPlan.Of(request.Insistent);
-        var handle = new AlertHandle(new CancellationTokenSource(), targetIds, request.Text, request.Kind, request.AlertIds);
+        var handle = new AlertHandle(new CancellationTokenSource(), targetIds, request.Text, request.Kind, request.AlertId);
         alerts.Register(handle);
 
         // One synthesis per alert, replayed every round/satellite. Per-satellite voice overrides are not
@@ -80,7 +80,7 @@ public sealed class InsistentAnnouncementController(
         // Only a raiser that can ring its people elsewhere waits: it is ringing meanwhile, and any other
         // caller (Home Assistant's bridge) would give up on an answer this slow. One dismissed while its
         // words were awaited has nobody left to tell.
-        var wordless = request.AlertIds is { Count: > 0 } && await first is null && !handle.IsAcknowledged;
+        var wordless = request.AlertId is not null && await first is null && !handle.IsAcknowledged;
         return new AnnounceResponse { AnnouncementId = announcementId, Satellites = satellites, Wordless = wordless };
     }
 
@@ -208,15 +208,10 @@ public sealed class InsistentAnnouncementController(
         chunk with { Data = PcmGain.Apply(chunk.Data, gain) };
 
     // Stopped at a satellite, or by ./dismiss: wherever else it rings, it stops there too. The agent
-    // holds which of the ids are ringing, and one that is not is nothing to it.
+    // holds which alerts are ringing, and one that is not is nothing to it.
     private async Task StopOnChannelsAsync(AlertHandle handle)
     {
-        if (!handle.IsAcknowledged || handle.OnAChannel)
-        {
-            return;
-        }
-
-        foreach (var alertId in handle.AlertIds)
+        if (handle is { IsAcknowledged: true, OnAChannel: false, AlertId: { } alertId })
         {
             await emitter.EmitAlertStoppedAsync(new ChannelAlertStoppedNotification { AlertId = alertId });
         }

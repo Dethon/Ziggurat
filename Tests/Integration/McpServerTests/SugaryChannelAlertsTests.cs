@@ -33,8 +33,8 @@ public class SugaryChannelAlertsTests
         await using var server = await SugaryServer.StartAsync();
         var agent = await server.AgentAsync();
         var alerts = Alerts(server);
-        await alerts.RingAsync(new ChannelAlertRequest(ChannelAlertRequest.NewId(), SugaryServer.Her, "Glucose is low", AnnounceKind.Alarm, null), CancellationToken.None);
-        await alerts.RingAsync(new ChannelAlertRequest(ChannelAlertRequest.NewId(), SugaryServer.Him, "Glucose is high", AnnounceKind.Alarm, null), CancellationToken.None);
+        await alerts.RingAsync(Alarm("Glucose is low", SugaryServer.Her), CancellationToken.None);
+        await alerts.RingAsync(Alarm("Glucose is high", SugaryServer.Him), CancellationToken.None);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var rung = await agent.Alerts.Take(2).Select(signal => ((AlertSignal.Ring)signal).Alert).ToListAsync(cts.Token);
 
@@ -60,6 +60,7 @@ public class SugaryChannelAlertsTests
         offer.Text.ShouldBe("Glucose is low");
         offer.Kind.ShouldBe(AnnounceKind.Alarm);
         offer.AgentId.ShouldBe("jonas");
+        offer.RingsFor.ShouldBe(TimeSpan.FromMinutes(30));
         ring.Telegram.Offers.ShouldHaveSingleItem().AlertId.ShouldBe(offer.AlertId);
         ring.WebChat.Dismiss(offer.AlertId);
 
@@ -69,6 +70,16 @@ public class SugaryChannelAlertsTests
         ring.Telegram.Settles.ShouldHaveSingleItem().ShouldBe((offer.AlertId, true));
         (await Alerts(ring.Server).StopAllAsync(SugaryServer.Her.TenantId, CancellationToken.None)).ShouldBeEmpty();
     }
+
+    private static ChannelAlertNotification Alarm(string text, Account person) => new()
+    {
+        AlertId = ChannelAlertNotification.NewId(),
+        TenantId = person.TenantId,
+        People = [person],
+        Text = text,
+        Kind = AnnounceKind.Alarm,
+        RingsFor = TimeSpan.FromMinutes(30)
+    };
 
     private static IChannelAlerts Alerts(SugaryServer server) => server.Services.GetRequiredService<IChannelAlerts>();
 
@@ -168,7 +179,7 @@ public class SugaryChannelAlertsTests
 
         public IAsyncEnumerable<AlertSignal> Alerts => inner.Alerts;
 
-        public Task<bool> OfferAlertAsync(ChannelAlertNotification alert, CancellationToken ct) => inner.OfferAlertAsync(alert, ct);
+        public Task<bool> OfferAlertAsync(OfferAlertParams offer, CancellationToken ct) => inner.OfferAlertAsync(offer, ct);
 
         public async Task SettleAlertAsync(string alertId, bool dismissed, CancellationToken ct)
         {

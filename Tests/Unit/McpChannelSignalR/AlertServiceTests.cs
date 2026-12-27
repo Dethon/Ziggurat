@@ -1,7 +1,6 @@
 using Domain.Contracts;
 using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
-using Domain.Monitor;
 using McpChannelSignalR.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -26,7 +25,11 @@ public class AlertServiceTests
 
     private static OfferAlertParams Pasta(string alertId) => new()
     {
-        AlertId = alertId, Owner = _fran, Text = "pasta is ready", AgentId = "jonas"
+        AlertId = alertId,
+        Owner = _fran,
+        Text = "pasta is ready",
+        AgentId = "jonas",
+        RingsFor = TimeSpan.FromMinutes(2)
     };
 
     [Fact]
@@ -45,7 +48,7 @@ public class AlertServiceTests
         // reach until it rang out is not told of it then: an alert never rings late.
         _push.Verify(push => push.SendToPersonAsync(
                 _fran, SpaceConfig.DefaultSlug,
-                It.Is<PushNotice>(n => n.Body == "pasta is ready" && n.HeldFor == AlertRelay.RingWindow),
+                It.Is<PushNotice>(n => n.Body == "pasta is ready" && n.HeldFor == TimeSpan.FromMinutes(2)),
                 It.IsAny<CancellationToken>()),
             Times.Once);
         _sut.OfferedTo(_fran).ShouldHaveSingleItem().AlertId.ShouldBe(alertId);
@@ -99,6 +102,44 @@ public class AlertServiceTests
             Times.Once);
         _sut.OfferedTo(_fran).ShouldBeEmpty();
         (await _sut.DismissAsync(alertId, _fran)).ShouldBeFalse();
+    }
+
+    // One alert rings for each of its people under the one id: each dismisses their own, and its end is everybody's.
+    [Fact]
+    public async Task AnAlertForTwo_RingsForEach_AndItsEndTakesItOffBoth()
+    {
+        var alertId = Guid.NewGuid().ToString("N");
+        var hers = _sut.OfferAlertAsync(Pasta(alertId) with { Owner = _laura }, CancellationToken.None);
+        var theirs = _sut.OfferAlertAsync(Pasta(alertId), CancellationToken.None);
+        _sut.OfferedTo(_fran).ShouldHaveSingleItem();
+        _sut.OfferedTo(_laura).ShouldHaveSingleItem();
+
+        (await _sut.DismissAsync(alertId, _laura)).ShouldBeTrue();
+        (await hers).ShouldBe(ChannelProtocol.AlertDismissed);
+        theirs.IsCompleted.ShouldBeFalse();
+        await _sut.SettleAlertAsync(alertId, dismissed: true);
+
+        (await theirs).ShouldBe(ChannelProtocol.NoAnswer);
+        _sut.OfferedTo(_fran).ShouldBeEmpty();
+    }
+
+    // An agent that began again while it rang offers it again before the first offer's call is seen to be gone. It
+    // rings on, and is the new agent's to be told of.
+    [Fact]
+    public async Task AnAlertOfferedAgain_RingsOn_AndAnswersTheNewOffer()
+    {
+        var alertId = Guid.NewGuid().ToString("N");
+        using var gone = new CancellationTokenSource();
+        var before = _sut.OfferAlertAsync(Pasta(alertId), gone.Token);
+
+        var again = _sut.OfferAlertAsync(Pasta(alertId), CancellationToken.None);
+        await gone.CancelAsync();
+        // Whichever of the two ends it first.
+        await Task.WhenAny(before);
+
+        _sut.OfferedTo(_fran).ShouldHaveSingleItem();
+        (await _sut.DismissAsync(alertId, _fran)).ShouldBeTrue();
+        (await again).ShouldBe(ChannelProtocol.AlertDismissed);
     }
 
     // The relay calling the offer off — it rang out, or the agent is stopping — takes it down too.

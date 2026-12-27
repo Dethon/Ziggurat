@@ -17,7 +17,7 @@ public sealed record Alert
     // The satellites it rings on, or null for its people's channels alone.
     public AnnounceTarget? Target { get; init; }
 
-    // Whose channels it rings on when it cannot be heard, or understood, at a satellite.
+    // Whose channels it rings on when it cannot be heard, or understood, at a satellite, or is stopped at none.
     public required IReadOnlyList<Account> People { get; init; }
 
     public required string Text { get; init; }

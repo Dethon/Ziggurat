@@ -1,5 +1,6 @@
 using Domain.Contracts;
 using Domain.DTOs.Channel;
+using Domain.DTOs.Voice;
 using Domain.Monitor;
 using Infrastructure.Timers;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -13,15 +14,25 @@ namespace Tests.Unit.Domain.Monitor;
 public class AlertRelayTests
 {
     private static readonly Account _fran = new("home", "fran");
+    private static readonly Account _laura = new("home", "laura");
 
     private readonly ArmedClock _clock = new();
 
     private static ChannelAlertNotification Pasta() => new()
     {
-        AlertId = Guid.NewGuid().ToString("N"),
-        Owner = _fran,
+        AlertId = ChannelAlertNotification.NewId(),
+        TenantId = _fran.TenantId,
+        People = [_fran],
         Text = "pasta is ready",
-        AgentId = "jonas"
+        AgentId = "jonas",
+        RingsFor = TimeSpan.FromMinutes(2)
+    };
+
+    private static ChannelAlertNotification Low() => Pasta() with
+    {
+        Text = "Glucose is low",
+        Kind = AnnounceKind.Alarm,
+        RingsFor = TimeSpan.FromMinutes(30)
     };
 
     private (Task Running, CancellationTokenSource Stop) Run(params AlertChannel[] channels) =>
@@ -131,9 +142,15 @@ public class AlertRelayTests
         telegram.Settled.ShouldHaveSingleItem().ShouldBe((pasta.AlertId, true));
         timers.Settled.ShouldHaveSingleItem().ShouldBe((pasta.AlertId, true));
         await Eventually.Until(() => telegram.CalledOff, "the Telegram offer to stop waiting");
-        webchat.Settled.ShouldBeEmpty();
         timers.Offered.ShouldBeEmpty();
-        webchat.Offered.ShouldHaveSingleItem().ShouldBe(pasta);
+        webchat.Offered.ShouldHaveSingleItem().ShouldBe(new OfferAlertParams
+        {
+            AlertId = pasta.AlertId,
+            Owner = _fran,
+            Text = "pasta is ready",
+            AgentId = "jonas",
+            RingsFor = TimeSpan.FromMinutes(2)
+        });
         await stop.CancelAsync();
     }
 
@@ -178,23 +195,94 @@ public class AlertRelayTests
         await stop.CancelAsync();
     }
 
-    // A timer rings as long as a satellite would ring it and no longer: an alert nobody dismissed
-    // rings out, and everything holding it — the timers server included — is told it stopped.
+    // One alert for two people, a sensor's wearer and whoever wrote the watch: each is told wherever they are, and
+    // either's dismissal is everybody's.
     [Fact]
-    public async Task AnAlertNobodyDismisses_RingsOutAfterTheWindow()
+    public async Task AnAlertForTwo_IsOfferedToEach_AndOnesDismissalEndsTheOthersToo()
+    {
+        var sugary = new AlertChannel("sugary");
+        var webchat = new AlertChannel("signalr");
+        var telegram = new AlertChannel("telegram");
+        var (_, stop) = Run(sugary, webchat, telegram);
+        var low = Low() with { People = [_fran, _laura] };
+
+        sugary.Raise(new AlertSignal.Ring(low));
+        await Eventually.Until(() => webchat.Offered.Count == 2 && telegram.Offered.Count == 2, "the offers to go out");
+        webchat.Offered.Select(offer => offer.Owner).ShouldBe([_fran, _laura], ignoreOrder: true);
+        telegram.Dismiss();
+
+        await Eventually.Until(() => sugary.Settled.Count == 1, "its origin to be told");
+        // The one it was dismissed on as well, which shows it to the other.
+        webchat.Settled.ShouldHaveSingleItem().ShouldBe((low.AlertId, true));
+        telegram.Settled.ShouldHaveSingleItem().ShouldBe((low.AlertId, true));
+        await stop.CancelAsync();
+    }
+
+    // The satellites have it to themselves first. Nobody stopped it there, so its people are told, for what is
+    // left of it.
+    [Fact]
+    public async Task AnAlarmNobodyStopsAtTheSatellites_IsOfferedOnceTheirTimeIsUp_ForWhatIsLeft()
+    {
+        var sugary = new AlertChannel("sugary");
+        var webchat = new AlertChannel("signalr");
+        var (_, stop) = Run(sugary, webchat);
+        var low = Low() with { ChannelsAfter = TimeSpan.FromMinutes(3) };
+
+        sugary.Raise(new AlertSignal.Ring(low));
+        await _clock.WaitForLiveAsync(low.ChannelsAfter);
+        _clock.Advance(low.ChannelsAfter - TimeSpan.FromSeconds(1));
+        await Eventually.Settle();
+        webchat.Offered.ShouldBeEmpty();
+        _clock.Advance(TimeSpan.FromSeconds(1));
+
+        await Eventually.Until(() => webchat.Offered.Count == 1, "the offer to go out");
+        webchat.Offered.ShouldHaveSingleItem().RingsFor.ShouldBe(TimeSpan.FromMinutes(27));
+        await stop.CancelAsync();
+    }
+
+    // Stopped at a satellite in time, it is nothing to anybody's phone.
+    [Fact]
+    public async Task AnAlarmStoppedAtASatelliteInTime_IsOfferedNowhere()
+    {
+        var sugary = new AlertChannel("sugary");
+        var webchat = new AlertChannel("signalr");
+        var voice = new AlertChannel("voice") { Household = ChannelHousehold.Own("home", home: true) };
+        var (_, stop) = Run(sugary, webchat, voice);
+        var low = Low() with { ChannelsAfter = TimeSpan.FromMinutes(3) };
+
+        sugary.Raise(new AlertSignal.Ring(low));
+        await _clock.WaitForLiveAsync(low.ChannelsAfter);
+        voice.Raise(new AlertSignal.Stop(low.AlertId));
+
+        await Eventually.Until(() => sugary.Settled.Count == 1, "its origin to be told");
+        sugary.Settled.ShouldHaveSingleItem().ShouldBe((low.AlertId, true));
+        _clock.Advance(low.RingsFor);
+        await Eventually.Settle();
+        webchat.Offered.ShouldBeEmpty();
+        await stop.CancelAsync();
+    }
+
+    // It rings as long as a satellite would ring it and no longer: an alert nobody dismissed rings out, and
+    // everything holding it — the timers server included — is told it stopped.
+    [Fact]
+    public async Task AnAlertNobodyDismisses_RingsOutWhenItsTimeIsUp()
     {
         var timers = new AlertChannel("timers");
         var webchat = new AlertChannel("signalr");
         var (_, stop) = Run(timers, webchat);
-        var pasta = Pasta();
+        var low = Low();
 
-        timers.Raise(new AlertSignal.Ring(pasta));
+        timers.Raise(new AlertSignal.Ring(low));
         await Eventually.Until(() => webchat.Offered.Count == 1, "the offer to go out");
-        await _clock.AdvancePastAsync(AlertRelay.RingWindow);
+        await _clock.WaitForLiveAsync(low.RingsFor);
+        _clock.Advance(low.RingsFor - TimeSpan.FromSeconds(1));
+        await Eventually.Settle();
+        webchat.Settled.ShouldBeEmpty();
+        _clock.Advance(TimeSpan.FromSeconds(1));
 
         await Eventually.Until(() => webchat.Settled.Count == 1 && timers.Settled.Count == 1, "everything to be settled");
-        webchat.Settled.ShouldHaveSingleItem().ShouldBe((pasta.AlertId, false));
-        timers.Settled.ShouldHaveSingleItem().ShouldBe((pasta.AlertId, false));
+        webchat.Settled.ShouldHaveSingleItem().ShouldBe((low.AlertId, false));
+        timers.Settled.ShouldHaveSingleItem().ShouldBe((low.AlertId, false));
         await Eventually.Until(() => webchat.CalledOff, "the offer to stop waiting");
         await stop.CancelAsync();
     }
@@ -275,7 +363,7 @@ internal sealed class AlertChannel(string channelId) : IAlertChannel
         System.Threading.Channels.Channel.CreateUnbounded<AlertSignal>();
     private readonly TaskCompletionSource<bool> _answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Lock _gate = new();
-    private readonly List<ChannelAlertNotification> _offered = [];
+    private readonly List<OfferAlertParams> _offered = [];
     private readonly List<(string, bool)> _settled = [];
     private volatile bool _calledOff;
 
@@ -291,7 +379,7 @@ internal sealed class AlertChannel(string channelId) : IAlertChannel
 
     public IAsyncEnumerable<AlertSignal> Alerts => _raised.Reader.ReadAllAsync();
 
-    public IReadOnlyList<ChannelAlertNotification> Offered => Snapshot(_offered);
+    public IReadOnlyList<OfferAlertParams> Offered => Snapshot(_offered);
 
     public IReadOnlyList<(string AlertId, bool Dismissed)> Settled => Snapshot(_settled);
 
@@ -303,7 +391,7 @@ internal sealed class AlertChannel(string channelId) : IAlertChannel
 
     public void NotShown() => _answer.TrySetResult(false);
 
-    public async Task<bool> OfferAlertAsync(ChannelAlertNotification alert, CancellationToken ct)
+    public async Task<bool> OfferAlertAsync(OfferAlertParams offer, CancellationToken ct)
     {
         if (NotConnected)
         {
@@ -312,7 +400,7 @@ internal sealed class AlertChannel(string channelId) : IAlertChannel
 
         lock (_gate)
         {
-            _offered.Add(alert);
+            _offered.Add(offer);
         }
 
         if (OfferFailure is not null)

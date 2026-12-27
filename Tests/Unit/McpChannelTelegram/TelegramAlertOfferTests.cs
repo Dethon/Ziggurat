@@ -24,11 +24,16 @@ public class TelegramAlertOfferTests : IDisposable
             .AddSingleton(_harness.Access)
             .BuildServiceProvider();
 
-    private Task<string> OfferAsync(string alertId, Account owner, string agentId = TelegramPollingHarness.AgentId) =>
+    private Task<string> OfferAsync(
+        string alertId, Account owner, string agentId = TelegramPollingHarness.AgentId, CancellationToken ct = default) =>
         OfferAlertTool.RunAsync(new OfferAlertParams
         {
-            AlertId = alertId, Owner = owner, Text = "pasta is ready", AgentId = agentId
-        }, _services, CancellationToken.None);
+            AlertId = alertId,
+            Owner = owner,
+            Text = "pasta is ready",
+            AgentId = agentId,
+            RingsFor = TimeSpan.FromMinutes(2)
+        }, _services, ct);
 
     [Fact]
     public async Task AnOfferedAlert_IsSentToItsOwnersPrivateChat_AndDismissedByTheirTapAlone()
@@ -82,6 +87,40 @@ public class TelegramAlertOfferTests : IDisposable
             It.Is<EditMessageTextRequest>(r => (r.Text ?? "").Contains("pasta is ready")
                                                && (r.Text ?? "").Contains(said)
                                                && r.ChatId.Identifier == TelegramPollingHarness.AliceId),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    // One alert for two people is a card in each one's own chat, and its end is said on both.
+    [Fact]
+    public async Task AnAlertForTwo_IsACardEach_AndItsEndIsSaidOnBoth()
+    {
+        var alertId = Guid.NewGuid().ToString("N");
+        var alices = OfferAsync(alertId, _alice);
+        var bobs = OfferAsync(alertId, FakeTelegramAccounts.AccountOf("bob").Account);
+        await Eventually.Until(() => _harness.Sent.Count == 2, "a card to go to each");
+
+        await SettleAlertTool.RunAsync(alertId, dismissed: true, _services, CancellationToken.None);
+
+        (await Task.WhenAll(alices, bobs).WaitAsync(TimeSpan.FromSeconds(30))).ShouldAllBe(answer => answer == ChannelProtocol.NoAnswer);
+        new[] { TelegramPollingHarness.AliceId, TelegramPollingHarness.BobId }.ToList().ForEach(chat =>
+            _harness.BotClient.Verify(b => b.SendRequest(
+                It.Is<EditMessageTextRequest>(r => (r.Text ?? "").Contains("dismissed") && r.ChatId.Identifier == chat),
+                It.IsAny<CancellationToken>()), Times.Once));
+    }
+
+    // The agent that offered it is gone without a word: nobody is left to hear a tap, so the card offers none.
+    [Fact]
+    public async Task AnAlertCalledOffWithNothingSaid_NoLongerOffersItsButton()
+    {
+        using var agent = new CancellationTokenSource();
+        var offered = OfferAsync(Guid.NewGuid().ToString("N"), _alice, ct: agent.Token);
+        await Eventually.Until(() => _harness.Sent.Count == 1, "the alert to be sent");
+
+        await agent.CancelAsync();
+
+        (await offered.WaitAsync(TimeSpan.FromSeconds(30))).ShouldBe(ChannelProtocol.NoAnswer);
+        _harness.BotClient.Verify(b => b.SendRequest(
+            It.Is<EditMessageTextRequest>(r => (r.Text ?? "").Contains("stopped ringing")),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 

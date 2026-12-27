@@ -6,7 +6,7 @@ using Shouldly;
 
 namespace Tests.Unit.McpChannelVoice;
 
-// The agent's word that an alert ringing here ended on its person's channels.
+// The agent's word that an alert ringing here ended on its people's channels.
 public class SettleAlertToolTests
 {
     // Rung out there, or shown to nobody, says nothing of whoever is in the room: it goes on here.
@@ -17,7 +17,7 @@ public class SettleAlertToolTests
     {
         var alerts = new ActiveAlertRegistry();
         using var cts = new CancellationTokenSource();
-        alerts.Register(new AlertHandle(cts, ["kitchen-01"], "Glucose is low", AnnounceKind.Alarm, ["alert-1"]));
+        alerts.Register(new AlertHandle(cts, ["kitchen-01"], "Glucose is low", AnnounceKind.Alarm, "alert-1"));
         var services = new ServiceCollection().AddSingleton(alerts).BuildServiceProvider();
 
         SettleAlertTool.McpRun("alert-1", services, dismissed);
@@ -31,7 +31,7 @@ public class SettleAlertToolTests
     {
         var alerts = new ActiveAlertRegistry();
         using var cts = new CancellationTokenSource();
-        alerts.Register(new AlertHandle(cts, ["kitchen-01"], "Glucose is low", AnnounceKind.Alarm, ["alert-1"]));
+        alerts.Register(new AlertHandle(cts, ["kitchen-01"], "Glucose is low", AnnounceKind.Alarm, "alert-1"));
         var services = new ServiceCollection().AddSingleton(alerts).BuildServiceProvider();
 
         SettleAlertTool.McpRun("alert-2", services, dismissed: true);

@@ -9,7 +9,7 @@ public sealed class AlertHandle
 
     public AlertHandle(
         CancellationTokenSource cts, IReadOnlyList<string> satelliteIds, string text, AnnounceKind kind,
-        IReadOnlyList<string>? alertIds = null)
+        string? alertId = null)
     {
         ArgumentNullException.ThrowIfNull(cts);
         ArgumentNullException.ThrowIfNull(satelliteIds);
@@ -18,7 +18,7 @@ public sealed class AlertHandle
         SatelliteIds = satelliteIds;
         Text = text;
         Kind = kind;
-        AlertIds = alertIds ?? [];
+        AlertId = alertId;
     }
 
     public IReadOnlyList<string> SatelliteIds { get; }
@@ -26,7 +26,7 @@ public sealed class AlertHandle
     public AnnounceKind Kind { get; }
 
     // What it rings under on its people's channels, when it may ring there too.
-    public IReadOnlyList<string> AlertIds { get; }
+    public string? AlertId { get; }
     public CancellationToken Token => _cts.Token;
     public bool IsAcknowledged { get; private set; }
 
@@ -97,8 +97,8 @@ public sealed class ActiveAlertRegistry
 
     public IReadOnlyList<DismissedAlert> DismissAll() => Dismiss(_ => true, onAChannel: false);
 
-    // Its person dismissed it where it also rang: on their chat client or Telegram.
-    public void DismissedOnAChannel(string alertId) => Dismiss(handle => handle.AlertIds.Contains(alertId), onAChannel: true);
+    // One of its people dismissed it where it also rang: on their chat client or Telegram.
+    public void DismissedOnAChannel(string alertId) => Dismiss(handle => handle.AlertId == alertId, onAChannel: true);
 
     private List<DismissedAlert> Dismiss(Func<AlertHandle, bool> which, bool onAChannel)
     {

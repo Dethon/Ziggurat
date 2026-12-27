@@ -5,10 +5,12 @@ using Microsoft.Extensions.Logging;
 
 namespace Domain.Alerts;
 
-// Rings an alert until something is known to be heard: on the satellites it names, and on its people's
-// channels when no satellite is known to ring — each of them off, the voice server unreachable, the
-// room or satellite gone since the alert was set — or when one rings without its words, which says
-// nothing of what it is about (user's decisions, 2026-11-06 and 2026-12-27).
+// Rings an alert where somebody will know of it: on the satellites it names, and on its people's channels when
+// no satellite is known to ring — each of them off, the voice server unreachable, the room or satellite gone
+// since the alert was set — or when one rings without its words, which says nothing of what it is about
+// (user's decisions, 2026-11-06 and 2026-12-27). One heard at a satellite reaches the channels only if nobody
+// stops it for long enough. That is the agent's to wait out, which alone hears both that the satellites were
+// stopped and where its people are: the raiser learns of no dismissal, and the voice server of no person.
 //
 // One attempt, and it never throws but for the caller's own cancellation: what it came to is the
 // answer, and whether to try again is the caller's.
@@ -17,32 +19,40 @@ public sealed class AlertRinger(IHouseholdVoices voices, IChannelAlerts channels
     public async Task<AlertRang> RingAsync(Alert alert, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(alert);
-        // Each person's alert has its id before anything rings, so the satellites know it by the same
-        // one and a dismissal in either place ends it in both.
-        var onChannels = alert.People
-            .Select(person => new ChannelAlertRequest(
-                ChannelAlertRequest.NewId(), person, alert.Text, alert.Kind, alert.AgentId))
-            .ToList();
+        // One id before anything rings, so the satellites and every channel know it by the same one and a
+        // dismissal in any place ends it in all.
+        var raised = new ChannelAlertNotification
+        {
+            AlertId = ChannelAlertNotification.NewId(),
+            TenantId = alert.TenantId,
+            People = alert.People,
+            Text = alert.Text,
+            Kind = alert.Kind,
+            AgentId = alert.AgentId,
+            RingsFor = RingPlan.Of(alert.Insistent).Length
+        };
 
-        var rung = alert.Target is { } target
-            ? await OnSatellitesAsync(alert, target, [.. onChannels.Select(request => request.AlertId)], ct)
-            : null;
+        var rung = alert.Target is { } target ? await OnSatellitesAsync(alert, target, raised.AlertId, ct) : null;
         var heard = rung?.Satellites.Any(satellite => satellite.Status == AnnouncementOutcome.Started) is true
             ? AlertRang.Satellites
             : AlertRang.Nowhere;
-        if (heard == AlertRang.Satellites && rung is { Wordless: false })
+        if (heard == AlertRang.Nowhere || rung is { Wordless: true })
         {
-            return heard;
+            return await OnChannelsAsync(raised, ct) ? heard | AlertRang.Channels : heard;
         }
 
-        // Every person's is rung whatever another's came to: one taking it is not the other told.
-        var taken = await Task.WhenAll(onChannels.Select(request => OnChannelsAsync(request, ct)));
-        return taken.Any(took => took) ? heard | AlertRang.Channels : heard;
+        // A timer, or an alarm written shorter than that, is over by then.
+        if (raised.RingsFor > Alert.UnansweredAfter)
+        {
+            await OnChannelsAsync(raised with { ChannelsAfter = Alert.UnansweredAfter }, ct);
+        }
+
+        return heard;
     }
 
     // Null when the voice server did not take it, for whatever reason.
     private async Task<AnnounceResponse?> OnSatellitesAsync(
-        Alert alert, AnnounceTarget target, IReadOnlyList<string> alertIds, CancellationToken ct)
+        Alert alert, AnnounceTarget target, string alertId, CancellationToken ct)
     {
         try
         {
@@ -52,7 +62,7 @@ public sealed class AlertRinger(IHouseholdVoices voices, IChannelAlerts channels
                 Text = alert.Text,
                 Kind = alert.Kind,
                 Insistent = alert.Insistent,
-                AlertIds = alertIds
+                AlertId = alertId
             }, ct);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -63,15 +73,15 @@ public sealed class AlertRinger(IHouseholdVoices voices, IChannelAlerts channels
         }
     }
 
-    private async Task<bool> OnChannelsAsync(ChannelAlertRequest request, CancellationToken ct)
+    private async Task<bool> OnChannelsAsync(ChannelAlertNotification raised, CancellationToken ct)
     {
         try
         {
-            return await channels.RingAsync(request, ct);
+            return await channels.RingAsync(raised, ct);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            logger.LogWarning(ex, "An alert could not be raised for its person's channels");
+            logger.LogWarning(ex, "An alert could not be raised for its people's channels");
             return false;
         }
     }

@@ -37,7 +37,6 @@ public class GlucoseAnnounceTests
         request.Target.Room.ShouldBe("Bedroom");
         request.Text.ShouldBe("Glucose is low");
         request.Kind.ShouldBe(AnnounceKind.Alarm);
-        _channels.Rung.ShouldBeEmpty();
     }
 
     // Left out, it rings as one with nothing written does: until somebody stops it. Never a one-shot
@@ -74,7 +73,7 @@ public class GlucoseAnnounceTests
         rang.ShouldBeTrue();
         _voices.Requests.ShouldBeEmpty();
         var rung = _channels.Rung.ShouldHaveSingleItem();
-        (rung.Owner, rung.Text, rung.Kind, rung.AgentId).ShouldBe((_her, "Glucose is low", AnnounceKind.Alarm, "jonas"));
+        (rung.People.ShouldHaveSingleItem(), rung.Text, rung.Kind, rung.AgentId).ShouldBe((_her, "Glucose is low", AnnounceKind.Alarm, "jonas"));
     }
 
     // The room it names was renamed since the watch was written: a medical alarm never goes silent over it.
@@ -86,7 +85,7 @@ public class GlucoseAnnounceTests
         (await Announce().RingAsync(Fired(writer: Writer), Effect("""{"room": "Attic"}"""), Report(), CancellationToken.None))
             .ShouldBeTrue();
 
-        _channels.Rung.Select(alert => alert.Owner.UserId).ShouldBe([_her.UserId, Writer], ignoreOrder: true);
+        _channels.Rung.ShouldHaveSingleItem().People.Select(person => person.UserId).ShouldBe([_her.UserId, Writer], ignoreOrder: true);
     }
 
     [Fact]

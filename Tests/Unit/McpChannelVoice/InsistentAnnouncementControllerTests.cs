@@ -422,13 +422,13 @@ public class InsistentAnnouncementControllerTests
         await DrainPumpAsync(pump, time, run);
     }
 
-    private static AnnounceRequest Alarm(string text, int gapSeconds, int repeats, params string[] alertIds) => new()
+    private static AnnounceRequest Alarm(string text, int gapSeconds, int repeats, string? alertId = null) => new()
     {
         Target = new() { SatelliteId = "kitchen-01" },
         Text = text,
         Kind = AnnounceKind.Alarm,
         Insistent = new() { GapSeconds = gapSeconds, MaxRepeats = repeats, RampStartPercent = 100 },
-        AlertIds = alertIds
+        AlertId = alertId
     };
 
     private static void SpeechFailsFor(Harness h, string text) =>
@@ -565,7 +565,7 @@ public class InsistentAnnouncementControllerTests
     }
 
     // The same alert rings on its people's channels too, and one dismissal ends it in both places:
-    // stopped at the satellite, every channel showing it is told, by each id it shows under.
+    // stopped at the satellite, every channel showing it is told.
     [Fact]
     public async Task Dismissed_AtASatellite_EndsItOnItsPeoplesChannels()
     {
@@ -573,15 +573,15 @@ public class InsistentAnnouncementControllerTests
         var h = BuildHarness(time, online: true, satelliteIds: "kitchen-01");
 
         await h.Controller.StartAsync(
-            Alarm("Glucose is low", gapSeconds: 10, repeats: 12, "alert-1", "alert-2"), CancellationToken.None);
+            Alarm("Glucose is low", gapSeconds: 10, repeats: 12, "alert-1"), CancellationToken.None);
         h.Alerts.Acknowledge("kitchen-01");
 
-        await WaitUntilAsync(() => h.Stopped().Count == 2, TimeSpan.FromSeconds(5));
-        h.Stopped().ShouldBe(["alert-1", "alert-2"]);
+        await WaitUntilAsync(() => h.Stopped().Count == 1, TimeSpan.FromSeconds(5));
+        h.Stopped().ShouldBe(["alert-1"]);
     }
 
-    // Dismissed on a channel, it falls silent here and nobody is told again: another person's card of the
-    // same alert is still theirs to answer.
+    // Dismissed on a channel, it falls silent here and nobody is told again: the agent, which said so, tells
+    // the rest.
     [Fact]
     public async Task Dismissed_OnAChannel_StopsTheRingAndTellsNoChannel()
     {
@@ -589,8 +589,8 @@ public class InsistentAnnouncementControllerTests
         var h = BuildHarness(time, online: true, satelliteIds: "kitchen-01");
 
         await h.Controller.StartAsync(
-            Alarm("Glucose is low", gapSeconds: 10, repeats: 12, "alert-1", "alert-2"), CancellationToken.None);
-        h.Alerts.DismissedOnAChannel("alert-2");
+            Alarm("Glucose is low", gapSeconds: 10, repeats: 12, "alert-1"), CancellationToken.None);
+        h.Alerts.DismissedOnAChannel("alert-1");
 
         await WaitUntilAsync(
             () => h.Publisher.Events.Any(e => e.Metric == VoiceMetric.AlarmAcknowledged), TimeSpan.FromSeconds(5));

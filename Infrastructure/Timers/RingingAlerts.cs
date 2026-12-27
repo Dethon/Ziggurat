@@ -3,7 +3,8 @@ using Domain.Contracts;
 
 namespace Infrastructure.Timers;
 
-// In memory, as the timers it rings are: an agent that restarts has no offer left open to stop.
+// In memory, as the timers it rings are: an agent that restarts has no offer left open to stop, and is handed
+// what still rings by the server that raised it (ChannelAlerts).
 public sealed class RingingAlerts(TimeProvider time) : IRingingAlerts
 {
     // Far longer than an alert takes to come after its own stop. Every alert dismissed on a satellite is stopped here

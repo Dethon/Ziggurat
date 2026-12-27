@@ -314,8 +314,8 @@ public sealed class TimersServer : IAsyncDisposable
 
     public string Endpoint => _server.Endpoint;
 
-    // Each ring on an owner's channels, in the order they rang.
-    public IReadOnlyList<ChannelAlertRequest> Rung => _channels.Rung;
+    // Each ring on its people's channels, in the order they rang.
+    public IReadOnlyList<ChannelAlertNotification> Rung => _channels.Rung;
 
     // Each ring on a satellite, with the household whose voice server it was sent to, in the order they rang.
     public IReadOnlyList<(string Household, AnnounceRequest Ring)> RungOnSatellites => _satellites.Rung;
@@ -368,11 +368,11 @@ public sealed class TimersServer : IAsyncDisposable
 
     private sealed class RingingChannels : IChannelAlerts
     {
-        private readonly ConcurrentQueue<ChannelAlertRequest> _rung = new();
+        private readonly ConcurrentQueue<ChannelAlertNotification> _rung = new();
 
-        public IReadOnlyList<ChannelAlertRequest> Rung => [.. _rung];
+        public IReadOnlyList<ChannelAlertNotification> Rung => [.. _rung];
 
-        public Task<bool> RingAsync(ChannelAlertRequest alert, CancellationToken ct)
+        public Task<bool> RingAsync(ChannelAlertNotification alert, CancellationToken ct)
         {
             _rung.Enqueue(alert);
             return Task.FromResult(true);

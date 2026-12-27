@@ -16,36 +16,44 @@ public class ChannelAlertsTests
     private static readonly Account _her = new("0a1b", "her");
     private static readonly Account _neighbour = new("0c2d", "n1");
 
-    private readonly ChannelInbox _inbox = new();
+    private readonly ArmedClock _clock = new();
+    private readonly ChannelInbox _inbox;
     private readonly ChannelAlerts _alerts;
+    private long _received;
 
     public ChannelAlertsTests()
     {
-        _alerts = new ChannelAlerts(new ChannelNotificationEmitter(_inbox, DeliveryPolicy.GateOnLive));
+        _inbox = new ChannelInbox(_clock);
+        _alerts = new ChannelAlerts(new ChannelNotificationEmitter(_inbox, DeliveryPolicy.GateOnLive), _clock);
     }
 
+    private static ChannelAlertNotification Low(Account? person = null) => new()
+    {
+        AlertId = ChannelAlertNotification.NewId(),
+        TenantId = (person ?? _her).TenantId,
+        People = [person ?? _her],
+        Text = "Glucose is low",
+        Kind = AnnounceKind.Alarm,
+        RingsFor = TimeSpan.FromMinutes(30),
+        ChannelsAfter = TimeSpan.FromMinutes(3)
+    };
+
     [Fact]
-    public async Task ARing_IsRaisedForTheAgent_AsTheRequestSaysIt()
+    public async Task ARing_IsRaisedForTheAgent_AsItWasAsked()
     {
         await AgentPollsAsync();
+        var low = Low();
 
-        (await _alerts.RingAsync(new ChannelAlertRequest(ChannelAlertRequest.NewId(), _her, "Glucose is low", AnnounceKind.Alarm, "jonas"),
-            CancellationToken.None)).ShouldBeTrue();
+        (await _alerts.RingAsync(low, CancellationToken.None)).ShouldBeTrue();
 
-        var alert = (await AgentPollsAsync()).ShouldHaveSingleItem().Alert.ShouldNotBeNull();
-        alert.Owner.ShouldBe(_her);
-        alert.Text.ShouldBe("Glucose is low");
-        alert.Kind.ShouldBe(AnnounceKind.Alarm);
-        alert.AgentId.ShouldBe("jonas");
-        alert.AlertId.Length.ShouldBe(32);
+        (await AgentPollsAsync()).ShouldHaveSingleItem().Alert.ShouldBe(low);
     }
 
     // Gate-on-live: an alert no agent was there to take rings nowhere, and nothing holds it as ringing.
     [Fact]
     public async Task ARingNoAgentTook_IsNotRung_AndNothingIsLeftToStop()
     {
-        (await _alerts.RingAsync(new ChannelAlertRequest(ChannelAlertRequest.NewId(), _her, "Glucose is low", AnnounceKind.Alarm, null),
-            CancellationToken.None)).ShouldBeFalse();
+        (await _alerts.RingAsync(Low(), CancellationToken.None)).ShouldBeFalse();
 
         (await _alerts.StopAllAsync(_her.TenantId, CancellationToken.None)).ShouldBeEmpty();
     }
@@ -54,9 +62,10 @@ public class ChannelAlertsTests
     public async Task AStop_StopsTheHouseholdsAlertsAlone_AndTellsTheAgent()
     {
         await AgentPollsAsync();
-        await _alerts.RingAsync(new ChannelAlertRequest(ChannelAlertRequest.NewId(), _her, "Glucose is low", AnnounceKind.Alarm, null), CancellationToken.None);
-        await _alerts.RingAsync(new ChannelAlertRequest(ChannelAlertRequest.NewId(), _neighbour, "tea timer", AnnounceKind.Timer, null), CancellationToken.None);
-        var hers = (await AgentPollsAsync()).Select(item => item.Alert!).Single(alert => alert.Owner == _her);
+        await _alerts.RingAsync(Low(), CancellationToken.None);
+        await _alerts.RingAsync(
+            Low(_neighbour) with { Text = "tea timer", Kind = AnnounceKind.Timer }, CancellationToken.None);
+        var hers = (await AgentPollsAsync()).Select(item => item.Alert!).Single(alert => alert.TenantId == _her.TenantId);
 
         (await _alerts.StopAllAsync(_her.TenantId, CancellationToken.None))
             .ShouldBe([new DismissedAlert("Glucose is low", AnnounceKind.Alarm)]);
@@ -71,12 +80,57 @@ public class ChannelAlertsTests
     public async Task ASettledAlert_IsNoLongerStoppedHere()
     {
         await AgentPollsAsync();
-        await _alerts.RingAsync(new ChannelAlertRequest(ChannelAlertRequest.NewId(), _her, "Glucose is low", AnnounceKind.Alarm, null), CancellationToken.None);
+        await _alerts.RingAsync(Low(), CancellationToken.None);
         var alert = (await AgentPollsAsync()).ShouldHaveSingleItem().Alert!;
 
         _alerts.Settle(alert.AlertId);
 
         (await _alerts.StopAllAsync(_her.TenantId, CancellationToken.None)).ShouldBeEmpty();
+    }
+
+    // The agent never said how it ended: it could not be told, or began again and forgot. It is over all the same.
+    [Fact]
+    public async Task AnAlertThatHasRungItsTime_IsNoLongerStoppedHere()
+    {
+        await AgentPollsAsync();
+        await _alerts.RingAsync(Low(), CancellationToken.None);
+
+        _clock.Advance(TimeSpan.FromMinutes(30));
+
+        (await _alerts.StopAllAsync(_her.TenantId, CancellationToken.None)).ShouldBeEmpty();
+    }
+
+    // An agent keeps what it rings in memory. One that began again while an alarm rings is handed it at its first
+    // poll, for what is left of it; what ended meanwhile, and an agent still the same, are not.
+    [Fact]
+    public async Task AnAgentThatBeganAgain_IsHandedWhatStillRings_ForWhatIsLeftOfIt()
+    {
+        await AgentPollsAsync("before");
+        var (low, ended) = (Low(), Low());
+        await _alerts.RingAsync(low, CancellationToken.None);
+        await _alerts.RingAsync(ended, CancellationToken.None);
+        (await AgentPollsAsync("before")).Count.ShouldBe(2);
+        _alerts.Settle(ended.AlertId);
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        (await AgentPollsAsync("before")).ShouldBeEmpty();
+
+        var again = (await AgentPollsAsync("after")).ShouldHaveSingleItem().Alert;
+
+        again.ShouldBe(low with { RingsFor = TimeSpan.FromMinutes(29), ChannelsAfter = TimeSpan.FromMinutes(2) });
+        _clock.Advance(TimeSpan.FromMinutes(4));
+        (await AgentPollsAsync("last")).ShouldHaveSingleItem().Alert
+            .ShouldBe(low with { RingsFor = TimeSpan.FromMinutes(25), ChannelsAfter = TimeSpan.Zero });
+        _clock.Advance(TimeSpan.FromMinutes(25));
+        (await AgentPollsAsync("too late")).ShouldBeEmpty();
+    }
+
+    // As a process that names itself, and the last batch it received.
+    private async Task<IReadOnlyList<ChannelInboxItem>> AgentPollsAsync(string process)
+    {
+        var (items, batch) = await _inbox.ReceiveAsync<(IReadOnlyList<ChannelInboxItem>, long?)>(
+            Agent, TimeSpan.Zero, (items, batch) => (items, batch), CancellationToken.None, new PollerCursor(process, _received));
+        _received = batch ?? _received;
+        return items;
     }
 
     // The agent's connection polling the server: the first poll is what makes it live.
