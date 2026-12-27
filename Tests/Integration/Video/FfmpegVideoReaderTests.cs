@@ -82,7 +82,7 @@ public class FfmpegVideoReaderTests
         made.Clip.ShouldBeNull();
         (made.FromSeconds, made.ToSeconds).ShouldBe((2d, 5d));
         made.Stills.Select(s => s.AtSeconds).ShouldBe([2, 2.5, 3, 3.5, 4, 4.5]);
-        PictureEdge.Of(made.Stills[0].Jpeg).ShouldBe(200);
+        PictureFile.Of(made.Stills[0].Jpeg).ShouldBe(new PictureFile("image/jpeg", 200));
     }
 
     // A screen recording draws a frame only when something changes. Each frame shown is the one that was on

@@ -241,7 +241,7 @@ public sealed partial class AppTurnAgentTests(RedisFixture redis, AppTurnAgentTe
         AnswerOf(apps, "follow-up-turn").ShouldNotBeEmpty();
     }
 
-    private static readonly byte[] _plateBytes = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 7, 7];
+    private static readonly byte[] _plateBytes = TestPictures.Png("plate");
 
     private static readonly AttachmentReference _plate = new()
     {

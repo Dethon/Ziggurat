@@ -175,12 +175,15 @@ internal static class ReadImageHydration
             return new TextContent(Placeholder(read));
         }
 
-        return PictureEdge.Of(picture.Bytes) is { } edge && edge > limits.EdgeAmongMany
-            ? new TextContent(TooLargePlaceholder(
+        return PictureFile.Of(picture.Bytes) switch
+        {
+            null => new TextContent(NotWholePlaceholder(read)),
+            { Edge: var edge } when edge > limits.EdgeAmongMany => new TextContent(TooLargePlaceholder(
                 read, $"{edge} pixels on its longer side",
                 $"{limits.EdgeAmongMany} the model running this turn takes in a conversation of more than "
-                + $"{limits.ManyPictures} pictures"))
-            : new DataContent(picture.Bytes, picture.MediaType);
+                + $"{limits.ManyPictures} pictures")),
+            var whole => new DataContent(picture.Bytes, whole.MediaType)
+        };
     }
 
     // A video read is shown as the clip to a model that watches video (ReadClips moves it out of the
@@ -367,6 +370,12 @@ internal static class ReadImageHydration
     private static string NoVisionPlaceholder(ReadImageReference read) =>
         $"[The image {Describe(read)} was not shown: the model running this turn does not accept "
         + "images. Don't describe what it contained from memory.]";
+
+    // file_read shows none such any more, so one is a page's, or was read before it looked: a file may be whole by now.
+    private static string NotWholePlaceholder(ReadImageReference read) =>
+        $"[The image {Describe(read)} was not shown: what was kept of it is not a whole picture. "
+        + (read.Origin == ReadImageOrigin.Mount ? "Read the file again if you still need to look at it. " : "")
+        + "Don't describe what it contained from memory.]";
 
     private static string TooLargePlaceholder(ReadImageReference read, string size, string most) =>
         $"[The image {Describe(read)} was not shown: at {size} it is over the {most}. Asking for it again will not show it"

@@ -19,7 +19,7 @@ public class OpenRouterChatClientPageImageTests
 {
     private const string Conversation = "conv-1";
     private const string Label = "A harbour at dusk";
-    private static readonly byte[] _bytes = [1, 2, 3, 4];
+    private static readonly byte[] _bytes = TestPictures.Jpeg();
 
     private readonly Mock<IChatClient> _innerClient = new();
     private readonly FakeReadImageStore _store = new();

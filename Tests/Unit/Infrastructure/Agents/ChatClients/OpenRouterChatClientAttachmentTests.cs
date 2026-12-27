@@ -1,5 +1,7 @@
+using System.Text.Json;
 using Domain.Contracts;
 using Domain.DTOs.Channel;
+using Domain.Exceptions;
 using Domain.Extensions;
 using Domain.Security.Signing;
 using Infrastructure.Agents.ChatClients;
@@ -18,7 +20,7 @@ public class OpenRouterChatClientAttachmentTests
 {
     private readonly Mock<IChatClient> _innerClient = new();
 
-    private static readonly byte[] _bytes = [1, 2, 3, 4];
+    private static readonly byte[] _bytes = TestPictures.Png();
 
     private static readonly AttachmentReference _photo = new()
     {
@@ -46,6 +48,31 @@ public class OpenRouterChatClientAttachmentTests
         var data = user.Contents.OfType<DataContent>().ShouldHaveSingleItem();
         data.MediaType.ShouldBe("image/png");
         data.Data.ToArray().ShouldBe(_bytes);
+    }
+
+    // A provider refuses the whole request over it, and every later one of the conversation, which still holds it.
+    [Fact]
+    public async Task APhotoCutShort_IsNamedAndNeverSent()
+    {
+        var captured = await SendAsync(UserTurnWith(_photo), new StubAttachmentSource(_bytes[..^1]));
+
+        var user = captured.Last(m => m.Role == ChatRole.User);
+        user.Contents.OfType<DataContent>().ShouldBeEmpty();
+        user.Text.ShouldContain("photo.png");
+        user.Text.ShouldContain("not a whole picture");
+    }
+
+    // The answer would be made up of a picture nobody saw, with nowhere to say so.
+    [Fact]
+    public async Task AnAnswerHeldToASchema_IsRefusedOverAPhotoCutShort()
+    {
+        var turn = UserTurnWith(_photo);
+        turn.SetResponseFormat(new ResponseFormat { Name = "meal", Schema = JsonDocument.Parse("{}").RootElement });
+
+        var refusal = await Should.ThrowAsync<AttachmentRefusedException>(
+            () => SendAsync(turn, new StubAttachmentSource(_bytes[..^1])));
+
+        refusal.Message.ShouldContain("photo.png");
     }
 
     [Fact]

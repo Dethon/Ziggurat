@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Domain.Agents;
@@ -201,9 +200,9 @@ public sealed class OpenRouterChatClientVideoTests
     private static AttachmentReference Reference(string id, string fileName, string mediaType) =>
         new() { Id = id, FileName = fileName, MediaType = mediaType, SizeBytes = 4 };
 
-    // Each file's bytes are its own id, so a part on the wire says which file it carries.
+    // Each file's bytes say its own id, so a part on the wire says which file it carries.
     private static string DataUrl(AttachmentReference attachment) =>
-        $"data:{attachment.MediaType};base64,{Convert.ToBase64String(Encoding.UTF8.GetBytes(attachment.Id))}";
+        $"data:{attachment.MediaType};base64,{Convert.ToBase64String(TestPictures.Jpeg(attachment.Id))}";
 
     private static bool IsVideo(JsonObject part) => part["type"]?.GetValue<string>() == "input_video";
 
@@ -283,6 +282,6 @@ public sealed class OpenRouterChatClientVideoTests
     {
         public Task<byte[]?> FetchAsync(
             string channelId, string? householdId, string attachmentId, ConversationContext? turn, CancellationToken ct) =>
-            Task.FromResult<byte[]?>(Encoding.UTF8.GetBytes(attachmentId));
+            Task.FromResult<byte[]?>(TestPictures.Jpeg(attachmentId));
     }
 }

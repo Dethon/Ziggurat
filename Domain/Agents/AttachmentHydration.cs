@@ -142,7 +142,8 @@ public static class AttachmentHydration
         // An answer held to a schema cannot say a file never reached it — an estimate would be numbers
         // for a meal the model never saw — so that turn is refused rather than sent a name. Another model
         // is suggested only where one would be sent the file.
-        if (own && message.GetResponseFormat() is not null
+        var answersInASchema = own && message.GetResponseFormat() is not null;
+        if (answersInASchema
                 && attachments.Where(a => !inputs.Takes(a) || TooLarge(a, limits)).ToList() is { Count: > 0 } unseen)
         {
             throw new AttachmentRefusedException(
@@ -164,7 +165,7 @@ public static class AttachmentHydration
         var shown = attachments.Count > 0 && !string.IsNullOrWhiteSpace(channelId)
             ? await ShowAsync(
                 attachments, source, channelId!, message.GetAttachmentHouseholdId(), turn, withinCap, inputs,
-                limits, landed, ct)
+                limits, landed, answersInASchema, ct)
             : [];
 
         // The files first, then where they landed: a path named ahead of a picture the model could
@@ -206,6 +207,7 @@ public static class AttachmentHydration
         ModelInputs inputs,
         MediaLimits limits,
         Func<AttachmentReference, bool> landed,
+        bool answersInASchema,
         CancellationToken ct)
     {
         var contents = new List<AIContent>(attachments.Count);
@@ -233,18 +235,27 @@ public static class AttachmentHydration
             contents.Add(bytes switch
             {
                 null => new TextContent(Placeholder(attachment)),
-                _ when AttachmentKinds.IsImage(attachment.MediaType)
-                       && PictureEdge.Of(bytes) is { } edge && edge > limits.EdgeAmongMany =>
-                    new TextContent(TooLargePlaceholder(
-                        attachment, $"{edge} pixels on its longer side",
-                        $"up to {limits.EdgeAmongMany} in a conversation of more than {limits.ManyPictures}",
-                        landed(attachment))),
+                _ when AttachmentKinds.IsImage(attachment.MediaType) => PictureOrNote(attachment, bytes, limits, landed, answersInASchema),
                 _ => new DataContent(bytes, AttachmentKinds.Canonical(attachment.MediaType))
             });
         }
 
         return contents;
     }
+
+    private static AIContent PictureOrNote(
+        AttachmentReference attachment, byte[] bytes, MediaLimits limits, Func<AttachmentReference, bool> landed, bool answersInASchema) =>
+        PictureFile.Of(bytes) switch
+        {
+            null when answersInASchema => throw new AttachmentRefusedException(
+                $"{attachment.FileName} is not a whole picture, and an answer held to a schema cannot say so. Send it again."),
+            null => new TextContent(NotWholePlaceholder(attachment, landed(attachment))),
+            { Edge: var edge } when edge > limits.EdgeAmongMany => new TextContent(TooLargePlaceholder(
+                attachment, $"{edge} pixels on its longer side",
+                $"up to {limits.EdgeAmongMany} in a conversation of more than {limits.ManyPictures}",
+                landed(attachment))),
+            var whole => new DataContent(bytes, whole.MediaType)
+        };
 
     private static ChatMessage Append(ChatMessage message, IReadOnlyList<AIContent> contents)
     {
@@ -324,6 +335,12 @@ public static class AttachmentHydration
         (landed
             ? "To see it, make a smaller copy of its sandbox copy with a command and read that with file_read. "
             : "Say so if the answer needed it. ") +
+        "Don't describe what it contained from memory.]";
+
+    private static string NotWholePlaceholder(AttachmentReference attachment, bool landed) =>
+        $"[The attachment {attachment.FileName} ({attachment.MediaType}) is not shown to you: it is not a whole picture, " +
+        "so it was cut short on its way or is another kind of file than it says. " +
+        (landed ? "Its sandbox copy can be looked into with a command. " : "Say so if the answer needed it. ") +
         "Don't describe what it contained from memory.]";
 
     private static string Placeholder(AttachmentReference attachment) =>
