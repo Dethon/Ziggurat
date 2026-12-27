@@ -45,7 +45,10 @@ public enum SendStart
     Dropped,
 
     // No agent was listening, so nobody has it and nothing is drawn.
-    Unheard
+    Unheard,
+
+    // Sent by someone the topic's owner stopped sharing it with meanwhile: handed to them, and nothing is drawn.
+    Unshared
 }
 
 // A place on a topic's stream for a send still being admitted. Opened: by this send, whose turn it then is;

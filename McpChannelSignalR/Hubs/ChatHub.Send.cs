@@ -23,15 +23,7 @@ public sealed partial class ChatHub
 
     public async Task<StreamState?> GetStreamState(string topicId)
     {
-        // It says the whole reply so far, so an unshare made while their right to see it was being answered has it
-        // asked again.
-        int audience;
-        do
-        {
-            audience = streamService.AudienceOf(topicId);
-            await SessionToReadAsync(topicId);
-        } while (audience != streamService.AudienceOf(topicId));
-
+        await AsSharedNowAsync(topicId, SessionToReadAsync);
         return streamService.GetStreamState(topicId);
     }
 
@@ -127,7 +119,7 @@ public sealed partial class ChatHub
     {
         try
         {
-            if (await SessionToSendInAsync(request.TopicId) is not { } session)
+            if (await AsSharedNowAsync(request.TopicId, SessionToSendInAsync) is not { } session)
             {
                 return SendReceipt.Refused(NoSuchConversation);
             }
@@ -188,6 +180,15 @@ public sealed partial class ChatHub
                 return await RefuseAsync(stream, sender, TopicRefusals.NotLive);
             case SendStart.Returned:
                 await queueNews.TellReturnedOrLogAsync([(sender, turn.CorrelationId)]);
+                return new SendReceipt(SendOutcome.Queued, Stream: stream.Number);
+            case SendStart.Unshared:
+                streamService.Release(stream);
+                if (turn is not { RerunOf: null, Continuation: false })
+                {
+                    return SendReceipt.Refused(TopicRefusals.NoSuchConversation);
+                }
+
+                await queueNews.TellUnsharedOrLogAsync([(sender, turn.CorrelationId)]);
                 return new SendReceipt(SendOutcome.Queued, Stream: stream.Number);
             case SendStart.Dropped when turn is { RerunOf: null, Continuation: false }:
                 return SendReceipt.Refused(TopicRefusals.NoSuchConversation);

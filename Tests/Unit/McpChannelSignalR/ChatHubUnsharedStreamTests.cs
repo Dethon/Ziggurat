@@ -127,6 +127,17 @@ public class ChatHubUnsharedStreamTests
         (await next).ShouldBeFalse();
     }
 
+    [Fact]
+    public async Task ATopicMadePrivateAsAPersonsRightToSendIsAsked_TakesNoMessageOfTheirs()
+    {
+        _onceRead = () => HubOf("ana").SetTopicShared("jonas", ChatId, TopicId, shared: false);
+
+        var receipt = await HubOf("carlos").SendTurn(new TurnRequest(TopicId, "c-1", "pan")).SingleAsync();
+
+        receipt.Refusal.ShouldBe(TopicRefusals.NoSuchConversation);
+        _streams.IsStreaming(TopicId).ShouldBeFalse();
+    }
+
     // The reply so far comes with the state too, which a page reads first.
     [Fact]
     public async Task ATopicMadePrivateAsAPageAsksWhereItsReplyIs_TellsThatPageNothingOfIt()

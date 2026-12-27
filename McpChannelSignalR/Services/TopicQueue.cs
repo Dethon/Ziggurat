@@ -56,6 +56,8 @@ internal sealed class RunningQueue(StreamKey stream)
     // still being admitted then goes to its sender, never into the queue.
     public Account? PrivateTo { get; set; }
 
+    public bool IsClosedTo(SenderSnapshot sender) => PrivateTo is { } owner && sender.Principal.Account != owner;
+
     // The account the running turn acts for: a person's own turn, or a fire that opened the stream acting
     // for them (user's decision, 2026-12-09). None for a turn acting for nobody, for a stream a fire attached
     // to while it ran, and for a queued turn taken but not started yet. Only that person may steer it.
