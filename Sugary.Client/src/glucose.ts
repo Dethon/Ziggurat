@@ -1,6 +1,4 @@
-import { ApiError } from "./api";
 import type { IconName } from "./components/Icon";
-import { errorMessage } from "./errors";
 import { locale } from "./format";
 import type { Language, StringKey, Translate } from "./i18n";
 import { load, store } from "./settings";
@@ -267,26 +265,4 @@ export function linkFailureText(code: string, t: Translate): string {
     default:
       return t("linkUnavailable");
   }
-}
-
-// A refusal of something she just did (link, choose, save), worded by its code. A rate limit or an
-// outage here is hers to retry; on the link's state it is the poller's.
-const REFUSED: Record<string, StringKey> = {
-  "credentials-refused": "linkCredentialsRefused",
-  "step-required": "linkStepRequired",
-  "no-connections": "linkNoConnections",
-  "rate-limited": "linkRateLimitedNow",
-  unavailable: "linkUnavailableNow",
-  "linking-off": "linkingOff",
-  "missing-credentials": "linkMissing",
-  "unknown-region": "linkBadRegion",
-  "unknown-connection": "linkUnknownConnection",
-  "bad-range": "glucoseRangeProblem",
-};
-
-export function glucoseErrorMessage(error: unknown, t: Translate): string {
-  if (error instanceof ApiError && error.code && Object.hasOwn(REFUSED, error.code)) {
-    return t(REFUSED[error.code], { low: LOWEST, high: HIGHEST, unit: UNIT_LABEL.mgdl });
-  }
-  return errorMessage(error, t, "save");
 }

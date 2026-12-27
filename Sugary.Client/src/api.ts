@@ -43,10 +43,12 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
-    // The problem's own code, where the route words its refusals by one (the glucose link's).
+    // Why the server refused, by its own code (its RefusalCode).
     readonly code: string | null = null,
     // The record as it is now, on a save refused because it changed elsewhere (the server's StaleEdits).
     readonly current: unknown = null,
+    // The problem's own fields: a code's facts are among them.
+    readonly facts: Readonly<Record<string, unknown>> = {},
   ) {
     super(message);
   }
@@ -107,6 +109,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       problem?.detail ?? problem?.title ?? "",
       typeof problem?.code === "string" ? problem.code : null,
       problem?.current ?? null,
+      problem ?? {},
     );
   }
   return response.status === 204 ? (undefined as T) : ((await response.json()) as T);

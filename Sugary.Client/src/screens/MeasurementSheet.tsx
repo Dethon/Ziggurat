@@ -5,6 +5,7 @@ import { Sheet } from "../components/Sheet";
 import { SheetError } from "../components/SheetError";
 import type { After } from "../edit";
 import { useEdit } from "../editing";
+import { formatDays } from "../format";
 import { BOUNDS, dayTaken, measurementProblem } from "../profile";
 import { measurementRecord } from "../records";
 import { useSettings } from "../settings";
@@ -79,7 +80,7 @@ export function MeasurementSheet({
         </label>
         {problem && (value !== "" || measurement) && (
           <p className="field-problem" role="alert">
-            {t(problem, BOUNDS[kind])}
+            {t(problem, { ...BOUNDS[kind], on: formatDays(on, on, language, today.slice(0, 4)) })}
           </p>
         )}
         <SheetError text={edit.error} />

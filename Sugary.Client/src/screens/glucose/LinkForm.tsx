@@ -1,7 +1,8 @@
 import { useId, useState } from "react";
 import { api } from "../../api";
 import { Icon } from "../../components/Icon";
-import { glucoseErrorMessage, REGIONS } from "../../glucose";
+import { errorMessage } from "../../errors";
+import { REGIONS } from "../../glucose";
 import { useSettings } from "../../settings";
 
 // Her LibreLinkUp account: linked the first time, or again after its password changed.
@@ -22,7 +23,7 @@ export function LinkForm({ email: kept = "", onLinked }: { email?: string; onLin
       setPassword("");
       onLinked();
     } catch (failure) {
-      setError(glucoseErrorMessage(failure, t));
+      setError(errorMessage(failure, t, "save"));
     } finally {
       setBusy(false);
     }

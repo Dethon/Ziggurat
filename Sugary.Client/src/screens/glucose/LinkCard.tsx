@@ -3,7 +3,8 @@ import { api } from "../../api";
 import { useConfirm } from "../../components/Confirm";
 import { Fold } from "../../components/Fold";
 import { Icon } from "../../components/Icon";
-import { glucoseErrorMessage, linkFailureText } from "../../glucose";
+import { errorMessage } from "../../errors";
+import { linkFailureText } from "../../glucose";
 import { useSettings } from "../../settings";
 import { useToast } from "../../toast";
 import type { GlucoseLink, GlucoseNow } from "../../types";
@@ -28,7 +29,7 @@ export function LinkCard({ now, onChanged }: { now: GlucoseNow; onChanged: () =>
       await api.chooseGlucoseConnection(patientId);
       onChanged();
     } catch (failure) {
-      setError(glucoseErrorMessage(failure, t));
+      setError(errorMessage(failure, t, "save"));
     }
   }
 
@@ -41,7 +42,7 @@ export function LinkCard({ now, onChanged }: { now: GlucoseNow; onChanged: () =>
       toast({ text: t("glucoseUnlinked") });
       onChanged();
     } catch (failure) {
-      setError(glucoseErrorMessage(failure, t));
+      setError(errorMessage(failure, t, "save"));
     }
   }
 

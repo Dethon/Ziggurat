@@ -517,7 +517,6 @@ export function FoodSheet({
                 void edit.run(
                   () => api.deleteFood(food.id),
                   () => onDone(null),
-                  (failure) => errorMessage(failure, t, "deleteFood"),
                 );
               }
             }}

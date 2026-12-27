@@ -10,7 +10,6 @@ import {
   formatGlucose,
   formatShare,
   fromUnit,
-  glucoseErrorMessage,
   isStale,
   linkFailureText,
   PERIODS,
@@ -311,26 +310,6 @@ describe("the link's failures", () => {
 
   it("an unknown failure is said as LibreLinkUp not answering", () => {
     expect(linkFailureText("something-new", en)).toBe(en("linkUnavailable"));
-  });
-
-  it.each([
-    ["credentials-refused", 400, "linkCredentialsRefused"],
-    ["step-required", 400, "linkStepRequired"],
-    ["no-connections", 400, "linkNoConnections"],
-    ["rate-limited", 429, "linkRateLimitedNow"],
-    ["unavailable", 502, "linkUnavailableNow"],
-    ["linking-off", 503, "linkingOff"],
-    ["missing-credentials", 400, "linkMissing"],
-    ["unknown-region", 400, "linkBadRegion"],
-    ["unknown-connection", 400, "linkUnknownConnection"],
-    ["bad-range", 400, "glucoseRangeProblem"],
-  ] as const)("a refusal coded %s is worded by its code", (code, status, key) => {
-    const said = glucoseErrorMessage(new ApiError(status, "LibreLinkUp did not accept that.", code), es);
-    expect(said).toBe(es(key, { low: 40, high: 400, unit: "mg/dL" }));
-  });
-
-  it("offline is offline, not linking switched off", () => {
-    expect(glucoseErrorMessage(new ApiError(0, ""), en)).toBe(en("errorOffline"));
   });
 
   it("says each step in both languages, naming the app and the follower account", () => {

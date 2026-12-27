@@ -16,7 +16,7 @@ import type { Period, SavePeriod } from "../types";
 export function problemText(problem: PeriodProblem, t: Translate, language: Language): string {
   return typeof problem === "string"
     ? t(problem, { max: MAX_PERIOD_DAYS })
-    : t(problem.key, { date: formatDays(problem.start, problem.start, language) });
+    : t(problem.key, { start: formatDays(problem.start, problem.start, language) });
 }
 
 // A period started or ended on another day than today, or one she recorded opened to change or
