@@ -237,6 +237,21 @@ public class BoundedPageTests
         (await new BoundedPage(page.Object, TimeProvider.System).ContentAsync()).ShouldBe("<html>the thread</html>");
     }
 
+    // A script that reads it is refused in other words.
+    [Fact]
+    public async Task AScriptsRead_RefusedBecauseThePageIsNavigating_IsMadeAgainOfTheDocumentThatFollows()
+    {
+        var frame = new Mock<IFrame>();
+        frame.SetupSequence(f => f.EvaluateAsync<string>("() => read()", null))
+            .ThrowsAsync(new PlaywrightException("Execution context was destroyed, most likely because of a navigation"))
+            .ReturnsAsync("<html>the thread</html>");
+        var page = new Mock<IPage>();
+        page.SetupGet(p => p.Url).Returns("https://challenge.test/thread");
+        page.SetupGet(p => p.MainFrame).Returns(frame.Object);
+
+        (await new BoundedPage(page.Object, TimeProvider.System).ReadAsync("() => read()")).ShouldBe("<html>the thread</html>");
+    }
+
     // One that never stops navigating is not waited on for ever: the refusal is the read's own once the
     // bound is spent.
     [Fact]
