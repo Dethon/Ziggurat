@@ -37,8 +37,11 @@ public sealed partial class ArrivingFiles
         _kept = [beside is null ? Aside : Path.Combine(beside, Name)];
         _clock = clock;
         _sweep = clock.CreateTimer(_ => Sweep(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-        // What a server that stopped had kept.
-        Sweep();
+        // What a server that stopped had kept, at once, but with no one waiting for it.
+        lock (_sweeping)
+        {
+            Arm(TimeSpan.Zero);
+        }
     }
 
     // Each user's own: what one makes there another could not write to.
@@ -207,11 +210,12 @@ public sealed partial class ArrivingFiles
 
     private void Sweep()
     {
+        // Aside too, where a server that is gone may have had to keep them. Not under the lock, which every part takes: a
+        // film may have to be put back.
+        WholeFile.UndoHalves(_kept.Append(Aside).Distinct().SelectMany(FilesIn));
         lock (_sweeping)
         {
             _armed = false;
-            // Aside too, where a server that is gone may have had to keep them.
-            WholeFile.UndoHalves(_kept.Append(Aside).Distinct().SelectMany(FilesIn));
             var kept = _kept.SelectMany(FilesIn)
                 .Select(file => (File: file, Left: File.GetLastWriteTimeUtc(file)
                     + (WholeFile.IsHalfway(file) ? _keepHalves : _keep) - _clock.GetUtcNow().UtcDateTime))
@@ -242,7 +246,9 @@ public sealed partial class ArrivingFiles
     {
         if (!_armed)
         {
-            _armed = _sweep.Change(due, Timeout.InfiniteTimeSpan);
+            // Before it can run, which may be at once.
+            _armed = true;
+            _sweep.Change(due, Timeout.InfiniteTimeSpan);
         }
     }
 

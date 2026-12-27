@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Domain.DTOs.FileSystem;
 using Domain.Tools.Files;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 
 namespace Tests.Unit.Domain.Tools.Files;
@@ -12,6 +13,9 @@ public sealed class DiskPlaceTests : IDisposable
     private const string Old = "old, and longer than what comes after it";
 
     private readonly string _root = Directory.CreateTempSubdirectory("place-").FullName;
+
+    // Its timers run as they fall due, on the thread that moves it.
+    private readonly FakeTimeProvider _clock = new(DateTimeOffset.UtcNow);
 
     public DiskPlaceTests()
     {
@@ -54,10 +58,40 @@ public sealed class DiskPlaceTests : IDisposable
         Skip.If(OperatingSystem.IsWindows(), "No pipes");
         await KilledHalfwayAsync(there);
 
-        _ = new ArrivingFiles(In("kept"), TimeProvider.System);
+        _ = new ArrivingFiles(In("kept"), _clock);
 
         Placed.ShouldBe(there ? [$"file.txt={Old}"] : []);
         Directory.GetFiles(Path.GetDirectoryName(Kept("file"))!).ShouldBe([Kept("halfway")]);
+    }
+
+    // What is put back may be a film: neither the start of the server nor another file on its way waits for it. A pipe is
+    // the old content here, which is read as it is written.
+    [SkippableFact]
+    public async Task WhileAFileIsPutBack_TheServerStartsAndTakesOthers()
+    {
+        Skip.If(OperatingSystem.IsWindows(), "No pipes");
+        await KilledHalfwayAsync(there: true);
+        File.Delete(Kept("halfway.before"));
+        await using var pipe = Pipe("halfway.before");
+
+        var started = Task.Run(() => new ArrivingFiles(In("kept"), TimeProvider.System));
+        pipe.Write("old, "u8);
+        await Eventually.Until(() => File.ReadAllText(In("place/file.txt")).StartsWith("old, "), "the old content to be on its way back");
+        try
+        {
+            await Eventually.Until(() => started.IsCompleted, "the server to start");
+            var taken = Task.Run(async () => await (await started).TakeAsync(
+                new BlobPart("other.txt", "b25l") { Transfer = "one", Last = true }, new DiskPlace(new DiskEnd(In("place/other.txt"), "other.txt")), CancellationToken.None));
+            await Eventually.Until(() => taken.IsCompleted, "another file to be taken");
+            (await taken).ShouldBeOk();
+        }
+        finally
+        {
+            pipe.Write("and longer than what comes after it"u8);
+            await pipe.DisposeAsync();
+        }
+
+        await Eventually.Until(() => Placed.Contains($"file.txt={Old}"), "the old content to be back");
     }
 
     // Emptied, trimmed, mended with something of both, sent again, or cut where the mark was left in: whoever did it has the
@@ -75,7 +109,7 @@ public sealed class DiskPlaceTests : IDisposable
         since ??= (await File.ReadAllTextAsync(In("place/file.txt")))["the first, ".Length..];
         await File.WriteAllTextAsync(In("place/file.txt"), since);
 
-        _ = new ArrivingFiles(In("kept"), TimeProvider.System);
+        _ = new ArrivingFiles(In("kept"), _clock);
 
         Placed.ShouldBe([$"file.txt={since}"]);
         Directory.GetFiles(Path.GetDirectoryName(Kept("file"))!).ShouldBe([Kept("halfway")]);
@@ -93,7 +127,7 @@ public sealed class DiskPlaceTests : IDisposable
         Directory.GetFiles(Path.GetDirectoryName(Kept("file"))!).ToList()
             .ForEach(file => File.Move(file, Path.Combine(aside, Path.GetFileName(file))));
 
-        _ = new ArrivingFiles(In("kept"), TimeProvider.System);
+        _ = new ArrivingFiles(In("kept"), _clock);
 
         File.Delete(Path.Combine(aside, name));
         Placed.ShouldBe([$"file.txt={Old}"]);
@@ -106,10 +140,10 @@ public sealed class DiskPlaceTests : IDisposable
         Skip.If(OperatingSystem.IsWindows(), "No pipes");
         await KilledHalfwayAsync(there: true);
         Directory.Move(In("place"), In("away"));
-        _ = new ArrivingFiles(In("kept"), TimeProvider.System);
+        _ = new ArrivingFiles(In("kept"), _clock);
 
         Directory.Move(In("away"), In("place"));
-        _ = new ArrivingFiles(In("kept"), TimeProvider.System);
+        _ = new ArrivingFiles(In("kept"), _clock);
 
         Placed.ShouldBe([$"file.txt={Old}"]);
     }
@@ -133,7 +167,7 @@ public sealed class DiskPlaceTests : IDisposable
         await RunAsync("cp", "-a", In("place"), In("place.then"));
         await RunAsync("cp", "-a", In("kept"), In("kept.then"));
 
-        _ = new ArrivingFiles(In("kept"), TimeProvider.System);
+        _ = new ArrivingFiles(In("kept"), _clock);
         pipe.Write("whole"u8);
         await pipe.DisposeAsync();
         first.Join();
