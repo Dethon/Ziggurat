@@ -46,8 +46,8 @@ public class AlertServiceTests
             Times.Once);
         // Pushed whether or not a chat client is open: an alarm must reach a phone in a pocket. One out of
         // reach until it rang out is not told of it then: an alert never rings late.
-        _push.Verify(push => push.SendToPersonAsync(
-                _fran, SpaceConfig.DefaultSlug,
+        _push.Verify(push => push.SendToEveryPhoneAsync(
+                _fran,
                 It.Is<PushNotice>(n => n.Body == "pasta is ready" && n.HeldFor == TimeSpan.FromMinutes(2)),
                 It.IsAny<CancellationToken>()),
             Times.Once);

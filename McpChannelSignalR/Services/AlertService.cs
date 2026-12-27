@@ -95,9 +95,8 @@ public sealed class AlertService(
     {
         try
         {
-            await push.SendToPersonAsync(
-                p.Owner, SpaceConfig.DefaultSlug, new PushNotice(
-                    p.Kind == AnnounceKind.Alarm ? "Alarm" : "Timer", p.Text, "/", HeldFor: p.RingsFor));
+            await push.SendToEveryPhoneAsync(p.Owner, new PushNotice(
+                p.Kind == AnnounceKind.Alarm ? "Alarm" : "Timer", p.Text, "/", HeldFor: p.RingsFor));
         }
         catch (Exception ex)
         {

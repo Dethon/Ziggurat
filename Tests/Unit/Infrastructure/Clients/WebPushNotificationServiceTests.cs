@@ -50,6 +50,42 @@ public sealed class WebPushNotificationServiceTests
         _reached.ShouldBe(["https://push.example/fran-phone", "https://push.example/fran-laptop"]);
     }
 
+    // What is about the person and no space: whichever space each phone was added from, and once each.
+    [Fact]
+    public async Task APushAboutAPerson_ReachesEveryPhoneTheyHave_AndNamesNoSpace()
+    {
+        _store.Setup(s => s.GetByPersonAsync("fran", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                new PushSubscriptionDto("https://push.example/fran-phone", "k", "a"),
+                new PushSubscriptionDto("https://push.example/fran-garden-tablet", "k", "a")
+            ]);
+
+        await _sut.SendToEveryPhoneAsync(new Account("home", "fran"), _notice);
+
+        _reached.ShouldBe(["https://push.example/fran-phone", "https://push.example/fran-garden-tablet"]);
+        JsonDocument.Parse(_payloads[0]).RootElement.GetProperty("spaceSlug").ValueKind.ShouldBe(JsonValueKind.Null);
+    }
+
+    // A push service that does not answer holds up its own phone alone.
+    [Fact]
+    public async Task APhoneWhosePushHangs_HoldsUpNoOther()
+    {
+        var sender = new Mock<IPushMessageSender>();
+        sender.Setup(s => s.SendAsync(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<TimeSpan?>(),
+                It.IsAny<CancellationToken>()))
+            .Returns((string endpoint, string _, string _, string _, TimeSpan? _, CancellationToken _) =>
+            {
+                _reached.Add(endpoint);
+                return endpoint.EndsWith("fran-phone") ? Task.Delay(Timeout.Infinite) : Task.CompletedTask;
+            });
+        var sut = new WebPushNotificationService(_store.Object, sender.Object, NullLogger<WebPushNotificationService>.Instance);
+
+        _ = sut.SendToSpaceAsync("home", "default", _notice);
+
+        await Eventually.Until(() => _reached.Count == 3, "every phone to be told");
+    }
+
     // The phone takes a finished reply's notification away once its conversation is read anywhere, and
     // leaves an ask's waiting for its answer: the push says which it is.
     [Theory]
