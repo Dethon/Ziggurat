@@ -346,7 +346,7 @@ public class FileSystemServerConformanceTests
                 Mock.Of<IScheduleStore>(), Mock.Of<IAgentCatalog>(), Mock.Of<ICronValidator>(),
                 TimeProvider.System),
             ["print-queue"] = new PrinterQueueFileSystem(
-                Mock.Of<IPrintSpool>(), Mock.Of<IPrinterClient>(), new PrintQueueGate(), "text,jpeg"),
+                Mock.Of<IPrintSpool>(), Mock.Of<IPrinterClient>(), new PrintQueueGate(), "text,jpeg", Arriving.Aside),
             ["ha"] = new HaFileSystem(
                 new HaCatalogProvider(Mock.Of<IHomeAssistantClient>), Mock.Of<IHomeAssistantClient>),
             ["ha-watches"] = HaWatchMount.Over(Mock.Of<IHomeAssistantClient>),

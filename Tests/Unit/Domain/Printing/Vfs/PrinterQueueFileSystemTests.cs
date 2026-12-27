@@ -2,6 +2,7 @@ using System.Text;
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.FileSystem;
+using Domain.Tools.Files;
 using Domain.Tools.Printing;
 using Domain.Tools.Printing.Vfs;
 using Infrastructure.Printing;
@@ -26,7 +27,7 @@ public class PrinterQueueFileSystemTests : IDisposable
         _coordinator = new PrintQueueCoordinator(_spool, _printer, _gate, _clock,
             TimeSpan.FromMilliseconds(500), TimeSpan.FromMilliseconds(500));
         return new PrinterQueueFileSystem(
-            _spool, _printer, _gate, "text,jpeg,pwg-raster,urf,pcl", regexMatchTimeout, _clock);
+            _spool, _printer, _gate, "text,jpeg,pwg-raster,urf,pcl", new ArrivingFiles(_root, _clock), regexMatchTimeout, _clock);
     }
 
     // status.json's submittedAt is read beside a turn prefix that speaks local time; a UTC stamp
@@ -192,6 +193,32 @@ public class PrinterQueueFileSystemTests : IDisposable
 
         _printer.Canceled.ShouldBe([jobId]);
         Encoding.UTF8.GetString(_printer.Submissions[^1].Document).ShouldBe("first half, second half");
+    }
+
+    // However long its parts are apart, it prints once and whole; the one it replaces goes on printing until then.
+    [Fact]
+    public async Task ADocumentCopiedIn_IsQueuedOnceAllOfItHasCome()
+    {
+        var fs = Build();
+        var jobId = await SubmittedAsync(fs, "note.txt", "the old one");
+
+        await fs.Held().WriteChunksAsync("note.txt", slowly(), overwrite: true, createDirectories: true, CancellationToken.None);
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        await _coordinator.TickAsync(CancellationToken.None);
+
+        _printer.Canceled.ShouldBe([jobId]);
+        _printer.Submissions.Select(job => Encoding.UTF8.GetString(job.Document)).ShouldBe(["the old one", "one, two, three"]);
+
+        async IAsyncEnumerable<ReadOnlyMemory<byte>> slowly()
+        {
+            foreach (var part in new[] { "one, ", "two, ", "three" })
+            {
+                yield return Encoding.UTF8.GetBytes(part);
+                _clock.Advance(TimeSpan.FromSeconds(1));
+                await _coordinator.TickAsync(CancellationToken.None);
+                _printer.Canceled.ShouldBeEmpty();
+            }
+        }
     }
 
     // Taken off the queue, or printed and gone, while the rest of it was still being copied in: a later part

@@ -162,7 +162,9 @@ public sealed class FilesArrivingOnEveryMountTests
         ["jailed outpost"] = () => Outpost(jailed: true),
         ["web"] = () => OnDisk("", (root, arriving) =>
             new WebFilesFileSystem(new WebFileAreas(root, 1 << 20), new LocalFileSystemClient(), arriving).For(Caller), beside: root => root),
-        ["apps"] = Apps
+        ["apps"] = Apps,
+        ["print queue"] = () => OnDisk("", (root, arriving) => new PrinterQueueFileSystem(
+            new PrintSpool(root, TimeProvider.System), new FakePrinterClient(), new PrintQueueGate(), "text", arriving), beside: root => root)
     };
 
     private static async Task<Arrival> Apps()

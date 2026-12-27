@@ -53,6 +53,28 @@ public sealed class PrintSpool(string rootPath, TimeProvider clock) : IPrintSpoo
         }
     }
 
+    public async Task PutAsync(string fileName, string contentType, string file, CancellationToken ct)
+    {
+        await _lock.WaitAsync(ct);
+        try
+        {
+            Directory.CreateDirectory(rootPath);
+            File.Move(file, BlobPath(fileName), overwrite: true);
+            await WriteMetaAsync(
+                new SpoolEntry
+                {
+                    FileName = fileName,
+                    ContentType = contentType,
+                    SizeBytes = new FileInfo(BlobPath(fileName)).Length,
+                    LastWriteAt = clock.GetUtcNow()
+                }, ct);
+        }
+        finally
+        {
+            _lock.Release();
+        }
+    }
+
     public async Task<(byte[] Bytes, bool Eof, long TotalBytes)> ReadBytesAsync(string fileName, long offset, int length, CancellationToken ct)
     {
         var blobPath = BlobPath(fileName);
