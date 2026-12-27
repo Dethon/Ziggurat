@@ -270,4 +270,105 @@ public class VfsTransferDirectoryTests
             It.IsAny<IAsyncEnumerable<ReadOnlyMemory<byte>>>(),
             It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
     }
+
+    private static (Mock<IFileSystemBackend> Source, Mock<IFileSystemBackend> Destination) Ends(
+        IReadOnlyList<string> entries, IReadOnlyList<string>? links = null, FsInfoResult? there = null)
+    {
+        var src = new Mock<IFileSystemBackend>().AllowingMoveOut().HoldingDirectory("src");
+        src.Setup(b => b.GlobAsync("src", "**/*", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new FsResult<FsGlobResult>.Ok(new FsGlobResult
+            {
+                Entries = entries, Truncated = false, Total = entries.Count, Links = links
+            }));
+        src.Setup(b => b.ReadChunksAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns(AsyncEnumerableTestHelpers.ToAsyncEnumerable(Encoding.UTF8.GetBytes("X")));
+        src.Setup(b => b.DeleteAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new FsResult<FsRemoveResult>.Ok(new FsRemoveResult
+            {
+                Status = "trashed", Message = "", OriginalPath = "src", TrashPath = ""
+            }));
+
+        var dst = new Mock<IFileSystemBackend>();
+        dst.Setup(b => b.InfoAsync("dst", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new FsResult<FsInfoResult>.Ok(there ?? new FsInfoResult { Exists = false, Path = "dst" }));
+        dst.Setup(b => b.WriteChunksAsync(
+                It.IsAny<string>(), It.IsAny<IAsyncEnumerable<ReadOnlyMemory<byte>>>(),
+                It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(1L);
+        return (src, dst);
+    }
+
+    private static Task<System.Text.Json.Nodes.JsonNode> RunAsync(
+        bool move, (Mock<IFileSystemBackend> Source, Mock<IFileSystemBackend> Destination) ends, bool overwrite = false)
+    {
+        var (src, dst) = (new FileSystemResolution(ends.Source.Object, "src", "/vault"), new FileSystemResolution(ends.Destination.Object, "dst", "/sandbox"));
+        return move
+            ? TransferToolDriver.MoveAsync(src, dst, "/vault/src", "/sandbox/dst", overwrite)
+            : TransferToolDriver.CopyAsync(src, dst, "/vault/src", "/sandbox/dst", overwrite);
+    }
+
+    private static void NothingChanged((Mock<IFileSystemBackend> Source, Mock<IFileSystemBackend> Destination) ends)
+    {
+        ends.Destination.Verify(b => b.WriteChunksAsync(It.IsAny<string>(), It.IsAny<IAsyncEnumerable<ReadOnlyMemory<byte>>>(),
+            It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+        ends.Source.Verify(b => b.DeleteAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // Neither a link nor an empty directory is anything a stream of bytes carries: they went with the source, and the
+    // move answered ok.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WhatAStreamCannotCarry_IsNamed_AndAMoveKeepsItsSource(bool move)
+    {
+        var ends = Ends(["src/a.md", "src/empty/", "src/full/", "src/full/b.md", "src/linked/"], ["src/linked/link"]);
+
+        var result = await RunAsync(move, ends);
+
+        result["status"]!.GetValue<string>().ShouldBe("partial");
+        result["summary"]!["transferred"]!.GetValue<int>().ShouldBe(2);
+        result["summary"]!["skipped"]!.GetValue<int>().ShouldBe(2);
+        var skipped = result["entries"]!.AsArray().Where(e => e!["status"]!.GetValue<string>() == "skipped").ToList();
+        skipped.Select(e => e!["source"]!.GetValue<string>()).ShouldBe(["/vault/src/empty/", "/vault/src/linked/link"], ignoreOrder: true);
+        skipped.ShouldAllBe(e => e!["error"] != null);
+        (result["note"] is not null).ShouldBe(move);
+        ends.Source.Verify(b => b.DeleteAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // File by file, the ones with no namesake were already across before the first that had one.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ADirectoryAlreadyThere_IsLeftAsItWas_UnlessToldToOverwrite(bool move)
+    {
+        var there = new FsInfoResult { Exists = true, Path = "dst", IsDirectory = true };
+
+        var refusing = Ends(["src/a.md"], there: there);
+        var refused = await RunAsync(move, refusing);
+        refused["errorCode"]!.GetValue<string>().ShouldBe("already_exists");
+        refused["message"]!.GetValue<string>().ShouldContain("/sandbox/dst");
+        refused["hint"]!.GetValue<string>().ShouldContain("overwrite");
+        NothingChanged(refusing);
+
+        (await RunAsync(move, Ends(["src/a.md"], there: there), overwrite: true))["status"]!.GetValue<string>().ShouldBe("ok");
+    }
+
+    [Fact]
+    public async Task ADirectoryOntoAFile_IsRefused_ThoughToldToOverwrite()
+    {
+        var ends = Ends(["src/a.md"], there: new FsInfoResult { Exists = true, Path = "dst", IsDirectory = false });
+
+        (await RunAsync(move: false, ends, overwrite: true))["errorCode"]!.GetValue<string>().ShouldBe("already_exists");
+
+        NothingChanged(ends);
+    }
+
+    // It made nothing, and answered ok.
+    [Fact]
+    public async Task ACopyWithNothingToStream_SaysSo()
+    {
+        var ends = Ends(["src/empty/"]);
+
+        (await RunAsync(move: false, ends))["errorCode"]!.GetValue<string>().ShouldBe("unsupported_operation");
+    }
 }

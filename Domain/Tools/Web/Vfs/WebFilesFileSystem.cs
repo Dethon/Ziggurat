@@ -77,8 +77,8 @@ public sealed class WebFilesFileSystem(WebFileAreas areas, IFileSystemClient cli
     public override Task<FsResult<FsGlobResult>> GlobAsync(string basePath, string pattern, CancellationToken ct) =>
         Disk.GlobAsync(basePath, pattern, ct);
 
-    public override Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, CancellationToken ct) =>
-        Disk.MoveAsync(sourcePath, destinationPath, ct);
+    public override Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, bool overwrite, bool createDirectories, CancellationToken ct) =>
+        Disk.MoveAsync(sourcePath, destinationPath, overwrite, createDirectories, ct);
 
     // A staging place keeps no trash: what is deleted would only wait there for the sweep.
     public override Task<FsResult<FsRemoveResult>> DeleteAsync(string path, CancellationToken ct)

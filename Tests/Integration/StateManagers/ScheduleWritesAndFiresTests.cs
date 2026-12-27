@@ -106,7 +106,7 @@ public sealed class ScheduleWritesAndFiresTests(RedisFixture fixture) : IClassFi
     }
 
     private Task<FsResult<FsMoveResult>> RenameAsync(IScheduleStore store) =>
-        Mount(store).MoveAsync("/jonas/morning", "/jonas/evening", CancellationToken.None);
+        Mount(store).MoveAsync("/jonas/morning", "/jonas/evening", false, true, CancellationToken.None);
 
     private async Task DispatchTwiceAsync(IScheduleStore store)
     {

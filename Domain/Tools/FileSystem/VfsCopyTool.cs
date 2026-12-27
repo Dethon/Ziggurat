@@ -14,14 +14,15 @@ public class VfsCopyTool(IVirtualFileSystemRegistry registry)
         Copies a file or directory between any two virtual paths, including across different filesystems.
         Same-filesystem copies use the backend's native primitive. Cross-filesystem copies stream content
         through the agent. Directory sources are recursed automatically. Best-effort: per-file failures
-        do not abort the rest of the transfer.
+        do not abort the rest of the transfer. The answer is "partial" where some of a directory did not
+        arrive, with what and why under entries.
         """;
 
     [Description(ToolDescription)]
     public async Task<JsonNode> RunAsync(
         [Description("Virtual path to source file or directory")] string sourcePath,
         [Description("Virtual path to destination")] string destinationPath,
-        [Description("Overwrite destination if it exists (default: false)")] bool overwrite = false,
+        [Description("Replace a file already at the destination, or merge into a directory already there (default: false, which refuses)")] bool overwrite = false,
         [Description("Create destination parent directories if missing (default: true)")] bool createDirectories = true,
         AIFunctionArguments? arguments = null,
         CancellationToken cancellationToken = default)

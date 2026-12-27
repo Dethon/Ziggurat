@@ -182,7 +182,7 @@ public class MediaLibraryFileSystemTests : IDisposable
     {
         _client.Add(Item(42));
 
-        var move = await _sut.MoveAsync(source, "Movies/42", CancellationToken.None);
+        var move = await _sut.MoveAsync(source, "Movies/42", false, true, CancellationToken.None);
 
         var error = move.ShouldBeOfType<FsResult<FsMoveResult>.Err>().Error;
         error.ErrorCode.ShouldBe(ToolError.Codes.UnsupportedOperation);
@@ -204,7 +204,7 @@ public class MediaLibraryFileSystemTests : IDisposable
     {
         _client.Add(Item(42));
 
-        var move = await _sut.MoveAsync(source, destination, CancellationToken.None);
+        var move = await _sut.MoveAsync(source, destination, false, true, CancellationToken.None);
 
         var error = move.ShouldBeOfType<FsResult<FsMoveResult>.Err>().Error;
         error.ErrorCode.ShouldBe(ToolError.Codes.UnsupportedOperation);
@@ -219,7 +219,7 @@ public class MediaLibraryFileSystemTests : IDisposable
         _client.Add(Item(42));
         _client.Add(Item(43));
 
-        var move = await _sut.MoveAsync("downloads/42/payload.mkv", "downloads/43/payload.mkv",
+        var move = await _sut.MoveAsync("downloads/42/payload.mkv", "downloads/43/payload.mkv", false, true,
             CancellationToken.None);
 
         var error = move.ShouldBeOfType<FsResult<FsMoveResult>.Err>().Error;
@@ -235,9 +235,13 @@ public class MediaLibraryFileSystemTests : IDisposable
     public async Task Move_OfAFinishedDownloadsFiles_StillMoves(string source, string destination)
     {
         _client.Add(Item(42, DownloadState.Completed));
+        Directory.CreateDirectory(Path.Combine(_libraryRoot, source));
+        await File.WriteAllTextAsync(Path.Combine(_libraryRoot, source, "payload.mkv"), "film");
 
-        (await _sut.MoveAsync(source, destination, CancellationToken.None))
+        (await _sut.MoveAsync(source, destination, false, true, CancellationToken.None))
             .ShouldBeOfType<FsResult<FsMoveResult>.Ok>();
+
+        File.Exists(Path.Combine(_libraryRoot, destination, "payload.mkv")).ShouldBeTrue();
     }
 
     // Finished is the only state that frees the files. A paused download resumes into them and a
@@ -249,7 +253,7 @@ public class MediaLibraryFileSystemTests : IDisposable
     {
         _client.Add(Item(42, state));
 
-        var error = (await _sut.MoveAsync("downloads/42/payload.mkv", "Movies/payload.mkv", CancellationToken.None))
+        var error = (await _sut.MoveAsync("downloads/42/payload.mkv", "Movies/payload.mkv", false, true, CancellationToken.None))
             .ShouldBeOfType<FsResult<FsMoveResult>.Err>().Error;
 
         error.ErrorCode.ShouldBe(ToolError.Codes.UnsupportedOperation);
@@ -264,7 +268,7 @@ public class MediaLibraryFileSystemTests : IDisposable
     {
         _client.Add(Item(42, DownloadState.Completed));
 
-        (await _sut.MoveAsync("Movies/payload.mkv", "downloads/42/payload.mkv", CancellationToken.None))
+        (await _sut.MoveAsync("Movies/payload.mkv", "downloads/42/payload.mkv", false, true, CancellationToken.None))
             .ShouldBeOfType<FsResult<FsMoveResult>.Err>()
             .Error.Message.ShouldContain("removed when the download is cancelled");
     }
@@ -277,7 +281,7 @@ public class MediaLibraryFileSystemTests : IDisposable
     {
         _client.Add(Item(42, DownloadState.Completed));
 
-        var error = (await _sut.MoveAsync("downloads/42/status.json", "Movies/status.json", CancellationToken.None))
+        var error = (await _sut.MoveAsync("downloads/42/status.json", "Movies/status.json", false, true, CancellationToken.None))
             .ShouldBeOfType<FsResult<FsMoveResult>.Err>().Error;
 
         error.ErrorCode.ShouldBe(ToolError.Codes.UnsupportedOperation);
@@ -293,7 +297,7 @@ public class MediaLibraryFileSystemTests : IDisposable
         _client.Add(Item(42));
         await WriteLeftoverStatus();
 
-        (await _sut.MoveAsync(source, "Movies/archived", CancellationToken.None))
+        (await _sut.MoveAsync(source, "Movies/archived", false, true, CancellationToken.None))
             .ShouldBeOfType<FsResult<FsMoveResult>.Ok>();
     }
 

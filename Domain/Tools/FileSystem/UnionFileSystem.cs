@@ -140,6 +140,7 @@ public sealed class UnionFileSystem : IFileSystemBackend, ICallerBoundBackend
         var kept = entries.Take(GlobFilesTool.FileResultCap).ToList();
         var executables = listed.SelectMany(g => g.Executables ?? []).Intersect(kept, StringComparer.Ordinal).ToList();
         var rendered = listed.SelectMany(g => g.Rendered ?? []).Intersect(kept, StringComparer.Ordinal).ToList();
+        var links = listed.SelectMany(g => g.Links ?? []).Order(StringComparer.Ordinal).ToList();
         var notes = listed.Select(g => g.Note).OfType<string>().ToList();
 
         return new FsResult<FsGlobResult>.Ok(new FsGlobResult
@@ -151,6 +152,7 @@ public sealed class UnionFileSystem : IFileSystemBackend, ICallerBoundBackend
             BudgetReached = listed.Any(g => g.BudgetReached),
             Executables = executables.Count == 0 ? null : executables,
             Rendered = rendered.Count == 0 ? null : rendered,
+            Links = links.Count == 0 ? null : links,
             Note = notes.Count == 0 ? null : string.Join(" ", notes),
             Unavailable = unavailable.Count == 0 ? null : unavailable
         });
@@ -236,8 +238,8 @@ public sealed class UnionFileSystem : IFileSystemBackend, ICallerBoundBackend
     // Within one member's entries an operation of that member's; between two members' it would be a
     // write one member makes and another loses, which no member can do, so it is refused rather than
     // half done. A destination nobody holds is the source holder's new entry.
-    public Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, CancellationToken ct) =>
-        BetweenAsync(sourcePath, destinationPath, b => b.MoveAsync(sourcePath, destinationPath, ct), ct);
+    public Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, bool overwrite, bool createDirectories, CancellationToken ct) =>
+        BetweenAsync(sourcePath, destinationPath, b => b.MoveAsync(sourcePath, destinationPath, overwrite, createDirectories, ct), ct);
 
     public Task<FsResult<FsCopyResult>> CopyAsync(string sourcePath, string destinationPath, bool overwrite,
         bool createDirectories, CancellationToken ct) =>

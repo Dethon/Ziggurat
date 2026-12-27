@@ -91,8 +91,8 @@ public class FileSystemOperationsTests
             global::Domain.DTOs.VfsTextSearchOutputMode outputMode, CancellationToken ct) =>
             base.SearchAsync(query, regex, path, directoryPath, filePattern, maxResults, contextLines, outputMode, ct);
 
-        public override Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, CancellationToken ct) =>
-            base.MoveAsync(sourcePath, destinationPath, ct);
+        public override Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, bool overwrite, bool createDirectories, CancellationToken ct) =>
+            base.MoveAsync(sourcePath, destinationPath, overwrite, createDirectories, ct);
 
         public override Task<FsResult<FsRemoveResult>> DeleteAsync(string path, CancellationToken ct) =>
             base.DeleteAsync(path, ct);

@@ -141,9 +141,6 @@ public static class DownloadFakes
             }
         }
 
-        public Task Move(string sourcePath, string destinationPath, CancellationToken cancellationToken = default) =>
-            Task.CompletedTask;
-
         public List<string> TrashedPaths { get; } = new();
 
         public Task<string> MoveToTrash(string path, CancellationToken cancellationToken = default)

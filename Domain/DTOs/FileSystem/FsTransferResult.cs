@@ -24,9 +24,15 @@ public sealed record FsTransferResult
 
     public IReadOnlyList<FsTransferEntry>? Entries { get; init; }
 
+    // Why a move left its source where it was.
+    public string? Note { get; init; }
+
     public const string Ok = "ok";
     public const string Partial = "partial";
     public const string Failed = "failed";
+
+    // An entry no filesystem but its own can hold as it is.
+    public const string Skipped = "skipped";
 }
 
 public sealed record FsTransferSummary

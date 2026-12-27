@@ -121,7 +121,7 @@ internal class McpFileSystemBackend(
             ["outputMode"] = outputMode.ToString()
         }), ct);
 
-    public async Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, CancellationToken ct)
+    public async Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, bool overwrite, bool createDirectories, CancellationToken ct)
     {
         if (LeavesALaterTurnRefused(destinationPath) is { } refused)
         {
@@ -135,7 +135,9 @@ internal class McpFileSystemBackend(
         return Typed<FsMoveResult>("fs_move", await CallWritingAsync("fs_move", WithFilesystem(new Dictionary<string, object?>
         {
             ["sourcePath"] = sourcePath,
-            ["destinationPath"] = destinationPath
+            ["destinationPath"] = destinationPath,
+            ["overwrite"] = overwrite,
+            ["createDirectories"] = createDirectories
         }), delegated, ct));
     }
 

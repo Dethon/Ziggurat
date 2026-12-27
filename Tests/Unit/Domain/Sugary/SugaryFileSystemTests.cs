@@ -25,7 +25,7 @@ public class SugaryFileSystemTests
         var error = write switch
         {
             "create" => Error(await _mount.CreateAsync("/meals/2026-10.parquet", "x", true, true, CancellationToken.None)),
-            "move" => Error(await _mount.MoveAsync("/foods.parquet", "/old.parquet", CancellationToken.None)),
+            "move" => Error(await _mount.MoveAsync("/foods.parquet", "/old.parquet", false, true, CancellationToken.None)),
             _ => Error(await _mount.DeleteAsync("/meals/2026-10.parquet", CancellationToken.None))
         };
 

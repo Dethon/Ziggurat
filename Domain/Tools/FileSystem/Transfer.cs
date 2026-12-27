@@ -1,5 +1,6 @@
 using Domain.Contracts;
 using Domain.DTOs.FileSystem;
+using Domain.Tools.Files;
 
 namespace Domain.Tools.FileSystem;
 
@@ -123,7 +124,12 @@ internal static class Transfer
     {
         var src = request.Source;
 
-        var globResult = await src.Backend.GlobAsync(src.RelativePath, "**/*", ct);
+        if (await LandingRefusalAsync(request, ct) is { } occupied)
+        {
+            return new FsResult<FsTransferResult>.Err(occupied);
+        }
+
+        var globResult = await src.Backend.GlobAsync(src.RelativePath, DiskWalk.Everything, ct);
         if (!globResult.TryGetValue(out var glob, out var globError))
         {
             return new FsResult<FsTransferResult>.Err(globError);
@@ -140,14 +146,27 @@ internal static class Transfer
                 hint: "Copy smaller subdirectories individually.");
         }
 
-        var entries = new List<FsTransferEntry>();
-
         // Pure glob returns directory marker entries (trailing '/') alongside files. Directories
         // carry no content and are recreated implicitly when their files are written
         // (createDirectories), so they are not transfer candidates. Nor is what the mount only renders:
         // it is gone with whatever it speaks of.
         var rendered = glob.Entries.Intersect(glob.Rendered ?? [], StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal);
-        foreach (var srcRel in glob.Entries.Where(e => !e.EndsWith('/') && !rendered.Contains(e)))
+        var files = glob.Entries.Where(e => !e.EndsWith('/') && !rendered.Contains(e)).ToList();
+
+        // Nothing to stream is nothing done: no destination was created, and "ok" would present that as a transfer.
+        if (files.Count == 0)
+        {
+            return Fail(
+                ToolError.Codes.UnsupportedOperation,
+                $"'{request.SourcePath}' has no files to stream, and neither an empty directory nor a link can be " +
+                "recreated on another filesystem; nothing was transferred.",
+                hint: request.IsMove
+                    ? "Make what is needed on the destination filesystem instead, then remove the source."
+                    : "Make what is needed on the destination filesystem instead.");
+        }
+
+        var entries = new List<FsTransferEntry>();
+        foreach (var srcRel in files)
         {
             ct.ThrowIfCancellationRequested();
             entries.Add(ExtractTail(srcRel, src.RelativePath) is { } tail
@@ -157,43 +176,64 @@ internal static class Transfer
 
         var transferred = entries.Count(e => e.Status == FsTransferResult.Ok);
         var failed = entries.Count(e => e.Status == FsTransferResult.Failed);
+        var skipped = NotCarried(src, glob);
+        var whole = failed == 0 && skipped.Count == 0;
 
-        // A move that streamed nothing is not a move: no destination was created, and the skipped
-        // delete leaves the source in place — reporting "ok" would present that as done.
-        if (request.IsMove && transferred == 0 && failed == 0)
-        {
-            return Fail(
-                ToolError.Codes.UnsupportedOperation,
-                $"'{request.SourcePath}' has no files to stream, and a cross-filesystem move cannot recreate " +
-                "an empty directory on the destination; nothing was moved.",
-                hint: "Create the directory on the destination filesystem instead, then remove the source.");
-        }
-
-        if (request.IsMove && failed == 0 && transferred > 0 &&
-            await RemoveSourceAsync(request, ct) is { } notRemoved)
+        // A source is removed once all of it is at the destination, and not before: what did not arrive is nowhere else.
+        if (request.IsMove && whole && await RemoveSourceAsync(request, ct) is { } notRemoved)
         {
             return notRemoved;
         }
 
         return new FsResult<FsTransferResult>.Ok(new FsTransferResult
         {
-            Status = (transferred, failed) switch
-            {
-                (_, 0) => FsTransferResult.Ok,
-                (0, _) => FsTransferResult.Failed,
-                _ => FsTransferResult.Partial
-            },
+            Status = whole ? FsTransferResult.Ok : transferred == 0 ? FsTransferResult.Failed : FsTransferResult.Partial,
             Source = request.SourcePath,
             Destination = request.DestinationPath,
             Summary = new FsTransferSummary
             {
                 Transferred = transferred,
                 Failed = failed,
-                Skipped = rendered.Count,
+                Skipped = rendered.Count + skipped.Count,
                 TotalBytes = entries.Sum(e => e.Bytes ?? 0)
             },
-            Entries = entries
+            Entries = [.. entries, .. skipped],
+            Note = request.IsMove && !whole
+                ? "The source was kept, since not all of it could be moved: remove it once nothing in it is needed."
+                : null
         });
+    }
+
+    // Judged before the first file goes: met file by file, a namesake was found with the others already across. A mount
+    // that cannot say what it holds is judged by its writes alone.
+    private static async Task<ToolErrorResult?> LandingRefusalAsync(TransferRequest request, CancellationToken ct) =>
+        await request.Destination.Backend.InfoAsync(request.Destination.RelativePath, ct)
+            is not FsResult<FsInfoResult>.Ok { Value: { Exists: true } there } ? null
+        : there.IsDirectory == false ? DiskTransfer.OfAnotherKind(request.DestinationPath, isDirectory: false)
+        : request.Overwrite ? null
+        : DiskTransfer.AlreadyThere(request.DestinationPath);
+
+    // What a stream of bytes has no way to carry: a link, and a directory with nothing in it.
+    private static IReadOnlyList<FsTransferEntry> NotCarried(FileSystemResolution src, FsGlobResult glob)
+    {
+        var links = glob.Links ?? [];
+        var held = glob.Entries.Concat(links).ToList();
+        var empty = glob.Entries.Where(entry =>
+            entry.EndsWith('/')
+            && !held.Any(other => other.Length > entry.Length && other.StartsWith(entry, StringComparison.Ordinal)));
+        return
+        [
+            .. empty.Select(entry => (Entry: entry, Why: "An empty directory cannot be recreated on another filesystem."))
+                .Concat(links.Select(link => (Entry: link, Why: "A link cannot be recreated on another filesystem.")))
+                .Select(left => (Tail: ExtractTail(left.Entry, src.RelativePath), left.Why))
+                .Where(left => left.Tail is not null)
+                .Select(left => new FsTransferEntry
+                {
+                    Status = FsTransferResult.Skipped,
+                    Source = src.ToVirtualPath($"{src.RelativePath.TrimEnd('/')}/{left.Tail}"),
+                    Error = left.Why
+                })
+        ];
     }
 
     // The glob named these paths, not the caller, so both ends go through the one shared
@@ -257,7 +297,8 @@ internal static class Transfer
 
         if (request.IsMove)
         {
-            var moveResult = await src.Backend.MoveAsync(src.RelativePath, dst.RelativePath, ct);
+            var moveResult = await src.Backend.MoveAsync(
+                src.RelativePath, dst.RelativePath, request.Overwrite, request.CreateDirectories, ct);
             // No byte count: the native move measured nothing, and the field is omitted rather than
             // filled with a sentinel the model has to know to ignore.
             return moveResult.TryGetValue(out _, out var moveError)

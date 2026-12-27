@@ -38,10 +38,10 @@ public class RemoveTool(IFileSystemClient client, LibraryPathConfig libraryPath,
                 ? client.MoveToTrash(path, cancellationToken)
                 : client.MoveToTrashIn(path, trashDirectory, cancellationToken));
         }
-        catch (IOException ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // The client signals a missing path this way; the model needs the code, not the type.
-            return FsError.Fail<FsRemoveResult>(ToolError.Codes.NotFound, ex.Message);
+            return FsError.Fail<FsRemoveResult>(
+                ex is FileNotFoundException ? ToolError.Codes.NotFound : ToolError.CodeFor(ex), ex.Message);
         }
 
         // No trash path: it sits outside every mount, so no virtual path for it exists and the model

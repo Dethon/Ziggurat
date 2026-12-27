@@ -34,8 +34,8 @@ internal class InProcessMount(FileSystemBackendBase served) : IFileSystemBackend
         int maxResults, int contextLines, VfsTextSearchOutputMode outputMode, CancellationToken ct) =>
         served.SearchAsync(query, regex, path, directoryPath, filePattern, maxResults, contextLines, outputMode, ct);
 
-    public Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, CancellationToken ct) =>
-        served.MoveAsync(sourcePath, destinationPath, ct);
+    public Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, bool overwrite, bool createDirectories, CancellationToken ct) =>
+        served.MoveAsync(sourcePath, destinationPath, overwrite, createDirectories, ct);
 
     public Task<FsResult<FsRemoveResult>> DeleteAsync(string path, CancellationToken ct) => served.DeleteAsync(path, ct);
 

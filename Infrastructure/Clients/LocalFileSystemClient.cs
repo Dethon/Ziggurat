@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using Domain.Contracts;
+using Domain.Tools.Files;
 using Domain.Tools.FileSystem;
 
 namespace Infrastructure.Clients;
@@ -7,16 +8,6 @@ namespace Infrastructure.Clients;
 public class LocalFileSystemClient : IFileSystemClient
 {
     public const string TrashFolderName = ".trash";
-
-    // The jail vets the argument path, but a symlink discovered inside a tree can point
-    // anywhere — recursive walks and copies must not follow one (or cycle on it), so they
-    // skip symlinks wholesale. AttributesToSkip is set explicitly because the default also
-    // skips hidden and system entries, which these operations have always included. The
-    // recursive walks take the same guard from DiskWalk, which is where they now share one pass.
-    private static readonly EnumerationOptions _skipSymlinks = new()
-    {
-        AttributesToSkip = FileAttributes.ReparsePoint
-    };
 
     // Overridable for the same reason the search's match timeout is: a test has to reach the bound
     // without building a tree the size of the shipped one.
@@ -35,12 +26,13 @@ public class LocalFileSystemClient : IFileSystemClient
         var effectivePattern = (dirsOnly ? pattern.TrimEnd('/') : pattern).Replace('\\', '/');
         var matches = GlobRegex.CompileMatcher(effectivePattern);
 
-        return new GlobWalk(walk => Walk(walk, basePath, matches, dirsOnly, cancellationToken));
+        return new GlobWalk(walk => Walk(walk, basePath, pattern, matches, dirsOnly, cancellationToken));
     }
 
     private async IAsyncEnumerable<string> Walk(
         GlobWalk walk,
         string basePath,
+        string pattern,
         Func<string, bool> matches,
         bool dirsOnly,
         [EnumeratorCancellation] CancellationToken cancellationToken)
@@ -78,26 +70,13 @@ public class LocalFileSystemClient : IFileSystemClient
                 yield break;
             }
         }
-    }
 
-    public Task Move(string sourcePath, string destinationPath, CancellationToken cancellationToken = default)
-    {
-        if (!File.Exists(sourcePath) && !Directory.Exists(sourcePath))
+        // Asked only of a tree listed whole, which a transfer goes by: every other glob would pay a second walk, and one
+        // that costs a stat an entry, for what it leaves out by design.
+        if (pattern == DiskWalk.Everything)
         {
-            throw new IOException($"Source path {sourcePath} does not exist");
+            walk.LeftOut([.. DiskWalk.Links(basePath)]);
         }
-
-        CreateDestinationParentPath(destinationPath);
-        if (File.Exists(sourcePath))
-        {
-            File.Move(sourcePath, destinationPath);
-        }
-        else if (Directory.Exists(sourcePath))
-        {
-            MoveDirectory(sourcePath, destinationPath);
-        }
-
-        return Task.CompletedTask;
     }
 
     public Task RemoveDirectory(string path, CancellationToken cancellationToken = default)
@@ -120,12 +99,9 @@ public class LocalFileSystemClient : IFileSystemClient
 
     public Task<string> MoveToTrashIn(string path, string trashDirectory, CancellationToken cancellationToken = default)
     {
-        var isFile = File.Exists(path);
-        var isDirectory = Directory.Exists(path);
-
-        if (!isFile && !isDirectory)
+        if (!Path.Exists(path))
         {
-            throw new IOException($"Path not found: {path}");
+            throw new FileNotFoundException($"Path not found: {path}");
         }
 
         var name = Path.GetFileName(path);
@@ -135,46 +111,9 @@ public class LocalFileSystemClient : IFileSystemClient
 
         CreateDestinationParentPath(trashPath);
 
-        if (isFile)
-        {
-            File.Move(path, trashPath);
-        }
-        else
-        {
-            MoveDirectory(path, trashPath);
-        }
+        DiskTransfer.Relocate(path, trashPath);
 
         return Task.FromResult(trashPath);
-    }
-
-    private static void MoveDirectory(string sourcePath, string destinationPath)
-    {
-        try
-        {
-            Directory.Move(sourcePath, destinationPath);
-        }
-        catch (IOException)
-        {
-            // Directory.Move fails with EXDEV across filesystem boundaries;
-            // fall back to recursive copy + delete
-            CopyDirectory(sourcePath, destinationPath);
-            Directory.Delete(sourcePath, true);
-        }
-    }
-
-    private static void CopyDirectory(string sourcePath, string destinationPath)
-    {
-        Directory.CreateDirectory(destinationPath);
-
-        foreach (var file in Directory.EnumerateFiles(sourcePath, "*", _skipSymlinks))
-        {
-            File.Copy(file, Path.Combine(destinationPath, Path.GetFileName(file)));
-        }
-
-        foreach (var dir in Directory.EnumerateDirectories(sourcePath, "*", _skipSymlinks))
-        {
-            CopyDirectory(dir, Path.Combine(destinationPath, Path.GetFileName(dir)));
-        }
     }
 
     private static void CreateDestinationParentPath(string destinationPath)

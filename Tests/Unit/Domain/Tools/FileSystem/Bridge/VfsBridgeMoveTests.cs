@@ -148,6 +148,36 @@ public class VfsBridgeMoveTests
         Only(result).ShouldBe(("/media/done.txt", VfsChange.Operations.Move, VfsChange.Statuses.Applied, "/vault/done.txt"));
     }
 
+    // Part of it landed and the source is still there: a command told it was moved goes on as if it were.
+    [Fact]
+    public async Task MvBetweenMountsThatLandsOnlyInPart_IsNotTheCommandsSuccess()
+    {
+        var media = new HalfReadableDisk("media", new Dictionary<string, string> { ["film/a.txt"] = "whole\n", ["film/b.txt"] = "lost\n" });
+        var call = _bridge.Mint(BridgeFixtures.Registry((media, "/media", null), (_vault, "/vault", null)), BridgeFixtures.Everything, null, null);
+
+        var answer = await call.RenameAsync("/media/film", "/vault/film", overwrite: false, CancellationToken.None);
+
+        var refused = answer.ShouldBeOfType<BridgeAnswer<bool>.Refused>();
+        refused.Errno.ShouldBe(Errnos.Io);
+        refused.Error!.ErrorCode.ShouldBe(global::Domain.Tools.ToolError.Codes.PartialSuccess);
+        refused.Error.Message.ShouldContain("/media/film/b.txt");
+        media.Files.ShouldContainKey("film/a.txt");
+    }
+
+    private sealed class HalfReadableDisk(string name, IDictionary<string, string> files) : MemoryDisk(name, files)
+    {
+        public override Task<FsResult<FsGlobResult>> GlobAsync(string basePath, string pattern, CancellationToken ct) =>
+            Task.FromResult<FsResult<FsGlobResult>>(new FsResult<FsGlobResult>.Ok(new FsGlobResult
+            {
+                Entries = [.. Files.Keys], Truncated = false, Total = Files.Count
+            }));
+
+        public override Task<FsResult<FsBlobReadResult>> ReadBlobAsync(string path, long offset, int length, CancellationToken ct) =>
+            path.EndsWith("b.txt", StringComparison.Ordinal)
+                ? Task.FromResult(FsError.Fail<FsBlobReadResult>(global::Domain.Tools.ToolError.Codes.PermissionDenied, "unreadable"))
+                : base.ReadBlobAsync(path, offset, length, ct);
+    }
+
     // The move-out check is asked before anything is copied, and its refusal keeps the source.
     [Fact]
     public async Task MvBetweenMountsTheSourceRefusesToLose_KeepsTheSource()

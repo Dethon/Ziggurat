@@ -23,7 +23,7 @@ public class DiskFileSystem(
     public override string DescribeMount => mountDescription;
 
     private readonly GlobFilesTool _glob = new(client, root);
-    private readonly MoveTool _move = new(client, root);
+    private readonly MoveTool _move = new(root.BaseLibraryPath);
     private readonly RemoveTool _remove = new(client, root);
     private readonly CopyTool _copy = new(root.BaseLibraryPath);
     private readonly FileInfoTool _info = new(root.BaseLibraryPath);
@@ -50,11 +50,15 @@ public class DiskFileSystem(
         + "Use as a cheap guard before read/edit/move/delete to avoid errors on missing paths. "
         + "Works for files and directories; never fails on missing paths — returns exists=false instead.";
 
+    private const string _ontoWhatIsThere =
+        "If the destination exists, overwrite must be true: a file then replaces the one there, and "
+        + "a directory is merged into the one there. Parent directories are created automatically "
+        + "when createDirectories=true (default).";
+
     public override string DescribeMove =>
         "Moves and/or renames a file or directory. Both arguments can be absolute paths under the "
-        + "mount root, or relative paths (resolved against it). Equivalent to 'mv -T {SourcePath} "
-        + "{DestinationPath}'. The destination path must not exist. Parent directories are created "
-        + "automatically.";
+        + "mount root, or relative paths (resolved against it). The destination is the new path "
+        + $"itself, as in 'mv -T'. {_ontoWhatIsThere}";
 
     public override string DescribeDelete =>
         "Removes a file or directory by moving it to a trash folder. The path can be absolute "
@@ -62,9 +66,7 @@ public class DiskFileSystem(
 
     public override string DescribeCopy =>
         "Copies a file or directory within this filesystem. Both arguments can be absolute paths "
-        + "under the mount root, or relative paths (resolved against it). Source must exist; if "
-        + "destination exists, overwrite must be true. Parent directories are created automatically "
-        + "when createDirectories=true (default).";
+        + $"under the mount root, or relative paths (resolved against it). {_ontoWhatIsThere}";
 
     public override string DescribeBlobRead =>
         "Reads a chunk of raw bytes from a file as base64. Used by the agent's cross-filesystem "
@@ -83,8 +85,8 @@ public class DiskFileSystem(
     public override Task<FsResult<FsInfoResult>> InfoAsync(string path, CancellationToken ct) =>
         Task.FromResult(_info.Run(path));
 
-    public override Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, CancellationToken ct) =>
-        _move.Run(sourcePath, destinationPath, ct);
+    public override Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, bool overwrite, bool createDirectories, CancellationToken ct) =>
+        Task.FromResult(_move.Run(sourcePath, destinationPath, overwrite, createDirectories));
 
     public override Task<FsResult<FsRemoveResult>> DeleteAsync(string path, CancellationToken ct) =>
         _remove.Run(path, ct);

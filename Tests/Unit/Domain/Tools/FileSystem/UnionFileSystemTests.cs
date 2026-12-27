@@ -191,7 +191,7 @@ public class UnionFileSystemTests
         _sugary.Files["night-low/watch.json"] = Trigger("glucose");
         _sugary.Hidden.Add("night-low");
 
-        Error(await Union().MoveAsync("porch/watch.json", "night-low/watch.json", CancellationToken.None))
+        Error(await Union().MoveAsync("porch/watch.json", "night-low/watch.json", false, true, CancellationToken.None))
             .ErrorCode.ShouldBe(ToolError.Codes.AlreadyExists);
         _home.Files.Keys.ShouldContain("porch/watch.json");
     }
@@ -201,7 +201,7 @@ public class UnionFileSystemTests
     [Fact]
     public async Task AMoveToTheRoot_AsksNobodyWhetherTheRootIsTaken()
     {
-        var moved = await Union().MoveAsync("porch/watch.json", "/", CancellationToken.None);
+        var moved = await Union().MoveAsync("porch/watch.json", "/", false, true, CancellationToken.None);
 
         _sugary.Probed.ShouldBeEmpty();
         _home.Probed.ShouldBeEmpty();
@@ -307,7 +307,7 @@ public class UnionFileSystemTests
     [Fact]
     public async Task AMoveBetweenEntriesOfTwoMembers_IsRefused()
     {
-        Error(await Union().MoveAsync("low/watch.json", "porch/watch.json", CancellationToken.None))
+        Error(await Union().MoveAsync("low/watch.json", "porch/watch.json", false, true, CancellationToken.None))
             .ErrorCode.ShouldBe(ToolError.Codes.InvalidArgument);
         _sugary.Files.Keys.ShouldContain("low/watch.json");
     }
@@ -315,7 +315,7 @@ public class UnionFileSystemTests
     [Fact]
     public async Task AMoveWithinOneMembersEntry_IsThatMembers()
     {
-        Ok(await Union().MoveAsync("low/watch.json", "lower/watch.json", CancellationToken.None));
+        Ok(await Union().MoveAsync("low/watch.json", "lower/watch.json", false, true, CancellationToken.None));
 
         _sugary.Files.Keys.ShouldContain("lower/watch.json");
     }
@@ -400,7 +400,7 @@ public class UnionFileSystemTests
         public Task<FsResult<FsEditResult>> EditAsync(string path, IReadOnlyList<TextEdit> edits, CancellationToken ct) => Note().EditAsync(path, edits, ct);
         public Task<FsResult<FsGlobResult>> GlobAsync(string basePath, string pattern, CancellationToken ct) => Note().GlobAsync(basePath, pattern, ct);
         public Task<FsResult<FsSearchResult>> SearchAsync(string query, bool regex, string? path, string? directoryPath, string? filePattern, int maxResults, int contextLines, VfsTextSearchOutputMode outputMode, CancellationToken ct) => Note().SearchAsync(query, regex, path, directoryPath, filePattern, maxResults, contextLines, outputMode, ct);
-        public Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, CancellationToken ct) => Note().MoveAsync(sourcePath, destinationPath, ct);
+        public Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, bool overwrite, bool createDirectories, CancellationToken ct) => Note().MoveAsync(sourcePath, destinationPath, overwrite, createDirectories, ct);
         public Task<FsResult<FsRemoveResult>> DeleteAsync(string path, CancellationToken ct) => Note().DeleteAsync(path, ct);
         public Task<FsResult<FsExecResult>> ExecAsync(string path, string command, int? timeoutSeconds, CancellationToken ct) => Note().ExecAsync(path, command, timeoutSeconds, ct);
         public Task<FsResult<FsQueryResult>> QueryAsync(string path, string sql, int maxRows, CancellationToken ct) => Note().QueryAsync(path, sql, maxRows, ct);
@@ -517,7 +517,7 @@ internal sealed class EntryMount(string name, Dictionary<string, string> files) 
             : new FsResult<FsRemoveResult>.Ok(new FsRemoveResult { Status = "success", Message = "removed", OriginalPath = path, TrashPath = "none" }));
     }
 
-    public override Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, CancellationToken ct)
+    public override Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, bool overwrite, bool createDirectories, CancellationToken ct)
     {
         if (!Files.Remove(sourcePath, out var content))
         {

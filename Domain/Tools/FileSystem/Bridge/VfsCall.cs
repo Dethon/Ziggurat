@@ -362,11 +362,27 @@ public sealed class VfsCall
                 SourcePath = from,
                 DestinationPath = to,
                 Intent = TransferIntent.Move
-            }, ct)).TryGetValue(out _, out var error)
-                ? new BridgeAnswer<bool>.Ok(true)
+            }, ct)).TryGetValue(out var moved, out var error)
+                ? Whole(moved)
                 : BridgeAnswer<bool>.From(error);
         return Logged(answer, from, VfsChange.Operations.Move, to);
     }
+
+    // A rename is all or nothing to the command that made it: told that one which left its source behind succeeded, a
+    // script goes on as if the source were gone.
+    private static BridgeAnswer<bool> Whole(FsTransferResult moved) =>
+        moved.Status == FsTransferResult.Ok
+            ? new BridgeAnswer<bool>.Ok(true)
+            : BridgeAnswer<bool>.From(ToolError.Result(
+                ToolError.Codes.PartialSuccess,
+                $"{moved.Note} Not moved: " + string.Join("; ", (moved.Entries ?? [])
+                    .Where(entry => entry.Status != FsTransferResult.Ok)
+                    .Take(MostNamed)
+                    .Select(entry => $"{entry.Source}: {entry.Error}")),
+                "Compare the two before moving it again."));
+
+    // Enough to tell what kind of thing stayed; a directory's worth would crowd the rest out of the exec's answer.
+    private const int MostNamed = 10;
 
     // An action file run from a script: the exec tool's call on the action's directory, `./<name>`
     // with the script's arguments as the words they were, so the mount's own catalog decides what it

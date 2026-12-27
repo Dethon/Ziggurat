@@ -163,7 +163,7 @@ public class ScheduleFileSystemJourneyTests
         await store.CreateAsync(SeedSchedule() with { CreatedBy = new Principal("telegram", "FranTG") }, CancellationToken.None);
         var fs = Build(store).For(Caller("signalr", "Ana"));
 
-        await fs.MoveAsync("/jonas/morning-news", "/jonas/evening-news", CancellationToken.None);
+        await fs.MoveAsync("/jonas/morning-news", "/jonas/evening-news", false, true, CancellationToken.None);
 
         (await store.GetAsync(Home, "evening-news", CancellationToken.None))!.CreatedBy
             .ShouldBe(WriterOn("signalr", "Ana"));
@@ -357,7 +357,7 @@ public class ScheduleFileSystemJourneyTests
             (await fs.EditAsync(action, [new TextEdit("a", "b")], CancellationToken.None)).ShouldBeOfType<FsResult<FsEditResult>.Err>().Error,
             (await fs.CreateAsync(action, ValidSpec, true, true, CancellationToken.None)).ShouldBeOfType<FsResult<FsCreateResult>.Err>().Error,
             (await fs.DeleteAsync(action, CancellationToken.None)).ShouldBeOfType<FsResult<FsRemoveResult>.Err>().Error,
-            (await fs.MoveAsync(action, "/jonas/elsewhere", CancellationToken.None)).ShouldBeOfType<FsResult<FsMoveResult>.Err>().Error
+            (await fs.MoveAsync(action, "/jonas/elsewhere", false, true, CancellationToken.None)).ShouldBeOfType<FsResult<FsMoveResult>.Err>().Error
         };
 
         refusals.ShouldAllBe(e => e.ErrorCode == ToolError.Codes.UnsupportedOperation
@@ -469,11 +469,11 @@ public class ScheduleFileSystemJourneyTests
             new AgentCatalogEntry("jonas", "Jonas", null),
             new AgentCatalogEntry("home", "Home", null));
 
-        var move = await fs.MoveAsync("/jonas/morning-news", "/home/morning-news", CancellationToken.None);
+        var move = await fs.MoveAsync("/jonas/morning-news", "/home/morning-news", false, true, CancellationToken.None);
         move.ShouldBeOfType<FsResult<FsMoveResult>.Ok>();
         store.Items["morning-news"].AgentId.ShouldBe("home");
 
-        var conflict = await fs.MoveAsync("/home/morning-news", "/jonas/evening-news", CancellationToken.None);
+        var conflict = await fs.MoveAsync("/home/morning-news", "/jonas/evening-news", false, true, CancellationToken.None);
         conflict.ShouldBeOfType<FsResult<FsMoveResult>.Err>();
 
         var deleteStatus = await fs.DeleteAsync("/jonas/evening-news/status.json", CancellationToken.None);
