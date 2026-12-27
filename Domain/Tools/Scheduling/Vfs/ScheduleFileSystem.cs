@@ -334,7 +334,7 @@ public sealed class ScheduleFileSystem(
         }
 
         var zone = await ZoneAsync(ct);
-        var validation = ValidateSpec(spec!, zone);
+        var validation = ValidateSpec(spec!, null, zone);
         if (validation is not null)
         {
             return new FsResult<FsCreateResult>.Err(validation);
@@ -366,7 +366,7 @@ public sealed class ScheduleFileSystem(
         return new FsResult<FsCreateResult>.Ok(new FsCreateResult
         {
             Status = "created", FilePath = path, Size = content.Length.ToString(), Lines = content.Split('\n').Length,
-            Note = NextRun(schedule.NextRunAt, zone)
+            Note = NextRun(schedule, zone)
         });
     }
 
@@ -396,7 +396,7 @@ public sealed class ScheduleFileSystem(
             return new FsResult<Rewritten<FsEditResult>>.Err(specError);
         }
 
-        var validation = ValidateSpec(spec!, zone);
+        var validation = ValidateSpec(spec!, existing.CronExpression, zone);
         if (validation is not null)
         {
             return new FsResult<Rewritten<FsEditResult>>.Err(validation);
@@ -422,7 +422,7 @@ public sealed class ScheduleFileSystem(
 
         return Rewrite(updated, new FsEditResult
         {
-            Status = "edited", FilePath = path, TotalOccurrencesReplaced = applied.Total, Note = NextRun(updated.NextRunAt, zone),
+            Status = "edited", FilePath = path, TotalOccurrencesReplaced = applied.Total, Note = NextRun(updated, zone),
             Edits = applied.Details
         });
     }
@@ -590,7 +590,8 @@ public sealed class ScheduleFileSystem(
         }
     }
 
-    private ToolErrorResult? ValidateSpec(SpecDto spec, TimeZoneInfo zone)
+    // `keptCron`: the one the schedule already has, which an edit of something else is not refused for.
+    private ToolErrorResult? ValidateSpec(SpecDto spec, string? keptCron, TimeZoneInfo zone)
     {
         if (string.IsNullOrWhiteSpace(spec.Prompt))
         {
@@ -610,6 +611,11 @@ public sealed class ScheduleFileSystem(
         if (spec.Cron is not null && !cronValidator.IsValid(spec.Cron))
         {
             return Error(ToolError.Codes.InvalidArgument, $"Invalid cron expression: {spec.Cron}");
+        }
+
+        if (spec.Cron is not null && spec.Cron != keptCron && ComputeNextRunAt(spec, zone) is null)
+        {
+            return Error(ToolError.Codes.InvalidArgument, $"cron never runs: no date matches '{spec.Cron}'");
         }
 
         if (spec.DeliverTo?.Any(string.IsNullOrWhiteSpace) == true)
@@ -651,11 +657,12 @@ public sealed class ScheduleFileSystem(
     // than working out a cron against the turn's timestamp: at 01:09 on a Tuesday, a model told only
     // that a weekday 08:15 schedule was created said its first run was tomorrow. The day is named
     // beside the date, and the wall time carries the zone's name with no offset to apply.
-    private static string? NextRun(DateTime? nextRunAt, TimeZoneInfo zone) =>
-        ToZone(nextRunAt, zone) is { } next
+    // Without one it is a cron no date matches, kept from before such a cron was refused.
+    private static string NextRun(Schedule schedule, TimeZoneInfo zone) =>
+        ToZone(schedule.NextRunAt, zone) is { } next
             ? string.Create(CultureInfo.InvariantCulture,
                 $"It next runs on {next:dddd yyyy-MM-dd} at {next:HH:mm}, the household's time ({zone.Id}).")
-            : null;
+            : $"It never runs: no date matches its cron '{schedule.CronExpression}'.";
 
     private DateTime? ComputeNextRunAt(SpecDto spec, TimeZoneInfo zone) =>
         spec.RunAt ?? (spec.Cron is not null
