@@ -32,7 +32,9 @@ public class ChatMonitorStaleAgentTests
         bool asksItsPerson = true)
         {
             AsksItsPerson.Enqueue(asksItsPerson);
-            return Task.FromResult<DisposableAgent>(agents[Interlocked.Increment(ref _built) - 1]);
+            return Interlocked.Increment(ref _built) is var at && at <= agents.Length
+                ? Task.FromResult<DisposableAgent>(agents[at - 1])
+                : Task.FromException<DisposableAgent>(new AgentNotFoundException(agentId, tenantId));
         }
 
         public DisposableAgent CreateSubAgent(
@@ -68,6 +70,22 @@ public class ChatMonitorStaleAgentTests
         rebuilt.ReceivedMessages.ShouldHaveSingleItem().Last().Text.ShouldBe("second");
         built.DisposeCalls.ShouldBe(1);
         rebuilt.WarmupCalls.ShouldBe(1);
+    }
+
+    // Its household removed it between two turns: the second is told so, as a new conversation's first is.
+    [Fact]
+    public async Task AnAgentRemovedBetweenTurns_ItsNextTurnIsToldNobodyAnswersThere()
+    {
+        var built = new FakeAiAgent { Stale = true };
+        var channel = MonitorTestMocks.CreateChannel(messages:
+        [
+            MonitorTestMocks.CreateChannelMessage(content: "first"), MonitorTestMocks.CreateChannelMessage(content: "second")
+        ]);
+
+        await RunTwoTurnsAsync(new OneAgentPerBuild(built), channel);
+
+        built.ReceivedMessages.ShouldHaveSingleItem().Last().Text.ShouldBe("first");
+        channel.SentReplies.ShouldContain(r => r.ContentType == ReplyContentType.Error && r.Content == RefusalAnswers.NoAgent);
     }
 
     // A conversation a satellite opened has an agent with no question for its person, and the one built
