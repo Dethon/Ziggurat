@@ -38,7 +38,7 @@ public class LemonadeLanguageVoiceTests(LemonadeFixture fixture, ITestOutputHelp
             .Get<VoiceSettings>()!.Tts.OpenAi with
         { BaseUrl = fixture.BaseUrl };
         var tts = new LanguageVoiceTextToSpeech(
-            new OpenAiTextToSpeech(factory, shipped, NullLogger<OpenAiTextToSpeech>.Instance),
+            new OpenAiTextToSpeech(factory, shipped, TimeProvider.System, NullLogger<OpenAiTextToSpeech>.Instance),
             new LinguaLanguageDetector([.. shipped.Voices.Keys], shipped.VoiceLanguageConfidence),
             shipped);
 

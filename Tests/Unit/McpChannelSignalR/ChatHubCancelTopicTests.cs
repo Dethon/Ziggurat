@@ -86,7 +86,7 @@ public class ChatHubCancelTopicTests : IDisposable
 
         await _hub.CancelTopic(TopicId);
 
-        _approvalService.GetPendingApprovalForTopic(TopicId).ShouldBeNull();
+        _approvalService.PendingApprovalsForTopic(TopicId).ShouldBeEmpty();
         (await AgentPollsAsync()).ShouldNotBeNull().Kind.ShouldBe(ChannelInboxItemKind.Cancel);
         await Eventually.Settle();
         approvalTask.IsCompleted.ShouldBeFalse();
@@ -121,12 +121,12 @@ public class ChatHubCancelTopicTests : IDisposable
         var approvalTask = _approvalService.RequestApprovalAsync(
             new RequestApprovalParams { ConversationId = "7:42", Requests = requests });
 
-        _approvalService.GetPendingApprovalForTopic(TopicId).ShouldNotBeNull();
+        _approvalService.PendingApprovalsForTopic(TopicId).ShouldHaveSingleItem();
 
         await _hub.CancelTopic(TopicId);
 
         (await approvalTask).ShouldBe("rejected");
-        _approvalService.GetPendingApprovalForTopic(TopicId).ShouldBeNull();
+        _approvalService.PendingApprovalsForTopic(TopicId).ShouldBeEmpty();
     }
 
     // The model's own question holds its call open the same way, and is answered by nobody.

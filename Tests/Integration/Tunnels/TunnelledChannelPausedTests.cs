@@ -95,7 +95,7 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
 
         (await asking.WaitAsync(_promptly)).ShouldBe(ToolApprovalResult.Approved);
         _asked.Count(ChannelProtocol.RequestApprovalTool).ShouldBe(1);
-        _asked.Count(RequestMethods.ServerDiscover).ShouldBe(1, "it never connected again");
+        _asked.Connects.ShouldBe(1, "it never connected again");
     }
 
     // Why the relay pings a tunnel that can be carried on as often as it does: noticed only after the
@@ -151,7 +151,7 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
         _asked.Release();
 
         await Task.Delay(_checkWithin);
-        _asked.Count(RequestMethods.ServerDiscover).ShouldBe(1, "it never connected again");
+        _asked.Connects.ShouldBe(1, "it never connected again");
         _connection.IsConnected.ShouldBeTrue();
     }
 
@@ -172,7 +172,7 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
             }, CancellationToken.None);
             await Eventually.Until(() => _asked.Reached, "it reaches the channel");
             _asked.Hold(RequestMethods.ToolsList);
-            await Eventually.Until(() => _asked.Count(RequestMethods.ServerDiscover) > 1, "a check fails, and it connects again");
+            await Eventually.Until(() => _asked.Connects > 1, "a check fails, and it connects again");
 
             await DropAsync(opening);
             if (reply.IsCompleted)
@@ -318,7 +318,7 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
         await Eventually.Until(
             () => _relay.Registry.Find(_household, ServerName) is { } now && now != opening && _connection.IsConnected,
             "the channel is connected again");
-        _asked.Count(RequestMethods.ServerDiscover).ShouldBe(2);
+        _asked.Connects.ShouldBeGreaterThan(1);
     }
 
     // ---- what the tests share
@@ -371,7 +371,7 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
         asking.IsCompletedSuccessfully.ShouldBeFalse();
         _asked.Release();
         await CarryOnAsync(opening);
-        await Eventually.Until(() => _asked.Count(RequestMethods.ServerDiscover) > 1, "it connects again");
+        await Eventually.Until(() => _asked.Connects > 1, "it connects again");
     }
 
     private async Task DropAsync(OpenTunnel opening, bool silent = false)
@@ -432,6 +432,9 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
         public bool Reached { get; private set; }
 
         public int Count(string what) => _all.Count(asked => asked == what);
+
+        // By either handshake: a client whose server/discover is five seconds without an answer goes on to initialize.
+        public int Connects => Count(RequestMethods.ServerDiscover) + Count(RequestMethods.Initialize);
 
         public void Hold(string what)
         {

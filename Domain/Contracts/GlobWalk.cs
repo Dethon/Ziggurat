@@ -20,6 +20,9 @@ public sealed class GlobWalk
 
     public bool BudgetReached { get; private set; }
 
+    // The links it met and neither followed nor matched, where it was asked for everything and saw all of it.
+    public IReadOnlyList<string> Links { get; private set; } = [];
+
     // Only the walk itself reports, which is why the setters above are private rather than a
     // comment asking callers not to write them.
     public void Record(int entriesScanned, bool budgetReached)
@@ -27,4 +30,6 @@ public sealed class GlobWalk
         EntriesScanned = entriesScanned;
         BudgetReached = budgetReached;
     }
+
+    public void LeftOut(IReadOnlyList<string> links) => Links = links;
 }

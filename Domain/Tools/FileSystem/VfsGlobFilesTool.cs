@@ -49,7 +49,8 @@ public class VfsGlobFilesTool(IVirtualFileSystemRegistry registry)
                 Entries = glob.Entries.Select(resolution.ToVirtualPath).ToList(),
                 Executables = glob.Executables?.Select(resolution.ToVirtualPath).ToList(),
                 // A transfer's to know: to a reader the entry is a file like any other.
-                Rendered = null
+                Rendered = null,
+                Links = null
             })
             .ToNode();
 

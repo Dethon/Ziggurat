@@ -72,9 +72,10 @@ public static partial class HtmlProcessor
 
     internal static void StripNoise(IDocument document, Uri? pageAddress = null)
     {
+        var relativeTo = RelativeTo(document, pageAddress);
         foreach (var link in document.QuerySelectorAll("a[href]"))
         {
-            if (AsRead(link.GetAttribute("href")!, pageAddress) is { } read)
+            if (AsRead(link.GetAttribute("href")!, relativeTo, pageAddress) is { } read)
             {
                 link.SetAttribute("href", read);
             }
@@ -106,29 +107,46 @@ public static partial class HtmlProcessor
         }
     }
 
-    // A link as the text gives it: without its tracking, and from the site's root where it is the site's own.
-    // Null for what is not a web address (mailto, javascript) or cannot be told to be one.
-    private static string? AsRead(string href, Uri? pageAddress)
+    // What the page's relative links are relative to: its own address, unless it names another (<base href>).
+    private static Uri? RelativeTo(IDocument document, Uri? pageAddress)
     {
-        if (!(pageAddress is null ? Uri.TryCreate(href, UriKind.Absolute, out var url) : Uri.TryCreate(pageAddress, href, out url))
-            || url.Scheme is not ("http" or "https"))
+        var named = document.QuerySelector("base[href]")?.GetAttribute("href");
+        return named is not null
+               && (pageAddress is null ? Uri.TryCreate(named, UriKind.Absolute, out var url) : Uri.TryCreate(pageAddress, named, out url))
+               && IsWeb(url)
+            ? url
+            : pageAddress;
+    }
+
+    // A link as the text gives it: without its tracking, from the site's root where it is the site's own, and
+    // whole where it is another's. Null for what is not a web address (mailto, javascript) or cannot be told to
+    // be one, and for another site's link there is nothing to change in.
+    private static string? AsRead(string href, Uri? relativeTo, Uri? pageAddress)
+    {
+        var isWhole = Uri.TryCreate(href, UriKind.Absolute, out var url) && IsWeb(url);
+        if (!isWhole && !(relativeTo is not null && Uri.TryCreate(relativeTo, href, out url) && IsWeb(url)))
         {
             return null;
         }
 
-        var pairs = url.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries);
+        var pairs = url!.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries);
         var kept = pairs.Where(pair => !_trackingParameters.Contains(pair.Split('=')[0])).ToList();
-        var ownSite = pageAddress is not null
-                      && (url.Host == pageAddress.Host || url.Host == "www." + pageAddress.Host);
-        if (!ownSite && kept.Count == pairs.Length)
+        var ownSite = pageAddress is not null && IsSameSite(url, pageAddress);
+        if (!ownSite && isWhole && kept.Count == pairs.Length)
         {
-            // Another site's link with nothing to take out is left as it was written.
             return null;
         }
 
         var fromRoot = url.AbsolutePath + (kept.Count > 0 ? "?" + string.Join('&', kept) : "") + url.Fragment;
         return ownSite ? fromRoot : url.GetLeftPart(UriPartial.Authority) + fromRoot;
     }
+
+    private static bool IsWeb(Uri url) => url.Scheme is "http" or "https";
+
+    // Its www and its other scheme are the site's too; another port is another server.
+    private static bool IsSameSite(Uri url, Uri page) =>
+        (url.Host == page.Host || url.Host == "www." + page.Host)
+        && (url.Port == page.Port || (url.IsDefaultPort && page.IsDefaultPort));
 
     private static HtmlProcessingResult ProcessWithSelector(BrowseRequest request, IDocument document)
     {
@@ -151,7 +169,7 @@ public static partial class HtmlProcessor
                 $"CSS selector '{request.Selector}' did not match any elements");
         }
 
-        var contentParts = elements.Select(e => HtmlConverter.Convert(e, WebFetchOutputFormat.Markdown)).ToList();
+        var contentParts = elements.Select(e => HtmlConverter.Convert(e)).ToList();
         var content = string.Join("\n\n---\n\n", contentParts);
 
         return CreateSuccessResult(request.MaxLength, request.Offset, document.Title, content,
@@ -160,7 +178,7 @@ public static partial class HtmlProcessor
 
     private static HtmlProcessingResult ProcessFullBody(BrowseRequest request, IDocument document)
     {
-        var content = HtmlConverter.Convert(document.Body ?? document.DocumentElement, WebFetchOutputFormat.Markdown);
+        var content = HtmlConverter.Convert(document.Body ?? document.DocumentElement);
 
         return CreateSuccessResult(request.MaxLength, request.Offset, document.Title, content,
             ExtractMetadata(document));
@@ -180,7 +198,7 @@ public static partial class HtmlProcessor
         if (landmarks is [var main] && main.TextContent.Trim().Length >= MinTrustedExtractionChars)
         {
             return CreateSuccessResult(request.MaxLength, request.Offset, document.Title,
-                HtmlConverter.Convert(main, WebFetchOutputFormat.Markdown), ExtractMetadata(document));
+                HtmlConverter.Convert(main), ExtractMetadata(document));
         }
 
         return ProcessFullBody(request, document);
@@ -209,7 +227,7 @@ public static partial class HtmlProcessor
         }
 
         var metadata = UpdateMetadataFromArticle(ExtractMetadata(document), article);
-        var articleContent = HtmlConverter.Convert(article.Content, WebFetchOutputFormat.Markdown);
+        var articleContent = HtmlConverter.Convert(article.Content);
 
         return CreateSuccessResult(request.MaxLength, request.Offset, article.Title, articleContent, metadata);
     }

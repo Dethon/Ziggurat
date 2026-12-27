@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Domain.Agents;
+using Domain.Alerts;
 using Domain.Apps;
 using Domain.Contracts;
 using Domain.DTOs;
@@ -331,7 +332,8 @@ public sealed class TimersServer : IAsyncDisposable
             .AddToolServer(new TimersServerSettings())
             .AddFileSystemTools<TimerFileSystem>()
             .AddFileSystemResource<TimerFileSystem>());
-        var ringing = new TimerFireService(store, satellites, channels, clock, NullLogger<TimerFireService>.Instance);
+        var ringing = new TimerFireService(
+            store, new AlertRinger(satellites, channels, NullLogger<AlertRinger>.Instance), clock, NullLogger<TimerFireService>.Instance);
         await ringing.StartAsync(CancellationToken.None);
         return new TimersServer(server, ringing, clock, channels, satellites);
     }

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Domain.DTOs;
 using Domain.DTOs.WebChat;
 using Domain.Speech;
@@ -14,6 +15,7 @@ using WebChat.Client.State.Space;
 using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Toast;
 using WebChat.Client.State.Topics;
+using WebChat.Client.State.UserIdentity;
 using WebChat.Client.State.VoiceMode;
 
 namespace WebChat.Client.State.Effects;
@@ -40,6 +42,7 @@ public sealed class VoiceModeEffect : IDisposable
     private readonly SpaceStore _spaceStore;
     private readonly StreamingStore _streamingStore;
     private readonly MessagesStore _messagesStore;
+    private readonly UserIdentityStore _identity;
     private readonly IDictationService _tickets;
     private readonly IVoiceModeService _voiceMode;
     private readonly TurnSender _turns;
@@ -71,6 +74,9 @@ public sealed class VoiceModeEffect : IDisposable
     private ToolApprovalRequestMessage? _approval;
     private int _approvalAsks;
 
+    // The questions asked while that one is, oldest first: tool calls run side by side, and each waits for its answer.
+    private ImmutableList<ToolApprovalRequestMessage> _approvalsNext = [];
+
     // A satellite's two tries (RequestApprovalTool): the question, and once more when not understood.
     private const int ApprovalAsks = 2;
 
@@ -84,6 +90,7 @@ public sealed class VoiceModeEffect : IDisposable
         SpaceStore spaceStore,
         StreamingStore streamingStore,
         MessagesStore messagesStore,
+        UserIdentityStore identity,
         OpenConversation openConversation,
         IDictationService tickets,
         IVoiceModeService voiceMode,
@@ -101,6 +108,7 @@ public sealed class VoiceModeEffect : IDisposable
         _spaceStore = spaceStore;
         _streamingStore = streamingStore;
         _messagesStore = messagesStore;
+        _identity = identity;
         _tickets = tickets;
         _voiceMode = voiceMode;
         _turns = turns;
@@ -116,6 +124,8 @@ public sealed class VoiceModeEffect : IDisposable
             dispatcher.RegisterHandler<ToggleVoiceMode>(_ =>
                 (_store.State.IsOn ? EndAsync(done: true) : StartAsync()).LogFaults(_logger, nameof(ToggleVoiceMode))),
             dispatcher.RegisterHandler<ReplyGrew>(OnReplyGrew),
+            dispatcher.RegisterHandler<PersonsMessageStreamed>(streamed =>
+                OnPersonsMessageAsync(streamed).LogFaults(_logger, nameof(PersonsMessageStreamed))),
             dispatcher.RegisterHandler<StreamCompleted>(completed =>
                 OnCompletedAsync(completed.TopicId).LogFaults(_logger, nameof(StreamCompleted))),
             dispatcher.RegisterHandler<ReplySettled>(settled =>
@@ -320,15 +330,29 @@ public sealed class VoiceModeEffect : IDisposable
     // reader was measured against, and the card on screen stays the other way to answer.
     private void OnApprovalAsked(ShowApproval asked)
     {
-        if (!_awaitingReply || asked.TopicId is null || asked.TopicId != TopicId || _approval is not null)
+        var id = asked.Request.ApprovalId;
+        if (!_awaitingReply || asked.TopicId is null || asked.TopicId != TopicId
+            || _approval?.ApprovalId == id || _approvalsNext.Any(next => next.ApprovalId == id))
         {
             return;
         }
 
         _replyBegan = true;
-        _approval = asked.Request;
+        _approvalsNext = _approvalsNext.Add(asked.Request);
+        AskNextApprovalAsync().LogFaults(_logger, nameof(OnApprovalAsked));
+    }
+
+    private async Task AskNextApprovalAsync()
+    {
+        if (_approval is not null || _approvalsNext.FirstOrDefault() is not { } next)
+        {
+            return;
+        }
+
+        _approvalsNext = _approvalsNext.RemoveAt(0);
+        _approval = next;
         _approvalAsks = 0;
-        AskApprovalAsync(again: false).LogFaults(_logger, nameof(OnApprovalAsked));
+        await AskApprovalAsync(again: false);
     }
 
     private async Task AskApprovalAsync(bool again)
@@ -370,10 +394,13 @@ public sealed class VoiceModeEffect : IDisposable
                 approval.ApprovalId,
                 answer == ApprovalResponse.Approved ? ToolApprovalResult.Approved : ToolApprovalResult.Rejected);
         }
+
+        await AskNextApprovalAsync();
     }
 
     private void OnApprovalGone(string approvalId)
     {
+        _approvalsNext = _approvalsNext.RemoveAll(next => next.ApprovalId == approvalId);
         if (_approval?.ApprovalId != approvalId)
         {
             return;
@@ -385,6 +412,8 @@ public sealed class VoiceModeEffect : IDisposable
             Show(VoiceModePhase.Thinking);
             _bridge.StopListeningAsync().LogFaults(_logger, nameof(OnApprovalGone));
         }
+
+        AskNextApprovalAsync().LogFaults(_logger, nameof(OnApprovalGone));
     }
 
     private void OnReplyGrew(ReplyGrew grew)
@@ -400,6 +429,18 @@ public sealed class VoiceModeEffect : IDisposable
 
     private static IReadOnlyList<string> Heard(ReplyNarration narration, ChatMessageModel message) =>
         narration.Heard(message.MessageId, message.Content, message.Tools is { Count: > 0 });
+
+    // Somebody else's queued message, drawn as its turn comes: what follows on the stream answers them, so the reply
+    // to what was heard is over with no end told. One's own typed meanwhile is part of one's own conversation, and a
+    // fire's prompt, which is nobody's send, is drawn in the middle of the reply it waits behind.
+    private async Task OnPersonsMessageAsync(PersonsMessageStreamed streamed)
+    {
+        if (_awaitingReply && _replyBegan && streamed.TopicId == TopicId && streamed.Message.CorrelationId is not null
+            && streamed.Message.SenderId != _identity.State.SignedIn?.UserId)
+        {
+            await SayWhatIsLeftAsync();
+        }
+    }
 
     private async Task OnCompletedAsync(string topicId)
     {
@@ -436,6 +477,7 @@ public sealed class VoiceModeEffect : IDisposable
         _awaitingReply = false;
 
         // A question the turn ended under (refused elsewhere, timed out) has no answer to wait for.
+        _approvalsNext = [];
         if (_approval is { } unanswered)
         {
             OnApprovalGone(unanswered.ApprovalId);
@@ -479,8 +521,9 @@ public sealed class VoiceModeEffect : IDisposable
             return;
         }
 
-        // A turn nothing was said to has no follow-up to wait for, and a conversation has a last one.
-        if (_narration is not { SpokeAny: true } || ++_followUps > _options.MaxTurns)
+        // A turn nothing was said to has no follow-up to wait for, a conversation has a last one, and words heard
+        // while somebody else is being answered would wait behind that (StartAsync).
+        if (_narration is not { SpokeAny: true } || Streaming(TopicId) || ++_followUps > _options.MaxTurns)
         {
             await EndAsync(done: true);
             return;
@@ -522,6 +565,7 @@ public sealed class VoiceModeEffect : IDisposable
         _narration = null;
         _ticket = null;
         _approval = null;
+        _approvalsNext = [];
         _speechUrl = null;
         _options = null;
         Show(VoiceModePhase.Off);

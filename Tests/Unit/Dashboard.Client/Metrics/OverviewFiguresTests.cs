@@ -28,7 +28,7 @@ public sealed class OverviewFiguresTests : IDisposable
 
     private static MetricsSummary Summary(long inputTokens) => new(
         InputTokens: inputTokens, OutputTokens: 0, TotalTokens: inputTokens,
-        Cost: 0, ToolCalls: 0, ToolErrors: 0);
+        Cost: 0, ToolCalls: 0, Errors: 0);
 
     // The KPI row's half of the same overlapping-load defect the families have: the thirty-day
     // summary is the slower request and used to land last, so the KPI row showed thirty days of

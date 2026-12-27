@@ -159,9 +159,15 @@ public sealed partial class ChatHub
         return approvalService.IsApprovalPending(approvalId);
     }
 
+    // Every approval the topic still waits on, for a page opening it or back on it, as its questions are.
+    public async Task<IReadOnlyList<ToolApprovalRequestMessage>> GetPendingApprovalsForTopic(string topicId)
+    {
+        return await SessionToReadAsync(topicId) is null ? [] : approvalService.PendingApprovalsForTopic(topicId);
+    }
+
+    // An installed page from before several could be told: the oldest, and the next when it asks again.
     public async Task<ToolApprovalRequestMessage?> GetPendingApprovalForTopic(string topicId)
     {
-        await SessionToReadAsync(topicId);
-        return approvalService.GetPendingApprovalForTopic(topicId);
+        return (await GetPendingApprovalsForTopic(topicId)).FirstOrDefault();
     }
 }

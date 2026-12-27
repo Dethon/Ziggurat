@@ -33,6 +33,9 @@ public static class DiskWalk
         AttributesToSkip = FileAttributes.ReparsePoint
     };
 
+    // The pattern that matches every entry, which a transfer lists its source by.
+    public const string Everything = "**/*";
+
     public readonly record struct Entry(string Path, bool IsDirectory);
 
     public static IEnumerable<Entry> Entries(string root)
@@ -43,6 +46,18 @@ public static class DiskWalk
             yield return walk.Current;
         }
     }
+
+    // The links under the root, which the walk above leaves out. Told apart by a stat of each entry, so it is for a tree
+    // already known to be small.
+    public static IEnumerable<string> Links(string root) =>
+        new FileSystemEnumerable<string>(
+            root,
+            (ref entry) => entry.ToFullPath(),
+            new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = true })
+        {
+            ShouldIncludePredicate = (ref entry) => entry.Attributes.HasFlag(FileAttributes.ReparsePoint),
+            ShouldRecursePredicate = (ref entry) => !entry.Attributes.HasFlag(FileAttributes.ReparsePoint)
+        };
 
     // A directory under the root that stops answering mid-walk is left out, and the walk goes on. A
     // root that is a container's holds /proc, where a process ending while its directory is open

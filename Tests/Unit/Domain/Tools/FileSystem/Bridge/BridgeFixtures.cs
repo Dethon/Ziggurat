@@ -59,7 +59,7 @@ internal class MemoryDisk(string name, IDictionary<string, string> files, string
             ? FsError.Fail<FsMoveOutCheckResult>(global::Domain.Tools.ToolError.Codes.PermissionDenied, $"{path} cannot leave {name}")
             : FsMoveOutCheckResult.Allow(path));
 
-    public override Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, CancellationToken ct)
+    public override Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, bool overwrite, bool createDirectories, CancellationToken ct)
     {
         var (from, to) = (sourcePath.Trim('/'), destinationPath.Trim('/'));
         if (!Files.ContainsKey(from))

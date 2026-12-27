@@ -322,7 +322,7 @@ public class MockedWritesTests
         public override Task<FsResult<FsEditResult>> EditAsync(string path, IReadOnlyList<TextEdit> edits, CancellationToken ct) =>
             Changed($"edit {path}", new FsEditResult { Status = "success", FilePath = path, TotalOccurrencesReplaced = 1, Edits = [] });
 
-        public override Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, CancellationToken ct) =>
+        public override Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, bool overwrite, bool createDirectories, CancellationToken ct) =>
             Changed($"move {sourcePath} {destinationPath}", new FsMoveResult { Status = "ok", Message = "Moved.", Source = sourcePath, Destination = destinationPath });
 
         public override Task<FsResult<FsCopyResult>> CopyAsync(string sourcePath, string destinationPath,

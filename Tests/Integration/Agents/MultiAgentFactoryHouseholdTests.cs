@@ -394,6 +394,14 @@ public sealed class MultiAgentFactoryHouseholdTests : IAsyncLifetime
         (await agent.IsStaleAsync(CancellationToken.None)).ShouldBeTrue();
         _households.Add(Household, isHome: false, Settings() with { MaxToolRounds = 20 }, agents("Rhyme."));
         (await agent.IsStaleAsync(CancellationToken.None)).ShouldBeTrue();
+
+        // Removed: built again it is refused, and its conversation told nobody answers there. It went on answering.
+        _households.Add(Household, isHome: false, Settings(), new AgentsSection
+        {
+            DefaultAgent = "sugary",
+            Agents = [new HouseholdAgent { Id = "sugary", Template = "sugary", Name = "Sugary" }]
+        });
+        (await agent.IsStaleAsync(CancellationToken.None)).ShouldBeTrue();
     }
 
     // A long job's turn runs every round of calls its model asks for: a fixed cap of 50 stopped a

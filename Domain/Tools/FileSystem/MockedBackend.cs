@@ -119,7 +119,7 @@ internal sealed class MockedBackend(IFileSystemBackend inner, FileSystemMount? m
         });
 
     // The mount's own move: its source is there; what the destination holds is the mount's to judge.
-    public async Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, CancellationToken ct) =>
+    public async Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, bool overwrite, bool createDirectories, CancellationToken ct) =>
         Unoffered<FsMoveResult>(VfsMoveTool.Name)
         ?? await ThereAsync<FsMoveResult>(sourcePath, ct)
         ?? Judged(new FsMoveResult

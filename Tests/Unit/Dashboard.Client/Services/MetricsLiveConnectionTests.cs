@@ -626,7 +626,7 @@ public sealed class MetricsLiveConnectionTests : IAsyncDisposable
     }
 
     private static MetricsSummary Summary(long inputTokens) =>
-        new(inputTokens, OutputTokens: 30, TotalTokens: inputTokens + 30, Cost: 1.5m, ToolCalls: 4, ToolErrors: 1);
+        new(inputTokens, OutputTokens: 30, TotalTokens: inputTokens + 30, Cost: 1.5m, ToolCalls: 4, Errors: 1);
 
     private sealed record VoiceEventPayload(int Metric, string SatelliteId);
 

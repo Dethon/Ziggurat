@@ -147,20 +147,38 @@ export function LogScreen({
   const sessionElsewhere = (now: Exercise | null, was: Exercise) => (now ? putSession(now) : dropSession(was.id));
   const readingElsewhere = (now: BloodReading | null, was: BloodReading) => (now ? putReading(now) : dropReading(was.id));
 
+  // What is on the list as it was last saved or deleted, so a failure said before it is no longer so.
   function putDose(dose: Dose) {
+    setError(null);
     setDoses((current) => [dose, ...withoutId(current, dose.id)]);
     relink((current) => withDose(current, dose));
   }
 
   function dropDose(id: string) {
+    setError(null);
     setDoses((current) => withoutId(current, id));
     relink((current) => withoutDose(current, id));
   }
 
-  const putSession = (session: Exercise) => setSessions((current) => [session, ...withoutId(current, session.id)]);
-  const dropSession = (id: string) => setSessions((current) => withoutId(current, id));
-  const putReading = (reading: BloodReading) => setReadings((current) => [reading, ...withoutId(current, reading.id)]);
-  const dropReading = (id: string) => setReadings((current) => withoutId(current, id));
+  function putSession(session: Exercise) {
+    setError(null);
+    setSessions((current) => [session, ...withoutId(current, session.id)]);
+  }
+
+  function dropSession(id: string) {
+    setError(null);
+    setSessions((current) => withoutId(current, id));
+  }
+
+  function putReading(reading: BloodReading) {
+    setError(null);
+    setReadings((current) => [reading, ...withoutId(current, reading.id)]);
+  }
+
+  function dropReading(id: string) {
+    setError(null);
+    setReadings((current) => withoutId(current, id));
+  }
 
   function doseSaved(dose: Dose) {
     setDoseSheet(null);

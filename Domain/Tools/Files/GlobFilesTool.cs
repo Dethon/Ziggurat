@@ -93,7 +93,10 @@ public class GlobFilesTool(IFileSystemClient client, LibraryPathConfig libraryPa
             Truncated = capped,
             Total = relative.Length,
             EntriesScanned = walk.EntriesScanned,
-            BudgetReached = walk.BudgetReached
+            BudgetReached = walk.BudgetReached,
+            Links = walk.Links.Count == 0 || capped
+                ? null
+                : [.. walk.Links.Select(link => ToMountRelative(_jail.Root, link)).Order(StringComparer.Ordinal)]
         });
     }
 

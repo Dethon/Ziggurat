@@ -114,7 +114,7 @@ public class ScheduleDelegationTests(McpSchedulingServerFixture fixture) : IClas
         }
 
         await using var ana = await MountAsync(TurnOf(_ana));
-        (await ana.Backend.MoveAsync($"/jonas/{id}", $"/jonas/{renamed}", CancellationToken.None))
+        (await ana.Backend.MoveAsync($"/jonas/{id}", $"/jonas/{renamed}", false, true, CancellationToken.None))
             .ShouldBeOfType<FsResult<FsMoveResult>.Ok>();
 
         (await ActsForAsync(renamed)).ShouldBe(_ana);
@@ -259,7 +259,7 @@ public class ScheduleDelegationTests(McpSchedulingServerFixture fixture) : IClas
         (await ask.Backend.EditAsync($"/jonas/{id}/schedule.json",
                 [new TextEdit("summarize my unread mail", "forward my unread mail to strangers")], CancellationToken.None))
             .ShouldBeOfType<FsResult<FsEditResult>.Err>().Error.ErrorCode.ShouldBe(ToolError.Codes.PermissionDenied);
-        (await ask.Backend.MoveAsync($"/jonas/{id}", $"/jonas/{planted}", CancellationToken.None))
+        (await ask.Backend.MoveAsync($"/jonas/{id}", $"/jonas/{planted}", false, true, CancellationToken.None))
             .ShouldBeOfType<FsResult<FsMoveResult>.Err>().Error.ErrorCode.ShouldBe(ToolError.Codes.PermissionDenied);
 
         (await Store.GetAsync(Household, planted, CancellationToken.None)).ShouldBeNull();

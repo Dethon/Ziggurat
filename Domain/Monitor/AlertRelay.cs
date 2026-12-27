@@ -4,17 +4,17 @@ using Microsoft.Extensions.Logging;
 
 namespace Domain.Monitor;
 
-// An insistent alert for one person — a timer with no satellite to ring on — rung wherever that
-// person is. A server raises it (the timers server has no channel of its own and holds no
+// An insistent alert for one person — one no satellite can ring, or can say the words of — rung wherever
+// that person is. A server raises it (the timers server has no channel of its own and holds no
 // credential), and the agent, the one party holding every channel, offers it on each other channel
 // that can show one: the person's chat clients with their push, their Telegram private chat. The
 // first dismissal ends it everywhere, as an approval's first answer does (ApprovalRelay): every
 // other channel, the one that raised it included, is settled and its offer called off.
 //
-// It ends three other ways: the server that raised it stops it (./dismiss), and every channel
-// still showing it stops; nothing could show it, and the server is told at once rather than holding
-// it as ringing; or nobody dismissed it for as long as a satellite rings a timer, and it rings out
-// everywhere. No turn is run and no model is asked.
+// It ends three other ways: it is stopped by the server that raised it (./dismiss) or at a satellite
+// ringing it too, and every channel still showing it stops; nothing could show it, and the server is
+// told at once rather than holding it as ringing; or nobody dismissed it for as long as a satellite
+// rings a timer, and it rings out everywhere. No turn is run and no model is asked.
 //
 // The connections are watched rather than read once: a household's own channel server's connection
 // appears when its tunnel first opens, and what it raises is heard from then on.
@@ -74,18 +74,19 @@ public sealed class AlertRelay(
         try
         {
             using var offering = CancellationTokenSource.CreateLinkedTokenSource(ct, stopped);
-            var dismissedOn = await FirstDismissalAsync(origin, alert, offering.Token);
+            var dismissedOn = stopped.IsCancellationRequested ? null : await FirstDismissalAsync(origin, alert, offering.Token);
             if (ct.IsCancellationRequested)
             {
                 return;
             }
 
-            var stoppedAtOrigin = stopped.IsCancellationRequested;
+            var dismissed = dismissedOn is not null || stopped.IsCancellationRequested;
             // Settled before being called off, so a channel still showing it says it was dismissed
-            // or rang out rather than only taking it down. The origin already knows when it stopped it.
+            // or rang out rather than only taking it down. The origin too, which knows it already only
+            // when it did the stopping.
             await Task.WhenAll(Reached(origin, alert)
-                .Where(channel => channel != dismissedOn && !(stoppedAtOrigin && channel == origin))
-                .Select(channel => SettleAsync(channel, alert.AlertId, dismissed: dismissedOn is not null || stoppedAtOrigin)));
+                .Where(channel => channel != dismissedOn)
+                .Select(channel => SettleAsync(channel, alert.AlertId, dismissed)));
             await offering.CancelAsync();
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -98,8 +99,8 @@ public sealed class AlertRelay(
         }
     }
 
-    // The channel the person dismissed it on, or null when it ended any other way: stopped at its
-    // origin, rung out, shown nowhere, or the agent stopping.
+    // The channel the person dismissed it on, or null when it ended any other way: stopped by the server
+    // that raised it or on a satellite, rung out, shown nowhere, or the agent stopping.
     private async Task<IAlertChannel?> FirstDismissalAsync(
         IAlertChannel origin, ChannelAlertNotification alert, CancellationToken offering)
     {

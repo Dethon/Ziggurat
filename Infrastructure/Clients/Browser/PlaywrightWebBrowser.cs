@@ -39,7 +39,8 @@ public partial class PlaywrightWebBrowser(
     TimeProvider? clock = null,
     string? timeZone = null,
     WebFileAreas? files = null,
-    TimeSpan? downloadLimit = null)
+    TimeSpan? downloadLimit = null,
+    TimeSpan? operationTimeout = null)
     : IWebBrowser, IHandoffBrowser, IPersonContexts, IAsyncDisposable
 {
     private IPlaywright? _playwright;

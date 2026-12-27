@@ -140,6 +140,7 @@ public sealed class AppPages(BuiltAppStore store, AppViewers viewers, OriginAdmi
             var html = Encoding.UTF8.GetString(bytes);
             policy = AppContentPolicy.For(served.Manifest, settings.Cdns, pinned, InlineImportMaps.Hashes(html));
             bytes = Encoding.UTF8.GetBytes(AppOriginFiles.Inject(html));
+            type = "text/html; charset=utf-8";
         }
 
         await AppAnswerAsync(context, policy, StatusCodes.Status200OK, type, bytes);

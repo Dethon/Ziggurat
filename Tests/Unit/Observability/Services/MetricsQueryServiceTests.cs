@@ -47,6 +47,9 @@ public class MetricsQueryServiceTests
         SetupSortedSet("metrics:tokens:deployment:2026-03-15", Call(0.02m, day2, 200, 100));
         SetupSortedSet("metrics:tools:deployment:2026-03-14", Tool(true, day1), Tool(false, day1));
         SetupSortedSet("metrics:tools:deployment:2026-03-15", Tool(true, day2));
+        SetupSortedSet("metrics:errors:deployment:2026-03-15",
+            new ErrorEvent { Service = "voice", ErrorType = "TimeoutException", Message = "no answer", Timestamp = day2 },
+            new ErrorEvent { Service = "agent", ErrorType = "IOException", Message = "gone", Timestamp = day2 });
 
         var result = await _sut.GetSummaryAsync(
             MetricDateRange.Spanning(new DateOnly(2026, 3, 14), new DateOnly(2026, 3, 15)));
@@ -56,7 +59,7 @@ public class MetricsQueryServiceTests
         result.TotalTokens.ShouldBe(450);
         result.Cost.ShouldBe(0.03m);
         result.ToolCalls.ShouldBe(3);
-        result.ToolErrors.ShouldBe(1);
+        result.Errors.ShouldBe(2);
     }
 
     [Fact]

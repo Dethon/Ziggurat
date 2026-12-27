@@ -61,13 +61,10 @@ public sealed class PeriodReminders(
                     continue;
                 }
 
-                if (await tell.TellAsync(db, phones[owner], phone => PeriodReminderText.For(expected.Likeliest, daysTo, phone.Language), ct))
-                {
-                    reminder.SentFor = expected.Likeliest;
-                }
+                await tell.TellAsync(db, phones[owner],
+                    phone => PeriodReminderText.For(expected.Likeliest, daysTo, phone.Language),
+                    told: () => reminder.SentFor = expected.Likeliest, ct);
             }
-
-            await db.SaveChangesAsync(ct);
         }
         finally
         {

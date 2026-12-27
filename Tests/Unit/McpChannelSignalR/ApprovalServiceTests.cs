@@ -62,10 +62,26 @@ public class ApprovalServiceTests : IDisposable
             },
             _fran);
 
-        var pending = _sut.GetPendingApprovalForTopic("topic1").ShouldNotBeNull();
+        var pending = _sut.PendingApprovalsForTopic("topic1").ShouldHaveSingleItem();
         pending.ApprovalId.ShouldBe(approvalId);
         pending.AskedBy.ShouldBe("fran");
         _sut.AskerOf(approvalId).ShouldBe(_fran);
+    }
+
+    // Concurrent tool invocation asks two at once, and a page opening the conversation is told of both,
+    // oldest first: told of one, it hid the other until the turn ended waiting for it.
+    [Fact]
+    public void PendingApprovalsForTopic_TwoAskedAtOnce_AreBothTold_OldestFirst()
+    {
+        _sessionService.StartSession("topic1", "agent1", 100, 200);
+        _streamService.GetOrCreateStream("topic1", "prompt", "user1");
+        var ids = Enumerable.Range(0, 5).Select(_ => Guid.NewGuid().ToString("N")).ToList();
+
+        ids.ForEach(id => _ = _sut.RequestApprovalAsync(
+            new RequestApprovalParams { ConversationId = "100:200", Requests = Buy(), ApprovalId = id }, _fran));
+
+        _sut.PendingApprovalsForTopic("topic1").Select(p => p.ApprovalId).ShouldBe(ids);
+        _sut.PendingApprovalsForTopic("topic2").ShouldBeEmpty();
     }
 
     // A question asked in a topic is its asker's phone's news too: the card renders on a page they
@@ -237,7 +253,7 @@ public class ApprovalServiceTests : IDisposable
         _ = _sut.RequestApprovalAsync(
             new RequestApprovalParams { ConversationId = "100:200", Requests = requests });
 
-        var pending = _sut.GetPendingApprovalForTopic("topic1").ShouldNotBeNull();
+        var pending = _sut.PendingApprovalsForTopic("topic1").ShouldHaveSingleItem();
         pending.ApprovalId.Length.ShouldBe(32);
         Guid.TryParseExact(pending.ApprovalId, "N", out _).ShouldBeTrue();
     }
@@ -258,8 +274,8 @@ public class ApprovalServiceTests : IDisposable
         var approvalTask = _sut.RequestApprovalAsync(
             new RequestApprovalParams { ConversationId = "100:200", Requests = requests });
 
-        var pending = _sut.GetPendingApprovalForTopic("topic1");
-        await _sut.RespondToApprovalAsync(pending!.ApprovalId, "approved");
+        var pending = _sut.PendingApprovalsForTopic("topic1").ShouldHaveSingleItem();
+        await _sut.RespondToApprovalAsync(pending.ApprovalId, "approved");
         (await approvalTask).ShouldBe("approved");
 
         (await reader.ReadAsync()).ApprovalRequest.ShouldNotBeNull();
@@ -287,7 +303,7 @@ public class ApprovalServiceTests : IDisposable
         (await approvalTask).ShouldBe(ChannelProtocol.NoAnswer);
         // Nothing to leak and nothing for the cancellation sweep to miss — under the old
         // coercion the request registered itself under the conversation spelling.
-        _sut.GetPendingApprovalForTopic("100:200").ShouldBeNull();
+        _sut.PendingApprovalsForTopic("100:200").ShouldBeEmpty();
     }
 
     // Stopped with its agent told, the prompt is only taken down: the agent's cancel ends the call, so
@@ -304,11 +320,11 @@ public class ApprovalServiceTests : IDisposable
         var approvalTask = _sut.RequestApprovalAsync(
             new RequestApprovalParams { ConversationId = "100:200", Requests = requests },
             ct: turn.Token);
-        var pending = _sut.GetPendingApprovalForTopic("topic1").ShouldNotBeNull();
+        var pending = _sut.PendingApprovalsForTopic("topic1").ShouldHaveSingleItem();
 
         await _sut.CallOffForTopicAsync("topic1");
 
-        _sut.GetPendingApprovalForTopic("topic1").ShouldBeNull();
+        _sut.PendingApprovalsForTopic("topic1").ShouldBeEmpty();
         await _sut.RespondToApprovalAsync(pending.ApprovalId, "approved");
         await Eventually.Settle();
         approvalTask.IsCompleted.ShouldBeFalse();
@@ -339,7 +355,7 @@ public class ApprovalServiceTests : IDisposable
         var approvalTask = _sut.RequestApprovalAsync(
             new RequestApprovalParams { ConversationId = "100:200", Requests = requests });
 
-        var pending = _sut.GetPendingApprovalForTopic("topic1").ShouldNotBeNull();
+        var pending = _sut.PendingApprovalsForTopic("topic1").ShouldHaveSingleItem();
 
         await _sut.CancelPendingForTopicAsync("topic1");
         (await approvalTask).ShouldBe("rejected");
@@ -366,8 +382,8 @@ public class ApprovalServiceTests : IDisposable
         var approvalTask = _sut.RequestApprovalAsync(
             new RequestApprovalParams { ConversationId = "100:200", Requests = requests });
 
-        var pending = _sut.GetPendingApprovalForTopic("topic1");
-        await _sut.RespondToApprovalAsync(pending!.ApprovalId, "approved");
+        var pending = _sut.PendingApprovalsForTopic("topic1").ShouldHaveSingleItem();
+        await _sut.RespondToApprovalAsync(pending.ApprovalId, "approved");
         await approvalTask;
 
         _hubSender.Verify(

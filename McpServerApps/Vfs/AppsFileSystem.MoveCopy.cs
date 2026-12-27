@@ -1,13 +1,15 @@
 using Domain.Apps;
 using Domain.DTOs;
 using Domain.DTOs.FileSystem;
+using Domain.Tools.Files;
+using Domain.Tools.FileSystem;
 using McpServerApps.Store;
 
 namespace McpServerApps.Vfs;
 
 public sealed partial class AppsFileSystem
 {
-    public override async Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, CancellationToken ct)
+    public override async Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, bool overwrite, bool createDirectories, CancellationToken ct)
     {
         if (_author is null)
         {
@@ -46,25 +48,8 @@ public sealed partial class AppsFileSystem
                     return refused;
                 }
 
-                if (File.Exists(to.Full) || Directory.Exists(to.Full))
-                {
-                    return FsError.AlreadyExists<FsMoveResult>($"'{destinationPath}' already exists.");
-                }
-
-                Directory.CreateDirectory(Path.GetDirectoryName(to.Full)!);
-                if (File.Exists(from.Full))
-                {
-                    File.Move(from.Full, to.Full);
-                }
-                else
-                {
-                    Directory.Move(from.Full, to.Full);
-                }
-
-                return new FsResult<FsMoveResult>.Ok(new FsMoveResult
-                {
-                    Status = "success", Message = "moved", Source = sourcePath, Destination = destinationPath
-                });
+                return DiskTransfer.Move(
+                    new DiskEnd(from.Full, sourcePath), new DiskEnd(to.Full, destinationPath), overwrite, createDirectories);
             case (AppNode.Entry, AppNode.Missing { Slug: var slug }):
                 return NoSuchApp<FsMoveResult>(slug);
             case (AppNode.Entry, _):
@@ -107,22 +92,12 @@ public sealed partial class AppsFileSystem
 
                 var files = File.Exists(from.Full)
                     ? [(Source: from.Full, Relative: "")]
-                    : Directory.EnumerateFiles(from.Full, "*", SearchOption.AllDirectories)
-                        .Select(file => (Source: file, Relative: Path.GetRelativePath(from.Full, file).Replace('\\', '/')))
+                    : DiskWalk.Entries(from.Full).Where(entry => !entry.IsDirectory)
+                        .Select(file => (Source: file.Path, Relative: Path.GetRelativePath(from.Full, file.Path).Replace('\\', '/')))
                         .ToList();
                 if (files.Any(f => IsUnder(f.Relative, "node_modules") || IsUnder(f.Relative, ".git")))
                 {
                     return NodeModules<FsCopyResult>();
-                }
-
-                if ((File.Exists(to.Full) || Directory.Exists(to.Full)) && !overwrite)
-                {
-                    return FsError.AlreadyExists<FsCopyResult>($"'{destinationPath}' already exists: set overwrite to replace it.");
-                }
-
-                if (!createDirectories && !Directory.Exists(Path.GetDirectoryName(to.Full)))
-                {
-                    return NotFound<FsCopyResult>(Path.GetDirectoryName(destinationPath)!.Replace('\\', '/'));
                 }
 
                 var bytes = files.Sum(f => new FileInfo(f.Source).Length);
@@ -131,17 +106,8 @@ public sealed partial class AppsFileSystem
                     return quota;
                 }
 
-                foreach (var (file, relative) in files)
-                {
-                    var target = relative.Length == 0 ? to.Full : Path.Combine(to.Full, relative);
-                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                    File.Copy(file, target, overwrite: true);
-                }
-
-                return new FsResult<FsCopyResult>.Ok(new FsCopyResult
-                {
-                    Status = "copied", Source = sourcePath, Destination = destinationPath, Bytes = bytes
-                });
+                return DiskTransfer.Copy(
+                    new DiskEnd(from.Full, sourcePath), new DiskEnd(to.Full, destinationPath), overwrite, createDirectories);
             case (AppNode.Entry, AppNode.Missing { Slug: var slug }):
                 return NoSuchApp<FsCopyResult>(slug);
             case (AppNode.Entry, _):

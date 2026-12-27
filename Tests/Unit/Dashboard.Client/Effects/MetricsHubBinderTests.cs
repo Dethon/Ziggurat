@@ -236,6 +236,19 @@ public class MetricsHubBinderTests : IAsyncDisposable
             self => self._memoryStore.State.Breakdown),
     };
 
+    // The Overview's figure is the summary's, which a push has to move as it moves every other.
+    [Fact]
+    public async Task AnError_IsAddedToTheOverviewsFigure_WhoeverReportedIt()
+    {
+        _binder.Bind(_hub);
+
+        await _hub.RaiseAsync("OnError", new ErrorEvent { Message = "no answer", Service = "voice", ErrorType = "TimeoutException" });
+        await _hub.RaiseAsync("OnToolCall", new ToolCallEvent { ToolName = "t", Success = false, DurationMs = 100 });
+
+        _metricsStore.State.Errors.ShouldBe(1);
+        _metricsStore.State.ToolCalls.ShouldBe(1);
+    }
+
     public static TheoryData<string> RapidEventCaseNames => new(_rapidEventCases.Keys);
 
     // Five events arriving during one outstanding response cost the observability service two

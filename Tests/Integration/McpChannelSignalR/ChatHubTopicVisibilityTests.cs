@@ -183,7 +183,7 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
     [
         "GetHistory", "GetHistoryOutline", "GetSteps", "GetConversationUsage", "MarkTopicRead", "SaveTopic", "DeleteTopic", "SetTopicShared", "SetTopicArchived", "SetTopicConfig",
         "CancelTopic", "SendTurn", "SendMessage", "EnqueueMessage", "ResumeStream", "ResumeStreamFrom", "GetStreamState", "IsProcessing",
-        "CreateUploadTicket", "GetPendingApprovalForTopic", "GetPendingQuestionsForTopic"
+        "CreateUploadTicket", "GetPendingApprovalForTopic", "GetPendingApprovalsForTopic", "GetPendingQuestionsForTopic"
     ];
 
     private static Task Call(string call, HubConnection connection, TopicMetadata topic) => call switch
@@ -216,6 +216,8 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
         "CreateUploadTicket" => connection.InvokeAsync<UploadTicket>("CreateUploadTicket", topic.TopicId),
         "GetPendingApprovalForTopic" => connection.InvokeAsync<ToolApprovalRequestMessage?>(
             "GetPendingApprovalForTopic", topic.TopicId),
+        "GetPendingApprovalsForTopic" => connection.InvokeAsync<IReadOnlyList<ToolApprovalRequestMessage>>(
+            "GetPendingApprovalsForTopic", topic.TopicId),
         "GetPendingQuestionsForTopic" => connection.InvokeAsync<IReadOnlyList<QuestionAskedMessage>>(
             "GetPendingQuestionsForTopic", topic.TopicId),
         _ => throw new ArgumentOutOfRangeException(nameof(call), call, null)

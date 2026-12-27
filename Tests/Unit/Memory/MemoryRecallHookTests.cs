@@ -1,5 +1,6 @@
 using Domain.Agents;
 using Domain.Contracts;
+using Domain.Conversations;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Metrics;
@@ -548,6 +549,38 @@ public class MemoryRecallHookTests
         capturedEmbeddingInput.ShouldNotContain("beaches near Lisbon?");
         capturedEmbeddingInput.ShouldNotContain("Cascais");
         capturedEmbeddingInput.ShouldNotContain("Guincho is famous");
+    }
+
+    // Continue's ask is stored as the person's and is nobody's words: searched by, it brought memories of nothing said.
+    [Theory]
+    [InlineData(false, "beaches near Lisbon?\nwhich has the best surf?\nand for beginners?")]
+    [InlineData(true, "beaches near Lisbon?\nwhich has the best surf?")]
+    public async Task EnrichAsync_SearchesByWhatThePersonSaid_NeverByContinuesHiddenAsk(bool continues, string said)
+    {
+        var session = CreateSessionWithStateKey("state-continued");
+        var ask = new ChatMessage(ChatRole.User, Continuation.Instruction);
+        ask.MarkContinuation();
+        var persisted = new ChatMessage[]
+        {
+            new(ChatRole.User, "beaches near Lisbon?"), new(ChatRole.Assistant, "Cascais, Guin"),
+            ask, new(ChatRole.Assistant, "cho..."),
+            new(ChatRole.User, "which has the best surf?"), new(ChatRole.Assistant, "Guincho")
+        };
+        _threadStateStore.Setup(s => s.GetMessageCountAsync("state-continued")).ReturnsAsync((long)persisted.Length);
+        _threadStateStore.Setup(s => s.GetTailMessagesAsync("state-continued", It.IsAny<int>())).ReturnsAsync(persisted);
+        string? searchedBy = null;
+        _embeddingService
+            .Setup(e => e.GenerateEmbeddingAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Callback<string, CancellationToken>((text, _) => searchedBy = text)
+            .ReturnsAsync(_testEmbedding);
+        _store.Setup(s => s.SearchAsync(It.IsAny<string>(), It.IsAny<float[]>(), It.IsAny<string>(),
+                It.IsAny<IEnumerable<MemoryCategory>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        await EnrichAndExtractAsync(
+            continues ? ask : new ChatMessage(ChatRole.User, "and for beginners?"), _user1, "conv_1", null, session, CancellationToken.None);
+
+        searchedBy.ShouldBe(MemoryRecallHook.QueryInstruction + said);
     }
 
     [Fact]

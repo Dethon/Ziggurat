@@ -1,5 +1,7 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Domain.Contracts;
+using Domain.Exceptions;
 using Domain.Tools.HomeAssistant.Vfs;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
@@ -291,17 +293,47 @@ public class HaCatalogProviderTests
         var time = new FakeTimeProvider();
         var provider = new HaCatalogProvider(() => client, time);
 
-        (await provider.GetAsync(CancellationToken.None)).Entities.ShouldBeEmpty();
+        // A home that cannot be asked is not a home with nothing in it: every listing said the second.
+        (await Should.ThrowAsync<HomeAssistantException>(() => provider.GetAsync(CancellationToken.None)))
+            .Message.ShouldBe("Home Assistant can't be reached: HA down");
         client.StateCalls.ShouldBe(1);
 
-        time.Advance(TimeSpan.FromSeconds(15)); // within the failure TTL — still cached
-        await provider.GetAsync(CancellationToken.None);
+        time.Advance(TimeSpan.FromSeconds(15)); // within the failure TTL — said again, not asked again
+        await Should.ThrowAsync<HomeAssistantException>(() => provider.GetAsync(CancellationToken.None));
         client.StateCalls.ShouldBe(1);
 
         time.Advance(TimeSpan.FromSeconds(30)); // past the failure TTL — re-polls, now recovered
         client.Throw = false;
         (await provider.GetAsync(CancellationToken.None)).Entities.Count.ShouldBe(1);
         client.StateCalls.ShouldBe(2);
+    }
+
+    // A host switched off answers nothing, and the client gives up as a cancellation nobody asked for. A refusal of
+    // Home Assistant's own keeps its words and its kind.
+    [Fact]
+    public async Task GetAsync_TimedOutOrRefused_SaysWhich()
+    {
+        var silent = new FlakyClient { Failure = new TaskCanceledException("gave up", new TimeoutException("no answer in 30 s")) };
+        var refused = new FlakyClient { Failure = new HomeAssistantUnauthorizedException("Home Assistant rejected the access token (401).") };
+
+        (await Should.ThrowAsync<HomeAssistantException>(() =>
+                new HaCatalogProvider(() => silent, new FakeTimeProvider()).GetAsync(CancellationToken.None)))
+            .Message.ShouldBe("Home Assistant can't be reached: no answer in 30 s");
+        await Should.ThrowAsync<HomeAssistantUnauthorizedException>(() =>
+            new HaCatalogProvider(() => refused, new FakeTimeProvider()).GetAsync(CancellationToken.None));
+    }
+
+    // An answer that cannot be read is a home that answered: told as away, a fault of ours would read as an outage.
+    [Fact]
+    public async Task GetAsync_AnsweredWithWhatCannotBeRead_IsNotAHomeThatIsAway()
+    {
+        var garbled = new FlakyClient { Failure = new JsonException("'<' is an invalid start of a value.") };
+        var provider = new HaCatalogProvider(() => garbled, new FakeTimeProvider());
+
+        await Should.ThrowAsync<JsonException>(() => provider.GetAsync(CancellationToken.None));
+        await Should.ThrowAsync<JsonException>(() => provider.GetAsync(CancellationToken.None));
+
+        garbled.StateCalls.ShouldBe(1);
     }
 
     [Fact]
@@ -332,11 +364,12 @@ public class HaCatalogProviderTests
     {
         public int StateCalls { get; private set; }
         public bool Throw { get; set; } = true;
+        public Exception Failure { get; init; } = new HttpRequestException("HA down");
 
         public override Task<IReadOnlyList<HaEntityState>> ListStatesAsync(CancellationToken ct = default)
         {
             StateCalls++;
-            return Throw ? throw new InvalidOperationException("HA down") : base.ListStatesAsync(ct);
+            return Throw ? throw Failure : base.ListStatesAsync(ct);
         }
     }
 

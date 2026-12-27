@@ -193,6 +193,54 @@ public class SugaryPenReminderTests
         ], ignoreOrder: true);
     }
 
+    // Everybody told in a pass was remembered in one write at its end, which one row gone meanwhile undid whole.
+    [Fact]
+    public async Task APenDeletedWhileItsReminderGoesOut_HasNobodyElseToldAgain()
+    {
+        await using var harness = await StartAsync();
+        await harness.SubscribeAsync("https://push.example.com/hers", "en");
+        await harness.SubscribeAsync("https://push.example.com/his", "en", SugaryServer.Him);
+        await harness.PenAsync();
+        await harness.PenAsync(insulin: "Humalog", person: SugaryServer.Him);
+        harness.Push.Fails = endpoint =>
+        {
+            if (endpoint.EndsWith("hers", StringComparison.Ordinal))
+            {
+                using var db = harness.Server.Services.GetRequiredService<IDbContextFactory<SugaryDbContext>>().CreateDbContext();
+                db.Pens.IgnoreQueryFilters().Where(p => p.UserId == SugaryServer.Her.UserId).ExecuteDelete();
+            }
+
+            return null;
+        };
+
+        harness.At(28, 9);
+        await harness.Reminders.RemindAsync(CancellationToken.None);
+        await harness.Reminders.RemindAsync(CancellationToken.None);
+
+        harness.Push.Sent.Select(s => s.Endpoint)
+            .ShouldBe(["https://push.example.com/hers", "https://push.example.com/his"], ignoreOrder: true);
+    }
+
+    // Stopped partway through a pass, what was told already is not told again by the next server.
+    [Fact]
+    public async Task AStopPartwayThroughAPass_HasNobodyToldTwice()
+    {
+        await using var harness = await StartAsync();
+        await harness.SubscribeAsync("https://push.example.com/hers", "en");
+        await harness.SubscribeAsync("https://push.example.com/his", "en", SugaryServer.Him);
+        await harness.PenAsync();
+        await harness.PenAsync(insulin: "Humalog", person: SugaryServer.Him);
+        harness.Push.Fails = _ => harness.Push.Sent.Count == 1 ? new OperationCanceledException() : null;
+
+        harness.At(28, 9);
+        await Should.ThrowAsync<OperationCanceledException>(() => harness.Reminders.RemindAsync(CancellationToken.None));
+        harness.Push.Fails = null;
+        await harness.Reminders.RemindAsync(CancellationToken.None);
+
+        harness.Push.Sent.Select(s => s.Endpoint)
+            .ShouldBe(["https://push.example.com/hers", "https://push.example.com/his"], ignoreOrder: true);
+    }
+
     // Asked every quarter of an hour, she is told once a day, and once more on the day.
     [Fact]
     public async Task EachReminder_IsSentOnce()

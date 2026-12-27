@@ -541,6 +541,14 @@ something with the agent unprompted. Its channel-protocol tools are hidden from 
 model.
 _Avoid_: hybrid server, mixed server
 
+**Alert**:
+A timer that came due or an alarm, ringing until somebody dismisses it or its rounds run out.
+It rings on the satellites it names, and on its people's chat clients and Telegram where none
+of those can be heard or can say what it is about. Dismissed on a satellite, it ends everywhere;
+dismissed by one of its people on their channels, it ends there and on the satellites, and rings on
+for whoever else it is for.
+_Avoid_: notification, announcement (that is said once and needs no dismissal), reminder
+
 **Outbound surface**:
 A channel server's ability to carry a reply back to a person. Direction is named from
 the agent's side, so a reply travelling agent → channel → person is outbound. A

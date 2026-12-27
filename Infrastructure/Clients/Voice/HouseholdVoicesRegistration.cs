@@ -1,5 +1,6 @@
 using Domain.Contracts;
 using Domain.DTOs.Tunnel;
+using Domain.DTOs.Voice;
 using Infrastructure.Clients.Relay;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -19,10 +20,10 @@ public static class HouseholdVoicesRegistration
         var client = services.AddHttpClient(VoiceHubHttp.ClientName, client =>
         {
             client.BaseAddress = hub;
-            // Bound the wait: the hub returns 202 for announce (ringing is async) and resolves/dismisses
-            // instantly, so a slow response means the hub is unhealthy. Fail fast rather than block a
-            // fire loop (or an agent's fs_create) on the default 100s timeout.
-            client.Timeout = TimeSpan.FromSeconds(15);
+            // Past the longest the hub takes when it is well: an alert's announce waits for its words, and
+            // everything else is answered at once. Slower than that it is unhealthy, and a fire loop (or an
+            // agent's fs_create) is not held for the default 100 s to learn it.
+            client.Timeout = AnnounceResponse.WordsWithin + TimeSpan.FromSeconds(5);
         });
         // A household's voice server is reached through the relay's endpoint on the agent, never at
         // an address, and the relay asks who is calling: this server's name and its own credential.

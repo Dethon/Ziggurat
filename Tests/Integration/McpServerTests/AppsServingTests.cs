@@ -319,6 +319,8 @@ public class AppsServingTests
         var page = await server.GetAsync(host, "/week/", server.SessionFor(AppsServer.Her, host));
 
         page.Content.Headers.ContentType!.MediaType.ShouldBe("text/html");
+        // Its author may not have said, and a browser left to guess shows an accented letter as two others.
+        page.Content.Headers.ContentType.CharSet.ShouldBe("utf-8");
         (await page.Content.ReadAsStringAsync()).ShouldBe(string.Format(served,
             "<link rel=\"manifest\" href=\"/_app/manifest.webmanifest\" crossorigin=\"use-credentials\">"
             + "<link rel=\"icon\" href=\"/_app/icon.svg\" type=\"image/svg+xml\">"

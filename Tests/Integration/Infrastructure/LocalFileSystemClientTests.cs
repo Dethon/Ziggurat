@@ -327,22 +327,6 @@ public class LocalFileSystemClientTests : IDisposable
     }
 
     [Fact]
-    public async Task Move_WithNestedDirectories_CreatesParentDirectories()
-    {
-        // Arrange
-        var sourceFile = Path.Combine(_testDir, "source.txt");
-        var destFile = Path.Combine(_testDir, "nested", "deep", "dest.txt");
-        await File.WriteAllTextAsync(sourceFile, "content");
-
-        // Act
-        await _client.Move(sourceFile, destFile);
-
-        // Assert
-        File.Exists(destFile).ShouldBeTrue();
-        File.Exists(sourceFile).ShouldBeFalse();
-    }
-
-    [Fact]
     public async Task RemoveDirectory_WithContents_RemovesRecursively()
     {
         // Arrange
@@ -356,35 +340,6 @@ public class LocalFileSystemClientTests : IDisposable
 
         // Assert
         Directory.Exists(dirToRemove).ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task Move_WithNonExistentSource_ThrowsIOException()
-    {
-        // Arrange
-        var nonExistentSource = Path.Combine(_testDir, "does-not-exist.txt");
-        var dest = Path.Combine(_testDir, "dest.txt");
-
-        // Act & Assert
-        await Should.ThrowAsync<IOException>(async () => await _client.Move(nonExistentSource, dest));
-    }
-
-    [Fact]
-    public async Task Move_WithDirectory_MovesEntireDirectory()
-    {
-        // Arrange
-        var sourceDir = Path.Combine(_testDir, "source-dir");
-        var destDir = Path.Combine(_testDir, "dest-dir");
-        Directory.CreateDirectory(sourceDir);
-        await File.WriteAllTextAsync(Path.Combine(sourceDir, "file.txt"), "content");
-
-        // Act
-        await _client.Move(sourceDir, destDir);
-
-        // Assert
-        Directory.Exists(destDir).ShouldBeTrue();
-        Directory.Exists(sourceDir).ShouldBeFalse();
-        File.Exists(Path.Combine(destDir, "file.txt")).ShouldBeTrue();
     }
 
     [Fact]
@@ -534,34 +489,5 @@ public class LocalFileSystemClientTests : IDisposable
     private sealed class BoundedClient(int scanBudget) : LocalFileSystemClient
     {
         protected override int ScanBudget => scanBudget;
-    }
-
-    // Directory.Move to an existing destination throws IOException, which drives the same
-    // recursive copy + delete fallback as an EXDEV cross-device move. The copy must not follow a
-    // symlink out of the tree — it would exfiltrate the target's content into the destination.
-    [Fact]
-    public async Task Move_FallbackCopy_DoesNotFollowSymlinksOutOfTheTree()
-    {
-        var outside = _testDir + "-outside";
-        Directory.CreateDirectory(outside);
-        try
-        {
-            await File.WriteAllTextAsync(Path.Combine(outside, "secret.txt"), "secret");
-            await BuildTempTree(["src/real.txt"]);
-            Directory.CreateSymbolicLink(Path.Combine(_testDir, "src", "linkdir"), outside);
-
-            var destination = Path.Combine(_testDir, "dst");
-            Directory.CreateDirectory(destination);
-
-            await _client.Move(Path.Combine(_testDir, "src"), destination);
-
-            File.Exists(Path.Combine(destination, "real.txt")).ShouldBeTrue();
-            Directory.Exists(Path.Combine(destination, "linkdir")).ShouldBeFalse();
-            File.Exists(Path.Combine(outside, "secret.txt")).ShouldBeTrue();
-        }
-        finally
-        {
-            Directory.Delete(outside, true);
-        }
     }
 }

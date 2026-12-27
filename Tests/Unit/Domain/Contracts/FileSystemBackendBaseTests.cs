@@ -45,7 +45,7 @@ public class FileSystemBackendBaseTests
             VfsTextSearchTool.Name,
             async b => ErrorOf(await b.SearchAsync("q", false, null, null, null, 50, 1, VfsTextSearchOutputMode.Content, default))
         },
-        { VfsMoveTool.Name, async b => ErrorOf(await b.MoveAsync("/a", "/b", default)) },
+        { VfsMoveTool.Name, async b => ErrorOf(await b.MoveAsync("/a", "/b", false, true, default)) },
         { VfsRemoveTool.Name, async b => ErrorOf(await b.DeleteAsync("/x", default)) },
         { VfsExecTool.Name, async b => ErrorOf(await b.ExecAsync("/", "c", null, default)) },
         { VfsCopyTool.Name, async b => ErrorOf(await b.CopyAsync("/a", "/b", false, true, default)) },

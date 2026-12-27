@@ -132,10 +132,10 @@ public sealed class MediaLibraryDiskFileSystem(
 
     // A move has two ends, so it asks the rule twice — once per end, with the intent belonging to
     // that end. The source is asked first, so a move that offends at both ends names the source.
-    public override async Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, CancellationToken ct) =>
+    public override async Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, bool overwrite, bool createDirectories, CancellationToken ct) =>
         await RefuseAsync<FsMoveResult>(DownloadsIntent.MoveOut, sourcePath, ct)
         ?? await RefuseAsync<FsMoveResult>(DownloadsIntent.Land, destinationPath, ct)
-        ?? await base.MoveAsync(sourcePath, destinationPath, ct);
+        ?? await base.MoveAsync(sourcePath, destinationPath, overwrite, createDirectories, ct);
 
     // The cross-mount half of the same refusal, and the reason this mount is the only one that
     // registers the check. A move between two mounts never reaches MoveAsync — it streams the

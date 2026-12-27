@@ -258,7 +258,7 @@ public sealed class ScriptedChatClient : IAsyncDisposable
         connection.Answer("GetSpacesAndApps", (IReadOnlyList<SwitcherEntry>)
             [new SwitcherEntry("Main", HouseholdSpace.Default.AccentColor, "default", null), new SwitcherEntry("Hearth", HouseholdSpace.Default.AccentColor, "hearth", null)]);
         connection.Answer("GetStreamState", (object?)null);
-        connection.Answer("GetPendingApprovalForTopic", (object?)null);
+        connection.Answer("GetPendingApprovalsForTopic", (IReadOnlyList<ToolApprovalRequestMessage>)[]);
         connection.Answer("StartSession", true);
         connection.Answer("GetAttachmentLimits", new AttachmentLimits(
             25L * 1024 * 1024, 10, ["image/png", "image/jpeg", "application/pdf"]));

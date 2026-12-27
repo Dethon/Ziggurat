@@ -46,15 +46,10 @@ public sealed class PenReminders(
 
             foreach (var (pen, today, reminder) in due)
             {
-                var heard = await tell.TellAsync(db, phones[(pen.TenantId, pen.UserId)],
-                    phone => PenReminderText.For(pen, reminder!.Value, today, phone.Language), ct);
-                if (heard)
-                {
-                    pen.Sent(reminder!.Value);
-                }
+                await tell.TellAsync(db, phones[(pen.TenantId, pen.UserId)],
+                    phone => PenReminderText.For(pen, reminder!.Value, today, phone.Language),
+                    told: () => pen.Sent(reminder!.Value), ct);
             }
-
-            await db.SaveChangesAsync(ct);
         }
         finally
         {

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Domain.DTOs.Metrics;
+using Domain.DTOs.Metrics.Enums;
 using Microsoft.Playwright;
 using Shouldly;
 using StackExchange.Redis;
@@ -29,6 +30,18 @@ public class DashboardOverviewE2ETests(DashboardE2EFixture fixture)
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase
     };
+
+    // Nine seconds from the wake word, most of them the person's own words, and an error that is no tool's.
+    private static readonly MetricEvent[] _heardAfterASpokenTurn =
+    [
+        new VoiceEvent { Metric = VoiceMetric.WakeToFirstAudioMs, DurationMs = 9000 },
+        new VoiceEvent { Metric = VoiceMetric.SpeechEndToFirstAudioMs, DurationMs = 1234 },
+        new ErrorEvent { Service = "voice", ErrorType = "TimeoutException", Message = "no answer" }
+    ];
+
+    private static async Task<long> FigureAsync(IPage page, string label) => long.Parse(Regex.Replace(
+        await page.Locator(".kpi-card").Filter(new LocatorFilterOptions { HasText = label }).Locator(".kpi-value").InnerTextAsync(),
+        "[^0-9]", ""));
 
     [Fact]
     public async Task TheOverview_ShowsItsFiguresHealthAndConnection_WhatIsPublishedArrivesWithoutARefresh_AndEverySidebarLinkOpensItsPage()
@@ -73,9 +86,16 @@ public class DashboardOverviewE2ETests(DashboardE2EFixture fixture)
             }, _jsonOptions));
             await subscriber.PublishAsync(channel, JsonSerializer.Serialize<MetricEvent>(
                 new HeartbeatEvent { Service = "e2e-test-service", AgentId = "test-agent" }, _jsonOptions));
+            await Task.WhenAll(_heardAfterASpokenTurn.Select(evt =>
+                subscriber.PublishAsync(channel, JsonSerializer.Serialize(evt, _jsonOptions))));
             await Task.Delay(500);
-            return await inputTokens.TextContentAsync() != before && await service.CountAsync() > 0;
+            return await inputTokens.TextContentAsync() != before && await service.CountAsync() > 0
+                && await FigureAsync(page, "Median voice latency") > 0;
         }, "the published figures and heartbeat to reach the page");
+
+        // As the Errors and Voice pages count them: an error no tool made, and the wait without the speaking.
+        (await FigureAsync(page, "Errors")).ShouldBeGreaterThan(0);
+        (await FigureAsync(page, "Median voice latency")).ShouldBe(1234);
 
         // The sidebar comes from MainLayout, there since the overview was drawn.
         foreach (var (href, title) in _pages)

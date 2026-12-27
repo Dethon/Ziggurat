@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Domain.Contracts;
 using Domain.Judgments;
+using Infrastructure.Clients.Browser;
 using Microsoft.Playwright;
 using Shouldly;
 using Tests.Integration.Fixtures;
@@ -57,6 +58,26 @@ public class PageGestureTests(IsolatedSessionBrowserFixture fixture)
                 Body = "id,total\n1,20\n"
             })
             : route.FulfillAsync(new RouteFulfillOptions { ContentType = "text/html", Body = route.Request.Url.EndsWith("/movable") ? Movable : Page });
+
+    // Key by key takes as long as the text is, and past what any one operation may take it was cut off partway,
+    // the field left with half of it.
+    [Trait("Category", "External")]
+    [SkippableFact]
+    public async Task TextTypedKeyByKey_IsTypedWhole_HoweverLongItTakes()
+    {
+        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
+        await using var browser = new PlaywrightWebBrowser(
+            browserFactory: TestPlaywright.Camoufox(fixture.WsEndpoint!), operationTimeout: TimeSpan.FromSeconds(2));
+        await HermeticPage.PrepareAsync(
+            browser, "typed", """<input aria-label="Notes" oninput="said.textContent = `${value.length} letters`"><p id="said"></p>""");
+        var snapshot = (await browser.SnapshotAsync(new SnapshotRequest("typed"))).Snapshot.ShouldNotBeNull();
+
+        var typed = await browser.ActionAsync(
+            new WebActionRequest("typed", RefOf(snapshot, "Notes"), WebActionType.Type, new string('a', 60)));
+
+        typed.Status.ShouldBe(WebActionStatus.Success, typed.ErrorMessage);
+        typed.Snapshot.ShouldNotBeNull().ShouldContain("60 letters");
+    }
 
     [Trait("Category", "External")]
     [SkippableFact]

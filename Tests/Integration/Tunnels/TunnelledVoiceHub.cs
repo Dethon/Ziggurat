@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
+using Domain.Channels;
 using Domain.Contracts;
 using Domain.DTOs.Tunnel;
 using Domain.DTOs.Voice;
@@ -106,6 +107,7 @@ internal sealed class TunnelledVoiceHub : IAsyncDisposable
                 sp.GetRequiredService<TimeProvider>(), TimeSpan.FromMinutes(5),
                 NullLogger<VoiceConversationManager>.Instance))
             .AddSingleton<AnnouncementService>()
+            .AddSingleton(new ChannelNotificationEmitter(new ChannelInbox(), DeliveryPolicy.Broadcast))
             .AddSingleton<InsistentAnnouncementController>()
             .AddSingleton<WakeArbiter>()
             .AddSingleton<SilenceGateFactory>()

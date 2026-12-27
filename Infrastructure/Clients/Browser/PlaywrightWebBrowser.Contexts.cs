@@ -213,7 +213,7 @@ public partial class PlaywrightWebBrowser
         });
 
         await context.AddInitScriptAsync(MainFrameNavigationWatch.LeavingMark);
-        context.SetDefaultTimeout(DefaultOperationTimeoutMs);
+        context.SetDefaultTimeout((float?)operationTimeout?.TotalMilliseconds ?? DefaultOperationTimeoutMs);
         lock (_contexts)
         {
             _contexts.Add(context);

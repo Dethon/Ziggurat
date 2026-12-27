@@ -149,7 +149,7 @@ public sealed class StreamResumeService(
         // Asked together, since each on its own is a round trip before the reply's first words.
         var asksForState = messagingService.GetStreamStateAsync(topic.TopicId);
         var asksForQuestions = AskedAlongsideAsync(() => approvalService.GetPendingQuestionsForTopicAsync(topic.TopicId));
-        var asksForApproval = AskedAlongsideAsync(() => approvalService.GetPendingApprovalForTopicAsync(topic.TopicId));
+        var asksForApprovals = AskedAlongsideAsync(() => approvalService.GetPendingApprovalsForTopicAsync(topic.TopicId));
         var streamState = await asksForState;
 
         // A null answer already means something real — there is no stream in progress —
@@ -199,12 +199,12 @@ public sealed class StreamResumeService(
         }
 
         // The server's answer is the whole truth for this conversation, so it both surfaces
-        // a prompt this client never saw and takes away one that was answered or timed out
+        // the prompts this client never saw and takes away those that were answered or timed out
         // while it was disconnected. A read that could not be made says nothing either way.
-        var pendingApproval = await asksForApproval;
-        if (pendingApproval.IsLive)
+        var pendingApprovals = await asksForApprovals;
+        if (pendingApprovals.IsLive)
         {
-            dispatcher.Dispatch(new TopicApprovalsReconciled(topic.TopicId, pendingApproval.Value));
+            dispatcher.Dispatch(new TopicApprovalsReconciled(topic.TopicId, pendingApprovals.Value ?? []));
         }
 
         // What waits behind the reply is asked for too, which this page may have been away for. Not awaited: the

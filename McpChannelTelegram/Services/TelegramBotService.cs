@@ -12,8 +12,8 @@ using Telegram.Bot.Types.Enums;
 namespace McpChannelTelegram.Services;
 
 // The pump, and nothing more: it keeps a poller on every bot and hands each update on. The album
-// buffer beside it owns the only clock a message has, and the intake owns every rule that turns a
-// message into attachments.
+// buffer beside it owns the only clock a message has, the lanes hold up the chat whose voice note is
+// being read and no other, and the intake owns every rule that turns a message into attachments.
 //
 // The shared bot is polled from the start. The households' own bots are their configuration's, read
 // across households at once (IHouseholdConfiguration.TelegramBotsAsync, which takes no proof: nothing
@@ -36,6 +36,7 @@ public sealed class TelegramBotService : BackgroundService
     private readonly TimeProvider _time;
     private readonly ILogger<TelegramBotService> _logger;
     private readonly AlbumBuffer _albums;
+    private readonly ChatLanes _lanes;
     private readonly Dictionary<string, Poller> _pollers = [];
 
     // Well inside what a host waits for its services to stop.
@@ -65,6 +66,7 @@ public sealed class TelegramBotService : BackgroundService
         _settings = settings;
         _time = timeProvider;
         _logger = logger;
+        _lanes = new ChatLanes(logger);
         _albums = new AlbumBuffer(timeProvider, ReleaseAlbumAsync);
     }
 
@@ -121,6 +123,9 @@ public sealed class TelegramBotService : BackgroundService
         // Past the last update handled, and what Telegram was last asked for: asking is what lets go of the ones before.
         int? offset = null;
         int? asked = null;
+        using var lanesGiveUp = new CancellationTokenSource();
+        // Taken here: a lane can outlast the poller, and what is left in it reads this after the source is gone.
+        var giveUp = lanesGiveUp.Token;
 
         _logger.LogInformation("Started polling the bot {Bot}", bot.Key);
 
@@ -137,7 +142,15 @@ public sealed class TelegramBotService : BackgroundService
                 foreach (var update in updates)
                 {
                     stoppingToken.ThrowIfCancellationRequested();
-                    await ProcessOrLogAsync(bot, update, stoppingToken);
+                    if (WaitsForAVoiceNote(bot, update) is { } message)
+                    {
+                        _lanes.Add(bot.Key, message.Chat.Id, () => HandleInItsLaneAsync(bot, update, message, giveUp));
+                    }
+                    else
+                    {
+                        await ProcessOrLogAsync(bot, update, stoppingToken);
+                    }
+
                     offset = update.Id + 1;
                 }
             }
@@ -159,10 +172,9 @@ public sealed class TelegramBotService : BackgroundService
             }
         }
 
-        if (offset != asked)
-        {
-            await LetGoOfHandledAsync(bot, offset);
-        }
+        await Task.WhenAll(
+            offset != asked ? LetGoOfHandledAsync(bot, offset) : Task.CompletedTask,
+            FinishLanesAsync(bot, lanesGiveUp));
 
         _logger.LogInformation("Stopped polling the bot {Bot}", bot.Key);
     }
@@ -180,6 +192,57 @@ public sealed class TelegramBotService : BackgroundService
         {
             _logger.LogWarning(ex, "The bot {Bot} could not say which updates it had handled; Telegram will send them again", bot.Key);
         }
+    }
+
+    // A message its chat's order keeps behind a voice note, the note itself included. An album has its own wait first
+    // (ReleaseAlbumAsync).
+    private Message? WaitsForAVoiceNote(TelegramBot bot, Update update) =>
+        update.Message is { MediaGroupId: null } message
+        && (message.Voice is not null || _lanes.IsBusy(bot.Key, message.Chat.Id))
+            ? message
+            : null;
+
+    // Telegram lets go of a message in a lane with the poll after it, so one the stop cuts short is lost there, and
+    // its sender is asked for it again.
+    private async Task HandleInItsLaneAsync(TelegramBot bot, Update update, Message message, CancellationToken giveUp)
+    {
+        try
+        {
+            giveUp.ThrowIfCancellationRequested();
+            await ProcessOrLogAsync(bot, update, giveUp);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "The bot {Bot} stopped before it had handled update {UpdateId}", bot.Key, update.Id);
+            if (IsBotMessage(message.Text ?? message.Caption ?? string.Empty, [message]))
+            {
+                await AskForItAgainAsync(bot, message);
+            }
+        }
+    }
+
+    private async Task AskForItAgainAsync(TelegramBot bot, Message message)
+    {
+        using var within = new CancellationTokenSource(_letGoWithin, _time);
+        try
+        {
+            await bot.Client.SendMessage(
+                message.Chat.Id, "I was stopped before I got to this message: please send it again.",
+                replyParameters: message.Id, cancellationToken: within.Token);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not ask chat {ChatId} for a message again", message.Chat.Id);
+        }
+    }
+
+    // A moment for what is being read, then a moment to say it was not.
+    private async Task FinishLanesAsync(TelegramBot bot, CancellationTokenSource giveUp)
+    {
+        var lanes = _lanes.AllOf(bot.Key);
+        await Task.WhenAny(lanes, Task.Delay(_letGoWithin, _time));
+        await giveUp.CancelAsync();
+        await Task.WhenAny(lanes, Task.Delay(_letGoWithin, _time));
     }
 
     // A failure is its own update's alone: the next poll lets go of the whole batch, whose other updates are
@@ -229,6 +292,19 @@ public sealed class TelegramBotService : BackgroundService
     // it. It also runs uncancelled: the group was already acknowledged to Telegram, and dropping
     // it because the pump has stopped would lose files nobody can resend.
     private async Task ReleaseAlbumAsync(Album album)
+    {
+        // Sent after a voice note still being read, it is handled after it.
+        var chatId = album.Messages[0].Chat.Id;
+        if (_lanes.IsBusy(album.Bot.Key, chatId))
+        {
+            _lanes.Add(album.Bot.Key, chatId, () => HandleAlbumAsync(album));
+            return;
+        }
+
+        await HandleAlbumAsync(album);
+    }
+
+    private async Task HandleAlbumAsync(Album album)
     {
         try
         {

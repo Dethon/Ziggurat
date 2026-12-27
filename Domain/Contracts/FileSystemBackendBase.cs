@@ -109,7 +109,7 @@ public abstract class FileSystemBackendBase
         VfsTextSearchOutputMode outputMode, CancellationToken ct) =>
         Task.FromResult(Unsupported<FsSearchResult>(VfsTextSearchTool.Name));
 
-    public virtual Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, CancellationToken ct) =>
+    public virtual Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, bool overwrite, bool createDirectories, CancellationToken ct) =>
         Task.FromResult(Unsupported<FsMoveResult>(VfsMoveTool.Name));
 
     public virtual Task<FsResult<FsRemoveResult>> DeleteAsync(string path, CancellationToken ct) =>

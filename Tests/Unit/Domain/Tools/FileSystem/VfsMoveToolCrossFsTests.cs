@@ -53,7 +53,7 @@ public class VfsMoveToolCrossFsTests
     public async Task RunAsync_SameFsFile_ReportsNoByteCountRatherThanANegativeOne()
     {
         var backend = new Mock<IFileSystemBackend>();
-        backend.Setup(b => b.MoveAsync("a.md", "b.md", It.IsAny<CancellationToken>()))
+        backend.Setup(b => b.MoveAsync("a.md", "b.md", false, true, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new FsResult<FsMoveResult>.Ok(new FsMoveResult
             {
                 Status = "moved", Message = "", Source = "a.md", Destination = "b.md"
@@ -79,7 +79,7 @@ public class VfsMoveToolCrossFsTests
     public async Task RunAsync_SameFsFile_DoesNotAskWhetherThePathMayLeave()
     {
         var backend = new Mock<IFileSystemBackend>().RefusingMoveOut("nothing may leave this mount");
-        backend.Setup(b => b.MoveAsync("a.md", "b.md", It.IsAny<CancellationToken>()))
+        backend.Setup(b => b.MoveAsync("a.md", "b.md", false, true, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new FsResult<FsMoveResult>.Ok(new FsMoveResult
             {
                 Status = "moved", Message = "", Source = "a.md", Destination = "b.md"
@@ -92,6 +92,25 @@ public class VfsMoveToolCrossFsTests
         var result = await new VfsMoveTool(registry.Object).RunAsync("/vault/a.md", "/vault/b.md");
 
         result["status"]!.GetValue<string>().ShouldBe("ok");
+    }
+
+    // Asked for and never passed on: a move onto a file already there was refused however it was asked.
+    [Fact]
+    public async Task RunAsync_SameFs_PassesOnWhatItWasTold()
+    {
+        var backend = new Mock<IFileSystemBackend>();
+        backend.Setup(b => b.MoveAsync("a.md", "b.md", true, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new FsResult<FsMoveResult>.Ok(new FsMoveResult
+            {
+                Status = "moved", Message = "", Source = "a.md", Destination = "b.md"
+            }));
+
+        var registry = new Mock<IVirtualFileSystemRegistry>();
+        registry.Setup(r => r.Resolve("/vault/a.md")).Returns(Resolved(backend.Object, "a.md"));
+        registry.Setup(r => r.Resolve("/vault/b.md")).Returns(Resolved(backend.Object, "b.md"));
+
+        (await new VfsMoveTool(registry.Object).RunAsync("/vault/a.md", "/vault/b.md", overwrite: true, createDirectories: false))
+            ["status"]!.GetValue<string>().ShouldBe("ok");
     }
 
     private static FsResult<FileSystemResolution> Resolved(

@@ -3,8 +3,8 @@ using JetBrains.Annotations;
 
 namespace Domain.DTOs.Channel;
 
-// An insistent alert a server raises for one person — a timer or a glucose alarm with no satellite
-// to ring on — and the agent rings wherever that person is. Only the agent holds the channels and
+// An insistent alert a server raises for one person — a timer or a glucose alarm no satellite can ring,
+// or can say the words of — and the agent rings wherever that person is. Only the agent holds the channels and
 // their credentials, so the server puts it in its inbox like a fire; the agent offers it on every
 // channel that can show one (offer_alert) and settles it everywhere on the first dismissal
 // (settle_alert), as an approval settles (AlertRelay). No turn is run and no model is asked.
@@ -28,16 +28,20 @@ public record ChannelAlertNotification
     public string? AgentId { get; init; }
 }
 
-// What a server asks to ring on one person's channels: whose they are (and so which household's
-// alert it is, the household the verified call that set it named), what they are told, whether it
-// is a timer or an alarm, and the agent of the turn that set it.
+// What a server asks to ring on one person's channels: the id it shows under, which a satellite
+// ringing the same alert knows it by too, whose channels they are (and so which household's alert it
+// is, the household the verified call that set it named), what they are told, whether it is a timer or
+// an alarm, and the agent of the turn that set it.
 [PublicAPI]
-public sealed record ChannelAlertRequest(Account Owner, string Text, AnnounceKind Kind, string? AgentId)
+public sealed record ChannelAlertRequest(string AlertId, Account Owner, string Text, AnnounceKind Kind, string? AgentId)
 {
     public string TenantId => Owner.TenantId;
+
+    public static string NewId() => Guid.NewGuid().ToString("N");
 }
 
-// The alert was stopped where it was raised — ./dismiss ran — so wherever it still shows, it stops.
+// The alert was stopped — by ./dismiss where it was raised, or on a satellite ringing it — so wherever
+// it still shows, it stops.
 [PublicAPI]
 public record ChannelAlertStoppedNotification
 {
@@ -45,7 +49,7 @@ public record ChannelAlertStoppedNotification
 }
 
 // What a channel's server raised about an alert, as the agent reads it off the channel: one to
-// ring, or one it stopped.
+// ring, or one stopped at it.
 [PublicAPI]
 public abstract record AlertSignal
 {

@@ -6,6 +6,7 @@ using Domain.DTOs.Channel;
 using Infrastructure.Clients.Push;
 using McpServerSugary.Reminders;
 using McpServerSugary.Store;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
@@ -75,6 +76,37 @@ public class SugaryPeriodReminderTests
     }
 
     private static string Title(JsonNode payload) => payload["title"]!.GetValue<string>();
+
+    // Somebody else's phone, unsubscribed as the push service said it was gone, is no reason to tell her twice.
+    [Fact]
+    public async Task APhoneForgottenTwiceOver_HasNobodyElseToldAgain()
+    {
+        await using var harness = await StartAsync();
+        await harness.SubscribeAsync("https://push.example.com/hers");
+        await harness.SubscribeAsync("https://push.example.com/next-door", person: SugaryServer.Neighbour);
+        foreach (var person in new[] { SugaryServer.Her, SugaryServer.Neighbour })
+        {
+            await harness.PeriodsAsync(person);
+            await harness.TurnOnAsync(person: person);
+        }
+
+        harness.Push.Fails = endpoint =>
+        {
+            if (!endpoint.EndsWith("next-door", StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            using var db = harness.Server.Services.GetRequiredService<IDbContextFactory<SugaryDbContext>>().CreateDbContext();
+            db.PushSubscriptions.IgnoreQueryFilters().Where(p => p.Endpoint == endpoint).ExecuteDelete();
+            return new WebPushSendException("Gone", HttpStatusCode.Gone);
+        };
+
+        await harness.RemindAtAsync(11, 3, 9);
+        await harness.RemindAtAsync(11, 3, 10);
+
+        harness.Push.Sent.Select(s => s.Endpoint).ShouldBe(["https://push.example.com/hers"]);
+    }
 
     [Fact]
     public async Task OnceTurnedOn_SheIsToldThreeDaysBefore_FromTheReminderHour_Once()

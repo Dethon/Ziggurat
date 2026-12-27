@@ -179,6 +179,28 @@ public sealed partial class ChatHubQueueTests
         marta.TakeUnshared().Select(m => m.Content).ShouldBe(["marta one"]);
     }
 
+    // Nothing ran as they sent it, so their turn was to start at once and no queue ever held it.
+    [Fact]
+    public async Task AMembersMessageStartingATurnAsTheTopicIsUnshared_IsHandedToThem_AndNeverRun()
+    {
+        GivenTheTopic(owner: "fran", shared: true);
+        var returns = TellsOfReturns();
+        var fran = HubFor(new SignedInCaller());
+        var marta = HubFor(CallerAs("marta", "session-2"), "Marta");
+        var vouching = _accounts.HoldNext();
+        var sending = SendAsync(marta, "marta one", "c-1").AsTask();
+        await vouching.Asked;
+
+        await ShareAsync(fran, shared: false);
+        vouching.Answer();
+
+        (await sending).Outcome.ShouldBe(SendOutcome.Queued);
+        Snapshot(returns).ShouldHaveSingleItem().Notification.Unshared.ShouldBeTrue();
+        marta.TakeUnshared().Select(m => m.Content).ShouldBe(["marta one"]);
+        (await fran.IsProcessing(TopicId)).ShouldBeFalse();
+        (await SentSoFarAsync()).ShouldBeEmpty();
+    }
+
     private async Task ShareAsync(ChatHub owner, bool shared)
     {
         _store.Setup(s => s.GetTopicAsync("home", "jack", 7, TopicId))

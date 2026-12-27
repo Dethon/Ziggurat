@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.WebSockets;
 using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -26,6 +28,9 @@ public sealed class FakeMusicAssistantServer : IAsyncDisposable
 
     // Split the episode result across this many frames (1 = single frame, as MA does for 294 items).
     public int Chunks { get; set; } = 1;
+
+    // The first episode under another name.
+    public string? FirstEpisodeName { get; set; }
 
     private FakeMusicAssistantServer(IHost host, string baseUrl, int port)
     {
@@ -173,6 +178,7 @@ public sealed class FakeMusicAssistantServer : IAsyncDisposable
     private async Task SendChunkedAsync(WebSocket socket, string id, JsonArray all, CancellationToken ct)
     {
         var items = all.Select(x => x!.DeepClone()).ToList();
+        items[0]["name"] = FirstEpisodeName ?? items[0]["name"]!.DeepClone();
         var perChunk = (int)Math.Ceiling(items.Count / (double)Chunks);
         for (var offset = 0; offset < items.Count; offset += perChunk)
         {
@@ -205,9 +211,12 @@ public sealed class FakeMusicAssistantServer : IAsyncDisposable
     private static JsonObject Error(string id, int code, string details) =>
         new() { ["message_id"] = id, ["error_code"] = code, ["details"] = details };
 
+    // The real one writes an accented letter as its bytes, never as an escape.
+    private static readonly JsonSerializerOptions _asItIsWritten = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
     private static async Task SendAsync(WebSocket socket, JsonNode payload, CancellationToken ct)
     {
-        var bytes = Encoding.UTF8.GetBytes(payload.ToJsonString());
+        var bytes = Encoding.UTF8.GetBytes(payload.ToJsonString(_asItIsWritten));
         await socket.SendAsync(bytes, WebSocketMessageType.Text, true, ct);
     }
 

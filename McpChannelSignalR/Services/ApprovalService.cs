@@ -20,6 +20,7 @@ public sealed partial class ApprovalService(
     ILogger<ApprovalService> logger) : IApprovalService
 {
     private readonly ConcurrentDictionary<string, ApprovalContext> _pendingApprovals = new();
+    private long _approvalsAsked;
 
     public async Task<string> RequestApprovalAsync(
         RequestApprovalParams p, Account? asker = null, CancellationToken ct = default)
@@ -44,7 +45,8 @@ public sealed partial class ApprovalService(
         {
             TopicId = topicId,
             Requests = requests,
-            Asker = asker
+            Asker = asker,
+            Order = Interlocked.Increment(ref _approvalsAsked)
         };
 
         _pendingApprovals[approvalId] = context;
@@ -89,7 +91,8 @@ public sealed partial class ApprovalService(
             SpaceSlug = session?.SpaceSlug,
             Requests = p.Requests,
             Asker = p.Asker,
-            Offered = true
+            Offered = true,
+            Order = Interlocked.Increment(ref _approvalsAsked)
         };
 
         if (!_pendingApprovals.TryAdd(approvalId, context))
@@ -274,6 +277,7 @@ public sealed partial class ApprovalService(
     public IReadOnlyList<ToolApprovalRequestMessage> OfferedTo(string userId) =>
         [.. _pendingApprovals
             .Where(kv => kv.Value is { Offered: true, Asker: { } asker } && asker.UserId == userId)
+            .OrderBy(kv => kv.Value.Order)
             .Select(kv => new ToolApprovalRequestMessage(kv.Key, kv.Value.Requests, userId))];
 
     public bool IsApprovalPending(string approvalId)
@@ -281,15 +285,13 @@ public sealed partial class ApprovalService(
         return _pendingApprovals.ContainsKey(approvalId);
     }
 
-    public ToolApprovalRequestMessage? GetPendingApprovalForTopic(string topicId)
-    {
-        var pending = _pendingApprovals
-            .FirstOrDefault(kv => !kv.Value.Offered && kv.Value.TopicId == topicId);
-
-        return pending.Key is null
-            ? null
-            : new ToolApprovalRequestMessage(pending.Key, pending.Value.Requests, pending.Value.Asker?.UserId);
-    }
+    // Every approval a topic still waits on, oldest first: tool calls run side by side, so a page joining
+    // it, or back on it, may find several.
+    public IReadOnlyList<ToolApprovalRequestMessage> PendingApprovalsForTopic(string topicId) =>
+        [.. _pendingApprovals
+            .Where(kv => !kv.Value.Offered && kv.Value.TopicId == topicId)
+            .OrderBy(kv => kv.Value.Order)
+            .Select(kv => new ToolApprovalRequestMessage(kv.Key, kv.Value.Requests, kv.Value.Asker?.UserId))];
 
     // The topic is over — deleted, or stopped with no agent to tell — so every prompt it raised is
     // over with it. The waiting tool call is told no, and the browsers showing the prompt are told the

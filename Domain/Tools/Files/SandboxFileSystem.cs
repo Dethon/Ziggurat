@@ -219,9 +219,14 @@ public class SandboxFileSystem(
             async on => (await base.GlobAsync(on[0], _own!.PatternOnDisk(pattern), ct)).Map(r =>
             {
                 var entries = r.Entries.Where(Reported(on[0])).ToArray();
-                return r with { Entries = entries, Total = r.Total - (r.Entries.Count - entries.Length) };
+                return r with
+                {
+                    Entries = entries,
+                    Total = r.Total - (r.Entries.Count - entries.Length),
+                    Links = r.Links?.Where(Reported(on[0])).ToList()
+                };
             }),
-            (own, r) => r with { Entries = [.. r.Entries.Select(own.Spelled)] });
+            (own, r) => r with { Entries = [.. r.Entries.Select(own.Spelled)], Links = r.Links?.Select(own.Spelled).ToList() });
 
     public override Task<FsResult<FsSearchResult>> SearchAsync(string query, bool regex, string? path,
         string? directoryPath, string? filePattern, int maxResults, int contextLines,
@@ -251,8 +256,8 @@ public class SandboxFileSystem(
     private Func<string, bool> Reported(string from) =>
         _own!.Holding(from) is not null ? _ => true : found => !_own.IsHidden(found);
 
-    public override Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, CancellationToken ct) =>
-        Within([sourcePath, destinationPath], async on => Wrote(await base.MoveAsync(on[0], on[1], ct), on[1]),
+    public override Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, bool overwrite, bool createDirectories, CancellationToken ct) =>
+        Within([sourcePath, destinationPath], async on => Wrote(await base.MoveAsync(on[0], on[1], overwrite, createDirectories, ct), on[1]),
             (own, r) => r with { Source = own.Spelled(r.Source), Destination = own.Spelled(r.Destination) });
 
     // What a conversation removes from its workspace stays in it: the home's trash is everybody's.

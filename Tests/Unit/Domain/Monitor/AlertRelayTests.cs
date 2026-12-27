@@ -24,10 +24,13 @@ public class AlertRelayTests
         AgentId = "jonas"
     };
 
-    private (Task Running, CancellationTokenSource Stop) Run(params AlertChannel[] channels)
+    private (Task Running, CancellationTokenSource Stop) Run(params AlertChannel[] channels) =>
+        Run(new RingingAlerts(_clock), channels);
+
+    private (Task Running, CancellationTokenSource Stop) Run(RingingAlerts ringing, params AlertChannel[] channels)
     {
         var stop = new CancellationTokenSource();
-        var running = new AlertRelay(ConnectionSet.Of<IAlertChannel>(channels), new RingingAlerts(), NullLogger<AlertRelay>.Instance, _clock).RunAsync(stop.Token);
+        var running = new AlertRelay(ConnectionSet.Of<IAlertChannel>(channels), ringing, NullLogger<AlertRelay>.Instance, _clock).RunAsync(stop.Token);
         return (running, stop);
     }
 
@@ -82,6 +85,35 @@ public class AlertRelayTests
         await running;
     }
 
+    // Dismissed on a satellite as it was being raised for its person's channels: the stop comes over another
+    // connection than the alert, and can come first.
+    [Fact]
+    public async Task AnAlertStoppedBeforeItArrives_RingsNowhere_AndItsOriginIsToldItWasDismissed()
+    {
+        var timers = new AlertChannel("timers");
+        var voice = new AlertChannel("voice");
+        var webchat = new AlertChannel("signalr");
+        var ringing = new RingingAlerts(_clock);
+        var (running, stop) = Run(ringing, timers, voice, webchat);
+        var (pasta, rice) = (Pasta(), Pasta());
+
+        voice.Raise(new AlertSignal.Stop(pasta.AlertId));
+        voice.Raise(new AlertSignal.Stop(rice.AlertId));
+        await Eventually.Until(() => ringing.Remembers(rice.AlertId), "the stops to be heard");
+        timers.Raise(new AlertSignal.Ring(pasta));
+        await Eventually.Until(() => timers.Settled.Count == 1, "its origin to be told");
+
+        timers.Settled.ShouldHaveSingleItem().ShouldBe((pasta.AlertId, true));
+        webchat.Offered.ShouldBeEmpty();
+
+        // Most stops are of an alert no channel ever rings, so none is remembered for long.
+        _clock.Advance(RingingAlerts.StopRemembered);
+        voice.Raise(new AlertSignal.Stop(Pasta().AlertId));
+        await Eventually.Until(() => !ringing.Remembers(rice.AlertId), "the old stop to be forgotten");
+        await stop.CancelAsync();
+        await running;
+    }
+
     [Fact]
     public async Task ARaisedAlert_IsOfferedOnEveryOtherChannel_AndTheFirstDismissalSettlesTheRest()
     {
@@ -122,8 +154,27 @@ public class AlertRelayTests
         await Eventually.Until(() => webchat.Settled.Count == 1 && telegram.Settled.Count == 1, "the channels to be settled");
         webchat.Settled.ShouldHaveSingleItem().ShouldBe((pasta.AlertId, true));
         await Eventually.Until(() => webchat.CalledOff && telegram.CalledOff, "both offers to stop waiting");
-        await Eventually.Settle();
-        timers.Settled.ShouldBeEmpty();
+        await stop.CancelAsync();
+    }
+
+    // It rang on the household's satellites too, and somebody stopped it there: the voice server says
+    // so, every channel showing it stops, and the server that raised it holds it as ringing no more.
+    [Fact]
+    public async Task AnAlertStoppedAtASatellite_IsSettledOnEveryChannelAndAtItsOrigin()
+    {
+        var timers = new AlertChannel("timers");
+        var webchat = new AlertChannel("signalr");
+        var voice = new AlertChannel("voice") { Household = ChannelHousehold.Own("home", home: true) };
+        var (_, stop) = Run(timers, webchat, voice);
+        var pasta = Pasta();
+
+        timers.Raise(new AlertSignal.Ring(pasta));
+        await Eventually.Until(() => webchat.Offered.Count == 1, "the offer to go out");
+        voice.Raise(new AlertSignal.Stop(pasta.AlertId));
+
+        await Eventually.Until(() => webchat.Settled.Count == 1 && timers.Settled.Count == 1, "everything to be settled");
+        webchat.Settled.ShouldHaveSingleItem().ShouldBe((pasta.AlertId, true));
+        timers.Settled.ShouldHaveSingleItem().ShouldBe((pasta.AlertId, true));
         await stop.CancelAsync();
     }
 

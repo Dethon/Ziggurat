@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Domain.Contracts;
 using Domain.DTOs.FileSystem;
 using Domain.DTOs.Voice;
+using Domain.Exceptions;
 using Domain.Prompts;
 using Domain.Tools.HomeAssistant.Vfs;
 using Microsoft.Extensions.Time.Testing;
@@ -59,6 +60,26 @@ public class HaFileSystemSetupIndexTests
         read.Content.ShouldContain("voice satellites: kitchen-01 (room \"Kitchen\")");
         read.Content.ShouldContain("## Current Home Assistant setup");
         read.Content.ShouldContain("light.kitchen_(kitchen)");
+    }
+
+    // With the home away every read said there was nothing in it: an empty index, no entity to glob, no such action.
+    [Fact]
+    public async Task WithTheHomeAway_TheIndexTheListingsAndTheActions_SayItCannotBeReached()
+    {
+        HaCatalogProvider provider = new(() => throw new HttpRequestException("Connection refused"), new FakeTimeProvider());
+        var fs = new HaFileSystem(provider, () => throw new HttpRequestException("Connection refused"));
+        const string away = "Home Assistant can't be reached: Connection refused";
+
+        (await Should.ThrowAsync<HomeAssistantException>(() =>
+            fs.ReadAsync(HaVfsPath.SetupIndexFileName, null, null, CancellationToken.None))).Message.ShouldBe(away);
+        (await Should.ThrowAsync<HomeAssistantException>(() =>
+            fs.GlobAsync("", "entities/**", CancellationToken.None))).Message.ShouldBe(away);
+        (await Should.ThrowAsync<HomeAssistantException>(() =>
+            fs.InfoAsync("entities/light/kitchen_(kitchen)", CancellationToken.None))).Message.ShouldBe(away);
+
+        var ran = (await fs.ExecAsync("entities/light/kitchen_(kitchen)", "./turn_on", null, CancellationToken.None))
+            .ShouldBeOfType<FsResult<FsExecResult>.Ok>().Value;
+        (ran.ExitCode, ran.Stderr).ShouldBe((1, away));
     }
 
     // A device added this morning is known this afternoon, in a conversation that started last

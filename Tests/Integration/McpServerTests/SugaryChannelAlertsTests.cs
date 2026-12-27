@@ -33,8 +33,8 @@ public class SugaryChannelAlertsTests
         await using var server = await SugaryServer.StartAsync();
         var agent = await server.AgentAsync();
         var alerts = Alerts(server);
-        await alerts.RingAsync(new ChannelAlertRequest(SugaryServer.Her, "Glucose is low", AnnounceKind.Alarm, null), CancellationToken.None);
-        await alerts.RingAsync(new ChannelAlertRequest(SugaryServer.Him, "Glucose is high", AnnounceKind.Alarm, null), CancellationToken.None);
+        await alerts.RingAsync(new ChannelAlertRequest(ChannelAlertRequest.NewId(), SugaryServer.Her, "Glucose is low", AnnounceKind.Alarm, null), CancellationToken.None);
+        await alerts.RingAsync(new ChannelAlertRequest(ChannelAlertRequest.NewId(), SugaryServer.Him, "Glucose is high", AnnounceKind.Alarm, null), CancellationToken.None);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var rung = await agent.Alerts.Take(2).Select(signal => ((AlertSignal.Ring)signal).Alert).ToListAsync(cts.Token);
 
@@ -99,7 +99,7 @@ public class SugaryChannelAlertsTests
                 await ring.ConnectAsync("signalr", webchat.Endpoint),
                 await ring.ConnectAsync("telegram", telegram.Endpoint)
             ];
-            _ = new AlertRelay(ConnectionSet.Of(connections), new RingingAlerts(), NullLogger<AlertRelay>.Instance, TimeProvider.System)
+            _ = new AlertRelay(ConnectionSet.Of(connections), new RingingAlerts(TimeProvider.System), NullLogger<AlertRelay>.Instance, TimeProvider.System)
                 .RunAsync(ring._stopping.Token);
             return ring;
         }

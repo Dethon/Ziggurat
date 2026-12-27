@@ -427,7 +427,7 @@ public sealed class ScheduleFileSystem(
         });
     }
 
-    public override async Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, CancellationToken ct)
+    public override async Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, bool overwrite, bool createDirectories, CancellationToken ct)
     {
         var src = SchedulePath.Parse(sourcePath);
         var dst = SchedulePath.Parse(destinationPath);

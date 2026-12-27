@@ -38,6 +38,11 @@ public class BlobWriteTool(string rootPath)
             return FsError.Invalid<FsBlobWriteResult>($"contentBase64 is not valid base64: {ex.Message}");
         }
 
+        if (Directory.Exists(resolved))
+        {
+            return new FsResult<FsBlobWriteResult>.Err(DiskTransfer.OfAnotherKind(path, isDirectory: true));
+        }
+
         if (createDirectories)
         {
             var parent = Path.GetDirectoryName(resolved);

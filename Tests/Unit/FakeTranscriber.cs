@@ -14,9 +14,13 @@ internal sealed class FakeTranscriber : IAudioTranscriber
     public TranscriptionResult Result { get; set; } = new() { Text = "" };
     public Exception? Fails { get; set; }
 
-    public Task<TranscriptionResult> TranscribeAsync(TranscriptionRequest request, CancellationToken ct)
+    // Answers only once this has run.
+    public Task Answers { get; set; } = Task.CompletedTask;
+
+    public async Task<TranscriptionResult> TranscribeAsync(TranscriptionRequest request, CancellationToken ct)
     {
         _requests.Add(request);
-        return Fails is null ? Task.FromResult(Result) : Task.FromException<TranscriptionResult>(Fails);
+        await Answers.WaitAsync(ct);
+        return Fails is null ? Result : throw Fails;
     }
 }

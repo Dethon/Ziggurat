@@ -124,10 +124,10 @@ public class OutpostFileSystem(
     // Both ends, because a move is two paths and either one outside the working directory is a way
     // across the boundary.
     public override async Task<FsResult<FsMoveResult>> MoveAsync(
-        string sourcePath, string destinationPath, CancellationToken ct) =>
+        string sourcePath, string destinationPath, bool overwrite, bool createDirectories, CancellationToken ct) =>
         Refused<FsMoveResult>(sourcePath)
         ?? Refused<FsMoveResult>(destinationPath)
-        ?? await base.MoveAsync(sourcePath, destinationPath, ct);
+        ?? await base.MoveAsync(sourcePath, destinationPath, overwrite, createDirectories, ct);
 
     public override async Task<FsResult<FsCopyResult>> CopyAsync(
         string sourcePath, string destinationPath, bool overwrite, bool createDirectories, CancellationToken ct) =>

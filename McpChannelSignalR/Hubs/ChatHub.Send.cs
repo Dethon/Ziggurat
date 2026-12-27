@@ -23,15 +23,7 @@ public sealed partial class ChatHub
 
     public async Task<StreamState?> GetStreamState(string topicId)
     {
-        // It says the whole reply so far, so an unshare made while their right to see it was being answered has it
-        // asked again.
-        int audience;
-        do
-        {
-            audience = streamService.AudienceOf(topicId);
-            await SessionToReadAsync(topicId);
-        } while (audience != streamService.AudienceOf(topicId));
-
+        await AsSharedNowAsync(topicId, SessionToReadAsync);
         return streamService.GetStreamState(topicId);
     }
 
@@ -74,10 +66,9 @@ public sealed partial class ChatHub
             yield return earlier;
         }
 
-        var pendingApproval = approvalService.GetPendingApprovalForTopic(topicId);
-        if (pendingApproval is not null)
+        foreach (var approval in approvalService.PendingApprovalsForTopic(topicId))
         {
-            yield return new ChatStreamMessage { ApprovalRequest = pendingApproval };
+            yield return new ChatStreamMessage { ApprovalRequest = approval };
         }
 
         foreach (var question in approvalService.PendingQuestionsForTopic(topicId))
@@ -128,7 +119,7 @@ public sealed partial class ChatHub
     {
         try
         {
-            if (await SessionToSendInAsync(request.TopicId) is not { } session)
+            if (await AsSharedNowAsync(request.TopicId, SessionToSendInAsync) is not { } session)
             {
                 return SendReceipt.Refused(NoSuchConversation);
             }
@@ -190,7 +181,16 @@ public sealed partial class ChatHub
             case SendStart.Returned:
                 await queueNews.TellReturnedOrLogAsync([(sender, turn.CorrelationId)]);
                 return new SendReceipt(SendOutcome.Queued, Stream: stream.Number);
-            case SendStart.Dropped when turn is { RerunOf: null, Continuation: false }:
+            case SendStart.Unshared:
+                streamService.Release(stream);
+                if (!turn.IsTheirWords)
+                {
+                    return SendReceipt.Refused(TopicRefusals.NoSuchConversation);
+                }
+
+                await queueNews.TellUnsharedOrLogAsync([(sender, turn.CorrelationId)]);
+                return new SendReceipt(SendOutcome.Queued, Stream: stream.Number);
+            case SendStart.Dropped when turn.IsTheirWords:
                 return SendReceipt.Refused(TopicRefusals.NoSuchConversation);
             case SendStart.Started:
                 await queueNews.TellStartedOrLogAsync(sender, stream);
@@ -301,7 +301,7 @@ public sealed partial class ChatHub
             // Only words of the person's are given back.
             yield return new ChatStreamMessage
             {
-                Error = refusal, IsComplete = place.Opened, RefusedSend = turn is { RerunOf: null, Continuation: false }
+                Error = refusal, IsComplete = place.Opened, RefusedSend = turn.IsTheirWords
             };
         }
 
@@ -333,7 +333,7 @@ public sealed partial class ChatHub
     // Asked before anything of a turn is written, queued or emitted. The message a reroll answers, and the reply a
     // Continue carries on, are the conversation's last only while no other turn runs.
     private string? AdmissionRefusal(ChannelSession session, HeldPlace place, TurnMessage turn) =>
-        !place.Opened && turn is not { RerunOf: null, Continuation: false } ? TopicRefusals.ReplyRunning
+        !place.Opened && !turn.IsTheirWords ? TopicRefusals.ReplyRunning
         : NamesAnotherConversationsFile(session, turn.Attachments) ? TopicRefusals.NotYourFiles
         : null;
 

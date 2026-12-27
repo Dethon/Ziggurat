@@ -61,6 +61,18 @@ public class MusicAssistantClientTests
         episodes.Select(e => e.Uri).ShouldBeUnique();
     }
 
+    // As Home Assistant's own socket: three bytes a letter over four reads, so one falls between two.
+    [Fact]
+    public async Task GetPodcastEpisodesAsync_ALongAnswer_KeepsEveryLetterItWasWrittenWith()
+    {
+        await using var server = await FakeMusicAssistantServer.StartAsync();
+        server.FirstEpisodeName = new string('€', 40_000);
+
+        var episodes = await Client(server).GetPodcastEpisodesAsync(Show, CancellationToken.None);
+
+        (episodes[0].Name == server.FirstEpisodeName).ShouldBeTrue();
+    }
+
     [Fact]
     public async Task GetPodcastEpisodesAsync_UnknownShow_ThrowsWithServerDetails()
     {

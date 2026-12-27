@@ -1,7 +1,9 @@
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Domain.Contracts;
+using Domain.Exceptions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -10,9 +12,9 @@ namespace Domain.Tools.HomeAssistant.Vfs;
 // Cached source of truth for both the VFS engine and the slim index prompt. Registered as a
 // singleton, so the cache is process-wide and shared across every agent session connected to this
 // MCP server — correct because HA models one physical home, not per-session state. Caches a
-// successful build for `_cacheTtl` (even when HA legitimately has no entities); only an HA *failure*
-// falls back to HaCatalog.Empty with a short negative TTL, so a transient outage doesn't blind the
-// agent for the full window. Func<IHomeAssistantClient> (not a direct injection) keeps the transient,
+// successful build for `_cacheTtl` (even when HA legitimately has no entities). A home that could not be
+// asked is not one with nothing in it: the failure is thrown, and thrown again for a short negative TTL,
+// so a home that is away is asked once and not by every listing. Func<IHomeAssistantClient> (not a direct injection) keeps the transient,
 // IHttpClientFactory-managed client from being pinned for this singleton's lifetime.
 // `extraServices` are action definitions the VFS serves itself (see HaMusicActions and
 // HaCalendarActions) rather than forwarding to HA. They join the catalog so glob/read/info/exec
@@ -42,27 +44,26 @@ public sealed class HaCatalogProvider(
     private readonly ILogger<HaCatalogProvider> _logger = logger ?? NullLogger<HaCatalogProvider>.Instance;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private HaCatalog _cached = HaCatalog.Empty;
+    private ExceptionDispatchInfo? _failure;
     private DateTimeOffset _expiry = DateTimeOffset.MinValue;
 
     public async Task<HaCatalog> GetAsync(CancellationToken ct)
     {
         if (_time.GetUtcNow() < _expiry)
         {
-            return _cached;
+            return Known();
         }
 
         await _gate.WaitAsync(ct);
         try
         {
-            if (_time.GetUtcNow() < _expiry)
+            if (_time.GetUtcNow() >= _expiry)
             {
-                return _cached;
+                (_cached, _failure) = await TryBuildAsync(ct);
+                _expiry = _time.GetUtcNow() + (_failure is null ? _cacheTtl : _failureCacheTtl);
             }
 
-            var (catalog, succeeded) = await TryBuildAsync(ct);
-            _cached = catalog;
-            _expiry = _time.GetUtcNow() + (succeeded ? _cacheTtl : _failureCacheTtl);
-            return _cached;
+            return Known();
         }
         finally
         {
@@ -70,7 +71,13 @@ public sealed class HaCatalogProvider(
         }
     }
 
-    private async Task<(HaCatalog Catalog, bool Succeeded)> TryBuildAsync(CancellationToken ct)
+    private HaCatalog Known()
+    {
+        _failure?.Throw();
+        return _cached;
+    }
+
+    private async Task<(HaCatalog Catalog, ExceptionDispatchInfo? Failure)> TryBuildAsync(CancellationToken ct)
     {
         try
         {
@@ -93,14 +100,20 @@ public sealed class HaCatalogProvider(
             var allServices = extraServices is null or []
                 ? described.Result
                 : [.. described.Result.Where(s => !extraServices.Any(e => SameAction(e, s))), .. extraServices];
-            return (new HaCatalog(visible, allServices, areas.Result.Areas) { HomeZone = zone.Result }, true);
+            return (new HaCatalog(visible, allServices, areas.Result.Areas) { HomeZone = zone.Result }, null);
         }
         // Let cancellation propagate without writing the cache — otherwise a cancelled request would
-        // poison the (process-wide) cache with an empty catalog for the negative TTL, blinding
-        // subsequent, non-cancelled callers. Only genuine HA failures fall back to Empty.
+        // poison the (process-wide) cache with a failure for the negative TTL, for subsequent,
+        // non-cancelled callers. An HttpClient giving up is a cancellation too, with a timeout inside.
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException { InnerException: TimeoutException })
+        {
+            return (HaCatalog.Empty, ExceptionDispatchInfo.Capture(new HomeAssistantException(
+                $"Home Assistant can't be reached: {(ex is OperationCanceledException ? ex.InnerException! : ex).Message}", inner: ex)));
+        }
+        // Its own refusal, or a fault of ours in reading what it answered: as it is, since neither is a home that is away.
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return (HaCatalog.Empty, false);
+            return (HaCatalog.Empty, ExceptionDispatchInfo.Capture(ex));
         }
     }
 

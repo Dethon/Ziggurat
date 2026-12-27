@@ -73,8 +73,8 @@ public static class FileSystemServerTools
                 ToolResponse.Create(await served.Call(call, fs => fs.EditAsync(path, edits, ct)))),
 
         ["fs_move"] = new(b => b.DescribeMove, served =>
-            async (RequestContext<CallToolRequestParams> call, string sourcePath, string destinationPath, CancellationToken ct = default) =>
-                ToolResponse.Create(await served.Call(call, fs => fs.MoveAsync(sourcePath, destinationPath, ct)))),
+            async (RequestContext<CallToolRequestParams> call, string sourcePath, string destinationPath, bool overwrite = false, bool createDirectories = true, CancellationToken ct = default) =>
+                ToolResponse.Create(await served.Call(call, fs => fs.MoveAsync(sourcePath, destinationPath, overwrite, createDirectories, ct)))),
 
         ["fs_delete"] = new(b => b.DescribeDelete, served =>
             async (RequestContext<CallToolRequestParams> call, string path, CancellationToken ct = default) =>

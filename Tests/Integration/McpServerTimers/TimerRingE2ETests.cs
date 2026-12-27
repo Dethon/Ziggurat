@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using Domain.Alerts;
 using Domain.Channels;
 using Domain.Contracts;
 using Domain.DTOs.Channel;
@@ -105,6 +106,7 @@ public class TimerRingE2ETests
                 NullLogger<VoiceConversationManager>.Instance));
             builder.Services.AddSingleton<AnnouncementService>();
             builder.Services.AddHttpClient();
+            builder.Services.AddSingleton(new ChannelNotificationEmitter(new ChannelInbox(), DeliveryPolicy.Broadcast));
             builder.Services.AddSingleton<InsistentAnnouncementController>();
             // The host takes the arbiter as a constructor dependency; without these the container fails
             // to activate it and the whole test dies at StartAsync before reaching any assertion.
@@ -143,7 +145,7 @@ public class TimerRingE2ETests
                 Identity: IdentityClaims.Person("f1", "0a1b", "voice", [])),
             null));
         var fireLoop = new TimerFireService(
-            store, voices, channels, timers, NullLogger<TimerFireService>.Instance);
+            store, new AlertRinger(voices, channels, NullLogger<AlertRinger>.Instance), timers, NullLogger<TimerFireService>.Instance);
         await fireLoop.StartAsync(ct);
 
         // Arm through the VFS — CreateAsync resolves {room: Kitchen} against the hub's /satellites.

@@ -73,6 +73,7 @@ export function PensCard({ readOnly = false }: { readOnly?: boolean }) {
     if (!(await confirm({ title: t("penNewTitle", { insulin: pen.insulin }), body: t("penNewBody"), confirm: t("penNew") }))) {
       return;
     }
+    setError(null);
     try {
       await api.createPen(nextPen(pen, today));
       toast({ text: t("penSaved") });
@@ -86,6 +87,7 @@ export function PensCard({ readOnly = false }: { readOnly?: boolean }) {
     if (!(await confirm({ title: t("penDeleteTitle"), body: t("penDeleteBody"), confirm: t("deletePen") }))) {
       return;
     }
+    setError(null);
     try {
       await api.deletePen(pen.id);
       setSheet(null);
@@ -186,6 +188,7 @@ export function PensCard({ readOnly = false }: { readOnly?: boolean }) {
           onClose={() => setSheet(null)}
           onSaved={() => {
             setSheet(null);
+            setError(null);
             toast({ text: t("penSaved") });
             void load();
           }}

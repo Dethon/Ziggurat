@@ -1,5 +1,6 @@
 using Domain.Agents;
 using Domain.Contracts;
+using Domain.Conversations;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Metrics;
@@ -141,7 +142,7 @@ public class MemoryRecallHook(
                 : Task.FromResult<PersonalityProfile?>(null);
 
             var memories = await SearchMemoriesAsync(
-                metrics, userId, messageText, persisted, hasMemoriesTask, conversationId, agentId, ct);
+                metrics, userId, message, persisted, hasMemoriesTask, conversationId, agentId, ct);
             var profile = await profileTask;
 
             if (memories.Count > 0 || profile is not null)
@@ -208,7 +209,7 @@ public class MemoryRecallHook(
     private async Task<IReadOnlyList<MemorySearchResult>> SearchMemoriesAsync(
         IMetricsPublisher metrics,
         string userId,
-        string messageText,
+        ChatMessage message,
         ChatMessage[]? persisted,
         Task<bool> hasMemoriesTask,
         string? conversationId,
@@ -219,12 +220,12 @@ public class MemoryRecallHook(
         // embedding nor a vector search of an empty set. Read from storage on every turn
         // rather than cached, so a first stored memory takes effect on the very next turn
         // and there is nothing to invalidate when memories are removed.
-        if (!await hasMemoriesTask)
+        if (!await hasMemoriesTask || RecallWindowText(message, persisted, options.WindowUserTurns) is not { Length: > 0 } window)
         {
             return [];
         }
 
-        var embeddingInput = QueryInstruction + BuildRecallWindowText(messageText, persisted, options.WindowUserTurns);
+        var embeddingInput = QueryInstruction + window;
 
         // Timed on its own so an operator can say how much of a recall was the embedding
         // round trip and how much was everything else, rather than inferring it from the
@@ -344,19 +345,12 @@ public class MemoryRecallHook(
         }
     }
 
-    private static string BuildRecallWindowText(string currentText, ChatMessage[]? persisted, int windowUserTurns)
-    {
-        if (persisted is null || persisted.Length == 0 || windowUserTurns <= 1)
-        {
-            return currentText;
-        }
-
-        var lines = persisted
-            .Where(m => m.Role == ChatRole.User)
-            .TakeLast(windowUserTurns - 1)
-            .Select(m => m.Text)
-            .Append(currentText);
-
-        return string.Join("\n", lines);
-    }
+    // The person's last words, this turn's among them. A Continue has none of its own, and is searched by the ones
+    // whose reply it carries on.
+    private static string RecallWindowText(ChatMessage message, ChatMessage[]? persisted, int windowUserTurns) =>
+        string.Join("\n", (persisted ?? [])
+            .Where(Transcript.StartsPersonsTurn)
+            .Concat(message.IsContinuation() ? [] : [message])
+            .TakeLast(Math.Max(1, windowUserTurns))
+            .Select(m => m.Text));
 }

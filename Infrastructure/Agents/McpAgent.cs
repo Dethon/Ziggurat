@@ -352,7 +352,8 @@ public sealed class McpAgent : DisposableAgent
         };
 
     // Asked by the conversation before each later turn, of the same view the agent was built from,
-    // which the reader keeps a moment and drops when the accounts service announces a save. A view
+    // which the reader keeps a moment and drops when the accounts service announces a save. One the household no
+    // longer has is stale too: building it again is what refuses the turn and says why. A view
     // that cannot be read just now keeps the agent as it is: the turn's standing was asked of the same
     // view a moment before, so this is a blip, and a turn is not refused over it.
     public override async ValueTask<bool> IsStaleAsync(CancellationToken ct)
@@ -364,7 +365,7 @@ public sealed class McpAgent : DisposableAgent
 
         try
         {
-            return (await _household(ct)).AsBuilt(_agentId) is { } now && now != _builtFrom;
+            return (await _household(ct)).AsBuilt(_agentId) != _builtFrom;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

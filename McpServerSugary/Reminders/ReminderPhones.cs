@@ -26,10 +26,11 @@ public sealed class ReminderPhones(IPushMessageSender push, ILogger<ReminderPhon
     public static HomeCalendar ClockOf(HomeCalendar calendar, IEnumerable<PushSubscription> phones) =>
         calendar.OnSaved(phones.Select(p => p.TimeZone));
 
-    // Whether any phone took it: a reminder nobody heard is not spent.
-    public async Task<bool> TellAsync(
+    // `told` marks the reminder spent, once any phone took it: one nobody heard is not. Kept before the next person is
+    // told, whatever becomes of the pass, or they would all be told again.
+    public async Task TellAsync(
         SugaryDbContext db, IEnumerable<PushSubscription> phones, Func<PushSubscription, object> notification,
-        CancellationToken ct)
+        Action told, CancellationToken ct)
     {
         var heard = false;
         foreach (var phone in phones.Where(p => db.Entry(p).State != EntityState.Deleted))
@@ -55,7 +56,29 @@ public sealed class ReminderPhones(IPushMessageSender push, ILogger<ReminderPhon
             }
         }
 
-        return heard;
+        if (heard)
+        {
+            told();
+        }
+
+        await KeepAsync(db);
+    }
+
+    // A row deleted while its reminder went out, a pen or a phone, has nothing left to keep; the rest is kept without it.
+    private static async Task KeepAsync(SugaryDbContext db)
+    {
+        while (true)
+        {
+            try
+            {
+                await db.SaveChangesAsync(CancellationToken.None);
+                return;
+            }
+            catch (DbUpdateConcurrencyException gone) when (gone.Entries.Count > 0)
+            {
+                gone.Entries.ToList().ForEach(entry => entry.State = EntityState.Detached);
+            }
+        }
     }
 
     private async Task<bool> SessionLivesAsync(SugaryDbContext db, PushSubscription phone, CancellationToken ct)

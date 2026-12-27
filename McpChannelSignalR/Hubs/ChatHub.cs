@@ -151,6 +151,21 @@ public sealed partial class ChatHub(
     private Task<ChannelSession?> SessionToSendInAsync(string topicId) =>
         SessionHeldToAsync(topicId, topic => RequireMayContinue(topic ?? throw new HubException(NoSuchConversation)));
 
+    // For what follows at once on the answer, the whole reply so far or their words run in the conversation: an unshare
+    // made while their right was being answered has it asked again.
+    private async Task<ChannelSession?> AsSharedNowAsync(string topicId, Func<string, Task<ChannelSession?>> ask)
+    {
+        while (true)
+        {
+            var audience = streamService.AudienceOf(topicId);
+            var session = await ask(topicId);
+            if (audience == streamService.AudienceOf(topicId))
+            {
+                return session;
+            }
+        }
+    }
+
     private async Task<ChannelSession?> SessionHeldToAsync(string topicId, Action<TopicMetadata?> require)
     {
         if (!sessionService.TryGetSession(topicId, out var session) || session is null)

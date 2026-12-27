@@ -42,7 +42,12 @@ public sealed record TurnMessage(
     string? RerunOf = null,
     bool Continuation = false,
     // Said aloud in voice mode: answered under the voice rules and read back.
-    bool Spoken = false);
+    bool Spoken = false)
+{
+    // Words of theirs, which can wait, be handed back and be sent again: a reroll and a Continue are asked of the
+    // reply that is there.
+    public bool IsTheirWords => RerunOf is null && !Continuation;
+}
 
 // A sender the accounts service vouched for just now, with the assertion their turn carries.
 public sealed record VouchedSender(SenderSnapshot Sender, ResolvedAccount Account);

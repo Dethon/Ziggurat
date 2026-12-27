@@ -578,12 +578,15 @@ public class SpokenQuestionTests
         var said = h.Say(opener.Play(default), PlaybackKind.Preamble);
         await opener.Started.WaitAsync(_patience);
 
+        // Ringing until the question has gone: one over before the question looks is no alarm in its way.
+        var ringing = new GatedAudio();
         var asked = h.AskAsync();
-        var ring = h.Session.Playback.Enqueue(
-            PlaybackFakes.Job("ring", PlaybackKind.Alarm) with { Priority = AnnouncePriority.High }).Completed;
+        var ring = h.Session.Playback.Enqueue(new PlaybackJob(
+            "ring", PlaybackKind.Alarm, AnnouncePriority.High, ringing.Play(default))).Completed;
 
         (await asked.WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Unheard());
         (await said).Kind.ShouldBe(PlaybackOutcomeKind.Preempted);
+        ringing.Finish();
         (await ring.WaitAsync(_patience)).Kind.ShouldBe(PlaybackOutcomeKind.Drained);
         h.Speech.Said.ShouldBeEmpty();
     }

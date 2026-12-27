@@ -281,7 +281,7 @@ public sealed class SandboxWorkspaceTests : IDisposable
         await one.CreateAsync("workspace/a/x.md", "1", false, true, CancellationToken.None);
         await one.EditAsync("workspace/a/x.md", [new TextEdit("1", "2")], CancellationToken.None);
         await one.CopyAsync("workspace/a/x.md", "workspace/b/y.md", false, true, CancellationToken.None);
-        await one.MoveAsync("workspace/b/y.md", "home/c/z.md", CancellationToken.None);
+        await one.MoveAsync("workspace/b/y.md", "home/c/z.md", false, true, CancellationToken.None);
         await one.WriteBlobAsync("workspace/d/blob.bin", Convert.ToBase64String([1, 2]), 0, false, true, CancellationToken.None);
         await one.WriteBlobAsync("home/e/blob.bin", Convert.ToBase64String([1, 2]), 0, false, true, CancellationToken.None);
 
@@ -301,11 +301,11 @@ public sealed class SandboxWorkspaceTests : IDisposable
     {
         await As("one").CreateAsync("workspace/draft.md", "done", false, true, CancellationToken.None);
 
-        var moved = await As("one").MoveAsync("workspace/draft.md", "home/final.md", CancellationToken.None);
+        var moved = await As("one").MoveAsync("workspace/draft.md", "home/final.md", false, true, CancellationToken.None);
 
         var result = moved.ShouldBeOfType<FsResult<FsMoveResult>.Ok>().Value;
-        result.Source.ShouldBe(In("workspace", "draft.md"));
-        result.Destination.ShouldBe(In("home", "final.md"));
+        result.Source.ShouldBe("workspace/draft.md");
+        result.Destination.ShouldBe("home/final.md");
         File.ReadAllText(In("home", "final.md")).ShouldBe("done");
     }
 
@@ -340,8 +340,8 @@ public sealed class SandboxWorkspaceTests : IDisposable
             VfsTextSearchOutputMode.Content, CancellationToken.None))
             ?? Refusal(await fs.SearchAsync("theirs", false, null, Path.GetDirectoryName(path), null, 10, 0,
                 VfsTextSearchOutputMode.Content, CancellationToken.None)),
-        ["MoveAsync"] = async (fs, path) => Refusal(await fs.MoveAsync(path, "home/taken.md", CancellationToken.None))
-            ?? Refusal(await fs.MoveAsync("workspace/mine.md", path, CancellationToken.None)),
+        ["MoveAsync"] = async (fs, path) => Refusal(await fs.MoveAsync(path, "home/taken.md", false, true, CancellationToken.None))
+            ?? Refusal(await fs.MoveAsync("workspace/mine.md", path, false, true, CancellationToken.None)),
         ["DeleteAsync"] = async (fs, path) => Refusal(await fs.DeleteAsync(path, CancellationToken.None)),
         ["CopyAsync"] = async (fs, path) =>
             Refusal(await fs.CopyAsync(path, "home/taken.md", true, true, CancellationToken.None))

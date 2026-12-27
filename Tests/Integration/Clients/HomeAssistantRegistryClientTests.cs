@@ -36,4 +36,18 @@ public class HomeAssistantRegistryClientTests
         tv.ConfigEntryId.ShouldBe("entry-tv");
         tv.Capabilities.ShouldBeNull();
     }
+
+    // A long answer comes in several reads, and a letter of more than one byte may fall between two: three bytes
+    // each over four reads, so one is split whatever stands before them.
+    [Fact]
+    public async Task ALongAnswer_KeepsEveryLetterItWasWrittenWith()
+    {
+        await using var server = await FakeHomeAssistantSocket.StartAsync();
+        var name = new string('€', 40_000);
+        server.Registry["media_player.receiver"] = new("denon", "entry-denon", new JsonObject { ["name"] = name });
+
+        var entries = await Client(server).ListRegistryEntriesAsync(["media_player.receiver"]);
+
+        (entries["media_player.receiver"].Capabilities!["name"]!.GetValue<string>() == name).ShouldBeTrue();
+    }
 }

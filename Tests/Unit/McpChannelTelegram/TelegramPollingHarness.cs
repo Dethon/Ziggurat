@@ -123,7 +123,7 @@ internal sealed class TelegramPollingHarness : IDisposable
     public RecordingMetricsPublisher Metrics { get; } = new();
     public DictationSettings Dictation { get; } = new();
     public ChannelSettings Settings { get; }
-    public FakeTimeProvider Time { get; } = new();
+    public ArmedClock Time { get; } = new();
     public ApprovalCallbackRouter CallbackRouter { get; } = new();
 
     // A question's wait is the one timer on this clock, so a test ends it by its exact span.
@@ -187,6 +187,12 @@ internal sealed class TelegramPollingHarness : IDisposable
             .Returns((GetUpdatesRequest request, CancellationToken ct) =>
             {
                 _offsets.Enqueue(request.Offset);
+                // Not a poll: what lets go of a batch the pump was stopped partway through, answered at once.
+                if (request.Timeout == 0)
+                {
+                    return Task.FromResult(Array.Empty<Update>());
+                }
+
                 var index = Interlocked.Increment(ref callCount) - 1;
                 if (index < batches.Length)
                 {
@@ -199,8 +205,7 @@ internal sealed class TelegramPollingHarness : IDisposable
                     return Task.FromResult(batches[index].Updates);
                 }
 
-                _cts.Cancel();
-                return Task.FromException<Update[]>(new OperationCanceledException(ct));
+                return StoppedDuringAsync<Update[]>(ct);
             });
     }
 
@@ -208,7 +213,14 @@ internal sealed class TelegramPollingHarness : IDisposable
     // person linked on another bot — before the batch at that index is answered.
     public void OnBatch(int index, Action before) => _beforeBatch[index] = before;
 
-    public void Stop() => _cts.Cancel();
+    // A call the server is stopped during, which ends once its own token says so and not before: the stop reaches the
+    // poller's a moment after it is made, and a call given up meanwhile is a failure to the poller, not a stop.
+    public async Task<T> StoppedDuringAsync<T>(CancellationToken ct)
+    {
+        await _cts.CancelAsync();
+        await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+        throw new InvalidOperationException("An endless wait ended.");
+    }
 
     public async Task RunAsync()
     {

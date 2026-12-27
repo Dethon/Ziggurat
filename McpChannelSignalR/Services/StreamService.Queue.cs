@@ -70,9 +70,7 @@ public sealed partial class StreamService
                 return HandBackIfStopped(held, message);
             }
 
-            outcome = running.PrivateTo is { } owner && message.Sender.Principal.Account != owner
-                ? Queueing.Unshared
-                : Queueing.Queued;
+            outcome = running.IsClosedTo(sender) ? Queueing.Unshared : Queueing.Queued;
             if (outcome == Queueing.Unshared)
             {
                 HandOver(message);
@@ -206,16 +204,28 @@ public sealed partial class StreamService
         });
 
     // A stop during vouching hands the send back, never sends it behind the cancel with no stream to answer on.
-    // `send` answers whether the agent took it; on a no the place is still held, for its caller to release.
+    // `send` answers whether the agent took it; on a no the place is still held, for its caller to release, as it
+    // is where the topic stopped being shared with the sender meanwhile.
     public Task<SendStart> StartSendAsync(StreamKey opened, SenderSnapshot sender, TurnMessage turn, Func<bool> send) =>
         InAgentOrderAsync(() =>
         {
             lock (_streamLock)
             {
-                if (RunningOn(opened) is null)
+                var running = RunningOn(opened);
+                if (running?.IsClosedTo(sender) == true)
+                {
+                    if (turn.IsTheirWords)
+                    {
+                        HandOver(QueuedMessage.Of(sender, turn, time.GetUtcNow()));
+                    }
+
+                    return Task.FromResult(SendStart.Unshared);
+                }
+
+                if (running is null)
                 {
                     return Task.FromResult(
-                        turn.RerunOf is null && !turn.Continuation
+                        turn.IsTheirWords
                         && HandBackIfStopped(opened, QueuedMessage.Of(sender, turn, time.GetUtcNow())) == Queueing.Returned
                             ? SendStart.Returned
                             : SendStart.Dropped);

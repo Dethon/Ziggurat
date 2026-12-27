@@ -1,9 +1,12 @@
 using System.Net.Http.Json;
+using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using Domain.Contracts;
+using Domain.DTOs.Channel;
 using Domain.DTOs.Metrics;
 using Domain.DTOs.Metrics.Enums;
 using Domain.DTOs.Voice;
+using Mcp.Hosting;
 using McpChannelVoice.Services.WyomingProtocol;
 using McpChannelVoice.Settings;
 
@@ -22,6 +25,7 @@ public sealed class InsistentAnnouncementController(
     IMetricsPublisher metrics,
     TimeProvider time,
     IHttpClientFactory httpClientFactory,
+    ChannelNotificationEmitter emitter,
     ILogger<InsistentAnnouncementController> logger) : IInsistentAnnouncer
 {
     public async Task<AnnounceResponse> StartAsync(AnnounceRequest request, CancellationToken ct)
@@ -57,25 +61,33 @@ public sealed class InsistentAnnouncementController(
         }
 
         var plan = InsistentPlan.Resolve(request.Insistent, settings.Announce.Insistent);
-        var handle = new AlertHandle(new CancellationTokenSource(), targetIds, request.Text, request.Kind);
+        var handle = new AlertHandle(new CancellationTokenSource(), targetIds, request.Text, request.Kind, request.AlertIds);
         alerts.Register(handle);
 
-        _ = Task.Run(() => RunLoopAsync(announcementId, request, plan, handle, targetIds));
+        // One synthesis per alert, replayed every round/satellite. Per-satellite voice overrides are not
+        // applied to insistent alerts in v1 (single synthesis); the request voice or global voice is used.
+        var options = new SynthesisOptions { Voice = request.Voice ?? settings.Tts.OpenAi.Voice };
+        var words = new AlertWords(token => tts.SynthesizeAsync(request.Text, options, token), time, logger);
+        var first = words.Next(handle.Token);
 
-        return new AnnounceResponse
-        {
-            AnnouncementId = announcementId,
-            Satellites = targetIds.Select(id =>
-                new AnnouncementOutcome { Id = id, Status = sessions.Get(id) is not null ? AnnouncementOutcome.Started : AnnouncementOutcome.Offline }).ToList()
-        };
+        _ = Task.Run(() => RunLoopAsync(announcementId, request, plan, handle, targetIds, words, first));
+
+        var satellites = targetIds.Select(id =>
+            new AnnouncementOutcome { Id = id, Status = sessions.Get(id) is not null ? AnnouncementOutcome.Started : AnnouncementOutcome.Offline }).ToList();
+
+        // Only a raiser that can ring its people elsewhere waits: it is ringing meanwhile, and any other
+        // caller (Home Assistant's bridge) would give up on an answer this slow. One dismissed while its
+        // words were awaited has nobody left to tell.
+        var wordless = request.AlertIds is { Count: > 0 } && await first is null && !handle.IsAcknowledged;
+        return new AnnounceResponse { AnnouncementId = announcementId, Satellites = satellites, Wordless = wordless };
     }
 
     private async Task RunLoopAsync(
-        string announcementId, AnnounceRequest request, InsistentPlan plan, AlertHandle handle, IReadOnlyList<string> targetIds)
+        string announcementId, AnnounceRequest request, InsistentPlan plan, AlertHandle handle, IReadOnlyList<string> targetIds,
+        AlertWords words, Task<IReadOnlyList<AudioChunk>?> first)
     {
         try
         {
-            var buffered = await BufferAudioAsync(request, handle.Token);
             var start = time.GetTimestamp();
             var round = 0;
 
@@ -91,9 +103,10 @@ public sealed class InsistentAnnouncementController(
                 // is idempotent, so a re-assert to a satellite that already holds costs nothing.
                 await SendSpeakerVolumeAsync(targetIds, "alert-hold");
 
+                var spoken = round == 0 ? first : words.Next(handle.Token);
                 foreach (var session in OnlineSessions(targetIds))
                 {
-                    session.Playback.Enqueue(BuildJob(announcementId, buffered, session, gain));
+                    session.Playback.Enqueue(BuildJob(announcementId, request.Kind, spoken, session, gain));
                 }
                 round++;
 
@@ -125,6 +138,7 @@ public sealed class InsistentAnnouncementController(
                     session.Playback.PreemptCurrent();
                 }
                 metrics.Publish(AlarmEvent(VoiceMetric.AlarmAcknowledged, targetIds, round));
+                await StopOnChannelsAsync(handle);
             }
             else
             {
@@ -163,22 +177,8 @@ public sealed class InsistentAnnouncementController(
         }
     }
 
-    private async Task<IReadOnlyList<AudioChunk>> BufferAudioAsync(AnnounceRequest request, CancellationToken ct)
-    {
-        // One synthesis per alert, replayed every round/satellite. Per-satellite voice overrides are not
-        // applied to insistent alerts in v1 (single synthesis); the request voice or global voice is used.
-        var voice = request.Voice ?? settings.Tts.OpenAi.Voice;
-        var options = new SynthesisOptions { Voice = voice };
-        var chunks = new List<AudioChunk> { AlarmTone.Chunk(request.Kind) };
-        await foreach (var chunk in tts.SynthesizeAsync(request.Text, options, ct))
-        {
-            chunks.Add(chunk);
-        }
-        return chunks;
-    }
-
     private PlaybackJob BuildJob(
-        string announcementId, IReadOnlyList<AudioChunk> buffered, SatelliteSession session, double gain) =>
+        string announcementId, AnnounceKind kind, Task<IReadOnlyList<AudioChunk>?> words, SatelliteSession session, double gain) =>
         new(
             Label: $"alarm:{announcementId}",
             // The only place the alarm kind is minted. This controller handles exactly the insistent
@@ -186,7 +186,7 @@ public sealed class InsistentAnnouncementController(
             // reached by those and nothing else.
             Kind: PlaybackKind.Alarm,
             Priority: AnnouncePriority.High,
-            Audio: Replay(buffered, gain),
+            Audio: RoundAsync(kind, words, gain),
             // At first audio, so a round counts as played only once the alert actually reached the
             // speaker rather than when the queue reached the job.
             OnFirstAudio: _ =>
@@ -213,13 +213,35 @@ public sealed class InsistentAnnouncementController(
             : evt.About(SatelliteIdentity.Of(targetIds[0], registry.GetById(targetIds[0])));
     }
 
-    private static async IAsyncEnumerable<AudioChunk> Replay(IReadOnlyList<AudioChunk> chunks, double gain)
+    // The tone at once, then the words when they are there. The next round cuts this one off, so one
+    // still waiting for its words holds nothing up.
+    private static async IAsyncEnumerable<AudioChunk> RoundAsync(
+        AnnounceKind kind, Task<IReadOnlyList<AudioChunk>?> words, double gain,
+        [EnumeratorCancellation] CancellationToken ct = default)
     {
-        foreach (var chunk in chunks)
+        yield return Louder(AlarmTone.Chunk(kind), gain);
+        foreach (var chunk in await words.WaitAsync(ct) ?? [])
         {
-            yield return chunk with { Data = PcmGain.Apply(chunk.Data, gain) };
+            yield return Louder(chunk, gain);
         }
-        await Task.CompletedTask;
+    }
+
+    private static AudioChunk Louder(AudioChunk chunk, double gain) =>
+        chunk with { Data = PcmGain.Apply(chunk.Data, gain) };
+
+    // Stopped at a satellite, or by ./dismiss: wherever else it rings, it stops there too. The agent
+    // holds which of the ids are ringing, and one that is not is nothing to it.
+    private async Task StopOnChannelsAsync(AlertHandle handle)
+    {
+        if (handle.OnAChannel)
+        {
+            return;
+        }
+
+        foreach (var alertId in handle.AlertIds)
+        {
+            await emitter.EmitAlertStoppedAsync(new ChannelAlertStoppedNotification { AlertId = alertId });
+        }
     }
 
     // Ack-gated escalation: an unacknowledged ALARM (never a timer) is handed to HA via webhook so an
