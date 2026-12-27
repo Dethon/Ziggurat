@@ -6,7 +6,6 @@ import { api } from "../api";
 import { Icon } from "../components/Icon";
 import { CakeStand } from "../components/Illustrations";
 import { restoredReading } from "../blood";
-import { restored } from "../dose";
 import { askNow, changeNow, type Behind } from "../edit";
 import { canStopNow, duration, restored as restoredSession, running, sessionMinutes, sessionName, startNow } from "../exercise";
 import { errorMessage } from "../errors";
@@ -14,7 +13,7 @@ import { byDay, matches, pendingOutcomes, timeline, withDose, withoutDose } from
 import { readAgain, readOlder, type Held, type Logged } from "../logged";
 import { useMinute } from "../clock";
 import { openReads } from "../reads";
-import { exerciseRecord, mealRecord } from "../records";
+import { exerciseRecord, mealRecord, putDoseBack } from "../records";
 import { useSettings } from "../settings";
 import { useToast } from "../toast";
 import { useTries } from "../trying";
@@ -182,10 +181,19 @@ export function LogScreen({
     toast({ text: t("doseSaved") });
   }
 
-  // A dose, session or reading deleted goes at once; the toast offers it back, saved again with every
-  // value she recorded.
-  async function putBack<R>(sent: Promise<R>, saved: (record: R) => void) {
-    say(await askNow(sent, t, { saved, reread }));
+  // A dose, session or reading deleted goes at once; the toast offers it back, saved again with every value she
+  // recorded. One that could not be is offered again, under the same name: it may be only the answer that was lost.
+  function offerBack<R>(text: string, putBack: (id: string) => Promise<R>, saved: (record: R) => void) {
+    const id = crypto.randomUUID();
+    const offer = () => toast({ text, action: { label: t("undo"), run: () => void undo() } });
+    async function undo() {
+      const why = await askNow(putBack(id), t, { saved, reread });
+      say(why);
+      if (why !== null) {
+        offer();
+      }
+    }
+    offer();
   }
 
   async function removeDose(dose: Dose) {
@@ -193,12 +201,12 @@ export function LogScreen({
       await api.deleteDose(dose.id);
       setDoseSheet(null);
       dropDose(dose.id);
-      toast({
-        text: t("doseDeleted"),
-        action: {
-          label: t("undo"),
-          run: () => void putBack(api.createDose(restored(dose)), putDose),
-        },
+      offerBack(t("doseDeleted"), (id) => putDoseBack(dose, id), (kept) => {
+        putDose(kept);
+        // Back without a meal the list still shows.
+        if (kept.mealIds.length < dose.mealIds.length) {
+          reread();
+        }
       });
     } catch (failure) {
       setDoseSheet(null);
@@ -256,13 +264,7 @@ export function LogScreen({
       await api.deleteExercise(session.id);
       setExerciseSheet(null);
       dropSession(session.id);
-      toast({
-        text: t("exerciseDeleted"),
-        action: {
-          label: t("undo"),
-          run: () => void putBack(api.createExercise(restoredSession(session)), putSession),
-        },
-      });
+      offerBack(t("exerciseDeleted"), (id) => api.createExercise(restoredSession(session), id), putSession);
     } catch (failure) {
       setExerciseSheet(null);
       say(errorMessage(failure, t, "save"));
@@ -280,13 +282,7 @@ export function LogScreen({
       await api.deleteBloodReading(reading.id);
       setBloodSheet(null);
       dropReading(reading.id);
-      toast({
-        text: t("bloodDeleted"),
-        action: {
-          label: t("undo"),
-          run: () => void putBack(api.createBloodReading(restoredReading(reading)), putReading),
-        },
-      });
+      offerBack(t("bloodDeleted"), (id) => api.createBloodReading(restoredReading(reading), id), putReading);
     } catch (failure) {
       setBloodSheet(null);
       say(errorMessage(failure, t, "save"));
