@@ -157,37 +157,46 @@ public class StreamServiceTests : IDisposable
 
     // A stop comes while the agent is still writing. A piece written as the stream ended brought its buffer
     // back with no stream to it, and a page opening the topic drew a reply in flight that nothing would end.
-    // The window is a few instructions wide, so it is tried many times, each on a topic of its own.
+    // The window is a few instructions wide, so it is tried many times, each on a topic of its own; a service keeps a
+    // stream a minute past its end and looks over all it keeps at each, so none is given many.
     [Fact]
     public async Task AStreamStoppedWhileItIsWrittenTo_LeavesNothingBehind()
     {
         const int tries = 20_000;
         var written = 0;
-        var opened = Channel.CreateUnbounded<string>();
-        var writer = Task.Run(async () =>
+        List<string> left = [];
+        foreach (var topics in Enumerable.Range(0, tries).Select(i => $"topic-{i}").Chunk(500))
         {
-            await foreach (var topic in opened.Reader.ReadAllAsync())
+            using var streams = new StreamService(
+                _sessionService, _threadStore.Object, _pushNotification.Object, TimeProvider.System, _logger.Object);
+            var opened = Channel.CreateUnbounded<string>();
+            var writer = Task.Run(async () =>
             {
-                while (_sut.IsStreaming(topic))
+                await foreach (var topic in opened.Reader.ReadAllAsync())
                 {
-                    await _sut.WriteMessageAsync(topic, new ChatStreamMessage { Content = "a", MessageId = "m1" });
-                    written++;
+                    while (streams.IsStreaming(topic))
+                    {
+                        await streams.WriteMessageAsync(topic, new ChatStreamMessage { Content = "a", MessageId = "m1" });
+                        written++;
+                    }
                 }
-            }
-        });
+            });
 
-        foreach (var topic in Enumerable.Range(0, tries).Select(i => $"topic-{i}"))
-        {
-            _sut.GetOrCreateStream(topic, "prompt", "user1");
-            opened.Writer.TryWrite(topic);
-            SpinWait.SpinUntil(() => _sut.GetStreamState(topic)!.BufferedMessages.Count > 0);
-            _sut.CancelStream(topic);
+            foreach (var topic in topics)
+            {
+                streams.GetOrCreateStream(topic, "prompt", "user1");
+                opened.Writer.TryWrite(topic);
+                SpinWait.SpinUntil(() => streams.GetStreamState(topic)!.BufferedMessages.Count > 0);
+                streams.CancelStream(topic);
+            }
+
+            opened.Writer.Complete();
+            await writer;
+            left.AddRange(topics.Where(topic => streams.GetStreamState(topic) is not null));
         }
 
-        opened.Writer.Complete();
-        await writer;
         written.ShouldBeGreaterThan(tries);
-        Enumerable.Range(0, tries).Count(i => _sut.GetStreamState($"topic-{i}") is not null).ShouldBe(0);
+        left.ShouldBeEmpty();
     }
 
     [Fact]
