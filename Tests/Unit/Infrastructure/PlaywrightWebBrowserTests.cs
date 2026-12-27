@@ -491,6 +491,21 @@ public class PlaywrightWebBrowserTests : IAsyncLifetime
         image.Url.ShouldBe("https://a.test/");
     }
 
+    // The page never hears of a connection that dropped, and "the site refused, try again" sent the model back to it.
+    [Fact]
+    public async Task FetchImagesAsync_WhenTheConnectionDroppedMidFetch_SaysTheSessionIsGone_AsAScreenshotDoes()
+    {
+        var (browser, page) = await CreateBrowserWithCachedSessionAsync("s", "https://a.test/");
+        await using var _ = browser;
+        page.Setup(p => p.MainFrame.EvaluateAsync<string?>(It.IsAny<string>(), It.IsAny<object?>()))
+            .ThrowsAsync(new PlaywrightException("Target page, context or browser has been closed"));
+
+        var result = await browser.FetchImagesAsync(new ImageFetchRequest("s", ["i-1", "i-2"]));
+
+        result.SessionMissing.ShouldBeTrue();
+        (await browser.ScreenshotAsync(new ScreenshotRequest("s"))).Status.ShouldBe(ScreenshotStatus.SessionNotFound);
+    }
+
     // Primes a browser so a session is cached for sessionId. The navigation deliberately
     // aborts in the post-goto pipeline (ContentAsync throws), which still caches the session.
     private static async Task<(PlaywrightWebBrowser browser, Mock<IPage> page)>
