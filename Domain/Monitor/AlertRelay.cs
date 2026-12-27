@@ -11,8 +11,8 @@ namespace Domain.Monitor;
 // first dismissal ends it everywhere, as an approval's first answer does (ApprovalRelay): every
 // other channel, the one that raised it included, is settled and its offer called off.
 //
-// It ends three other ways: the server that raised it stops it (./dismiss), and every channel
-// still showing it stops; nothing could show it, and the server is told at once rather than holding
+// It ends three other ways: it is stopped by the server that raised it (./dismiss) or at a satellite
+// ringing it too, and every channel still showing it stops; nothing could show it, and the server is told at once rather than holding
 // it as ringing; or nobody dismissed it for as long as a satellite rings a timer, and it rings out
 // everywhere. No turn is run and no model is asked.
 //
@@ -80,12 +80,13 @@ public sealed class AlertRelay(
                 return;
             }
 
-            var stoppedAtOrigin = stopped.IsCancellationRequested;
+            var dismissed = dismissedOn is not null || stopped.IsCancellationRequested;
             // Settled before being called off, so a channel still showing it says it was dismissed
-            // or rang out rather than only taking it down. The origin already knows when it stopped it.
+            // or rang out rather than only taking it down. The origin too, which knows it already only
+            // when it did the stopping.
             await Task.WhenAll(Reached(origin, alert)
-                .Where(channel => channel != dismissedOn && !(stoppedAtOrigin && channel == origin))
-                .Select(channel => SettleAsync(channel, alert.AlertId, dismissed: dismissedOn is not null || stoppedAtOrigin)));
+                .Where(channel => channel != dismissedOn)
+                .Select(channel => SettleAsync(channel, alert.AlertId, dismissed)));
             await offering.CancelAsync();
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)

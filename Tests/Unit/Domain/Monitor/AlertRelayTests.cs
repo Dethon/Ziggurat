@@ -122,8 +122,27 @@ public class AlertRelayTests
         await Eventually.Until(() => webchat.Settled.Count == 1 && telegram.Settled.Count == 1, "the channels to be settled");
         webchat.Settled.ShouldHaveSingleItem().ShouldBe((pasta.AlertId, true));
         await Eventually.Until(() => webchat.CalledOff && telegram.CalledOff, "both offers to stop waiting");
-        await Eventually.Settle();
-        timers.Settled.ShouldBeEmpty();
+        await stop.CancelAsync();
+    }
+
+    // It rang on the household's satellites too, and somebody stopped it there: the voice server says
+    // so, every channel showing it stops, and the server that raised it holds it as ringing no more.
+    [Fact]
+    public async Task AnAlertStoppedAtASatellite_IsSettledOnEveryChannelAndAtItsOrigin()
+    {
+        var timers = new AlertChannel("timers");
+        var webchat = new AlertChannel("signalr");
+        var voice = new AlertChannel("voice") { Household = ChannelHousehold.Own("home", home: true) };
+        var (_, stop) = Run(timers, webchat, voice);
+        var pasta = Pasta();
+
+        timers.Raise(new AlertSignal.Ring(pasta));
+        await Eventually.Until(() => webchat.Offered.Count == 1, "the offer to go out");
+        voice.Raise(new AlertSignal.Stop(pasta.AlertId));
+
+        await Eventually.Until(() => webchat.Settled.Count == 1 && timers.Settled.Count == 1, "everything to be settled");
+        webchat.Settled.ShouldHaveSingleItem().ShouldBe((pasta.AlertId, true));
+        timers.Settled.ShouldHaveSingleItem().ShouldBe((pasta.AlertId, true));
         await stop.CancelAsync();
     }
 

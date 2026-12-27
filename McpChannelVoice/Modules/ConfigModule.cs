@@ -196,6 +196,7 @@ public static class ConfigModule
             .WithTools<RequestApprovalTool>()
             .WithTools<RegisterAgentsTool>()
             .WithTools<CreateConversationTool>()
+            .WithTools<SettleAlertTool>()
             // Broadcast: a subscriber that is idle but not yet pruned still receives, so a brief
             // agent gap does not lose an utterance the user would otherwise have to repeat.
             .AddChannelServer(DeliveryPolicy.Broadcast);

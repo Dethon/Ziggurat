@@ -3,12 +3,14 @@ using Domain.Contracts;
 using Domain.DTOs.Metrics;
 using Domain.DTOs.Metrics.Enums;
 using Domain.DTOs.Voice;
+using Mcp.Hosting;
 using McpChannelVoice.Services;
 using McpChannelVoice.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Shouldly;
+using Tests.Unit.Mcp.Hosting;
 
 namespace Tests.Unit.McpChannelVoice;
 
@@ -43,7 +45,8 @@ public class InsistentAnnouncementControllerTests
         ActiveAlertRegistry Alerts,
         CollectingPublisher Publisher,
         Mock<ITextToSpeech> Tts,
-        FakeTimeProvider Time);
+        FakeTimeProvider Time,
+        Func<IReadOnlyList<string>> Stopped);
 
     private static Harness BuildHarness(
         FakeTimeProvider time, bool online, VoiceSettings? settings = null,
@@ -67,11 +70,12 @@ public class InsistentAnnouncementControllerTests
 
         var alerts = new ActiveAlertRegistry();
         var publisher = new CollectingPublisher();
+        var inbox = new ChannelInboxProbe("voice", DeliveryPolicy.Broadcast);
         var controller = new InsistentAnnouncementController(
             registry, sessions, tts.Object, settings ?? new VoiceSettings(), alerts, publisher, time,
-            new StubHttpClientFactory(http ?? new RecordingHandler()),
+            new StubHttpClientFactory(http ?? new RecordingHandler()), inbox.Emitter,
             NullLogger<InsistentAnnouncementController>.Instance);
-        return new Harness(controller, sessions, alerts, publisher, tts, time);
+        return new Harness(controller, sessions, alerts, publisher, tts, time, inbox.StoppedAlerts);
     }
 
     private static async Task WaitUntilAsync(Func<bool> condition, TimeSpan timeout)
@@ -427,6 +431,57 @@ public class InsistentAnnouncementControllerTests
         h.Alerts.Acknowledge("kitchen-01");
 
         (await starting.WaitAsync(TimeSpan.FromSeconds(5))).Wordless.ShouldBeFalse();
+    }
+
+    // The same alert rings on its people's channels too, and one dismissal ends it in both places:
+    // stopped at the satellite, every channel showing it is told, by each id it shows under.
+    [Fact]
+    public async Task Dismissed_AtASatellite_EndsItOnItsPeoplesChannels()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var h = BuildHarness(time, online: true, satelliteIds: "kitchen-01");
+
+        await h.Controller.StartAsync(
+            Alarm("Glucose is low", gapSeconds: 10, repeats: 12, "alert-1", "alert-2"), CancellationToken.None);
+        h.Alerts.Acknowledge("kitchen-01");
+
+        await WaitUntilAsync(() => h.Stopped().Count == 2, TimeSpan.FromSeconds(5));
+        h.Stopped().ShouldBe(["alert-1", "alert-2"]);
+    }
+
+    // Dismissed on a channel, it falls silent here and nobody is told again: another person's card of the
+    // same alert is still theirs to answer.
+    [Fact]
+    public async Task Dismissed_OnAChannel_StopsTheRingAndTellsNoChannel()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var h = BuildHarness(time, online: true, satelliteIds: "kitchen-01");
+
+        await h.Controller.StartAsync(
+            Alarm("Glucose is low", gapSeconds: 10, repeats: 12, "alert-1", "alert-2"), CancellationToken.None);
+        h.Alerts.DismissedOnAChannel("alert-2");
+
+        await WaitUntilAsync(
+            () => h.Publisher.Events.Any(e => e.Metric == VoiceMetric.AlarmAcknowledged), TimeSpan.FromSeconds(5));
+        h.Alerts.CountFor("kitchen-01").ShouldBe(0);
+        await Eventually.Settle();
+        h.Stopped().ShouldBeEmpty();
+    }
+
+    // Its rounds ran out here with nobody at the satellite: the channels ring for their own time.
+    [Fact]
+    public async Task RungOut_AtTheSatellites_LeavesTheChannelsRinging()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var h = BuildHarness(time, online: true, satelliteIds: "kitchen-01");
+
+        await h.Controller.StartAsync(
+            Alarm("Glucose is low", gapSeconds: 10, repeats: 1, "alert-1"), CancellationToken.None);
+
+        await WaitUntilAsync(
+            () => h.Publisher.Events.Any(e => e.Metric == VoiceMetric.AlarmUnacknowledged), TimeSpan.FromSeconds(5));
+        await Eventually.Settle();
+        h.Stopped().ShouldBeEmpty();
     }
 
     // Home Assistant's own bridge rings here too, naming no alert and giving up on a slow answer: it

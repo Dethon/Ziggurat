@@ -17,6 +17,7 @@ internal sealed class ChannelInboxProbe
     private readonly Lock _gate = new();
     private readonly List<ChannelMessageNotification> _received = [];
     private readonly List<ChannelCancelNotification> _cancels = [];
+    private readonly List<string> _stoppedAlerts = [];
     private readonly string _subscriberId;
 
     // `live: false` leaves the subscriber unregistered, which is how production expresses "nobody
@@ -67,6 +68,16 @@ internal sealed class ChannelInboxProbe
         }
     }
 
+    // The alerts the emitter said were stopped where they rang.
+    public IReadOnlyList<string> StoppedAlerts()
+    {
+        Received();
+        lock (_gate)
+        {
+            return _stoppedAlerts.ToArray();
+        }
+    }
+
     public async Task<ChannelMessageNotification> FirstAsync(TimeSpan timeout, CancellationToken ct = default) =>
         (await ReceivedAtLeastAsync(1, timeout, ct))[0];
 
@@ -106,6 +117,8 @@ internal sealed class ChannelInboxProbe
         {
             _received.AddRange(batch.Where(item => item.Kind == ChannelInboxItemKind.Message).Select(item => item.Message!));
             _cancels.AddRange(batch.Where(item => item.Kind == ChannelInboxItemKind.Cancel).Select(item => item.Cancel!));
+            _stoppedAlerts.AddRange(
+                batch.Where(item => item.Kind == ChannelInboxItemKind.AlertStopped).Select(item => item.AlertStopped!.AlertId));
         }
     }
 }

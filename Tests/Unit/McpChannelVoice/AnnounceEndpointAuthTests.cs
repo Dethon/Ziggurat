@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Domain.Contracts;
 using Domain.DTOs.Voice;
+using Mcp.Hosting;
 using McpChannelVoice.Services;
 using McpChannelVoice.Settings;
 using Microsoft.AspNetCore.Builder;
@@ -11,6 +12,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
+using Tests.Unit.Mcp.Hosting;
 
 namespace Tests.Unit.McpChannelVoice;
 
@@ -36,6 +38,7 @@ public class AnnounceEndpointAuthTests
             metricsPublisher,
             TimeProvider.System,
             new StubHttpClientFactory(new RecordingHandler()),
+            new ChannelInboxProbe("voice", DeliveryPolicy.Broadcast).Emitter,
             NullLogger<InsistentAnnouncementController>.Instance);
 
         builder.Services

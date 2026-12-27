@@ -29,7 +29,7 @@ public class ChannelAlertsTests
     {
         await AgentPollsAsync();
 
-        (await _alerts.RingAsync(new ChannelAlertRequest(_her, "Glucose is low", AnnounceKind.Alarm, "jonas"),
+        (await _alerts.RingAsync(new ChannelAlertRequest(ChannelAlertRequest.NewId(), _her, "Glucose is low", AnnounceKind.Alarm, "jonas"),
             CancellationToken.None)).ShouldBeTrue();
 
         var alert = (await AgentPollsAsync()).ShouldHaveSingleItem().Alert.ShouldNotBeNull();
@@ -44,7 +44,7 @@ public class ChannelAlertsTests
     [Fact]
     public async Task ARingNoAgentTook_IsNotRung_AndNothingIsLeftToStop()
     {
-        (await _alerts.RingAsync(new ChannelAlertRequest(_her, "Glucose is low", AnnounceKind.Alarm, null),
+        (await _alerts.RingAsync(new ChannelAlertRequest(ChannelAlertRequest.NewId(), _her, "Glucose is low", AnnounceKind.Alarm, null),
             CancellationToken.None)).ShouldBeFalse();
 
         (await _alerts.StopAllAsync(_her.TenantId, CancellationToken.None)).ShouldBeEmpty();
@@ -54,8 +54,8 @@ public class ChannelAlertsTests
     public async Task AStop_StopsTheHouseholdsAlertsAlone_AndTellsTheAgent()
     {
         await AgentPollsAsync();
-        await _alerts.RingAsync(new ChannelAlertRequest(_her, "Glucose is low", AnnounceKind.Alarm, null), CancellationToken.None);
-        await _alerts.RingAsync(new ChannelAlertRequest(_neighbour, "tea timer", AnnounceKind.Timer, null), CancellationToken.None);
+        await _alerts.RingAsync(new ChannelAlertRequest(ChannelAlertRequest.NewId(), _her, "Glucose is low", AnnounceKind.Alarm, null), CancellationToken.None);
+        await _alerts.RingAsync(new ChannelAlertRequest(ChannelAlertRequest.NewId(), _neighbour, "tea timer", AnnounceKind.Timer, null), CancellationToken.None);
         var hers = (await AgentPollsAsync()).Select(item => item.Alert!).Single(alert => alert.Owner == _her);
 
         (await _alerts.StopAllAsync(_her.TenantId, CancellationToken.None))
@@ -71,7 +71,7 @@ public class ChannelAlertsTests
     public async Task ASettledAlert_IsNoLongerStoppedHere()
     {
         await AgentPollsAsync();
-        await _alerts.RingAsync(new ChannelAlertRequest(_her, "Glucose is low", AnnounceKind.Alarm, null), CancellationToken.None);
+        await _alerts.RingAsync(new ChannelAlertRequest(ChannelAlertRequest.NewId(), _her, "Glucose is low", AnnounceKind.Alarm, null), CancellationToken.None);
         var alert = (await AgentPollsAsync()).ShouldHaveSingleItem().Alert!;
 
         _alerts.Settle(alert.AlertId);

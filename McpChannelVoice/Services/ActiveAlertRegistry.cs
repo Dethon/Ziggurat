@@ -6,7 +6,9 @@ public sealed class AlertHandle
 {
     private readonly CancellationTokenSource _cts;
 
-    public AlertHandle(CancellationTokenSource cts, IReadOnlyList<string> satelliteIds, string text, AnnounceKind kind)
+    public AlertHandle(
+        CancellationTokenSource cts, IReadOnlyList<string> satelliteIds, string text, AnnounceKind kind,
+        IReadOnlyList<string>? alertIds = null)
     {
         ArgumentNullException.ThrowIfNull(cts);
         ArgumentNullException.ThrowIfNull(satelliteIds);
@@ -15,16 +17,24 @@ public sealed class AlertHandle
         SatelliteIds = satelliteIds;
         Text = text;
         Kind = kind;
+        AlertIds = alertIds ?? [];
     }
 
     public IReadOnlyList<string> SatelliteIds { get; }
     public string Text { get; }
     public AnnounceKind Kind { get; }
+
+    // What it rings under on its people's channels, when it may ring there too.
+    public IReadOnlyList<string> AlertIds { get; }
     public CancellationToken Token => _cts.Token;
     public bool IsAcknowledged { get; private set; }
 
-    public void Acknowledge()
+    // It was dismissed on one of those channels, which the agent has told the others.
+    public bool OnAChannel { get; private set; }
+
+    public void Acknowledge(bool onAChannel = false)
     {
+        OnAChannel = onAChannel;
         IsAcknowledged = true;
         _cts.Cancel();
     }
@@ -79,18 +89,23 @@ public sealed class ActiveAlertRegistry
         return acknowledged.Select(h => new DismissedAlert(h.Text, h.Kind)).ToList();
     }
 
-    public IReadOnlyList<DismissedAlert> DismissAll()
+    public IReadOnlyList<DismissedAlert> DismissAll() => Dismiss(_ => true, onAChannel: false);
+
+    // Its person dismissed it where it also rang: on their chat client or Telegram.
+    public void DismissedOnAChannel(string alertId) => Dismiss(handle => handle.AlertIds.Contains(alertId), onAChannel: true);
+
+    private List<DismissedAlert> Dismiss(Func<AlertHandle, bool> which, bool onAChannel)
     {
         List<AlertHandle> all;
         lock (_gate)
         {
-            all = _bySatellite.Values.SelectMany(h => h).Distinct().ToList();
+            all = _bySatellite.Values.SelectMany(h => h).Distinct().Where(which).ToList();
         }
 
         // Acknowledge/Discard outside the lock, same re-entrancy reason as Acknowledge above.
         foreach (var handle in all)
         {
-            handle.Acknowledge();
+            handle.Acknowledge(onAChannel);
             Discard(handle);
         }
         return all.Select(h => new DismissedAlert(h.Text, h.Kind)).ToList();

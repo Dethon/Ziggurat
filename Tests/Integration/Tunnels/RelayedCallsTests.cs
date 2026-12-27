@@ -1,4 +1,5 @@
 using System.Net;
+using Domain.Alerts;
 using Domain.Contracts;
 using Domain.DTOs.Channel;
 using Domain.DTOs.FileSystem;
@@ -269,8 +270,7 @@ public class RelayedCallsTests(RedisFixture redis) : IClassFixture<RedisFixture>
             null));
 
     private TimerFireService FireLoop(ServiceProvider timers) => new(
-        timers.GetRequiredService<ITimerStore>(), timers.GetRequiredService<IHouseholdVoices>(),
-        timers.GetRequiredService<IChannelAlerts>(), _clock, NullLogger<TimerFireService>.Instance);
+        timers.GetRequiredService<ITimerStore>(), timers.GetRequiredService<AlertRinger>(), _clock, NullLogger<TimerFireService>.Instance);
 
     // The timers server as it ships, told its hub is the relay's endpoint for the voice server, its
     // own credential and the name the agent dials it at; on a clock the test drives.

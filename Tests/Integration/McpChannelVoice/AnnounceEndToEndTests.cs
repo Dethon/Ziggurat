@@ -1,8 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Net.Sockets;
+using Domain.Channels;
 using Domain.Contracts;
 using Domain.DTOs.Voice;
+using Mcp.Hosting;
 using McpChannelVoice.Services;
 using McpChannelVoice.Services.WyomingProtocol;
 using McpChannelVoice.Settings;
@@ -104,6 +106,7 @@ public class AnnounceEndToEndTests
             builder.Services.AddSingleton<AnnouncementService>();
             builder.Services.AddSingleton<ActiveAlertRegistry>();
             builder.Services.AddHttpClient();
+            builder.Services.AddSingleton(new ChannelNotificationEmitter(new ChannelInbox(), DeliveryPolicy.Broadcast));
             builder.Services.AddSingleton<InsistentAnnouncementController>();
             // The host takes the arbiter as a constructor dependency; without these the container fails
             // to activate it and the whole test dies at StartAsync before reaching any assertion.

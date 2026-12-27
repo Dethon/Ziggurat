@@ -1,3 +1,4 @@
+using Domain.Alerts;
 using Domain.Contracts;
 using Domain.Prompts;
 using Domain.Tools.Timers.Vfs;
@@ -29,6 +30,7 @@ public static class ConfigModule
                 sp.GetRequiredService<TimeProvider>(),
                 sp.GetRequiredService<IHouseholdVoices>(),
                 sp.GetRequiredService<IChannelAlerts>()))
+            .AddSingleton<AlertRinger>()
             .AddHostedService<TimerFireService>()
             // Each household's settings, for the zone a timer's firing time is shown in: asked with
             // this server's own credential on the call's token. No Redis here, so a saved zone reaches

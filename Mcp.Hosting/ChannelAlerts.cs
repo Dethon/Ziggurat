@@ -22,7 +22,7 @@ public sealed class ChannelAlerts(ChannelNotificationEmitter emitter) : IChannel
         ArgumentNullException.ThrowIfNull(request);
         var alert = new ChannelAlertNotification
         {
-            AlertId = Guid.NewGuid().ToString("N"),
+            AlertId = request.AlertId,
             Owner = request.Owner,
             Text = request.Text,
             Kind = request.Kind,

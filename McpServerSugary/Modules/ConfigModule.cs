@@ -1,4 +1,5 @@
 using Domain.Agents;
+using Domain.Alerts;
 using Domain.Contracts;
 using Domain.DTOs.Channel;
 using Domain.Prompts;
@@ -92,6 +93,7 @@ public static class ConfigModule
             // A glucose alarm rings on the household's satellites through its own voice server,
             // reached through the relay as the timers server reaches it.
             .AddHouseholdVoices(settings.VoiceHub.BaseUrl, settings.Mcp.Audience, settings.Mcp.SharedSecret, announceToken: "")
+            .AddSingleton<AlertRinger>()
             .AddSingleton<IGlucoseAnnounceEffect, GlucoseAnnounce>();
 
         // Pen reminders are pushed with the deployment's VAPID keys, and without them there are none.

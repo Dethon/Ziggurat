@@ -2,9 +2,11 @@ using System.Net.Http.Json;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using Domain.Contracts;
+using Domain.DTOs.Channel;
 using Domain.DTOs.Metrics;
 using Domain.DTOs.Metrics.Enums;
 using Domain.DTOs.Voice;
+using Mcp.Hosting;
 using McpChannelVoice.Services.WyomingProtocol;
 using McpChannelVoice.Settings;
 
@@ -23,6 +25,7 @@ public sealed class InsistentAnnouncementController(
     IMetricsPublisher metrics,
     TimeProvider time,
     IHttpClientFactory httpClientFactory,
+    ChannelNotificationEmitter emitter,
     ILogger<InsistentAnnouncementController> logger) : IInsistentAnnouncer
 {
     public async Task<AnnounceResponse> StartAsync(AnnounceRequest request, CancellationToken ct)
@@ -58,7 +61,7 @@ public sealed class InsistentAnnouncementController(
         }
 
         var plan = InsistentPlan.Resolve(request.Insistent, settings.Announce.Insistent);
-        var handle = new AlertHandle(new CancellationTokenSource(), targetIds, request.Text, request.Kind);
+        var handle = new AlertHandle(new CancellationTokenSource(), targetIds, request.Text, request.Kind, request.AlertIds);
         alerts.Register(handle);
 
         // One synthesis per alert, replayed every round/satellite. Per-satellite voice overrides are not
@@ -135,6 +138,7 @@ public sealed class InsistentAnnouncementController(
                     session.Playback.PreemptCurrent();
                 }
                 metrics.Publish(AlarmEvent(VoiceMetric.AlarmAcknowledged, targetIds, round));
+                await StopOnChannelsAsync(handle);
             }
             else
             {
@@ -224,6 +228,21 @@ public sealed class InsistentAnnouncementController(
 
     private static AudioChunk Louder(AudioChunk chunk, double gain) =>
         chunk with { Data = PcmGain.Apply(chunk.Data, gain) };
+
+    // Stopped at a satellite, or by ./dismiss: wherever else it rings, it stops there too. The agent
+    // holds which of the ids are ringing, and one that is not is nothing to it.
+    private async Task StopOnChannelsAsync(AlertHandle handle)
+    {
+        if (handle.OnAChannel)
+        {
+            return;
+        }
+
+        foreach (var alertId in handle.AlertIds)
+        {
+            await emitter.EmitAlertStoppedAsync(new ChannelAlertStoppedNotification { AlertId = alertId });
+        }
+    }
 
     // Ack-gated escalation: an unacknowledged ALARM (never a timer) is handed to HA via webhook so an
     // automation can notify another channel. Fire-and-forget: failures are logged, never retried.

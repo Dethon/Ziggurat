@@ -28,13 +28,16 @@ public record ChannelAlertNotification
     public string? AgentId { get; init; }
 }
 
-// What a server asks to ring on one person's channels: whose they are (and so which household's
-// alert it is, the household the verified call that set it named), what they are told, whether it
-// is a timer or an alarm, and the agent of the turn that set it.
+// What a server asks to ring on one person's channels: the id it shows under, which a satellite
+// ringing the same alert knows it by too, whose channels they are (and so which household's alert it
+// is, the household the verified call that set it named), what they are told, whether it is a timer or
+// an alarm, and the agent of the turn that set it.
 [PublicAPI]
-public sealed record ChannelAlertRequest(Account Owner, string Text, AnnounceKind Kind, string? AgentId)
+public sealed record ChannelAlertRequest(string AlertId, Account Owner, string Text, AnnounceKind Kind, string? AgentId)
 {
     public string TenantId => Owner.TenantId;
+
+    public static string NewId() => Guid.NewGuid().ToString("N");
 }
 
 // The alert was stopped where it was raised — ./dismiss ran — so wherever it still shows, it stops.

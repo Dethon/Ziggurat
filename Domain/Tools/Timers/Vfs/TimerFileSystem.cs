@@ -387,7 +387,8 @@ public sealed class TimerFileSystem(
         IReadOnlyList<DismissedAlert> dismissed;
         try
         {
-            dismissed = [.. await voices.For(household).Dismisser.DismissAllAsync(ct), .. onChannels];
+            // One ringing in both places is one alert.
+            dismissed = [.. (await voices.For(household).Dismisser.DismissAllAsync(ct)).Union(onChannels)];
         }
         catch (Exception ex) when (ex is VoiceHubUnavailableException or VoiceHubRejectedException)
         {
