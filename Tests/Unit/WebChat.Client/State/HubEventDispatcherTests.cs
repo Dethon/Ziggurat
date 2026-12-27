@@ -149,6 +149,19 @@ public sealed class HubEventDispatcherTests : IDisposable
             Times.Once);
     }
 
+    // As the topic's stream would have brought it, had one been running.
+    [Fact]
+    public void HandleApprovalAsked_ShowsTheApprovalUnderItsTopic()
+    {
+        var request = new ToolApprovalRequestMessage("approval-1", [], "fran");
+
+        _sut.HandleApprovalAsked(new ApprovalAskedNotification("topic-1", request));
+
+        _mockDispatcher.Verify(
+            d => d.Dispatch(It.Is<ShowApproval>(a => a.TopicId == "topic-1" && a.Request == request)),
+            Times.Once);
+    }
+
     // A question another channel asked is offered to its asker as itself, apart from any topic's
     // prompts, so catching up on a topic never takes it away.
     [Fact]

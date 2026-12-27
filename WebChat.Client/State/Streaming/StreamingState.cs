@@ -33,12 +33,24 @@ public sealed record StreamingContent
             : null;
 }
 
+// The turns running on a topic's stream, as far as it has told: a person's, one at a time, and those services
+// started beside it.
+public sealed record RunningTurns(bool Persons = false, int Services = 0)
+{
+    public bool Any => Persons || Services > 0;
+}
+
 public sealed record StreamingState
 {
     public ImmutableDictionary<string, StreamingContent> StreamingByTopic { get; init; }
         = ImmutableDictionary<string, StreamingContent>.Empty;
 
     public ImmutableHashSet<string> StreamingTopics { get; init; } = [];
+
+    public ImmutableDictionary<string, RunningTurns> TurnsByTopic { get; init; }
+        = ImmutableDictionary<string, RunningTurns>.Empty;
+
+    public RunningTurns TurnsOn(string topicId) => TurnsByTopic.GetValueOrDefault(topicId) ?? new RunningTurns();
 
     public static StreamingState Initial => new();
 }

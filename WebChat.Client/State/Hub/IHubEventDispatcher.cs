@@ -6,6 +6,7 @@ public interface IHubEventDispatcher
 {
     void HandleTopicChanged(TopicChangedNotification notification);
     void HandleStreamStarted(StreamStartedNotification notification);
+    void HandleApprovalAsked(ApprovalAskedNotification notification);
     void HandleApprovalResolved(ApprovalResolvedNotification notification);
     void HandleApprovalOffered(ApprovalOfferedNotification notification);
     void HandleQuestionAsked(QuestionWaitingNotification notification);

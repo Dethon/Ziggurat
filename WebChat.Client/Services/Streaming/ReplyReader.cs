@@ -43,7 +43,7 @@ internal sealed class ReplyReader(
                 {
                     if (!TransientErrorFilter.IsTransientErrorMessage(chunk.Error))
                     {
-                        Tell(topic.TopicId, chunk.Error);
+                        Tell(topic.TopicId, chunk.Error, chunk.AgentInitiated);
                     }
 
                     continue;
@@ -65,7 +65,7 @@ internal sealed class ReplyReader(
         }
         catch (Exception ex) when (!TransientErrorFilter.IsTransientException(ex))
         {
-            Tell(topic.TopicId, ex.Message);
+            Tell(topic.TopicId, ex.Message, agentInitiated: false);
         }
         catch
         {
@@ -94,25 +94,25 @@ internal sealed class ReplyReader(
     }
 
     // What went wrong with a reply, told as a toast and drawn in its conversation.
-    private void Tell(string topicId, string error)
+    private void Tell(string topicId, string error, bool agentInitiated)
     {
         dispatcher.Dispatch(new ShowError(error));
-        dispatcher.Dispatch(new ReplyFailed(topicId, error, DateTimeOffset.UtcNow));
+        dispatcher.Dispatch(new ReplyFailed(topicId, error, DateTimeOffset.UtcNow, agentInitiated));
     }
 
     // A person's message closes off the assistant content written so far; what follows it is mostly a new
     // response, and the rest of the same one where the message came in beside a reply still being written (a
     // fire's). One the page shows already (its own send, or a message the stream's state drew before the wire
     // opened with it again) is no new message, and closes nothing: taking it as one cut the reply shown so far
-    // from the rest of it.
+    // from the rest of it. Its turn is told either way.
     private void DrawPersonsMessage(string topicId, ChatMessageModel said, StreamLease lease)
     {
-        if (messagesStore.State.For(topicId).ShowsPersonsMessage(said))
+        if (!messagesStore.State.For(topicId).ShowsPersonsMessage(said))
         {
-            return;
+            lease.CloseOffBubble();
+            dispatcher.Dispatch(new PersonsMessageStreamed(topicId, said));
         }
 
-        lease.CloseOffBubble();
-        dispatcher.Dispatch(new PersonsMessageStreamed(topicId, said));
+        lease.Asked(said);
     }
 }

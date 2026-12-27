@@ -356,6 +356,21 @@ public sealed class StreamResumeServiceTests : IDisposable
         questions.State.Pending.ShouldHaveSingleItem();
     }
 
+    // The same for approvals, which the stream carries no better: one asked as no reply streamed, and one answered
+    // or ended since.
+    [Fact]
+    public async Task TryResumeStreamAsync_WithNothingInFlight_StillDrawsTheApprovalsTheTopicWaitsOn()
+    {
+        var topic = CreateTopic(topicId: "topic-1");
+        using var approvals = new ApprovalStore(_dispatcher);
+        _dispatcher.Dispatch(new ShowApproval("topic-1", new ToolApprovalRequestMessage("answered-while-away", [])));
+        _approvalService.SetPendingApproval("topic-1", new ToolApprovalRequestMessage("approval-1", []));
+
+        await _resumeService.TryResumeStreamAsync(topic);
+
+        approvals.State.Pending.ShouldHaveSingleItem().Request.ApprovalId.ShouldBe("approval-1");
+    }
+
     // An approval can be answered from another browser, or time out, while this one is away.
     // Resume is when this client finds out, so a prompt the server no longer lists has to come
     // down — nothing else ever takes it off the screen.

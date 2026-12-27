@@ -57,8 +57,9 @@ public sealed record MessageQueued(string TopicId, string SentAs) : Conversation
 // another person's in a shared topic, this person's on another device — reaches the page here and nowhere else.
 public sealed record PersonsMessageStreamed(string TopicId, ChatMessageModel Message) : ConversationArrival(TopicId);
 
-// What went wrong with a reply.
-public sealed record ReplyFailed(string TopicId, string Error, DateTimeOffset At) : ConversationArrival(TopicId);
+// What went wrong with a reply. AgentInitiated: one of a turn a service started, which may run beside a person's.
+public sealed record ReplyFailed(string TopicId, string Error, DateTimeOffset At, bool AgentInitiated = false)
+    : ConversationArrival(TopicId);
 
 // The history read once a streamed turn was stored, naming the messages the stream drew. Revision: the
 // conversation's as the read was asked for; with nothing taken away since, the turns no wire brought here

@@ -19,7 +19,7 @@ Hub, page and agent share these contracts; every wire field added here stays opt
 
 - **`SendTurn` takes a turn of any kind and answers started, queued or refused**, and the hub alone decides which (user's decision, 2026-12-27). A refused one is never taken nor kept for an agent that comes back: its words and files go back to the composer, and nobody else hears of it. The older send methods run on the same code for installed pages, the only ones told `RefusedSend`.
 - **A lost answer is asked for again under the same `SentAs`**, and the hub repeats what it first answered, so a send is never taken twice. It remembers in memory for a few minutes; a restart forgets (accepted by the user, 2026-12-27).
-- **A turn ends once, on the reply that says `IsComplete`**, never on its kind: a refused or failed turn is `Error` then `StreamComplete` under one key.
+- **A turn ends once, on the reply that says `IsComplete`**, never on its kind: a refused or failed turn is `Error` then `StreamComplete` under one key. Pages are told the same way: a turn's end is the one `IsComplete` chunk without an `Error`, and it says `AgentInitiated` where a service (a schedule, a watch) started the turn, which runs beside a person's on the same stream.
 - A queued message passes every admission a send does; refused, it gives its place up and never ends the running turn.
 - `OnQueueChanged` pushes may cross: the page keeps the later `Revision`.
 - **Withdrawal** is its sender's alone, in the locked step a turn's end takes the head in: it wins or is `AlreadySent`, never both.

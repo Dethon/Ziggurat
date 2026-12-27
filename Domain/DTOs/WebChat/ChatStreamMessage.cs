@@ -11,7 +11,15 @@ public record ChatStreamMessage
     // (ToolCallStep.Upsert): a call, then its answer under the same id. A page from before, which read a
     // ToolCalls text here instead, draws no calls.
     public IReadOnlyList<ToolCallStep>? Tools { get; init; }
+
+    // A turn's end where it comes with no Error, once for each turn: an error says it too, for a page from before,
+    // and the end follows it.
     public bool IsComplete { get; init; }
+
+    // Part of the reply, or the end, of a turn a service started (a schedule, a watch). Such a turn may run beside a
+    // person's on the same stream, where nothing else tells the words and the end of one from the other's.
+    public bool AgentInitiated { get; init; }
+
     public string? Error { get; init; }
     public string? MessageId { get; init; }
     public ToolApprovalRequestMessage? ApprovalRequest { get; init; }

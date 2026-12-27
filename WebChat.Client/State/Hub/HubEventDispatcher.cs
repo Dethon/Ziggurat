@@ -87,6 +87,10 @@ public sealed class HubEventDispatcher(
         dispatcher.Dispatch(new RefreshTopicList());
     }
 
+    // As the topic's stream brings one: only an approval no stream runs for comes here.
+    public void HandleApprovalAsked(ApprovalAskedNotification notification) =>
+        dispatcher.Dispatch(new ShowApproval(notification.TopicId, notification.Request));
+
     // Taking the prompt off screen is all this is. What the approval let through arrives on the
     // topic's stream like the rest of the reply.
     public void HandleApprovalResolved(ApprovalResolvedNotification notification) =>

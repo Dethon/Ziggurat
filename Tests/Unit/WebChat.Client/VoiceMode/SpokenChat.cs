@@ -7,6 +7,7 @@ using WebChat.Client.Services.Streaming;
 using WebChat.Client.State.Effects;
 using WebChat.Client.State.Messages;
 using WebChat.Client.State.Topics;
+using WebChat.Client.State.UserIdentity;
 using WebChat.Client.State.VoiceMode;
 
 namespace Tests.Unit.WebChat.Client.VoiceMode;
@@ -22,6 +23,7 @@ internal static class SpokenChat
         var client = new ScriptedChatClient();
         var transport = await client.ConnectAsync();
         transport.Answer("GetVoiceModeOptions", Options);
+        client.Dispatcher.Dispatch(new SignedIn(new SignedInPerson("fran", "Fran", null, "home", ["member"])));
         client.Dispatcher.Dispatch(new SetAgents(
             [new AgentCatalogEntry("agent-1", "Agent One", null), new AgentCatalogEntry("agent-2", "Agent Two", null)]));
         client.Dispatcher.Dispatch(new SelectAgent("agent-1"));

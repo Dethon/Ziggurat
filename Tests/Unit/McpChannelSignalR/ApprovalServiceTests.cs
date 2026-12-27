@@ -15,6 +15,7 @@ public class ApprovalServiceTests : IDisposable
     private readonly StreamService _streamService;
     private readonly Mock<IHubNotificationSender> _hubSender = new();
     private readonly Mock<IPushNotificationService> _push = new();
+    private readonly Mock<IThreadStateStore> _threads = new();
     private readonly AccountConnections _connections = new();
     private readonly ApprovalService _sut;
 
@@ -30,7 +31,7 @@ public class ApprovalServiceTests : IDisposable
         _sut = new ApprovalService(
             _streamService,
             _sessionService,
-            new Mock<IThreadStateStore>().Object,
+            _threads.Object,
             _hubSender.Object,
             _push.Object,
             _connections,
@@ -82,6 +83,42 @@ public class ApprovalServiceTests : IDisposable
 
         _sut.PendingApprovalsForTopic("topic1").Select(p => p.ApprovalId).ShouldBe(ids);
         _sut.PendingApprovalsForTopic("topic2").ShouldBeEmpty();
+    }
+
+    // The stream carries the card where there is one. Where there is none (this server started again under the turn)
+    // the topic's viewers are told of it themselves, and nobody else is, whether or not the session says which space
+    // it is in.
+    [Theory]
+    [InlineData(true, "kitchen", null)]
+    [InlineData(false, "kitchen", "space:home:kitchen")]
+    [InlineData(false, null, "space:home:default")]
+    public async Task RequestApprovalAsync_WithNoStreamToWriteItOn_TellsTheTopicsViewers(
+        bool streams, string? spaceSlug, string? told)
+    {
+        _threads.Setup(t => t.GetTopicByChatIdAndThreadIdAsync("agent1", 100, 200, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TopicMetadata("topic1", 100, 200, "agent1", "Groceries", DateTimeOffset.UtcNow, null) { TenantId = "home" });
+        _sessionService.StartSession("topic1", "agent1", 100, 200, spaceSlug: spaceSlug);
+        if (streams)
+        {
+            _streamService.GetOrCreateStream("topic1", "prompt", "fran");
+        }
+
+        var approvalId = Guid.NewGuid().ToString("N");
+        _ = _sut.RequestApprovalAsync(
+            new RequestApprovalParams { ConversationId = "100:200", Requests = Buy(), ApprovalId = approvalId }, _fran);
+
+        await Eventually.Until(() => _push.Invocations.Count > 0, "the approval to be asked");
+        var pushed = _hubSender.Invocations.Select(i => (Group: i.Arguments[0], Method: i.Arguments[1], Said: i.Arguments[2]));
+        if (told is null)
+        {
+            pushed.ShouldBeEmpty();
+            return;
+        }
+
+        var (group, method, said) = pushed.ShouldHaveSingleItem();
+        (group, method).ShouldBe((told, "OnApprovalAsked"));
+        var asked = said.ShouldBeOfType<ApprovalAskedNotification>();
+        (asked.TopicId, asked.Request.ApprovalId, asked.Request.AskedBy).ShouldBe(("topic1", approvalId, "fran"));
     }
 
     // A question asked in a topic is its asker's phone's news too: the card renders on a page they

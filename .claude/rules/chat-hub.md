@@ -30,7 +30,7 @@ paths:
 - **`TopicViewer` is the one visibility rule**, in hub, store and client. Seeing all is reading, never deciding.
 - **Every topic key names its household**, always the connection's own. `topic-of:` alone does not: its caller applies `TopicViewer` before save or delete.
 - **Every hub call naming a topic, session or approval resolves the stored topic first** and refuses an unseen one with `TopicRefusals.NoSuchConversation`, the same words as nonexistent. A conversation no topic holds is read by nobody (Telegram ids are guessable).
-- **Approvals and questions are settled by the asker's account alone** (topic owner if acting for nobody). A question waits with no session, stream or page until answered, cancelled, stopped or its topic deleted (user's decision, 2026-12-14); its card is never in the stream's backlog.
+- **Approvals and questions are settled by the asker's account alone** (topic owner if acting for nobody). A question waits with no session, stream or page until answered, cancelled, stopped or its topic deleted (user's decision, 2026-12-14); its card is never in the stream's backlog. An approval's card comes on the stream, or by `OnApprovalAsked` where none runs; a page taking a topic up reads both registers.
 - **Push** for a private topic goes only to its owner, and only the stale subscription as it was read is removed (`RemoveUnchangedAsync`): a non-atomic version lost phones.
 - Read position is per person (user's decision, 2026-11-05), and only a page being looked at reads.
 - Review copies: ownership comes from the turn's `Principal`; the asking channel never names where the copy goes (ADR 0046).
