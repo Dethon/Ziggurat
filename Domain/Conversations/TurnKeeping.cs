@@ -1,3 +1,4 @@
+using Domain.Agents;
 using Domain.Contracts;
 using Microsoft.Extensions.AI;
 
@@ -18,6 +19,18 @@ public static class TurnKeeping
         }
 
         return outcome;
+    }
+
+    // A person's messages no run took, stopped before their turn started or refused one: on the line as a turn that
+    // ended so is. No agent is asked, since none may be there to ask. One deleted meanwhile is the store's to refuse.
+    // retries: TurnOnLine's.
+    public static async Task KeepUnansweredAsync(
+        this IThreadStateStore store, AgentKey key, IReadOnlyList<ChatMessage> messages, TurnEnding ending, DateTimeOffset at,
+        bool retries = true)
+    {
+        var line = key.ToString();
+        var turn = new TurnOnLine(await store.GetMessagesAsync(line) ?? [], messages, retries);
+        await store.KeepTurnAsync(line, turn, ending, [], at);
     }
 
     // What the turn leaves, with what it replaces off the line already. A schedule may deliver between the look at

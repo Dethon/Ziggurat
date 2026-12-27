@@ -13,9 +13,10 @@ internal sealed class InMemoryLines
     private readonly Dictionary<string, List<ChatMessage>> _lines = [];
     private int _clears;
 
-    public InMemoryLines()
+    // Over a test's own store, where the lines are not all it is asked for.
+    public InMemoryLines(Mock<IThreadStateStore>? over = null)
     {
-        var store = new Mock<IThreadStateStore>();
+        var store = over ?? new Mock<IThreadStateStore>();
         store.Setup(s => s.GetMessagesAsync(It.IsAny<string>()))
             .ReturnsAsync((string key) => Snapshot(key));
         store.Setup(s => s.GetMessageCountAsync(It.IsAny<string>()))
@@ -27,6 +28,7 @@ internal sealed class InMemoryLines
         store.Setup(s => s.AppendMessagesAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<ChatMessage>>()))
             .Returns((string key, IReadOnlyList<ChatMessage> messages) =>
             {
+                Appending?.Invoke();
                 lock (_lines)
                 {
                     (_lines.TryGetValue(key, out var line) ? line : _lines[key] = []).AddRange(messages);
@@ -63,6 +65,9 @@ internal sealed class InMemoryLines
     }
 
     public IThreadStateStore Store { get; }
+
+    // Run as messages are about to be kept.
+    public Action? Appending { get; set; }
 
     public int Clears
     {

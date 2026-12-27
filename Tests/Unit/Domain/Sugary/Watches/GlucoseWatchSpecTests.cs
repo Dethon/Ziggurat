@@ -117,10 +117,12 @@ public class GlucoseWatchSpecTests
     [InlineData("""{"trigger":"glucose","below":70,"for":15}""", "triggers[0].for must be a duration")]
     [InlineData("""{"trigger":"glucose","below":70,"for":{"weeks":1}}""", "triggers[0].for")]
     [InlineData("""{"trigger":"glucose","below":70,"for":{"minutes":0}}""", "triggers[0].for must be longer than zero")]
+    [InlineData("""{"trigger":"glucose","below":70,"for":{"hours":1e300}}""", "triggers[0].for must be a year at most")]
     [InlineData("""{"trigger":"glucose","below":70,"within":{"minutes":5}}""", "triggers[0].within is not a field of a glucose trigger")]
     [InlineData("""{"trigger":"glucose","below":70,"person":""}""", "triggers[0].person")]
     [InlineData("""{"trigger":"glucose_trend"}""", "triggers[0] needs one of falling or rising")]
     [InlineData("""{"trigger":"glucose_trend","falling":-2}""", "triggers[0].falling must be a positive number")]
+    [InlineData("""{"trigger":"glucose_trend","falling":1e400}""", "triggers[0].falling must be a number")]
     [InlineData("""{"trigger":"glucose_trend","falling":2,"for":{"minutes":5}}""", "triggers[0].for is not a field of a glucose_trend trigger")]
     [InlineData("""{"trigger":"glucose_forecast","below":70}""", "triggers[0].within is required")]
     [InlineData("""{"trigger":"sensor"}""", "triggers[0].state is required")]
@@ -128,6 +130,7 @@ public class GlucoseWatchSpecTests
     [InlineData("""{"trigger":"sensor","state":"no_readings"}""", "triggers[0].for is required")]
     [InlineData("""{"trigger":"sensor","state":"link_failing","within":{"hours":1}}""", "triggers[0].within is not a field of a sensor link_failing trigger")]
     [InlineData("""{"trigger":"sensor","state":"ending"}""", "triggers[0].within is required")]
+    [InlineData("""{"trigger":"sensor","state":"ending","within":{"hours":200000000}}""", "triggers[0].within must be a year at most")]
     [InlineData("""{"trigger":"sensor","state":"ending","within":{"hours":24},"for":{"hours":1}}""", "triggers[0].for is not a field of a sensor ending trigger")]
     public void Parse_ARefusedTrigger_NamesTheField(string trigger, string expected)
     {

@@ -34,7 +34,6 @@ public sealed partial class AppTurnAgentTests
         apps.SentReplies.ShouldNotContain(r => r.ContentType == ReplyContentType.Error);
         apps.AskedApprovals.ShouldBeEmpty();
         apps.OfferedApprovals.ShouldBeEmpty();
-        apps.NotifyAutoApprovedCalls.ShouldBeEmpty();
         chat.AskedApprovals.ShouldBeEmpty();
         chat.OfferedApprovals.ShouldBeEmpty();
         // Each ask went on past its refused call to an answer, and the exec screen was asked of the third.
@@ -46,7 +45,6 @@ public sealed partial class AppTurnAgentTests
         _judge.Asked.ShouldContain(r => r.Caller.ConversationId == "ask-1");
     }
 
-    // Nobody watches a conversation on the apps channel, so it is told of no auto-approval.
     [Fact]
     public async Task ACallThatNeverAsks_Runs_ActingAsTheViewer()
     {
@@ -56,7 +54,6 @@ public sealed partial class AppTurnAgentTests
         _kitCalls.Ran.ShouldBe(["whoami"]);
         _kitCalls.Callers.ShouldBe([_viewer.UserId]);
         _model.Requests.Last().ToolOutputs.ShouldHaveSingleItem().ShouldContain(_viewer.UserId);
-        apps.NotifyAutoApprovedCalls.ShouldBeEmpty();
         apps.AskedApprovals.ShouldBeEmpty();
     }
 
@@ -140,7 +137,6 @@ public sealed partial class AppTurnAgentTests
         AnswerOf(apps, "ask-a").ShouldBe(Answered);
         apps.AskedApprovals.ShouldBeEmpty();
         apps.OfferedApprovals.ShouldBeEmpty();
-        apps.NotifyAutoApprovedCalls.ShouldBeEmpty();
         chat.AskedApprovals.ShouldBeEmpty();
         chat.OfferedApprovals.ShouldBeEmpty();
     }

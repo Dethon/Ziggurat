@@ -137,7 +137,7 @@
         _readOnlyNote = ChatInputLogic.ReadOnlyNote(
             TopicsStore.State.Find(_topicId), UserIdentityStore.State.SignedIn?.UserId);
         // Not the connection: a composer that locked for every interruption made each one felt, and
-        // a send made during one waits for the connection instead (SendMessageEffect).
+        // a send made during one waits for the connection instead (TurnSender).
         _disabled = string.IsNullOrEmpty(_selectedAgentId) || _readOnlyNote is not null;
     }
 

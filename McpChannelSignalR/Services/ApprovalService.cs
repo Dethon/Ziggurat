@@ -197,9 +197,6 @@ public sealed partial class ApprovalService(
         context.TrySetResult(result, elsewhere: true);
     }
 
-    // Nothing to draw: a call let through without asking streams with the reply, as every call does.
-    public Task NotifyAutoApprovedAsync(RequestApprovalParams p) => Task.CompletedTask;
-
     public async Task RespondToApprovalAsync(string approvalId, string result)
     {
         if (!_pendingApprovals.TryRemove(approvalId, out var context))

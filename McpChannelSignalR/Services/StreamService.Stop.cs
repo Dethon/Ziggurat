@@ -56,6 +56,7 @@ public sealed partial class StreamService
         {
             CancelStream(topicId);
             _justOver.TryRemove(topicId, out _);
+            _audiences.TryRemove(topicId, out _);
             _topics.Remove(topicId);
             _unshared.Values.ToList().ForEach(theirs => theirs.RemoveAll(m => m.Sender.TopicId == topicId));
             _unshared.Where(kv => kv.Value.Count == 0).Select(kv => kv.Key).ToList().ForEach(k => _unshared.Remove(k));

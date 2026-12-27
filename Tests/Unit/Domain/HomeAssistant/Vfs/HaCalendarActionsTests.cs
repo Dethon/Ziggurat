@@ -191,6 +191,21 @@ public class HaCalendarActionsTests
         client.LastCalendarWindow.Value.End.ShouldBe("2026-09-09T10:00:00+00:00");
     }
 
+    // The turn prefix speaks the home's clock: a window echoed in UTC reads as hours before now.
+    [Fact]
+    public async Task GetEvents_NoStart_SaysItsWindowOnTheHomesClock()
+    {
+        var fs = Build(out var client);
+        client.TimeZone = "Europe/Madrid";
+
+        var exec = await Exec(fs, "./get_events --days 1");
+
+        exec.ExitCode.ShouldBe(0, exec.Stderr);
+        var window = JsonNode.Parse(exec.Stdout)!["window"]!;
+        window["start"]!.GetValue<string>().ShouldBe("2026-09-02T12:00:00+02:00");
+        window["end"]!.GetValue<string>().ShouldBe("2026-09-03T12:00:00+02:00");
+    }
+
     [Fact]
     public async Task GetEvents_Days_DerivesTheEndFromTheStart()
     {
@@ -200,6 +215,22 @@ public class HaCalendarActionsTests
 
         exec.ExitCode.ShouldBe(0, exec.Stderr);
         client.LastCalendarWindow!.Value.End.ShouldBe("2026-09-03 00:00:00");
+    }
+
+    [Theory]
+    [InlineData("--days 1.5", "--days expects a whole number")]
+    [InlineData("--days 0", "--days expects a positive number")]
+    [InlineData("--days 999999999", "--days reaches")]
+    [InlineData("--start_date_time \"9999-12-30 00:00:00\"", "--days reaches")]
+    public async Task GetEvents_ALengthNoWindowHas_IsABadArgumentSayingWhatToWrite(string arguments, string says)
+    {
+        var fs = Build(out var client);
+
+        var exec = await Exec(fs, $"./get_events {arguments}");
+
+        exec.ExitCode.ShouldBe(2);
+        exec.Stderr.ShouldContain(says);
+        client.LastCalendarWindow.ShouldBeNull();
     }
 
     [Fact]

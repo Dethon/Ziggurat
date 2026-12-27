@@ -9,7 +9,7 @@ paths:
 
 # WebChat voice mode
 
-- **The loop is the page's; the hub's two routes keep nothing between requests.** A spoken turn goes through the ordinary send, never a second path.
+- **The loop is the page's; the hub's two routes keep nothing between requests.** A spoken turn goes through the ordinary send (`TurnSender`), never a second path, and that send's answer alone says what became of it.
 - **One endpointing gate**: the satellites' `SilenceGate`, in the hub. No voice detection in JavaScript, and no audio in the WASM heap.
 - **The voice rules ride as an unstored user-role note** ahead of a spoken turn's message (`SpokenTurnNote`), never in the instructions: those are the cached prefix, and a typed turn must stay a chat turn.
 - **What belongs to the open conversation alone ends on `OpenConversation.Left`**, never on the actions that leave it. **What follows a reply hears `ReplyGrew`**: `StreamChunk` is the live buffer, and stops once the page has the message.

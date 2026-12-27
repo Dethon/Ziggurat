@@ -33,7 +33,7 @@ public class EntryIdsLearnedTests : IDisposable
         [
             History("user", "earlier", "e1"),
             History("assistant", "old answer", "e2", "r0"),
-            History("user", "hola", "e3"),
+            History("user", "hola", "e3", sentAs: "c1"),
             History("assistant", "buenas", "e4", "r1")
         ]));
 
@@ -46,14 +46,16 @@ public class EntryIdsLearnedTests : IDisposable
     // A reply that ended on a call the person turned down streamed no words: the history draws the line
     // said in its place under the id its answer streamed by, so once it is kept the page shows it too, as a
     // reload would.
-    [Fact]
-    public void AStreamedMessageThatDrewNoWords_TakesTheWordsTheHistoryHasForIt()
+    [Theory]
+    [InlineData("")]
+    [InlineData("\n\n")]
+    public void AStreamedMessageThatDrewNoWords_TakesTheWordsTheHistoryHasForIt(string drawn)
     {
         var declined = new ToolCallStep { CallId = "c1", Result = "rejected", Outcome = ToolCallOutcome.Declined };
         _dispatcher.Dispatch(new MessagesLoaded("t",
         [
             new ChatMessageModel { Role = "user", Content = "delete it", CorrelationId = "c1" },
-            new ChatMessageModel { Role = "assistant", MessageId = "t1", Tools = [declined] }
+            new ChatMessageModel { Role = "assistant", Content = drawn, MessageId = "t1", Tools = [declined] }
         ]));
 
         _dispatcher.Dispatch(new EntryIdsLearned("t",
@@ -88,7 +90,7 @@ public class EntryIdsLearnedTests : IDisposable
             History("assistant", "old answer", "e2", "r0"),
             History("user", "Ana's", "e3"),
             History("assistant", "OK", "e4", "r1"),
-            History("user", "mine", "e5"),
+            History("user", "mine", "e5", sentAs: "c1"),
             History("assistant", "OK", "e6", "r2")
         ], _store.State.For("t").Revision));
 
@@ -134,7 +136,7 @@ public class EntryIdsLearnedTests : IDisposable
         [
             History("user", "Ana's", "e1"),
             History("assistant", "Sure", "e2", "r1"),
-            History("user", "mine", "e3"),
+            History("user", "mine", "e3", sentAs: "c1"),
             History("assistant", "OK", "e4", "r2")
         ], _store.State.For("t").Revision));
 
@@ -367,6 +369,47 @@ public class EntryIdsLearnedTests : IDisposable
             [("ana", "e1"), ("carlos", "e3"), ("OK", "e2"), ("OK", "e4")]);
     }
 
-    private static ChatHistoryMessage History(string role, string content, string entryId, string? messageId = null) =>
-        new(messageId, role, content, null, null, EntryId: entryId);
+    // All the page holds of a reply that ended while it was taking it up: a call, and at most blank lines over it.
+    [Theory]
+    [InlineData("")]
+    [InlineData("\n\n")]
+    public void AReplyThePageDrewOnlyACallOf_GoesInUnderTheCall(string before)
+    {
+        _dispatcher.Dispatch(new MessagesLoaded("t",
+        [
+            new ChatMessageModel { Role = "user", Content = "hola", EntryId = "e1" },
+            new ChatMessageModel { Role = "assistant", Content = before, MessageId = "m1", Tools = [new ToolCallStep { CallId = "c1", Name = "glob" }] }
+        ]));
+
+        _dispatcher.Dispatch(new EntryIdsLearned("t",
+            [History("user", "hola", "e1"), History("assistant", "Done", "e2", "m2")], _store.State.For("t").Revision));
+
+        _store.State.MessagesByTopic["t"].Select(m => m.EntryId).ShouldBe(["e1", null, "e2"]);
+    }
+
+    // The page never read the conversation before this: its own message is the one it sent, not the first of the words.
+    [Fact]
+    public void APersonsMessage_IsFoundByItsSend_AmongTheSameWordsSaidBefore()
+    {
+        _dispatcher.Dispatch(new MessagesLoaded("t",
+        [
+            new ChatMessageModel { Role = "user", Content = "ok", CorrelationId = "sent-2" },
+            new ChatMessageModel { Role = "assistant", Content = "Flan", MessageId = "m2" }
+        ]));
+
+        _dispatcher.Dispatch(new EntryIdsLearned("t",
+        [
+            History("user", "ok", "e1", sentAs: "sent-1"),
+            History("assistant", "Soup", "e2", "m1"),
+            History("user", "ok", "e3", sentAs: "sent-2"),
+            History("assistant", "Flan", "e4", "m2")
+        ], _store.State.For("t").Revision));
+
+        _store.State.MessagesByTopic["t"].Select(m => (m.Content, m.EntryId))
+            .ShouldBe([("ok", "e1"), ("Soup", "e2"), ("ok", "e3"), ("Flan", "e4")]);
+    }
+
+    private static ChatHistoryMessage History(
+        string role, string content, string entryId, string? messageId = null, string? sentAs = null) =>
+        new(messageId, role, content, null, null, EntryId: entryId, SentAs: sentAs);
 }

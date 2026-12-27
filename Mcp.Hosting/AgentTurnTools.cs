@@ -42,9 +42,8 @@ public sealed class AgentTurnTools(AgentTurns turns)
     [Description("Request tool approval — nobody waiting on this channel can be asked; requests are rejected")]
     public static string RequestApproval(
         [Description("Conversation ID")] string conversationId,
-        [Description("Whether to ask the user (request) or just notify them (notify)")] ApprovalMode mode,
         [Description("Tool requests to approve")] IReadOnlyList<ToolApprovalRequest> requests)
-        => mode == ApprovalMode.Notify ? "notified" : "rejected";
+        => "rejected";
 }
 
 public static class AgentTurnExtensions

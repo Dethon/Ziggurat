@@ -27,7 +27,7 @@ public abstract record TurnReply
     // The turn ended and its last message carried no text.
     public sealed record Unanswered : TurnReply;
 
-    // Nobody was polling, so the turn was never delivered (gate-on-live).
+    // Never delivered: nobody was polling (gate-on-live), or whoever asked had gone before it was sent.
     public sealed record NotListening : TurnReply;
 
     public sealed record TimedOut : TurnReply;
@@ -45,12 +45,12 @@ public sealed class AgentTurns(ChannelNotificationEmitter emitter, ILogger<Agent
 
     // The message goes out as a turn of its own, under a key minted here, and the whole reply to it is
     // waited for. A turn nobody waits on any more is cancelled: an answer nobody will read is not
-    // worth the rest of the turn.
+    // worth the rest of the turn. So a cancellation thrown here is always of a turn the agent has.
     public async Task<TurnReply> SendAsync(
         ChannelMessageNotification message, TimeSpan timeout, TimeProvider clock, CancellationToken ct)
     {
         using var turn = Open();
-        if (!await emitter.EmitAsync(message with { TurnKey = turn.TurnKey }, ct))
+        if (ct.IsCancellationRequested || !await emitter.EmitAsync(message with { TurnKey = turn.TurnKey }, CancellationToken.None))
         {
             return new TurnReply.NotListening();
         }

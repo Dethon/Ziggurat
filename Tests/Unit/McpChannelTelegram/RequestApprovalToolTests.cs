@@ -31,32 +31,13 @@ public class RequestApprovalToolTests : IDisposable
     private static ConversationContext Turn(string userId, MessageOriginKind? originKind) =>
         new(TelegramPollingHarness.AgentId, "100:100", userId, new ReplyTarget("telegram", "100:100"), OriginKind: originKind);
 
-    // A tool that runs unasked is nothing the person has to act on, and a chat is no place for a
-    // line per call: in pass 20 one reminder posted four "Auto-approved" messages ahead of its
-    // one-line answer (user's decision, 2026-11-06). The notification is acknowledged and shown
-    // nowhere.
     [Fact]
-    public async Task McpRun_NotifyMode_SendsNothing()
-    {
-        IReadOnlyList<ToolApprovalRequest> requests =
-        [
-            new ToolApprovalRequest(null, "mcp__a__search", new Dictionary<string, object?> { ["q"] = "test" }),
-            new ToolApprovalRequest(null, "mcp__b__write", new Dictionary<string, object?>())
-        ];
-
-        var result = await RequestApprovalTool.RunAsync("100:100", ApprovalMode.Notify, requests, null, _services);
-
-        result.ShouldBe("notified");
-        _harness.Sent.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task McpRun_RequestModeForAFire_AnyLinkedMemberOfTheChatsHouseholdAnswers()
+    public async Task McpRun_ForAFire_AnyLinkedMemberOfTheChatsHouseholdAnswers()
     {
         _harness.Accounts.Link(100, "carol");
         var turn = Turn("alice", MessageOriginKind.Schedule);
 
-        var approval = RequestApprovalTool.RunAsync("100:100", ApprovalMode.Request, _aRequest, turn, _services);
+        var approval = RequestApprovalTool.RunAsync("100:100", _aRequest, turn, _services);
         await _harness.TapAsync(fromUserId: TelegramPollingHarness.BobId, "tool_approve");
 
         (await approval.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe("approved");
@@ -66,13 +47,13 @@ public class RequestApprovalToolTests : IDisposable
     [Theory]
     [InlineData(99)]
     [InlineData(7)]
-    public async Task McpRun_RequestModeForAFire_ATapFromOutsideTheHouseholdLeavesItPending(long tapper)
+    public async Task McpRun_ForAFire_ATapFromOutsideTheHouseholdLeavesItPending(long tapper)
     {
         _harness.Accounts.Link(100, "carol");
         _harness.Accounts.Link(7, "marta", household: "household-elsewhere");
         var turn = Turn("alice", MessageOriginKind.Schedule);
 
-        var approval = RequestApprovalTool.RunAsync("100:100", ApprovalMode.Request, _aRequest, turn, _services);
+        var approval = RequestApprovalTool.RunAsync("100:100", _aRequest, turn, _services);
         await _harness.TapAsync(tapper, "tool_approve");
 
         await Eventually.Settle();
@@ -81,7 +62,7 @@ public class RequestApprovalToolTests : IDisposable
 
     // A group's fire is the household's the group is bound to.
     [Fact]
-    public async Task McpRun_RequestModeForAFireInABoundGroup_AnyLinkedMemberAnswers()
+    public async Task McpRun_ForAFireInABoundGroup_AnyLinkedMemberAnswers()
     {
         _harness.BotRegistry.RegisterChat(TelegramPollingHarness.FamilyGroup, _harness.Bot);
         _harness.Accounts.Bind(TelegramPollingHarness.FamilyGroup);
@@ -89,7 +70,7 @@ public class RequestApprovalToolTests : IDisposable
         var turn = new ConversationContext(TelegramPollingHarness.AgentId, conversation, "alice",
             new ReplyTarget("telegram", conversation), OriginKind: MessageOriginKind.Schedule);
 
-        var approval = RequestApprovalTool.RunAsync(conversation, ApprovalMode.Request, _aRequest, turn, _services);
+        var approval = RequestApprovalTool.RunAsync(conversation, _aRequest, turn, _services);
         await _harness.TapAsync(fromUserId: TelegramPollingHarness.BobId, "tool_reject");
 
         (await approval.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe("denied");
@@ -97,11 +78,11 @@ public class RequestApprovalToolTests : IDisposable
 
     // A chat no household holds — an unbound group, a stranger's private chat — has nobody to ask.
     [Fact]
-    public async Task McpRun_RequestModeForAFireInAChatNoHouseholdHolds_NobodyAnswers()
+    public async Task McpRun_ForAFireInAChatNoHouseholdHolds_NobodyAnswers()
     {
         var turn = Turn("alice", MessageOriginKind.Schedule);
 
-        var approval = RequestApprovalTool.RunAsync("100:100", ApprovalMode.Request, _aRequest, turn, _services);
+        var approval = RequestApprovalTool.RunAsync("100:100", _aRequest, turn, _services);
         await _harness.TapAsync(fromUserId: TelegramPollingHarness.BobId, "tool_approve");
 
         await Eventually.Settle();
@@ -116,7 +97,7 @@ public class RequestApprovalToolTests : IDisposable
         IReadOnlyList<ToolApprovalRequest> requests = [new ToolApprovalRequest(null, "tool", new Dictionary<string, object?>())];
 
         var ex = await Should.ThrowAsync<InvalidOperationException>(
-            () => RequestApprovalTool.RunAsync("kitchen-satellite", ApprovalMode.Notify, requests, null, _services));
+            () => RequestApprovalTool.RunAsync("kitchen-satellite", requests, null, _services));
 
         ex.Message.ShouldContain("kitchen-satellite");
         ex.Message.ShouldContain("conversation identity");
@@ -139,7 +120,7 @@ public class RequestApprovalToolTests : IDisposable
         var group = $"{TelegramPollingHarness.FamilyGroup}:{TelegramPollingHarness.FamilyGroup}";
         var turn = new ConversationContext(TelegramPollingHarness.AgentId, group, "alice", new ReplyTarget("telegram", group));
 
-        var asked = RequestApprovalTool.RunAsync(group, ApprovalMode.Request, requests, turn, _services);
+        var asked = RequestApprovalTool.RunAsync(group, requests, turn, _services);
 
         await Eventually.Until(() => _harness.Sent.Any(m => m.ChatId?.Identifier == TelegramPollingHarness.FamilyGroup), "the group is asked");
         _harness.Sent.Single(m => m.ChatId?.Identifier == TelegramPollingHarness.FamilyGroup).Text

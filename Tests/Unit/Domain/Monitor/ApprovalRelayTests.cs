@@ -102,8 +102,6 @@ public class ApprovalRelayTests
         (await relay.TakesFilesAsync(typed, CancellationToken.None)).ShouldBeTrue();
         (await relay.AskQuestionAsync(QuestionAsk.For("1:2", "Which?", [], typed), CancellationToken.None)).ShouldBe("plum");
         (webchat.QuestionsAsked, voice.QuestionsAsked).ShouldBe((1, 0));
-        await relay.NotifyAutoApprovedAsync("1:2", _buy, typed, CancellationToken.None);
-        (webchat.Notified.Count, voice.Notified.Count).ShouldBe((1, 0));
         _ = relay.RequestApprovalAsync(Ask(typed), CancellationToken.None);
         await Eventually.Until(() => webchat.Asked.Count == 1 && voice.Offered.Count == 1, "the chat to be asked");
         (webchat.Offered.Count, voice.Asked.Count).ShouldBe((0, 0));
@@ -290,6 +288,51 @@ public class ApprovalRelayTests
         (await answered).ShouldBe(ToolApprovalResult.Rejected);
     }
 
+    // The agent's connection to the channel was replaced while the question waited, which ends its call cancelled
+    // though nobody stopped anything. Read as the person's no, it ended the turn.
+    [Fact]
+    public async Task AnAnchorWhoseConnectionIsReplaced_FailsTheCall_WhereNobodyAnswersElsewhere()
+    {
+        var webchat = new ApprovalChannel("signalr");
+        var telegram = new ApprovalChannel("telegram");
+
+        var answered = Relay(webchat, telegram).RequestApprovalAsync(Ask(PersonsTurn("signalr", _fran)), CancellationToken.None);
+        await Eventually.Until(() => telegram.Offered.Count == 1, "the offer to go out");
+        webchat.Drop();
+        await _clock.AdvancePastAsync(ApprovalRelay.UnshownWindow);
+
+        (await Should.ThrowAsync<InvalidOperationException>(answered)).Message.ShouldContain("signalr");
+        telegram.CalledOff.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task AnAnchorWhoseConnectionIsReplaced_LeavesTheQuestionToTheOffers()
+    {
+        var webchat = new ApprovalChannel("signalr");
+        var telegram = new ApprovalChannel("telegram");
+
+        var answered = Relay(webchat, telegram).RequestApprovalAsync(Ask(PersonsTurn("signalr", _fran)), CancellationToken.None);
+        await Eventually.Until(() => telegram.Offered.Count == 1, "the offer to go out");
+        webchat.Drop();
+        await _clock.WaitUntilArmedAsync(ApprovalRelay.UnshownWindow);
+        telegram.Answer(ToolApprovalResult.Approved);
+
+        (await answered).ShouldBe(ToolApprovalResult.Approved);
+    }
+
+    // A turn acting for nobody has nobody to find elsewhere, so its call fails at once, and as a failure: a
+    // cancellation is what a stopped turn throws.
+    [Fact]
+    public async Task AnAnchorWhoseConnectionIsReplaced_FailsTheCallOfATurnActingForNobody()
+    {
+        var voice = new ApprovalChannel("voice");
+
+        var answered = Relay(voice).RequestApprovalAsync(Ask(PersonsTurn("voice", null)), CancellationToken.None);
+        voice.Drop();
+
+        (await Should.ThrowAsync<InvalidOperationException>(answered)).Message.ShouldContain("voice");
+    }
+
     // Stopping the turn stops the question everywhere, the way it always stopped it where it was asked.
     [Fact]
     public async Task StoppingTheTurn_CallsTheQuestionOffEverywhere()
@@ -305,18 +348,6 @@ public class ApprovalRelayTests
         await Should.ThrowAsync<OperationCanceledException>(answered);
         webchat.CalledOff.ShouldBeTrue();
         telegram.CalledOff.ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task AutoApprovals_AreToldWhereTheTurnAskedAlone()
-    {
-        var webchat = new ApprovalChannel("signalr");
-        var telegram = new ApprovalChannel("telegram");
-
-        await Relay(webchat, telegram).NotifyAutoApprovedAsync("1:2", _buy, PersonsTurn("signalr", _fran), CancellationToken.None);
-
-        webchat.Notified.ShouldHaveSingleItem().ShouldBe("1:2");
-        telegram.Notified.ShouldBeEmpty();
     }
 
     // A member disabled while their question waits: nobody can answer it any more — their sessions
@@ -423,7 +454,6 @@ internal sealed class ApprovalChannel(string channelId) : IChannelConnection
     private readonly List<ApprovalAsk> _asked = [];
     private readonly List<ApprovalAsk> _offered = [];
     private readonly List<(string, ToolApprovalResult)> _settled = [];
-    private readonly List<string> _notified = [];
     private readonly List<CancellationToken> _waits = [];
 
     public Exception? OfferFailure { get; init; }
@@ -457,7 +487,6 @@ internal sealed class ApprovalChannel(string channelId) : IChannelConnection
     public IReadOnlyList<ApprovalAsk> Asked => Snapshot(_asked);
     public IReadOnlyList<ApprovalAsk> Offered => Snapshot(_offered);
     public IReadOnlyList<(string ApprovalId, ToolApprovalResult Result)> Settled => Snapshot(_settled);
-    public IReadOnlyList<string> Notified => Snapshot(_notified);
     // Called off is the token a wait was handed being cancelled, read off the token itself. A flag set
     // by a callback registered on it raced the wait's own: cancellation runs the later registration
     // first, the wait it ends disposed the flag's registration on the way out, and under load the
@@ -465,6 +494,9 @@ internal sealed class ApprovalChannel(string channelId) : IChannelConnection
     public bool CalledOff => Snapshot(_waits).Any(ct => ct.IsCancellationRequested);
 
     public void Answer(ToolApprovalResult? result) => _answer.TrySetResult(result);
+
+    // How a call under way ends when the client that made it is let go: cancelled, with no token of the caller's.
+    public void Drop() => _answer.TrySetCanceled();
 
     public Task<ToolApprovalResult?> AskApprovalAsync(ApprovalAsk ask, CancellationToken ct) =>
         WaitAsync(_asked, ask, ct);
@@ -487,17 +519,6 @@ internal sealed class ApprovalChannel(string channelId) : IChannelConnection
         {
             _settled.Add((approvalId, result));
         }
-    }
-
-    public Task NotifyAutoApprovedAsync(
-        string conversationId, IReadOnlyList<ToolApprovalRequest> requests, CancellationToken ct)
-    {
-        lock (_gate)
-        {
-            _notified.Add(conversationId);
-        }
-
-        return Task.CompletedTask;
     }
 
     private async Task<ToolApprovalResult?> WaitAsync(List<ApprovalAsk> into, ApprovalAsk ask, CancellationToken ct)

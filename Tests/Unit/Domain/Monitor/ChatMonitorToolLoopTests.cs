@@ -30,7 +30,38 @@ public class ChatMonitorToolLoopTests
         ]);
         model.Requests.Count.ShouldBe(2);
         ToolLoopRun.Render(model.Requests[1]).ShouldContain("tool: result call-1 = 42");
-        run.Channel.NotifyAutoApprovedCalls.SelectMany(n => n.Requests).Select(r => r.ToolName).ShouldBe(["look_up"]);
+        run.Channel.AskedApprovals.ShouldBeEmpty();
+    }
+
+    // A channel read aloud says what the turn said before a call as the call reaches it, and puts its question after
+    // those words: asked first, the question would be put over them.
+    [Fact]
+    public async Task ACallToBeAskedAbout_ReachesTheChannel_BeforeItIsAsked()
+    {
+        var unlock = LocalTool.Answering("unlock", "never run");
+        var model = new ScriptedModel([new TextContent("Opening the door."), unlock.Call("call-1")]);
+        var arriving = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var taken = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var run = new ToolLoopRun(model, [], refused: [unlock], showsToolCalls: true, holdReply: reply =>
+        {
+            if (reply.ContentType != ReplyContentType.ToolCall)
+            {
+                return Task.CompletedTask;
+            }
+
+            arriving.TrySetResult();
+            return taken.Task;
+        });
+
+        run.Send("open the door");
+        await arriving.Task.WaitAsync(TimeSpan.FromSeconds(60));
+        await Eventually.Settle();
+        run.Replies.Select(r => r.Content).ShouldBe(["Opening the door."]);
+        run.Channel.AskedApprovals.ShouldBeEmpty();
+
+        taken.SetResult();
+        await run.FinishAsync();
+        run.Channel.AskedApprovals.Count.ShouldBe(1);
     }
 
     // Steering ends a turn at a tool boundary through FunctionInvocationContext.Terminate, the flag a

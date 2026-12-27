@@ -89,6 +89,10 @@ public record ChannelMessageNotification
     // message leaves it null and the conversation group mints one.
     public string? TurnKey { get; init; }
 
+    // The sending page's own id for a person's message, kept with it, so a page that drew it as sent knows it again in
+    // the history from the same words said before. Populated by the SignalR channel alone.
+    public string? SentAs { get; init; }
+
     // Files sent with this message, as references rather than bytes. Part of the shared protocol
     // and deliberately transport-neutral, which SignalR and Telegram both populate — one from an
     // upload store of its own, the other from Telegram's own hold on the file (ADR 0022).

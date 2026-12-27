@@ -12,9 +12,9 @@ public sealed partial record PageConversation
     // however much is named.
     public bool AllItDrewIsKept =>
         Messages.LastOrDefault() is not
-        { Role: "assistant", EntryId: null, IsError: false, NoReply: false, Tools.Count: > 0, Content: null or "" }
+        { Role: "assistant", EntryId: null, IsError: false, NoReply: false, Tools.Count: > 0, HasWords: false }
         && Messages.All(m => m.EntryId is not null || m.IsError || m.NoReply
-                             || (string.IsNullOrEmpty(m.Content) && m.Attachments is not { Count: > 0 }));
+                             || m is { HasWords: false, Attachments: not { Count: > 0 } });
 
     // A history read in the moment between a reply's end and its keeping lacks the reply: drawn, it would take
     // it off the page.
@@ -22,7 +22,7 @@ public sealed partial record PageConversation
     {
         var kept = history.Select(h => h.MessageId).OfType<string>().ToHashSet();
         return Messages.Any(m =>
-            m is { Role: "assistant", EntryId: null, IsError: false, Content.Length: > 0, MessageId: { } drawn }
+            m is { Role: "assistant", EntryId: null, IsError: false, HasWords: true, MessageId: { } drawn }
             && !kept.Contains(drawn));
     }
 
@@ -37,7 +37,8 @@ public sealed partial record PageConversation
     // ran, the page's own send). The page's order and its bubbles stay as they are: two people's turns in a
     // shared topic are drawn in the order they streamed, not the order they were kept, and a bubble drawn
     // twice would leave two with one provider id. A bubble is found by its entry id, a reply by the provider's
-    // id the stream grouped it by, anything else by role and words, nearest after the last found first. A
+    // id the stream grouped it by, a person's message by the id it was sent under, anything else by role and
+    // words, nearest after the last found first. A
     // bubble the history does not hold (an error that was only shown) stays as it was. The "No reply" line is
     // the history's alone: it goes, unless the history ends on one.
     private static IReadOnlyList<ChatMessageModel> Named(
@@ -60,8 +61,8 @@ public sealed partial record PageConversation
             result.Add(message with
             {
                 // A message that drew no words takes the history's: the line said for a call turned down.
-                Content = string.IsNullOrEmpty(message.Content) ? history[at].Content : message.Content,
-                IsKept = message.IsKept || (string.IsNullOrEmpty(message.Content) && !string.IsNullOrEmpty(history[at].Content)),
+                Content = message.HasWords ? message.Content : history[at].Content,
+                IsKept = message.IsKept || (!message.HasWords && !string.IsNullOrWhiteSpace(history[at].Content)),
                 EntryId = history[at].EntryId,
                 Versions = history[at].Versions,
                 ToolsCalled = history[at].ToolsCalled,
@@ -129,7 +130,7 @@ public sealed partial record PageConversation
     private static bool AnswersShown(IReadOnlyList<ChatMessageModel> messages, string turn) =>
         messages.SkipWhile(m => m.EntryId != turn).Skip(1)
             .TakeWhile(m => m.Role != "user")
-            .Any(m => m.Role == "assistant" && !m.IsError && (m.EntryId is not null || !string.IsNullOrEmpty(m.Content)));
+            .Any(m => m.Role == "assistant" && !m.IsError && (m.EntryId is not null || m.HasWords));
 
     // Told at the end of the page as it came, which another person's message may stand between.
     private static bool ToldAnErrorSince(IReadOnlyList<ChatMessageModel> messages, string turn) =>
@@ -153,6 +154,13 @@ public sealed partial record PageConversation
         if (message.MessageId is not null)
         {
             return free.FirstOrDefault(i => history[i].MessageId == message.MessageId, -1);
+        }
+
+        // The same words may have been said before, and this page may not have read that far: a message it holds the
+        // send of is found by the send alone, and is in no history until its turn is over.
+        if (message.CorrelationId is { } sentAs)
+        {
+            return free.FirstOrDefault(i => history[i].SentAs == sentAs, -1);
         }
 
         var same = free.Where(i => history[i].Role == message.Role && history[i].Content == message.Content).ToList();

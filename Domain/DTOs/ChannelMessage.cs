@@ -73,6 +73,9 @@ public record ChannelMessage
     // group mints one as it builds the turn.
     public string? TurnKey { get; init; }
 
+    // The id the sending page gave it (ChannelMessageNotification.SentAs).
+    public string? SentAs { get; init; }
+
     // On a cancel: the turn keys of the messages the stop handed back to their senders, of which the
     // agent keeps no turn (ChannelCancelNotification.ReturnedTurnKeys).
     public IReadOnlyList<string>? ReturnedTurnKeys { get; init; }
@@ -81,4 +84,37 @@ public record ChannelMessage
     // channel's own business — an upload store, or the transport that already keeps them — and
     // they are fetched back only on the way to the model (ADR 0020).
     public IReadOnlyList<AttachmentReference>? Attachments { get; init; }
+
+    // What the agent takes a message a channel sent it for.
+    public static ChannelMessage Of(string channelId, ChannelMessageNotification notification) => new()
+    {
+        ConversationId = notification.ConversationId,
+        Content = notification.Content,
+        Sender = notification.Sender,
+        ChannelId = channelId,
+        AgentId = notification.AgentId,
+        UserId = notification.UserId,
+        Principal = notification.Principal,
+        Assertion = notification.Assertion,
+        CheckCallToken = notification.CheckCallToken,
+        Delegation = notification.Delegation,
+        FireReport = notification.FireReport,
+        HouseholdId = notification.HouseholdId,
+        ReplyTo = notification.ReplyTo,
+        Origin = notification.Origin,
+        Location = notification.Location,
+        SatelliteId = notification.SatelliteId,
+        DismissedAlert = notification.DismissedAlert,
+        ConfigPatch = notification.ConfigPatch,
+        RerunOf = notification.RerunOf,
+        Continuation = notification.Continuation,
+        Spoken = notification.Spoken,
+        Steer = notification.Steer,
+        ResponseFormat = notification.ResponseFormat,
+        AppTurn = notification.AppTurn,
+        ReviewCopy = notification.ReviewCopy,
+        TurnKey = notification.TurnKey,
+        SentAs = notification.SentAs,
+        Attachments = notification.Attachments
+    };
 }

@@ -7,9 +7,12 @@ using McpChannelVoice.Modules;
 using McpServerWebSearch.Modules;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Moq;
 using Shouldly;
 using StackExchange.Redis;
+using Tests.Integration.Fixtures;
+using Tests.Unit;
 using SignalRSettings = McpChannelSignalR.Settings;
 using TelegramSettings = McpChannelTelegram.Settings;
 using VoiceSettings = McpChannelVoice.Settings;
@@ -220,6 +223,45 @@ public class MetricsRegistrationContractTests
         }));
 
         provider.GetServices<IHostedService>().OfType<HelperHealthProbes>().ShouldHaveSingleItem();
+    }
+
+    // The apps server's are on networks of their own, which the dashboard is kept off, and its feed is Redis's.
+    [Fact]
+    public async Task HostRegistration_AppsServerGivenHelpers_ProbesThemBesideItsHeartbeat()
+    {
+        await using var provider = Build(services => McpServerApps.Modules.ConfigModule.ConfigureApps(
+            services, new McpServerApps.Settings.AppsSettings
+            {
+                AppsDomain = "apps.test",
+                RedisConnectionString = UnreachableRedis,
+                Metrics = new MetricsFeedConfig
+                {
+                    Helpers = new Dictionary<string, string> { ["apps-runner"] = "http://apps-runner:8080/" }
+                }
+            }));
+
+        provider.GetServices<IHostedService>().OfType<HelperHealthProbes>().ShouldHaveSingleItem();
+    }
+
+    // Asked every half minute for as long as the server runs, and the client's own log says four lines of each:
+    // the tile is where a helper's standing is read.
+    [Fact]
+    public async Task AHelpersProbe_IsNotSaidInTheServersLog()
+    {
+        var logs = new CapturingLoggerProvider(LogLevel.Trace);
+        await using var provider = new ServiceCollection()
+            .AddLogging(logging => logging.SetMinimumLevel(LogLevel.Trace).AddProvider(logs))
+            .AddMetricsPublishing("mcp-apps", new MetricsFeedConfig
+            {
+                Url = FeedUrl,
+                Helpers = new Dictionary<string, string> { ["apps-runner"] = DeadEnd.Url("/") }
+            })
+            .BuildServiceProvider();
+        var probe = provider.GetRequiredService<IHttpClientFactory>().CreateClient(HelperHealthProbes.ClientName);
+
+        await Should.ThrowAsync<HttpRequestException>(() => probe.GetAsync(DeadEnd.Url("/")));
+
+        logs.Messages.ShouldBeEmpty();
     }
 
     private const string FeedUrl = "http://127.0.0.1:1/events";

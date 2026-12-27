@@ -16,6 +16,7 @@ public static class ChatMessageExtensions
     private const string MemoryContextKey = "MemoryContext";
     private const string LocationKey = "Location";
     private const string SatelliteIdKey = "SatelliteId";
+    private const string SentAsKey = "SentAs";
     private const string DismissedAlertKey = "DismissedAlert";
     private const string ConversationContextKey = "ConversationContext";
     private const string ConfigPatchKey = "ConfigPatch";
@@ -303,6 +304,28 @@ public static class ChatMessageExtensions
 
             message.AdditionalProperties ??= [];
             message.AdditionalProperties[LocationKey] = location;
+        }
+
+        public string? GetSentAs()
+        {
+            var value = message.AdditionalProperties?.GetValueOrDefault(SentAsKey);
+            return value switch
+            {
+                string s => s,
+                JsonElement { ValueKind: JsonValueKind.String } je => je.GetString(),
+                _ => null
+            };
+        }
+
+        public void SetSentAs(string? sentAs)
+        {
+            if (string.IsNullOrWhiteSpace(sentAs))
+            {
+                return;
+            }
+
+            message.AdditionalProperties ??= [];
+            message.AdditionalProperties[SentAsKey] = sentAs;
         }
 
         public string? GetSatelliteId()

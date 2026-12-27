@@ -56,6 +56,9 @@ public sealed record HeldPlace(StreamKey Stream, bool Opened);
 // stopped or replaced while its dispatch was being vouched for is not the one to write it on.
 public sealed record QueuedTurn(QueuedMessage Message, StreamKey Stream);
 
+// A queued message whose turn started: when it was drawn, and what its person is told where no agent took it.
+public sealed record QueuedStart(DateTimeOffset DrawnAt, string? Refusal);
+
 // A topic whose queue changed with no hub call in hand, with the session its pages are found by.
 public sealed record QueueChange(string TopicId, ChannelSession Session);
 

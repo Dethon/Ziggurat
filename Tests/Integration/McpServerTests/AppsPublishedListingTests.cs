@@ -32,7 +32,8 @@ public class AppsPublishedListingTests
         listing.Headers.CacheControl.ShouldNotBeNull().NoStore.ShouldBeTrue();
         var app = (await listing.Content.ReadFromJsonAsync<PublishedAppList>())!.Apps.ShouldHaveSingleItem();
         (app with { Reads = [], Connect = [], Asks = [], Writes = [] }).ShouldBe(new PublishedApp(glucose, "glucose", "Glucose today", "#e9601f",
-            "My glucose today.", AppsServer.Him.UserId, [], [], $"https://glucose-{glucose}.{AppsServer.AppsDomain}/"));
+            "My glucose today.", AppsServer.Him.UserId, [], [], $"https://glucose-{glucose}.{AppsServer.AppsDomain}/")
+        { BuildingAgent = "jonas" });
         app.Reads.ShouldBe(["/sugary"]);
         app.Connect.ShouldBeEmpty();
         app.Asks.ShouldBeEmpty();

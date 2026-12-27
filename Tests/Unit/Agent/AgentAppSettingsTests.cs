@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Domain.Agents;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
+using Domain.DTOs.Tunnel;
 using Domain.Prompts;
 using Domain.Tools.FileSystem;
 using global::Agent.Modules;
@@ -221,10 +222,10 @@ public class AgentAppSettingsTests
     }
 
     // Tool calls go only where a channel says it takes them, since a channel server that does not know
-    // those kinds of reply refuses them. As shipped the chat client draws calls and their answers, and
-    // Telegram takes the calls alone, as where what was said before one ends.
+    // those kinds of reply refuses them. As shipped the chat client draws calls and their answers;
+    // Telegram and voice take the calls alone, as where what was said before one ends.
     [Fact]
-    public void Bind_ShowsToolCalls_IsOffUnlessAnEndpointSaysOtherwise_AndTheChatClientAndTelegramDo()
+    public void Bind_ShowsToolCalls_IsOffUnlessAnEndpointSaysOtherwise_AndTheChatClientTelegramAndVoiceDo()
     {
         var settings = BindSettings(
             ("channelEndpoints:0:channelId", "telegram"),
@@ -233,7 +234,7 @@ public class AgentAppSettingsTests
         settings.ChannelEndpoints.ShouldHaveSingleItem().ShowsToolCalls.ShouldBeFalse();
         var shipped = BoundConfig().GetSection("channelEndpoints").Get<ChannelEndpoint[]>()!;
         shipped.Where(e => e.ShowsToolCalls).Select(e => (e.ChannelId, e.ShowsToolResults ?? e.ShowsToolCalls))
-            .ShouldBe([("signalr", true), ("telegram", false)]);
+            .ShouldBe([("signalr", true), ("telegram", false), ("voice", false)]);
     }
 
     // Who answers a message whose channel named no agent is configuration, in two halves: the
@@ -373,6 +374,17 @@ public class AgentAppSettingsTests
         apps.AttachOnly.ShouldBeFalse();
         apps.HostsReviewCopies.ShouldBeFalse();
         settings.AgentDefaults.For(global::Domain.Security.AppChannels.Apps).ShouldBeNull();
+    }
+
+    // The accounts service names these channels when it asks what still fires at an agent (AgentHolders):
+    // under another id the agent finds no connection, and no agent of a household with watches is ever removed.
+    [Fact]
+    public void TheChannelsThatKeepWatches_GoByTheIdsTheirWatchesAreAskedForUnder()
+    {
+        var endpoints = BoundConfig().Get<AgentSettings>()!.ChannelEndpoints;
+
+        endpoints.ShouldContain(e => e.ChannelId == ChannelIds.Sugary);
+        endpoints.Single(e => e.ChannelId == HouseholdServerNames.HomeAssistant).Endpoint.ShouldBe(HouseholdServerNames.HomeAssistant);
     }
 
     // The Sugary server refuses a photo for a model that cannot see one, and asks the catalogue about

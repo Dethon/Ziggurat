@@ -18,6 +18,10 @@ public sealed class RedisScheduleStore(IConnectionMultiplexer redis, TimeProvide
     public const string DueSetKey = "schedules-due";
     private static readonly TimeSpan _oneShotBuffer = TimeSpan.FromHours(1);
 
+    // While a due schedule is handed over and its outcome written: far longer than that takes, and how long the server
+    // dying in between leaves it unwritable and unfired.
+    private static readonly TimeSpan _firingFor = TimeSpan.FromSeconds(30);
+
     private readonly IDatabase _db = redis.GetDatabase();
 
     public static string ScheduleKey(string tenantId, string id) => ScheduleKeys.Schedule(tenantId, id);
@@ -26,32 +30,79 @@ public sealed class RedisScheduleStore(IConnectionMultiplexer redis, TimeProvide
 
     public static string DueMember(string tenantId, string id) => $"{tenantId}:{id}";
 
-    public async Task<Schedule> CreateAsync(Schedule schedule, CancellationToken ct = default)
+    private static string FiringKey(string tenantId, string id) => $"schedule-firing@{tenantId}:{id}";
+
+    public async Task<bool> CreateAsync(Schedule schedule, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(schedule.TenantId, nameof(schedule.TenantId));
+        var creation = _db.CreateTransaction();
+        creation.AddCondition(Condition.KeyNotExists(ScheduleKey(schedule.TenantId, schedule.Id)));
+        Write(creation, schedule);
+        return await creation.ExecuteAsync();
+    }
+
+    public async Task<ScheduleReplaced> ReplaceAsync(Schedule was, Schedule now, CancellationToken ct = default)
+    {
+        if (was.TenantId != now.TenantId)
+        {
+            throw new ArgumentException("A schedule stays its household's.", nameof(now));
+        }
+
+        if (await KeptAsReadAsync(was) is not { } kept)
+        {
+            return ScheduleReplaced.Changed;
+        }
+
+        var replacement = _db.CreateTransaction();
+        replacement.AddCondition(Condition.StringEqual(ScheduleKey(was.TenantId, was.Id), kept));
+        replacement.AddCondition(Condition.KeyNotExists(FiringKey(was.TenantId, was.Id)));
+        ConditionResult? free = null;
+        if (now.Id != was.Id)
+        {
+            free = replacement.AddCondition(Condition.KeyNotExists(ScheduleKey(now.TenantId, now.Id)));
+            Remove(replacement, was.TenantId, was.Id);
+        }
+
+        Write(replacement, now);
+        return await replacement.ExecuteAsync()
+            ? ScheduleReplaced.Replaced
+            : free is { WasSatisfied: false }
+                ? ScheduleReplaced.Taken
+                : ScheduleReplaced.Changed;
+    }
+
+    // The stored text of a schedule, where it still says what was read; null where it says anything else or is gone. An
+    // older record spells the same schedule with fewer fields, so the two are compared as this store writes them.
+    private async Task<RedisValue?> KeptAsReadAsync(Schedule read)
+    {
+        var kept = await _db.StringGetAsync(ScheduleKey(read.TenantId, read.Id));
+        return !kept.IsNullOrEmpty
+               && JsonSerializer.Serialize(JsonSerializer.Deserialize<Schedule>(kept.ToString())) == JsonSerializer.Serialize(read)
+            ? kept
+            : default(RedisValue?);
+    }
+
+    private void Write(ITransaction transaction, Schedule schedule)
+    {
         var key = ScheduleKey(schedule.TenantId, schedule.Id);
-        var json = JsonSerializer.Serialize(schedule);
-
-        var transaction = _db.CreateTransaction();
-
-        _ = transaction.StringSetAsync(key, json);
+        var member = DueMember(schedule.TenantId, schedule.Id);
+        _ = transaction.StringSetAsync(key, JsonSerializer.Serialize(schedule));
         _ = transaction.SetAddAsync(HouseholdSetKey(schedule.TenantId), schedule.Id);
+        _ = schedule.NextRunAt is { } next
+            ? transaction.SortedSetAddAsync(DueSetKey, member, next.Ticks)
+            : transaction.SortedSetRemoveAsync(DueSetKey, member);
 
-        if (schedule.NextRunAt.HasValue)
+        if (schedule.CronExpression is null && schedule.RunAt is { } runAt)
         {
-            _ = transaction.SortedSetAddAsync(
-                DueSetKey, DueMember(schedule.TenantId, schedule.Id), schedule.NextRunAt.Value.Ticks);
+            _ = transaction.KeyExpireAsync(key, runAt.Add(_oneShotBuffer) - (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime);
         }
+    }
 
-        if (schedule.CronExpression is null && schedule.RunAt.HasValue)
-        {
-            _ = transaction.KeyExpireAsync(
-                key, schedule.RunAt.Value.Add(_oneShotBuffer) - (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime);
-        }
-
-        await transaction.ExecuteAsync();
-
-        return schedule;
+    private static void Remove(ITransaction transaction, string tenantId, string id)
+    {
+        _ = transaction.KeyDeleteAsync([ScheduleKey(tenantId, id), FiringKey(tenantId, id)]);
+        _ = transaction.SetRemoveAsync(HouseholdSetKey(tenantId), id);
+        _ = transaction.SortedSetRemoveAsync(DueSetKey, DueMember(tenantId, id));
     }
 
     public async Task<Schedule?> GetAsync(string tenantId, string id, CancellationToken ct = default)
@@ -86,13 +137,9 @@ public sealed class RedisScheduleStore(IConnectionMultiplexer redis, TimeProvide
 
     public async Task DeleteAsync(string tenantId, string id, CancellationToken ct = default)
     {
-        var transaction = _db.CreateTransaction();
-
-        _ = transaction.KeyDeleteAsync(ScheduleKey(tenantId, id));
-        _ = transaction.SetRemoveAsync(HouseholdSetKey(tenantId), id);
-        _ = transaction.SortedSetRemoveAsync(DueSetKey, DueMember(tenantId, id));
-
-        await transaction.ExecuteAsync();
+        var removal = _db.CreateTransaction();
+        Remove(removal, tenantId, id);
+        await removal.ExecuteAsync();
     }
 
     public async Task<IReadOnlyList<Schedule>> GetDueSchedulesAsync(DateTime asOf, CancellationToken ct = default)
@@ -105,35 +152,59 @@ public sealed class RedisScheduleStore(IConnectionMultiplexer redis, TimeProvide
         var schedules = await Task.WhenAll(due
             .Select(member => member.ToString())
             .Where(member => member.Contains(':'))
-            .Select(member => GetAsync(member[..member.IndexOf(':')], member[(member.IndexOf(':') + 1)..], ct)));
-        return schedules.OfType<Schedule>().ToList();
+            .Select(member => (TenantId: member[..member.IndexOf(':')], Id: member[(member.IndexOf(':') + 1)..]))
+            .Select(async named => (Named: named, Kept: await GetAsync(named.TenantId, named.Id, ct))));
+
+        // A one-shot nobody took expires by itself and stays named here, ahead of everything due after it: a hundred
+        // of them would be all this ever answered. What waited behind them is the next tick's.
+        await Task.WhenAll(schedules
+            .Where(schedule => schedule.Kept is null)
+            .Select(schedule => ForgetExpiredAsync(schedule.Named.TenantId, schedule.Named.Id)));
+        return [.. schedules.Select(schedule => schedule.Kept).OfType<Schedule>()];
     }
 
-    public async Task UpdateLastRunAsync(string tenantId, string id, DateTime? lastRunAt, DateTime? nextRunAt,
-        CancellationToken ct = default)
+    // Unless one was written under the id since.
+    private Task ForgetExpiredAsync(string tenantId, string id)
     {
-        var schedule = await GetAsync(tenantId, id, ct);
-        if (schedule is null)
+        var removal = _db.CreateTransaction();
+        removal.AddCondition(Condition.KeyNotExists(ScheduleKey(tenantId, id)));
+        Remove(removal, tenantId, id);
+        return removal.ExecuteAsync();
+    }
+
+    public async Task<bool> TryBeginFireAsync(Schedule due, CancellationToken ct = default)
+    {
+        if (await KeptAsReadAsync(due) is not { } kept)
         {
-            return;
+            return false;
         }
 
-        var updated = schedule with
+        var hold = _db.CreateTransaction();
+        hold.AddCondition(Condition.StringEqual(ScheduleKey(due.TenantId, due.Id), kept));
+        hold.AddCondition(Condition.KeyNotExists(FiringKey(due.TenantId, due.Id)));
+        _ = hold.StringSetAsync(FiringKey(due.TenantId, due.Id), 1, _firingFor);
+        return await hold.ExecuteAsync();
+    }
+
+    public Task EndFireAsync(string tenantId, string id, CancellationToken ct = default) =>
+        _db.KeyDeleteAsync(FiringKey(tenantId, id));
+
+    public async Task UpdateLastRunAsync(string tenantId, string id, DateTime lastRunAt, DateTime? nextRunAt,
+        CancellationToken ct = default)
+    {
+        // Only what is there is written to, or a delete landing between the read and the write would be undone.
+        var key = ScheduleKey(tenantId, id);
+        while (await _db.StringGetAsync(key) is { IsNullOrEmpty: false } kept)
         {
-            LastRunAt = lastRunAt ?? schedule.LastRunAt,
-            NextRunAt = nextRunAt
-        };
-
-        var json = JsonSerializer.Serialize(updated);
-
-        var transaction = _db.CreateTransaction();
-
-        _ = transaction.StringSetAsync(ScheduleKey(tenantId, id), json);
-
-        _ = nextRunAt.HasValue
-            ? transaction.SortedSetAddAsync(DueSetKey, DueMember(tenantId, id), nextRunAt.Value.Ticks)
-            : transaction.SortedSetRemoveAsync(DueSetKey, DueMember(tenantId, id));
-
-        await transaction.ExecuteAsync();
+            ct.ThrowIfCancellationRequested();
+            var outcome = _db.CreateTransaction();
+            outcome.AddCondition(Condition.StringEqual(key, kept));
+            Write(outcome, JsonSerializer.Deserialize<Schedule>(kept.ToString())! with { LastRunAt = lastRunAt, NextRunAt = nextRunAt });
+            _ = outcome.KeyDeleteAsync(FiringKey(tenantId, id));
+            if (await outcome.ExecuteAsync())
+            {
+                return;
+            }
+        }
     }
 }

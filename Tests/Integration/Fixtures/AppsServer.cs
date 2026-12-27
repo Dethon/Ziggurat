@@ -470,11 +470,12 @@ public sealed class AppsServer : IAsyncDisposable
             [new AgentCatalogEntry("jonas", "Jonas", null, "home/own-model", PatchableModels: models)], CancellationToken.None);
     }
 
-    public Task<JsonNode> CreateAsync(Account person, string path, string content, bool overwrite = false) =>
+    public Task<JsonNode> CreateAsync(
+        Account person, string path, string content, bool overwrite = false, string agentId = "jonas") =>
         CallAsync("fs_create", new Dictionary<string, object?>
         {
             ["path"] = path, ["content"] = content, ["overwrite"] = overwrite, ["createDirectories"] = true
-        }, TurnOf(person));
+        }, TurnOf(person, agentId));
 
     public async Task<IReadOnlyList<string>> GlobAsync(Account person, string pattern, string basePath = "")
     {
@@ -510,9 +511,9 @@ public sealed class AppsServer : IAsyncDisposable
     }
 
     // An app as the agent creates one: its manifest, then nothing else.
-    public async Task<string> AppAsync(Account person, string slug, string name = "Glucose today")
+    public async Task<string> AppAsync(Account person, string slug, string name = "Glucose today", string agentId = "jonas")
     {
-        var created = await CreateAsync(person, $"/{slug}/app.json", Manifest(name));
+        var created = await CreateAsync(person, $"/{slug}/app.json", Manifest(name), agentId: agentId);
         return created["note"]?.GetValue<string>() ?? throw new InvalidOperationException(created.ToJsonString());
     }
 

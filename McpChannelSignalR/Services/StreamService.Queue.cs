@@ -1,4 +1,5 @@
 using System.Threading.Channels;
+using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
 using McpChannelSignalR.Internal;
@@ -183,17 +184,25 @@ public sealed partial class StreamService
         }
     }
 
-    // False, nothing sent, when a stop came first; once started, a stop cancels it as the current turn.
-    public Task<bool> StartAsync(QueuedTurn turn, Func<Task> start) =>
+    // Null, nothing sent, when a stop came first; once started, a stop cancels it as the current turn.
+    public Task<QueuedStart?> StartAsync(QueuedTurn turn, Func<Task<QueuedStart>> start) =>
+        InAgentOrderAsync(async () => Start(turn) ? await start() : null);
+
+    // The turn running on the stream, ended with what its person is told instead of an answer. A stop may have taken
+    // that stream meanwhile, and one opened since is another turn's.
+    public Task FailAsync(StreamKey stream, string conversationId, string told) =>
         InAgentOrderAsync(async () =>
         {
-            if (!Start(turn))
+            var running = IsRunning(stream);
+            if (running)
             {
-                return false;
+                await WriteReplyAsync(new SendReplyParams
+                {
+                    ConversationId = conversationId, Content = told, ContentType = ReplyContentType.Error, IsComplete = true
+                });
             }
 
-            await start();
-            return true;
+            return running;
         });
 
     // A stop during vouching hands the send back, never sends it behind the cancel with no stream to answer on.

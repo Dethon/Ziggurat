@@ -56,7 +56,7 @@
                         <button type="button" class="admin-secondary" @onclick="() => ShowVersions(agent.Id)">Earlier versions</button>
                         @if (agent.Id != agents.DefaultAgent && agents.Agents.Count > 1)
                         {
-                            <button type="button" class="admin-secondary" @onclick="() => _confirming = agent.Id">Remove</button>
+                            <button type="button" class="admin-secondary" @onclick="() => AskToRemove(agent.Id)">Remove</button>
                         }
                         <button type="submit" class="admin-save" disabled="@_state.Saving">@(_state.Saving ? "Saving" : "Save")</button>
                     </div>
@@ -76,11 +76,20 @@
 
                 @if (_confirming == agent.Id)
                 {
+                    var apps = _state.AppsOf == agent.Id ? _state.Apps : null;
                     <div class="admin-confirm" role="group" aria-label="Remove @agent.Name">
                         <p>Remove @agent.Name? Nobody in the household can talk to it after, and everyone's conversations with it are no longer shown.</p>
+                        @if (apps is null)
+                        {
+                            <p class="admin-status">Looking up the apps it built</p>
+                        }
+                        else if (AgentAppsText.Of(apps) is { } stopping)
+                        {
+                            <p>@stopping</p>
+                        }
                         <div class="admin-actions">
                             <button type="button" class="admin-secondary" @onclick="() => _confirming = null">Keep it</button>
-                            <button type="button" class="admin-save" @onclick="() => Remove(agent.Id)">Remove @agent.Name</button>
+                            <button type="button" class="admin-save" disabled="@(apps is null)" @onclick="() => Remove(agent.Id)">Remove @agent.Name</button>
                         </div>
                     </div>
                 }
@@ -230,6 +239,12 @@
     private void ShowVersions(string agentId) => Dispatcher.Dispatch(new LoadHouseholdAgentVersions(agentId));
 
     private void Restore(string agentId, string versionId) => Dispatcher.Dispatch(new RestoreHouseholdAgentVersion(agentId, versionId));
+
+    private void AskToRemove(string agentId)
+    {
+        _confirming = agentId;
+        Dispatcher.Dispatch(new LoadHouseholdAgentApps(agentId));
+    }
 
     // The question closes once answered: a refusal (the agent a space opens on) leaves the agents as
     // they were, so it is not their change that would close it.

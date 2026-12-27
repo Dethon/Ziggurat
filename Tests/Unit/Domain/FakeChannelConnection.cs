@@ -75,19 +75,6 @@ internal sealed class FakeChannelConnection : IChannelConnection
 
     public List<bool> CreatedAsGroup { get; } = [];
 
-    private readonly List<(string ConversationId, IReadOnlyList<ToolApprovalRequest> Requests)> _notifiedAutoApproved = [];
-
-    public IReadOnlyList<(string ConversationId, IReadOnlyList<ToolApprovalRequest> Requests)> NotifyAutoApprovedCalls
-    {
-        get
-        {
-            lock (_notifiedAutoApproved)
-            {
-                return [.. _notifiedAutoApproved];
-            }
-        }
-    }
-
     public async Task<ReplyReceipt> SendReplyAsync(SendReplyParams reply, CancellationToken ct)
     {
         if (ReplyGate is not null)
@@ -240,16 +227,6 @@ internal sealed class FakeChannelConnection : IChannelConnection
         }
 
         return Task.FromResult(true);
-    }
-
-    public Task NotifyAutoApprovedAsync(string conversationId, IReadOnlyList<ToolApprovalRequest> requests, CancellationToken ct)
-    {
-        lock (_notifiedAutoApproved)
-        {
-            _notifiedAutoApproved.Add((conversationId, requests));
-        }
-
-        return Task.CompletedTask;
     }
 
     public Task<string?> CreateConversationAsync(string agentId, string topicName, string sender, string? initialPrompt, string? address, string? existingConversationId, Principal? principal, bool group, CancellationToken ct)

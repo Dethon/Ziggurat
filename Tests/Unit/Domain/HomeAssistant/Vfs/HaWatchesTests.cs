@@ -400,6 +400,8 @@ public class HaWatchesTests
     [InlineData("""{"name":"x","triggers":[{"trigger":"state"}],"effects":[{"kind":"email","to":"x"}]}""", "effects[0].kind 'email' is not one of prompt, announce, actions")]
     [InlineData("""{"name":"x","triggers":[{"trigger":"state"}],"effects":[{"kind":"announce","text":"hi"}]}""", "effects[0].target is required")]
     [InlineData("""{"name":"x","triggers":[{"trigger":"state"}],"effects":[{"kind":"actions","actions":[]}]}""", "effects[0].actions must be a non-empty list")]
+    [InlineData("""{"name":"x","triggers":[{"trigger":"state"}],"effects":[{"kind":"actions","actions":["light.turn_on"]}]}""", "effects[0].actions[0] must be an object")]
+    [InlineData("""{"name":"x","triggers":[{"trigger":"state"}],"effects":[{"kind":"actions","actions":[{"action":"light.turn_on"},null]}]}""", "effects[0].actions[1] must be an object")]
     [InlineData("""{"name":"x","trigger":[{"trigger":"state"}],"effects":[{"kind":"prompt","prompt":"x"}]}""", "unknown field 'trigger'")]
     [InlineData("""{"name":"x","triggers":[{"trigger":"state"}],"effects":[{"kind":"prompt","prompt":"x"}],"deliverTo":"telegram"}""", "deliverTo must be a list")]
     [InlineData("""{"name":"x","triggers":[{"trigger":"state"}],"conditions":{"condition":"sun"},"effects":[{"kind":"prompt","prompt":"x"}]}""", "conditions must be a list")]
@@ -720,6 +722,22 @@ public class HaWatchesTests
     }
 
     // An empty list names no delivery, so it takes the caller's channel like an absent one.
+    // One watch's metadata edited by hand in the home into what no watch writes hides that one, never the rest.
+    [Fact]
+    public async Task Glob_AWatchDeliveredToNothingThatIsAChannel_HidesNoOtherWatch()
+    {
+        var fs = Build(out var client);
+        await Ok(Create(fs, "blinds-when-hot", BlindsWatch));
+        client.SeedAutomation("assistant_watch_edited", new JsonObject
+        {
+            ["alias"] = "Edited",
+            ["description"] = """{"watch": {"agentId": "jonas", "effects": [{"kind": "prompt", "prompt": "p"}], "deliverTo": [null]}}""",
+            ["triggers"] = new JsonArray(new JsonObject { ["trigger"] = "state" }), ["actions"] = new JsonArray()
+        });
+
+        (await Ok(fs.GlobAsync("", "*/", CancellationToken.None))).Entries.ShouldBe(["blinds-when-hot/"]);
+    }
+
     [Fact]
     public async Task Create_WithAnEmptyDeliverTo_TakesTheCallersOwnChannel()
     {

@@ -38,7 +38,7 @@ public sealed partial class FollowedReplyTests
             [new ChatMessageModel { Role = "user", Content = "test", CorrelationId = "mine" }]));
         _messagingService.EnqueueMessages(new ChatStreamMessage { Content = "Apuntado.", MessageId = "m1" });
         _topicService.SetHistory(topic.ChatId, topic.ThreadId,
-            new ChatHistoryMessage(null, "user", "test", null, null, EntryId: "e1"),
+            new ChatHistoryMessage(null, "user", "test", null, null, EntryId: "e1", SentAs: "mine"),
             new ChatHistoryMessage("m1", "assistant", "Apuntado.", null, null, EntryId: "e2"));
 
         await FollowAndDrainAsync(topic);
@@ -60,7 +60,7 @@ public sealed partial class FollowedReplyTests
         _topicService.SetHistory(topic.ChatId, topic.ThreadId,
             new ChatHistoryMessage(null, "user", "Ana's", "ana", null, EntryId: "e1"),
             new ChatHistoryMessage("m1", "assistant", "OK", null, null, EntryId: "e2"),
-            new ChatHistoryMessage(null, "user", "test", null, null, EntryId: "e3"),
+            new ChatHistoryMessage(null, "user", "test", null, null, EntryId: "e3", SentAs: "mine"),
             new ChatHistoryMessage("m2", "assistant", "OK", null, null, EntryId: "e4"));
 
         await FollowAndDrainAsync(topic);
@@ -79,7 +79,7 @@ public sealed partial class FollowedReplyTests
         _messagingService.EnqueueMessages(new ChatStreamMessage { Content = "Once upon ", MessageId = "m1" });
         _topicService.HistoryAnswers.Enqueue([]);
         _topicService.SetHistory(topic.ChatId, topic.ThreadId,
-            new ChatHistoryMessage(null, "user", "test", null, null, EntryId: "e1"),
+            new ChatHistoryMessage(null, "user", "test", null, null, EntryId: "e1", SentAs: "mine"),
             new ChatHistoryMessage("m1", "assistant", "Once upon ", null, null, EntryId: "e2", IsInterrupted: true));
 
         await FollowAndDrainAsync(topic);
@@ -132,7 +132,7 @@ public sealed partial class FollowedReplyTests
         _messagingService.EnqueueMessages(new ChatStreamMessage { Content = "Done", MessageId = "m1" });
         _topicService.HistoryAnswers.Enqueue([]);
         _topicService.SetHistory(topic.ChatId, topic.ThreadId,
-            new ChatHistoryMessage(null, "user", "test", null, null, EntryId: "e1"),
+            new ChatHistoryMessage(null, "user", "test", null, null, EntryId: "e1", SentAs: "mine"),
             new ChatHistoryMessage("m1", "assistant", "Done", null, null, EntryId: "e2"));
 
         await FollowAndDrainAsync(topic);
@@ -193,7 +193,7 @@ public sealed partial class FollowedReplyTests
     {
         var topic = CreateTopic();
         _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
-        var sent = MessageSent.Of(topic.TopicId, "hola", "ana", null);
+        var sent = MessageSent.Of(new TurnRequest(topic.TopicId, "sent-1", "hola"), "ana");
         _dispatcher.Dispatch(sent);
         _messagingService.EnqueueMessages(
             new ChatStreamMessage { Content = "hola", UserMessage = new UserMessageInfo("ana", DateTimeOffset.UtcNow, "Ana", sent.SentAs) },

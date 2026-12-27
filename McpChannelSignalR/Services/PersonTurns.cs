@@ -1,9 +1,11 @@
+using Domain.Agents;
 using Domain.Contracts;
 using Domain.Conversations;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
 using Domain.Exceptions;
+using Domain.Monitor;
 using Domain.Security;
 using Mcp.Hosting;
 using McpChannelSignalR.Internal;
@@ -52,23 +54,54 @@ public sealed record Vouched(ResolvedAccount Account) : Vouching;
 
 public sealed record NotVouched(string Refusal) : Vouching;
 
-// A person's turn sent from a snapshot of its sender: vouched for, written on the topic's stream and
-// emitted to the agent. A send refused goes back to its sender (ChatHub.SendTurn); a queued message its person
-// saw waiting is drawn even so, and the refusal ends its turn on the stream as a reply would.
+// A person's turn sent from a snapshot of its sender: vouched for, written on the topic's stream and emitted to
+// the agent. To one listening as it lands or to none: unheard, the message goes elsewhere (back to its sender, back
+// to the queue, or kept as a failed turn), and a copy waiting for a quiet agent would run as well.
 public sealed class PersonTurns(
     StreamService streamService,
     ChannelNotificationEmitter notificationEmitter,
     ISessionAccounts sessions,
+    IThreadStateStore threads,
     TimeProvider time,
     ILogger<PersonTurns> logger)
 {
-    // The turn ended on the stream with what the browser is told instead of an answer.
-    public Task RefuseAsync(SenderSnapshot sender, string refusal)
+    // Drawn for every page on the topic, refused or not: its person saw it waiting, and their page let go of it.
+    public async Task<QueuedStart> StartAsync(QueuedMessage queued, Vouching vouching)
     {
+        var at = time.GetUtcNow();
+        await streamService.WriteMessageAsync(queued.Sender.TopicId, MessageOf(queued.Sender, queued.Message, at));
+        return new QueuedStart(at, vouching switch
+        {
+            NotVouched refused => refused.Refusal,
+            Vouched vouched when SendIfHeard(new VouchedSender(queued.Sender, vouched.Account), queued.Message) => null,
+            _ => TopicRefusals.NotLive
+        });
+    }
+
+    // Kept first, as the failed turn it is, so whoever looks once it was told finds it. One that could not be kept
+    // is told all the same, or its turn would hold the stream open for good. It waited behind another turn, so it is
+    // no retry of the one refused before it, whose words may be the same.
+    public async Task RefuseAsync(QueuedTurn turn, DateTimeOffset drawnAt, string refusal)
+    {
+        var (queued, stream) = turn;
+        var sender = queued.Sender;
         logger.LogWarning(
-            "No assertion for conversation {ConversationId} (topic {TopicId}): {Refusal}; answering instead of sending a turn",
-            sender.Conversation.ConversationId, sender.TopicId, refusal);
-        return EndTurnAsync(sender, refusal);
+            "Queued message {MessageId} of conversation {ConversationId} (topic {TopicId}) is not sent: {Refusal}",
+            queued.Id, sender.Conversation.ConversationId, sender.TopicId, refusal);
+        try
+        {
+            var message = ChannelMessage.Of(ChannelIds.SignalR, NotificationOf(sender, queued.Message));
+            await threads.KeepUnansweredAsync(
+                new AgentKey(sender.Conversation.ConversationId, sender.AgentId),
+                [PersonsMessage.OfNoRun(message, identity: null, channelHouseholdId: null, drawnAt)],
+                new TurnEnding.Failed(refusal), time.GetUtcNow(), retries: false);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Refused message {MessageId} in topic {TopicId} could not be kept", queued.Id, sender.TopicId);
+        }
+
+        await streamService.FailAsync(stream, sender.Conversation.ConversationId, refusal);
     }
 
     // The accounts service's word for a person, asked afresh for every turn, which the turn carries to
@@ -96,10 +129,6 @@ public sealed class PersonTurns(
         }
     }
 
-    // The queued message whose turn starts, for every page on the topic.
-    public Task WriteMessageAsync(SenderSnapshot sender, TurnMessage message) =>
-        streamService.WriteMessageAsync(sender.TopicId, MessageOf(sender, message, time.GetUtcNow()));
-
     // Static, with the time handed in, since the stream service draws a steer's message too and cannot
     // depend on this, which writes on it.
     public static ChatStreamMessage MessageOf(SenderSnapshot sender, TurnMessage message, DateTimeOffset at) => new()
@@ -109,74 +138,35 @@ public sealed class PersonTurns(
         Attachments = message.Attachments
     };
 
-    // A send, to an agent listening as it lands and to no other: on false nobody has it, now or later.
     public bool SendIfHeard(VouchedSender vouched, TurnMessage message) =>
-        notificationEmitter.EmitIfLive(NotificationOf(vouched, message, steer: false, turnKey: null));
+        notificationEmitter.EmitIfLive(
+            NotificationOf(vouched.Sender, message) with { Assertion = vouched.Account.Assertion });
 
-    // False when nobody was listening: no reply is coming, so the turn has been ended on the stream in
-    // error rather than left holding the topic open — every page on it sees the same end, and it
-    // releases the pending prompt the send added.
-    public async Task<bool> EmitAsync(VouchedSender vouched, TurnMessage message, CancellationToken ct)
+    // To come in at the running turn's next tool boundary. It goes under its queued id as its turn's key, which the
+    // agent answers every reply of that turn under, so the stream can tell the steer's answer (a refusal as it
+    // arrived) from the running turn's.
+    public bool SteerIfHeard(VouchedSender vouched, QueuedMessage steer) =>
+        notificationEmitter.EmitIfLive(
+            NotificationOf(vouched.Sender, steer.Message) with
+            {
+                Assertion = vouched.Account.Assertion,
+                Steer = true,
+                TurnKey = steer.Id
+            });
+
+    private ChannelMessageNotification NotificationOf(SenderSnapshot sender, TurnMessage message) => new()
     {
-        var delivered = await SendAsync(vouched, message, steer: false, ct, turnKey: null);
-        if (!delivered)
-        {
-            await EndUnheardAsync(vouched.Sender);
-        }
-
-        return delivered;
-    }
-
-    // A steer, sent to come in at the running turn's next tool boundary. Nobody listening ends nothing
-    // here: the turn on the stream is still the running one, which the caller decides about. It goes
-    // under its queued id as its turn's key, which the agent answers every reply of that turn under, so
-    // the stream can tell the steer's answer (a refusal as it arrived) from the running turn's.
-    public Task<bool> SteerAsync(VouchedSender vouched, QueuedMessage steer, CancellationToken ct) =>
-        SendAsync(vouched, steer.Message, steer: true, ct, turnKey: steer.Id);
-
-    // A turn sent to nobody: no reply is coming, so it is ended on the stream in error rather than left
-    // holding the topic open.
-    public Task EndUnheardAsync(SenderSnapshot sender)
-    {
-        logger.LogWarning(
-            "Nothing is polling for conversation {ConversationId} (topic {TopicId}); " +
-            "answering not live instead of streaming a reply that cannot arrive",
-            sender.Conversation.ConversationId, sender.TopicId);
-        return EndTurnAsync(sender, TopicRefusals.NotLive);
-    }
-
-    private Task<bool> SendAsync(
-        VouchedSender vouched, TurnMessage message, bool steer, CancellationToken ct, string? turnKey) =>
-        notificationEmitter.EmitAsync(NotificationOf(vouched, message, steer, turnKey), ct);
-
-    private ChannelMessageNotification NotificationOf(VouchedSender vouched, TurnMessage message, bool steer, string? turnKey)
-    {
-        var sender = vouched.Sender;
-        return new ChannelMessageNotification
-        {
-            ConversationId = sender.Conversation.ConversationId,
-            Sender = sender.DisplayName,
-            Principal = sender.Principal,
-            Assertion = vouched.Account.Assertion,
-            Content = message.Content,
-            AgentId = sender.AgentId,
-            ConfigPatch = message.ConfigPatch,
-            RerunOf = message.RerunOf,
-            Continuation = message.Continuation,
-            Spoken = message.Spoken,
-            Steer = steer,
-            TurnKey = turnKey,
-            Attachments = message.Attachments,
-            Timestamp = time.GetUtcNow()
-        };
-    }
-
-    private Task EndTurnAsync(SenderSnapshot sender, string error) =>
-        streamService.WriteReplyAsync(new SendReplyParams
-        {
-            ConversationId = sender.Conversation.ConversationId,
-            Content = error,
-            ContentType = ReplyContentType.Error,
-            IsComplete = true
-        });
+        ConversationId = sender.Conversation.ConversationId,
+        Sender = sender.DisplayName,
+        Principal = sender.Principal,
+        Content = message.Content,
+        AgentId = sender.AgentId,
+        ConfigPatch = message.ConfigPatch,
+        RerunOf = message.RerunOf,
+        Continuation = message.Continuation,
+        Spoken = message.Spoken,
+        Attachments = message.Attachments,
+        SentAs = message.CorrelationId,
+        Timestamp = time.GetUtcNow()
+    };
 }

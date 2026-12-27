@@ -13,7 +13,7 @@ public sealed class ScheduleDelegationStore(IScheduleStore schedules) : IDelegat
     [
         .. (await schedules.ListEveryHouseholdAsync(ct)).Select(s => new StoredDelegation(
             DelegatedObject.Schedule, s.Id, s.Delegation, ScheduleDelegation.Of(s).Description,
-            s.CreatedBy is { Account: not null } writer ? writer : null))
+            s.CreatedBy is { Account: not null } writer ? writer : null, s.AgentId, s.TenantId))
     ];
 
     public async Task<bool> ReplaceAsync(string kind, string id, string token, CancellationToken ct)
@@ -27,7 +27,6 @@ public sealed class ScheduleDelegationStore(IScheduleStore schedules) : IDelegat
             return false;
         }
 
-        await schedules.CreateAsync(schedule with { Delegation = token }, ct);
-        return true;
+        return await schedules.ReplaceAsync(schedule, schedule with { Delegation = token }, ct) is ScheduleReplaced.Replaced;
     }
 }

@@ -1,5 +1,3 @@
-using Domain.DTOs;
-using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
 
 namespace McpChannelSignalR.Services;
@@ -49,52 +47,42 @@ public sealed class QueueDispatcher(
         }
     }
 
-    // Vouched for afresh, then written, then sent: the person saw the message waiting, so it takes its
-    // place in the conversation as its turn starts even when the turn is refused under it. Vouched for
-    // before its turn starts, so a stop while the accounts service answers returns it to its sender
-    // rather than leave it drawn on the stream and never sent. A queued message runs whether or not its
-    // sender still has a page open, so nothing here is bound to one.
+    // Vouched for afresh, then written, then sent. Vouched for before its turn starts, so a stop while the
+    // accounts service answers returns it to its sender rather than leave it drawn on the stream and never sent. A
+    // queued message runs whether or not its sender still has a page open, so nothing here is bound to one.
     private async Task DispatchAsync(QueuedTurn turn)
     {
         var (queued, stream) = turn;
-        var sender = queued.Sender;
-        await news.TellOrLogAsync(sender);
+        await news.TellOrLogAsync(queued.Sender);
+        var vouching = await VouchingAsync(queued);
+        if (await streamService.StartAsync(turn, () => turns.StartAsync(queued, vouching)) is not { } start)
+        {
+            return;
+        }
+
+        // Its sender's turn is running now, which the pages are told so its sender may steer it. And that the
+        // stream started, which they may not have heard: a send refused after opening it tells nobody.
+        await news.TellStartedOrLogAsync(queued.Sender, stream);
+        await news.TellOrLogAsync(queued.Sender);
+        // Kept outside the order to the agent, which every topic's stops and sends wait for.
+        if (start.Refusal is { } refusal)
+        {
+            await turns.RefuseAsync(turn, start.DrawnAt, refusal);
+        }
+    }
+
+    // A fault is a refusal too, or the turn it was given would hold the stream open for good.
+    private async Task<Vouching> VouchingAsync(QueuedMessage queued)
+    {
         try
         {
-            var vouching = await turns.VouchingAsync(sender.UserId, sender.SessionId, CancellationToken.None);
-            var started = await streamService.StartAsync(turn, async () =>
-            {
-                await turns.WriteMessageAsync(sender, queued.Message);
-                switch (vouching)
-                {
-                    case NotVouched refused:
-                        await turns.RefuseAsync(sender, refused.Refusal);
-                        break;
-                    case Vouched vouched:
-                        await turns.EmitAsync(new VouchedSender(sender, vouched.Account), queued.Message, CancellationToken.None);
-                        break;
-                }
-            });
-
-            // Its sender's turn is running now, which the pages are told so its sender may steer it. And that the
-            // stream started, which they may not have heard: a send refused after opening it tells nobody.
-            if (started)
-            {
-                await news.TellStartedOrLogAsync(sender, stream);
-                await news.TellOrLogAsync(sender);
-            }
+            return await turns.VouchingAsync(queued.Sender.UserId, queued.Sender.SessionId, CancellationToken.None);
         }
-        catch (Exception ex) when (streamService.IsRunning(stream))
+        catch (Exception ex)
         {
-            // The turn it was given would otherwise hold the stream open for good.
-            logger.LogError(ex, "Sending queued message {MessageId} in topic {TopicId} failed", queued.Id, sender.TopicId);
-            await streamService.WriteReplyAsync(new SendReplyParams
-            {
-                ConversationId = sender.Conversation.ConversationId,
-                Content = TopicRefusals.NotSent,
-                ContentType = ReplyContentType.Error,
-                IsComplete = true
-            });
+            logger.LogError(ex,
+                "Vouching for the sender of queued message {MessageId} in topic {TopicId} failed", queued.Id, queued.Sender.TopicId);
+            return new NotVouched(TopicRefusals.NotSent);
         }
     }
 }

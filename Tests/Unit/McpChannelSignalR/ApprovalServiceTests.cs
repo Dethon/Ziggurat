@@ -58,7 +58,7 @@ public class ApprovalServiceTests : IDisposable
         _ = _sut.RequestApprovalAsync(
             new RequestApprovalParams
             {
-                ConversationId = "100:200", Mode = ApprovalMode.Request, Requests = Buy(), ApprovalId = approvalId
+                ConversationId = "100:200", Requests = Buy(), ApprovalId = approvalId
             },
             _fran);
 
@@ -80,7 +80,7 @@ public class ApprovalServiceTests : IDisposable
         _ = _sut.RequestApprovalAsync(
             new RequestApprovalParams
             {
-                ConversationId = "100:200", Mode = ApprovalMode.Request, Requests = Buy(),
+                ConversationId = "100:200", Requests = Buy(),
                 ApprovalId = Guid.NewGuid().ToString("N")
             },
             _fran);
@@ -103,7 +103,7 @@ public class ApprovalServiceTests : IDisposable
         _ = _sut.RequestApprovalAsync(
             new RequestApprovalParams
             {
-                ConversationId = "100:200", Mode = ApprovalMode.Request, Requests = Buy(),
+                ConversationId = "100:200", Requests = Buy(),
                 ApprovalId = Guid.NewGuid().ToString("N")
             });
 
@@ -123,7 +123,7 @@ public class ApprovalServiceTests : IDisposable
         var asked = _sut.RequestApprovalAsync(
             new RequestApprovalParams
             {
-                ConversationId = "100:200", Mode = ApprovalMode.Request, Requests = Buy(), ApprovalId = approvalId
+                ConversationId = "100:200", Requests = Buy(), ApprovalId = approvalId
             },
             _fran);
 
@@ -150,7 +150,7 @@ public class ApprovalServiceTests : IDisposable
         var asked = _sut.RequestApprovalAsync(
             new RequestApprovalParams
             {
-                ConversationId = "100:200", Mode = ApprovalMode.Request, Requests = Buy(), ApprovalId = approvalId
+                ConversationId = "100:200", Requests = Buy(), ApprovalId = approvalId
             },
             _fran, calledOff.Token);
 
@@ -235,7 +235,7 @@ public class ApprovalServiceTests : IDisposable
             [new ToolApprovalRequest("msg-1", "mcp__server__tool", new Dictionary<string, object?>())];
 
         _ = _sut.RequestApprovalAsync(
-            new RequestApprovalParams { ConversationId = "100:200", Mode = ApprovalMode.Request, Requests = requests });
+            new RequestApprovalParams { ConversationId = "100:200", Requests = requests });
 
         var pending = _sut.GetPendingApprovalForTopic("topic1").ShouldNotBeNull();
         pending.ApprovalId.Length.ShouldBe(32);
@@ -256,7 +256,7 @@ public class ApprovalServiceTests : IDisposable
             [new ToolApprovalRequest("msg-1", "mcp__library__file_search", new Dictionary<string, object?>())];
 
         var approvalTask = _sut.RequestApprovalAsync(
-            new RequestApprovalParams { ConversationId = "100:200", Mode = ApprovalMode.Request, Requests = requests });
+            new RequestApprovalParams { ConversationId = "100:200", Requests = requests });
 
         var pending = _sut.GetPendingApprovalForTopic("topic1");
         await _sut.RespondToApprovalAsync(pending!.ApprovalId, "approved");
@@ -278,7 +278,7 @@ public class ApprovalServiceTests : IDisposable
             [new ToolApprovalRequest("msg-1", "tool", new Dictionary<string, object?>())];
 
         var approvalTask = _sut.RequestApprovalAsync(
-            new RequestApprovalParams { ConversationId = "100:200", Mode = ApprovalMode.Request, Requests = requests });
+            new RequestApprovalParams { ConversationId = "100:200", Requests = requests });
 
         // Bounded by the test, not the code: today this never completes.
         var completed = await Task.WhenAny(approvalTask, Task.Delay(TimeSpan.FromSeconds(5)));
@@ -302,7 +302,7 @@ public class ApprovalServiceTests : IDisposable
         IReadOnlyList<ToolApprovalRequest> requests =
             [new ToolApprovalRequest("msg-1", "tool", new Dictionary<string, object?>())];
         var approvalTask = _sut.RequestApprovalAsync(
-            new RequestApprovalParams { ConversationId = "100:200", Mode = ApprovalMode.Request, Requests = requests },
+            new RequestApprovalParams { ConversationId = "100:200", Requests = requests },
             ct: turn.Token);
         var pending = _sut.GetPendingApprovalForTopic("topic1").ShouldNotBeNull();
 
@@ -337,7 +337,7 @@ public class ApprovalServiceTests : IDisposable
             [new ToolApprovalRequest("msg-1", "tool", new Dictionary<string, object?>())];
 
         var approvalTask = _sut.RequestApprovalAsync(
-            new RequestApprovalParams { ConversationId = "100:200", Mode = ApprovalMode.Request, Requests = requests });
+            new RequestApprovalParams { ConversationId = "100:200", Requests = requests });
 
         var pending = _sut.GetPendingApprovalForTopic("topic1").ShouldNotBeNull();
 
@@ -364,7 +364,7 @@ public class ApprovalServiceTests : IDisposable
             [new ToolApprovalRequest("msg-1", "mcp__server__search", new Dictionary<string, object?>())];
 
         var approvalTask = _sut.RequestApprovalAsync(
-            new RequestApprovalParams { ConversationId = "100:200", Mode = ApprovalMode.Request, Requests = requests });
+            new RequestApprovalParams { ConversationId = "100:200", Requests = requests });
 
         var pending = _sut.GetPendingApprovalForTopic("topic1");
         await _sut.RespondToApprovalAsync(pending!.ApprovalId, "approved");

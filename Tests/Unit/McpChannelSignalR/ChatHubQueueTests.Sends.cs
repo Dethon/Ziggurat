@@ -86,6 +86,7 @@ public sealed partial class ChatHubQueueTests
         var receipt = await SendAsync(fran, "hola", "c-1");
 
         receipt.ShouldBe(new SendReceipt(SendOutcome.Refused, TopicRefusals.SignedOut));
+        _lines.Told.ShouldBeEmpty();
         _streamService.IsStreaming(TopicId).ShouldBeFalse();
         (await SentSoFarAsync()).ShouldBeEmpty();
         Snapshot(starts).ShouldBeEmpty();
@@ -121,6 +122,7 @@ public sealed partial class ChatHubQueueTests
         var receipt = await SendAsync(fran, "hola", "c-1");
 
         receipt.ShouldBe(new SendReceipt(SendOutcome.Refused, TopicRefusals.NotLive));
+        _lines.Told.ShouldBeEmpty();
         _streamService.IsStreaming(TopicId).ShouldBeFalse();
         (await SentSoFarAsync()).ShouldBeEmpty();
     }
@@ -141,6 +143,29 @@ public sealed partial class ChatHubQueueTests
     public async Task ASendInATopicNoLongerTheirsToSee_IsRefusedAsForNoSuchConversation()
     {
         GivenTheTopic(owner: "marta", shared: false);
+        var fran = HubFor(new SignedInCaller());
+
+        (await SendAsync(fran, "hola", "c-1")).ShouldBe(new SendReceipt(SendOutcome.Refused, TopicRefusals.NoSuchConversation));
+    }
+
+    // Deleted on another device while this page showed its own copy: the page opens a session for it as for one it
+    // is about to save, and a turn run there is in nobody's list.
+    [Fact]
+    public async Task ASendInADeletedConversation_IsRefusedAsForNoSuchConversation_AndRunsNowhere()
+    {
+        NoTopicIsKept();
+        var fran = HubFor(new SignedInCaller());
+
+        (await SendAsync(fran, "hola", "c-1")).ShouldBe(new SendReceipt(SendOutcome.Refused, TopicRefusals.NoSuchConversation));
+        (await SentSoFarAsync()).ShouldBeEmpty();
+        _streamService.IsStreaming(TopicId).ShouldBeFalse();
+    }
+
+    // Deleted under a page that has it open: its session went with it.
+    [Fact]
+    public async Task ASendWhoseSessionWentWithItsConversation_IsRefusedAsForNoSuchConversation()
+    {
+        _sessionService.EndSession(TopicId);
         var fran = HubFor(new SignedInCaller());
 
         (await SendAsync(fran, "hola", "c-1")).ShouldBe(new SendReceipt(SendOutcome.Refused, TopicRefusals.NoSuchConversation));
@@ -207,7 +232,7 @@ public sealed partial class ChatHubQueueTests
         _store.Setup(s => s.GetTopicByChatIdAndThreadIdAsync("jack", 7, 42)).Returns(async () =>
         {
             await lookup.Task;
-            return (TopicMetadata?)null;
+            return TopicOf(owner: "fran", shared: true);
         });
         var sending = SendAsync(fran, "second", "c-2").AsTask();
         GivenTheTopic(owner: "fran", shared: true);
@@ -343,7 +368,7 @@ public sealed partial class ChatHubQueueTests
     public async Task ASendWhoseCheckFaults_LeavesNoStreamBehind_AndCanBeAskedAgain()
     {
         var fran = HubFor(new SignedInCaller());
-        _accounts.FailNext();
+        _accounts.FailNext(new IOException("the answer could not be read"));
 
         await Should.ThrowAsync<IOException>(() => SendAsync(fran, "hola", "c-1").AsTask());
 

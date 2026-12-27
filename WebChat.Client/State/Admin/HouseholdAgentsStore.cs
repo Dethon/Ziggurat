@@ -12,6 +12,11 @@ public record AddHouseholdAgent(AgentAddition Addition) : IAction;
 
 public record RemoveHouseholdAgent(string AgentId) : IAction;
 
+// The apps that stop with an agent, asked for as its removal is put to the owner.
+public record LoadHouseholdAgentApps(string AgentId) : IAction;
+
+public record HouseholdAgentAppsLoaded(string AgentId, AdminAgentApps Apps) : IAction;
+
 // Which agent answers the household's satellites; null marks none.
 public record SetHouseholdVoiceAgent(string? AgentId) : IAction;
 
@@ -36,6 +41,11 @@ public sealed record HouseholdAgentsState
     public string? VersionsOf { get; init; }
 
     public IReadOnlyList<AdminAgentVersion>? Versions { get; init; }
+
+    // The agent whose removal is being put to the owner, and the apps that stop with it once answered.
+    public string? AppsOf { get; init; }
+
+    public AdminAgentApps? Apps { get; init; }
 
     public bool Saving { get; init; }
 
@@ -83,6 +93,8 @@ public sealed class HouseholdAgentsStore : IDisposable
         },
         LoadHouseholdAgentVersions a => state with { VersionsOf = a.AgentId, Versions = null, Notice = null },
         HouseholdAgentVersionsLoaded a when a.AgentId == state.VersionsOf => state with { Versions = a.Versions },
+        LoadHouseholdAgentApps a => state with { AppsOf = a.AgentId, Apps = null },
+        HouseholdAgentAppsLoaded a when a.AgentId == state.AppsOf => state with { Apps = a.Apps },
         HouseholdAgentsNotSaved a => state with { Saving = false, Notice = a.Notice },
         _ => state
     };

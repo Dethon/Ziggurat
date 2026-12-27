@@ -115,19 +115,8 @@ public sealed class ChatThreadResolver(IThreadStateStore? threadStateStore = nul
             TaskScheduler.Default);
     }
 
-    // A person's messages no run took, stopped before their turn started or refused one: on the line as a turn that
-    // ended so is. No agent is asked, since none may be there to ask. One deleted meanwhile is the store's to refuse.
-    public async Task KeepUnansweredAsync(AgentKey key, IReadOnlyList<ChatMessage> messages, TurnEnding ending)
-    {
-        if (threadStateStore is null)
-        {
-            return;
-        }
-
-        var line = key.ToString();
-        await threadStateStore.KeepTurnAsync(
-            line, new TurnOnLine(await threadStateStore.GetMessagesAsync(line) ?? [], messages), ending, [], DateTimeOffset.UtcNow);
-    }
+    public Task KeepUnansweredAsync(AgentKey key, IReadOnlyList<ChatMessage> messages, TurnEnding ending) =>
+        threadStateStore?.KeepUnansweredAsync(key, messages, ending, DateTimeOffset.UtcNow) ?? Task.CompletedTask;
 
     // The turn on the conversation is over, however it ended: a rewrite may be made again. The history
     // store clears the mark as it keeps a turn; this covers a turn whose reply was let go of unread.

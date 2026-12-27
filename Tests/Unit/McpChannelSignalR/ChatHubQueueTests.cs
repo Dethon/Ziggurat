@@ -15,6 +15,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Shouldly;
+using Tests.Unit.Domain.Monitor;
 using Tests.Unit.McpChannelSignalR.Fixtures;
 
 namespace Tests.Unit.McpChannelSignalR;
@@ -24,6 +25,7 @@ namespace Tests.Unit.McpChannelSignalR;
 // turn the way send_reply does.
 //   ChatHubQueueTests.cs               running in order, admission, a refused turn's two replies
 //   ChatHubQueueTests.Sends.cs         the one send: started, queued or refused, and once for each id
+//   ChatHubQueueTests.Refused.cs       a queued message refused as its turn starts
 //   ChatHubQueueTests.Audience.cs      who is told the queue; sharing and unsharing
 //   ChatHubQueueTests.Stop.cs          a stop returns the queue
 //   ChatHubQueueTests.Withdrawal.cs    remove and take back, and their uploads
@@ -44,6 +46,7 @@ public sealed partial class ChatHubQueueTests : IAsyncLifetime
     private readonly ChannelInbox _inbox;
     private readonly ChannelNotificationEmitter _emitter;
     private readonly Mock<IThreadStateStore> _store = new();
+    private readonly InMemoryLines _lines;
     private readonly Mock<IHubNotificationSender> _sender = new();
     private readonly Mock<IPushNotificationService> _phones = new();
     private readonly SwitchableAccounts _accounts = new();
@@ -64,13 +67,14 @@ public sealed partial class ChatHubQueueTests : IAsyncLifetime
 
     public ChatHubQueueTests()
     {
+        _lines = new InMemoryLines(_store);
         _streamService = new StreamService(
             _sessionService, _store.Object, _phones.Object,
             TimeProvider.System,
             NullLogger<StreamService>.Instance);
         _inbox = new ChannelInbox(_inboxClock);
         _emitter = new ChannelNotificationEmitter(_inbox, DeliveryPolicy.Broadcast);
-        _turns = HubParts.Turns(_streamService, _emitter, _accounts);
+        _turns = HubParts.Turns(_streamService, _emitter, _accounts, _store.Object);
         _news = HubParts.News(_streamService, _store.Object, _sender.Object);
         _dispatcher = new QueueDispatcher(_streamService, _turns, _news, NullLogger<QueueDispatcher>.Instance);
         _approvals = new ApprovalService(
@@ -90,6 +94,7 @@ public sealed partial class ChatHubQueueTests : IAsyncLifetime
             } }]
         };
         _sessionService.StartSession(TopicId, "jack", 7, 42, "default", "Chat");
+        GivenTheTopic(owner: null, shared: false);
 
         _store.Setup(s => s.GetConversationAsync(It.IsAny<string>()))
             .ReturnsAsync(new ConversationHistory([], new Dictionary<string, SlotVersions>()));

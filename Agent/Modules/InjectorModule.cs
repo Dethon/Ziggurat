@@ -347,6 +347,7 @@ public static class InjectorModule
                 .AddSingleton(sp => new LiveConnectionSet<IChannelConnection>(sp.GetServices<IChannelConnection>()))
                 .AddSingleton<IConnectionSet<IChannelConnection>>(sp =>
                     sp.GetRequiredService<LiveConnectionSet<IChannelConnection>>())
+                .AddSingleton<AgentFireCounter>()
                 .AddSingleton<IAttachmentSource>(sp => new ChannelAttachmentSource(
                     sp.GetRequiredService<IConnectionSet<IChannelConnection>>(),
                     sp.GetService<ILogger<ChannelAttachmentSource>>()))

@@ -177,9 +177,6 @@ public class ChannelAttachmentSourceTests
         public Task SettleApprovalAsync(string approvalId, ToolApprovalResult result, CancellationToken ct) =>
             Task.CompletedTask;
 
-        public Task NotifyAutoApprovedAsync(
-            string conversationId, IReadOnlyList<ToolApprovalRequest> requests, CancellationToken ct) =>
-            Task.CompletedTask;
 
         public Task<string?> CreateConversationAsync(
             string agentId, string topicName, string sender, string? initialPrompt,

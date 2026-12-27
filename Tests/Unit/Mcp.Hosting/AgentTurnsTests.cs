@@ -85,6 +85,18 @@ public sealed class AgentTurnsTests
             .ShouldBe(new TurnReply.NotListening());
     }
 
+    // Whoever asked was gone before it was sent, so nobody was sent it: what the turn would have cost is given back
+    // on the one answer, never on a cancellation, which a turn already running ends in too.
+    [Fact]
+    public async Task ATurnWhoseAskerLeftBeforeItWasSent_IsNeverDelivered()
+    {
+        (await _turns.SendAsync(Message(), _wait, TimeProvider.System, new CancellationToken(canceled: true)))
+            .ShouldBe(new TurnReply.NotListening());
+
+        _agent.Received().ShouldBeEmpty();
+        _agent.Cancels().ShouldBeEmpty();
+    }
+
     // Messages are grouped by conversation and agent, so a cancel naming no agent never reaches the turn
     // of a message that named one; one that named none is cancelled as it always was.
     [Theory]

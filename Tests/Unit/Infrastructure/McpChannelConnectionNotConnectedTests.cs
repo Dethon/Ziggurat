@@ -81,15 +81,6 @@ public class McpChannelConnectionNotConnectedTests
     }
 
     [Fact]
-    public async Task NotifyAutoApprovedAsync_NotConnected_Throws()
-    {
-        // The third send verb: same caller, same mid-turn moment, so the same behaviour. It is on
-        // the throwing side of the rule and nothing may quietly move it to the silent side.
-        await Should.ThrowAsync<InvalidOperationException>(() => NeverConnected().NotifyAutoApprovedAsync(
-            "conv-1", [], CancellationToken.None));
-    }
-
-    [Fact]
     public async Task StoreAttachmentAsync_NotConnected_ReturnsFalse()
     {
         // A sixth member, on the silent side: its one caller copies a review's files in the

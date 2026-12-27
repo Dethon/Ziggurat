@@ -83,6 +83,23 @@ public class ReplySpeakerScheduledDeliveryTests
         _delivery.Resolve("sched-conv").ShouldBeNull();
     }
 
+    // JSON for a channel that draws calls, in the middle of an answer that is said as one.
+    [Fact]
+    public async Task DeliverScheduledAsync_ToolCallsAndTheirAnswers_AreNotReadOut()
+    {
+        RegisterLiveSession();
+        _delivery.Bind("sched-conv", new AnnounceTarget { SatelliteId = "office-01" });
+
+        await Deliver("The AC ", ReplyContentType.Text, false);
+        await Deliver("""{"callId":"call-1","name":"mcp__home__call"}""", ReplyContentType.ToolCall, false);
+        await Deliver("""{"callId":"call-1","result":"ok"}""", ReplyContentType.ToolResult, false);
+        await Deliver("is on.", ReplyContentType.Text, false);
+        await Deliver("", ReplyContentType.StreamComplete, true);
+
+        _tts.Verify(t => t.SynthesizeAsync("The AC is on.", It.IsAny<SynthesisOptions>(), It.IsAny<CancellationToken>()), Times.Once);
+        _tts.VerifyNoOtherCalls();
+    }
+
     [Fact]
     public async Task DeliverScheduledAsync_Error_DoesNotSpeakAndUnbinds()
     {

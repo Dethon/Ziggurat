@@ -319,11 +319,7 @@ public sealed class ChatHubSignedInTests : IAsyncLifetime
     public async Task ATurnRefusedForNow_KeepsItsConversation()
     {
         _sessionService.StartSession("topic-1", "jack", 7, 42, null);
-        _store.Setup(s => s.GetTopicAsync(Home, "jack", 7, "topic-1"))
-            .ReturnsAsync(new TopicMetadata("topic-1", 7, 42, "jack", "hello", DateTimeOffset.UnixEpoch, null)
-            {
-                MessageCount = 0, OwnerId = Fran, TenantId = Home
-            });
+        GivenFransTopic();
         var connection = await ConnectAsync(SignedIn(), out _);
         await ReceiveAsync();
         _accounts.Fails = true;
@@ -340,6 +336,7 @@ public sealed class ChatHubSignedInTests : IAsyncLifetime
     public async Task AStop_ReachesTheHub_WhileTheSameConnectionsSendIsStillBeingChecked()
     {
         _sessionService.StartSession("topic-1", "jack", 7, 42, null);
+        GivenFransTopic();
         var connection = await ConnectAsync(SignedIn(), out _);
         await ReceiveAsync();
         // A start returns at the handshake: a call answered says the connection's own person was asked about already.
@@ -476,6 +473,16 @@ public sealed class ChatHubSignedInTests : IAsyncLifetime
         await Eventually.Settle();
         told().ShouldBe(0);
         _accounts.Asked.ShouldHaveSingleItem();
+    }
+
+    private void GivenFransTopic()
+    {
+        var topic = new TopicMetadata("topic-1", 7, 42, "jack", "hello", DateTimeOffset.UnixEpoch, null)
+        {
+            MessageCount = 0, OwnerId = Fran, TenantId = Home
+        };
+        _store.Setup(s => s.GetTopicAsync(Home, "jack", 7, "topic-1")).ReturnsAsync(topic);
+        _store.Setup(s => s.GetTopicByChatIdAndThreadIdAsync("jack", 7, 42)).ReturnsAsync(topic);
     }
 
     private Task<IReadOnlyList<ChannelInboxItem>> ReceiveAsync() =>

@@ -7,7 +7,8 @@ using WebChat.Client.State.Admin;
 namespace WebChat.Client.State.Effects;
 
 // The admin area's agents page asks the admin API through here: the household's agents loaded when
-// the page opens, an agent's earlier versions when the owner asks for them, and each change — a save,
+// the page opens, an agent's earlier versions when the owner asks for them, the apps that stop with it
+// when they ask to remove it, and each change — a save,
 // an addition, a removal, a restore — answered with the agents as they are now saved. A page signed
 // out since it loaded is sent to sign in and back, as the chat is.
 public sealed class HouseholdAgentsEffect : IDisposable
@@ -34,6 +35,8 @@ public sealed class HouseholdAgentsEffect : IDisposable
                 ChangeAsync(_admin.AddAgentAsync(action.Addition)).LogFaults(logger, nameof(AddHouseholdAgent))),
             dispatcher.RegisterHandler<RemoveHouseholdAgent>(action =>
                 ChangeAsync(_admin.RemoveAgentAsync(action.AgentId)).LogFaults(logger, nameof(RemoveHouseholdAgent))),
+            dispatcher.RegisterHandler<LoadHouseholdAgentApps>(action =>
+                AppsAsync(action.AgentId).LogFaults(logger, nameof(LoadHouseholdAgentApps))),
             dispatcher.RegisterHandler<SetHouseholdVoiceAgent>(action =>
                 ChangeAsync(_admin.SetVoiceAgentAsync(new VoiceAgentChoice(action.AgentId)))
                     .LogFaults(logger, nameof(SetHouseholdVoiceAgent))),
@@ -50,6 +53,12 @@ public sealed class HouseholdAgentsEffect : IDisposable
 
     public async Task VersionsAsync(string agentId) =>
         Settle(await _admin.GetAgentVersionsAsync(agentId), answered => new HouseholdAgentVersionsLoaded(agentId, answered.Value));
+
+    // Whatever stopped the answer, the question goes on being asked and says the apps are not known.
+    private async Task AppsAsync(string agentId) => _dispatcher.Settle(
+        _accounts, await _admin.GetAgentAppsAsync(agentId),
+        answered => new HouseholdAgentAppsLoaded(agentId, answered.Value),
+        _ => new HouseholdAgentAppsLoaded(agentId, new AdminAgentApps(null)));
 
     private async Task ChangeAsync(Task<AdminAnswer<AdminAgents>> change) =>
         Settle(await change, answered => new HouseholdAgentsSaved(answered.Value, answered.Warning));

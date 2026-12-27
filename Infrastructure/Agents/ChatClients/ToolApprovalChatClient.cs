@@ -60,7 +60,7 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
     // Set on the options of a turn nobody may be asked in: a built app's ask, whose person waits on an answer
     // in an app whose code — and whatever web text it carried in — wrote the request. Every call that would be
     // asked is refused at once, whoever would have asked (the whitelist, the exec screen, acting as the
-    // person), and nothing reaches any channel about a call, asked or not.
+    // person).
     public const string AsksNobodyKey = "AsksNobody";
 
     // A turn that asks nobody goes on past a refused call, so a model that keeps calling what cannot be asked
@@ -184,7 +184,7 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
 
             if (_approvedSubjects.ContainsKey(subject))
             {
-                return await RunUnaskedAsync(context, request, place, cancellationToken);
+                return await InvokeInTurnAsync(context, toolName, place, cancellationToken);
             }
 
             var answers = _turnAnswers.GetValue(context.Messages, _ => new());
@@ -194,7 +194,7 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
             {
                 var given = await answer.Task.WaitAsync(cancellationToken);
                 return given is ToolApprovalResult.Approved or ToolApprovalResult.ApprovedAndRemember or ToolApprovalResult.AutoApproved
-                    ? await RunUnaskedAsync(context, request, place, cancellationToken)
+                    ? await InvokeInTurnAsync(context, toolName, place, cancellationToken)
                     : Rejected(context, toolName);
             }
 
@@ -228,28 +228,10 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
                 return await AskAsync(context, request with { Screen = flagged.Codes }, place, cancellationToken);
             }
 
-            return await RunUnaskedAsync(context, request, place, cancellationToken);
+            return await InvokeInTurnAsync(context, toolName, place, cancellationToken);
         }
 
         return await AskAsync(context, request, place, cancellationToken);
-    }
-
-    // The notification is display-only; overlapping it with the invocation keeps a channel round
-    // trip off the tool's critical path. A notify failure still surfaces, but no longer prevents
-    // the tool from executing.
-    private async ValueTask<object?> RunUnaskedAsync(
-        FunctionInvocationContext context,
-        ToolApprovalRequest request,
-        WrittenOrder.Place place,
-        CancellationToken cancellationToken)
-    {
-        var notifyTask = AsksNobody(context.Options)
-            ? Task.CompletedTask
-            : _approvalHandler.NotifyAutoApprovedAsync(
-                _conversationId, [request], ConversationContextMeta.TryRead(context.Options), cancellationToken);
-        var invokeTask = InvokeInTurnAsync(context, request.ToolName, place, cancellationToken).AsTask();
-        await Task.WhenAll(notifyTask, invokeTask);
-        return await invokeTask;
     }
 
     // A schedule's, a watch's or a finished download's turn has nobody present to ask: its

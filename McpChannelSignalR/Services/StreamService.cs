@@ -77,6 +77,7 @@ public sealed partial class StreamService(
         new UnboundedChannelOptions { SingleReader = true });
 
     // Bumped when who may see a topic changes, so a streaming reply re-asks only then (ChatHub.WhileTheyMaySee).
+    // Kept past the stream's end: counted from nothing again, a change between two replies could not be told.
     private readonly ConcurrentDictionary<string, int> _audiences = new();
     private readonly Lock _streamLock = new();
 

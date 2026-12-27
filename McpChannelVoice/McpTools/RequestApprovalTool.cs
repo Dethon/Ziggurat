@@ -20,7 +20,6 @@ public sealed class RequestApprovalTool
     [Description("Request user approval via voice")]
     public static Task<string> McpRun(
         [Description("Satellite ID owning the conversation")] string conversationId,
-        [Description("Whether to ask the user or just notify them")] ApprovalMode mode,
         [Description("Tool requests to approve")] IReadOnlyList<ToolApprovalRequest> requests,
         RequestContext<CallToolRequestParams> context,
         IServiceProvider services,
@@ -31,7 +30,7 @@ public sealed class RequestApprovalTool
         // whose question it is says whose spoken answer counts.
         var turn = context.Turn;
         return RunAsync(
-            conversationId, mode, requests, JudgmentCaller.For(turn), services, cancellationToken,
+            conversationId, requests, JudgmentCaller.For(turn), services, cancellationToken,
             Principal.Of(turn)?.Account);
     }
 
@@ -40,7 +39,6 @@ public sealed class RequestApprovalTool
     // the open microphone alike, and nothing more is said.
     public static async Task<string> RunAsync(
         string conversationId,
-        ApprovalMode mode,
         IReadOnlyList<ToolApprovalRequest> requests,
         JudgmentCaller caller,
         IServiceProvider services,
@@ -50,7 +48,6 @@ public sealed class RequestApprovalTool
         var p = new RequestApprovalParams
         {
             ConversationId = conversationId,
-            Mode = mode,
             Requests = requests
         };
 
@@ -62,16 +59,7 @@ public sealed class RequestApprovalTool
         if (session is null)
         {
             // Nobody could be asked: no answer, which ends it unless its asker is offered it elsewhere.
-            return p.Mode == ApprovalMode.Notify ? "notified" : ChannelProtocol.NoAnswer;
-        }
-
-        if (p.Mode == ApprovalMode.Notify)
-        {
-            // The tool name itself is never narrated. An acknowledgement the agent wrote before
-            // this auto-approved call is the turn's preamble, and the preamble is the reply
-            // speaker's to deliver — once per turn, under its own playback kind.
-            services.GetRequiredService<ReplySpeaker>().SpeakPreamble(session, p.ConversationId);
-            return "notified";
+            return ChannelProtocol.NoAnswer;
         }
 
         var questions = services.GetRequiredService<SpokenQuestion>();

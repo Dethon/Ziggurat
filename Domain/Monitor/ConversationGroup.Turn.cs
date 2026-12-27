@@ -9,7 +9,6 @@ using Domain.DTOs.Metrics;
 using Domain.DTOs.Metrics.Enums;
 using Domain.Extensions;
 using Domain.Metrics;
-using Domain.Security.Signing;
 using Domain.Skills;
 using Domain.Tools.FileSystem;
 using Microsoft.Agents.AI;
@@ -51,7 +50,7 @@ internal sealed partial class ConversationGroup
         List<(ChatMessage Message, MemoryExtraction? Extraction)> built = [];
         foreach (var message in messages)
         {
-            built.Add(messages.Count == 1 && AsksForASummary(message.Message)
+            built.Add(messages.Count == 1 && PersonsMessage.AsksForASummary(message.Message)
                 ? (SummaryAsk(message.Message, turn), null)
                 : await BuildUserMessageAsync(message.Message, turn, state, preload: ReferenceEquals(message, messages[^1])));
         }
@@ -113,60 +112,13 @@ internal sealed partial class ConversationGroup
             : await targetResolver.ResolveAsync(x.Message, x.Channel, x.Identity, _turnCt);
     }
 
-    // What the person said, as the conversation keeps it: everything but what only a run asks for.
-    private static ChatMessage PersonsMessage(
-        ChannelMessage message, IReadOnlyList<DeliveryTarget> targets, IdentityClaims? identity, string? channelHouseholdId)
-    {
-        var userMessage = new ChatMessage(ChatRole.User, message.Content);
-        userMessage.SetSenderId(message.Sender);
-        userMessage.SetLocation(message.Location);
-        userMessage.SetSatelliteId(message.SatelliteId);
-        userMessage.SetDismissedAlert(message.DismissedAlert);
-        userMessage.SetConfigPatch(message.ConfigPatch);
-
-        // A reroll's message goes as itself, by its entry id.
-        if (message.RerunOf is { } rerun)
-        {
-            userMessage.SetEntryId(rerun);
-        }
-
-        // Continue's ask is hidden: never drawn, counted or remembered.
-        if (message.Continuation)
-        {
-            userMessage.MarkContinuation();
-        }
-
-        if (message.Spoken)
-        {
-            userMessage.MarkSpoken();
-        }
-
-        userMessage.SetResponseFormat(message.ResponseFormat);
-        userMessage.SetAppTurn(message.AppTurn);
-        // References only; the bytes are put back on the way to the model (ADR 0020). The channel and
-        // household name who still holds them.
-        userMessage.SetAttachments(message.Attachments);
-        userMessage.SetAttachmentChannelId(
-            message.Attachments is { Count: > 0 } ? message.ChannelId : null);
-        userMessage.SetAttachmentHouseholdId(
-            message.Attachments is { Count: > 0 } ? channelHouseholdId : null);
-        userMessage.SetTimestamp(DateTimeOffset.UtcNow);
-        // Every call the turn makes, a worker's included, is signed as this identity.
-        userMessage.SetConversationContext(
-            DeliveryTargetResolver.BuildConversationContext(message, targets) with { Identity = identity });
-        return userMessage;
-    }
-
-    private static bool AsksForASummary(ChannelMessage message) =>
-        ChatCommandParser.Parse(message.Content) is ChatCommand.Compact;
-
     // /compact, alone in its turn: the host answers it with the conversation's summary, so it is nobody's
     // request. No skill is judged for it and no memory recalled or extracted. Named here rather than as
     // it is kept, since its summary ends with this turn and is written before the turn is kept
     // (ConversationCompaction.ThroughTurnId). Beside other steers it is their company, and words.
     private static ChatMessage SummaryAsk(ChannelMessage message, Turn turn)
     {
-        var ask = PersonsMessage(message, turn.Targets, turn.Identity, turn.ChannelHouseholdId);
+        var ask = PersonsMessage.Of(message, turn.Targets, turn.Identity, turn.ChannelHouseholdId, DateTimeOffset.UtcNow);
         ask.MarkCompaction();
         if (ask.GetEntryId() is null)
         {
@@ -179,7 +131,7 @@ internal sealed partial class ConversationGroup
     private async Task<(ChatMessage Message, MemoryExtraction? Extraction)> BuildUserMessageAsync(
         ChannelMessage message, Turn turn, GroupState state, bool preload)
     {
-        var userMessage = PersonsMessage(message, turn.Targets, turn.Identity, turn.ChannelHouseholdId);
+        var userMessage = PersonsMessage.Of(message, turn.Targets, turn.Identity, turn.ChannelHouseholdId, DateTimeOffset.UtcNow);
         // An app's ask is offered no skill, so no judge is paid.
         if (skillPreloader is not null && preload && message.AppTurn is null)
         {

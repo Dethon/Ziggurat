@@ -324,7 +324,7 @@ public sealed class ScheduleFileSystem(
         // Schedules use a unique-id model: create always rejects an existing id regardless of `overwrite`. Use fs_edit to modify an existing schedule.
         if (await store.GetAsync(household, node.ScheduleId, ct) is not null)
         {
-            return new FsResult<FsCreateResult>.Err(Error(ToolError.Codes.AlreadyExists, $"Schedule '{node.ScheduleId}' already exists"));
+            return AlreadyExists<FsCreateResult>(node.ScheduleId);
         }
 
         var spec = ParseSpec(content, out var specError);
@@ -358,7 +358,11 @@ public sealed class ScheduleFileSystem(
             NextRunAt = ComputeNextRunAt(spec, zone)
         };
 
-        await store.CreateAsync(schedule, ct);
+        if (!await store.CreateAsync(schedule, ct))
+        {
+            return AlreadyExists<FsCreateResult>(node.ScheduleId);
+        }
+
         return new FsResult<FsCreateResult>.Ok(new FsCreateResult
         {
             Status = "created", FilePath = path, Size = content.Length.ToString(), Lines = content.Split('\n').Length,
@@ -374,27 +378,28 @@ public sealed class ScheduleFileSystem(
             return await RejectWriteAsync<FsEditResult>(node, path, ct);
         }
 
-        if (await GetScheduleAsync(node, ct) is not { } existing)
-        {
-            return NotFound<FsEditResult>(path);
-        }
+        return await RewriteAsync(node, path, existing => EditedAsync(existing, path, edits, ct), ct);
+    }
 
+    private async Task<FsResult<Rewritten<FsEditResult>>> EditedAsync(
+        Schedule existing, string path, IReadOnlyList<TextEdit> edits, CancellationToken ct)
+    {
         var zone = await ZoneAsync(ct);
         if (!TextEdits.Apply(RenderSpec(existing, zone), edits).TryGetValue(out var applied, out var unmatched))
         {
-            return new FsResult<FsEditResult>.Err(unmatched);
+            return new FsResult<Rewritten<FsEditResult>>.Err(unmatched);
         }
 
         var spec = ParseSpec(applied.Text, out var specError);
         if (specError is not null)
         {
-            return new FsResult<FsEditResult>.Err(specError);
+            return new FsResult<Rewritten<FsEditResult>>.Err(specError);
         }
 
         var validation = ValidateSpec(spec!, zone);
         if (validation is not null)
         {
-            return new FsResult<FsEditResult>.Err(validation);
+            return new FsResult<Rewritten<FsEditResult>>.Err(validation);
         }
 
         spec = spec! with { RunAt = spec.RunAt is { } r ? ToUtc(r, zone) : null };
@@ -415,8 +420,7 @@ public sealed class ScheduleFileSystem(
             NextRunAt = timingChanged ? ComputeNextRunAt(spec, zone) : existing.NextRunAt
         };
 
-        await store.CreateAsync(updated, ct);
-        return new FsResult<FsEditResult>.Ok(new FsEditResult
+        return Rewrite(updated, new FsEditResult
         {
             Status = "edited", FilePath = path, TotalOccurrencesReplaced = applied.Total, Note = NextRun(updated.NextRunAt, zone),
             Edits = applied.Details
@@ -434,39 +438,66 @@ public sealed class ScheduleFileSystem(
                 : Invalid<FsMoveResult>("Move a schedule dir to /<agentId>/<scheduleId>");
         }
 
-        if (await GetScheduleAsync(src, ct) is not { } existing)
-        {
-            return NotFound<FsMoveResult>(sourcePath);
-        }
-
-        if (!(await AgentsAsync(ct)).Exists(dst.AgentId!))
-        {
-            return new FsResult<FsMoveResult>.Err(Error(ToolError.Codes.NotFound, $"Unknown agent '{dst.AgentId}'"));
-        }
-
-        if (dst.ScheduleId != src.ScheduleId && await store.GetAsync(existing.TenantId, dst.ScheduleId!, ct) is not null)
-        {
-            return new FsResult<FsMoveResult>.Err(Error(ToolError.Codes.AlreadyExists, $"Schedule '{dst.ScheduleId}' already exists"));
-        }
-
-        if (dst.ScheduleId != src.ScheduleId)
-        {
-            await store.DeleteAsync(existing.TenantId, src.ScheduleId!, ct);
-        }
-
-        await store.CreateAsync(
-            existing with
-            {
-                Id = dst.ScheduleId!,
-                AgentId = dst.AgentId!,
-                CreatedBy = Principal.Of(_caller),
-                Delegation = _delegation
-            }, ct);
-        return new FsResult<FsMoveResult>.Ok(new FsMoveResult
-        {
-            Status = "moved", Message = "reassigned", Source = sourcePath, Destination = destinationPath
-        });
+        return await RewriteAsync(src, sourcePath, async existing => (await AgentsAsync(ct)).Exists(dst.AgentId!)
+            ? Rewrite(
+                existing with
+                {
+                    Id = dst.ScheduleId!,
+                    AgentId = dst.AgentId!,
+                    CreatedBy = Principal.Of(_caller),
+                    Delegation = _delegation
+                },
+                new FsMoveResult
+                {
+                    Status = "moved", Message = "reassigned", Source = sourcePath, Destination = destinationPath
+                })
+            : new FsResult<Rewritten<FsMoveResult>>.Err(Error(ToolError.Codes.NotFound, $"Unknown agent '{dst.AgentId}'")), ct);
     }
+
+    // What a write makes of a schedule, and what it answers once that is kept.
+    private sealed record Rewritten<T>(Schedule Now, T Answer) where T : class;
+
+    private static FsResult<Rewritten<T>> Rewrite<T>(Schedule now, T answer) where T : class =>
+        new FsResult<Rewritten<T>>.Ok(new Rewritten<T>(now, answer));
+
+    // A schedule is read, changed and written back only over what was read. A fire or another write in between has it
+    // read and changed again: written back all the same, it would be due again at the time that just fired. A fire is
+    // handed over in milliseconds, so one waited out this long is a server that died holding it.
+    private const int MaxRewrites = 20;
+    private static readonly TimeSpan _betweenRewrites = TimeSpan.FromMilliseconds(50);
+
+    private async Task<FsResult<T>> RewriteAsync<T>(
+        ScheduleNode node, string path, Func<Schedule, Task<FsResult<Rewritten<T>>>> rewrite, CancellationToken ct) where T : class
+    {
+        for (var attempt = 0; attempt < MaxRewrites; attempt++)
+        {
+            if (await GetScheduleAsync(node, ct) is not { } existing)
+            {
+                return NotFound<T>(path);
+            }
+
+            if (!(await rewrite(existing)).TryGetValue(out var rewritten, out var refused))
+            {
+                return new FsResult<T>.Err(refused);
+            }
+
+            switch (await store.ReplaceAsync(existing, rewritten.Now, ct))
+            {
+                case ScheduleReplaced.Replaced:
+                    return new FsResult<T>.Ok(rewritten.Answer);
+                case ScheduleReplaced.Taken:
+                    return AlreadyExists<T>(rewritten.Now.Id);
+            }
+
+            await Task.Delay(_betweenRewrites, ct);
+        }
+
+        return new FsResult<T>.Err(ToolError.Result(ToolError.Codes.TransientDependency,
+            $"Schedule '{node.ScheduleId}' is being fired just now, so nothing was changed.", "Make the same call again in a moment."));
+    }
+
+    private static FsResult<T> AlreadyExists<T>(string id) where T : class =>
+        new FsResult<T>.Err(Error(ToolError.Codes.AlreadyExists, $"Schedule '{id}' already exists"));
 
     public override async Task<FsResult<FsRemoveResult>> DeleteAsync(string path, CancellationToken ct)
     {
@@ -491,7 +522,7 @@ public sealed class ScheduleFileSystem(
     public override async Task<FsResult<FsExecResult>> ExecAsync(string path, string command, int? timeoutSeconds, CancellationToken ct)
     {
         var node = SchedulePath.Parse(path);
-        if (node.Kind != ScheduleNodeKind.ScheduleDir || await GetScheduleAsync(node, ct) is not { } schedule)
+        if (node.Kind != ScheduleNodeKind.ScheduleDir || await GetScheduleAsync(node, ct) is null)
         {
             return NotFound<FsExecResult>(path);
         }
@@ -515,18 +546,20 @@ public sealed class ScheduleFileSystem(
                 path);
         }
 
-        // Queue the schedule for the dispatcher's next tick by setting NextRunAt=now. LastRunAt is left
-        // untouched (null = don't change it); the dispatcher stamps the real fire-time when it actually runs.
-        await store.UpdateLastRunAsync(schedule.TenantId, schedule.Id, null, timeProvider.GetUtcNow().UtcDateTime, ct);
-        return Exec($"queued '{schedule.Id}' to run now\n", "", 0, path);
+        // Queued for the dispatcher's next tick, which stamps LastRunAt when it actually runs.
+        return await RewriteAsync(node, path, existing => Task.FromResult(Rewrite(
+            existing with { NextRunAt = timeProvider.GetUtcNow().UtcDateTime },
+            Ran($"queued '{existing.Id}' to run now\n", "", 0, path))), ct);
     }
 
     private static FsResult<FsExecResult> Exec(string stdout, string stderr, int exitCode, string cwd) =>
-        new FsResult<FsExecResult>.Ok(new FsExecResult
-        {
-            Stdout = stdout, Stderr = stderr, ExitCode = exitCode,
-            Truncated = false, TimedOut = false, DurationMs = 0, Cwd = cwd
-        });
+        new FsResult<FsExecResult>.Ok(Ran(stdout, stderr, exitCode, cwd));
+
+    private static FsExecResult Ran(string stdout, string stderr, int exitCode, string cwd) => new()
+    {
+        Stdout = stdout, Stderr = stderr, ExitCode = exitCode,
+        Truncated = false, TimedOut = false, DurationMs = 0, Cwd = cwd
+    };
 
     internal sealed record SpecDto
     {
@@ -577,6 +610,12 @@ public sealed class ScheduleFileSystem(
         if (spec.Cron is not null && !cronValidator.IsValid(spec.Cron))
         {
             return Error(ToolError.Codes.InvalidArgument, $"Invalid cron expression: {spec.Cron}");
+        }
+
+        if (spec.DeliverTo?.Any(string.IsNullOrWhiteSpace) == true)
+        {
+            return Error(ToolError.Codes.InvalidArgument,
+                "deliverTo must be a list of channel ids, e.g. [\"telegram\"] or [\"voice:office-01\"]");
         }
 
         if (spec.RunAt is { } runAt)

@@ -35,8 +35,7 @@ public sealed partial record PageConversation
 
     public IReadOnlyList<ChatMessageModel> Messages { get; private init; } = [];
 
-    // This page's own sends that waited in the hub's queue: drawn as the stream brings them, not as they were
-    // sent.
+    // This page's own sends it did not draw as they were sent (MessageQueued): the stream brings them.
     private IReadOnlySet<string> Queued { get; init; } = new HashSet<string>();
 
     // Counts whatever takes a message away or draws the conversation again: a history read is only put in
@@ -64,22 +63,19 @@ public sealed partial record PageConversation
     // the turns sent while it ran, and the persisted history ends with them.
     private const int ShownWindow = 4;
 
-    // The stream's copy of a message the page drew when it was sent, or loaded with the history, is not a new
-    // one. One this page queued is known by its own id alone: the same words loaded with the history are an
-    // earlier message, never this one.
-    public bool ShowsPersonsMessage(ChatMessageModel said) =>
-        said.CorrelationId is { } sentAs && Queued.Contains(sentAs)
-            ? Messages.Any(m => m.CorrelationId == sentAs)
-            : PlaceOfPersons(Messages, said) >= 0;
+    // The stream's copy of a message the page drew when it was sent, or loaded with the history, is not a new one.
+    public bool ShowsPersonsMessage(ChatMessageModel said) => PlaceOfPersons(Messages, said) >= 0;
 
     // A message drawn from a send carries that send's id, so it is the one shown exactly when the ids match —
-    // the same words sent again ("ok", twice) are a message of their own. One loaded with the history carries
+    // the same words sent again ("ok", twice) are a message of their own. One kept before sends were named carries
     // none, and is matched by who sent it and its words among the page's last few, past the place after which
-    // it can be.
-    private static int PlaceOfPersons(IReadOnlyList<ChatMessageModel> page, ChatMessageModel said, int after = -1)
+    // it can be. One this page queued is known by its own id alone, the same words loaded with the history being
+    // an earlier message, unless the history holds its turn (isKept).
+    private int PlaceOfPersons(
+        IReadOnlyList<ChatMessageModel> page, ChatMessageModel said, int after = -1, bool isKept = false)
     {
         var sentAs = said.CorrelationId is { } id ? Places(page, m => m.CorrelationId == id).LastOrDefault(-1) : -1;
-        return sentAs >= 0
+        return sentAs >= 0 || (!isKept && said.CorrelationId is { } mine && Queued.Contains(mine))
             ? sentAs
             : Places(page, m => m.Role == "user")
                 .Where(at => at > after)

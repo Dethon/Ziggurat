@@ -118,7 +118,7 @@ public class ApprovalServiceQuestionTests : IDisposable
         var approval = _sut.RequestApprovalAsync(
             new RequestApprovalParams
             {
-                ConversationId = "100:200", Mode = ApprovalMode.Request,
+                ConversationId = "100:200",
                 Requests = [new ToolApprovalRequest("msg-1", "mcp__shop__buy", new Dictionary<string, object?>())]
             },
             _fran);

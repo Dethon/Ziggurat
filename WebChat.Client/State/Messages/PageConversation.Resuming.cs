@@ -46,7 +46,7 @@ public sealed partial record PageConversation
         foreach (var (message, at) in written.Select((message, at) => (message, at)))
         {
             var isPersons = message.Role == "user";
-            var shownAt = isPersons ? PlaceOfPersons(page, message, anchor) : PlaceOf(page, message.MessageId);
+            var shownAt = isPersons ? PlaceOfPersons(page, message, anchor, held.Contains(at)) : PlaceOf(page, message.MessageId);
             if (shownAt > anchor)
             {
                 anchor = shownAt;
@@ -70,7 +70,7 @@ public sealed partial record PageConversation
             Role = "user", Content = a.State.CurrentPrompt ?? "", SenderId = a.State.CurrentSenderId,
             CorrelationId = a.State.CurrentPromptSentAs
         };
-        var unshownPrompt = prompt.HasContent && written.All(m => m.Role != "user") && PlaceOfPersons(page, prompt) < 0;
+        var unshownPrompt = prompt.HasContent && written.All(m => m.Role != "user") && PlaceOfPersons(page, prompt, isKept: held.Count > 0) < 0;
 
         // The page as it is, with what is new after each anchor. What came before every anchor goes before the
         // first of them, or last when the page shows nothing the stream carried.

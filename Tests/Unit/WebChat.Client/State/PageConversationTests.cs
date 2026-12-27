@@ -1,3 +1,4 @@
+using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
 using Shouldly;
 using Tests.Unit.WebChat.Client.Fixtures;
@@ -12,7 +13,7 @@ public sealed class PageConversationTests
     [Fact]
     public void AMessageSentFromThisPage_IsDrawnAsItsSenders()
     {
-        var page = PageConversation.Nothing.Take(MessageSent.Of("topic-1", "Hello", "user-1", null));
+        var page = PageConversation.Nothing.Take(MessageSent.Of(new TurnRequest("topic-1", "sent-1", "Hello"), "user-1"));
 
         var message = page.Messages.ShouldHaveSingleItem();
         message.Role.ShouldBe("user");
@@ -23,7 +24,7 @@ public sealed class PageConversationTests
     [Fact]
     public void AMessageOffTheStream_IsKnownAsThisPagesOwn_ByTheIdItWasSentWith()
     {
-        var sent = MessageSent.Of("topic-1", "Hello", "user-1", null);
+        var sent = MessageSent.Of(new TurnRequest("topic-1", "sent-1", "Hello"), "user-1");
         var page = PageConversation.Nothing.Take(sent);
 
         page.ShowsPersonsMessage(Said("Hello", sent.SentAs)).ShouldBeTrue();
@@ -44,6 +45,30 @@ public sealed class PageConversationTests
         page.ShowsPersonsMessage(Said("ok", "another-device")).ShouldBeTrue();
         page.Take(new PersonsMessageStreamed("topic-1", Said("ok", queued.SentAs)))
             .ShowsPersonsMessage(Said("ok", queued.SentAs)).ShouldBeTrue();
+    }
+
+    // Sent from over the device's copy, it is drawn by the resume that reads the conversation, and the history holds
+    // nothing of a turn still running: what says the same there was said before.
+    [Fact]
+    public void AMessageThisPageQueued_SayingWhatTheHistorySays_IsDrawnByTheResumeThatReadIt()
+    {
+        var page = QueuedOverTheDevicesCopy().Take(new ReplyResumed(
+            "topic-1", new StreamState(true, [Wire("ok", "sent-1")], "", null, null, Stream: 7), [.. _kept]));
+
+        page.Messages.Select(m => m.Content).ShouldBe(["ok", "Noted.", "ok"]);
+    }
+
+    // The history keeps no send's id, so where it holds the turn, the words are the message.
+    [Fact]
+    public void AMessageThisPageQueued_WhoseTurnTheHistoryHolds_IsNotDrawnAgainByTheResumeThatReadIt()
+    {
+        var page = QueuedOverTheDevicesCopy().Take(new ReplyResumed(
+            "topic-1",
+            new StreamState(
+                true, [Wire("ok", "sent-1"), new ChatStreamMessage { Content = "Again.", MessageId = "m-2" }], "", null, null, Stream: 7),
+            [.. _kept, Kept("user", "ok", "e3"), Kept("assistant", "Again.", "e4", "m-2")]));
+
+        page.Messages.Select(m => m.Content).ShouldBe(["ok", "Noted.", "ok", "Again."]);
     }
 
     // Joined as its turn is about to start, the page draws it from the stream's state, and the stream brings it next.
@@ -69,13 +94,41 @@ public sealed class PageConversationTests
         page.IsHeld.ShouldBeFalse();
     }
 
+    // Blank lines a model writes before a call are no words, and the history draws them as nothing: read for
+    // words, they waited to be kept for as long as the page asks.
+    [Theory]
+    [InlineData("")]
+    [InlineData("\n\n")]
+    public void ACallUnderBlankLines_WaitsForNothing_OnceTheReplyItLedToIsKept(string before)
+    {
+        var page = PageConversation.Nothing
+            .Take(MessageSent.Of(new TurnRequest("topic-1", "sent-1", "Hello"), "user-1"))
+            .Take(new ReplyWritten("topic-1", new ChatMessageModel
+            {
+                Role = "assistant", Content = before, MessageId = "m1", Tools = [TestTools.Call("c1")]
+            }));
+        IReadOnlyList<ChatHistoryMessage> kept =
+        [
+            new(null, "user", "Hello", "user-1", null, EntryId: "u1", SentAs: "sent-1"),
+            new("m2", "assistant", "Done.", null, null, EntryId: "e1")
+        ];
+
+        page.Take(new EntryIdsLearned("topic-1", kept)).AllItDrewIsKept.ShouldBeFalse("the words the call led to are not here yet");
+
+        var answered = page.Take(new ReplyWritten("topic-1",
+            new ChatMessageModel { Role = "assistant", Content = "Done.", MessageId = "m2" }));
+
+        answered.DrewAReplyMissingFrom(kept).ShouldBeFalse();
+        answered.Take(new EntryIdsLearned("topic-1", kept)).AllItDrewIsKept.ShouldBeTrue();
+    }
+
     // Two readers of one topic can both carry the same answer, and a wire that said an error can break off
     // with it too.
     [Fact]
     public void AFailureSaidTwice_IsDrawnOnce()
     {
         var page = PageConversation.Nothing
-            .Take(MessageSent.Of("topic-1", "Hello", "user-1", null))
+            .Take(MessageSent.Of(new TurnRequest("topic-1", "sent-1", "Hello"), "user-1"))
             .Take(new ReplyFailed("topic-1", "It failed", DateTimeOffset.UnixEpoch))
             .Take(new ReplyFailed("topic-1", "It failed", DateTimeOffset.UnixEpoch.AddSeconds(1)));
 
@@ -86,10 +139,10 @@ public sealed class PageConversationTests
     [Fact]
     public void AFailedTurnTheHistoryHolds_ThePageToldNothingOf_IsPutUnderItsMessage_Once()
     {
-        var sent = MessageSent.Of("topic-1", "Hello", "user-1", null);
+        var sent = MessageSent.Of(new TurnRequest("topic-1", "sent-1", "Hello"), "user-1");
         var kept = new EntryIdsLearned("topic-1",
         [
-            new ChatHistoryMessage(null, "user", "Hello", "user-1", null, EntryId: "u1"),
+            new ChatHistoryMessage(null, "user", "Hello", "user-1", null, EntryId: "u1", SentAs: "sent-1"),
             new ChatHistoryMessage(null, "assistant", "Refused", null, null, IsError: true, EntryId: "e1")
         ], Revision: 0);
 
@@ -119,6 +172,19 @@ public sealed class PageConversationTests
         static ReplyWritten brought(ToolCallStep call) =>
             new("topic-1", new ChatMessageModel { Role = "assistant", MessageId = "m1", Tools = [call] });
     }
+
+    private static readonly IReadOnlyList<ChatHistoryMessage> _kept =
+        [Kept("user", "ok", "e1"), Kept("assistant", "Noted.", "e2", "m-1")];
+
+    private static PageConversation QueuedOverTheDevicesCopy() => PageConversation.Nothing
+        .Take(new ConversationRestored("topic-1", [new ChatMessageModel { Role = "user", Content = "ok", SenderId = "user-1" }]))
+        .Take(new MessageQueued("topic-1", "sent-1"));
+
+    private static ChatHistoryMessage Kept(string role, string content, string entryId, string? messageId = null) =>
+        new(messageId, role, content, role == "user" ? "user-1" : null, null, EntryId: entryId);
+
+    private static ChatStreamMessage Wire(string words, string sentAs) =>
+        new() { Content = words, UserMessage = new UserMessageInfo("user-1", null, null, sentAs) };
 
     private static ChatMessageModel Said(string words, string sentAs) =>
         new() { Role = "user", Content = words, SenderId = "user-1", CorrelationId = sentAs };

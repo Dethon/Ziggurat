@@ -63,10 +63,14 @@ public sealed partial class ChatHubQueueTests
         SizeBytes = 4
     };
 
-    private void GivenTheTopic(string owner, bool shared) =>
-        _store.Setup(s => s.GetTopicByChatIdAndThreadIdAsync("jack", 7, 42))
-            .ReturnsAsync(new TopicMetadata(TopicId, 7, 42, "jack", "Chat", DateTimeOffset.UtcNow, null,
-                OwnerId: owner, TenantId: "home", Shared: shared));
+    private void NoTopicIsKept() =>
+        _store.Setup(s => s.GetTopicByChatIdAndThreadIdAsync("jack", 7, 42)).ReturnsAsync((TopicMetadata?)null);
+
+    private void GivenTheTopic(string? owner, bool shared) =>
+        _store.Setup(s => s.GetTopicByChatIdAndThreadIdAsync("jack", 7, 42)).ReturnsAsync(TopicOf(owner, shared));
+
+    private static TopicMetadata TopicOf(string? owner, bool shared) =>
+        new(TopicId, 7, 42, "jack", "Chat", DateTimeOffset.UtcNow, null, OwnerId: owner, TenantId: "home", Shared: shared);
 
     private List<(string Group, QueueChangedNotification Notification)> TellsOfTheQueue()
     {

@@ -51,12 +51,12 @@ internal sealed class ToolLoopRun : IAsyncDisposable
         Worker? worker = null, Func<SendReplyParams, ReplyReceipt>? receipts = null,
         IMemoryRecallHook? recall = null, Func<SendReplyParams, Task>? holdReply = null,
         Func<IReadOnlyList<ChatMessage>, CancellationToken, Task>? beforeRun = null,
-        IAgentDefinitionProvider? households = null)
+        IAgentDefinitionProvider? households = null, bool showsToolCalls = false)
     {
         Channel = new FakeChannelConnection
         {
             ChannelId = ChatChannel, ApprovalAnswer = ToolApprovalResult.Rejected, ConversationIdToReturn = ConversationId,
-            Receipts = receipts, HoldReply = holdReply
+            Receipts = receipts, HoldReply = holdReply, ShowsToolCalls = showsToolCalls
         };
         var agents = new ToolLoopAgents(model, tools, refused ?? [], worker, _lines, beforeRun);
         _threads = new ChatThreadResolver(_lines.Store);

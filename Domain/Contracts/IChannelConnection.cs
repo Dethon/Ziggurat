@@ -22,13 +22,13 @@ public interface IChannelConnection : IHouseholdChannel
     // pulled, so a reasoning delta it would only drop is a round trip its answer waits behind.
     bool ShowsReasoning { get; }
 
-    // Whether the channel draws a reply's tool calls and their answers (declared per endpoint in config;
-    // the chat client alone). Off unless declared: a channel server that does not know these kinds of
-    // reply refuses the whole send_reply.
+    // Whether the channel is sent a reply's tool calls (declared per endpoint in config), the only way it
+    // hears of one it is not asked about. Off unless declared: a channel server that does not know these
+    // kinds of reply refuses the whole send_reply.
     bool ShowsToolCalls { get; }
 
-    // Whether it is sent those calls' answers too. Telegram takes a call alone, as the end of what the
-    // reply said before it, which it sends as a message of its own; it draws neither.
+    // Whether it is sent those calls' answers too, as the chat client is, which draws both. Telegram and
+    // voice take a call alone, as the end of what the reply said before it, which goes out then.
     bool ShowsToolResults { get; }
 
     // Whether the channel's server is connected now. A fan-out mints the agent's own topic for an
@@ -64,9 +64,6 @@ public interface IChannelConnection : IHouseholdChannel
     // no-op for a question this channel never showed, for a channel that shows nothing, and when not
     // connected.
     Task SettleApprovalAsync(string approvalId, ToolApprovalResult result, CancellationToken ct);
-
-    Task NotifyAutoApprovedAsync(
-        string conversationId, IReadOnlyList<ToolApprovalRequest> requests, CancellationToken ct);
 
     // The model's question for the turn's person, put where the turn's delivery anchors and answered in
     // their own words. Null is "nobody answered here": a channel that asks no questions (voice, a

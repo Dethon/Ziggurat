@@ -55,7 +55,9 @@ public static class HaServiceHelpRenderer
         }
         if (selector["number"] is JsonNode number)
         {
-            var kind = number["step"]?.GetValue<double>() is { } step && step % 1 != 0 ? "FLOAT" : "INT";
+            // Home Assistant's step is a number, or the word `any` for one that need not be whole.
+            var whole = number["step"] is not JsonValue step || (step.TryGetValue<double>(out var size) && size % 1 == 0);
+            var kind = whole ? "INT" : "FLOAT";
             var min = number["min"];
             var max = number["max"];
             return min is not null && max is not null ? $"{kind} {min}-{max}" : kind;

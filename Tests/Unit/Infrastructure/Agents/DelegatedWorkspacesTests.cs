@@ -1,5 +1,6 @@
 using Domain.Contracts;
 using Domain.DTOs.Channel;
+using Domain.Security;
 using Infrastructure.Agents.Mcp;
 using Moq;
 using Shouldly;
@@ -19,9 +20,14 @@ public class DelegatedWorkspacesTests
         var channel = new Mock<IChannelConnection>();
         channel.SetupGet(c => c.ChannelId).Returns(id);
         channel.SetupGet(c => c.Household).Returns(household);
-        channel.As<IKeepsDelegations>().Setup(k => k.NamedWorkspacesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(named);
+        channel.As<IKeepsDelegations>().Setup(k => k.KeptAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(named?.Select(Watch).ToList());
         return channel.Object;
     }
+
+    private static StoredDelegation Watch(ConversationRef workspace) =>
+        new(DelegatedObject.Watch, "w", TestDelegations.For(
+            new Account(Home, "u-ana"), ChannelIds.SignalR, new DelegatedObject(DelegatedObject.Watch, "w", "{}"), workspace), "{}", null, "jonas");
 
     private static DelegatedWorkspaces Over(
         IReadOnlyList<IChannelConnection> channels, IReadOnlyList<string>? holdingHomeAssistant = null, Exception? accountsDown = null) =>
