@@ -209,6 +209,33 @@ public class EntryIdsLearnedTests : IDisposable
         _store.State.MessagesByTopic["t"].Select(m => m.Content).ShouldBe(["hola", "It failed"]);
     }
 
+    // A reply carried on, by a Continue or a Retry, that was over before the page followed it: no wire brings what came of
+    // it, and the reply it goes on from is on the page already, named. Its error is not drawn twice.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WhatCameOfAReplyCarriedOn_OverBeforeThePageFollowedIt_GoesInUnderIt(bool failed)
+    {
+        _dispatcher.Dispatch(new MessagesLoaded("t",
+        [
+            new ChatMessageModel { Role = "user", Content = "hola", EntryId = "e1" },
+            new ChatMessageModel { Role = "assistant", Content = "Once upon", MessageId = "r1", EntryId = "e2", IsInterrupted = true }
+        ]));
+        ChatHistoryMessage[] history =
+        [
+            History("user", "hola", "e1"),
+            History("assistant", "Once upon", "e2", "r1"),
+            failed
+                ? new ChatHistoryMessage(null, "assistant", "It failed", null, null, IsError: true, EntryId: "e3")
+                : History("assistant", " a time", "e3", "r2") with { ContinuesPrevious = true }
+        ];
+
+        _dispatcher.Dispatch(new EntryIdsLearned("t", history, _store.State.For("t").Revision));
+        _dispatcher.Dispatch(new EntryIdsLearned("t", history, _store.State.For("t").Revision));
+
+        _store.State.MessagesByTopic["t"].Select(m => (m.EntryId, m.IsError)).ShouldBe([("e1", false), ("e2", false), ("e3", failed)]);
+    }
+
     // A read asked for before the person deleted a turn arrives after the delete redrew the page: it still
     // names what it can, and puts back nothing the delete took away.
     [Fact]

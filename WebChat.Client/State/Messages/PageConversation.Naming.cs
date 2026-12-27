@@ -9,30 +9,12 @@ public sealed partial record PageConversation
 {
     // Nothing the page drew waits for the agent to keep it. A call drawn last with nothing said under it is a
     // reply whose words this page never got (it ended while the page was taking it up again): it still waits,
-    // however much is named. So does one that failed after a call of it answered, which is kept as far as it got.
+    // however much is named.
     public bool AllItDrewIsKept =>
         Messages.LastOrDefault() is not
         { Role: "assistant", EntryId: null, IsError: false, NoReply: false, Tools.Count: > 0, HasWords: false }
-        && !FailedAfterACallNotKept
         && Messages.All(m => m.EntryId is not null || m.IsError || m.NoReply
                              || m is { HasWords: false, Attachments: not { Count: > 0 } });
-
-    // Such a reply is stored under the name of its last call, unless it had said something: then it goes by its words,
-    // and no call after them is ever named.
-    private bool FailedAfterACallNotKept
-    {
-        get
-        {
-            var fromTheEnd = Messages.Reverse().SkipWhile(m => m.IsError).ToList();
-            var unnamed = fromTheEnd
-                .TakeWhile(m => m is { Role: "assistant", EntryId: null, IsError: false, NoReply: false })
-                .ToList();
-            var answered = Messages.SelectMany(m => m.Tools ?? []).Where(t => t.HasAnswered).Select(t => t.CallId).ToHashSet();
-            return Messages.LastOrDefault() is { IsError: true }
-                   && fromTheEnd.ElementAtOrDefault(unnamed.Count) is not { Role: "assistant", IsError: false, HasWords: true }
-                   && unnamed.Any(m => m.Tools?.Any(t => t.Name is not null && answered.Contains(t.CallId)) == true);
-        }
-    }
 
     // A history read in the moment between a reply's end and its keeping lacks the reply: drawn, it would take
     // it off the page.
@@ -110,8 +92,8 @@ public sealed partial record PageConversation
             .Where(x => x.Entry is { NoReply: false, EntryId: { } id } && !shown.Contains(id)
                         && x.Turn is { EntryId: { } turn }
                         && (!shown.Contains(turn)
-                            || x.Entry.Role == "assistant" && !AnswersShown(messages, turn)
-                                                           && !(x.Entry.IsError && ToldAnErrorSince(messages, turn))))
+                            || x.Entry.Role == "assistant"
+                            && !(x.Entry.IsError ? ToldAnErrorSince(messages, turn) : HoldsAReplyNotNamed(messages, turn))))
             .Select(x => x.Entry)
             .ToHashSet();
         if (missed.Count == 0)
@@ -143,13 +125,14 @@ public sealed partial record PageConversation
         return result;
     }
 
-    // Whether the page shows any reply under the person's message it named so: one it drew and could
-    // not name is still that turn's reply. Words it drew, that is: a call drawn with nothing said is what
-    // a page holds of a reply that ended while it was taking it up again, and the reply is still missed.
-    private static bool AnswersShown(IReadOnlyList<ChatMessageModel> messages, string turn) =>
+    // Whether the page shows a reply under the person's message it named so that has no name itself: it may be any the
+    // history has there. One that is named is itself alone, and a reply carried on from it may be missed still. Words it
+    // drew, that is: a call drawn with nothing said is what a page holds of a reply that ended while it was taking it up
+    // again, and the reply is still missed.
+    private static bool HoldsAReplyNotNamed(IReadOnlyList<ChatMessageModel> messages, string turn) =>
         messages.SkipWhile(m => m.EntryId != turn).Skip(1)
             .TakeWhile(m => m.Role != "user")
-            .Any(m => m.Role == "assistant" && !m.IsError && (m.EntryId is not null || m.HasWords));
+            .Any(m => m is { Role: "assistant", IsError: false, EntryId: null, HasWords: true });
 
     // Told at the end of the page as it came, which another person's message may stand between.
     private static bool ToldAnErrorSince(IReadOnlyList<ChatMessageModel> messages, string turn) =>
