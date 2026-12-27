@@ -212,7 +212,8 @@ device_name = ""
 
 [audio.cues]
 # The start cue plays after the device is open, so it means "speak now" rather than "key
-# received". Turning cues off keeps the tray icon.
+# received". A longer, lower one says the key was not taken, because the last dictation is still
+# being written. Turning cues off keeps the tray icon.
 enabled = true
 
 [detector]

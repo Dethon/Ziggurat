@@ -12,16 +12,19 @@ const RATE: u32 = 22_050;
 
 pub struct Cues {
     start: Vec<u8>,
+    not_taken: Vec<u8>,
 }
 
 impl Cues {
     pub fn new() -> Self {
-        Self { start: tone(880.0, 70) }
+        // Told apart without looking: a short high one to speak on, a longer low one to wait on.
+        Self { start: tone(880.0, 70), not_taken: tone(330.0, 200) }
     }
 
     pub fn play(&self, cue: Cue) {
         let wav = match cue {
             Cue::Start => &self.start,
+            Cue::NotTaken => &self.not_taken,
         };
         // SND_ASYNC so a cue never delays opening the microphone, SND_NODEFAULT so a failure is
         // silence rather than Windows' own ding. SND_ASYNC reads the buffer after this returns,

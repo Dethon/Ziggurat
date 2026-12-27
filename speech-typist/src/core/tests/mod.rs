@@ -55,6 +55,14 @@ impl Driver {
         self.send(HostEvent::BindingUp(key)).await;
     }
 
+    /// One phrase from beginning to end, as a person does it in that mode.
+    async fn dictate(&self, mode: DictationMode, key: KeyCode) {
+        self.hold(key, &[speech(800)]).await;
+        if mode == DictationMode::Latch {
+            self.hold(key, &[]).await;
+        }
+    }
+
     async fn stop(mut self) {
         self.send(HostEvent::Quit).await;
         self.running.take().unwrap().await.expect("the core panicked");

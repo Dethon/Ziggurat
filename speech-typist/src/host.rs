@@ -67,12 +67,15 @@ pub enum TrayState {
     Error,
 }
 
-/// The one cue. It means "speak now", which is why it is played once the capture is delivering
-/// audio rather than when the key was received: there is no pre-roll, so anything said before
-/// then is not captured.
+/// What a press of a binding is answered with, for a person who is not looking at the tray.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cue {
+    /// "Speak now", which is why it is played once the capture is delivering audio rather than
+    /// when the key was received: there is no pre-roll, so anything said before then is not
+    /// captured.
     Start,
+    /// "Not yet": the last dictation is still being written, so nothing is listening.
+    NotTaken,
 }
 
 /// What the capture device turned out to be. There is no resampler: whatever rate the device

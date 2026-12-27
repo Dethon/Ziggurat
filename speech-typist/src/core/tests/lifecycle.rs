@@ -79,7 +79,39 @@ async fn a_second_binding_pressed_during_a_live_dictation_is_ignored() {
     assert_eq!(opens, 1, "the second binding opened a second capture");
     assert_eq!(host.sent()[0].language, "es", "the first dictation carried on undisturbed");
     assert_eq!(host.injected(), ["en español"]);
+    assert_eq!(host.cues(), [Cue::Start], "a dictation being spoken is not interrupted by a sound");
     driver.stop().await;
+}
+
+#[tokio::test]
+async fn a_key_pressed_while_the_last_dictation_is_still_being_written_is_answered_with_a_cue() {
+    // Whoever presses it is about to speak to a microphone that is closed, and is looking at the
+    // window the words go in rather than at the tray.
+    for mode in [DictationMode::Hold, DictationMode::Latch] {
+        for pressed in [SPANISH, ENGLISH] {
+            let host = FakeHost::new();
+            host.will_say("la primera").will_say("la segunda");
+            host.stops_answering();
+            let mut config = two_bindings();
+            config.dictation.mode = mode;
+            let driver = Driver::start_with(host.clone(), config);
+
+            driver.dictate(mode, SPANISH).await;
+            host.wait_until("the request", |a| a.iter().any(|x| matches!(x, Action::Sent(_)))).await;
+            driver.send(HostEvent::BindingDown(pressed)).await;
+            driver.send(HostEvent::BindingUp(pressed)).await;
+            host.wait_until("the cue", |a| a.contains(&Action::Cue(Cue::NotTaken))).await;
+            host.answers_again();
+            host.wait_for_idle().await;
+
+            driver.dictate(mode, pressed).await; // and once it is written, the key is taken again
+            host.wait_until("the second dictation", |a| typed_yet(a) == 2).await;
+
+            assert_eq!(host.cues(), [Cue::Start, Cue::NotTaken, Cue::Start], "{mode:?}");
+            assert_eq!(host.injected(), ["la primera", "la segunda"]);
+            driver.stop().await;
+        }
+    }
 }
 
 #[tokio::test]
