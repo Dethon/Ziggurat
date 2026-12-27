@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+using System.Text;
 using Domain.Contracts;
 using Domain.Conversations;
 using Domain.DTOs;
@@ -36,6 +38,8 @@ public class RequestApprovalToolTests : IDisposable
     private readonly CancellationTokenSource _pump = new();
     private readonly ScriptedSpeakerVerifier _verifier = new();
     private readonly Task _pumpTask;
+    // What reached the satellite, a chunk at a time and in order.
+    private readonly List<string> _heard = [];
     private readonly VoiceConversationManager _manager;
     private readonly string _conversationId;
     private readonly IServiceProvider _services;
@@ -59,7 +63,17 @@ public class RequestApprovalToolTests : IDisposable
         _session.Mic.Feed(Silent());
         _sessions.Register(_session);
 
-        _pumpTask = _session.Playback.RunAsync(async (_, _) => await Task.Yield(), _pump.Token);
+        _pumpTask = _session.Playback.RunAsync(
+            async (chunk, _) =>
+            {
+                lock (_heard)
+                {
+                    _heard.Add(Encoding.UTF8.GetString(chunk.Data.Span));
+                }
+
+                await Task.Yield();
+            },
+            _pump.Token);
 
         var factory = new FakeTopicMinter();
 
@@ -70,7 +84,7 @@ public class RequestApprovalToolTests : IDisposable
         _conversationId = _manager.GetOrCreateAsync(_session, "agent-1", default).GetAwaiter().GetResult();
 
         _tts.Setup(t => t.SynthesizeAsync(It.IsAny<string>(), It.IsAny<SynthesisOptions>(), It.IsAny<CancellationToken>()))
-            .Returns(Audio());
+            .Returns<string, SynthesisOptions, CancellationToken>((text, _, _) => PlaybackFakes.Audio(text));
 
         _services = new ServiceCollection()
             .AddSingleton(_sessions)
@@ -85,6 +99,11 @@ public class RequestApprovalToolTests : IDisposable
             .AddSingleton<ISpeakerVerifier>(_verifier)
             .AddSingleton<ILogger<RequestApprovalTool>>(NullLogger<RequestApprovalTool>.Instance)
             .AddSingleton<SpokenQuestion>()
+            .AddSingleton<ReplySpeaker>()
+            .AddSingleton<ILogger<ReplySpeaker>>(NullLogger<ReplySpeaker>.Instance)
+            .AddSingleton(new VoiceDeliveryRegistry(
+                TimeProvider.System, TimeSpan.FromMinutes(5), _accumulator, NullLogger<VoiceDeliveryRegistry>.Instance))
+            .AddSingleton(_accumulator)
             .AddSingleton<ILogger<SpokenQuestion>>(NullLogger<SpokenQuestion>.Instance)
             .AddSingleton(TimeProvider.System)
             .BuildServiceProvider();
@@ -97,12 +116,6 @@ public class RequestApprovalToolTests : IDisposable
         { _pumpTask.GetAwaiter().GetResult(); }
         catch { /* OCE on teardown */ }
         _pump.Dispose();
-    }
-
-    private static async IAsyncEnumerable<AudioChunk> Audio()
-    {
-        yield return new AudioChunk { Data = new byte[16], Format = AudioFormat.WyomingStandard };
-        await Task.Yield();
     }
 
     private static AudioChunk Loud()
@@ -186,6 +199,49 @@ public class RequestApprovalToolTests : IDisposable
 
         await feed.CancelAsync();
         result.ShouldBe("approved");
+    }
+
+    // The call reaches the satellite in the reply, ahead of its question: "Voy a abrir la puerta. ¿Apruebas
+    // unlock? Di sí o no." The question cut what was being said, and the words that lead to it with it.
+    [Fact]
+    public async Task WhatWasSaidBeforeTheCall_IsHeardOut_AndTheQuestionFollows()
+    {
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _tts.Setup(t => t.SynthesizeAsync("Voy a abrir la puerta.", It.IsAny<SynthesisOptions>(), It.IsAny<CancellationToken>()))
+            .Returns(openerAsync());
+        _stt.Setup(s => s.TranscribeAsync(It.IsAny<IAsyncEnumerable<AudioChunk>>(), It.IsAny<TranscriptionOptions>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TranscriptionResult { Text = "sí", Confidence = 0.9 });
+        using var feed = new CancellationTokenSource();
+        _ = FeedAnswersAsync(feed.Token);
+
+        await replyAsync("Voy a abrir la puerta.", ReplyContentType.Text);
+        await replyAsync("""{"callId":"call-1","name":"mcp__lock__unlock"}""", ReplyContentType.ToolCall);
+        await Eventually.Until(() => Heard().Count == 1, "the opener to be being said");
+        var approval = RequestApprovalTool.RunAsync(
+            _conversationId, [MakeRequest("mcp__lock__unlock")], caller: JudgmentCaller.None, _services);
+        asked.SetResult();
+
+        (await approval.WaitAsync(TimeSpan.FromSeconds(30))).ShouldBe("approved");
+        await feed.CancelAsync();
+        Heard().ShouldBe(["Voy a abrir", " la puerta.", "¿Apruebas unlock? Di sí o no."]);
+
+        async IAsyncEnumerable<AudioChunk> openerAsync([EnumeratorCancellation] CancellationToken ct = default)
+        {
+            yield return PlaybackFakes.Chunk("Voy a abrir");
+            await asked.Task.WaitAsync(ct);
+            yield return PlaybackFakes.Chunk(" la puerta.");
+        }
+
+        Task replyAsync(string content, ReplyContentType kind) =>
+            SendReplyTool.McpRun(_conversationId, content, kind, false, "m-1", _services);
+    }
+
+    private IReadOnlyList<string> Heard()
+    {
+        lock (_heard)
+        {
+            return [.. _heard];
+        }
     }
 
     // The question is Spanish around tool names that are English, as many as the agent asks about:

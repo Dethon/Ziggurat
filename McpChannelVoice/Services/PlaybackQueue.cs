@@ -127,8 +127,9 @@ public sealed class PlaybackQueue(
     private readonly List<QueuedJob> _pending = [];
     private readonly SemaphoreSlim _signal = new(0);
     private CancellationTokenSource? _currentCts;
-    // The job the loop is playing, kept so the drain can settle it when the connection dies before
-    // the loop could reach any terminal path of its own.
+    // The job the loop has taken, kept so the drain can settle it when the connection dies before the
+    // loop could reach any terminal path of its own. Set in the lock hold that takes it off the list
+    // above, so a job accepted and not ended is always in one of the two.
     private QueuedJob? _inFlight;
     private bool _closed;
     private bool _disposed;
@@ -172,6 +173,22 @@ public sealed class PlaybackQueue(
     // starts its synthesis, rather than finding out after both are already spent. It answers for the
     // kind, not for a particular job: the limit is the only thing it can know in advance.
     public bool CanAccept(PlaybackKind kind) => Depth < MaxDepthFor(kind);
+
+    // How the last of an answer still to be heard ends, being said or waiting its turn; null with none
+    // left. For the question its turn asks next, which cuts in on whatever is being said when it is
+    // queued and so has to be queued behind those words, not over them.
+    public Task<PlaybackOutcome>? AnswerSoFar
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _pending.Prepend(_inFlight).OfType<QueuedJob>()
+                    .LastOrDefault(queued => queued.Job.Kind is PlaybackKind.Reply or PlaybackKind.Preamble)
+                    ?.Completed;
+            }
+        }
+    }
 
     // Which limit this kind's job is measured against — the depth it is measured on is the whole
     // queue's either way. Only an answer's segments get the reply limit. The preamble cue is one job
@@ -441,6 +458,7 @@ public sealed class PlaybackQueue(
                 {
                     var queued = _pending[0];
                     _pending.RemoveAt(0);
+                    _inFlight = queued;
                     return queued;
                 }
                 if (_closed)
@@ -458,7 +476,6 @@ public sealed class PlaybackQueue(
         lock (_gate)
         {
             _currentCts = jobCts;
-            _inFlight = queued;
             // Exempt High jobs: the mark exists to drop lower-priority jobs queued ahead of a
             // High request; a second High stacking in the gap must still play, not be preempted.
             var preemptOnStart =

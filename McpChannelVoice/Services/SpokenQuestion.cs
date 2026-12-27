@@ -48,6 +48,10 @@ public sealed class SpokenQuestion(
     // question there is to say: what it bounds is a speech server that never answers.
     public static readonly TimeSpan SayWithin = TimeSpan.FromSeconds(60);
 
+    // For what its turn said before the question. Past any opener a turn has: what it bounds is, again, a
+    // speech server that never answers, and the question then cuts in on it as on anything being said.
+    public static readonly TimeSpan OpenerWithin = TimeSpan.FromSeconds(30);
+
     // One question at a time on a satellite. The calls of one message are asked about at once, and a
     // question cuts in on whatever is being said, another question included.
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _lines = new();
@@ -62,7 +66,9 @@ public sealed class SpokenQuestion(
         await line.WaitAsync(ct);
         try
         {
-            return CanBeAnswered(session) && await SayAsync(session, question, language, ct)
+            return await OpenerHeardOutAsync(session, ct)
+                   && CanBeAnswered(session)
+                   && await SayAsync(session, question, language, ct)
                 ? await ListenAsync(session, asker, ct)
                 : new SpokenAnswer.Unheard();
         }
@@ -72,7 +78,36 @@ public sealed class SpokenQuestion(
         }
     }
 
-    // Asked before anything is said. A satellite that went back to waiting for its wake word would say the
+    // "Voy a abrir la puerta. ¿Apruebas unlock?": what the turn said before its question leads to it, and is
+    // not cut by it. False where an alarm cut those words, which takes the question with them, since asked
+    // then it would cut the alarm's ring in turn, and where the satellite is gone. Words that failed are no
+    // reason not to ask.
+    private async Task<bool> OpenerHeardOutAsync(SatelliteSession session, CancellationToken ct)
+    {
+        if (session.Playback.AnswerSoFar is not { } opener)
+        {
+            return true;
+        }
+
+        try
+        {
+            var outcome = await opener.WaitAsync(OpenerWithin, time, ct);
+            if (outcome.Kind is not (PlaybackOutcomeKind.Preempted or PlaybackOutcomeKind.Discarded))
+            {
+                return true;
+            }
+
+            logger.LogInformation("A question on {Id} was not asked: what its turn said before it ended {Outcome}",
+                session.SatelliteId, outcome.Kind);
+            return false;
+        }
+        catch (TimeoutException)
+        {
+            return true;
+        }
+    }
+
+    // Asked before the question is said. A satellite that went back to waiting for its wake word would say the
     // question and send no answer to it; one listening to somebody already is on a later turn than this
     // question's, and they are not talked over.
     private bool CanBeAnswered(SatelliteSession session)

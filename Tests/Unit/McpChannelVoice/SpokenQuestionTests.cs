@@ -83,6 +83,9 @@ public class SpokenQuestionTests
             return await asked.WaitAsync(_patience);
         }
 
+        public Task<PlaybackOutcome> Say(IAsyncEnumerable<AudioChunk> audio, PlaybackKind kind) =>
+            Session.Playback.Enqueue(new PlaybackJob("opener", kind, AnnouncePriority.Normal, audio)).Completed;
+
         public Task ListeningAsync() => Eventually.Until(() => Session.Mic.IsOpen, "the microphone to open for the answer");
 
         // Constant-amplitude S16LE, for which the RMS is the amplitude itself; 100 ms a chunk.
@@ -519,6 +522,135 @@ public class SpokenQuestionTests
         await h.GoAwayAsync();
 
         (await asked.WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Unheard());
+    }
+
+    // "Voy a abrir la puerta. ¿Apruebas unlock?": what the turn said before its question is its own, and a
+    // question cuts in on whatever is being said.
+    [Theory]
+    [InlineData(PlaybackKind.Preamble)]
+    [InlineData(PlaybackKind.Reply)]
+    public async Task WhatItsTurnSaidBeforeIt_IsHeardOut_AndTheQuestionFollows(PlaybackKind kind)
+    {
+        await using var h = new Harness();
+        var opener = new GatedAudio();
+        var said = h.Say(opener.Play(default), kind);
+        var rest = h.Say(PlaybackFakes.Audio(), kind);
+        await opener.Started.WaitAsync(_patience);
+
+        var asked = h.AskAsync();
+        await Eventually.Settle();
+        h.Speech.Said.ShouldBeEmpty();
+        opener.Finish();
+        await h.ListeningAsync();
+        h.SaySomething();
+
+        (await asked.WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Heard("sí"));
+        (await said).Kind.ShouldBe(PlaybackOutcomeKind.Drained);
+        (await rest).Kind.ShouldBe(PlaybackOutcomeKind.Drained);
+    }
+
+    // The question goes with the words an alarm cut: asked then, it would cut the alarm's ring in turn.
+    [Fact]
+    public async Task AnAlarmOverWhatItsTurnSaidBeforeIt_CutsTheQuestionToo()
+    {
+        await using var h = new Harness();
+        var opener = new GatedAudio();
+        var said = h.Say(opener.Play(default), PlaybackKind.Preamble);
+        await opener.Started.WaitAsync(_patience);
+
+        var asked = h.AskAsync();
+        var ring = h.Session.Playback.Enqueue(
+            PlaybackFakes.Job("ring", PlaybackKind.Alarm) with { Priority = AnnouncePriority.High }).Completed;
+
+        (await asked.WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Unheard());
+        (await said).Kind.ShouldBe(PlaybackOutcomeKind.Preempted);
+        (await ring.WaitAsync(_patience)).Kind.ShouldBe(PlaybackOutcomeKind.Drained);
+        h.Speech.Said.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AnotherChannelAnsweringWhileItWaitsForWhatItsTurnSaid_LeavesItUnsaid()
+    {
+        await using var h = new Harness();
+        using var calledOff = new CancellationTokenSource();
+        var opener = new GatedAudio();
+        var said = h.Say(opener.Play(default), PlaybackKind.Preamble);
+        await opener.Started.WaitAsync(_patience);
+
+        var asked = h.AskAsync(ct: calledOff.Token);
+        await calledOff.CancelAsync();
+        opener.Finish();
+
+        await Should.ThrowAsync<OperationCanceledException>(asked);
+        (await said.WaitAsync(_patience)).Kind.ShouldBe(PlaybackOutcomeKind.Drained);
+        h.Speech.Said.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ASatelliteGoneOverWhatItsTurnSaidBeforeIt_IsUnheard()
+    {
+        await using var h = new Harness();
+        var opener = new GatedAudio();
+        _ = h.Say(opener.Play(default), PlaybackKind.Preamble);
+        await opener.Started.WaitAsync(_patience);
+
+        var asked = h.AskAsync();
+        await h.GoAwayAsync();
+
+        (await asked.WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Unheard());
+        h.Speech.Said.ShouldBeEmpty();
+    }
+
+    // Somebody woke the satellite over the opener: they are on a later turn than the question's.
+    [Fact]
+    public async Task ATurnOpenedOverWhatItsTurnSaidBeforeIt_IsNotTalkedOver()
+    {
+        await using var h = new Harness();
+        var opener = new GatedAudio();
+        _ = h.Say(opener.Play(default), PlaybackKind.Preamble);
+        await opener.Started.WaitAsync(_patience);
+
+        var asked = h.AskAsync();
+        var theirs = h.OpenForATurn();
+        opener.Finish();
+
+        (await asked.WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Unheard());
+        h.Speech.Said.ShouldBeEmpty();
+        theirs.Completed.IsCompleted.ShouldBeFalse();
+    }
+
+    // The opener could not be said. The question still can.
+    [Fact]
+    public async Task WhatItsTurnSaidBeforeIt_ThatFailed_HoldsUpNoQuestion()
+    {
+        await using var h = new Harness();
+        var failed = h.Say(PlaybackFakes.ThrowingAudio(), PlaybackKind.Preamble);
+
+        (await h.AskAndHearAsync(h.SaySomething)).ShouldBe(new SpokenAnswer.Heard("sí"));
+
+        (await failed).Kind.ShouldBe(PlaybackOutcomeKind.Failed);
+    }
+
+    // A speech server that takes the opener and never answers held the question, and the turn, for good.
+    [Fact]
+    public async Task WhatItsTurnSaidBeforeIt_ThatNeverComes_IsCutInOn()
+    {
+        await using var h = new Harness();
+        var opener = new GatedAudio();
+        var said = h.Say(opener.Play(default), PlaybackKind.Preamble);
+        await opener.Started.WaitAsync(_patience);
+
+        var asked = h.AskAsync();
+        await h.Clock.WaitForLiveAsync(SpokenQuestion.OpenerWithin);
+        h.Clock.Advance(SpokenQuestion.OpenerWithin - TimeSpan.FromSeconds(1));
+        h.Speech.Said.ShouldBeEmpty();
+        h.Send(0, 1);
+        h.Clock.Advance(TimeSpan.FromSeconds(1));
+        await h.ListeningAsync();
+        h.SaySomething();
+
+        (await asked.WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Heard("sí"));
+        (await said).Kind.ShouldBe(PlaybackOutcomeKind.Preempted);
     }
 
     // The household's speech server, both ways: what it was asked to say, and what it writes down.
