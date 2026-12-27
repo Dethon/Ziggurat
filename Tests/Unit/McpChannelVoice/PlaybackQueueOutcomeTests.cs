@@ -100,12 +100,14 @@ public class PlaybackQueueOutcomeTests
             await Task.Delay(Timeout.Infinite, token);
         }
 
-        var ticket = queue.Enqueue(Job("reply", PlaybackKind.Reply) with { Audio = twoThenBlock() });
+        using var calledOff = new CancellationTokenSource();
+        var ticket = queue.Enqueue(
+            Job("reply", PlaybackKind.Reply) with { Audio = twoThenBlock(), CalledOff = calledOff.Token });
         using var run = new CancellationTokenSource();
         var pump = queue.RunAsync((_, _) => Task.CompletedTask, run.Token);
 
         await wrote.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        queue.PreemptCurrent();
+        await calledOff.CancelAsync();
         var outcome = await ticket.Completed.WaitAsync(TimeSpan.FromSeconds(5));
         await run.StopAsync(pump);
         outcome.Kind.ShouldBe(PlaybackOutcomeKind.Preempted);

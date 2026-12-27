@@ -75,7 +75,7 @@ public partial class ReplySpeakerTests
         Say(_speaker, "", ReplyContentType.StreamComplete, true);
 
         await playing.Task.WaitAsync(TimeSpan.FromSeconds(10));   // the segment is mid-drain
-        _session.Playback.PreemptCurrent();
+        _session.Playback.Enqueue(PlaybackFakes.Job("alarm", PlaybackKind.Alarm) with { Priority = AnnouncePriority.High });
 
         // Silent, not Spoken: no segment drained, so no follow-up window opens over the alarm.
         (await turn.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBeFalse();

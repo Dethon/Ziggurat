@@ -88,67 +88,20 @@ public sealed class InsistentAnnouncementController(
     {
         try
         {
-            var start = time.GetTimestamp();
-            var round = 0;
+            var rounds = await RingAsync(announcementId, plan, handle, targetIds, words, first);
 
-            while (!handle.Token.IsCancellationRequested
-                   && round < plan.MaxRepeats
-                   && (plan.MaxDuration is not { } max || time.GetElapsedTime(start) < max))
-            {
-                var gain = plan.GainFor(round);
-
-                // Re-asserted every round, not once before the loop: a satellite that reconnects
-                // mid-alarm comes back with no hold, and one that was rebooting when the loop
-                // started never got the first one. Both heal within a round. The satellite's hold
-                // is idempotent, so a re-assert to a satellite that already holds costs nothing.
-                await SendSpeakerVolumeAsync(targetIds, "alert-hold");
-
-                var spoken = round == 0 ? first : words.Next(handle.Token);
-                foreach (var session in OnlineSessions(targetIds))
-                {
-                    session.Playback.Enqueue(BuildJob(announcementId, request.Kind, spoken, session, gain));
-                }
-                round++;
-
-                // Skip the gap delay when this was the last round (cap reached or token already
-                // cancelled). Doing the delay would require the test to advance fake time once more,
-                // and it would defer the AlarmUnacknowledged/AlarmAcknowledged publish unnecessarily.
-                var capReached = round >= plan.MaxRepeats
-                    || handle.Token.IsCancellationRequested
-                    || (plan.MaxDuration is { } maxLeft && time.GetElapsedTime(start) >= maxLeft);
-                if (capReached)
-                {
-                    break;
-                }
-
-                try
-                {
-                    await Task.Delay(plan.Gap, time, handle.Token);
-                }
-                catch (OperationCanceledException)
-                {
-                    break;
-                }
-            }
-
+            // Out of the registry before what it ended as is read, and before the slow webhook: a wake from
+            // here on finds no alert to dismiss.
+            alerts.Discard(handle);
             if (handle.IsAcknowledged)
             {
-                foreach (var session in OnlineSessions(targetIds))
-                {
-                    session.Playback.PreemptCurrent();
-                }
-                metrics.Publish(AlarmEvent(VoiceMetric.AlarmAcknowledged, targetIds, round));
+                metrics.Publish(AlarmEvent(VoiceMetric.AlarmAcknowledged, targetIds, rounds));
                 await StopOnChannelsAsync(handle);
             }
             else
             {
-                metrics.Publish(AlarmEvent(VoiceMetric.AlarmUnacknowledged, targetIds, round));
-
-                // The alert is finished — take it out of the registry before the potentially slow
-                // escalation webhook so a wake during the POST can't dismiss a dead alarm into snooze
-                // context (Discard is idempotent, so the finally's safety-net call is a no-op below).
-                alerts.Discard(handle);
-                await TryEscalateAsync(request, targetIds, round);
+                metrics.Publish(AlarmEvent(VoiceMetric.AlarmUnacknowledged, targetIds, rounds));
+                await TryEscalateAsync(request, targetIds, rounds);
             }
         }
         catch (Exception ex)
@@ -158,10 +111,50 @@ public sealed class InsistentAnnouncementController(
         finally
         {
             // Discard BEFORE asking who is still covered, so this alert no longer counts itself.
-            // Discard is idempotent, so the unacknowledged branch's earlier call is harmless.
             alerts.Discard(handle);
             await SendSpeakerVolumeAsync(
                 targetIds.Where(id => alerts.CountFor(id) == 0), "alert-release");
+        }
+    }
+
+    // How many rounds it came to. It is over once its last round is, on every satellite that had one (heard,
+    // failed, or gone with its satellite), or once somebody stops it.
+    private async Task<int> RingAsync(
+        string announcementId, InsistentPlan plan, AlertHandle handle, IReadOnlyList<string> targetIds,
+        AlertWords words, Task<IReadOnlyList<AudioChunk>?> first)
+    {
+        var start = time.GetTimestamp();
+        var round = 0;
+        try
+        {
+            while (true)
+            {
+                // Re-asserted every round, not once before the loop: a satellite that reconnects
+                // mid-alarm comes back with no hold, and one that was rebooting when the loop
+                // started never got the first one. Both heal within a round. The satellite's hold
+                // is idempotent, so a re-assert to a satellite that already holds costs nothing.
+                await SendSpeakerVolumeAsync(targetIds, "alert-hold");
+
+                var gain = plan.GainFor(round);
+                var spoken = round == 0 ? first : words.Next(handle.Token);
+                var said = OnlineSessions(targetIds)
+                    .Select(session => session.Playback.Enqueue(BuildJob(announcementId, handle, spoken, session, gain)).Completed)
+                    .ToList();
+                round++;
+
+                if (round >= plan.MaxRepeats
+                    || (plan.MaxDuration is { } max && time.GetElapsedTime(start) + plan.Gap >= max))
+                {
+                    await Task.WhenAll(said).WaitAsync(handle.Token);
+                    return round;
+                }
+
+                await Task.Delay(plan.Gap, time, handle.Token);
+            }
+        }
+        catch (OperationCanceledException) when (handle.Token.IsCancellationRequested)
+        {
+            return round;
         }
     }
 
@@ -178,7 +171,7 @@ public sealed class InsistentAnnouncementController(
     }
 
     private PlaybackJob BuildJob(
-        string announcementId, AnnounceKind kind, Task<IReadOnlyList<AudioChunk>?> words, SatelliteSession session, double gain) =>
+        string announcementId, AlertHandle handle, Task<IReadOnlyList<AudioChunk>?> words, SatelliteSession session, double gain) =>
         new(
             Label: $"alarm:{announcementId}",
             // The only place the alarm kind is minted. This controller handles exactly the insistent
@@ -186,7 +179,7 @@ public sealed class InsistentAnnouncementController(
             // reached by those and nothing else.
             Kind: PlaybackKind.Alarm,
             Priority: AnnouncePriority.High,
-            Audio: RoundAsync(kind, words, gain),
+            Audio: RoundAsync(handle.Kind, words, gain),
             // At first audio, so a round counts as played only once the alert actually reached the
             // speaker rather than when the queue reached the job.
             OnFirstAudio: _ =>
@@ -197,7 +190,9 @@ public sealed class InsistentAnnouncementController(
                     Priority = AnnouncePriority.High.ToString()
                 }.About(session));
                 return Task.CompletedTask;
-            });
+            },
+            // Dismissed, it takes its own rounds back, said or still queued, and nothing else a satellite says.
+            CalledOff: handle.Token);
 
     private IEnumerable<SatelliteSession> OnlineSessions(IEnumerable<string> targetIds) =>
         targetIds.Select(sessions.Get).Where(s => s is not null).Select(s => s!);

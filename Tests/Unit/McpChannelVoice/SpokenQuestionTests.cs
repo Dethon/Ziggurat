@@ -516,8 +516,8 @@ public class SpokenQuestionTests
         (await asked.WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Unheard());
     }
 
-    // An alarm, or an alert being dismissed, cuts whatever is being said. What was cut is not said again:
-    // it would cut the alarm's next ring in turn.
+    // An alarm cuts whatever is being said. What was cut is not said again: it would cut the alarm's next ring
+    // in turn.
     [Fact]
     public async Task AQuestionCutShort_IsUnheard()
     {
@@ -526,7 +526,7 @@ public class SpokenQuestionTests
 
         var asked = h.AskAsync();
         await said.Started.WaitAsync(_patience);
-        h.Session.Playback.PreemptCurrent();
+        h.Session.Playback.Enqueue(PlaybackFakes.Job("alarm", PlaybackKind.Alarm) with { Priority = AnnouncePriority.High });
 
         (await asked.WaitAsync(_patience)).ShouldBe(new SpokenAnswer.Unheard());
     }
@@ -636,12 +636,10 @@ public class SpokenQuestionTests
         h.Speech.Said.ShouldBeEmpty();
     }
 
-    // Cut by something said that was no alarm, or by an alert dismissed from another room: the person is there to be
-    // asked, and the question went unasked with nobody told.
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task WhatItsTurnSaidBeforeIt_CutByNoAlarm_HoldsUpNoQuestion(bool byAnAnnouncement)
+    // Cut by something said that was no alarm: the person is there to be asked, and the question went unasked with
+    // nobody told.
+    [Fact]
+    public async Task WhatItsTurnSaidBeforeIt_CutByNoAlarm_HoldsUpNoQuestion()
     {
         await using var h = new Harness();
         var opener = new GatedAudio();
@@ -649,14 +647,7 @@ public class SpokenQuestionTests
         await opener.Started.WaitAsync(_patience);
 
         var asked = h.AskAsync();
-        if (byAnAnnouncement)
-        {
-            h.Session.Playback.Enqueue(PlaybackFakes.Job("dinner", PlaybackKind.Announce) with { Priority = AnnouncePriority.High });
-        }
-        else
-        {
-            h.Session.Playback.PreemptCurrent();
-        }
+        h.Session.Playback.Enqueue(PlaybackFakes.Job("dinner", PlaybackKind.Announce) with { Priority = AnnouncePriority.High });
 
         await h.ListeningAsync();
         h.SaySomething();
@@ -779,24 +770,6 @@ public class SpokenQuestionTests
             return TranscriptionFailure is { } failure
                 ? Task.FromException<TranscriptionResult>(failure)
                 : Task.FromResult(new TranscriptionResult { Text = Transcript, Confidence = 0.9 });
-        }
-    }
-
-    // A question still being said until the test lets it finish.
-    private sealed class GatedAudio
-    {
-        private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly TaskCompletionSource _finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public Task Started => _started.Task;
-
-        public void Finish() => _finished.TrySetResult();
-
-        public async IAsyncEnumerable<AudioChunk> Play([EnumeratorCancellation] CancellationToken ct)
-        {
-            yield return PlaybackFakes.Chunk();
-            _started.TrySetResult();
-            await _finished.Task.WaitAsync(ct);
         }
     }
 }
