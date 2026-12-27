@@ -123,7 +123,7 @@ public sealed class TurnOnLine(IReadOnlyList<ChatMessage> line, IReadOnlyList<Ch
         if (_streamed.Select(u => (u.RawRepresentation as ChatResponseUpdate)?.FinishReason)
                 .LastOrDefault(reason => reason is not null) == ChatFinishReason.Length)
         {
-            LastWords(kept)?.MarkInterrupted();
+            Continuation.LastWordsOf(kept)?.MarkInterrupted();
         }
 
         return kept;
@@ -131,16 +131,14 @@ public sealed class TurnOnLine(IReadOnlyList<ChatMessage> line, IReadOnlyList<Ch
 
     // What a reply that was cut off had said: its text and every tool call that got its result. Reasoning goes
     // unless it led to a call that is kept, which a provider may refuse without it, and a call with no answer
-    // goes too, since no model can continue from it. Its last text is marked interrupted, where the page says the
-    // reply was stopped; cut off while it worked, before a word, the last result it got is, or nothing would say
-    // the turn can be carried on (Continuation).
+    // goes too, since no model can continue from it. It is marked cut off (Continuation.CutOffMarkOf).
     private IReadOnlyList<ChatMessage> SaidSoFar()
     {
         var messages = _streamed.ToAgentResponse().Messages;
         var answered = messages.SelectMany(m => m.Contents).OfType<FunctionResultContent>()
             .Select(r => r.CallId).ToHashSet();
         var kept = WithErrorsBeside(messages.Select(finished).Where(isSaid));
-        (LastWords(kept) ?? kept.LastOrDefault())?.MarkInterrupted();
+        Continuation.CutOffMarkOf(kept)?.MarkInterrupted();
         return LostThought.LeftOut(kept);
 
         ChatMessage finished(ChatMessage message)
@@ -155,9 +153,6 @@ public sealed class TurnOnLine(IReadOnlyList<ChatMessage> line, IReadOnlyList<Ch
             message.Contents.Count > 0
             && (message.Role != ChatRole.Assistant || message.Contents.Any(c => c is not TextContent t || t.Text.Length > 0));
     }
-
-    private static ChatMessage? LastWords(IReadOnlyList<ChatMessage> reply) =>
-        reply.LastOrDefault(m => m.Role == ChatRole.Assistant && !string.IsNullOrEmpty(m.Text));
 
     // An error the turn went on past (TemporaryError) comes under a message of its own where the answer it
     // ended had said nothing. Kept as one it would be a message of the reply that nobody is shown, and the

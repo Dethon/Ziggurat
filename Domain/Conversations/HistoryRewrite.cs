@@ -89,6 +89,16 @@ public abstract record HistoryRewrite(string? LastSeen)
         && !ServiceSenders.IsService(message.GetSenderId() ?? "")
         && message.GetResponseFormat() is null;
 
+    // The reply's turn: from the first message after the person's to the last before the next person's.
+    private protected static (int From, int To) TurnAround(IReadOnlyList<ChatMessage> messages, int at)
+    {
+        var from = messages.Take(at).Index().LastOrDefault(x => Transcript.StartsPersonsTurn(x.Item)) is { Item: not null } user
+            ? user.Index + 1
+            : 0;
+        var next = messages.Index().Skip(at + 1).FirstOrDefault(x => Transcript.StartsPersonsTurn(x.Item));
+        return (from, next.Item is null ? messages.Count - 1 : next.Index - 1);
+    }
+
     // The slot after the message at an index; -1 is the root.
     private protected static string SlotAfter(IReadOnlyList<ChatMessage> messages, int index) =>
         index < 0 ? Root : messages[index].GetEntryId()!;
@@ -216,16 +226,6 @@ public sealed record EditInPlace(string EntryId, string Text, string? LastSeen) 
         };
     }
 
-    // The reply's turn: from the first message after the person's to the last before the next person's.
-    private static (int From, int To) TurnAround(IReadOnlyList<ChatMessage> messages, int at)
-    {
-        var from = messages.Take(at).Index().LastOrDefault(x => Transcript.StartsPersonsTurn(x.Item)) is { Item: not null } user
-            ? user.Index + 1
-            : 0;
-        var next = messages.Index().Skip(at + 1).FirstOrDefault(x => Transcript.StartsPersonsTurn(x.Item));
-        return (from, next.Item is null ? messages.Count - 1 : next.Index - 1);
-    }
-
     private IReadOnlyList<ChatMessage> Reply(IReadOnlyList<ChatMessage> turn)
     {
         // Continue's asks go with the words they asked for: the corrected reply is one reply.
@@ -263,6 +263,43 @@ public sealed record PutAsideReply(string UserEntryId, string? LastSeen) : Histo
 
     private protected override ConversationHistory Make(ConversationHistory history, int at, DateTimeOffset now) =>
         PutAside.Before(history, at + 1, now);
+}
+
+// Before a reply is carried on from one of its earlier calls: what came after that call's round is kept as a version of
+// the slot the round ends on, and the reply is left cut off there, for a Continue to pick up. EntryId is the reply's, as
+// the page draws it: some providers name their calls the same in every turn.
+public sealed record PutAsideAfterCall(string EntryId, string CallId, string? LastSeen) : HistoryRewrite(LastSeen)
+{
+    // The last result of the round, which may be kept a message to each: no model reads a call without its result.
+    private protected override int? Resolve(IReadOnlyList<ChatMessage> messages)
+    {
+        if (HistoryEntries.IndexOf(messages, EntryId) is not { } named)
+        {
+            return null;
+        }
+
+        var (from, to) = TurnAround(messages, named);
+        var answered = messages.Take(to + 1).ToList()
+            .FindLastIndex(m => m.Contents.OfType<FunctionResultContent>().Any(r => r.CallId == CallId));
+        return answered < from ? null : answered + messages.Skip(answered + 1).TakeWhile(m => m.Role == ChatRole.Tool).Count();
+    }
+
+    private protected override RewriteRefusal? Refusal(IReadOnlyList<ChatMessage> messages, int at) =>
+        TurnAround(messages, at).From is > 0 and var from && IsPersonsMessage(messages[from - 1]) ? null : RewriteRefusal.NotRerunnable;
+
+    private protected override ConversationHistory Make(ConversationHistory history, int at, DateTimeOffset now)
+    {
+        var aside = PutAside.Before(history, at + 1, now);
+        var cutAt = Continuation.CutOffMarkOf([.. aside.Messages.Skip(TurnAround(aside.Messages, at).From)]);
+        return aside with { Messages = [.. aside.Messages.Select(m => ReferenceEquals(m, cutAt) ? CutOff(m) : m)] };
+    }
+
+    private static ChatMessage CutOff(ChatMessage message)
+    {
+        var copy = message.Copied();
+        copy.MarkInterrupted();
+        return copy;
+    }
 }
 
 // The slot shows another of its versions, by its place in the order a person flips through them.
