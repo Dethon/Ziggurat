@@ -9,7 +9,15 @@ namespace Tests.Unit.Domain.Tools.Files;
 // there, since it is read as it is written. What a file sent in parts leaves on the disk is ArrivingFilesTests'.
 public sealed class DiskPlaceTests : IDisposable
 {
+    private const string Old = "old, and longer than what comes after it";
+
     private readonly string _root = Directory.CreateTempSubdirectory("place-").FullName;
+
+    public DiskPlaceTests()
+    {
+        Directory.CreateDirectory(In("place"));
+        Directory.CreateDirectory(Path.GetDirectoryName(Kept("file"))!);
+    }
 
     public void Dispose() => Directory.Delete(_root, true);
 
@@ -17,35 +25,91 @@ public sealed class DiskPlaceTests : IDisposable
     public async Task TwoFilesPutInOnePlaceAtOnce_NeverMix_AndOneElsewhereWaitsForNeither()
     {
         Skip.If(OperatingSystem.IsWindows(), "No pipes");
-        await File.WriteAllTextAsync(In("file.txt"), "old, and longer than what comes after it");
-        await File.WriteAllTextAsync(In("whole"), "the second");
-        await File.WriteAllTextAsync(In("other"), "another");
-        Process.Start("mkfifo", In("halfway")).WaitForExit();
-        await using var halfway = new FileStream(In("halfway"), FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite, bufferSize: 0);
-        halfway.Write("the first, "u8);
+        await File.WriteAllTextAsync(In("place/file.txt"), Old);
+        await File.WriteAllTextAsync(Kept("whole"), "the second");
+        await File.WriteAllTextAsync(Kept("other"), "another");
 
-        var first = Put("halfway", "file.txt");
-        await Eventually.Until(() => File.ReadAllText(In("file.txt")).StartsWith("the first, "), "the first to be half-way there");
-        var second = Put("whole", "file.txt");
-        await Eventually.Until(() => IsOverOrWaiting(second), "the second to have got as far as it can");
-        var elsewhere = Put("other", "elsewhere.txt");
+        await using var pipe = Pipe("halfway");
+        var first = Put("halfway", "place/file.txt");
+        pipe.Write("the first, "u8);
+        await Eventually.Until(() => File.ReadAllText(In("place/file.txt")).StartsWith("the first, "), "the first to be half-way there");
+        var second = Put("whole", "place/file.txt");
+        await Eventually.Until(() => !second.IsAlive || second.ThreadState.HasFlag(System.Threading.ThreadState.WaitSleepJoin),
+            "the second to have got as far as it can");
+        var elsewhere = Put("other", "place/elsewhere.txt");
         await Eventually.Until(() => !elsewhere.IsAlive, "the one elsewhere to be there");
-        halfway.Write("whole"u8);
-        await halfway.DisposeAsync();
+        pipe.Write("whole"u8);
+        await pipe.DisposeAsync();
         first.Join();
         second.Join();
 
-        (await File.ReadAllTextAsync(In("file.txt"))).ShouldBe("the second");
+        (await File.ReadAllTextAsync(In("place/file.txt"))).ShouldBe("the second");
     }
 
-    private static bool IsOverOrWaiting(Thread thread) => !thread.IsAlive || thread.ThreadState.HasFlag(System.Threading.ThreadState.WaitSleepJoin);
+    // Its disk as it is at that moment, which is what the next server finds. While the one that writes is still at work,
+    // another of the same person's that starts leaves it to it.
+    [SkippableTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AServerKilledHalfway_LeavesNothingOfIt_OnceTheNextStarts(bool there)
+    {
+        Skip.If(OperatingSystem.IsWindows(), "No pipes");
+        if (there)
+        {
+            await File.WriteAllTextAsync(In("place/file.txt"), Old);
+        }
+
+        await using var pipe = Pipe("halfway");
+        var first = Put("halfway", "place/file.txt");
+        pipe.Write("the first, "u8);
+        await Eventually.Until(
+            () => there ? File.ReadAllText(In("place/file.txt")).StartsWith("the first, ") : Directory.GetFiles(In("place")).Length > 0,
+            "the file to be half-way there");
+        // By a program that knows nothing of .NET's locks.
+        await RunAsync("cp", "-a", In("place"), In("place.then"));
+        await RunAsync("cp", "-a", In("kept"), In("kept.then"));
+
+        _ = new ArrivingFiles(In("kept"), TimeProvider.System);
+        pipe.Write("whole"u8);
+        await pipe.DisposeAsync();
+        first.Join();
+        (await File.ReadAllTextAsync(In("place/file.txt"))).ShouldBe("the first, whole");
+
+        Directory.Delete(In("place"), true);
+        Directory.Delete(In("kept"), true);
+        Directory.Move(In("place.then"), In("place"));
+        Directory.Move(In("kept.then"), In("kept"));
+        File.Delete(Kept("halfway"));
+        await File.WriteAllTextAsync(Kept("halfway"), "the first, whole");
+        _ = new ArrivingFiles(In("kept"), TimeProvider.System);
+
+        Directory.GetFiles(In("place")).Select(file => $"{Path.GetFileName(file)}={File.ReadAllText(file)}")
+            .ShouldBe(there ? [$"file.txt={Old}"] : []);
+        Directory.GetFiles(Path.GetDirectoryName(Kept("file"))!).ShouldBe([Kept("halfway")]);
+    }
 
     private string In(string path) => Path.Combine(_root, path);
+
+    private string Kept(string file) => In($"kept/{ArrivingFiles.Name}/{file}");
+
+    // Open at both ends, so that neither waits for the other to be.
+    private FileStream Pipe(string file)
+    {
+        RunAsync("mkfifo", Kept(file)).Wait();
+        return new FileStream(Kept(file), FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite, bufferSize: 0);
+    }
+
+    private static async Task RunAsync(string program, params string[] arguments)
+    {
+        using var run = Process.Start(program, arguments);
+        await run.WaitForExitAsync();
+        run.ExitCode.ShouldBe(0);
+    }
 
     private Thread Put(string file, string place)
     {
         var putting = new Thread(() => new DiskPlace(new DiskEnd(In(place), place))
-            .PlaceAsync(new BlobPart(place, "", Overwrite: true) { Transfer = "one", Last = true }, In(file), CancellationToken.None).Wait())
+            .PlaceAsync(new BlobPart(place, "", Overwrite: true) { Transfer = "one", Last = true }, Kept(file), CancellationToken.None).Wait())
         { IsBackground = true };
         putting.Start();
         return putting;

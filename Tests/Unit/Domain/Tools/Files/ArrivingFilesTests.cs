@@ -248,7 +248,7 @@ public sealed class ArrivingFilesTests : IDisposable
         new FileInfo(In("empty.txt")).Length.ShouldBe(0);
     }
 
-    // Kept on the mount's own disk, so that its place is a rename away: no path of the mount's leads to them, by any name.
+    // Kept in a directory of the mount's own: no path of the mount's leads to them, by any name.
     [Fact]
     public async Task WhatIsKeptUnderTheRoot_HasNoPathOnTheMount()
     {

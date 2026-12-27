@@ -365,7 +365,7 @@ public static class DiskTransfer
 
     // What a rename answers between two disks: EXDEV, and on Windows ERROR_NOT_SAME_DEVICE or, between two drive
     // letters, no number at all.
-    public static bool IsAnotherDisk(IOException ex, string source, string destination) =>
+    private static bool IsAnotherDisk(IOException ex, string source, string destination) =>
         OperatingSystem.IsWindows()
             ? (ex.HResult & 0xFFFF) == 17
               || !string.Equals(Path.GetPathRoot(source), Path.GetPathRoot(destination), StringComparison.OrdinalIgnoreCase)

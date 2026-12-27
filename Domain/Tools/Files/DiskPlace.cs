@@ -1,5 +1,4 @@
 using Domain.DTOs.FileSystem;
-using Microsoft.Win32.SafeHandles;
 
 namespace Domain.Tools.Files;
 
@@ -7,12 +6,6 @@ namespace Domain.Tools.Files;
 // there yet or not. `room` refuses the root as many more bytes than it holds now, where its owner bounds it.
 public sealed class DiskPlace(DiskEnd at, Func<long, Task<ToolErrorResult?>>? room = null) : IArrivalPlace
 {
-    // Whatever another program has a file open for, it is no reason not to write what the file holds.
-    private const FileShare Shared = FileShare.ReadWrite | FileShare.Delete;
-
-    // The places something is being put in now, by a name two spellings of one share where the disk ignores case.
-    private static readonly HashSet<string> _taken = new(StringComparer.OrdinalIgnoreCase);
-
     public string Key => at.Path;
 
     public async Task<ToolErrorResult?> RefusalAsync(BlobPart part, ReadOnlyMemory<byte> bytes, CancellationToken ct)
@@ -45,136 +38,20 @@ public sealed class DiskPlace(DiskEnd at, Func<long, Task<ToolErrorResult?>>? ro
     {
         if (File.Exists(place))
         {
-            Written(place).Dispose();
+            WholeFile.Written(place).Dispose();
         }
         else if (!isWhole)
         {
-            var tried = Beside(DiskTransfer.NearestThere(Path.GetDirectoryName(place))!);
+            var tried = ArrivingFiles.Beside(DiskTransfer.NearestThere(Path.GetDirectoryName(place))!);
             Directory.CreateDirectory(tried);
             Directory.Delete(tried);
         }
     }
 
-    // Unbuffered, so that a write the disk refused is not tried again with whatever is written next.
-    private static FileStream Written(string path) => new(path, FileMode.Open, FileAccess.Write, Shared, bufferSize: 0);
-
-    private static string Beside(string directory) => Path.Combine(directory, $"{ArrivingFiles.Name}-{Guid.NewGuid():N}");
-
     public Task<ToolErrorResult?> PlaceAsync(BlobPart part, string file, CancellationToken ct)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(at.Path)!);
-        return Task.FromResult(Alone(at.Path, () => Put(part, file)));
-    }
-
-    // One file at a time in one place: two would mix what they write over it, and of two that may not replace anything the
-    // second has to find the first.
-    private static T Alone<T>(string place, Func<T> act)
-    {
-        lock (_taken)
-        {
-            while (!_taken.Add(place))
-            {
-                System.Threading.Monitor.Wait(_taken);
-            }
-        }
-
-        try
-        {
-            return act();
-        }
-        finally
-        {
-            lock (_taken)
-            {
-                _taken.Remove(place);
-                System.Threading.Monitor.PulseAll(_taken);
-            }
-        }
-    }
-
-    private ToolErrorResult? Put(BlobPart part, string file)
-    {
-        if (!File.Exists(at.Path))
-        {
-            PutNew(file);
-            return null;
-        }
-
-        if (!part.Overwrite)
-        {
-            return AlreadyThere;
-        }
-
-        WriteOver(file);
-        return null;
-    }
-
-    // Made in its own directory, which gives it the group and the access any file made there gets, and named once whole.
-    private void PutNew(string file)
-    {
-        var beside = Beside(Path.GetDirectoryName(at.Path)!);
-        try
-        {
-            using (var made = new FileStream(beside, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            {
-                Pour(file, made);
-            }
-
-            DiskTransfer.Rename(beside, at.Path);
-        }
-        finally
-        {
-            File.Delete(beside);
-        }
-    }
-
-    // Never replaced by another file: whose it is, its group, its access list and its label stay its own, none of which
-    // can be asked from here to be given to another, and a program that has it open keeps it.
-    private void WriteOver(string file)
-    {
-        using var there = Written(at.Path);
-        if (there.SafeFileHandle.Type != FileHandleType.RegularFile)
-        {
-            Pour(file, there);
-            return;
-        }
-
-        var before = $"{file}.before";
-        try
-        {
-            using (var kept = new FileStream(before, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            {
-                Pour(at.Path, kept);
-            }
-
-            try
-            {
-                Fill(there, file);
-            }
-            catch
-            {
-                Fill(there, before);
-                throw;
-            }
-        }
-        finally
-        {
-            File.Delete(before);
-        }
-    }
-
-    // Cut to its length only at the end: a disk that fills on the way still has the room of what was there, to put back.
-    private static void Fill(FileStream there, string with)
-    {
-        there.Position = 0;
-        Pour(with, there);
-        there.SetLength(there.Position);
-    }
-
-    private static void Pour(string from, Stream into)
-    {
-        using var source = new FileStream(from, FileMode.Open, FileAccess.Read, Shared);
-        source.CopyTo(into);
+        return Task.FromResult(WholeFile.Put(file, at.Path, part.Overwrite) ? null : AlreadyThere);
     }
 
     // The file grows under its own name, and only its sender knows that it is not whole yet.
