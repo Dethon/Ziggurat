@@ -98,6 +98,18 @@ public sealed class JailedOutpostTests : IDisposable
         entries.ShouldNotContain(Virtual(_elsewhere, "secrets.md"));
     }
 
+    [SkippableFact]
+    public async Task AnOutpostJailedToALinkedDirectory_GlobsItUnderItsOwnName()
+    {
+        Skip.If(OperatingSystem.IsWindows(), "Links need a permission");
+        Directory.Move(_workingDirectory, _workingDirectory + "-real");
+        Directory.CreateSymbolicLink(_workingDirectory, _workingDirectory + "-real");
+
+        var entries = await GlobAsync(jailed: true, scope: Virtual(_workingDirectory, ""));
+
+        entries.ShouldContain(Virtual(_workingDirectory, "notes.md"));
+    }
+
     // Scoped to this test's own directory rather than to the mount root, because the machine under
     // it is the real one: an unjailed glob from / is a walk of somebody's whole disk, and it hits
     // the two-hundred-match cap long before it reaches a temp directory. That is the cost the jail

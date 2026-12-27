@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text;
 using Domain.DTOs;
@@ -8,6 +9,7 @@ using Domain.Tools.Config;
 using Domain.Tools.Files;
 using Infrastructure.Clients;
 using Microsoft.Extensions.Time.Testing;
+using Microsoft.Win32.SafeHandles;
 using Shouldly;
 
 namespace Tests.Unit.Domain.Tools.Files;
@@ -181,26 +183,47 @@ public sealed class ArrivingFilesTests : IDisposable
         Kept.ShouldBeEmpty();
     }
 
-    // A file its own owner may open for writing and the kernel lets nobody write: neither the new one nor, after it, the
-    // old one. The only whole copy of that is then the server's.
+    // A file its own owner may open for writing and the kernel lets nobody write.
+    [SkippableFact]
+    public async Task AFileNothingCanBeWrittenTo_IsSaidToBeAsItWas()
+    {
+        Skip.IfNot(File.Exists("/proc/self/uid_map"), "No such file");
+
+        var refused = (await SendAsync(Disk(_beside, "/proc/self"), "uid_map", "one ", "two")).ShouldNotBeNull();
+
+        refused.ErrorCode.ShouldBe(ToolError.Codes.PermissionDenied);
+        refused.Hint.ShouldBe("Access to the path is denied. What was there before is as it was.");
+        Kept.ShouldBeEmpty();
+    }
+
+    // A file sealed against being cut takes the new one and then, for the same reason, not the old one either. The only
+    // whole copy of that is then the server's.
     [SkippableFact]
     public async Task WhereWhatWasThereCannotBePutBack_ItIsKept_AndTheFileIsNotSaidToBeAsItWas()
     {
-        const string place = "/proc/self/uid_map";
-        Skip.IfNot(File.Exists(place), "No such file");
-        var before = await File.ReadAllTextAsync(place);
+        Skip.IfNot(OperatingSystem.IsLinux(), "No seals");
+        const int allowSealing = 2, addSeals = 1033, shrink = 2;
+        using var there = new FileStream(new SafeFileHandle(memfd_create("there", allowSealing), ownsHandle: true), FileAccess.ReadWrite, bufferSize: 0);
+        var descriptor = there.SafeFileHandle.DangerousGetHandle().ToInt32();
+        there.Write("old"u8);
+        fcntl(descriptor, addSeals, shrink).ShouldBe(0);
+        var part = Part("file.txt", "one two", last: true);
 
-        var refused = (await SendAsync(Disk(_beside, "/proc/self"), "uid_map", "one ", "two")).ShouldNotBeNull();
-        _clock.Advance(TimeSpan.FromDays(6));
+        var refused = Refused(await new ArrivingFiles(_beside, _clock).TakeAsync(
+            part, new DiskPlace(new DiskEnd($"/proc/self/fd/{descriptor}", part.Path)), CancellationToken.None)).ShouldNotBeNull();
 
         refused.ErrorCode.ShouldBe(ToolError.Codes.PartialSuccess);
-        refused.Message.ShouldBe("'uid_map' may be left half written.");
-        refused.Hint.ShouldBe(
-            "Access to the path is denied. What was there before could not be put back: the server keeps it, and tries again every hour for a week.");
-        Kept.Select(File.ReadAllText).ShouldContain(before);
-        _clock.Advance(TimeSpan.FromDays(2));
-        Kept.ShouldBeEmpty();
+        refused.Message.ShouldBe("'file.txt' may be left half written.");
+        refused.Hint.ShouldNotBeNull().ShouldEndWith(
+            ". What was there before could not be put back: the server keeps it, and tries again every hour for a week.");
+        Kept.Select(File.ReadAllText).ShouldContain("old");
     }
+
+    [DllImport("libc")]
+    private static extern int memfd_create(string name, uint flags);
+
+    [DllImport("libc")]
+    private static extern int fcntl(int descriptor, int command, int argument);
 
     // What the parts are kept as is on disk alone, so an outpost that came back goes on with one.
     [Fact]

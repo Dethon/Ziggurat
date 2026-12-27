@@ -16,9 +16,9 @@ public sealed class DiskPlace(DiskEnd at, Func<long, Task<ToolErrorResult?>>? ro
         }
 
         // Before the rest of a long file is sent for nothing.
-        if (part.Offset == 0)
+        if (part.Offset == 0 && !part.Last)
         {
-            TryWriting(at.Path, isWhole: part.Last);
+            TryWriting(at.Path);
         }
 
         return room is null ? null : await room(part.End - LengthOf(at.Path));
@@ -33,14 +33,18 @@ public sealed class DiskPlace(DiskEnd at, Func<long, Task<ToolErrorResult?>>? ro
         ToolError.Result(ToolError.Codes.AlreadyExists, BlobWriteTool.AlreadyExistsMessage(at.Name));
 
     // Fails as a write would: on the file there, or on the nearest directory there is where none is. A directory is what
-    // is tried there, since an app's repository keeps none that is empty.
-    private static void TryWriting(string place, bool isWhole)
+    // is tried there, since an app's repository keeps none that is empty. A file that holds nothing is left untried: it may
+    // be a pipe, whose reader takes the trial's end for that of the file.
+    private static void TryWriting(string place)
     {
         if (File.Exists(place))
         {
-            WholeFile.Written(place).Dispose();
+            if (LengthOf(place) > 0)
+            {
+                WholeFile.Written(place).Dispose();
+            }
         }
-        else if (!isWhole)
+        else
         {
             var tried = ArrivingFiles.Beside(DiskTransfer.NearestThere(Path.GetDirectoryName(place))!);
             Directory.CreateDirectory(tried);

@@ -152,6 +152,18 @@ public class PathJailTests : IDisposable
         _jail.Contains(Path.Combine(_root, "alias.txt")).ShouldBe(inside);
     }
 
+    [Fact]
+    public void Contains_ALinkToAPathThatNamesNoDrive_IsInside()
+    {
+        var kept = Directory.CreateDirectory(Path.Combine(_root, "kept")).FullName;
+        if (!TryCreateSymlink(Path.Combine(_root, "link"), kept[(Path.GetPathRoot(kept)!.Length - 1)..], directory: true))
+        {
+            return;
+        }
+
+        _jail.Contains(Path.Combine(_root, "link", "note.md")).ShouldBeTrue();
+    }
+
     // A pair of symlinks pointing at each other has no final target, and asking for one throws.
     // Containment is a question every tool asks before it does anything, so the answer has to be
     // "no" — the denied envelope the tool sites already handle — never an exception out of the jail.
@@ -192,6 +204,21 @@ public class PathJailTests : IDisposable
     public void Contains_TheRootItself_IsInside()
     {
         _jail.Contains(_jail.Root).ShouldBeTrue();
+    }
+
+    // Where the link itself is kept is outside; what it stands for is the root under whatever spelling.
+    [Theory]
+    [InlineData("")]
+    [InlineData("/")]
+    public void Contains_ARootThatIsALink_IsInside(string ending)
+    {
+        var link = Path.Combine(_outside, "root");
+        if (!TryCreateSymlink(link, _root, directory: true))
+        {
+            return;
+        }
+
+        new PathJail(link).Contains(link + ending).ShouldBeTrue();
     }
 
     // The hole this type closes: a prefix match without a separator let /library-backup pass as

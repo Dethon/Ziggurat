@@ -3,7 +3,9 @@ using Microsoft.Win32.SafeHandles;
 namespace Domain.Tools.Files;
 
 // A file kept aside, put whole in its place or not at all. What is being written is noted beside the kept file for as
-// long as that takes: a server killed at it leaves the note, and the next one undoes by it what the first had done.
+// long as that takes: a server killed at it leaves the note, and the next one undoes by it what the first had done. A file
+// written over ends with a mark meanwhile, which goes with the last step: that, and nothing else it holds, says it is half
+// written, since whoever changed it since has the last word.
 public static class WholeFile
 {
     // What a kept file's name ends with for the note, and for what the place held.
@@ -43,15 +45,16 @@ public static class WholeFile
     public static void UndoHalves(IEnumerable<string> kept) =>
         kept.Where(file => file.EndsWith(Note, StringComparison.Ordinal)).ToList().ForEach(note =>
         {
+            var file = note[..^Note.Length];
             try
             {
                 using (var held = new FileStream(note, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
                 using (var said = new StreamReader(held))
                 {
-                    Undo(note[..^Note.Length], said.ReadToEnd());
+                    Undo(file, said.ReadToEnd());
                 }
 
-                Settle(note[..^Note.Length]);
+                Settle(file);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -60,15 +63,23 @@ public static class WholeFile
 
     private static void Undo(string file, string written)
     {
+        // Empty where the server was killed before it wrote anything else.
+        if (written.Length > 0 && !Directory.Exists(Path.GetDirectoryName(written)))
+        {
+            throw new DirectoryNotFoundException("Its disk may be away.");
+        }
+
+        // Not where a link that came there since leads: that place nobody judged.
+        if (!File.Exists(written) || PathJail.LandingOf(written) != written)
+        {
+            return;
+        }
+
         if (ArrivingFiles.IsOne(Path.GetFileName(written.AsSpan())))
         {
-            // Not without a look: it fails where the directory is gone too.
-            if (File.Exists(written))
-            {
-                File.Delete(written);
-            }
+            File.Delete(written);
         }
-        else if (written.Length > 0)
+        else
         {
             Alone(written, () => PutBack(file, written));
         }
@@ -145,8 +156,13 @@ public static class WholeFile
 
     private static void Change(FileStream there, string file)
     {
+        var isMarked = false;
         try
         {
+            // Past the end of both, so that neither is ever written over it.
+            there.Position = Math.Max(there.Length, new FileInfo(file).Length);
+            there.Write(MarkOf(file, there.Position));
+            isMarked = true;
             Fill(there, file);
         }
         catch (Exception refused)
@@ -155,7 +171,7 @@ public static class WholeFile
             {
                 Fill(there, file + Before);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception) when (isMarked)
             {
                 throw new HalfWrittenException(refused);
             }
@@ -164,40 +180,28 @@ public static class WholeFile
         }
     }
 
-    // Of a file that is gone there is nothing to put back. One whose directory is gone too may be on a disk that is away,
-    // which fails and is tried again.
+    // With where it is, so that it is a mark no more once the file is longer or shorter than it was left.
+    private static byte[] MarkOf(string file, long at) =>
+        System.Text.Encoding.UTF8.GetBytes($"\n{ArrivingFiles.Name} {Path.GetFileName(file)} {at:D19}\n");
+
     private static bool PutBack(string file, string place)
     {
-        var cutShort = (File.Exists(place) || !Directory.Exists(Path.GetDirectoryName(place))) && IsCutShort(place, file);
-        if (cutShort)
+        using var there = new FileStream(place, FileMode.Open, FileAccess.ReadWrite, Shared, bufferSize: 0);
+        var isHalf = there.SafeFileHandle.Type == FileHandleType.RegularFile && IsMarked(there, file);
+        if (isHalf)
         {
-            using var there = Written(place);
             Fill(there, file + Before);
         }
 
-        return cutShort;
+        return isHalf;
     }
 
-    // Whether a place holds what only a write cut short leaves there, each byte the new file's or the old one's. A file
-    // somebody changed since is theirs, and one sent again and there whole is not to be undone.
-    private static bool IsCutShort(string place, string file)
+    private static bool IsMarked(FileStream there, string file)
     {
-        using var there = Read(place);
-        using var sent = Read(file);
-        using var old = Read(file + Before);
-        var isWhole = there.Length == sent.Length;
-        for (int read; (read = there.ReadByte()) != -1;)
-        {
-            var isSent = read == sent.ReadByte();
-            if (read != old.ReadByte() && !isSent)
-            {
-                return false;
-            }
-
-            isWhole &= isSent;
-        }
-
-        return !isWhole;
+        var end = new byte[MarkOf(file, 0).Length];
+        var at = there.Length - end.Length;
+        there.Position = Math.Max(at, 0);
+        return there.ReadAtLeast(end, end.Length, throwOnEndOfStream: false) == end.Length && end.SequenceEqual(MarkOf(file, at));
     }
 
     private static string NoteOf(string kept) => Path.ChangeExtension(kept, Note);
@@ -241,6 +245,6 @@ public static class WholeFile
     private static FileStream Read(string path) => new(path, FileMode.Open, FileAccess.Read, Shared);
 }
 
-// Neither the new file nor what was there before could be written in its place. Both are still beside each other where the
-// file was kept, for WholeFile.UndoHalves to try again.
+// Neither the new file nor what was there before could be written in its place. What was there is still where the new one
+// was kept, for WholeFile.UndoHalves to try again.
 public sealed class HalfWrittenException(Exception refused) : IOException(refused.Message, refused);
