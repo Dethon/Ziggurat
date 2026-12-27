@@ -171,7 +171,8 @@ public abstract record GlucoseTrigger
 
     private static double Number(JsonObject trigger, string field, string where) =>
         trigger[field] is JsonValue value && value.GetValueKind() == JsonValueKind.Number
-            ? value.GetValue<double>()
+        && value.GetValue<double>() is var number && double.IsFinite(number)
+            ? number
             : throw new WatchSpecException($"{where}.{field} must be a number");
 
     // Every field the trigger may carry beside its kind and person; anything else is named.
@@ -245,7 +246,13 @@ public sealed record SensorTrigger(SensorState State, TimeSpan? For = null, Time
 // A span written as a home watch writes one: {"hours": h, "minutes": m, "seconds": s}, any of them.
 public static class WatchDuration
 {
-    private static readonly string[] _units = ["hours", "minutes", "seconds"];
+    // No watch waits longer, and a span past what an instant can be moved by would fail every judgement of it.
+    private const double LongestSeconds = 366 * 24 * 60 * 60;
+
+    private static readonly IReadOnlyDictionary<string, double> _units = new Dictionary<string, double>(StringComparer.Ordinal)
+    {
+        ["hours"] = 60 * 60, ["minutes"] = 60, ["seconds"] = 1
+    };
 
     public static TimeSpan Parse(JsonNode? node, string where)
     {
@@ -254,22 +261,23 @@ public static class WatchDuration
             throw new WatchSpecException($"{where} must be a duration such as {{\"minutes\": 15}}");
         }
 
-        if (duration.Select(part => part.Key).FirstOrDefault(key => !_units.Contains(key, StringComparer.Ordinal)) is { } unknown)
+        if (duration.Select(part => part.Key).FirstOrDefault(key => !_units.ContainsKey(key)) is { } unknown)
         {
             throw new WatchSpecException(
                 $"{where}.{unknown} is not a unit of a duration; use hours, minutes or seconds");
         }
 
-        var span = duration.Aggregate(TimeSpan.Zero, (sum, part) =>
-            sum + (part.Value is JsonValue value && value.GetValueKind() == JsonValueKind.Number && value.GetValue<double>() >= 0
-                ? part.Key switch
-                {
-                    "hours" => TimeSpan.FromHours(value.GetValue<double>()),
-                    "minutes" => TimeSpan.FromMinutes(value.GetValue<double>()),
-                    _ => TimeSpan.FromSeconds(value.GetValue<double>())
-                }
-                : throw new WatchSpecException($"{where}.{part.Key} must be a number of zero or more")));
+        var seconds = duration.Sum(part =>
+            part.Value is JsonValue value && value.GetValueKind() == JsonValueKind.Number && value.GetValue<double>() is var count and >= 0
+                ? count * _units[part.Key]
+                : throw new WatchSpecException($"{where}.{part.Key} must be a number of zero or more"));
 
+        if (seconds > LongestSeconds)
+        {
+            throw new WatchSpecException($"{where} must be a year at most");
+        }
+
+        var span = TimeSpan.FromSeconds(seconds);
         return span > TimeSpan.Zero
             ? span
             : throw new WatchSpecException($"{where} must be longer than zero");
