@@ -5,6 +5,7 @@ using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 using Infrastructure.Clients.Browser;
 using Shouldly;
+using Tests.Integration.Fixtures;
 
 namespace Tests.Integration.Clients;
 
@@ -62,6 +63,7 @@ public class CamoufoxFingerprintPinTests
     {
         await using var container = TestContainers.Container(Image, "camoufox-fingerprint")
             .WithPortBinding(9377, true)
+            .WithEnvironment(CamoufoxBackend.GpuProbePatience.Name, CamoufoxBackend.GpuProbePatience.Seconds)
             .WithVolumeMount(volume, "/data")
             .WithCreateParameterModifier(p => (p.HostConfig ??= new()).ShmSize = 512L * 1024 * 1024)
             .WithWaitStrategy(Wait.ForUnixContainer()
