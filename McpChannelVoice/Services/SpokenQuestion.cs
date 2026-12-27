@@ -139,8 +139,10 @@ public sealed class SpokenQuestion(
 
         // The token is this caller's own reason to stop waiting — the question called off — not a
         // guard against hanging: the queue settles every job it is handed, refused and torn down alike,
-        // once its audio ends, which the deadline sees to.
+        // once its audio ends, which the deadline sees to. It ends the job as well, so which is seen first is
+        // no answer: called off is called off, never a question that went unheard.
         var outcome = await ticket.Completed.WaitAsync(ct);
+        ct.ThrowIfCancellationRequested();
         if (outcome is { Kind: PlaybackOutcomeKind.Drained, ChunksWritten: > 0 })
         {
             return true;
