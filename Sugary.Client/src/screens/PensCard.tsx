@@ -13,6 +13,7 @@ import { canStartNext, DEFAULT_PEN_DAYS, nextPen, openPens, PEN_KINDS, penStatus
 import { pushState, turnOff, turnOn, type PushState } from "../push";
 import type { PenFields } from "../records";
 import { useSettings } from "../settings";
+import { openReads } from "../reads";
 import { useToast } from "../toast";
 import { useTries } from "../trying";
 import { PenSheet } from "./PenSheet";
@@ -44,18 +45,24 @@ export function PensCard({ readOnly = false }: { readOnly?: boolean }) {
   const [pens, setPens] = useState<Pen[] | null>(null);
   const [publicKey, setPublicKey] = useState<string | null>(null);
   const [reminders, setReminders] = useState<PushState | null>(null);
-  const { busy, error, tap, say } = useTries();
+  const { busy, error, ask, tap, say, unread } = useTries();
   const [sheet, setSheet] = useState<Opening<Pen, PenFields, SavePen> | null>(null);
   const day = (value: string) => formatDays(value, value, language, thisYear);
 
-  const load = useCallback(async () => {
-    try {
-      setPens(await api.pens());
-      say(null);
-    } catch (failure) {
-      say(errorMessage(failure, t));
-    }
-  }, [t, say]);
+  const [reads] = useState(openReads);
+
+  const load = useCallback(
+    () =>
+      reads.read(
+        api.pens,
+        (pens) => {
+          setPens(pens);
+          unread(null);
+        },
+        (failure) => unread(errorMessage(failure, t)),
+      ),
+    [t, unread, reads],
+  );
 
   useEffect(() => {
     void load();
@@ -75,7 +82,7 @@ export function PensCard({ readOnly = false }: { readOnly?: boolean }) {
     if (!(await confirm({ title: t("penNewTitle", { insulin: pen.insulin }), body: t("penNewBody"), confirm: t("penNew") }))) {
       return;
     }
-    await tap(() =>
+    await ask(() =>
       askNow(api.createPen(nextPen(pen, today)), t, {
         saved: () => {
           toast({ text: t("penSaved") });

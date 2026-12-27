@@ -55,14 +55,20 @@ public static class RecipeEndpoints
     }
 
     private static async Task<IResult> CreateAsync(
-        SaveRecipeRequest request, SugaryDbContext db, TimeProvider clock, CancellationToken ct)
+        SaveRecipeRequest request, SugaryDbContext db, TimeProvider clock, HttpContext http, CancellationToken ct,
+        Guid? id = null)
     {
+        if (id is { } named && await db.Recipes.IsKeptAsync(named, ct))
+        {
+            return await UpdateAsync(named, request with { Loaded = null }, db, http, ct);
+        }
+
         if (await ValidateAsync(request, db, ct) is { } problem)
         {
             return problem.Answer();
         }
 
-        var recipe = new Recipe { Id = Guid.NewGuid(), CreatedAt = clock.GetUtcNow() };
+        var recipe = new Recipe { Id = id ?? Guid.NewGuid(), CreatedAt = clock.GetUtcNow() };
         Apply(request, recipe);
         db.Recipes.Add(recipe);
         await db.SaveChangesAsync(ct);

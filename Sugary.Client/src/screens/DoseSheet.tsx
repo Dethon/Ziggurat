@@ -67,8 +67,8 @@ export function DoseSheet({
   const ready = edit.canSave && typeof read === "number" && !!when;
 
   // A meal that is gone is on no list to be taken off by her, and kept would have the dose refused again.
-  async function reread(refused: unknown) {
-    await behind.reread(refused);
+  function reread(refused: unknown) {
+    behind.reread(refused);
     const gone = factsOf(refused, "meal-gone")?.mealIds ?? [];
     edit.set((now) => ({ mealIds: now.mealIds.filter((id) => !gone.includes(id)) }));
   }

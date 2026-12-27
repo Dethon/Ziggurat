@@ -23,6 +23,9 @@ export interface Draft {
   // The rapid insulin she took for this meal, as she typed it. Only ever what she typed: nothing
   // here fills it, and every new meal starts without it. A draft stored before it existed has none.
   insulin?: string;
+  // What the meal was first sent under, once it was: the server keeps one meal by a name, so one sent again after
+  // its answer was lost is never a second.
+  id?: string;
 }
 
 export const emptyDraft: Draft = {
@@ -50,6 +53,7 @@ export type DraftAction =
   | { type: "replace"; item: DraftItem }
   | { type: "remove"; id: string }
   | { type: "insulin"; text: string }
+  | { type: "sent"; id: string }
   | { type: "reset" };
 
 export function reduce(draft: Draft, action: DraftAction): Draft {
@@ -88,6 +92,8 @@ export function reduce(draft: Draft, action: DraftAction): Draft {
     }
     case "insulin":
       return { ...draft, insulin: action.text };
+    case "sent":
+      return { ...draft, id: draft.id ?? action.id };
     case "reset":
       return emptyDraft;
   }

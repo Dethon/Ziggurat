@@ -1,12 +1,14 @@
 namespace McpServerSugary.Refusals;
 
-// Why the server refuses what it was asked, as the value a rule answers with, so nothing is refused without a
-// code. The app says the code in the person's language, its facts filling the sentence; the detail is English,
-// for whoever reads the wire and for an app from before its code.
+// Why the server refuses a record, a figure read off them or somebody's log, as the value a rule answers with. The
+// app says the code in the person's language, its facts filling the sentence; the detail is English, for whoever
+// reads the wire and for an app from before its code. The rest is said by the status and what the app had asked for
+// (errors.ts), with no code: an estimate, a label, a product nobody could look up, an export, nobody signed in. A
+// save over a record changed elsewhere brings that record instead (StaleEdits).
 public sealed record Refusal(
     RefusalCode Code, string Detail, params IReadOnlyList<(string Name, object? Value)> Facts);
 
-// Every reason the Sugary server refuses for, on the wire in kebab case. Each is in
+// Every reason there is a Refusal for, on the wire in kebab case. Each is in
 // Sugary.Client/src/cases/refusals.json with the facts it comes with, and worded by the app (errors.ts).
 public enum RefusalCode
 {

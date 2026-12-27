@@ -69,14 +69,20 @@ public static class FoodEndpoints
     }
 
     private static async Task<IResult> CreateAsync(
-        SaveFoodRequest request, SugaryDbContext db, TimeProvider clock, CancellationToken ct)
+        SaveFoodRequest request, SugaryDbContext db, TimeProvider clock, HttpContext http, CancellationToken ct,
+        Guid? id = null)
     {
+        if (id is { } named && await db.Foods.IsKeptAsync(named, ct))
+        {
+            return await UpdateAsync(named, request with { Loaded = null }, db, http, ct);
+        }
+
         if (Validate(request) is { } problem)
         {
             return problem.Answer();
         }
 
-        var food = new Food { Id = Guid.NewGuid(), CreatedAt = clock.GetUtcNow() };
+        var food = new Food { Id = id ?? Guid.NewGuid(), CreatedAt = clock.GetUtcNow() };
         Apply(request, food);
         db.Foods.Add(food);
         await db.SaveChangesAsync(ct);
@@ -157,7 +163,7 @@ public static class FoodEndpoints
         { Unit: not (null or "g" or "ml") } => new Refusal(
             RefusalCode.UnknownWord, "The unit must be g or ml.", ("field", "unit")),
         { Barcode: { } barcode } when !string.IsNullOrWhiteSpace(barcode) && !Barcodes.IsValid(barcode.Trim()) =>
-            new Refusal(RefusalCode.BadBarcode, "That is not a product barcode."),
+            Barcodes.Bad,
         _ when !Enum.IsDefined(request.Source) => new Refusal(
             RefusalCode.UnknownWord, "Unknown source.", ("field", "source")),
         _ => null
@@ -166,5 +172,7 @@ public static class FoodEndpoints
 
 public static class Barcodes
 {
+    public static readonly Refusal Bad = new(RefusalCode.BadBarcode, "That is not a product barcode.");
+
     public static bool IsValid(string barcode) => barcode.Length is >= 8 and <= 14 && barcode.All(char.IsAsciiDigit);
 }

@@ -20,7 +20,7 @@ export function LinkCard({ now, onChanged }: { now: GlucoseNow; onChanged: () =>
   const { t } = useSettings();
   const toast = useToast();
   const [confirm, confirming] = useConfirm();
-  const { busy, error, tap, say } = useTries();
+  const { busy, error, ask, tap, say } = useTries();
   const [relinking, setRelinking] = useState(false);
   const link = now.link;
 
@@ -41,7 +41,7 @@ export function LinkCard({ now, onChanged }: { now: GlucoseNow; onChanged: () =>
     if (!(await confirm({ title: t("glucoseUnlinkTitle"), body: t("glucoseUnlinkBody"), confirm: t("glucoseUnlink") }))) {
       return;
     }
-    await tap(() =>
+    await ask(() =>
       askNow(api.unlinkGlucose(), t, {
         saved: () => {
           toast({ text: t("glucoseUnlinked") });

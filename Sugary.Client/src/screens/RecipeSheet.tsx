@@ -60,8 +60,8 @@ export function RecipeSheet({
   }
 
   // A food made here and gone since is in no pantry read again: its row says it is missing, as any other's does.
-  async function reread(refused: unknown) {
-    await behind.reread(refused);
+  function reread(refused: unknown) {
+    behind.reread(refused);
     const gone = factsOf(refused, "ingredient-gone")?.foodIds ?? [];
     setMade((current) => current.filter((food) => !gone.includes(food.id)));
   }

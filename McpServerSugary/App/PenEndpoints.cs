@@ -39,10 +39,16 @@ public static class PenEndpoints
 
     // A new pen of a kind replaces the open one, on the day the new one was first used. Another the same day
     // is refused, which would keep a pen used for no days at all; the very pen that is open is the one started
-    // already, on her other phone or by a request whose answer was lost.
+    // already, on her other phone or with a tap whose answer was lost.
     private static async Task<IResult> CreateAsync(
-        SavePenRequest request, SugaryDbContext db, HomeCalendar calendar, CancellationToken ct)
+        SavePenRequest request, SugaryDbContext db, HomeCalendar calendar, HttpContext http, CancellationToken ct,
+        Guid? id = null)
     {
+        if (id is { } named && await db.Pens.IsKeptAsync(named, ct))
+        {
+            return await ReplaceAsync(named, request with { Loaded = null }, db, calendar, http, ct);
+        }
+
         if (DoseRules.Kind(request.Kind) is not { } kind)
         {
             return PenRules.UnknownKind.Answer();
@@ -70,7 +76,7 @@ public static class PenEndpoints
         open.ForEach(p => p.ReplacedOn = openedOn);
         var pen = new Pen
         {
-            Id = Guid.NewGuid(), Kind = kind, Insulin = insulin, OpenedOn = openedOn, Days = days
+            Id = id ?? Guid.NewGuid(), Kind = kind, Insulin = insulin, OpenedOn = openedOn, Days = days
         };
         db.Pens.Add(pen);
         await db.SaveChangesAsync(ct);

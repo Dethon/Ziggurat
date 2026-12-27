@@ -11,6 +11,7 @@ import { MeasurementChart } from "../components/MeasurementChart";
 import { charted, DIABETES_TYPES, fittingRange, history, latest, MEASUREMENT_KINDS, SEXES, UNIT, type HistoryRange } from "../profile";
 import { profileRecord } from "../records";
 import { useSettings } from "../settings";
+import { openReads } from "../reads";
 import { useToast } from "../toast";
 import { useTries } from "../trying";
 import type { DiabetesType, Measurement, MeasurementKind, Profile } from "../types";
@@ -39,19 +40,25 @@ export function ProfileCard({
   const today = localDay(new Date(useMinute()));
   const thisYear = today.slice(0, 4);
   const [measurements, setMeasurements] = useState<Measurement[] | null>(null);
-  const { error, tap, say } = useTries();
+  const { error, ask, say, unread } = useTries();
   const [sheet, setSheet] = useState<{ kind: MeasurementKind; measurement?: Measurement } | null>(null);
   // A kind's history screen, kept open under an entry opened from it, so closing the entry returns there.
   const [viewing, setViewing] = useState<{ kind: MeasurementKind; range: HistoryRange } | null>(null);
 
-  const load = useCallback(async () => {
-    try {
-      setMeasurements(await api.measurements());
-      say(null);
-    } catch (failure) {
-      say(errorMessage(failure, t));
-    }
-  }, [t, say]);
+  const [reads] = useState(openReads);
+
+  const load = useCallback(
+    () =>
+      reads.read(
+        api.measurements,
+        (measurements) => {
+          setMeasurements(measurements);
+          unread(null);
+        },
+        (failure) => unread(errorMessage(failure, t)),
+      ),
+    [t, unread, reads],
+  );
 
   useEffect(() => {
     void load();
@@ -64,11 +71,9 @@ export function ProfileCard({
     }
   }, [viewing, measurements]);
 
-  // Not a tap: a date typed is saved as she leaves it for the button she then presses, and both are to go.
   async function save(change: Partial<Profile>) {
-    say(null);
-    say(
-      await changeNow(profileRecord, profile, change, t, {
+    await ask(() =>
+      changeNow(profileRecord, profile, change, t, {
         saved: (saved) => {
           onChange(saved);
           toast({ text: t("profileSaved") });
@@ -84,7 +89,7 @@ export function ProfileCard({
       return;
     }
     setSheet(null);
-    await tap(() => askNow(api.deleteMeasurement(measurement.id), t, { saved: () => void load() }));
+    await ask(() => askNow(api.deleteMeasurement(measurement.id), t, { saved: () => void load() }));
   }
 
   const day = (value: string) => formatDays(value, value, language, thisYear);
@@ -234,6 +239,7 @@ export function ProfileCard({
           onClose={() => setSheet(null)}
           onSaved={() => {
             setSheet(null);
+            say(null);
             toast({ text: t("measurementSaved") });
             void load();
           }}

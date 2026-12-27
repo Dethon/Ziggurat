@@ -12,6 +12,7 @@ const es = translator("es");
 // The server as the app hears it: each answer in turn, and every body it was sent.
 const answers: (() => Response)[] = [];
 const sent: Record<string, unknown>[] = [];
+const asked: string[] = [];
 const answer = (status: number, body?: unknown) =>
   answers.push(() => new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }));
 const refuse = (current: unknown) => answer(409, { title: "Conflict", detail: "Changed elsewhere", current });
@@ -20,7 +21,9 @@ const refuseBy = (code: string, facts: Record<string, unknown> = {}, status = 40
 beforeEach(() => {
   answers.length = 0;
   sent.length = 0;
-  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+  asked.length = 0;
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    asked.push(url);
     sent.push(init.body ? JSON.parse(String(init.body)) : null);
     const next = answers.shift();
     if (!next) {
@@ -174,30 +177,23 @@ describe("a record open in a sheet", () => {
   });
 
   // She had a period open in the sheet while her other phone noted one over the same days.
-  it("has the list behind read again when her log changed meanwhile, says why after, and keeps what she typed", async () => {
+  it("says why when her log changed meanwhile, without waiting for the list behind to be read again, and keeps what she typed", async () => {
     const period: Period = { id: "p1", start: "2026-11-01", end: "2026-11-04" };
     const { told, after } = behind<Period>();
     const edit = openEdit(periodRecord("2026-11-09"), { record: period }, en);
     edit.set({ end: "2026-11-08" });
-    const [asked, read] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
-    const reread = () => {
-      asked.resolve();
-      return read.promise;
-    };
+    const reread = vi.fn(() => new Promise<void>(() => {}));
     refuseBy("period-overlaps", { start: "2026-11-07" });
-    const saving = edit.save({ ...after, reread });
-    await asked.promise;
-    expect(edit.state()).toMatchObject({ busy: true, error: null });
+    await edit.save({ ...after, reread });
 
-    read.resolve();
-    await saving;
+    expect(reread).toHaveBeenCalledTimes(1);
     expect(edit.state()).toMatchObject({ fields: { start: "2026-11-01", end: "2026-11-08" }, busy: false, canSave: true });
     expect(edit.state().error).toBe(en("periodOverlaps", { start: formatDays("2026-11-07", "2026-11-07", "en", String(new Date().getFullYear())) }));
     expect(told).toEqual({ saved: [], elsewhere: [] });
   });
 
   // The dose sheet takes a meal that is gone out of the dose, which no list has left to be unticked on.
-  it("may take out of the fields what is gone as the list is read again, and still says why", async () => {
+  it("may take out of the fields what is gone, and still says why", async () => {
     const edit = openEdit(doseRecord("en"), { record: dose }, en);
     edit.set({ mealIds: ["m1", "m2"] });
     refuseBy("meal-gone", { mealIds: ["m2"] });
@@ -238,6 +234,25 @@ describe("a record open in a sheet", () => {
 describe("a record not saved yet", () => {
   const blank = { kind: "rapid" as const, units: "", when: "2026-11-05T09:00", note: "", mealIds: [] };
 
+  // The answer to the first may have been lost after the server kept it: it is told that this is the same dose.
+  it("goes by one name however often it is sent, and another sheet's by another", async () => {
+    const edit = openEdit(doseRecord("en"), { blank, create: api.createDose }, en);
+    edit.set({ units: "4" });
+    await edit.save(behind<Dose>().after);
+    expect(edit.state()).toMatchObject({ error: en("errorOffline"), canSave: true });
+    edit.set({ units: "5" });
+    await edit.save(behind<Dose>().after);
+
+    const other = openEdit(doseRecord("en"), { blank, create: api.createDose }, en);
+    other.set({ units: "4" });
+    await other.save(behind<Dose>().after);
+
+    const names = asked.map((address) => new URL(address, "https://sugary").searchParams.get("id"));
+    expect(names[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(names[1]).toBe(names[0]);
+    expect(names[2]).not.toBe(names[0]);
+  });
+
   it("can be saved as it opened, and is made with everything it says", async () => {
     const { told, after } = behind<Dose>();
     const create = vi.fn(async () => dose);
@@ -247,13 +262,10 @@ describe("a record not saved yet", () => {
     edit.set({ units: "4,5" });
     expect(edit.state().changed).toBe(true);
     await edit.save(after);
-    expect(create).toHaveBeenCalledWith({
-      takenAt: new Date("2026-11-05T09:00").toISOString(),
-      units: 4.5,
-      kind: "rapid",
-      note: null,
-      mealIds: [],
-    });
+    expect(create).toHaveBeenCalledWith(
+      { takenAt: new Date("2026-11-05T09:00").toISOString(), units: 4.5, kind: "rapid", note: null, mealIds: [] },
+      expect.any(String),
+    );
     expect(told.saved).toEqual([dose]);
   });
 });
@@ -300,7 +312,7 @@ describe("something new made with one tap", () => {
     expect(reread).not.toHaveBeenCalled();
   });
 
-  it("is refused with what is in its way, the list behind read again first", async () => {
+  it("is refused with what is in its way, and the list behind is read again", async () => {
     const { after, told, reread } = behind<Exercise>();
     const since = "2026-11-05T17:20:37+00:00";
     refuseBy("session-running", { since });

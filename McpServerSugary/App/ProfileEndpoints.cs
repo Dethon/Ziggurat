@@ -84,8 +84,14 @@ public static class ProfileEndpoints
     }
 
     private static async Task<IResult> CreateMeasurementAsync(
-        SaveMeasurementRequest request, SugaryDbContext db, HomeCalendar calendar, CancellationToken ct)
+        SaveMeasurementRequest request, SugaryDbContext db, HomeCalendar calendar, HttpContext http,
+        CancellationToken ct, Guid? id = null)
     {
+        if (id is { } named && await db.BodyMeasurements.IsKeptAsync(named, ct))
+        {
+            return await ReplaceMeasurementAsync(named, request with { Loaded = null }, db, calendar, http, ct);
+        }
+
         if (await ValidateAsync(request, null, db, calendar, ct) is { } problem)
         {
             return problem.Answer();
@@ -93,7 +99,7 @@ public static class ProfileEndpoints
 
         var measurement = new BodyMeasurement
         {
-            Id = Guid.NewGuid(),
+            Id = id ?? Guid.NewGuid(),
             Kind = ProfileRules.Word<BodyMeasure>(request.Kind)!.Value,
             On = request.On!.Value,
             Value = request.Value!.Value

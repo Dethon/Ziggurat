@@ -19,7 +19,7 @@ const SAID: Record<Asking, Partial<Record<number, StringKey>>> = {
     504: "foodEstimateTimeout",
   },
   label: { 400: "labelRefused", 502: "labelNoAnswer", 504: "labelTimeout" },
-  product: { 400: "productBadCode", 502: "productNoAnswer", 504: "productNoAnswer" },
+  product: { 502: "productNoAnswer", 504: "productNoAnswer" },
   save: { 400: "errorNotSaved" },
   load: {},
 };

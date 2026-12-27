@@ -19,29 +19,26 @@ export function WidgetCard() {
   const [confirm, confirming] = useConfirm();
   const [createdAt, setCreatedAt] = useState<string | null | undefined>(undefined);
   const [address, setAddress] = useState<string | null>(null);
-  const { busy, error, tap, say } = useTries();
+  const { busy, error, ask, tap, say, unread } = useTries();
 
   useEffect(() => {
     api.widget().then(
       (state) => setCreatedAt(state.createdAt),
-      (failure) => say(errorMessage(failure, t)),
+      (failure) => unread(errorMessage(failure, t)),
     );
-  }, [t, say]);
+  }, [t, unread]);
 
-  async function mint() {
-    await tap(() =>
-      askNow(api.mintWidget(), t, {
-        saved: (minted) => {
-          setCreatedAt(minted.createdAt);
-          setAddress(widgetImageAddress(window.location.origin, minted.token));
-        },
-      }),
-    );
-  }
+  const mint = () =>
+    askNow(api.mintWidget(), t, {
+      saved: (minted) => {
+        setCreatedAt(minted.createdAt);
+        setAddress(widgetImageAddress(window.location.origin, minted.token));
+      },
+    });
 
   async function replace() {
     if (await confirm({ title: t("widgetReplaceTitle"), body: t("widgetReplaceBody"), confirm: t("widgetReplace") })) {
-      await mint();
+      await ask(mint);
     }
   }
 
@@ -49,7 +46,7 @@ export function WidgetCard() {
     if (!(await confirm({ title: t("widgetRemoveTitle"), body: t("widgetRemoveBody"), confirm: t("widgetRemove") }))) {
       return;
     }
-    await tap(() =>
+    await ask(() =>
       askNow(api.removeWidget(), t, {
         saved: () => {
           setCreatedAt(null);
@@ -124,7 +121,7 @@ export function WidgetCard() {
           </div>
         </>
       ) : createdAt === null ? (
-        <button type="button" className="button button-secondary" disabled={busy} onClick={() => void mint()}>
+        <button type="button" className="button button-secondary" disabled={busy} onClick={() => void tap(mint)}>
           {t("widgetCreate")}
         </button>
       ) : null}

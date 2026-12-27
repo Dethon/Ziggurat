@@ -24,18 +24,19 @@ export interface Editable<R, F extends object, B extends object> extends Saveabl
   read: (fields: F, record: R | null) => B;
 }
 
-// A record of hers, opened with a change already in it or as it is; or a new one, and how it is made.
+// A record of hers, opened with a change already in it or as it is; or a new one, and how it is made: under one
+// name for as long as the sheet is open, so one whose answer was lost is not made twice when she saves again.
 export type Opening<R, F extends object, B extends object> =
   | { record: R; over?: Partial<F> }
-  | { blank: F; create: (body: B) => Promise<R> };
+  | { blank: F; create: (body: B, id: string) => Promise<R> };
 
 // The screen behind an edit, whose list says what her log did meanwhile.
 export interface Behind<R> {
   // Somebody changed the record elsewhere, or deleted it (null).
   elsewhere: (now: R | null, was: R) => void;
-  // Refused over something the list does not show yet: a walk already going, a meal deleted. It is read again
-  // before she is told, so what is in the way is there to see.
-  reread: (refused: unknown) => void | Promise<void>;
+  // Refused over something the list does not show yet: a walk already going, a meal deleted. It is read again, so
+  // what is in the way is there to see; she is told why without waiting for it.
+  reread: (refused: unknown) => void;
 }
 
 // What is done once the server has answered.
@@ -81,6 +82,7 @@ export function openEdit<R, F extends object, B extends object>(
   t: Translate,
 ): Edit<R, F> {
   const listeners = new Set<() => void>();
+  const id = crypto.randomUUID();
   const opened = "record" in opening ? opening.record : null;
   // The fields before anything was changed in them.
   let shown = "record" in opening ? editable.shown(opening.record) : opening.blank;
@@ -125,7 +127,7 @@ export function openEdit<R, F extends object, B extends object>(
     if (state.record !== null) {
       return editable.update(state.record, changedOver(state.record), editable.recorded(state.record));
     }
-    return (opening as { create: (body: B) => Promise<R> }).create(editable.read(state.fields, null));
+    return (opening as { create: (body: B, id: string) => Promise<R> }).create(editable.read(state.fields, null), id);
   }
 
   async function waitedFor<T>(sent: Promise<T>, was: T | null, after: After<T>) {
@@ -133,8 +135,8 @@ export function openEdit<R, F extends object, B extends object>(
     put({ busy: true, error: null });
     const error = await answered(sent, was, t, {
       ...after,
-      reread: async (refused) => {
-        await after.reread(refused);
+      reread: (refused) => {
+        after.reread(refused);
         overLog = true;
       },
     });
@@ -224,7 +226,7 @@ async function answered<R>(
       return t("errorDeletedElsewhere");
     }
     if (logChanged(failure)) {
-      await reread(failure);
+      reread(failure);
     }
     return said(failure);
   }

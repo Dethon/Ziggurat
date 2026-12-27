@@ -81,6 +81,16 @@ describe("draft", () => {
   });
 
   // The units recorded with a meal are only ever ones she typed: never the carbs, never a past dose.
+  // Saved with the answer lost on the way, the meal may be in her log already: whatever is changed in it, and
+  // whether or not the app is opened again first, it is sent as the same one.
+  it("keeps the name it was first sent under, until the next meal", () => {
+    let draft = reduce(estimated(emptyDraft, ["rice"]), { type: "sent", id: "meal-1" });
+    draft = reduce(draft, { type: "add", item: manualItem("yoghurt", 12) });
+    draft = draftFor(keptDraft("ana", draft), "ana");
+    expect(reduce(draft, { type: "sent", id: "meal-2" }).id).toBe("meal-1");
+    expect(reduce(reduce(draft, { type: "reset" }), { type: "sent", id: "meal-2" }).id).toBe("meal-2");
+  });
+
   it("starts every meal with no insulin and clears it on reset", () => {
     expect(emptyDraft.insulin).toBe("");
     let draft = reduce(emptyDraft, { type: "insulin", text: "4,5" });

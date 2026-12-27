@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using McpServerSugary.Refusals;
 using McpServerSugary.Store;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -19,7 +20,7 @@ public static class ProductEndpoints
     {
         if (!Barcodes.IsValid(barcode))
         {
-            return Results.Problem("That is not a product barcode.", statusCode: StatusCodes.Status400BadRequest);
+            return Barcodes.Bad.Answer();
         }
 
         // What she saved herself comes first: it is the label she read, it needs no network, and
