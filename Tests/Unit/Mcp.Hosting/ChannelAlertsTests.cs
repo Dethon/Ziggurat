@@ -27,15 +27,15 @@ public class ChannelAlertsTests
         _alerts = new ChannelAlerts(new ChannelNotificationEmitter(_inbox, DeliveryPolicy.GateOnLive), _clock);
     }
 
-    private static ChannelAlertNotification Low(Account? person = null) => new()
+    private ChannelAlertNotification Low(Account? person = null) => new()
     {
         AlertId = ChannelAlertNotification.NewId(),
         TenantId = (person ?? _her).TenantId,
         People = [person ?? _her],
         Text = "Glucose is low",
         Kind = AnnounceKind.Alarm,
-        RingsFor = TimeSpan.FromMinutes(30),
-        ChannelsAfter = TimeSpan.FromMinutes(3)
+        EndsAt = _clock.GetUtcNow() + TimeSpan.FromMinutes(30),
+        ChannelsFrom = _clock.GetUtcNow() + TimeSpan.FromMinutes(3)
     };
 
     [Fact]
@@ -101,9 +101,9 @@ public class ChannelAlertsTests
     }
 
     // An agent keeps what it rings in memory. One that began again while an alarm rings is handed it at its first
-    // poll, for what is left of it; what ended meanwhile, and an agent still the same, are not.
+    // poll, as it was raised; what ended meanwhile, and an agent still the same, are not.
     [Fact]
-    public async Task AnAgentThatBeganAgain_IsHandedWhatStillRings_ForWhatIsLeftOfIt()
+    public async Task AnAgentThatBeganAgain_IsHandedWhatStillRings()
     {
         await AgentPollsAsync("before");
         var (low, ended) = (Low(), Low());
@@ -114,14 +114,25 @@ public class ChannelAlertsTests
         _clock.Advance(TimeSpan.FromMinutes(1));
         (await AgentPollsAsync("before")).ShouldBeEmpty();
 
-        var again = (await AgentPollsAsync("after")).ShouldHaveSingleItem().Alert;
-
-        again.ShouldBe(low with { RingsFor = TimeSpan.FromMinutes(29), ChannelsAfter = TimeSpan.FromMinutes(2) });
-        _clock.Advance(TimeSpan.FromMinutes(4));
-        (await AgentPollsAsync("last")).ShouldHaveSingleItem().Alert
-            .ShouldBe(low with { RingsFor = TimeSpan.FromMinutes(25), ChannelsAfter = TimeSpan.Zero });
-        _clock.Advance(TimeSpan.FromMinutes(25));
+        (await AgentPollsAsync("after")).ShouldHaveSingleItem().Alert.ShouldBe(low);
+        _clock.Advance(TimeSpan.FromMinutes(28));
+        (await AgentPollsAsync("last")).ShouldHaveSingleItem().Alert.ShouldBe(low);
+        _clock.Advance(TimeSpan.FromMinutes(1));
         (await AgentPollsAsync("too late")).ShouldBeEmpty();
+    }
+
+    // Taken for an agent that was already going: the next one is handed the copy that waited, and what is raised
+    // again as it comes. Whichever it goes by, the alert ends when it was to end as it was raised.
+    [Fact]
+    public async Task AnAlertRaisedAsTheAgentGoes_IsTheSameAlertInEveryCopyTheNextOneGets()
+    {
+        await AgentPollsAsync("before");
+        (await _alerts.RingAsync(Low(), CancellationToken.None)).ShouldBeTrue();
+        _clock.Advance(TimeSpan.FromSeconds(40));
+
+        var copies = await AgentPollsAsync("after");
+
+        copies.Select(item => item.Alert).Distinct().ShouldHaveSingleItem();
     }
 
     // As a process that names itself, and the last batch it received.

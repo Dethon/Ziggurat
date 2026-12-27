@@ -13,14 +13,14 @@ public sealed record RingPlan(TimeSpan Gap, int Rounds, TimeSpan Length, double 
     private static readonly TimeSpan _untilStopped = TimeSpan.FromMinutes(30);
 
     // The longest of any: past it lie numbers a timer cannot wait for, and an alert that throws rings nowhere.
-    private static readonly TimeSpan _longest = TimeSpan.FromDays(1);
+    public static readonly TimeSpan Longest = TimeSpan.FromDays(1);
 
     public static RingPlan Of(InsistentOptions? options)
     {
         var count = Written(options?.MaxRepeats);
         var duration = Seconds(options?.MaxDurationSeconds);
         var gap = Seconds(options?.GapSeconds) ?? TimeSpan.FromSeconds(DefaultGapSeconds);
-        var within = duration ?? (count is null ? _untilStopped : _longest);
+        var within = duration ?? (count is null ? _untilStopped : Longest);
         var rounds = (int)Math.Min(count ?? int.MaxValue, Math.Ceiling(within / gap));
 
         return new RingPlan(
@@ -36,5 +36,5 @@ public sealed record RingPlan(TimeSpan Gap, int Rounds, TimeSpan Length, double 
     private static int? Written(int? value) => value is >= 1 ? value : null;
 
     private static TimeSpan? Seconds(int? value) =>
-        Written(value) is { } seconds ? TimeSpan.FromSeconds(Math.Min(seconds, _longest.TotalSeconds)) : null;
+        Written(value) is { } seconds ? TimeSpan.FromSeconds(Math.Min(seconds, Longest.TotalSeconds)) : null;
 }

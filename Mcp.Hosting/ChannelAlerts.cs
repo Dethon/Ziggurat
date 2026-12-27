@@ -15,11 +15,11 @@ namespace Mcp.Hosting;
 // when it ended elsewhere — dismissed on a channel, or rung out — and one it never says that of is over
 // once it has rung its time.
 //
-// The agent keeps what it rings in memory, so one that began again meanwhile is handed what still rings,
-// for what is left of it by this server's own clock.
+// The agent keeps what it rings in memory, so one that began again meanwhile is handed what still rings. It
+// may hold a copy already, which is the same alert (IRingingAlerts).
 public sealed class ChannelAlerts : IChannelAlerts
 {
-    private readonly ConcurrentDictionary<string, Ringing> _ringing = new();
+    private readonly ConcurrentDictionary<string, ChannelAlertNotification> _ringing = new();
     private readonly ChannelNotificationEmitter _emitter;
     private readonly TimeProvider _time;
 
@@ -34,13 +34,13 @@ public sealed class ChannelAlerts : IChannelAlerts
     public async Task<bool> RingAsync(ChannelAlertNotification alert, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(alert);
-        foreach (var (over, _) in _ringing.Where(entry => Left(entry.Value) <= TimeSpan.Zero))
+        foreach (var (over, _) in _ringing.Where(entry => !StillRings(entry.Value)))
         {
             _ringing.TryRemove(over, out _);
         }
 
         // Held before it is raised, so a stop that lands while it is being taken still finds it.
-        _ringing[alert.AlertId] = new Ringing(alert, _time.GetTimestamp());
+        _ringing[alert.AlertId] = alert;
         if (await _emitter.EmitAlertAsync(alert, ct))
         {
             return true;
@@ -53,9 +53,8 @@ public sealed class ChannelAlerts : IChannelAlerts
     public async Task<IReadOnlyList<DismissedAlert>> StopAllAsync(string tenantId, CancellationToken ct)
     {
         var stopped = _ringing.Values
-            .Where(ringing => ringing.Alert.TenantId == tenantId && Left(ringing) > TimeSpan.Zero)
-            .Where(ringing => _ringing.TryRemove(ringing.Alert.AlertId, out _))
-            .Select(ringing => ringing.Alert)
+            .Where(alert => alert.TenantId == tenantId && StillRings(alert))
+            .Where(alert => _ringing.TryRemove(alert.AlertId, out _))
             .ToList();
 
         await Task.WhenAll(stopped.Select(alert =>
@@ -66,22 +65,15 @@ public sealed class ChannelAlerts : IChannelAlerts
     // It ended on a channel, so nothing here holds it as ringing any more.
     public void Settle(string alertId) => _ringing.TryRemove(alertId, out _);
 
-    private TimeSpan Left(Ringing ringing) => ringing.Alert.RingsFor - _time.GetElapsedTime(ringing.Since);
+    private bool StillRings(ChannelAlertNotification alert) => alert.EndsAt > _time.GetUtcNow();
 
     private void RaiseAgain()
     {
-        foreach (var ringing in _ringing.Values.Where(ringing => Left(ringing) > TimeSpan.Zero))
+        foreach (var alert in _ringing.Values.Where(StillRings))
         {
-            var quiet = ringing.Alert.ChannelsAfter - _time.GetElapsedTime(ringing.Since);
-            _emitter.EmitAlertAsync(ringing.Alert with
-            {
-                RingsFor = Left(ringing),
-                ChannelsAfter = quiet > TimeSpan.Zero ? quiet : TimeSpan.Zero
-            });
+            _emitter.EmitAlertAsync(alert);
         }
     }
-
-    private sealed record Ringing(ChannelAlertNotification Alert, long Since);
 }
 
 public static class ChannelAlertsExtensions

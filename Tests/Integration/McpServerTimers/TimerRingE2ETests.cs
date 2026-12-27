@@ -145,7 +145,7 @@ public class TimerRingE2ETests
                 Identity: IdentityClaims.Person("f1", "0a1b", "voice", [])),
             null));
         var fireLoop = new TimerFireService(
-            store, new AlertRinger(voices, channels, NullLogger<AlertRinger>.Instance), timers, NullLogger<TimerFireService>.Instance);
+            store, new AlertRinger(voices, channels, timers, NullLogger<AlertRinger>.Instance), timers, NullLogger<TimerFireService>.Instance);
         await fireLoop.StartAsync(ct);
 
         // Arm through the VFS — CreateAsync resolves {room: Kitchen} against the hub's /satellites.

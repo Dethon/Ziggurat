@@ -1,3 +1,4 @@
+using Domain.Alerts;
 using Domain.Contracts;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Voice;
@@ -16,23 +17,27 @@ public class AlertRelayTests
     private static readonly Account _fran = new("home", "fran");
     private static readonly Account _laura = new("home", "laura");
 
+    private static readonly TimeSpan _timerRings = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan _alarmRings = TimeSpan.FromMinutes(30);
+
     private readonly ArmedClock _clock = new();
 
-    private static ChannelAlertNotification Pasta() => new()
+    private ChannelAlertNotification Pasta() => new()
     {
         AlertId = ChannelAlertNotification.NewId(),
         TenantId = _fran.TenantId,
         People = [_fran],
         Text = "pasta is ready",
         AgentId = "jonas",
-        RingsFor = TimeSpan.FromMinutes(2)
+        EndsAt = _clock.GetUtcNow() + _timerRings,
+        ChannelsFrom = _clock.GetUtcNow()
     };
 
-    private static ChannelAlertNotification Low() => Pasta() with
+    private ChannelAlertNotification Low() => Pasta() with
     {
         Text = "Glucose is low",
         Kind = AnnounceKind.Alarm,
-        RingsFor = TimeSpan.FromMinutes(30)
+        EndsAt = _clock.GetUtcNow() + _alarmRings
     };
 
     private (Task Running, CancellationTokenSource Stop) Run(params AlertChannel[] channels) =>
@@ -117,12 +122,55 @@ public class AlertRelayTests
         timers.Settled.ShouldHaveSingleItem().ShouldBe((pasta.AlertId, true));
         webchat.Offered.ShouldBeEmpty();
 
-        // Most stops are of an alert no channel ever rings, so none is remembered for long.
-        _clock.Advance(RingingAlerts.StopRemembered);
+        // Most stops are of an alert no channel ever rings, so none is remembered for longer than one can ring.
+        _clock.Advance(RingPlan.Longest);
         voice.Raise(new AlertSignal.Stop(Pasta().AlertId));
         await Eventually.Until(() => !ringing.Remembers(rice.AlertId), "the old stop to be forgotten");
         await stop.CancelAsync();
         await running;
+    }
+
+    // An agent that began again is handed an alert more than once: the copy that waited for it, and the one raised
+    // again as it came. All of them were stopped by the one stop.
+    [Fact]
+    public async Task EveryCopyOfAnAlertStoppedBeforeItArrives_RingsNowhere()
+    {
+        var sugary = new AlertChannel("sugary");
+        var voice = new AlertChannel("voice");
+        var webchat = new AlertChannel("signalr");
+        var ringing = new RingingAlerts(_clock);
+        var (_, stop) = Run(ringing, sugary, voice, webchat);
+        var low = Low();
+
+        voice.Raise(new AlertSignal.Stop(low.AlertId));
+        await Eventually.Until(() => ringing.Remembers(low.AlertId), "the stop to be heard");
+        sugary.Raise(new AlertSignal.Ring(low));
+        await Eventually.Until(() => sugary.Settled.Count == 1, "its origin to be told");
+        sugary.Raise(new AlertSignal.Ring(low));
+        await Eventually.Settle();
+
+        webchat.Offered.ShouldBeEmpty();
+        await stop.CancelAsync();
+    }
+
+    // Its server may be told late that it ended, and raise it again meanwhile.
+    [Fact]
+    public async Task ACopyOfAnAlertThatEnded_RingsNoMore()
+    {
+        var sugary = new AlertChannel("sugary");
+        var webchat = new AlertChannel("signalr");
+        var (_, stop) = Run(sugary, webchat);
+        var low = Low();
+        sugary.Raise(new AlertSignal.Ring(low));
+        await Eventually.Until(() => webchat.Offered.Count == 1, "the offer to go out");
+        webchat.Dismiss();
+        await Eventually.Until(() => sugary.Settled.Count == 1, "its origin to be told");
+
+        sugary.Raise(new AlertSignal.Ring(low));
+        await Eventually.Settle();
+
+        webchat.Offered.Count.ShouldBe(1);
+        await stop.CancelAsync();
     }
 
     [Fact]
@@ -149,7 +197,7 @@ public class AlertRelayTests
             Owner = _fran,
             Text = "pasta is ready",
             AgentId = "jonas",
-            RingsFor = TimeSpan.FromMinutes(2)
+            RingsFor = _timerRings
         });
         await stop.CancelAsync();
     }
@@ -226,17 +274,33 @@ public class AlertRelayTests
         var sugary = new AlertChannel("sugary");
         var webchat = new AlertChannel("signalr");
         var (_, stop) = Run(sugary, webchat);
-        var low = Low() with { ChannelsAfter = TimeSpan.FromMinutes(3) };
+        var low = Low() with { ChannelsFrom = _clock.GetUtcNow() + Alert.UnansweredAfter };
 
         sugary.Raise(new AlertSignal.Ring(low));
-        await _clock.WaitForLiveAsync(low.ChannelsAfter);
-        _clock.Advance(low.ChannelsAfter - TimeSpan.FromSeconds(1));
+        await _clock.WaitForLiveAsync(Alert.UnansweredAfter);
+        _clock.Advance(Alert.UnansweredAfter - TimeSpan.FromSeconds(1));
         await Eventually.Settle();
         webchat.Offered.ShouldBeEmpty();
         _clock.Advance(TimeSpan.FromSeconds(1));
 
         await Eventually.Until(() => webchat.Offered.Count == 1, "the offer to go out");
         webchat.Offered.ShouldHaveSingleItem().RingsFor.ShouldBe(TimeSpan.FromMinutes(27));
+        await stop.CancelAsync();
+    }
+
+    // Its server could not hand it over in time.
+    [Fact]
+    public async Task AnAlertHandedOverWhenItIsOver_IsOfferedNowhere()
+    {
+        var sugary = new AlertChannel("sugary");
+        var webchat = new AlertChannel("signalr");
+        var (_, stop) = Run(sugary, webchat);
+        var low = Low() with { EndsAt = _clock.GetUtcNow() };
+
+        sugary.Raise(new AlertSignal.Ring(low));
+
+        await Eventually.Until(() => sugary.Settled.Count == 1, "its origin to be told");
+        webchat.Offered.ShouldBeEmpty();
         await stop.CancelAsync();
     }
 
@@ -248,15 +312,15 @@ public class AlertRelayTests
         var webchat = new AlertChannel("signalr");
         var voice = new AlertChannel("voice") { Household = ChannelHousehold.Own("home", home: true) };
         var (_, stop) = Run(sugary, webchat, voice);
-        var low = Low() with { ChannelsAfter = TimeSpan.FromMinutes(3) };
+        var low = Low() with { ChannelsFrom = _clock.GetUtcNow() + Alert.UnansweredAfter };
 
         sugary.Raise(new AlertSignal.Ring(low));
-        await _clock.WaitForLiveAsync(low.ChannelsAfter);
+        await _clock.WaitForLiveAsync(Alert.UnansweredAfter);
         voice.Raise(new AlertSignal.Stop(low.AlertId));
 
         await Eventually.Until(() => sugary.Settled.Count == 1, "its origin to be told");
         sugary.Settled.ShouldHaveSingleItem().ShouldBe((low.AlertId, true));
-        _clock.Advance(low.RingsFor);
+        _clock.Advance(_alarmRings);
         await Eventually.Settle();
         webchat.Offered.ShouldBeEmpty();
         await stop.CancelAsync();
@@ -274,8 +338,8 @@ public class AlertRelayTests
 
         timers.Raise(new AlertSignal.Ring(low));
         await Eventually.Until(() => webchat.Offered.Count == 1, "the offer to go out");
-        await _clock.WaitForLiveAsync(low.RingsFor);
-        _clock.Advance(low.RingsFor - TimeSpan.FromSeconds(1));
+        await _clock.WaitForLiveAsync(_alarmRings);
+        _clock.Advance(_alarmRings - TimeSpan.FromSeconds(1));
         await Eventually.Settle();
         webchat.Settled.ShouldBeEmpty();
         _clock.Advance(TimeSpan.FromSeconds(1));

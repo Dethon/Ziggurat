@@ -36,7 +36,7 @@ public sealed class TimerFireServiceTests : IAsyncLifetime
     }
 
     private TimerFireService Service(IHouseholdVoices voices) => new(
-        _store, new AlertRinger(voices, _channels, NullLogger<AlertRinger>.Instance), _time, NullLogger<TimerFireService>.Instance);
+        _store, new AlertRinger(voices, _channels, _time, NullLogger<AlertRinger>.Instance), _time, NullLogger<TimerFireService>.Instance);
 
     private Task ArmAsync(string id, int seconds, string? room, string? text = null)
     {

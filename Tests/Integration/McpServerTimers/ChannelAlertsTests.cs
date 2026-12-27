@@ -59,7 +59,7 @@ public sealed class ChannelAlertsTests : IAsyncLifetime
             await ConnectAsync("signalr", webchat.Endpoint),
             await ConnectAsync("telegram", telegram.Endpoint)
         };
-        _ = new AlertRelay(ConnectionSet.Of<IAlertChannel>(connections), new RingingAlerts(TimeProvider.System), NullLogger<AlertRelay>.Instance, TimeProvider.System).RunAsync(_stopping.Token);
+        _ = new AlertRelay(ConnectionSet.Of<IAlertChannel>(connections), new RingingAlerts(_clock), NullLogger<AlertRelay>.Instance, _clock).RunAsync(_stopping.Token);
 
         // The timers server raises a ring only for an agent polling as it fires (gate-on-live).
         await Eventually.Until(
@@ -88,7 +88,8 @@ public sealed class ChannelAlertsTests : IAsyncLifetime
         offer.Owner.ShouldBe(_fran);
         offer.Text.ShouldBe("pasta is ready");
         offer.AgentId.ShouldBe("jonas");
-        offer.RingsFor.ShouldBe(TimeSpan.FromMinutes(2));
+        // The clock is moved until it is seen to ring.
+        offer.RingsFor.ShouldBeInRange(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2));
         _telegram.Offers.ShouldHaveSingleItem().AlertId.ShouldBe(offer.AlertId);
         _webchat.Dismiss(offer.AlertId);
 

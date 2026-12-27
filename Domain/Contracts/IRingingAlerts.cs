@@ -5,12 +5,11 @@ namespace Domain.Contracts;
 // by key is state, so it lives in Infrastructure (RingingAlerts); what a ring does is AlertRelay's.
 public interface IRingingAlerts
 {
-    // What its being stopped elsewhere cancels, cancelled already when that came first; null when the id
-    // rings already, since a second ring of one alert is the same alert and is offered once.
+    // What its being stopped elsewhere cancels, cancelled already when it is over: its stop may come first, over
+    // another connection, and a copy of it later than its end. Null when the id rings already, since a second
+    // ring of one alert is the same alert and is offered once.
     CancellationToken? Begin(string alertId);
 
-    // Of an id not ringing it is remembered for a moment: the alert may be on its way, over another
-    // connection than its stop.
     Task StopAsync(string alertId);
 
     void End(string alertId);

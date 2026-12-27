@@ -99,14 +99,19 @@ public sealed class AlertRelay(
     {
         try
         {
-            await Task.Delay(alert.ChannelsAfter, time, offering);
+            await Task.Delay(LeftUntil(alert.ChannelsFrom), time, offering);
         }
         catch (OperationCanceledException)
         {
             return false;
         }
 
-        var left = alert.RingsFor - alert.ChannelsAfter;
+        var left = LeftUntil(alert.EndsAt);
+        if (left == TimeSpan.Zero)
+        {
+            return false;
+        }
+
         var waiting = Reached(origin, alert)
             .Where(channel => channel != origin)
             .SelectMany(channel => alert.People.Select(person => (Channel: channel, Task: channel.OfferAlertAsync(
@@ -144,6 +149,12 @@ public sealed class AlertRelay(
 
         logger.LogInformation("Alert {AlertId} could be shown on no channel of its people's", alert.AlertId);
         return false;
+    }
+
+    private TimeSpan LeftUntil(DateTimeOffset moment)
+    {
+        var left = moment - time.GetUtcNow();
+        return left > TimeSpan.Zero ? left : TimeSpan.Zero;
     }
 
     // Where its people are: the deployment's channels and their household's own servers, never another

@@ -23,7 +23,7 @@ public class GlucoseAnnounceTests
     private readonly AlertingChannels _channels = new();
 
     private GlucoseAnnounce Announce() => new(
-        new AlertRinger(_voices, _channels, NullLogger<AlertRinger>.Instance), NullLogger<GlucoseAnnounce>.Instance);
+        new AlertRinger(_voices, _channels, TimeProvider.System, NullLogger<AlertRinger>.Instance), NullLogger<GlucoseAnnounce>.Instance);
 
     [Fact]
     public async Task ATarget_RingsAnAlarmOnTheSubjectsHouseholdsSatellites()

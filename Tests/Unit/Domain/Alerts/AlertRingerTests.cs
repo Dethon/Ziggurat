@@ -4,6 +4,7 @@ using Domain.DTOs.Channel;
 using Domain.DTOs.Voice;
 using Domain.Exceptions;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 
 namespace Tests.Unit.Domain.Alerts;
@@ -15,11 +16,12 @@ public class AlertRingerTests
     private static readonly Account _her = new("household-home", "user-her");
     private static readonly Account _him = new("household-home", "user-him");
 
+    private readonly FakeTimeProvider _clock = new(DateTimeOffset.UtcNow);
     private readonly AlertingVoices _voices = new();
     private readonly AlertingChannels _channels = new();
 
     private Task<AlertRang> RingAsync(Alert alert, CancellationToken ct = default) =>
-        new AlertRinger(_voices, _channels, NullLogger<AlertRinger>.Instance).RingAsync(alert, ct);
+        new AlertRinger(_voices, _channels, _clock, NullLogger<AlertRinger>.Instance).RingAsync(alert, ct);
 
     private static Alert Low(AnnounceTarget? target, params Account[] people) => new()
     {
@@ -57,8 +59,8 @@ public class AlertRingerTests
         (await RingAsync(Low(_bedroom, _her, _him))).ShouldBe(AlertRang.Satellites);
 
         var raised = _channels.Rung.ShouldHaveSingleItem();
-        raised.ChannelsAfter.ShouldBe(TimeSpan.FromMinutes(3));
-        raised.RingsFor.ShouldBe(TimeSpan.FromMinutes(30));
+        raised.ChannelsFrom.ShouldBe(_clock.GetUtcNow() + TimeSpan.FromMinutes(3));
+        raised.EndsAt.ShouldBe(_clock.GetUtcNow() + TimeSpan.FromMinutes(30));
         raised.People.ShouldBe([_her, _him]);
         raised.AlertId.ShouldBe(_voices.Requests.ShouldHaveSingleItem().Request.AlertId);
     }
@@ -83,8 +85,8 @@ public class AlertRingerTests
         (raised.TenantId, raised.Text, raised.Kind, raised.AgentId)
             .ShouldBe((_her.TenantId, "Glucose is low", AnnounceKind.Alarm, "jonas"));
         raised.People.ShouldBe([_her, _him]);
-        raised.ChannelsAfter.ShouldBe(TimeSpan.Zero);
-        raised.RingsFor.ShouldBe(TimeSpan.FromMinutes(30));
+        raised.ChannelsFrom.ShouldBe(_clock.GetUtcNow());
+        raised.EndsAt.ShouldBe(_clock.GetUtcNow() + TimeSpan.FromMinutes(30));
     }
 
     [Fact]
@@ -117,7 +119,7 @@ public class AlertRingerTests
 
         var raised = _channels.Rung.ShouldHaveSingleItem();
         raised.People.ShouldBe([_her, _him]);
-        raised.ChannelsAfter.ShouldBe(TimeSpan.Zero);
+        raised.ChannelsFrom.ShouldBe(_clock.GetUtcNow());
     }
 
     // Its tone sounds and says nothing of what it is about, so the channels do, at once. It is the one the
@@ -134,7 +136,7 @@ public class AlertRingerTests
         known.Length.ShouldBe(32);
         var raised = _channels.Rung.ShouldHaveSingleItem();
         raised.AlertId.ShouldBe(known);
-        raised.ChannelsAfter.ShouldBe(TimeSpan.Zero);
+        raised.ChannelsFrom.ShouldBe(_clock.GetUtcNow());
     }
 
     [Fact]

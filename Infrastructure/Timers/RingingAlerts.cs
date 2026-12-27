@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+using Domain.Alerts;
 using Domain.Contracts;
 
 namespace Infrastructure.Timers;
@@ -7,60 +7,66 @@ namespace Infrastructure.Timers;
 // what still rings by the server that raised it (ChannelAlerts).
 public sealed class RingingAlerts(TimeProvider time) : IRingingAlerts
 {
-    // Far longer than an alert takes to come after its own stop. Every alert dismissed on a satellite is stopped here
-    // and few of them ring here too, so none is kept for good.
-    public static readonly TimeSpan StopRemembered = TimeSpan.FromMinutes(1);
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, CancellationTokenSource> _ringing = [];
 
-    private readonly ConcurrentDictionary<string, long> _stoppedFirst = new();
-    private readonly ConcurrentDictionary<string, CancellationTokenSource> _ringing = new();
+    // The alerts that are over, and since when: for as long as one can ring, a copy of it may still be on its way.
+    private readonly Dictionary<string, long> _over = [];
 
     public CancellationToken? Begin(string alertId)
     {
-        if (_stoppedFirst.TryRemove(alertId, out _))
+        lock (_gate)
         {
-            return new CancellationToken(canceled: true);
-        }
+            if (_ringing.ContainsKey(alertId))
+            {
+                return null;
+            }
 
-        var stopped = new CancellationTokenSource();
-        if (_ringing.TryAdd(alertId, stopped))
-        {
-            return stopped.Token;
-        }
+            if (_over.ContainsKey(alertId))
+            {
+                return new CancellationToken(canceled: true);
+            }
 
-        stopped.Dispose();
-        return null;
+            return (_ringing[alertId] = new CancellationTokenSource()).Token;
+        }
     }
 
-    public async Task StopAsync(string alertId)
+    public Task StopAsync(string alertId)
     {
-        foreach (var (old, _) in _stoppedFirst.Where(entry => time.GetElapsedTime(entry.Value) >= StopRemembered))
+        CancellationTokenSource? stopped;
+        lock (_gate)
         {
-            _stoppedFirst.TryRemove(old, out _);
+            Over(alertId);
+            stopped = _ringing.GetValueOrDefault(alertId);
         }
 
-        if (!_ringing.TryGetValue(alertId, out var stopped))
-        {
-            _stoppedFirst[alertId] = time.GetTimestamp();
-            return;
-        }
-
-        try
-        {
-            await stopped.CancelAsync();
-        }
-        catch (ObjectDisposedException)
-        {
-            // It ended between being found and being stopped.
-        }
+        return stopped?.CancelAsync() ?? Task.CompletedTask;
     }
 
-    public bool Remembers(string alertId) => _stoppedFirst.ContainsKey(alertId);
+    public bool Remembers(string alertId)
+    {
+        lock (_gate)
+        {
+            return _over.ContainsKey(alertId);
+        }
+    }
 
     public void End(string alertId)
     {
-        if (_ringing.TryRemove(alertId, out var stopped))
+        lock (_gate)
         {
-            stopped.Dispose();
+            Over(alertId);
+            _ringing.Remove(alertId);
         }
+    }
+
+    private void Over(string alertId)
+    {
+        foreach (var (old, _) in _over.Where(entry => time.GetElapsedTime(entry.Value) >= RingPlan.Longest).ToList())
+        {
+            _over.Remove(old);
+        }
+
+        _over[alertId] = time.GetTimestamp();
     }
 }

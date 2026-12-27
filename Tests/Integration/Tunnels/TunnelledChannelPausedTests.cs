@@ -424,7 +424,8 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
         TenantId = _fran.TenantId,
         People = [_fran],
         Text = text,
-        RingsFor = TimeSpan.FromMinutes(2)
+        EndsAt = DateTimeOffset.UtcNow + TimeSpan.FromMinutes(2),
+        ChannelsFrom = DateTimeOffset.UtcNow
     };
 
     private static OfferAlertParams Alert(string text) => new()

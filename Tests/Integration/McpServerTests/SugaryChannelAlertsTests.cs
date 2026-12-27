@@ -60,7 +60,7 @@ public class SugaryChannelAlertsTests
         offer.Text.ShouldBe("Glucose is low");
         offer.Kind.ShouldBe(AnnounceKind.Alarm);
         offer.AgentId.ShouldBe("jonas");
-        offer.RingsFor.ShouldBe(TimeSpan.FromMinutes(30));
+        offer.RingsFor.ShouldBeInRange(TimeSpan.FromMinutes(29), TimeSpan.FromMinutes(30));
         ring.Telegram.Offers.ShouldHaveSingleItem().AlertId.ShouldBe(offer.AlertId);
         ring.WebChat.Dismiss(offer.AlertId);
 
@@ -78,7 +78,8 @@ public class SugaryChannelAlertsTests
         People = [person],
         Text = text,
         Kind = AnnounceKind.Alarm,
-        RingsFor = TimeSpan.FromMinutes(30)
+        EndsAt = DateTimeOffset.UtcNow + TimeSpan.FromMinutes(30),
+        ChannelsFrom = DateTimeOffset.UtcNow
     };
 
     private static IChannelAlerts Alerts(SugaryServer server) => server.Services.GetRequiredService<IChannelAlerts>();

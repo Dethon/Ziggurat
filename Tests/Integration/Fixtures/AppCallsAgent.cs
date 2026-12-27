@@ -333,7 +333,7 @@ public sealed class TimersServer : IAsyncDisposable
             .AddFileSystemTools<TimerFileSystem>()
             .AddFileSystemResource<TimerFileSystem>());
         var ringing = new TimerFireService(
-            store, new AlertRinger(satellites, channels, NullLogger<AlertRinger>.Instance), clock, NullLogger<TimerFireService>.Instance);
+            store, new AlertRinger(satellites, channels, clock, NullLogger<AlertRinger>.Instance), clock, NullLogger<TimerFireService>.Instance);
         await ringing.StartAsync(CancellationToken.None);
         return new TimersServer(server, ringing, clock, channels, satellites);
     }
