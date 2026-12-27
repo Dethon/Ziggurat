@@ -55,6 +55,37 @@ public class ChatHistoryProjectionContinuedTests
         shown.Select(h => (h.Content, h.IsInterrupted)).ShouldBe([("tell me", false), ("Once upon", false), ("", true)]);
     }
 
+    // Failed while it worked, a reply is kept as far as it got like a stopped one, and what the person was told is under
+    // it: what it did is the reply's own, cut off there, or its Retry would find nothing to carry on and ask it all again.
+    [Fact]
+    public void ATurnThatFailedAfterItsToolCalls_IsAReplyCutOffAboveItsError()
+    {
+        var shown = Project(Person("look it up"), Calls("c1"), Interrupted(Result("c1")), Failed(Says("refused")));
+
+        shown.Select(h => (h.MessageId, h.IsInterrupted, h.IsError, Steps: h.Steps?.Count))
+            .ShouldBe([(null, false, false, null), ("m-c1", true, false, 1), (null, false, true, null)]);
+    }
+
+    // With words before those calls, what it did after them stays under them.
+    [Fact]
+    public void ATurnThatFailedAfterItsWordsAndCalls_KeepsThoseCallsUnderItsWords()
+    {
+        var shown = Project(
+            Person("look it up"), Interrupted(SaysAndCalls("Let me look.", "c1")), Result("c1"), Failed(Says("refused")));
+
+        shown.Select(h => (h.Content, h.IsInterrupted, After: h.StepsAfter?.Count, Before: h.Steps?.Count))
+            .ShouldBe([("look it up", false, null, null), ("Let me look.", true, 1, null), ("refused", false, null, null)]);
+    }
+
+    // A turn that failed whole kept nothing of a reply: what it loaded on the way is no reply to carry on.
+    [Fact]
+    public void ATurnThatFailedWhole_IsItsMessageAndItsError()
+    {
+        var shown = Project(Failed(Person("look it up")), Failed(Calls("c1")), Failed(Result("c1")), Failed(Says("refused")));
+
+        shown.Select(h => (h.Content, h.IsInterrupted, h.IsError)).ShouldBe([("look it up", false, false), ("refused", false, true)]);
+    }
+
     // Stopped before anything of it was kept, the turn is cut off at the person's own message, which
     // is where the page says so and offers to carry it on.
     [Fact]
@@ -150,6 +181,12 @@ public class ChatHistoryProjectionContinuedTests
     private static ChatMessage Interrupted(ChatMessage message)
     {
         message.MarkInterrupted();
+        return message;
+    }
+
+    private static ChatMessage Failed(ChatMessage message)
+    {
+        message.MarkFailedTurn();
         return message;
     }
 

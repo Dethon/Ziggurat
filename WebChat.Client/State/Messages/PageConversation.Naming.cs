@@ -9,12 +9,30 @@ public sealed partial record PageConversation
 {
     // Nothing the page drew waits for the agent to keep it. A call drawn last with nothing said under it is a
     // reply whose words this page never got (it ended while the page was taking it up again): it still waits,
-    // however much is named.
+    // however much is named. So does one that failed after a call of it answered, which is kept as far as it got.
     public bool AllItDrewIsKept =>
         Messages.LastOrDefault() is not
         { Role: "assistant", EntryId: null, IsError: false, NoReply: false, Tools.Count: > 0, HasWords: false }
+        && !FailedAfterACallNotKept
         && Messages.All(m => m.EntryId is not null || m.IsError || m.NoReply
                              || m is { HasWords: false, Attachments: not { Count: > 0 } });
+
+    // Such a reply is stored under the name of its last call, unless it had said something: then it goes by its words,
+    // and no call after them is ever named.
+    private bool FailedAfterACallNotKept
+    {
+        get
+        {
+            var fromTheEnd = Messages.Reverse().SkipWhile(m => m.IsError).ToList();
+            var unnamed = fromTheEnd
+                .TakeWhile(m => m is { Role: "assistant", EntryId: null, IsError: false, NoReply: false })
+                .ToList();
+            var answered = Messages.SelectMany(m => m.Tools ?? []).Where(t => t.HasAnswered).Select(t => t.CallId).ToHashSet();
+            return Messages.LastOrDefault() is { IsError: true }
+                   && fromTheEnd.ElementAtOrDefault(unnamed.Count) is not { Role: "assistant", IsError: false, HasWords: true }
+                   && unnamed.Any(m => m.Tools?.Any(t => t.Name is not null && answered.Contains(t.CallId)) == true);
+        }
+    }
 
     // A history read in the moment between a reply's end and its keeping lacks the reply: drawn, it would take
     // it off the page.

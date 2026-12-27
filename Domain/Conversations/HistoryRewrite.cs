@@ -38,11 +38,11 @@ public abstract record HistoryRewrite(string? LastSeen)
 
     public static RewriteOutcome Apply(ConversationHistory history, HistoryRewrite rewrite, DateTimeOffset now)
     {
-        // The last message a page could have named: what the line ends on may be shown to nobody.
-        var lastShown = Transcript.Shown(history.Messages).LastOrDefault();
-        var shown = history.Messages.Index().LastOrDefault(x => ReferenceEquals(x.Item, lastShown));
-        var lastSeen = shown.Item is null ? null : HistoryEntries.IdAt(history.Messages, shown.Index);
-        if (lastSeen != rewrite.LastSeen)
+        // The last message a page could have named: what the line ends on may be shown to nobody. What it was told of a
+        // failure it draws with no name until it reads the line again, so the message above that will do.
+        var shown = Transcript.Shown(history.Messages);
+        if (rewrite.LastSeen != NameOf(shown.LastOrDefault(), history.Messages)
+            && rewrite.LastSeen != NameOf(shown.LastOrDefault(m => m.Role == ChatRole.User || !m.IsFailedTurn()), history.Messages))
         {
             return new RewriteRefused(RewriteRefusal.Changed);
         }
@@ -56,6 +56,11 @@ public abstract record HistoryRewrite(string? LastSeen)
             ? new RewriteRefused(refusal)
             : new Rewritten(history, FailedTurnsWhole(rewrite.Make(Stamped(history), at, now)));
     }
+
+    private static string? NameOf(ChatMessage? message, IReadOnlyList<ChatMessage> messages) =>
+        messages.Index().LastOrDefault(x => ReferenceEquals(x.Item, message)) is { Item: not null } at
+            ? HistoryEntries.IdAt(messages, at.Index)
+            : null;
 
     // A failed turn is the line's last: the person's words and what they were told instead of an answer,
     // which a retry replaces. A mark a rewrite left anywhere else — under a reply a version brought back,

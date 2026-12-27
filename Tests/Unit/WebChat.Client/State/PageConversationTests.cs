@@ -124,6 +124,47 @@ public sealed class PageConversationTests
 
     // Two readers of one topic can both carry the same answer, and a wire that said an error can break off
     // with it too.
+    // Read before the agent kept it, a turn that failed after its calls looked settled, for an error was drawn last: its
+    // Retry then sent the message again, and its tools ran twice. A call that never answered is kept by nobody.
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void AReplyThatFailedAfterItsCalls_IsWaitedFor_WhereACallOfItAnswered(bool answered, bool settledAtOnce)
+    {
+        var call = new ToolCallStep { CallId = "c1", Name = "look", Outcome = answered ? ToolCallOutcome.Done : null };
+        var page = PageConversation.Nothing.Take(new MessagesLoaded("topic-1",
+        [
+            new ChatMessageModel { Role = "user", Content = "go", EntryId = "e1" },
+            new ChatMessageModel { Role = "assistant", MessageId = "m1", Tools = [call] },
+            new ChatMessageModel { Role = "assistant", Content = "refused", IsError = true }
+        ]));
+        ChatHistoryMessage asked = new(null, "user", "go", null, null, EntryId: "e1");
+        ChatHistoryMessage reply = new("m1", "assistant", "", null, null, EntryId: "e2", IsInterrupted: true);
+
+        page.Take(new EntryIdsLearned("topic-1", [asked])).AllItDrewIsKept.ShouldBe(settledAtOnce);
+        page.Take(new EntryIdsLearned("topic-1", [asked, reply])).AllItDrewIsKept.ShouldBeTrue();
+    }
+
+    // The history hangs what came after a turn's last words on those words, and names no call after them: named, they are
+    // all there is to wait for.
+    [Fact]
+    public void AReplyThatFailedAfterItsWordsAndACall_WaitsForItsWordsAlone()
+    {
+        var page = PageConversation.Nothing.Take(new MessagesLoaded("topic-1",
+        [
+            new ChatMessageModel { Role = "user", Content = "go", EntryId = "e1" },
+            new ChatMessageModel { Role = "assistant", Content = "Let me look.", MessageId = "m1", EntryId = "e2" },
+            new ChatMessageModel
+            {
+                Role = "assistant", MessageId = "m2",
+                Tools = [new ToolCallStep { CallId = "c1", Name = "look", Outcome = ToolCallOutcome.Done }]
+            },
+            new ChatMessageModel { Role = "assistant", Content = "refused", IsError = true }
+        ]));
+
+        page.AllItDrewIsKept.ShouldBeTrue();
+    }
+
     [Fact]
     public void AFailureSaidTwice_IsDrawnOnce()
     {

@@ -450,6 +450,25 @@ public class HistoryRewriteTests
         outcome.ShouldBeOfType<RewriteRefused>().Reason.ShouldBe(RewriteRefusal.Changed);
     }
 
+    // The error a page draws as a turn fails has no name there until the conversation is read again, so what it names is
+    // the message above. A message that failed is somebody's words, which it has not seen.
+    [Fact]
+    public void ARewrite_FromAPageThatCannotNameTheErrorItShows_IsMade_ButNotOverAMessageItHasNotSeen()
+    {
+        ChatMessage failed(string id, string role)
+        {
+            var message = Message(id, role);
+            message.MarkFailedTurn();
+            return message;
+        }
+
+        var answered = Of(Message("u1", "user"), Message("a1", "assistant"), failed("err", "assistant"));
+        Ids(Apply(answered, new PutAsideReply("u1", "a1")).Messages).ShouldBe(["u1"]);
+
+        var askedSince = Of(Message("u1", "user"), Message("a1", "assistant"), failed("u2", "user"), failed("err", "assistant"));
+        Refused(askedSince, new PutAsideReply("u1", "a1")).ShouldBe(RewriteRefusal.Changed);
+    }
+
     [Fact]
     public void ARewrite_NamingNoMessageOfTheLine_IsRefused()
     {

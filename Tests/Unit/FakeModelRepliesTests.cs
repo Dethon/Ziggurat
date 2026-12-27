@@ -62,6 +62,23 @@ public class FakeModelRepliesTests
         (Said(next), next.Failure).ShouldBe(("Done", null));
     }
 
+    // What a provider will not read is in the conversation from then on: each request that holds it is refused, and none
+    // that does not.
+    [Fact]
+    public void ARequestHoldingTheAnswerItIsToldToRefuse_IsRefused_AndNoOther()
+    {
+        const string demand = $"{GlobDemand} Every request holding 'Plum' is refused.";
+        static JsonObject plum() => new()
+        {
+            ["type"] = "function_call_output", ["call_id"] = "c", ["output"] = """{"answer":"Plum"}"""
+        };
+
+        RefusalOf(Request(User(demand))).ShouldBeNull();
+        RefusalOf(Request(User(demand), Call(), Output())).ShouldBeNull();
+        RefusalOf(Request(User(demand), Call(), plum())).ShouldBe(Unreadable);
+        RefusalOf(Request(User(GlobDemand), Call(), plum())).ShouldBeNull();
+    }
+
     // A turn asked for its conversation's summary (CompactionPrompt.Ask, after a round of tools) answers
     // with one long enough to be kept, and the conversation read through it afterwards, which no longer
     // holds the round, is asked for its tool again: a second round, held on its approval like the first.

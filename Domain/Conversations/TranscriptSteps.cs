@@ -1,5 +1,6 @@
 using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
+using Domain.Extensions;
 using Microsoft.Extensions.AI;
 
 namespace Domain.Conversations;
@@ -8,7 +9,7 @@ namespace Domain.Conversations;
 // on the messages a reader is shown (Transcript.Shown), which a page draws, counts and rewrites by: a
 // turn's calls are kept as messages of their own, but those are no messages to a reader. A step goes on
 // the next words of its turn (Before), and what came after a turn's last words (cut by a steer or a stop
-// before it spoke again) on those words (After). The steps of a turn with no words at all go on the
+// before it spoke again, or a failure, whose error is no words of the reply's) on those words (After). The steps of a turn with no words at all go on the
 // result that stands for its reply. A call's answer is found by its id anywhere in the line, so a call
 // is one step however its result was stored.
 public static class TranscriptSteps
@@ -81,7 +82,7 @@ public static class TranscriptSteps
 
         foreach (var message in line)
         {
-            if (message.Role == ChatRole.User)
+            if (message.Role == ChatRole.User || (message.IsFailedTurn() && lastWords is not null))
             {
                 settle();
                 continue;

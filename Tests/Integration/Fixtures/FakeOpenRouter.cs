@@ -126,11 +126,7 @@ public sealed class FakeOpenRouter : IAsyncDisposable
         _requests.Enqueue(new Request(http.Request.Path, http.Request.Headers.Authorization.ToString(), body));
         if (_refusing != 0)
         {
-            http.Response.StatusCode = _refusing;
-            http.Response.ContentType = "application/json";
-            await http.Response.WriteAsync(
-                new JsonObject { ["error"] = new JsonObject { ["message"] = _refusal, ["code"] = _refusalCode is { } code ? code : _refusing } }.ToJsonString(),
-                Encoding.UTF8, ct);
+            await RefuseAsync(http, _refusing, _refusal, _refusalCode, ct);
             return;
         }
 
@@ -138,6 +134,12 @@ public sealed class FakeOpenRouter : IAsyncDisposable
         {
             http.Response.ContentType = "text/event-stream";
             await http.Response.WriteAsync(scripted(body), Encoding.UTF8, ct);
+            return;
+        }
+
+        if (FakeModelReplies.RefusalOf(body) is { } unreadable)
+        {
+            await RefuseAsync(http, StatusCodes.Status400BadRequest, unreadable, code: null, ct);
             return;
         }
 
@@ -156,6 +158,15 @@ public sealed class FakeOpenRouter : IAsyncDisposable
             await http.Response.WriteAsync(chunk, Encoding.UTF8, ct);
             await http.Response.Body.FlushAsync(ct);
         }
+    }
+
+    private static Task RefuseAsync(HttpContext http, int status, string message, string? code, CancellationToken ct)
+    {
+        http.Response.StatusCode = status;
+        http.Response.ContentType = "application/json";
+        return http.Response.WriteAsync(
+            new JsonObject { ["error"] = new JsonObject { ["message"] = message, ["code"] = code is not null ? code : status } }.ToJsonString(),
+            Encoding.UTF8, ct);
     }
 
     public async ValueTask DisposeAsync()
