@@ -3,7 +3,7 @@
 //! about yet. Everything is per exec (the daemon lives for one command), so nothing is evicted;
 //! any mutation through the bridge drops the cache whole, never the overlay.
 //!
-//! When a write reaches the mount (spike finding 5, and the spec's write semantics):
+//! When a write reaches the mount:
 //! - an existing file commits on the **last release** of its write handles, and only if something
 //!   was written or truncated — never on flush, which fires once per duplicated descriptor, so
 //!   `echo a > f` would otherwise commit an empty intermediate first;

@@ -99,7 +99,7 @@ public class SandboxWritesE2ETests(SandboxE2EFixture fixture)
         Changes(call).ShouldBe([("/vault/notes/todo.md", "write", "applied")]);
     }
 
-    // The spike's `sed -i` replaced a refusing file through its rename; judged as a write to the
+    // `sed -i` replaces a file through a rename; judged as a write to the
     // target, it is refused, the file is unchanged, and the refusal is listed with the mount's words.
     [SkippableFact]
     public async Task SedInPlaceOnAFileTheMountRefuses_LeavesItAndListsTheRefusal()

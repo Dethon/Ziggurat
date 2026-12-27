@@ -31,7 +31,7 @@ using Tests.Integration.Fixtures;
 
 namespace Tests.Integration.Accounts;
 
-// A household's usage (seam 1 of Tenants 4c), as the owner's admin area reads it through the proxy:
+// A household's usage, as the owner's admin area reads it through the proxy:
 // the accounts service's admin API asks the Observability host's usage route with an assertion it
 // signs itself for the owner it verified, and that route answers the household the assertion names
 // and no other. The Observability host here is its shipped gate and API over a real Redis, its

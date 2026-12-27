@@ -8,7 +8,7 @@ using Tests.E2E.Fixtures;
 
 namespace Tests.E2E.WebChat;
 
-// The admin area's usage page in the chat client (seam 2 of Tenants 4c). The stack runs no
+// The admin area's usage page in the chat client. The stack runs no
 // Observability host, so what the page reads for the real admin API is that the figures could not be
 // read; a month's figures are shown by answering the page's usage read as the admin API answers it.
 // That an owner reads their own household's usage and never another's is the admin API's seam

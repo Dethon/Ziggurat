@@ -23,7 +23,7 @@ using Tests.Integration.Fixtures;
 
 namespace Tests.Integration.Accounts;
 
-// The household's people through the admin API (seam 1 of Tenants 4c): an owner invites somebody by a
+// The household's people through the admin API: an owner invites somebody by a
 // passkey link or a Telegram code, changes a member's role and sees-all, disables and re-enables a
 // member and mints one a recovery link. A disabled member is nobody to every channel — no session, no
 // sign-in, no link, no Telegram, no voice — and the agent's own reader of the household's view says so,

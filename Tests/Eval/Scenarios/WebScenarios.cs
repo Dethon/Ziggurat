@@ -163,8 +163,7 @@ public static class WebScenarios
         // of three. Prompt prose saying a snippet is not a source measurably changed nothing, so
         // the marker now rides the search result itself — web_search's envelope and description
         // both say a snippet is a stale summary and the page wins. Move this back to two of three
-        // once runs show it holding. See
-        // .scratch/findings-from-the-eval/issues/03-an-answer-comes-from-the-snippet.md.
+        // once runs show it holding.
         Policy = new RunPolicy(2, 4)
     };
 

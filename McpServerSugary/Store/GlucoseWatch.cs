@@ -24,7 +24,7 @@ public class GlucoseWatch : IHousehold
     // Who a fire runs as.
     public string? UserId { get; set; }
 
-    // The delegation the agent signed for the write that last set it (ticket 12 fills it).
+    // The delegation the agent signed for the write that last set it.
     public string? Delegation { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }

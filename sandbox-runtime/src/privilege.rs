@@ -45,7 +45,7 @@ unsafe fn drop_bounding_set() -> io::Result<()> {
 /// Drops to `identity` for good: groups, gid, the whole capability bounding set, then uid, then
 /// no-new-privs. The bounding set is load-bearing, not tidiness: the container holds SYS_ADMIN for
 /// FUSE, and a child keeps the container's bounding set, so a setuid-root binary run later would
-/// get it back (spike finding 1). No-new-privs closes the same door for every setuid binary at
+/// get it back. No-new-privs closes the same door for every setuid binary at
 /// once, whatever the image happens to ship. Last, the syscall filter (`seccomp`): no user
 /// namespace, which needs no capability to make and is root inside.
 ///

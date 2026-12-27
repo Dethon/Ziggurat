@@ -14,7 +14,7 @@ using Tests.Integration.Fixtures;
 
 namespace Tests.Integration.Accounts;
 
-// The household's keys through the admin API (seam 1 of Tenants 4c): each key is put to its provider
+// The household's keys through the admin API: each key is put to its provider
 // before it is saved — a stub here, never a real one — a key the provider refuses is not saved and
 // the owner is told why, one saved while the provider could not be asked stands unchecked with a
 // warning, and no answer ever carries a saved key, only its state and its last few characters.

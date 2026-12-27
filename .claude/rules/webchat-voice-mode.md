@@ -9,8 +9,6 @@ paths:
 
 # WebChat voice mode
 
-Spec: `.scratch/webchat-voice-mode/spec.md`.
-
 - **The loop is the page's; the hub's two routes keep nothing between requests.** A spoken turn goes through the ordinary send, never a second path.
 - **One endpointing gate**: the satellites' `SilenceGate`, in the hub. No voice detection in JavaScript, and no audio in the WASM heap.
 - **The voice rules ride as an unstored user-role note** ahead of a spoken turn's message (`SpokenTurnNote`), never in the instructions: those are the cached prefix, and a typed turn must stay a chat turn.

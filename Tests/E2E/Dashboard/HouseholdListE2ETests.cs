@@ -6,7 +6,7 @@ using Tests.E2E.Fixtures;
 
 namespace Tests.E2E.Dashboard;
 
-// The operator's household list in the dashboard (seam 3 of Tenants 4c), through the dashboard's own
+// The operator's household list in the dashboard, through the dashboard's own
 // host: the operator creates a household and is shown its owner's link once, sees each household's
 // people, connected servers and last activity, and mints an owner's recovery link; nobody else is let in.
 [Collection("DashboardAdminE2E")]

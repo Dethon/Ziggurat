@@ -25,8 +25,7 @@ public class WebSearchTool
         // Some models open a turn with a search for the literal word "noop" and then do the real
         // work — a throat-clearing probe, not an information need. Answering it here keeps the
         // billed search API and its latency out of a turn that never wanted the web; the eval's
-        // checks ignore the same query by the same definition. See
-        // .scratch/findings-from-the-eval/issues/05-a-turn-sometimes-opens-with-a-noop-search.md.
+        // checks ignore the same query by the same definition.
         if (string.Equals(query.Trim(), "noop", StringComparison.OrdinalIgnoreCase))
         {
             return new JsonObject
@@ -82,8 +81,7 @@ public class WebSearchTool
         {
             ["status"] = "success",
             // Where the model reads it: at the moment the snippet tempts it to answer. The same
-            // rule as prompt prose was tried there and measurably changed nothing — see
-            // .scratch/findings-from-the-eval/issues/03-an-answer-comes-from-the-snippet.md.
+            // rule was tried as prompt prose and measurably changed nothing.
             ["note"] = "Snippets are cached summaries and may be stale; to answer a factual "
                        + "question, open the page with web_browse and answer from what it says.",
             ["query"] = result.Query,

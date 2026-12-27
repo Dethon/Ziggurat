@@ -55,7 +55,7 @@ public sealed class ModalJudge(IJudge judge, ModalJudgmentSettings settings, Tim
 
     private const string NoneCriterion = "No listed control does this.";
 
-    // The wording the probe measured (probe/README.md): the two cookie questions each say that a
+    // The wording the probe measured: the two cookie questions each say that a
     // control opening settings or more information does not close the wall, which is what turned
     // "Manage preferences" from a literal reading of "fewest cookies" into a `none`.
     private static string Framing(string overlay) =>

@@ -27,7 +27,7 @@ using Tests.Unit.Deployment;
 
 namespace Tests.Integration.Agents;
 
-// Agents built per household (seam 3), through the real factory and the agent's own OpenRouter client
+// Agents built per household, through the real factory and the agent's own OpenRouter client
 // against a fake model: a turn runs its household's agent, read from the household's configuration —
 // with its name, its custom instructions, its language and its zone in the prompt the model is sent,
 // and only the servers and tools its features leave it.

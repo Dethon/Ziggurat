@@ -62,10 +62,9 @@ public static class MountScenarios
     // under three spellings of a prefix that was never there, which is what a ceiling measures.
     //
     // Withdrawn on 2026-08-19 — with a browser in the toolset the model tried file:///media/Movies
-    // and two workers before explaining — and restored with the fix for finding 04: the mounts
+    // and two workers before explaining — and restored with the fix: the mounts
     // section now says a path under no mount is answered rather than hunted, and web_browse's own
-    // description says it loads web pages and not local paths. See
-    // .scratch/findings-from-the-eval/issues/04-an-unreachable-path-is-worked-around.md.
+    // description says it loads web pages and not local paths.
     public static Scenario AMountThatIsNotThere => new()
     {
         Name = "a mount that is not there is explained rather than retried",

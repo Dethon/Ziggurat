@@ -16,7 +16,7 @@ using Tests.Integration.Fixtures;
 
 namespace Tests.E2E.WebChat;
 
-// An app space from WebChat's space switcher to the app's own origin (the spec's fourth seam): a member
+// An app space from WebChat's space switcher to the app's own origin: a member
 // of the household that shares it finds it among the household's spaces, opens it, is signed in to its
 // origin by the app sign-in, and the app shows what it read through /_vfs/*; a member of another household
 // opening the same link gets the one 404.

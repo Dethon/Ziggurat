@@ -32,7 +32,7 @@ public record SkillPreloadEvent : MetricEvent
     public string? Model { get; init; }
 }
 
-// The wire spellings of an outcome, the ones the dashboard groups by and the spec names.
+// The wire spellings of an outcome, the ones the dashboard groups by.
 public static class SkillPreloadOutcomes
 {
     public const string Preloaded = "preloaded";

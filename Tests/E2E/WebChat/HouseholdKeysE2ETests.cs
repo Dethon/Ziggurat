@@ -7,7 +7,7 @@ using Tests.E2E.Fixtures;
 
 namespace Tests.E2E.WebChat;
 
-// The admin area's keys page in the chat client (seam 2 of Tenants 4c), its keys put to a stub of
+// The admin area's keys page in the chat client, its keys put to a stub of
 // their providers that the stack runs in process and never a real one.
 //
 // Every person this stack signs in is in the home household, whose turns every collection runs, so no

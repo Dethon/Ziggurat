@@ -102,7 +102,7 @@ public class SugaryCasesTests
         });
     }
 
-    // Ticket 10 films the Nutrition5k dishes again: a case that carries a clip is a video case, and
+    // The Nutrition5k dishes are filmed as well as photographed: a case that carries a clip is a video case, and
     // the scorecard keeps it apart from the photographed ones.
     [Fact]
     public void ACaseWithAClip_IsAVideoCase()

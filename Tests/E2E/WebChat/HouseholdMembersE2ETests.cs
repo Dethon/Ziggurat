@@ -6,7 +6,7 @@ using Tests.E2E.Fixtures;
 
 namespace Tests.E2E.WebChat;
 
-// The admin area's members page in the chat client (seam 2 of Tenants 4c): an owner invites somebody
+// The admin area's members page in the chat client: an owner invites somebody
 // and is shown the link once, changes a member's sees-all, disables a member — who is signed out at
 // once — re-enables them and mints them a recovery link that opens their enrollment.
 //

@@ -20,7 +20,7 @@ using Role = Accounts.Store.Role;
 
 namespace Tests.Integration.Accounts;
 
-// The operator suspends a household from the list and resumes it later (seam 1 of Tenants 4c): while
+// The operator suspends a household from the list and resumes it later: while
 // suspended its sessions are refused at the session check (SessionCheckTests), its tunnel credentials
 // open nothing, the agent's view of it says so — which is how its turns and fires are refused
 // (ChatMonitorAssertionTests, ChatMonitorDelegationTests) — and the relay is told to close its open

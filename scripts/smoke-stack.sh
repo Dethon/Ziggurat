@@ -128,7 +128,7 @@ retry() {
   "$@"
 }
 
-# The household migration as the deploy runs it (.scratch/tenants-config/deploy.md, steps 5 to 8), so
+# The household migration as the deploy runs it (the launch-stack skill, "Migrating into the home household"), so
 # what the tests ask is a stack the deploy path made: the operator signs in first, then the run carries
 # the people into the home household, seeds the home's settings, agents, features and spaces
 # (HouseholdMigration/Home), moves the shared stores into the household and stamps the schedules'

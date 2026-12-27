@@ -34,7 +34,7 @@ using IdealistaSettings = McpServerIdealista.Settings;
 
 namespace Tests.Integration.McpServers;
 
-// A shared server reading its section of the calling household's configuration (seam 4): a real
+// A shared server reading its section of the calling household's configuration: a real
 // server host, called as the agent calls it, asking a real accounts service with what the call
 // proved — never with a household it picked — and seeing a saved section without a restart.
 public class CallHouseholdTests(RedisFixture redis) : IClassFixture<RedisFixture>

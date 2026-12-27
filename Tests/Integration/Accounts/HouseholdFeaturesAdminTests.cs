@@ -12,7 +12,7 @@ using Tests.Integration.Fixtures;
 
 namespace Tests.Integration.Accounts;
 
-// The household's features through the admin API (seam 1 of Tenants 4c): an owner turns a shared
+// The household's features through the admin API: an owner turns a shared
 // server or a domain feature off or on, saved through the features section's own save, and the
 // household's agents are built without it on the next turn. The turn side is the agent's own reader
 // of the household's configuration against a real Redis, as the agent builds a turn's agents from it.

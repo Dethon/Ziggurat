@@ -6,7 +6,7 @@ Date: 2026-10-14
 ## Context
 
 Sugary is the carb-counting app a person with type 1 diabetes uses to count every meal, and it is
-moving into Ziggurat as a server of its own (`McpServerSugary`, `.scratch/sugary/spec.md`). It
+moving into Ziggurat as a server of its own (`McpServerSugary`). It
 keeps three tables: the meals she saved, the foods in each meal, and the foods she keeps on her own
 list. The standalone app already stores them in SQLite through EF Core, one row per meal and one per
 item, with times stored as UTC text so they sort and can be read by eye.
@@ -19,7 +19,7 @@ kind of store has real value: one backup, one container to run, one kind of test
 Sugary's log is a different kind of data:
 
 - **It is relational and read by range.** The `/sugary` mount renders a month at a time, and the
-  app (ticket 02) lists, edits and exports meals by date. In Redis that needs a sorted set of meal
+  app lists, edits and exports meals by date. In Redis that needs a sorted set of meal
   ids by time, a hash or JSON value per meal, and code that keeps the two in step. A range query
   over an index does the same in one line, and the standalone app's queries already do it.
 - **It is rendered as tables.** The mount's files, the app's downloads and what her care team reads
@@ -69,7 +69,7 @@ database server. That would be one more container to run, upgrade and back up, f
 easily in a single file.
 
 **Keep the database in the standalone app and have the server call its API.** It would mean no
-port at all. Rejected by the spec: the app moves into Ziggurat so that its model calls go through
+port at all. Rejected: the app moves into Ziggurat so that its model calls go through
 the agent, and the log has to be readable at `/sugary` with nothing outside the deployment
 involved.
 

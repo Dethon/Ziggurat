@@ -30,7 +30,7 @@ public static class BridgeKinds
 
 // A file or directory as the kernel needs it. Size is null where the mount cannot tell without
 // rendering the file, which the daemon serves with direct I/O: a guessed size of zero reads as
-// empty, silently (spike finding 5).
+// empty, silently.
 public sealed record BridgeAttr(string Kind, long? Size);
 
 public sealed record BridgeEntry(string Name, string Kind);

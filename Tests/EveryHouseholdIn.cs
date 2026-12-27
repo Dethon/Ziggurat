@@ -6,7 +6,7 @@ namespace Tests;
 // The household configuration a shared server reads, for a test or an eval stack with no accounts
 // service: every household is set in one zone (but those `zones` names) and has set no Idealista keys, whatever proof is shown.
 // What a server makes of a real household's section, asked with what its call proved, is
-// CallHouseholdTests' (seam 4); a stack that only needs the zone its dates are read in takes this.
+// CallHouseholdTests'; a stack that only needs the zone its dates are read in takes this.
 // `agents` are every household's agents, for a stack whose schedules mount lists them; `sugaryPeople`
 // every household's people as Sugary's view answers them (nobody, and so nobody granted, by default);
 // `sugaryOff` which households turn Sugary off and whom it is off for (none by default), asked each time so a test can switch

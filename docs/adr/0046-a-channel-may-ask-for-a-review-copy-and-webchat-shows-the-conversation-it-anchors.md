@@ -6,7 +6,7 @@ Date: 2026-10-15
 ## Context
 
 The Sugary app sends every meal estimate as a turn of the `sugary` agent through its own channel
-server (`.scratch/sugary/spec.md`). The channel parses the reply and shows nobody the conversation, so
+server. The channel parses the reply and shows nobody the conversation, so
 once a meal is saved nobody can read what the model was sent and what it answered. The operator wants
 each estimate conversation to also be a WebChat topic under the `sugary` agent, with her photos and
 the reply as sent (a structured reply is its JSON text).
@@ -78,11 +78,11 @@ under their own references.**
 
 ## Considered options
 
-Ticket 05 left three ways to show photos whose bytes rest in Sugary's store.
+There were three ways to show photos whose bytes rest in Sugary's store.
 
 **Give Sugary a download route the WebChat client reaches** (a ticket minted over MCP, the client
 told which channel holds a reference). The bytes rest once, but the browser learns a second origin,
-which needs CORS, HTTPS on Sugary (ticket 12) and a ticket flow spanning two servers. Rejected as the
+which needs CORS, HTTPS on Sugary and a ticket flow spanning two servers. Rejected as the
 most machinery for the least gain.
 
 **Have SignalR proxy an unknown reference to the channel that holds it.** Bytes rest once, and the
@@ -113,7 +113,7 @@ announce them. A flag the deployment resolves is smaller.
   the history. Nothing stops it, since it may be what an operator wants.
 - `IChannelConnection` has two more members. Not connected, `StoreAttachmentAsync` answers false,
   the silent side of ADR 0011's rule: its only caller logs.
-- ~~WebChat's store refuses `video/` types, so a clip (ticket 10) is not copied and shows as a
+- ~~WebChat's store refuses `video/` types, so a clip is not copied and shows as a
   placeholder until that store and the client learn to show one.~~ Superseded by the amendment
   below: the clip is copied and plays, and its stills are not.
 - "The app never waits on WebChat" holds for a host that is down or fails, which is skipped. A host

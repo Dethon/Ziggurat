@@ -6,7 +6,7 @@ using Shouldly;
 
 namespace Tests.Unit.Domain.Agents;
 
-// A household's agents as its turns run them (seam 3): each entry of its agents section a shipped
+// A household's agents as its turns run them: each entry of its agents section a shipped
 // template given the household's name and instructions for it, or a definition seeded for it; the
 // household's language for an agent that pins none; its features withholding the shared servers and
 // the domain features it turned off.

@@ -14,7 +14,7 @@ using Tests.Integration.Fixtures;
 
 namespace Tests.Integration.Accounts;
 
-// The admin API (seam 1 of Tenants 4c), reached as the chat client reaches it through the proxy:
+// The admin API, reached as the chat client reaches it through the proxy:
 // each request is put to the session check for the admin channel first and carries what it answered.
 // Who may do what is decided by the assertion the check signed — the owner role of the household it
 // names, or the operator role — and never by a parameter, the plain headers or the cookie alone.

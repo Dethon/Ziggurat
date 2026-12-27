@@ -21,7 +21,7 @@ using Tests.Integration.Fixtures;
 
 namespace Tests.Integration.Accounts;
 
-// The household's limits on its apps through the admin API (seam 4, the owner admin): the daily caps on their
+// The household's limits on its apps through the admin API: the daily caps on their
 // asks (the household's default and a cap of an app's own) and an app's own storage limit, for one of the
 // household's published apps alone, each saved through its section's own save. The apps server's side is the
 // view it reads on a viewer's `apps` assertion or a call's token, which hears the save.

@@ -6,9 +6,9 @@ public record ApprovalSettings
 }
 
 // The bars the reader acts by, in this server's own appsettings alone: no other host has to agree,
-// and each is a config edit with a probe run behind it (.scratch/jev-voice-approval/probe). They
-// were set on 32 spoken answers measured 2026-09-18: no wrong action at the sure bars, and the
-// lean bar rescued "sí sí" — which the word list already approved — from a re-ask.
+// and each is a config edit with a run of ApprovalReaderJevTests behind it, which holds the probe's
+// answers. They were set on 32 spoken answers measured 2026-09-18: no wrong action at the sure
+// bars, and the lean bar rescued "sí sí" — which the word list already approved — from a re-ask.
 public record ApprovalJudgmentSettings
 {
     // Off is the word list alone, exactly as before Jev; an empty TypeSafe key is the same thing

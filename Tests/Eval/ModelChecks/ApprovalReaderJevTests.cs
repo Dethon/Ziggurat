@@ -14,7 +14,7 @@ using Tests.Integration.McpServers;
 
 namespace Tests.Eval.ModelChecks;
 
-// The probe as a test: the 32 labelled spoken answers from .scratch/jev-voice-approval/probe run
+// The probe as a test: its 32 labelled spoken answers, and the shapes added since, run
 // through the real reader — the shipped questions, bars and word list — against live Jev. What is
 // pinned hard is what the feature is set for: no answer decided the wrong way, because a wrong
 // approval here runs a tool on a permission the person did not give, and a wrong refusal costs
@@ -26,8 +26,7 @@ namespace Tests.Eval.ModelChecks;
 [Trait("Tier", "Full")]
 public class ApprovalReaderJevTests
 {
-    // Measured on 2026-09-18 against jev-1.13.0 with the shipped wording and bars
-    // (.scratch/jev-voice-approval/probe/2026-09-18-wordings-*.txt): "déjalo" and "never mind"
+    // Measured on 2026-09-18 against jev-1.13.0 with the shipped wording and bars: "déjalo" and "never mind"
     // re-ask on every run, and "venga, dale" sits at the sure bar and flips — three on the worse
     // of the two runs. That number, so a wording that loses one more is heard.
     private const int ReAskCeiling = 3;

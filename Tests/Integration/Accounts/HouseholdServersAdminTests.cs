@@ -13,7 +13,7 @@ using Tests.Unit;
 
 namespace Tests.Integration.Accounts;
 
-// The household's own servers in the admin area (seam 1 of Tenants 4c), reached as the chat client
+// The household's own servers in the admin area, reached as the chat client
 // reaches them through the proxy, against the real relay: an owner adds a server and is shown its
 // credential once, the server opens its tunnel with it and is listed connected with its tools, then
 // offline once it stops; a credential revoked here closes its tunnel at once and opens nothing again.

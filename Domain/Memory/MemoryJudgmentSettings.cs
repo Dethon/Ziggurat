@@ -3,10 +3,10 @@ using JetBrains.Annotations;
 namespace Domain.Memory;
 
 // The three memory judgments' bars, in the agent's own appsettings alone: no other host has to
-// agree, and each is a config edit with a probe run behind it. Every bar was set from the probe
-// of 2026-09-18 (`.scratch/jev-memory-judgments/probe/`): the gate's 0.1 skipped 10 of 12 empty
-// windows and none of 14 that held a memory; the check's 0.5 dropped all 13 junk candidates and
-// kept every keeper once an instruction was judged on `supported` alone.
+// agree, and each is a config edit with a run of MemoryJudgeJevTests behind it, which holds the
+// probe's cases. Every bar was set from the probe of 2026-09-18: the gate's 0.1 skipped 10 of 12
+// empty windows and none of 14 that held a memory; the check's 0.5 dropped all 13 junk candidates
+// and kept every keeper once an instruction was judged on `supported` alone.
 public sealed record MemoryJudgmentSettings
 {
     public bool Enabled { get; [UsedImplicitly] init; } = true;

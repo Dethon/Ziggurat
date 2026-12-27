@@ -19,7 +19,7 @@ using Tests.Integration.Fixtures;
 
 namespace Tests.Integration.Accounts;
 
-// The household's spaces through the admin API (seam 1 of Tenants 4c): an owner adds, renames,
+// The household's spaces through the admin API: an owner adds, renames,
 // recolours, reorders and removes spaces and picks the agent each opens on, saved through the spaces
 // section's own save. The chat side is the spaces view the hub reads (ChatHub.GetSpaces), on the
 // person's assertion for its channel, as the hub asks it.

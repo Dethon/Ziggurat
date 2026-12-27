@@ -3,7 +3,7 @@
 //!
 //! Links, not bind mounts: a rename between two mounts must arrive at the daemon as one rename so
 //! the bridge can make it a transfer, and bind mounts make it cross-device, which `mv` silently
-//! turns into copy-and-unlink (spike finding 2). The links live in the container's own root, which
+//! turns into copy-and-unlink. The links live in the container's own root, which
 //! every namespace shares, so they outlast the exec and dangle — ENOENT — wherever the mount is not
 //! served; a name whose path the image already uses is served only at /vfs/<name>.
 

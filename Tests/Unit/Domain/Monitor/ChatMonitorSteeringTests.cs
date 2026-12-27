@@ -396,7 +396,7 @@ public class ChatMonitorSteeringTests
     }
 
     // Every steer the hub drew where the cut turn ended ends exactly once, and every message it drew is in the
-    // stored line, whichever way the agent leaves the step between that end and the steers' turn (ticket 14).
+    // stored line, whichever way the agent leaves the step between that end and the steers' turn.
     // A stop ends their keys at the hub, which hands none back once it drew them: the messages are kept as a
     // stopped turn with no answer, and nothing runs after the stop.
     public enum GatheringExit
@@ -695,7 +695,7 @@ public class ChatMonitorSteeringTests
         model.Requests.Count.ShouldBe(1);
     }
 
-    // Not only steers: every message the hub drew survives a stop that lands before its turn starts (ticket 15).
+    // Not only steers: every message the hub drew survives a stop that lands before its turn starts.
     // The hub's own first send opened the stream and its queued head was written as it was sent, both before
     // the stop's cancel, which names what the stop handed back (nothing here): either is on the person's page,
     // so it is kept as a stopped turn with no answer, and nothing runs after the stop. A fire is nobody's

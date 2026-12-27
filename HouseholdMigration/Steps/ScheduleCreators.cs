@@ -12,8 +12,7 @@ namespace HouseholdMigration.Steps;
 // writer is found by that name and their account stamped beside it; the chat client's and voice's
 // own user id is the account's from now on, so theirs becomes it too. One whose principal names
 // nobody — the voice guest, a stranger, a schedule from before principals were recorded — runs as the
-// owner, as if they had written it in their chat client: the spec's answer for a schedule nobody can
-// be told about. One that records no writer at all — every schedule a deployment from before
+// owner, as if they had written it in their chat client, since nobody can be told about it. One that records no writer at all — every schedule a deployment from before
 // principals kept — is first looked for in the conversation that wrote it (ScheduleWrites): given to
 // the owner instead it would fire as the owner into the owner's private topic, and the person who
 // asked for it would never see it again. What is given to the owner is named, for the operator.

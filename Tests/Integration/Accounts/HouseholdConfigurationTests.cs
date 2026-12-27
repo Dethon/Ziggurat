@@ -14,7 +14,7 @@ using Tests.Integration.Fixtures;
 
 namespace Tests.Integration.Accounts;
 
-// A household's configuration as the accounts service keeps and answers it (seam 1): sections stored
+// A household's configuration as the accounts service keeps and answers it: sections stored
 // and carried forward to their current shape, secrets sealed at rest and unsealed only into the view
 // of the server they belong to, the household taken from what the asker was handed for it and never
 // from what it names, a save announced to every reader, and the master key rotated without

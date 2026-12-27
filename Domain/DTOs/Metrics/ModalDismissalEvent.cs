@@ -27,7 +27,7 @@ public record ModalDismissalEvent : MetricEvent
     public long? DurationMs { get; init; }
 }
 
-// The wire spellings, the ones the dashboard groups by and the spec names.
+// The wire spellings, the ones the dashboard groups by.
 public static class ModalDismissalOutcomes
 {
     public const string Selector = "selector";

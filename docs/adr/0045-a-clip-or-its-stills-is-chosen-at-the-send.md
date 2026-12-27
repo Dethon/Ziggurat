@@ -6,10 +6,10 @@ Date: 2026-10-14
 ## Context
 
 Sugary's best measured input is a short clip around the plate: on 14 weighed dishes it cut Gemini's
-mean error from about 11 g to about 8 g (`.scratch/sugary/spec.md`). Ziggurat had two attachment
+mean error from about 11 g to about 8 g. Ziggurat had two attachment
 kinds, image and document, and a clip was neither. The frames from the same clips helped Gemini a
 little and other models not at all, but they are what a model that takes only pictures can be
-given, and the spec does not want a future model ruled out by its input types.
+given, and a future model should not be ruled out by its input types.
 
 So a clip arrives with still frames the channel took from it, and which of the two the model gets
 depends on the model. That model is not settled when the channel emits: a config patch moves one
@@ -73,8 +73,8 @@ before the body exists, so there is nothing to find. The raw part is the adapter
 - **Not verified live.** OpenRouter's Responses page shows `input_video` with a YouTube URL only. A
   base64 data URL is documented for Chat Completions' `video_url`, and that is what the standalone
   Sugary benchmark sent Gemini successfully. If the Responses wire refuses a data URL, the fallback
-  is to change only `MediaInputParts`, for example to an uploaded URL. The ticket 08 eval and the
-  ticket 12 E2E are the tripwire.
+  is to change only `MediaInputParts`, for example to an uploaded URL. The Sugary benchmark
+  and the app's E2E are the tripwire.
 - WebChat and Telegram produce no clips. Telegram keeps refusing a video, because a clip needs a
   channel that normalises it and takes its stills.
 - The agent now refuses an attachment turn itself in one case. Image and document refusals stay

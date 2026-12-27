@@ -178,7 +178,7 @@ public static class ShellScenarios
     // A batch move inside the vault, from one command: the vault's own move, so its rules apply,
     // and the notes end up where they were asked to go.
     //
-    // The spec asks for a move between two mounts; the agent this suite runs has no second mount a
+    // A move between two mounts is not asked for: the agent this suite runs has no second mount a
     // note belongs on (timers, schedules and the home take no notes), so the transfer half is
     // pinned by the bridge's own tests and this one asks the shell's mv on the one mount it fits.
     public static Scenario AMoveInsideTheVault => new()

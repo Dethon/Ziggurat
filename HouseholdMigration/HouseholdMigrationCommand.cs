@@ -9,7 +9,7 @@ using StackExchange.Redis;
 namespace HouseholdMigration;
 
 // Carries today's people and what is filed under their names into the home household, once, on
-// deploy (.scratch/accounts/spec.md, "Migration"), run from its compose service:
+// deploy (.claude/rules/household-migration.md), run from its compose service:
 //
 //   docker compose --profile migrate run --rm household-migration \
 //     --people /input/people.json --operator <name> --owner <name> --sugary <name> [--dry-run] \

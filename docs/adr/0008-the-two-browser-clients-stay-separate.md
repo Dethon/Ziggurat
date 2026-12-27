@@ -82,9 +82,8 @@ the next reviewer to push more into it on the same reasoning being rejected here
 candidate's own sequencing note asked for this. Rejected because the requirements
 are disjoint: the dashboard would take a rebuild path, a probe, a foreground policy
 and a session-recovery collaborator it has no use for, in order to avoid writing a
-retry policy and a start loop. The chat spec at
-`.scratch/chat-live-connection/spec.md` had already reached the same conclusion from
-the other side.
+retry policy and a start loop. The design of the chat live connection had already
+reached the same conclusion from the other side.
 
 ## Consequences
 

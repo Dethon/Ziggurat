@@ -14,7 +14,7 @@ using Tests.Integration.Fixtures;
 
 namespace Tests.Integration.McpServerTests;
 
-// An owner's caps from end to end, against a real accounts service on a real Redis (seam 1, the origin): the
+// An owner's caps from end to end, against a real accounts service on a real Redis: the
 // owner saves them on the apps page's route, the apps server reads them on the viewer's own `apps` assertion
 // at each ask and keeps them, and a save it hears is read again. Both servers run on the accounts service's
 // clock, which stands still, so nothing it kept runs out: only the save's announcement explains a new limit.

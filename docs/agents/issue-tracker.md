@@ -2,7 +2,7 @@
 
 Issues and specs (you may know a spec as a PRD) for this repo live as markdown files in `.scratch/`.
 
-`.scratch/` is **tracked in git** for this repo, not ignored — the specs and plans there are the record of design decisions and are meant to travel with the history.
+`.scratch/` is **tracked in git** for this repo, not ignored — the specs and plans there are the record of design decisions and are meant to travel with the history. They are deleted once their feature is done, so nothing outside `.scratch/` cites a path, spec, ticket or finding in it: state the fact itself where it is needed.
 
 ## Conventions
 

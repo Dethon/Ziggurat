@@ -8,7 +8,7 @@ using Tests.E2E.Fixtures;
 
 namespace Tests.E2E.WebChat;
 
-// The household's limits on its apps in the admin area (seam 2), the daily caps on their asks and their storage: an owner sets the household's limit
+// The household's limits on its apps in the admin area, the daily caps on their asks and their storage: an owner sets the household's limit
 // and finds it saved after a reload, in the stack's second household (a limit of the home's is read by every
 // app turn of it), put back as found; and sets a published app's own limit and removes one kept for an app no
 // longer listed, against an answer routed in place of the admin API's, since the stack's households publish

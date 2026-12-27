@@ -5,7 +5,7 @@ using Tests.E2E.Fixtures;
 
 namespace Tests.E2E.WebChat;
 
-// The admin area's servers page in the chat client (seam 2 of Tenants 4c): an owner adds a server by
+// The admin area's servers page in the chat client: an owner adds a server by
 // name and is shown its tunnel credential once, sees it listed offline — the stack's real agent is
 // asked, and no tunnel of it is open — and revokes its credential, after which it is gone.
 //

@@ -4,7 +4,7 @@ using Domain.DTOs.Voice;
 
 namespace Infrastructure.Timers;
 
-// Timers are deliberately non-durable (kitchen-scale countdowns; spec defers durability), so a
+// Timers are deliberately non-durable (kitchen-scale countdowns), so a
 // process-local map is the whole store. Keyed by household and id together: an id is the model's to
 // choose, and two households' "pasta" timers are two timers.
 public sealed class InMemoryTimerStore : ITimerStore

@@ -18,9 +18,8 @@ namespace Domain.Prompts;
 // passes through where it was put, and a system or developer item is hoisted to the head of the
 // conversation by some, which moves the cached prefix.
 //
-// The lead is unmeasured wording (.scratch/webchat-voice-mode/spec.md): the suite proves the note
-// is sent, and only the eval's voice scenarios can say how well a model obeys rules that arrive
-// this way.
+// The lead is unmeasured wording: the suite proves the note is sent, and only the eval's voice
+// scenarios can say how well a model obeys rules that arrive this way.
 public static class SpokenTurnNote
 {
     public const string Lead =

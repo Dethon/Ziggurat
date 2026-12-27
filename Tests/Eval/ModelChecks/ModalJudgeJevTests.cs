@@ -13,7 +13,7 @@ using Tests.Integration.McpServers;
 
 namespace Tests.Eval.ModelChecks;
 
-// The probe as a test: the labelled walls from .scratch/jev-modal-dismissal/probe/README.md run
+// The probe as a test: its labelled walls (Tests/Integration/Clients/jev-modal-cases.json) run
 // through the real question builders and the real rule against live Jev, at the shipped bar. Every
 // listed pick and every `none` is pinned exactly, because a wrong click here is a wrong action on
 // somebody's page — the bar the feature is set for. It measures live Jev, so it is part of the eval

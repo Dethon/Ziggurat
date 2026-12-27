@@ -92,6 +92,6 @@ it removes the thing that ends the group.
 - The agent is built from the first turn's sender rather than the first message's.
   These differ only when a command precedes a turn in one group, which the group
   teardown already makes a race window rather than a normal path.
-- Sequenced after the metrics publishing module. Its ticket 03 rewrites the monitor's
+- Sequenced after the metrics publishing module, which rewrites the monitor's
   publish sites against today's layout and asserts the existing monitor tests pass
   unchanged.

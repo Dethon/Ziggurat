@@ -1,6 +1,6 @@
 //! The commit state machine: what a command's writes become, and when. Kernel events go in as the
 //! kernel sends them — including the double flush and the late release — and the bridge's
-//! mutations come out. Spike findings 5 (flush is not commit, `sed -i` renames over) are the cases.
+//! mutations come out. The cases are that a flush is not a commit, and that `sed -i` renames over.
 
 mod common;
 

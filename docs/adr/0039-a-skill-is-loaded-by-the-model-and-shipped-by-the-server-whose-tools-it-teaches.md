@@ -94,8 +94,7 @@ that split rather than by keeping the host out — a description that works only
 on the model, is visible as a lopsided column. The description stays the whole trigger and the
 one advertisement; it now has two readers. Everything else above stands: what moves is decided
 by timing, the server ships the skill, a body is static and is never loaded twice. A turn
-addressed to the local box is never sent to Jev, the boundary ADR 0042 drew. Spec:
-`.scratch/jev-skill-preload/spec.md`.
+addressed to the local box is never sent to Jev, the boundary ADR 0042 drew.
 
 ## Considered options
 

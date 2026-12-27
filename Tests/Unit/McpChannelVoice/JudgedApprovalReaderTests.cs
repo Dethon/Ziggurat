@@ -9,7 +9,7 @@ using Tests.Unit.Judgments;
 
 namespace Tests.Unit.McpChannelVoice;
 
-// The spec's rule (.scratch/jev-voice-approval/spec.md § Decisions) over the answers the probe
+// The reader's rule over the answers the probe
 // measured. Jev alone acts when it is sure; a lean acts only beside a word list that leans the
 // same way; anything else re-asks, and Jev absent is the word list alone, exactly as before.
 public class JudgedApprovalReaderTests

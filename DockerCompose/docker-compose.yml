@@ -785,7 +785,8 @@ services:
   # piping in, never from a file in the volume, the home's keys as .env held them before households:
   # { "telegramBots": { "jack": { "token": BOTS__0 }, "jonas": { "token": BOTS__1 } },
   #   "idealista": { "apiKey": IDEALISTA__APIKEY, "secret": IDEALISTA__SECRET } }.
-  # Running it again changes nothing. The steps are .scratch/tenants-config/deploy.md.
+  # Running it again changes nothing. The steps are in the launch-stack skill, "Migrating into the
+  # home household".
   household-migration:
     image: household-migration:latest
     profiles: ["migrate"]

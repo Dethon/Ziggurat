@@ -11,7 +11,7 @@ using Tests.Integration.Fixtures;
 
 namespace Tests.Integration.Accounts;
 
-// The operator turns the apps feature on or off for a household from the dashboard's list (seam 1):
+// The operator turns the apps feature on or off for a household from the dashboard's list:
 // saved through the features section's own save and announced, so the household's agents are offered
 // the apps server from their next turn, and recorded on that household. Its owners only see it
 // (HouseholdFeaturesAdminTests).

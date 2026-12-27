@@ -5,7 +5,7 @@ Date: 2026-10-14
 
 ## Context
 
-Sugary becomes a channel server whose turns are carb estimates (`.scratch/sugary/spec.md`). The
+Sugary becomes a channel server whose turns are carb estimates. The
 server does not show the agent's reply to anyone: it parses it, computes totals and widened ranges
 from it, and hands the result to the app. A reply it cannot parse is an error the person sees, and
 a reply it half-parses is a wrong number on a health decision. So the channel has to be able to say,

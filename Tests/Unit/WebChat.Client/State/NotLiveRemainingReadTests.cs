@@ -13,7 +13,7 @@ using WebChat.Client.State.Topics;
 
 namespace Tests.Unit.WebChat.Client.State;
 
-// The three reads ticket 05 did not cover. Each answers or says not live, and each caller
+// The three reads NotLiveReadTests does not cover. Each answers or says not live, and each caller
 // leaves the store as it found it. None of them is something the user asked for.
 public sealed class NotLiveRemainingReadTests
 {

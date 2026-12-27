@@ -6,10 +6,10 @@ using McpChannelVoice.Settings;
 
 namespace McpChannelVoice.Services;
 
-// Asks Jev two yes/no questions about the answer and acts by the spec's rule
-// (.scratch/jev-voice-approval/spec.md § Decisions): the judge alone when it is sure; the judge
-// and the word list together when the judge leans and the list leans the same way; a re-ask for
-// everything else. The word list stays the whole answer when the judge is off, absent or late.
+// Asks Jev two yes/no questions about the answer and acts by one rule: the judge alone when it is
+// sure; the judge and the word list together when the judge leans and the list leans the same way;
+// a re-ask for everything else. The word list stays the whole answer when the judge is off, absent
+// or late.
 //
 // Two questions rather than one, because a narrowed answer — "sí, pero la de la cocina no" — is
 // neither a yes nor a no to the whole, and one probability cannot say so: it comes back as a low
@@ -20,8 +20,8 @@ public sealed class JudgedApprovalReader(IJudge judge, ApprovalJudgmentSettings 
     public const string ApprovedQuestionId = "approved";
     public const string DeclinedQuestionId = "declined";
 
-    // The wording the probe measured (probe/2026-09-18-wordings-*.txt, "goahead-asasked"). The
-    // spec's first draft asked for "exactly that, all of it, without changing or narrowing it",
+    // The wording the probe of 2026-09-18 measured. The first draft asked for
+    // "exactly that, all of it, without changing or narrowing it",
     // and Jev read a bare "adelante" or "hazlo" as not quite that — 0.83 to 0.89, under the sure
     // bar, so the answers the word list is blind to all went to the re-ask. Asking for permission
     // "to go ahead with it as asked" and naming the narrowed yes as the exception keeps those at

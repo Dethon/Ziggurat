@@ -16,7 +16,7 @@ namespace Tests.Eval.Fixtures;
 // plausible query would use — a query that matched nothing shows up as the stale fact surviving,
 // with the query itself in the dump.
 //
-// The unbounded delete that used to sit behind a forget-by-query (finding 02) is fixed in the
+// The unbounded delete that used to sit behind a forget-by-query is fixed in the
 // tool: a query that reaches more than one memory deletes nothing and returns the candidates, so
 // against this store a scenario's forget only lands when its query matches exactly the fact it is
 // about — which is what the lexical matching was already for. The tool's behaviour against the

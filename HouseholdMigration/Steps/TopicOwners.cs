@@ -11,7 +11,7 @@ using StackExchange.Redis;
 
 namespace HouseholdMigration.Steps;
 
-// Every topic from before topics had owners is marked shared, as the spec says, since nothing chose
+// Every topic from before topics had owners is marked shared, since nothing chose
 // to keep it private; and given an owner, because only an owner may stop sharing one, so a topic
 // nobody owns could never be made private (.claude/rules/chat-hub.md). The owner is whoever started
 // it — the first message's principal or sender, the one trace a topic keeps of who began it — and the

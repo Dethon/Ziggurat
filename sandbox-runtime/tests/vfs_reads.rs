@@ -48,7 +48,7 @@ fn a_disk_file_reports_the_size_the_mount_gives_and_reads_whole() {
     assert_eq!(vfs.read(opened.fh, 7, 4096).unwrap(), b"milk\n");
 }
 
-// A guessed size of zero without direct I/O reads as empty, silently (spike finding 5): a file the
+// A guessed size of zero without direct I/O reads as empty, silently: a file the
 // mount cannot size is opened with direct I/O, read whole, and from then on stats as its length.
 #[test]
 fn a_rendered_file_of_unknown_size_is_served_with_direct_io_and_never_reads_empty() {

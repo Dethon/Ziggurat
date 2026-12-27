@@ -21,7 +21,7 @@ using Tests.Integration.Fixtures;
 
 namespace Tests.Integration.Accounts;
 
-// The household's agents through the admin API (seam 1 of Tenants 4c): an owner renames an agent and
+// The household's agents through the admin API: an owner renames an agent and
 // edits its custom instructions, sees the versions those replaced and restores one, adds an agent from
 // a shipped template and removes one — and nothing else about an agent. The turn side is the agent's
 // own reader of the household's configuration against a real Redis, built into the agent a turn runs,

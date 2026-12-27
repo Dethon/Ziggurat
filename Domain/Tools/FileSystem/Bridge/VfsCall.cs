@@ -331,7 +331,7 @@ public sealed class VfsCall
 
     // One rename from the kernel, within a mount or across two (both sit in one FUSE filesystem
     // behind links, so `mv` between mounts arrives here whole). Onto something already there it is
-    // judged as a write to that path — the spike's `sed -i` replaced a refusing file exactly this
+    // judged as a write to that path — unjudged, `sed -i` replaces a refusing file exactly this
     // way — and otherwise it is the move tool's call: the mount's own move within one mount, a
     // transfer with move intent across two, so the source is asked whether the path may leave
     // before anything is copied.

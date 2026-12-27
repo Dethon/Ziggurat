@@ -6,7 +6,7 @@ using Tests.E2E.Fixtures;
 
 namespace Tests.E2E.WebChat;
 
-// The household's admin area in the chat client (seam 2 of Tenants 4c): offered to an owner, behind the
+// The household's admin area in the chat client: offered to an owner, behind the
 // same session, saving the household's settings through the admin API and showing what was saved; a
 // member is offered no way in and refused it anyway.
 //

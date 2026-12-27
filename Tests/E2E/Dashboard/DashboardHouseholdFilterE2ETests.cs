@@ -9,7 +9,7 @@ using Tests.E2E.Fixtures;
 
 namespace Tests.E2E.Dashboard;
 
-// The dashboard's household filter (seam 3 of Tenants 4c), through the dashboard's own host: the
+// The dashboard's household filter, through the dashboard's own host: the
 // operator picks a household and every metric page shows its figures alone — what was rolled up for
 // it, and what arrives live — named as the household list names it; all households shows everybody's.
 [Collection("DashboardAdminE2E")]

@@ -7,7 +7,7 @@ using Tests.E2E.Fixtures;
 
 namespace Tests.E2E.WebChat;
 
-// The household's spaces and features in the admin area (seam 2 of Tenants 4c): an owner adds a space
+// The household's spaces and features in the admin area: an owner adds a space
 // with its colour and the agent it opens on, finds it in the chat client as saved, edits it and finds
 // the edit there, and removes it.
 //

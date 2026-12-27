@@ -15,7 +15,7 @@ namespace Tests.Unit.McpServerWebSearch;
 
 // The judge on the browse server, through its real registration: an empty key is a judge that
 // answers absence with no call made, and the settings that tune the judgment ship in the server's
-// own appsettings with the defaults the spec names.
+// own appsettings.
 public class ModalJudgmentRegistrationTests
 {
     [Fact]

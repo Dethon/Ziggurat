@@ -11,10 +11,10 @@ namespace Tests.Integration.AppsRunner;
 // The gate the runner stands on: a script may take all the memory it can, by every way Deno's heap limit
 // does not cover as well as the one it does, and neither the launcher nor the script straight after it
 // notices. What each half of the launcher's answer is for was measured here (launcher.mjs, SCRIPT), and
-// each failure it answers is rare: a few rounds in a thousand. These rounds keep the arrangement honest;
-// ticket 01 of .scratch/app-notifications records the thousands behind it, to be run again on any change
-// to it or to Deno. One script runs at a time because the kernel, with four at once, now and then ended an
-// ordinary one too.
+// each failure it answers is rare: a few rounds in a thousand. These rounds keep the arrangement honest,
+// but too few to meet one: 1,000 to 3,000 a kind (60 for the heap) stood behind it on 2026-11-30, with none
+// failed, and thousands are run again on any change to it, Deno or the container's limits. One script runs
+// at a time because the kernel, with four at once, now and then ended an ordinary one too.
 [Collection(AppsRunnerLanes.Memory)]
 public class AppsRunnerMemoryTests(AppsRunnerContainer runner, ITestOutputHelper output)
 {
@@ -127,8 +127,9 @@ public class AppsRunnerMemoryTests(AppsRunnerContainer runner, ITestOutputHelper
     // Where this container was the first to read Deno, as the deployed one is, the kernel could always take some
     // of it back. A script out of memory was then never ended: what it needed next was read off the disk again,
     // at whatever the disk could give, and everything on the machine waited for it. Kept in memory, none can be
-    // taken. **No test here can be that first reader**, so the rounds of ticket 01 are, and this holds what they
-    // rest on.
+    // taken. **No test here can be that first reader**, so the thousands of rounds run by hand are, and this
+    // holds what they rest on: each kind starts on a Deno nothing has read, a copy of the file in a new image
+    // layer with its cached pages dropped, with the container's disk reads capped.
     [Fact]
     public async Task DenosOwnFiles_AreAllKeptInMemory()
     {

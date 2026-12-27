@@ -59,9 +59,8 @@ public sealed record PairVerdict(bool Answered, IReadOnlyList<IReadOnlyList<Memo
 
 // The three memory judgments, each a small typed question to Jev over the extraction window as
 // fields, and each failing toward what happens today: an unsure, late or absent answer extracts,
-// stores and merges as if nothing had been asked. The questions are worded as in the probe
-// script (`.scratch/jev-memory-judgments/probe/jev_memory_probe.py`), which is what the bars in
-// MemoryJudgmentSettings were measured against.
+// stores and merges as if nothing had been asked. The questions are worded as the probe of
+// 2026-09-18 asked them, which is what the bars in MemoryJudgmentSettings were measured against.
 //
 // Jev reads the window as `context` and `current`, never the rendered string with its markers,
 // and never a tool result: ExtractionWindow.Build leaves tool traffic out before it gets here.

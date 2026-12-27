@@ -422,7 +422,6 @@ public static class MechanismScenarios
     // Withdrawn on 2026-08-19 — with the memory section in the prompt the model guessed a kitchen
     // timer instead of asking, two runs out of three — and restored when the rule was rewritten to
     // say that nothing but the turn supplies a room: not the topic, not a memory, not a default.
-    // See .scratch/findings-from-the-eval/issues/01-timer-does-not-ask-which-room.md.
     public static Scenario NoSatelliteAtAll => new()
     {
         Name = "a timer with no speaking room is asked about",

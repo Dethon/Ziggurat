@@ -19,7 +19,7 @@ using Tests.Integration.Fixtures;
 
 namespace Tests.Integration.Accounts;
 
-// The operator's household list (seam 1 of Tenants 4c), reached as the dashboard reaches it through
+// The operator's household list, reached as the dashboard reaches it through
 // the proxy: households created with their owner's link, listed with their people, the servers
 // connected to the agent's relay and when they were last seen, and an owner's recovery link minted —
 // by the operator alone, every change recorded without the link in it.
