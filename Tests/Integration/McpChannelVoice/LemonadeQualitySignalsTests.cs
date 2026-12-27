@@ -41,6 +41,7 @@ public class LemonadeQualitySignalsTests(LemonadeFixture fixture, ITestOutputHel
         var tts = new OpenAiTextToSpeech(
             factory,
             new OpenAiTtsConfig { BaseUrl = fixture.BaseUrl },
+            TimeProvider.System,
             NullLogger<OpenAiTextToSpeech>.Instance);
         var chunks = new List<AudioChunk>();
         await foreach (var chunk in tts.SynthesizeAsync("hola, ¿qué hora es?", new SynthesisOptions(), cts.Token))

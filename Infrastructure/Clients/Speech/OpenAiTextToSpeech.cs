@@ -17,8 +17,14 @@ namespace Infrastructure.Clients.Speech;
 public sealed class OpenAiTextToSpeech(
     IHttpClientFactory httpFactory,
     OpenAiTtsConfig config,
+    TimeProvider time,
     ILogger<OpenAiTextToSpeech> logger) : ITextToSpeech
 {
+    // How long the server may say nothing, before its answer or between two reads of it. Past anything a
+    // cold model takes; what it bounds is a server that took the request and stopped, which would hold
+    // everything its satellite has yet to say. A backstop, not a tuning parameter.
+    public static readonly TimeSpan Silence = TimeSpan.FromSeconds(30);
+
     private const int SourceRateHz = 24000;
     private static readonly AudioFormat _outputFormat = new()
     {
@@ -54,7 +60,8 @@ public sealed class OpenAiTextToSpeech(
         // ResponseHeadersRead + incremental reads keep the response streaming end to end; a non-2xx
         // throws before any audio is yielded so the playback loop's onError hook fires and the job
         // settles as failed.
-        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        using var response = await AnsweredAsync(
+            token => http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token), ct);
         response.EnsureSuccessStatusCode();
         await using var stream = await response.Content.ReadAsStreamAsync(ct);
 
@@ -65,7 +72,8 @@ public sealed class OpenAiTextToSpeech(
 
         while (true)
         {
-            var read = await stream.ReadAsync(buffer.AsMemory(carried, buffer.Length - carried), ct);
+            var unread = buffer.AsMemory(carried, buffer.Length - carried);
+            var read = await AnsweredAsync(token => stream.ReadAsync(unread, token).AsTask(), ct);
             if (read == 0)
             {
                 break;
@@ -101,5 +109,20 @@ public sealed class OpenAiTextToSpeech(
             throw new InvalidOperationException("Kokoro synthesis returned no audio");
         }
         logger.LogDebug("Kokoro synthesis complete");
+    }
+
+    // One wait on the server. Timed on its own, so what the listener takes over a chunk is not counted.
+    private async Task<T> AnsweredAsync<T>(Func<CancellationToken, Task<T>> ask, CancellationToken ct)
+    {
+        using var silence = new CancellationTokenSource(Silence, time);
+        using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct, silence.Token);
+        try
+        {
+            return await ask(wait.Token);
+        }
+        catch (OperationCanceledException ex) when (silence.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            throw new TimeoutException($"The speech server said nothing for {Silence.TotalSeconds:0} s", ex);
+        }
     }
 }

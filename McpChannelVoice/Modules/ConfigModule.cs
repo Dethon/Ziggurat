@@ -76,9 +76,9 @@ public static class ConfigModule
                 sp.GetRequiredService<ReplyTextAccumulator>(),
                 sp.GetRequiredService<ILogger<VoiceDeliveryRegistry>>()));
 
-        // Streaming TTS reads can outlive the default 100 s client timeout on long replies;
-        // cancellation is driven by the per-turn CancellationToken instead (STT self-bounds via
-        // RequestTimeout).
+        // Streaming TTS reads can outlive the default 100 s client timeout on long replies, so each
+        // use bounds itself: speech by the server's silence (OpenAiTextToSpeech.Silence), STT by its
+        // RequestTimeout.
         services.AddHttpClient(LemonadeHttp.ClientName)
             .ConfigureHttpClient(c => c.Timeout = Timeout.InfiniteTimeSpan);
 
@@ -177,6 +177,7 @@ public static class ConfigModule
                         new OpenAiTextToSpeech(
                             sp.GetRequiredService<IHttpClientFactory>(),
                             settings.Tts.OpenAi,
+                            sp.GetRequiredService<TimeProvider>(),
                             sp.GetRequiredService<ILogger<OpenAiTextToSpeech>>()),
                         settings.Tts.OpenAi.TrailingSilenceTrimThreshold),
                     spokenLanguages,
