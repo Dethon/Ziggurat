@@ -42,12 +42,12 @@ public sealed class PathJail
     public string DeniedMessage => $"Access denied: path must be within {Root}";
 
     // What is still arriving is nobody's path yet, though it may be kept under the root.
-    public bool Contains(string fullPath) => Landing(fullPath) is not null;
+    public bool Contains(string fullPath) => Landing(Path.TrimEndingDirectorySeparator(fullPath)) is not null;
 
     private string? Landing(string fullPath) =>
         IsUnder(fullPath, Root, _rootWithSeparator)
         && (fullPath.Equals(Root, Comparison) || HoldsEntry(fullPath))
-        && LandingOf(Path.TrimEndingDirectorySeparator(fullPath)) is { } physical
+        && LandingOf(fullPath) is { } physical
         && IsUnder(physical, _physicalRoot.Value.Root, _physicalRoot.Value.WithSeparator)
         && !ArrivingFiles.Holds(Path.GetRelativePath(Root, fullPath))
         && !ArrivingFiles.Holds(Path.GetRelativePath(_physicalRoot.Value.Root, physical))
@@ -157,5 +157,5 @@ public sealed class PathJail
     // The place itself and not the way to it, for what is put there by more than one step: it is where the path was
     // judged to lead, whatever becomes of the links on it.
     public bool TryLand(string path, [NotNullWhen(true)] out string? landing) =>
-        (landing = Landing(Combine(path))) is not null;
+        (landing = Landing(Path.TrimEndingDirectorySeparator(Combine(path)))) is not null;
 }

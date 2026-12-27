@@ -194,6 +194,21 @@ public class PathJailTests : IDisposable
         _jail.Contains(_jail.Root).ShouldBeTrue();
     }
 
+    // Where the link itself is kept is outside; what it stands for is the root under whatever spelling.
+    [Theory]
+    [InlineData("")]
+    [InlineData("/")]
+    public void Contains_ARootThatIsALink_IsInside(string ending)
+    {
+        var link = Path.Combine(_outside, "root");
+        if (!TryCreateSymlink(link, _root, directory: true))
+        {
+            return;
+        }
+
+        new PathJail(link).Contains(link + ending).ShouldBeTrue();
+    }
+
     // The hole this type closes: a prefix match without a separator let /library-backup pass as
     // though it were inside /library.
     [Fact]
