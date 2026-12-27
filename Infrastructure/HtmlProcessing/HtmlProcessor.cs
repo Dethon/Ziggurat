@@ -32,7 +32,7 @@ public static class HtmlProcessor
     public static async Task<HtmlProcessingResult> ProcessAsync(BrowseRequest request, string html,
         CancellationToken ct, Uri? pageAddress = null)
     {
-        // Parse the string directly. The html came from page.ContentAsync() and is already a
+        // Parse the string directly. The html came from the browser and is already a
         // correctly-decoded Unicode string; round-tripping it through a byte stream (req.Content)
         // makes AngleSharp re-decode it per the document's <meta charset>, double-encoding accents
         // on pages that declare a legacy charset (e.g. aemet.es / ISO-8859-15).
@@ -58,10 +58,6 @@ public static class HtmlProcessor
     private static readonly string[] _bloatingImageAttributes =
         ["srcset", "data-src", "data-image", "data-mediabook", "data-path"];
 
-    // On a frame a person can see, written by the browse: what the page calls it and whose it is. Its own
-    // document is another read; the text says the frame is there, so its reader knows to look in it.
-    public const string FrameMarkAttribute = "data-ziggurat-frame";
-
     // What follows a visitor around and says nothing of where a link leads.
     private static readonly HashSet<string> _trackingParameters = new(StringComparer.Ordinal)
     {
@@ -80,10 +76,10 @@ public static class HtmlProcessor
             }
         }
 
-        foreach (var frame in document.QuerySelectorAll($"iframe[{FrameMarkAttribute}]").ToList())
+        foreach (var frame in document.QuerySelectorAll($"iframe[{PageMarks.Frame}]").ToList())
         {
             var note = document.CreateElement("p");
-            note.TextContent = $"[frame {frame.GetAttribute(FrameMarkAttribute)}: web_snapshot lists what is in it]";
+            note.TextContent = $"[frame {frame.GetAttribute(PageMarks.Frame)}: web_snapshot lists what is in it]";
             frame.Replace(note);
         }
 
