@@ -49,8 +49,8 @@ public sealed partial class AppsFileSystem
         };
     }
 
-    private async Task<FsResult<T>?> OverQuotaAsync<T>(BuiltApp app, long added, long replaced, CancellationToken ct) where T : class =>
-        await limits.BytesOfAsync(app, _household, ct) is var limit && store.SizeOf(app) - replaced + added > limit
+    private async Task<FsResult<T>?> OverQuotaAsync<T>(BuiltApp app, long growth, CancellationToken ct) where T : class =>
+        await limits.BytesOfAsync(app, _household, ct) is var limit && store.SizeOf(app) + growth > limit
             ? Quota<T>("bytes per repository", limit,
                 "Remove what the app no longer needs (old build output, large images) before adding more; or, once the app "
                 + "is published, ask an owner of the household to raise its storage limit on the apps page.")

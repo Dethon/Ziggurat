@@ -68,6 +68,24 @@ public sealed class WebFilesFileSystemTests : IDisposable
         Entries(await mine.GlobAsync("/", "*", CancellationToken.None)).ShouldBe(["a.bin"]);
     }
 
+    // Judged with what it replaces taken off, and a directory by all it holds.
+    [Theory]
+    [InlineData("one/x.bin", "two/x.bin", true)]
+    [InlineData("one", "two", true)]
+    [InlineData("one/x.bin", "two/y.bin", false)]
+    [InlineData("one", "three", false)]
+    public async Task ACopy_IsJudgedByWhatItAdds(string source, string destination, bool fits)
+    {
+        var mine = _mount.For(new FileSystemCaller(TestTurns.Of("mine"), null));
+        await mine.WriteBlobAsync("one/x.bin", Convert.ToBase64String(new byte[400]), 0, false, true, CancellationToken.None);
+        await mine.WriteBlobAsync("two/x.bin", Convert.ToBase64String(new byte[300]), 0, false, true, CancellationToken.None);
+
+        var copied = await mine.CopyAsync(source, destination, overwrite: true, createDirectories: true, CancellationToken.None);
+
+        (copied is FsResult<FsCopyResult>.Err { Error: var refused } ? refused.ErrorCode : null)
+            .ShouldBe(fits ? null : ToolError.Codes.QuotaExceeded);
+    }
+
     [Theory]
     [InlineData("/web/cv.pdf")]
     [InlineData("cv.pdf")]

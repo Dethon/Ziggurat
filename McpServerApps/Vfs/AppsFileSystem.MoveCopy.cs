@@ -90,18 +90,14 @@ public sealed partial class AppsFileSystem
                     return refused;
                 }
 
-                var files = File.Exists(from.Full)
-                    ? [(Source: from.Full, Relative: "")]
-                    : DiskWalk.Entries(from.Full).Where(entry => !entry.IsDirectory)
-                        .Select(file => (Source: file.Path, Relative: Path.GetRelativePath(from.Full, file.Path).Replace('\\', '/')))
-                        .ToList();
-                if (files.Any(f => IsUnder(f.Relative, "node_modules") || IsUnder(f.Relative, ".git")))
+                if (Directory.Exists(from.Full) && DiskWalk.Entries(from.Full).Where(entry => !entry.IsDirectory)
+                        .Select(file => Path.GetRelativePath(from.Full, file.Path).Replace('\\', '/'))
+                        .Any(file => IsUnder(file, "node_modules") || IsUnder(file, ".git")))
                 {
                     return NodeModules<FsCopyResult>();
                 }
 
-                var bytes = files.Sum(f => new FileInfo(f.Source).Length);
-                if (await OverQuotaAsync<FsCopyResult>(to.App, bytes, 0, ct) is { } quota)
+                if (await OverQuotaAsync<FsCopyResult>(to.App, DiskTransfer.Growth(from.Full, to.Full), ct) is { } quota)
                 {
                     return quota;
                 }

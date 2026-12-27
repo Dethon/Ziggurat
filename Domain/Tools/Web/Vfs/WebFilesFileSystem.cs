@@ -113,7 +113,9 @@ public sealed class WebFilesFileSystem(WebFileAreas areas, IFileSystemClient cli
 
     public override async Task<FsResult<FsCopyResult>> CopyAsync(string sourcePath, string destinationPath,
         bool overwrite, bool createDirectories, CancellationToken ct) =>
-        Area.Resolve(sourcePath) is { } source && new FileInfo(source).Length > Area.Room
+        new PathJail(Area.Directory) is var jail
+        && jail.TryResolve(sourcePath, out var source) && jail.TryResolve(destinationPath, out var destination)
+        && DiskTransfer.Growth(source, destination) > Area.Room
             ? Full<FsCopyResult>()
             : await Disk.CopyAsync(sourcePath, destinationPath, overwrite, createDirectories, ct);
 

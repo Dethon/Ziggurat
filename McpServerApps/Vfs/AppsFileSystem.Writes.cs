@@ -57,7 +57,7 @@ public sealed partial class AppsFileSystem
                 }
 
                 var bytes = System.Text.Encoding.UTF8.GetByteCount(content);
-                if (await OverQuotaAsync<FsCreateResult>(entry.App, bytes, ExistingLength(entry.Full), ct) is { } quota)
+                if (await OverQuotaAsync<FsCreateResult>(entry.App, bytes - ExistingLength(entry.Full), ct) is { } quota)
                 {
                     return quota;
                 }
@@ -116,8 +116,8 @@ public sealed partial class AppsFileSystem
                     return manifest;
                 }
 
-                if (await OverQuotaAsync<FsEditResult>(entry.App, System.Text.Encoding.UTF8.GetByteCount(applied.Content), ExistingLength(entry.Full), ct)
-                    is { } quota)
+                if (await OverQuotaAsync<FsEditResult>(
+                        entry.App, System.Text.Encoding.UTF8.GetByteCount(applied.Content) - ExistingLength(entry.Full), ct) is { } quota)
                 {
                     return quota;
                 }
@@ -213,7 +213,7 @@ public sealed partial class AppsFileSystem
 
                 var added = (long)(contentBase64.Length / 4 * 3);
                 var replaced = offset == 0 ? ExistingLength(entry.Full) : 0;
-                if (await OverQuotaAsync<FsBlobWriteResult>(entry.App, added, replaced, ct) is { } quota)
+                if (await OverQuotaAsync<FsBlobWriteResult>(entry.App, added - replaced, ct) is { } quota)
                 {
                     return quota;
                 }

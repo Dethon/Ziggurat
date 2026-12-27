@@ -443,6 +443,36 @@ public class McpAppsServerTests
         big["message"]!.GetValue<string>().ShouldContain("bytes per repository is 65536");
     }
 
+    // A copy that replaces what is there makes the app no larger than the copy is over it, a file or a directory's
+    // files over their own names; one that brings a name of its own is weighed whole.
+    [Theory]
+    [InlineData("/glucose/one/x.bin", "/glucose/two/x.bin", true)]
+    [InlineData("/glucose/one", "/glucose/two", true)]
+    [InlineData("/glucose/one", "/glucose/three", false)]
+    [InlineData("/glucose/one/x.bin", "/glucose/two/y.bin", false)]
+    public async Task ACopyOverWhatIsThere_IsJudgedWithWhatItReplacesTakenOff(string source, string destination, bool fits)
+    {
+        await using var server = await AppsServer.StartAsync(s => s with { Quotas = s.Quotas with { BytesPerRepository = 512 * 1024 } });
+        await server.AppAsync(AppsServer.Her, "glucose");
+        await server.CreateAsync(AppsServer.Her, "/glucose/one/x.bin", new string('1', 180 * 1024));
+        await server.CreateAsync(AppsServer.Her, "/glucose/two/x.bin", new string('2', 180 * 1024));
+
+        var answer = await server.CallAsync("fs_copy", new Dictionary<string, object?>
+        {
+            ["sourcePath"] = source, ["destinationPath"] = destination, ["overwrite"] = true
+        }, AppsServer.TurnOf(AppsServer.Her));
+
+        if (fits)
+        {
+            answer["status"]!.GetValue<string>().ShouldBe("copied", answer.ToJsonString());
+            (await server.ReadAsync(AppsServer.Her, "/glucose/two/x.bin")).ShouldContain("111");
+        }
+        else
+        {
+            answer["message"]!.GetValue<string>().ShouldContain("bytes per repository is 524288");
+        }
+    }
+
     // A file copied in is a call for each part of it, and an accounts service that takes its time to fail would
     // cost each part that time again. Once it has been away a while it is asked again.
     [Fact]

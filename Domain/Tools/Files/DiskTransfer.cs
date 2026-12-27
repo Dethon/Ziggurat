@@ -72,6 +72,17 @@ public static class DiskTransfer
         }
     }
 
+    // How much more its disk holds once a copy is made: what the copy brings, less what it takes the place of.
+    public static long Growth(string source, string destination) =>
+        Directory.Exists(source)
+            ? Entries(source).Sum(entry => IsLink(entry)
+                ? -LengthOf(Path.Combine(destination, Path.GetFileName(entry)))
+                : Growth(entry, Path.Combine(destination, Path.GetFileName(entry))))
+            : LengthOf(IsLink(source) ? new FileInfo(source).ResolveLinkTarget(returnFinalTarget: true)!.FullName : source)
+              - LengthOf(destination);
+
+    private static long LengthOf(string path) => new FileInfo(path) is { Exists: true, LinkTarget: null } file ? file.Length : 0;
+
     public static ToolErrorResult AlreadyThere(string name) => ToolError.Result(
         ToolError.Codes.AlreadyExists,
         $"Destination already exists: {name}",
