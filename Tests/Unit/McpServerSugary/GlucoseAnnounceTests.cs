@@ -40,22 +40,21 @@ public class GlucoseAnnounceTests
         _channels.Rung.ShouldBeEmpty();
     }
 
-    // Left out, it rings as a timer does: at once, at full volume, until somebody stops it — never a
-    // one-shot announcement nothing could dismiss. One that does not read is left out too, rather than
-    // the alarm not ringing.
+    // Left out, it rings as one with nothing written does: until somebody stops it. Never a one-shot
+    // announcement nothing could dismiss. One that does not read is left out too, rather than the alarm
+    // not ringing.
     [Theory]
     [InlineData(null)]
     [InlineData("""{"gapSeconds": "often"}""")]
-    public async Task NoInsistentOptionsToRead_RingsInsistentlyAsATimerDoes(string? insistent)
+    public async Task NoInsistentOptionsToRead_RingsUntilItIsStopped(string? insistent)
     {
         await Announce().RingAsync(Fired(), Effect("""{"all": true}""", insistent), Report(), CancellationToken.None);
 
-        _voices.Requests.ShouldHaveSingleItem().Request.Insistent
-            .ShouldBe(new InsistentOptions { GapSeconds = 10, MaxRepeats = 12, RampStartPercent = 100 });
+        _voices.Requests.ShouldHaveSingleItem().Request.Insistent.ShouldBe(new InsistentOptions());
     }
 
-    // Given, its fields are hers and what it leaves out is the voice server's alarm default, as a home
-    // watch's announcement reads it.
+    // Given, its fields are hers and what it leaves out is every alarm's default, as a home watch's
+    // announcement reads it.
     [Fact]
     public async Task InsistentOptions_AreTheWatchsOwn()
     {

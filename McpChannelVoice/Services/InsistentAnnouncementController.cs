@@ -53,7 +53,7 @@ public sealed class InsistentAnnouncementController(
         {
             // The alarm never rang — exactly when the phone must find out. rounds=0 marks
             // "never spoken"; fire-and-forget so the caller's HTTP response isn't held by the POST.
-            _ = Task.Run(() => TryEscalateAsync(request, targetIds, 0));
+            _ = Task.Run(() => EscalateAsync(request, targetIds, rounds: 0));
             return new AnnounceResponse
             {
                 AnnouncementId = announcementId,
@@ -71,7 +71,8 @@ public sealed class InsistentAnnouncementController(
         var words = new AlertWords(token => tts.SynthesizeAsync(request.Text, options, token), time, logger);
         var first = words.Next(handle.Token);
 
-        _ = Task.Run(() => RunLoopAsync(announcementId, request, plan, handle, targetIds, words, first));
+        var over = Task.Run(() => RunLoopAsync(announcementId, plan, handle, words, first));
+        _ = EscalateUnansweredAsync(request, handle, over);
 
         var satellites = targetIds.Select(id =>
             new AnnouncementOutcome { Id = id, Status = sessions.Get(id) is not null ? AnnouncementOutcome.Started : AnnouncementOutcome.Offline }).ToList();
@@ -84,26 +85,17 @@ public sealed class InsistentAnnouncementController(
     }
 
     private async Task RunLoopAsync(
-        string announcementId, AnnounceRequest request, RingPlan plan, AlertHandle handle, IReadOnlyList<string> targetIds,
-        AlertWords words, Task<IReadOnlyList<AudioChunk>?> first)
+        string announcementId, RingPlan plan, AlertHandle handle, AlertWords words, Task<IReadOnlyList<AudioChunk>?> first)
     {
         try
         {
-            var rounds = await RingAsync(announcementId, plan, handle, targetIds, words, first);
+            await RingAsync(announcementId, plan, handle, words, first);
 
-            // Out of the registry before what it ended as is read, and before the slow webhook: a wake from
-            // here on finds no alert to dismiss.
+            // Out of the registry before what it ended as is read: a wake from here on finds no alert to dismiss.
             alerts.Discard(handle);
-            if (handle.IsAcknowledged)
-            {
-                metrics.Publish(AlarmEvent(VoiceMetric.AlarmAcknowledged, targetIds, rounds));
-                await StopOnChannelsAsync(handle);
-            }
-            else
-            {
-                metrics.Publish(AlarmEvent(VoiceMetric.AlarmUnacknowledged, targetIds, rounds));
-                await TryEscalateAsync(request, targetIds, rounds);
-            }
+            metrics.Publish(AlarmEvent(
+                handle.IsAcknowledged ? VoiceMetric.AlarmAcknowledged : VoiceMetric.AlarmUnacknowledged, handle));
+            await StopOnChannelsAsync(handle);
         }
         catch (Exception ex)
         {
@@ -113,17 +105,15 @@ public sealed class InsistentAnnouncementController(
         {
             // Discard BEFORE asking who is still covered, so this alert no longer counts itself.
             alerts.Discard(handle);
-            SendSpeakerVolume(targetIds.Where(id => alerts.CountFor(id) == 0), "alert-release");
+            SendSpeakerVolume(handle.SatelliteIds.Where(id => alerts.CountFor(id) == 0), "alert-release");
         }
     }
 
-    // How many rounds it came to. It is over once its last round is, on every satellite that had one (heard,
-    // failed, or gone with its satellite), or once somebody stops it.
-    private async Task<int> RingAsync(
-        string announcementId, RingPlan plan, AlertHandle handle, IReadOnlyList<string> targetIds,
-        AlertWords words, Task<IReadOnlyList<AudioChunk>?> first)
+    // It is over once its last round is, on every satellite that had one (heard, failed, or gone with its
+    // satellite), or once somebody stops it.
+    private async Task RingAsync(
+        string announcementId, RingPlan plan, AlertHandle handle, AlertWords words, Task<IReadOnlyList<AudioChunk>?> first)
     {
-        var round = 0;
         try
         {
             while (true)
@@ -132,19 +122,19 @@ public sealed class InsistentAnnouncementController(
                 // mid-alarm comes back with no hold, and one that was rebooting when the loop
                 // started never got the first one. Both heal within a round. The satellite's hold
                 // is idempotent, so a re-assert to a satellite that already holds costs nothing.
-                SendSpeakerVolume(targetIds, "alert-hold");
+                SendSpeakerVolume(handle.SatelliteIds, "alert-hold");
 
-                var gain = plan.GainFor(round);
-                var spoken = round == 0 ? first : words.Next(handle.Token);
-                var said = OnlineSessions(targetIds)
+                var gain = plan.GainFor(handle.Rounds);
+                var spoken = handle.Rounds == 0 ? first : words.Next(handle.Token);
+                var said = OnlineSessions(handle.SatelliteIds)
                     .Select(session => session.Playback.Enqueue(BuildJob(announcementId, handle, spoken, session, gain)).Completed)
                     .ToList();
-                round++;
+                handle.CountRound();
 
-                if (round >= plan.Rounds)
+                if (handle.Rounds >= plan.Rounds)
                 {
                     await Task.WhenAll(said).WaitAsync(handle.Token);
-                    return round;
+                    return;
                 }
 
                 await Task.Delay(plan.Gap, time, handle.Token);
@@ -152,7 +142,6 @@ public sealed class InsistentAnnouncementController(
         }
         catch (OperationCanceledException) when (handle.Token.IsCancellationRequested)
         {
-            return round;
         }
     }
 
@@ -198,13 +187,9 @@ public sealed class InsistentAnnouncementController(
     // Reported about the first target: an alert covering several satellites is one ring, and the
     // metric names where it was aimed. Stamped through the same identity as every other report, so
     // the room and the household cannot go missing from it.
-    private VoiceEvent AlarmEvent(VoiceMetric metric, IReadOnlyList<string> targetIds, int rounds)
-    {
-        var evt = new VoiceEvent { Metric = metric, DurationMs = rounds };
-        return targetIds.Count == 0
-            ? evt
-            : evt.About(SatelliteIdentity.Of(targetIds[0], registry.GetById(targetIds[0])));
-    }
+    private VoiceEvent AlarmEvent(VoiceMetric metric, AlertHandle handle) =>
+        new VoiceEvent { Metric = metric, DurationMs = handle.Rounds }
+            .About(SatelliteIdentity.Of(handle.SatelliteIds[0], registry.GetById(handle.SatelliteIds[0])));
 
     // The tone at once, then the words when they are there. The next round cuts this one off, so one
     // still waiting for its words holds nothing up.
@@ -226,7 +211,7 @@ public sealed class InsistentAnnouncementController(
     // holds which of the ids are ringing, and one that is not is nothing to it.
     private async Task StopOnChannelsAsync(AlertHandle handle)
     {
-        if (handle.OnAChannel)
+        if (!handle.IsAcknowledged || handle.OnAChannel)
         {
             return;
         }
@@ -237,9 +222,27 @@ public sealed class InsistentAnnouncementController(
         }
     }
 
-    // Ack-gated escalation: an unacknowledged ALARM (never a timer) is handed to HA via webhook so an
-    // automation can notify another channel. Fire-and-forget: failures are logged, never retried.
-    private async Task TryEscalateAsync(AnnounceRequest request, IReadOnlyList<string> targetIds, int rounds)
+    // An alarm nobody stops is told of elsewhere, once: when it has gone unanswered long enough, or as soon as it
+    // has rung out, where that is sooner.
+    private async Task EscalateUnansweredAsync(AnnounceRequest request, AlertHandle handle, Task over)
+    {
+        try
+        {
+            await over.WaitAsync(Alert.UnansweredAfter, time);
+        }
+        catch (TimeoutException)
+        {
+        }
+
+        if (!handle.IsAcknowledged)
+        {
+            await EscalateAsync(request, handle.SatelliteIds, handle.Rounds);
+        }
+    }
+
+    // An ALARM (never a timer) is handed to HA via webhook so an automation can notify another channel.
+    // Fire-and-forget: failures are logged, never retried.
+    private async Task EscalateAsync(AnnounceRequest request, IReadOnlyList<string> targetIds, int rounds)
     {
         var url = settings.Announce.Escalation.WebhookUrl;
         if (request.Kind != AnnounceKind.Alarm || string.IsNullOrWhiteSpace(url))

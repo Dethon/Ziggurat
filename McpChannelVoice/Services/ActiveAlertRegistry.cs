@@ -5,6 +5,7 @@ namespace McpChannelVoice.Services;
 public sealed class AlertHandle
 {
     private readonly CancellationTokenSource _cts;
+    private int _rounds;
 
     public AlertHandle(
         CancellationTokenSource cts, IReadOnlyList<string> satelliteIds, string text, AnnounceKind kind,
@@ -28,6 +29,11 @@ public sealed class AlertHandle
     public IReadOnlyList<string> AlertIds { get; }
     public CancellationToken Token => _cts.Token;
     public bool IsAcknowledged { get; private set; }
+
+    // How many rounds have gone out so far.
+    public int Rounds => Volatile.Read(ref _rounds);
+
+    public void CountRound() => Interlocked.Increment(ref _rounds);
 
     // It was dismissed on one of those channels, which the agent has told the others.
     public bool OnAChannel { get; private set; }

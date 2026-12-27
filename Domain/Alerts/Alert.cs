@@ -6,8 +6,10 @@ namespace Domain.Alerts;
 // What is to be rung, for whom and where: a household's timer or glucose alarm.
 public sealed record Alert
 {
-    // How a timer rings, and an alarm that says nothing of how: heard at once at full volume, ten seconds
-    // apart for two minutes, which is also how long a channel rings (AlertRelay.RingWindow).
+    // How long an alarm goes unanswered where it rings before its people are looked for elsewhere.
+    public static readonly TimeSpan UnansweredAfter = TimeSpan.FromMinutes(3);
+
+    // How a timer rings: heard at once at full volume, ten seconds apart for two minutes.
     public static readonly InsistentOptions TimerRing = new() { GapSeconds = 10, MaxRepeats = 12, RampStartPercent = 100 };
 
     public required string TenantId { get; init; }

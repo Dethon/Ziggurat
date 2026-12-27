@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Domain.Alerts;
 using Domain.Contracts;
 using Domain.DTOs.Metrics;
 using Domain.DTOs.Metrics.Enums;
@@ -827,6 +828,29 @@ public class InsistentAnnouncementControllerTests
         http.Requests[0].Body.ShouldContain("kitchen-01");
         http.Requests[0].Body.ShouldContain("\"rounds\":1");
 
+        await DrainPumpAsync(pump, time, run);
+    }
+
+    // Three minutes with nobody at a satellite is somebody to be looked for elsewhere, whatever is left of the
+    // ring; and its end says nothing more.
+    [Fact]
+    public async Task Unanswered_ForThreeMinutes_PostsTheWebhookOnce_AndRingsOn()
+    {
+        var time = new ArmedClock();
+        var http = new RecordingHandler();
+        var h = BuildHarness(time, online: true, SettingsWithEscalation(), http, "kitchen-01");
+        var (pump, _, run) = PumpPlays(h.Sessions.Get("kitchen-01")!, time);
+        var began = time.GetUtcNow();
+
+        await h.Controller.StartAsync(Alarm("Take out the trash", gapSeconds: 60, repeats: 6), CancellationToken.None);
+        await AdvanceUntilAsync(time, () => http.Requests.Count == 1, TimeSpan.FromSeconds(60));
+
+        (time.GetUtcNow() - began).ShouldBeInRange(Alert.UnansweredAfter, Alert.UnansweredAfter + TimeSpan.FromSeconds(30));
+        h.Alerts.CountFor("kitchen-01").ShouldBe(1);
+        await AdvanceUntilAsync(
+            time, () => h.Publisher.Events.Any(e => e.Metric == VoiceMetric.AlarmUnacknowledged), TimeSpan.FromSeconds(60));
+        await Eventually.Settle();
+        http.Requests.Count.ShouldBe(1);
         await DrainPumpAsync(pump, time, run);
     }
 

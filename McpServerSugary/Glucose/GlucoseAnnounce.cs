@@ -29,10 +29,10 @@ public sealed class GlucoseAnnounce(AlertRinger alerts, ILogger<GlucoseAnnounce>
             People = writer == watch.Subject ? [watch.Subject] : [watch.Subject, writer],
             Text = effect.Text,
             Kind = AnnounceKind.Alarm,
-            // The watch's own when written, each field left out the voice server's alarm default as a home
-            // watch's reads. Left out whole, a timer's: with no insistence at all it would be a one-shot
-            // the hub keeps nothing of, so nothing could stop it.
-            Insistent = Read<InsistentOptions>(effect.Insistent, watch) ?? Alert.TimerRing,
+            // The watch's own when written, each field left out every alarm's default as a home watch's reads.
+            // Left out whole, all of them: with no insistence at all it would be a one-shot the hub keeps
+            // nothing of, so nothing could stop it.
+            Insistent = Read<InsistentOptions>(effect.Insistent, watch) ?? new InsistentOptions(),
             AgentId = watch.Watch.AgentId
         }, ct);
         logger.Log(rang == AlertRang.Nowhere ? LogLevel.Warning : LogLevel.Information,
