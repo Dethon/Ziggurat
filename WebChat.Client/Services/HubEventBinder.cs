@@ -18,6 +18,8 @@ public sealed class HubEventBinder(IHubEventDispatcher hubEventDispatcher) : IHu
                 "OnTopicChanged", hubEventDispatcher.HandleTopicChanged),
             connection.On<StreamStartedNotification>(
                 "OnStreamStarted", hubEventDispatcher.HandleStreamStarted),
+            connection.On<ApprovalAskedNotification>(
+                "OnApprovalAsked", hubEventDispatcher.HandleApprovalAsked),
             connection.On<ApprovalResolvedNotification>(
                 "OnApprovalResolved", hubEventDispatcher.HandleApprovalResolved),
             connection.On<ApprovalOfferedNotification>(

@@ -34,6 +34,14 @@ public record HistoryChangedNotification(
     string TopicId,
     string? SpaceSlug = null);
 
+// An approval asked in a topic no reply streams in here, whose card would come on the stream: this server started
+// again under the turn, or the reply was stopped on this side alone. Told to whoever may see the topic. A page from
+// before does not hear it, and reads the card when it next takes the topic up.
+public record ApprovalAskedNotification(
+    string TopicId,
+    ToolApprovalRequestMessage Request,
+    string? SpaceSlug = null);
+
 // Taking the prompt off every browser showing it is the whole of this push. What an approval let
 // through is written into the topic's stream, which is the one route a tool call travels by.
 // AnsweredElsewhere: the question was answered on another of its asker's channels, so a card still
