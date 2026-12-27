@@ -152,6 +152,27 @@ public class PageAsShownTests(IsolatedSessionBrowserFixture fixture)
         }, selector: ".shelf");
     }
 
+    // A script nests its elements as deep as it likes, past where the browser's own parser stops.
+    [Trait("Category", "External")]
+    [SkippableFact]
+    public async Task APageNestedDeeperThanAScriptMayCallItself_IsReadToItsEnd()
+    {
+        const string nested =
+            """
+            <!doctype html><html><body><p>Before</p><script>
+              let deepest = document.body;
+              for (let i = 0; i < 6000; i++) deepest = deepest.appendChild(document.createElement('div'));
+              deepest.append('At the bottom');
+              document.body.append('After');
+            </script></body></html>
+            """;
+        await WithPageAsync("https://as-shown-nested.test", nested, (_, read) =>
+        {
+            read.Content.ShouldBe("Before\n\nAt the bottom\n\nAfter");
+            return Task.CompletedTask;
+        });
+    }
+
     // What a component comes to say is told as what the page itself does, and waited for the same.
     [Trait("Category", "External")]
     [SkippableFact]
