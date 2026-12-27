@@ -69,10 +69,19 @@ public sealed class UploadStore(
 
         var name = SafeFileName(fileName);
         mediaType = AttachmentKinds.OrBytes(mediaType);
-        await File.WriteAllBytesAsync(Path.Combine(directory, name), bytes, ct);
-        var metadata = new Metadata(name, mediaType, bytes.LongLength, clock.GetUtcNow(), household);
-        await File.WriteAllTextAsync(
-            Path.Combine(directory, MetadataFileName), JsonSerializer.Serialize(metadata), ct);
+        try
+        {
+            await File.WriteAllBytesAsync(Path.Combine(directory, name), bytes, ct);
+            var metadata = new Metadata(name, mediaType, bytes.LongLength, clock.GetUtcNow(), household);
+            await File.WriteAllTextAsync(
+                Path.Combine(directory, MetadataFileName), JsonSerializer.Serialize(metadata), ct);
+        }
+        catch
+        {
+            // Named by no reference, so nobody else could take it back.
+            TakeBack(directory);
+            throw;
+        }
 
         return new AttachmentReference
         {
@@ -101,7 +110,7 @@ public sealed class UploadStore(
         return File.Exists(path) ? await File.ReadAllBytesAsync(path, ct) : null;
     }
 
-    // Files whose message never reached the agent (nobody was listening), taken back at once: nothing will
+    // Files whose message never reached the agent, taken back at once: nothing will
     // hydrate them, and a page retrying through an outage would otherwise fill the volume for a retention.
     public void Remove(IEnumerable<AttachmentReference> attachments) =>
         attachments
@@ -109,15 +118,17 @@ public sealed class UploadStore(
             .OfType<string>()
             .Where(Directory.Exists)
             .ToList()
-            .ForEach(directory =>
-            {
-                TryDelete(directory);
-                var conversation = Path.GetDirectoryName(directory)!;
-                if (Directory.Exists(conversation) && !Directory.EnumerateFileSystemEntries(conversation).Any())
-                {
-                    TryDelete(conversation);
-                }
-            });
+            .ForEach(TakeBack);
+
+    private void TakeBack(string directory)
+    {
+        TryDelete(directory);
+        var conversation = Path.GetDirectoryName(directory)!;
+        if (Directory.Exists(conversation) && !Directory.EnumerateFileSystemEntries(conversation).Any())
+        {
+            TryDelete(conversation);
+        }
+    }
 
     // Age alone decides, unlike WebChat's store, which also waits for the topic to be gone: a channel
     // server's conversation is a handful of turns over minutes or hours, so the window, the

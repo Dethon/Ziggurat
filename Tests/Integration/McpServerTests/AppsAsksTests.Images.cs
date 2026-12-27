@@ -5,6 +5,9 @@ using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.Tools;
 using Infrastructure.Clients.Channels;
+using Mcp.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Tests.Integration.Fixtures;
@@ -90,6 +93,84 @@ public sealed partial class AppsAsksTests
 
         response.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
         StoredUploads(apps).ShouldBeEmpty();
+    }
+
+    // The agent was listening and was never sent it: the app's whole cap is still there for its next ask, and
+    // neither the image kept before the one that failed nor what was written of that one stays on the volume.
+    [Fact]
+    public async Task AnAskOneOfWhoseImagesCannotBeKept_SpendsNothing()
+    {
+        await using var apps = await KeepingAsync((_, stored) =>
+        {
+            if (stored == 2)
+            {
+                throw new IOException("No space left on device");
+            }
+        });
+        var agent = await apps.AgentAsync();
+        var host = apps.Published("glucose", await InstructedAppAsync(apps));
+        var session = apps.SessionFor(AppsServer.Her, host);
+
+        using var response = await apps.AskWithImagesAsync(host, """{"text":"What is this?"}""",
+            [("plate.png", "image/png", Png(1)), ("side.png", "image/png", Png(2))], session);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+        await NothingAskedAsync(agent);
+        StoredUploads(apps).ShouldBeEmpty();
+        await AnsweredAsync(apps, agent, host, session);
+    }
+
+    // The store's clock is read between an image's bytes and its description, and here waits until the page has gone.
+    [Fact]
+    public async Task AnAskWhosePageLeavesWhileItsImagesAreKept_SpendsNothing()
+    {
+        var keeping = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var apps = await KeepingAsync((request, stored) =>
+        {
+            if (stored == 2)
+            {
+                keeping.SetResult();
+                request.RequestAborted.WaitHandle.WaitOne(TimeSpan.FromSeconds(60)).ShouldBeTrue();
+            }
+        });
+        var agent = await apps.AgentAsync();
+        var host = apps.Published("glucose", await InstructedAppAsync(apps));
+        var session = apps.SessionFor(AppsServer.Her, host);
+        using var page = new CancellationTokenSource();
+
+        var asked = apps.AskWithImagesAsync(host, """{"text":"What is this?"}""",
+            [("plate.png", "image/png", Png(1)), ("side.png", "image/png", Png(2))], session, page.Token);
+        await keeping.Task;
+        await page.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => asked);
+        await Eventually.Until(() => StoredUploads(apps).Count == 0, "the images of an ask never sent to go");
+        await NothingAskedAsync(agent);
+        await AnsweredAsync(apps, agent, host, session);
+    }
+
+    // A server whose apps ask once a day, told as each image is being kept: the request, and how many it is.
+    private static Task<AppsServer> KeepingAsync(Action<HttpContext, int> keeping) =>
+        AppsServer.StartAsync(
+            settings => settings with { Asks = settings.Asks with { DailyCap = 1 } },
+            services => services
+                .AddHttpContextAccessor()
+                .AddSingleton(sp => ActivatorUtilities.CreateInstance<UploadStore>(
+                    sp, new KeepingClock(sp.GetRequiredService<IHttpContextAccessor>(), keeping))));
+
+    private sealed class KeepingClock(IHttpContextAccessor requests, Action<HttpContext, int> keeping) : TimeProvider
+    {
+        private int _stored;
+
+        public override DateTimeOffset GetUtcNow()
+        {
+            if (requests.HttpContext is { } request)
+            {
+                keeping(request, Interlocked.Increment(ref _stored));
+            }
+
+            return base.GetUtcNow();
+        }
     }
 
     // Where the upload store keeps an ask's images: on the apps volume, beside the households.
