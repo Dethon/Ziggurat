@@ -391,8 +391,8 @@ public class HtmlProcessorTests
             <html><body><nav><a href="/">Home</a></nav><article><h1>Coats</h1>
             <p>{string.Join(" ", Enumerable.Repeat("A warm coat, for a cold month.", 40))}</p>
             <p><span {PageMarks.Apart}="space">2</span><span {PageMarks.Apart}="space">450 €</span>
-            <span {PageMarks.Hidden}>Sold out</span> Available</p>
-            <div {PageMarks.Hidden}><p {PageMarks.Hidden}>Only in the shop, which is closed on Sundays, and on Mondays too.</p></div>
+            <span {PageMarks.Hidden} hidden>Sold out</span> Available</p>
+            <div {PageMarks.Hidden} style="color: red; display: none"><p {PageMarks.Hidden}>Only in the shop, which is closed on Sundays, and on Mondays too.</p></div>
             </article></body></html>
             """;
         var request = new BrowseRequest("t", "http://example.com/", selector, MaxLength: 100_000, UseReadability: readability)

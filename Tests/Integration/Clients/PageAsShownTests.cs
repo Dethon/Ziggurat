@@ -34,6 +34,11 @@ public class PageAsShownTests(IsolatedSessionBrowserFixture fixture)
         ("<p>overlay <span style='position:absolute;opacity:0'>Loading</span>Pay</p>", "overlay [hidden: Loading] Pay"),
         ("<p style='opacity:0'>still to fade in</p>", "still to fade in"),
         ("<div>folded <div style='height:0;overflow:hidden'><p>The answer</p></div></div>", "folded\n\n[hidden: The answer]"),
+        ("<div>shrunk <div style='transform:scaleY(0)'>The answer</div></div>", "shrunk\n\n[hidden: The answer]"),
+        // A box of no height holds back neither what is placed on the screen nor what is placed around it.
+        ("<div>escaped <div style='overflow:hidden'><p style='position:fixed;top:0'>On the screen</p></div></div>", "escaped\n\nOn the screen"),
+        ("<div>held <div style='overflow:hidden;position:relative'><p style='position:absolute'>Out of it</p></div></div>",
+            "held\n\n[hidden: Out of it]"),
         ("<div>carousel <div style='width:50px;overflow:hidden;white-space:nowrap'>one <span>two and three</span></div></div>",
             "carousel\n\none two and three"),
         ("<details><summary>shut</summary>bare <p>The terms</p></details>", "shut\n\n[hidden: bare\n\nThe terms]"),

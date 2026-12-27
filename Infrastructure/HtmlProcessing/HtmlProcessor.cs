@@ -46,7 +46,7 @@ public static class HtmlProcessor
 
         if (request.UseReadability)
         {
-            return await ProcessWithReadabilityAsync(request, document.DocumentElement.OuterHtml, document, ct);
+            return await ProcessWithReadabilityAsync(request, document, ct);
         }
 
         return ProcessFullBody(request, document);
@@ -222,9 +222,16 @@ public static class HtmlProcessor
     }
 
     private static async Task<HtmlProcessingResult> ProcessWithReadabilityAsync(
-        BrowseRequest request, string html, IDocument document, CancellationToken ct)
+        BrowseRequest request, IDocument document, CancellationToken ct)
     {
-        var article = await new Reader(request.Url, html).GetArticleAsync(ct);
+        // Readability leaves out what the page's own markup hides, which is read and marked here as in any reading.
+        foreach (var marked in document.QuerySelectorAll($"[{PageMarks.Hidden}]"))
+        {
+            marked.RemoveAttribute("hidden");
+            marked.RemoveAttribute("style");
+        }
+
+        var article = await new Reader(request.Url, document.DocumentElement.OuterHtml).GetArticleAsync(ct);
 
         if (string.IsNullOrEmpty(article.Content))
         {

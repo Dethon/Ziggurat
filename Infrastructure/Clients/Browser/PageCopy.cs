@@ -11,6 +11,7 @@ internal static class PageCopy
 
     private const string Script = $$"""
         () => {
+            if (!document.documentElement) return '';
             const HTML = 'http://www.w3.org/1999/xhtml';
             const APART = '{{PageMarks.Apart}}', HIDDEN = '{{PageMarks.Hidden}}', FRAME = '{{PageMarks.Frame}}';
             // No text of the page's, and taken out of the copy by whoever reads it.
@@ -33,17 +34,27 @@ internal static class PageCopy
             // A component's own children, and their copies, until one of its slots places them.
             const unplaced = new Map();
 
-            // Shut by its size rather than by its display, as an accordion is.
-            const isFolded = (el, style) => {
-                if (style.overflowX === 'visible' || style.display === 'inline' || style.display === 'contents') return false;
+            const isOutOfFlow = style => style.position === 'absolute' || style.position === 'fixed';
+            const isBox = style => style.display !== 'inline' && style.display !== 'contents';
+            const hasNoSize = el => {
                 const box = el.getBoundingClientRect();
                 return box.width === 0 || box.height === 0;
             };
-            const isOutOfFlow = style => style.position === 'absolute' || style.position === 'fixed';
             // Whatever is in it. See-through and in its place, it is a part that fades in as it is scrolled to; text
             // cut to a pixel is told to whoever has the page read to them, and is as shown as the rest.
-            const isGone = (el, style) => style.display === 'none' || isFolded(el, style)
-                || (style.opacity === '0' && isOutOfFlow(style));
+            const isGone = (el, style) => style.display === 'none' || (style.opacity === '0' && isOutOfFlow(style))
+                || ((style.transform !== 'none' || style.scale !== 'none') && isBox(style) && hasNoSize(el)
+                    && el.offsetWidth > 0 && el.offsetHeight > 0);
+
+            // Shut by its size rather than by its display, as an accordion is: it holds back what is laid out in it,
+            // and not what is placed around it ('loose'), or on the screen itself.
+            const foldOf = (el, style, around) => {
+                const holdsPlaced = style.position !== 'static';
+                const fold = style.position === 'fixed' || (style.position === 'absolute' && around.fold === 'loose')
+                    ? null : around.fold;
+                if (style.overflowX !== 'visible' && isBox(style) && hasNoSize(el)) return holdsPlaced ? 'tight' : fold ?? 'loose';
+                return fold && holdsPlaced ? 'tight' : fold;
+            };
 
             // Of what is in it, the children it does not show.
             const shutAway = (el, style) => {
@@ -95,12 +106,15 @@ internal static class PageCopy
             const shownAs = getComputedStyle(root).visibility;
 
             // around: how the element it is in is shown. hidden, what its own words are; gone, whether nothing in it can
-            // be shown again; layout, as layoutOf says; inLine, whether it is within a box that is itself a word of a line.
+            // be shown again; fold, as foldOf says; layout, as layoutOf says; inLine, whether it is within a box that is
+            // itself a word of a line.
             const readElement = (el, copy, around) => {
                 if (CODE.has(el.localName)) return;
                 const style = getComputedStyle(el);
                 const gone = around.gone || (el !== root && isGone(el, style));
-                const hidden = gone || (style.visibility !== shownAs && style.visibility !== 'visible' && style.visibility !== '');
+                const fold = el === root ? null : foldOf(el, style, around);
+                const hidden = gone || fold !== null
+                    || (style.visibility !== shownAs && style.visibility !== 'visible' && style.visibility !== '');
                 if (hidden) copy.setAttribute(HIDDEN, '');
                 else if (around.hidden) copy.setAttribute(HIDDEN, '{{PageMarks.Shown}}');
 
@@ -108,7 +122,7 @@ internal static class PageCopy
                 if (set) copy.setAttribute(APART, set);
 
                 if (el.localName === 'iframe') {
-                    const name = gone ? null : nameOfFrame(el, style);
+                    const name = hidden ? null : nameOfFrame(el, style);
                     if (name) copy.setAttribute(FRAME, name);
                     return;
                 }
@@ -118,7 +132,11 @@ internal static class PageCopy
                     return;
                 }
 
-                const within = { hidden, gone, layout: layoutOf(style, around), inLine: around.inLine || /^inline-/.test(style.display) };
+                const within = {
+                    hidden, gone, fold,
+                    layout: layoutOf(style, around),
+                    inLine: around.inLine || /^inline-/.test(style.display)
+                };
                 if (el.shadowRoot) {
                     readComponent(el, copy, within);
                 } else {
@@ -133,7 +151,8 @@ internal static class PageCopy
 
             const readChildren = (nodes, copies, within, isShut) => {
                 const beside = [...copies];
-                [...nodes].forEach((node, i) => readNode(node, beside[i], isShut(node) ? { ...within, hidden: true, gone: true } : within));
+                [...nodes].forEach((node, i) =>
+                    readNode(node, beside[i], isShut(node) ? { ...within, hidden: true, gone: true } : within));
             };
 
             const readNode = (node, copy, around) => {
@@ -169,7 +188,7 @@ internal static class PageCopy
 
             const copy = copied(document.documentElement);
             readElement(root, root === document.documentElement ? copy : copy.querySelector('body, frameset'),
-                { hidden: false, gone: false, layout: null, inLine: false });
+                { hidden: false, gone: false, fold: null, layout: null, inLine: false });
             // Half a character, cut off by the page's own script, is none a reader of it takes.
             return ((document.compatMode === 'CSS1Compat' ? '<!DOCTYPE html>' : '') + copy.outerHTML).toWellFormed();
         }
