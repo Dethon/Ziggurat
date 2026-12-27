@@ -79,13 +79,20 @@ internal class ReplyDispatcher(ILogger logger, IReadImageStore? readImages = nul
     // Every target is waited for before the next update, so one whose channel is paused would hold the
     // reply up everywhere. A turn's only target is waited for: there is nobody else. With several, the
     // turn leaves a paused one behind for good, even partway through a send: what came later would
-    // follow a gap. Only the end of its stream still follows, off the turn, so nothing there stays open.
+    // follow a gap. Only the end of its stream still follows, off the turn, so nothing there stays open. A call
+    // sent to a channel that is told no answers is a cue to say what it has, and one missed leaves no gap.
     private async Task<ReplyReceipt?> DeliverToTargetAsync(
         DeliveryTarget target, MappedChunk mapped, string? messageId, Turn turn, CancellationToken ct)
     {
         var link = turn.Targets.Count > 1 ? target.Channel.Link : null;
+        var isCue = mapped.ContentType is ReplyContentType.ToolCall && !Shows(target.Channel, ReplyContentType.ToolResult);
         if (link is { IsConnected: false })
         {
+            if (isCue)
+            {
+                return null;
+            }
+
             LeaveBehind(target, Task.CompletedTask, turn);
         }
 
@@ -107,7 +114,11 @@ internal class ReplyDispatcher(ILogger logger, IReadImageStore? readImages = nul
                 return await sending;
             }
 
-            LeaveBehind(target, sending, turn);
+            if (!isCue)
+            {
+                LeaveBehind(target, sending, turn);
+            }
+
             return null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)

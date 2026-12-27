@@ -99,6 +99,59 @@ public class ReplyDispatcherPauseTests
         Failures().ShouldHaveSingleItem();
     }
 
+    // A schedule delivered to the page and aloud: a pause while its tools ran, when a page alone has anything to be
+    // sent, lost the announcement. A call is only a cue to a channel told no answers, so one missed is no gap.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ACallMissedByAChannelToldNoAnswers_LeavesItNotBehind(bool noticedDuringTheSend)
+    {
+        var link = new Link();
+        var back = Gate();
+        var voice = new FakeChannelConnection
+        {
+            ChannelId = "voice", Link = link, ShowsToolCalls = true, ShowsToolResults = false,
+            HoldReply = reply => reply.ContentType is ReplyContentType.ToolCall ? back.Task : Task.CompletedTask
+        };
+        var webchat = new FakeChannelConnection { ChannelId = "signalr", ShowsToolCalls = true };
+        var turn = TurnOf(voice, webchat);
+        await DeliverAsync(turn, "one");
+        if (!noticedDuringTheSend)
+        {
+            link.Drop();
+        }
+
+        var call = _dispatcher.DeliverUpdateAsync(
+            Update(new FunctionCallContent("call-1", "lookup")), turn, CancellationToken.None);
+        link.Drop();
+        await call.WaitAsync(_promptly);
+        link.Return();
+        await DeliverAsync(turn, "two").WaitAsync(_promptly);
+        await CompleteAsync(turn).WaitAsync(_promptly);
+
+        Sent(voice).ShouldBe(["one", "two", "<end>"]);
+        webchat.SentReplies.Count.ShouldBe(4);
+        Failures().ShouldBeEmpty();
+    }
+
+    // One that draws a call with its answer would draw what came later after a gap.
+    [Fact]
+    public async Task ACallMissedByAChannelThatDrawsIt_LeavesItBehind()
+    {
+        var link = new Link();
+        var page = new FakeChannelConnection { ChannelId = "page", Link = link, ShowsToolCalls = true };
+        var turn = TurnOf(page, new FakeChannelConnection { ChannelId = "signalr" });
+        link.Drop();
+
+        await _dispatcher.DeliverUpdateAsync(
+            Update(new FunctionCallContent("call-1", "lookup")), turn, CancellationToken.None).WaitAsync(_promptly);
+        link.Return();
+        await DeliverAsync(turn, "one").WaitAsync(_promptly);
+
+        Sent(page).ShouldBeEmpty();
+        Failures().ShouldHaveSingleItem().ShouldContain("page");
+    }
+
     // The last thing being sent may be the end itself, which is then not sent again.
     [Fact]
     public async Task OneThatPausesWhileItsReplyIsBeingEnded_IsEndedOnce()
