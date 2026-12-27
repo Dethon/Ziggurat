@@ -128,7 +128,7 @@ public sealed class HaCatalogProvider(
         {
             return await client.ListRegistryEntriesAsync([.. entities.Select(e => e.EntityId)], ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             logger.LogWarning(ex,
                 "Could not read the entity registry for {Count} entities; actions are not narrowed by integration and unavailable entities list no choices",
@@ -149,7 +149,7 @@ public sealed class HaCatalogProvider(
             texts = await client.ListServiceTextsAsync(
                 [.. services.Select(s => s.Domain).Distinct(StringComparer.Ordinal)], ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             logger.LogWarning(ex, "Could not read Home Assistant's service descriptions; --help lists fields without them");
             return services;
@@ -239,7 +239,7 @@ public sealed class HaCatalogProvider(
                 ? entity
                 : WithAttributes(entity, [new(ActivityListAttribute, new JsonArray([.. apps.Select(app => (JsonNode)app)]))]);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             logger.LogWarning(ex,
                 "Could not read the apps {Entity} is configured with (entry {Entry}); its index line lists none",
@@ -268,7 +268,7 @@ public sealed class HaCatalogProvider(
             }
             return TimeZoneInfo.FindSystemTimeZoneById(id);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             logger.LogWarning(ex,
                 "Could not resolve the home's time zone {Zone}; history buckets will align to UTC", id ?? "(unread)");
