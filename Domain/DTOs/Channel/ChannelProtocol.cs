@@ -48,7 +48,7 @@ public static class ChannelProtocol
     // through its own tool (AskPersonTool).
     public const string AskQuestionTool = "ask_question";
 
-    // An insistent alert for one person — a timer with no satellite to ring on — rung on every
+    // An insistent alert for one person — one no satellite can ring, or can say the words of — rung on every
     // channel that can show one (AlertRelay): offered there, and settled everywhere on the first
     // dismissal. offer_alert is advertised only by a channel with a person to reach (the chat
     // client, Telegram); settle_alert also by the server that raised the alert, so it stops holding

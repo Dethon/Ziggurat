@@ -544,8 +544,9 @@ _Avoid_: hybrid server, mixed server
 **Alert**:
 A timer that came due or an alarm, ringing until somebody dismisses it or its rounds run out.
 It rings on the satellites it names, and on its people's chat clients and Telegram where none
-of those can be heard or can say what it is about. It is one alert wherever it rings, so
-dismissing it in one place ends it in all.
+of those can be heard or can say what it is about. Dismissed on a satellite, it ends everywhere;
+dismissed by one of its people on their channels, it ends there and on the satellites, and rings on
+for whoever else it is for.
 _Avoid_: notification, announcement (that is said once and needs no dismissal), reminder
 
 **Outbound surface**:

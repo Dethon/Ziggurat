@@ -14,7 +14,7 @@ namespace Domain.Contracts;
 public interface IAlertChannel : IHouseholdChannel
 {
     // Everything this channel's server raised, for as long as the connection object lives: alerts to
-    // ring, and alerts it stopped where they were raised.
+    // ring, and alerts stopped at it, raised there or not (a satellite's dismissal).
     IAsyncEnumerable<AlertSignal> Alerts { get; }
 
     // The alert put to its person here, held until they dismiss it here (true) or it is called off.

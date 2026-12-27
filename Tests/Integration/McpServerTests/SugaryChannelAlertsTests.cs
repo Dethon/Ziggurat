@@ -99,7 +99,7 @@ public class SugaryChannelAlertsTests
                 await ring.ConnectAsync("signalr", webchat.Endpoint),
                 await ring.ConnectAsync("telegram", telegram.Endpoint)
             ];
-            _ = new AlertRelay(ConnectionSet.Of(connections), new RingingAlerts(), NullLogger<AlertRelay>.Instance, TimeProvider.System)
+            _ = new AlertRelay(ConnectionSet.Of(connections), new RingingAlerts(TimeProvider.System), NullLogger<AlertRelay>.Instance, TimeProvider.System)
                 .RunAsync(ring._stopping.Token);
             return ring;
         }

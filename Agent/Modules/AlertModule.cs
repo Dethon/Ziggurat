@@ -16,7 +16,7 @@ public static class AlertModule
             services
                 .AddSingleton(sp => new AlertRelay(
                     sp.GetRequiredService<IConnectionSet<IChannelConnection>>().As<IAlertChannel>(),
-                    new RingingAlerts(),
+                    new RingingAlerts(sp.GetRequiredService<TimeProvider>()),
                     sp.GetRequiredService<ILogger<AlertRelay>>(),
                     sp.GetRequiredService<TimeProvider>()))
                 .AddHostedService<AlertRinging>();

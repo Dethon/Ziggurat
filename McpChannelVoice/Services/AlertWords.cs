@@ -9,10 +9,6 @@ namespace McpChannelVoice.Services;
 public sealed class AlertWords(
     Func<CancellationToken, IAsyncEnumerable<AudioChunk>> speak, TimeProvider time, ILogger logger)
 {
-    // How long an attempt may take (user's decision, 2026-12-27). Whoever raised the alert waits this
-    // long to learn that it rings wordless, inside the 15 s its own call allows.
-    public static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
-
     private Task<IReadOnlyList<AudioChunk>?>? _attempt;
 
     // The words as a round will have them, null when they could not be spoken: the attempt under way or
@@ -22,16 +18,11 @@ public sealed class AlertWords(
 
     private async Task<IReadOnlyList<AudioChunk>?> SpeakAsync(CancellationToken alert)
     {
-        using var patience = new CancellationTokenSource(Patience, time);
+        using var patience = new CancellationTokenSource(AnnounceResponse.WordsWithin, time);
         using var attempt = CancellationTokenSource.CreateLinkedTokenSource(alert, patience.Token);
         try
         {
-            var words = new List<AudioChunk>();
-            await foreach (var chunk in speak(attempt.Token).WithCancellation(attempt.Token))
-            {
-                words.Add(chunk);
-            }
-
+            var words = await speak(attempt.Token).ToListAsync(attempt.Token);
             return words.Count == 0 ? null : words;
         }
         catch (OperationCanceledException) when (alert.IsCancellationRequested)
