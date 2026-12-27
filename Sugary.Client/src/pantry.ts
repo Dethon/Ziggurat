@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
 import { errorMessage } from "./errors";
 import type { Translate } from "./i18n";
+import { openReads } from "./reads";
 import type { Food, Recipe } from "./types";
 
 // Her pantry as a screen or sheet shows it: her foods and her recipes, fetched together because a
@@ -11,16 +12,21 @@ export function usePantry(t: Translate) {
   const [recipes, setRecipes] = useState<Recipe[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const reload = useCallback(async () => {
-    try {
-      const [foodList, recipeList] = await Promise.all([api.foods(), api.recipes()]);
-      setFoods(foodList);
-      setRecipes(recipeList);
-      setError(null);
-    } catch (failure) {
-      setError(errorMessage(failure, t));
-    }
-  }, [t]);
+  const [reads] = useState(openReads);
+
+  const reload = useCallback(
+    () =>
+      reads.read(
+        () => Promise.all([api.foods(), api.recipes()]),
+        ([foodList, recipeList]) => {
+          setFoods(foodList);
+          setRecipes(recipeList);
+          setError(null);
+        },
+        (failure) => setError(errorMessage(failure, t)),
+      ),
+    [t, reads],
+  );
 
   useEffect(() => {
     void reload();

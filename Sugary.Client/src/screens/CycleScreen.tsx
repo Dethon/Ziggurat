@@ -14,6 +14,7 @@ import { formatDays } from "../format";
 import { useMinute } from "../clock";
 import { periodRecord } from "../records";
 import { useSettings } from "../settings";
+import { openReads } from "../reads";
 import { useToast } from "../toast";
 import { useTries } from "../trying";
 import type { CyclePhases, DayNote, Period, SavePeriod } from "../types";
@@ -47,17 +48,22 @@ export function CycleScreen({ readOnly = false }: { readOnly?: boolean }) {
 
   const loadPhases = useCallback(() => api.cyclePhases().then(setPhases, () => setPhases(null)), []);
 
-  const load = useCallback(async () => {
-    try {
-      const [recorded, written] = await Promise.all([api.periods(), api.dayNotes()]);
-      setPeriods(recorded);
-      setNotes(written);
-      unread(null);
-      void loadPhases();
-    } catch (failure) {
-      unread(errorMessage(failure, t));
-    }
-  }, [t, unread, loadPhases]);
+  const [reads] = useState(openReads);
+
+  const load = useCallback(
+    () =>
+      reads.read(
+        () => Promise.all([api.periods(), api.dayNotes()]),
+        ([recorded, written]) => {
+          setPeriods(recorded);
+          setNotes(written);
+          unread(null);
+          void loadPhases();
+        },
+        (failure) => unread(errorMessage(failure, t)),
+      ),
+    [t, unread, loadPhases, reads],
+  );
 
   useEffect(() => {
     void load();
@@ -70,12 +76,15 @@ export function CycleScreen({ readOnly = false }: { readOnly?: boolean }) {
   const late = daysLate(expected, today);
   const cycles = trends(all);
 
-  // A day or a period as the server last answered it, saved here or changed from another phone: put in
-  // place rather than all read again, which would take away the page's word of a refusal.
-  const putDay = (day: DayNote) =>
+  // A day or a period as the server last answered it, saved here or changed from another phone: put in place, with
+  // nothing read again.
+  function putDay(day: DayNote) {
+    reads.changed();
     setNotes((current) => [...current.filter((note) => note.day !== day.day), ...(nothingSaid(day) ? [] : [day])]);
+  }
 
   function putPeriod(id: string, period: Period | null) {
+    reads.changed();
     setPeriods((current) => [...(current ?? []).filter((other) => other.id !== id), ...(period ? [period] : [])]);
     void loadPhases();
   }

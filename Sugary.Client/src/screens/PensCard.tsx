@@ -13,6 +13,7 @@ import { canStartNext, DEFAULT_PEN_DAYS, nextPen, openPens, PEN_KINDS, penStatus
 import { pushState, turnOff, turnOn, type PushState } from "../push";
 import type { PenFields } from "../records";
 import { useSettings } from "../settings";
+import { openReads } from "../reads";
 import { useToast } from "../toast";
 import { useTries } from "../trying";
 import { PenSheet } from "./PenSheet";
@@ -48,14 +49,20 @@ export function PensCard({ readOnly = false }: { readOnly?: boolean }) {
   const [sheet, setSheet] = useState<Opening<Pen, PenFields, SavePen> | null>(null);
   const day = (value: string) => formatDays(value, value, language, thisYear);
 
-  const load = useCallback(async () => {
-    try {
-      setPens(await api.pens());
-      unread(null);
-    } catch (failure) {
-      unread(errorMessage(failure, t));
-    }
-  }, [t, unread]);
+  const [reads] = useState(openReads);
+
+  const load = useCallback(
+    () =>
+      reads.read(
+        api.pens,
+        (pens) => {
+          setPens(pens);
+          unread(null);
+        },
+        (failure) => unread(errorMessage(failure, t)),
+      ),
+    [t, unread, reads],
+  );
 
   useEffect(() => {
     void load();

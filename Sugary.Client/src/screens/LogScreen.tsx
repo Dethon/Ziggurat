@@ -13,6 +13,7 @@ import { errorMessage } from "../errors";
 import { byDay, matches, pendingOutcomes, timeline, withDose, withoutDose } from "../log";
 import { readAgain, readOlder, type Held, type Logged } from "../logged";
 import { useMinute } from "../clock";
+import { openReads } from "../reads";
 import { exerciseRecord, mealRecord } from "../records";
 import { useSettings } from "../settings";
 import { useToast } from "../toast";
@@ -63,22 +64,24 @@ export function LogScreen({
   const [query, setQuery] = useState("");
   const now = new Date(useMinute());
 
+  const [reads] = useState(openReads);
+
   const read = useCallback(
-    async (part: (held: Held) => Promise<Logged>) => {
-      try {
-        const log = await part(loaded);
-        loaded.current = log;
-        setMeals(log.meals);
-        setDoses(log.doses);
-        setSessions(log.sessions);
-        setReadings(log.readings);
-        setMore(log.more);
-        unread(null);
-      } catch (failure) {
-        unread(errorMessage(failure, t));
-      }
-    },
-    [t, unread],
+    (part: (held: Held) => Promise<Logged>) =>
+      reads.read(
+        () => part(loaded),
+        (log) => {
+          loaded.current = log;
+          setMeals(log.meals);
+          setDoses(log.doses);
+          setSessions(log.sessions);
+          setReadings(log.readings);
+          setMore(log.more);
+          unread(null);
+        },
+        (failure) => unread(errorMessage(failure, t)),
+      ),
+    [t, unread, reads],
   );
 
   useEffect(() => {
@@ -90,6 +93,7 @@ export function LogScreen({
   // A dose saved or deleted moves on or off the meal it is linked to, so the meal's insulin shows
   // without a reload.
   function relink(change: (meals: readonly Meal[]) => readonly Meal[]) {
+    reads.changed();
     loaded.current = { ...loaded.current, meals: change(loaded.current.meals) };
     setMeals(loaded.current.meals);
   }
@@ -135,35 +139,40 @@ export function LogScreen({
   const readingBehind: Behind<BloodReading> = { elsewhere: (now, was) => (now ? putReading(now) : dropReading(was.id)), reread };
 
   // What is on the list as it was last saved or deleted, so a failure said before it is no longer so.
-  function putDose(dose: Dose) {
+  function listed() {
+    reads.changed();
     say(null);
+  }
+
+  function putDose(dose: Dose) {
+    listed();
     setDoses((current) => [dose, ...withoutId(current, dose.id)]);
     relink((current) => withDose(current, dose));
   }
 
   function dropDose(id: string) {
-    say(null);
+    listed();
     setDoses((current) => withoutId(current, id));
     relink((current) => withoutDose(current, id));
   }
 
   function putSession(session: Exercise) {
-    say(null);
+    listed();
     setSessions((current) => [session, ...withoutId(current, session.id)]);
   }
 
   function dropSession(id: string) {
-    say(null);
+    listed();
     setSessions((current) => withoutId(current, id));
   }
 
   function putReading(reading: BloodReading) {
-    say(null);
+    listed();
     setReadings((current) => [reading, ...withoutId(current, reading.id)]);
   }
 
   function dropReading(id: string) {
-    say(null);
+    listed();
     setReadings((current) => withoutId(current, id));
   }
 

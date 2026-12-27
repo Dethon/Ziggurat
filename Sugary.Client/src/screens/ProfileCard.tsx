@@ -11,6 +11,7 @@ import { MeasurementChart } from "../components/MeasurementChart";
 import { charted, DIABETES_TYPES, fittingRange, history, latest, MEASUREMENT_KINDS, SEXES, UNIT, type HistoryRange } from "../profile";
 import { profileRecord } from "../records";
 import { useSettings } from "../settings";
+import { openReads } from "../reads";
 import { useToast } from "../toast";
 import { useTries } from "../trying";
 import type { DiabetesType, Measurement, MeasurementKind, Profile } from "../types";
@@ -44,14 +45,20 @@ export function ProfileCard({
   // A kind's history screen, kept open under an entry opened from it, so closing the entry returns there.
   const [viewing, setViewing] = useState<{ kind: MeasurementKind; range: HistoryRange } | null>(null);
 
-  const load = useCallback(async () => {
-    try {
-      setMeasurements(await api.measurements());
-      unread(null);
-    } catch (failure) {
-      unread(errorMessage(failure, t));
-    }
-  }, [t, unread]);
+  const [reads] = useState(openReads);
+
+  const load = useCallback(
+    () =>
+      reads.read(
+        api.measurements,
+        (measurements) => {
+          setMeasurements(measurements);
+          unread(null);
+        },
+        (failure) => unread(errorMessage(failure, t)),
+      ),
+    [t, unread, reads],
+  );
 
   useEffect(() => {
     void load();
