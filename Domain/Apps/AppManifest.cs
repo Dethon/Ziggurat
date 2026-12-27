@@ -4,6 +4,7 @@ using System.Text.Json;
 using Domain.DTOs;
 using Domain.DTOs.Tunnel;
 using Domain.DTOs.WebChat;
+using Domain.Json;
 using Domain.Tools.FileSystem;
 
 namespace Domain.Apps;
@@ -77,7 +78,7 @@ public sealed record AppManifest
         JsonDocument document;
         try
         {
-            document = JsonDocument.Parse(json);
+            document = WrittenJson.Document(json);
         }
         catch (JsonException ex)
         {

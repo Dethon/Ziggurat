@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Domain.Json;
 using McpServerApps.Background;
 using Shouldly;
 
