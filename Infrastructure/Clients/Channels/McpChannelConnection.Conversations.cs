@@ -130,6 +130,27 @@ public sealed partial class McpChannelConnection
         && ((ShowsToolCalls && ShowsToolResults && await OffersToolAsync(client, ChannelProtocol.StoreAttachmentTool, ct))
             || await OffersToolAsync(client, ChannelProtocol.SendFileTool, ct));
 
+    public async Task SettleStopAsync(string conversationId, string? agentId, CancellationToken ct)
+    {
+        var client = _client;
+        if (client is null || !await OffersToolAsync(client, ChannelProtocol.SettleStopTool, ct))
+        {
+            return;
+        }
+
+        var result = await client.CallToolAsync(
+            ChannelProtocol.SettleStopTool,
+            new Dictionary<string, object?> { ["conversationId"] = conversationId, ["agentId"] = agentId },
+            cancellationToken: ct);
+
+        if (result.IsError == true)
+        {
+            logger?.LogWarning(
+                "Channel {ChannelId} refused the end of a stop in {ConversationId}: {Reason}",
+                ChannelId, conversationId, result.Content.OfType<TextContentBlock>().FirstOrDefault()?.Text);
+        }
+    }
+
     // False wherever the file did not arrive: not connected, a channel that sends none, a refused call.
     public async Task<bool> SendFileAsync(string conversationId, AttachmentReference file, byte[] bytes, CancellationToken ct)
     {

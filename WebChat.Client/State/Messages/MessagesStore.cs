@@ -28,6 +28,9 @@ public record SwitchMessageVersion(string TopicId, string Slot, int Index) : IAc
 // Somebody rewrote a conversation, so a page holding it reads it again (HistoryEditEffect).
 public record HistoryChanged(string TopicId) : IAction;
 
+// What a stop cut is kept, which it was not as the reply's stream ended: a page holding it reads what it is named by.
+public record StopSettled(string TopicId) : IAction;
+
 public record RetryLastMessage(string TopicId) : IAction;
 
 // Retry on a refusal drawn under the reader's own message with other turns after it: that message sent

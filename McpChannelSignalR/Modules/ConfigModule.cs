@@ -100,6 +100,7 @@ public static class ConfigModule
             .WithTools<AskQuestionTool>()
             .WithTools<OfferAlertTool>()
             .WithTools<SettleAlertTool>()
+            .WithTools<SettleStopTool>()
             .WithTools<CreateConversationTool>()
             // This server's own register_agents, not the shared catalog-writing one: registration
             // here also broadcasts OnAgentsUpdated so WebChat refreshes live.

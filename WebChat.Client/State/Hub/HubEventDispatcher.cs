@@ -18,6 +18,9 @@ public sealed class HubEventDispatcher(
     public void HandleHistoryChanged(HistoryChangedNotification notification) =>
         dispatcher.Dispatch(new HistoryChanged(notification.TopicId));
 
+    public void HandleStopSettled(StopSettledNotification notification) =>
+        dispatcher.Dispatch(new StopSettled(notification.TopicId));
+
     public void HandleQueueChanged(QueueChangedNotification notification) =>
         dispatcher.Dispatch(new QueueChanged(notification));
 

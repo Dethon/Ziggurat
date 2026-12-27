@@ -105,16 +105,16 @@ internal sealed partial class ConversationGroup(
     // key: whichever is taken first runs as one turn with the rest.
     private readonly ConcurrentDictionary<string, IReadOnlyList<string>> _steeredTogether = new();
 
+    // The channel whose stop (/cancel) ended the group; none where a clear did, which discards the conversation whole.
+    // Pump-only until the group ends, as the two below are.
+    private IChannelConnection? _stoppedBy;
+
     // How many turns the pump admitted, and, once a stop's cancel named what it handed back, how many it had
-    // admitted by then and on which channel. Such a channel sends nothing after its cancel but a new
+    // admitted by then. Such a channel sends nothing after its cancel but a new
     // stream's, so a person's message from before it that it does not name was drawn on their page and is
-    // kept as stopped (KeepDrawnAsync). A cancel without ReturnedTurnKeys keeps nothing. Pump-only until the group ends.
+    // kept as stopped (KeepDrawnAsync). A cancel without ReturnedTurnKeys keeps nothing.
     private long _admitted;
     private long? _drawnBefore;
-    private string? _stoppedOn;
-
-    // A stop (/cancel) ended the group, rather than a clear, which discards the conversation whole.
-    private bool _stopped;
 
     private sealed record GroupState(
         ChannelMessage AnchorMessage,
@@ -319,7 +319,7 @@ internal sealed partial class ConversationGroup(
                 _running = null;
                 logger.LogDebug(
                     "Turn of conversation {ConversationId} ended: cancelled {Cancelled}, stopped {Stopped}, by the history {Ending}",
-                    agentKey.ConversationId, _turnCt.IsCancellationRequested, _stopped,
+                    agentKey.ConversationId, _turnCt.IsCancellationRequested, _stoppedBy is not null,
                     steering.Ending?.GetType().Name ?? "never reached");
 
                 if (_turnCt.IsCancellationRequested && steering.Ending is null)
@@ -339,6 +339,7 @@ internal sealed partial class ConversationGroup(
                 // Ended only after the group before it, so a group waiting on this one waits on all before it.
                 await PredecessorEnded;
                 _context?.End();
+                await SettleStopAsync();
             }
         }
 

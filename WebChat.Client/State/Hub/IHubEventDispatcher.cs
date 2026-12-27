@@ -19,6 +19,8 @@ public interface IHubEventDispatcher
 
     void HandleHistoryChanged(HistoryChangedNotification notification);
 
+    void HandleStopSettled(StopSettledNotification notification);
+
     void HandleQueueChanged(QueueChangedNotification notification);
 
     void HandleQueueReturned(QueueReturnedNotification notification);

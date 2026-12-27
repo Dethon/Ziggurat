@@ -34,6 +34,12 @@ public record HistoryChangedNotification(
     string TopicId,
     string? SpaceSlug = null);
 
+// What a stop cut is in the conversation's history now: the stream ended as the stop was pressed, before the agent had
+// kept any of it, so each page on it reads the history again. A page from before does not hear it, and asks a few times.
+public record StopSettledNotification(
+    string TopicId,
+    string? SpaceSlug = null);
+
 // An approval asked in a topic no reply streams in here, whose card would come on the stream: this server started
 // again under the turn, or the reply was stopped on this side alone. Told to whoever may see the topic. A page from
 // before does not hear it, and reads the card when it next takes the topic up.

@@ -38,6 +38,8 @@ public sealed class HubEventBinder(IHubEventDispatcher hubEventDispatcher) : IHu
                 "OnAccessChanged", hubEventDispatcher.HandleAccessChanged),
             connection.On<HistoryChangedNotification>(
                 "OnHistoryChanged", hubEventDispatcher.HandleHistoryChanged),
+            connection.On<StopSettledNotification>(
+                "OnStopSettled", hubEventDispatcher.HandleStopSettled),
             connection.On<QueueChangedNotification>(
                 "OnQueueChanged", hubEventDispatcher.HandleQueueChanged),
             connection.On<QueueReturnedNotification>(

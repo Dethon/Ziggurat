@@ -23,7 +23,7 @@ internal sealed partial class ConversationGroup
                         await ClearThreadAsync();
                         break;
                     case ChatCommand.Cancel:
-                        _stopped = true;
+                        _stoppedBy ??= x.Channel;
                         // Before the cancel, which ends the turn that may be one of them.
                         foreach (var key in x.Message.ReturnedTurnKeys ?? [])
                         {
@@ -33,7 +33,6 @@ internal sealed partial class ConversationGroup
                         if (x.Message.ReturnedTurnKeys is not null && _drawnBefore is null)
                         {
                             _drawnBefore = _admitted;
-                            _stoppedOn = x.Channel.ChannelId;
                         }
 
                         CancelOwnContext();

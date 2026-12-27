@@ -26,6 +26,7 @@ public sealed class HubEventBinderTests : IDisposable
         "OnAgentsUpdated",
         "OnAccessChanged",
         "OnHistoryChanged",
+        "OnStopSettled",
         "OnQueueChanged",
         "OnQueueReturned"
     ];
@@ -100,6 +101,19 @@ public sealed class HubEventBinderTests : IDisposable
         _binder.Bind(connection);
 
         connection.Raise("OnHistoryChanged", new HistoryChangedNotification("t-1"));
+
+        told.ShouldBe("t-1");
+    }
+
+    [Fact]
+    public void OnStopSettled_IsDispatchedForItsTopic()
+    {
+        var connection = new FakeHubConnection();
+        string? told = null;
+        using var _ = _dispatcher.RegisterHandler<StopSettled>(a => told = a.TopicId);
+        _binder.Bind(connection);
+
+        connection.Raise("OnStopSettled", new StopSettledNotification("t-1"));
 
         told.ShouldBe("t-1");
     }
