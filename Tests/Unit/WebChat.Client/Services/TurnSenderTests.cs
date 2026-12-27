@@ -5,14 +5,11 @@ using Domain.DTOs.WebChat;
 using Microsoft.AspNetCore.SignalR;
 using Shouldly;
 using Tests.Unit.WebChat.Client.Fixtures;
-using WebChat.Client.Extensions;
 using WebChat.Client.Models;
 using WebChat.Client.Services.Streaming;
-using WebChat.Client.State;
 using WebChat.Client.State.Composer;
 using WebChat.Client.State.Connection;
 using WebChat.Client.State.Messages;
-using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Toast;
 using WebChat.Client.State.Topics;
 using WebChat.Client.State.UserIdentity;
@@ -250,8 +247,8 @@ public sealed class TurnSenderTests
         transport.Answer("GetStreamState", new TaskCompletionSource<StreamState?>().Task);
         client.Dispatcher.Dispatch(new SelectTopic("topic-1"));
         var refusal = new TaskCompletionSource();
-        transport.Answer("GetHistoryOutline", _ => Refused<IReadOnlyList<ChatHistoryMessage>>());
-        transport.Answer("SendTurn", _ => Refused<SendReceipt>());
+        transport.Answer("GetHistoryOutline", _ => refused<IReadOnlyList<ChatHistoryMessage>>());
+        transport.Answer("SendTurn", _ => refused<SendReceipt>());
         var outcome = SendAsync(client, "hello");
         client.Dispatcher.Dispatch(new SelectTopic("topic-2"));
 
@@ -261,7 +258,7 @@ public sealed class TurnSenderTests
         client.Toasts.State.Toasts.ShouldHaveSingleItem().Message.ShouldBe(TopicRefusals.NoSuchConversation);
         client.Composer.State.Handed!.Text.ShouldBe("hello");
 
-        async Task<T> Refused<T>()
+        async Task<T> refused<T>()
         {
             await refusal.Task;
             throw new HubException($"An unexpected error occurred on the server. HubException: {TopicRefusals.NoSuchConversation}");
@@ -288,7 +285,7 @@ public sealed class TurnSenderTests
         transport.QueuesSends(behind: 7);
         var state = new TaskCompletionSource();
         var running = transport.AnswerTo("GetStreamState");
-        transport.Answer("GetStreamState", args => Told(args));
+        transport.Answer("GetStreamState", args => told(args));
         client.Dispatcher.Dispatch(new SelectTopic("topic-1"));
         var shown = new List<string>();
         using var watching = client.Messages.StateObservable.Subscribe(_ =>
@@ -312,7 +309,7 @@ public sealed class TurnSenderTests
         await TestChat.Eventually(() => Shown(client).SequenceEqual(["user: dinner?", "assistant: Soup and bread"]));
         reply.Release();
 
-        async Task<StreamState?> Told(object?[] args)
+        async Task<StreamState?> told(object?[] args)
         {
             await state.Task;
             return (StreamState?)running(args);

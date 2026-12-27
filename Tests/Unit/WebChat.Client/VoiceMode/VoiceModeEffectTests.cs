@@ -7,7 +7,6 @@ using WebChat.Client.Models;
 using WebChat.Client.State.Approval;
 using WebChat.Client.State.Effects;
 using WebChat.Client.State.Streaming;
-using WebChat.Client.State.Toast;
 using WebChat.Client.State.Topics;
 using WebChat.Client.State.VoiceMode;
 using static Tests.Unit.WebChat.Client.VoiceMode.SpokenChat;
