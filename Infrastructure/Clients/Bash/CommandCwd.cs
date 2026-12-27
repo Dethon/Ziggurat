@@ -32,8 +32,9 @@ internal sealed class CommandCwd(string containerRoot)
             : NotADirectory(cwd);
     }
 
-    public static FsResult<string> NotADirectory(string cwd) =>
-        FsError.Fail<string>(ToolError.Codes.NotFound, $"Working directory '{cwd}' does not exist or is not a directory.");
+    public FsResult<string> NotADirectory(string cwd) =>
+        FsError.Fail<string>(
+            ToolError.Codes.NotFound, $"Working directory '{ToRootRelative(cwd)}' does not exist or is not a directory.");
 
     // The root reports as the empty path, which is the mount point with a trailing slash once the
     // tool has prefixed it — the spelling glob already uses for a directory.

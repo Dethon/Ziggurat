@@ -50,7 +50,7 @@ public class TextEditTool(string vaultPath, string[]? allowedExtensions, Arrivin
             return new FsResult<FsEditResult>.Err(resolveError);
         }
 
-        if (!TextFile.Whole(fullPath, filePath).TryGetValue(out var whole, out var notText))
+        if (!DiskFailure.Reading(filePath, () => TextFile.Whole(fullPath, filePath)).TryGetValue(out var whole, out var notText))
         {
             return new FsResult<FsEditResult>.Err(notText);
         }

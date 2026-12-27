@@ -16,6 +16,7 @@ public sealed class WrittenOverAsTextTests : IDisposable
     private const string Old = "old words, and more of them than what comes after";
     private const string Edit = "edit";
     private const string Create = "create";
+    private const string Latin = "latin1";
 
     private readonly string _root = Directory.CreateTempSubdirectory("written-over-").FullName;
     private readonly string _beside = Directory.CreateTempSubdirectory("written-over-beside-").FullName;
@@ -107,6 +108,44 @@ public sealed class WrittenOverAsTextTests : IDisposable
         Refused(await Mount.EditAsync("file.txt", [new TextEdit("old", "new")], CancellationToken.None)).ShouldBeNull();
 
         (await File.ReadAllBytesAsync(In("file.txt"))).ShouldBe(bytes("new añil"));
+    }
+
+    // A spreadsheet saved by an old program: read as text its accents are no characters, and writing it back put a
+    // question mark in the place of every one, all over the file.
+    [Theory]
+    [InlineData(Latin)]
+    [InlineData("utf-16")]
+    public async Task AFileThatDoesNotReadBackAsItIs_IsRefused_AndLeftAlone(string name)
+    {
+        byte[] bytes = name == Latin
+            ? [.. Encoding.Latin1.GetBytes("old añil")]
+            : [.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes("old añil"), 0x41];
+        await File.WriteAllBytesAsync(In("file.csv"), bytes);
+
+        var refused = Refused(await Mount.EditAsync("file.csv", [new TextEdit("old", "new")], CancellationToken.None)).ShouldNotBeNull();
+
+        refused.ErrorCode.ShouldBe(ToolError.Codes.InvalidArgument);
+        refused.Message.ShouldStartWith("'file.csv'");
+        (await File.ReadAllBytesAsync(In("file.csv"))).ShouldBe(bytes);
+    }
+
+    [SkippableFact]
+    [UnsupportedOSPlatform("windows")]
+    public async Task AFileNobodyMayRead_IsRefused_ByTheCallersNameForIt()
+    {
+        Skip.If(DiskModes.AreIgnored, "No modes hold this process");
+        await File.WriteAllTextAsync(In("key.txt"), Old);
+
+        var refusals = await DiskModes.WithAsync(In("key.txt"), UnixFileMode.UserWrite, async () => new[]
+        {
+            Refused(await Mount.ReadAsync("key.txt", null, null, CancellationToken.None)),
+            Refused(await Mount.EditAsync("key.txt", [new TextEdit(Old, "new")], CancellationToken.None)),
+            Refused(await Mount.ReadBlobAsync("key.txt", 0, 10, CancellationToken.None))
+        });
+
+        refusals.Select(refused => refused.ShouldNotBeNull().ErrorCode).ShouldAllBe(code => code == ToolError.Codes.PermissionDenied);
+        refusals.Select(refused => refused!.Message).ShouldAllBe(said => said == "'key.txt' could not be read.");
+        refusals.Select(refused => refused!.Hint).Where(said => said!.Contains(_root)).ShouldBeEmpty();
     }
 
     // Where the server keeps the mount is no path of its caller's.

@@ -92,7 +92,13 @@ public static class TextFile
         // The encoding asked for has no mark, so that one read out of the file is the file's own.
         using var reader = new StreamReader(new MemoryStream(bytes), Unmarked);
         var text = reader.ReadToEnd();
-        return new FsResult<WholeText>.Ok(new WholeText(text, reader.CurrentEncoding));
+        var whole = new WholeText(text, reader.CurrentEncoding);
+
+        // An old program's accents, half a character: read as no character at all, and written back so all over the file.
+        return whole.With(text).AsSpan().SequenceEqual(bytes)
+            ? new FsResult<WholeText>.Ok(whole)
+            : FsError.Invalid<WholeText>(
+                $"'{path}' is in an encoding that cannot be read here, so writing it back would damage it: only UTF-8, and UTF-16 or UTF-32 that say so, can be edited.");
     }
 
     // UTF-16 and UTF-32 are zero bytes through and through (a Windows machine's redirected output is
