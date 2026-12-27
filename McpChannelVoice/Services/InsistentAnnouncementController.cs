@@ -112,8 +112,7 @@ public sealed class InsistentAnnouncementController(
         {
             // Discard BEFORE asking who is still covered, so this alert no longer counts itself.
             alerts.Discard(handle);
-            await SendSpeakerVolumeAsync(
-                targetIds.Where(id => alerts.CountFor(id) == 0), "alert-release");
+            SendSpeakerVolume(targetIds.Where(id => alerts.CountFor(id) == 0), "alert-release");
         }
     }
 
@@ -133,7 +132,7 @@ public sealed class InsistentAnnouncementController(
                 // mid-alarm comes back with no hold, and one that was rebooting when the loop
                 // started never got the first one. Both heal within a round. The satellite's hold
                 // is idempotent, so a re-assert to a satellite that already holds costs nothing.
-                await SendSpeakerVolumeAsync(targetIds, "alert-hold");
+                SendSpeakerVolume(targetIds, "alert-hold");
 
                 var gain = plan.GainFor(round);
                 var spoken = round == 0 ? first : words.Next(handle.Token);
@@ -160,14 +159,14 @@ public sealed class InsistentAnnouncementController(
 
     // A local mute is the user's, but it must not silence a timer or an alarm. The hold unmutes
     // the speaker for the duration of the ring; the release restores whatever the user had set.
-    // Both are best-effort: a satellite that never got the hold simply rings at its current level.
-    private async Task SendSpeakerVolumeAsync(IEnumerable<string> targetIds, string action)
+    // Both are best-effort: a satellite that never got the hold simply rings at its current level. Written and
+    // not waited for: each satellite takes its frames in the order they are written, so the hold still comes
+    // before the round, and one that lost its power leaves the write unanswered for minutes.
+    private void SendSpeakerVolume(IEnumerable<string> targetIds, string action)
     {
         var evt = WyomingEvent.Header("speaker-volume", new JsonObject { ["action"] = action });
-        foreach (var session in OnlineSessions(targetIds))
-        {
-            await session.TrySendControlAsync(evt, CancellationToken.None);
-        }
+        OnlineSessions(targetIds).ToList()
+            .ForEach(session => _ = session.TrySendControlAsync(evt, CancellationToken.None));
     }
 
     private PlaybackJob BuildJob(

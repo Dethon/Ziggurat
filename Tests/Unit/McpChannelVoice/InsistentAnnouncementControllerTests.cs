@@ -277,6 +277,22 @@ public class InsistentAnnouncementControllerTests
         await DrainPumpAsync(pump, time, run);
     }
 
+    // A satellite that lost its power leaves whatever is written to it unanswered for minutes. The others
+    // ring meanwhile.
+    [Fact]
+    public async Task Start_WithASatelliteThatTakesNothing_RingsTheOthersAtOnce()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var h = BuildHarness(time, online: true, satelliteIds: ["dead-01", "kitchen-01"]);
+        h.Sessions.Get("dead-01")!.ControlWriter = (_, _) => Task.Delay(Timeout.Infinite);
+
+        await h.Controller.StartAsync(
+            Alarm("wake up", gapSeconds: 10, repeats: 10) with { Target = new() { All = true } }, CancellationToken.None);
+
+        await Eventually.Until(() => h.Sessions.Get("kitchen-01")!.Playback.IsRinging, "the kitchen to ring");
+        h.Alerts.DismissAll();
+    }
+
     // The release lives in the loop's finally, so it has to fire on the path that ends an alarm in
     // practice — someone dismissing it — not only on repeats running out.
     [Fact]
