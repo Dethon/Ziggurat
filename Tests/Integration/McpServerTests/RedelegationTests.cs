@@ -108,9 +108,10 @@ public class RedelegationTests(McpSchedulingServerFixture fixture) : IClassFixtu
     }
 
     // The agent's sweep keeps a workspace a schedule still names: read off the same list, whoever
-    // signed it and whether or not it still verifies, since a name read here only ever keeps.
+    // signed it and whether or not it still verifies, since a name read here only ever keeps. And each
+    // says which agent of which household it fires at, delegated or not.
     [Fact]
-    public async Task TheWorkspacesAServersDelegationsName_AreReadOffItsList()
+    public async Task TheWorkspacesAndAgentsAServersSchedulesName_AreReadOffItsList()
     {
         var workspace = new ConversationRef("jonas", $"7:{Random.Shared.Next()}");
         await SeedAsync(s => s with
@@ -119,12 +120,14 @@ public class RedelegationTests(McpSchedulingServerFixture fixture) : IClassFixtu
                     IdentityClaims.Person(_fran.UserId, _fran.TenantId, ChannelIds.SignalR, ["member"]), ScheduleDelegation.Of(s), workspace)
                 .Stamped(TokenIssuers.Agent, TokenAudiences.Delegation, DateTimeOffset.UtcNow, Delegation.ObjectLifetime))
         });
-        await SeedAsync(s => s);
+        var undelegated = await SeedAsync(s => s);
         await using var client = await McpClient.CreateAsync(McpTestSecret.Transport(fixture.McpEndpoint));
 
         var kept = await KeptDelegations.ListAsync(client, CancellationToken.None);
 
         kept.ShouldNotBeNull().Select(k => Delegation.Unverified(k.Token)?.Workspace).ShouldContain(workspace);
+        var listed = kept.Single(k => k.Id == undelegated.Id);
+        (listed.Token, listed.AgentId, listed.Household).ShouldBe((null, "jonas", Household));
     }
 
     private async Task<Schedule> SeedAsync(Func<Schedule, Schedule> stored)
