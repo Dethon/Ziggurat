@@ -41,6 +41,7 @@ public class PageAsShownTests(IsolatedSessionBrowserFixture fixture)
         ("<div>shrunk <div style='transform:scaleY(0)'>The answer</div></div>", "shrunk\n\n[hidden: The answer]"),
         // A box of no height holds back neither what is placed on the screen nor what is placed around it.
         ("<div>escaped <div style='overflow:hidden'><p style='position:fixed;top:0'>On the screen</p></div></div>", "escaped\n\nOn the screen"),
+        ("<div>sideways <div style='overflow-x:clip;height:0'>Clipped at its sides alone</div></div>", "sideways\n\nClipped at its sides alone"),
         ("<div>held <div style='overflow:hidden;position:relative'><p style='position:absolute'>Out of it</p></div></div>",
             "held\n\n[hidden: Out of it]"),
         ("<div>carousel <div style='width:50px;overflow:hidden;white-space:nowrap'>one <span>two and three</span></div></div>",

@@ -40,6 +40,12 @@ internal static class PageCopy
                 const box = el.getBoundingClientRect();
                 return box.width === 0 || box.height === 0;
             };
+            // Cut to nothing: at the sides that have no size, and not at the others alone.
+            const isCutAway = (el, style) => {
+                if (style.overflowX === 'visible' && style.overflowY === 'visible') return false;
+                const box = el.getBoundingClientRect();
+                return (box.width === 0 && style.overflowX !== 'visible') || (box.height === 0 && style.overflowY !== 'visible');
+            };
             // Whatever is in it. See-through and in its place, it is a part that fades in as it is scrolled to; text
             // cut to a pixel is told to whoever has the page read to them, and is as shown as the rest.
             const isGone = (el, style) => style.display === 'none' || (style.opacity === '0' && isOutOfFlow(style))
@@ -52,7 +58,7 @@ internal static class PageCopy
                 const holdsPlaced = style.position !== 'static';
                 const fold = style.position === 'fixed' || (style.position === 'absolute' && around.fold === 'loose')
                     ? null : around.fold;
-                if (style.overflowX !== 'visible' && isBox(style) && hasNoSize(el)) return holdsPlaced ? 'tight' : fold ?? 'loose';
+                if (isBox(style) && isCutAway(el, style)) return holdsPlaced ? 'tight' : fold ?? 'loose';
                 return fold && holdsPlaced ? 'tight' : fold;
             };
 
