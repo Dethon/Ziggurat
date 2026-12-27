@@ -126,14 +126,14 @@ public class InsistentAnnouncementControllerTests
     // single Advance can land before either timer exists — and then nothing ever moves the clock
     // again, leaving the ring loop and the pump waiting on each other until the test times out.
     private static async Task AdvanceUntilAsync(
-        FakeTimeProvider time, Func<bool> condition, TimeSpan timeout)
+        FakeTimeProvider time, Func<bool> condition, TimeSpan timeout, TimeSpan? step = null)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
         while (!condition())
         {
             if (sw.Elapsed > timeout)
             { throw new TimeoutException("condition not met while advancing the clock"); }
-            time.Advance(TimeSpan.FromSeconds(1));
+            time.Advance(step ?? TimeSpan.FromSeconds(1));
             await Task.Delay(20);
         }
     }
@@ -274,6 +274,32 @@ public class InsistentAnnouncementControllerTests
 
         await Eventually.Until(() => !session.Playback.IsRinging, "the round to be let go");
         plays().ShouldBe(0);
+        await DrainPumpAsync(pump, time, run);
+    }
+
+    // Nobody who left the count out, or wrote one of none, asked for an alarm that ends by itself in a few minutes.
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0)]
+    public async Task Start_WithNoCountToGoBy_RingsForHalfAnHour(int? repeats)
+    {
+        var time = new ArmedClock();
+        var h = BuildHarness(time, online: true, satelliteIds: "kitchen-01");
+        var (pump, plays, run) = PumpPlays(h.Sessions.Get("kitchen-01")!, time);
+
+        await h.Controller.StartAsync(
+            new AnnounceRequest
+            {
+                Target = new() { SatelliteId = "kitchen-01" },
+                Text = "wake up",
+                Insistent = new() { GapSeconds = 300, MaxRepeats = repeats }
+            },
+            CancellationToken.None);
+        await AdvanceUntilAsync(
+            time, () => h.Publisher.Events.Any(e => e.Metric == VoiceMetric.AlarmUnacknowledged), TimeSpan.FromSeconds(60),
+            step: TimeSpan.FromSeconds(30));
+
+        plays().ShouldBe(2 * 6);
         await DrainPumpAsync(pump, time, run);
     }
 

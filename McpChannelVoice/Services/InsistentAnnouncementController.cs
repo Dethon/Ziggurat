@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
+using Domain.Alerts;
 using Domain.Contracts;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Metrics;
@@ -60,7 +61,7 @@ public sealed class InsistentAnnouncementController(
             };
         }
 
-        var plan = InsistentPlan.Resolve(request.Insistent, settings.Announce.Insistent);
+        var plan = RingPlan.Of(request.Insistent);
         var handle = new AlertHandle(new CancellationTokenSource(), targetIds, request.Text, request.Kind, request.AlertIds);
         alerts.Register(handle);
 
@@ -83,7 +84,7 @@ public sealed class InsistentAnnouncementController(
     }
 
     private async Task RunLoopAsync(
-        string announcementId, AnnounceRequest request, InsistentPlan plan, AlertHandle handle, IReadOnlyList<string> targetIds,
+        string announcementId, AnnounceRequest request, RingPlan plan, AlertHandle handle, IReadOnlyList<string> targetIds,
         AlertWords words, Task<IReadOnlyList<AudioChunk>?> first)
     {
         try
@@ -119,10 +120,9 @@ public sealed class InsistentAnnouncementController(
     // How many rounds it came to. It is over once its last round is, on every satellite that had one (heard,
     // failed, or gone with its satellite), or once somebody stops it.
     private async Task<int> RingAsync(
-        string announcementId, InsistentPlan plan, AlertHandle handle, IReadOnlyList<string> targetIds,
+        string announcementId, RingPlan plan, AlertHandle handle, IReadOnlyList<string> targetIds,
         AlertWords words, Task<IReadOnlyList<AudioChunk>?> first)
     {
-        var start = time.GetTimestamp();
         var round = 0;
         try
         {
@@ -141,8 +141,7 @@ public sealed class InsistentAnnouncementController(
                     .ToList();
                 round++;
 
-                if (round >= plan.MaxRepeats
-                    || (plan.MaxDuration is { } max && time.GetElapsedTime(start) + plan.Gap >= max))
+                if (round >= plan.Rounds)
                 {
                     await Task.WhenAll(said).WaitAsync(handle.Token);
                     return round;
