@@ -136,7 +136,8 @@ public sealed class TelegramBotService : BackgroundService
 
                 foreach (var update in updates)
                 {
-                    await ProcessUpdateAsync(bot, update, stoppingToken);
+                    stoppingToken.ThrowIfCancellationRequested();
+                    await ProcessOrLogAsync(bot, update, stoppingToken);
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -158,6 +159,20 @@ public sealed class TelegramBotService : BackgroundService
         }
 
         _logger.LogInformation("Stopped polling the bot {Bot}", bot.Key);
+    }
+
+    // A failure is its own update's alone: the next poll lets go of the whole batch, whose other updates are
+    // other people's.
+    private async Task ProcessOrLogAsync(TelegramBot bot, Update update, CancellationToken stoppingToken)
+    {
+        try
+        {
+            await ProcessUpdateAsync(bot, update, stoppingToken);
+        }
+        catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+        {
+            _logger.LogError(ex, "The bot {Bot} could not handle update {UpdateId}", bot.Key, update.Id);
+        }
     }
 
     private async Task ProcessUpdateAsync(TelegramBot bot, Update update, CancellationToken cancellationToken)
@@ -373,16 +388,26 @@ public sealed class TelegramBotService : BackgroundService
     // Every refusal for one message in a single reply quoting the item that failed and naming its
     // file, the way the gate answers a stranger. A refusal is a property of one file and drops only
     // that file; no file is refused over the model, which is told of what it cannot read instead.
-    private static async Task ReportRefusalsAsync(
+    // A reply that cannot be sent costs no turn: what is left of the message is still said.
+    private async Task ReportRefusalsAsync(
         ITelegramBotClient botClient, Message first, Intake intake, CancellationToken cancellationToken)
     {
-        if (intake.Refusals.Count > 0)
+        if (intake.Refusals.Count == 0)
+        {
+            return;
+        }
+
+        try
         {
             await botClient.SendMessage(
                 first.Chat.Id,
                 string.Join("\n", intake.Refusals.Select(refusal => refusal.Reason)),
                 replyParameters: intake.Refusals[0].MessageId,
                 cancellationToken: cancellationToken);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "Could not tell chat {ChatId} which of its files were refused", first.Chat.Id);
         }
     }
 

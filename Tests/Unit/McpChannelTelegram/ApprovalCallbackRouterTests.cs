@@ -129,6 +129,35 @@ public class ApprovalCallbackRouterTests
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    // Telegram takes no answer to a tap that waited too long, though the tap counted: the buttons left on screen
+    // would say it is still asked, and the next tap is told it expired.
+    [Theory]
+    [InlineData("tool_approve", "approved", "Approved")]
+    [InlineData("alert_dismiss", "dismissed", "dismissed")]
+    public async Task HandleCallbackQueryAsync_ATapTelegramTakesNoAnswerTo_StillSettlesAndEditsEveryCopy(
+        string button, string result, string said)
+    {
+        var (id, resultTask) = button == "alert_dismiss"
+            ? _sut.RegisterAlert((_, _) => Task.FromResult(true), Guid.NewGuid().ToString("N"), "Pasta", CancellationToken.None)
+            : _sut.RegisterApproval(TimeSpan.FromSeconds(30), _asker, CancellationToken.None);
+        _sut.Shown(id, _botClient.Object, -200, 9);
+        _botClient
+            .Setup(b => b.SendRequest(It.IsAny<Telegram.Bot.Requests.AnswerCallbackQueryRequest>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new Telegram.Bot.Exceptions.ApiRequestException("Bad Request: query is too old", 400));
+
+        await Should.ThrowAsync<Telegram.Bot.Exceptions.ApiRequestException>(() => _sut.HandleCallbackQueryAsync(
+            _botClient.Object, CreateCallbackQuery($"{button}:{id}", withMessage: true), CancellationToken.None));
+
+        (await resultTask).ShouldBe(result);
+        foreach (var (chat, message) in new[] { (100L, 42), (-200L, 9) })
+        {
+            _botClient.Verify(b => b.SendRequest(
+                It.Is<Telegram.Bot.Requests.EditMessageTextRequest>(r =>
+                    r.ChatId.Identifier == chat && r.MessageId == message && r.Text!.Contains(said)),
+                It.IsAny<CancellationToken>()), Times.Once);
+        }
+    }
+
     // An approval id is a whole GUID, so one cannot be guessed, and every button still fits the
     // 64 bytes Telegram allows a callback's data.
     [Fact]
