@@ -65,7 +65,7 @@ public class TimerFileSystemJourneyTests
     {
         public Dictionary<string, List<DismissedAlert>> Ringing { get; } = [];
 
-        public Task<bool> RingAsync(ChannelAlertNotification alert, CancellationToken ct) => Task.FromResult(true);
+        public Task<bool> RingAsync(ChannelAlertNotification alert, bool held, CancellationToken ct) => Task.FromResult(true);
 
         public Task<IReadOnlyList<DismissedAlert>> StopAllAsync(string tenantId, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<DismissedAlert>>(Ringing.Remove(tenantId, out var ringing) ? ringing : []);

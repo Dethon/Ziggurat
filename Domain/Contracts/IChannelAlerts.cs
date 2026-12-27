@@ -9,8 +9,9 @@ namespace Domain.Contracts;
 // raising server stops its own.
 public interface IChannelAlerts
 {
-    // False when no agent was listening to take it: it rings on no channel.
-    Task<bool> RingAsync(ChannelAlertNotification alert, CancellationToken ct);
+    // False when no agent was listening to take it. One held, since it rings already at its satellites, is handed
+    // to the next that does while it still rings; any other rings on no channel, then or later.
+    Task<bool> RingAsync(ChannelAlertNotification alert, bool held, CancellationToken ct);
 
     // Every alert of the household this server raised and still ringing on its people's channels,
     // stopped everywhere.

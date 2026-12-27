@@ -51,16 +51,20 @@ internal sealed class AlertingChannels : IChannelAlerts
 
     public Func<ChannelAlertNotification, bool> Takes { get; set; } = _ => true;
 
+    // Whether the last was to be kept for an agent that comes later.
+    public bool Held { get; private set; }
+
     public IReadOnlyList<ChannelAlertNotification> Rung
     {
         get { lock (_rung) { return [.. _rung]; } }
     }
 
-    public Task<bool> RingAsync(ChannelAlertNotification alert, CancellationToken ct)
+    public Task<bool> RingAsync(ChannelAlertNotification alert, bool held, CancellationToken ct)
     {
         lock (_rung)
         {
             _rung.Add(alert);
+            Held = held;
         }
 
         return Task.FromResult(Takes(alert));

@@ -372,7 +372,7 @@ public sealed class TimersServer : IAsyncDisposable
 
         public IReadOnlyList<ChannelAlertNotification> Rung => [.. _rung];
 
-        public Task<bool> RingAsync(ChannelAlertNotification alert, CancellationToken ct)
+        public Task<bool> RingAsync(ChannelAlertNotification alert, bool held, CancellationToken ct)
         {
             _rung.Enqueue(alert);
             return Task.FromResult(true);

@@ -27,12 +27,12 @@ public sealed class ChannelNotificationEmitter
 
     public DeliveryPolicy Policy => _policy;
 
-    // The agent polling here is another than before: it began again, and holds nothing of what it was told in
-    // memory alone. What is emitted meanwhile reaches it with this very poll.
-    public event Action AgentReplaced
+    // An agent polls that was not there before: gone until now, or begun again and holding nothing of what it was
+    // told in memory alone. What is emitted meanwhile reaches it with this very poll.
+    public event Action AgentArrived
     {
-        add => _inbox.PollerReplaced += value;
-        remove => _inbox.PollerReplaced -= value;
+        add => _inbox.PollerArrived += value;
+        remove => _inbox.PollerArrived -= value;
     }
 
     // The token is honoured, not decorative: the callers that pass a real one settle a durable

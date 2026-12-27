@@ -63,6 +63,7 @@ public class AlertRingerTests
         raised.EndsAt.ShouldBe(_clock.GetUtcNow() + TimeSpan.FromMinutes(30));
         raised.People.ShouldBe([_her, _him]);
         raised.AlertId.ShouldBe(_voices.Requests.ShouldHaveSingleItem().Request.AlertId);
+        _channels.Held.ShouldBeTrue();
     }
 
     // A timer, or an alarm written with a short count, has rung out by then.
@@ -85,6 +86,7 @@ public class AlertRingerTests
         (raised.TenantId, raised.Text, raised.Kind, raised.AgentId)
             .ShouldBe((_her.TenantId, "Glucose is low", AnnounceKind.Alarm, "jonas"));
         raised.People.ShouldBe([_her, _him]);
+        _channels.Held.ShouldBeFalse();
         raised.ChannelsFrom.ShouldBe(_clock.GetUtcNow());
         raised.EndsAt.ShouldBe(_clock.GetUtcNow() + TimeSpan.FromMinutes(30));
     }
@@ -136,6 +138,7 @@ public class AlertRingerTests
         known.Length.ShouldBe(32);
         var raised = _channels.Rung.ShouldHaveSingleItem();
         raised.AlertId.ShouldBe(known);
+        _channels.Held.ShouldBeTrue();
         raised.ChannelsFrom.ShouldBe(_clock.GetUtcNow());
     }
 

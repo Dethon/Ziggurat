@@ -33,8 +33,8 @@ public class SugaryChannelAlertsTests
         await using var server = await SugaryServer.StartAsync();
         var agent = await server.AgentAsync();
         var alerts = Alerts(server);
-        await alerts.RingAsync(Alarm("Glucose is low", SugaryServer.Her), CancellationToken.None);
-        await alerts.RingAsync(Alarm("Glucose is high", SugaryServer.Him), CancellationToken.None);
+        await alerts.RingAsync(Alarm("Glucose is low", SugaryServer.Her), held: false, CancellationToken.None);
+        await alerts.RingAsync(Alarm("Glucose is high", SugaryServer.Him), held: false, CancellationToken.None);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var rung = await agent.Alerts.Take(2).Select(signal => ((AlertSignal.Ring)signal).Alert).ToListAsync(cts.Token);
 

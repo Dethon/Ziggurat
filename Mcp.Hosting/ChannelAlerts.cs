@@ -15,8 +15,8 @@ namespace Mcp.Hosting;
 // when it ended elsewhere — dismissed on a channel, or rung out — and one it never says that of is over
 // once it has rung its time.
 //
-// The agent keeps what it rings in memory, so one that began again meanwhile is handed what still rings. It
-// may hold a copy already, which is the same alert (IRingingAlerts).
+// The agent keeps what it rings in memory, and may be away as an alert starts, so one that arrives is handed
+// what still rings. It may hold a copy already, which is the same alert (IRingingAlerts).
 public sealed class ChannelAlerts : IChannelAlerts
 {
     private readonly ConcurrentDictionary<string, ChannelAlertNotification> _ringing = new();
@@ -28,10 +28,10 @@ public sealed class ChannelAlerts : IChannelAlerts
         ArgumentNullException.ThrowIfNull(emitter);
         _emitter = emitter;
         _time = time;
-        emitter.AgentReplaced += RaiseAgain;
+        emitter.AgentArrived += RaiseAgain;
     }
 
-    public async Task<bool> RingAsync(ChannelAlertNotification alert, CancellationToken ct)
+    public async Task<bool> RingAsync(ChannelAlertNotification alert, bool held, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(alert);
         foreach (var (over, _) in _ringing.Where(entry => !StillRings(entry.Value)))
@@ -46,7 +46,11 @@ public sealed class ChannelAlerts : IChannelAlerts
             return true;
         }
 
-        _ringing.TryRemove(alert.AlertId, out _);
+        if (!held)
+        {
+            _ringing.TryRemove(alert.AlertId, out _);
+        }
+
         return false;
     }
 

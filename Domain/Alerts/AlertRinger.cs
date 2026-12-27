@@ -42,13 +42,13 @@ public sealed class AlertRinger(
             : AlertRang.Nowhere;
         if (heard == AlertRang.Nowhere || rung is { Wordless: true })
         {
-            return await OnChannelsAsync(raised, ct) ? heard | AlertRang.Channels : heard;
+            return await OnChannelsAsync(raised, heard, ct) ? heard | AlertRang.Channels : heard;
         }
 
         // A timer, or an alarm written shorter than that, is over by then.
         if (length > Alert.UnansweredAfter)
         {
-            await OnChannelsAsync(raised with { ChannelsFrom = now + Alert.UnansweredAfter }, ct);
+            await OnChannelsAsync(raised with { ChannelsFrom = now + Alert.UnansweredAfter }, heard, ct);
         }
 
         return heard;
@@ -77,11 +77,19 @@ public sealed class AlertRinger(
         }
     }
 
-    private async Task<bool> OnChannelsAsync(ChannelAlertNotification raised, CancellationToken ct)
+    private async Task<bool> OnChannelsAsync(ChannelAlertNotification raised, AlertRang heard, CancellationToken ct)
     {
+        var held = heard != AlertRang.Nowhere;
         try
         {
-            return await channels.RingAsync(raised, ct);
+            var taken = await channels.RingAsync(raised, held, ct);
+            if (held && !taken)
+            {
+                logger.LogWarning(
+                    "No agent is there to take alert {AlertId} to its people's channels; it is handed over when one is", raised.AlertId);
+            }
+
+            return taken;
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
