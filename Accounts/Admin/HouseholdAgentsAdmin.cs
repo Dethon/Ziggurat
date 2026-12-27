@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Accounts.Configuration;
 using Accounts.Settings;
 using Domain.Agents;
+using Domain.Apps;
 using Domain.DTOs.Admin;
 using Domain.DTOs.Household;
 using Domain.Editing;
@@ -127,6 +128,12 @@ public static class HouseholdAgentsAdmin
                 agentId is null ? "Marked no agent to answer aloud" : $"Marked agent {agentId} to answer aloud", ct);
         });
 
+        household.MapGet(AdminApi.Under(AdminProtocol.Household, AdminProtocol.AgentAppsRoute), async (
+            AdminCaller caller, string agentId, HouseholdConfigStore store, HouseholdAppsClient apps, CancellationToken ct) =>
+            await SectionAsync(store, caller, ct) is { } section && section.Agents.Any(a => a.Id == agentId)
+                ? Results.Ok(BuiltBy(agentId, await HouseholdPublishedApps.ReadAsync(store, apps, caller, ct)))
+                : Results.NotFound(_noSuchAgent));
+
         household.MapGet(AdminApi.Under(AdminProtocol.Household, AdminProtocol.AgentVersionsRoute), async (
             AdminCaller caller, string agentId, HouseholdConfigStore store, AgentVersions versions, CancellationToken ct) =>
             await SectionAsync(store, caller, ct) is { } section && section.Agents.Any(a => a.Id == agentId)
@@ -141,6 +148,14 @@ public static class HouseholdAgentsAdmin
                     settings, ct, _ => $"Restored a version of agent {agentId}")
                 : Results.NotFound(new AdminRefusal("The agent has no such version.", [])));
     }
+
+    // They do not hold the agent (AgentHolders), since no app can be moved to another: its owner is told which
+    // stop with it (user's decision, 2026-12-27).
+    private static AdminAgentApps BuiltBy(string agentId, IReadOnlyList<PublishedApp>? published) =>
+        published is null || published.Any(app => app.BuildingAgent is null)
+            ? new AdminAgentApps(null)
+            : new AdminAgentApps([.. published.Where(app => app.BuildingAgent == agentId).Select(app => app.Name)
+                .Order(StringComparer.OrdinalIgnoreCase)]);
 
     // A change to an agent's name and instructions: held to the admin API's limits, saved, and what it
     // replaced kept as a version, so the change can be undone — a restore's too.

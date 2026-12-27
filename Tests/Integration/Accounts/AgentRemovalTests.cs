@@ -1,6 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using Accounts.Configuration;
 using Agent.App;
+using Domain.Apps;
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.Admin;
@@ -117,7 +120,7 @@ public sealed class AgentRemovalTests(RedisFixture redis) : IClassFixture<RedisF
     [InlineData("""{"count":null}""")]
     public async Task WhileSugaryCannotBeAsked_AnAgentIsNotRemoved_AndSaysWhy(string? answer)
     {
-        await using var agent = answer is null ? null : await AgentHost.AnsweringAsync(answer);
+        await using var agent = answer is null ? null : await AgentHost.AnsweringAsync($"{AgentFires.Path}/{{**rest}}", answer);
         await using var accounts = await AccountsAsync(agent?.Url ?? DeadEnd.Url());
         var (_, ana) = await accounts.SeedHouseholdAsync("Casa", "Ana");
         await UsesSugaryAsync(accounts, ana);
@@ -140,11 +143,82 @@ public sealed class AgentRemovalTests(RedisFixture redis) : IClassFixture<RedisF
         await RemovedAsync(admin, "jonas-2");
     }
 
-    private Task<AccountsServer> AccountsAsync(string agentUrl) => AccountsServer.StartAsync(s => s with
+    // Its apps hold nothing: an app cannot be moved to another agent, so what the page asks before the removal
+    // names those that stop with it. As the apps pages name them, so a draft is not told, nor another
+    // household's app of an agent of the same id.
+    [Fact]
+    public async Task TheAppsAnAgentBuilt_AreNamedBeforeItIsRemoved_AndDoNotKeepIt()
+    {
+        var (accounts, apps) = await AppsServer.StartWithAccountsAsync(redis);
+        await using var _ = accounts;
+        await using var __ = apps;
+        var (casa, ana) = await accounts.SeedHouseholdAsync("Casa", "Ana");
+        var (otra, bea) = await accounts.SeedHouseholdAsync("Otra", "Bea");
+        await WithAppsAsync(accounts, casa);
+        await WithAppsAsync(accounts, otra);
+        // The apps server's stand-in list of agents has the two a household starts with, so the second is the one removed.
+        var admin = await OwnerWithChefAsync(accounts, ana);
+        var theirAdmin = accounts.Admin(await accounts.MintSessionAsync(bea));
+        await BuildAsync(apps, new Account(casa, ana), "sugary", "lights", "Lights");
+        await BuildAsync(apps, new Account(casa, ana), "sugary", "carbs", "Carbs");
+        await BuildAsync(apps, new Account(casa, ana), "sugary", "draft", "Draft", publish: false);
+        await BuildAsync(apps, new Account(casa, ana), "jonas", "plain", "Plain");
+        await BuildAsync(apps, new Account(otra, bea), "sugary", "theirs", "Theirs");
+
+        (await AppsOfAsync(admin, "sugary")).Names.ShouldNotBeNull().ShouldBe(["Carbs", "Lights"]);
+        (await AppsOfAsync(admin, "jonas-2")).Names.ShouldNotBeNull().ShouldBeEmpty();
+        (await AppsOfAsync(theirAdmin, "sugary")).Names.ShouldNotBeNull().ShouldBe(["Theirs"]);
+        (await admin.GetAsync(AdminProtocol.AgentApps("nobody"))).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+
+        await RemovedAsync(admin, "sugary");
+    }
+
+    // Down, or an answer naming no agent for one of its apps: not known, which is never none.
+    [Theory]
+    [InlineData(null)]
+    [InlineData("""{"apps":[{"id":"a1b2c3","slug":"lights","name":"Lights","accentColor":"#e9601f","description":"","authorId":"u","reads":[],"connect":[],"url":"https://lights-a1b2c3.apps.test/"}]}""")]
+    public async Task WhileTheAppsServerCannotSay_TheAppsAnAgentBuiltAreUnknown(string? answer)
+    {
+        await using var apps = answer is null ? null : await AgentHost.AnsweringAsync(PublishedApps.Path, answer);
+        await using var accounts = await AccountsAsync(DeadEnd.Url(), apps?.Url);
+        var (casa, ana) = await accounts.SeedHouseholdAsync("Casa", "Ana");
+        var admin = await OwnerWithChefAsync(accounts, ana);
+        (await AppsOfAsync(admin, "jonas-2")).Names.ShouldNotBeNull().ShouldBeEmpty();
+
+        await WithAppsAsync(accounts, casa);
+
+        (await AppsOfAsync(admin, "jonas-2")).Names.ShouldBeNull();
+        await RemovedAsync(admin, "jonas-2");
+    }
+
+    private static Task WithAppsAsync(AccountsServer accounts, string household) =>
+        accounts.Service<HouseholdConfigStore>().SaveAsync(
+            household, HouseholdSections.FeaturesSchema, new JsonObject { ["apps"] = true }, CancellationToken.None);
+
+    private static async Task BuildAsync(
+        AppsServer apps, Account author, string agentId, string slug, string name, bool publish = true)
+    {
+        await apps.AppAsync(author, slug, name, agentId);
+        await apps.CreateAsync(author, $"/{slug}/index.html", "<h1>Hi</h1>");
+        if (publish)
+        {
+            await apps.ExecAsync(author, $"/{slug}", "./publish");
+        }
+    }
+
+    private static async Task<AdminAgentApps> AppsOfAsync(AccountsServer.AdminClient admin, string agentId)
+    {
+        var answer = await admin.GetAsync(AdminProtocol.AgentApps(agentId));
+        answer.StatusCode.ShouldBe(HttpStatusCode.OK, await answer.Content.ReadAsStringAsync());
+        return (await answer.Content.ReadFromJsonAsync<AdminAgentApps>())!;
+    }
+
+    private Task<AccountsServer> AccountsAsync(string agentUrl, string? appsUrl = null) => AccountsServer.StartAsync(s => s with
     {
         Callers = new Dictionary<string, string> { ["agent"] = AgentCredential },
         Redis = new() { ConnectionString = redis.ConnectionString },
-        AgentUrl = agentUrl
+        AgentUrl = agentUrl,
+        AppsUrl = appsUrl ?? DeadEnd.Url()
     });
 
     private static Task UsesSugaryAsync(AccountsServer accounts, string userId) =>
@@ -201,8 +275,9 @@ public sealed class AgentRemovalTests(RedisFixture redis) : IClassFixture<RedisF
         public static Task<AgentHost> StartAsync(params IChannelConnection[] connected) =>
             StartAsync(connected, app => app.MapAgentFires(AgentCredential));
 
-        public static Task<AgentHost> AnsweringAsync(string json) => StartAsync([], app =>
-            app.MapGet($"{AgentFires.Path}/{{**rest}}", () => Results.Text(json, "application/json")));
+        // Any other host in its place, answering one thing on one route.
+        public static Task<AgentHost> AnsweringAsync(string route, string json) =>
+            StartAsync([], app => app.MapGet(route, () => Results.Text(json, "application/json")));
 
         private static async Task<AgentHost> StartAsync(IReadOnlyList<IChannelConnection> connected, Action<WebApplication> routes)
         {

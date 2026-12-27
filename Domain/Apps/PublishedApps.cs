@@ -34,6 +34,10 @@ public sealed record PublishedApp(
 
     public IReadOnlyList<string> Writes { get; init; } = [];
 
+    // The agent it reads, writes and asks through, which cannot be changed: removed, it does none of them.
+    // Null in a listing that names none, which says nothing of whose it is.
+    public string? BuildingAgent { get; init; }
+
     // All it asks, which an owner approves by saving its space with it.
     [JsonIgnore]
     public AppReach Reach => new() { Reads = Reads, Connect = Connect, Asks = Asks, Writes = Writes };

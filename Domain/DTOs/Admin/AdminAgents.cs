@@ -57,6 +57,12 @@ public sealed record AgentAddition(string Template, string Name);
 [PublicAPI]
 public sealed record AdminAgentVersion(
     string Id, string Name, string? CustomInstructions, DateTimeOffset ReplacedAt, string ReplacedBy);
+
+// The names of the published apps an agent built, which read, write and ask nothing once it is removed. Null:
+// the apps server could not be asked, or did not say which agent built one.
+[PublicAPI]
+public sealed record AdminAgentApps(IReadOnlyList<string>? Names);
+
 // Which of the household's agents answers its satellites; null marks none.
 [PublicAPI]
 public sealed record VoiceAgentChoice(string? AgentId);

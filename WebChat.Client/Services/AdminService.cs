@@ -89,6 +89,10 @@ public sealed class AdminService(HttpClient httpClient) : IAdminService
     public Task<AdminAnswer<AdminAgents>> RemoveAgentAsync(string agentId) =>
         SendAsync(new HttpRequestMessage(HttpMethod.Delete, AdminProtocol.Agent(agentId)), SavedAsync<AdminAgents>);
 
+    public Task<AdminAnswer<AdminAgentApps>> GetAgentAppsAsync(string agentId) =>
+        SendAsync(new HttpRequestMessage(HttpMethod.Get, AdminProtocol.AgentApps(agentId)), async content =>
+            new AdminAnswer<AdminAgentApps>.Answered((await content.ReadFromJsonAsync<AdminAgentApps>())!));
+
     public Task<AdminAnswer<AdminAgents>> SetVoiceAgentAsync(VoiceAgentChoice choice) =>
         SendAsync(new HttpRequestMessage(HttpMethod.Put, AdminProtocol.VoiceAgent) { Content = JsonContent.Create(choice) }, SavedAsync<AdminAgents>);
 

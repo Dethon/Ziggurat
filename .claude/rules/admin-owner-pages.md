@@ -26,7 +26,7 @@ Routes and merging: `admin.md`. **A recorded summary names ids and changed field
 ## Agents
 
 - **Only the name and custom instructions are the owner's**; the `definition` is shown read only, never a bot token (user's decision, 2026-11-13).
-- **Removing is refused, never cascaded** (user's decision, 2026-11-05): `AgentHolders` lists what holds an agent, and anything new that keeps an agent's id joins it. One that could not be asked holds it too.
+- **Removing is refused, never cascaded** (user's decision, 2026-11-05): `AgentHolders` lists what holds an agent, and anything new that keeps an agent's id joins it. One that could not be asked holds it too. Built apps alone do not (user's decision, 2026-12-27): the page names them, and says its conversations are hidden.
 - **A removed agent's id is never reused**: it keys conversations, schedules and a bound bot.
 - Versions are a table, not the section, which goes to the agent on every turn.
 
