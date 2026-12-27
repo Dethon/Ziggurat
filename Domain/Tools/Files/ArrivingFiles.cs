@@ -140,9 +140,19 @@ public sealed partial class ArrivingFiles
         return null;
     }
 
-    // By what only its own parts share, so that no two transfers are ever one file.
-    private static string NameOf(string transfer, IArrivalPlace place) =>
-        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{transfer}\n{place.Key}")));
+    // By what only its own parts share, so that no two transfers are ever one file, after what all to its place do.
+    private static string NameOf(string transfer, IArrivalPlace place) => $"{Digest(place.Key)}-{Digest(transfer)}";
+
+    private static string Digest(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+
+    // Two transfers to one place may both be on their way. Of more, what was heard of longest ago is a copy that failed and
+    // was tried again, and an hour of those would fill the disk.
+    private void MakeWay(string name) =>
+        _kept.SelectMany(FilesIn)
+            .Where(file => Path.GetFileName(file.AsSpan()).StartsWith(name.AsSpan(0, name.IndexOf('-')), StringComparison.Ordinal))
+            .Where(file => !Path.HasExtension(file) && !WholeFile.IsHalfway(file))
+            .OrderByDescending(File.GetLastWriteTimeUtc).Skip(1).ToList()
+            .ForEach(Delete);
 
     private string? Kept(string name) => _kept.Select(directory => Path.Combine(directory, name)).FirstOrDefault(File.Exists);
 
@@ -150,6 +160,7 @@ public sealed partial class ArrivingFiles
     // with what else is temporary.
     private FileStream Begun(string name)
     {
+        MakeWay(name);
         try
         {
             return BegunIn(_kept[0], name);

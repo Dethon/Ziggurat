@@ -593,7 +593,8 @@ _Avoid_: copy, move, cross-mount copy, file operation
 **Arriving file**:
 A file on its way to a mount from another, which comes in parts. Until the part that says it is the
 last it is no file of the mount's: nothing lists, reads or prints it, and what is at its path stays
-as it was. One nobody finishes is dropped an hour after its last part.
+as it was. One nobody finishes is dropped an hour after its last part, or sooner for later ones to
+the same place.
 _Avoid_: partial file, temp file, upload, staged file
 
 **Workspace**:

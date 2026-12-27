@@ -231,6 +231,23 @@ public sealed class ArrivingFilesTests : IDisposable
         Kept.ShouldBeEmpty();
     }
 
+    // A copy that keeps failing is tried again under a new name each time, and each would hold its parts for an hour.
+    [Fact]
+    public async Task ATransferToOnePlaceAgainAndAgain_KeepsTheLastTwoAlone()
+    {
+        foreach (var transfer in new[] { "first", "second", "third" })
+        {
+            (await TakeAsync(Part("file.txt", "one ") with { Transfer = transfer })).ShouldBeNull();
+            (await TakeAsync(Part("other.txt", "one ") with { Transfer = "other" + transfer })).ShouldBeNull();
+            _clock.Advance(TimeSpan.FromSeconds(1));
+        }
+
+        Kept.Count.ShouldBe(4);
+        (await TakeAsync(Part("file.txt", "two", 4) with { Transfer = "second" })).ShouldBeNull();
+        (await TakeAsync(Part("file.txt", "two", 4) with { Transfer = "third" })).ShouldBeNull();
+        (await TakeAsync(Part("file.txt", "two", 4) with { Transfer = "first" })).ShouldNotBeNull();
+    }
+
     [Theory]
     [InlineData(3)]
     [InlineData(5)]
