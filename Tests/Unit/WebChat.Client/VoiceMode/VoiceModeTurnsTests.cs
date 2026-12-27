@@ -132,6 +132,27 @@ public sealed class VoiceModeTurnsTests
         await TestChat.Eventually(() => client.Voice.Listens == 2);
     }
 
+    // Steered in, two go in together where the running turn ends, and one reply answers both.
+    [Fact]
+    public async Task OnesOwnMessagesAnsweredTogether_HaveOneReplySaid()
+    {
+        await using var client = await StartAsync();
+        var reply = await AskedAsync(client, "qué tiempo hará");
+        reply.Write(Text("m1", First));
+        reply.Write(_end);
+        reply.Write(Sent("¿y el jueves?", "fran", "c-1"));
+        reply.Write(Sent("¿y el viernes?", "fran", "c-2"));
+        reply.Write(Text("m2", $"{Others} {Rest} "));
+        await TestChat.Eventually(() => client.Voice.Said.Count == 2);
+        client.Voice.Calls.Count(call => call == "finish").ShouldBe(1);
+
+        reply.Write(_end);
+
+        await TestChat.Eventually(() => client.Voice.Calls.Count(call => call == "finish") == 2);
+        client.Voice.Said.ShouldBe([First.Trim(), $"{Others} {Rest}"]);
+        reply.Release();
+    }
+
     // The end is in the state the page comes back to, and nowhere on the wire it then opens.
     [Fact]
     public async Task AReplyThatEndedWhileItsWireWasLost_IsSaidToItsEndAndNoFurther_WhenItsStreamGoesOn()
@@ -177,8 +198,11 @@ public sealed class VoiceModeTurnsTests
 
     // Its own stream ended meanwhile, and the topic is on another turn's: the end is told nowhere, and the rest of
     // the reply is found by the words it answers, in the conversation read again.
-    [Fact]
-    public async Task AReplyThatEndedWhileItsWireWasLost_IsSaidToItsEndAndNoFurther_WhenAnotherTurnsStreamRuns()
+    [Theory]
+    [InlineData("ana", false)]
+    [InlineData("fran", true)]
+    public async Task AReplyThatEndedWhileItsWireWasLost_IsSaidToItsEnd_WhenAnotherTurnsStreamRuns(
+        string asker, bool isTheirConversation)
     {
         await using var client = await StartAsync();
         var reply = await AskedAsync(client, "qué tiempo hará");
@@ -192,10 +216,11 @@ public sealed class VoiceModeTurnsTests
                 new ChatHistoryMessage(null, "user", "qué tiempo hará", null, null, EntryId: "e1"),
                 new ChatHistoryMessage("m1", "assistant", First + Rest, null, null, EntryId: "e2")
             ],
-            carried: [Sent("¿qué cenamos?", "ana", "c-ana"), Text("m2", Others)]);
+            carried: [Sent("¿qué cenamos?", asker, "c-next"), Text("m2", Others)]);
+        resumed.Write(_end);
 
         await TestChat.Eventually(() => client.Voice.Calls.Contains("finish"));
-        client.Voice.Said.ShouldBe([First.Trim(), Rest]);
+        client.Voice.Said.ShouldBe([First.Trim(), Rest, .. isTheirConversation ? [Others] : Array.Empty<string>()]);
         resumed.Release();
     }
 
