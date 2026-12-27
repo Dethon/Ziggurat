@@ -109,7 +109,8 @@ internal static class PageCopy
             // be shown again; fold, as foldOf says; layout, as layoutOf says; inLine, whether it is within a box that is
             // itself a word of a line.
             const readElement = (el, copy, around) => {
-                if (CODE.has(el.localName)) return;
+                // Brackets for who cannot be shown one word over another, as its reader here cannot.
+                if (CODE.has(el.localName) || el.localName === 'rp') return;
                 const style = getComputedStyle(el);
                 const gone = around.gone || (el !== root && isGone(el, style));
                 const fold = el === root ? null : foldOf(el, style, around);

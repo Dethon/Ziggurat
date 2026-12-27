@@ -27,6 +27,7 @@ public class PageAsShownTests(IsolatedSessionBrowserFixture fixture)
         ("<p class='texts' style='display:flex' data-texts='texts| |12| |results'></p>", "texts 12 results"),
         ("<p style='display:flex'>comments<!-- --> <!-- -->between <b>12</b> <i>results</i> </p>", "comments between **12** *results*"),
         ("<p>empty<link rel='x'><span style='position:absolute'></span>, and one word</p>", "empty, and one word"),
+        ("<p>ruby <ruby>漢字<rp>(</rp><rt>かんじ</rt><rp>)</rp></ruby>を読む</p>", "ruby 漢字(かんじ)を読む"),
         ("<p>card <span style='display:inline-block'><span style='display:block'>Coat</span><span style='display:block'>450 €</span></span></p>",
             "card Coat 450 €"),
         ("<p>spoken <span class='sr'>Price</span><b>450 €</b></p>", "spoken Price **450 €**"),
