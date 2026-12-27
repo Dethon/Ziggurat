@@ -7,7 +7,7 @@ namespace WebChat.Client.Services.Streaming;
 // How long a send outlasts a connection that is not live before its words go back to the composer. Most
 // interruptions are a rebuild of a couple of seconds, which the person then never hears of; one that outlasts this
 // is worth telling, and words sent much later than they were written are not what was asked.
-public sealed class SendHold(IChatLiveConnection connection, IDispatcher dispatcher, TimeProvider time)
+internal sealed class SendHold(IChatLiveConnection connection, IDispatcher dispatcher, TimeProvider time)
 {
     public static readonly TimeSpan For = TimeSpan.FromSeconds(10);
     public static readonly TimeSpan RetryDelay = TimeSpan.FromMilliseconds(500);

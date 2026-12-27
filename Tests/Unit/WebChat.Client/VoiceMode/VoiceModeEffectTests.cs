@@ -7,7 +7,6 @@ using WebChat.Client.Models;
 using WebChat.Client.State.Approval;
 using WebChat.Client.State.Effects;
 using WebChat.Client.State.Streaming;
-using WebChat.Client.State.Toast;
 using WebChat.Client.State.Topics;
 using WebChat.Client.State.VoiceMode;
 using static Tests.Unit.WebChat.Client.VoiceMode.SpokenChat;
@@ -337,19 +336,58 @@ public sealed class VoiceModeEffectTests
 
     // The send says what went wrong itself; voice mode must not sit waiting for a reply to it.
     [Fact]
-    public async Task ATurnThatCouldNotBeSent_EndsIt()
+    public async Task ATurnTheHubRefuses_EndsIt()
     {
         await using var client = await StartAsync();
-        var reply = new GatedChatStream { Opening = null };
-        client.Transport.StartsSends(reply);
+        client.Transport.RefusesSends(TopicRefusals.SignedOut);
         await ListeningAsync(client);
-        client.Service<VoiceModeEffect>().Heard("hola");
 
-        client.Dispatcher.Dispatch(new ShowError("That did not go through."));
+        client.Service<VoiceModeEffect>().Heard("hola");
 
         await TestChat.Eventually(() => Phase(client) == VoiceModePhase.Off);
         client.Voice.Calls.Last().ShouldBe("close");
-        reply.Release();
+        client.Toasts.State.Toasts.ShouldHaveSingleItem().Message.ShouldBe(TopicRefusals.SignedOut);
+        client.Composer.State.Handed!.Text.ShouldBe("hola");
+    }
+
+    [Fact]
+    public async Task ATurnTheConnectionDidNotComeBackFor_EndsIt()
+    {
+        await using var client = await StartAsync();
+        await ListeningAsync(client);
+        client.LoseTheServer();
+
+        client.Service<VoiceModeEffect>().Heard("hola");
+        await client.GiveUpHoldingAsync();
+
+        await TestChat.Eventually(() => Phase(client) == VoiceModePhase.Off);
+        client.Voice.Calls.Last().ShouldBe("close");
+        client.Composer.State.Handed!.Text.ShouldBe("hola");
+    }
+
+    // The page says what went wrong with a reply wherever it is running. Only the turn talked in is waited on.
+    [Theory]
+    [InlineData("topic-1", VoiceModePhase.Off)]
+    [InlineData("topic-2", VoiceModePhase.Speaking)]
+    public async Task AReplyThatFailsBeforeItsFirstWord_EndsIt_OnlyInTheConversationTalkedIn(
+        string failing, VoiceModePhase expected)
+    {
+        await using var client = await StartAsync();
+        var other = new GatedChatStream { Opening = null };
+        client.Transport.Runs("topic-2", other, 5);
+        client.Transport.Raise("OnStreamStarted", new StreamStartedNotification("topic-2", Stream: 5));
+        await TestChat.Eventually(() => client.Transport.Calls.Any(call => call.MethodName == "ResumeStreamFrom"));
+        var mine = await AskedAsync(client, "qué hay de cena");
+        await TestChat.Eventually(() => client.Transport.Calls.Count(call => call.MethodName == "ResumeStreamFrom") == 2);
+
+        (failing == "topic-1" ? mine : other).Write(new ChatStreamMessage { Error = "The model refused.", IsComplete = true });
+        await TestChat.Eventually(() => client.Toasts.State.Toasts.Any());
+        mine.Write(new ChatStreamMessage { MessageId = "m1", Content = "Sopa y pan, como pediste. " });
+
+        await TestChat.Eventually(() => Phase(client) == expected);
+        client.Voice.Said.Count.ShouldBe(expected is VoiceModePhase.Speaking ? 1 : 0);
+        mine.Release();
+        other.Release();
     }
 
     [Fact]

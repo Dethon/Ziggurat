@@ -193,7 +193,7 @@ public sealed partial class FollowedReplyTests
     {
         var topic = CreateTopic();
         _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
-        var sent = MessageSent.Of(topic.TopicId, "hola", "ana", null);
+        var sent = MessageSent.Of(new TurnRequest(topic.TopicId, "sent-1", "hola"), "ana");
         _dispatcher.Dispatch(sent);
         _messagingService.EnqueueMessages(
             new ChatStreamMessage { Content = "hola", UserMessage = new UserMessageInfo("ana", DateTimeOffset.UtcNow, "Ana", sent.SentAs) },

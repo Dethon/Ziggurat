@@ -2,7 +2,7 @@ namespace WebChat.Client.Services.Streaming;
 
 // The order a conversation's turns reach the hub in, which is the order they were asked for: each waits for the hub's
 // answer to the one before it, and no conversation waits for another.
-public sealed class SendOrder
+internal sealed class SendOrder
 {
     private readonly Dictionary<string, Place> _last = [];
 

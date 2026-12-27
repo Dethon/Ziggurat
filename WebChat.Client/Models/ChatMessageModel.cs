@@ -89,6 +89,10 @@ public record ChatMessageModel
         || (Reasoning?.Length ?? 0) > (before.Reasoning?.Length ?? 0)
         || StreamSeen.ToolProgress(Tools) > StreamSeen.ToolProgress(before.Tools);
 
+    // Blank lines a model wrote before a call are not words: the history keeps none of them, so a message
+    // holding nothing else is one it will never name.
+    public bool HasWords => !string.IsNullOrWhiteSpace(Content);
+
     public bool HasContent =>
         !string.IsNullOrEmpty(Content) ||
         Tools is { Count: > 0 } ||

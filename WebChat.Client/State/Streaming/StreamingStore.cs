@@ -37,9 +37,7 @@ public record ReplySettled(string TopicId) : IAction;
 public record SendMessage(
     string? TopicId,
     string Message,
-    IReadOnlyList<AttachmentReference>? Attachments = null,
-    // Said aloud in voice mode: the agent answers it to be heard.
-    bool Spoken = false) : IAction;
+    IReadOnlyList<AttachmentReference>? Attachments = null) : IAction;
 
 // A reroll's turn: the message the conversation ends on (rerunOf, its entry id) answered again, with its
 // own files, on the model asked for (none: the topic's own).

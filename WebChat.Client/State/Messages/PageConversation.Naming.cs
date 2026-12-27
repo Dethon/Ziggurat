@@ -12,9 +12,9 @@ public sealed partial record PageConversation
     // however much is named.
     public bool AllItDrewIsKept =>
         Messages.LastOrDefault() is not
-        { Role: "assistant", EntryId: null, IsError: false, NoReply: false, Tools.Count: > 0, Content: null or "" }
+        { Role: "assistant", EntryId: null, IsError: false, NoReply: false, Tools.Count: > 0, HasWords: false }
         && Messages.All(m => m.EntryId is not null || m.IsError || m.NoReply
-                             || (string.IsNullOrEmpty(m.Content) && m.Attachments is not { Count: > 0 }));
+                             || m is { HasWords: false, Attachments: not { Count: > 0 } });
 
     // A history read in the moment between a reply's end and its keeping lacks the reply: drawn, it would take
     // it off the page.
@@ -22,7 +22,7 @@ public sealed partial record PageConversation
     {
         var kept = history.Select(h => h.MessageId).OfType<string>().ToHashSet();
         return Messages.Any(m =>
-            m is { Role: "assistant", EntryId: null, IsError: false, Content.Length: > 0, MessageId: { } drawn }
+            m is { Role: "assistant", EntryId: null, IsError: false, HasWords: true, MessageId: { } drawn }
             && !kept.Contains(drawn));
     }
 
@@ -60,8 +60,8 @@ public sealed partial record PageConversation
             result.Add(message with
             {
                 // A message that drew no words takes the history's: the line said for a call turned down.
-                Content = string.IsNullOrEmpty(message.Content) ? history[at].Content : message.Content,
-                IsKept = message.IsKept || (string.IsNullOrEmpty(message.Content) && !string.IsNullOrEmpty(history[at].Content)),
+                Content = message.HasWords ? message.Content : history[at].Content,
+                IsKept = message.IsKept || (!message.HasWords && !string.IsNullOrWhiteSpace(history[at].Content)),
                 EntryId = history[at].EntryId,
                 Versions = history[at].Versions,
                 ToolsCalled = history[at].ToolsCalled,
@@ -129,7 +129,7 @@ public sealed partial record PageConversation
     private static bool AnswersShown(IReadOnlyList<ChatMessageModel> messages, string turn) =>
         messages.SkipWhile(m => m.EntryId != turn).Skip(1)
             .TakeWhile(m => m.Role != "user")
-            .Any(m => m.Role == "assistant" && !m.IsError && (m.EntryId is not null || !string.IsNullOrEmpty(m.Content)));
+            .Any(m => m.Role == "assistant" && !m.IsError && (m.EntryId is not null || m.HasWords));
 
     // Told at the end of the page as it came, which another person's message may stand between.
     private static bool ToldAnErrorSince(IReadOnlyList<ChatMessageModel> messages, string turn) =>
