@@ -209,13 +209,12 @@ public sealed partial class StreamService
     public Task<SendStart> StartSendAsync(StreamKey opened, SenderSnapshot sender, TurnMessage turn, Func<bool> send) =>
         InAgentOrderAsync(() =>
         {
-            var theirWords = turn.RerunOf is null && !turn.Continuation;
             lock (_streamLock)
             {
                 var running = RunningOn(opened);
                 if (running?.IsClosedTo(sender) == true)
                 {
-                    if (theirWords)
+                    if (turn.IsTheirWords)
                     {
                         HandOver(QueuedMessage.Of(sender, turn, time.GetUtcNow()));
                     }
@@ -226,7 +225,7 @@ public sealed partial class StreamService
                 if (running is null)
                 {
                     return Task.FromResult(
-                        theirWords
+                        turn.IsTheirWords
                         && HandBackIfStopped(opened, QueuedMessage.Of(sender, turn, time.GetUtcNow())) == Queueing.Returned
                             ? SendStart.Returned
                             : SendStart.Dropped);

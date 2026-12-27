@@ -183,14 +183,14 @@ public sealed partial class ChatHub
                 return new SendReceipt(SendOutcome.Queued, Stream: stream.Number);
             case SendStart.Unshared:
                 streamService.Release(stream);
-                if (turn is not { RerunOf: null, Continuation: false })
+                if (!turn.IsTheirWords)
                 {
                     return SendReceipt.Refused(TopicRefusals.NoSuchConversation);
                 }
 
                 await queueNews.TellUnsharedOrLogAsync([(sender, turn.CorrelationId)]);
                 return new SendReceipt(SendOutcome.Queued, Stream: stream.Number);
-            case SendStart.Dropped when turn is { RerunOf: null, Continuation: false }:
+            case SendStart.Dropped when turn.IsTheirWords:
                 return SendReceipt.Refused(TopicRefusals.NoSuchConversation);
             case SendStart.Started:
                 await queueNews.TellStartedOrLogAsync(sender, stream);
@@ -301,7 +301,7 @@ public sealed partial class ChatHub
             // Only words of the person's are given back.
             yield return new ChatStreamMessage
             {
-                Error = refusal, IsComplete = place.Opened, RefusedSend = turn is { RerunOf: null, Continuation: false }
+                Error = refusal, IsComplete = place.Opened, RefusedSend = turn.IsTheirWords
             };
         }
 
@@ -333,7 +333,7 @@ public sealed partial class ChatHub
     // Asked before anything of a turn is written, queued or emitted. The message a reroll answers, and the reply a
     // Continue carries on, are the conversation's last only while no other turn runs.
     private string? AdmissionRefusal(ChannelSession session, HeldPlace place, TurnMessage turn) =>
-        !place.Opened && turn is not { RerunOf: null, Continuation: false } ? TopicRefusals.ReplyRunning
+        !place.Opened && !turn.IsTheirWords ? TopicRefusals.ReplyRunning
         : NamesAnotherConversationsFile(session, turn.Attachments) ? TopicRefusals.NotYourFiles
         : null;
 
