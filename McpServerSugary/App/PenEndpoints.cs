@@ -40,8 +40,9 @@ public static class PenEndpoints
         return [.. rows.OrderByDescending(p => p.OpenedOn).ThenBy(p => p.ReplacedOn is not null).Select(ToDto)];
     }
 
-    // A new pen of a kind replaces the open one, on the day the new one was first used. The same day
-    // is refused too: a second tap would keep a pen used for no days at all.
+    // A new pen of a kind replaces the open one, on the day the new one was first used. Another the same day
+    // is refused, which would keep a pen used for no days at all; the very pen that is open is the one started
+    // already, on her other phone or by a request whose answer was lost.
     private static async Task<IResult> CreateAsync(
         SavePenRequest request, SugaryDbContext db, HomeCalendar calendar, CancellationToken ct)
     {
@@ -56,7 +57,14 @@ public static class PenEndpoints
         }
 
         var openedOn = request.OpenedOn!.Value;
+        var insulin = request.Insulin!.Trim();
+        var days = request.Days!.Value;
         var open = await db.Pens.Where(p => p.Kind == kind && p.ReplacedOn == null).ToListAsync(ct);
+        if (open.FirstOrDefault(p => (p.Insulin, p.OpenedOn, p.Days) == (insulin, openedOn, days)) is { } started)
+        {
+            return Results.Ok(ToDto(started));
+        }
+
         if (open.Any(p => p.OpenedOn >= openedOn))
         {
             return Refuse(OpenedBeforeCurrent);
@@ -65,8 +73,7 @@ public static class PenEndpoints
         open.ForEach(p => p.ReplacedOn = openedOn);
         var pen = new Pen
         {
-            Id = Guid.NewGuid(), Kind = kind, Insulin = request.Insulin!.Trim(), OpenedOn = openedOn,
-            Days = request.Days!.Value
+            Id = Guid.NewGuid(), Kind = kind, Insulin = insulin, OpenedOn = openedOn, Days = days
         };
         db.Pens.Add(pen);
         await db.SaveChangesAsync(ct);
@@ -113,8 +120,24 @@ public static class PenEndpoints
         return Results.Ok(ToDto(pen));
     }
 
-    private static async Task<IResult> DeleteAsync(Guid id, SugaryDbContext db, CancellationToken ct) =>
-        await db.Pens.Where(p => p.Id == id).ExecuteDeleteAsync(ct) > 0 ? Results.NoContent() : Results.NotFound();
+    // A pen started by mistake: the one it replaced was in use through its days too, so it takes over the day this
+    // one was replaced, which for the open one is none and leaves it open again.
+    private static async Task<IResult> DeleteAsync(Guid id, SugaryDbContext db, CancellationToken ct)
+    {
+        if (await db.Pens.FindAsync([id], ct) is not { } pen)
+        {
+            return Results.NotFound();
+        }
+
+        var before = await db.Pens
+            .Where(p => p.Kind == pen.Kind && p.Id != pen.Id && p.OpenedOn < pen.OpenedOn)
+            .OrderByDescending(p => p.OpenedOn)
+            .FirstOrDefaultAsync(ct);
+        before?.ReplacedOn = pen.ReplacedOn;
+        db.Pens.Remove(pen);
+        await db.SaveChangesAsync(ct);
+        return Results.NoContent();
+    }
 
     private static SavePenRequest Compared(SavePenRequest request) =>
         request with { Insulin = request.Insulin?.Trim(), Loaded = null };

@@ -69,7 +69,7 @@ public class SugaryPenApiTests
             .ShouldBe([("rapid", "2026-10-20", null), ("rapid", "2026-10-01", "2026-10-20"), ("basal", "2026-09-20", null)]);
     }
 
-    // A second tap on "New pen" the same day would keep a pen used for no days at all.
+    // Another pen the same day would keep one used for no days at all.
     [Fact]
     public async Task ANewPen_OpenedTheSameDayAsTheOpenOne_IsRefused()
     {
@@ -77,11 +77,29 @@ public class SugaryPenApiTests
         var client = await server.SignedInAsync();
         await client.PostAsJsonAsync("/api/pens", Pen());
 
-        var again = await client.PostAsJsonAsync("/api/pens", Pen());
+        var again = await client.PostAsJsonAsync("/api/pens", Pen(insulin: "Lyumjev"));
 
         again.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         Text(await ReadAsync(again), "detail").ShouldBe(PenEndpoints.OpenedBeforeCurrent);
         (await ListAsync(client)).Single()!["replacedOn"].ShouldBeNull();
+    }
+
+    // The very pen that is open, sent again by her other phone or by one whose first answer was lost, is started
+    // already: the refusal told her that her new pen had not been kept.
+    [Fact]
+    public async Task TheSamePenStartedTwice_IsTheOneAlreadyStarted()
+    {
+        await using var server = await SugaryServer.StartAsync();
+        var phone = await server.SignedInAsync();
+        var other = await server.SignedInAsync();
+        await phone.PostAsJsonAsync("/api/pens", Pen());
+        var started = await ReadAsync(await phone.PostAsJsonAsync("/api/pens", Pen(openedOn: "2026-10-20")));
+
+        var again = await other.PostAsJsonAsync("/api/pens", Pen(insulin: " Fiasp ", openedOn: "2026-10-20"));
+
+        again.StatusCode.ShouldBe(HttpStatusCode.OK);
+        Text(await ReadAsync(again), "id").ShouldBe(Text(started, "id"));
+        (await ListAsync(phone)).Count.ShouldBe(2);
     }
 
     // Each of PenRules' refusals is PenRulesTests'; here, that a refused pen is answered with it.
@@ -152,6 +170,30 @@ public class SugaryPenApiTests
 
         (await ListAsync(client)).ShouldBeEmpty();
         (await client.DeleteAsync($"/api/pens/{id}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
+    // Started by mistake: without it the pen before is the one in use again, or she would have none open and no
+    // reminder. The other kind's pens are untouched, and one deleted from the middle passes its days to the one before.
+    [Fact]
+    public async Task ADeletedPen_GivesItsPlaceBackToTheOneItReplaced()
+    {
+        await using var server = await SugaryServer.StartAsync();
+        var client = await server.SignedInAsync();
+        await client.PostAsJsonAsync("/api/pens", Pen("basal", "Tresiba", "2026-08-01"));
+        await client.PostAsJsonAsync("/api/pens", Pen("basal", "Tresiba", "2026-09-20"));
+        await client.PostAsJsonAsync("/api/pens", Pen(openedOn: "2026-09-10"));
+        var middle = Text(await ReadAsync(await client.PostAsJsonAsync("/api/pens", Pen(openedOn: "2026-10-01"))), "id");
+        var mistaken = Text(await ReadAsync(await client.PostAsJsonAsync("/api/pens", Pen(openedOn: "2026-10-20"))), "id");
+        async Task<IEnumerable<(string, string?)>> rapid() => (await ListAsync(client)).Where(p => Text(p, "kind") == "rapid")
+            .Select(p => (Text(p, "openedOn"), p!["replacedOn"]?.GetValue<string>()));
+
+        await client.DeleteAsync($"/api/pens/{mistaken}");
+        (await rapid()).ShouldBe([("2026-10-01", null), ("2026-09-10", "2026-10-01")]);
+
+        await client.PostAsJsonAsync("/api/pens", Pen(openedOn: "2026-10-22"));
+        await client.DeleteAsync($"/api/pens/{middle}");
+        (await rapid()).ShouldBe([("2026-10-22", null), ("2026-09-10", "2026-10-22")]);
+        (await ListAsync(client)).Count(p => Text(p, "kind") == "basal" && p!["replacedOn"] is null).ShouldBe(1);
     }
 
     // One person, two phones: one corrects how many days a pen lasts while the other, open on it since
