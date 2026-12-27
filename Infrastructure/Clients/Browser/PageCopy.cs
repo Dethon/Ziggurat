@@ -149,18 +149,35 @@ internal static class PageCopy
                 }
             };
 
+            // The white space between two boxes a row or a stack lays out, which is not shown. The texts between them
+            // are one box, however many a script wrote them in, and the white space among its words is.
+            const blankBetween = nodes => {
+                const blank = new Set();
+                let run = [];
+                const end = () => {
+                    if (run.every(text => !text.data.trim())) run.forEach(text => blank.add(text));
+                    run = [];
+                };
+                for (const node of nodes) {
+                    if (node.nodeType === Node.TEXT_NODE) run.push(node);
+                    else if (node.nodeType !== Node.COMMENT_NODE) end();
+                }
+                end();
+                return blank;
+            };
+
             const readChildren = (nodes, copies, within, isShut) => {
                 const beside = [...copies];
-                [...nodes].forEach((node, i) =>
-                    readNode(node, beside[i], isShut(node) ? { ...within, hidden: true, gone: true } : within));
+                const blank = within.layout === null ? new Set() : blankBetween(nodes);
+                [...nodes].forEach((node, i) => {
+                    if (blank.has(node)) beside[i].remove();
+                    else readNode(node, beside[i], isShut(node) ? { ...within, hidden: true, gone: true } : within);
+                });
             };
 
             const readNode = (node, copy, around) => {
                 if (node.nodeType === Node.ELEMENT_NODE) {
                     readElement(node, copy, around);
-                } else if (node.nodeType === Node.TEXT_NODE && around.layout !== null && !node.data.trim()) {
-                    // Between two boxes a row or a stack lays out, white space is not shown.
-                    copy.remove();
                 } else if (node.nodeType === Node.TEXT_NODE && around.gone && node.data.trim()
                            && !copy.parentElement?.hasAttribute(HIDDEN)) {
                     const held = paper.createElement('span');

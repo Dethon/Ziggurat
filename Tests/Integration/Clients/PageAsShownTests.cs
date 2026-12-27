@@ -23,6 +23,9 @@ public class PageAsShownTests(IsolatedSessionBrowserFixture fixture)
         ("<p><span style='margin-right:8px'>margin</span><span>450 €</span></p>", "margin 450 €"),
         ("<p>formula H<sub>2</sub>O and 1<span style='position:relative;top:-2px'>st</span></p>", "formula H2O and 1st"),
         ("<p>initial <span style='float:left;font-size:3em;margin-right:8px'>O</span>nce</p>", "initial Once"),
+        // Words a script writes one text at a time are one line of them, their spaces with them.
+        ("<p class='texts' style='display:flex' data-texts='texts| |12| |results'></p>", "texts 12 results"),
+        ("<p style='display:flex'>comments<!-- --> <!-- -->between <b>12</b> <i>results</i> </p>", "comments between **12** *results*"),
         ("<p>empty<link rel='x'><span style='position:absolute'></span>, and one word</p>", "empty, and one word"),
         ("<p>card <span style='display:inline-block'><span style='display:block'>Coat</span><span style='display:block'>450 €</span></span></p>",
             "card Coat 450 €"),
@@ -74,6 +77,7 @@ public class PageAsShownTests(IsolatedSessionBrowserFixture fixture)
                   '<span>component </span><slot>nothing</slot> <t-price><slot name="price"></slot></t-price> ';
               }
             });
+            document.querySelectorAll('.texts').forEach(el => el.append(...el.dataset.texts.split('|')));
             const told = document.documentElement.dataset;
             told.changes = 0;
             new MutationObserver(changes => { told.changes = Number(told.changes) + changes.length; })
