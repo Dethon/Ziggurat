@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Domain.Alerts;
 using Domain.Contracts;
 using Domain.Exceptions;
+using Domain.Json;
 
 namespace Domain.Tools.HomeAssistant.Vfs;
 
@@ -16,8 +17,6 @@ namespace Domain.Tools.HomeAssistant.Vfs;
 internal static class HaCalendarEvents
 {
     private static readonly TimeSpan _defaultEventLength = TimeSpan.FromMinutes(1);
-
-    private static readonly JsonDocumentOptions _once = new() { AllowDuplicateProperties = false };
 
     public static async Task<(int Code, string Stdout, string Stderr)> RunAsync(
         IHomeAssistantClient client, HaServiceDefinition svc, string entityId, JsonObject data,
@@ -79,7 +78,7 @@ internal static class HaCalendarEvents
     {
         try
         {
-            return description is null ? null : (JsonNode.Parse(description, documentOptions: _once) as JsonObject)?["insistent"];
+            return description is null ? null : (WrittenJson.Node(description, WrittenJson.EachFieldOnce) as JsonObject)?["insistent"];
         }
         catch (JsonException)
         {
