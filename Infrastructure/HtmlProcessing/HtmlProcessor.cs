@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using AngleSharp.Dom;
 using AngleSharp.Html.Parser;
 using Domain.Contracts;
@@ -28,7 +27,7 @@ public record HtmlProcessingResult(
     public int? NextOffset { get; init; }
 }
 
-public static partial class HtmlProcessor
+public static class HtmlProcessor
 {
     public static async Task<HtmlProcessingResult> ProcessAsync(BrowseRequest request, string html,
         CancellationToken ct, Uri? pageAddress = null)
@@ -169,10 +168,7 @@ public static partial class HtmlProcessor
                 $"CSS selector '{request.Selector}' did not match any elements");
         }
 
-        var contentParts = elements.Select(e => HtmlConverter.Convert(e)).ToList();
-        var content = string.Join("\n\n---\n\n", contentParts);
-
-        return CreateSuccessResult(request.MaxLength, request.Offset, document.Title, content,
+        return CreateSuccessResult(request.MaxLength, request.Offset, document.Title, HtmlConverter.Convert(elements),
             ExtractMetadata(document));
     }
 
@@ -305,45 +301,21 @@ public static partial class HtmlProcessor
     }
 
     private static HtmlProcessingResult CreateSuccessResult(
-        int maxLength, int offset, string? title, string content, WebPageMetadata metadata)
+        int maxLength, int offset, string? title, ReadText content, WebPageMetadata metadata)
     {
-        // Stripped before any offset math, so every position — the caller's offset, the total,
-        // the next offset — lives in one coordinate space. Stripping the window after slicing
-        // made a control-char page report itself truncated with a next offset already read.
-        content = ControlCharsRegex().Replace(content, "");
-
-        var totalLength = content.Length;
-
-        if (offset > 0 && offset < content.Length)
-        {
-            content = content[offset..];
-        }
-        else if (offset >= content.Length)
-        {
-            content = "";
-        }
-
-        // Counted from the offset on, before truncation slices the tail: "beyond the window"
-        // promises that paging forward reaches them, so entries already paged past must not be in
-        // the count -- they would send the model forward chasing pictures that are behind it.
-        var totalImages = PageImageEntry.Count(content);
-
-        var truncated = content.Length > maxLength;
-        var consumed = content.Length;
-        if (truncated)
-        {
-            content = HtmlConverter.Truncate(content, maxLength, out consumed);
-        }
+        var window = content.Window(offset, maxLength, out var next);
+        var truncated = next < content.Text.Length;
 
         // Counted off the markdown rather than tracked through the walk: the entry shape is the
         // one both this and truncation agree on, so counting what actually reached the model
-        // cannot disagree with what it can read.
-        var listed = PageImageEntry.Count(content);
+        // cannot disagree with what it can read. "Beyond the window" promises that paging forward
+        // reaches them, so what was already paged past is in neither count.
+        var listed = PageImageEntry.Count(window);
 
         return new HtmlProcessingResult(
             Title: title,
-            Content: content,
-            ContentLength: totalLength,
+            Content: window,
+            ContentLength: content.Text.Length,
             Truncated: truncated,
             Metadata: metadata,
             IsPartial: false,
@@ -351,8 +323,8 @@ public static partial class HtmlProcessor
         )
         {
             ImageCount = listed,
-            ImagesBeyondWindow = Math.Max(0, totalImages - listed),
-            NextOffset = truncated ? offset + consumed : null
+            ImagesBeyondWindow = PageImageEntry.Count(content.Text[next..]),
+            NextOffset = truncated ? next : null
         };
     }
 
@@ -369,8 +341,4 @@ public static partial class HtmlProcessor
             ErrorMessage: errorMessage
         );
     }
-
-    // Matches control chars U+0000-U+001F except \t (0x09), \n (0x0A), \r (0x0D)
-    [GeneratedRegex(@"[\x00-\x08\x0B\x0C\x0E-\x1F]")]
-    private static partial Regex ControlCharsRegex();
 }

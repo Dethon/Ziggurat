@@ -38,7 +38,7 @@ internal sealed class SpacedText(Func<Gap, string> spell)
 
     public bool IsEmpty => _text.Length == 0;
 
-    // Its hidden parts still to be spelled (HiddenText).
+    // Its hidden parts still to be spelled (ReadText).
     public override string ToString()
     {
         Unhide(_hidden);
@@ -145,7 +145,7 @@ internal sealed class SpacedText(Func<Gap, string> spell)
         if (_hiding && !_hidden)
         {
             _text.AppendJoin("", openers.Where(opener => !opener.Hidden).Select(opener => opener.Text));
-            HiddenText.Open(_text);
+            ReadText.Open(_text);
             openers = openers.Where(opener => opener.Hidden);
             _hidden = true;
         }
@@ -160,7 +160,7 @@ internal sealed class SpacedText(Func<Gap, string> spell)
     {
         if (ended)
         {
-            HiddenText.Close(_text);
+            ReadText.Close(_text);
             _hidden = false;
         }
     }

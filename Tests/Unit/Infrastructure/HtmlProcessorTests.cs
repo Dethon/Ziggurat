@@ -342,6 +342,71 @@ public class HtmlProcessorTests
         listed.ShouldBe(1);
     }
 
+    // A window is read without the one before it: words of a hidden part read as shown wherever the part's mark was
+    // in another window, and a cut within the mark left half of one.
+    [Fact]
+    public async Task ProcessAsync_AHiddenPartCutByAWindow_IsMarkedInEachWindow_AndNothingIsSkippedOrRepeated()
+    {
+        var html = "<html><body>" + string.Concat(Enumerable.Range(1, 12).Select(i =>
+            $"<p>shown{i} word word word</p><div {PageMarks.Hidden}>hidden{i} {string.Join(" ", Enumerable.Repeat("lorem", i * 5))}</div>"))
+            + "</body></html>";
+        var whole = await readAsync(0, 100_000);
+
+        foreach (var maxLength in Enumerable.Range(100, 60))
+        {
+            var windows = new List<string>();
+            for (int? offset = 0; offset is { } from;)
+            {
+                var window = await readAsync(from, maxLength);
+                windows.Add(window.Content!.Replace("\n\n[Content truncated...]", ""));
+                (window.NextOffset ?? int.MaxValue).ShouldBeGreaterThan(from);
+                offset = window.NextOffset;
+            }
+
+            wordsOf(string.Concat(windows)).ShouldBe(wordsOf(whole.Content!), $"maxLength {maxLength}");
+            foreach (var window in windows)
+            {
+                var hidden = Regex.Matches(window, @"\[hidden: ([^\[\]]*)\]").Select(part => part.Groups[1].Value).ToList();
+                hidden.ShouldNotContain(part => part.Contains("shown"), window);
+                Regex.Replace(window, @"\[hidden: [^\[\]]*\]", "").ShouldNotMatch(@"lorem|hidden|[\[\]]", window);
+            }
+        }
+
+        Task<HtmlProcessingResult> readAsync(int offset, int maxLength) => HtmlProcessor.ProcessAsync(
+            new BrowseRequest("t", "http://example.com/", MaxLength: maxLength, Offset: offset) { Caller = JudgmentCaller.None },
+            html, CancellationToken.None);
+
+        static string wordsOf(string text) => Regex.Replace(text.Replace("[hidden: ", "").Replace("]", ""), @"\s", "");
+    }
+
+    // However the page is read: whole, the part a selector names, or the article taken out of it.
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("article", false)]
+    [InlineData("article *", false)]
+    [InlineData(null, true)]
+    public async Task ProcessAsync_WhatThePageHidesAndSetsApart_IsToldInEveryReading(string? selector, bool readability)
+    {
+        var html = $"""
+            <html><body><nav><a href="/">Home</a></nav><article><h1>Coats</h1>
+            <p>{string.Join(" ", Enumerable.Repeat("A warm coat, for a cold month.", 40))}</p>
+            <p><span {PageMarks.Apart}="space">2</span><span {PageMarks.Apart}="space">450 €</span>
+            <span {PageMarks.Hidden}>Sold out</span> Available</p>
+            <div {PageMarks.Hidden}><p {PageMarks.Hidden}>Only in the shop, which is closed on Sundays, and on Mondays too.</p></div>
+            </article></body></html>
+            """;
+        var request = new BrowseRequest("t", "http://example.com/", selector, MaxLength: 100_000, UseReadability: readability)
+        {
+            Caller = JudgmentCaller.None
+        };
+
+        var read = (await HtmlProcessor.ProcessAsync(request, html, CancellationToken.None)).Content.ShouldNotBeNull();
+
+        read.ShouldContain("2 450 €");
+        read.ShouldContain("[hidden: Sold out] Available");
+        read.ShouldContain("[hidden: Only in the shop, which is closed on Sundays, and on Mondays too.]");
+    }
+
     [Fact]
     public async Task ProcessAsync_APageThatFitsWhole_HasNoNextOffset()
     {

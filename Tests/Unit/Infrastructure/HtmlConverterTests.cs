@@ -12,7 +12,7 @@ public class HtmlConverterTests
     [Fact]
     public void Convert_AnImageInsideAButton_IsStillListed()
     {
-        var markdown = HtmlConverter.Convert(
+        var markdown = Read(
             """<html><body><button><img src="/thumb.jpg" alt="Vista de la sala" data-img-w="300" data-img-h="300" data-img-ref="i-4"></button></body></html>""");
 
         markdown.ShouldContain("i-4");
@@ -24,7 +24,7 @@ public class HtmlConverterTests
     [Fact]
     public void Convert_AButtonWrittenAcrossLines_IsMarkedOnOneLine()
     {
-        var markdown = HtmlConverter.Convert(
+        var markdown = Read(
             "<html><body><button>\n  <span>Icono</span>\n  Comprar ahora\n</button></body></html>");
 
         markdown.ShouldContain("[button: Icono Comprar ahora]");
@@ -43,7 +43,7 @@ public class HtmlConverterTests
                    </html>
                    """;
 
-        var markdown = HtmlConverter.Convert(html);
+        var markdown = Read(html);
 
         markdown.ShouldNotContain("Ã");
         markdown.ShouldNotContain("Â");
@@ -148,7 +148,7 @@ public class HtmlConverterTests
     [InlineData("ul", "<ul><li>uno</li></ul>", "- uno")]
     [InlineData("td", "<table><tr><td><b>Abrigo</b><br>450 €</td></tr></table>", "**Abrigo**  \n450 €")]
     public void APartOfAPage_IsReadAsItIsWithinIt(string selector, string markup, string read) =>
-        HtmlConverter.Convert(new HtmlParser().ParseDocument(markup).QuerySelector(selector)).ShouldBe(read);
+        HtmlConverter.Convert(new HtmlParser().ParseDocument(markup).QuerySelector(selector)!).Text.ShouldBe(read);
 
     // What the page's styles set apart, marked on the copy that is read (PageCopy): a span is a line of its own or a
     // column of a row as often as a div is.
@@ -197,8 +197,8 @@ public class HtmlConverterTests
     // A part named by a selector may be hidden by what is around it.
     [Fact]
     public void APartOfWhatIsHidden_IsReadAsHidden() =>
-        HtmlConverter.Convert(new HtmlParser().ParseDocument("<nav data-ziggurat-hidden><a href='/x'>Tienda</a></nav>").QuerySelector("a"))
-            .ShouldBe("[hidden: [Tienda](/x)]");
+        HtmlConverter.Convert(new HtmlParser().ParseDocument("<nav data-ziggurat-hidden><a href='/x'>Tienda</a></nav>").QuerySelector("a")!)
+            .Text.ShouldBe("[hidden: [Tienda](/x)]");
 
-    private static string Read(string markup) => HtmlConverter.Convert(markup);
+    private static string Read(string markup) => HtmlConverter.Convert(markup).Text;
 }

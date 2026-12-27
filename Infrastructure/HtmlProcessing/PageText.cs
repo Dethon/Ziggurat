@@ -40,7 +40,7 @@ internal sealed class PageText
         });
     }
 
-    // Its hidden parts still to be spelled, once it stands in the whole that is read (HiddenText.Spell). What hides
+    // Its hidden parts still to be spelled, once it stands in the whole that is read (ReadText.Spell). What hides
     // it may be around it.
     public static string Of(INode part)
     {
@@ -297,7 +297,7 @@ internal sealed class PageText
                     List(picture);
                     break;
                 case IElement element when PageMarks.IsHidden(element) is true && element.QuerySelector("a[href], img") is null:
-                    words.Append(HiddenText.Around(element.TextContent));
+                    words.Append(ReadText.Around(element.TextContent));
                     break;
                 case IElement element:
                     ReadCodeIn(element, words);
@@ -356,7 +356,7 @@ internal sealed class PageText
                 case IElement element when !hidden && PageMarks.IsHidden(element) is true:
                     var unseen = new StringBuilder();
                     AppendLines(element, unseen, hidden: true);
-                    lines.Append(HiddenText.Around(unseen.ToString()));
+                    lines.Append(ReadText.Around(unseen.ToString()));
                     break;
                 case IElement element when element.TagName is "DIV" or "P" or "LI" or "TR"
                                            || PageMarks.GapsAround(element).Before == Gap.Line:
@@ -390,7 +390,7 @@ internal sealed class PageText
         if (_shape == Shape.Page && rows.Count > 0)
         {
             var under = "|" + string.Concat(rows[0].Cells.Select(_ => " --- |"));
-            var lines = rows.Select(row => row.Hidden ? HiddenText.Around(Row(row.Cells)) : Row(row.Cells)).ToList();
+            var lines = rows.Select(row => row.Hidden ? ReadText.Around(Row(row.Cells)) : Row(row.Cells)).ToList();
             _text.Piece(string.Join("\n", lines.Take(1).Append(under).Concat(lines.Skip(1))));
             return;
         }
@@ -405,7 +405,7 @@ internal sealed class PageText
     {
         var text = ReadWithin(cell, _shape == Shape.Name ? Shape.Name : Shape.Cell)._text.ToString()
             .Replace("\n", "<br>").Replace("|", _shape == Shape.Page ? "\\|" : "|");
-        return PageMarks.IsHidden(cell) is true ? HiddenText.Around(text) : text;
+        return PageMarks.IsHidden(cell) is true ? ReadText.Around(text) : text;
     }
 
     private string Row(IReadOnlyList<string> cells) => _shape switch
