@@ -64,6 +64,36 @@ public sealed class DiskPlaceTests : IDisposable
         Directory.GetFiles(Path.GetDirectoryName(Kept("file"))!).ShouldBe([Kept("halfway")]);
     }
 
+    [Fact]
+    public void AServerKilledBeforeItSaidWhatItWrites_LeavesNothingToUndo()
+    {
+        File.WriteAllText(Kept("halfway"), "whole");
+        File.WriteAllText(Kept("halfway.before"), Old);
+        File.WriteAllText(Kept("halfway.halfway"), "");
+
+        _ = new ArrivingFiles(In("kept"), _clock);
+
+        Directory.GetFiles(Path.GetDirectoryName(Kept("file"))!).ShouldBe([Kept("halfway")]);
+    }
+
+    // The place was judged when the file was sent; where a link that came since leads was not.
+    [SkippableTheory]
+    [InlineData("place/file.txt")]
+    [InlineData("place")]
+    public async Task AFileLeftHalfway_ThatALinkLeadsToSince_IsLeftAsItIs(string moved)
+    {
+        Skip.If(OperatingSystem.IsWindows(), "No pipes");
+        await KilledHalfwayAsync(there: true);
+        var half = await File.ReadAllTextAsync(In("place/file.txt"));
+        Directory.Move(In(moved), In("outside"));
+        File.CreateSymbolicLink(In(moved), In("outside"));
+
+        _ = new ArrivingFiles(In("kept"), _clock);
+
+        (await File.ReadAllTextAsync(In("place/file.txt"))).ShouldBe(half);
+        Directory.GetFiles(Path.GetDirectoryName(Kept("file"))!).ShouldBe([Kept("halfway")]);
+    }
+
     // What is put back may be a film: neither the start of the server nor another file on its way waits for it. A pipe is
     // the old content here, which is read as it is written.
     [SkippableFact]
@@ -133,19 +163,25 @@ public sealed class DiskPlaceTests : IDisposable
         Placed.ShouldBe([$"file.txt={Old}"]);
     }
 
-    // A disk somebody unplugged takes what was there before once it is back.
-    [SkippableFact]
-    public async Task AServerKilledHalfway_WhoseDiskIsAway_KeepsWhatWasThereUntilItIsBack()
+    // A disk somebody unplugged takes what was there before once it is back, and gives up a half new file as well.
+    [SkippableTheory]
+    [InlineData(true, 6)]
+    [InlineData(false, 6)]
+    [InlineData(true, 8)]
+    public async Task AServerKilledHalfway_WhoseDiskIsAway_KeepsWhatWasThereForAWeek(bool there, int days)
     {
         Skip.If(OperatingSystem.IsWindows(), "No pipes");
-        await KilledHalfwayAsync(there: true);
+        await KilledHalfwayAsync(there);
+        var half = Placed;
         Directory.Move(In("place"), In("away"));
         _ = new ArrivingFiles(In("kept"), _clock);
+        _clock.Advance(TimeSpan.FromDays(days));
 
         Directory.Move(In("away"), In("place"));
-        _ = new ArrivingFiles(In("kept"), _clock);
+        _clock.Advance(TimeSpan.FromHours(1));
 
-        Placed.ShouldBe([$"file.txt={Old}"]);
+        Placed.ShouldBe(days > 7 ? half : there ? [$"file.txt={Old}"] : []);
+        Directory.GetFiles(Path.GetDirectoryName(Kept("file"))!).ShouldBeEmpty();
     }
 
     // The disk as it is at that moment, which is what the next server finds. While the one that writes is still at work,

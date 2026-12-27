@@ -45,15 +45,16 @@ public static class WholeFile
     public static void UndoHalves(IEnumerable<string> kept) =>
         kept.Where(file => file.EndsWith(Note, StringComparison.Ordinal)).ToList().ForEach(note =>
         {
+            var file = note[..^Note.Length];
             try
             {
                 using (var held = new FileStream(note, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
                 using (var said = new StreamReader(held))
                 {
-                    Undo(note[..^Note.Length], said.ReadToEnd());
+                    Undo(file, said.ReadToEnd());
                 }
 
-                Settle(note[..^Note.Length]);
+                Settle(file);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -62,15 +63,23 @@ public static class WholeFile
 
     private static void Undo(string file, string written)
     {
+        // Empty where the server was killed before it wrote anything else.
+        if (written.Length > 0 && !Directory.Exists(Path.GetDirectoryName(written)))
+        {
+            throw new DirectoryNotFoundException("Its disk may be away.");
+        }
+
+        // Not where a link that came there since leads: that place nobody judged.
+        if (!File.Exists(written) || PathJail.LandingOf(written) != written)
+        {
+            return;
+        }
+
         if (ArrivingFiles.IsOne(Path.GetFileName(written.AsSpan())))
         {
-            // Not without a look: it fails where the directory is gone too.
-            if (File.Exists(written))
-            {
-                File.Delete(written);
-            }
+            File.Delete(written);
         }
-        else if (written.Length > 0)
+        else
         {
             Alone(written, () => PutBack(file, written));
         }
@@ -175,15 +184,8 @@ public static class WholeFile
     private static byte[] MarkOf(string file, long at) =>
         System.Text.Encoding.UTF8.GetBytes($"\n{ArrivingFiles.Name} {Path.GetFileName(file)} {at:D19}\n");
 
-    // Of a file that is gone there is nothing to put back. One whose directory is gone too may be on a disk that is away,
-    // which fails and is tried again.
     private static bool PutBack(string file, string place)
     {
-        if (!File.Exists(place) && Directory.Exists(Path.GetDirectoryName(place)))
-        {
-            return false;
-        }
-
         using var there = new FileStream(place, FileMode.Open, FileAccess.ReadWrite, Shared, bufferSize: 0);
         var isHalf = there.SafeFileHandle.Type == FileHandleType.RegularFile && IsMarked(there, file);
         if (isHalf)
