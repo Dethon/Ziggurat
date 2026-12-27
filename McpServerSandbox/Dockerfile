@@ -1,11 +1,7 @@
 # syntax=docker/dockerfile:1
 
-# The one Blender both the package and the kernels below are: a kernel reads the scene as the Cycles
-# it was compiled with lays it out. Ubuntu's release pocket keeps the version it was released with, so
-# the pin always installs. A bump changes the version, the package's suffix and the checksum, which is
-# blender.org's own for that release (blender-<version>.sha256).
+# One Blender whatever the machine: blender.org's build, or on arm64 Ubuntu's of the same version.
 ARG BLENDER_VERSION=5.0.1
-ARG BLENDER_PACKAGE_SUFFIX=+dfsg-1ubuntu1
 
 # The root launcher and the per-exec FUSE daemon (sandbox-runtime/): the container's entrypoint,
 # which starts the server as a uid of its own and runs each command as PUID with the session's other
@@ -19,23 +15,34 @@ RUN target="$(uname -m)-unknown-linux-musl" \
  && mkdir -p /out \
   && cp "target/$target/release/sandbox-launcher" "target/$target/release/vfs-daemon" "target/$target/release/vfs-action" /out/
 
-# Cycles' kernels for AMD GPUs, every card Blender supports, since the sandbox runs on whatever
-# machine a household has. Ubuntu's Blender is built without them and would want a HIP compiler
-# (600 MB) beside it; blender.org's own build of the same version carries them compiled, 15 MB of a
-# 370 MB download, so only they leave this stage. They are the GPU's code, the same on arm64.
-FROM ubuntu:26.04 AS blender-kernels
+# Blender as blender.org builds it, for the GPUs: Ubuntu's is built without HIP RT (AMD's hardware ray
+# tracing) and without a single kernel, so it renders Cycles on the CPU alone. HIP RT is off in Blender
+# until somebody ticks it, which nobody does with no display, so its default is turned here: the grep
+# fails the build if a version words the setting otherwise. Compiled to bytecode here because a command
+# cannot write it there. There is no arm64 build, and /out stays empty for one.
+# The checksum is blender.org's own for that release (blender-<version>.sha256); a bump changes it, the
+# version and the arm64 package's suffix.
+FROM ubuntu:26.04 AS blender
 ARG BLENDER_VERSION
 ARG BLENDER_SHA256=8019580ee1b7262e505f4196a00237ccf743c88d205b38d34201510676e60b09
-RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl xz-utils \
- && rm -rf /var/lib/apt/lists/* \
- && curl -fsSL -o /tmp/blender.tar.xz \
-        "https://download.blender.org/release/Blender${BLENDER_VERSION%.*}/blender-${BLENDER_VERSION}-linux-x64.tar.xz" \
- && echo "$BLENDER_SHA256  /tmp/blender.tar.xz" | sha256sum -c - \
- && mkdir /out \
- && tar -xJf /tmp/blender.tar.xz -C /out --no-same-owner --wildcards --transform 's|.*/||' \
-        '*/addons_core/cycles/lib/kernel_gfx*.fatbin.zst' \
- && rm /tmp/blender.tar.xz
+ARG TARGETARCH
+COPY ["McpServerSandbox/blender-requirements.txt", "/tmp/blender-requirements.txt"]
+RUN mkdir /out \
+ && if [ "${TARGETARCH:-amd64}" = amd64 ]; then \
+        apt-get update \
+     && apt-get install -y --no-install-recommends ca-certificates curl xz-utils \
+     && curl -fsSL -o /tmp/blender.tar.xz \
+            "https://download.blender.org/release/Blender${BLENDER_VERSION%.*}/blender-${BLENDER_VERSION}-linux-x64.tar.xz" \
+     && echo "$BLENDER_SHA256  /tmp/blender.tar.xz" | sha256sum -c - \
+     && tar -xJf /tmp/blender.tar.xz -C /out --strip-components=1 --no-same-owner \
+     && rm /tmp/blender.tar.xz \
+     && cd "/out/${BLENDER_VERSION%.*}" \
+     && sed -i '/use_hiprt: BoolProperty(/,/^    )/s/default=False/default=True/' scripts/addons_core/cycles/properties.py \
+     && grep -A4 'use_hiprt: BoolProperty(' scripts/addons_core/cycles/properties.py | grep -q 'default=True' \
+     && python/bin/python3.11 -m pip install --no-cache-dir --only-binary=:all: --no-deps \
+            -r /tmp/blender-requirements.txt \
+     && python/bin/python3.11 -m compileall -q scripts python/lib/python3.11/site-packages; \
+    fi
 
 FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS base
 
@@ -100,13 +107,8 @@ RUN apt-get update \
 # librsvg's command and its HEIC and AVIF reading are libheif's plugins: without them `convert` lists
 # all three formats and writes nothing. Then the encoders and shrinkers a picture for the web goes
 # through, libvips for the picture too large to hold whole, potrace for a bitmap back to a vector,
-# Graphviz for a drawn graph. For models, Blender — run with no display as `blender -b`; its Python is
-# the system's, so it imports the numpy pinned below, and there is no wheel of it for a command to
-# install — beside assimp, which converts between the formats, and gltfpack, which packs a glTF.
-# AMD's HIP runtime is what Cycles loads to render on an AMD GPU, where the host gives the sandbox its
-# compute node (TenantKit/docker-compose.override.rocm.yml); anywhere else nothing opens it.
-ARG BLENDER_VERSION
-ARG BLENDER_PACKAGE_SUFFIX
+# Graphviz for a drawn graph. For models, assimp, which converts between the formats, and gltfpack,
+# which packs a glTF; Blender is the next layer.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
         librsvg2-bin \
@@ -120,20 +122,43 @@ RUN apt-get update \
         libvips-tools \
         potrace \
         graphviz \
-        "blender=${BLENDER_VERSION}${BLENDER_PACKAGE_SUFFIX}" \
-        "blender-data=${BLENDER_VERSION}${BLENDER_PACKAGE_SUFFIX}" \
-        libamdhip64-7 \
         assimp-utils \
         gltfpack \
  && rm -rf /var/lib/apt/lists/*
-COPY --from=blender-kernels /out/ /usr/lib/blender/scripts/addons_core/cycles/lib/
+
+# Blender, run with no display as `blender -b`, and what it opens on the system: EGL and Mesa's drivers
+# (EEVEE aborts without them, and no package names them), X's libraries, and AMD's HIP runtime for
+# Cycles on an AMD GPU, where the host gives the sandbox its compute node
+# (TenantKit/docker-compose.override.rocm.yml). The -dev package because HIP RT looks for the runtime
+# and its compiler by their unversioned names, which only it has. On arm64 Ubuntu's Blender, pinned
+# (the release pocket keeps it), renders Cycles on the CPU.
+ARG BLENDER_VERSION
+ARG BLENDER_ARM64_SUFFIX=+dfsg-1ubuntu1
+ARG TARGETARCH
+COPY --from=blender /out/ /opt/blender/
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends libegl1 libgl1 libgl1-mesa-dri \
+ && if [ "${TARGETARCH:-amd64}" = amd64 ]; then \
+        apt-get install -y --no-install-recommends \
+            libopengl0 \
+            libsm6 \
+            libxi6 \
+            libxrender1 \
+            libxt6t64 \
+            libamdhip64-dev \
+     && ln -s /opt/blender/blender /usr/local/bin/blender; \
+    else \
+        apt-get install -y --no-install-recommends \
+            "blender=${BLENDER_VERSION}${BLENDER_ARM64_SUFFIX}" \
+            "blender-data=${BLENDER_VERSION}${BLENDER_ARM64_SUFFIX}"; \
+    fi \
+ && rm -rf /var/lib/apt/lists/*
 
 # What a program a command downloads loads at run time. A browser is a download into the home
 # (`npx playwright install chromium`), but the shared libraries it names are the system's, and with
 # one missing it does not start: every library Playwright's Chromium needs, the full build and the
 # headless shell, named here even where another package already brings it, so that dropping that
-# package cannot take a browser with it. The colour emoji font is what a page draws them with. EGL is
-# what Blender's engines other than Cycles open, and abort without.
+# package cannot take a browser with it. The colour emoji font is what a page draws them with.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
         libglib2.0-0t64 \
@@ -158,7 +183,6 @@ RUN apt-get update \
         libcairo2 \
         libpango-1.0-0 \
         libudev1 \
-        libegl1 \
         fonts-noto-color-emoji \
  && rm -rf /var/lib/apt/lists/*
 
@@ -172,7 +196,6 @@ ARG DUCKDB_VERSION=2.0.1
 ARG DUCKDB_CLI_SHA256_AMD64=b676268be4d39e4e41a904442c9796c9914e645cc085c7505f048f2c992b5eca
 ARG DUCKDB_CLI_SHA256_ARM64=84e37891fcc45c887e30220f51a4914995cd8174139e87f8efd311ac83c956a7
 ARG POLARS_VERSION=1.44.2
-ARG TARGETARCH
 RUN pip install --no-cache-dir --break-system-packages "duckdb==${DUCKDB_VERSION}" "polars==${POLARS_VERSION}" \
  && arch="${TARGETARCH:-amd64}" \
  && if [ "$arch" = arm64 ]; then sum="$DUCKDB_CLI_SHA256_ARM64"; else sum="$DUCKDB_CLI_SHA256_AMD64"; fi \

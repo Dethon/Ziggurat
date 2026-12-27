@@ -1,4 +1,4 @@
-# sandbox — description 123 / 130 tokens, body 1720 / 1725 tokens, served by mcp-sandbox
+# sandbox — description 123 / 130 tokens, body 1743 / 1750 tokens, served by mcp-sandbox
 
 ================================================================================================
 
@@ -20,7 +20,7 @@ description: Running anything in the Linux sandbox — a command, a script, a ch
 - **Command execution.** Commands run via `bash -lc` inside the container. Each call is a fresh shell — environment variables and `cd` do **not** persist between calls; files written to the workspace or the shared home do. `path` is the working directory as a virtual path (`/sandbox` is the container root; name `/sandbox/workspace` to work in the workspace), and `timeoutSeconds` is clamped to the backend's maximum.
 - **Preinstalled tooling — use it before installing anything.** `bash`, `python3` + `pip` + `venv` + `uv`, `git`, `curl`, `jq`, `rg`, `sqlite3`, `zip`/`unzip`/`7z`, `gcc`/`make`, plus the standard coreutils. `node` (LTS) with `npm`, `npx` and `corepack`.
   - **Media:** `ffmpeg`, ImageMagick (SVG, HEIC and AVIF too), `rsvg-convert`, `vips`, `cwebp`, `pngquant`, `optipng`, `gifsicle`, `jpegoptim`, `potrace`, `dot`, `exiftool`; in Python Pillow (HEIC with `pillow_heif`), OpenCV, scikit-image, `yt-dlp` and `faster_whisper` (speech to text; its model downloads on first use).
-  - **3D:** `blender -b` (no display: give absolute output paths; where `/sandbox/dev/dri` exists EEVEE renders on the GPU and is the fast engine; Cycles renders on the CPU; where `/sandbox/dev/kfd` exists, ending the command `-- --cycles-device HIP` moves it to the AMD GPU: an integrated one can be slower, so time a few samples on each before a long render), `assimp` (converts formats), `gltfpack`; in Python trimesh and pygltflib.
+  - **3D:** `blender -b` (no display: give absolute output paths; a script in it has numpy, scipy, Pillow and trimesh; where `/sandbox/dev/dri` exists EEVEE renders on the GPU and is the fast engine; Cycles renders on the CPU; where `/sandbox/dev/kfd` exists, ending the command `-- --cycles-device HIP` moves it to the AMD GPU: an integrated one can be slower, so time a few samples on each before a long render, and leave it off if it finds no device), `assimp` (converts formats), `gltfpack`; in Python trimesh and pygltflib.
   - **Documents:** `pdftotext`/`pdftoppm`, `qpdf`, `gs`, `pandoc`, `tesseract` (OCR: `eng`, `spa`), and `soffice --headless --convert-to` for Office files and for writing a PDF (there is no LaTeX); in Python PyMuPDF, pdfplumber, pypdf, pytesseract, openpyxl, python-docx, python-pptx.
   - **Data:** the `duckdb` CLI for tables (Parquet, CSV); in Python `duckdb`, `polars`, numpy, scipy, pandas, matplotlib, requests, BeautifulSoup, lxml, PyYAML.
   - **Browser:** its libraries are here, it is not: `npx playwright install chromium`, launched with `--no-sandbox` (`--enable-unsafe-swiftshader` for WebGL).

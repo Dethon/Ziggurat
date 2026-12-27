@@ -1,0 +1,11 @@
+# What a script run inside Blender imports beside its numpy. Blender has a Python of its own, 3.11,
+# so python-requirements.txt is not seen there: this is what works a mesh or a picture, and what that
+# needs. The whole resolution, installed with --no-deps against the numpy Blender ships (1.26), which
+# its own modules are compiled against and nothing here may replace.
+pillow==13.0.0
+scipy==1.17.1
+trimesh==5.2.5
+manifold3d==4.0.0
+networkx==3.6.1
+rtree==1.4.1
+shapely==2.2.0

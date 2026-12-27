@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using ModelContextProtocol.Client;
@@ -175,9 +176,8 @@ public partial class SandboxToolingE2ETests(SandboxE2EFixture fixture) : IAsyncL
     // One model through every tool that would touch it: built, cut by another (manifold3d is the
     // engine behind trimesh's booleans), simplified, extruded from an outline, queried, written as glTF
     // and read back, converted and packed on the command line, then imported, rendered and exported by
-    // Blender with no display. Blender's Python is the system's, so its glTF import runs on the numpy
-    // this image pins: a numpy bump that breaks Blender reddens here. The render is Cycles on the CPU,
-    // the one engine that needs no graphics device; a pixel on the model is opaque and a corner is not.
+    // Blender with no display. The render is Cycles on the CPU, the one engine that needs no graphics
+    // device; a pixel on the model is opaque and a corner is not.
     [SkippableFact]
     public async Task AModel_IsBuiltCutSimplifiedConvertedAndRendered_WithNothingInstalled()
     {
@@ -232,12 +232,49 @@ public partial class SandboxToolingE2ETests(SandboxE2EFixture fixture) : IAsyncL
             result.ToString());
     }
 
-    // Cycles on whatever AMD GPU the sandbox's host has: AMD's HIP runtime loads, and the kernels are
-    // where this Blender's own Cycles looks, one card of each generation named, because the kit runs on
-    // any machine. No suite's machine need have such a card, so the render itself is not here: this
-    // holds what the image carries, without which a host that has one renders on its CPU.
+    // Cycles on whatever AMD GPU the sandbox's host has, with nothing to set up: this Blender is built
+    // with HIP RT and uses it unasked, AMD's libraries load under the names it looks for them by, and
+    // both kinds of kernel are there, one card of each generation named, because the kit runs on any
+    // machine. No suite's machine need have such a card, so the render itself is not here: this holds
+    // what the image carries, without which a host that has one renders on its CPU.
     [SkippableFact]
-    public async Task CyclesOnAnAmdGpu_HasItsRuntimeAndItsKernels()
+    public async Task CyclesOnAnAmdGpu_HasHardwareRayTracingOnAndItsKernels()
+    {
+        Skip.If(RuntimeInformation.OSArchitecture == Architecture.Arm64, "blender.org has no build for arm64 Linux");
+        Skip.IfNot(fixture.Available, "Docker is not available");
+        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+        await using var client = await fixture.ConnectAsync(cts.Token);
+
+        var result = await ExecAsync(client, $$"""
+            set -e
+            mkdir -p {{InTheContainer}} && cd {{InTheContainer}}
+            cat > amd.py <<'PY'
+            import _cycles, bpy, ctypes, cycles, os
+            print('built with HIP RT', _cycles.get_device_types()[5])
+            print('used unasked', bpy.context.preferences.addons['cycles'].preferences.use_hiprt)
+            blender = os.path.dirname(os.path.realpath(bpy.app.binary_path))
+            for library in ('libamdhip64.so', 'libhiprtc.so', os.path.join(blender, 'lib', 'libhiprt64.so')):
+                ctypes.CDLL(library)
+            print('libraries load')
+            for card in ('gfx1010', 'gfx1030', 'gfx1100', 'gfx1150', 'gfx1200'):
+                sizes = [os.path.getsize(os.path.join(os.path.dirname(cycles.__file__), 'lib', kernel))
+                         for kernel in (f'kernel_{card}.fatbin.zst', f'kernel_rt_{card}.hipfb.zst')]
+                print('kernels', card, min(sizes) > 100_000)
+            PY
+            blender -b --factory-startup --python-exit-code 1 --python amd.py 2>&1 | grep -E '^(built|used|libraries|kernels|[A-Za-z]+Error)'
+            """, cts.Token);
+
+        Stdout(result).ShouldBe(
+            "built with HIP RT True\nused unasked True\nlibraries load\n"
+            + "kernels gfx1010 True\nkernels gfx1030 True\nkernels gfx1100 True\nkernels gfx1150 True\nkernels gfx1200 True\n",
+            result.ToString());
+    }
+
+    // Blender brings a Python of its own, which sees none of the packages above: what a script inside
+    // it works a mesh or a picture with is installed there too. The render is EEVEE's, which wants a
+    // graphics driver and no display; with no GPU here that driver is Mesa's software one.
+    [SkippableFact]
+    public async Task AScriptInsideBlender_HasItsPackagesAndRendersWithEevee()
     {
         Skip.IfNot(fixture.Available, "Docker is not available");
         using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(3));
@@ -246,25 +283,32 @@ public partial class SandboxToolingE2ETests(SandboxE2EFixture fixture) : IAsyncL
         var result = await ExecAsync(client, $$"""
             set -e
             mkdir -p {{InTheContainer}} && cd {{InTheContainer}}
-            cat > kernels.py <<'PY'
-            import ctypes, cycles, os
-            ctypes.CDLL('libamdhip64.so.7')
-            print('runtime loads')
-            for card in ('gfx1010', 'gfx1030', 'gfx1100', 'gfx1150', 'gfx1200'):
-                with open(os.path.join(os.path.dirname(cycles.__file__), 'lib', f'kernel_{card}.fatbin.zst'), 'rb') as kernel:
-                    print('kernel', card, len(kernel.read()) > 100_000)
+            cat > eevee.py <<'PY'
+            import bpy, os, scipy.spatial, trimesh
+            from PIL import Image
+            ball = trimesh.creation.icosphere(subdivisions=2)
+            print('hull', len(scipy.spatial.ConvexHull(ball.vertices).simplices))
+            print('cut', ball.difference(trimesh.creation.box(extents=(1, 1, 1))).is_watertight)
+            scene = bpy.context.scene
+            scene.render.engine = 'BLENDER_EEVEE'
+            scene.eevee.taa_render_samples = 1
+            scene.render.resolution_x, scene.render.resolution_y = 64, 48
+            scene.render.film_transparent = True
+            scene.render.image_settings.color_mode = 'RGBA'
+            scene.render.filepath = os.path.abspath('eevee.png')
+            bpy.ops.render.render(write_still=True)
+            shot = Image.open('eevee.png')
+            print('shot', shot.size, shot.getpixel((32, 24))[3], shot.getpixel((1, 1))[3])
             PY
-            blender -b --factory-startup --python-exit-code 1 --python kernels.py 2>&1 | grep -E '^(runtime|kernel|OSError|FileNotFoundError)'
+            blender -b --factory-startup --python-exit-code 1 --python eevee.py 2>&1 | grep -E '^(hull|cut|shot|[A-Za-z]+Error)'
             """, cts.Token);
 
-        Stdout(result).ShouldBe(
-            "runtime loads\nkernel gfx1010 True\nkernel gfx1030 True\nkernel gfx1100 True\nkernel gfx1150 True\nkernel gfx1200 True\n",
-            result.ToString());
+        Stdout(result).ShouldBe("hull 320\ncut True\nshot (64, 48) 255 0\n", result.ToString());
     }
 
     // What a program a command downloads loads at run time and no command can install: the shared
     // libraries a headless Chromium (Playwright's, the full build and the headless shell) names as
-    // needed, and EGL, which Blender's other engines open. Loaded rather than listed, so one whose own
+    // needed, and EGL, which EEVEE opens. Loaded rather than listed, so one whose own
     // dependency is missing counts as missing. The browser itself stays a download — fetching one here
     // would make the suite wait on the network — and it draws emoji with the font named last.
     [SkippableFact]
