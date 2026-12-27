@@ -12,11 +12,31 @@ public sealed class FakeScheduleStore : IScheduleStore
     public IReadOnlyDictionary<string, Schedule> Items =>
         _byHousehold.Values.GroupBy(s => s.Id).ToDictionary(g => g.Key, g => g.First());
 
-    public Task<Schedule> CreateAsync(Schedule schedule, CancellationToken ct = default)
+    public Task<bool> CreateAsync(Schedule schedule, CancellationToken ct = default) =>
+        Task.FromResult(_byHousehold.TryAdd((schedule.TenantId, schedule.Id), schedule));
+
+    // One caller at a time here: what a write lands between is ScheduleWritesAndFiresTests', on the real store.
+    public Task<ScheduleReplaced> ReplaceAsync(Schedule was, Schedule now, CancellationToken ct = default)
     {
-        _byHousehold[(schedule.TenantId, schedule.Id)] = schedule;
-        return Task.FromResult(schedule);
+        if (_byHousehold.GetValueOrDefault((was.TenantId, was.Id)) != was)
+        {
+            return Task.FromResult(ScheduleReplaced.Changed);
+        }
+
+        if (now.Id != was.Id && _byHousehold.ContainsKey((now.TenantId, now.Id)))
+        {
+            return Task.FromResult(ScheduleReplaced.Taken);
+        }
+
+        _byHousehold.Remove((was.TenantId, was.Id));
+        _byHousehold[(now.TenantId, now.Id)] = now;
+        return Task.FromResult(ScheduleReplaced.Replaced);
     }
+
+    public Task<bool> TryBeginFireAsync(Schedule due, CancellationToken ct = default) =>
+        Task.FromResult(_byHousehold.GetValueOrDefault((due.TenantId, due.Id)) == due);
+
+    public Task EndFireAsync(string tenantId, string id, CancellationToken ct = default) => Task.CompletedTask;
 
     public Task<Schedule?> GetAsync(string tenantId, string id, CancellationToken ct = default)
         => Task.FromResult(_byHousehold.GetValueOrDefault((tenantId, id)));
@@ -36,12 +56,12 @@ public sealed class FakeScheduleStore : IScheduleStore
     public Task<IReadOnlyList<Schedule>> GetDueSchedulesAsync(DateTime asOf, CancellationToken ct = default)
         => Task.FromResult<IReadOnlyList<Schedule>>(_byHousehold.Values.Where(s => s.NextRunAt <= asOf).ToList());
 
-    public Task UpdateLastRunAsync(string tenantId, string id, DateTime? lastRunAt, DateTime? nextRunAt,
+    public Task UpdateLastRunAsync(string tenantId, string id, DateTime lastRunAt, DateTime? nextRunAt,
         CancellationToken ct = default)
     {
         if (_byHousehold.TryGetValue((tenantId, id), out var s))
         {
-            _byHousehold[(tenantId, id)] = s with { LastRunAt = lastRunAt ?? s.LastRunAt, NextRunAt = nextRunAt };
+            _byHousehold[(tenantId, id)] = s with { LastRunAt = lastRunAt, NextRunAt = nextRunAt };
         }
 
         return Task.CompletedTask;

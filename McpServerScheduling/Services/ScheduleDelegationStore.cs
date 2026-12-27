@@ -27,7 +27,6 @@ public sealed class ScheduleDelegationStore(IScheduleStore schedules) : IDelegat
             return false;
         }
 
-        await schedules.CreateAsync(schedule with { Delegation = token }, ct);
-        return true;
+        return await schedules.ReplaceAsync(schedule, schedule with { Delegation = token }, ct) is ScheduleReplaced.Replaced;
     }
 }

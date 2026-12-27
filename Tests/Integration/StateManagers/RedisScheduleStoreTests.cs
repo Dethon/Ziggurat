@@ -1,3 +1,4 @@
+using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Infrastructure.StateManagers;
@@ -192,6 +193,24 @@ public class RedisScheduleStoreTests(RedisFixture fixture) : IClassFixture<Redis
         updated.LastRunAt.ShouldNotBeNull();
         updated.LastRunAt.Value.ShouldBe(lastRun, TimeSpan.FromSeconds(1));
         updated.NextRunAt.ShouldBe(newNextRun);
+    }
+
+    // Whoever comes second to an id is told so, and what is kept under it stays.
+    [Fact]
+    public async Task AnIdAnotherScheduleHas_IsTakenFromIt_ByNeitherACreateNorARename()
+    {
+        var kept = CreateTestSchedule() with { Prompt = "kept" };
+        var renamed = CreateTestSchedule() with { Prompt = "renamed" };
+        _createdIds.Add((_home, kept.Id));
+        _createdIds.Add((_home, renamed.Id));
+        (await _store.CreateAsync(kept)).ShouldBeTrue();
+        await _store.CreateAsync(renamed);
+
+        (await _store.CreateAsync(kept with { Prompt = "another" })).ShouldBeFalse();
+        (await _store.ReplaceAsync(renamed, renamed with { Id = kept.Id })).ShouldBe(ScheduleReplaced.Taken);
+
+        (await _store.ListAsync(_home)).Select(s => (s.Id, s.Prompt))
+            .ShouldBe([(kept.Id, "kept"), (renamed.Id, "renamed")], ignoreOrder: true);
     }
 
     [Fact]
