@@ -86,7 +86,8 @@
                         <Icon Glyph="@(ToolDisplay.RunsACommand(step.Tool!) ? Icons.Terminal : Icons.Wrench)" Size="13" />
                     </span>
                     <div class="step-body">
-                        <ToolCallView Step="@(step.Tool!)" Live="@Live" Expansion="@Expansion" ExpansionKey="@key" />
+                        <ToolCallView Step="@(step.Tool!)" Live="@Live" Expansion="@Expansion" ExpansionKey="@key"
+                                      ContinueFrom="@ContinueFrom" />
                     </div>
                 </li>
                 break;
@@ -118,6 +119,8 @@
     [Parameter, EditorRequired] public ActivityExpansion Expansion { get; set; } = default!;
 
     [Parameter] public string? Class { get; set; }
+
+    [Parameter] public CallContinuation? ContinueFrom { get; set; }
 
     // The control under each long reasoning, which stays whether it is folded or whole.
     private readonly Dictionary<string, ElementReference> _folds = [];

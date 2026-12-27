@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json.Nodes;
 using Domain.Agents;
 using Domain.Contracts;
@@ -106,6 +105,6 @@ public sealed class MultiAgentFactoryClipTests
     {
         public Task<byte[]?> FetchAsync(
             string channelId, string? householdId, string attachmentId, ConversationContext? turn, CancellationToken ct) =>
-            Task.FromResult<byte[]?>(Encoding.UTF8.GetBytes(attachmentId));
+            Task.FromResult<byte[]?>(TestPictures.Jpeg(attachmentId));
     }
 }

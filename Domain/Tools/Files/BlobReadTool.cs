@@ -31,7 +31,7 @@ public class BlobReadTool(string rootPath)
             return FsError.NotFound<FsBlobReadResult>(path);
         }
 
-        var info = new FileInfo(resolved);
+        var info = PathJail.FileAt(resolved);
         var clampedLength = Math.Min(length, MaxChunkSizeBytes);
         var available = Math.Max(0, info.Length - offset);
         var toRead = (int)Math.Min(clampedLength, available);

@@ -38,6 +38,17 @@ public class TextCreateToolTests : IDisposable
     }
 
     [Fact]
+    public void Run_OverALink_TellsTheSizeOfWhatWasWritten()
+    {
+        File.WriteAllText(Path.Combine(_testDir, "real.md"), "Old");
+        File.CreateSymbolicLink(Path.Combine(_testDir, "link.md"), "real.md");
+
+        var result = _tool.TestRun("link.md", new string('x', 100), overwrite: true);
+
+        result["size"]!.ToString().ShouldBe("100B");
+    }
+
+    [Fact]
     public void Run_CreatesParentDirectories()
     {
         var result = _tool.TestRun("deep/nested/path/note.md", "Content");

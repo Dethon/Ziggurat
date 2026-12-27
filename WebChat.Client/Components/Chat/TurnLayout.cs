@@ -283,6 +283,7 @@ public static class TurnLayout
                 Activity = activity,
                 RunKey = _messages[0].MessageId ?? _messages[0].EntryId,
                 Versions = _messages.Select(m => m.Versions).FirstOrDefault(v => v is not null),
+                VersionsWithin = _messages.SelectMany(m => m.VersionsWithin ?? []).ToList() is { Count: > 0 } within ? within : null,
                 ToolsCalled = anchor.ToolsCalled ?? _messages.Select(m => m.ToolsCalled).LastOrDefault(t => t is not null),
                 Attachments = _messages.SelectMany(m => m.Attachments ?? []).ToList() is { Count: > 0 } files ? files : null
             });

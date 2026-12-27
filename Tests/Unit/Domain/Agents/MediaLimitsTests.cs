@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Text.Json;
 using Domain.Agents;
 using Domain.Contracts;
@@ -148,8 +147,8 @@ public class MediaLimitsTests
     public async Task APictureTooWideAmongMany_IsShownUntilThereAreMany_AndNotAfter()
     {
         var limits = new MediaLimits { Pictures = 4, ManyPictures = 3, EdgeAmongMany = 3000 };
-        _store.Put("wide", PngHeader(3100));
-        _store.Put("narrow", PngHeader(3000));
+        _store.Put("wide", TestPictures.Png(width: 3100));
+        _store.Put("narrow", TestPictures.Png(width: 3000));
         List<ChatMessage> messages = [new(ChatRole.User, "look")];
         messages.AddRange(Asked("wide"));
         messages.AddRange(Asked("narrow"));
@@ -163,7 +162,7 @@ public class MediaLimitsTests
         sent[2].ShouldContain("3100 pixels");
         sent[4].ShouldContain("picture:narrow");
 
-        _store.Put("wide-again", PngHeader(3100));
+        _store.Put("wide-again", TestPictures.Png(width: 3100));
         messages.AddRange(Asked("wide-again"));
         (await SentAsync(messages, limits))[^1].ShouldContain("3100 pixels");
     }
@@ -175,7 +174,7 @@ public class MediaLimitsTests
         source.Setup(s => s.FetchAsync(
                 It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<ConversationContext?>(),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(PngHeader(4032));
+            .ReturnsAsync(TestPictures.Png(width: 4032));
 
         var sent = await AttachmentHydration.ApplyAsync(
             [Photo(), Photo()], source.Object, null, ReadImageContext.None,
@@ -183,13 +182,6 @@ public class MediaLimitsTests
 
         sent.SelectMany(message => message.Contents).OfType<DataContent>().ShouldBeEmpty();
         sent[0].Text.ShouldContain("4032 pixels");
-    }
-
-    private static byte[] PngHeader(int width)
-    {
-        var header = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAADBwAAABACAIAAACMORI=");
-        BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(16), width);
-        return header;
     }
 
     // An answer held to a schema has nowhere to say its picture never arrived.
@@ -248,7 +240,7 @@ public class MediaLimitsTests
     {
         foreach (var call in calls)
         {
-            _store.Put(call, [1, 2, 3, 4]);
+            _store.Put(call, TestPictures.Png());
         }
 
         return Asked(calls, envelope);

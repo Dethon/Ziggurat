@@ -91,6 +91,12 @@ public static class MessageActionsLogic
     public static IReadOnlyList<string> ToolsFrom(IReadOnlyList<ChatMessageModel> messages, int index) =>
         [.. messages.Skip(index).SelectMany(m => m.ToolsCalled ?? []).Distinct()];
 
+    // Whether going on from a call of the reply at an index is asked about first: a tool ran after it, which nothing
+    // undoes, or the conversation went on past the reply, and all of that leaves the page.
+    public static bool AsksBeforeGoingOnFrom(IReadOnlyList<ChatMessageModel> rows, int index, string callId) =>
+        (rows[index].Activity ?? []).SkipWhile(s => s.Tool?.CallId != callId).Skip(1).Any(s => s.Kind == ActivityKind.Tool)
+        || rows.Skip(index + 1).Any(row => row.Role == "user" || row.ToolsCalled is { Count: > 0 });
+
     // Retry on a failure: the last bubble's, as it always was (RetryLastMessage), or a refusal drawn right
     // under the reader's own message wherever it sits now — another member's turn may have been drawn
     // after it, and it is still that message's. Never while a reply streams.

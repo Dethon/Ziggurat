@@ -49,13 +49,13 @@ public class VfsFileReadToolTests
     [Fact]
     public async Task AnImage_AnswersTheEnvelopeInTheCallersOwnCoordinates()
     {
-        var tool = ImageTool([1, 2, 3, 4], out var store);
+        var tool = ImageTool(TestPictures.Png(), out var store);
 
         var result = await tool.RunAsync(ImagePath);
 
         result!["filePath"]!.GetValue<string>().ShouldBe(ImagePath);
         result["mediaType"]!.GetValue<string>().ShouldBe("image/png");
-        result["sizeBytes"]!.GetValue<long>().ShouldBe(4);
+        result["sizeBytes"]!.GetValue<long>().ShouldBe(TestPictures.Png().Length);
         result["shown"]!.GetValue<bool>().ShouldBeTrue();
         store.Written.ShouldHaveSingleItem();
         // A distinct result shape, not the text read's fields repurposed: there are no lines to number
@@ -73,7 +73,7 @@ public class VfsFileReadToolTests
         var root = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), $"read-picture-{Guid.NewGuid()}")).FullName;
         try
         {
-            byte[] png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D, .. "IHDR"u8];
+            var png = TestPictures.Png();
             File.WriteAllBytes(Path.Combine(root, "shot.png"), png);
             var disk = new TextDiskFileSystem(
                 "sandbox", "A disk.", Mock.Of<IFileSystemClient>(), new LibraryPathConfig(root), allowedExtensions: null, Arriving.Aside);
@@ -158,8 +158,8 @@ public class VfsFileReadToolTests
     [Fact]
     public async Task TheCeiling_IsTheOneOfTheModelTheTurnRunsOn()
     {
-        ImageTool(new byte[64], out var store);
-        var ceiling = 64L;
+        ImageTool(TestPictures.Png(), out var store);
+        var ceiling = (long)TestPictures.Png().Length;
         var tool = new VfsFileReadTool(_registry.Object, Support(store) with { MaxBytes = () => ceiling });
 
         (await tool.RunAsync(ImagePath))!["shown"]!.GetValue<bool>().ShouldBeTrue();
@@ -195,12 +195,12 @@ public class VfsFileReadToolTests
     [Fact]
     public async Task AModelThatDoesNotAcceptImages_IsToldSoRatherThanShownOne()
     {
-        var tool = ImageTool([1, 2, 3, 4], out var store, acceptsImages: false);
+        var tool = ImageTool(TestPictures.Png(), out var store, acceptsImages: false);
 
         var result = await tool.RunAsync(ImagePath);
 
         result!["shown"]!.GetValue<bool>().ShouldBeFalse();
-        result["sizeBytes"]!.GetValue<long>().ShouldBe(4);
+        result["sizeBytes"]!.GetValue<long>().ShouldBe(TestPictures.Png().Length);
         result["note"]!.GetValue<string>().ShouldContain("does not accept images");
         store.Written.ShouldBeEmpty();
         _backend.Verify(
@@ -224,7 +224,7 @@ public class VfsFileReadToolTests
         _registry.Setup(r => r.Resolve(ImagePath)).Returns(Resolved(_backend.Object, ImageRelative));
         StatsAt(ImageRelative, 4);
         _backend.Setup(b => b.ReadChunksAsync(ImageRelative, It.IsAny<CancellationToken>()))
-            .Returns(Chunks([1, 2, 3, 4]));
+            .Returns(Chunks(TestPictures.Png()));
         var tool = new VfsFileReadTool(_registry.Object, Support(store: null));
 
         var result = await tool.RunAsync(ImagePath);
@@ -242,7 +242,7 @@ public class VfsFileReadToolTests
         _registry.Setup(r => r.Resolve(ImagePath)).Returns(Resolved(_backend.Object, ImageRelative));
         StatsAt(ImageRelative, 4);
         _backend.Setup(b => b.ReadChunksAsync(ImageRelative, It.IsAny<CancellationToken>()))
-            .Returns(Chunks([1, 2, 3, 4]));
+            .Returns(Chunks(TestPictures.Png()));
 
         var result = await _tool.RunAsync(ImagePath);
 
@@ -254,7 +254,7 @@ public class VfsFileReadToolTests
     [Fact]
     public async Task OffsetAndLimitOnAnImage_AreIgnoredAndTheEnvelopeSaysSo()
     {
-        var tool = ImageTool([1, 2, 3, 4], out _);
+        var tool = ImageTool(TestPictures.Png(), out _);
 
         var result = await tool.RunAsync(ImagePath, offset: 10, limit: 20);
 
@@ -268,7 +268,7 @@ public class VfsFileReadToolTests
     [Fact]
     public async Task AnImageThatWasShown_WritesItsBytesUnderTheConversationAndCallId()
     {
-        var tool = ImageTool([7, 7, 7], out var store, callId: "call-42");
+        var tool = ImageTool(TestPictures.Png("this one"), out var store, callId: "call-42");
 
         await tool.RunAsync(ImagePath);
 
@@ -277,7 +277,7 @@ public class VfsFileReadToolTests
         callId.ShouldBe("call-42");
         image.VirtualPath.ShouldBe(ImagePath);
         image.MediaType.ShouldBe("image/png");
-        image.Bytes.ShouldBe([7, 7, 7]);
+        image.Bytes.ShouldBe(TestPictures.Png("this one"));
     }
 
     // A tool running outside a function-invocation context has nowhere to key the bytes. That is a
@@ -286,7 +286,7 @@ public class VfsFileReadToolTests
     [Fact]
     public async Task AnImageReadOutsideAToolCall_SaysThatRatherThanBlamingTheHost()
     {
-        var tool = ImageTool([1, 2, 3, 4], out var store, callId: null);
+        var tool = ImageTool(TestPictures.Png(), out var store, callId: null);
 
         var result = await tool.RunAsync(ImagePath);
 
@@ -304,7 +304,7 @@ public class VfsFileReadToolTests
     [Fact]
     public async Task ATurnCarryingNoConversationContext_RefusesRatherThanStrandingTheBytes()
     {
-        var tool = ImageTool([1, 2, 3, 4], out var store, conversationId: null);
+        var tool = ImageTool(TestPictures.Png(), out var store, conversationId: null);
 
         var result = await tool.RunAsync(ImagePath);
 
@@ -374,6 +374,21 @@ public class VfsFileReadToolTests
         result!["shown"]!.GetValue<bool>().ShouldBeFalse();
         result["sizeBytes"]!.GetValue<long>().ShouldBe(0);
         result["note"]!.GetValue<string>().ShouldContain("empty");
+        store.Written.ShouldBeEmpty();
+    }
+
+    // One picture cut short made a provider refuse every request of its conversation from then on: it stays in the
+    // history, and each retry sent it again.
+    [Fact]
+    public async Task AFileThatIsNoWholePicture_IsNotShownAndSaysSo()
+    {
+        var tool = ImageTool(TestPictures.Png()[..23], out var store);
+
+        var result = await tool.RunAsync(ImagePath);
+
+        result!["shown"]!.GetValue<bool>().ShouldBeFalse();
+        result["sizeBytes"]!.GetValue<long>().ShouldBe(23);
+        result["note"]!.GetValue<string>().ShouldContain("not a whole");
         store.Written.ShouldBeEmpty();
     }
 

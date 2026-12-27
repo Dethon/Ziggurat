@@ -65,6 +65,7 @@ public sealed partial record PageConversation
                 IsKept = message.IsKept || (!message.HasWords && !string.IsNullOrWhiteSpace(history[at].Content)),
                 EntryId = history[at].EntryId,
                 Versions = history[at].Versions,
+                VersionsWithin = history[at].VersionsWithin,
                 ToolsCalled = history[at].ToolsCalled,
                 Model = history[at].Model,
                 IsInterrupted = history[at].IsInterrupted,
@@ -91,8 +92,8 @@ public sealed partial record PageConversation
             .Where(x => x.Entry is { NoReply: false, EntryId: { } id } && !shown.Contains(id)
                         && x.Turn is { EntryId: { } turn }
                         && (!shown.Contains(turn)
-                            || x.Entry.Role == "assistant" && !AnswersShown(messages, turn)
-                                                           && !(x.Entry.IsError && ToldAnErrorSince(messages, turn))))
+                            || x.Entry.Role == "assistant"
+                            && !(x.Entry.IsError ? ToldAnErrorSince(messages, turn) : HoldsAReplyNotNamed(messages, turn))))
             .Select(x => x.Entry)
             .ToHashSet();
         if (missed.Count == 0)
@@ -124,13 +125,14 @@ public sealed partial record PageConversation
         return result;
     }
 
-    // Whether the page shows any reply under the person's message it named so: one it drew and could
-    // not name is still that turn's reply. Words it drew, that is: a call drawn with nothing said is what
-    // a page holds of a reply that ended while it was taking it up again, and the reply is still missed.
-    private static bool AnswersShown(IReadOnlyList<ChatMessageModel> messages, string turn) =>
+    // Whether the page shows a reply under the person's message it named so that has no name itself: it may be any the
+    // history has there. One that is named is itself alone, and a reply carried on from it may be missed still. Words it
+    // drew, that is: a call drawn with nothing said is what a page holds of a reply that ended while it was taking it up
+    // again, and the reply is still missed.
+    private static bool HoldsAReplyNotNamed(IReadOnlyList<ChatMessageModel> messages, string turn) =>
         messages.SkipWhile(m => m.EntryId != turn).Skip(1)
             .TakeWhile(m => m.Role != "user")
-            .Any(m => m.Role == "assistant" && !m.IsError && (m.EntryId is not null || m.HasWords));
+            .Any(m => m is { Role: "assistant", IsError: false, EntryId: null, HasWords: true });
 
     // Told at the end of the page as it came, which another person's message may stand between.
     private static bool ToldAnErrorSince(IReadOnlyList<ChatMessageModel> messages, string turn) =>

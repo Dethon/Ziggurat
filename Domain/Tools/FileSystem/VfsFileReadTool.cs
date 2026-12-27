@@ -55,6 +55,12 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
         "The file is empty — zero bytes — so there is no image to show. "
         + "Say so rather than describing what it might contain.";
 
+    // Still being written, cut short, or a HEIC named .jpg. Kept and sent, it fails every turn from then on (PictureFile).
+    private const string NotWholeNote =
+        "What the file holds is not a whole PNG, JPEG, GIF or WebP picture, so it was not shown: it may still be being "
+        + "written, or have been cut short, or be another kind of file than its name says. See to that before you read it "
+        + "again, and don't describe what it might contain.";
+
     [Description(ToolDescription)]
     public async Task<JsonNode> RunAsync(
         [Description("Virtual path to file (e.g., /library/notes/todo.md)")]
@@ -196,6 +202,11 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
             // Only a mount that could not stat lands here — or one whose file grew between the
             // stat and the read — so the count is a floor, and the note says so.
             return envelope(capped.TotalBytes, OverCeilingNote(capped.TotalBytes, exact: false, ceiling));
+        }
+
+        if (PictureFile.Of(capped.Bytes) is null)
+        {
+            return envelope(capped.TotalBytes, NotWholeNote);
         }
 
         await support.Store!.PutAsync(

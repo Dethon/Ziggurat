@@ -90,6 +90,12 @@ public sealed class PathJail
         }
     }
 
+    // The file or directory a path leads to, for what is asked of it: a link's own length is that of the path it holds,
+    // and its times are when it was made.
+    public static FileInfo FileAt(string fullPath) => new(LandingOf(fullPath) ?? fullPath);
+
+    public static DirectoryInfo DirectoryAt(string fullPath) => new(LandingOf(fullPath) ?? fullPath);
+
     private static bool IsUnder(string fullPath, string root, string rootWithSeparator) =>
         fullPath.Equals(root, Comparison) || fullPath.StartsWith(rootWithSeparator, Comparison);
 

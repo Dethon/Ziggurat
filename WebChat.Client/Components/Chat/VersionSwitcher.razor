@@ -3,13 +3,21 @@
 
 @code {
     [Parameter, EditorRequired] public MessageVersions Versions { get; set; } = null!;
-    [Parameter] public bool Enabled { get; set; }
-    [Parameter] public EventCallback<int> OnSwitch { get; set; }
 
-    private Task Go(int index) => OnSwitch.InvokeAsync(index);
+    // The slot is at a step of the reply, not before it: marked, since a reply may have both.
+    [Parameter] public bool Within { get; set; }
+
+    [Parameter] public bool Enabled { get; set; }
+    [Parameter] public EventCallback<VersionChoice> OnSwitch { get; set; }
+
+    private Task Go(int index) => OnSwitch.InvokeAsync(new VersionChoice(Versions.Slot, index));
 }
 
-<span class="version-switcher">
+<span class="version-switcher" title="@(Within ? "Versions of this reply from one of its steps on" : null)">
+    @if (Within)
+    {
+        <Icon Glyph="Icons.Wrench" Size="12" />
+    }
     @if (Enabled)
     {
         <button class="btn-version" disabled="@(Versions.Index <= 0)" aria-label="Previous version"

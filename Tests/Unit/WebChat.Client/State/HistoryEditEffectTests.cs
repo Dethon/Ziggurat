@@ -116,6 +116,23 @@ public sealed class HistoryEditEffectTests : IDisposable
         asked.Attachments.ShouldBeEmpty();
     }
 
+    // What came after the call is put aside first, then the reply is carried on as any that was cut off; refused, the
+    // reply stands whole, and there is nothing to carry on.
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public async Task GoingOnFromACall_PutsWhatFollowedAside_ThenCarriesTheReplyOn(bool notLive, int carriedOn)
+    {
+        _topicService.NotLive = notLive;
+        var continued = 0;
+        using var _ = _dispatcher.RegisterHandler<ContinueReply>(a => continued += a.TopicId == "t" ? 1 : 0);
+
+        await _effect.HandleContinueFromCallAsync("t", "e2", "c1");
+
+        _topicService.PutAsideAfterCalls.ShouldHaveSingleItem().ShouldBe(("jonas", "t", 7L, "e2", "c1", "e2"));
+        continued.ShouldBe(carriedOn);
+    }
+
     // A conversation from before entry ids is stamped by the rewrite, so the message is answered again
     // by the name the history now gives it, never the legacy one the page held.
     [Fact]

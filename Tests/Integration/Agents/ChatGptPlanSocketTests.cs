@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Net;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Domain.Agents;
@@ -567,7 +566,7 @@ public sealed class ChatGptPlanSocketTests : IAsyncLifetime
         public Task PutAsync(string conversationId, string callId, ReadImage image, CancellationToken ct) => Task.CompletedTask;
 
         public Task<ReadImage?> GetAsync(string conversationId, string callId, CancellationToken ct) =>
-            Task.FromResult<ReadImage?>(new ReadImage { VirtualPath = callId, MediaType = "image/png", Bytes = Encoding.UTF8.GetBytes(callId) });
+            Task.FromResult<ReadImage?>(new ReadImage { VirtualPath = callId, MediaType = "image/png", Bytes = TestPictures.Png(callId) });
 
         public Task DeleteAsync(string conversationId, string callId, CancellationToken ct) => Task.CompletedTask;
     }

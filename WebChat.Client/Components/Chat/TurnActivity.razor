@@ -68,7 +68,7 @@
         if (StepsListed > 0 || _summary.Writing is null)
         {
             <ActivityStepList Steps="@listed" Live="@Live" Pending="@(Live && _summary.Writing is null)"
-                              GroupKey="@GroupKey" Expansion="@Expansion" />
+                              GroupKey="@GroupKey" Expansion="@Expansion" ContinueFrom="@ContinueFrom" />
             <FoldFoot Block=".turn-activity" OnFold="FoldFromEnd" />
         }
     }
@@ -133,6 +133,9 @@
     // Asks for the steps this group holds the outline of alone, by the messages they are of. A plain
     // delegate: it is called as the group is drawn, and an event callback would draw the list again for it.
     [Parameter] public Action<IReadOnlyList<string>>? OnStepsWanted { get; set; }
+
+    // Set where the reply may be gone on from one of its calls.
+    [Parameter] public CallContinuation? ContinueFrom { get; set; }
 
     private ElementReference _header;
     private ActivitySummary _summary = ActivitySummary.Of([], false, false);

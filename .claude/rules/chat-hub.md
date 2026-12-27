@@ -47,7 +47,7 @@ paths:
 - Failed turns are kept for retry but never read by the model or memory. One that failed after it said or did something is kept as a stopped turn is, and its Retry is a Continue, so tools that ran never run twice.
 - **A turn refused before it ran is kept as a failed one before it is told**, on every channel, so a page that follows too late finds it in the history (user's decision, 2026-12-27); a queued message refused as its turn starts too, its sender admitted as it was queued. Not where the sender was not verified, is disabled or named another household's conversation; never a fire's or an app's ask.
 - **Whatever writes, rewrites, deletes, clears or forks a conversation does the same to its workers' runs** (`WorkerRunKey`), each with its summary, and to its usage count.
-- **Rewrites** are Domain's (`HistoryRewrite`), in one transaction that refuses when the line moved past the page's last entry, a turn is in flight, or another channel mirrors the topic. A failed turn is never a version.
+- **Rewrites** are Domain's (`HistoryRewrite`), in one transaction that refuses when the line moved past the page's last entry, a turn is in flight, or another channel mirrors the topic. A failed turn is never a version. A slot may sit inside a reply (`PutAsideAfterCall`): pages are told of it as `VersionsWithin`, beside the reply's own `Versions`.
 - **Stop answers no approval or question for anybody**; the agent's cancel ends their calls. `Transcript.StartsPersonsTurn` is the one turn-boundary rule, `Continuation` the one rule for what can be carried on; a Continue's ask is never shown, counted or remembered.
 - A conversation's model and effort are its topic's (user's decision, 2026-12-11); the agent reads only the pick each turn carries.
 

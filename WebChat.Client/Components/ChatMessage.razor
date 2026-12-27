@@ -21,7 +21,7 @@
 
     // Whether this person may flip the bubble's versions, and who is told the version chosen.
     [Parameter] public bool MaySwitchVersions { get; set; }
-    [Parameter] public EventCallback<int> OnSwitchVersion { get; set; }
+    [Parameter] public EventCallback<VersionChoice> OnSwitchVersion { get; set; }
 
     // The topic's owner, by the name stamped when it began: who a message is drawn as when the reader
     // is somebody else.
@@ -152,10 +152,7 @@
             var timestamp = GetFormattedTimestamp();
         }
         <div class="message-footer">
-            @if (Message.Versions is { } versions)
-            {
-                <VersionSwitcher Versions="@versions" Enabled="@(MaySwitchVersions && !IsStreaming)" OnSwitch="@OnSwitchVersion" />
-            }
+            <VersionSwitchers Message="@Message" Enabled="@(MaySwitchVersions && !IsStreaming)" OnSwitch="@OnSwitchVersion" />
 
             @if (Message.Model is { } model && AgentModel is not null && !string.Equals(model, AgentModel, StringComparison.OrdinalIgnoreCase))
             {

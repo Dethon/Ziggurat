@@ -61,6 +61,10 @@ public record ChatHistoryMessage(
     bool StepsOutlined = false,
 
     // The id its page sent a person's message under (TurnRequest.SentAs); none on one kept before it was.
-    string? SentAs = null);
+    string? SentAs = null,
+
+    // The places the conversation branched inside the reply, at one of its own steps (PutAsideAfterCall): beside
+    // Versions, where the reply itself is one of several. A page from before draws none of them.
+    IReadOnlyList<MessageVersions>? VersionsWithin = null);
 
 public sealed record MessageVersions(string Slot, int Index, int Count);

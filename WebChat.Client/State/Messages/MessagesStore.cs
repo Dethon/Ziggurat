@@ -16,6 +16,9 @@ public record EditMessageInPlace(string TopicId, string EntryId, string Text) : 
 // A person asking for the last reply again, on another model when one is named.
 public record RerollLastReply(string TopicId, AgentConfigPatch? ConfigPatch = null) : IAction;
 
+// A person going on from one of a reply's own calls: what followed it is kept as a version, and the reply carried on.
+public record ContinueFromCall(string TopicId, string EntryId, string CallId) : IAction;
+
 // A person forking a conversation from a message into a new topic of their own.
 public record ForkFrom(string TopicId, string EntryId) : IAction;
 

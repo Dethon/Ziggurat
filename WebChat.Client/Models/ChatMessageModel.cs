@@ -49,6 +49,9 @@ public record ChatMessageModel
     // The message begins a place the conversation branched (ChatHistoryMessage.Versions).
     public MessageVersions? Versions { get; init; }
 
+    // The places it branched inside the reply (ChatHistoryMessage.VersionsWithin).
+    public IReadOnlyList<MessageVersions>? VersionsWithin { get; init; }
+
     // Not a message: a slot with nothing shown, drawn as a line carrying its versions.
     public bool NoReply { get; init; }
 

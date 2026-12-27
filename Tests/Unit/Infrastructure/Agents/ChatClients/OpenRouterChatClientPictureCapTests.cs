@@ -214,7 +214,7 @@ public class OpenRouterChatClientPictureCapTests
     {
         public Task<byte[]?> FetchAsync(
             string channelId, string? householdId, string attachmentId, ConversationContext? turn, CancellationToken ct)
-            => Task.FromResult<byte[]?>([1, 2, 3, 4]);
+            => Task.FromResult<byte[]?>(TestPictures.Png());
     }
 
     private sealed class EmptyAttachmentSource : IAttachmentSource

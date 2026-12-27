@@ -363,6 +363,33 @@
 }
 
 /* Beside the label, over reasoning read whole: its own type, not the label's capitals. */
+/* The last line of an opened call: the reply gone on from it, and what is asked first. */
+.tool-continue {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 1rem;
+}
+
+.tool-continue p {
+    flex-basis: 100%;
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: 0.8125rem;
+}
+
+.tool-continue .step-more {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    margin-top: 0;
+    padding: 0.35rem 0;
+}
+
+.tool-continue .step-more.quiet {
+    color: var(--text-muted);
+}
+
 .step-label .step-more {
     margin-top: 0;
     letter-spacing: normal;

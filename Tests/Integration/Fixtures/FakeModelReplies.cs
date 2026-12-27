@@ -33,6 +33,9 @@ public static partial class FakeModelReplies
     // What a provider says mid-answer, under a 200, when it cannot finish it.
     public const string Overloaded = "Our servers are currently overloaded. Please try again later.";
 
+    // What a provider says of a request holding something it cannot read, for as long as the conversation holds it.
+    public const string Unreadable = "input_image image_url could not parse image: unexpected end of file";
+
     public abstract record Output;
 
     public sealed record Text(IReadOnlyList<string> Chunks, TimeSpan ChunkDelay) : Output
@@ -70,6 +73,18 @@ public static partial class FakeModelReplies
         var output = OutputFor(request);
         var failure = output is ToolCall && FailsAfterItsCall().IsMatch(LastAsked(request)) ? Overloaded : null;
         return new Reply(reasoning, output, InputTokensOf(request), failure);
+    }
+
+    // Why the request is refused outright (400): it holds the tool's answer its person said refuses it.
+    public static string? RefusalOf(JsonObject request)
+    {
+        var items = Items(request);
+        return items.Where(item => Role(item) == "user")
+            .SelectMany(item => RefusedHolding().Matches(TextOf(item)))
+            .Any(told => items.Any(item =>
+                Type(item) == "function_call_output" && OutputOf(item).Contains(told.Groups["held"].Value, StringComparison.Ordinal)))
+            ? Unreadable
+            : null;
     }
 
     // One token, whatever was sent: the agent corrects its own estimate by the count, so every
@@ -359,6 +374,10 @@ public static partial class FakeModelReplies
     // "Your answer fails after the call": the answer that makes the demanded call ends on an error.
     [GeneratedRegex(@"\banswer fails after the call\b", RegexOptions.IgnoreCase)]
     private static partial Regex FailsAfterItsCall();
+
+    // "Every request holding 'X' is refused": once a tool has answered X, until the conversation holds it no more.
+    [GeneratedRegex(@"\bevery request holding '(?<held>[^']+)' is refused\b", RegexOptions.IgnoreCase)]
+    private static partial Regex RefusedHolding();
 
     // "First tell them 'X'": words the demanded call comes after, in the same message.
     [GeneratedRegex(@"\bfirst tell them\s+'(?<said>[^']+)'", RegexOptions.IgnoreCase)]

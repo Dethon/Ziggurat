@@ -247,6 +247,86 @@ public class HistoryRewriteTests
         after.Versions["u1"].Inactive.Single().Messages.Count.ShouldBe(4);
     }
 
+    // Gone on from an earlier step, the reply ends on that step's results, cut off there as a stopped one is, so a
+    // Continue picks it up. A round is one step of the model's: its other calls and their results stay with it.
+    [Theory]
+    [InlineData("c1")]
+    [InlineData("c2")]
+    public void PutAsideAfterCall_KeepsWhatCameAfterItsRoundAsAVersion_AndLeavesTheReplyCutOff(string callId)
+    {
+        var history = Of(Message("u1", "user"), Calls("a1", "c1", "c2"), Results("t1", "c1"), Results("t2", "c2"),
+            Calls("a2", "c3"), Results("t3", "c3"), Message("a3", "assistant"));
+
+        var after = Apply(history, new PutAsideAfterCall("a3", callId, "a3"));
+
+        Ids(after.Messages).ShouldBe(["u1", "a1", "t1", "t2"]);
+        Ids(after.Versions["t2"].Inactive.ShouldHaveSingleItem().Messages).ShouldBe(["a2", "t3", "a3"]);
+        Continuation.CanCarryOn(after.Messages).ShouldBeTrue();
+        Continuation.CanCarryOn(history.Messages).ShouldBeFalse();
+
+        Ids(Apply(after, new SwitchVersion("t2", 0, "t2")).Messages).ShouldBe(Ids(history.Messages));
+    }
+
+    // The mark goes where the page says a stopped reply was: on its last words, where it said any.
+    [Fact]
+    public void PutAsideAfterCall_InAReplyThatHadSpoken_MarksItsLastWords()
+    {
+        var history = Of(Message("u1", "user"), Message("a1", "assistant"), Calls("a2", "c1"), Results("t1", "c1"),
+            Message("a3", "assistant"));
+
+        var after = Apply(history, new PutAsideAfterCall("a3", "c1", "a3"));
+
+        Ids(after.Messages.Where(m => m.IsInterrupted())).ShouldBe(["a1"]);
+        Continuation.CanCarryOn(after.Messages).ShouldBeTrue();
+        history.Messages.ShouldAllBe(m => !m.IsInterrupted());
+    }
+
+    // Carried on and failed again: the failed Continue is no version, and what came after the step still is one.
+    [Fact]
+    public void PutAsideAfterCall_OfAReplyThatFailed_LeavesTheFailureOut()
+    {
+        var ask = Message("ask", "user");
+        ask.MarkContinuation();
+        ask.MarkFailedTurn();
+        var error = Message("err", "assistant");
+        error.MarkFailedTurn();
+        var history = Of(Message("u1", "user"), Calls("a1", "c1"), Results("t1", "c1"), Calls("a2", "c2"), Results("t2", "c2"), ask, error);
+
+        var after = Apply(history, new PutAsideAfterCall("t2", "c1", "err"));
+
+        Ids(after.Messages).ShouldBe(["u1", "a1", "t1"]);
+        Ids(after.Versions["t1"].Inactive.ShouldHaveSingleItem().Messages).ShouldBe(["a2", "t2"]);
+
+        // Its last step has nothing after it but the failure.
+        var last = Apply(history, new PutAsideAfterCall("t2", "c2", "err"));
+        Ids(last.Messages).ShouldBe(["u1", "a1", "t1", "a2", "t2"]);
+        last.Versions.ShouldBeEmpty();
+        Continuation.CanCarryOn(last.Messages).ShouldBeTrue();
+    }
+
+    // Some providers name their calls the same in every turn.
+    [Fact]
+    public void PutAsideAfterCall_FindsTheCallInTheReplyNamed()
+    {
+        var history = Of(Message("u1", "user"), Calls("a1", "c1"), Results("t1", "c1"), Message("a2", "assistant"),
+            Message("u2", "user"), Calls("a3", "c1"), Results("t2", "c1"), Message("a4", "assistant"));
+
+        Ids(Apply(history, new PutAsideAfterCall("a2", "c1", "a4")).Messages).ShouldBe(["u1", "a1", "t1"]);
+        Ids(Apply(history, new PutAsideAfterCall("a4", "c1", "a4")).Messages).ShouldBe(["u1", "a1", "t1", "a2", "u2", "a3", "t2"]);
+    }
+
+    [Fact]
+    public void PutAsideAfterCall_WithNoAnswerOnTheLine_OrInAServicesTurn_IsRefused()
+    {
+        var fired = Message("u1", "user");
+        fired.SetSenderId(ServiceSenders.Scheduler);
+        var history = Of(fired, Calls("a1", "c1"), Results("t1", "c1"), Message("a2", "assistant"));
+
+        Refused(history, new PutAsideAfterCall("a2", "c1", "a2")).ShouldBe(RewriteRefusal.NotRerunnable);
+        Refused(history, new PutAsideAfterCall("a2", "gone", "a2")).ShouldBe(RewriteRefusal.NotFound);
+        Refused(history, new PutAsideAfterCall("gone", "c1", "a2")).ShouldBe(RewriteRefusal.NotFound);
+    }
+
     // A failed turn is replaced by its retry, never kept: it is no version of anything.
     [Fact]
     public void AFailedTurn_PutAside_IsNoVersion()
@@ -288,6 +368,30 @@ public class HistoryRewriteTests
         var after = Apply(history, new CutFrom("err", "err"));
 
         after.Messages.Select(m => (m.GetEntryId(), m.IsFailedTurn())).ShouldBe([("u0", false), ("a0", false), ("u1", false)]);
+    }
+
+    // A Continue that failed is a bubble of its own under the reply it carried on: deleting it leaves that reply, which
+    // can be carried on again. One gone on from an earlier step shows the version it was to replace.
+    [Fact]
+    public void DeletingAFailedContinuesError_LeavesTheReplyItCarriedOn()
+    {
+        var ask = Message("ask", "user");
+        ask.MarkContinuation();
+        ask.MarkFailedTurn();
+        var error = Message("err", "assistant");
+        error.MarkFailedTurn();
+        var cut = Message("a1", "assistant");
+        cut.MarkInterrupted();
+
+        var after = Apply(Of(Message("u1", "user"), cut, ask, error), new CutFrom("err", "err"));
+
+        Ids(after.Messages).ShouldBe(["u1", "a1"]);
+        Continuation.CanCarryOn(after.Messages).ShouldBeTrue();
+
+        var whole = Of(Message("u1", "user"), Calls("a2", "c1"), Results("t1", "c1"), Message("a3", "assistant"));
+        var fromAStep = Apply(whole, new PutAsideAfterCall("a3", "c1", "a3"));
+        fromAStep = fromAStep with { Messages = [.. fromAStep.Messages, ask, error] };
+        Ids(Apply(fromAStep, new CutFrom("err", "err")).Messages).ShouldBe(Ids(whole.Messages));
     }
 
     // A line ending on what no page shows — a tool's result a stop left, Continue's hidden ask — is seen
@@ -346,6 +450,25 @@ public class HistoryRewriteTests
         outcome.ShouldBeOfType<RewriteRefused>().Reason.ShouldBe(RewriteRefusal.Changed);
     }
 
+    // The error a page draws as a turn fails has no name there until the conversation is read again, so what it names is
+    // the message above. A message that failed is somebody's words, which it has not seen.
+    [Fact]
+    public void ARewrite_FromAPageThatCannotNameTheErrorItShows_IsMade_ButNotOverAMessageItHasNotSeen()
+    {
+        ChatMessage failed(string id, string role)
+        {
+            var message = Message(id, role);
+            message.MarkFailedTurn();
+            return message;
+        }
+
+        var answered = Of(Message("u1", "user"), Message("a1", "assistant"), failed("err", "assistant"));
+        Ids(Apply(answered, new PutAsideReply("u1", "a1")).Messages).ShouldBe(["u1"]);
+
+        var askedSince = Of(Message("u1", "user"), Message("a1", "assistant"), failed("u2", "user"), failed("err", "assistant"));
+        Refused(askedSince, new PutAsideReply("u1", "a1")).ShouldBe(RewriteRefusal.Changed);
+    }
+
     [Fact]
     public void ARewrite_NamingNoMessageOfTheLine_IsRefused()
     {
@@ -375,6 +498,25 @@ public class HistoryRewriteTests
 
     private static ConversationHistory Apply(ConversationHistory history, HistoryRewrite rewrite, DateTimeOffset? now = null) =>
         HistoryRewrite.Apply(history, rewrite, now ?? _now).ShouldBeOfType<Rewritten>().After;
+
+    private static RewriteRefusal Refused(ConversationHistory history, HistoryRewrite rewrite) =>
+        HistoryRewrite.Apply(history, rewrite, _now).ShouldBeOfType<RewriteRefused>().Reason;
+
+    private static ConversationHistory Of(params ChatMessage[] messages) => new(messages, new Dictionary<string, SlotVersions>());
+
+    private static IReadOnlyList<string?> Ids(IEnumerable<ChatMessage> messages) => [.. messages.Select(m => m.GetEntryId())];
+
+    private static ChatMessage Calls(string id, params string[] callIds) =>
+        Named(id, new ChatMessage(ChatRole.Assistant, [.. callIds.Select(c => new FunctionCallContent(c, "lookup"))]));
+
+    private static ChatMessage Results(string id, params string[] callIds) =>
+        Named(id, new ChatMessage(ChatRole.Tool, [.. callIds.Select(c => new FunctionResultContent(c, "found"))]));
+
+    private static ChatMessage Named(string id, ChatMessage message)
+    {
+        message.SetEntryId(id);
+        return message;
+    }
 
     private static AttachmentReference Attachment(string id) =>
         new() { Id = id, FileName = "f.png", MediaType = "image/png", SizeBytes = 1 };

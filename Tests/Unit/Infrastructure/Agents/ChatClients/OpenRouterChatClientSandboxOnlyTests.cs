@@ -28,6 +28,8 @@ public class OpenRouterChatClientSandboxOnlyTests
         SizeBytes = 4
     };
 
+    private const string JpegId = "7-42/jpg";
+
     private static readonly AttachmentReference _photo = new()
     {
         Id = "7-42/png",
@@ -191,7 +193,7 @@ public class OpenRouterChatClientSandboxOnlyTests
     [Fact]
     public async Task AStoredPhotoNamedImageJpg_IsSentAsImageJpeg()
     {
-        var message = Sent(_photo with { FileName = "photo.jpg", MediaType = "image/jpg" });
+        var message = Sent(_photo with { Id = JpegId, FileName = "photo.jpg", MediaType = "image/jpg" });
 
         var captured = await SendAsync([message]);
 
@@ -367,7 +369,7 @@ public class OpenRouterChatClientSandboxOnlyTests
             string channelId, string? householdId, string attachmentId, ConversationContext? turn, CancellationToken ct)
         {
             Fetched.Add(attachmentId);
-            return Task.FromResult<byte[]?>([1, 2, 3, 4]);
+            return Task.FromResult<byte[]?>(attachmentId == JpegId ? TestPictures.Jpeg() : TestPictures.Png());
         }
     }
 }

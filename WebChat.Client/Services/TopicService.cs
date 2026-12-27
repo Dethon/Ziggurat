@@ -76,6 +76,10 @@ public sealed class TopicService(IChatLiveConnection liveConnection) : ITopicSer
         string agentId, string topicId, long chatId, string userEntryId, string? lastSeen) =>
         liveConnection.InvokeAsync("PutAsideReply", agentId, topicId, chatId, userEntryId, lastSeen);
 
+    public Task<HubResult<Nothing>> PutAsideAfterCallAsync(
+        string agentId, string topicId, long chatId, string entryId, string callId, string? lastSeen) =>
+        liveConnection.InvokeAsync("PutAsideAfterCall", agentId, topicId, chatId, entryId, callId, lastSeen);
+
     public Task<HubResult<ForkedTopic>> ForkAsync(string agentId, string topicId, long chatId, string entryId) =>
         liveConnection.InvokeAsync<ForkedTopic>("Fork", agentId, topicId, chatId, entryId);
 

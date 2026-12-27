@@ -64,6 +64,13 @@ public static class Continuation
                 ? last
                 : null;
 
+    // The message of what a cut-off reply kept that says it was cut off: its last words, where the page says a reply was
+    // stopped; before a word, the last result it got, or nothing would say the turn can be carried on.
+    public static ChatMessage? CutOffMarkOf(IReadOnlyList<ChatMessage> kept) => LastWordsOf(kept) ?? kept.LastOrDefault();
+
+    public static ChatMessage? LastWordsOf(IReadOnlyList<ChatMessage> reply) =>
+        reply.LastOrDefault(m => m.Role == ChatRole.Assistant && !string.IsNullOrEmpty(m.Text));
+
     // The conversation as a model reads it. Continue's ask is words for it only after the reply's own
     // cut-off words: no model can be handed its own message to finish (Claude refuses a request that
     // ends on one), so there it is told to go on. After a tool's results, or the person's message, the

@@ -163,6 +163,24 @@
                         break;
                 }
             </div>
+
+            @if (ContinueFrom is not null && Step.HasAnswered)
+            {
+                <div class="tool-continue">
+                    @if (_asking)
+                    {
+                        <p role="status">What came after this step is kept as another version, but what its tools did is not undone.</p>
+                    }
+                    <button type="button" class="step-more" @onclick="GoOnFromHere">
+                        <Icon Glyph="Icons.ChevronRight" Size="13" />
+                        @(_asking ? "Continue" : "Continue from here")
+                    </button>
+                    @if (_asking)
+                    {
+                        <button type="button" class="step-more quiet" @onclick="() => _asking = false">Cancel</button>
+                    }
+                </div>
+            }
         </div>
         <FoldFoot Block=".tool-call" OnFold="FoldFromEnd" />
     }
@@ -176,6 +194,11 @@
     [Parameter, EditorRequired] public ActivityExpansion Expansion { get; set; } = default!;
 
     [Parameter, EditorRequired] public string ExpansionKey { get; set; } = "";
+
+    [Parameter] public CallContinuation? ContinueFrom { get; set; }
+
+    // Going on from this call was asked for, and waits for a second word.
+    private bool _asking;
 
     private ToolDisplay.ToolName _name = new("tool", null);
     private string _summary = "";
@@ -215,7 +238,24 @@
     // The step that says so is the sign of progress, in place of the list's own last line.
     private bool Summarising => _workerSteps is [.., { Summarised.InProgress: true }];
 
-    private void Toggle() => Expansion.Toggle(ExpansionKey);
+    private void Toggle()
+    {
+        _asking = false;
+        Expansion.Toggle(ExpansionKey);
+    }
+
+    // The card folds as it is chosen: the reply goes on under it, and it cannot be chosen twice.
+    private void GoOnFromHere()
+    {
+        if (!_asking && ContinueFrom!.AsksFirst(Step.CallId))
+        {
+            _asking = true;
+            return;
+        }
+
+        Toggle();
+        ContinueFrom!.Choose(Step.CallId);
+    }
 
     // The foot goes with the card's body: the card's own line takes the keyboard, where the fold is undone.
     private async Task FoldFromEnd()

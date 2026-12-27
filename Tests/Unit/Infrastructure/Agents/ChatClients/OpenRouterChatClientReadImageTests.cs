@@ -24,7 +24,7 @@ public class OpenRouterChatClientReadImageTests
     private const string ScreenshotPath = "/vault/shots/error.png";
     private const string CoverPath = "/media/films/cover.jpg";
 
-    private static readonly byte[] _bytes = [1, 2, 3, 4];
+    private static readonly byte[] _bytes = TestPictures.Png();
 
     private readonly Mock<IChatClient> _innerClient = new();
     private readonly FakeReadImageStore _store = new();
@@ -126,6 +126,30 @@ public class OpenRouterChatClientReadImageTests
 
         ResultText(captured, "call-1").ShouldContain(ScreenshotPath);
         AllDataContents(captured).ShouldBeEmpty();
+    }
+
+    // Kept before file_read looked at what it was handed, one such picture failed every turn of its conversation.
+    [Fact]
+    public async Task APictureKeptCutShort_IsNamedAndNeverSent()
+    {
+        _store.Put(Conversation, "call-1", ScreenshotPath, _bytes[..23]);
+
+        var captured = await SendAsync(TurnThatRead(("call-1", ScreenshotPath)));
+
+        AllDataContents(captured).ShouldBeEmpty();
+        ResultText(captured, "call-1").ShouldContain("not a whole picture");
+        ResultText(captured, "call-1").ShouldContain(ScreenshotPath);
+    }
+
+    // Claude refuses a request over a picture sent as another kind than it is, and a name says nothing of the kind.
+    [Fact]
+    public async Task APictureNamedAsAnotherKind_IsSentAsTheKindItIs()
+    {
+        _store.Put(Conversation, "call-1", CoverPath, mediaType: "image/jpeg");
+
+        var captured = await SendAsync(TurnThatRead(("call-1", CoverPath)));
+
+        AllDataContents(captured).ShouldHaveSingleItem().MediaType.ShouldBe("image/png");
     }
 
     // An image stays in front of the model as an attachment does: for the whole conversation,
@@ -471,10 +495,11 @@ public class OpenRouterChatClientReadImageTests
 
         public List<string> Deleted { get; } = [];
 
-        public void Put(string conversationId, string callId, string virtualPath) =>
+        public void Put(
+            string conversationId, string callId, string virtualPath, byte[]? bytes = null, string mediaType = "image/png") =>
             _entries[Key(conversationId, callId)] = new ReadImage
             {
-                VirtualPath = virtualPath, MediaType = "image/png", Bytes = _bytes
+                VirtualPath = virtualPath, MediaType = mediaType, Bytes = bytes ?? _bytes
             };
 
         public Task PutAsync(string conversationId, string callId, ReadImage image, CancellationToken ct)

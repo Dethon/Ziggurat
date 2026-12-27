@@ -24,6 +24,7 @@ public static class ChatHistoryMessageExtensions
             EntryId = history.EntryId,
             IsKept = true,
             Versions = history.Versions,
+            VersionsWithin = history.VersionsWithin,
             NoReply = history.NoReply,
             ToolsCalled = history.ToolsCalled,
             Steps = history.Steps,
