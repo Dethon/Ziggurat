@@ -94,6 +94,20 @@ public class PathJailTests : IDisposable
         _jail.TryResolve("alias/note.md", out _).ShouldBeTrue();
     }
 
+    // What is moved or removed there is the link itself, which is outside whatever it leads to.
+    [Fact]
+    public void Contains_ALinkBackInFromOutside_IsOutside()
+    {
+        File.WriteAllText(Path.Combine(_root, "note.md"), "inside");
+        if (!TryCreateSymlink(Path.Combine(_root, "escape"), _outside, directory: true)
+            || !TryCreateSymlink(Path.Combine(_outside, "back.md"), Path.Combine(_root, "note.md"), directory: false))
+        {
+            return;
+        }
+
+        _jail.Contains(Path.Combine(_root, "escape", "back.md")).ShouldBeFalse();
+    }
+
     // A leaf that does not exist yet is judged by where its parent physically lives — writing
     // "escape/new.bin" would create the file outside.
     [Fact]

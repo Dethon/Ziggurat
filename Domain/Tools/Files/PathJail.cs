@@ -46,6 +46,7 @@ public sealed class PathJail
 
     private string? Landing(string fullPath) =>
         IsUnder(fullPath, Root, _rootWithSeparator)
+        && (fullPath.Equals(Root, Comparison) || HoldsEntry(fullPath))
         && LandingOf(Path.TrimEndingDirectorySeparator(fullPath)) is { } physical
         && IsUnder(physical, _physicalRoot.Value.Root, _physicalRoot.Value.WithSeparator)
         && !ArrivingFiles.Holds(Path.GetRelativePath(Root, fullPath))
@@ -58,6 +59,11 @@ public sealed class PathJail
     public bool PhysicallyContains(string fullPath) =>
         LandingOf(Path.TrimEndingDirectorySeparator(fullPath)) is { } physical &&
         IsUnder(physical, _physicalRoot.Value.Root, _physicalRoot.Value.WithSeparator);
+
+    // Whether the path's own entry is in here, a link's wherever that leads: the link is what a move or a removal takes.
+    public bool HoldsEntry(string fullPath) =>
+        EntryAt(Path.TrimEndingDirectorySeparator(fullPath)) is { } entry &&
+        IsUnder(entry, _physicalRoot.Value.Root, _physicalRoot.Value.WithSeparator);
 
     // Where a path's own entry is: its directory resolved, and the last name not followed when it is a link. Null
     // where that cannot be established.
