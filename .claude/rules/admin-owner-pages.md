@@ -1,5 +1,6 @@
 ---
 paths:
+  - "Accounts/Admin/AgentHolders.cs"
   - "Accounts/Admin/AgentVersions.cs"
   - "Accounts/Admin/HouseholdAgentsAdmin.cs"
   - "Accounts/Admin/HouseholdMembersAdmin.cs"
@@ -25,7 +26,7 @@ Routes and merging: `admin.md`. **A recorded summary names ids and changed field
 ## Agents
 
 - **Only the name and custom instructions are the owner's**; the `definition` is shown read only, never a bot token (user's decision, 2026-11-13).
-- **Removing is refused, never cascaded**: the default or last agent, one a space opens on, one running schedules, one a Telegram bot answers as (user's decision, 2026-11-05). Its conversations are hidden, and the page says so.
+- **Removing is refused, never cascaded** (user's decision, 2026-11-05): `AgentHolders` lists what holds an agent, and anything new that keeps an agent's id joins it. One that could not be asked holds it too.
 - **A removed agent's id is never reused**: it keys conversations, schedules and a bound bot.
 - Versions are a table, not the section, which goes to the agent on every turn.
 

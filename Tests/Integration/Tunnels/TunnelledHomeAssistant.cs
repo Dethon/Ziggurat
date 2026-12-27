@@ -59,7 +59,8 @@ internal static class TunnelledHomeAssistant
 
     // A person's turn writing the watch, as the agent's filesystem writes it: through the household's
     // tunnel, signing the call and the delegation for them.
-    public static async Task WriteWatchAsync(RelayHost relay, Account person, string watch, CancellationToken ct)
+    public static async Task WriteWatchAsync(
+        RelayHost relay, Account person, string watch, CancellationToken ct, string agentId = "jonas")
     {
         var endpoint = relay.OwnServers.Resolve(person.TenantId, "homeassistant")!;
         await using var client = await McpClient.CreateAsync(
@@ -67,7 +68,7 @@ internal static class TunnelledHomeAssistant
                 new HttpClientTransport(new HttpClientTransportOptions { Endpoint = new Uri(endpoint.Address) }, endpoint.Through!, ownsHttpClient: false),
                 endpoint.Server!, McpTestSecret.CallTokens),
             cancellationToken: ct);
-        var turn = new ConversationContext("jonas", "conv-1", person.UserId, new ReplyTarget(ChannelIds.SignalR, "conv-1"),
+        var turn = new ConversationContext(agentId, "conv-1", person.UserId, new ReplyTarget(ChannelIds.SignalR, "conv-1"),
             Principal: new Principal(ChannelIds.SignalR, person.UserId, person),
             Identity: IdentityClaims.Person(person.UserId, person.TenantId, ChannelIds.SignalR, ["member"]));
         (await new McpFileSystemBackend(client, HaWatchFileSystem.Name, null).As(turn)
@@ -97,10 +98,18 @@ internal static class TunnelledHomeAssistant
 
     public sealed class Home(WebApplication app, int port) : IAsyncDisposable
     {
+        private int _disposed;
+
         public int Port => port;
 
+        // Once, however often asked: a test stops a home partway through (TunnelledServer.DisposeAsync).
         public async ValueTask DisposeAsync()
         {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            {
+                return;
+            }
+
             await app.StopAsync(CancellationToken.None);
             await app.DisposeAsync();
             TestPort.Release(port);
