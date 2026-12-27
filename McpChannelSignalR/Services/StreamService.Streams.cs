@@ -204,7 +204,6 @@ public sealed partial class StreamService
         }
 
         Unprompted(topicId);
-        _audiences.TryRemove(topicId, out _);
         if (_topics.GetValueOrDefault(topicId) is { } topic)
         {
             if (topic.Running is { Waiting.Count: > 0 } or { Steers.Count: > 0 })

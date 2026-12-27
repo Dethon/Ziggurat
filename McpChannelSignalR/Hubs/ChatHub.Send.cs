@@ -38,7 +38,18 @@ public sealed partial class ChatHub
         StreamSeen? seen,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
+        var audience = streamService.AudienceOf(topicId);
         await SessionToReadAsync(topicId);
+        await foreach (var msg in WhileTheyMaySee(topicId, audience, RestOfTheReply(topicId, seen, cancellationToken))
+                           .IgnoreCancellation(cancellationToken))
+        {
+            yield return msg;
+        }
+    }
+
+    private async IAsyncEnumerable<ChatStreamMessage> RestOfTheReply(
+        string topicId, StreamSeen? seen, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
         if (streamService.Join(topicId, seen) is not var (liveStream, carried))
         {
             foreach (var rest in seen is null ? [] : streamService.RestOf(topicId, seen).Where(m => m.ApprovalRequest is null))
@@ -66,17 +77,17 @@ public sealed partial class ChatHub
             yield return streamService.AsQuestionChunk(topicId, question);
         }
 
-        await foreach (var msg in WhileTheyMaySee(topicId, liveStream.ReadAllAsync(cancellationToken))
-                           .IgnoreCancellation(cancellationToken))
+        await foreach (var msg in liveStream.ReadAllAsync(cancellationToken))
         {
             yield return msg;
         }
     }
 
+    // `seen`: the topic's audience as it was before the caller's right to see it was asked. Read any later, an
+    // unshare made while that was being answered passes for the audience they were let in with.
     private async IAsyncEnumerable<ChatStreamMessage> WhileTheyMaySee(
-        string topicId, IAsyncEnumerable<ChatStreamMessage> chunks)
+        string topicId, int seen, IAsyncEnumerable<ChatStreamMessage> chunks)
     {
-        var seen = streamService.AudienceOf(topicId);
         await foreach (var chunk in chunks)
         {
             if (streamService.AudienceOf(topicId) is var now && now != seen)
@@ -266,6 +277,7 @@ public sealed partial class ChatHub
     private async IAsyncEnumerable<ChatStreamMessage> SendAndFollow(
         string topicId, TurnMessage turn, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
+        var audience = streamService.AudienceOf(topicId);
         if (await SessionToContinueAsync(topicId) is not { } session)
         {
             yield return new ChatStreamMessage { Error = NoSession, IsComplete = true };
@@ -292,13 +304,9 @@ public sealed partial class ChatHub
 
         // An approval it carried is the other person's, shown to them where it was asked. It ends when the
         // channel completes (nothing pending or queued), never on an IsComplete message.
-        foreach (var earlier in carried.Where(m => m.ApprovalRequest is null))
-        {
-            yield return earlier;
-        }
-
-        await foreach (var msg in WhileTheyMaySee(topicId, subscription.ReadAllAsync(cancellationToken))
-                           .IgnoreCancellation(cancellationToken))
+        var reply = carried.Where(m => m.ApprovalRequest is null).ToAsyncEnumerable()
+            .Concat(subscription.ReadAllAsync(cancellationToken));
+        await foreach (var msg in WhileTheyMaySee(topicId, audience, reply).IgnoreCancellation(cancellationToken))
         {
             yield return msg;
         }
