@@ -76,6 +76,12 @@ public sealed class DiskPlace(DiskEnd at, Func<long, Task<ToolErrorResult?>>? ro
             return Task.FromResult<ToolErrorResult?>(null);
         }
 
+        if (part.Overwrite && File.Exists(place) && !IsOurs(place))
+        {
+            WriteOver(file, place);
+            return Task.FromResult<ToolErrorResult?>(null);
+        }
+
         try
         {
             return Task.FromResult(Placed(file, place, part.Overwrite));
@@ -85,6 +91,27 @@ public sealed class DiskPlace(DiskEnd at, Func<long, Task<ToolErrorResult?>>? ro
         {
             WriteOver(file, place);
             return Task.FromResult<ToolErrorResult?>(null);
+        }
+    }
+
+    // A file that is somebody else's, which its group lets the server write, stays theirs: put in its place, one of the
+    // server's own would shut out whoever works with it. Only a file's owner may set its mode, or root, who is not told
+    // whose it is.
+    private static bool IsOurs(string path)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return true;
+        }
+
+        try
+        {
+            File.SetUnixFileMode(path, File.GetUnixFileMode(path));
+            return !Environment.IsPrivilegedProcess;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
         }
     }
 
