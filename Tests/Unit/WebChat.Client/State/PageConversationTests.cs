@@ -69,6 +69,34 @@ public sealed class PageConversationTests
         page.IsHeld.ShouldBeFalse();
     }
 
+    // Blank lines a model writes before a call are no words, and the history draws them as nothing: read for
+    // words, they waited to be kept for as long as the page asks.
+    [Theory]
+    [InlineData("")]
+    [InlineData("\n\n")]
+    public void ACallUnderBlankLines_WaitsForNothing_OnceTheReplyItLedToIsKept(string before)
+    {
+        var page = PageConversation.Nothing
+            .Take(MessageSent.Of("topic-1", "Hello", "user-1", null))
+            .Take(new ReplyWritten("topic-1", new ChatMessageModel
+            {
+                Role = "assistant", Content = before, MessageId = "m1", Tools = [TestTools.Call("c1")]
+            }));
+        IReadOnlyList<ChatHistoryMessage> kept =
+        [
+            new(null, "user", "Hello", "user-1", null, EntryId: "u1"),
+            new("m2", "assistant", "Done.", null, null, EntryId: "e1")
+        ];
+
+        page.Take(new EntryIdsLearned("topic-1", kept)).AllItDrewIsKept.ShouldBeFalse("the words the call led to are not here yet");
+
+        var answered = page.Take(new ReplyWritten("topic-1",
+            new ChatMessageModel { Role = "assistant", Content = "Done.", MessageId = "m2" }));
+
+        answered.DrewAReplyMissingFrom(kept).ShouldBeFalse();
+        answered.Take(new EntryIdsLearned("topic-1", kept)).AllItDrewIsKept.ShouldBeTrue();
+    }
+
     // Two readers of one topic can both carry the same answer, and a wire that said an error can break off
     // with it too.
     [Fact]
