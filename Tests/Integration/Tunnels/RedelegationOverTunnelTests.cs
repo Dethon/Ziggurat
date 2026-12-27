@@ -132,7 +132,7 @@ public class RedelegationOverTunnelTests(RedisFixture redis) : IClassFixture<Red
     private static KeptDelegations Watch(string id, string tenantId, string userId) =>
         new(new StoredDelegation(
             "watch", id, Token: null, Description: """{"agent":"jonas"}""",
-            new Principal("signalr", userId, new Account(tenantId, userId))));
+            new Principal("signalr", userId, new Account(tenantId, userId)), "jonas"));
 
     private sealed class KeptDelegations(StoredDelegation kept) : IDelegationStore
     {

@@ -22,7 +22,7 @@ public sealed class GlucoseWatchDelegationStore(IDbContextFactory<SugaryDbContex
         [
             .. watches.Select(w => new StoredDelegation(
                 DelegatedObject.Watch, w.Id, w.Delegation, GlucoseWatchDelegation.Of(SqliteGlucoseWatches.ToStored(w)).Description,
-                new Principal(ChannelIds.Sugary, w.WriterUserId, new Account(w.TenantId, w.WriterUserId))))
+                new Principal(ChannelIds.Sugary, w.WriterUserId, new Account(w.TenantId, w.WriterUserId)), w.AgentId, w.TenantId))
         ];
     }
 

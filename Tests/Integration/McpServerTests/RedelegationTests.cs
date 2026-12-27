@@ -122,9 +122,9 @@ public class RedelegationTests(McpSchedulingServerFixture fixture) : IClassFixtu
         await SeedAsync(s => s);
         await using var client = await McpClient.CreateAsync(McpTestSecret.Transport(fixture.McpEndpoint));
 
-        var named = await DelegatedWorkspaces.NamedByAsync(client, offersTheList: true, CancellationToken.None);
+        var kept = await KeptDelegations.ListAsync(client, CancellationToken.None);
 
-        named.ShouldNotBeNull().ShouldContain(workspace);
+        kept.ShouldNotBeNull().Select(k => Delegation.Unverified(k.Token)?.Workspace).ShouldContain(workspace);
     }
 
     private async Task<Schedule> SeedAsync(Func<Schedule, Schedule> stored)
