@@ -40,7 +40,7 @@ export function ProfileCard({
   const today = localDay(new Date(useMinute()));
   const thisYear = today.slice(0, 4);
   const [measurements, setMeasurements] = useState<Measurement[] | null>(null);
-  const { error, tap, say, unread } = useTries();
+  const { error, ask, say, unread } = useTries();
   const [sheet, setSheet] = useState<{ kind: MeasurementKind; measurement?: Measurement } | null>(null);
   // A kind's history screen, kept open under an entry opened from it, so closing the entry returns there.
   const [viewing, setViewing] = useState<{ kind: MeasurementKind; range: HistoryRange } | null>(null);
@@ -71,11 +71,9 @@ export function ProfileCard({
     }
   }, [viewing, measurements]);
 
-  // Not a tap: a date typed is saved as she leaves it for the button she then presses, and both are to go.
   async function save(change: Partial<Profile>) {
-    say(null);
-    say(
-      await changeNow(profileRecord, profile, change, t, {
+    await ask(() =>
+      changeNow(profileRecord, profile, change, t, {
         saved: (saved) => {
           onChange(saved);
           toast({ text: t("profileSaved") });
@@ -91,7 +89,7 @@ export function ProfileCard({
       return;
     }
     setSheet(null);
-    await tap(() => askNow(api.deleteMeasurement(measurement.id), t, { saved: () => void load() }));
+    await ask(() => askNow(api.deleteMeasurement(measurement.id), t, { saved: () => void load() }));
   }
 
   const day = (value: string) => formatDays(value, value, language, thisYear);

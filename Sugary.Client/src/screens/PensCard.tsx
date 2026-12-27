@@ -45,7 +45,7 @@ export function PensCard({ readOnly = false }: { readOnly?: boolean }) {
   const [pens, setPens] = useState<Pen[] | null>(null);
   const [publicKey, setPublicKey] = useState<string | null>(null);
   const [reminders, setReminders] = useState<PushState | null>(null);
-  const { busy, error, tap, say, unread } = useTries();
+  const { busy, error, ask, tap, say, unread } = useTries();
   const [sheet, setSheet] = useState<Opening<Pen, PenFields, SavePen> | null>(null);
   const day = (value: string) => formatDays(value, value, language, thisYear);
 
@@ -82,7 +82,7 @@ export function PensCard({ readOnly = false }: { readOnly?: boolean }) {
     if (!(await confirm({ title: t("penNewTitle", { insulin: pen.insulin }), body: t("penNewBody"), confirm: t("penNew") }))) {
       return;
     }
-    await tap(() =>
+    await ask(() =>
       askNow(api.createPen(nextPen(pen, today)), t, {
         saved: () => {
           toast({ text: t("penSaved") });

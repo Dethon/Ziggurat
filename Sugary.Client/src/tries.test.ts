@@ -40,6 +40,21 @@ describe("what a card asks with one tap", () => {
     expect(tries.state().error).toBeNull();
   });
 
+  // The second of two measurements she had confirmed was to go stayed, with nothing said.
+  it("sends what she confirmed though another is on its way, and says whichever fails", async () => {
+    const tries = openTries();
+    const [weight, height] = [slow(), slow()];
+    const all = [tries.ask(weight.work), tries.ask(height.work)];
+    expect([weight.asked(), height.asked()]).toEqual([1, 1]);
+
+    weight.answer("No connection.");
+    await all[0];
+    expect(tries.state()).toEqual({ busy: true, error: "No connection." });
+    height.answer(null);
+    await all[1];
+    expect(tries.state()).toEqual({ busy: false, error: "No connection." });
+  });
+
   it("takes the next tap after one that broke", async () => {
     const tries = openTries();
     await expect(tries.tap(() => Promise.reject(new Error("a bug")))).rejects.toThrow("a bug");
