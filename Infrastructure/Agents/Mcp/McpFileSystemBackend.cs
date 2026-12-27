@@ -269,48 +269,29 @@ internal class McpFileSystemBackend(
     private async Task<long> WriteChunksOverTheWireAsync(string path, IAsyncEnumerable<ReadOnlyMemory<byte>> chunks,
         bool overwrite, bool createDirectories, CancellationToken ct)
     {
-        long offset = 0;
-
-        await foreach (var chunk in chunks.WithCancellation(ct))
+        long written = 0;
+        await foreach (var part in BlobPart.OfAsync(path, chunks, overwrite, createDirectories, ct))
         {
             var node = await CallToolAsync("fs_blob_write", WithFilesystem(new Dictionary<string, object?>
             {
-                ["path"] = path,
-                ["contentBase64"] = Convert.ToBase64String(chunk.Span),
-                ["offset"] = offset,
-                ["overwrite"] = overwrite,
-                ["createDirectories"] = createDirectories
+                ["path"] = part.Path,
+                ["contentBase64"] = part.ContentBase64,
+                ["offset"] = part.Offset,
+                ["overwrite"] = part.Overwrite,
+                ["createDirectories"] = part.CreateDirectories,
+                ["transfer"] = part.Transfer,
+                ["last"] = part.Last
             }), ct);
 
-            var blobError = ToolErrorResult.FromEnvelope(node);
-            if (blobError is not null)
+            if (ToolErrorResult.FromEnvelope(node) is { } blobError)
             {
                 throw Refused("fs_blob_write", blobError);
             }
 
-            offset += chunk.Length;
+            written = part.End;
         }
 
-        if (offset == 0)
-        {
-            // Empty source: still create the file with zero bytes.
-            var node = await CallToolAsync("fs_blob_write", WithFilesystem(new Dictionary<string, object?>
-            {
-                ["path"] = path,
-                ["contentBase64"] = "",
-                ["offset"] = 0L,
-                ["overwrite"] = overwrite,
-                ["createDirectories"] = createDirectories
-            }), ct);
-
-            var blobError = ToolErrorResult.FromEnvelope(node);
-            if (blobError is not null)
-            {
-                throw Refused("fs_blob_write", blobError);
-            }
-        }
-
-        return offset;
+        return written;
     }
 
     // The server refused, and the chunk operations are streams with no envelope to say so in. The

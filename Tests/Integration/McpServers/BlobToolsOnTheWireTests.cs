@@ -76,7 +76,7 @@ public sealed class BlobToolsOnTheWireTests : IDisposable
     [InlineData("fs_blob_read",
         """{"type":"object","properties":{"path":{"type":"string"},"offset":{"type":"integer","default":0},"length":{"type":"integer","default":262144}},"required":["path"]}""")]
     [InlineData("fs_blob_write",
-        """{"type":"object","properties":{"path":{"type":"string"},"contentBase64":{"type":"string"},"offset":{"type":"integer","default":0},"overwrite":{"type":"boolean","default":false},"createDirectories":{"type":"boolean","default":true}},"required":["path","contentBase64"]}""")]
+        """{"type":"object","properties":{"path":{"type":"string"},"contentBase64":{"type":"string"},"offset":{"type":"integer","default":0},"overwrite":{"type":"boolean","default":false},"createDirectories":{"type":"boolean","default":true},"transfer":{"type":["string","null"],"default":null},"last":{"type":"boolean","default":false}},"required":["path","contentBase64"]}""")]
     public async Task TheArguments(string tool, string schema)
     {
         await using var server = await StartAsync();
