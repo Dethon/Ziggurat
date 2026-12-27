@@ -551,10 +551,13 @@ public sealed class AppsServer : IAsyncDisposable
 public sealed class StandInSpaces
 {
     private readonly ConcurrentDictionary<string, SpacesSection> _saved = new(StringComparer.Ordinal);
+    private int _reads;
 
     public volatile bool Down;
 
     public volatile bool Refuses;
+
+    public int Reads => Volatile.Read(ref _reads);
 
     // The household shares this app as an app space (beside its default space), named so, an owner having
     // approved that reach (none: nothing).
@@ -570,10 +573,13 @@ public sealed class StandInSpaces
 
     public void Unshare(string householdId) => _saved.TryRemove(householdId, out _);
 
-    public SpacesSection Read(string householdId) =>
-        Down ? throw AccountsAway.Failure()
-        : Refuses ? throw new HouseholdConfigRefusedException(new HouseholdConfigRefused(HouseholdConfigRefusal.Unproven, "a stand-in refusal"))
-        : _saved.GetValueOrDefault(householdId) ?? new SpacesSection();
+    public SpacesSection Read(string householdId)
+    {
+        Interlocked.Increment(ref _reads);
+        return Down ? throw AccountsAway.Failure()
+            : Refuses ? throw new HouseholdConfigRefusedException(new HouseholdConfigRefused(HouseholdConfigRefusal.Unproven, "a stand-in refusal"))
+            : _saved.GetValueOrDefault(householdId) ?? new SpacesSection();
+    }
 }
 
 // Who every household's agents are (AppsServer.HouseholdAgents); Down makes the read fail as an outage does.

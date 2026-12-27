@@ -150,12 +150,11 @@ public sealed partial class AppsFileSystem
                     return shared;
                 }
 
-                await store.OneAtATimeAsync(app.HouseholdId, async () =>
+                return await store.OneAtATimeAsync(app, async now =>
                 {
-                    await store.DeleteAsync(app);
-                    return true;
-                }, ct);
-                return Removed(path, $"deleted the app {app.Slug}: its repository and its link are gone");
+                    await store.DeleteAsync(now);
+                    return Removed(path, $"deleted the app {now.Slug}: its repository and its link are gone");
+                }, () => NotFound<FsRemoveResult>(path), ct);
             case AppNode.Action { Name: var action }:
                 return ExecutableOnly<FsRemoveResult>(path, action);
             case AppNode.Root:

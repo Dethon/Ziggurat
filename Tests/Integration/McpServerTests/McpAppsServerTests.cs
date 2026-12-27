@@ -317,6 +317,34 @@ public class McpAppsServerTests
         server.StoredDirectories(AppsServer.Her).ShouldBeEmpty();
     }
 
+    // The household's turn is held while both deletes wait for it, so each has already found the app it is asked to
+    // delete.
+    [Fact]
+    public async Task AnAppDeletedTwiceAtOnce_IsNotThereForTheSecond()
+    {
+        await using var server = await AppsServer.StartAsync();
+        await server.AppAsync(AppsServer.Her, "glucose");
+        var turn = new TaskCompletionSource();
+        var held = server.Store.OneAtATimeAsync(AppsServer.Her.TenantId, async () =>
+        {
+            await turn.Task;
+            return true;
+        }, CancellationToken.None);
+
+        var deletes = Enumerable.Range(0, 2)
+            .Select(_ => server.CallAsync("fs_delete", new Dictionary<string, object?> { ["path"] = "/glucose" }, AppsServer.TurnOf(AppsServer.Her)))
+            .ToList();
+        await Eventually.Until(() => server.Spaces.Reads == 2, "both deletes to have found the app");
+        turn.SetResult();
+        await held;
+        var answers = await Task.WhenAll(deletes);
+
+        var refused = answers.Single(answer => answer["status"] is null);
+        answers.Single(answer => answer["status"] is not null)["status"]!.GetValue<string>().ShouldBe("deleted");
+        refused["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.NotFound, refused.ToJsonString());
+        refused.ToJsonString().ShouldNotContain(server.Settings.StoragePath);
+    }
+
     // An app the household shares as an app space is not its author's alone to delete: refused, naming the
     // space an owner removes first, and nothing of it goes. Once unshared it deletes as any other.
     [Fact]
