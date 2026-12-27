@@ -46,7 +46,7 @@ public sealed class SugaryProductApiTests : IDisposable
         product["servingGrams"]!.GetValue<double>().ShouldBe(30);
         product["unit"]!.GetValue<string>().ShouldBe("g");
         (await client.GetAsync("/api/products/0000000000000")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        (await client.GetAsync("/api/products/not-a-code")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        await (await client.GetAsync("/api/products/not-a-code")).ShouldBeRefusedAsync("bad-barcode");
     }
 
     // Open Food Facts asks every client to identify itself.

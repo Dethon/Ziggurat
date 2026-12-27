@@ -157,7 +157,7 @@ public static class FoodEndpoints
         { Unit: not (null or "g" or "ml") } => new Refusal(
             RefusalCode.UnknownWord, "The unit must be g or ml.", ("field", "unit")),
         { Barcode: { } barcode } when !string.IsNullOrWhiteSpace(barcode) && !Barcodes.IsValid(barcode.Trim()) =>
-            new Refusal(RefusalCode.BadBarcode, "That is not a product barcode."),
+            Barcodes.Bad,
         _ when !Enum.IsDefined(request.Source) => new Refusal(
             RefusalCode.UnknownWord, "Unknown source.", ("field", "source")),
         _ => null
@@ -166,5 +166,7 @@ public static class FoodEndpoints
 
 public static class Barcodes
 {
+    public static readonly Refusal Bad = new(RefusalCode.BadBarcode, "That is not a product barcode.");
+
     public static bool IsValid(string barcode) => barcode.Length is >= 8 and <= 14 && barcode.All(char.IsAsciiDigit);
 }

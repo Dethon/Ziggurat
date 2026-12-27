@@ -32,6 +32,6 @@ describe("no server sentence reaches the screen", () => {
 
   it("says a failed product lookup as one, not as a label", () => {
     expect(errorMessage(new ApiError(502, "The product database could not be reached."), es, "product")).toBe(es("productNoAnswer"));
-    expect(errorMessage(new ApiError(400, "That is not a product barcode."), es, "product")).toBe(es("productBadCode"));
+    expect(errorMessage(new ApiError(400, "That is not a product barcode.", "bad-barcode"), es, "product")).toBe(es("productBadCode"));
   });
 });
