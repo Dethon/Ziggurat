@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { changeNow, openEdit, type After } from "./edit";
+import { api } from "./api";
+import { askNow, changeNow, openEdit, type After } from "./edit";
+import { formatDays, formatDayTime } from "./format";
 import { translator } from "./i18n";
 import { dayRecord, doseRecord, mealRecord, periodRecord, profileRecord } from "./records";
-import type { DayNote, Dose, Meal, Profile } from "./types";
+import type { DayNote, Dose, Exercise, Meal, Period, Profile } from "./types";
 
 const en = translator("en");
 const es = translator("es");
@@ -13,6 +15,7 @@ const sent: Record<string, unknown>[] = [];
 const answer = (status: number, body?: unknown) =>
   answers.push(() => new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }));
 const refuse = (current: unknown) => answer(409, { title: "Conflict", detail: "Changed elsewhere", current });
+const refuseBy = (code: string, facts: Record<string, unknown> = {}, status = 400) => answer(status, { detail: "Said in English", code, ...facts });
 
 beforeEach(() => {
   answers.length = 0;
@@ -34,8 +37,9 @@ afterEach(() => {
 // What the screen behind the sheet was told.
 function behind<R>() {
   const told: { saved: R[]; elsewhere: (R | null)[] } = { saved: [], elsewhere: [] };
-  const after: After<R> = { saved: (record) => told.saved.push(record), elsewhere: (now) => told.elsewhere.push(now) };
-  return { told, after };
+  const reread = vi.fn(async (_refused: unknown) => {});
+  const after: After<R> = { saved: (record) => told.saved.push(record), elsewhere: (now) => told.elsewhere.push(now), reread };
+  return { told, after, reread };
 }
 
 const day: DayNote = { day: "2026-11-05", text: "tired", flow: "light", symptoms: [] };
@@ -165,20 +169,69 @@ describe("a record open in a sheet", () => {
 
     edit.set({ start: "2026-11-02" });
     answer(200, { ...period, start: "2026-11-02", end: "2026-11-05" });
-    await edit.save(behind<typeof period>().after as never);
+    await edit.save(behind<Period>().after as never);
     expect(sent[0]).toEqual({ start: "2026-11-02", end: "2026-11-05", loaded: { start: "2026-11-01", end: null } });
   });
 
-  it("says a refusal in the words the sheet has for it, or leaves them to the sheet", async () => {
+  // She had a period open in the sheet while her other phone noted one over the same days.
+  it("has the list behind read again when her log changed meanwhile, says why after, and keeps what she typed", async () => {
+    const period: Period = { id: "p1", start: "2026-11-01", end: "2026-11-04" };
+    const { told, after } = behind<Period>();
+    const edit = openEdit(periodRecord("2026-11-09"), { record: period }, en);
+    edit.set({ end: "2026-11-08" });
+    const [asked, read] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    const reread = () => {
+      asked.resolve();
+      return read.promise;
+    };
+    refuseBy("period-overlaps", { start: "2026-11-07" });
+    const saving = edit.save({ ...after, reread });
+    await asked.promise;
+    expect(edit.state()).toMatchObject({ busy: true, error: null });
+
+    read.resolve();
+    await saving;
+    expect(edit.state()).toMatchObject({ fields: { start: "2026-11-01", end: "2026-11-08" }, busy: false, canSave: true });
+    expect(edit.state().error).toBe(en("periodOverlaps", { start: formatDays("2026-11-07", "2026-11-07", "en", String(new Date().getFullYear())) }));
+    expect(told).toEqual({ saved: [], elsewhere: [] });
+  });
+
+  // The dose sheet takes a meal that is gone out of the dose, which no list has left to be unticked on.
+  it("may take out of the fields what is gone as the list is read again, and still says why", async () => {
+    const edit = openEdit(doseRecord("en"), { record: dose }, en);
+    edit.set({ mealIds: ["m1", "m2"] });
+    refuseBy("meal-gone", { mealIds: ["m2"] });
+    await edit.save({ ...behind<Dose>().after, reread: () => edit.set({ mealIds: ["m1"] }) });
+
+    expect(edit.state()).toMatchObject({ fields: { mealIds: ["m1"] }, error: en("doseMealGone") });
+  });
+
+  it("reads nothing again for a value of its own the server refused, nor without an answer", async () => {
+    const { after, reread } = behind<DayNote>();
     const edit = openEdit(dayRecord, { record: day }, en);
     edit.set({ text: "better" });
-    answer(400, { detail: "no" });
-    await edit.save({ ...behind<DayNote>().after, said: async () => "Those days clash" });
-    expect(edit.state().error).toBe("Those days clash");
+    refuseBy("note-too-long", { max: 500 });
+    await edit.save(after);
+    expect(edit.state().error).toBe(en("errorNoteTooLong", { max: 500 }));
+    await edit.save(after);
+    expect(edit.state().error).toBe(en("errorOffline"));
+    expect(reread).not.toHaveBeenCalled();
+  });
 
-    answer(400, { detail: "no" });
-    await edit.save({ ...behind<DayNote>().after, said: () => null });
-    expect(edit.state()).toMatchObject({ error: null, busy: false });
+  // It was about the days as they were sent: over other days it would name a clash there no longer is.
+  it("takes back what it said of her changed log once a field is changed", async () => {
+    const period: Period = { id: "p1", start: "2026-11-01", end: "2026-11-04" };
+    const edit = openEdit(periodRecord("2026-11-09"), { record: period }, en);
+    edit.set({ end: "2026-11-08" });
+    await edit.save(behind<Period>().after);
+    edit.set({ end: "2026-11-07" });
+    expect(edit.state().error).toBe(en("errorOffline"));
+
+    refuseBy("period-overlaps", { start: "2026-11-07" });
+    await edit.save(behind<Period>().after);
+    expect(edit.state().error).not.toBeNull();
+    edit.set({ end: "2026-11-05" });
+    expect(edit.state().error).toBeNull();
   });
 });
 
@@ -209,16 +262,51 @@ describe("a record not saved yet", () => {
 describe("anything else a sheet asks of the server", () => {
   it("is waited for and its failure said as a save's is", async () => {
     const edit = openEdit(dayRecord, { record: day }, en);
-    const done = vi.fn();
-    const running = edit.run(async () => "deleted", done);
+    const saved = vi.fn();
+    const running = edit.run(async () => "deleted", { saved });
     expect(edit.state().busy).toBe(true);
     await running;
-    expect(done).toHaveBeenCalledWith("deleted");
+    expect(saved).toHaveBeenCalledWith("deleted");
     expect(edit.state().busy).toBe(false);
 
-    await edit.run(() => Promise.reject(new Error("no")), done, () => "It is in a recipe");
-    expect(edit.state()).toMatchObject({ busy: false, error: "It is in a recipe" });
-    expect(done).toHaveBeenCalledTimes(1);
+    await edit.run(() => Promise.reject(new Error("no")), { saved, said: () => "It could not be read" });
+    expect(edit.state()).toMatchObject({ busy: false, error: "It could not be read" });
+    expect(saved).toHaveBeenCalledTimes(1);
+  });
+
+  // A food deleted from a pantry that had not heard of the recipe her other phone made with it.
+  it("has the list behind read again when her log changed meanwhile", async () => {
+    const edit = openEdit(dayRecord, { record: day }, es);
+    const [saved, reread] = [vi.fn(), vi.fn(async (_refused: unknown) => {})];
+    refuseBy("food-in-use", {}, 409);
+    await edit.run(() => api.deleteFood("f1"), { saved, reread });
+
+    expect(edit.state().error).toBe(es("foodInRecipe"));
+    expect(reread).toHaveBeenCalledTimes(1);
+    expect(saved).not.toHaveBeenCalled();
+  });
+});
+
+// A walk started, the next pen, a period put back: something new, with one tap and no sheet.
+describe("something new made with one tap", () => {
+  const walk: Exercise = { id: "e1", kind: "walk", name: null, startedAt: "2026-11-05T17:20:37+00:00", endedAt: null, note: null };
+  const start = () => api.createExercise({ kind: "walk", name: null, startedAt: walk.startedAt, endedAt: null, note: null });
+
+  it("is handed over as the server kept it", async () => {
+    const { after, told, reread } = behind<Exercise>();
+    answer(201, walk);
+    expect(await askNow(start(), en, after)).toBeNull();
+    expect(told.saved).toEqual([walk]);
+    expect(reread).not.toHaveBeenCalled();
+  });
+
+  it("is refused with what is in its way, the list behind read again first", async () => {
+    const { after, told, reread } = behind<Exercise>();
+    const since = "2026-11-05T17:20:37+00:00";
+    refuseBy("session-running", { since });
+    expect(await askNow(start(), es, after)).toBe(es("exerciseAlreadyRunning", { since: formatDayTime(since, "es") }));
+    expect(reread).toHaveBeenCalledTimes(1);
+    expect(told.saved).toEqual([]);
   });
 });
 

@@ -6,8 +6,9 @@ import { Sheet } from "../components/Sheet";
 import { SheetError } from "../components/SheetError";
 import { UnitsControl } from "../components/UnitsControl";
 import { doseStart, linkable, MAX_NOTE, MAX_UNITS, readUnits } from "../dose";
-import type { After } from "../edit";
+import type { Behind } from "../edit";
 import { useEdit } from "../editing";
+import { factsOf } from "../errors";
 import { formatGrams, shownTotal } from "../carbs";
 import { localDay } from "../cycle";
 import { formatShortDay, formatTime, toLocalInput } from "../format";
@@ -30,7 +31,7 @@ export function DoseSheet({
   meals,
   onClose,
   onSaved,
-  onElsewhere,
+  behind,
   onDelete,
 }: {
   dose?: Dose;
@@ -40,7 +41,7 @@ export function DoseSheet({
   meals: readonly Meal[];
   onClose: () => void;
   onSaved: (dose: Dose) => void;
-  onElsewhere: After<Dose>["elsewhere"];
+  behind: Behind<Dose>;
   onDelete?: (dose: Dose) => void;
 }) {
   const { t, language } = useSettings();
@@ -65,6 +66,13 @@ export function DoseSheet({
   const problem = typeof read === "string" && units.trim() !== "" ? t(read, { max: MAX_UNITS }) : null;
   const ready = edit.canSave && typeof read === "number" && !!when;
 
+  // A meal that is gone is on no list to be taken off by her, and kept would have the dose refused again.
+  async function reread(refused: unknown) {
+    await behind.reread(refused);
+    const gone = factsOf(refused, "meal-gone")?.mealIds ?? [];
+    edit.set((now) => ({ mealIds: now.mealIds.filter((id) => !gone.includes(id)) }));
+  }
+
   return (
     <Sheet
       title={t(dose ? "doseEditTitle" : "doseTitle")}
@@ -86,7 +94,7 @@ export function DoseSheet({
         onSubmit={(event) => {
           event.preventDefault();
           if (ready) {
-            void edit.save({ saved: onSaved, elsewhere: onElsewhere });
+            void edit.save({ ...behind, saved: onSaved, reread });
           }
         }}
       >

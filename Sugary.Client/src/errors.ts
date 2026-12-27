@@ -39,9 +39,9 @@ const TURN_REFUSED: Record<string, StringKey> = {
 // Every code the server refuses with, and the facts each comes with.
 export type RefusalCode = keyof typeof refusals;
 
-// What she is told for each. A sentence names a fact by the name the server sends it under ({since}, {max}).
-export const REFUSALS: Record<RefusalCode, StringKey> = {
-  // Her log changed meanwhile, on another phone or another screen: each says what is in the way.
+// Her log changed meanwhile, on another phone or another screen, and what she asked no longer fits it: each says
+// what is in the way.
+const LOG_CHANGED = {
   "session-running": "exerciseAlreadyRunning",
   "meal-gone": "doseMealGone",
   "day-taken": "measurementDayTaken",
@@ -51,6 +51,11 @@ export const REFUSALS: Record<RefusalCode, StringKey> = {
   "period-still-open": "periodStillOpen",
   "ingredient-gone": "recipeIngredientGone",
   "food-in-use": "foodInRecipe",
+} as const satisfies Partial<Record<RefusalCode, StringKey>>;
+
+// What she is told for each. A sentence names a fact by the name the server sends it under ({since}, {max}).
+export const REFUSALS: Record<RefusalCode, StringKey> = {
+  ...LOG_CHANGED,
 
   // A value no record can have. The sheets hold a save for most of these before the server is asked.
   "no-time": "errorNoTime",
@@ -124,6 +129,16 @@ export const REFUSALS: Record<RefusalCode, StringKey> = {
 };
 
 const known = (code: string | null): code is RefusalCode => code !== null && Object.hasOwn(REFUSALS, code);
+
+// Whether what she asked was refused over something the screen behind has not heard of yet.
+export function logChanged(error: unknown): boolean {
+  return error instanceof ApiError && known(error.code) && Object.hasOwn(LOG_CHANGED, error.code);
+}
+
+// The facts a refusal came with, or null where it is another one, or no refusal.
+export function factsOf<C extends RefusalCode>(error: unknown, code: C): (typeof refusals)[C] | null {
+  return error instanceof ApiError && error.code === code ? (error.facts as (typeof refusals)[C]) : null;
+}
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const INSTANT = /^\d{4}-\d{2}-\d{2}T/;

@@ -115,8 +115,11 @@ public class SugaryRecipeApiTests
         var lentils = await FoodAsync(client, Lentils());
 
         await (await client.PostAsJsonAsync("/api/recipes", Stew())).ShouldBeRefusedAsync("no-ingredients");
-        await (await client.PostAsJsonAsync("/api/recipes", Stew((Guid.NewGuid().ToString(), 300))))
-            .ShouldBeRefusedAsync("ingredient-gone");
+        var gone = await FoodAsync(client, Potato());
+        await client.DeleteAsync($"/api/foods/{gone}");
+        var refused = await client.PostAsJsonAsync("/api/recipes", Stew((lentils, 300), (gone, 200)));
+        (await refused.ShouldBeRefusedAsync("ingredient-gone"))["foodIds"]!.AsArray()
+            .Select(id => id!.GetValue<string>()).ShouldBe([gone]);
         await (await client.PostAsJsonAsync("/api/recipes", Stew((lentils, 0))))
             .ShouldBeRefusedAsync("amount-out-of-range");
         await (await client.PostAsJsonAsync("/api/recipes", Stew([.. Enumerable.Repeat((lentils, 1.0), 61)])))

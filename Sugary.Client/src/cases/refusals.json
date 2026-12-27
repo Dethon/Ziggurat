@@ -6,7 +6,7 @@
   "pen-after-replacement": { "replacedOn": "2026-11-05" },
   "period-overlaps": { "start": "2026-11-05" },
   "period-still-open": { "start": "2026-11-05" },
-  "ingredient-gone": {},
+  "ingredient-gone": { "foodIds": ["7d9a2f0e-5a0c-4e0e-8f43-6a1b0c9d2e35"] },
   "food-in-use": {},
 
   "no-time": {},

@@ -197,7 +197,7 @@ const cases = [
 ];
 
 describe.each(cases)("%s on its sheet", (_, { record, opened, change, url, sends, now }) => {
-  const nothing = { saved: () => {}, elsewhere: () => {} };
+  const nothing = { saved: () => {}, elsewhere: () => {}, reread: () => {} };
 
   it("sends the field she changed and the rest exactly as recorded, beside what it opened with", async () => {
     const edit = openEdit(record, { record: opened }, t);
@@ -264,7 +264,7 @@ describe("a session's sheet", () => {
     const edit = openEdit(exerciseRecord, { record }, t);
     edit.set(change);
     answer = { status: 200, body: record };
-    await edit.save({ saved: () => {}, elsewhere: () => {} });
+    await edit.save({ saved: () => {}, elsewhere: () => {}, reread: () => {} });
     return asked!.body;
   };
 
@@ -291,7 +291,7 @@ describe("her range's form", () => {
     const edit = openEdit(rangeRecord, { record: link }, t);
     edit.set((draft) => retypeRange(draft, "low", "4.0"));
     answer = { status: 200, body: link };
-    await edit.save({ saved: () => {}, elsewhere: () => {} });
+    await edit.save({ saved: () => {}, elsewhere: () => {}, reread: () => {} });
     expect(asked!.body).toMatchObject({ unit: "mmol", targetLow: 72, targetHigh: 140 });
   });
 });
@@ -301,7 +301,7 @@ describe("a food's sheet", () => {
     const edit = openEdit(foodRecord, { record: food }, t);
     edit.set({ density: "70,5" });
     answer = { status: 200, body: food };
-    await edit.save({ saved: () => {}, elsewhere: () => {} });
+    await edit.save({ saved: () => {}, elsewhere: () => {}, reread: () => {} });
     expect(asked!.body).toMatchObject({ carbsPer100g: 70.5, source: "manual", portionGrams: 30 });
   });
 });

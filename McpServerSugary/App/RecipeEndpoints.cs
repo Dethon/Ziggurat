@@ -145,10 +145,11 @@ public static class RecipeEndpoints
         }
 
         var wanted = request.Ingredients!.Select(i => i.FoodId).Distinct().ToList();
-        var kept = await db.Foods.CountAsync(f => wanted.Contains(f.Id), ct);
-        return kept == wanted.Count
+        var kept = await db.Foods.Where(f => wanted.Contains(f.Id)).Select(f => f.Id).ToListAsync(ct);
+        var gone = wanted.Except(kept).ToList();
+        return gone.Count == 0
             ? null
-            : new Refusal(RefusalCode.IngredientGone, "Every ingredient must be a food in the pantry.");
+            : new Refusal(RefusalCode.IngredientGone, "Every ingredient must be a food in the pantry.", ("foodIds", gone));
     }
 
     private static Refusal? Validate(SaveRecipeRequest request) => request switch

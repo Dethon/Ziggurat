@@ -32,7 +32,7 @@ export function RangeForm({ link, onChanged }: { link: GlucoseLink; onChanged: (
       onSubmit={(event) => {
         event.preventDefault();
         if (!wrong) {
-          void edit.save({ saved, elsewhere: onChanged });
+          void edit.save({ saved, elsewhere: onChanged, reread: onChanged });
         }
       }}
     >

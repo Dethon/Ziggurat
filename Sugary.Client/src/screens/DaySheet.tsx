@@ -4,7 +4,7 @@ import { Sheet } from "../components/Sheet";
 import { SheetError } from "../components/SheetError";
 import { dayAction, dayDate } from "../cycle";
 import { FLOWS, nothingSaid, SYMPTOMS, toggled } from "../days";
-import type { After } from "../edit";
+import type { Behind } from "../edit";
 import { useEdit } from "../editing";
 import { formatDay, formatDays } from "../format";
 import { sentence } from "../meal";
@@ -27,7 +27,7 @@ export function DaySheet({
   today,
   onClose,
   onSaved,
-  onElsewhere,
+  behind,
   onPeriod,
   onOpenPeriod,
 }: {
@@ -39,7 +39,7 @@ export function DaySheet({
   onClose: () => void;
   // The day as it was saved; closing is the sheet's own (onClose), which may go on to the day's period.
   onSaved: (note: DayNote) => void;
-  onElsewhere: After<DayNote>["elsewhere"];
+  behind: Behind<DayNote>;
   // Save these days at once (start on this day, or end the ongoing period on it): what to say of it, or
   // null once saved.
   onPeriod: (values: SavePeriod, period?: Period) => Promise<string | null>;
@@ -62,11 +62,11 @@ export function DaySheet({
       return;
     }
     void edit.save({
+      ...behind,
       saved: (kept) => {
         onSaved(kept);
         go();
       },
-      elsewhere: onElsewhere,
     });
   }
 

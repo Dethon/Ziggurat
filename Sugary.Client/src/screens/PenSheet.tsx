@@ -2,7 +2,7 @@ import { useId } from "react";
 import { Icon } from "../components/Icon";
 import { Sheet } from "../components/Sheet";
 import { SheetError } from "../components/SheetError";
-import type { After, Opening } from "../edit";
+import type { Behind, Opening } from "../edit";
 import { useEdit } from "../editing";
 import { MAX_INSULIN, MAX_PEN_DAYS, penProblem } from "../pens";
 import { penRecord, type PenFields } from "../records";
@@ -16,14 +16,14 @@ export function PenSheet({
   today,
   onClose,
   onSaved,
-  onElsewhere,
+  behind,
   onDelete,
 }: {
   opening: Opening<Pen, PenFields, SavePen>;
   today: string;
   onClose: () => void;
   onSaved: () => void;
-  onElsewhere: After<Pen>["elsewhere"];
+  behind: Behind<Pen>;
   onDelete?: (pen: Pen) => void;
 }) {
   const { t } = useSettings();
@@ -50,7 +50,7 @@ export function PenSheet({
         onSubmit={(event) => {
           event.preventDefault();
           if (ready) {
-            void edit.save({ saved: onSaved, elsewhere: onElsewhere });
+            void edit.save({ ...behind, saved: onSaved });
           }
         }}
       >

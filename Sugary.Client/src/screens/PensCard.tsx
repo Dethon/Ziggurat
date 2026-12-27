@@ -4,7 +4,7 @@ import { useConfirm } from "../components/Confirm";
 import { Icon } from "../components/Icon";
 import { localDay } from "../cycle";
 import { DOSE_ICON } from "../dose";
-import type { Opening } from "../edit";
+import { askNow, type Opening } from "../edit";
 import { errorMessage } from "../errors";
 import { useMinute } from "../clock";
 import { formatDays } from "../format";
@@ -74,13 +74,15 @@ export function PensCard({ readOnly = false }: { readOnly?: boolean }) {
       return;
     }
     setError(null);
-    try {
-      await api.createPen(nextPen(pen, today));
-      toast({ text: t("penSaved") });
-      await load();
-    } catch (failure) {
-      setError(errorMessage(failure, t, "save"));
-    }
+    setError(
+      await askNow(api.createPen(nextPen(pen, today)), t, {
+        saved: () => {
+          toast({ text: t("penSaved") });
+          void load();
+        },
+        reread: load,
+      }),
+    );
   }
 
   async function remove(pen: Pen) {
@@ -192,7 +194,7 @@ export function PensCard({ readOnly = false }: { readOnly?: boolean }) {
             toast({ text: t("penSaved") });
             void load();
           }}
-          onElsewhere={() => void load()}
+          behind={{ elsewhere: () => void load(), reread: load }}
           onDelete={(pen) => void remove(pen)}
         />
       )}

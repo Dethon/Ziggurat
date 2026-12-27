@@ -71,6 +71,7 @@ export function ProfileCard({
           toast({ text: t("profileSaved") });
         },
         elsewhere: (now) => now && onChange(now),
+        reread: load,
       }),
     );
   }
@@ -238,7 +239,7 @@ export function ProfileCard({
             toast({ text: t("measurementSaved") });
             void load();
           }}
-          onElsewhere={() => void load()}
+          behind={{ elsewhere: () => void load(), reread: load }}
           onDelete={(m) => void remove(m)}
         />
       )}
