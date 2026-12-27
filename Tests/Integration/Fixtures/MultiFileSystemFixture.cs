@@ -80,7 +80,8 @@ public class MultiFileSystemFixture : IAsyncLifetime
             .AddSingleton(sp => new MediaLibraryDiskFileSystem(
                 sp.GetRequiredService<IFileSystemClient>(),
                 new LibraryPathConfig(MediaPath),
-                sp.GetRequiredService<DownloadsOverlay>()))
+                sp.GetRequiredService<DownloadsOverlay>(),
+                Arriving.Aside))
             .AddToolServer(new MediaHostSettings(MediaPath), ToolResponse.Create)
             .AddFileSystemTools<MediaLibraryDiskFileSystem>()
             .AddFileSystemResource<MediaLibraryDiskFileSystem>();
@@ -118,7 +119,8 @@ public class MultiFileSystemFixture : IAsyncLifetime
                 $"{description} ({settings.VaultPath})",
                 sp.GetRequiredService<IFileSystemClient>(),
                 new LibraryPathConfig(settings.VaultPath),
-                settings.AllowedExtensions))
+                settings.AllowedExtensions,
+                Arriving.Aside))
             .AddToolServer(settings, ToolResponse.Create)
             .AddFileSystemTools<TextDiskFileSystem>()
             .AddFileSystemResource<TextDiskFileSystem>();

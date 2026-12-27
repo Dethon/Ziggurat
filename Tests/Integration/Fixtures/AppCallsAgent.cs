@@ -172,7 +172,7 @@ public sealed class TextFileServer : IAsyncDisposable
 
             services
                 .AddSingleton(sp => new TextDiskFileSystem(
-                    name, $"The household's {name}.", sp.GetRequiredService<IFileSystemClient>(), new LibraryPathConfig(directory), extensions))
+                    name, $"The household's {name}.", sp.GetRequiredService<IFileSystemClient>(), new LibraryPathConfig(directory), extensions, Arriving.Aside))
                 .AddToolServer(new TextServerSettings(), ToolResponse.Create)
                 .AddFileSystemTools<TextDiskFileSystem>()
                 .AddFileSystemResource<TextDiskFileSystem>();
@@ -181,7 +181,7 @@ public sealed class TextFileServer : IAsyncDisposable
     }
 
     private sealed class ShellDisk(string name, IFileSystemClient client, LibraryPathConfig root, string[] extensions)
-        : TextDiskFileSystem(name, $"A shell's own {name}.", client, root, extensions)
+        : TextDiskFileSystem(name, $"A shell's own {name}.", client, root, extensions, Arriving.Aside)
     {
         public override ShellReach? ShellReach => global::Domain.DTOs.ShellReach.Contained;
     }

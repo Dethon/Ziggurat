@@ -201,7 +201,7 @@ public sealed class JailedOutpostTests : IDisposable
         $"{Mount}{directory}/{relative}";
 
     private OutpostFileSystem Outpost(bool jailed) =>
-        new("laptop", new LocalFileSystemClient(), _workingDirectory, [".md"], jailed);
+        new("laptop", new LocalFileSystemClient(), _workingDirectory, [".md"], Arriving.Aside, jailed);
 
     private VirtualFileSystemRegistry Registry(bool jailed)
     {

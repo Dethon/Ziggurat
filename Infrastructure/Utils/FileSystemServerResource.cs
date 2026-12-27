@@ -58,9 +58,9 @@ public static class FileSystemServerResource
     // the path it goes under, the prose the model gets about it, where under it a file can be
     // written and will stay written, whether a person's attachments may be put there, where its
     // shell runs a command, which names at that shell's root the other mounts cannot take, the
-    // operations it serves, whether it shares its mount point with other filesystems (a union), and how its edit
-    // matches (TextEditMatching). All of it comes off the backend, the workspace and the reach null for a
-    // mount that declares none.
+    // operations it serves, whether it shares its mount point with other filesystems (a union), how its edit
+    // matches (TextEditMatching), and whether a file sent to it is at its path only once it is whole (ArrivingFiles).
+    // All of it comes off the backend, the workspace and the reach null for a mount that declares none.
     //
     // The operations are this filesystem's own, read off the type the registrar reads the tools
     // off: a server serving several filesystems advertises the union of their tools, so the tool
@@ -81,6 +81,7 @@ public static class FileSystemServerResource
             union = backend.Union is { } union
                 ? new { routeBy = union.RouteBy, claims = union.Claims, fallback = union.Fallback }
                 : null,
-            editMatching = JsonNamingPolicy.CamelCase.ConvertName(backend.EditMatching.ToString())
+            editMatching = JsonNamingPolicy.CamelCase.ConvertName(backend.EditMatching.ToString()),
+            arrivesWhole = FileSystemServerTools.SupportedToolNames(backendType).Contains($"fs_{FileSystemBackendBase.BlobWriteOperation}")
         });
 }

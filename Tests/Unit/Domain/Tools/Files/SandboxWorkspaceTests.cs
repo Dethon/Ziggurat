@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text;
 using Domain.Channels;
 using Domain.Contracts;
 using Domain.DTOs;
@@ -42,7 +43,7 @@ public sealed class SandboxWorkspaceTests : IDisposable
             })
             .ReturnsAsync(FsError.NotFound<FsExecResult>("nothing ran"));
         _sandbox = new SandboxFileSystem("sandbox", "a sandbox", new HomedClient(In("home")),
-            new LibraryPathConfig(_root), runner.Object, places);
+            new LibraryPathConfig(_root), runner.Object, places, Arriving.Aside);
     }
 
     public void Dispose() => Directory.Delete(_root, true);
@@ -282,8 +283,8 @@ public sealed class SandboxWorkspaceTests : IDisposable
         await one.EditAsync("workspace/a/x.md", [new TextEdit("1", "2")], CancellationToken.None);
         await one.CopyAsync("workspace/a/x.md", "workspace/b/y.md", false, true, CancellationToken.None);
         await one.MoveAsync("workspace/b/y.md", "home/c/z.md", false, true, CancellationToken.None);
-        await one.WriteBlobAsync("workspace/d/blob.bin", Convert.ToBase64String([1, 2]), 0, false, true, CancellationToken.None);
-        await one.WriteBlobAsync("home/e/blob.bin", Convert.ToBase64String([1, 2]), 0, false, true, CancellationToken.None);
+        await one.WriteBlobAsync(new BlobPart("workspace/d/blob.bin", Convert.ToBase64String([1, 2])), CancellationToken.None);
+        await one.WriteBlobAsync(new BlobPart("home/e/blob.bin", Convert.ToBase64String([1, 2])), CancellationToken.None);
 
         _wrote.ShouldBe([
             In("workspaces", Key("one")),
@@ -294,6 +295,33 @@ public sealed class SandboxWorkspaceTests : IDisposable
             In("workspaces", Key("one"), "d", "blob.bin"),
             In("home", "e", "blob.bin")
         ]);
+    }
+
+    // Handed to the command's user where it landed, and nothing before it has: no part of it is a file of anybody's yet.
+    [Fact]
+    public async Task AFileArrivingInParts_IsNamedOnce_WhenAllOfItHasCome()
+    {
+        await As("one").InfoAsync("workspace", CancellationToken.None);
+        _wrote.Clear();
+
+        await As("one").Held().WriteChunksAsync(
+            "workspace/clip.mp4", new[] { "one", "two", "three" }.Select(part => new ReadOnlyMemory<byte>(Encoding.UTF8.GetBytes(part))).ToAsyncEnumerable(),
+            overwrite: true, createDirectories: true, CancellationToken.None);
+
+        _wrote.ShouldBe([In("workspaces", Key("one"), "clip.mp4")]);
+    }
+
+    [Fact]
+    public async Task ARefusalsHint_SpellsTheWorkspaceAsTheCallerDoesToo()
+    {
+        await As("one").CreateAsync("workspace/from/name", "a file", false, true, CancellationToken.None);
+        await As("one").CreateAsync("workspace/to/name/file.txt", "in a directory", false, true, CancellationToken.None);
+
+        var refused = (await As("one").CopyAsync("workspace/from", "workspace/to", true, true, CancellationToken.None))
+            .ShouldBeOfType<FsResult<FsCopyResult>.Err>().Error;
+
+        refused.Hint.ShouldNotBeNull().ShouldContain("'workspace/to/name'");
+        refused.Hint.ShouldNotContain(Key("one"));
     }
 
     [Fact]
@@ -348,7 +376,7 @@ public sealed class SandboxWorkspaceTests : IDisposable
             ?? Refusal(await fs.CopyAsync("workspace/mine.md", path, true, true, CancellationToken.None)),
         ["ReadBlobAsync"] = async (fs, path) => Refusal(await fs.ReadBlobAsync(path, 0, 16, CancellationToken.None)),
         ["WriteBlobAsync"] = async (fs, path) =>
-            Refusal(await fs.WriteBlobAsync(path, Convert.ToBase64String([1]), 0, true, true, CancellationToken.None))
+            Refusal(await fs.WriteBlobAsync(new BlobPart(path, Convert.ToBase64String([1]), Overwrite: true), CancellationToken.None))
     };
 
     private static ToolErrorResult? Refusal<T>(FsResult<T> result) where T : class =>

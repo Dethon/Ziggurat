@@ -1,4 +1,5 @@
 using Domain.Contracts;
+using Domain.Tools.Files;
 using Domain.Tools.Printing;
 using Domain.Tools.Printing.Vfs;
 using Infrastructure.Clients.Printer;
@@ -37,6 +38,7 @@ public static class ConfigModule
                 sp.GetRequiredService<IPrinterClient>(),
                 sp.GetRequiredService<PrintQueueGate>(),
                 settings.SupportedFormats,
+                new ArrivingFiles(settings.SpoolPath, sp.GetRequiredService<TimeProvider>()),
                 timeProvider: sp.GetRequiredService<TimeProvider>()))
             .AddHostedService<PrintSubmissionWorker>();
 

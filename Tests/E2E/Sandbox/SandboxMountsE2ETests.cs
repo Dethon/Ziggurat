@@ -183,7 +183,7 @@ public class SandboxMountsE2ETests(SandboxE2EFixture fixture)
             await File.WriteAllTextAsync(areas.For(ConversationScope.Build("jonas", "conv-2")).PathFor("theirs.txt"), "x", cts.Token);
             await using var web = await InMemoryMcpServer.StartAsync(services =>
             {
-                services.AddSingleton(new WebFilesFileSystem(areas, new LocalFileSystemClient()));
+                services.AddSingleton(new WebFilesFileSystem(areas, new LocalFileSystemClient(), Arriving.Aside));
                 services.AddToolServer(new WebSettings("websearch"))
                     .AddFileSystemTools<WebFilesFileSystem>()
                     .AddFileSystemResource<WebFilesFileSystem>();

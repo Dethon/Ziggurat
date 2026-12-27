@@ -38,8 +38,13 @@ public sealed class PathJail
 
     public string DeniedMessage => $"Access denied: path must be within {Root}";
 
+    // What is still arriving is nobody's path yet, though it may be kept under the root.
     public bool Contains(string fullPath) =>
-        IsUnder(fullPath, Root, _rootWithSeparator) && PhysicallyContains(fullPath);
+        IsUnder(fullPath, Root, _rootWithSeparator)
+        && TryResolvePhysical(Path.TrimEndingDirectorySeparator(fullPath), out var physical)
+        && IsUnder(physical, _physicalRoot.Value.Root, _physicalRoot.Value.WithSeparator)
+        && !ArrivingFiles.Holds(Path.GetRelativePath(Root, fullPath))
+        && !ArrivingFiles.Holds(Path.GetRelativePath(_physicalRoot.Value.Root, physical));
 
     // Where the path lands, whatever it is called: a link outside the root that points into it lands
     // inside. For a root that has to be kept from callers who reach it by another name.

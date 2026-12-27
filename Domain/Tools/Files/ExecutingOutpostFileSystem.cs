@@ -15,9 +15,10 @@ public sealed class ExecutingOutpostFileSystem(
     IFileSystemClient client,
     string workingDirectory,
     string[]? allowedExtensions,
+    ArrivingFiles arriving,
     bool jailed,
     ICommandRunner runner)
-    : OutpostFileSystem(filesystemName, client, workingDirectory, allowedExtensions, jailed)
+    : OutpostFileSystem(filesystemName, client, workingDirectory, allowedExtensions, arriving, jailed)
 {
     // Somebody's own computer. Declared on the type exec is declared on, so a plain outpost — which
     // offers no shell — cannot claim one.

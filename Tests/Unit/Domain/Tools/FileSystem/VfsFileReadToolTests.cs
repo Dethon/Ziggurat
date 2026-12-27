@@ -76,7 +76,7 @@ public class VfsFileReadToolTests
             byte[] png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D, .. "IHDR"u8];
             File.WriteAllBytes(Path.Combine(root, "shot.png"), png);
             var disk = new TextDiskFileSystem(
-                "sandbox", "A disk.", Mock.Of<IFileSystemClient>(), new LibraryPathConfig(root), allowedExtensions: null);
+                "sandbox", "A disk.", Mock.Of<IFileSystemClient>(), new LibraryPathConfig(root), allowedExtensions: null, Arriving.Aside);
             _registry.Setup(r => r.Resolve("/sandbox/shot.png")).Returns(Resolved(disk.Held(), "shot.png"));
             var store = new RecordingReadImageStore();
 

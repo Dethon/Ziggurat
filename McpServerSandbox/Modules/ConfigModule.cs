@@ -46,7 +46,9 @@ public static class ConfigModule
                 sp.GetRequiredService<IFileSystemClient>(),
                 new LibraryPathConfig(settings.ContainerRoot),
                 sp.GetRequiredService<ICommandRunner>(),
-                settings.Directories))
+                settings.Directories,
+                // Where every conversation's workspace is, which no command can list or enter by name.
+                new ArrivingFiles(settings.Directories.Workspaces, TimeProvider.System)))
             .AddToolServer(settings, ToolResponse.Create)
             .AddFileSystemTools<SandboxFileSystem>()
             .AddFileSystemResource<SandboxFileSystem>()

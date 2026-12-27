@@ -590,6 +590,12 @@ inside one mount, while a transfer may span two, recurse a directory and report 
 happened to each entry.
 _Avoid_: copy, move, cross-mount copy, file operation
 
+**Arriving file**:
+A file on its way to a mount from another, which comes in parts. Until the part that says it is the
+last it is no file of the mount's: nothing lists, reads or prints it, and what is at its path stays
+as it was. One nobody finishes is dropped an hour after its last part.
+_Avoid_: partial file, temp file, upload, staged file
+
 **Workspace**:
 The one directory under a mount where a file put there stays there. It is a claim the mount
 makes about itself rather than something a caller finds by trying, and most mounts have none —

@@ -2,8 +2,8 @@ using Domain.Contracts;
 
 namespace Domain.Tools.Printing;
 
-// Submits documents once their writes go quiet (the fs_blob_write protocol gives no EOF),
-// and prunes finished jobs so the queue only shows active work.
+// Submits documents once their writes go quiet (one written as text may be edited next, and one an older
+// agent copies in never says where it ends), and prunes finished jobs so the queue only shows active work.
 public sealed class PrintQueueCoordinator(
     IPrintSpool spool,
     IPrinterClient printer,

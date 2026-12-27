@@ -21,7 +21,8 @@ namespace McpServerApps.Vfs;
 //   AppsFileSystem.Nodes.cs     what a path is, and every path an app lists
 // CallHouseholdConformanceTests reads this file for the one place the call's token is taken.
 public sealed partial class AppsFileSystem(
-    BuiltAppStore store, StorageLimits limits, AppChecks checks, AskModels models, AppErrorLog errors, string appsDomain, int maxScriptBytes)
+    BuiltAppStore store, StorageLimits limits, AppChecks checks, AskModels models, AppErrorLog errors, ArrivingFiles arriving, string appsDomain,
+    int maxScriptBytes)
     : FileSystemBackendBase
 {
     public const string Name = "apps";

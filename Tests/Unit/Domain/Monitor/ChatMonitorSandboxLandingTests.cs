@@ -375,18 +375,17 @@ public class ChatMonitorSandboxLandingTests
 
         public override string DescribeMount => "a sandbox";
 
-        public override Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(
-            string path, string contentBase64, long offset, bool overwrite, bool createDirectories, CancellationToken ct)
+        public override Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(BlobPart part, CancellationToken ct)
         {
-            if (Throws || (FailsFor is not null && path.EndsWith(FailsFor, StringComparison.Ordinal)))
+            if (Throws || (FailsFor is not null && part.Path.EndsWith(FailsFor, StringComparison.Ordinal)))
             {
                 throw new IOException("the sandbox is not there");
             }
 
-            var bytes = Convert.FromBase64String(contentBase64);
-            Writes.Add((path, bytes));
+            var bytes = Convert.FromBase64String(part.ContentBase64);
+            Writes.Add((part.Path, bytes));
             return Task.FromResult<FsResult<FsBlobWriteResult>>(new FsResult<FsBlobWriteResult>.Ok(
-                new FsBlobWriteResult { Path = path, BytesWritten = bytes.Length, TotalBytes = offset + bytes.Length }));
+                new FsBlobWriteResult { Path = part.Path, BytesWritten = bytes.Length, TotalBytes = part.Offset + bytes.Length }));
         }
     }
 }

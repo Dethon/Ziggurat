@@ -115,14 +115,13 @@ public sealed class TunnelCopyTests(RedisFixture redis) : TunnelTransferBase(red
         public override Task<FsResult<FsBlobReadResult>> ReadBlobAsync(string path, long offset, int length, CancellationToken ct) =>
             Task.FromResult(RangeOf(file, offset, length));
 
-        public override Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(
-            string path, string contentBase64, long offset, bool overwrite, bool createDirectories, CancellationToken ct)
+        public override Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(BlobPart part, CancellationToken ct)
         {
-            var part = Convert.FromBase64String(contentBase64);
-            Copied.Position = offset;
-            Copied.Write(part);
+            var bytes = Convert.FromBase64String(part.ContentBase64);
+            Copied.Position = part.Offset;
+            Copied.Write(bytes);
             return Task.FromResult<FsResult<FsBlobWriteResult>>(new FsResult<FsBlobWriteResult>.Ok(
-                new FsBlobWriteResult { Path = path, BytesWritten = part.Length, TotalBytes = Copied.Length }));
+                new FsBlobWriteResult { Path = part.Path, BytesWritten = bytes.Length, TotalBytes = Copied.Length }));
         }
     }
 }

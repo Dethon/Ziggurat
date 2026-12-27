@@ -78,5 +78,5 @@ public class OutpostFileSystemTests
     }
 
     private static OutpostFileSystem Outpost(string name, string workingDirectory) =>
-        new(name, Mock.Of<IFileSystemClient>(), workingDirectory, [".md"]);
+        new(name, Mock.Of<IFileSystemClient>(), workingDirectory, [".md"], Arriving.Aside);
 }

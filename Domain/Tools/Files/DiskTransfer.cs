@@ -32,10 +32,10 @@ public static class DiskTransfer
     public static FsResult<FsCopyResult> Copy(DiskEnd source, DiskEnd destination, bool overwrite, bool createDirectories) =>
         Refusal(source, Directory.Exists(source.Path), destination, overwrite, createDirectories) is { } refused
             ? new FsResult<FsCopyResult>.Err(refused)
-            : Attempt(source, destination, "copied", () => new FsCopyResult
+            : Attempt(source, destination, "copied", landed => new FsCopyResult
             {
                 Status = "copied",
-                Bytes = CopyWhole(source.Path, destination.Path, CopyContent),
+                Bytes = CopyWhole(source.Path, destination.Path, landed, CopyContent),
                 Source = source.Name,
                 Destination = destination.Name
             });
@@ -43,25 +43,36 @@ public static class DiskTransfer
     public static FsResult<FsMoveResult> Move(DiskEnd source, DiskEnd destination, bool overwrite, bool createDirectories) =>
         Refusal(source, IsDirectory(source.Path), destination, overwrite, createDirectories) is { } refused
             ? new FsResult<FsMoveResult>.Err(refused)
-            : Attempt(source, destination, "moved", () =>
+            : Attempt(source, destination, "moved", landed =>
             {
-                MoveInto(source.Path, destination.Path);
+                MoveInto(source.Path, destination.Path, landed);
                 return new FsMoveResult { Status = "success", Message = "moved", Source = source.Name, Destination = destination.Name };
             });
 
     // To a place where nothing is: renamed within a disk, and from one to another copied whole and then deleted. A
     // container's own files are another disk to a rename too, where they came with its image.
-    public static void Relocate(string source, string destination)
+    public static void Relocate(string source, string destination) => Relocate(source, destination, new Landed());
+
+    private static void Relocate(string source, string destination, Landed landed)
+    {
+        try
+        {
+            landed.By(destination, () => Rename(source, destination));
+        }
+        catch (IOException ex) when (IsAnotherDisk(ex, source, destination))
+        {
+            CopyWhole(source, destination, landed, CopyEntry);
+            Delete(source);
+        }
+    }
+
+    // Within a disk, to a place where nothing is.
+    public static void Rename(string source, string destination)
     {
         try
         {
             // A file or a link as well as a directory, which File.Move is not: between disks it follows the link.
             Directory.Move(source, destination);
-        }
-        catch (IOException ex) when (IsAnotherDisk(ex, source, destination))
-        {
-            CopyWhole(source, destination, CopyEntry);
-            Delete(source);
         }
         // A rename alone answers a permission it lacks as any other failure of the disk, which reads as one to try again.
         catch (IOException ex) when (!OperatingSystem.IsWindows() && ex.HResult is NotPermitted or AccessDenied)
@@ -69,6 +80,17 @@ public static class DiskTransfer
             throw new UnauthorizedAccessException(ex.Message, ex);
         }
     }
+
+    // How much more its disk holds once a copy is made: what the copy brings, less what it takes the place of.
+    public static long Growth(string source, string destination) =>
+        Directory.Exists(source)
+            ? Entries(source).Sum(entry => IsLink(entry)
+                ? -LengthOf(Path.Combine(destination, Path.GetFileName(entry)))
+                : Growth(entry, Path.Combine(destination, Path.GetFileName(entry))))
+            : LengthOf(IsLink(source) ? new FileInfo(source).ResolveLinkTarget(returnFinalTarget: true)!.FullName : source)
+              - LengthOf(destination);
+
+    private static long LengthOf(string path) => new FileInfo(path) is { Exists: true, LinkTarget: null } file ? file.Length : 0;
 
     public static ToolErrorResult AlreadyThere(string name) => ToolError.Result(
         ToolError.Codes.AlreadyExists,
@@ -91,20 +113,14 @@ public static class DiskTransfer
             return ToolError.Result(ToolError.Codes.NotFound, $"Path not found: {source.Name}");
         }
 
-        var parent = Path.GetDirectoryName(destination.Path);
-        if (NearestThere(parent) is { } nearest && !Directory.Exists(nearest))
-        {
-            return Invalid($"'{destination.Name}' cannot be made: part of its path is a file.");
-        }
-
         if (source.Path == destination.Path || LandsWithin(source.Path, isDirectory, destination.Path))
         {
             return Invalid($"'{destination.Name}' is '{source.Name}' itself, or inside it.");
         }
 
-        if (!createDirectories && !Directory.Exists(parent))
+        if (NoWayTo(destination, createDirectories) is { } noWay)
         {
-            return ToolError.Result(ToolError.Codes.NotFound, $"The directory of '{destination.Name}' does not exist.");
+            return noWay;
         }
 
         if (!IsTaken(source.Path, destination.Path))
@@ -117,10 +133,21 @@ public static class DiskTransfer
             : AlreadyThere(destination.Name);
     }
 
+    // Why nothing can be made at a place, whatever would go there: the directories on the way to it.
+    public static ToolErrorResult? NoWayTo(DiskEnd destination, bool createDirectories)
+    {
+        var parent = Path.GetDirectoryName(destination.Path);
+        return NearestThere(parent) is { } nearest && !Directory.Exists(nearest)
+            ? Invalid($"'{destination.Name}' cannot be made: part of its path is a file.")
+            : createDirectories || Directory.Exists(parent)
+                ? null
+                : ToolError.Result(ToolError.Codes.NotFound, $"The directory of '{destination.Name}' does not exist.");
+    }
+
     private static ToolErrorResult Invalid(string message, string? hint = null) =>
         ToolError.Result(ToolError.Codes.InvalidArgument, message, hint);
 
-    private static string? NearestThere(string? path) =>
+    public static string? NearestThere(string? path) =>
         path is null || Exists(path) ? path : NearestThere(Path.GetDirectoryName(path));
 
     // By where both really are, since a link can lead back inside. Of a link that is moved it is not asked: the link
@@ -194,18 +221,19 @@ public static class DiskTransfer
         new(Path.Combine(directory.Path, name), $"{directory.Name.TrimEnd('/')}/{name}");
 
     // Past the refusals only the disk itself can fail it. Where nothing landed that is the disk's answer; where the
-    // destination is there all the same, some of it did.
-    private static FsResult<T> Attempt<T>(DiskEnd source, DiskEnd destination, string done, Func<T> transfer) where T : class
+    // destination holds some of it, that is.
+    private static FsResult<T> Attempt<T>(DiskEnd source, DiskEnd destination, string done, Func<Landed, T> transfer) where T : class
     {
+        var landed = new Landed();
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(destination.Path)!);
-            return new FsResult<T>.Ok(transfer());
+            return new FsResult<T>.Ok(transfer(landed));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             var said = source.Retold(ex) ?? destination.Retold(ex);
-            return Exists(destination.Path)
+            return landed.Any && Exists(destination.Path)
                 ? FsError.Fail<T>(
                     ToolError.Codes.PartialSuccess,
                     $"'{source.Name}' was only partly {done} to '{destination.Name}'.",
@@ -214,35 +242,58 @@ public static class DiskTransfer
         }
     }
 
-    private static void MoveInto(string source, string destination)
+    // Whether anything of a transfer has reached its destination. A step that fails is judged by what it left there,
+    // since what stopped it does not tell whether it had begun.
+    private sealed class Landed
+    {
+        public bool Any { get; private set; }
+
+        public void By(string destination, Action step)
+        {
+            var before = Seen(destination);
+            try
+            {
+                step();
+            }
+            finally
+            {
+                Any |= Seen(destination) != before;
+            }
+        }
+
+        private static (bool There, long Length, DateTime Written) Seen(string path) =>
+            new FileInfo(path) is { Exists: true } file ? (true, file.Length, file.LastWriteTimeUtc) : (Exists(path), 0, default);
+    }
+
+    private static void MoveInto(string source, string destination, Landed landed)
     {
         if (!IsTaken(source, destination))
         {
-            Relocate(source, destination);
+            Relocate(source, destination, landed);
         }
         else if (IsDirectory(source))
         {
-            Entries(source).ToList().ForEach(entry => MoveInto(entry, Path.Combine(destination, Path.GetFileName(entry))));
+            Entries(source).ToList().ForEach(entry => MoveInto(entry, Path.Combine(destination, Path.GetFileName(entry)), landed));
             Directory.Delete(source);
         }
         else if (IsLink(source) || IsLink(destination))
         {
-            Delete(destination);
-            Relocate(source, destination);
+            landed.By(destination, () => Delete(destination));
+            Relocate(source, destination, landed);
         }
         else
         {
-            File.Move(source, destination, overwrite: true);
+            landed.By(destination, () => File.Move(source, destination, overwrite: true));
         }
     }
 
     // Where nothing was, nothing is left by a copy that failed: half of it would read as the whole.
-    private static long CopyWhole(string source, string destination, Func<string, string, long> copy)
+    private static long CopyWhole(string source, string destination, Landed landed, Func<string, string, Landed, long> copy)
     {
         var merging = Exists(destination);
         try
         {
-            return copy(source, destination);
+            return copy(source, destination, landed);
         }
         catch (Exception) when (!merging && Exists(destination))
         {
@@ -251,39 +302,39 @@ public static class DiskTransfer
         }
     }
 
-    private static long CopyEntry(string source, string destination)
+    private static long CopyEntry(string source, string destination, Landed landed)
     {
         if (LinkTarget(source) is not { } target)
         {
-            return CopyContent(source, destination);
+            return CopyContent(source, destination, landed);
         }
 
         if (Exists(destination))
         {
-            Delete(destination);
+            landed.By(destination, () => Delete(destination));
         }
 
-        _ = Directory.Exists(source)
+        landed.By(destination, () => _ = Directory.Exists(source)
             ? Directory.CreateSymbolicLink(destination, target)
-            : File.CreateSymbolicLink(destination, target);
+            : File.CreateSymbolicLink(destination, target));
         return 0;
     }
 
-    private static long CopyContent(string source, string destination)
+    private static long CopyContent(string source, string destination, Landed landed)
     {
         if (Directory.Exists(source))
         {
-            Directory.CreateDirectory(destination);
-            return Entries(source).Sum(entry => CopyEntry(entry, Path.Combine(destination, Path.GetFileName(entry))));
+            landed.By(destination, () => Directory.CreateDirectory(destination));
+            return Entries(source).Sum(entry => CopyEntry(entry, Path.Combine(destination, Path.GetFileName(entry)), landed));
         }
 
         // Onto a link a copy would write through it, to wherever it leads.
         if (IsLink(destination))
         {
-            Delete(destination);
+            landed.By(destination, () => Delete(destination));
         }
 
-        File.Copy(source, destination, overwrite: true);
+        landed.By(destination, () => File.Copy(source, destination, overwrite: true));
         return new FileInfo(destination).Length;
     }
 
@@ -301,7 +352,8 @@ public static class DiskTransfer
     }
 
     // Read to its end at once: a merge changes what it walks.
-    private static string[] Entries(string directory) => Directory.GetFileSystemEntries(directory);
+    private static string[] Entries(string directory) =>
+        [.. Directory.GetFileSystemEntries(directory).Where(entry => !ArrivingFiles.IsOne(Path.GetFileName(entry.AsSpan())))];
 
     private static bool Exists(string path) => Path.Exists(path) || IsLink(path);
 
@@ -314,7 +366,7 @@ public static class DiskTransfer
 
     // What a rename answers between two disks: EXDEV, and on Windows ERROR_NOT_SAME_DEVICE or, between two drive
     // letters, no number at all.
-    private static bool IsAnotherDisk(IOException ex, string source, string destination) =>
+    public static bool IsAnotherDisk(IOException ex, string source, string destination) =>
         OperatingSystem.IsWindows()
             ? (ex.HResult & 0xFFFF) == 17
               || !string.Equals(Path.GetPathRoot(source), Path.GetPathRoot(destination), StringComparison.OrdinalIgnoreCase)

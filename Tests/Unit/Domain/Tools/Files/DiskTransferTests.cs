@@ -29,7 +29,7 @@ public sealed class DiskTransferTests : IDisposable
         Move
     }
 
-    private static DiskFileSystem Mount(string root) => new("disk", "A disk.", new LocalFileSystemClient(), new LibraryPathConfig(root));
+    private static DiskFileSystem Mount(string root) => new("disk", "A disk.", new LocalFileSystemClient(), new LibraryPathConfig(root), Arriving.Aside);
 
     private async Task<ToolErrorResult?> TransferAsync(
         Way way, string source, string destination, bool overwrite = false, bool createDirectories = true, string? root = null)
@@ -313,13 +313,13 @@ public sealed class DiskTransferTests : IDisposable
     [SkippableFact]
     public async Task AMoveToAnotherDiskThatFails_LeavesTheSource_AndNothingWhereItWasGoing()
     {
-        Skip.If(OperatingSystem.IsWindows() || Environment.IsPrivilegedProcess, "needs a file its owner cannot read");
+        Skip.If(DiskModes.AreIgnored, "needs a file its owner cannot read");
 
         Write(("src/a.txt", "1"), ("src/z.txt", "1"));
-        File.SetUnixFileMode(Path.Combine(_root, "src", "z.txt"), UnixFileMode.None);
         var destination = Path.Combine(_elsewhere, "dst");
 
-        var refused = await TransferAsync(Way.Move, Path.Combine(_root, "src"), destination, root: "/");
+        var refused = await DiskModes.WithAsync(Path.Combine(_root, "src", "z.txt"), UnixFileMode.None,
+            () => TransferAsync(Way.Move, Path.Combine(_root, "src"), destination, root: "/"));
 
         refused!.ErrorCode.ShouldBe(ToolError.Codes.PermissionDenied);
         Directory.Exists(destination).ShouldBeFalse();
@@ -332,12 +332,10 @@ public sealed class DiskTransferTests : IDisposable
     [InlineData(Way.Move)]
     public async Task WhatTheDiskRefuses_IsToldByTheNamesItWasAskedBy(Way way)
     {
-        Skip.If(OperatingSystem.IsWindows() || Environment.IsPrivilegedProcess, "needs a directory its owner cannot write to");
+        Skip.If(DiskModes.AreIgnored, "needs a directory its owner cannot write to");
 
         Write(("src/a.txt", "1"), ("shut/x.txt", "0"));
-        var shut = Path.Combine(_root, "shut");
-        File.SetUnixFileMode(shut, UnixFileMode.UserRead | UnixFileMode.UserExecute);
-        try
+        await WithoutWritingTo("shut", async () =>
         {
             var refused = await TransferAsync(way, "src/a.txt", "shut/a.txt");
             var kept = await new RemoveTool(new LocalFileSystemClient(), new LibraryPathConfig(_root)).Run("shut/x.txt", CancellationToken.None);
@@ -346,12 +344,50 @@ public sealed class DiskTransferTests : IDisposable
             $"{refused.Message} {refused.Hint}".ShouldNotContain(_root);
             kept.TryGetValue(out _, out var notRemoved).ShouldBeFalse();
             $"{notRemoved!.Message} {notRemoved.Hint}".ShouldNotContain(_root);
-        }
-        finally
-        {
-            File.SetUnixFileMode(shut, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        }
+            return refused;
+        });
     }
+
+    // "Only partly" sends its caller to compare two files, so it is said where something did land and nowhere else.
+    [SkippableTheory]
+    [InlineData(Way.Copy)]
+    [InlineData(Way.Move)]
+    public async Task AFileTheDiskWillNotReplace_IsToldAsUntouched(Way way)
+    {
+        Skip.If(DiskModes.AreIgnored, "needs what its owner cannot write to");
+
+        Write(("new.txt", "1"), ("shut/x.txt", "0"));
+        var before = Held();
+
+        // A copy writes into the file that is there, and a move takes its place in the directory.
+        var refused = await WithoutWritingTo(way == Way.Copy ? "shut/x.txt" : "shut", () => TransferAsync(way, "new.txt", "shut/x.txt", overwrite: true));
+
+        refused!.ErrorCode.ShouldBe(ToolError.Codes.PermissionDenied);
+        refused.Message.ShouldBe($"'new.txt' was not {(way == Way.Copy ? "copied" : "moved")} to 'shut/x.txt'.");
+        Held().ShouldBe(before);
+    }
+
+    [SkippableTheory]
+    [InlineData(Way.Copy)]
+    [InlineData(Way.Move)]
+    public async Task AMergeTheDiskStopsPartWay_IsToldAsPartlyDone(Way way)
+    {
+        Skip.If(DiskModes.AreIgnored, "needs what its owner cannot write to");
+
+        Write(("up/src/sub/a.txt", "1"), ("dst/kept.txt", "0"));
+        // Neither fails before something is across: a copy at the file in the directory it has just made, and a move at
+        // taking away what it has emptied.
+        var refused = way == Way.Copy
+            ? await DiskModes.WithAsync(
+                Path.Combine(_root, "up/src/sub/a.txt"), UnixFileMode.None, () => TransferAsync(way, "up/src", "dst", overwrite: true))
+            : await WithoutWritingTo("up", () => TransferAsync(way, "up/src", "dst", overwrite: true));
+
+        refused!.ErrorCode.ShouldBe(ToolError.Codes.PartialSuccess);
+        Directory.Exists(Path.Combine(_root, "dst", "sub")).ShouldBeTrue();
+    }
+
+    private Task<T> WithoutWritingTo<T>(string path, Func<Task<T>> act) =>
+        DiskModes.WithAsync(Path.Combine(_root, path), UnixFileMode.UserRead | UnixFileMode.UserExecute, act);
 
     // What a transfer to another filesystem could not carry has to be told of by the listing it goes by.
     [Fact]

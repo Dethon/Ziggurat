@@ -1,3 +1,4 @@
+using Domain.Tools.Files;
 using McpServerApps.Checks;
 using McpServerApps.Store;
 
@@ -34,7 +35,7 @@ public sealed partial class AppsFileSystem
         var pending = new Stack<string>([tree]);
         while (pending.TryPop(out var directory))
         {
-            foreach (var entry in new DirectoryInfo(directory).EnumerateFileSystemInfos().Where(entry => entry.Name != ".git"))
+            foreach (var entry in new DirectoryInfo(directory).EnumerateFileSystemInfos().Where(entry => entry.Name != ".git" && !ArrivingFiles.IsOne(entry.Name)))
             {
                 var isDirectory = entry is DirectoryInfo;
                 if (isDirectory)
@@ -62,6 +63,11 @@ public sealed partial class AppsFileSystem
         if (segments.Any(s => s is "." or ".."))
         {
             return new AppNode.Invalid("A path in /apps never climbs with . or ..");
+        }
+
+        if (segments.Any(s => ArrivingFiles.IsOne(s)))
+        {
+            return new AppNode.Invalid($"No name in /apps begins with {ArrivingFiles.Name}: the server keeps it for files on their way.");
         }
 
         var relative = string.Join('/', segments[1..]);

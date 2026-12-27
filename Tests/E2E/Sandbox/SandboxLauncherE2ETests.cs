@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using Domain.Channels;
 using ModelContextProtocol.Client;
@@ -306,6 +307,38 @@ public class SandboxLauncherE2ETests(SandboxE2EFixture fixture)
 
         Parse(edited).TryGetProperty("ok", out var ok).ShouldBeFalse(Parse(edited).ToString());
         Stdout(read).ShouldBe("after\n");
+    }
+
+    // A command still running goes on with a file copied over the one it opened: whose it is and who may write it are as
+    // they were at once, and not from the next command on.
+    [SkippableFact]
+    public async Task AFileCopiedOverACommandsOwn_StaysTheCommands()
+    {
+        Skip.IfNot(fixture.Available, "Docker is not available");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        await using var client = await fixture.ConnectAsync(cts.Token);
+        var name = $"command-{Guid.NewGuid():N}.bin";
+        var stat = $"stat -c '%u %g %a' /home/sandbox_user/{name}";
+        await ExecAsync(client, $"echo before > /home/sandbox_user/{name} && chmod 660 /home/sandbox_user/{name}", cts.Token);
+        var before = await fixture.ExecAsRootAsync(stat, cts.Token);
+
+        foreach (var (text, offset, last) in new[] { ("one ", 0, false), ("two", 4, true) })
+        {
+            var written = await client.CallToolAsync("fs_blob_write", new Dictionary<string, object?>
+            {
+                ["path"] = $"home/sandbox_user/{name}",
+                ["contentBase64"] = Convert.ToBase64String(Encoding.UTF8.GetBytes(text)),
+                ["offset"] = offset,
+                ["overwrite"] = true,
+                ["transfer"] = "one",
+                ["last"] = last
+            }, cancellationToken: cts.Token);
+            Parse(written).TryGetProperty("ok", out _).ShouldBeFalse(Parse(written).ToString());
+        }
+
+        (await fixture.ExecAsRootAsync(stat, cts.Token)).ShouldBe(before);
+        (await fixture.ExecAsRootAsync($"cat /home/sandbox_user/{name}", cts.Token)).Trim().ShouldBe("one two");
+        (await fixture.ExecAsRootAsync("find /workspaces/.ziggurat-arriving -type f", cts.Token)).Trim().ShouldBeEmpty();
     }
 
     private static string Stdout(JsonElement result) =>

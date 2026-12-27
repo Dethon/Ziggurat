@@ -53,6 +53,28 @@ public sealed class PrintSpool(string rootPath, TimeProvider clock) : IPrintSpoo
         }
     }
 
+    public async Task PutAsync(string fileName, string contentType, string file, CancellationToken ct)
+    {
+        await _lock.WaitAsync(ct);
+        try
+        {
+            Directory.CreateDirectory(rootPath);
+            File.Move(file, BlobPath(fileName), overwrite: true);
+            await WriteMetaAsync(
+                new SpoolEntry
+                {
+                    FileName = fileName,
+                    ContentType = contentType,
+                    SizeBytes = new FileInfo(BlobPath(fileName)).Length,
+                    LastWriteAt = clock.GetUtcNow()
+                }, ct);
+        }
+        finally
+        {
+            _lock.Release();
+        }
+    }
+
     public async Task<(byte[] Bytes, bool Eof, long TotalBytes)> ReadBytesAsync(string fileName, long offset, int length, CancellationToken ct)
     {
         var blobPath = BlobPath(fileName);
@@ -179,9 +201,12 @@ public sealed class PrintSpool(string rootPath, TimeProvider clock) : IPrintSpoo
     private async Task<SpoolEntry?> ReadMetaByEscapedAsync(string escapedName, CancellationToken ct)
         => await ReadMetaAsync(Uri.UnescapeDataString(escapedName), ct);
 
+    // Swapped in rather than written over: whoever lists the queue meanwhile has the old one open, and would keep the
+    // write out.
     private async Task WriteMetaAsync(SpoolEntry entry, CancellationToken ct)
     {
-        await using var stream = File.Create(MetaPath(entry.FileName));
-        await JsonSerializer.SerializeAsync(stream, entry, _json, ct);
+        var next = $"{MetaPath(entry.FileName)}.next";
+        await File.WriteAllBytesAsync(next, JsonSerializer.SerializeToUtf8Bytes(entry, _json), ct);
+        File.Move(next, MetaPath(entry.FileName), overwrite: true);
     }
 }

@@ -23,7 +23,7 @@ public class LibraryFsRoutingTests : IDisposable
         _libraryRoot = Path.Combine(Path.GetTempPath(), $"library-{Guid.NewGuid()}");
         Directory.CreateDirectory(_libraryRoot);
         var overlay = BuildOverlay(_libraryRoot, out _client, out _, out _fs);
-        _media = new MediaLibraryDiskFileSystem(_fs, new LibraryPathConfig(_libraryRoot), overlay);
+        _media = new MediaLibraryDiskFileSystem(_fs, new LibraryPathConfig(_libraryRoot), overlay, Arriving.Aside);
     }
 
     public void Dispose()
