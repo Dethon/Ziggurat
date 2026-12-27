@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Domain.Contracts;
 using Domain.DTOs.FileSystem;
+using Domain.Tools.FileSystem;
 using Domain.Tools.HomeAssistant.Vfs;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
@@ -86,5 +87,70 @@ public class HaFileSystemExecQuotingTests
         var value = await Argument(fs, client, """./turn_on --note two\ words""", "note");
 
         value.ShouldBe("two words");
+    }
+
+    // What an action file in the sandbox hands the mount (VfsCall.ActionAsync), for any words.
+    [Theory]
+    [InlineData("it's late")]
+    [InlineData("two\nlines")]
+    [InlineData("a\u00a0b \"c\" $d `e` \\ ; && # ~ *")]
+    [InlineData("")]
+    public async Task Exec_AWordAsRenderWritesIt_IsThatWord(string word)
+    {
+        var fs = Build(out var client);
+
+        (await Argument(fs, client, BareAction.Render("turn_on", ["--note", word]), "note")).ShouldBe(word);
+    }
+
+    // An apostrophe inside single quotes ends them, so `'it's late'` leaves the last quote open: read to the end of
+    // the line all the same, the service was sent "its" and nobody was told.
+    [Fact]
+    public async Task Exec_AQuoteNeverClosed_IsRefused_AndNothingIsCalled()
+    {
+        var fs = Build(out var client);
+
+        var exec = (await fs.ExecAsync("entities/light/kitchen", "./turn_on --note 'it's'", null, CancellationToken.None))
+            .ShouldBeOfType<FsResult<FsExecResult>.Ok>().Value;
+
+        exec.ExitCode.ShouldBe(2);
+        exec.Stderr.ShouldContain("never closed");
+        client.LastCall.ShouldBeNull();
+    }
+
+    // The shape a model writes a long call in: bash drops the backslash and the break it escapes.
+    [Fact]
+    public async Task Exec_ALineContinued_IsOneLine()
+    {
+        var fs = Build(out var client);
+
+        (await Argument(fs, client, "./turn_on \\\n  --note late \\\n  --effect calm", "note")).ShouldBe("late");
+    }
+
+    // One action per call is what a model that chained two needs to hear, not that its arguments are wrong: told
+    // "Expected a --flag but found '&&'", glm-5.3-flash went back to guessing a uri it had right.
+    [Theory]
+    [InlineData("./turn_on && ./turn_off")]
+    [InlineData("./turn_on --note && ./turn_off")]
+    [InlineData("./turn_on; ./turn_off")]
+    [InlineData("./turn_on --note late | cat")]
+    public async Task Exec_AShellOperator_SaysOneActionPerCall_AndNothingIsCalled(string command)
+    {
+        var fs = Build(out var client);
+
+        var exec = (await fs.ExecAsync("entities/light/kitchen", command, null, CancellationToken.None))
+            .ShouldBeOfType<FsResult<FsExecResult>.Ok>().Value;
+
+        exec.ExitCode.ShouldBe(2);
+        exec.Stderr.ShouldContain("one action per call", Case.Insensitive);
+        client.LastCall.ShouldBeNull();
+    }
+
+    // Quoted, the same characters are a value like any other.
+    [Fact]
+    public async Task Exec_AnOperatorQuoted_IsAValue()
+    {
+        var fs = Build(out var client);
+
+        (await Argument(fs, client, "./turn_on --note '&&'", "note")).ShouldBe("&&");
     }
 }

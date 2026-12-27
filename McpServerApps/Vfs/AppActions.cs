@@ -63,6 +63,9 @@ public sealed class AppActions(
             _ => Exec(cwd, "", BareAction.NotFound(action, Actions), BareAction.NotFoundExit)
         };
 
+    // The answer to a line that runs no action, as the reader of the line words it.
+    public static FsResult<FsExecResult> Unread(string cwd, string problem) => Exec(cwd, "", problem, 2);
+
     // The publish itself runs one at a time per household; what of it waits on an owner is asked after, of
     // the household's spaces, so no other publish waits on the accounts service.
     private async Task<FsResult<FsExecResult>> PublishAsync(BuiltApp asked, string cwd, Caller caller, CancellationToken ct)

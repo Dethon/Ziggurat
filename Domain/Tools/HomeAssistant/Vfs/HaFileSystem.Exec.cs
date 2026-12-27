@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Domain.Contracts;
 using Domain.DTOs.FileSystem;
 using Domain.Exceptions;
+using Domain.Tools.FileSystem;
 
 namespace Domain.Tools.HomeAssistant.Vfs;
 
@@ -33,7 +34,15 @@ public sealed partial class HaFileSystem
             return done(127, "", $"No such entity directory: {path}.{didYouMean}");
         }
 
-        var tokens = ShellTokenize(command);
+        // A model writes a JSON argument as `--description "{\"target\":…}"`: read without its escapes, Home Assistant
+        // stored `{\target\:…}`, an alarm whose target nothing could parse.
+        var line = ActionLine.Read(command);
+        if (line.Problem is { } unread)
+        {
+            return done(2, "", unread);
+        }
+
+        var tokens = line.Words;
         var entityId = resolution.Entity.EntityId;
         var classDomain = HaCatalog.ClassOf(entityId);
         var actions = HaActionResolver.ServicesFor(resolution.Entity, catalog.Services);
@@ -179,8 +188,6 @@ public sealed partial class HaFileSystem
                + "item may not exist. Do not retry the same call; report what failed.";
     }
 
-    // Music Assistant's `play_index` reads `seek_position` as falsy-or-set: a 0 means "no seek
-    // requested", so it substitutes the item's stored resume point and the stream restarts half a
     // A Music Assistant uri looks like `spotify--w2nq2jMe://podcast_episode/<id>`; a provider's own
     // looks like `spotify:episode:<id>`. The second is what a model produces when it recognises the
     // id inside the first and tidies the rest, and Music Assistant answers it with a bare 500 that
@@ -205,6 +212,8 @@ public sealed partial class HaFileSystem
                + "or convert it, and do not guess another id: the one you were given is correct.";
     }
 
+    // Music Assistant's `play_index` reads `seek_position` as falsy-or-set: a 0 means "no seek
+    // requested", so it substitutes the item's stored resume point and the stream restarts half a
     // second behind where the listener already was. Seeking a podcast episode or audiobook to the
     // start is therefore impossible through the honest value. 1 second is truthy for MA and
     // indistinguishable from 0 to a listener.
@@ -234,61 +243,4 @@ public sealed partial class HaFileSystem
             DurationMs = durationMs,
             Cwd = cwd
         });
-
-    // Minimal shell tokeniser with bash's quoting rules: whitespace-split; single quotes keep
-    // everything literal; double quotes honour `\"` and `\\` (and keep the backslash before any
-    // other character); an unquoted backslash escapes the next character. A model writes a JSON
-    // argument as `--description "{\"target\":…}"`, and without the escapes Home Assistant stored
-    // `{\target\:…}` — an alarm whose target nothing could parse.
-    private static List<string> ShellTokenize(string command)
-    {
-        var tokens = new List<string>();
-        var current = new System.Text.StringBuilder();
-        var quote = '\0';
-        var has = false;
-
-        for (var i = 0; i < command.Length; i++)
-        {
-            var c = command[i];
-            if (quote == '\'')
-            {
-                if (c == '\'')
-                { quote = '\0'; }
-                else
-                { current.Append(c); }
-            }
-            else if (quote == '"')
-            {
-                if (c == '"')
-                { quote = '\0'; }
-                else if (c == '\\' && i + 1 < command.Length && command[i + 1] is '"' or '\\')
-                { current.Append(command[++i]); }
-                else
-                { current.Append(c); }
-            }
-            else if (c == '\\' && i + 1 < command.Length)
-            {
-                current.Append(command[++i]);
-                has = true;
-            }
-            else if (c is '\'' or '"')
-            {
-                quote = c;
-                has = true;
-            }
-            else if (char.IsWhiteSpace(c))
-            {
-                if (has)
-                { tokens.Add(current.ToString()); current.Clear(); has = false; }
-            }
-            else
-            {
-                current.Append(c);
-                has = true;
-            }
-        }
-        if (has)
-        { tokens.Add(current.ToString()); }
-        return tokens;
-    }
 }

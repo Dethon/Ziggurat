@@ -36,7 +36,7 @@ What `file_read` does with pictures, videos, recordings and PDFs: `media-reading
 - **A call may write nowhere** (a built app's check, `apps.md`): a `WriteMock` applies where the call resolves, never in a tool. `EditMatching` must say what the mount's `EditAsync` does, since mocked edits judge by it.
 - **Text is told by what a file holds** (`TextFile`), never by a shared list of names. An owner's list is asked first; **no list is not an empty list**.
 - `DiskWalk`'s reparse-point skip is load-bearing. Glob matches come in enumeration order (traded for the early exit); don't add a sort.
-- **An action file runs and is never opened** (`FsError.ExecutableOnly`).
+- **An action file runs and is never opened** (`FsError.ExecutableOnly`). A catalog whose actions take words reads its line with `ActionLine`, never a split: the bridge sends `BareAction.Render`'s quoting.
 - **A mount with tables answers SQL, and its tables are not text.** The statement is trusted with nothing: fresh in-memory database, no file access or extensions, a time bound. **One read is one version** (`IReadSnapshots`): each chunk is asked at exactly the offset the last ended.
 - **A union** forms only where every mount at the point declares one. One id is one entry across members, and an entry missing while a member is away is `transient_dependency`, never `not_found`.
 - Mount points are first-wins in `OutpostEndpoints.Compose` order, never dial-completion order, so a rogue binary's claim loses (`outpost.md`).

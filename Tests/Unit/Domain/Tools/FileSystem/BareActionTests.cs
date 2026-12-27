@@ -103,6 +103,21 @@ public class BareActionTests
         BareAction.Parse("./turn_on\n./turn_off", quotedLineBreaks: true).ShouldBeNull();
     }
 
+    // What a mount's catalog reads its line with: any words at all come back as they were written.
+    [Fact]
+    public void WhateverRenderWrites_AMountReadsBackAsTheSameWords()
+    {
+        var random = new Random(20261227);
+        var lines = Enumerable.Range(0, 5000)
+            .Select(_ => Enumerable.Range(0, random.Next(0, 5))
+                .Select(_ => Generated(random) + (random.Next(4) == 0 ? "\n" + Generated(random) : "")).ToList())
+            .ToList();
+
+        lines.Where(words => ActionLine.Read(BareAction.Render("x", words)) is not { Problem: null } line
+                             || !line.Words.SequenceEqual(words.Prepend("./x")))
+            .Take(10).ToList().ShouldBeEmpty();
+    }
+
     // The parser's one promise, checked against bash itself: whatever it accepts, bash splits into
     // the same words. Generated lines mix the pieces bash treats specially — quotes of both kinds,
     // escapes, globs that would match files in the directory, braces, tildes, comments, operators,
