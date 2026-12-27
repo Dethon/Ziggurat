@@ -134,7 +134,7 @@ public static class ConfigModule
                 .AddHostedService<EndedAppSessionsListener>()
                 // WebChat's devices, where an app's notifications go as its own do.
                 .AddSingleton<IPushSubscriptionStore, RedisPushSubscriptionStore>()
-                .AddMetricsPublishing(AppErrorReports.ServiceName);
+                .AddMetricsPublishing(AppErrorReports.ServiceName, settings.Metrics);
         }
 
         services

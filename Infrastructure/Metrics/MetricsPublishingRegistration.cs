@@ -30,7 +30,9 @@ public static class MetricsPublishingRegistration
 
         if (feed.Helpers.Count > 0)
         {
-            services.AddHttpClient(HelperHealthProbes.ClientName, http => http.Timeout = HelperHealthProbes.Timeout);
+            // Asked for as long as the server runs, and the tile is where the answer is read, never the log.
+            services.AddHttpClient(HelperHealthProbes.ClientName, http => http.Timeout = HelperHealthProbes.Timeout)
+                .RemoveAllLoggers();
             services.AddHostedService(sp => new HelperHealthProbes(
                 sp.GetRequiredService<IMetricsPublisher>(),
                 sp.GetRequiredService<IHttpClientFactory>().CreateClient(HelperHealthProbes.ClientName),
@@ -58,7 +60,7 @@ public sealed record MetricsFeedConfig
     // Bounds one post, so a tunnel that is down drops an event rather than holding the buffer.
     public TimeSpan RequestTimeout { get; init; } = TimeSpan.FromSeconds(5);
 
-    // The containers beside this server that have no tunnel of their own (METRICS__HELPERS__<name>=
-    // <url>): each is probed and, while it answers, reported under its own name on this feed.
+    // The containers beside this server that the dashboard cannot reach (METRICS__HELPERS__<name>=<url>):
+    // each is probed and, while it answers, reported under its own name on this feed.
     public Dictionary<string, string> Helpers { get; init; } = [];
 }

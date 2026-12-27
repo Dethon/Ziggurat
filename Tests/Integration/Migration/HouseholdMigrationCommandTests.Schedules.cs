@@ -96,7 +96,8 @@ public partial class HouseholdMigrationCommandTests
         var bins = await BeforeHouseholds.ScheduleAsync(db,
             Schedule(new Principal("telegram", fran.Telegram)) with { NextRunAt = DateTime.UtcNow.AddMinutes(-1) });
         var schedules = new RedisScheduleStore(redis.Connection);
-        var elsewhere = await schedules.CreateAsync(Schedule(null) with { TenantId = $"elsewhere{_tag}" });
+        var elsewhere = Schedule(null) with { TenantId = $"elsewhere{_tag}" };
+        await schedules.CreateAsync(elsewhere);
 
         var (exit, output) = await RunAsync(rig, fran, ana);
 

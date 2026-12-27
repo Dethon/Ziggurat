@@ -147,6 +147,21 @@ public partial class DeploymentConformanceTests
         within.ShouldBeGreaterThanOrEqualTo(longest);
     }
 
+    // Both are on networks the dashboard is kept off, so their health is the apps server's to report, asked where
+    // it dials them for what they do.
+    [Theory]
+    [InlineData("apps-browser", "CHECKS__BROWSER__ENDPOINT")]
+    [InlineData("apps-runner", "BACKGROUND__RUNNER")]
+    public void TheAppsServer_ReportsTheContainersOnlyItReaches(string helper, string dialled)
+    {
+        var compose = DeploymentFiles.Compose();
+        var apps = compose.Service("mcp-apps").Environment;
+
+        var probed = apps.GetValueOrDefault($"METRICS__HELPERS__{helper}").ShouldNotBeNull();
+        new Uri(probed).Authority.ShouldBe(new Uri(apps[dialled]).Authority);
+        compose.Service(helper).Networks.Intersect(compose.Service("observability").Networks).ShouldBeEmpty();
+    }
+
     [Fact]
     public void TheAppsServer_PushesWithTheDeploymentsOwnKeys()
     {

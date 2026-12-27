@@ -173,6 +173,21 @@ public class HaPodcastEpisodesActionTests
         exec.Stderr.ShouldContain("--podcast");
     }
 
+    [Theory]
+    [InlineData("1.5", "--limit expects a whole number")]
+    [InlineData("0", "--limit expects a positive number")]
+    [InlineData("99999999999", "--limit expects a whole number up to")]
+    public async Task Exec_ALimitNoListHas_Returns2_SayingWhatToWrite(string limit, string says)
+    {
+        var fs = Build(out var music);
+
+        var exec = await Exec(fs, $"./music_assistant.podcast_episodes --podcast \"{ShowUri}\" --limit {limit}");
+
+        exec.ExitCode.ShouldBe(2);
+        exec.Stderr.ShouldContain(says);
+        music.LastEpisodeLookup.ShouldBeNull();
+    }
+
     [Fact]
     public async Task Exec_MusicAssistantFails_Returns1_WithReason()
     {

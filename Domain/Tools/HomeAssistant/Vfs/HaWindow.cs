@@ -10,7 +10,7 @@ internal static class HaWindow
 {
     public static (string Start, string End) Resolve(
         JsonObject data, TimeProvider time, string lengthArgument, Func<double, TimeSpan> length, double defaultLength,
-        TimeZoneInfo? homeZone = null)
+        TimeZoneInfo? homeZone)
     {
         var given = Positive(data, lengthArgument);
         var start = Text(data, "start_date_time");
@@ -27,11 +27,27 @@ internal static class HaWindow
             return (start, end ?? now);
         }
 
-        var span = length(given ?? defaultLength);
         end ??= now;
-        return (HaDateTimeText.Shift(end, -span, "end_date_time"), end);
+        return (Reach(end, "end_date_time", lengthArgument, -(given ?? defaultLength), length), end);
     }
 
+    // The window's other end, a length away from the one there is.
+    public static string Reach(
+        string from, string fromArgument, string lengthArgument, double by, Func<double, TimeSpan> length)
+    {
+        try
+        {
+            return HaDateTimeText.Shift(from, length(by), fromArgument);
+        }
+        catch (Exception ex) when (ex is OverflowException or ArgumentOutOfRangeException)
+        {
+            throw new ArgumentException(
+                $"--{lengthArgument} reaches past every date there is, counted from {from}: give a smaller one.");
+        }
+    }
+
+    // The parser hands a text field over as a string; a structured value (a JSON description the
+    // parser left as an object) is written back out as its JSON.
     public static string? Text(JsonObject data, string name) => data[name] switch
     {
         JsonValue value when value.TryGetValue<string>(out var text) => string.IsNullOrWhiteSpace(text) ? null : text,
@@ -58,8 +74,12 @@ internal static class HaWindow
         {
             return null;
         }
-        return number % 1 == 0
+        if (number % 1 != 0)
+        {
+            throw new ArgumentException($"--{name} expects a whole number, got {number}.");
+        }
+        return number <= int.MaxValue
             ? (int)number
-            : throw new ArgumentException($"--{name} expects a whole number, got {number}.");
+            : throw new ArgumentException($"--{name} expects a whole number up to {int.MaxValue}, got {number}.");
     }
 }

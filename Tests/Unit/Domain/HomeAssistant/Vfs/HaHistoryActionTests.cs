@@ -327,6 +327,23 @@ public class HaHistoryActionTests
         buckets[0]!["at"]!.GetValue<string>().ShouldBe("2026-03-29T03:00:00+02:00");
     }
 
+    [Theory]
+    [InlineData("--every 1.5", "--every expects a whole number")]
+    [InlineData("--every 99999999999", "--every expects a whole number up to")]
+    [InlineData("--limit 0", "--limit expects a positive number")]
+    [InlineData("--hours 99999999999", "--hours reaches")]
+    [InlineData("--hours 1e300", "--hours reaches")]
+    public async Task ANumberTheReadCannotUse_IsABadArgumentSayingWhatToWrite(string arguments, string says)
+    {
+        var fs = Build(out var client);
+
+        var exec = await Exec(fs, $"./history {arguments}");
+
+        exec.ExitCode.ShouldBe(2);
+        exec.Stderr.ShouldContain(says);
+        client.LastHistoryWindow.ShouldBeNull();
+    }
+
     // --limit caps a listing; a summary has buckets, not changes, so the pair is a mistake to name,
     // not one to ignore.
     [Fact]

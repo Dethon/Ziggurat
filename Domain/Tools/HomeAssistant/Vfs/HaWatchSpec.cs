@@ -38,12 +38,20 @@ public abstract record HaWatchEffect
                 }),
             ActionsKind => new HaActionsEffect(
                 effect["actions"] is JsonArray { Count: > 0 } actions
-                    ? actions.DeepClone().AsArray()
+                    ? [.. actions.Select((action, index) => ActionOf(action, $"{where}.actions[{index}]"))]
                     : throw new WatchSpecException($"{where}.actions must be a non-empty list of Home Assistant actions")),
             _ => throw new WatchSpecException(
                 $"{where}.kind '{kind}' is not one of {PromptKind}, {AnnounceKind}, {ActionsKind}")
         };
     }
+
+    // A service named bare is a word, not an action, and the home would refuse the whole automation for it.
+    private static JsonObject ActionOf(JsonNode? action, string where) =>
+        action is JsonObject given
+            ? given.DeepClone().AsObject()
+            : throw new WatchSpecException(
+                $"{where} must be an object: a Home Assistant action such as "
+                + """{"action": "light.turn_on", "target": {"entity_id": "light.kitchen"}}""");
 
     private static string StringOf(JsonObject effect, string field, string where) =>
         effect[field] is JsonValue value && value.TryGetValue<string>(out var text)
@@ -81,11 +89,11 @@ public sealed record HaAnnounceEffect(string Text, JsonObject Target, JsonObject
     }
 }
 
-public sealed record HaActionsEffect(JsonArray Actions) : HaWatchEffect
+public sealed record HaActionsEffect(IReadOnlyList<JsonObject> Actions) : HaWatchEffect
 {
     public override string Kind => ActionsKind;
 
-    public override JsonObject ToJson() => new() { ["kind"] = Kind, ["actions"] = Actions.DeepClone() };
+    public override JsonObject ToJson() => new() { ["kind"] = Kind, ["actions"] = new JsonArray([.. Actions.Select(a => a.DeepClone())]) };
 }
 
 // A home watch's file: Home Assistant's own triggers and conditions passed through as written, and the

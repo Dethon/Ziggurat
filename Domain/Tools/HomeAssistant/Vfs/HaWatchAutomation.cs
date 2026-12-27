@@ -68,7 +68,9 @@ public sealed record HaWatchMetadata(
                     .Select((effect, index) => HaWatchEffect.Parse(effect, $"effects[{index}]"))
                     .ToList(),
                 watch["once"]?.GetValue<bool>() ?? false,
-                watch["deliverTo"] is JsonArray deliverTo ? deliverTo.Select(d => d!.GetValue<string>()).ToList() : null,
+                watch["deliverTo"] is JsonArray deliverTo
+                    ? deliverTo.Select(d => d?.GetValue<string>() ?? throw new FormatException("deliverTo names no channel")).ToList()
+                    : null,
                 watch["userId"]?.GetValue<string>(),
                 DateTimeOffset.TryParse(watch["createdAt"]?.GetValue<string>(), null,
                     System.Globalization.DateTimeStyles.RoundtripKind, out var at)
@@ -184,7 +186,7 @@ public static class HaWatchAutomation
     private static IEnumerable<JsonObject> RenderEffect(HaWatchEffect effect, string watchId, HaWatchSpec spec, HaWatchMetadata meta, int promptIndex) =>
         effect switch
         {
-            HaActionsEffect actions => actions.Actions.Select(a => a!.DeepClone().AsObject()),
+            HaActionsEffect actions => actions.Actions.Select(a => a.DeepClone().AsObject()),
             HaAnnounceEffect announce => RenderAnnounce(announce),
             HaPromptEffect prompt => RenderPrompt(prompt, watchId, spec, meta, promptIndex),
             _ => throw new InvalidOperationException($"Unknown effect kind {effect.Kind}")

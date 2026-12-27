@@ -3,6 +3,7 @@ using Domain.DTOs.Channel;
 using Domain.DTOs.FileSystem;
 using Domain.Tools;
 using Domain.Tools.Files;
+using Domain.Tools.FileSystem;
 using McpServerApps.Asks;
 using McpServerApps.Checks;
 using McpServerApps.Store;
@@ -103,11 +104,10 @@ public sealed partial class AppsFileSystem(
                 $"exec runs an app's actions in its directory, /<slug>: ./{AppActions.Publish}, ./{AppActions.History}, ./{AppActions.Rollback}, ./{AppActions.Check} (got '{path}').");
         }
 
-        var words = command.Trim().Split((char[])[' ', '\t'], StringSplitOptions.RemoveEmptyEntries)
-            .Select(word => word.Length > 1 && word[0] == '\'' && word[^1] == '\'' ? word[1..^1] : word)
-            .ToList();
-        var action = words.Count == 0 ? "" : WithoutDotSlash(words[0]);
-        var args = words.Skip(1).ToList();
-        return await _actions.RunAsync(app, path, action, args, new AppActions.Caller(_agentId, _household, _callToken), ct);
+        var line = ActionLine.Read(command);
+        return line.Problem is { } unread
+            ? AppActions.Unread(path, unread)
+            : await _actions.RunAsync(app, path, WithoutDotSlash(line.Words.FirstOrDefault("")), [.. line.Words.Skip(1)],
+                new AppActions.Caller(_agentId, _household, _callToken), ct);
     }
 }

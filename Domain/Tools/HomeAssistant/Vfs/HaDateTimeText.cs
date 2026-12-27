@@ -34,7 +34,7 @@ internal static partial class HaDateTimeText
         _ => response?.DeepClone()
     };
 
-    public static string Now(TimeProvider time, TimeZoneInfo? zone = null) =>
+    public static string Now(TimeProvider time, TimeZoneInfo? zone) =>
         Stamp(time.GetUtcNow(), zone);
 
     // Moves a date-time string by a span, giving back the same shape it came in: a naive

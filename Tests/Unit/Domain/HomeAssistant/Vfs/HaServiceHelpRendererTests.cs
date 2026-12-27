@@ -11,6 +11,14 @@ public class HaServiceHelpRendererTests
     private static HaServiceField Field(string? desc, bool required, JsonNode? selector) =>
         new() { Description = desc, Required = required, Selector = selector };
 
+    // Home Assistant takes a step or the word `any`: a location's latitude is written with it.
+    [Theory]
+    [InlineData("""{"number":{"min":-90,"max":90,"step":"any"}}""", "FLOAT -90-90")]
+    [InlineData("""{"number":{"min":0,"max":1,"step":0.1}}""", "FLOAT 0-1")]
+    [InlineData("""{"number":{"min":0,"max":10,"step":2}}""", "INT 0-10")]
+    public void TypeOf_ANumber_IsWholeUnlessItsStepIsNot(string selector, string type) =>
+        HaServiceHelpRenderer.TypeOf(JsonNode.Parse(selector)).ShouldBe(type);
+
     [Fact]
     public void Render_HeaderFieldsAndTypes()
     {

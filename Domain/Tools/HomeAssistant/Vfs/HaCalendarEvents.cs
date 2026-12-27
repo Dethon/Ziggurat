@@ -17,7 +17,7 @@ internal static class HaCalendarEvents
 
     public static async Task<(int Code, string Stdout, string Stderr)> RunAsync(
         IHomeAssistantClient client, HaServiceDefinition svc, string entityId, JsonObject data,
-        TimeProvider time, CancellationToken ct)
+        TimeProvider time, TimeZoneInfo? homeZone, CancellationToken ct)
     {
         try
         {
@@ -25,7 +25,7 @@ internal static class HaCalendarEvents
             {
                 HaCalendarActions.CreateEventService => await CreateAsync(client, entityId, data, ct),
                 HaCalendarActions.DeleteEventService => await DeleteAsync(client, entityId, data, ct),
-                HaCalendarActions.GetEventsService => await ListAsync(client, entityId, data, time, ct),
+                HaCalendarActions.GetEventsService => await ListAsync(client, entityId, data, time, homeZone, ct),
                 _ => (127, "", $"command not found: {svc.Service}")
             };
         }
@@ -42,7 +42,7 @@ internal static class HaCalendarEvents
     private static async Task<(int, string, string)> CreateAsync(
         IHomeAssistantClient client, string entityId, JsonObject data, CancellationToken ct)
     {
-        var summary = Text(data, "summary")
+        var summary = HaWindow.Text(data, "summary")
             ?? throw new ArgumentException("Missing required argument '--summary' (the event's title).");
         var (start, end) = Span(data);
 
@@ -51,9 +51,9 @@ internal static class HaCalendarEvents
             Summary = summary,
             Start = start,
             End = end,
-            Description = Text(data, "description"),
-            Location = Text(data, "location"),
-            Rrule = Text(data, "rrule")
+            Description = HaWindow.Text(data, "description"),
+            Location = HaWindow.Text(data, "location"),
+            Rrule = HaWindow.Text(data, "rrule")
         };
         await client.CreateCalendarEventAsync(entityId, draft, ct);
 
@@ -69,10 +69,10 @@ internal static class HaCalendarEvents
     // given, must be the same shape as the start.
     private static (string Start, string End) Span(JsonObject data)
     {
-        var startDateTime = Text(data, "start_date_time");
-        var startDate = Text(data, "start_date");
-        var endDateTime = Text(data, "end_date_time");
-        var endDate = Text(data, "end_date");
+        var startDateTime = HaWindow.Text(data, "start_date_time");
+        var startDate = HaWindow.Text(data, "start_date");
+        var endDateTime = HaWindow.Text(data, "end_date_time");
+        var endDate = HaWindow.Text(data, "end_date");
 
         if (startDateTime is not null && startDate is not null)
         {
@@ -104,27 +104,29 @@ internal static class HaCalendarEvents
     private static async Task<(int, string, string)> DeleteAsync(
         IHomeAssistantClient client, string entityId, JsonObject data, CancellationToken ct)
     {
-        var uid = Text(data, "uid")
+        var uid = HaWindow.Text(data, "uid")
             ?? throw new ArgumentException("Missing required argument '--uid'. List the events with ./get_events and pass the uid of the one to delete.");
 
         await client.DeleteCalendarEventAsync(
-            entityId, uid, Text(data, "recurrence_id"), Text(data, "recurrence_range"), ct);
+            entityId, uid, HaWindow.Text(data, "recurrence_id"), HaWindow.Text(data, "recurrence_range"), ct);
 
         return (0, new JsonObject { ["ok"] = true, ["deleted"] = uid }.ToJsonString(), "");
     }
 
     private static async Task<(int, string, string)> ListAsync(
-        IHomeAssistantClient client, string entityId, JsonObject data, TimeProvider time, CancellationToken ct)
+        IHomeAssistantClient client, string entityId, JsonObject data, TimeProvider time, TimeZoneInfo? homeZone,
+        CancellationToken ct)
     {
-        var start = Text(data, "start_date_time") ?? HaDateTimeText.Now(time);
-        var end = Text(data, "end_date_time");
-        var days = data["days"]?.GetValue<int>();
+        var start = HaWindow.Text(data, "start_date_time") ?? HaDateTimeText.Now(time, homeZone);
+        var end = HaWindow.Text(data, "end_date_time");
+        var days = HaWindow.WholeNumber(data, "days");
 
         if (end is not null && days is not null)
         {
             throw new ArgumentException("Give either --end_date_time or --days, not both.");
         }
-        end ??= HaDateTimeText.Shift(start, TimeSpan.FromDays(days ?? HaCalendarActions.DefaultListingDays), "start_date_time");
+        end ??= HaWindow.Reach(
+            start, "start_date_time", "days", days ?? HaCalendarActions.DefaultListingDays, TimeSpan.FromDays);
 
         var events = await client.ListCalendarEventsAsync(entityId, start, end, ct);
 
@@ -165,13 +167,4 @@ internal static class HaCalendarEvents
             node[name] = value;
         }
     }
-
-    // The parser hands a text field over as a string; a structured value (a JSON description the
-    // parser left as an object) is written back out as its JSON.
-    private static string? Text(JsonObject data, string name) => data[name] switch
-    {
-        JsonValue value when value.TryGetValue<string>(out var text) => string.IsNullOrWhiteSpace(text) ? null : text,
-        JsonNode node => node.ToJsonString(),
-        null => null
-    };
 }

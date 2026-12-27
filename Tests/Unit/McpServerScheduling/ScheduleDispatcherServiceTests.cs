@@ -31,7 +31,7 @@ public class ScheduleDispatcherServiceTests
         // "0 8 * * *" at 08:00 local (+02:00) = 06:00 UTC; now is 00:00Z so next occurrence is same day
         store.Verify(
             s => s.UpdateLastRunAsync(
-                "home", "daily", It.IsAny<DateTime?>(), new DateTime(2026, 7, 1, 6, 0, 0, DateTimeKind.Utc), It.IsAny<CancellationToken>()),
+                "home", "daily", It.IsAny<DateTime>(), new DateTime(2026, 7, 1, 6, 0, 0, DateTimeKind.Utc), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -48,7 +48,7 @@ public class ScheduleDispatcherServiceTests
         store.Verify(s => s.DeleteAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         store.Verify(
             s => s.UpdateLastRunAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -107,7 +107,7 @@ public class ScheduleDispatcherServiceTests
     public async Task DispatchDueAsync_ASecondOutageAfterAQuietRecovery_WarnsAgain()
     {
         var due = new List<Schedule> { OneShot() };
-        var store = new Mock<IScheduleStore>();
+        var store = Store();
         store.Setup(s => s.GetDueSchedulesAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => due);
         using var logs = CapturingLoggerProvider.ForLevel(LogLevel.Warning);
@@ -189,9 +189,17 @@ public class ScheduleDispatcherServiceTests
 
     private static Mock<IScheduleStore> StoreWithDue(Schedule schedule)
     {
-        var store = new Mock<IScheduleStore>();
+        var store = Store();
         store.Setup(s => s.GetDueSchedulesAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([schedule]);
+        return store;
+    }
+
+    // Whose schedules nobody else writes to.
+    private static Mock<IScheduleStore> Store()
+    {
+        var store = new Mock<IScheduleStore>();
+        store.Setup(s => s.TryBeginFireAsync(It.IsAny<Schedule>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
         return store;
     }
 

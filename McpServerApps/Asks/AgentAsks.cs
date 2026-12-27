@@ -158,9 +158,38 @@ public sealed class AgentAsks(
             return OriginAnswer.Envelope(StatusCodes.Status410Gone, AppAsks.ConversationExpired);
         }
 
+        // Until the agent has it an ask has cost nothing: whatever kept it from being sent, neither the count, a
+        // conversation opened for it nor its images are kept, so a page retrying while nobody listens, or while an
+        // image cannot be kept, spends nothing and fills no table or volume.
+        var attachments = new List<AttachmentReference>(images.Count);
+        async Task neverSentAsync()
+        {
+            await counts.ReleaseAsync(app, counted);
+            if (ask.Conversation is null)
+            {
+                conversations.Forget(conversation);
+            }
+
+            uploads.Remove(attachments);
+        }
+
         // Kept for the app's household alone, under the conversation, and named on the message: the agent
-        // fetches them on this channel for the turn's person, so a follow-up's history puts them back too.
-        var attachments = await KeepAsync(app, conversation, images, ct);
+        // fetches them on this channel for the turn's person, so a follow-up's history puts them back too. One at a
+        // time, so the references keep the order the images were sent in.
+        try
+        {
+            foreach (var image in images)
+            {
+                attachments.Add(await uploads.SaveForHouseholdAsync(
+                    app.HouseholdId, conversation, image.FileName, image.MediaType, image.Bytes, ct));
+            }
+        }
+        catch
+        {
+            await neverSentAsync();
+            throw;
+        }
+
         var reply = await turns.SendAsync(new ChannelMessageNotification
         {
             ConversationId = conversation,
@@ -179,16 +208,10 @@ public sealed class AgentAsks(
             Timestamp = clock.GetUtcNow()
         }, wait, clock, ct);
 
-        // Never delivered: neither the count, a conversation opened for it nor its images are kept, so a page
-        // retrying while nobody listens spends nothing and fills no table or volume.
         if (reply is TurnReply.NotListening)
         {
-            await counts.ReleaseAsync(app, counted);
-            uploads.Remove(attachments);
-            if (ask.Conversation is null)
-            {
-                conversations.Forget(conversation);
-            }
+            await neverSentAsync();
+            ct.ThrowIfCancellationRequested();
         }
 
         // What a check's ask wrote nowhere rides the preview's answer alone, as `reply` and `failure` do: only a
@@ -259,20 +282,6 @@ public sealed class AgentAsks(
         }
 
         return (Encoding.UTF8.GetBytes(json), images);
-    }
-
-    // In the order sent, so the references keep the order of the images.
-    private async Task<IReadOnlyList<AttachmentReference>> KeepAsync(
-        BuiltApp app, string conversation, IReadOnlyList<AppAskImage> images, CancellationToken ct)
-    {
-        var kept = new List<AttachmentReference>(images.Count);
-        foreach (var image in images)
-        {
-            kept.Add(await uploads.SaveForHouseholdAsync(
-                app.HouseholdId, conversation, image.FileName, image.MediaType, image.Bytes, ct));
-        }
-
-        return kept;
     }
 
     // An ask a check lists failed, however it did: the page may well have shown it as a sentence.

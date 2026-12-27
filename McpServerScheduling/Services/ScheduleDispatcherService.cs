@@ -86,11 +86,31 @@ public sealed class ScheduleDispatcherService(
 
             var plan = ScheduleFirePlanner.Plan(schedule, settings.Delivery.DefaultDeliverTo, nextRun, now);
 
+            // Held from here to the store write below, so no edit or rename lands between them and what fired is
+            // what is advanced or deleted. One written to since it was read as due is read again on the next tick.
+            if (!await store.TryBeginFireAsync(schedule, ct))
+            {
+                continue;
+            }
+
             // Emit before mutating the store: if no active session receives the
             // notification, leave the schedule due so the next tick retries instead of
             // silently dropping the fire. (Trade-off: a store write that fails after a
             // successful emit can double-fire — at-least-once is the safer default here.)
-            if (!await emitter.EmitAsync(plan.Payload, ct))
+            var emitted = false;
+            try
+            {
+                emitted = await emitter.EmitAsync(plan.Payload, ct);
+            }
+            finally
+            {
+                if (!emitted)
+                {
+                    await store.EndFireAsync(schedule.TenantId, schedule.Id, CancellationToken.None);
+                }
+            }
+
+            if (!emitted)
             {
                 WarnUndeliveredOncePerOutage(schedule.Id);
                 delivered = false;
