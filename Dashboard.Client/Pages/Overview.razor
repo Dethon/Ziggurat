@@ -35,7 +35,7 @@
         <KpiCard Label="Output Tokens" Value="@_metrics.OutputTokens.ToString("N0")" Color="var(--accent-purple)" />
         <KpiCard Label="Cost" Value="@($"${_metrics.Cost:F2}")" Color="var(--accent-green)" />
         <KpiCard Label="Tool Calls" Value="@_metrics.ToolCalls.ToString("N0")" Color="var(--accent-yellow)" />
-        <KpiCard Label="Errors" Value="@Errors.State.Events.Count.ToString("N0")" Color="var(--accent-red)" />
+        <KpiCard Label="Errors" Value="@_metrics.Errors.ToString("N0")" Color="var(--accent-red)" />
         <KpiCard Label="Utterances" Value="@_voiceUtterances.ToString("N0")" Color="var(--accent-blue)" />
         <KpiCard Label="Median voice latency" Value="@($"{_voiceLatency:N0} ms")" Color="var(--accent-yellow)" />
     </section>

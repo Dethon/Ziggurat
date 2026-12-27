@@ -219,6 +219,7 @@ public sealed class MetricsHubBinder(
             evt => Holds(families.Errors.Store.State.Events, evt),
             async evt =>
             {
+                metricsStore.IncrementError();
                 families.Errors.Store.AppendEvent(evt);
                 await RefreshAsync(families.Errors);
             })));

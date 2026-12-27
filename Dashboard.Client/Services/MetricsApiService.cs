@@ -11,7 +11,7 @@ public record MetricsSummary(
     long TotalTokens,
     decimal Cost,
     long ToolCalls,
-    long ToolErrors,
+    long Errors,
     long TotalRecalls = 0,
     long TotalExtractions = 0,
     long TotalDreamings = 0,

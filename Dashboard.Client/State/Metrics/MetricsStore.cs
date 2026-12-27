@@ -5,6 +5,7 @@ namespace Dashboard.Client.State.Metrics;
 public record UpdateSummary(MetricsState Summary) : IAction;
 public record IncrementFromTokenUsage(TokenUsageEvent Event) : IAction;
 public record IncrementToolCall : IAction;
+public record IncrementError : IAction;
 public record IncrementMemoryRecall(int MemoryCount) : IAction;
 public record IncrementMemoryExtraction(int StoredCount) : IAction;
 public record IncrementMemoryDreaming(int MergedCount, int DecayedCount) : IAction;
@@ -26,6 +27,9 @@ public sealed class MetricsStore : Store<MetricsState>
 
     public void IncrementToolCall() =>
         Dispatch(new IncrementToolCall(), static (s, _) => s with { ToolCalls = s.ToolCalls + 1 });
+
+    public void IncrementError() =>
+        Dispatch(new IncrementError(), static (s, _) => s with { Errors = s.Errors + 1 });
 
     public void IncrementMemoryRecall(int memoryCount) =>
         Dispatch(new IncrementMemoryRecall(memoryCount), static (s, a) => s with

@@ -25,7 +25,7 @@ public sealed class DataLoadEffectTests : IDisposable
     private const int Days = 7;
 
     private static readonly MetricsSummary _summary = new(
-        InputTokens: 120, OutputTokens: 30, TotalTokens: 150, Cost: 1.5m, ToolCalls: 4, ToolErrors: 1);
+        InputTokens: 120, OutputTokens: 30, TotalTokens: 150, Cost: 1.5m, ToolCalls: 4, Errors: 1);
 
     private readonly FakeApiHandler _handler = new();
     private readonly TokensStore _tokensStore = new();

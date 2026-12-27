@@ -18,7 +18,7 @@ public record MetricsSummary(
     long TotalTokens,
     decimal Cost,
     long ToolCalls,
-    long ToolErrors,
+    long Errors,
     long TotalRecalls = 0,
     long TotalExtractions = 0,
     long TotalDreamings = 0,
@@ -45,6 +45,7 @@ public sealed class MetricsQueryService(IConnectionMultiplexer redis, TimeProvid
     {
         var tokens = await GetEventsAsync<TokenUsageEvent>(MetricKeys.Tokens, range, household);
         var tools = await GetEventsAsync<ToolCallEvent>(MetricKeys.Tools, range, household);
+        var errors = await GetEventsAsync<ErrorEvent>(MetricKeys.Errors, range, household);
         var recalls = await GetEventsAsync<MemoryRecallEvent>(MetricKeys.MemoryRecall, range, household);
         var extractions = await GetEventsAsync<MemoryExtractionEvent>(MetricKeys.MemoryExtraction, range, household);
         var dreamings = await GetEventsAsync<MemoryDreamingEvent>(MetricKeys.MemoryDreaming, range, household);
@@ -57,7 +58,7 @@ public sealed class MetricsQueryService(IConnectionMultiplexer redis, TimeProvid
             input + output,
             tokens.Sum(e => e.Cost),
             tools.Count,
-            tools.Count(e => !e.Success),
+            errors.Count,
             recalls.Count,
             extractions.Count,
             dreamings.Count,
