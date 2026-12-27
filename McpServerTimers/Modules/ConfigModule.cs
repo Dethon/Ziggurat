@@ -3,6 +3,7 @@ using Domain.Contracts;
 using Domain.Prompts;
 using Domain.Tools.Timers.Vfs;
 using Infrastructure.Clients.Accounts;
+using Infrastructure.Clients.Alerts;
 using Infrastructure.Clients.Voice;
 using Infrastructure.Timers;
 using Infrastructure.Utils;
@@ -25,11 +26,12 @@ public static class ConfigModule
             // and target resolution/roster (satellites) — bound per household, so each request names
             // the household it is for.
             .AddHouseholdVoices(settings.VoiceHub.BaseUrl, settings.Mcp.Audience, settings.Mcp.SharedSecret, settings.Announce.Token)
+            .AddChannelAlertDismisser(settings.Agent, settings.Mcp.SharedSecret)
             .AddSingleton(sp => new TimerFileSystem(
                 sp.GetRequiredService<ITimerStore>(),
                 sp.GetRequiredService<TimeProvider>(),
                 sp.GetRequiredService<IHouseholdVoices>(),
-                sp.GetRequiredService<IChannelAlerts>()))
+                sp.GetRequiredService<IChannelAlertDismisser>()))
             .AddSingleton<AlertRinger>()
             .AddHostedService<TimerFireService>()
             // Each household's settings, for the zone a timer's firing time is shown in: asked with

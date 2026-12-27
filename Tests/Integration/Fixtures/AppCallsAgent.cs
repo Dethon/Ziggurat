@@ -29,6 +29,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Tests.Integration.McpServers;
+using Tests.Unit.Domain.Alerts;
 
 namespace Tests.Integration.Fixtures;
 
@@ -328,7 +329,7 @@ public sealed class TimersServer : IAsyncDisposable
         var satellites = new KitchenSatellites();
         var server = await InMemoryMcpServer.StartAsync(services => services
             .AddSingleton(households)
-            .AddSingleton(new TimerFileSystem(store, clock, satellites, channels))
+            .AddSingleton(new TimerFileSystem(store, clock, satellites, new QuietChannels()))
             .AddToolServer(new TimersServerSettings())
             .AddFileSystemTools<TimerFileSystem>()
             .AddFileSystemResource<TimerFileSystem>());
@@ -377,9 +378,6 @@ public sealed class TimersServer : IAsyncDisposable
             _rung.Enqueue(alert);
             return Task.FromResult(true);
         }
-
-        public Task<IReadOnlyList<DismissedAlert>> StopAllAsync(string tenantId, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<DismissedAlert>>([]);
     }
 
     // Every household's voice server, as the relay reaches it by naming the household: one satellite,

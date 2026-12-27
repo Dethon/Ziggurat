@@ -206,23 +206,36 @@ public class AlertRelayTests
         await stop.CancelAsync();
     }
 
-    // ./dismiss on the timers server stops what it raised, and every channel still showing it stops.
+    // Asked by one of its people, whoever raised it: every channel still showing it stops, and so does what waits
+    // out the satellites' time with it. What rings for somebody else at home alone rings on.
     [Fact]
-    public async Task AnAlertStoppedWhereItWasRaised_IsSettledOnEveryChannelShowingIt()
+    public async Task WhatRingsForAPerson_IsStoppedAtTheirWord_AndNobodyElses()
     {
         var timers = new AlertChannel("timers");
+        var sugary = new AlertChannel("sugary");
         var webchat = new AlertChannel("signalr");
-        var telegram = new AlertChannel("telegram");
-        var (_, stop) = Run(timers, webchat, telegram);
-        var pasta = Pasta();
+        var stop = new CancellationTokenSource();
+        var relay = new AlertRelay(
+            ConnectionSet.Of<IAlertChannel>([timers, sugary, webchat]), new RingingAlerts(_clock), NullLogger<AlertRelay>.Instance, _clock);
+        _ = relay.RunAsync(stop.Token);
+        var (pasta, low, hers) = (
+            Pasta(),
+            Low() with { AlertId = "low", ChannelsFrom = _clock.GetUtcNow() + Alert.UnansweredAfter },
+            Pasta() with { AlertId = "hers", People = [_laura], Text = "tea" });
 
         timers.Raise(new AlertSignal.Ring(pasta));
-        await Eventually.Until(() => webchat.Offered.Count == 1 && telegram.Offered.Count == 1, "the offers to go out");
-        timers.Raise(new AlertSignal.Stop(pasta.AlertId));
+        timers.Raise(new AlertSignal.Ring(hers));
+        sugary.Raise(new AlertSignal.Ring(low));
+        await Eventually.Until(() => webchat.Offered.Count == 2, "the offers to go out");
+        await _clock.WaitForLiveAsync(Alert.UnansweredAfter);
 
-        await Eventually.Until(() => webchat.Settled.Count == 1 && telegram.Settled.Count == 1, "the channels to be settled");
-        webchat.Settled.ShouldHaveSingleItem().ShouldBe((pasta.AlertId, true));
-        await Eventually.Until(() => webchat.CalledOff && telegram.CalledOff, "both offers to stop waiting");
+        (await relay.DismissAsync(_fran)).ShouldBe(
+            [new DismissedAlert(pasta.Text, pasta.Kind), new DismissedAlert(low.Text, low.Kind)], ignoreOrder: true);
+
+        await Eventually.Until(() => webchat.Settled.Count == 2 && sugary.Settled.Count == 2, "everything to be settled");
+        webchat.Settled.ShouldBe([(pasta.AlertId, true), (low.AlertId, true)], ignoreOrder: true);
+        (await relay.DismissAsync(_fran)).ShouldBeEmpty();
+        (await relay.DismissAsync(_laura)).ShouldBe([new DismissedAlert(hers.Text, hers.Kind)]);
         await stop.CancelAsync();
     }
 

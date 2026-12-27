@@ -1,5 +1,6 @@
 using Domain.Alerts;
 using Domain.Contracts;
+using Domain.DTOs.Channel;
 
 namespace Infrastructure.Timers;
 
@@ -8,39 +9,51 @@ namespace Infrastructure.Timers;
 public sealed class RingingAlerts(TimeProvider time) : IRingingAlerts
 {
     private readonly Lock _gate = new();
-    private readonly Dictionary<string, CancellationTokenSource> _ringing = [];
+    private readonly Dictionary<string, (ChannelAlertNotification Alert, CancellationTokenSource Stopped)> _ringing = [];
 
     // The alerts that are over, and since when: for as long as one can ring, a copy of it may still be on its way.
     private readonly Dictionary<string, long> _over = [];
 
-    public CancellationToken? Begin(string alertId)
+    public CancellationToken? Begin(ChannelAlertNotification alert)
     {
         lock (_gate)
         {
-            if (_ringing.ContainsKey(alertId))
+            if (_ringing.ContainsKey(alert.AlertId))
             {
                 return null;
             }
 
-            if (_over.ContainsKey(alertId))
+            if (_over.ContainsKey(alert.AlertId))
             {
                 return new CancellationToken(canceled: true);
             }
 
-            return (_ringing[alertId] = new CancellationTokenSource()).Token;
+            var stopped = new CancellationTokenSource();
+            _ringing[alert.AlertId] = (alert, stopped);
+            return stopped.Token;
         }
     }
 
     public Task StopAsync(string alertId)
     {
-        CancellationTokenSource? stopped;
         lock (_gate)
         {
             Over(alertId);
-            stopped = _ringing.GetValueOrDefault(alertId);
+            return _ringing.TryGetValue(alertId, out var ringing) ? ringing.Stopped.CancelAsync() : Task.CompletedTask;
+        }
+    }
+
+    public async Task<IReadOnlyList<ChannelAlertNotification>> StopForAsync(Account person)
+    {
+        IReadOnlyList<ChannelAlertNotification> theirs;
+        lock (_gate)
+        {
+            theirs = [.. _ringing.Values.Select(ringing => ringing.Alert)
+                .Where(alert => alert.People.Contains(person) && !_over.ContainsKey(alert.AlertId))];
         }
 
-        return stopped?.CancelAsync() ?? Task.CompletedTask;
+        await Task.WhenAll(theirs.Select(alert => StopAsync(alert.AlertId)));
+        return theirs;
     }
 
     public bool Remembers(string alertId)

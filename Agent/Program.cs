@@ -1,6 +1,7 @@
 using Agent.App;
 using Agent.Commands;
 using Agent.Modules;
+using Infrastructure.Agents;
 using Infrastructure.Extensions;
 
 // A verb's arguments are not configuration: `redelegate --yes` would read as a switch. The verb runs
@@ -32,6 +33,7 @@ app.MapConnectedServers(settings.AgentApi.SharedSecret);
 app.MapAgentFires(settings.AgentApi.SharedSecret);
 app.MapBrowsePages();
 app.MapRelayedCalls();
+app.MapAlertDismissal(app.Services.GetRequiredService<McpCredentials>().ForUrl(settings.SharedServers.Timers) ?? "");
 
 await app.RunAsync();
 return 0;

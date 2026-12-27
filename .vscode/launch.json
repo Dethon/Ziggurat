@@ -459,7 +459,8 @@
         "MCP__AUDIENCE": "localhost",
         "MCP__AGENTKEYSURL": "http://localhost:5000/internal/jwks",
         "ASPNETCORE_URLS": "http://localhost:6016",
-        "VoiceHub__BaseUrl": "http://localhost:6015"
+        "VoiceHub__BaseUrl": "http://localhost:6015",
+        "Agent__BaseUrl": "http://localhost:5000"
       }
     },
     {

@@ -45,6 +45,7 @@ using Microsoft.Playwright;
 using StackExchange.Redis;
 using Tests.Eval.Harness;
 using Tests.Integration.Fixtures;
+using Tests.Unit.Domain.Alerts;
 using HomeAssistantSettings = McpServerHomeAssistant.Settings.McpSettings;
 using VaultSettings = McpServerVault.Settings.McpSettings;
 using WebSearchSettings = McpServerWebSearch.Settings.McpSettings;
@@ -315,6 +316,8 @@ public sealed class EvalStack : IAsyncDisposable
             // No accounts service: the eval household's timers are shown in the pinned clock's zone, as
             // its schedules are read in it.
             builder.Services.Replace(ServiceDescriptor.Singleton<IHouseholdConfiguration>(new EveryHouseholdIn(Clock.LocalTimeZone)));
+            // No agent answers here for what rings on a person's channels, where nothing does.
+            builder.Services.Replace(ServiceDescriptor.Singleton<IChannelAlertDismisser>(new QuietChannels()));
             builder.Services.AddHttpClient(VoiceHubHttp.ClientName, client =>
                 {
                     client.BaseAddress = new Uri("http://voice-hub.eval/");

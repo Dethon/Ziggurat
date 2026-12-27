@@ -1,5 +1,6 @@
 using Domain.Security;
 using Infrastructure.Clients.Accounts;
+using Infrastructure.Clients.Topics;
 using Mcp.Hosting;
 
 namespace McpServerTimers.Settings;
@@ -10,6 +11,9 @@ public record TimerSettings : IMcpHostSettings
     public McpGateSettings Mcp { get; init; } = new();
 
     public VoiceHubSettings VoiceHub { get; init; } = new();
+
+    // The agent, which knows what rings on people's channels.
+    public AgentClientConfig Agent { get; init; } = new();
 
     // Where the accounts service answers, for the calling household's settings: a timer's firing time
     // is shown in its zone.

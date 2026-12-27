@@ -8,7 +8,7 @@ namespace Tests.Unit.Mcp.Hosting;
 
 // Any server that holds no channel rings a person's alert the same way: into its own inbox for the
 // agent, which offers it wherever the person is. What the server keeps is which of its alerts still
-// ring, by household, so a stop there finds them and a settle from the agent forgets one.
+// ring, for an agent that arrives, and a settle from the agent forgets one.
 public class ChannelAlertsTests
 {
     private const string Agent = ChannelProtocol.ChannelClientNamePrefix + "sugary";
@@ -56,48 +56,6 @@ public class ChannelAlertsTests
         (await _alerts.RingAsync(Low(), held: false, CancellationToken.None)).ShouldBeFalse();
 
         (await AgentPollsAsync()).ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task AStop_StopsTheHouseholdsAlertsAlone_AndTellsTheAgent()
-    {
-        await AgentPollsAsync();
-        await _alerts.RingAsync(Low(), held: false, CancellationToken.None);
-        await _alerts.RingAsync(
-            Low(_neighbour) with { Text = "tea timer", Kind = AnnounceKind.Timer }, held: false, CancellationToken.None);
-        var hers = (await AgentPollsAsync()).Select(item => item.Alert!).Single(alert => alert.TenantId == _her.TenantId);
-
-        (await _alerts.StopAllAsync(_her.TenantId, CancellationToken.None))
-            .ShouldBe([new DismissedAlert("Glucose is low", AnnounceKind.Alarm)]);
-
-        (await AgentPollsAsync()).ShouldHaveSingleItem().AlertStopped.ShouldNotBeNull().AlertId.ShouldBe(hers.AlertId);
-        (await _alerts.StopAllAsync(_neighbour.TenantId, CancellationToken.None))
-            .ShouldBe([new DismissedAlert("tea timer", AnnounceKind.Timer)]);
-    }
-
-    // The agent's word that it ended on a channel: a later stop has nothing of it to stop.
-    [Fact]
-    public async Task ASettledAlert_IsNoLongerStoppedHere()
-    {
-        await AgentPollsAsync();
-        await _alerts.RingAsync(Low(), held: false, CancellationToken.None);
-        var alert = (await AgentPollsAsync()).ShouldHaveSingleItem().Alert!;
-
-        _alerts.Settle(alert.AlertId);
-
-        (await _alerts.StopAllAsync(_her.TenantId, CancellationToken.None)).ShouldBeEmpty();
-    }
-
-    // The agent never said how it ended: it could not be told, or began again and forgot. It is over all the same.
-    [Fact]
-    public async Task AnAlertThatHasRungItsTime_IsNoLongerStoppedHere()
-    {
-        await AgentPollsAsync();
-        await _alerts.RingAsync(Low(), held: false, CancellationToken.None);
-
-        _clock.Advance(TimeSpan.FromMinutes(30));
-
-        (await _alerts.StopAllAsync(_her.TenantId, CancellationToken.None)).ShouldBeEmpty();
     }
 
     // An agent keeps what it rings in memory. One that began again while an alarm rings is handed it at its first

@@ -40,8 +40,7 @@ public record ChannelAlertNotification
     public static string NewId() => Guid.NewGuid().ToString("N");
 }
 
-// The alert was stopped — by ./dismiss where it was raised, or on a satellite ringing it — so wherever
-// it still shows, it stops.
+// The alert was stopped on a satellite ringing it, so wherever it still shows, it stops.
 [PublicAPI]
 public record ChannelAlertStoppedNotification
 {

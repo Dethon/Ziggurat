@@ -69,7 +69,11 @@ internal sealed class AlertingChannels : IChannelAlerts
 
         return Task.FromResult(Takes(alert));
     }
+}
 
-    public Task<IReadOnlyList<DismissedAlert>> StopAllAsync(string tenantId, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<DismissedAlert>>([]);
+// The agent asked to stop what rings for a person, with nothing ringing for anyone.
+internal sealed class QuietChannels : IChannelAlertDismisser
+{
+    public Task<IReadOnlyList<DismissedAlert>?> DismissAsync(Account person, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<DismissedAlert>?>([]);
 }

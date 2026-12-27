@@ -1,5 +1,6 @@
 using Domain.Contracts;
 using Domain.DTOs.Channel;
+using Domain.DTOs.Voice;
 using Microsoft.Extensions.Logging;
 
 namespace Domain.Monitor;
@@ -11,7 +12,7 @@ namespace Domain.Monitor;
 // dismissal, any one's, ends it everywhere, as an approval's first answer does (ApprovalRelay): every
 // channel, the one that raised it included, is settled and its offers called off.
 //
-// It ends three other ways: it is stopped by the server that raised it (./dismiss) or at a satellite
+// It ends three other ways: it is stopped by one of its people asking for it (./dismiss) or at a satellite
 // ringing it too, before the channels' turn came or after, and every channel still showing it stops; nothing
 // could show it, and the server is told at once rather than holding it as ringing; or nobody dismissed it for
 // as long as it rings, and it rings out everywhere. No turn is run and no model is asked.
@@ -44,6 +45,10 @@ public sealed class AlertRelay(
         await Task.WhenAll(listening);
     }
 
+    // Stopped by one of its people wherever they are, as their dismissal on a channel would.
+    public async Task<IReadOnlyList<DismissedAlert>> DismissAsync(Account person) =>
+        [.. (await ringing.StopForAsync(person)).Select(alert => new DismissedAlert(alert.Text, alert.Kind))];
+
     private async Task ListenAsync(IAlertChannel origin, CancellationToken ct)
     {
         try
@@ -68,7 +73,7 @@ public sealed class AlertRelay(
 
     private async Task RingAsync(IAlertChannel origin, ChannelAlertNotification alert, CancellationToken ct)
     {
-        if (ringing.Begin(alert.AlertId) is not { } stopped)
+        if (ringing.Begin(alert) is not { } stopped)
         {
             return;
         }
@@ -98,8 +103,8 @@ public sealed class AlertRelay(
         }
     }
 
-    // False when it ended any other way than by one of its people dismissing it on a channel: stopped by the
-    // server that raised it or on a satellite, rung out, shown nowhere, or the agent stopping.
+    // False when it ended any other way than by one of its people dismissing it on a channel: stopped by ./dismiss
+    // or on a satellite, rung out, shown nowhere, or the agent stopping.
     private async Task<bool> DismissedOnAChannelAsync(
         IAlertChannel origin, ChannelAlertNotification alert, Dictionary<IAlertChannel, CancellationTokenSource> offering,
         CancellationToken over, CancellationToken ct)
@@ -155,7 +160,7 @@ public sealed class AlertRelay(
 
     // Every channel is told while it might ring yet, one the agent comes to hold later too: satellites whose voice
     // server is away ring on until it is told. The one it was dismissed on as well, which may show it to another
-    // of its people, and the origin, which knows it already only when it did the stopping.
+    // of its people, and the origin, which would hand it to the next agent.
     private async Task SettleAsync(
         IAlertChannel origin, ChannelAlertNotification alert, bool dismissed,
         IReadOnlyDictionary<IAlertChannel, CancellationTokenSource> offering, CancellationToken ct)

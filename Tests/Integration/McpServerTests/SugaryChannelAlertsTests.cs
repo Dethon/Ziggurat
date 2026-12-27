@@ -24,11 +24,11 @@ namespace Tests.Integration.McpServerTests;
 // A glucose alarm with no satellite to ring on rings on its person's channels as a timer's does:
 // Sugary raises it in its own channel's inbox, and the agent's connection to Sugary reads it apart
 // from turns, as an alert to ring wherever the person is. Sugary answers settle_alert, so an alert
-// that ended on a channel is no longer Sugary's to stop.
+// that ended is handed to no agent that comes later.
 public class SugaryChannelAlertsTests
 {
     [Fact]
-    public async Task AnAlertTheAgentSettled_IsNoLongerSugarysToStop()
+    public async Task AnAlertTheAgentSettled_IsHandedToNoLaterAgent()
     {
         await using var server = await SugaryServer.StartAsync();
         var agent = await server.AgentAsync();
@@ -40,8 +40,9 @@ public class SugaryChannelAlertsTests
 
         await agent.SettleAlertAsync(rung.Single(alert => alert.Text == "Glucose is low").AlertId, dismissed: true, CancellationToken.None);
 
-        (await alerts.StopAllAsync(SugaryServer.Her.TenantId, CancellationToken.None))
-            .ShouldBe([new DismissedAlert("Glucose is high", AnnounceKind.Alarm)]);
+        await agent.DisposeAsync();
+        await using var next = await server.AgentAsync();
+        (await next.Alerts.FirstAsync(cts.Token)).ShouldBeOfType<AlertSignal.Ring>().Alert.Text.ShouldBe("Glucose is high");
     }
 
     // A watch's alarm whose satellites are all off is heard nowhere there, so it rings on her chat
@@ -68,7 +69,6 @@ public class SugaryChannelAlertsTests
             () => ring.Telegram.CalledOff.Contains(offer.AlertId) && ring.SugarySettled.Contains(offer.AlertId),
             "the Telegram offer to be called off and Sugary told");
         ring.Telegram.Settles.ShouldHaveSingleItem().ShouldBe((offer.AlertId, true));
-        (await Alerts(ring.Server).StopAllAsync(SugaryServer.Her.TenantId, CancellationToken.None)).ShouldBeEmpty();
     }
 
     private static ChannelAlertNotification Alarm(string text, Account person) => new()

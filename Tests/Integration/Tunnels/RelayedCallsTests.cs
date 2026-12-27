@@ -280,6 +280,7 @@ public class RelayedCallsTests(RedisFixture redis) : IClassFixture<RedisFixture>
         services.ConfigureTimers(new TimerSettings
         {
             Mcp = new McpGateSettings { SharedSecret = TimersCredential, Audience = Timers },
+            Agent = new() { BaseUrl = _relay.Address },
             VoiceHub = new() { BaseUrl = $"{_relay.Address}{RelayedCallProtocol.For(HouseholdServerNames.Voice)}/" }
         });
         services.AddSingleton<TimeProvider>(_clock);
