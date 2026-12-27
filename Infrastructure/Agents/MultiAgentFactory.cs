@@ -179,7 +179,6 @@ public sealed class MultiAgentFactory(
             SubAgentFactory: (def, run) => spawner is null
                 ? CreateSubAgent(def, approvalHandler, spawn with { Run = run }, spec.Lemonade)
                 : spawner.Spawn(def),
-            UserId: spec.UserId,
             ConversationContextProvider: () => ConversationContextMeta.Current,
             RunsKeptUnder: keepsRuns ? new AgentKey(spec.ConversationId, spec.AgentId) : null);
 

@@ -1,4 +1,5 @@
 using Domain.DTOs;
+using Domain.DTOs.Channel;
 
 namespace Domain.Contracts;
 
@@ -19,5 +20,5 @@ public interface IToolApprovalHandler
 
     // Whether a file the turn shows its person (file_show) has anywhere to go where the turn delivers. A
     // handler with no channel behind it refuses nothing.
-    Task<bool> TakesFilesAsync(CancellationToken cancellationToken) => Task.FromResult(true);
+    Task<bool> TakesFilesAsync(ConversationContext? turn, CancellationToken cancellationToken) => Task.FromResult(true);
 }

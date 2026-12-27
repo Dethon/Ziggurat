@@ -93,7 +93,6 @@ public class SubAgentRunTool(
 
             var activity = WorkerActivity.Of(arguments);
             var userMessage = new ChatMessage(ChatRole.User, prompt);
-            userMessage.SetSenderId(featureConfig.UserId);
             // Which call this part of the run answers, on the run's own line: a reload draws what the
             // worker did for it inside that call.
             userMessage.SetWorkerCallId(activity?.CallId);
@@ -104,6 +103,7 @@ public class SubAgentRunTool(
             // behalf, which makes parent attribution the correct one, not a shortcut.
             var context = featureConfig.ConversationContextProvider?.Invoke();
             userMessage.SetConversationContext(context);
+            userMessage.SetSenderId(context?.UserId);
             // A worker runs its parent's model, and on a turn the person moved to another one
             // that is the model the turn asked for. The worker's request is new and carries no
             // patch, so the turn's is written onto it; the worker resolves it against the same

@@ -42,18 +42,12 @@ public class MemoryForgetToolRedisTests(MemorySearchFixture redisFixture)
         LastAccessedAt = DateTimeOffset.UtcNow
     };
 
-    // The tool set is built once per agent, by the turn that opened the conversation, and its
-    // FeatureConfig.UserId is that turn's sender; whose memory a call reaches is the turn in flight.
-    private static FeatureConfig ATurnOf(string accountUserId, string? openedBy = null) =>
-        ATurnAs(new Principal("signalr", accountUserId, new Account("home", accountUserId)), openedBy);
+    private static FeatureConfig ATurnOf(string accountUserId) => new(ConversationContextProvider: () => Turn(Person(accountUserId)));
 
-    private static FeatureConfig ATurnAs(Principal principal, string? openedBy = null)
-    {
-        var context = new ConversationContext(
-            "jonas", "conv-1", principal.UserId, new ReplyTarget(principal.ChannelId, "conv-1"),
-            Principal: principal);
-        return new FeatureConfig(UserId: openedBy, ConversationContextProvider: () => context);
-    }
+    private static Principal Person(string accountUserId) => new("signalr", accountUserId, new Account("home", accountUserId));
+
+    private static ConversationContext Turn(Principal principal) => new(
+        "jonas", "conv-1", principal.UserId, new ReplyTarget(principal.ChannelId, "conv-1"), Principal: principal);
 
     // A conversation one person opened and another continues — a voice satellite two people speak
     // to, a shared topic — keeps the first one's tool set; the second still reaches only their own.
@@ -66,8 +60,10 @@ public class MemoryForgetToolRedisTests(MemorySearchFixture redisFixture)
         var coffee = CreateMemory(fran, "Le gusta el café solo", direction: 1);
         await store.StoreAsync(coffee);
 
+        var turn = Turn(Person(fran));
         var tool = new MemoryForgetTool(
-            store, new FixedEmbedding(DirectionAt(1)), ATurnOf(ana, openedBy: fran));
+            store, new FixedEmbedding(DirectionAt(1)), new FeatureConfig(ConversationContextProvider: () => turn));
+        turn = Turn(Person(ana));
         var result = await tool.Run(memoryId: coffee.Id);
 
         result["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.NotFound);
@@ -84,7 +80,7 @@ public class MemoryForgetToolRedisTests(MemorySearchFixture redisFixture)
 
         var tool = new MemoryForgetTool(
             store, new FixedEmbedding(DirectionAt(1)),
-            ATurnAs(new Principal("voice", "household"), openedBy: "household"));
+            new FeatureConfig(ConversationContextProvider: () => Turn(new Principal("voice", "household"))));
         var result = await tool.Run(memoryId: household.Id);
 
         result["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.Authentication);

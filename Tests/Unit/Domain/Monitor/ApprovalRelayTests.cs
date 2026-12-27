@@ -86,6 +86,27 @@ public class ApprovalRelayTests
         offered.Asker.ShouldBe(_fran);
     }
 
+    // A conversation opened at a satellite and gone on with in the chat: its relay is built once, by the first
+    // turn, and a later one is its own channel's. A file was refused as if a speaker had to show it, a question
+    // asked of the speaker, and the approval read out at one.
+    [Fact]
+    public async Task ALaterTurnOnAnotherChannel_IsAskedAndShownWhereThatTurnDelivers()
+    {
+        var voice = new ApprovalChannel("voice") { AttachOnly = true };
+        var webchat = new ApprovalChannel("signalr") { TakesFiles = true };
+        var relay = Relay(voice, webchat);
+        var spoken = PersonsTurn("voice", _fran);
+        var typed = PersonsTurn("signalr", _fran);
+
+        (await relay.TakesFilesAsync(spoken, CancellationToken.None)).ShouldBeFalse();
+        (await relay.TakesFilesAsync(typed, CancellationToken.None)).ShouldBeTrue();
+        (await relay.AskQuestionAsync(QuestionAsk.For("1:2", "Which?", [], typed), CancellationToken.None)).ShouldBe("plum");
+        (webchat.QuestionsAsked, voice.QuestionsAsked).ShouldBe((1, 0));
+        _ = relay.RequestApprovalAsync(Ask(typed), CancellationToken.None);
+        await Eventually.Until(() => webchat.Asked.Count == 1 && voice.Offered.Count == 1, "the chat to be asked");
+        (webchat.Offered.Count, voice.Asked.Count).ShouldBe((0, 0));
+    }
+
     // The voice guest is nobody, and a fire nobody stamped acts for nobody: there is no person to
     // find elsewhere, so the question stays where the turn asked it, under that channel's own rule.
     [Fact]
@@ -420,6 +441,8 @@ internal sealed class ApprovalChannel(string channelId) : IChannelConnection
 
     public string ChannelId => channelId;
     public bool AttachOnly { get; init; }
+    public bool TakesFiles { get; init; }
+    public Task<bool> TakesFilesAsync(CancellationToken ct) => Task.FromResult(TakesFiles);
     public bool HostsReviewCopies => false;
     public bool ShowsReasoning => true;
     public bool ShowsToolCalls => false;

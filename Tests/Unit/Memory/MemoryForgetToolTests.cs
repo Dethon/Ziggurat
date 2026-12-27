@@ -16,11 +16,10 @@ public class MemoryForgetToolTests
     private readonly Mock<IMemoryStore> _store = new();
     private readonly Mock<IEmbeddingService> _embedding = new();
 
-    // The account is the turn's, read per call; the agent's FeatureConfig.UserId is its opening
-    // turn's sender and names nobody, so it is set to a label that matches no memory here.
+    // The account is the turn's, read per call; its sender's name matches no memory here.
     private MemoryForgetTool CreateTool(string? userId = UserId) =>
         new(_store.Object, _embedding.Object,
-            new FeatureConfig(UserId: "Fran", ConversationContextProvider: () => TurnActingFor(userId)));
+            new FeatureConfig(ConversationContextProvider: () => TurnActingFor(userId)));
 
     private static ConversationContext TurnActingFor(string? accountUserId) => new(
         "jonas", "conv-1", "Fran", new ReplyTarget("signalr", "conv-1"),

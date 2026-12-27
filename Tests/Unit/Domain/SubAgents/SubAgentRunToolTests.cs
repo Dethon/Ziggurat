@@ -22,10 +22,8 @@ public class SubAgentRunToolTests
 
     private static FeatureConfig CreateConfig(
         Func<SubAgentDefinition, WorkerRunKey?, DisposableAgent>? factory = null,
-        string? userId = null,
         Func<ConversationContext?>? conversationContextProvider = null) =>
-        new(SubAgentFactory: factory, UserId: userId,
-            ConversationContextProvider: conversationContextProvider);
+        new(SubAgentFactory: factory, ConversationContextProvider: conversationContextProvider);
 
     private static SubAgentRunTool CreateTool(FeatureConfig config, params SubAgentDefinition[] profiles) =>
         new(new SubAgentRegistryOptions { SubAgents = profiles }, config);
@@ -94,20 +92,24 @@ public class SubAgentRunToolTests
         result["message"]!.GetValue<string>().ShouldContain("factory error");
     }
 
+    // Two people of a household in one conversation: its agent is built for whoever opened it, and a worker
+    // works for whoever's turn runs it.
     [Fact]
-    public async Task RunAsync_PropagatesUserIdAsSenderOnUserMessage()
+    public async Task RunAsync_SendsTheWorkerItsWorkAsTheTurnsPerson_NotTheConversationsOpener()
     {
         var stubAgent = new StubDisposableAgent("Summary result");
-        var config = CreateConfig(factory: (_, _) => stubAgent, userId: "user-42");
+        var turn = "fran";
+        var tool = CreateTool(
+            CreateConfig(
+                factory: (_, _) => stubAgent,
+                conversationContextProvider: () => new ConversationContext("jack", "conv-7", turn, new ReplyTarget("signalr", "conv-7"))),
+            _testProfile);
 
-        var tool = CreateTool(config, _testProfile);
+        await tool.RunAsync("summarizer", "summarize this");
+        turn = "nuria";
+        await tool.RunAsync("summarizer", "summarize this");
 
-        var result = await tool.RunAsync("summarizer", "summarize this");
-
-        result["status"]!.GetValue<string>().ShouldBe("completed");
-        stubAgent.LastMessages.ShouldNotBeNull();
-        var userMessage = stubAgent.LastMessages.Single(m => m.Role == ChatRole.User);
-        userMessage.GetSenderId().ShouldBe("user-42");
+        stubAgent.LastMessages.ShouldNotBeNull().Single(m => m.Role == ChatRole.User).GetSenderId().ShouldBe("nuria");
     }
 
     [Fact]
@@ -120,7 +122,7 @@ public class SubAgentRunToolTests
             "jack", "conv-7", "fran", new ReplyTarget("signalr", "conv-7"));
         var stubAgent = new StubDisposableAgent("Summary result");
         var config = CreateConfig(
-            factory: (_, _) => stubAgent, userId: "fran", conversationContextProvider: () => parentContext);
+            factory: (_, _) => stubAgent, conversationContextProvider: () => parentContext);
 
         var tool = CreateTool(config, _testProfile);
 

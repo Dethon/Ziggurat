@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 namespace Domain.Monitor;
 
 // Nobody approves for anyone else, and a person answers wherever they are. The question is put on
-// the channel the turn's delivery anchors (where it always was), and — when the turn acts for an
+// the channel its turn delivers to, the anchor below, and — when the turn acts for an
 // account — offered to that account on every other channel that can reach a person wherever they
 // are (the chat client's notification, their Telegram private chat). The first answer wins; every
 // other channel is told it was answered elsewhere and its call is called off.
@@ -21,7 +21,8 @@ namespace Domain.Monitor;
 // A turn acting for nobody (the voice guest, a fire nobody stamped) has nobody to find elsewhere,
 // so it is asked on the anchor alone, under that channel's own rule.
 public sealed class ApprovalRelay(
-    IChannelConnection anchor,
+    // Where the conversation's first turn delivers. A later one may come from another channel.
+    IChannelConnection opening,
     // The channels that may be offered the question: the deployment's and the turn's household's own,
     // read as each question is asked, so a connection that appeared since is offered it too.
     IEnumerable<IChannelConnection> channels,
@@ -40,6 +41,7 @@ public sealed class ApprovalRelay(
 
     public async Task<ToolApprovalResult> RequestApprovalAsync(ApprovalAsk ask, CancellationToken ct)
     {
+        var anchor = DeliveredTo(ask.Turn);
         if (ask.Asker is not { } asker)
         {
             return await anchor.AskApprovalAsync(ask, ct) ?? ToolApprovalResult.Rejected;
@@ -125,7 +127,7 @@ public sealed class ApprovalRelay(
     // Told where the turn asked alone: an auto-approval is what the turn is doing, shown with it.
     public Task NotifyAutoApprovedAsync(
         string conversationId, IReadOnlyList<ToolApprovalRequest> requests, CancellationToken cancellationToken) =>
-        anchor.NotifyAutoApprovedAsync(conversationId, requests, cancellationToken);
+        opening.NotifyAutoApprovedAsync(conversationId, requests, cancellationToken);
 
     // Asked where the turn asked alone: a question belongs to the work in front of the person, and
     // nothing waits on it but that work.
@@ -141,7 +143,7 @@ public sealed class ApprovalRelay(
 
         try
         {
-            return await anchor.AskQuestionAsync(ask, cancellationToken) is { } answer
+            return await DeliveredTo(ask.Turn).AskQuestionAsync(ask, cancellationToken) is { } answer
                    && await StillTheAskersAsync(ask, cancellationToken)
                 ? answer
                 : null;
@@ -149,7 +151,7 @@ public sealed class ApprovalRelay(
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             logger.LogWarning(ex, "Question {QuestionId} went unanswered: {ChannelId} failed while it waited",
-                ask.QuestionId, anchor.ChannelId);
+                ask.QuestionId, DeliveredTo(ask.Turn).ChannelId);
             return null;
         }
     }
@@ -175,8 +177,13 @@ public sealed class ApprovalRelay(
         }
     }
 
-    // Decided where the turn's delivery anchors, as its questions are.
-    public Task<bool> TakesFilesAsync(CancellationToken cancellationToken) => anchor.TakesFilesAsync(cancellationToken);
+    public Task<bool> TakesFilesAsync(ConversationContext? turn, CancellationToken cancellationToken) =>
+        DeliveredTo(turn).TakesFilesAsync(cancellationToken);
+
+    private IChannelConnection DeliveredTo(ConversationContext? turn) =>
+        turn is null || turn.Origin.ChannelId == opening.ChannelId
+            ? opening
+            : channels.FirstOrDefault(c => c.ChannelId == turn.Origin.ChannelId) ?? opening;
 
     // A channel that failed, or was called off, has not answered; what it failed with is logged and
     // nothing more, since the question may still be answered somewhere else.

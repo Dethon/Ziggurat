@@ -519,7 +519,8 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
         context.Arguments.Context[ToolPermission.ContextKey] = new ToolPermission(RunsUnasked);
         // And the conversation the call serves, for the same tools: what they do outside the turn
         // still has to say who is calling.
-        context.Arguments.Context[ConversationContext.ContextKey] = ConversationContextMeta.TryRead(context.Options);
+        var turn = ConversationContextMeta.TryRead(context.Options);
+        context.Arguments.Context[ConversationContext.ContextKey] = turn;
         // And which call this is, with where what a worker does inside it is said: the reply of the
         // turn that made the call, which stands still until the call answers.
         context.Arguments.Context[WorkerActivity.ContextKey] = WorkerActivity.For(context.CallContent.CallId, context.Options);
@@ -527,7 +528,7 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
         // its approvals go to — nobody on a turn that asks nobody or a fire nobody is present for.
         context.Arguments.Context[PersonQuestions.ContextKey] = QuestionsOf(context.Options);
         // And whether a file the call shows that person has anywhere to go, asked of the same handler.
-        context.Arguments.Context[PersonFiles.ContextKey] = new PersonFiles(_approvalHandler.TakesFilesAsync);
+        context.Arguments.Context[PersonFiles.ContextKey] = new PersonFiles(ct => _approvalHandler.TakesFilesAsync(turn, ct));
         // And, on a check's ask alone, its mocked writes: the file tools then judge each write and make it
         // nowhere (MockedWrites). Here, past every gate above, so a write the ask may not make is refused as in
         // any ask before anything is mocked.

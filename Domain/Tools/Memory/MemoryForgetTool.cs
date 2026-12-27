@@ -69,8 +69,7 @@ public class MemoryForgetTool(
     {
         // Whose memory this call reaches is the account the turn in flight acts for — read per call,
         // because this tool set was built by the conversation's first turn and a later one may be
-        // somebody else's: a second person at the satellite, a shared topic. FeatureConfig.UserId is
-        // that first turn's sender, a name rather than a person, and is never the key.
+        // somebody else's: a second person at the satellite, a shared topic.
         var userId = Principal.Of(featureConfig.ConversationContextProvider?.Invoke())?.Account?.UserId;
         if (string.IsNullOrWhiteSpace(userId))
         {
