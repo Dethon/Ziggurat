@@ -121,7 +121,9 @@ public class OpenAiTextToSpeechTests
             {
             }
         });
-        await time.WaitForLiveAsync(OpenAiTextToSpeech.Silence);
+        // Each wait on the server is timed on its own: partway through, the one that hangs is the third, after its
+        // answer and its audio.
+        await time.WaitUntilArmedAsync(OpenAiTextToSpeech.Silence, previously: partWayThrough ? 2 : 0);
         time.Advance(OpenAiTextToSpeech.Silence - TimeSpan.FromSeconds(1));
         await Eventually.Settle();
         said.IsCompleted.ShouldBeFalse();
