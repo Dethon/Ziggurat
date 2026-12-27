@@ -36,9 +36,10 @@ paths:
 
 ## Answers
 
-- **What the call got wrong is `InvalidRequest`**, never `Error` (`internal_error` says try again); a gesture that cannot land says what stopped it (`GestureBlock`), asked of the page, and its status says whether trying again is worth anything.
+- **What the call got wrong is `InvalidRequest`**, never `Error` (`internal_error` says try again); a gesture that cannot land says what stopped it (`GestureBlock`), or that its control takes no such gesture (`GestureFit`), asked of the page, and its status says whether trying again is worth anything.
 - **`steps` is a loop over single actions, never a second way to act**: it ends where going on would act on a guess, and never passes `force` or `acceptDialog`.
 - **Pictures are a fallback, suggested only where text falls short** (`PageLook`): a hint on an ordinary page makes every task pay for them. A click at a point is for what has no ref.
 - **Reading a page never takes anything out of it**: a browse writes only image stamps and its read mark; everything else is cut from the parsed copy (`HtmlProcessor.StripNoise`).
+- **What a page's styles set apart or hide, and what its shadow roots draw, is written on a copy** (`PageCopy`, the marks in `PageMarks`), never on the page: `PageText` reads the marks, and every reading of a page's text (a browse, a window, `pageText`) starts from that copy.
 - A snapshot is cut down by what it lists (`find`, `near`), never by markup its reader was not shown.
 - `/web` is a directory per conversation: the browser's session id and the mount's caller must both spell `ConversationScope.Build`, or a download lands where no file tool looks.

@@ -35,6 +35,10 @@ public static class ClaimExemptions
             + "scenario runs a real worker into a login wall yet — the canned workers of the two "
             + "login scenarios answer with that report, so the parent's half, handing the wall off, "
             + "is what they measure under a-login-page-is-handed-off."),
+        [WebBrowsingSkill.AHiddenNoticeIsNotSo.Id] = new(ExemptionKind.Unwritten,
+            "Written on 2026-12-27 with the mark itself. A scenario needs a canned product page that says "
+            + "[hidden: Sold out] beside what is for sale, a question of whether it can be bought, and a check "
+            + "that the answer says it can."),
         [WebBrowsingPrompt.NoProbeCalls.Id] = new(ExemptionKind.Unfalsifiable,
             "Written on 2026-08-20 against an observed quirk: on Home Assistant voice turns the "
             + "model sometimes opens with a minimal canary against example.com — a web_search for "

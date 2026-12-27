@@ -23,6 +23,9 @@ public static class WebBrowsingSkill
     public static readonly PromptClaim AnswerComesFromWhatWasRead =
         _document.Claim("web-browsing.answer-comes-from-what-was-read");
 
+    public static readonly PromptClaim AHiddenNoticeIsNotSo =
+        _document.Claim("web-browsing.a-hidden-notice-is-not-so");
+
     public static readonly PromptClaim RawContentIsNeverDumped =
         _document.Claim("web-browsing.raw-content-is-never-dumped");
 
