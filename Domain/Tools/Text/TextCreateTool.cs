@@ -58,7 +58,7 @@ public class TextCreateTool(string vaultPath, string[]? allowedExtensions)
         {
             Status = "created",
             FilePath = Path.GetRelativePath(vaultPath, fullPath).Replace('\\', '/'),
-            Size = FormatFileSize(new FileInfo(fullPath).Length),
+            Size = FormatFileSize(PathJail.FileAt(fullPath).Length),
             Lines = content.Split('\n').Length
         });
     }

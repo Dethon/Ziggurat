@@ -53,6 +53,22 @@ public class FileInfoToolTests : IDisposable
     }
 
     [Fact]
+    public void Run_ALink_IsToldAsWhatAReadOfItGives()
+    {
+        var file = Path.Combine(_testDir, "note.md");
+        File.WriteAllText(file, new string('x', 5000));
+        var written = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(file, written);
+        File.CreateSymbolicLink(Path.Combine(_testDir, "link.md"), "note.md");
+
+        var result = _tool.TestRun(Path.Combine(_testDir, "link.md"));
+
+        result["size"]!.GetValue<long>().ShouldBe(5000);
+        result["lastModified"]!.ToString().ShouldBe(written.ToString("O"));
+        result["path"]!.ToString().ShouldBe(Path.Combine(_testDir, "link.md"));
+    }
+
+    [Fact]
     public void Run_MissingPath_ReturnsExistsFalse()
     {
         var missing = Path.Combine(_testDir, "nope.md");

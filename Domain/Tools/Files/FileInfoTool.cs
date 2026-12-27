@@ -21,7 +21,7 @@ public class FileInfoTool(string rootPath)
 
         if (File.Exists(fullPath))
         {
-            var info = new FileInfo(fullPath);
+            var info = PathJail.FileAt(fullPath);
             return Ok(new FsInfoResult
             {
                 Exists = true,
@@ -39,7 +39,7 @@ public class FileInfoTool(string rootPath)
                 Exists = true,
                 Path = fullPath,
                 IsDirectory = true,
-                LastModified = new DirectoryInfo(fullPath).LastWriteTimeUtc.ToString("O")
+                LastModified = PathJail.DirectoryAt(fullPath).LastWriteTimeUtc.ToString("O")
             });
         }
 

@@ -202,16 +202,19 @@ public class TextEditToolTests : IDisposable
     }
 
     // The one text tool that holds a file whole, twice over while it writes it.
-    [Fact]
-    public void Run_AFileTooLargeToHoldWhole_IsRefused_AndLeftAsItWas()
+    [Theory]
+    [InlineData("huge.txt")]
+    [InlineData("link.txt")]
+    public void Run_AFileTooLargeToHoldWhole_IsRefused_AndLeftAsItWas(string asked)
     {
         var filePath = CreateTestFile("huge.txt", "Hello World");
+        File.CreateSymbolicLink(Path.Combine(_testDir, "link.txt"), "huge.txt");
         using (var file = File.OpenWrite(filePath))
         {
             file.SetLength(TextEditTool.MaxEditBytes + 1);
         }
 
-        _tool.TestRun(filePath, [new TextEdit("World", "Universe")])
+        _tool.TestRun(asked, [new TextEdit("World", "Universe")])
             .ShouldBeError(ToolError.Codes.InvalidArgument)["message"]!.GetValue<string>()
             .ShouldContain("too large");
 

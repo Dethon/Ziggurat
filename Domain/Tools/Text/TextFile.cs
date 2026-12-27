@@ -1,5 +1,6 @@
 using System.Buffers;
 using Domain.DTOs.FileSystem;
+using Domain.Tools.Files;
 
 namespace Domain.Tools.Text;
 
@@ -72,7 +73,7 @@ public static class TextFile
     // most, being held whole more than once while it is rewritten.
     public static FsResult<string> Whole(string fullPath, string path)
     {
-        if (new FileInfo(fullPath).Length > TextEditTool.MaxEditBytes)
+        if (PathJail.FileAt(fullPath).Length > TextEditTool.MaxEditBytes)
         {
             return FsError.Invalid<string>(
                 $"'{path}' is too large to edit as text: the most is {TextEditTool.MaxEditBytes / (1024 * 1024)} MB.");
