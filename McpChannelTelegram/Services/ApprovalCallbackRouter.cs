@@ -225,7 +225,7 @@ public sealed class ApprovalCallbackRouter
 
         if (!_pending.TryGetValue(approvalId, out var waiter))
         {
-            return await ExpiredAsync(botClient, callbackQuery, cancellationToken);
+            return await OverAsync(botClient, callbackQuery, result, cancellationToken);
         }
 
         // Everyone in a group chat sees the keyboard; only the people the approval was put to may
@@ -243,7 +243,7 @@ public sealed class ApprovalCallbackRouter
         // Settled while the tapper was being looked up: what it came to is said already, and this tap is no part of it.
         if (!waiter.SetResult(result))
         {
-            return await ExpiredAsync(botClient, callbackQuery, cancellationToken);
+            return await OverAsync(botClient, callbackQuery, result, cancellationToken);
         }
 
         if (callbackQuery.Message is not null)
@@ -269,11 +269,13 @@ public sealed class ApprovalCallbackRouter
         return true;
     }
 
-    private static async Task<bool> ExpiredAsync(
-        ITelegramBotClient botClient, CallbackQuery callbackQuery, CancellationToken cancellationToken)
+    private static async Task<bool> OverAsync(
+        ITelegramBotClient botClient, CallbackQuery callbackQuery, string tapped, CancellationToken cancellationToken)
     {
         await botClient.AnswerCallbackQuery(
-            callbackQuery.Id, "This approval request has expired.", cancellationToken: cancellationToken);
+            callbackQuery.Id,
+            tapped == ChannelProtocol.AlertDismissed ? "This alert is over." : "This approval request has expired.",
+            cancellationToken: cancellationToken);
         return true;
     }
 

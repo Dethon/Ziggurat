@@ -102,17 +102,19 @@ public class ApprovalCallbackRouterTests
             It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    [Fact]
-    public async Task HandleCallbackQueryAsync_ExpiredApproval_AnswersExpired()
+    [Theory]
+    [InlineData("tool_approve", "This approval request has expired.")]
+    [InlineData("alert_dismiss", "This alert is over.")]
+    public async Task HandleCallbackQueryAsync_OnACardThatIsOver_SaysWhatIsOver(string button, string said)
     {
-        var query = CreateCallbackQuery("tool_approve:nonexistent");
+        var query = CreateCallbackQuery($"{button}:nonexistent");
 
         var handled = await _sut.HandleCallbackQueryAsync(_botClient.Object, query, CancellationToken.None);
 
         handled.ShouldBeTrue();
         _botClient.Verify(b => b.SendRequest(
             It.Is<Telegram.Bot.Requests.AnswerCallbackQueryRequest>(r =>
-                r.Text == "This approval request has expired."),
+                r.Text == said),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
