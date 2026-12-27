@@ -227,14 +227,31 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
             Publish(lease.TopicId, live);
         }
 
-        var carried = resumed.State.BufferedMessages.Select(chunk => chunk.MessageId).OfType<string>().ToHashSet();
-        messagesStore.State.For(lease.TopicId).Messages
-            .Where(m => m.Role == "assistant" && m.MessageId is { } id && carried.Contains(id))
-            .Concat(live.HasContent ? [live] : [])
-            .ToList()
-            .ForEach(message => dispatcher.Dispatch(new ReplyGrew(lease.TopicId, message)));
+        resumed.State.BufferedMessages.OrderBy(chunk => chunk.SequenceNumber).ToList()
+            .ForEach(chunk => TellAgain(lease.TopicId, chunk, live));
 
         return true;
+    }
+
+    // What one chunk of the stream's state says to whoever follows the reply: the wire carries only what came after.
+    private void TellAgain(string topicId, ChatStreamMessage chunk, ChatMessageModel live)
+    {
+        var said = chunk.ToChatMessageModel();
+        if (chunk.UserMessage is not null)
+        {
+            dispatcher.Dispatch(new TurnAsked(topicId, said));
+        }
+        else if (chunk is { IsComplete: true, Error: null })
+        {
+            dispatcher.Dispatch(new TurnEnded(topicId, chunk.AgentInitiated));
+        }
+        else if (said.HasContent
+                 && (live.HasContent && live.MessageId == said.MessageId
+                     ? live
+                     : messagesStore.State.For(topicId).Shown(said.MessageId)) is { } grown)
+        {
+            dispatcher.Dispatch(new ReplyGrew(topicId, grown, chunk.AgentInitiated));
+        }
     }
 
     // The loop that reads the wire, on the stream a resume is already showing. Opening one and
@@ -345,8 +362,26 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
 
         if ((live ?? messagesStore.State.For(lease.TopicId).Shown(onThePage?.Piece.MessageId)) is { } grown)
         {
-            dispatcher.Dispatch(new ReplyGrew(lease.TopicId, grown));
+            dispatcher.Dispatch(new ReplyGrew(lease.TopicId, grown, chunk.AgentInitiated));
         }
+
+        if (chunk.IsComplete)
+        {
+            dispatcher.Dispatch(new TurnEnded(lease.TopicId, chunk.AgentInitiated));
+        }
+    }
+
+    internal void Asked(StreamLease lease, ChatMessageModel message)
+    {
+        lock (_lock)
+        {
+            if (Streaming(Held(lease)) is null)
+            {
+                return;
+            }
+        }
+
+        dispatcher.Dispatch(new TurnAsked(lease.TopicId, message));
     }
 
     // True when the hub told of a later reply while this lease held the topic, which nobody has asked after.

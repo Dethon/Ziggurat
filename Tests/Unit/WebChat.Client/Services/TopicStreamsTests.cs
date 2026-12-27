@@ -1,6 +1,7 @@
 using Domain.DTOs.WebChat;
 using Shouldly;
 using Tests.Unit.WebChat.Client.Fixtures;
+using WebChat.Client.Extensions;
 using WebChat.Client.Models;
 using WebChat.Client.Services.Streaming;
 using WebChat.Client.State;
@@ -95,7 +96,7 @@ public sealed class TopicStreamsTests : IDisposable
 
         lease.Append(new ChatStreamMessage { MessageId = "msg-1", IsComplete = true });
 
-        seen.ShouldBeEmpty();
+        seen.ShouldHaveSingleItem().ShouldBe(new TurnEnded("topic-1", AgentInitiated: false));
     }
 
     [Fact]
@@ -496,6 +497,78 @@ public sealed class TopicStreamsTests : IDisposable
         seen.OfType<StreamStarted>().Count().ShouldBe(1);
         seen.OfType<StreamChunk>().Select(c => c.Content).ShouldBe(["Hi", "Hi there"]);
         seen.OfType<StreamCompleted>().Count().ShouldBe(1);
+    }
+
+    #endregion
+
+    #region Whose turn it is on
+
+    // A turn's end is told once the page has all of its reply, and as whose it is: a service's runs beside a person's.
+    [Fact]
+    public void Append_ATurnsEnd_IsToldAfterItsReply_AsAPersonsOrAServices()
+    {
+        var told = Told();
+        var lease = Open();
+
+        lease.Append(Chunk("one, "));
+        lease.Append(Chunk("water the plants", "fire-1") with { AgentInitiated = true });
+        lease.Append(new ChatStreamMessage { MessageId = "topic-1", IsComplete = true, AgentInitiated = true });
+        lease.Append(Chunk("two"));
+        lease.Append(new ChatStreamMessage { MessageId = "topic-1", IsComplete = true });
+
+        told.ShouldBe(["one, ", "service: water the plants", "service's end", "one, two", "end"]);
+        Messages().Select(m => m.Content).ShouldBe(["one, two", "water the plants"]);
+    }
+
+    [Fact]
+    public void AStaleLease_TellsNoTurn()
+    {
+        var lease = Open();
+        _streams.End("topic-1");
+        var told = Told();
+
+        lease.Asked(Sent("first", "c-1").ToChatMessageModel());
+        lease.Append(new ChatStreamMessage { MessageId = "topic-1", IsComplete = true });
+
+        told.ShouldBeEmpty();
+    }
+
+    // The hub writes on the wire only what came after the state, so the ends in it are told nowhere else.
+    [Fact]
+    public void TryShowResumed_TellsTheTurnsItsStateHolds_InTheStreamsOrder()
+    {
+        var told = Told();
+
+        _streams.TryShowResumed(_streams.TryBeginResume("topic-1")!, Resumed(
+            Sent("first", "c-1") with { SequenceNumber = 1 },
+            Chunk("one, two", "msg-1") with { SequenceNumber = 6 },
+            Sent("water the plants", null) with { SequenceNumber = 3 },
+            Chunk("the plants", "fire-1") with { SequenceNumber = 4, AgentInitiated = true },
+            new ChatStreamMessage { MessageId = "topic-1", IsComplete = true, AgentInitiated = true, SequenceNumber = 5 },
+            new ChatStreamMessage { MessageId = "topic-1", IsComplete = true, SequenceNumber = 7 },
+            Sent("second", "c-2") with { SequenceNumber = 8 },
+            new ChatStreamMessage { Error = "The model failed.", IsComplete = true, SequenceNumber = 9 },
+            Chunk("three", "msg-2") with { SequenceNumber = 10 }));
+
+        told.ShouldBe([
+            "asked: first", "announced: water the plants", "service: the plants", "service's end", "one, two", "end",
+            "asked: second", "three"
+        ]);
+    }
+
+    private static ChatStreamMessage Sent(string words, string? sentAs) => new()
+    {
+        Content = words, UserMessage = new UserMessageInfo("fran", DateTimeOffset.UnixEpoch, "Fran", sentAs)
+    };
+
+    // What whoever follows the topic's replies is told, as it is told.
+    private List<string> Told()
+    {
+        var told = new List<string>();
+        _dispatcher.RegisterHandler<TurnAsked>(a => told.Add($"{(a.IsSentHere ? "asked" : "announced")}: {a.Message.Content}"));
+        _dispatcher.RegisterHandler<ReplyGrew>(a => told.Add((a.AgentInitiated ? "service: " : "") + a.Message.Content));
+        _dispatcher.RegisterHandler<TurnEnded>(a => told.Add(a.AgentInitiated ? "service's end" : "end"));
+        return told;
     }
 
     #endregion

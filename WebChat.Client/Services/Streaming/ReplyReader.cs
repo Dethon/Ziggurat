@@ -104,15 +104,15 @@ internal sealed class ReplyReader(
     // response, and the rest of the same one where the message came in beside a reply still being written (a
     // fire's). One the page shows already (its own send, or a message the stream's state drew before the wire
     // opened with it again) is no new message, and closes nothing: taking it as one cut the reply shown so far
-    // from the rest of it.
+    // from the rest of it. Its turn is told either way.
     private void DrawPersonsMessage(string topicId, ChatMessageModel said, StreamLease lease)
     {
-        if (messagesStore.State.For(topicId).ShowsPersonsMessage(said))
+        if (!messagesStore.State.For(topicId).ShowsPersonsMessage(said))
         {
-            return;
+            lease.CloseOffBubble();
+            dispatcher.Dispatch(new PersonsMessageStreamed(topicId, said));
         }
 
-        lease.CloseOffBubble();
-        dispatcher.Dispatch(new PersonsMessageStreamed(topicId, said));
+        lease.Asked(said);
     }
 }

@@ -5,6 +5,7 @@ using Shouldly;
 using Tests.Unit.WebChat.Client.Fixtures;
 using WebChat.Client.Models;
 using WebChat.Client.Services.Streaming;
+using WebChat.Client.State;
 using WebChat.Client.State.Messages;
 using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Topics;
@@ -194,6 +195,38 @@ public sealed class TopicStreamFlowTests
 
         await replyEnding;
         AssistantMessages(client).Select(m => m.Content).ShouldBe(["thinking hard and the rest", "of that too"]);
+    }
+
+    // The page draws a message once, and hears of its turn whenever the stream says it: its own send is on the page
+    // before the stream has it. An error is no turn's end, which follows it.
+    [Fact]
+    public async Task TheTurnsOnTheWire_AreTold_WhetherThePageShowsTheirMessagesOrNot()
+    {
+        await using var client = new ScriptedChatClient();
+        var transport = await client.ConnectAsync();
+        SeedTopic(client);
+        var told = new List<string>();
+        var reply = new GatedChatStream { Opening = null };
+        transport.StartsSends(reply);
+        client.Dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
+        await TestChat.Eventually(() => client.Service<TopicStreams>().Snapshot("topic-1").IsStreaming);
+        var replyEnding = client.Service<TopicStreams>().Snapshot("topic-1").Completion!;
+        client.Service<Dispatcher>().RegisterHandler<TurnAsked>(asked => told.Add($"asked: {asked.Message.Content}"));
+        client.Service<Dispatcher>().RegisterHandler<TurnEnded>(_ => told.Add("end"));
+
+        reply.Write(HubSends.MessageOf(transport.Sends.Single()));
+        reply.Write(new ChatStreamMessage { Error = "The model refused.", IsComplete = true });
+        reply.Write(new ChatStreamMessage { IsComplete = true, MessageId = "topic-1" });
+        reply.Write(new ChatStreamMessage
+        {
+            Content = "and me?", UserMessage = new UserMessageInfo("someone-else", DateTimeOffset.UnixEpoch, "Ana", "c-ana")
+        });
+        reply.Release();
+
+        await replyEnding;
+        told.ShouldBe(["asked: hello", "end", "asked: and me?"]);
+        client.Messages.State.MessagesByTopic["topic-1"].Where(m => m.Role == "user").Select(m => m.Content)
+            .ShouldBe(["hello", "and me?"]);
     }
 
     // A flaky network can push the same start twice. The topic is claimed before the resume
