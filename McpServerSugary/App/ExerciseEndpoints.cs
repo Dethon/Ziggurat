@@ -66,14 +66,20 @@ public static class ExerciseEndpoints
     }
 
     private static async Task<IResult> CreateAsync(
-        SaveExerciseRequest request, SugaryDbContext db, HomeCalendar calendar, CancellationToken ct)
+        SaveExerciseRequest request, SugaryDbContext db, HomeCalendar calendar, HttpContext http, CancellationToken ct,
+        Guid? id = null)
     {
+        if (id is { } named && await db.ExerciseSessions.IsKeptAsync(named, ct))
+        {
+            return await ReplaceAsync(named, request with { Loaded = null }, db, calendar, http, ct);
+        }
+
         if (await ValidateAsync(request, null, db, calendar, ct) is { } problem)
         {
             return problem.Answer();
         }
 
-        var session = new ExerciseSession { Id = Guid.NewGuid() };
+        var session = new ExerciseSession { Id = id ?? Guid.NewGuid() };
         Apply(request, session);
         db.ExerciseSessions.Add(session);
         await db.SaveChangesAsync(ct);

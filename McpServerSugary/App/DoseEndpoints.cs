@@ -55,14 +55,20 @@ public static class DoseEndpoints
         return [.. rows.Select(ToDto)];
     }
 
-    private static async Task<IResult> CreateAsync(SaveDoseRequest request, SugaryDbContext db, CancellationToken ct)
+    private static async Task<IResult> CreateAsync(
+        SaveDoseRequest request, SugaryDbContext db, HttpContext http, CancellationToken ct, Guid? id = null)
     {
+        if (id is { } named && await db.Doses.IsKeptAsync(named, ct))
+        {
+            return await ReplaceAsync(named, request with { Loaded = null }, db, http, ct);
+        }
+
         if (await ValidateAsync(request, db, ct) is { } problem)
         {
             return problem.Answer();
         }
 
-        var dose = new Dose { Id = Guid.NewGuid() };
+        var dose = new Dose { Id = id ?? Guid.NewGuid() };
         Apply(request, dose);
         db.Doses.Add(dose);
         await db.SaveChangesAsync(ct);

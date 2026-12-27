@@ -33,14 +33,20 @@ public static class PeriodEndpoints
     }
 
     private static async Task<IResult> CreateAsync(
-        SavePeriodRequest request, SugaryDbContext db, HomeCalendar calendar, CancellationToken ct)
+        SavePeriodRequest request, SugaryDbContext db, HomeCalendar calendar, HttpContext http, CancellationToken ct,
+        Guid? id = null)
     {
+        if (id is { } named && await db.Periods.IsKeptAsync(named, ct))
+        {
+            return await ReplaceAsync(named, request with { Loaded = null }, db, calendar, http, ct);
+        }
+
         if (await ValidateAsync(request, null, db, calendar, ct) is { } problem)
         {
             return problem.Answer();
         }
 
-        var period = new Period { Id = Guid.NewGuid(), Start = request.Start!.Value, End = request.End };
+        var period = new Period { Id = id ?? Guid.NewGuid(), Start = request.Start!.Value, End = request.End };
         db.Periods.Add(period);
         await db.SaveChangesAsync(ct);
         return Results.Created($"/api/periods/{period.Id}", ToDto(period));

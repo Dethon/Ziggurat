@@ -44,14 +44,20 @@ public static class BloodReadingEndpoints
     }
 
     private static async Task<IResult> CreateAsync(
-        SaveBloodReadingRequest request, SugaryDbContext db, HomeCalendar calendar, CancellationToken ct)
+        SaveBloodReadingRequest request, SugaryDbContext db, HomeCalendar calendar, HttpContext http,
+        CancellationToken ct, Guid? id = null)
     {
+        if (id is { } named && await db.BloodReadings.IsKeptAsync(named, ct))
+        {
+            return await ReplaceAsync(named, request with { Loaded = null }, db, calendar, http, ct);
+        }
+
         if (BloodReadingRules.Problem(request.MgPerDl, request.MeasuredAt, request.Note, calendar.Now) is { } problem)
         {
             return problem.Answer();
         }
 
-        var reading = new BloodReading { Id = Guid.NewGuid() };
+        var reading = new BloodReading { Id = id ?? Guid.NewGuid() };
         Apply(request, reading);
         db.BloodReadings.Add(reading);
         await db.SaveChangesAsync(ct);

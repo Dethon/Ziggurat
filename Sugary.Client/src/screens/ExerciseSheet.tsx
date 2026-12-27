@@ -49,7 +49,7 @@ export function ExerciseSheet({
             minutes: "",
             note: "",
           },
-          create: (session) => api.createExercise(starting ? { ...session, startedAt: new Date().toISOString() } : session),
+          create: (session, id) => api.createExercise(starting ? { ...session, startedAt: new Date().toISOString() } : session, id),
         },
   );
   const session = opening.mode === "edit" ? (edit.record ?? opening.session) : null;

@@ -121,6 +121,10 @@ const json = (method: string, body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
+// A new record under the name it is sent by, where it may be sent again: the answer to a save can be lost after the
+// server kept it, and by its name it is found there and saved as it now says, never made twice (SentAgain).
+const named = (path: string, id?: string) => (id ? `${path}?id=${id}` : path);
+
 // A record of hers deleted. One gone already, from another of her phones, is as deleted as she asked.
 const remove = (path: string) =>
   request<void>(path, { method: "DELETE" }).catch((failure) => {
@@ -217,7 +221,7 @@ export const api = {
 
   meals: (skip = 0, take = 50) => pageOf<Meal>("/meals", null, skip, take),
   allMeals: (from: string | null) => everyPage((skip) => pageOf<Meal>("/meals", from, skip, RECORD_PAGE)),
-  createMeal: (meal: SaveMeal) => request<Meal>("/meals", json("POST", meal)),
+  createMeal: (meal: SaveMeal, id?: string) => request<Meal>(named("/meals", id), json("POST", meal)),
   // `loaded` is what the sheet opened with: the server keeps whatever another phone changed since.
   updateMeal: (id: string, meal: SaveMeal, loaded: SaveMeal) =>
     request<Meal>(`/meals/${id}`, json("PUT", { ...meal, loaded })),
@@ -233,20 +237,20 @@ export const api = {
   },
 
   allDoses: (from: string | null) => everyPage((skip) => pageOf<Dose>("/doses", from, skip, RECORD_PAGE)),
-  createDose: (dose: SaveDose) => request<Dose>("/doses", json("POST", dose)),
+  createDose: (dose: SaveDose, id?: string) => request<Dose>(named("/doses", id), json("POST", dose)),
   updateDose: (id: string, dose: SaveDose, loaded: SaveDose) =>
     request<Dose>(`/doses/${id}`, json("PUT", { ...dose, loaded })),
   deleteDose: (id: string) => remove(`/doses/${id}`),
 
   // By when each session started.
   allExercise: (from: string | null) => everyPage((skip) => pageOf<Exercise>("/exercise", from, skip, RECORD_PAGE)),
-  createExercise: (session: SaveExercise) => request<Exercise>("/exercise", json("POST", session)),
+  createExercise: (session: SaveExercise, id?: string) => request<Exercise>(named("/exercise", id), json("POST", session)),
   updateExercise: (id: string, session: SaveExercise, loaded: SaveExercise) =>
     request<Exercise>(`/exercise/${id}`, json("PUT", { ...session, loaded })),
   deleteExercise: (id: string) => remove(`/exercise/${id}`),
   allBloodReadings: (from: string | null) =>
     everyPage((skip) => pageOf<BloodReading>("/blood-readings", from, skip, RECORD_PAGE)),
-  createBloodReading: (reading: SaveBloodReading) => request<BloodReading>("/blood-readings", json("POST", reading)),
+  createBloodReading: (reading: SaveBloodReading, id?: string) => request<BloodReading>(named("/blood-readings", id), json("POST", reading)),
   updateBloodReading: (id: string, reading: SaveBloodReading, loaded: SaveBloodReading) =>
     request<BloodReading>(`/blood-readings/${id}`, json("PUT", { ...reading, loaded })),
   deleteBloodReading: (id: string) => remove(`/blood-readings/${id}`),
@@ -256,7 +260,7 @@ export const api = {
 
   // All of them, newest first: a few a year, and the forecast reads every one.
   pens: () => request<Pen[]>("/pens"),
-  createPen: (pen: SavePen) => request<Pen>("/pens", json("POST", pen)),
+  createPen: (pen: SavePen, id?: string) => request<Pen>(named("/pens", id), json("POST", pen)),
   updatePen: (id: string, pen: SavePen, loaded: SavePen) =>
     request<Pen>(`/pens/${id}`, json("PUT", { ...pen, loaded })),
   deletePen: (id: string) => remove(`/pens/${id}`),
@@ -268,12 +272,12 @@ export const api = {
   profile: () => request<Profile>("/profile"),
   saveProfile: (profile: Profile, loaded: Profile) => request<Profile>("/profile", json("PUT", { ...profile, loaded })),
   measurements: () => request<Measurement[]>("/measurements"),
-  createMeasurement: (measurement: SaveMeasurement) => request<Measurement>("/measurements", json("POST", measurement)),
+  createMeasurement: (measurement: SaveMeasurement, id?: string) => request<Measurement>(named("/measurements", id), json("POST", measurement)),
   updateMeasurement: (id: string, measurement: SaveMeasurement, loaded: SaveMeasurement) =>
     request<Measurement>(`/measurements/${id}`, json("PUT", { ...measurement, loaded })),
   deleteMeasurement: (id: string) => remove(`/measurements/${id}`),
   periods: () => request<Period[]>("/periods"),
-  createPeriod: (period: SavePeriod) => request<Period>("/periods", json("POST", period)),
+  createPeriod: (period: SavePeriod, id?: string) => request<Period>(named("/periods", id), json("POST", period)),
   updatePeriod: (id: string, period: SavePeriod, loaded: SavePeriod) =>
     request<Period>(`/periods/${id}`, json("PUT", { ...period, loaded })),
   deletePeriod: (id: string) => remove(`/periods/${id}`),
@@ -305,12 +309,12 @@ export const api = {
     ),
 
   foods: () => request<Food[]>("/foods"),
-  createFood: (food: SaveFood) => request<Food>("/foods", json("POST", food)),
+  createFood: (food: SaveFood, id?: string) => request<Food>(named("/foods", id), json("POST", food)),
   updateFood: (id: string, food: SaveFood, loaded: SaveFood) =>
     request<Food>(`/foods/${id}`, json("PUT", { ...food, loaded })),
   deleteFood: (id: string) => remove(`/foods/${id}`),
   recipes: () => request<Recipe[]>("/recipes"),
-  createRecipe: (recipe: SaveRecipe) => request<Recipe>("/recipes", json("POST", recipe)),
+  createRecipe: (recipe: SaveRecipe, id?: string) => request<Recipe>(named("/recipes", id), json("POST", recipe)),
   updateRecipe: (id: string, recipe: SaveRecipe, loaded: SaveRecipe) =>
     request<Recipe>(`/recipes/${id}`, json("PUT", { ...recipe, loaded })),
   deleteRecipe: (id: string) => remove(`/recipes/${id}`),

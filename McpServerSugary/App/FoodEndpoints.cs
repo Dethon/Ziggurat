@@ -69,14 +69,20 @@ public static class FoodEndpoints
     }
 
     private static async Task<IResult> CreateAsync(
-        SaveFoodRequest request, SugaryDbContext db, TimeProvider clock, CancellationToken ct)
+        SaveFoodRequest request, SugaryDbContext db, TimeProvider clock, HttpContext http, CancellationToken ct,
+        Guid? id = null)
     {
+        if (id is { } named && await db.Foods.IsKeptAsync(named, ct))
+        {
+            return await UpdateAsync(named, request with { Loaded = null }, db, http, ct);
+        }
+
         if (Validate(request) is { } problem)
         {
             return problem.Answer();
         }
 
-        var food = new Food { Id = Guid.NewGuid(), CreatedAt = clock.GetUtcNow() };
+        var food = new Food { Id = id ?? Guid.NewGuid(), CreatedAt = clock.GetUtcNow() };
         Apply(request, food);
         db.Foods.Add(food);
         await db.SaveChangesAsync(ct);
