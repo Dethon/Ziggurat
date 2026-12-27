@@ -167,6 +167,20 @@ public class HtmlConverterTests
     [InlineData("<p>H<sub>2</sub>O</p>", "H2O")]
     public void WhatTheStylesSetApart_IsReadApart(string markup, string read) => Read(markup).ShouldBe(read);
 
+    // In code too, whose every other space and line is as it was written.
+    [Theory]
+    [InlineData("<p>run <code><span data-ziggurat-apart='space'>npm</span><span data-ziggurat-apart='space'>install</span></code></p>", "run `npm install`")]
+    [InlineData("<p>run <code><span data-ziggurat-apart='line'>npm install</span></code></p>", "run `npm install`")]
+    [InlineData("<p>run <code><span data-ziggurat-apart='line'>npm install</span><span data-ziggurat-apart='line'>npm start</span></code></p>", "run\n\n```\nnpm install\nnpm start\n```")]
+    [InlineData("<p>run <code><span data-ziggurat-apart='space'>npm</span><a data-ziggurat-apart='space' href='/i'>install</a></code></p>", "run `npm` [`install`](/i)")]
+    [InlineData("<pre><div data-ziggurat-apart='line'><span data-ziggurat-apart='space'>1</span><span data-ziggurat-apart='space'>npm install</span></div><div data-ziggurat-apart='line'><span data-ziggurat-apart='space'>2</span><span data-ziggurat-apart='space'>npm start</span></div></pre>", "```\n1 npm install\n2 npm start\n```")]
+    [InlineData("<pre><span data-ziggurat-apart='space'>1</span><span data-ziggurat-apart='space'>a</span>\n<span data-ziggurat-apart='space'>2</span><span data-ziggurat-apart='space'>  b</span></pre>", "```\n1 a\n2  b\n```")]
+    [InlineData("<pre><span data-ziggurat-apart='line'>a</span>\n<span data-ziggurat-apart='line'></span>\n<span data-ziggurat-apart='line'>b</span></pre>", "```\na\n\nb\n```")]
+    [InlineData("<pre><span data-ziggurat-apart='line'>a</span><span data-ziggurat-apart='line'><br></span><span data-ziggurat-apart='line'>b</span></pre>", "```\na\n\nb\n```")]
+    [InlineData("<pre><span data-ziggurat-apart='space'>1\n2</span><span data-ziggurat-apart='space'>a\n  b</span></pre>", "```\n1\n2\na\n  b\n```")]
+    [InlineData("<pre><span data-ziggurat-apart='space'>uno</span><span data-ziggurat-apart='space' data-ziggurat-hidden>dos</span></pre>", "```\nuno [hidden: dos]\n```")]
+    public void WhatTheStylesSetApartInCode_IsReadApart(string markup, string read) => Read(markup).ShouldBe(read);
+
     // Text the page does not show is read and marked, once for all of a part: every element of one carries the mark.
     [Theory]
     [InlineData("<p><span data-ziggurat-hidden data-ziggurat-apart='space'>Agotado</span><span>Disponible</span></p>", "[hidden: Agotado] Disponible")]
@@ -182,7 +196,9 @@ public class HtmlConverterTests
     [InlineData("<div data-ziggurat-hidden><table><tr data-ziggurat-hidden><td data-ziggurat-hidden>a</td></tr></table></div>", "[hidden: | a |\n| --- |]")]
     [InlineData("<blockquote>uno <i data-ziggurat-hidden>dos</i></blockquote>", "> uno [hidden: *dos*]")]
     [InlineData("<pre>uno <i data-ziggurat-hidden>dos</i></pre>", "```\nuno [hidden: dos]\n```")]
-    [InlineData("<p><code>uno<i data-ziggurat-hidden> dos</i></code></p>", "`uno [hidden: dos]`")]
+    [InlineData("<p><code>uno<i data-ziggurat-hidden> dos</i></code></p>", "`uno` [hidden: `dos`]")]
+    [InlineData("<p><code>uno <a href='/d' data-ziggurat-hidden>dos</a></code></p>", "`uno` [hidden: [`dos`](/d)]")]
+    [InlineData("<pre><i data-ziggurat-hidden>uno <b data-ziggurat-hidden='no'>dos</b></i></pre>", "```\n[hidden: uno] dos\n```")]
     public void WhatThePageHides_IsReadAndMarked_OnceForEachPart(string markup, string read) => Read(markup).ShouldBe(read);
 
     // In a name and in a cell as anywhere else.

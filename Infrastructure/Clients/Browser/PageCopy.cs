@@ -189,7 +189,8 @@ internal static class PageCopy
                 const within = {
                     hidden, gone, fold,
                     layout: layoutOf(style, around),
-                    inLine: around.inLine || /^inline-/.test(style.display)
+                    // Code is lines wherever it stands.
+                    inLine: !/^(code|pre)$/.test(el.localName) && (around.inLine || /^inline-/.test(style.display))
                 };
                 const shut = { ...within, hidden: true, gone: true };
                 // A component is what its shadow tree draws, with its own children where a slot of that puts them, and
@@ -197,7 +198,9 @@ internal static class PageCopy
                 if (el.shadowRoot) readLater([...el.childNodes].filter(node => !node.assignedSlot), copy, () => shut);
                 const placed = el.localName === 'slot' ? el.assignedNodes() : [];
                 const nodes = el.shadowRoot ? el.shadowRoot.childNodes : placed.length > 0 ? placed : el.childNodes;
-                const blank = within.layout === null ? new Set() : blankBetween(nodes);
+                // Written to be kept, a line break is the code's even where its boxes are laid out without it.
+                const isKept = /^(pre|break)/.test(style.whiteSpace);
+                const blank = within.layout === null || isKept ? new Set() : blankBetween(nodes);
                 const isShut = shutAway(el, style);
                 readLater([...nodes].filter(node => !blank.has(node)), copy, node => isShut(node) ? shut : within);
             };

@@ -38,6 +38,9 @@ internal sealed class SpacedText(Func<Gap, string> spell)
 
     public bool IsEmpty => _text.Length == 0;
 
+    // Whether what is written now is of a part the page hides.
+    public bool Hides => _hiding;
+
     // Its hidden parts still to be spelled (ReadText).
     public override string ToString()
     {
