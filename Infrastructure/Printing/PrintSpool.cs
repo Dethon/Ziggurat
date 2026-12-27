@@ -53,21 +53,35 @@ public sealed class PrintSpool(string rootPath, TimeProvider clock) : IPrintSpoo
         }
     }
 
-    public async Task PutAsync(string fileName, string contentType, string file, CancellationToken ct)
+    // Both halves are made beside their places first: the bytes of one document under another's entry would print as
+    // neither, or not at all where that one's job is over.
+    public async Task PutAsync(string fileName, string contentType, string file, Func<Task> ready, CancellationToken ct)
     {
         await _lock.WaitAsync(ct);
         try
         {
             Directory.CreateDirectory(rootPath);
-            File.Move(file, BlobPath(fileName), overwrite: true);
-            await WriteMetaAsync(
-                new SpoolEntry
-                {
-                    FileName = fileName,
-                    ContentType = contentType,
-                    SizeBytes = new FileInfo(BlobPath(fileName)).Length,
-                    LastWriteAt = clock.GetUtcNow()
-                }, ct);
+            var bytes = Next(BlobPath(fileName));
+            try
+            {
+                File.Move(file, bytes, overwrite: true);
+                await WriteNextMetaAsync(
+                    new SpoolEntry
+                    {
+                        FileName = fileName,
+                        ContentType = contentType,
+                        SizeBytes = new FileInfo(bytes).Length,
+                        LastWriteAt = clock.GetUtcNow()
+                    }, ct);
+                await ready();
+                File.Move(bytes, BlobPath(fileName), overwrite: true);
+                File.Move(Next(MetaPath(fileName)), MetaPath(fileName), overwrite: true);
+            }
+            finally
+            {
+                File.Delete(bytes);
+                File.Delete(Next(MetaPath(fileName)));
+            }
         }
         finally
         {
@@ -205,8 +219,12 @@ public sealed class PrintSpool(string rootPath, TimeProvider clock) : IPrintSpoo
     // write out.
     private async Task WriteMetaAsync(SpoolEntry entry, CancellationToken ct)
     {
-        var next = $"{MetaPath(entry.FileName)}.next";
-        await File.WriteAllBytesAsync(next, JsonSerializer.SerializeToUtf8Bytes(entry, _json), ct);
-        File.Move(next, MetaPath(entry.FileName), overwrite: true);
+        await WriteNextMetaAsync(entry, ct);
+        File.Move(Next(MetaPath(entry.FileName)), MetaPath(entry.FileName), overwrite: true);
     }
+
+    private Task WriteNextMetaAsync(SpoolEntry entry, CancellationToken ct) =>
+        File.WriteAllBytesAsync(Next(MetaPath(entry.FileName)), JsonSerializer.SerializeToUtf8Bytes(entry, _json), ct);
+
+    private static string Next(string path) => $"{path}.next";
 }

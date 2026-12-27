@@ -39,8 +39,8 @@ internal sealed class QueuedDocumentPlace(
             return queued;
         }
 
-        await CancelIfSubmittedAsync(ct);
-        await spool.PutAsync(fileName, ContentType, file, ct);
+        // Asked of the printer last, and then not to be broken off: what it has cancelled is not printed any more.
+        await spool.PutAsync(fileName, ContentType, file, () => CancelIfSubmittedAsync(CancellationToken.None), ct);
         return null;
     }
 

@@ -21,9 +21,9 @@ public class PrinterQueueFileSystemTests : IDisposable
     private PrintQueueCoordinator _coordinator = null!;
     private readonly PrintQueueGate _gate = new();
 
-    private PrinterQueueFileSystem Build(TimeSpan? regexMatchTimeout = null)
+    private PrinterQueueFileSystem Build(TimeSpan? regexMatchTimeout = null, PrintSpool? spool = null)
     {
-        _spool = new PrintSpool(_root, _clock);
+        _spool = spool ?? new PrintSpool(_root, _clock);
         _coordinator = new PrintQueueCoordinator(_spool, _printer, _gate, _clock,
             TimeSpan.FromMilliseconds(500), TimeSpan.FromMilliseconds(500));
         return new PrinterQueueFileSystem(
@@ -193,6 +193,49 @@ public class PrinterQueueFileSystemTests : IDisposable
 
         _printer.Canceled.ShouldBe([jobId]);
         Encoding.UTF8.GetString(_printer.Submissions[^1].Document).ShouldBe("first half, second half");
+    }
+
+    // Either is whole and has its own job: the old one until nothing can stop the new one any more, and from then on that.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ADocumentCutOffAsItTakesAnothersPlace_LeavesOneOfTheTwoToPrint(bool beforeTheOldOneIsCancelled)
+    {
+        using var cut = new CancellationTokenSource();
+        var asked = new AskedClock();
+        var fs = Build(spool: new PrintSpool(_root, asked));
+        await fs.CreateAsync("note.txt", "old", overwrite: true, true, CancellationToken.None);
+        await _spool.MarkSubmittedAsync("note.txt", 7, _clock.GetUtcNow(), CancellationToken.None);
+        if (beforeTheOldOneIsCancelled)
+        {
+            asked.Asked = cut.Cancel;
+        }
+        else
+        {
+            _printer.Cancelling = cut.Cancel;
+        }
+
+        var sent = fs.WriteBlobAsync(
+            new BlobPart("note.txt", Convert.ToBase64String("new"u8), Overwrite: true) { Transfer = "one", Last = true }, cut.Token);
+
+        await Task.WhenAny(sent);
+        cut.IsCancellationRequested.ShouldBeTrue();
+        sent.IsCanceled.ShouldBe(beforeTheOldOneIsCancelled);
+        _printer.Canceled.ShouldBe(beforeTheOldOneIsCancelled ? [] : [7]);
+        (await _spool.ReadAllBytesAsync("note.txt", CancellationToken.None)).ShouldBe(beforeTheOldOneIsCancelled ? "old"u8.ToArray() : "new"u8.ToArray());
+        (await _spool.GetAsync("note.txt", CancellationToken.None))!.JobId.ShouldBe(beforeTheOldOneIsCancelled ? 7 : null);
+        Directory.GetFiles(_root).Length.ShouldBe(2);
+    }
+
+    private sealed class AskedClock : FakeTimeProvider
+    {
+        public Action? Asked { get; set; }
+
+        public override DateTimeOffset GetUtcNow()
+        {
+            Asked?.Invoke();
+            return base.GetUtcNow();
+        }
     }
 
     // However long its parts are apart, it prints once and whole; the one it replaces goes on printing until then.
