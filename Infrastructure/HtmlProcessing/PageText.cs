@@ -103,10 +103,11 @@ internal sealed class PageText
             case IHtmlButtonElement button:
                 ReadNamed(button, name => $"[button: {name}]", breaksItsLine: false);
                 break;
+            case IHtmlAnchorElement link when link.GetAttribute("href") is { Length: > 0 }:
+                ReadLink(link, name => $"[{name}]", breaksItsLine: true);
+                break;
             case IHtmlAnchorElement link:
-                ReadNamed(
-                    link, name => link.GetAttribute("href") is { Length: > 0 } address ? $"[{name}]({address})" : name,
-                    breaksItsLine: true);
+                ReadNamed(link, name => name, breaksItsLine: true);
                 break;
             // An entry, not a markdown image: the model reaches the picture by ref through the session that listed
             // it, and the address it would otherwise carry costs context on every browse to buy nothing.
@@ -122,21 +123,62 @@ internal sealed class PageText
     // Named by its words on one line, whatever it is made of, and its pictures after it: they have no part in a
     // name, and a catalogue links its photos far more often than not. A block in a link breaks the line around it; a
     // button keeps what is in it to itself.
-    private void ReadNamed(IElement element, Func<string, string> write, bool breaksItsLine)
+    private void ReadNamed(IElement element, Func<string, string> write, bool breaksItsLine, Action? nameless = null)
     {
         var name = ReadWithin(element, Shape.Name)._text;
         _text.Leave(breaksItsLine ? name.Before : Gap.None);
-        _text.Piece(_shape == Shape.Name || name.IsEmpty ? name.ToString() : write(name.ToString()));
-        element.QuerySelectorAll("img").OfType<IHtmlImageElement>().ToList().ForEach(List);
+        if (name.IsEmpty && nameless is not null)
+        {
+            nameless();
+        }
+        else
+        {
+            _text.Piece(_shape == Shape.Name || name.IsEmpty ? name.ToString() : write(name.ToString()));
+            PicturesOf(element).ForEach(List);
+        }
+
         _text.Leave(breaksItsLine ? name.After : Gap.None);
     }
 
-    private void List(IHtmlImageElement picture)
+    // With no words of its own, it is told by what it says of itself, or by its picture: its address is the page's
+    // to give either way.
+    private void ReadLink(IHtmlAnchorElement link, Func<string, string> writeName, bool breaksItsLine)
+    {
+        var address = $"({link.GetAttribute("href")})";
+        ReadNamed(link, write, breaksItsLine, () =>
+        {
+            var pictures = PicturesOf(link);
+            var said = LinkName.SaidOf(link);
+            var shown = _shape == Shape.Name ? null : pictures.FirstOrDefault(picture => PageImageEntry.EntryFor(picture) is not null);
+            if (shown is not null && (said is null || said.Equals(PageImageEntry.LabelFor(shown), StringComparison.OrdinalIgnoreCase)))
+            {
+                List(shown, address);
+                pictures.Where(picture => picture != shown).ToList().ForEach(List);
+                return;
+            }
+
+            if ((said ?? LinkName.PicturedOf(link)) is { } name)
+            {
+                _text.Piece(_shape == Shape.Name ? name : write(name));
+            }
+
+            pictures.ForEach(List);
+        });
+
+        string write(string name) => writeName(name) + address;
+    }
+
+    private static List<IHtmlImageElement> PicturesOf(IElement element) =>
+        element.QuerySelectorAll("img").OfType<IHtmlImageElement>().ToList();
+
+    private void List(IHtmlImageElement picture) => List(picture, address: "");
+
+    private void List(IHtmlImageElement picture, string address)
     {
         if (_shape != Shape.Name && PageImageEntry.EntryFor(picture) is { } entry)
         {
             _text.Leave(Gap.Space);
-            _text.Piece(entry);
+            _text.Piece(entry + address);
             _text.Leave(Gap.Space);
         }
     }
@@ -290,7 +332,7 @@ internal sealed class PageText
                     break;
                 case IHtmlAnchorElement link when link.HasAttribute("href"):
                     WriteCode(words);
-                    ReadNamed(link, name => $"[`{name}`]({link.GetAttribute("href")})", breaksItsLine: false);
+                    ReadLink(link, name => $"[`{name}`]", breaksItsLine: false);
                     break;
                 case IHtmlImageElement picture:
                     WriteCode(words);
@@ -334,7 +376,7 @@ internal sealed class PageText
                 break;
         }
 
-        code.QuerySelectorAll("img").OfType<IHtmlImageElement>().ToList().ForEach(List);
+        PicturesOf(code).ForEach(List);
     }
 
     // As it is written, its lines told by a break or by a block of their own as often as by the text.

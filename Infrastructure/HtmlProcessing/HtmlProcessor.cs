@@ -97,6 +97,17 @@ public static class HtmlProcessor
             frame.Replace(note);
         }
 
+        // The name of a link that is an icon, and so its address, would go with the drawing.
+        foreach (var drawing in document.QuerySelectorAll("a[href] svg").ToList())
+        {
+            if (LinkName.DrawnIn(drawing) is { } name)
+            {
+                var picture = document.CreateElement("img");
+                picture.SetAttribute("alt", name);
+                drawing.Replace(picture);
+            }
+        }
+
         foreach (var noise in document.QuerySelectorAll("script, style, noscript, iframe, svg").ToList())
         {
             noise.Remove();

@@ -1,4 +1,6 @@
 using AngleSharp.Html.Parser;
+using Domain.Contracts;
+using Domain.Judgments;
 using Infrastructure.HtmlProcessing;
 using Shouldly;
 
@@ -199,6 +201,30 @@ public class HtmlConverterTests
     public void APartOfWhatIsHidden_IsReadAsHidden() =>
         HtmlConverter.Convert(new HtmlParser().ParseDocument("<nav data-ziggurat-hidden><a href='/x'>Tienda</a></nav>").QuerySelector("a")!)
             .Text.ShouldBe("[hidden: [Tienda](/x)]");
+
+    // A link with no words is named by what it says of itself, or by its picture: unnamed, its address went unread.
+    [Theory]
+    [InlineData("<a href='/p/1'><img alt='Shoe' data-img-w='300' data-img-h='300' data-img-ref='i-1'></a>", "[image i-1: Shoe](/p/1)")]
+    [InlineData("<a href='/p/1' aria-label='Shoe'><img alt='Shoe' data-img-w='300' data-img-h='300' data-img-ref='i-1'></a>", "[image i-1: Shoe](/p/1)")]
+    [InlineData("<a href='/p/1'><img alt='Front' data-img-w='300' data-img-h='300' data-img-ref='i-1'><img alt='Back' data-img-w='300' data-img-h='300' data-img-ref='i-2'></a>", "[image i-1: Front](/p/1) [image i-2: Back]")]
+    [InlineData("<a href='/p/1' aria-label='Shoe, 450 €'><img alt='Shoe' data-img-w='300' data-img-h='300' data-img-ref='i-1'></a>", "[Shoe, 450 €](/p/1) [image i-1: Shoe]")]
+    [InlineData("<a href='/p/1'><img alt='Shoe' data-img-w='300' data-img-h='300' data-img-ref='i-1'>450 €</a>", "[450 €](/p/1) [image i-1: Shoe]")]
+    [InlineData("<table><tr><td><a href='/p/1'><img alt='Shoe' data-img-w='300' data-img-h='300' data-img-ref='i-1'></a></td></tr></table>", "| [image i-1: Shoe](/p/1) |\n| --- |")]
+    [InlineData("<p data-ziggurat-hidden><a href='/p/1' data-ziggurat-hidden><img alt='Shoe' data-img-w='300' data-img-h='300' data-img-ref='i-1'></a></p>", "[hidden: [image i-1: Shoe](/p/1)]")]
+    [InlineData("<a href='/cart' aria-label='Cart'><i></i></a>", "[Cart](/cart)")]
+    [InlineData("<a href='/cart' aria-label='Cart'>2</a>", "[2](/cart)")]
+    [InlineData("<b id='c'>Your\n cart</b> <a href='/cart' aria-labelledby='none c'></a>", "**Your cart** [Your cart](/cart)")]
+    [InlineData("<a href='/cart'><img src='/icon.png' alt='Cart'></a>", "[Cart](/cart)")]
+    [InlineData("<a href='/cart' title='Cart'><img src='/icon.png' alt=''></a>", "[Cart](/cart)")]
+    [InlineData("<a href='/cart'><svg><title>Cart</title><path d='M0 0'></path></svg></a>", "[Cart](/cart)")]
+    [InlineData("<a href='/cart'><svg aria-label='Cart'><path d='M0 0'></path></svg></a>", "[Cart](/cart)")]
+    [InlineData("<a href='/cart'><svg><path d='M0 0'></path></svg></a>", "")]
+    [InlineData("<a href='/cart'><svg><title>Cart</title></svg>2 items</a>", "[2 items](/cart)")]
+    [InlineData("<a aria-label='Up here'></a>", "")]
+    public async Task ALinkWithNoWords_IsNamedByWhatItSaysOfItself_AndKeepsItsAddress(string markup, string read) =>
+        (await HtmlProcessor.ProcessAsync(
+            new BrowseRequest("t", "http://example.com/") { Caller = JudgmentCaller.None },
+            $"<html><body>{markup}</body></html>", CancellationToken.None)).Content.ShouldBe(read);
 
     private static string Read(string markup) => HtmlConverter.Convert(markup).Text;
 }
