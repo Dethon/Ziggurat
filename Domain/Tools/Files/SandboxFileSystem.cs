@@ -275,10 +275,8 @@ public class SandboxFileSystem(
     public override Task<FsResult<FsBlobReadResult>> ReadBlobAsync(string path, long offset, int length, CancellationToken ct) =>
         Within([path], on => base.ReadBlobAsync(on[0], offset, length, ct), (_, r) => r);
 
-    public override Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(
-        string path, string contentBase64, long offset, bool overwrite, bool createDirectories, CancellationToken ct) =>
-        Within([path],
-            async on => Wrote(await base.WriteBlobAsync(on[0], contentBase64, offset, overwrite, createDirectories, ct), on[0]),
+    public override Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(BlobPart part, CancellationToken ct) =>
+        Within([part.Path], async on => Wrote(await base.WriteBlobAsync(part with { Path = on[0] }, ct), on[0]),
             (own, r) => r with { Path = own.Spelled(r.Path) });
 
     private FsResult<T> Wrote<T>(FsResult<T> result, string path) where T : class

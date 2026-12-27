@@ -186,9 +186,9 @@ public sealed partial class AppsFileSystem
     }
 
     // A copy from another mount, or a sandbox command writing anything not text, streams here a chunk at a time.
-    public override async Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(
-        string path, string contentBase64, long offset, bool overwrite, bool createDirectories, CancellationToken ct)
+    public override async Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(BlobPart part, CancellationToken ct)
     {
+        var (path, contentBase64, offset, overwrite, _) = part;
         if (_author is null)
         {
             return Nobody<FsBlobWriteResult>();
@@ -218,7 +218,7 @@ public sealed partial class AppsFileSystem
                 }
 
                 var written = new BlobWriteTool(store.Repository(entry.App).WorkTree)
-                    .Run(entry.Full, contentBase64, offset, overwrite, createDirectories);
+                    .Run(part with { Path = entry.Full });
                 return AsAsked(written, entry.Full, path).Map(w => w with { Path = path });
             default:
                 return Invalid<FsBlobWriteResult>($"Write a file inside an app: /<slug>/<file> (got '{path}').");

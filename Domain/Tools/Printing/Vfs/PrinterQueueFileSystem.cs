@@ -92,9 +92,9 @@ public sealed class PrinterQueueFileSystem(
         });
     }
 
-    public override async Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(
-        string path, string contentBase64, long offset, bool overwrite, bool createDirectories, CancellationToken ct)
+    public override async Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(BlobPart part, CancellationToken ct)
     {
+        var (path, contentBase64, offset, overwrite, _) = part;
         var node = PrinterQueuePath.Parse(path);
         if (node.Kind != PrinterNodeKind.DocumentFile)
         {

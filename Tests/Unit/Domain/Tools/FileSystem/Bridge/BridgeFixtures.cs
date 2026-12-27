@@ -120,12 +120,11 @@ internal class MemoryDisk(string name, IDictionary<string, string> files, string
         }));
     }
 
-    public override Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(
-        string path, string contentBase64, long offset, bool overwrite, bool createDirectories, CancellationToken ct)
+    public override Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(BlobPart part, CancellationToken ct)
     {
-        var key = path.Trim('/');
-        var bytes = Convert.FromBase64String(contentBase64);
-        if (offset == 0)
+        var key = part.Path.Trim('/');
+        var bytes = Convert.FromBase64String(part.ContentBase64);
+        if (part.Offset == 0)
         {
             Files[key] = "";
             Writes.Add($"blob {key}");
@@ -133,7 +132,7 @@ internal class MemoryDisk(string name, IDictionary<string, string> files, string
 
         Files[key] += Encoding.Latin1.GetString(bytes);
         return Task.FromResult<FsResult<FsBlobWriteResult>>(new FsResult<FsBlobWriteResult>.Ok(
-            new FsBlobWriteResult { Path = path, BytesWritten = bytes.Length, TotalBytes = offset + bytes.Length }));
+            new FsBlobWriteResult { Path = part.Path, BytesWritten = bytes.Length, TotalBytes = part.Offset + bytes.Length }));
     }
 
     public override string FilesystemName => name;

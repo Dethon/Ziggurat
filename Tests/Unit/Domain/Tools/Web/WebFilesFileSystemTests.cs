@@ -38,7 +38,7 @@ public sealed class WebFilesFileSystemTests : IDisposable
         var mine = _mount.For(new FileSystemCaller(TestTurns.Of("mine"), null));
         var theirs = _mount.For(new FileSystemCaller(TestTurns.Of("theirs"), null));
 
-        (await mine.WriteBlobAsync("cv.pdf", Base64("my cv"), 0, false, true, CancellationToken.None))
+        (await mine.WriteBlobAsync(new BlobPart("cv.pdf", Base64("my cv")), CancellationToken.None))
             .ShouldBeOfType<FsResult<FsBlobWriteResult>.Ok>();
 
         Entries(await mine.GlobAsync("/", "*", CancellationToken.None)).ShouldBe(["cv.pdf"]);
@@ -59,10 +59,9 @@ public sealed class WebFilesFileSystemTests : IDisposable
     public async Task WhatWouldNotFit_IsRefusedByName_AndWhatIsThereStays()
     {
         var mine = _mount.For(new FileSystemCaller(TestTurns.Of("mine"), null));
-        await mine.WriteBlobAsync("a.bin", Convert.ToBase64String(new byte[600]), 0, false, true, CancellationToken.None);
+        await mine.WriteBlobAsync(new BlobPart("a.bin", Convert.ToBase64String(new byte[600])), CancellationToken.None);
 
-        var over = await mine.WriteBlobAsync(
-            "b.bin", Convert.ToBase64String(new byte[600]), 0, false, true, CancellationToken.None);
+        var over = await mine.WriteBlobAsync(new BlobPart("b.bin", Convert.ToBase64String(new byte[600])), CancellationToken.None);
 
         over.ShouldBeOfType<FsResult<FsBlobWriteResult>.Err>().Error.ErrorCode.ShouldBe(ToolError.Codes.QuotaExceeded);
         Entries(await mine.GlobAsync("/", "*", CancellationToken.None)).ShouldBe(["a.bin"]);
@@ -77,8 +76,8 @@ public sealed class WebFilesFileSystemTests : IDisposable
     public async Task ACopy_IsJudgedByWhatItAdds(string source, string destination, bool fits)
     {
         var mine = _mount.For(new FileSystemCaller(TestTurns.Of("mine"), null));
-        await mine.WriteBlobAsync("one/x.bin", Convert.ToBase64String(new byte[400]), 0, false, true, CancellationToken.None);
-        await mine.WriteBlobAsync("two/x.bin", Convert.ToBase64String(new byte[300]), 0, false, true, CancellationToken.None);
+        await mine.WriteBlobAsync(new BlobPart("one/x.bin", Convert.ToBase64String(new byte[400])), CancellationToken.None);
+        await mine.WriteBlobAsync(new BlobPart("two/x.bin", Convert.ToBase64String(new byte[300])), CancellationToken.None);
 
         var copied = await mine.CopyAsync(source, destination, overwrite: true, createDirectories: true, CancellationToken.None);
 

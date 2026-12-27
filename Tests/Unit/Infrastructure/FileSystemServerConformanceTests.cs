@@ -581,11 +581,9 @@ public class FileSystemServerConformanceTests
             Task.FromResult<FsResult<FsBlobReadResult>>(new FsResult<FsBlobReadResult>.Ok(
                 new FsBlobReadResult { ContentBase64 = "", Eof = true, TotalBytes = 0 }));
 
-        public override Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(
-            string path, string contentBase64, long offset, bool overwrite, bool createDirectories,
-            CancellationToken ct) =>
+        public override Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(BlobPart part, CancellationToken ct) =>
             Task.FromResult<FsResult<FsBlobWriteResult>>(new FsResult<FsBlobWriteResult>.Ok(
-                new FsBlobWriteResult { Path = path, BytesWritten = 0, TotalBytes = 0 }));
+                new FsBlobWriteResult { Path = part.Path, BytesWritten = 0, TotalBytes = 0 }));
     }
 
     private sealed class PickyBackend : FileSystemBackendBase

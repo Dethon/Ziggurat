@@ -144,8 +144,7 @@ public abstract class FileSystemBackendBase
     // Offset 0 begins the file and each later call goes on where the one before ended. Every part is a call of
     // its own: nothing holds the calls of one file together, says which is the last, or keeps anybody else from
     // the file between two of them, so what must be true of a write is asked in each.
-    public virtual Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(
-        string path, string contentBase64, long offset, bool overwrite, bool createDirectories, CancellationToken ct) =>
+    public virtual Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(BlobPart part, CancellationToken ct) =>
         Task.FromResult(Fail<FsBlobWriteResult>(
             ToolError.Codes.UnsupportedOperation, UnsupportedMessage(FilesystemName, $"fs_{BlobWriteOperation}")));
 

@@ -84,7 +84,6 @@ public sealed class RefusingFileSystem : FileSystemBackendBase
     public override Task<FsResult<FsBlobReadResult>> ReadBlobAsync(string path, long offset, int length, CancellationToken ct) =>
         Task.FromResult(FsError.Fail<FsBlobReadResult>(ToolError.Codes.NotFound, $"Path not found: {path}", Hint));
 
-    public override Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(
-        string path, string contentBase64, long offset, bool overwrite, bool createDirectories, CancellationToken ct) =>
-        Task.FromResult(FsError.Fail<FsBlobWriteResult>(ToolError.Codes.PermissionDenied, $"{path} is locked", Hint));
+    public override Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(BlobPart part, CancellationToken ct) =>
+        Task.FromResult(FsError.Fail<FsBlobWriteResult>(ToolError.Codes.PermissionDenied, $"{part.Path} is locked", Hint));
 }

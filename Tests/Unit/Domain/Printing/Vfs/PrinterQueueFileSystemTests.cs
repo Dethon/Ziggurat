@@ -282,7 +282,7 @@ public class PrinterQueueFileSystemTests : IDisposable
 
     private static Task<FsResult<FsBlobWriteResult>> WriteAsync(
         PrinterQueueFileSystem fs, string name, byte[] bytes, bool overwrite, long offset = 0) =>
-        fs.WriteBlobAsync(name, Convert.ToBase64String(bytes), offset, overwrite, true, CancellationToken.None);
+        fs.WriteBlobAsync(new BlobPart(name, Convert.ToBase64String(bytes), offset, overwrite), CancellationToken.None);
 
     private async Task<int> SubmittedAsync(PrinterQueueFileSystem fs, string name, string text)
     {

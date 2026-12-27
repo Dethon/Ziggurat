@@ -123,11 +123,10 @@ public sealed class WebFilesFileSystem(WebFileAreas areas, IFileSystemClient cli
         Disk.ReadBlobAsync(path, offset, length, ct);
 
     // base64 spells three bytes in four characters; the padding makes this an over-count by at most two.
-    public override async Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(
-        string path, string contentBase64, long offset, bool overwrite, bool createDirectories, CancellationToken ct) =>
-        contentBase64.Length / 4 * 3 > Area.Room
+    public override async Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(BlobPart part, CancellationToken ct) =>
+        part.ContentBase64.Length / 4 * 3 > Area.Room
             ? Full<FsBlobWriteResult>()
-            : await Disk.WriteBlobAsync(path, contentBase64, offset, overwrite, createDirectories, ct);
+            : await Disk.WriteBlobAsync(part, ct);
 
     private FsResult<T> Full<T>() where T : class => Fail<T>(
         ToolError.Codes.QuotaExceeded,

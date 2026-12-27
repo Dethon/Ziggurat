@@ -84,13 +84,13 @@ internal class InProcessMount(FileSystemBackendBase served) : IFileSystemBackend
         long offset = 0;
         await foreach (var chunk in chunks.WithCancellation(ct))
         {
-            Answered(await served.WriteBlobAsync(path, Convert.ToBase64String(chunk.Span), offset, overwrite, createDirectories, ct));
+            Answered(await served.WriteBlobAsync(new BlobPart(path, Convert.ToBase64String(chunk.Span), offset, overwrite, createDirectories), ct));
             offset += chunk.Length;
         }
 
         if (offset == 0)
         {
-            Answered(await served.WriteBlobAsync(path, "", 0, overwrite, createDirectories, ct));
+            Answered(await served.WriteBlobAsync(new BlobPart(path, "", 0, overwrite, createDirectories), ct));
         }
 
         return offset;

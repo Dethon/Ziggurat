@@ -90,8 +90,7 @@ public class MediaLibraryFileSystemTests : IDisposable
         _client.Add(Item(42));
         Directory.CreateDirectory(Path.Combine(_libraryRoot, "downloads", "99"));
 
-        (await _sut.WriteBlobAsync("downloads/99/book.epub", Convert.ToBase64String("book"u8.ToArray()),
-                offset: 0, overwrite: true, createDirectories: false, CancellationToken.None))
+        (await _sut.WriteBlobAsync(new BlobPart("downloads/99/book.epub", Convert.ToBase64String("book"u8.ToArray()), Overwrite: true, CreateDirectories: false), CancellationToken.None))
             .ShouldBeOfType<FsResult<FsBlobWriteResult>.Ok>();
     }
 
@@ -104,8 +103,7 @@ public class MediaLibraryFileSystemTests : IDisposable
     {
         _client.Add(Item(42));
 
-        var write = await _sut.WriteBlobAsync(path, Convert.ToBase64String("stale"u8.ToArray()),
-            offset: 0, overwrite: true, createDirectories: true, CancellationToken.None);
+        var write = await _sut.WriteBlobAsync(new BlobPart(path, Convert.ToBase64String("stale"u8.ToArray()), Overwrite: true), CancellationToken.None);
 
         var error = write.ShouldBeOfType<FsResult<FsBlobWriteResult>.Err>().Error;
         error.ErrorCode.ShouldBe(ToolError.Codes.UnsupportedOperation);
@@ -121,8 +119,7 @@ public class MediaLibraryFileSystemTests : IDisposable
     {
         _client.Add(Item(42));
 
-        (await _sut.WriteBlobAsync($"downloads/{dir}/book.epub", Convert.ToBase64String("book"u8.ToArray()),
-                offset: 0, overwrite: true, createDirectories: true, CancellationToken.None))
+        (await _sut.WriteBlobAsync(new BlobPart($"downloads/{dir}/book.epub", Convert.ToBase64String("book"u8.ToArray()), Overwrite: true), CancellationToken.None))
             .ShouldBeOfType<FsResult<FsBlobWriteResult>.Ok>();
     }
 
@@ -131,10 +128,7 @@ public class MediaLibraryFileSystemTests : IDisposable
     {
         _client.Add(Item(42));
 
-        var write = await _sut.WriteBlobAsync(
-            Path.Combine(_libraryRoot, "downloads", "42", "book.epub"),
-            Convert.ToBase64String("book"u8.ToArray()),
-            offset: 0, overwrite: true, createDirectories: true, CancellationToken.None);
+        var write = await _sut.WriteBlobAsync(new BlobPart(Path.Combine(_libraryRoot, "downloads", "42", "book.epub"), Convert.ToBase64String("book"u8.ToArray()), Overwrite: true), CancellationToken.None);
 
         write.ShouldBeOfType<FsResult<FsBlobWriteResult>.Err>().Error.Message.ShouldContain("removed when the download is cancelled");
     }

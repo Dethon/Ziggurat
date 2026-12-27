@@ -101,7 +101,8 @@ public static class FileSystemServerTools
 
         ["fs_blob_write"] = new(b => b.DescribeBlobWrite, served =>
             async (RequestContext<CallToolRequestParams> call, string path, string contentBase64, long offset = 0, bool overwrite = false, bool createDirectories = true, CancellationToken ct = default) =>
-                ToolResponse.Create(await served.Call(call, fs => fs.WriteBlobAsync(path, contentBase64, offset, overwrite, createDirectories, ct)))),
+                ToolResponse.Create(await served.Call(call, fs => fs.WriteBlobAsync(
+                    new BlobPart(path, contentBase64, offset, overwrite, createDirectories), ct)))),
 
         [FileSystemOperations.MoveOutCheck] = new(b => b.DescribeMoveOutCheck, served =>
             async (RequestContext<CallToolRequestParams> call, string path, CancellationToken ct = default) =>

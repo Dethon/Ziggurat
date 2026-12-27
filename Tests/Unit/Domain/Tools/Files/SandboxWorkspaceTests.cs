@@ -282,8 +282,8 @@ public sealed class SandboxWorkspaceTests : IDisposable
         await one.EditAsync("workspace/a/x.md", [new TextEdit("1", "2")], CancellationToken.None);
         await one.CopyAsync("workspace/a/x.md", "workspace/b/y.md", false, true, CancellationToken.None);
         await one.MoveAsync("workspace/b/y.md", "home/c/z.md", false, true, CancellationToken.None);
-        await one.WriteBlobAsync("workspace/d/blob.bin", Convert.ToBase64String([1, 2]), 0, false, true, CancellationToken.None);
-        await one.WriteBlobAsync("home/e/blob.bin", Convert.ToBase64String([1, 2]), 0, false, true, CancellationToken.None);
+        await one.WriteBlobAsync(new BlobPart("workspace/d/blob.bin", Convert.ToBase64String([1, 2])), CancellationToken.None);
+        await one.WriteBlobAsync(new BlobPart("home/e/blob.bin", Convert.ToBase64String([1, 2])), CancellationToken.None);
 
         _wrote.ShouldBe([
             In("workspaces", Key("one")),
@@ -348,7 +348,7 @@ public sealed class SandboxWorkspaceTests : IDisposable
             ?? Refusal(await fs.CopyAsync("workspace/mine.md", path, true, true, CancellationToken.None)),
         ["ReadBlobAsync"] = async (fs, path) => Refusal(await fs.ReadBlobAsync(path, 0, 16, CancellationToken.None)),
         ["WriteBlobAsync"] = async (fs, path) =>
-            Refusal(await fs.WriteBlobAsync(path, Convert.ToBase64String([1]), 0, true, true, CancellationToken.None))
+            Refusal(await fs.WriteBlobAsync(new BlobPart(path, Convert.ToBase64String([1]), Overwrite: true), CancellationToken.None))
     };
 
     private static ToolErrorResult? Refusal<T>(FsResult<T> result) where T : class =>

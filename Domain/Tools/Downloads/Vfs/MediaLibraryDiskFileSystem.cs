@@ -195,10 +195,9 @@ public sealed class MediaLibraryDiskFileSystem(
         await RefuseAsync<FsBlobReadResult>(DownloadsIntent.ByteRead, path, ct)
         ?? await base.ReadBlobAsync(path, offset, length, ct);
 
-    public override async Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(
-        string path, string contentBase64, long offset, bool overwrite, bool createDirectories, CancellationToken ct) =>
-        await RefuseAsync<FsBlobWriteResult>(DownloadsIntent.Land, path, ct)
-        ?? await base.WriteBlobAsync(path, contentBase64, offset, overwrite, createDirectories, ct);
+    public override async Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(BlobPart part, CancellationToken ct) =>
+        await RefuseAsync<FsBlobWriteResult>(DownloadsIntent.Land, part.Path, ct)
+        ?? await base.WriteBlobAsync(part, ct);
 
     // Every operation on this mount asks the overlay's one rule before it acts, and falls through
     // to the disk beneath when the rule says nothing.

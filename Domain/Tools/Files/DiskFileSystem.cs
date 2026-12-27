@@ -99,7 +99,6 @@ public class DiskFileSystem(
         string path, long offset, int length, CancellationToken ct) =>
         Task.FromResult(_blobRead.Run(path, offset, length));
 
-    public override Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(
-        string path, string contentBase64, long offset, bool overwrite, bool createDirectories, CancellationToken ct) =>
-        Task.FromResult(_blobWrite.Run(path, contentBase64, offset, overwrite, createDirectories));
+    public override Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(BlobPart part, CancellationToken ct) =>
+        Task.FromResult(_blobWrite.Run(part));
 }

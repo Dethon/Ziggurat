@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Domain.DTOs.FileSystem;
 using Domain.Tools;
 using Domain.Tools.Files;
 using Shouldly;
@@ -142,6 +143,6 @@ public class BlobWriteToolTests : IDisposable
     private class TestableBlobWriteTool(string root) : BlobWriteTool(root)
     {
         public JsonNode TestRun(string path, string contentBase64, long offset, bool overwrite, bool createDirectories)
-            => Run(path, contentBase64, offset, overwrite, createDirectories).ToNode();
+            => Run(new BlobPart(path, contentBase64, offset, overwrite, createDirectories)).ToNode();
     }
 }

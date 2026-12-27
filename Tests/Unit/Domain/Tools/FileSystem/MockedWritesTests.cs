@@ -338,8 +338,7 @@ public class MockedWritesTests
                 Stdout = "", Stderr = "", ExitCode = 0, Truncated = false, TimedOut = false, DurationMs = 1, Cwd = path
             });
 
-        public override Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(
-            string path, string contentBase64, long offset, bool overwrite, bool createDirectories, CancellationToken ct) =>
-            Changed($"write {path}", new FsBlobWriteResult { Path = path, BytesWritten = 0, TotalBytes = 0 });
+        public override Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(BlobPart part, CancellationToken ct) =>
+            Changed($"write {part.Path}", new FsBlobWriteResult { Path = part.Path, BytesWritten = 0, TotalBytes = 0 });
     }
 }

@@ -148,10 +148,9 @@ public class OutpostFileSystem(
         string path, long offset, int length, CancellationToken ct) =>
         Refused<FsBlobReadResult>(path) ?? await base.ReadBlobAsync(path, offset, length, ct);
 
-    public override async Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(
-        string path, string contentBase64, long offset, bool overwrite, bool createDirectories, CancellationToken ct) =>
-        Refused<FsBlobWriteResult>(path)
-        ?? await base.WriteBlobAsync(path, contentBase64, offset, overwrite, createDirectories, ct);
+    public override async Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(BlobPart part, CancellationToken ct) =>
+        Refused<FsBlobWriteResult>(part.Path)
+        ?? await base.WriteBlobAsync(part, ct);
 
     // The walk starts at the working directory rather than at the machine root. Walking from / and
     // filtering afterwards would spend the 50,000-entry scan budget on directories it is going to
