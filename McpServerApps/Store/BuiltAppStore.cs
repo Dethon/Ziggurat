@@ -204,7 +204,7 @@ public sealed class BuiltAppStore(AppsSettings settings, TimeProvider clock)
         }
 
         if (await Repository(app).EntryAsync(commit, AppManifest.FileName, ct) is not CommittedEntry.File { Bytes: var json }
-            || AppManifest.Parse(System.Text.Encoding.UTF8.GetString(json)) is not AppManifestParse.Valid { Manifest: var manifest })
+            || AppManifest.ParsePublished(System.Text.Encoding.UTF8.GetString(json)) is not AppManifestParse.Valid { Manifest: var manifest })
         {
             return null;
         }
