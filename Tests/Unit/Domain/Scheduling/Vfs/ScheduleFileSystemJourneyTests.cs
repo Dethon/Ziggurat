@@ -722,6 +722,24 @@ public class ScheduleFileSystemJourneyTests
             .ShouldBe("It next runs on Friday 2026-01-02 at 01:30, the household's time (test-plus2).");
     }
 
+    [Theory]
+    [InlineData("null")]
+    [InlineData("\"\"")]
+    [InlineData("\"signalr\", \" \"")]
+    public async Task Create_ANamelessChannelToDeliverTo_IsRefused(string deliverTo)
+    {
+        var store = new FakeScheduleStore();
+
+        var result = await Build(store).CreateAsync(
+            "/jonas/wake/schedule.json", $$"""{"prompt":"p","cron":"0 8 * * *","deliverTo":[{{deliverTo}}]}""",
+            false, true, CancellationToken.None);
+
+        var refused = result.ShouldBeOfType<FsResult<FsCreateResult>.Err>().Error;
+        refused.ErrorCode.ShouldBe(ToolError.Codes.InvalidArgument);
+        refused.Message.ShouldContain("deliverTo");
+        store.Items.ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task Create_BareRunAt_InDstGap_ReturnsInvalidArgumentError()
     {

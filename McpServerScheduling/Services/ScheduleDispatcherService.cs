@@ -19,6 +19,9 @@ public sealed class ScheduleDispatcherService(
 {
     private bool _warnedUndelivered;
 
+    // Said to have failed, and not said again until they get through: one that never can is due at every tick.
+    private readonly HashSet<(string TenantId, string Id)> _saidToFail = [];
+
     // Liveness is only ever the return value of emitting (see CLAUDE.md) — never a separate
     // property to query. This is not that: it is the loop remembering the outcome of its own last
     // attempt, to decide how soon to try again. Six missed ticks against the schedule store while
@@ -75,61 +78,74 @@ public sealed class ScheduleDispatcherService(
         var delivered = true;
         foreach (var schedule in due)
         {
-            if (await ZoneOfAsync(schedule, ct) is not { } zone)
-            {
-                continue;
-            }
-
-            var nextRun = schedule.CronExpression is null
-                ? null
-                : cronValidator.GetNextOccurrence(schedule.CronExpression, now, zone);
-
-            var plan = ScheduleFirePlanner.Plan(schedule, settings.Delivery.DefaultDeliverTo, nextRun, now);
-
-            // Held from here to the store write below, so no edit or rename lands between them and what fired is
-            // what is advanced or deleted. One written to since it was read as due is read again on the next tick.
-            if (!await store.TryBeginFireAsync(schedule, ct))
-            {
-                continue;
-            }
-
-            // Emit before mutating the store: if no active session receives the
-            // notification, leave the schedule due so the next tick retries instead of
-            // silently dropping the fire. (Trade-off: a store write that fails after a
-            // successful emit can double-fire — at-least-once is the safer default here.)
-            var emitted = false;
+            // Each on its own: one that cannot be fired stays due and sorts first, ahead of every household's.
             try
             {
-                emitted = await emitter.EmitAsync(plan.Payload, ct);
+                delivered &= await FireAsync(schedule, now, ct);
+                _saidToFail.Remove((schedule.TenantId, schedule.Id));
             }
-            finally
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                if (!emitted)
+                if (_saidToFail.Add((schedule.TenantId, schedule.Id)))
                 {
-                    await store.EndFireAsync(schedule.TenantId, schedule.Id, CancellationToken.None);
+                    logger.LogError(ex, "Schedule {ScheduleId} could not be fired; it stays due", schedule.Id);
                 }
             }
-
-            if (!emitted)
-            {
-                WarnUndeliveredOncePerOutage(schedule.Id);
-                delivered = false;
-                continue;
-            }
-
-            if (plan.DeleteAfterFire)
-            {
-                await store.DeleteAsync(schedule.TenantId, schedule.Id, ct);
-            }
-            else
-            {
-                await store.UpdateLastRunAsync(schedule.TenantId, schedule.Id, now.UtcDateTime, plan.NextRunAt, ct);
-            }
-
-            logger.LogInformation("Fired schedule {ScheduleId} for agent {AgentId}", schedule.Id, schedule.AgentId);
         }
 
         return delivered;
+    }
+
+    // False when nobody was listening for it. One left due for another reason is no outage.
+    private async Task<bool> FireAsync(Schedule schedule, DateTimeOffset now, CancellationToken ct)
+    {
+        if (await ZoneOfAsync(schedule, ct) is not { } zone)
+        {
+            return true;
+        }
+
+        var nextRun = schedule.CronExpression is null
+            ? null
+            : cronValidator.GetNextOccurrence(schedule.CronExpression, now, zone);
+
+        var plan = ScheduleFirePlanner.Plan(schedule, settings.Delivery.DefaultDeliverTo, nextRun, now);
+
+        // Held from here to the store write below, so no edit or rename lands between them and what fired is
+        // what is advanced or deleted. One written to since it was read as due is read again on the next tick.
+        if (!await store.TryBeginFireAsync(schedule, ct))
+        {
+            return true;
+        }
+
+        // Emit before mutating the store: if no active session receives the
+        // notification, leave the schedule due so the next tick retries instead of
+        // silently dropping the fire. (Trade-off: a store write that fails after a
+        // successful emit can double-fire — at-least-once is the safer default here.)
+        var emitted = false;
+        try
+        {
+            emitted = await emitter.EmitAsync(plan.Payload, ct);
+        }
+        finally
+        {
+            if (!emitted)
+            {
+                await store.EndFireAsync(schedule.TenantId, schedule.Id, CancellationToken.None);
+            }
+        }
+
+        if (!emitted)
+        {
+            WarnUndeliveredOncePerOutage(schedule.Id);
+            return false;
+        }
+
+        // The agent has it by now, so a stop calls neither off: left due, it would fire again after the restart.
+        await (plan.DeleteAfterFire
+            ? store.DeleteAsync(schedule.TenantId, schedule.Id, CancellationToken.None)
+            : store.UpdateLastRunAsync(schedule.TenantId, schedule.Id, now.UtcDateTime, plan.NextRunAt, CancellationToken.None));
+        logger.LogInformation("Fired schedule {ScheduleId} for agent {AgentId}", schedule.Id, schedule.AgentId);
+        return true;
     }
 
     // The zone a cron's next run is read in: its household's, proved by the delegation the agent signed

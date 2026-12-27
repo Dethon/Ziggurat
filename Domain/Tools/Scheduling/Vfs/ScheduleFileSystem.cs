@@ -612,6 +612,12 @@ public sealed class ScheduleFileSystem(
             return Error(ToolError.Codes.InvalidArgument, $"Invalid cron expression: {spec.Cron}");
         }
 
+        if (spec.DeliverTo?.Any(string.IsNullOrWhiteSpace) == true)
+        {
+            return Error(ToolError.Codes.InvalidArgument,
+                "deliverTo must be a list of channel ids, e.g. [\"telegram\"] or [\"voice:office-01\"]");
+        }
+
         if (spec.RunAt is { } runAt)
         {
             if (runAt.Kind == DateTimeKind.Unspecified && zone.IsInvalidTime(runAt))

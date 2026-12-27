@@ -184,6 +184,45 @@ public class ScheduleDispatcherServiceTests
         emitter.Received().Count.ShouldBe(outage ? 0 : 1);
     }
 
+    // One that cannot be fired sorts first at every tick, and took every household's schedules down with it.
+    [Fact]
+    public async Task DispatchDueAsync_AScheduleThatCannotBeFired_StopsNoOther_AndIsNamedOnce()
+    {
+        var store = Store();
+        store.Setup(s => s.GetDueSchedulesAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([OneShot() with { Id = "broken", DeliverTo = [null!] }, OneShot()]);
+        using var logs = CapturingLoggerProvider.ForLevel(LogLevel.Error);
+        var dispatcher = BuildDispatcher(store.Object, Probe(delivers: true), logs: logs);
+
+        await dispatcher.DispatchDueAsync(CancellationToken.None);
+        await dispatcher.DispatchDueAsync(CancellationToken.None);
+
+        store.Verify(s => s.DeleteAsync("home", "once", It.IsAny<CancellationToken>()), Times.Exactly(2));
+        logs.Messages.ShouldHaveSingleItem().ShouldContain("broken");
+    }
+
+    // Left as it was, what the agent has been handed would fire again once the server is back.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DispatchDueAsync_AStopAsAFireIsHandedOver_StillSettlesIt(bool recurring)
+    {
+        var schedule = recurring ? Recurring() : OneShot();
+        var store = StoreWithDue(schedule);
+        using var stopping = new CancellationTokenSource();
+        List<CancellationToken> settledWith = [];
+        store.Setup(s => s.DeleteAsync("home", schedule.Id, It.IsAny<CancellationToken>()))
+            .Callback((string _, string _, CancellationToken ct) => settledWith.Add(ct));
+        store.Setup(s => s.UpdateLastRunAsync("home", schedule.Id, It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .Callback((string _, string _, DateTime _, DateTime? _, CancellationToken ct) => settledWith.Add(ct));
+        var emitter = Probe(delivers: true);
+
+        await BuildDispatcher(store.Object, emitter, new CronValidator()).DispatchDueAsync(stopping.Token);
+
+        emitter.Received().Count.ShouldBe(1);
+        settledWith.ShouldHaveSingleItem().CanBeCanceled.ShouldBeFalse();
+    }
+
     private static Schedule Recurring() =>
         new() { Id = "daily", TenantId = "home", AgentId = "jonas", Prompt = "p", CronExpression = "0 8 * * *", CreatedAt = DateTime.UtcNow };
 
