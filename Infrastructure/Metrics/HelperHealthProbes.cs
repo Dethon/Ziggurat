@@ -5,10 +5,12 @@ using Microsoft.Extensions.Hosting;
 namespace Infrastructure.Metrics;
 
 // A helper container a household runs beside one of its servers (Home Assistant beside its server,
-// qBittorrent beside the library) has no tunnel, so nothing of the deployment can reach it to ask.
-// The server beside it can: it probes each helper and beats that helper's heartbeat on its own feed
-// while it answers, so the helper is a tile of its own that goes red when it stops — the reading the
-// deployment's own probes give a container (HttpHealthProbeService): any HTTP answer means it is up.
+// qBittorrent beside the library) has no tunnel, so nothing of the deployment can reach it to ask, and
+// the deployment's own that run agents' code (the checks' browser, the scripts' runner) are on networks
+// the dashboard is kept off. The server beside it can: it probes each helper and beats that helper's
+// heartbeat on its own feed while it answers, so the helper is a tile of its own that goes red when it
+// stops — the reading the deployment's own probes give a container (HttpHealthProbeService): any HTTP
+// answer means it is up.
 public sealed class HelperHealthProbes(
     IMetricsPublisher publisher,
     HttpClient http,

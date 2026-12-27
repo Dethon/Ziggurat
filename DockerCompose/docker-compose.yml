@@ -372,6 +372,9 @@ services:
       # one connection a run, carrying the script and what its calls are answered with, and nothing that
       # opens anything. Without it no script runs.
       BACKGROUND__RUNNER: ws://apps-runner:8080/
+      # Those two on the dashboard, reported by the one server that reaches them.
+      METRICS__HELPERS__apps-browser: http://apps-browser:10080/
+      METRICS__HELPERS__apps-runner: http://apps-runner:8080/
       # The keys a built app's notifications are pushed with, WebChat's and Sugary's own, to the devices
       # WebChat keeps in Redis above; without either no app has notifications. A push service's address is
       # somebody's word, so it is dialled only if public.

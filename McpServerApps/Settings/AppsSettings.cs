@@ -1,6 +1,7 @@
 using Domain.DTOs;
 using Domain.Security;
 using Infrastructure.Clients.Accounts;
+using Infrastructure.Metrics;
 using Mcp.Hosting;
 
 namespace McpServerApps.Settings;
@@ -32,6 +33,10 @@ public record AppsSettings : IMcpHostSettings
     // devices an app's notifications go to. Empty hears nothing (an app session then stops only when its
     // assertion comes due for renewal), and no app has notifications or a background run on the timer.
     public string RedisConnectionString { get; init; } = "";
+
+    // Its own feed is Redis's above; METRICS__HELPERS__ names the containers only this server reaches, the checks'
+    // browser and the background scripts' runner, which it reports beside itself.
+    public MetricsFeedConfig Metrics { get; init; } = new();
 
     // Where the agent answers a built app's reads (AppCalls.AgentPath), on the deployment's network
     // (AGENTURL). Empty reaches no agent: every read answers unavailable.
