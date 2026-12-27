@@ -46,14 +46,29 @@ describe("what a card asks with one tap", () => {
     expect(tries.state().busy).toBe(false);
   });
 
-  it("says what the card has to say of its own, a list it could not read, and takes it back", () => {
+  it("says that the list could not be read, until it was", () => {
     const tries = openTries();
     const heard: (string | null)[] = [];
     const stop = tries.subscribe(() => heard.push(tries.state().error));
-    tries.say("It could not be read.");
-    tries.say(null);
+    tries.unread("It could not be read.");
+    tries.unread(null);
     stop();
-    tries.say("Unheard.");
+    tries.unread("Unheard.");
     expect(heard).toEqual(["It could not be read.", null]);
+  });
+
+  // A walk refused over one already going has the list read again, and whatever comes of that reading is no
+  // answer to the walk.
+  it("keeps why a try was refused, whether the list is then read or not", async () => {
+    const tries = openTries();
+    await tries.tap(async () => "There's already a session going.");
+    tries.unread("No connection.");
+    expect(tries.state().error).toBe("There's already a session going.");
+    tries.unread(null);
+    expect(tries.state().error).toBe("There's already a session going.");
+
+    tries.unread("No connection.");
+    tries.say(null);
+    expect(tries.state().error).toBe("No connection.");
   });
 });

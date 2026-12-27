@@ -39,7 +39,7 @@ export function ProfileCard({
   const today = localDay(new Date(useMinute()));
   const thisYear = today.slice(0, 4);
   const [measurements, setMeasurements] = useState<Measurement[] | null>(null);
-  const { error, tap, say } = useTries();
+  const { error, tap, say, unread } = useTries();
   const [sheet, setSheet] = useState<{ kind: MeasurementKind; measurement?: Measurement } | null>(null);
   // A kind's history screen, kept open under an entry opened from it, so closing the entry returns there.
   const [viewing, setViewing] = useState<{ kind: MeasurementKind; range: HistoryRange } | null>(null);
@@ -47,11 +47,11 @@ export function ProfileCard({
   const load = useCallback(async () => {
     try {
       setMeasurements(await api.measurements());
-      say(null);
+      unread(null);
     } catch (failure) {
-      say(errorMessage(failure, t));
+      unread(errorMessage(failure, t));
     }
-  }, [t, say]);
+  }, [t, unread]);
 
   useEffect(() => {
     void load();
@@ -234,6 +234,7 @@ export function ProfileCard({
           onClose={() => setSheet(null)}
           onSaved={() => {
             setSheet(null);
+            say(null);
             toast({ text: t("measurementSaved") });
             void load();
           }}

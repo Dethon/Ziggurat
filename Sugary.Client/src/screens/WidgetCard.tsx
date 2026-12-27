@@ -19,14 +19,14 @@ export function WidgetCard() {
   const [confirm, confirming] = useConfirm();
   const [createdAt, setCreatedAt] = useState<string | null | undefined>(undefined);
   const [address, setAddress] = useState<string | null>(null);
-  const { busy, error, tap, say } = useTries();
+  const { busy, error, tap, say, unread } = useTries();
 
   useEffect(() => {
     api.widget().then(
       (state) => setCreatedAt(state.createdAt),
-      (failure) => say(errorMessage(failure, t)),
+      (failure) => unread(errorMessage(failure, t)),
     );
-  }, [t, say]);
+  }, [t, unread]);
 
   async function mint() {
     await tap(() =>

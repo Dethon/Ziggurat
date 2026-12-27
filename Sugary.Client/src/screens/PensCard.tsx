@@ -44,18 +44,18 @@ export function PensCard({ readOnly = false }: { readOnly?: boolean }) {
   const [pens, setPens] = useState<Pen[] | null>(null);
   const [publicKey, setPublicKey] = useState<string | null>(null);
   const [reminders, setReminders] = useState<PushState | null>(null);
-  const { busy, error, tap, say } = useTries();
+  const { busy, error, tap, say, unread } = useTries();
   const [sheet, setSheet] = useState<Opening<Pen, PenFields, SavePen> | null>(null);
   const day = (value: string) => formatDays(value, value, language, thisYear);
 
   const load = useCallback(async () => {
     try {
       setPens(await api.pens());
-      say(null);
+      unread(null);
     } catch (failure) {
-      say(errorMessage(failure, t));
+      unread(errorMessage(failure, t));
     }
-  }, [t, say]);
+  }, [t, unread]);
 
   useEffect(() => {
     void load();

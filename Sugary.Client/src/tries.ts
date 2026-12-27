@@ -2,6 +2,7 @@
 // time, and why the last one failed until the next.
 export interface TriesState {
   busy: boolean;
+  // Why the last try failed; or else why the list it shows could not be read.
   error: string | null;
 }
 
@@ -11,16 +12,21 @@ export interface Tries {
   // The work answers what to say of it, or null once it is done. A tap while one is on its way does nothing:
   // the first is the one she sees answered.
   tap: (work: () => Promise<string | null>) => Promise<void>;
-  // Anything else the notice says: a list that could not be read, or null once it was.
+  // The same of what was tried without a tap here: from a sheet, or a toast.
   say: (error: string | null) => void;
+  // Why its list could not be read, or null once it was: never in place of why a try failed, whose list may be
+  // read again because it did.
+  unread: (error: string | null) => void;
 }
 
 export function openTries(): Tries {
   const listeners = new Set<() => void>();
+  let said: { busy: boolean; tried: string | null; unread: string | null } = { busy: false, tried: null, unread: null };
   let state: TriesState = { busy: false, error: null };
 
-  function put(change: Partial<TriesState>) {
-    state = { ...state, ...change };
+  function put(change: Partial<typeof said>) {
+    said = { ...said, ...change };
+    state = { busy: said.busy, error: said.tried ?? said.unread };
     listeners.forEach((listener) => listener());
   }
 
@@ -34,13 +40,14 @@ export function openTries(): Tries {
       if (state.busy) {
         return;
       }
-      put({ busy: true, error: null });
+      put({ busy: true, tried: null });
       try {
-        put({ error: await work() });
+        put({ tried: await work() });
       } finally {
         put({ busy: false });
       }
     },
-    say: (error) => put({ error }),
+    say: (tried) => put({ tried }),
+    unread: (unread) => put({ unread }),
   };
 }

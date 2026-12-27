@@ -34,7 +34,7 @@ export function CycleScreen({ readOnly = false }: { readOnly?: boolean }) {
   const { t, language } = useSettings();
   const toast = useToast();
   const [periods, setPeriods] = useState<Period[] | null>(null);
-  const { busy, error, tap, say } = useTries();
+  const { busy, error, tap, say, unread } = useTries();
   const [sheet, setSheet] = useState<Opened | null>(null);
   const [notes, setNotes] = useState<DayNote[]>([]);
   const [openDay, setOpenDay] = useState<string | null>(null);
@@ -52,12 +52,12 @@ export function CycleScreen({ readOnly = false }: { readOnly?: boolean }) {
       const [recorded, written] = await Promise.all([api.periods(), api.dayNotes()]);
       setPeriods(recorded);
       setNotes(written);
-      say(null);
+      unread(null);
       void loadPhases();
     } catch (failure) {
-      say(errorMessage(failure, t));
+      unread(errorMessage(failure, t));
     }
-  }, [t, say, loadPhases]);
+  }, [t, unread, loadPhases]);
 
   useEffect(() => {
     void load();
@@ -100,6 +100,7 @@ export function CycleScreen({ readOnly = false }: { readOnly?: boolean }) {
     try {
       await api.deletePeriod(period.id);
       setSheet(null);
+      say(null);
       await load();
       toast({
         text: t("periodDeleted"),
@@ -317,6 +318,7 @@ export function CycleScreen({ readOnly = false }: { readOnly?: boolean }) {
           onClose={() => setOpenDay(null)}
           onSaved={(saved) => {
             putDay(saved);
+            say(null);
             toast({ text: t(nothingSaid(saved) ? "dayCleared" : "daySaved") });
           }}
           behind={{ elsewhere: (now, was) => putDay(now ?? emptyDay(was.day)), reread: load }}

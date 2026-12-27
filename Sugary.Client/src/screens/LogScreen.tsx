@@ -64,7 +64,7 @@ export function LogScreen({
   const [periods, setPeriods] = useState<Period[]>([]);
   const [doseSheet, setDoseSheet] = useState<Dose | "new" | null>(null);
   const [more, setMore] = useState(false);
-  const { busy, error, tap, say } = useTries();
+  const { busy, error, tap, say, unread } = useTries();
   // The meal open in its sheet, drawn from the list so a dose changed from the sheet shows in it.
   const [openMeal, setOpenMeal] = useState<Meal | null>(null);
   const [query, setQuery] = useState("");
@@ -90,12 +90,12 @@ export function LogScreen({
         setSessions(done);
         setReadings(pricked);
         setMore(hasMore);
-        say(null);
+        unread(null);
       } catch (failure) {
-        say(errorMessage(failure, t));
+        unread(errorMessage(failure, t));
       }
     },
-    [t, say],
+    [t, unread],
   );
 
   useEffect(() => {
@@ -453,6 +453,7 @@ export function LogScreen({
           behind={mealBehind}
           onChanged={() => {
             setOpenMeal(null);
+            say(null);
             onChanged();
             void loadPage(0);
           }}

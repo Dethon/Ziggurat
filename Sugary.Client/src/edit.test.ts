@@ -174,30 +174,23 @@ describe("a record open in a sheet", () => {
   });
 
   // She had a period open in the sheet while her other phone noted one over the same days.
-  it("has the list behind read again when her log changed meanwhile, says why after, and keeps what she typed", async () => {
+  it("says why when her log changed meanwhile, without waiting for the list behind to be read again, and keeps what she typed", async () => {
     const period: Period = { id: "p1", start: "2026-11-01", end: "2026-11-04" };
     const { told, after } = behind<Period>();
     const edit = openEdit(periodRecord("2026-11-09"), { record: period }, en);
     edit.set({ end: "2026-11-08" });
-    const [asked, read] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
-    const reread = () => {
-      asked.resolve();
-      return read.promise;
-    };
+    const reread = vi.fn(() => new Promise<void>(() => {}));
     refuseBy("period-overlaps", { start: "2026-11-07" });
-    const saving = edit.save({ ...after, reread });
-    await asked.promise;
-    expect(edit.state()).toMatchObject({ busy: true, error: null });
+    await edit.save({ ...after, reread });
 
-    read.resolve();
-    await saving;
+    expect(reread).toHaveBeenCalledTimes(1);
     expect(edit.state()).toMatchObject({ fields: { start: "2026-11-01", end: "2026-11-08" }, busy: false, canSave: true });
     expect(edit.state().error).toBe(en("periodOverlaps", { start: formatDays("2026-11-07", "2026-11-07", "en", String(new Date().getFullYear())) }));
     expect(told).toEqual({ saved: [], elsewhere: [] });
   });
 
   // The dose sheet takes a meal that is gone out of the dose, which no list has left to be unticked on.
-  it("may take out of the fields what is gone as the list is read again, and still says why", async () => {
+  it("may take out of the fields what is gone, and still says why", async () => {
     const edit = openEdit(doseRecord("en"), { record: dose }, en);
     edit.set({ mealIds: ["m1", "m2"] });
     refuseBy("meal-gone", { mealIds: ["m2"] });
@@ -300,7 +293,7 @@ describe("something new made with one tap", () => {
     expect(reread).not.toHaveBeenCalled();
   });
 
-  it("is refused with what is in its way, the list behind read again first", async () => {
+  it("is refused with what is in its way, and the list behind is read again", async () => {
     const { after, told, reread } = behind<Exercise>();
     const since = "2026-11-05T17:20:37+00:00";
     refuseBy("session-running", { since });
