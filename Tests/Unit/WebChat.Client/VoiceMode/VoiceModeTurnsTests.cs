@@ -196,6 +196,109 @@ public sealed class VoiceModeTurnsTests
         resumed.Release();
     }
 
+    // The state the page comes back to begins with the turns it has heard already, and only the one it waits on goes
+    // on: the sentence being written is not over for them.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheReplyToOnesOwnTypedMessage_IsSaidInOnePiece_WhenItsWireIsLost(bool overMeanwhile)
+    {
+        await using var client = await StartAsync();
+        var reply = await AnsweringTheTypedMessageAsync(client);
+        reply.Write(Text("m2", "El jueves sal"));
+        await TestChat.Eventually(() => Shown(client, "El jueves sal"));
+        await LoseWireAsync(client, reply);
+
+        ChatStreamMessage[] rest = [Text("m2", overMeanwhile ? "El jueves saldrá el sol todo el día." : "El jueves sal")];
+        var resumed = await BackAsync(client, history: [], carried:
+        [
+            HubSends.MessageOf(client.Transport.Sends.Single()), Text("m1", First), _end, _typed,
+            .. overMeanwhile ? [.. rest, _end] : rest
+        ]);
+        if (!overMeanwhile)
+        {
+            resumed.Write(Text("m2", "drá el sol todo el día."));
+            resumed.Write(_end);
+        }
+
+        await TestChat.Eventually(() => client.Voice.Calls.Count(call => call == "finish") == 2);
+        client.Voice.Said.ShouldBe([First.Trim(), "El jueves saldrá el sol todo el día."]);
+        resumed.Release();
+    }
+
+    [Fact]
+    public async Task AnApprovalAskedAloud_IsStillAnswered_WhenItsWireIsLost()
+    {
+        await using var client = await StartAsync();
+        var reply = await AnsweringTheTypedMessageAsync(client);
+        reply.Write(Approval("fran"));
+        await TestChat.Eventually(() => client.Voice.Calls.Count(call => call == "finish") == 2);
+        client.Transport.Answer("GetPendingApprovalsForTopic", (IReadOnlyList<ToolApprovalRequestMessage>)[Approval("fran").ApprovalRequest!]);
+        await LoseWireAsync(client, reply);
+
+        var resumed = await BackAsync(client, history: [], carried:
+            [HubSends.MessageOf(client.Transport.Sends.Single()), Text("m1", First), _end, _typed]);
+        client.Service<VoiceModeEffect>().Said();
+        await client.Clock.AdvancePastAsync(TimeSpan.FromMilliseconds(Options.PlaybackTailMs));
+
+        await TestChat.Eventually(() => client.Voice.Listens == 2);
+        client.Voice.Said.ShouldBe([First.Trim(), "¿Apruebas turn_off? Di sí o no."]);
+        resumed.Release();
+    }
+
+    // A service's turn over long since is no news either: the conversation goes on once the stream ends.
+    [Fact]
+    public async Task AReplySaidBeforeItsStreamEnds_IsFollowedUp_WhenTheWireIsLostBetween()
+    {
+        await using var client = await StartAsync();
+        var reply = await AskedAsync(client, "qué tiempo hará");
+        ChatStreamMessage[] written =
+        [
+            Sent("riega las plantas", "scheduler", sentAs: null), Text("fire-1", Others) with { AgentInitiated = true },
+            _end with { AgentInitiated = true }, Text("m1", First), _end
+        ];
+        written.ToList().ForEach(reply.Write);
+        await TestChat.Eventually(() => client.Voice.Calls.Contains("finish"));
+        client.Service<VoiceModeEffect>().Said();
+        await LoseWireAsync(client, reply);
+
+        var resumed = await BackAsync(
+            client, history: [], carried: [HubSends.MessageOf(client.Transport.Sends.Single()), .. written]);
+        Phase(client).ShouldBe(VoiceModePhase.Thinking);
+        resumed.Release();
+
+        await TestChat.Eventually(() => !client.Streaming.State.StreamingTopics.Contains("topic-1"));
+        await client.Clock.AdvancePastAsync(TimeSpan.FromMilliseconds(Options.PlaybackTailMs));
+        await TestChat.Eventually(() => client.Voice.Listens == 2);
+        client.Voice.Said.ShouldBe([First.Trim()]);
+    }
+
+    // Said, and typed again as it was not answered yet: two messages, each with a reply of its own.
+    [Fact]
+    public async Task TheSameWordsSentTwice_HaveBothRepliesSaid_WhenTheFirstEndedWhileItsWireWasLost()
+    {
+        await using var client = await StartAsync();
+        var reply = await AskedAsync(client, "qué tiempo hará");
+        reply.Write(HubSends.MessageOf(client.Transport.Sends.Single()));
+        reply.Write(Text("m1", First + "Lleva"));
+        await TestChat.Eventually(() => client.Voice.Said.Count == 1);
+        await LoseWireAsync(client, reply);
+
+        var resumed = await BackAsync(client,
+            history:
+            [
+                new ChatHistoryMessage(null, "user", "qué tiempo hará", null, null, EntryId: "e1")
+                    { SentAs = client.Transport.Sends.Single().SentAs },
+                new ChatHistoryMessage("m1", "assistant", First + Rest, null, null, EntryId: "e2")
+            ],
+            carried: [Sent("qué tiempo hará", "fran", "c-typed"), Text("m2", Others)]);
+        resumed.Write(_end);
+
+        await TestChat.Eventually(() => client.Voice.Calls.Contains("finish"));
+        client.Voice.Said.ShouldBe([First.Trim(), Rest, Others]);
+        resumed.Release();
+    }
+
     // Its own stream ended meanwhile, and the topic is on another turn's: the end is told nowhere, and the rest of
     // the reply is found by the words it answers, in the conversation read again.
     [Theory]
@@ -261,11 +364,7 @@ public sealed class VoiceModeTurnsTests
     {
         await using var client = await StartAsync();
         var reply = await AskedAsync(client, "qué tiempo hará");
-        reply.Write(new ChatStreamMessage
-        {
-            ApprovalRequest = new ToolApprovalRequestMessage(
-                "approval-1", [new ToolApprovalRequest(null, "mcp__home__turn_off", new Dictionary<string, object?>())], "ana")
-        });
+        reply.Write(Approval("ana"));
         reply.Write(Text("m1", First));
 
         await TestChat.Eventually(() => client.Voice.Said.Count > 0);
@@ -275,6 +374,26 @@ public sealed class VoiceModeTurnsTests
     }
 
     private static readonly ChatStreamMessage _end = new() { IsComplete = true, MessageId = "topic-1" };
+
+    private static readonly ChatStreamMessage _typed = Sent("¿y el jueves?", "fran", "c-typed");
+
+    // The reply to what was said is over, and the one to what was typed meanwhile follows on the same stream.
+    private static async Task<GatedChatStream> AnsweringTheTypedMessageAsync(ScriptedChatClient client)
+    {
+        var reply = await AskedAsync(client, "qué tiempo hará");
+        reply.Write(Text("m1", First));
+        reply.Write(_end);
+        reply.Write(_typed);
+        await TestChat.Eventually(() => client.Streaming.State.TurnsOn("topic-1").Persons
+                                        && client.Voice.Calls.Contains("finish"));
+        return reply;
+    }
+
+    private static ChatStreamMessage Approval(string askedBy) => new()
+    {
+        ApprovalRequest = new ToolApprovalRequestMessage(
+            "approval-1", [new ToolApprovalRequest(null, "mcp__home__turn_off", new Dictionary<string, object?>())], askedBy)
+    };
 
     private static ChatStreamMessage Text(string id, string words) => new() { MessageId = id, Content = words };
 

@@ -31,6 +31,9 @@ public record TurnAsked(string TopicId, ChatMessageModel Message) : IAction
 {
     // A person's own send. A service's turn is announced, and a message from another channel is shown, under no send.
     public bool IsSentHere => Message.CorrelationId is not null;
+
+    // The same each time the message is told: its send, or when it was written where no send names it.
+    public string Name => Message.CorrelationId ?? $"{Message.Timestamp:O}";
 }
 
 // One turn on the topic's stream ended, whatever follows it there. A stop ends the stream and tells no turn's end.

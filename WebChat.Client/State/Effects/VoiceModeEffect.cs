@@ -57,12 +57,19 @@ public sealed class VoiceModeEffect : IDisposable
     private DotNetObjectReference<VoiceModeEffect>? _self;
     private VoiceModeOptions? _options;
 
-    // The message whose reply is said, the messages there were before the first, and what of the replies was said.
-    // The narration is there from the words heard until the microphone opens again.
+    // The message whose reply is said, by its words until the stream has named it, the messages there were before the
+    // first, and what of the replies was said. The narration is there from the words heard until the microphone opens
+    // again.
     private string _asked = "";
+    private string? _askedAs;
     private IReadOnlySet<string?> _before = new HashSet<string?>();
     private ReplyNarration? _narration;
     private bool _awaitingReply;
+
+    // The messages the stream has told since then, and the person's whose turn it is telling: taken up after an
+    // interruption it tells all of them again, and the turns before the awaited one are no news.
+    private readonly HashSet<string> _told = [];
+    private string? _telling;
     private string? _ticket;
     private string? _speechUrl;
     private bool _replyBegan;
@@ -272,6 +279,8 @@ public sealed class VoiceModeEffect : IDisposable
         Show(VoiceModePhase.Thinking);
         _narration = new ReplyNarration(_options.FirstSegmentMinChars, _options.SegmentMinChars);
         _asked = text;
+        _askedAs = _telling = null;
+        _told.Clear();
         _before = OnThePage().Select(message => message.MessageId).ToHashSet();
         _awaitingReply = true;
         _replyBegan = _overUnheard = _saidAndWaiting = false;
@@ -422,11 +431,15 @@ public sealed class VoiceModeEffect : IDisposable
     // The reply to what was heard is still to come or being written, as far as this page knows.
     private bool Awaits(string topicId) => _awaitingReply && !_overUnheard && topicId == TopicId;
 
+    // What the stream tells now is of the awaited turn: no service's, beside it, nor one told again before it.
+    private bool IsOfTheAwaited(string topicId, bool agentInitiated) =>
+        Awaits(topicId) && !agentInitiated && _telling == _askedAs;
+
     private string? Me => _identity.State.SignedIn?.UserId;
 
     private void OnReplyGrew(ReplyGrew grew)
     {
-        if (!Awaits(grew.TopicId) || grew.AgentInitiated || _narration is not { } narration)
+        if (!IsOfTheAwaited(grew.TopicId, grew.AgentInitiated) || _narration is not { } narration)
         {
             return;
         }
@@ -441,7 +454,7 @@ public sealed class VoiceModeEffect : IDisposable
     // Whatever follows on the stream answers somebody else, or the person's own next message, which says so itself.
     private async Task OnTurnEndedAsync(TurnEnded ended)
     {
-        if (Awaits(ended.TopicId) && !ended.AgentInitiated)
+        if (IsOfTheAwaited(ended.TopicId, ended.AgentInitiated))
         {
             await SayWhatIsLeftAsync();
         }
@@ -456,9 +469,15 @@ public sealed class VoiceModeEffect : IDisposable
             return;
         }
 
+        _telling = asked.IsSentHere ? asked.Name : _telling;
+        if (!_told.Add(asked.Name))
+        {
+            return;
+        }
+
         if (asked.IsSentHere && asked.Message.SenderId == Me)
         {
-            GoOnWith(asked.Message.Content);
+            GoOnWith(asked.Name, asked.Message.Content);
         }
         else if (_saidAndWaiting)
         {
@@ -470,11 +489,12 @@ public sealed class VoiceModeEffect : IDisposable
         }
     }
 
-    private void GoOnWith(string asked)
+    private void GoOnWith(string name, string words)
     {
         _overUnheard = false;
-        if (_awaitingReply && asked == _asked)
+        if (_awaitingReply && _askedAs is null && words == _asked)
         {
+            _askedAs = name;
             return;
         }
 
@@ -485,7 +505,7 @@ public sealed class VoiceModeEffect : IDisposable
 
         // A microphone about to open for a follow-up stays closed.
         _turn++;
-        _asked = asked;
+        (_asked, _askedAs) = (words, name);
         _awaitingReply = _replyBegan = true;
         _saidAndWaiting = false;
     }
@@ -553,7 +573,8 @@ public sealed class VoiceModeEffect : IDisposable
     private IEnumerable<ChatMessageModel> ReplyOnThePage()
     {
         var page = OnThePage();
-        var asked = page.ToList().FindLastIndex(m => m.Role == "user" && m.Content == _asked);
+        var asked = page.ToList().FindLastIndex(m => m.Role == "user"
+            && (_askedAs is null || m.CorrelationId is null ? m.Content == _asked : m.CorrelationId == _askedAs));
         return asked < 0
             ? []
             : page.Skip(asked + 1).TakeWhile(m => m.Role != "user")
