@@ -757,6 +757,26 @@ public class ChatMonitorSteeringTests
         ToolLoopRun.Render(Transcript.Shown(run.Line())).ShouldBe(run.StoredLine());
     }
 
+    // Kept as the summary ask it is, or the page offers to continue it and a model later reads it as words.
+    [Fact]
+    public async Task ASummaryAsk_StoppedBeforeItsTurnStarted_IsKeptAsOne()
+    {
+        var runs = new HeldRecall();
+        await using var run = new ToolLoopRun(
+            new ScriptedModel([new TextContent("It is 42")]), [], beforeRun: runs.BeforeRunAsync);
+        run.Send("look it up");
+        await Eventually.Until(() => run.StoredLine().Count == 2, "the turn before to end");
+        var held = runs.Hold("/compact");
+
+        run.Send("/compact");
+        await held;
+        run.Stop(returned: []);
+        await run.FinishAsync();
+
+        run.Line().Single(m => m.Text == "/compact").IsCompaction().ShouldBeTrue();
+        Continuation.CanCarryOn(run.Line()).ShouldBeFalse();
+    }
+
     // Asked of every message as its turn is set up, as memory recall is, and of every run before it reaches the
     // agent: a message the test names holds its turn there until the turn is cancelled.
     private sealed class HeldRecall : IMemoryRecallHook

@@ -38,10 +38,21 @@ public class TopicMirrorsTests
     [Fact]
     public void ATopicWhoseFirstMessageCameFromVoice_IsAVoiceConversation()
     {
-        var message = new ChatMessage(ChatRole.User, "enciende la luz");
-        message.SetConversationContext(new ConversationContext("nabu", "1:2", "fran", new ReplyTarget(ChannelIds.Voice, "1:2")));
+        TopicMirrors.IsMirrored(Topic("t"), [SpokenIn(ConversationIdGenerator.CreateFor("t").ConversationId)]).ShouldBeTrue();
+    }
 
-        TopicMirrors.IsMirrored(Topic("t"), [message]).ShouldBeTrue();
+    // Its line is a copy, spoken in the conversation it was forked from: taken for a voice conversation, the one
+    // copy a person made to change it was refused every change.
+    [Fact]
+    public void AForkOfAVoiceConversation_IsNot() =>
+        TopicMirrors.IsMirrored(Topic("fork"), [SpokenIn(ConversationIdGenerator.CreateFor("t").ConversationId)]).ShouldBeFalse();
+
+    private static ChatMessage SpokenIn(string conversationId)
+    {
+        var message = new ChatMessage(ChatRole.User, "enciende la luz");
+        message.SetConversationContext(
+            new ConversationContext("nabu", conversationId, "fran", new ReplyTarget(ChannelIds.Voice, conversationId)));
+        return message;
     }
 
     private static TopicMetadata Topic(string topicId)

@@ -51,7 +51,7 @@ internal sealed partial class ConversationGroup
         List<(ChatMessage Message, MemoryExtraction? Extraction)> built = [];
         foreach (var message in messages)
         {
-            built.Add(messages.Count == 1 && ChatCommandParser.Parse(message.Message.Content) is ChatCommand.Compact
+            built.Add(messages.Count == 1 && AsksForASummary(message.Message)
                 ? (SummaryAsk(message.Message, turn), null)
                 : await BuildUserMessageAsync(message.Message, turn, state, preload: ReferenceEquals(message, messages[^1])));
         }
@@ -156,6 +156,9 @@ internal sealed partial class ConversationGroup
             DeliveryTargetResolver.BuildConversationContext(message, targets) with { Identity = identity });
         return userMessage;
     }
+
+    private static bool AsksForASummary(ChannelMessage message) =>
+        ChatCommandParser.Parse(message.Content) is ChatCommand.Compact;
 
     // /compact, alone in its turn: the host answers it with the conversation's summary, so it is nobody's
     // request. No skill is judged for it and no memory recalled or extracted. Named here rather than as
