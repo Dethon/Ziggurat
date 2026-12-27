@@ -292,7 +292,8 @@ public sealed class OpenRouterChatClient : IChatClient
     // reply is what the model chose.
     //
     // And a connection is lost in the middle of an answer now and then — OpenAI closes a plan's
-    // socket after an hour, whatever is being said on it. The rest is asked for (AnswerSoFar).
+    // socket after an hour, whatever is being said on it. The rest is asked for (AnswerSoFar). So it
+    // is where the host says no more for all of a wait, which ends as a cancellation nobody asked for.
     //
     // Or it says in the stream that it could not answer (its servers overloaded). A call it had made is run,
     // and otherwise it is asked again where that may help (AnswerSoFar): the turn goes on, and the error is
@@ -308,7 +309,8 @@ public sealed class OpenRouterChatClient : IChatClient
         while (true)
         {
             var heard = new StreamedAnswer(answered: soFar.HasWords);
-            IOException? lost = null;
+            var began = false;
+            Exception? lost = null;
             var served = asked().ResendingOnOverflowAsync(cutToWhatTheProviderCounted, ct).TellingSchemaRefusalsAsync(options, ct);
             await using var reading = DsmlToolCalls.RepairAsync(served, ct).GetAsyncEnumerator(ct);
             while (true)
@@ -319,11 +321,19 @@ public sealed class OpenRouterChatClient : IChatClient
                     {
                         break;
                     }
+
+                    began = true;
                 }
-                catch (IOException ex) when (!ct.IsCancellationRequested && (heard.Finish is not null || soFar.CanBeTakenUp(options)))
+                // One that never began was asked as often as any request already.
+                catch (Exception ex) when ((ex is IOException || (began && IsSilence(ex))) && !ct.IsCancellationRequested
+                                           && (heard.Finish is not null || soFar.CanBeTakenUp(options)))
                 {
                     lost = heard.Finish is null ? ex : null;
                     break;
+                }
+                catch (Exception ex) when (IsSilence(ex) && !ct.IsCancellationRequested)
+                {
+                    throw new HostSilentException(ex);
                 }
 
                 var update = reading.Current;
@@ -426,6 +436,11 @@ public sealed class OpenRouterChatClient : IChatClient
             await Task.Delay(wait, _timeProvider, ct);
         }
     }
+
+    // A wait that ran out: each try's own, or every try's together once the pipeline gives up.
+    private static bool IsSilence(Exception ex) =>
+        ex is OperationCanceledException or HostSilentException
+        || (ex is AggregateException { InnerExceptions: var tries } && tries.All(IsSilence));
 
     // Whether a turn the conversation holds was worked persistently, by what the agent kept on its
     // message: the effort it resolved, by the name the turn's options carried, and the model it ran on.

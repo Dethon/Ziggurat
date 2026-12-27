@@ -24,14 +24,16 @@ public class TurnEndingTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void AConnectionTheStopTore_IsAStop_AndSoIsACancellationOfTheRunsOwn(bool torn)
-    {
-        var ending = torn
-            ? TurnEnding.Of(null, new IOException("The response ended prematurely."), stopped: true)
-            : TurnEnding.Of(null, new OperationCanceledException(), stopped: false);
+    public void WhateverTheStopTore_IsAStop(bool asACancellation) =>
+        TurnEnding.Of(
+                null, asACancellation ? new OperationCanceledException() : new IOException("The response ended prematurely."), stopped: true)
+            .ShouldBeOfType<TurnEnding.Stopped>().Whole.ShouldBeNull();
 
-        ending.ShouldBeOfType<TurnEnding.Stopped>().Whole.ShouldBeNull();
-    }
+    // A wait that ran out is a cancellation nobody asked for: kept as the person's stop, it hid the failure.
+    [Fact]
+    public void ACancellationOfATurnNobodyStopped_IsAFailure() =>
+        TurnEnding.Of(null, new TaskCanceledException("the wait ran out"), stopped: false)
+            .ShouldBeOfType<TurnEnding.Failed>().Told.ShouldBe("An error occurred: the wait ran out");
 
     // In the words the reply showed it in: a refusal's own, and any other error named as one.
     [Theory]

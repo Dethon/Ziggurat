@@ -347,7 +347,8 @@ public static class IAsyncEnumerableExtensions
                 {
                     hasNext = await enumerator.MoveNextAsync();
                 }
-                catch (OperationCanceledException)
+                // The turn's own stop says nothing; a wait that ran out somewhere is a cancellation too, and a failure.
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
                     break;
                 }

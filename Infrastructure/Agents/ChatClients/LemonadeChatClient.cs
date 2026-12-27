@@ -130,7 +130,7 @@ public sealed class LemonadeChatClient : IChatClient
     }
 
     private static bool IsWireFailure(Exception ex) =>
-        ex is ClientResultException or HttpRequestException or IOException or OperationCanceledException;
+        ex is ClientResultException or HttpRequestException or IOException or OperationCanceledException or HostSilentException;
 
     public object? GetService(Type serviceType, object? key = null) =>
         serviceType.IsInstanceOfType(this) ? this : _pipeline.GetService(serviceType, key);

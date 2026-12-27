@@ -29,6 +29,19 @@ public class WithErrorHandlingTests
             .Message.ShouldBe("An error occurred: boom");
     }
 
+    // Only the turn's own token says it was stopped, which ends it without a word: a wait that ran out somewhere
+    // is a cancellation too, and nobody asked for it.
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 1)]
+    public async Task ACancellation_IsAStopOnlyWhereTheTurnWasStopped(bool stopped, int errors)
+    {
+        var updates = await Failing(new TaskCanceledException("the wait ran out"))
+            .WithErrorHandling(new CancellationToken(stopped)).ToListAsync();
+
+        updates.SelectMany(u => u.Contents).OfType<ErrorContent>().Count().ShouldBe(errors);
+    }
+
 #pragma warning disable CS1998
     private static async IAsyncEnumerable<AgentResponseUpdate> Failing(Exception ex)
     {
