@@ -86,34 +86,52 @@ export function withPerson(address: string, person: string | null = viewing): st
     : `${address}${address.includes("?") ? "&" : "?"}person=${encodeURIComponent(person)}`;
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(withPerson(`/api${path}`), { credentials: "same-origin", ...init });
-  } catch {
-    throw new ApiError(0, "");
-  }
+// How long an answer about her records is waited for. A phone that changes network halfway can wait minutes for one
+// that is not coming, with a walk neither started nor stopped and nothing said.
+const ANSWER_MS = 20_000;
+// A meal takes its photo along, which a poor signal is slow to send.
+const PHOTO_MS = 60_000;
+// Answered by a model, the product database or LibreLinkUp: the server keeps its own limit on each, and says so.
+const AS_LONG_AS_IT_TAKES = null;
 
-  // The proxy answers a call whose session is gone 401, never a redirect, so the page can send the
-  // person to sign in (App).
-  if (response.status === 401) {
-    window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+// No connection, a connection that broke before the whole answer was here, and an answer that is not coming are one
+// thing to her: status 0. What she asked may have been done all the same.
+async function heard<T>(within: number | null, ask: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const limit = new AbortController();
+  const timer = within === null ? undefined : setTimeout(() => limit.abort(), within);
+  try {
+    return await ask(limit.signal);
+  } catch (failure) {
+    throw failure instanceof ApiError || failure instanceof SyntaxError ? failure : new ApiError(0, "");
+  } finally {
+    clearTimeout(timer);
   }
-  if (isSuspension(response)) {
-    window.dispatchEvent(new Event(SUSPENDED_EVENT));
-  }
-  if (!response.ok) {
-    const problem = await response.json().catch(() => null);
-    throw new ApiError(
-      response.status,
-      problem?.detail ?? problem?.title ?? "",
-      typeof problem?.code === "string" ? problem.code : null,
-      problem?.current ?? null,
-      problem ?? {},
-    );
-  }
-  return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
 }
+
+const request = <T>(path: string, init?: RequestInit, within: number | null = ANSWER_MS): Promise<T> =>
+  heard(within, async (signal) => {
+    const response = await fetch(withPerson(`/api${path}`), { credentials: "same-origin", signal, ...init });
+
+    // The proxy answers a call whose session is gone 401, never a redirect, so the page can send the
+    // person to sign in (App).
+    if (response.status === 401) {
+      window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+    }
+    if (isSuspension(response)) {
+      window.dispatchEvent(new Event(SUSPENDED_EVENT));
+    }
+    if (!response.ok) {
+      const problem = await response.json().catch(() => null);
+      throw new ApiError(
+        response.status,
+        problem?.detail ?? problem?.title ?? "",
+        typeof problem?.code === "string" ? problem.code : null,
+        problem?.current ?? null,
+        problem ?? {},
+      );
+    }
+    return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
+  });
 
 const json = (method: string, body: unknown): RequestInit => ({
   method,
@@ -196,13 +214,13 @@ export const api = {
   session: () => request<SessionState>("/session"),
 
   estimate: (input: EstimateInput, signal?: AbortSignal) =>
-    request<MealEstimate>("/estimates", { method: "POST", body: estimateForm(input), signal }),
+    request<MealEstimate>("/estimates", { method: "POST", body: estimateForm(input), signal }, AS_LONG_AS_IT_TAKES),
 
   readLabel(photo: Blob, language: string) {
     const form = new FormData();
     form.append("photo", photo, "label.jpg");
     form.append("language", language);
-    return request<PackagedFood>("/labels", { method: "POST", body: form });
+    return request<PackagedFood>("/labels", { method: "POST", body: form }, AS_LONG_AS_IT_TAKES);
   },
 
   // A food with no barcode, worked out by the model from her words, photos or a clip; never kept from here.
@@ -214,27 +232,28 @@ export const api = {
     }
     form.append("description", input.description);
     form.append("language", input.language);
-    return request<EstimatedFood>("/food-estimates", { method: "POST", body: form, signal });
+    return request<EstimatedFood>("/food-estimates", { method: "POST", body: form, signal }, AS_LONG_AS_IT_TAKES);
   },
 
-  product: (barcode: string) => request<PackagedFood>(`/products/${encodeURIComponent(barcode)}`),
+  product: (barcode: string) => request<PackagedFood>(`/products/${encodeURIComponent(barcode)}`, undefined, AS_LONG_AS_IT_TAKES),
 
   meals: (skip = 0, take = 50) => pageOf<Meal>("/meals", null, skip, take),
   allMeals: (from: string | null) => everyPage((skip) => pageOf<Meal>("/meals", from, skip, RECORD_PAGE)),
-  createMeal: (meal: SaveMeal, id?: string) => request<Meal>(named("/meals", id), json("POST", meal)),
+  createMeal: (meal: SaveMeal, id?: string) => request<Meal>(named("/meals", id), json("POST", meal), PHOTO_MS),
   // `loaded` is what the sheet opened with: the server keeps whatever another phone changed since.
   updateMeal: (id: string, meal: SaveMeal, loaded: SaveMeal) =>
     request<Meal>(`/meals/${id}`, json("PUT", { ...meal, loaded })),
   deleteMeal: (id: string) => remove(`/meals/${id}`),
   photoUrl: (id: string) => withPerson(`/api/meals/${id}/photo`),
   // The photo kept with a meal, to send with a correction of it.
-  async mealPhoto(id: string): Promise<Blob> {
-    const response = await fetch(api.photoUrl(id), { credentials: "same-origin" });
-    if (!response.ok) {
-      throw new ApiError(response.status, "");
-    }
-    return response.blob();
-  },
+  mealPhoto: (id: string): Promise<Blob> =>
+    heard(PHOTO_MS, async (signal) => {
+      const response = await fetch(api.photoUrl(id), { credentials: "same-origin", signal });
+      if (!response.ok) {
+        throw new ApiError(response.status, "");
+      }
+      return response.blob();
+    }),
 
   allDoses: (from: string | null) => everyPage((skip) => pageOf<Dose>("/doses", from, skip, RECORD_PAGE)),
   createDose: (dose: SaveDose, id?: string) => request<Dose>(named("/doses", id), json("POST", dose)),
@@ -294,7 +313,7 @@ export const api = {
   cycleReminder: () => request<{ on: boolean }>("/cycle/reminder"),
   setCycleReminder: (on: boolean) => request<{ on: boolean }>("/cycle/reminder", json("PUT", { on })),
   // Logs in at LibreLinkUp before anything is kept, so it may take a while and is refused by code.
-  linkGlucose: (account: LinkGlucose) => request<GlucoseLink>("/glucose/link", json("PUT", account)),
+  linkGlucose: (account: LinkGlucose) => request<GlucoseLink>("/glucose/link", json("PUT", account), AS_LONG_AS_IT_TAKES),
   chooseGlucoseConnection: (patientId: string) =>
     request<GlucoseLink>("/glucose/link/connection", json("PUT", { patientId })),
   saveGlucoseSettings: (settings: GlucoseSettings, loaded: GlucoseSettings) =>
