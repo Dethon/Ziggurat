@@ -13,17 +13,25 @@ public sealed partial record PageConversation
     {
         IReadOnlyList<ChatMessageModel> kept = [.. a.History.Select(entry => entry.ToChatMessageModel())];
         var known = KnownSteps.Of(kept);
-        var none = new HashSet<int>();
+        IReadOnlyList<ChatMessageModel> unkept =
+            [.. Messages.Reverse().TakeWhile(m => !IsGone(m) && !IsKept(m)).Reverse()];
+
+        // Under one that is gone, what follows up to the next message is of its turn, and went with it: a reply stopped as
+        // it thought, or at a call nobody answered, is in no history to have a name from.
+        var ofAnotherTurn = Messages.SkipLast(unkept.Count).LastOrDefault() is { } before && !IsKept(before)
+            ? unkept.SkipWhile(m => m.Role != "user")
+            : unkept;
         return
         [
             .. kept,
-            .. Messages.Reverse()
-                .TakeWhile(m => !NamesOf(m).Any(a.GoneUnlessKept.Contains) && PlaceIn(a.History, m, none, last: -1) < 0)
-                .Reverse()
+            .. ofAnotherTurn
                 .Where(m => m is { IsError: false, NoReply: false })
                 .Select(m => m.Role == "user" ? m : known.Without(m))
                 .Where(m => m.Role == "user" || m.HasContent)
         ];
+
+        bool IsKept(ChatMessageModel m) => PlaceIn(a.History, m, [], last: -1) >= 0;
+        bool IsGone(ChatMessageModel m) => NamesOf(m).Any(a.GoneUnlessKept.Contains);
     }
 
     private IReadOnlyList<ChatMessageModel> Named(EntryIdsLearned a)

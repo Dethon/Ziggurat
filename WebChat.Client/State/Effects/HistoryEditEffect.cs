@@ -56,7 +56,7 @@ public sealed class HistoryEditEffect : IDisposable
             dispatcher.RegisterHandler<SwitchMessageVersion>(a =>
                 HandleSwitchVersionAsync(a.TopicId, a.Slot, a.Index).LogFaults(_logger, nameof(SwitchMessageVersion))),
             dispatcher.RegisterHandler<HistoryChanged>(a =>
-                _reads.RewrittenElsewhereAsync(a.TopicId).LogFaults(_logger, nameof(HistoryChanged)))
+                _reads.RewrittenElsewhereAsync(a.TopicId, a.Gone).LogFaults(_logger, nameof(HistoryChanged)))
         ];
     }
 

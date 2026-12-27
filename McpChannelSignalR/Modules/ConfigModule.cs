@@ -134,6 +134,7 @@ public static class ConfigModule
             .AddSingleton<SessionConnections>()
             .AddSingleton<PersonTurns>()
             .AddSingleton<QueueNews>()
+            .AddSingleton<StopNews>()
             .AddSingleton<RecentSends>()
             .AddSignalR(options =>
             {

@@ -155,6 +155,20 @@ public sealed class SendMessageEffectTests : IDisposable
         continued.ShouldBe(0);
     }
 
+    // Whatever the history would have said, the person pressed Retry, and nothing at all came of it.
+    [Fact]
+    public async Task RetryLastMessage_WhereTheHistoryCannotBeRead_AsksAgain()
+    {
+        LoadAFailureAfterWords();
+        _topicService.ThrowOnGetHistory = new InvalidOperationException("the store is away");
+        var sent = new TaskCompletionSource<SendMessage>();
+        using var a = _dispatcher.RegisterHandler<SendMessage>(x => sent.TrySetResult(x));
+
+        _dispatcher.Dispatch(new RetryLastMessage("topic-1"));
+
+        (await sent.Task.WaitAsync(TimeSpan.FromSeconds(5))).Message.ShouldBe("a story");
+    }
+
     private void LoadAFailureAfterWords()
     {
         var topic = new StoredTopic { TopicId = "topic-1", AgentId = "agent-1", ChatId = 1, ThreadId = 1, Name = "Test" };

@@ -92,6 +92,26 @@ public sealed class ChatHubHistoryEditTests : IDisposable
             It.IsAny<string>(), "OnHistoryChanged", It.Is<HistoryChangedNotification>(n => n.TopicId == TopicId)));
     }
 
+    // A page that drew the turn and has not read yet what the history calls it knows it by the send and by the provider's
+    // ids alone, so the word says which of those are gone.
+    [Fact]
+    public async Task DeleteFrom_TellsTheNamesOfWhatIsGone()
+    {
+        var asked = Stamped(ChatRole.User, "hola", "u1");
+        asked.SetSentAs("send-1");
+        var gone = Stamped(ChatRole.User, "¿y mañana?", "u2");
+        gone.SetSentAs("send-2");
+        var reply = Stamped(ChatRole.Assistant, "lluvia", "a2");
+        reply.MessageId = "m2";
+        Holds(Topic());
+        Answers(new Rewritten(Empty with { Messages = [asked, gone, reply] }, Empty with { Messages = [asked] }));
+
+        await _hub.DeleteFrom("jonas", TopicId, _identity.ChatId, "u2", "a2");
+
+        _hubSender.Verify(s => s.SendToGroupAsync(It.IsAny<string>(), "OnHistoryChanged",
+            It.Is<HistoryChangedNotification>(n => n.Gone!.SequenceEqual(new[] { "send-2", "m2" }))));
+    }
+
     // Anyone who may continue a shared topic may rewrite it, another person's message included.
     [Fact]
     public async Task DeleteFrom_ASharedTopicOfAnotherPerson_IsRewritten()

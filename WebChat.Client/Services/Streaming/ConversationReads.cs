@@ -22,8 +22,8 @@ public sealed class ConversationReads(
     IPageVisibility pageVisibility,
     ILogger<ConversationReads> logger)
 {
-    // How often each conversation was told rewritten, whether or not this page shows it.
-    private readonly ConcurrentDictionary<string, int> _rewrites = [];
+    // How often each conversation was told changed with no stream to say how, whether or not this page shows it.
+    private readonly ConcurrentDictionary<string, int> _told = [];
 
     // Opened with nothing of it read. Words sent meanwhile are on the page already, and their turn is in no history yet:
     // what was said before goes in beside them, since drawn whole it would take them off.
@@ -70,20 +70,37 @@ public sealed class ConversationReads(
         }
     }
 
-    // What the stop cut was in no history as the reply's stream ended, nor its row's preview in any list.
-    public Task StopSettledAsync(string topicId) =>
-        topicsStore.State.Find(topicId) is { } topic ? ReplyOverAsync(topic) : Task.CompletedTask;
-
-    // Told to everyone who may see the conversation, the page that rewrote it included. One the page has not read is left
-    // to whoever reads it first, whose answer may be on its way from before the rewrite.
-    public async Task RewrittenElsewhereAsync(string topicId)
+    // What the stop cut was in no history as the reply's stream ended, nor its row's preview in any list. Every page that
+    // lists the conversation is told, and one that does not show it has its row alone to read again.
+    public async Task StopSettledAsync(string topicId)
     {
-        _rewrites.AddOrUpdate(topicId, 1, (_, told) => told + 1);
-        if (messagesStore.State.For(topicId).IsHeld && topicsStore.State.Find(topicId) is { } topic)
+        ToldChanged(topicId);
+        if (IsShown(topicId) is { } topic)
         {
-            await ReadAgainAsync(topic, sayWhatIsGone: read => read.Asked.EntryIds);
+            await ReplyOverAsync(topic);
+        }
+        else
+        {
+            dispatcher.Dispatch(new RefreshTopicList());
         }
     }
+
+    // Told to everyone who may see the conversation, the page that rewrote it included. `gone`: what went by names the page
+    // may have drawn it under and not read a better one for yet.
+    public async Task RewrittenElsewhereAsync(string topicId, IReadOnlyList<string>? gone = null)
+    {
+        ToldChanged(topicId);
+        if (IsShown(topicId) is { } topic)
+        {
+            await ReadAgainAsync(topic, sayWhatIsGone: read => read.Asked.EntryIds.Union(gone ?? []).ToHashSet());
+        }
+    }
+
+    private void ToldChanged(string topicId) => _told.AddOrUpdate(topicId, 1, (_, told) => told + 1);
+
+    // One the page has not read is left to whoever reads it first, whose answer may be on its way from before the change.
+    private StoredTopic? IsShown(string topicId) =>
+        messagesStore.State.For(topicId).IsHeld ? topicsStore.State.Find(topicId) : null;
 
     // Asked for from this page; `rewrite` says whether it was made. The hub makes none while a turn runs or waits to be kept,
     // so of what the page showed before one that was, whatever the history lacks is gone, named or not. Refused, the page may
@@ -104,13 +121,13 @@ public sealed class ConversationReads(
         }
     }
 
-    // One overtaken by the word of a rewrite may hold the conversation as it was before it, and is asked again before
+    // One overtaken by the word of a change may hold the conversation as it was before it, and is asked again before
     // anybody draws it. Null when the hub cannot be asked.
     private async Task<Read?> ReadAsync(StoredTopic topic)
     {
         while (true)
         {
-            var told = _rewrites.GetValueOrDefault(topic.TopicId);
+            var told = _told.GetValueOrDefault(topic.TopicId);
             var asked = messagesStore.State.For(topic.TopicId);
             var history = await topicService.GetHistoryAsync(topic.AgentId, topic.ChatId, topic.ThreadId);
             if (!history.IsLive)
@@ -118,7 +135,7 @@ public sealed class ConversationReads(
                 return null;
             }
 
-            if (_rewrites.GetValueOrDefault(topic.TopicId) == told)
+            if (_told.GetValueOrDefault(topic.TopicId) == told)
             {
                 return new Read(history.Value!, asked);
             }

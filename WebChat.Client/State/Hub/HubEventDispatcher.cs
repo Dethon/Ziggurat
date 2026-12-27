@@ -16,7 +16,7 @@ public sealed class HubEventDispatcher(
     UserIdentityStore identityStore) : IHubEventDispatcher
 {
     public void HandleHistoryChanged(HistoryChangedNotification notification) =>
-        dispatcher.Dispatch(new HistoryChanged(notification.TopicId));
+        dispatcher.Dispatch(new HistoryChanged(notification.TopicId, notification.Gone));
 
     public void HandleStopSettled(StopSettledNotification notification) =>
         dispatcher.Dispatch(new StopSettled(notification.TopicId));

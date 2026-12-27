@@ -148,7 +148,8 @@ public sealed partial class ChatHub
                 attachmentService.Delete(rewritten.AttachmentsNoLongerHeld());
                 var spaceSlug = HeardIn(topic.SpaceSlug);
                 await hubSender.SendToTopicAsync(
-                    topic, spaceSlug, "OnHistoryChanged", new HistoryChangedNotification(topic.TopicId, spaceSlug));
+                    topic, spaceSlug, "OnHistoryChanged",
+                    new HistoryChangedNotification(topic.TopicId, spaceSlug, rewritten.NamesNoLongerOnTheLine()));
                 break;
         }
     }

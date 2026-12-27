@@ -18,6 +18,7 @@ public sealed class SendMessageEffect : IDisposable
     private readonly ConversationReads _reads;
     private readonly TopicStreams _topicStreams;
     private readonly IChatMessagingService _messagingService;
+    private readonly ILogger<SendMessageEffect> _logger;
     private readonly IReadOnlyList<IDisposable> _registrations;
 
     public SendMessageEffect(
@@ -36,6 +37,7 @@ public sealed class SendMessageEffect : IDisposable
         _reads = reads;
         _topicStreams = topicStreams;
         _messagingService = messagingService;
+        _logger = logger;
 
         _registrations =
         [
@@ -83,7 +85,14 @@ public sealed class SendMessageEffect : IDisposable
         var drawn = Components.Chat.TurnLayout.Rows(_messagesStore.State.MessagesByTopic.GetValueOrDefault(action.TopicId, []));
         if (Components.Chat.MessageActionsLogic.EndsUnnamed(drawn) && _topicsStore.State.Find(action.TopicId) is { } topic)
         {
-            await _reads.CatchUpAsync(topic);
+            try
+            {
+                await _reads.CatchUpAsync(topic);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Topic {TopicId} was not read before its last message was tried again", topic.TopicId);
+            }
         }
 
         _dispatcher.Dispatch(new RemoveTrailingErrors(action.TopicId));

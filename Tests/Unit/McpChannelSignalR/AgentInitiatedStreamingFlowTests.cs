@@ -60,6 +60,45 @@ public class AgentInitiatedStreamingFlowTests
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    // A fire runs in a conversation of its own at the agent, which a stop of the topic it is told in never reaches: the
+    // stop ends its stream here, and it goes on and is kept as it ends.
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public async Task AFireThatEndsAfterItsTopicWasStopped_IsSettledThen(bool stopped, int settled)
+    {
+        var sessionService = new SessionService();
+        var streamService = new StreamService(
+            sessionService, new Mock<IThreadStateStore>().Object, new Mock<IPushNotificationService>().Object,
+            TimeProvider.System, new Mock<ILogger<StreamService>>().Object);
+        var hubSender = new Mock<IHubNotificationSender>();
+        var services = new ServiceCollection()
+            .AddLogging()
+            .AddSingleton(sessionService)
+            .AddSingleton(streamService)
+            .AddSingleton<IStreamService>(streamService)
+            .AddSingleton(hubSender.Object)
+            .AddSingleton(SharedTopic())
+            .AddSingleton<StopNews>()
+            .BuildServiceProvider();
+        sessionService.StartSession("topic-1", "jack", 7, 42, "default", "Downloads");
+        await CreateConversationTool.McpRun(
+            "jack", string.Empty, "fran", services,
+            initialPrompt: "[download-complete] film.mkv", address: null, existingConversationId: "7:42");
+        if (stopped)
+        {
+            await streamService.StopAsync("topic-1", _ => Task.CompletedTask);
+        }
+
+        await SendReplyTool.McpRun("7:42", "Your download finished", ReplyContentType.Text, false, "m1", services, "k1", true);
+        hubSender.Verify(s => s.SendToGroupAsync(It.IsAny<string>(), "OnStopSettled", It.IsAny<object>()), Times.Never);
+        await SendReplyTool.McpRun("7:42", string.Empty, ReplyContentType.StreamComplete, true, null, services, "k1", true);
+
+        hubSender.Verify(s => s.SendToGroupAsync(
+            "space:home:default", "OnStopSettled", new StopSettledNotification("topic-1", "default"),
+            It.IsAny<CancellationToken>()), Times.Exactly(settled));
+    }
+
     // The conversation's topic, which the household shares: its news is its household's space's.
     private static IThreadStateStore SharedTopic()
     {

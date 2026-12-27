@@ -91,6 +91,38 @@ public sealed class ConversationReadsTests : IDisposable
         Shown.ShouldBe(["hola", "¿y mañana?", "lluvia"]);
     }
 
+    // Stopped as it thought, or at a call nobody answered: the history keeps the question and nothing of that, so the
+    // page never had a name for it, and was left with it under the reply before.
+    [Fact]
+    public async Task RewrittenElsewhere_WhatAStoppedReplyLeftUnderAQuestionThatIsGone_GoesWithIt()
+    {
+        var question = new ChatHistoryMessage(null, "user", "¿y mañana?", "ana", null, EntryId: "e3");
+        Drawn(_hola, _buenas, question);
+        _dispatcher.Dispatch(new ReplyWritten("t", new ChatMessageModel { Role = "assistant", Reasoning = "a ver", MessageId = "m2" }));
+        TheirsStreamed("¿y el lunes?");
+        Written("sol", "m3");
+        Kept(_hola, _buenas);
+
+        await _reads.RewrittenElsewhereAsync("t");
+
+        Shown.ShouldBe(["hola", "buenas", "¿y el lunes?", "sol"]);
+    }
+
+    // Asked for again the moment its reply ended, before this page had read what the history calls them.
+    [Fact]
+    public async Task RewrittenElsewhere_ATurnThePageHadNoNamesFor_GoesByTheOnesTheHubTells()
+    {
+        Drawn(_hola, _buenas);
+        TheirsStreamed("¿y mañana?");
+        Written("lluvia", "m2");
+        TheirsStreamed("¿y el lunes?");
+        Kept(_hola, _buenas);
+
+        await _reads.RewrittenElsewhereAsync("t", ["theirs-¿y mañana?", "m2"]);
+
+        Shown.ShouldBe(["hola", "buenas", "¿y el lunes?"]);
+    }
+
     // Kept while the read was on its way: its reply has the name the history gave it, and is in no earlier read of it.
     [Fact]
     public async Task RewrittenElsewhere_ATurnKeptSinceTheReadWasAskedFor_StaysUnderIt()
@@ -211,6 +243,34 @@ public sealed class ConversationReadsTests : IDisposable
         _messagesStore.State.MessagesByTopic["t"].Select(m => m.EntryId).ShouldBe(["e1", "e2", "e3", "e4"]);
         _messagesStore.State.MessagesByTopic["t"][^1].IsInterrupted.ShouldBeTrue();
         (refreshed, settled, _topicService.MarkedReadTopicIds.Count).ShouldBe((2, 2, 2));
+    }
+
+    // Every page listing a shared conversation hears of its stops, and few of them show it.
+    [Fact]
+    public async Task AStopSettled_InAConversationThePageDoesNotShow_ReadsItsRowAlone()
+    {
+        Kept(_hola, _buenas);
+        var refreshed = 0;
+        using var a = _dispatcher.RegisterHandler<RefreshTopicList>(_ => refreshed++);
+
+        await _reads.StopSettledAsync("t");
+
+        (refreshed, _topicService.HistoryReads).ShouldBe((1, 0));
+    }
+
+    [Fact]
+    public async Task AStopSettled_AsTheConversationIsBeingOpened_IsInWhatThePageDraws()
+    {
+        _topicService.HistoryAnswers.Enqueue([_hola]);
+        Kept(_hola, _buenas);
+        _topicService.HistoryGate = new TaskCompletionSource();
+        var opening = _reads.OpenedAsync(_topic);
+
+        await _reads.StopSettledAsync("t").WaitAsync(TimeSpan.FromSeconds(5));
+        _topicService.HistoryGate.SetResult();
+        await opening;
+
+        Shown.ShouldBe(["hola", "buenas"]);
     }
 
     // Read while nobody is looking, a reply took its badge and its notification from the person's other devices.

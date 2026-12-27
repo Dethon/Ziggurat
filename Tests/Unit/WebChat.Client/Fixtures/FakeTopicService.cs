@@ -53,6 +53,8 @@ public sealed class FakeTopicService(CallRecorder? recorder = null) : ITopicServ
 
     public Exception? ThrowOnGetHistory { get; set; }
 
+    public int HistoryReads { get; private set; }
+
     public Exception? ThrowOnDeleteFrom { get; set; }
 
     // Holds the answer of every history read open, so a test can change the page underneath the round trip.
@@ -452,6 +454,7 @@ public sealed class FakeTopicService(CallRecorder? recorder = null) : ITopicServ
     public async Task<HubResult<IReadOnlyList<ChatHistoryMessage>>> GetHistoryAsync(
         string agentId, long chatId, long threadId)
     {
+        HistoryReads++;
         var answer = await AnswerHistoryAsync(chatId, threadId);
         if (HistoryGate is not null)
         {

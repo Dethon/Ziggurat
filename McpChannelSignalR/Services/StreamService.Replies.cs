@@ -7,7 +7,7 @@ namespace McpChannelSignalR.Services;
 
 public sealed partial class StreamService
 {
-    public async Task WriteReplyAsync(SendReplyParams p)
+    public async Task<bool> WriteReplyAsync(SendReplyParams p)
     {
         var conversationId = p.ConversationId;
         var content = p.Content;
@@ -22,7 +22,7 @@ public sealed partial class StreamService
             logger.LogDebug(
                 "WriteReply: no live session for conversation {ConversationId}; delivering by persistence alone",
                 conversationId);
-            return;
+            return false;
         }
 
         // The agent's message id (AgentResponseUpdate.MessageId) groups chunks into one bubble.
@@ -43,25 +43,23 @@ public sealed partial class StreamService
         if (message is null)
         {
             logger.LogWarning("WriteReply: a {ContentType} for {TopicId} that is no tool step was dropped", contentType, topicId);
-            return;
+            return false;
         }
 
         message = message with { AgentInitiated = p.AgentInitiated == true };
         if (HeldForSteer(topicId, p.TurnKey, message, isComplete))
         {
-            return;
+            return true;
         }
 
         // A steer drawn together with others ends under its own key after their one answer: counted, not drawn.
-        if (!(contentType == ReplyContentType.StreamComplete && isComplete && IsJoined(topicId, p.TurnKey)))
-        {
-            await WriteMessageAsync(topicId, message);
-        }
+        var streamed = (contentType == ReplyContentType.StreamComplete && isComplete && IsJoined(topicId, p.TurnKey))
+                       || await WriteMessageAsync(topicId, message);
 
         // Counting a refused turn's Error too would start two queued turns at once (chat-queue.md).
         if (!isComplete)
         {
-            return;
+            return streamed;
         }
 
         if (contentType is not ReplyContentType.StreamComplete)
@@ -73,6 +71,7 @@ public sealed partial class StreamService
         }
 
         CompleteStream(topicId, agentStarted: p.AgentInitiated == true, p.TurnKey);
+        return streamed;
     }
 
     private static ToolCallStep? ToolStepOf(string content)

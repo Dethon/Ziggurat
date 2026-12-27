@@ -3,6 +3,7 @@ using Domain.DTOs.Channel;
 using Infrastructure.Agents.Mcp;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol;
+using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
 namespace Infrastructure.Clients.Channels;
@@ -130,10 +131,31 @@ public sealed partial class McpChannelConnection
         && ((ShowsToolCalls && ShowsToolResults && await OffersToolAsync(client, ChannelProtocol.StoreAttachmentTool, ct))
             || await OffersToolAsync(client, ChannelProtocol.SendFileTool, ct));
 
+    // Said once more to the connection after this one where this is gone, or goes meanwhile: nothing else tells the pages,
+    // whose own connections the agent's says nothing about. Long enough for a lost one to be noticed and dialled again.
     public async Task SettleStopAsync(string conversationId, string? agentId, CancellationToken ct)
     {
-        var client = _client;
-        if (client is null || !await OffersToolAsync(client, ChannelProtocol.SettleStopTool, ct))
+        var next = NextConnection;
+        if (_client is { } client)
+        {
+            try
+            {
+                await SettleStopAsync(client, conversationId, agentId, ct);
+                return;
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                logger?.LogDebug(ex, "Channel {ChannelId} went away as a stop was settled with it", ChannelId);
+            }
+        }
+
+        await next.WaitAsync(2 * (healthCheckInterval ?? HealthCheckInterval), ct);
+        await SettleStopAsync(RequireClient(), conversationId, agentId, ct);
+    }
+
+    private async Task SettleStopAsync(McpClient client, string conversationId, string? agentId, CancellationToken ct)
+    {
+        if (!await OffersToolAsync(client, ChannelProtocol.SettleStopTool, ct))
         {
             return;
         }
