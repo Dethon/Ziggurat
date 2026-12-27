@@ -12,6 +12,10 @@ namespace Accounts.Passkeys;
 public static class PasskeyEndpoints
 {
     public const string RefusedLink = "This link can no longer be used.";
+
+    // An invite to a household the operator suspended (OpenLink.Waits).
+    public const string WaitingLink =
+        "This household is suspended, so nobody can join it yet. Keep this link: once whoever runs this deployment resumes the household, this link opens again, if its week is not up.";
     public const string UnknownPasskey =
         "That passkey is not recognised here: it may have been revoked. Ask an owner of your household for a recovery link.";
 
@@ -31,9 +35,12 @@ public static class PasskeyEndpoints
         var api = accounts.MapGroup("/api");
 
         api.MapPost("/enroll/options", async (EnrollmentOptionsRequest request, PasskeyCeremonies ceremonies, CancellationToken ct) =>
-            await ceremonies.BeginEnrollmentAsync(request.Token, ct) is { } begun
-                ? Begun(begun)
-                : Refused(StatusCodes.Status410Gone, RefusedLink));
+            await ceremonies.BeginEnrollmentAsync(request.Token, ct) switch
+            {
+                EnrollmentStart.Begun { Ceremony: var begun } => Begun(begun),
+                EnrollmentStart.Waits => Refused(StatusCodes.Status403Forbidden, WaitingLink),
+                _ => Refused(StatusCodes.Status410Gone, RefusedLink)
+            });
 
         api.MapPost("/enroll", async (
             EnrollmentRequest request, HttpContext http, PasskeyCeremonies ceremonies, AccountsSettings settings,

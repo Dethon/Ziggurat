@@ -223,9 +223,10 @@ public sealed class HouseholdMembersAdminTests(RedisFixture redis) : IClassFixtu
     }
 
     // The operator's account is the deployment's way onto its dashboard: an owner who could disable
-    // it could lock the deployment out, as one who could mint it a recovery link could take it.
+    // it could lock the deployment out, as one who could mint it a recovery link could take it. Nor may one
+    // take its role away (user's decision, 2026-12-27).
     [Fact]
-    public async Task AnotherOwner_CannotDisableTheOperatorOrMintThemARecoveryLink()
+    public async Task AnotherOwner_CannotDisableTheOperatorChangeTheirRoleOrMintThemARecoveryLink()
     {
         await using var server = await StartAsync();
         var fran = await server.MintOperatorAsync("Fran");
@@ -236,6 +237,11 @@ public sealed class HouseholdMembersAdminTests(RedisFixture redis) : IClassFixtu
 
         (await PostAsync(asLaura, AdminProtocol.DisableMember(fran.UserId))).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await PostAsync(asLaura, AdminProtocol.MemberRecovery(fran.UserId))).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await asLaura.PutAsync(AdminProtocol.Member(fran.UserId), new MemberEdit(Role: AdminMember.Member, SeesAll: true)))
+            .StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        var kept = (await (await asLaura.GetAsync(AdminProtocol.Members)).Content.ReadFromJsonAsync<AdminMembers>())!
+            .Members.Single(m => m.Id == fran.UserId);
+        (kept.Role, kept.SeesAll).ShouldBe((AdminMember.Owner, false));
     }
 
     [Fact]

@@ -308,6 +308,14 @@ public sealed partial class AccountsServer : IAsyncDisposable
         return person.Id;
     }
 
+    // Something changed behind the service's back, as another request of its own would.
+    public async Task ChangeAsync(Func<AccountsDbContext, Task> change)
+    {
+        await using var db = await Service<IDbContextFactory<AccountsDbContext>>().CreateDbContextAsync();
+        await change(db);
+        await db.SaveChangesAsync();
+    }
+
     public async ValueTask DisposeAsync()
     {
         await _app.StopAsync();

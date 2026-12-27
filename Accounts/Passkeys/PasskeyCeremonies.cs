@@ -13,6 +13,17 @@ namespace Accounts.Passkeys;
 // authenticator, as the JSON WebAuthn's own encoding gives them.
 public sealed record BegunCeremony(string Id, string OptionsJson);
 
+// What opening a link's ceremony came to: begun, an invite waiting for its suspended household, or a link
+// that opens nothing any more.
+public abstract record EnrollmentStart
+{
+    public sealed record Begun(BegunCeremony Ceremony) : EnrollmentStart;
+
+    public sealed record Waits : EnrollmentStart;
+
+    public sealed record Closed : EnrollmentStart;
+}
+
 // The WebAuthn ceremonies: enrolling through a link, adding a passkey while signed in, and signing
 // in. Each begins with options held server-side and finishes by checking the authenticator's answer
 // against them; a finished enrollment or sign-in is a session.
@@ -27,23 +38,29 @@ public sealed class PasskeyCeremonies(
     // A link's enrollment. An invite's person does not exist until the ceremony finishes, but the
     // authenticator stores their id as the passkey's user handle at its start, so the id is chosen
     // then and the person is created with it.
-    private sealed record Enrollment(string LinkId, LinkKind Kind, string UserId, CredentialCreateOptions Options);
+    private sealed record Enrollment(string LinkId, string UserId, CredentialCreateOptions Options);
 
     // A signed-in person adding another passkey from their account page.
     private sealed record Addition(string UserId, CredentialCreateOptions Options);
 
     private sealed record SignIn(AssertionOptions Options);
 
-    public async Task<BegunCeremony?> BeginEnrollmentAsync(string token, CancellationToken ct)
+    public async Task<EnrollmentStart> BeginEnrollmentAsync(string token, CancellationToken ct)
     {
         if (await links.FindOpenAsync(token, ct) is not { } link)
         {
-            return null;
+            return new EnrollmentStart.Closed();
+        }
+
+        if (link.Waits)
+        {
+            return new EnrollmentStart.Waits();
         }
 
         var userId = link.UserId ?? Tokens.NewId();
         var options = await NewCredentialOptionsAsync(userId, link.DisplayName, ct);
-        return new BegunCeremony(ceremonies.Hold(new Enrollment(link.LinkId, link.Kind, userId, options)), options.ToJson());
+        return new EnrollmentStart.Begun(
+            new BegunCeremony(ceremonies.Hold(new Enrollment(link.LinkId, userId, options)), options.ToJson()));
     }
 
     public async Task<IssuedSession?> FinishEnrollmentAsync(
@@ -57,12 +74,7 @@ public sealed class PasskeyCeremonies(
 
         await using var db = await contexts.CreateDbContextAsync(ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var user = enrollment.Kind == LinkKind.Invite
-            ? await links.RedeemInviteAsync(db, enrollment.LinkId, enrollment.UserId, ct)
-            : await links.SpendAsync(db, enrollment.LinkId, ct)
-                ? await db.Users.SingleAsync(u => u.Id == enrollment.UserId, ct)
-                : null;
-        if (user is null)
+        if (await links.RedeemAsync(db, enrollment.LinkId, enrollment.UserId, ct) is not { } user)
         {
             return null;
         }
