@@ -191,13 +191,15 @@ public sealed class ArrivingFilesTests : IDisposable
         var before = await File.ReadAllTextAsync(place);
 
         var refused = (await SendAsync(Disk(_beside, "/proc/self"), "uid_map", "one ", "two")).ShouldNotBeNull();
-        _clock.Advance(TimeSpan.FromHours(3));
+        _clock.Advance(TimeSpan.FromDays(6));
 
         refused.ErrorCode.ShouldBe(ToolError.Codes.PartialSuccess);
         refused.Message.ShouldBe("'uid_map' may be left half written.");
         refused.Hint.ShouldBe(
-            "Access to the path is denied. What was there before could not be put back: the server keeps it, and tries again every hour until it can.");
+            "Access to the path is denied. What was there before could not be put back: the server keeps it, and tries again every hour for a week.");
         Kept.Select(File.ReadAllText).ShouldContain(before);
+        _clock.Advance(TimeSpan.FromDays(2));
+        Kept.ShouldBeEmpty();
     }
 
     // What the parts are kept as is on disk alone, so an outpost that came back goes on with one.

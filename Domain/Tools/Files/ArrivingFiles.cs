@@ -17,9 +17,12 @@ public sealed partial class ArrivingFiles
     // The start of every name an arriving file has beside a mount's own.
     public const string Name = ".ziggurat-arriving";
 
+    private const UnixFileMode ServerAlone = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+
     private static readonly TimeSpan _keep = TimeSpan.FromHours(1);
 
-    private const UnixFileMode ServerAlone = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+    // What could not be undone yet, which may be all there is of the file that was there: its disk may be away.
+    private static readonly TimeSpan _keepHalves = TimeSpan.FromDays(7);
 
     private readonly TimeProvider _clock;
     private readonly ITimer _sweep;
@@ -98,7 +101,7 @@ public sealed partial class ArrivingFiles
             stays = true;
             return FsError.Fail<FsBlobWriteResult>(
                 ToolError.Codes.PartialSuccess, $"'{part.Path}' may be left half written.",
-                $"{Said(ex)}. What was there before could not be put back: the server keeps it, and tries again every hour until it can.");
+                $"{Said(ex)}. What was there before could not be put back: the server keeps it, and tries again every hour for a week.");
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException and not FileSystemOperationException)
         {
@@ -208,16 +211,16 @@ public sealed partial class ArrivingFiles
         lock (_sweeping)
         {
             _armed = false;
-            WholeFile.UndoHalves(_kept.SelectMany(FilesIn));
+            // Aside too, where a server that is gone may have had to keep them.
+            WholeFile.UndoHalves(_kept.Append(Aside).Distinct().SelectMany(FilesIn));
             var kept = _kept.SelectMany(FilesIn)
-                .Select(file => (File: file, Left: WholeFile.IsHalfway(file)
-                    ? _keep
-                    : File.GetLastWriteTimeUtc(file) + _keep - _clock.GetUtcNow().UtcDateTime))
+                .Select(file => (File: file, Left: File.GetLastWriteTimeUtc(file)
+                    + (WholeFile.IsHalfway(file) ? _keepHalves : _keep) - _clock.GetUtcNow().UtcDateTime))
                 .ToLookup(file => file.Left > TimeSpan.Zero);
             kept[false].ToList().ForEach(file => Delete(file.File));
             if (kept[true].Any())
             {
-                Arm(kept[true].Min(file => file.Left));
+                Arm(kept[true].Select(file => file.Left).Append(_keep).Min());
             }
         }
     }

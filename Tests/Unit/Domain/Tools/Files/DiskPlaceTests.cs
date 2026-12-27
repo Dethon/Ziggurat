@@ -60,6 +60,24 @@ public sealed class DiskPlaceTests : IDisposable
         Directory.GetFiles(Path.GetDirectoryName(Kept("file"))!).ShouldBe([Kept("halfway")]);
     }
 
+    // Where a mount's own directory takes nothing of the server's its files are kept with what is temporary, and the next
+    // one looks there before it has anything to keep.
+    [SkippableFact]
+    public async Task AServerKilledHalfway_ThatKeptItsFilesElsewhere_LeavesNothingOfItEither()
+    {
+        Skip.If(OperatingSystem.IsWindows(), "No pipes");
+        await KilledHalfwayAsync(there: true);
+        var aside = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), $"{ArrivingFiles.Name}-{Environment.UserName}")).FullName;
+        var name = $"place-{Guid.NewGuid():N}";
+        Directory.GetFiles(Path.GetDirectoryName(Kept("file"))!).ToList()
+            .ForEach(file => File.Move(file, Path.Combine(aside, name + Path.GetExtension(file))));
+
+        _ = new ArrivingFiles(In("kept"), TimeProvider.System);
+
+        File.Delete(Path.Combine(aside, name));
+        Placed.ShouldBe([$"file.txt={Old}"]);
+    }
+
     // A disk somebody unplugged takes what was there before once it is back.
     [SkippableFact]
     public async Task AServerKilledHalfway_WhoseDiskIsAway_KeepsWhatWasThereUntilItIsBack()
