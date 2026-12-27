@@ -144,9 +144,6 @@ public sealed class McpAgent : DisposableAgent
     public override Task<IReadOnlyList<ChatMessage>> GetHistoryAsync(AgentSession thread, CancellationToken ct) =>
         _history.ReadAsync(thread);
 
-    public override Task KeepUnansweredAsync(AgentSession thread, IReadOnlyList<ChatMessage> messages, TurnEnding ending) =>
-        _history.KeepUnansweredAsync(thread, messages, ending);
-
     public override async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref _isDisposed, 1) == 1)

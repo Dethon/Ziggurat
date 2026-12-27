@@ -30,22 +30,15 @@ internal sealed partial class ConversationGroup
             return;
         }
 
-        // The stop may have come before the first message was taken, with nothing built yet.
-        if ((_state ?? await EstablishedToKeepAsync(drawn[0])) is not { } state)
-        {
-            LogDroppedTurns(drawn);
-            return;
-        }
-
-        await KeepUnansweredAsync(state, drawn, new TurnEnding.Stopped());
+        await KeepUnansweredAsync(drawn, new TurnEnding.Stopped());
     }
 
-    // Messages no run took, kept as a turn that ended so is.
-    private async Task KeepUnansweredAsync(GroupState state, IReadOnlyList<AdmittedTurn> turns, TurnEnding ending)
+    // Messages no run took, kept as a turn that ended so is. A person's own always land in the group's conversation.
+    private async Task KeepUnansweredAsync(IReadOnlyList<AdmittedTurn> turns, TurnEnding ending)
     {
         try
         {
-            await state.Agent.KeepUnansweredAsync(state.Thread, [.. turns.Select(PersonsMessageOf)], ending);
+            await threadResolver.KeepUnansweredAsync(agentKey, [.. turns.Select(PersonsMessageOf)], ending);
         }
         catch (Exception ex)
         {
@@ -67,23 +60,6 @@ internal sealed partial class ConversationGroup
     // What a stopped turn is where nothing of it is kept.
     private TurnEnding? LetGoOf(AdmittedTurn turn) =>
         IsCleared ? new TurnEnding.Cleared() : IsReturned(turn) ? new TurnEnding.HandedBack() : null;
-
-    // Built as the first turn would have, only to keep what it said; the warmup the stop cancelled is observed.
-    private async Task<GroupState?> EstablishedToKeepAsync(AdmittedTurn first)
-    {
-        try
-        {
-            var state = await EnsureEstablishedAsync(first);
-            await ObserveAbandonedWarmupAsync();
-            return state;
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Building conversation {ConversationId} to keep its stopped message(s) failed",
-                agentKey.ConversationId);
-            return null;
-        }
-    }
 
     // A summary ask no run took is kept as one: as words, the page would offer to continue it.
     private static ChatMessage PersonsMessageOf(AdmittedTurn turn)
@@ -132,20 +108,19 @@ internal sealed partial class ConversationGroup
         }
     }
 
-    private void LogDroppedTurns(IEnumerable<AdmittedTurn> dropped) =>
-        dropped.ToList().ForEach(turn => LogDroppedTurn(logger, turn.Message));
-
-    // A turn that could not be set up, its first message answered with `told` (or not at all). Steers the
-    // channel drew are on the person's page, so they are kept marked failed, as a failed turn is. The
-    // channel holds a place for every drawn steer until its key ends, so each past the first is ended here,
+    // A turn refused, or never set up, before it ran, its first message told why: kept first, as the failed turn it
+    // is, so whoever looks once it was told finds it. Nobody typed a fire, and an app keeps its own asks. The
+    // channel holds a place for every steer it drew until its key ends, so each past the first is ended here,
     // once, or the queue behind them waits for good.
-    private async Task EndUnsetUpAsync(IReadOnlyList<AdmittedTurn> together, string? told)
+    private async Task RefuseAsync(IReadOnlyList<AdmittedTurn> together, string told)
     {
-        if (together[0].Message.Steer && told is not null && _state is { } state && !IsCleared)
+        var first = together[0];
+        if (first.Message is { Origin: null, AppTurn: null } && agentKey.AgentId is { Length: > 0 } && !IsCleared)
         {
-            await KeepUnansweredAsync(state, together, new TurnEnding.Failed(told));
+            await KeepUnansweredAsync(together, new TurnEnding.Failed(told));
         }
 
+        await TellRefusedAsync(first.Channel, first.Message, told);
         foreach (var joined in together.Skip(1))
         {
             await EndTurnKeyAsync(joined);

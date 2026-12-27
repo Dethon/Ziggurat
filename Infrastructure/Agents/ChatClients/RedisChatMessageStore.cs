@@ -138,12 +138,6 @@ public sealed class RedisChatMessageStore(
         }
     }
 
-    // Messages no run took (the conversation group's: stopped before their turn started, or a turn that could
-    // not be set up), at the end of the line wherever it moved to since: they are on the person's page all the
-    // same. A conversation deleted meanwhile is the thread store's to refuse, and a cleared one the group's.
-    public Task KeepUnansweredAsync(AgentSession session, IReadOnlyList<ChatMessage> messages, TurnEnding ending) =>
-        KeepAsync(ResolveRedisKey(session), new TurnOnLine([], messages), ending, []);
-
     // Never on the turn's token: a stop cancels it, and nobody else keeps the turn once it ended here.
     private async Task KeepAsync(string redisKey, TurnOnLine turn, TurnEnding ending, IReadOnlyList<ChatMessage> added)
     {
@@ -152,10 +146,9 @@ public sealed class RedisChatMessageStore(
         await _lock.WaitAsync();
         try
         {
-            switch (await TakenOffAsync(redisKey, turn, ending, added))
+            switch (await store.KeepTurnAsync(redisKey, turn, ending, added, _time.GetUtcNow()))
             {
                 case TurnKept { Drop: var drop, Append: var append }:
-                    await store.AppendMessagesAsync(redisKey, append);
                     logger?.LogDebug("Conversation {ConversationId} kept {Count} message(s) of a turn {Ending}, {Replaced} replaced",
                         conversationId, append.Count, ending.GetType().Name, drop);
                     break;
@@ -170,25 +163,5 @@ public sealed class RedisChatMessageStore(
         {
             _lock.Release();
         }
-    }
-
-    // What the turn leaves, with what it replaces off the line already. A schedule may deliver between the look at
-    // the line and the trim, which then takes nothing: the line is looked at again, and holds more than the turn
-    // read, of which a turn never takes any.
-    private async Task<TurnOutcome> TakenOffAsync(
-        string redisKey, TurnOnLine turn, TurnEnding ending, IReadOnlyList<ChatMessage> added)
-    {
-        if (turn.LastRead is not { } last)
-        {
-            return turn.End(ending, added, [], _time.GetUtcNow());
-        }
-
-        TurnOutcome outcome;
-        do
-        {
-            outcome = turn.End(ending, added, await store.GetMessagesFromAsync(redisKey, last), _time.GetUtcNow());
-        } while (outcome is TurnKept { Drop: > 0 and var drop } && !await store.DropTailAsync(redisKey, drop, last + 1));
-
-        return outcome;
     }
 }

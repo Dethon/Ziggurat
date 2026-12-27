@@ -129,14 +129,12 @@ public partial class TurnsKeptInRedisTests(RedisFixture redis) : IClassFixture<R
     [InlineData(true)]
     public async Task AFirstMessageNoRunTook_OnAConversationNoTopicHolds_IsKept_UnlessItWasDeletedMeanwhile(bool deleted)
     {
-        var history = new RedisChatMessageStore(NewStore());
-        var session = await SessionAsync(new Model().AsAIAgent(new ChatClientAgentOptions { ChatHistoryProvider = history }));
         if (deleted)
         {
             await NewStore().DeleteAsync(_conversation);
         }
 
-        await history.KeepUnansweredAsync(session, [new ChatMessage(ChatRole.User, "Hola")], new TurnEnding.Stopped());
+        await new ChatThreadResolver(NewStore()).KeepUnansweredAsync(_conversation, [new ChatMessage(ChatRole.User, "Hola")], new TurnEnding.Stopped());
 
         (await LineAsync()).Select(m => m.Text).ShouldBe(deleted ? [] : ["Hola"]);
     }
@@ -146,11 +144,9 @@ public partial class TurnsKeptInRedisTests(RedisFixture redis) : IClassFixture<R
     public async Task MessagesNoRunTook_GoAfterWhateverTheLineHolds()
     {
         await RunAsync(new Model([new TextContent("ok")]), "Hola");
-        var history = new RedisChatMessageStore(NewStore());
-        var session = await SessionAsync(new Model().AsAIAgent(new ChatClientAgentOptions { ChatHistoryProvider = history }));
         await NewStore().AppendMessagesAsync(Key, [new ChatMessage(ChatRole.Assistant, "the oven is on")]);
 
-        await history.KeepUnansweredAsync(session, [new ChatMessage(ChatRole.User, "and in red")], new TurnEnding.Stopped());
+        await new ChatThreadResolver(NewStore()).KeepUnansweredAsync(_conversation, [new ChatMessage(ChatRole.User, "and in red")], new TurnEnding.Stopped());
 
         (await LineAsync()).Select(m => m.Text).ShouldBe(["Hola", "ok", "the oven is on", "and in red"]);
     }

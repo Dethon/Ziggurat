@@ -278,16 +278,14 @@ internal sealed partial class ConversationGroup(
                 catch (HouseholdWithoutKeyException ex)
                 {
                     // Ends as a failed setup, so the next message is built afresh once a key is set.
-                    await _refusals.RefuseWithoutKeyAsync(x.Channel, x.Message, ex.HouseholdId, _groupCt);
-                    await EndUnsetUpAsync(together, x.Message.Origin is null ? WithoutKeyAnswer : null);
+                    await RefuseAsync(together, _refusals.WithoutKey(x.Channel, x.Message, ex.HouseholdId));
                     await EndFailedSetupAsync();
                     break;
                 }
                 catch (AgentNotFoundException ex)
                 {
                     // Ends as a failed setup, so the agent answers once an owner adds it.
-                    await _refusals.RefuseWithoutAgentAsync(x.Channel, x.Message, ex, _groupCt);
-                    await EndUnsetUpAsync(together, TurnRefusals.WithoutAgentAnswer(x.Channel, x.Message, ex));
+                    await RefuseAsync(together, _refusals.WithoutAgent(x.Channel, x.Message, ex));
                     await EndFailedSetupAsync();
                     break;
                 }
@@ -298,12 +296,7 @@ internal sealed partial class ConversationGroup(
                     logger.LogError(ex,
                         "Turn setup failed for conversation {ConversationId} and agent {AgentId}; ending the group",
                         agentKey.ConversationId, agentKey.AgentId);
-                    if (x.Message.Origin is null)
-                    {
-                        await _refusals.AnswerRefusedAsync(x.Channel, x.Message, RefusalAnswers.SetupFailed, _groupCt);
-                    }
-
-                    await EndUnsetUpAsync(together, x.Message.Origin is null ? RefusalAnswers.SetupFailed : null);
+                    await RefuseAsync(together, RefusalAnswers.SetupFailed);
                     await EndFailedSetupAsync();
                     break;
                 }

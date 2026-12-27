@@ -24,19 +24,22 @@ internal sealed partial class ConversationGroup
         // persona, tools and memory.
         if (AppTurns.IsAppsEndpoint(x.Channel) && x.Message.AppTurn is null)
         {
-            await _refusals.RefuseUnbelievedAsync(x.Channel, x.Message, TurnAdmission.NotAnAppTurn, _groupCt);
+            await TellRefusedAsync(x.Channel, x.Message, _refusals.Unbelieved(x.Channel, x.Message, TurnAdmission.NotAnAppTurn));
             return null;
         }
 
         if (x.Message.Origin is not null)
         {
-            return await AdmitFireAsync(x.Channel, x.Message);
+            return await AdmitFireAsync(x.Channel, x.Message) is { } fire
+                   && !await RefusedForAnotherHouseholdsConversationAsync(fire)
+                ? fire
+                : null;
         }
 
         switch (await PersonOfAsync(x.Channel, x.Message))
         {
             case TurnAdmission.Admitted { Identity.Account: null } when x.Message.AppTurn is not null:
-                await _refusals.RefuseUnbelievedAsync(x.Channel, x.Message, TurnAdmission.NotAPerson, _groupCt);
+                await TellRefusedAsync(x.Channel, x.Message, _refusals.Unbelieved(x.Channel, x.Message, TurnAdmission.NotAPerson));
                 return null;
             case TurnAdmission.Admitted { Identity: var identity }:
                 if (await RefusedForAnotherHouseholdAsync(x.Channel, x.Message, [identity.TenantId]))
@@ -44,23 +47,37 @@ internal sealed partial class ConversationGroup
                     return null;
                 }
 
-                if ((await StandingRefusalAsync([identity.TenantId], identity)
-                     ?? await FeatureRefusalAsync(x.Channel.ChannelId, x.Message, identity.TenantId)) is { } refusal)
+                var named = x.Message.Principal ?? new Principal(x.Message.ChannelId, x.Message.Sender);
+                var turn = new AdmittedTurn(
+                    x.Channel, x.Message with { Principal = named with { Account = identity.Account } }, identity);
+                // Before their standing: a turn refused for that is kept on the conversation, which must be theirs.
+                if (await RefusedForAnotherHouseholdsConversationAsync(turn))
                 {
-                    await _refusals.RefuseByStandingAsync(x.Channel, x.Message, refusal, _groupCt);
                     return null;
                 }
 
-                var named = x.Message.Principal ?? new Principal(x.Message.ChannelId, x.Message.Sender);
-                return new AdmittedTurn(
-                    x.Channel, x.Message with { Principal = named with { Account = identity.Account } }, identity);
+                if ((await StandingRefusalAsync([identity.TenantId], identity)
+                     ?? await FeatureRefusalAsync(x.Channel.ChannelId, x.Message, identity.TenantId)) is not { } refusal)
+                {
+                    return turn;
+                }
+
+                var told = _refusals.ByStanding(x.Channel, x.Message, refusal);
+                await (refusal is StandingRefusal.Disabled
+                    ? TellRefusedAsync(x.Channel, x.Message, told)
+                    : RefuseAsync([turn], told));
+                return null;
             case TurnAdmission.Refused { Reason: var reason }:
-                await _refusals.RefuseUnbelievedAsync(x.Channel, x.Message, reason, _groupCt);
+                await TellRefusedAsync(x.Channel, x.Message, _refusals.Unbelieved(x.Channel, x.Message, reason));
                 return null;
             default:
                 throw new InvalidOperationException("An assertion was neither admitted nor refused.");
         }
     }
+
+    // Told and kept nowhere: whoever sent it may not write in the conversation, or could not be shown to.
+    private Task TellRefusedAsync(IChannelConnection channel, ChannelMessage message, string told) =>
+        message.Origin is null ? _refusals.AnswerAsync(channel, message, told, _groupCt) : Task.CompletedTask;
 
     // Its assertion, or, for a built app's ask during `./check` alone, the agent's own call token
     // (AppTurns.Believed has already dropped a token anywhere else).
@@ -85,7 +102,7 @@ internal sealed partial class ConversationGroup
         if (await StandingRefusalAsync(
                 [fire.HouseholdId, person?.TenantId, HouseholdChannels.HouseholdOf(channel).HouseholdId], person) is { } refusal)
         {
-            await _refusals.RefuseByStandingAsync(channel, fire, refusal, _groupCt);
+            _refusals.ByStanding(channel, fire, refusal);
             return null;
         }
 
@@ -140,11 +157,7 @@ internal sealed partial class ConversationGroup
             ErrorType = ChatMonitor.WrongHouseholdErrorType,
             Message = $"A message on household {own}'s {channel.ChannelId} for conversation {message.ConversationId} named household {claimed}"
         });
-        if (message.Origin is null)
-        {
-            await _refusals.AnswerRefusedAsync(channel, message, RefusedTurnAnswer, _groupCt);
-        }
-
+        await TellRefusedAsync(channel, message, RefusedTurnAnswer);
         return true;
     }
 
@@ -165,7 +178,8 @@ internal sealed partial class ConversationGroup
         {
             // Unreadable just now: refused as an unreadable standing is, never taken for granted.
             logger.LogWarning(ex, "Could not read which household conversation {ConversationId} is", x.Message.ConversationId);
-            await _refusals.RefuseByStandingAsync(x.Channel, x.Message, new StandingRefusal.Unchecked(household), _groupCt);
+            await TellRefusedAsync(
+                x.Channel, x.Message, _refusals.ByStanding(x.Channel, x.Message, new StandingRefusal.Unchecked(household)));
             return true;
         }
 
@@ -183,11 +197,7 @@ internal sealed partial class ConversationGroup
             ErrorType = ChatMonitor.WrongHouseholdErrorType,
             Message = $"A message of household {household} on {x.Channel.ChannelId} named conversation {x.Message.ConversationId}, which is household {_household}'s"
         });
-        if (x.Message.Origin is null)
-        {
-            await _refusals.AnswerRefusedAsync(x.Channel, x.Message, RefusedTurnAnswer, _groupCt);
-        }
-
+        await TellRefusedAsync(x.Channel, x.Message, RefusedTurnAnswer);
         return true;
     }
 

@@ -5,7 +5,7 @@ namespace Domain.Conversations;
 
 // How a turn ended, told once, as one value, by whoever knows it: its run says whether it was answered, failed
 // or stopped (Of); its conversation group, which stopped ones it let go of (TurnSteering), and how the ones no
-// run took ended (DisposableAgent.KeepUnansweredAsync).
+// run took ended (ChatThreadResolver.KeepUnansweredAsync).
 public abstract record TurnEnding
 {
     private TurnEnding()

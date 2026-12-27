@@ -41,8 +41,7 @@ internal sealed partial class ConversationGroup
                     default:
                         // TryWrite, not WriteAsync with the pump token: on an unbounded channel it always
                         // lands, so a message read as teardown cancels the pump is still named by its drain.
-                        if (await AdmitAsync(x) is { } admitted
-                            && !await RefusedForAnotherHouseholdsConversationAsync(admitted))
+                        if (await AdmitAsync(x) is { } admitted)
                         {
                             // Before it is queued: once queued it may be the running turn, which it must not cut.
                             if (admitted.Message.Steer)

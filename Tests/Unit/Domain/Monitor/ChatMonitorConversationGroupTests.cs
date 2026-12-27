@@ -431,6 +431,7 @@ public class ChatMonitorConversationGroupTests
     public async Task Group_FirstMessageWithAStopRightBehindIt_IsKeptUnanswered_WhenTheCancelNamesWhatItHandedBack(
         bool namesWhatItHandedBack)
     {
+        var lines = new InMemoryLines();
         var channel = new FakeChannelConnection();
         var agent = MonitorTestMocks.CreateAgent();
         await using var group = new ConversationGroup(
@@ -438,7 +439,7 @@ public class ChatMonitorConversationGroupTests
             [channel],
             MonitorTestMocks.CreateAgentFactory(agent),
             new DeliveryTargetResolver([channel], new Mock<ILogger<ChatMonitor>>().Object),
-            new ChatThreadResolver(),
+            new ChatThreadResolver(lines.Store),
             new Mock<IMetricsPublisher>().Object,
             null,
             skillPreloader: null,
@@ -458,7 +459,7 @@ public class ChatMonitorConversationGroupTests
         await foreach (var _ in group.RunAsync(grouping, grouping.Complete, CancellationToken.None))
         { }
 
-        agent.Kept.ShouldBe(namesWhatItHandedBack ? [["hola"]] : []);
+        lines.Told.ShouldBe(namesWhatItHandedBack ? ["user: hola"] : []);
         agent.ReceivedMessages.ShouldBeEmpty();
     }
 
@@ -471,6 +472,7 @@ public class ChatMonitorConversationGroupTests
     [InlineData(false)]
     public async Task Group_RunningTurnStoppedBeforeItsHistory_IsKept_OrNamedAsDropped(bool namesWhatItHandedBack)
     {
+        var lines = new InMemoryLines();
         var logger = new Mock<ILogger<ChatMonitor>>();
         var grouping = new FakeGrouping(new AgentKey("conv-1"));
         var channel = new FakeChannelConnection();
@@ -492,7 +494,7 @@ public class ChatMonitorConversationGroupTests
             [channel],
             MonitorTestMocks.CreateAgentFactory(agent),
             new DeliveryTargetResolver([channel], logger.Object),
-            new ChatThreadResolver(),
+            new ChatThreadResolver(lines.Store),
             new Mock<IMetricsPublisher>().Object,
             null,
             skillPreloader: null,
@@ -507,7 +509,7 @@ public class ChatMonitorConversationGroupTests
                            new CancellationTokenSource(TimeSpan.FromSeconds(30)).Token))
         { }
 
-        agent.Kept.ShouldBe(namesWhatItHandedBack ? [["hola"]] : []);
+        lines.Told.ShouldBe(namesWhatItHandedBack ? ["user: hola"] : []);
         logger.Verify(l => l.Log(
             LogLevel.Warning,
             It.IsAny<EventId>(),
