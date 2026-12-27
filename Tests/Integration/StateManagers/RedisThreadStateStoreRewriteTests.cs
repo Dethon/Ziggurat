@@ -403,6 +403,37 @@ public class RedisThreadStateStoreRewriteTests(TopicSearchFixture redis) : IClas
         (await store.GetTopicAsync("home", _agentId, _chatId, "t"))!.MessageCount.ShouldBe(3);
     }
 
+    // A corrected message keeps its turn's calls, so a summary written after it was still found by the call it ended
+    // on, and the model went on reading the words the person had corrected. What came after the summary is read as it
+    // stands, so correcting that costs nothing.
+    [Theory]
+    [InlineData("a1", false)]
+    [InlineData("u1", false)]
+    [InlineData("a3", true)]
+    public async Task EditInPlace_OfWhatASummaryCovers_LeavesNoSummaryStandingForIt(string edited, bool stillSummarised)
+    {
+        var store = await SeededAsync(("u1", "user", "how long is the bridge?"), ("a1", "assistant", "forty metres"));
+        await store.AppendMessagesAsync(Key,
+        [
+            Message("u2", "user", "and the road?"),
+            Named("r1", new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("c1", "look")])),
+            Named("r2", new ChatMessage(ChatRole.Tool, [new FunctionResultContent("c1", "seen")])),
+            Message("a2", "assistant", "two lanes"), Message("u3", "user", "thanks"), Message("a3", "assistant", "de nada")
+        ]);
+        var marks = new Dictionary<string, CompactionMark> { ["c1"] = new(9_000, 400) };
+        await store.KeepAsync(
+            Key, ConversationCompaction.AfterCall("c1", "The bridge is forty metres long.") with { Marks = marks }, CancellationToken.None);
+
+        (await store.RewriteAsync(Key, new EditInPlace(edited, "corrected", "a3"))).ShouldBeOfType<Rewritten>();
+
+        var line = (await store.GetMessagesAsync(Key))!;
+        var kept = (await store.FindAsync(Key, CancellationToken.None)).ShouldNotBeNull();
+        var read = CompactedConversation.AsRead(line, kept);
+        read.Any(m => m.Text.Contains("The bridge is forty metres long.")).ShouldBe(stillSummarised);
+        read.Any(m => m.Text == "corrected").ShouldBeTrue();
+        kept.Marks!.ShouldContainKey("c1");
+    }
+
     private async Task<RedisThreadStateStore> SeededAsync(params (string Id, string Role, string Text)[] messages)
     {
         var store = NewStore();
@@ -412,9 +443,11 @@ public class RedisThreadStateStoreRewriteTests(TopicSearchFixture redis) : IClas
         return store;
     }
 
-    private static ChatMessage Message(string id, string role, string text)
+    private static ChatMessage Message(string id, string role, string text) =>
+        Named(id, new ChatMessage(new ChatRole(role), text));
+
+    private static ChatMessage Named(string id, ChatMessage message)
     {
-        var message = new ChatMessage(new ChatRole(role), text);
         message.SetEntryId(id);
         return message;
     }

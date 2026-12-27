@@ -3,7 +3,7 @@ using Domain.DTOs.WebChat;
 namespace Domain.DTOs;
 
 // A conversation's summary, standing for everything in it up to where it ends (CompactedConversation).
-// Two ends, one of them set:
+// Two ends, one of them set, or neither once a message it covers was rewritten (CompactedConversation.AfterRewrite):
 //   AfterCallId    the round of tools that ended with this call's result: a summary written while a
 //                  turn was at work, whose own messages are not kept yet and have no names.
 //   ThroughTurnId  the turn begun by the message kept under this name, its answer included: a summary

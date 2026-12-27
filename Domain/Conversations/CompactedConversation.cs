@@ -92,6 +92,20 @@ public static class CompactedConversation
         ];
     }
 
+    // The summary a rewritten conversation keeps. One that covers what the rewrite changed stands for nothing from
+    // then on, and the next turn reads the conversation whole, once: a corrected message keeps its turn's calls, so
+    // the summary would still be found by the call it ends on and go on saying what was corrected. Where the
+    // conversation was summarised is still drawn.
+    public static ConversationCompaction AfterRewrite(
+        IReadOnlyList<ChatMessage> before, IReadOnlyList<ChatMessage> after, ConversationCompaction compaction)
+    {
+        IEnumerable<string?> covered(IReadOnlyList<ChatMessage> line) =>
+            line.Take(EndIn(line, compaction) + 1).Select(m => m.GetEntryId());
+        return covered(before).SequenceEqual(covered(after))
+            ? compaction
+            : compaction with { AfterCallId = null, ThroughTurnId = null };
+    }
+
     // How many messages a summary written now would stand for that the one kept does not: none where
     // nothing has been said since it, or at all.
     public static int NotYetSummarised(IReadOnlyList<ChatMessage> messages, ConversationCompaction? compaction) =>

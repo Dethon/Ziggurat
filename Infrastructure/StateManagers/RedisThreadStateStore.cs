@@ -91,6 +91,8 @@ public sealed partial class RedisThreadStateStore(
             return outcome;
         }
 
+        var compaction = await FindAsync(key, CancellationToken.None);
+
         var transaction = _db.CreateTransaction();
         transaction.AddCondition(Condition.ListLengthEqual(key, raw.Length));
         if (raw.Length > 0)
@@ -114,6 +116,14 @@ public sealed partial class RedisThreadStateStore(
                 .. after.Versions.Select(v => new HashEntry(v.Key, JsonSerializer.Serialize(v.Value, ConversationJson.Options)))
             ]);
             _ = transaction.KeyExpireAsync(versionsKey, _expiration);
+        }
+
+        if (compaction is not null)
+        {
+            _ = transaction.StringSetAsync(
+                CompactionKey(key),
+                JsonSerializer.Serialize(CompactedConversation.AfterRewrite(history.Messages, after.Messages, compaction)),
+                _expiration);
         }
 
         if (!await transaction.ExecuteAsync())
