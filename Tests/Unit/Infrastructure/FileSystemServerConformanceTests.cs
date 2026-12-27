@@ -287,6 +287,9 @@ public class FileSystemServerConformanceTests
         McpFileSystemDiscovery.ReadMount(FileSystemServerResource.Describe(configured), new HashSet<string>())!
             .Mount.EditMatching.ShouldBe(_editMatchings[name], serverId);
 
+        McpFileSystemDiscovery.ReadMount(FileSystemServerResource.Describe(configured), new HashSet<string>())!
+            .ArrivesWhole.ShouldBe(_advertised[name].Contains("fs_blob_write"), serverId);
+
         // What the server declares with its connection is what its resource publishes, and saying it
         // again says the same: it is worked out once, so nothing in it may change under a running server.
         var declared = provider.GetRequiredService<IOptions<McpServerOptions>>()

@@ -23,14 +23,16 @@ namespace Infrastructure.Agents.Mcp;
 // `localZone` is the zone the agent tells the model its time in (the household's), which a write's
 // offset-less runAt is read in when it is delegated; a backend built outside a session takes the
 // machine's. `link` is the way to the server as its session reached it (ServerLink); none for a server
-// not on a tunnel.
+// not on a tunnel. `arrivesWhole` is the mount's claim that a file written to it is at its path once all of
+// it has come; one from before the claim writes each part where it belongs as it comes.
 internal class McpFileSystemBackend(
     McpClient client,
     string filesystemName,
     IReadOnlySet<string>? advertisedOperations,
     ILogger? logger = null,
     TimeZoneInfo? localZone = null,
-    ServerLink? link = null) : IFileSystemBackend, IBridgedExecBackend, ICallerBoundBackend
+    ServerLink? link = null,
+    bool arrivesWhole = false) : IFileSystemBackend, IBridgedExecBackend, ICallerBoundBackend
 {
     private readonly ServerLink _link = link ?? new ServerLink();
     private readonly TimeZoneInfo _localZone = localZone ?? TimeZoneInfo.Local;
@@ -270,28 +272,45 @@ internal class McpFileSystemBackend(
         bool overwrite, bool createDirectories, CancellationToken ct)
     {
         long written = 0;
-        await foreach (var part in BlobPart.OfAsync(path, chunks, overwrite, createDirectories, ct))
+        try
         {
-            var node = await CallToolAsync("fs_blob_write", WithFilesystem(new Dictionary<string, object?>
+            await foreach (var part in BlobPart.OfAsync(path, chunks, overwrite, createDirectories, ct))
             {
-                ["path"] = part.Path,
-                ["contentBase64"] = part.ContentBase64,
-                ["offset"] = part.Offset,
-                ["overwrite"] = part.Overwrite,
-                ["createDirectories"] = part.CreateDirectories,
-                ["transfer"] = part.Transfer,
-                ["last"] = part.Last
-            }), ct);
+                var node = await CallToolAsync("fs_blob_write", WithFilesystem(new Dictionary<string, object?>
+                {
+                    ["path"] = part.Path,
+                    ["contentBase64"] = part.ContentBase64,
+                    ["offset"] = part.Offset,
+                    ["overwrite"] = part.Overwrite,
+                    ["createDirectories"] = part.CreateDirectories,
+                    ["transfer"] = part.Transfer,
+                    ["last"] = part.Last
+                }), ct);
 
-            if (ToolErrorResult.FromEnvelope(node) is { } blobError)
-            {
-                throw Refused("fs_blob_write", blobError);
+                if (ToolErrorResult.FromEnvelope(node) is { } blobError)
+                {
+                    throw Refused("fs_blob_write", blobError);
+                }
+
+                written = part.End;
             }
-
-            written = part.End;
+        }
+        catch (Exception ex) when (written > 0 && !arrivesWhole && ex is not OperationCanceledException)
+        {
+            throw new FileSystemOperationException(LeavingHalf(ex));
         }
 
         return written;
+    }
+
+    // In the message, which is all a directory's transfer tells of one file in it.
+    private static ToolErrorResult LeavingHalf(Exception cut)
+    {
+        var error = cut is FileSystemOperationException refused ? refused.Error : ToolError.Result(ToolError.CodeFor(cut), cut.Message);
+        return error with
+        {
+            Message = $"{error.Message.TrimEnd('.')}. Half of the file may remain at the destination, over what was there before."
+        };
     }
 
     // The server refused, and the chunk operations are streams with no envelope to say so in. The

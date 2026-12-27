@@ -81,6 +81,52 @@ public class McpFileSystemBackendChunkTests
         second[0]["transfer"].ShouldNotBe(first[0]["transfer"]);
     }
 
+    // Whether what was at the destination is still there is what decides what to do next, and only the server knows: one
+    // that keeps a file aside until it is whole says so of itself.
+    [Theory]
+    [InlineData(false, 1, false)]
+    [InlineData(false, 2, true)]
+    [InlineData(true, 2, false)]
+    public async Task ARefusedPart_SaysHalfOfTheFileMayRemain_OnlyWhereSomeOfItWasWrittenInPlace(bool arrivesWhole, int refusedPart, bool said)
+    {
+        var backend = new RecordingBackend(arrivesWhole) { Refused = refusedPart };
+
+        var thrown = await Should.ThrowAsync<FileSystemOperationException>(() =>
+            backend.WriteChunksAsync("a.bin", Of([3, 2, 4]), overwrite: true, createDirectories: false, CancellationToken.None));
+
+        thrown.Error.ErrorCode.ShouldBe(ToolError.Codes.QuotaExceeded);
+        thrown.Error.Hint.ShouldBe("Make room.");
+        thrown.Message.ShouldStartWith("fs_blob_write failed: It is full.");
+        thrown.Message.Contains("Half of the file may remain at the destination").ShouldBe(said);
+    }
+
+    [Theory]
+    [InlineData(false, 1, false)]
+    [InlineData(false, 3, true)]
+    [InlineData(true, 3, false)]
+    public async Task ASourceThatBreaksOff_IsToldTheSame(bool arrivesWhole, int parts, bool said)
+    {
+        var thrown = await Should.ThrowAsync<Exception>(() => new RecordingBackend(arrivesWhole).WriteChunksAsync(
+            "a.bin", breaking(new IOException("the source is gone")), overwrite: true, createDirectories: false, CancellationToken.None));
+
+        thrown.Message.ShouldStartWith("the source is gone");
+        thrown.Message.Contains("Half of the file may remain at the destination").ShouldBe(said);
+        ToolError.CodeFor(thrown).ShouldBe(ToolError.Codes.TransientDependency);
+        await Should.ThrowAsync<OperationCanceledException>(() => new RecordingBackend(arrivesWhole).WriteChunksAsync(
+            "a.bin", breaking(new OperationCanceledException()), overwrite: true, createDirectories: false, CancellationToken.None));
+
+        async IAsyncEnumerable<ReadOnlyMemory<byte>> breaking(Exception with)
+        {
+            await Task.CompletedTask;
+            foreach (var part in new byte[parts])
+            {
+                yield return new[] { part };
+            }
+
+            throw with;
+        }
+    }
+
     // A source may hand over one buffer again and again, and a part is sent only once the next has been read.
     [Fact]
     public async Task APartSentAfterTheNextIsRead_HoldsItsOwnBytes()
@@ -106,14 +152,20 @@ public class McpFileSystemBackendChunkTests
     private static IAsyncEnumerable<ReadOnlyMemory<byte>> Of(int[] lengths) =>
         lengths.Select(length => new ReadOnlyMemory<byte>(new byte[length])).ToAsyncEnumerable();
 
-    private sealed class RecordingBackend() : McpFileSystemBackend(null!, "test", advertisedOperations: null)
+    private sealed class RecordingBackend(bool arrivesWhole = true)
+        : McpFileSystemBackend(null!, "test", advertisedOperations: null, arrivesWhole: arrivesWhole)
     {
         public List<Dictionary<string, object?>> Calls { get; } = [];
+
+        // Which call is answered with a refusal, from 1.
+        public int Refused { get; init; }
 
         protected internal override Task<JsonNode> CallToolAsync(string toolName, Dictionary<string, object?> args, CancellationToken ct)
         {
             Calls.Add(args);
-            return Task.FromResult<JsonNode>(new JsonObject { ["path"] = "a.bin", ["bytesWritten"] = 0, ["totalBytes"] = 0 });
+            return Calls.Count == Refused
+                ? Task.FromResult<JsonNode>(ToolError.Create(ToolError.Codes.QuotaExceeded, "It is full.", "Make room."))
+                : Task.FromResult<JsonNode>(new JsonObject { ["path"] = "a.bin", ["bytesWritten"] = 0, ["totalBytes"] = 0 });
         }
     }
 

@@ -12,6 +12,7 @@ using Domain.Tools.Web.Vfs;
 using Infrastructure.Agents.Mcp;
 using Infrastructure.Clients;
 using Infrastructure.Printing;
+using Infrastructure.Utils;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Time.Testing;
@@ -20,6 +21,7 @@ using Moq;
 using Shouldly;
 using Tests.Integration.Fixtures;
 using Tests.Unit.Domain.Printing;
+using Tests.Unit.Infrastructure;
 
 namespace Tests.Integration.McpServers;
 
@@ -37,6 +39,13 @@ public sealed class FilesArrivingOnEveryMountTests
         from mount in _mounts.Keys
         from cut in new[] { (Replaces: true, Parts: 1), (Replaces: true, Parts: 3), (Replaces: false, Parts: 3) }
         select new object[] { mount, cut.Replaces, cut.Parts };
+
+    [Fact]
+    public void EveryMountThatTakesBytes_IsHere() =>
+        FileSystemServerConformanceTests.Backends()
+            .Where(row => FileSystemServerTools.SupportedToolNames((Type)row[2]).Contains("fs_blob_write"))
+            .Select(row => (string)row[0])
+            .Except(_mounts.Keys).ShouldBeEmpty();
 
     // The source stops answering after so many parts, and the mount is looked at between any two of them as well.
     [Theory]
@@ -163,7 +172,7 @@ public sealed class FilesArrivingOnEveryMountTests
         ["web"] = () => OnDisk("", (root, arriving) =>
             new WebFilesFileSystem(new WebFileAreas(root, 1 << 20), new LocalFileSystemClient(), arriving).For(Caller), beside: root => root),
         ["apps"] = Apps,
-        ["print queue"] = () => OnDisk("", (root, arriving) => new PrinterQueueFileSystem(
+        ["print-queue"] = () => OnDisk("", (root, arriving) => new PrinterQueueFileSystem(
             new PrintSpool(root, TimeProvider.System), new FakePrinterClient(), new PrintQueueGate(), "text", arriving), beside: root => root)
     };
 

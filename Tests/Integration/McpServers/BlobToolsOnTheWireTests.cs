@@ -2,11 +2,13 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Domain.Contracts;
+using Domain.DTOs;
 using Domain.DTOs.FileSystem;
 using Domain.Security;
 using Domain.Tools.Config;
 using Domain.Tools.Files;
 using Domain.Tools.HomeAssistant.Vfs;
+using Infrastructure.Agents;
 using Infrastructure.Clients;
 using Infrastructure.Utils;
 using Mcp.Hosting;
@@ -47,6 +49,7 @@ public sealed class BlobToolsOnTheWireTests : IDisposable
         services.AddSingleton<BytelessFileSystem>();
         services.AddToolServer(new ProbeSettings("probe"))
             .AddFileSystemTools<DiskFileSystem>()
+            .AddFileSystemResource<DiskFileSystem>()
             .AddFileSystemTools<HaFileSystem>()
             .AddFileSystemTools<BytelessFileSystem>();
     });
@@ -100,6 +103,47 @@ public sealed class BlobToolsOnTheWireTests : IDisposable
             .ShouldBe("""{"contentBase64":"BAU=","eof":true,"totalBytes":5}""");
         (await CallAsync(server, "fs_blob_read", """{"path":"a/b.bin","offset":9,"filesystem":"disk"}"""))
             .ShouldBe("""{"contentBase64":"","eof":true,"totalBytes":5}""");
+    }
+
+    // An older agent names no transfer, and its parts are answered as above.
+    [Fact]
+    public async Task ANamedTransfer_IsAtItsPathWithItsLastPart()
+    {
+        await using var server = await StartAsync();
+        var file = Path.Combine(_root, "b.bin");
+
+        (await CallAsync(server, "fs_blob_write", """{"path":"b.bin","contentBase64":"AQID","transfer":"one","last":false,"filesystem":"disk"}"""))
+            .ShouldBe("""{"path":"b.bin","bytesWritten":3,"totalBytes":3}""");
+        File.Exists(file).ShouldBeFalse();
+        (await CallAsync(server, "fs_blob_write", """{"path":"b.bin","contentBase64":"BAU=","offset":9,"transfer":"two","filesystem":"disk"}""", refused: true))
+            .ShouldBe("""{"ok":false,"errorCode":"invalid_argument","message":"offset 9 does not continue this transfer to b.bin, of which 0 bytes are kept.","retryable":false,"hint":"Send the file again from its start: what nobody goes on with is dropped after an hour."}""");
+        (await CallAsync(server, "fs_blob_write", """{"path":"b.bin","contentBase64":"BAU=","offset":3,"transfer":"one","last":true,"filesystem":"disk"}"""))
+            .ShouldBe("""{"path":"b.bin","bytesWritten":2,"totalBytes":5}""");
+        (await File.ReadAllBytesAsync(file)).ShouldBe([1, 2, 3, 4, 5]);
+    }
+
+    // What the mount says of itself, and not what every server from before it did.
+    [Fact]
+    public async Task ATransferCutShort_IsNotSaidToLeaveHalfOfTheFile()
+    {
+        await using var server = await StartAsync();
+        await File.WriteAllBytesAsync(Path.Combine(_root, "there.bin"), [1]);
+        var registry = new VirtualFileSystemRegistry();
+        await Discovery.MountAsync(registry, server.Client);
+
+        var cut = await Should.ThrowAsync<IOException>(() => registry.Resolve("/disk/there.bin").ShouldBeOfType<FsResult<FileSystemResolution>.Ok>().Value
+            .Backend.WriteChunksAsync("there.bin", cutShort(), true, true, CancellationToken.None));
+
+        cut.Message.ShouldBe("the source is gone");
+        (await File.ReadAllBytesAsync(Path.Combine(_root, "there.bin"))).ShouldBe([1]);
+
+        static async IAsyncEnumerable<ReadOnlyMemory<byte>> cutShort()
+        {
+            await Task.CompletedTask;
+            yield return new byte[] { 1 };
+            yield return new byte[] { 2 };
+            throw new IOException("the source is gone");
+        }
     }
 
     [Fact]
