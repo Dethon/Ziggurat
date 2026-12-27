@@ -9,22 +9,29 @@ public sealed class FakeChatMessagingService : IChatMessagingService
     private readonly Queue<ChatStreamMessage> _enqueuedMessages = new();
     private readonly Dictionary<string, StreamState> _streamStates = new();
     private readonly HashSet<string> _cancelledTopics = new();
-    private bool _enqueueResult = true;
+    private readonly List<TurnRequest> _sent = [];
     private bool _blockUntilComplete;
     private readonly TaskCompletionSource _completionSource = new();
-    private TaskCompletionSource? _sendAnswer;
     private Exception? _exceptionToThrow;
 
-    public AgentConfigPatch? LastConfigPatch { get; private set; }
+    public IReadOnlyList<TurnRequest> Sent
+    {
+        get
+        {
+            lock (_sent)
+            {
+                return [.. _sent];
+            }
+        }
+    }
 
-    public IReadOnlyList<AttachmentReference>? LastAttachments { get; private set; }
+    // What the hub answers each send, or throws.
+    public Func<TurnRequest, SendReceipt> Answer { get; set; } = _ => new SendReceipt(SendOutcome.Started, Stream: 1);
 
     public void SetExceptionToThrow(Exception? exception)
     {
         _exceptionToThrow = exception;
     }
-
-    public void SetEnqueueResult(bool result) => _enqueueResult = result;
 
     public void SetBlockUntilComplete(bool block)
     {
@@ -86,54 +93,14 @@ public sealed class FakeChatMessagingService : IChatMessagingService
     // Set to answer not live for every call, the way a transport between connections does.
     public bool NotLive { get; set; }
 
-    // The round trip the send waits on before it holds a stream at all, held open so a test can
-    // do something else in that window. Blocking the chunks instead would be a later moment.
-    public void HoldTheSendAnswer() => _sendAnswer = new TaskCompletionSource();
-
-    public void LetTheSendAnswer() => _sendAnswer?.TrySetResult();
-
-    public async Task<HubResult<IAsyncEnumerable<ChatStreamMessage>>> SendMessageAsync(string topicId, string message,
-        string? correlationId = null, AgentConfigPatch? configPatch = null,
-        IReadOnlyList<AttachmentReference>? attachments = null)
+    public Task<HubResult<SendReceipt>> SendTurnAsync(TurnRequest turn)
     {
-        LastConfigPatch = configPatch;
-        LastAttachments = attachments;
-        if (_sendAnswer is not null)
+        lock (_sent)
         {
-            await _sendAnswer.Task;
+            _sent.Add(turn);
         }
 
-        return NotLive
-            ? HubResult<IAsyncEnumerable<ChatStreamMessage>>.NotLive
-            : HubResult<IAsyncEnumerable<ChatStreamMessage>>.Answered(SendChunks());
-    }
-
-    public bool Spoken { get; private set; }
-
-    public Task<HubResult<IAsyncEnumerable<ChatStreamMessage>>> SendSpokenAsync(
-        string topicId, string message, string? correlationId, AgentConfigPatch? configPatch)
-    {
-        Spoken = true;
-        return SendMessageAsync(topicId, message, correlationId, configPatch);
-    }
-
-    public string? LastRerunOf { get; private set; }
-
-    public Task<HubResult<IAsyncEnumerable<ChatStreamMessage>>> SendRerunAsync(
-        string topicId, string message, string? correlationId, AgentConfigPatch? configPatch,
-        IReadOnlyList<AttachmentReference>? attachments, string rerunOf)
-    {
-        LastRerunOf = rerunOf;
-        return SendMessageAsync(topicId, message, correlationId, configPatch, attachments);
-    }
-
-    public bool Continued { get; private set; }
-
-    public Task<HubResult<IAsyncEnumerable<ChatStreamMessage>>> SendContinueAsync(
-        string topicId, string? correlationId, AgentConfigPatch? configPatch)
-    {
-        Continued = true;
-        return SendMessageAsync(topicId, "", correlationId, configPatch);
+        return Task.FromResult(NotLive ? HubResult<SendReceipt>.NotLive : HubResult<SendReceipt>.Answered(Answer(turn)));
     }
 
     // Answers before the wire would: the real connection opens a hub stream by pulling its
@@ -149,29 +116,6 @@ public sealed class FakeChatMessagingService : IChatMessagingService
 
     // The failure stays inside the iteration: a stream that opens and then breaks is a
     // different thing from one that could never open, and both have tests.
-    private async IAsyncEnumerable<ChatStreamMessage> SendChunks()
-    {
-        if (_exceptionToThrow is not null)
-        {
-            throw _exceptionToThrow;
-        }
-
-        if (_blockUntilComplete)
-        {
-            await _completionSource.Task;
-        }
-
-        while (_enqueuedMessages.TryDequeue(out var msg))
-        {
-            if (StreamDelayMs > 0)
-            {
-                await Task.Delay(StreamDelayMs);
-            }
-
-            yield return msg;
-        }
-    }
-
     private async IAsyncEnumerable<ChatStreamMessage> ResumeChunks()
     {
         if (_exceptionToThrow is not null)
@@ -211,17 +155,6 @@ public sealed class FakeChatMessagingService : IChatMessagingService
 
         _cancelledTopics.Add(topicId);
         return Task.FromResult(HubResult<Nothing>.Answered(default));
-    }
-
-    public Task<HubResult<bool>> EnqueueMessageAsync(
-        string topicId, string message, string? correlationId = null, AgentConfigPatch? configPatch = null,
-        IReadOnlyList<AttachmentReference>? attachments = null)
-    {
-        LastConfigPatch = configPatch;
-        LastAttachments = attachments;
-        return Task.FromResult(NotLive
-            ? HubResult<bool>.NotLive
-            : HubResult<bool>.Answered(_enqueueResult));
     }
 
     public Task<HubResult<QueueChangedNotification>> GetQueueAsync(string topicId) =>

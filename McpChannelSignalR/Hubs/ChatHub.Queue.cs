@@ -11,7 +11,8 @@ namespace McpChannelSignalR.Hubs;
 
 public sealed partial class ChatHub
 {
-    // False when nothing runs to queue behind: the page's signal to open a stream itself.
+    // For installed pages from before SendTurn. False when nothing runs to queue behind: the page's signal to
+    // open a stream itself.
     public async Task<bool> EnqueueMessage(
         string topicId,
         string message,
@@ -24,14 +25,13 @@ public sealed partial class ChatHub
             return false;
         }
 
-        if (streamService.Hold(topicId) is not { } stream)
+        if (streamService.Hold(topicId) is not { } place)
         {
             return false;
         }
 
-        var turn = new TurnMessage(message, correlationId, configPatch, attachments);
-        var (queued, refusal) = await QueueAsync(session, SenderOf(topicId, session), turn, stream, Context.ConnectionAborted);
-        return refusal is null ? queued : throw new HubException(refusal);
+        var receipt = await TakeAsync(session, place, new TurnMessage(message, correlationId, configPatch, attachments));
+        return receipt.Refusal is { } refusal ? throw new HubException(refusal) : true;
     }
 
     public async Task<QueueChangedNotification> GetQueue(string topicId)
@@ -148,47 +148,6 @@ public sealed partial class ChatHub
         };
         await queueNews.TellOrLogAsync(withdrawn.Message.Sender);
         return withdrawn;
-    }
-
-    // Vouched for again as it leaves. The held place is given up either way: by queueing, or refused, by Release.
-    private async Task<(bool Queued, string? Refusal)> QueueAsync(
-        ChannelSession session, SenderSnapshot sender, TurnMessage turn, StreamKey stream, CancellationToken ct)
-    {
-        string? refusal;
-        try
-        {
-            refusal = AdmissionRefusal(session, turn.Attachments);
-            if (refusal is null && await turns.VouchingAsync(sender.UserId, sender.SessionId, ct) is NotVouched unvouched)
-            {
-                refusal = unvouched.Refusal;
-            }
-        }
-        catch
-        {
-            streamService.Release(stream);
-            throw;
-        }
-
-        if (refusal is not null)
-        {
-            streamService.Release(stream);
-            return (false, refusal);
-        }
-
-        switch (streamService.Enqueue(stream, sender, turn))
-        {
-            case Queueing.NotRunning:
-                return (false, null);
-            case Queueing.Returned:
-                await queueNews.TellReturnedOrLogAsync([(sender, turn.CorrelationId)]);
-                return (true, null);
-            case Queueing.Unshared:
-                await queueNews.TellUnsharedOrLogAsync([(sender, turn.CorrelationId)]);
-                return (true, null);
-            default:
-                await queueNews.TellAsync(sender);
-                return (true, null);
-        }
     }
 
     public async Task CancelTopic(string topicId)

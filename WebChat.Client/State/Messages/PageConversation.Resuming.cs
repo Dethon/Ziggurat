@@ -65,7 +65,11 @@ public sealed partial record PageConversation
 
         // A buffer that kept no person's message (past its ceiling it lets go of the oldest) still names its
         // prompt.
-        var prompt = new ChatMessageModel { Role = "user", Content = a.State.CurrentPrompt ?? "", SenderId = a.State.CurrentSenderId };
+        var prompt = new ChatMessageModel
+        {
+            Role = "user", Content = a.State.CurrentPrompt ?? "", SenderId = a.State.CurrentSenderId,
+            CorrelationId = a.State.CurrentPromptSentAs
+        };
         var unshownPrompt = prompt.HasContent && written.All(m => m.Role != "user") && PlaceOfPersons(page, prompt) < 0;
 
         // The page as it is, with what is new after each anchor. What came before every anchor goes before the

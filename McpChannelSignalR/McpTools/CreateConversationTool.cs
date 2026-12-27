@@ -111,7 +111,7 @@ public sealed class CreateConversationTool
         // Counted as the stream's running turn, as a later one is: a message queued behind it waits for
         // it to end.
         var streamService = services.GetRequiredService<StreamService>();
-        streamService.AttachTurn(creation.Topic.TopicId, p.InitialPrompt ?? p.TopicName, p.Sender, actsFor);
+        var stream = streamService.AttachTurn(creation.Topic.TopicId, p.InitialPrompt ?? p.TopicName, p.Sender, actsFor);
 
         // Buffered as a later turn's prompt is, so a page that follows the turn draws it with the time
         // it was sent: the stream's state carries the prompt's words alone.
@@ -128,7 +128,7 @@ public sealed class CreateConversationTool
         // later turn's: without this a row added at no messages kept no preview and no badge until a
         // reload, and opening it marked nothing read.
         await hubSender.SendToTopicAsync(creation.Topic, creation.Topic.SpaceSlug, "OnStreamStarted",
-            new StreamStartedNotification(creation.Topic.TopicId, creation.Topic.SpaceSlug));
+            new StreamStartedNotification(creation.Topic.TopicId, creation.Topic.SpaceSlug, stream.Number));
 
         return creation.Identity.ConversationId;
     }
@@ -154,7 +154,7 @@ public sealed class CreateConversationTool
         // prompt (rendered as the user bubble on resume), buffer the user-role message
         // for already-open browsers, and count this turn toward stream teardown.
         var streamService = services.GetRequiredService<StreamService>();
-        streamService.AttachTurn(topicId, initialPrompt ?? string.Empty, sender, actsFor);
+        var stream = streamService.AttachTurn(topicId, initialPrompt ?? string.Empty, sender, actsFor);
         if (!string.IsNullOrWhiteSpace(initialPrompt))
         {
             await streamService.WriteMessageAsync(topicId, new ChatStreamMessage
@@ -171,7 +171,7 @@ public sealed class CreateConversationTool
         var store = services.GetRequiredService<IThreadStateStore>();
         var topic = await store.GetTopicByChatIdAndThreadIdAsync(session.AgentId, session.ChatId, session.ThreadId);
         await services.GetRequiredService<IHubNotificationSender>()
-            .TellTurnStartedAsync(store, topic, topicId, spaceSlug);
+            .TellTurnStartedAsync(store, topic, stream, spaceSlug);
 
         return conversationId;
     }

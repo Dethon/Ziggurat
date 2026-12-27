@@ -11,27 +11,25 @@ using WebChat.Client.State.Messages;
 using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Toast;
 using WebChat.Client.State.Topics;
-using WebChat.Client.State.UserIdentity;
 
 namespace WebChat.Client.State.Effects;
 
+// What the person asks of a conversation: words sent, a reply stopped, tried again or carried on. Which conversation
+// the words go to is settled here; how they reach the hub is TurnSender's.
 public sealed class SendMessageEffect : IDisposable
 {
     private readonly Dispatcher _dispatcher;
     private readonly TopicsStore _topicsStore;
     private readonly MessagesStore _messagesStore;
-    private readonly IChatSessionService _sessionService;
     private readonly NewConversation _newConversation;
     private readonly OpenConversation _openConversation;
-    private readonly IStreamingService _streamingService;
+    private readonly TurnSender _turns;
+    private readonly SendHold _hold;
+    private readonly IStreamResumeService _replies;
     private readonly TopicStreams _topicStreams;
     private readonly ITopicService _topicService;
     private readonly IChatMessagingService _messagingService;
-    private readonly IChatLiveConnection _liveConnection;
     private readonly ConnectionStore _connectionStore;
-    private readonly TimeProvider _timeProvider;
-    private readonly UserIdentityStore _userIdentityStore;
-    private readonly ComposerStore _composerStore;
     private readonly ILogger<SendMessageEffect> _logger;
     private readonly IDisposable _sendMessageRegistration;
     private readonly IDisposable _cancelStreamingRegistration;
@@ -44,35 +42,29 @@ public sealed class SendMessageEffect : IDisposable
         Dispatcher dispatcher,
         TopicsStore topicsStore,
         MessagesStore messagesStore,
-        IChatSessionService sessionService,
         NewConversation newConversation,
         OpenConversation openConversation,
-        IStreamingService streamingService,
+        TurnSender turns,
+        SendHold hold,
+        IStreamResumeService replies,
         TopicStreams topicStreams,
         ITopicService topicService,
         IChatMessagingService messagingService,
-        IChatLiveConnection liveConnection,
         ConnectionStore connectionStore,
-        UserIdentityStore userIdentityStore,
-        ComposerStore composerStore,
-        TimeProvider timeProvider,
         ILogger<SendMessageEffect> logger)
     {
         _dispatcher = dispatcher;
         _topicsStore = topicsStore;
         _messagesStore = messagesStore;
-        _sessionService = sessionService;
         _newConversation = newConversation;
         _openConversation = openConversation;
-        _streamingService = streamingService;
+        _turns = turns;
+        _hold = hold;
+        _replies = replies;
         _topicStreams = topicStreams;
         _topicService = topicService;
         _messagingService = messagingService;
-        _liveConnection = liveConnection;
         _connectionStore = connectionStore;
-        _timeProvider = timeProvider;
-        _userIdentityStore = userIdentityStore;
-        _composerStore = composerStore;
         _logger = logger;
 
         _sendMessageRegistration = dispatcher.RegisterHandler<SendMessage>(action =>
@@ -87,9 +79,10 @@ public sealed class SendMessageEffect : IDisposable
         _retryRefusedRegistration = dispatcher.RegisterHandler<RetryRefused>(action =>
             dispatcher.Dispatch(new SendMessage(action.TopicId, action.Refused.Content, action.Refused.Attachments ?? [])));
         _sendRerunRegistration = dispatcher.RegisterHandler<SendRerun>(action =>
-            HandleSendRerunAsync(action).LogFaults(_logger, nameof(SendRerun)));
+            AskAgain(action.TopicId, topic =>
+                _turns.RerunAsync(topic, action.Message, action.RerunOf, action.ConfigPatch, action.Attachments)));
         _continueRegistration = dispatcher.RegisterHandler<ContinueReply>(action =>
-            HandleContinueAsync(action.TopicId).LogFaults(_logger, nameof(ContinueReply)));
+            AskAgain(action.TopicId, _turns.ContinueAsync));
     }
 
     private async Task HandleCancelStreamingAsync(string topicId)
@@ -112,9 +105,14 @@ public sealed class SendMessageEffect : IDisposable
 
     private async Task HandleSendMessageAsync(SendMessage action)
     {
-        // Before anything is waited for: the words are for what is open now.
+        // Before anything is waited for: the words are for what is open now, after those said there before them.
         var asked = _openConversation.Shown;
-        if (!await WaitOutAnInterruptionAsync(action))
+        using var place = string.IsNullOrEmpty(action.TopicId) ? null : _turns.TakePlace(action.TopicId);
+
+        // Only a send made while the page already knows it is not live waits here: on a live one this costs
+        // nothing, not even the probe.
+        if (_connectionStore.State.Status != ConnectionStatus.Connected
+            && !await _hold.OutlastAsync(() => Task.FromResult(true), action.Message))
         {
             _dispatcher.Dispatch(new ShowError(NotLiveToast.Message));
             GiveBack(action);
@@ -123,94 +121,18 @@ public sealed class SendMessageEffect : IDisposable
 
         try
         {
-            await SendAsync(action, asked);
+            if (await ConversationForAsync(action, asked) is { } topic)
+            {
+                using var taken = place ?? _turns.TakePlace(topic.TopicId);
+                await _turns.SendAsync(taken, topic, action.Message, action.Attachments, action.Spoken);
+            }
         }
         catch
         {
-            // The message is already rendered locally, so a fault here means it never reached
-            // the server. Same feedback as the not-live branches; the rethrow is what LogFaults
-            // observes.
+            // Said as the not-live branches say it: the send came to nothing. The rethrow is what LogFaults observes.
             _dispatcher.Dispatch(new ShowError(NotLiveToast.Message));
             throw;
         }
-    }
-
-    // How long a send waits for a connection that is not live before its words go back to the
-    // composer. Most interruptions are a rebuild of a couple of seconds, which the person then never
-    // hears of; one that outlasts this is worth telling, and words sent much later than they were
-    // written are not what was asked.
-    public static readonly TimeSpan HoldFor = TimeSpan.FromSeconds(10);
-    public static readonly TimeSpan HoldRetryDelay = TimeSpan.FromMilliseconds(500);
-
-    // False when the connection did not come back in time. Only a send made while the page already
-    // knows it is not live waits: on a live one this costs nothing, not even the probe.
-    private async Task<bool> WaitOutAnInterruptionAsync(SendMessage action)
-    {
-        if (_connectionStore.State.Status == ConnectionStatus.Connected)
-        {
-            return true;
-        }
-
-        _dispatcher.Dispatch(new SendHeld(action.Message));
-        try
-        {
-            var deadline = _timeProvider.GetUtcNow() + HoldFor;
-            while (!await _liveConnection.EnsureLiveAsync())
-            {
-                if (_timeProvider.GetUtcNow() >= deadline)
-                {
-                    return false;
-                }
-
-                await Task.Delay(HoldRetryDelay, _timeProvider);
-            }
-
-            return true;
-        }
-        finally
-        {
-            _dispatcher.Dispatch(new SendHoldEnded());
-        }
-    }
-
-    private async Task SendAsync(SendMessage action, OpenConversation.Place asked)
-    {
-        // Read before the send, which is what clears the composer: the bubble the person sees
-        // has to carry what they attached. A retry brings its own, because the message it is
-        // re-sending emptied the composer when it first went out.
-        var attached = action.Attachments
-            ?? ComposerSelectors.References(
-                ComposerSelectors.Ready(_composerStore.State.For(action.TopicId)))
-            ?? [];
-
-        if (await ConversationForAsync(action, asked) is not { } topic)
-        {
-            return;
-        }
-
-        var senderId = _userIdentityStore.State.SignedIn?.UserId;
-
-        // Sent while the reply streams, it waits its turn in the hub's queue and is drawn once that
-        // turn starts; drawing it now would cut the reply in two.
-        if (_topicStreams.Snapshot(topic.TopicId).HasStream)
-        {
-            await _streamingService.QueueMessageAsync(topic, action.Message, senderId, action.Attachments);
-            return;
-        }
-
-        // Close off the bubble the agent is writing before the user's own message goes in.
-        // Nothing to close on a topic with no reply in flight.
-        _topicStreams.FinalizeCurrent(topic.TopicId);
-
-        var sent = MessageSent.Of(topic.TopicId, action.Message, senderId, attached);
-        _dispatcher.Dispatch(sent);
-
-        // Delegate to streaming service (handles stream reuse internally). Awaited so a fault
-        // opening the send lands in the catch above; the call returns once the stream is open,
-        // not when the reply completes.
-        await (action.Spoken
-            ? _streamingService.SendSpokenAsync(topic, action.Message, sent.SentAs)
-            : _streamingService.SendMessageAsync(topic, action.Message, sent.SentAs, action.Attachments));
     }
 
     // Null when the words went nowhere. Nothing is drawn for them yet, so they go back where the hub
@@ -252,7 +174,7 @@ public sealed class SendMessageEffect : IDisposable
                     ?? throw new InvalidOperationException($"No topic {topicId} to send in.");
         RenameFromOpeningText(topic, action.Message);
 
-        if (await HasSessionAsync(topic) && await HasTheHubsCopyAsync(topic))
+        if (await HasTheHubsCopyAsync(topic))
         {
             return topic;
         }
@@ -286,11 +208,10 @@ public sealed class SendMessageEffect : IDisposable
         return true;
     }
 
-    // The send took the words out of the composer, and a session that could not be started sent them
-    // nowhere: they go back where they were typed, files and all, as a stop's returned messages do (a
-    // renewal of the connection, which anybody's access changing in the household starts, lost them).
+    // The send took the words out of the composer, and they went nowhere: they go back where they were typed, as
+    // a stop's returned messages do. What the composer held beside them never left it.
     private void GiveBack(SendMessage action) =>
-        _dispatcher.Dispatch(new ReturnToComposer(action.TopicId ?? "",
+        _dispatcher.Dispatch(new WordsGivenBack(action.TopicId ?? "",
             [new ReturnedMessage(Guid.NewGuid().ToString("N"), action.Message, action.Attachments ?? [], null)]));
 
     // Picking a file with nothing selected starts the conversation there and then, before a word
@@ -311,40 +232,12 @@ public sealed class SendMessageEffect : IDisposable
         }
     }
 
-    // The message is shown already: nothing is drawn for it, and the reply streams in under it.
-    private Task HandleSendRerunAsync(SendRerun action) =>
-        AskAgainAsync(action.TopicId, topic =>
-            _streamingService.RerunAsync(topic, action.Message, action.RerunOf, action.ConfigPatch, action.Attachments));
-
-    // Continue's ask is hidden, so nothing is drawn for it: the reply streams on under the one it carries on.
-    private Task HandleContinueAsync(string topicId) => AskAgainAsync(topicId, _streamingService.ContinueAsync);
-
-    private async Task AskAgainAsync(string topicId, Func<StoredTopic, Task> ask)
+    private void AskAgain(string topicId, Func<StoredTopic, Task> ask)
     {
-        try
+        if (_topicsStore.State.Find(topicId) is { } topic)
         {
-            if (_topicsStore.State.Find(topicId) is { } topic && await HasSessionAsync(topic))
-            {
-                await ask(topic);
-            }
+            ask(topic).LogFaults(_logger, nameof(AskAgain));
         }
-        catch (HubException refused)
-        {
-            _dispatcher.Dispatch(new ShowError(HubRefusal.MessageOf(refused)));
-        }
-    }
-
-    // False, and the person told, where the hub could not be asked. A refusal is gone on from: what is
-    // then asked of the hub is refused in its own words.
-    private async Task<bool> HasSessionAsync(StoredTopic topic)
-    {
-        if (await _sessionService.EnsureCurrentAsync(topic) != SessionStart.NotLive)
-        {
-            return true;
-        }
-
-        _dispatcher.Dispatch(new ShowError(NotLiveToast.Message));
-        return false;
     }
 
     private async Task HandleRetryLastMessageAsync(RetryLastMessage action)
@@ -354,7 +247,7 @@ public sealed class SendMessageEffect : IDisposable
         var drawn = Components.Chat.TurnLayout.Rows(_messagesStore.State.MessagesByTopic.GetValueOrDefault(action.TopicId, []));
         if (Components.Chat.MessageActionsLogic.EndsUnnamed(drawn) && _topicsStore.State.Find(action.TopicId) is { } topic)
         {
-            await _streamingService.CatchUpWithHistoryAsync(topic);
+            await _replies.CatchUpWithHistoryAsync(topic);
         }
 
         _dispatcher.Dispatch(new RemoveTrailingErrors(action.TopicId));

@@ -80,7 +80,7 @@ public sealed class VoiceModeLeavingTests
 
         started.SetResult(true);
 
-        await TestChat.Eventually(() => client.Transport.Calls.Any(c => c.MethodName == "SendMessage"));
+        await TestChat.Eventually(() => client.Transport.Sends.Count > 0);
         client.Topics.State.SelectedTopicId.ShouldBe(onScreen);
         Phase(client).ShouldBe(VoiceModePhase.Listening);
         client.Topics.State.Topics.Any(t => t.Name == "apunta leche").ShouldBe(way != "another space");

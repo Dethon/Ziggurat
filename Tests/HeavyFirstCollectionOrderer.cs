@@ -169,7 +169,7 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         "WakeArbiterTests",
         "InsistentAnnouncementControllerTests",
         "RequestApprovalToolTests",
-        "StreamingServiceTests",
+        "FollowedReplyTests",
         "SatelliteConnectionTests",
         "TabProtocolTests",
         "BareActionTests",

@@ -34,6 +34,11 @@ public static class RefusalAnswers
     public const string NoVoiceAgent =
         "Your household has no voice agent yet, so nobody answers here. An owner can pick one on the Agents page, or add one from the Nabu template.";
 
+    // A conversation whose agent its household no longer has, or a channel with none to answer it. Shown on a
+    // page or in Telegram: a satellite is told NoVoiceAgent, so voice has no sentence for it and it is not in All.
+    public const string NoAgent =
+        "Your household has no assistant that answers here any more, so this message was not answered. An owner can add one on the Agents page.";
+
     // A household whose own OpenRouter key OpenRouter refused in the turn (401): the owner's keys page
     // shows it rejected, and replacing it there is the fix.
     public const string KeyRefused =

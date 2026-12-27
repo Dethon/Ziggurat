@@ -53,18 +53,18 @@ public sealed class VoiceModeEffectTests
     {
         await using var client = await StartAsync();
         var reply = new GatedChatStream { Opening = null };
-        client.Transport.Answer("SendSpoken", _ => reply.Chunks());
+        client.Transport.StartsSends(reply);
         await ListeningAsync(client);
 
         client.Service<VoiceModeEffect>().SpeechEnded();
         Phase(client).ShouldBe(VoiceModePhase.Thinking);
         client.Service<VoiceModeEffect>().Heard("enciende la luz");
 
-        await TestChat.Eventually(() => client.Transport.Calls.Any(c => c.MethodName == "SendSpoken"));
-        var sent = client.Transport.Calls.Single(c => c.MethodName == "SendSpoken");
-        sent.Arguments[0].ShouldBe("topic-1");
-        sent.Arguments[1].ShouldBe("enciende la luz");
-        client.Transport.Calls.ShouldNotContain(c => c.MethodName == "SendMessage");
+        await TestChat.Eventually(() => client.Transport.Sends.Count > 0);
+        client.Transport.Sends.ShouldHaveSingleItem().ShouldSatisfyAllConditions(
+            turn => turn.TopicId.ShouldBe("topic-1"),
+            turn => turn.Message.ShouldBe("enciende la luz"),
+            turn => turn.Spoken.ShouldBeTrue());
         Phase(client).ShouldBe(VoiceModePhase.Thinking);
         reply.Release();
     }
@@ -74,7 +74,7 @@ public sealed class VoiceModeEffectTests
     {
         await using var client = await StartAsync();
         var reply = new GatedChatStream { Opening = null };
-        client.Transport.Answer("SendSpoken", _ => reply.Chunks());
+        client.Transport.StartsSends(reply);
         await ListeningAsync(client);
         client.Service<VoiceModeEffect>().Heard("qué tiempo hará");
 
@@ -105,7 +105,7 @@ public sealed class VoiceModeEffectTests
     {
         await using var client = await StartAsync();
         var reply = new GatedChatStream { Opening = null };
-        client.Transport.Answer("SendSpoken", _ => reply.Chunks());
+        client.Transport.StartsSends(reply);
         await ListeningAsync(client);
         client.Service<VoiceModeEffect>().Heard("qué tiempo hará");
 
@@ -135,10 +135,12 @@ public sealed class VoiceModeEffectTests
     {
         await using var client = await StartAsync();
         var reply = new GatedChatStream { Opening = null };
-        client.Transport.Answer("SendSpoken", _ => reply.Chunks());
+        client.Transport.StartsSends(reply);
         await ListeningAsync(client);
         client.Service<VoiceModeEffect>().Heard("hola");
-        await TestChat.Eventually(() => client.Transport.Calls.Any(c => c.MethodName == "SendSpoken"));
+        await TestChat.Eventually(() => client.Transport.Sends.Count > 0);
+        client.Transport.Answer("GetHistoryOutline", (IReadOnlyList<ChatHistoryMessage>)
+            [new ChatHistoryMessage(null, "user", "hola", null, null, EntryId: "u1")]);
 
         reply.Release();
         await TestChat.Eventually(() => client.Voice.Calls.Contains("finish"));
@@ -157,9 +159,9 @@ public sealed class VoiceModeEffectTests
         foreach (var turn in Enumerable.Range(1, Options.MaxTurns + 1))
         {
             var reply = new GatedChatStream { Opening = new ChatStreamMessage { MessageId = $"m{turn}", Content = "Hecho." } };
-            client.Transport.Answer("SendSpoken", _ => reply.Chunks());
+            client.Transport.StartsSends(reply);
             client.Service<VoiceModeEffect>().Heard($"turno {turn}");
-            await TestChat.Eventually(() => client.Transport.Calls.Count(c => c.MethodName == "SendSpoken") == turn);
+            await TestChat.Eventually(() => client.Transport.Sends.Count == turn);
             reply.Release();
             await TestChat.Eventually(() => client.Voice.Calls.Count(c => c == "finish") == turn);
             client.Service<VoiceModeEffect>().Said();
@@ -207,12 +209,12 @@ public sealed class VoiceModeEffectTests
         client.Dispatcher.Dispatch(new SelectTopic(null));
         client.Transport.Answer("SaveTopic", (object?)null);
         var reply = new GatedChatStream { Opening = new ChatStreamMessage { MessageId = "m1", Content = "Hecho." } };
-        client.Transport.Answer("SendSpoken", _ => reply.Chunks());
+        client.Transport.StartsSends(reply);
         await ListeningAsync(client);
 
         client.Service<VoiceModeEffect>().Heard("apunta leche");
 
-        await TestChat.Eventually(() => client.Transport.Calls.Any(c => c.MethodName == "SendSpoken"));
+        await TestChat.Eventually(() => client.Transport.Sends.Count > 0);
         reply.Release();
         await TestChat.Eventually(() => client.Voice.Said.Count == 1);
         client.Topics.State.SelectedTopicId.ShouldNotBeNull();
@@ -238,7 +240,7 @@ public sealed class VoiceModeEffectTests
     {
         await using var client = await StartAsync();
         var reply = new GatedChatStream { Opening = null };
-        client.Transport.Answer("SendSpoken", _ => reply.Chunks());
+        client.Transport.StartsSends(reply);
         await ListeningAsync(client);
         client.Service<VoiceModeEffect>().Heard("hola");
 
@@ -248,52 +250,39 @@ public sealed class VoiceModeEffectTests
         reply.Release();
     }
 
-    // A fast reply to a new conversation's first message is over before the page's stream of it
-    // opens, and is drawn whole with nothing streamed (StreamingService.ShowWhatTheHolderMissesAsync).
+    // A reply in milliseconds is over before the page could follow it, and comes with the conversation.
     [Fact]
-    public async Task AReplyReadWholeOffTheSendsWire_IsSaid_AndFollowedUp()
+    public async Task AReplyOverBeforeItCouldBeFollowed_IsSaidFromTheConversation_AndFollowedUp()
     {
         await using var client = await StartAsync();
-        var reply = new GatedChatStream { Opening = null };
-        client.Transport.Answer("SendSpoken", _ => reply.Chunks());
+        client.Transport.Answer("GetHistoryOutline", (IReadOnlyList<ChatHistoryMessage>)
+        [
+            new ChatHistoryMessage(null, "user", "hola", null, null, EntryId: "u1"),
+            new ChatHistoryMessage("m1", "assistant", "Hola. ¿En qué te ayudo?", null, null, EntryId: "a1")
+        ]);
         await ListeningAsync(client);
-        client.Service<VoiceModeEffect>().Heard("hola");
-        await TestChat.Eventually(() => client.Transport.Calls.Any(c => c.MethodName == "SendSpoken"));
 
-        client.Dispatcher.Dispatch(new ReplyReadOffTheSendsWire(
-            "topic-1", [new ChatMessageModel { Role = "assistant", Content = "Hola. ¿En qué te ayudo?" }]));
+        client.Service<VoiceModeEffect>().Heard("hola");
 
         await TestChat.Eventually(() => client.Voice.Calls.Contains("finish"));
         client.Voice.Said.ShouldBe(["Hola. ¿En qué te ayudo?"]);
         client.Service<VoiceModeEffect>().Said();
         await client.Clock.AdvancePastAsync(TimeSpan.FromMilliseconds(Options.PlaybackTailMs));
         await TestChat.Eventually(() => client.Voice.Listens == 2);
-        reply.Release();
     }
 
-    // The stream that held the conversation can end, having read nothing, before the send's own
-    // wire says what the reply was: an empty ending is not the reply's while that wire is owed.
+    // As for a reply the page saw running: what is said next would be another turn's.
     [Fact]
-    public async Task AReplyReadWholeAfterTheHoldersEmptyEnding_IsStillSaid()
+    public async Task WordsTheHubQueuedBehindAReplyThePageHadNotSeen_EndTheConversation()
     {
         await using var client = await StartAsync();
-        var reply = new GatedChatStream { Opening = null };
-        client.Transport.Answer("SendSpoken", _ => reply.Chunks());
+        client.Transport.QueuesSends(behind: 4);
         await ListeningAsync(client);
-        client.Service<VoiceModeEffect>().Heard("hola");
-        await TestChat.Eventually(() => client.Transport.Calls.Any(c => c.MethodName == "SendSpoken"));
 
-        client.Dispatcher.Dispatch(new SendReadsItsOwnWire("topic-1"));
-        client.Dispatcher.Dispatch(new StreamCompleted("topic-1"));
-        await Eventually.Settle();
-        client.Voice.Calls.ShouldNotContain("finish");
-        client.Dispatcher.Dispatch(new ReplyReadOffTheSendsWire(
-            "topic-1", [new ChatMessageModel { Role = "assistant", Content = "Hola. ¿En qué te ayudo?" }]));
+        client.Service<VoiceModeEffect>().Heard("y mañana");
 
-        await TestChat.Eventually(() => client.Voice.Calls.Contains("finish"));
-        client.Voice.Said.ShouldBe(["Hola. ¿En qué te ayudo?"]);
-        Phase(client).ShouldBe(VoiceModePhase.Speaking);
-        reply.Release();
+        await TestChat.Eventually(() => Phase(client) == VoiceModePhase.Off);
+        client.Voice.Calls.Last().ShouldBe("close done");
     }
 
     // Somebody else's turn began while the person was speaking: theirs waits behind it as a typed
@@ -309,29 +298,8 @@ public sealed class VoiceModeEffectTests
 
         await TestChat.Eventually(() => Phase(client) == VoiceModePhase.Off);
         client.Voice.Calls.Last().ShouldBe("close done");
-        await TestChat.Eventually(() => client.Transport.Calls.Any(c => c.MethodName is "EnqueueMessage" or "SendMessage"));
-        client.Transport.Calls.ShouldNotContain(c => c.MethodName == "SendSpoken");
-    }
-
-    // The same reply reaches the page twice when the stream that held the conversation did read it.
-    [Fact]
-    public async Task AReplyAlreadyBeingSaidAsItIsWritten_IsNotSaidAgainWhole()
-    {
-        await using var client = await StartAsync();
-        var reply = new GatedChatStream { Opening = null };
-        client.Transport.Answer("SendSpoken", _ => reply.Chunks());
-        await ListeningAsync(client);
-        client.Service<VoiceModeEffect>().Heard("hola");
-        reply.Write(new ChatStreamMessage { MessageId = "m1", Content = "Hola. ¿En qué te ayudo hoy? " });
-        await TestChat.Eventually(() => client.Voice.Said.Count == 1);
-
-        client.Dispatcher.Dispatch(new ReplyReadOffTheSendsWire(
-            "topic-1", [new ChatMessageModel { Role = "assistant", Content = "Hola. ¿En qué te ayudo hoy? " }]));
-        await Eventually.Settle();
-
-        client.Voice.Said.Count.ShouldBe(1);
-        client.Voice.Calls.ShouldNotContain("finish");
-        reply.Release();
+        await TestChat.Eventually(() => client.Transport.Sends.Count == 1);
+        client.Transport.Sends[0].Spoken.ShouldBeFalse();
     }
 
     // The wait is for a turn nobody answers, not for a long answer.
@@ -340,7 +308,7 @@ public sealed class VoiceModeEffectTests
     {
         await using var client = await StartAsync();
         var reply = new GatedChatStream { Opening = null };
-        client.Transport.Answer("SendSpoken", _ => reply.Chunks());
+        client.Transport.StartsSends(reply);
         await ListeningAsync(client);
         client.Service<VoiceModeEffect>().Heard("cuéntame un cuento");
         reply.Write(new ChatStreamMessage { MessageId = "m1", Content = "Había una vez un zigurat muy alto. " });
@@ -373,7 +341,7 @@ public sealed class VoiceModeEffectTests
     {
         await using var client = await StartAsync();
         var reply = new GatedChatStream { Opening = null };
-        client.Transport.Answer("SendSpoken", _ => reply.Chunks());
+        client.Transport.StartsSends(reply);
         await ListeningAsync(client);
         client.Service<VoiceModeEffect>().Heard("hola");
 
@@ -426,7 +394,7 @@ public sealed class VoiceModeEffectTests
         await TestChat.Eventually(() => client.Transport.Calls.Any(c => c.MethodName == "RespondToApprovalAsync"));
         var responded = client.Transport.Calls.Single(c => c.MethodName == "RespondToApprovalAsync");
         responded.Arguments.ShouldBe(["approval-1", expected]);
-        client.Transport.Calls.Count(c => c.MethodName == "SendSpoken").ShouldBe(1);
+        client.Transport.Sends.Count.ShouldBe(1);
         Phase(client).ShouldBe(VoiceModePhase.Thinking);
         reply.Release();
     }
@@ -482,11 +450,11 @@ public sealed class VoiceModeEffectTests
     private static async Task<GatedChatStream> AskedForApprovalAsync(ScriptedChatClient client)
     {
         var reply = new GatedChatStream { Opening = null };
-        client.Transport.Answer("SendSpoken", _ => reply.Chunks());
+        client.Transport.StartsSends(reply);
         client.Transport.Answer("RespondToApprovalAsync", true);
         await ListeningAsync(client);
         client.Service<VoiceModeEffect>().Heard("apaga la luz");
-        await TestChat.Eventually(() => client.Transport.Calls.Any(c => c.MethodName == "SendSpoken"));
+        await TestChat.Eventually(() => client.Transport.Sends.Count > 0);
         client.Dispatcher.Dispatch(new ShowApproval("topic-1", new ToolApprovalRequestMessage(
             "approval-1", [new ToolApprovalRequest(null, "mcp__home__turn_off", new Dictionary<string, object?>())])));
         return reply;

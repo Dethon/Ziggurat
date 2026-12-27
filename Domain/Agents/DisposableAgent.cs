@@ -38,11 +38,6 @@ public abstract class DisposableAgent : AIAgent, IAsyncDisposable
     public virtual Task<IReadOnlyList<ChatMessage>> GetHistoryAsync(AgentSession thread, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<ChatMessage>>([]);
 
-    // A person's messages no run took, kept at the end of the conversation as a turn that ended so is:
-    // stopped before their turn started, or failed to be set up. Nothing for an agent that keeps no history.
-    public virtual Task KeepUnansweredAsync(AgentSession thread, IReadOnlyList<ChatMessage> messages, TurnEnding ending) =>
-        Task.CompletedTask;
-
     // Who pays for the model calls made for this agent's turns — the household it was built for and
     // its key — so what is asked beside a turn (the skill preload) is paid the way the turn is.
     public virtual ModelPayer Payer => ModelPayer.Deployment;

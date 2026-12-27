@@ -53,8 +53,8 @@ public sealed record Vouched(ResolvedAccount Account) : Vouching;
 public sealed record NotVouched(string Refusal) : Vouching;
 
 // A person's turn sent from a snapshot of its sender: vouched for, written on the topic's stream and
-// emitted to the agent, each refusal ending the turn on the stream as a reply would. In steps, because
-// the hub tells the topic's other pages a stream started between writing the message and emitting it.
+// emitted to the agent. A send refused goes back to its sender (ChatHub.SendTurn); a queued message its person
+// saw waiting is drawn even so, and the refusal ends its turn on the stream as a reply would.
 public sealed class PersonTurns(
     StreamService streamService,
     ChannelNotificationEmitter notificationEmitter,
@@ -62,21 +62,6 @@ public sealed class PersonTurns(
     TimeProvider time,
     ILogger<PersonTurns> logger)
 {
-    // Null once refused, the refusal having ended the turn on the stream.
-    public async Task<VouchedSender?> VouchAsync(SenderSnapshot sender, CancellationToken ct)
-    {
-        switch (await VouchingAsync(sender.UserId, sender.SessionId, ct))
-        {
-            case Vouched vouched:
-                return new VouchedSender(sender, vouched.Account);
-            case NotVouched refused:
-                await RefuseAsync(sender, refused.Refusal);
-                break;
-        }
-
-        return null;
-    }
-
     // The turn ended on the stream with what the browser is told instead of an answer.
     public Task RefuseAsync(SenderSnapshot sender, string refusal)
     {
@@ -111,11 +96,9 @@ public sealed class PersonTurns(
         }
     }
 
-    // The person's message, for the topic's other pages; Continue's ask is nobody's message to draw.
+    // The queued message whose turn starts, for every page on the topic.
     public Task WriteMessageAsync(SenderSnapshot sender, TurnMessage message) =>
-        message.Continuation
-            ? Task.CompletedTask
-            : streamService.WriteMessageAsync(sender.TopicId, MessageOf(sender, message, time.GetUtcNow()));
+        streamService.WriteMessageAsync(sender.TopicId, MessageOf(sender, message, time.GetUtcNow()));
 
     // Static, with the time handed in, since the stream service draws a steer's message too and cannot
     // depend on this, which writes on it.
@@ -125,6 +108,10 @@ public sealed class PersonTurns(
         UserMessage = new UserMessageInfo(sender.UserId, at, sender.DisplayName, message.CorrelationId),
         Attachments = message.Attachments
     };
+
+    // A send, to an agent listening as it lands and to no other: on false nobody has it, now or later.
+    public bool SendIfHeard(VouchedSender vouched, TurnMessage message) =>
+        notificationEmitter.EmitIfLive(NotificationOf(vouched, message, steer: false, turnKey: null));
 
     // False when nobody was listening: no reply is coming, so the turn has been ended on the stream in
     // error rather than left holding the topic open — every page on it sees the same end, and it
@@ -159,28 +146,29 @@ public sealed class PersonTurns(
     }
 
     private Task<bool> SendAsync(
-        VouchedSender vouched, TurnMessage message, bool steer, CancellationToken ct, string? turnKey)
+        VouchedSender vouched, TurnMessage message, bool steer, CancellationToken ct, string? turnKey) =>
+        notificationEmitter.EmitAsync(NotificationOf(vouched, message, steer, turnKey), ct);
+
+    private ChannelMessageNotification NotificationOf(VouchedSender vouched, TurnMessage message, bool steer, string? turnKey)
     {
         var sender = vouched.Sender;
-        return notificationEmitter.EmitAsync(
-            new ChannelMessageNotification
-            {
-                ConversationId = sender.Conversation.ConversationId,
-                Sender = sender.DisplayName,
-                Principal = sender.Principal,
-                Assertion = vouched.Account.Assertion,
-                Content = message.Content,
-                AgentId = sender.AgentId,
-                ConfigPatch = message.ConfigPatch,
-                RerunOf = message.RerunOf,
-                Continuation = message.Continuation,
-                Spoken = message.Spoken,
-                Steer = steer,
-                TurnKey = turnKey,
-                Attachments = message.Attachments,
-                Timestamp = time.GetUtcNow()
-            },
-            ct);
+        return new ChannelMessageNotification
+        {
+            ConversationId = sender.Conversation.ConversationId,
+            Sender = sender.DisplayName,
+            Principal = sender.Principal,
+            Assertion = vouched.Account.Assertion,
+            Content = message.Content,
+            AgentId = sender.AgentId,
+            ConfigPatch = message.ConfigPatch,
+            RerunOf = message.RerunOf,
+            Continuation = message.Continuation,
+            Spoken = message.Spoken,
+            Steer = steer,
+            TurnKey = turnKey,
+            Attachments = message.Attachments,
+            Timestamp = time.GetUtcNow()
+        };
     }
 
     private Task EndTurnAsync(SenderSnapshot sender, string error) =>

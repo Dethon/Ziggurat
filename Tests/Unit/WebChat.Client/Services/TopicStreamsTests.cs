@@ -32,10 +32,20 @@ public sealed class TopicStreamsTests : IDisposable
         _streamingStore.Dispose();
     }
 
-    private StreamLease Open(string topicId = "topic-1") => _streams.TryOpen(topicId, _ => _running.Task)!;
+    // A reply just started, shown and read.
+    private StreamLease Open(string topicId = "topic-1")
+    {
+        var lease = _streams.TryBeginResume(topicId)!;
+        _streams.TryShowResumed(lease, Resumed() with { TopicId = topicId });
+        _streams.Read(lease, _ => _running.Task);
+        return lease;
+    }
 
     private static ReplyResumed Resumed(params ChatStreamMessage[] buffer) =>
         new("topic-1", new StreamState(true, buffer, buffer.LastOrDefault()?.MessageId ?? "", null, null));
+
+    private static ReplyResumed OnStream(long number) =>
+        new("topic-1", new StreamState(true, [], "", null, null, number));
 
     private static ChatStreamMessage Chunk(string content, string? messageId = "msg-1") =>
         new() { Content = content, MessageId = messageId };
@@ -46,22 +56,10 @@ public sealed class TopicStreamsTests : IDisposable
     private StreamingContent? Buffer(string topicId = "topic-1") =>
         _streamingStore.State.StreamingByTopic.GetValueOrDefault(topicId);
 
-    #region Opening
+    #region One reply at a time
 
     [Fact]
-    public void TryOpen_ATopicThatAlreadyHasAStream_RefusesAndLeavesTheFirstLeaseWorking()
-    {
-        var first = Open();
-
-        var second = _streams.TryOpen("topic-1", _ => _running.Task);
-
-        second.ShouldBeNull();
-        first.Append(Chunk("still mine"));
-        Buffer()!.Content.ShouldBe("still mine");
-    }
-
-    [Fact]
-    public void TryOpen_TwoTopics_EachGetsItsOwnStream()
+    public void TwoTopics_EachGetsItsOwnStream()
     {
         _dispatcher.Dispatch(new MessagesLoaded("topic-2", []));
 
@@ -107,7 +105,7 @@ public sealed class TopicStreamsTests : IDisposable
             [new ChatMessageModel { Role = "assistant", Content = "out ", MessageId = "msg-1" }]));
         var lease = Open();
 
-        lease.Append(Chunk("out of sight"));
+        lease.Append(Chunk("of sight"));
 
         Messages().Single().Content.ShouldBe("out of sight");
         Buffer()!.HasContent.ShouldBeFalse();
@@ -296,19 +294,14 @@ public sealed class TopicStreamsTests : IDisposable
     }
 
     [Fact]
-    public void TryBeginResume_ATopicAlreadyStreaming_Refuses()
+    public void TryBeginResume_ATopicAlreadyStreaming_Refuses_AndLeavesItsLeaseWorking()
     {
-        Open();
+        var first = Open();
 
         _streams.TryBeginResume("topic-1").ShouldBeNull();
-    }
 
-    [Fact]
-    public void TryOpen_ATopicThatIsResuming_Refuses()
-    {
-        _streams.TryBeginResume("topic-1");
-
-        _streams.TryOpen("topic-1", _ => _running.Task).ShouldBeNull();
+        first.Append(Chunk("still mine"));
+        Buffer()!.Content.ShouldBe("still mine");
     }
 
     [Fact]
@@ -334,7 +327,7 @@ public sealed class TopicStreamsTests : IDisposable
 
         _streams.TryShowResumed(lease, Resumed(Chunk("already written")));
 
-        _streams.TryOpen("topic-1", _ => _running.Task).ShouldBeNull();
+        _streams.TryBeginFollowing("topic-1", started: 2).ShouldBeNull();
         _streamingStore.State.StreamingByTopic["topic-1"].Content.ShouldBe("already written");
         _streamingStore.State.StreamingByTopic["topic-1"].CurrentMessageId.ShouldBe("msg-1");
     }
@@ -370,6 +363,103 @@ public sealed class TopicStreamsTests : IDisposable
 
         _streams.Snapshot("topic-1").HasStream.ShouldBeFalse();
         _streamingStore.State.StreamingTopics.ShouldNotContain("topic-1");
+    }
+
+    #endregion
+
+    #region Told of a start
+
+    // What it has written takes round trips to ask after, and it can be stopped meanwhile.
+    [Fact]
+    public void TryBeginFollowing_ShowsTheReplyAsRunningAtOnce()
+    {
+        _streams.TryBeginFollowing("topic-1", started: 1).ShouldNotBeNull();
+
+        _streams.Snapshot("topic-1").IsShown.ShouldBeTrue();
+        _streamingStore.State.StreamingTopics.ShouldContain("topic-1");
+    }
+
+    [Fact]
+    public void TryBeginResume_ShowsNothingUntilAReplyIsFound()
+    {
+        _streams.TryBeginResume("topic-1");
+
+        _streams.Snapshot("topic-1").IsShown.ShouldBeFalse();
+        _streamingStore.State.StreamingTopics.ShouldNotContain("topic-1");
+    }
+
+    // A resume may hold the hub's answer from before the reply began.
+    [Theory]
+    [InlineData(5L)]
+    [InlineData(null)]
+    public void ToldOfAStart_WhileAResumeAsks_IsItsToAskAfterAgain_WhenItFindsNothing(long? started)
+    {
+        var resume = _streams.TryBeginResume("topic-1")!;
+
+        _streams.ToldOfAStart("topic-1", started).ShouldBeTrue();
+
+        _streamingStore.State.StreamingTopics.ShouldContain("topic-1");
+        resume.Complete().ShouldBeTrue();
+        _streams.TryBeginFollowing("topic-1", started: null)!.Complete().ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(5L, false)]
+    [InlineData(null, false)]
+    [InlineData(6L, true)]
+    public void ToldOfAStart_WhileAResumeAsks_IsAskedAfterAgainOnlyIfTheReplyFoundIsAnother(long? started, bool another)
+    {
+        var resume = _streams.TryBeginResume("topic-1")!;
+        _streams.ToldOfAStart("topic-1", started);
+        _streams.TryShowResumed(resume, OnStream(5));
+
+        resume.Complete().ShouldBe(another);
+    }
+
+    [Theory]
+    [InlineData(5L, false)]
+    [InlineData(6L, true)]
+    public void ToldOfAStart_WhileAReplyIsRead_IsAskedAfterOnceItEnds_UnlessItIsThatReply(long started, bool another)
+    {
+        var reading = _streams.TryBeginResume("topic-1")!;
+        _streams.TryShowResumed(reading, OnStream(5));
+
+        _streams.ToldOfAStart("topic-1", started).ShouldBeTrue();
+
+        reading.Complete().ShouldBe(another);
+    }
+
+    // The stop ends what the page read; the reply told of since is another's, and still to be followed.
+    [Fact]
+    public void ToldOfAStart_ThenStopped_IsStillAskedAfterByTheReaderThatWasStopped()
+    {
+        var reading = _streams.TryBeginResume("topic-1")!;
+        _streams.TryShowResumed(reading, OnStream(5));
+        _streams.ToldOfAStart("topic-1", 6);
+
+        _streams.End("topic-1");
+
+        reading.Complete().ShouldBeTrue();
+    }
+
+    [Fact]
+    public void ToldOfAStart_ThisPageHasFollowedToItsEnd_IsSeenTo()
+    {
+        var reading = _streams.TryBeginFollowing("topic-1", 5)!;
+        reading.Complete();
+
+        _streams.ToldOfAStart("topic-1", 5).ShouldBeTrue();
+        _streams.ToldOfAStart("topic-1", 6).ShouldBeFalse();
+    }
+
+    // Nobody reads it, so the word of a start is as good a moment as any to ask.
+    [Fact]
+    public void ToldOfAStart_OfAReplyWaitingForItsWire_IsTheCallersToFollow()
+    {
+        var topic = new StoredTopic { TopicId = "topic-1", AgentId = "agent-1", Name = "Topic" };
+        _streams.TryBeginFollowing("topic-1", 5)!.LoseWire(topic);
+
+        _streams.ToldOfAStart("topic-1", 5).ShouldBeFalse();
     }
 
     #endregion

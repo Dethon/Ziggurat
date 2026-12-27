@@ -8,13 +8,13 @@ using Microsoft.Extensions.Logging;
 
 namespace Domain.Monitor;
 
-// A turn refused before it ran: reported on the errors feed under the household it was believed for, and,
-// for a person waiting, answered the way a failed turn ends (Error, then StreamComplete) so no channel
-// waits on a turn that will never run. A fire has nobody waiting; the feed is where it is told.
+// A turn refused before it ran: logged and reported on the errors feed under the household it was believed for,
+// each answering what its person is told. AnswerAsync tells them the way a failed turn ends (Error, then
+// StreamComplete), so no channel waits on a turn that will never run. A fire has nobody waiting; the feed is
+// where it is told.
 internal sealed class TurnRefusals(IMetricsPublisher metricsPublisher, ILogger logger)
 {
-    public async Task RefuseByStandingAsync(
-        IChannelConnection channel, ChannelMessage message, StandingRefusal refusal, CancellationToken ct)
+    public string ByStanding(IChannelConnection channel, ChannelMessage message, StandingRefusal refusal)
     {
         var (errorType, why, answer) = refusal switch
         {
@@ -46,16 +46,12 @@ internal sealed class TurnRefusals(IMetricsPublisher metricsPublisher, ILogger l
             Message = $"A {what} on {channel.ChannelId} for conversation {message.ConversationId} was refused: {why}"
         });
 
-        if (message.Origin is null)
-        {
-            await AnswerRefusedAsync(channel, message, answer, ct);
-        }
+        return answer;
     }
 
     // An assertion not believed. Counted under the household whose own server sent it, if one did:
     // nothing else about it is believed.
-    public async Task RefuseUnbelievedAsync(
-        IChannelConnection channel, ChannelMessage message, string reason, CancellationToken ct)
+    public string Unbelieved(IChannelConnection channel, ChannelMessage message, string reason)
     {
         logger.LogWarning(
             "Refused a turn on {ChannelId} for conversation {ConversationId}: its assertion was not believed ({Reason})",
@@ -67,11 +63,10 @@ internal sealed class TurnRefusals(IMetricsPublisher metricsPublisher, ILogger l
             Message = $"A turn on {channel.ChannelId} for conversation {message.ConversationId} was refused: {reason}"
         });
 
-        await AnswerRefusedAsync(channel, message, RefusalAnswers.NotVerified, ct);
+        return RefusalAnswers.NotVerified;
     }
 
-    public async Task RefuseWithoutKeyAsync(
-        IChannelConnection channel, ChannelMessage message, string householdId, CancellationToken ct)
+    public string WithoutKey(IChannelConnection channel, ChannelMessage message, string householdId)
     {
         logger.LogWarning(
             "Refused a turn on {ChannelId} for conversation {ConversationId}: household {Household} has set no OpenRouter key",
@@ -84,14 +79,11 @@ internal sealed class TurnRefusals(IMetricsPublisher metricsPublisher, ILogger l
                       $"household {householdId} has set no OpenRouter key"
         });
 
-        if (message.Origin is null)
-        {
-            await AnswerRefusedAsync(channel, message, RefusalAnswers.WithoutKey, ct);
-        }
+        return RefusalAnswers.WithoutKey;
     }
 
-    public async Task RefuseWithoutAgentAsync(
-        IChannelConnection channel, ChannelMessage message, AgentNotFoundException refusal, CancellationToken ct)
+    // A built app's ask is told which agent it named; a satellite hears where one is picked to answer aloud.
+    public string WithoutAgent(IChannelConnection channel, ChannelMessage message, AgentNotFoundException refusal)
     {
         logger.LogWarning(
             "Refused a turn on {ChannelId} for conversation {ConversationId}: household {Household} has no agent {AgentId}",
@@ -102,21 +94,12 @@ internal sealed class TurnRefusals(IMetricsPublisher metricsPublisher, ILogger l
             ErrorType = ChatMonitor.AgentNotFoundErrorType,
             Message = $"A turn on {channel.ChannelId} for conversation {message.ConversationId} named agent {refusal.AgentId}, which household {refusal.HouseholdId ?? "home"} does not have"
         });
-        if (WithoutAgentAnswer(channel, message, refusal) is { } answer)
-        {
-            await AnswerRefusedAsync(channel, message, answer, ct);
-        }
+        return message.AppTurn is not null ? RefusalAnswers.AgentGone(refusal.AgentId ?? "")
+            : channel.AttachOnly ? RefusalAnswers.NoVoiceAgent
+            : RefusalAnswers.NoAgent;
     }
 
-    // A satellite is told nobody answers there, and a built app's ask names the agent it asked (the apps
-    // server waits on the turn); every other channel gets no answer.
-    public static string? WithoutAgentAnswer(IChannelConnection channel, ChannelMessage message, AgentNotFoundException refusal) =>
-        message.Origin is not null ? null
-        : message.AppTurn is not null ? RefusalAnswers.AgentGone(refusal.AgentId ?? "")
-        : channel.AttachOnly ? RefusalAnswers.NoVoiceAgent
-        : null;
-
-    public async Task AnswerRefusedAsync(
+    public async Task AnswerAsync(
         IChannelConnection channel, ChannelMessage message, string answer, CancellationToken ct)
     {
         var turnKey = message.TurnKey ?? TurnKey.Mint();

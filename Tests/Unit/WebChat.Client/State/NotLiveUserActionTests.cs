@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.SignalR;
 using Shouldly;
 using Tests.Unit.WebChat.Client.Fixtures;
 using WebChat.Client.Models;
+using WebChat.Client.Services.Streaming;
 using WebChat.Client.State;
 using WebChat.Client.State.Approval;
 using WebChat.Client.State.Composer;
@@ -30,8 +31,9 @@ public sealed class NotLiveUserActionTests
         await client.ConnectAsync();
         SeedTopic(client);
 
-        client.GoNotLive();
+        client.LoseTheServer();
         client.Dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
+        await client.GiveUpHoldingAsync();
 
         await TestChat.Eventually(() => client.Toasts.State.Toasts.Count == 1);
         client.Messages.State.MessagesByTopic.GetValueOrDefault("topic-1", []).ShouldBeEmpty();
@@ -55,7 +57,7 @@ public sealed class NotLiveUserActionTests
         await TestChat.Eventually(() => client.Toasts.State.Toasts.Count == 1);
         client.Topics.State.Topics.ShouldBeEmpty();
         await TestChat.Eventually(() => client.Composer.State.Handed?.Text == "hello");
-        client.Factory.Created.SelectMany(c => c.Calls).ShouldNotContain(c => c.MethodName == "SendMessage");
+        client.Factory.Created.SelectMany(c => c.Sends).ShouldBeEmpty();
     }
 
     // Waited out and made again (NewConversationTests), a start the connection's renewal cut off is none of the
@@ -71,9 +73,8 @@ public sealed class NotLiveUserActionTests
 
         client.Dispatcher.Dispatch(new SendMessage(null, "hello"));
 
-        await TestChat.Eventually(() => client.Transport.Calls.Any(c => c.MethodName == "SendMessage"));
-        client.Transport.Calls.Single(c => c.MethodName == "SendMessage").Arguments[0]
-            .ShouldBe(client.Topics.State.Topics.ShouldHaveSingleItem().TopicId);
+        await TestChat.Eventually(() => client.Transport.Sends.Count > 0);
+        client.Transport.Sends.Single().TopicId.ShouldBe(client.Topics.State.Topics.ShouldHaveSingleItem().TopicId);
         client.Composer.State.Handed.ShouldBeNull();
         client.Toasts.State.Toasts.ShouldBeEmpty();
     }
@@ -86,9 +87,11 @@ public sealed class NotLiveUserActionTests
         SeedTopic(client);
         client.Dispatcher.Dispatch(new TopicsLoaded(
             [StoredTopic.FromMetadata(TestChat.Topic("topic-1")), StoredTopic.FromMetadata(TestChat.Topic("topic-2"))]));
+        client.Dispatcher.Dispatch(new SelectTopic("topic-2"));
 
-        client.GoNotLive();
+        client.LoseTheServer();
         client.Dispatcher.Dispatch(new SendMessage("topic-2", "hello again"));
+        await client.GiveUpHoldingAsync();
 
         await TestChat.Eventually(() => client.Composer.State.Handed?.Text == "hello again");
     }
@@ -103,7 +106,7 @@ public sealed class NotLiveUserActionTests
         var lost = await client.ConnectAsync();
         SeedTopic(client);
         client.Dispatcher.Dispatch(new SendMessage("topic-1", "first"));
-        await TestChat.Eventually(() => lost.Calls.Any(c => c.MethodName == "SendMessage"));
+        await TestChat.Eventually(() => lost.Sends.Count > 0);
         await TestChat.Eventually(() => client.Streaming.State.StreamingTopics.Count == 0);
         var ordinary = client.Factory.CreateBehavior;
         client.Factory.CreateBehavior = () =>
@@ -117,10 +120,9 @@ public sealed class NotLiveUserActionTests
 
         client.Dispatcher.Dispatch(new SendMessage("topic-1", "second"));
 
-        await TestChat.Eventually(() => client.Transport != lost
-            && client.Transport.Calls.Any(c => c.MethodName == "SendMessage"));
-        client.Transport.Calls.Select(c => c.MethodName).Where(m => m is "StartSession" or "SendMessage")
-            .ShouldBe(["StartSession", "SendMessage"]);
+        await TestChat.Eventually(() => client.Transport != lost && client.Transport.Sends.Count > 0);
+        client.Transport.Calls.Select(c => c.MethodName).Where(m => m is "StartSession" or "SendTurn")
+            .ShouldBe(["StartSession", "SendTurn"]);
     }
 
     // Read from the hub before the words go onto the device's copy, so that read is part of the send.
@@ -133,12 +135,13 @@ public sealed class NotLiveUserActionTests
         client.Dispatcher.Dispatch(new TopicsLoaded([StoredTopic.FromMetadata(TestChat.Topic("topic-2"))]));
         client.Dispatcher.Dispatch(new ConversationRestored("topic-2", [new ChatMessageModel { Role = "assistant", Content = "as kept" }]));
         transport.Answer("GetHistoryOutline", _ => throw new IOException("the connection was renewed"));
+        client.Dispatcher.Dispatch(new SelectTopic("topic-2"));
 
         client.Dispatcher.Dispatch(new SendMessage("topic-2", "one more thing"));
 
         await TestChat.Eventually(() => client.Composer.State.Handed?.Text == "one more thing");
         client.Toasts.State.Toasts.ShouldHaveSingleItem().Message.ShouldBe(NotLiveToast.Message);
-        transport.Calls.ShouldNotContain(c => c.MethodName == "SendMessage");
+        transport.Sends.ShouldBeEmpty();
     }
 
     [Fact]
@@ -147,15 +150,17 @@ public sealed class NotLiveUserActionTests
         await using var client = new ScriptedChatClient();
         var transport = await client.ConnectAsync();
         SeedTopic(client);
-        client.GoNotLive();
+        client.LoseTheServer();
 
         client.Dispatcher.Dispatch(new SendRerun("topic-1", "hello", [], "u1", null));
+        await client.GiveUpHoldingAsync();
         await TestChat.Eventually(() => client.Toasts.State.Toasts.Count == 1);
         client.Dispatcher.Dispatch(new DismissToast(client.Toasts.State.Toasts.Single().Id));
         client.Dispatcher.Dispatch(new ContinueReply("topic-1"));
+        await client.GiveUpHoldingAsync();
         await TestChat.Eventually(() => client.Toasts.State.Toasts.Count == 1);
 
-        transport.Calls.ShouldNotContain(c => c.MethodName == "SendRerun" || c.MethodName == "SendContinue");
+        transport.Sends.ShouldBeEmpty();
     }
 
     // Refused is an answer, and not that the hub could not be reached: what was asked is asked of the hub all
@@ -169,13 +174,13 @@ public sealed class NotLiveUserActionTests
         SeedTopic(client);
 
         client.Dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
-        await TestChat.Eventually(() => transport.Calls.Any(c => c.MethodName == "SendMessage"));
+        await TestChat.Eventually(() => transport.Sends.Count == 1);
         await TestChat.Eventually(() => client.Streaming.State.StreamingTopics.Count == 0);
         client.Dispatcher.Dispatch(new SendRerun("topic-1", "hello", [], "u1", null));
-        await TestChat.Eventually(() => transport.Calls.Any(c => c.MethodName == "SendRerun"));
+        await TestChat.Eventually(() => transport.Sends.Count(turn => turn.RerunOf is not null) == 1);
         await TestChat.Eventually(() => client.Streaming.State.StreamingTopics.Count == 0);
         client.Dispatcher.Dispatch(new ContinueReply("topic-1"));
-        await TestChat.Eventually(() => transport.Calls.Any(c => c.MethodName == "SendContinue"));
+        await TestChat.Eventually(() => transport.Sends.Count(turn => turn.Continuation) == 1);
 
         client.Toasts.State.Toasts.ShouldBeEmpty();
     }
@@ -193,14 +198,19 @@ public sealed class NotLiveUserActionTests
         SeedTopic(client);
         client.Dispatcher.Dispatch(new TopicsLoaded([StoredTopic.FromMetadata(TestChat.Topic("topic-2"))]));
         client.Dispatcher.Dispatch(new ConversationRestored("topic-2", [new ChatMessageModel { Role = "assistant", Content = "as kept" }]));
-        transport.Answer(refusing, _ => throw Refused(refusing));
+        // The read that opens the conversation is still on its way as the send makes its own.
+        var opening = refusing == "GetHistoryOutline" ? 1 : 0;
+        transport.Answer(refusing, _ => opening-- > 0
+            ? new TaskCompletionSource<IReadOnlyList<ChatHistoryMessage>>().Task
+            : throw Refused(refusing));
+        client.Dispatcher.Dispatch(new SelectTopic(topicId));
 
         client.Dispatcher.Dispatch(new SendMessage(topicId, "hello"));
 
         await TestChat.Eventually(() => client.Composer.State.Handed?.Text == "hello");
         client.Toasts.State.Toasts.ShouldHaveSingleItem().Message.ShouldBe(TopicRefusals.NoSuchConversation);
         client.Topics.State.Topics.ShouldHaveSingleItem().TopicId.ShouldBe("topic-2");
-        transport.Calls.ShouldNotContain(c => c.MethodName == "SendMessage");
+        transport.Sends.ShouldBeEmpty();
     }
 
     // A conversation unshared as the person wrote in it: the message was drawn, and stood there as sent.
@@ -213,7 +223,8 @@ public sealed class NotLiveUserActionTests
         client.Dispatcher.Dispatch(new AttachFiles("topic-1",
             [new PickedFile("notes.txt", "text/plain", 5, _ => Task.FromResult<Stream>(new MemoryStream()))]));
         await TestChat.Eventually(() => client.Composer.State.For("topic-1").Any(a => a.Status == AttachmentStatus.Ready));
-        transport.Answer("SendMessage", _ => throw Refused("SendMessage"));
+        transport.Answer("SendTurn", _ => throw Refused("SendTurn"));
+        client.Dispatcher.Dispatch(new SelectTopic("topic-1"));
 
         client.Dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
 
@@ -225,17 +236,17 @@ public sealed class NotLiveUserActionTests
 
     // Nothing of theirs was drawn or typed for it, so there is only the refusal to tell, which nothing did.
     [Theory]
-    [InlineData("StartSession")]
-    [InlineData("SendRerun")]
-    [InlineData("SendContinue")]
-    public async Task ARerunAndAContinue_TheHubRefuses_AreToldInItsWords(string refusing)
+    [InlineData("StartSession", false)]
+    [InlineData("SendTurn", false)]
+    [InlineData("SendTurn", true)]
+    public async Task ARerunAndAContinue_TheHubRefuses_AreToldInItsWords(string refusing, bool continues)
     {
         await using var client = new ScriptedChatClient();
         var transport = await client.ConnectAsync();
         SeedTopic(client);
         transport.Answer(refusing, _ => throw Refused(refusing));
 
-        client.Dispatcher.Dispatch<IAction>(refusing == "SendContinue"
+        client.Dispatcher.Dispatch<IAction>(continues
             ? new ContinueReply("topic-1")
             : new SendRerun("topic-1", "hello", [], "u1", null));
 
@@ -262,75 +273,50 @@ public sealed class NotLiveUserActionTests
         await Tests.Eventually.Settle();
         client.Topics.State.Topics.ShouldBeEmpty();
         client.Toasts.State.Toasts.ShouldBeEmpty();
-        transport.Calls.ShouldNotContain(c => c.MethodName == "SaveTopic" || c.MethodName == "SendMessage");
+        transport.Calls.ShouldNotContain(c => c.MethodName == "SaveTopic" || c.MethodName == "SendTurn");
     }
 
-    // The second half of the same defect: the send goes through the enqueue call, and a false
-    // from that means "there is no stream to enqueue onto". Not live must not read as false,
-    // or the client opens a stream that has already failed and announces it.
     [Fact]
-    public async Task AnEnqueue_ThatCouldNotBeMade_OpensNoNewStream()
+    public async Task ASendWhileAReplyStreams_ThatCouldNotBeMade_DrawsNothing_AndGoesBackToTheComposer()
     {
         await using var client = new ScriptedChatClient();
         var transport = await client.ConnectAsync();
         SeedTopic(client);
         var stream = new GatedChatStream();
-        transport.Answer("SendMessage", _ => stream.Chunks());
-
+        transport.StartsSends(stream);
+        client.Dispatcher.Dispatch(new SelectTopic("topic-1"));
         client.Dispatcher.Dispatch(new SendMessage("topic-1", "first"));
         await TestChat.Eventually(() => client.Streaming.State.StreamingTopics.Contains("topic-1"));
 
-        client.GoNotLive();
+        client.LoseTheServer();
         client.Dispatcher.Dispatch(new SendMessage("topic-1", "second"));
+        await client.GiveUpHoldingAsync();
 
-        await TestChat.Eventually(() => client.Toasts.State.Toasts.Count == 1);
-        transport.Calls.Count(call => call.MethodName == "SendMessage").ShouldBe(1);
+        await TestChat.Eventually(() => client.Composer.State.Handed?.Text == "second");
+        client.Toasts.State.Toasts.ShouldHaveSingleItem().Message.ShouldBe(NotLiveToast.Message);
+        client.Messages.State.MessagesByTopic["topic-1"].ShouldNotContain(message => message.Content == "second");
+        transport.Sends.Count.ShouldBe(1);
         stream.Release();
     }
 
+    // The hub has the message and the reply is written there: a wire that dies as it opens is one to ask for again.
     [Fact]
-    public async Task AServerAnsweringYesToTheEnqueue_StillOpensNoNewStream()
+    public async Task ASend_WhoseReplysWireDiesOnOpen_LeavesTheReplyRunning_AndSaysNothing()
     {
         await using var client = new ScriptedChatClient();
         var transport = await client.ConnectAsync();
         SeedTopic(client);
-        var stream = new GatedChatStream();
-        transport.Answer("SendMessage", _ => stream.Chunks());
-        transport.Answer("EnqueueMessage", true);
-
-        client.Dispatcher.Dispatch(new SendMessage("topic-1", "first"));
-        await TestChat.Eventually(() => client.Streaming.State.StreamingTopics.Contains("topic-1"));
-
-        client.Dispatcher.Dispatch(new SendMessage("topic-1", "second"));
-
-        await TestChat.Eventually(() => transport.Calls.Any(call => call.MethodName == "EnqueueMessage"));
-        transport.Calls.Count(call => call.MethodName == "SendMessage").ShouldBe(1);
-        client.Toasts.State.Toasts.ShouldBeEmpty();
-        stream.Release();
-    }
-
-    // A hub stream touches the wire on its first pull, not when it is asked for, so a transport
-    // that is already dead faults there. That is the same not-live window as any other call:
-    // one toast, and no raw SignalR message left in the transcript as an error bubble.
-    [Fact]
-    public async Task ASend_WhoseStreamDiesOnOpen_RaisesTheNotLiveToastAndAddsNoErrorBubble()
-    {
-        await using var client = new ScriptedChatClient();
-        var transport = await client.ConnectAsync();
-        SeedTopic(client);
-        var stream = new GatedChatStream
+        transport.StartsSends(new GatedChatStream
         {
             FaultOnOpen = new WebSocketException(WebSocketError.ConnectionClosedPrematurely)
-        };
-        transport.Answer("SendMessage", _ => stream.Chunks());
+        });
 
         client.Dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
 
-        await TestChat.Eventually(() => client.Toasts.State.Toasts.Count == 1);
-        client.Toasts.State.Toasts.Single().Message.ShouldBe(NotLiveToast.Message);
-        client.Messages.State.MessagesByTopic
-            .GetValueOrDefault("topic-1", [])
-            .ShouldNotContain(message => message.IsError);
+        await TestChat.Eventually(() => client.Service<TopicStreams>().Snapshot("topic-1").AwaitsItsWire);
+        client.Streaming.State.StreamingTopics.ShouldContain("topic-1");
+        client.Messages.State.MessagesByTopic["topic-1"].ShouldHaveSingleItem().Content.ShouldBe("hello");
+        client.Toasts.State.Toasts.ShouldBeEmpty();
     }
 
     // The transport can die during the round trip: the state check passed, the invoke throws.
@@ -371,7 +357,7 @@ public sealed class NotLiveUserActionTests
         var transport = await client.ConnectAsync();
         SeedTopic(client);
         var stream = new GatedChatStream();
-        transport.Answer("SendMessage", _ => stream.Chunks());
+        transport.StartsSends(stream);
         client.Dispatcher.Dispatch(new SendMessage("topic-1", "first"));
         await TestChat.Eventually(() => client.Streaming.State.StreamingTopics.Contains("topic-1"));
 
@@ -508,8 +494,9 @@ public sealed class NotLiveUserActionTests
         await client.ConnectAsync();
         SeedTopic(client);
 
-        client.GoNotLive();
+        client.LoseTheServer();
         client.Dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
+        await client.GiveUpHoldingAsync();
         await TestChat.Eventually(() => client.Toasts.State.Toasts.Count == 1);
         client.Dispatcher.Dispatch(new RemoveTopic("topic-1", "agent-1", 10, 20));
 

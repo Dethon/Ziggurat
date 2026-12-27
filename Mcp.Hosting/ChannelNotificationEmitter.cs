@@ -37,6 +37,11 @@ public sealed class ChannelNotificationEmitter
         return Task.FromResult(Deliver(ChannelInboxItem.ForMessage(payload)));
     }
 
+    // Whatever the policy, to nobody but a subscriber live as it lands: for a caller that hands the message back
+    // to whoever wrote it on a no, where one left in a quiet subscriber's buffer would run after all. Not a
+    // task, so a caller may hold a lock over it.
+    public bool EmitIfLive(ChannelMessageNotification payload) => _inbox.EnqueueIfLive(ChannelInboxItem.ForMessage(payload));
+
     // The broadcast emit with both of its answers, for a caller answering an outside party — the
     // watch callback telling Home Assistant whether a fire was taken. Accepted means a registered
     // subscriber holds a copy, even a quiet one mid-reconnect; only "nobody registered at all" is a

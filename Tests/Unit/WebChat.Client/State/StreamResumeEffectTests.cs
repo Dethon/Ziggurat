@@ -67,15 +67,14 @@ public sealed class StreamResumeEffectTests : IDisposable
         _streamResumeService.ResumedTopicIds.Count.ShouldBe(1);
     }
 
-    // Two pushes back to back for one topic resume it once: the second finds the first still
-    // resuming and asks the module, not the store.
+    // A topic held by a resume whose row has left the list is told all the same, and waits for no row.
     [Fact]
-    public void RemoteStreamStarted_TopicAlreadyResuming_DoesNotResumeAgain()
+    public void RemoteStreamStarted_ATopicBeingResumedWithNoRow_IsLeftToThatResume()
     {
-        _dispatcher.Dispatch(new AddTopic(Topic("topic-1")));
         _topicStreams.TryBeginResume("topic-1");
 
         _dispatcher.Dispatch(new RemoteStreamStarted("topic-1"));
+        _dispatcher.Dispatch(new AddTopic(Topic("topic-1")));
 
         _streamResumeService.ResumedTopicIds.ShouldBeEmpty();
     }

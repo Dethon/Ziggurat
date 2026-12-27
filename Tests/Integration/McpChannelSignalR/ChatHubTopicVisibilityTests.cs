@@ -182,7 +182,7 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
     public static TheoryData<string> CallsByName =>
     [
         "GetHistory", "GetHistoryOutline", "GetSteps", "GetConversationUsage", "MarkTopicRead", "SaveTopic", "DeleteTopic", "SetTopicShared", "SetTopicArchived", "SetTopicConfig",
-        "CancelTopic", "SendMessage", "EnqueueMessage", "ResumeStream", "ResumeStreamFrom", "GetStreamState", "IsProcessing",
+        "CancelTopic", "SendTurn", "SendMessage", "EnqueueMessage", "ResumeStream", "ResumeStreamFrom", "GetStreamState", "IsProcessing",
         "CreateUploadTicket", "GetPendingApprovalForTopic", "GetPendingQuestionsForTopic"
     ];
 
@@ -204,6 +204,7 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
         "SetTopicConfig" => connection.InvokeAsync("SetTopicConfig", topic.AgentId, topic.ChatId, topic.TopicId,
             new AgentConfigPatch { Model = "laura/pick" }),
         "CancelTopic" => connection.InvokeAsync("CancelTopic", topic.TopicId),
+        "SendTurn" => TakenAsync(connection.StreamAsync<SendReceipt>("SendTurn", new TurnRequest(topic.TopicId, "c-1", "let me in"))),
         "SendMessage" => ReadAllAsync(connection.StreamAsync<ChatStreamMessage>(
             "SendMessage", topic.TopicId, "let me in", null, null, null)),
         "EnqueueMessage" => connection.InvokeAsync<bool>("EnqueueMessage", topic.TopicId, "let me in", null, null, null),
@@ -219,6 +220,15 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
             "GetPendingQuestionsForTopic", topic.TopicId),
         _ => throw new ArgumentOutOfRangeException(nameof(call), call, null)
     };
+
+    // A refused send is its answer, where every other call throws.
+    private static async Task TakenAsync(IAsyncEnumerable<SendReceipt> sent)
+    {
+        if ((await sent.SingleAsync()).Refusal is { } refusal)
+        {
+            throw new HubException(refusal);
+        }
+    }
 
     // Opening a conversation for sending is answered no rather than refused, the way a session the
     // server will not start always was.
@@ -494,8 +504,8 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
 
     public static TheoryData<string> ChangesByName =>
     [
-        "SaveTopic", "DeleteTopic", "SetTopicShared", "SetTopicArchived", "SetTopicConfig", "CancelTopic", "SendMessage",
-        "EnqueueMessage", "CreateUploadTicket"
+        "SaveTopic", "DeleteTopic", "SetTopicShared", "SetTopicArchived", "SetTopicConfig", "CancelTopic", "SendTurn",
+        "SendMessage", "EnqueueMessage", "CreateUploadTicket"
     ];
 
     // How far a topic was read is each person's: someone who sees all reads another person's private

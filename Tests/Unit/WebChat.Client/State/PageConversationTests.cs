@@ -35,7 +35,7 @@ public sealed class PageConversationTests
     [Fact]
     public void AMessageThisPageQueued_SayingWhatALoadedOneSays_IsNotThatOne()
     {
-        var queued = MessageQueued.Of("topic-1");
+        var queued = new MessageQueued("topic-1", "sent-1");
         var page = PageConversation.Nothing
             .Take(new MessagesLoaded("topic-1", [new ChatMessageModel { Role = "user", Content = "ok", SenderId = "user-1" }]))
             .Take(queued);
@@ -46,11 +46,24 @@ public sealed class PageConversationTests
             .ShowsPersonsMessage(Said("ok", queued.SentAs)).ShouldBeTrue();
     }
 
+    // Joined as its turn is about to start, the page draws it from the stream's state, and the stream brings it next.
+    [Fact]
+    public void AMessageThisPageQueued_DrawnAsTheStreamsPrompt_IsNotDrawnAgainByItsWire()
+    {
+        var page = PageConversation.Nothing
+            .Take(new MessagesLoaded("topic-1", []))
+            .Take(new MessageQueued("topic-1", "sent-1"))
+            .Take(new ReplyResumed("topic-1", new StreamState(true, [], "", "ok", "user-1", Stream: 7, CurrentPromptSentAs: "sent-1")))
+            .Take(new PersonsMessageStreamed("topic-1", Said("ok", "sent-1")));
+
+        page.Messages.ShouldHaveSingleItem().Content.ShouldBe("ok");
+    }
+
     // A page that holds nothing but the name of a send it queued has still to read the conversation.
     [Fact]
     public void AMessageQueued_DrawsNothing()
     {
-        var page = PageConversation.Nothing.Take(MessageQueued.Of("topic-1"));
+        var page = PageConversation.Nothing.Take(new MessageQueued("topic-1", "sent-1"));
 
         page.IsDrawn.ShouldBeFalse();
         page.IsHeld.ShouldBeFalse();
@@ -69,18 +82,20 @@ public sealed class PageConversationTests
         page.Messages.Select(m => (m.Content, m.IsError)).ShouldBe([("Hello", false), ("It failed", true)]);
     }
 
+    // A turn the agent refused is over before its stream could be read, and the history holds why.
     [Fact]
-    public void AFailureOfOneSend_IsDrawnOnceUnderIt_WhateverWasDrawnAfter()
+    public void AFailedTurnTheHistoryHolds_ThePageToldNothingOf_IsPutUnderItsMessage_Once()
     {
         var sent = MessageSent.Of("topic-1", "Hello", "user-1", null);
-        var refused = new ReplyFailed("topic-1", "Refused", DateTimeOffset.UnixEpoch, sent.SentAs);
-        var page = PageConversation.Nothing
-            .Take(sent)
-            .Take(new PersonsMessageStreamed("topic-1", Said("Mine too", "another-device")))
-            .Take(refused)
-            .Take(refused);
+        var kept = new EntryIdsLearned("topic-1",
+        [
+            new ChatHistoryMessage(null, "user", "Hello", "user-1", null, EntryId: "u1"),
+            new ChatHistoryMessage(null, "assistant", "Refused", null, null, IsError: true, EntryId: "e1")
+        ], Revision: 0);
 
-        page.Messages.Select(m => m.Content).ShouldBe(["Hello", "Refused", "Mine too"]);
+        var page = PageConversation.Nothing.Take(sent).Take(kept).Take(kept);
+
+        page.Messages.Select(m => (m.Content, m.IsError)).ShouldBe([("Hello", false), ("Refused", true)]);
     }
 
     // The history holds a kept reply's calls as its steps, and the wire of its own send brings them again from
@@ -102,7 +117,7 @@ public sealed class PageConversationTests
         more.Messages.ShouldHaveSingleItem().Tools!.Select(t => t.CallId).ShouldBe(["c2"]);
 
         static ReplyWritten brought(ToolCallStep call) =>
-            new("topic-1", new ChatMessageModel { Role = "assistant", MessageId = "m1", Tools = [call] }, FromItsStart: true);
+            new("topic-1", new ChatMessageModel { Role = "assistant", MessageId = "m1", Tools = [call] });
     }
 
     private static ChatMessageModel Said(string words, string sentAs) =>

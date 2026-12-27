@@ -17,7 +17,7 @@ namespace McpChannelSignalR.Hubs;
 // The WebChat hub. Its public methods are the wire API installed pages bind by name: never rename or re-sign one.
 //   ChatHub.cs              the connection's person, space and the topic-visibility guards
 //   ChatHub.Household.cs    the household's agents, spaces and people
-//   ChatHub.Attachments.cs  composer limits, file tickets, and the file checks on admission
+//   ChatHub.Attachments.cs  composer limits, file tickets, and whose a named file is
 //   ChatHub.Send.cs         sending a turn, following and resuming its stream
 //   ChatHub.Queue.cs        the queue behind a running reply, steering and stop
 //   ChatHub.Topics.cs       the topic list and each topic's save, share, archive, read and delete
@@ -39,6 +39,7 @@ public sealed partial class ChatHub(
     SpeechAvailability speech,
     PersonTurns turns,
     QueueNews queueNews,
+    RecentSends recentSends,
     IHouseholdConfiguration households,
     ILogger<ChatHub> logger) : Hub
 {

@@ -11,6 +11,7 @@ public sealed class FakeStreamResumeService : IStreamResumeService
 
     public bool BlockUntilReleased { get; set; }
 
+    // Taken up and followed alike.
     public IReadOnlyList<string> ResumedTopicIds
     {
         get
@@ -22,9 +23,11 @@ public sealed class FakeStreamResumeService : IStreamResumeService
         }
     }
 
+    public Action<StoredTopic>? OnCatchUp { get; set; }
+
     public void Release() => _gate.TrySetResult();
 
-    public async Task TryResumeStreamAsync(StoredTopic topic, bool toldOfATurn = false, bool wasAway = false)
+    public async Task TryResumeStreamAsync(StoredTopic topic, bool wasAway = false)
     {
         lock (_lock)
         {
@@ -35,5 +38,13 @@ public sealed class FakeStreamResumeService : IStreamResumeService
         {
             await _gate.Task;
         }
+    }
+
+    public Task FollowAsync(StoredTopic topic, long? started) => TryResumeStreamAsync(topic);
+
+    public Task CatchUpWithHistoryAsync(StoredTopic topic)
+    {
+        OnCatchUp?.Invoke(topic);
+        return Task.CompletedTask;
     }
 }

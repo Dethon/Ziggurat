@@ -23,37 +23,13 @@ public sealed class TopicStreamFlowTests
         var transport = await client.ConnectAsync();
         SeedTopic(client);
         var reply = new GatedChatStream();
-        transport.Answer("SendMessage", _ => reply.Chunks());
+        transport.StartsSends(reply);
 
         client.Dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
 
         await TestChat.Eventually(() => client.Streaming.State.StreamingTopics.Contains("topic-1"));
-        transport.Calls.Count(call => call.MethodName == "SendMessage").ShouldBe(1);
+        transport.Sends.Count.ShouldBe(1);
         reply.Release();
-    }
-
-    // A false from enqueue is the server saying there is no reply in progress, so the one this
-    // client thought was running is over: it ends, keeping what it wrote, and a fresh one opens.
-    [Fact]
-    public async Task ASecondSend_WhenThereIsNothingToEnqueueOnto_OpensAFreshStream()
-    {
-        await using var client = new ScriptedChatClient();
-        var transport = await client.ConnectAsync();
-        SeedTopic(client);
-        var older = new GatedChatStream();
-        var newer = new GatedChatStream();
-        var opened = 0;
-        transport.Answer("SendMessage", _ => opened++ == 0 ? older.Chunks() : newer.Chunks());
-        client.Dispatcher.Dispatch(new SendMessage("topic-1", "first"));
-        await TestChat.Eventually(() => client.Streaming.State.StreamingTopics.Contains("topic-1"));
-
-        client.Dispatcher.Dispatch(new SendMessage("topic-1", "second"));
-
-        await TestChat.Eventually(() => transport.Calls.Count(call => call.MethodName == "SendMessage") == 2);
-        client.Streaming.State.StreamingTopics.ShouldContain("topic-1");
-        AssistantMessages(client).ShouldContain(message => message.Content == "thinking");
-        older.Release();
-        newer.Release();
     }
 
     // The late-cleanup case: the first reply's loop only finishes after the user has sent
@@ -66,8 +42,7 @@ public sealed class TopicStreamFlowTests
         SeedTopic(client);
         var older = new GatedChatStream();
         var newer = new GatedChatStream();
-        var opened = 0;
-        transport.Answer("SendMessage", _ => opened++ == 0 ? older.Chunks() : newer.Chunks());
+        transport.StartsSends(older, newer);
         client.Dispatcher.Dispatch(new SendMessage("topic-1", "first"));
         await TestChat.Eventually(() => client.Streaming.State.StreamingTopics.Contains("topic-1"));
         var olderReply = client.Service<TopicStreams>().Snapshot("topic-1");
@@ -91,7 +66,7 @@ public sealed class TopicStreamFlowTests
         var transport = await client.ConnectAsync();
         SeedTopic(client);
         var reply = new GatedChatStream();
-        transport.Answer("SendMessage", _ => reply.Chunks());
+        transport.StartsSends(reply);
         client.Dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
         await TestChat.Eventually(() =>
             client.Streaming.State.StreamingByTopic.GetValueOrDefault("topic-1")?.Content == "thinking");
@@ -111,7 +86,7 @@ public sealed class TopicStreamFlowTests
         var transport = await client.ConnectAsync();
         SeedTopic(client);
         var reply = new GatedChatStream();
-        transport.Answer("SendMessage", _ => reply.Chunks());
+        transport.StartsSends(reply);
         client.Dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
         await TestChat.Eventually(() => client.Streaming.State.StreamingTopics.Contains("topic-1"));
 
@@ -151,7 +126,7 @@ public sealed class TopicStreamFlowTests
         SeedTopic(client);
         client.Dispatcher.Dispatch(new SelectTopic("topic-1"));
         var reply = new GatedChatStream();
-        transport.Answer("SendMessage", _ => reply.Chunks());
+        transport.StartsSends(reply);
         client.Dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
         await TestChat.Eventually(() =>
             client.Streaming.State.StreamingByTopic.GetValueOrDefault("topic-1")?.Content == "thinking");
@@ -176,7 +151,7 @@ public sealed class TopicStreamFlowTests
         SeedTopic(client);
         client.Dispatcher.Dispatch(new SelectTopic("topic-1"));
         var reply = new GatedChatStream();
-        transport.Answer("SendMessage", _ => reply.Chunks());
+        transport.StartsSends(reply);
         client.Dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
         await TestChat.Eventually(() =>
             client.Streaming.State.StreamingByTopic.GetValueOrDefault("topic-1")?.Content == "thinking");
@@ -203,7 +178,7 @@ public sealed class TopicStreamFlowTests
         SeedTopic(client);
         client.Dispatcher.Dispatch(new SelectTopic("topic-1"));
         var reply = new GatedChatStream();
-        transport.Answer("SendMessage", _ => reply.Chunks());
+        transport.StartsSends(reply);
         client.Dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
         await TestChat.Eventually(() => client.Service<TopicStreams>().Snapshot("topic-1").HasStream);
         var replyEnding = client.Service<TopicStreams>().Snapshot("topic-1").Completion!;
@@ -331,7 +306,7 @@ public sealed class TopicStreamFlowTests
                     "approval-1", [new ToolApprovalRequest("m-1", "glob", new Dictionary<string, object?>())])
             }
         };
-        transport.Answer("SendMessage", _ => reply.Chunks());
+        transport.StartsSends(reply);
         client.Dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
         await TestChat.Eventually(() => client.Streaming.State.StreamingTopics.Contains("topic-1"));
 

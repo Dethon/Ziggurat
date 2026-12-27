@@ -19,9 +19,11 @@ public record TopicChangedNotification(
 // Starting is the only thing a server in this repo pushes about a stream, so the push says
 // exactly that instead of carrying a change type with one value. A stream ending is a
 // client-side fact: the chunk loop finishing, the stop button, or a topic being deleted.
+// Stream: which of the topic's streams it is (SendReceipt.Stream).
 public record StreamStartedNotification(
     string TopicId,
-    string? SpaceSlug = null);
+    string? SpaceSlug = null,
+    long? Stream = null);
 
 // A fork: the new topic, and the words of the message it was forked from, handed back to the composer.
 public record ForkedTopic(TopicMetadata Topic, string? ComposerText);

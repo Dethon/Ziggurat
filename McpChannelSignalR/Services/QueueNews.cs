@@ -3,7 +3,7 @@ using Domain.DTOs.WebChat;
 
 namespace McpChannelSignalR.Services;
 
-// A topic's queue told to whoever follows its stream: a private topic's owner and whoever sees every
+// A topic's queue, and its people's turns starting, told to whoever follows its stream: a private topic's owner and whoever sees every
 // topic, any other topic's space (TopicAudience), as its stream's start is. Told whole, with the
 // revision it was read at, by whichever side changed it — the hub as a message is queued, the
 // dispatcher as one leaves — so the two may arrive the other way round and a page keeps the later.
@@ -25,6 +25,13 @@ public sealed class QueueNews(
             change.TopicId, change.Session.AgentId, change.Session.ChatId, change.Session.ThreadId,
             change.Session.SpaceSlug ?? SpaceConfig.DefaultSlug));
 
+    // A person's turn started on the stream. The agent has it already, which a failed telling must not fail.
+    public Task TellStartedOrLogAsync(SenderSnapshot of, StreamKey stream) =>
+        OrLogAsync(of.TopicId, async () => await hubSender.TellTurnStartedAsync(
+            threadStore,
+            await threadStore.GetTopicByChatIdAndThreadIdAsync(of.AgentId, of.Conversation.ChatId, of.Conversation.ThreadId),
+            stream, of.SpaceSlug));
+
     private async Task TellAsync(string topicId, string agentId, long chatId, long threadId, string spaceSlug)
     {
         var topic = await threadStore.GetTopicByChatIdAndThreadIdAsync(agentId, chatId, threadId);
@@ -40,7 +47,7 @@ public sealed class QueueNews(
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Could not tell topic {TopicId} its queue changed", topicId);
+            logger.LogWarning(ex, "Could not tell topic {TopicId} its queue changed, or its turn started", topicId);
         }
     }
 

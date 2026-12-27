@@ -30,6 +30,7 @@ public class ChatHubStreamStartedTests
     private readonly Mock<IHubNotificationSender> _sender = new();
     private readonly StreamService _streamService;
     private readonly ApprovalService _approvalService;
+    private readonly ChannelInbox _inbox = new(new FakeTimeProvider());
     private readonly ChatHub _hub;
 
     public ChatHubStreamStartedTests()
@@ -54,7 +55,7 @@ public class ChatHubStreamStartedTests
             _sessionService,
             streamService,
             _approvalService,
-            new ChannelNotificationEmitter(new ChannelInbox(new FakeTimeProvider()), DeliveryPolicy.Broadcast),
+            new ChannelNotificationEmitter(_inbox, DeliveryPolicy.Broadcast),
             new Mock<IAgentCatalog>().Object,
             _store.Object,
             pushSubscriptionStore: null!,
@@ -62,8 +63,8 @@ public class ChatHubStreamStartedTests
             _sender.Object,
             new RetentionSettings(),
             new DictationSettings(), new VoiceModeSettings(), HubParts.Speech(),
-            HubParts.Turns(streamService, new ChannelNotificationEmitter(new ChannelInbox(new FakeTimeProvider()), DeliveryPolicy.Broadcast), new VouchingAccounts()),
-            HubParts.News(streamService, _store.Object, _sender.Object),
+            HubParts.Turns(streamService, new ChannelNotificationEmitter(_inbox, DeliveryPolicy.Broadcast), new VouchingAccounts()),
+            HubParts.News(streamService, _store.Object, _sender.Object), new RecentSends(TimeProvider.System),
             new HouseholdSpacesAccounts(),
             NullLogger<ChatHub>.Instance)
         {
@@ -80,10 +81,8 @@ public class ChatHubStreamStartedTests
 
     private async Task SendAsync()
     {
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        await foreach (var _ in _hub.SendMessage(TopicId, "hola", null, null, null, cts.Token))
-        {
-        }
+        await _inbox.ReceiveAsync("channel-signalr", TimeSpan.Zero, CancellationToken.None);
+        (await _hub.SendTurn(new TurnRequest(TopicId, "c-1", "hola")).SingleAsync()).Outcome.ShouldBe(SendOutcome.Started);
     }
 
     [Fact]
@@ -144,9 +143,9 @@ public class ChatHubStreamStartedTests
         GivenTheTopic(owner: "marta", shared: true);
         _hub.Context.Items[ChatHub.DisplayNameItem] = "Fran";
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        var userMessage = await _hub.SendMessage(TopicId, "hola", null, null, null, cts.Token)
-            .FirstAsync(m => m.UserMessage is not null, cts.Token);
+        await SendAsync();
+
+        var userMessage = _streamService.GetStreamState(TopicId)!.BufferedMessages.ShouldHaveSingleItem();
         userMessage.UserMessage!.SenderId.ShouldBe("fran");
         userMessage.UserMessage.SenderName.ShouldBe("Fran");
     }

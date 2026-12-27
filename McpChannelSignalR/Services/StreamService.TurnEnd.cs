@@ -42,8 +42,7 @@ public sealed partial class StreamService
         if (running is not null && TakeHead(running) is { } head)
         {
             running.PendingOnlyTheHead();
-            _currentPrompts[topicId] = head.Message.Message.Content;
-            _currentSenderIds[topicId] = head.Message.Sender.UserId;
+            Prompted(topicId, head.Message.Message.Content, head.Message.Sender.UserId, head.Message.Message.CorrelationId);
             _dispatches.Writer.TryWrite(head);
             return null;
         }
@@ -53,7 +52,9 @@ public sealed partial class StreamService
         // Read outside the lock every topic's IsStreaming waits on.
         var carried = WrittenOn(topicId);
         CloseStream(topicId);
-        return session is { SpaceSlug: { } spaceSlug }
+
+        // One that carried nothing was a refused send's: no reply for a phone to hear of.
+        return session is { SpaceSlug: { } spaceSlug } && carried.Count > 0
             ? new EndedStream(session, topicId, spaceSlug, session.TopicName, carried)
             : null;
     }

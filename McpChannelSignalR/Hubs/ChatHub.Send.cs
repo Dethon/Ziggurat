@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using Domain.Agents;
 using Domain.Conversations;
@@ -38,14 +39,13 @@ public sealed partial class ChatHub
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         await SessionToReadAsync(topicId);
-        var state = streamService.GetStreamState(topicId);
-        if (state is null || !state.IsProcessing)
-        {
-            yield break;
-        }
-
         if (streamService.Join(topicId, seen) is not var (liveStream, carried))
         {
+            foreach (var rest in seen is null ? [] : streamService.RestOf(topicId, seen).Where(m => m.ApprovalRequest is null))
+            {
+                yield return rest;
+            }
+
             yield break;
         }
 
@@ -93,6 +93,130 @@ public sealed partial class ChatHub
         }
     }
 
+    // A person's turn of any kind, answered with what became of it. Its reply is no part of the answer: every page,
+    // the sender's too, follows it by ResumeStreamFrom.
+    //
+    // As a stream of one answer: the hub takes a page's ordinary calls one at a time, and this one waits on the
+    // accounts service while the person may press Stop.
+    public async IAsyncEnumerable<SendReceipt> SendTurn(TurnRequest request)
+    {
+        // Before anything is waited for, so a Stop that passes it is known to have come after it.
+        var sentBehind = streamService.RunningNow(request.TopicId);
+        yield return await recentSends.OnceAsync(SignedIn.Account, request.SentAs, () => AnswerAsync(request, sentBehind));
+    }
+
+    private async Task<SendReceipt> AnswerAsync(TurnRequest request, StreamKey? sentBehind)
+    {
+        try
+        {
+            if (await SessionToContinueAsync(request.TopicId) is not { } session)
+            {
+                return SendReceipt.Refused(NoSession);
+            }
+
+            if (request.Continuation)
+            {
+                await RequireSomethingToContinueAsync(session);
+            }
+
+            return await TakeAsync(
+                session,
+                streamService.OpenOrHold(request.TopicId, SignedIn.Account, sentBehind),
+                new TurnMessage(
+                    request.Continuation ? Continuation.Instruction : request.Message, request.SentAs, request.ConfigPatch,
+                    request.Attachments, request.RerunOf, request.Continuation, request.Spoken));
+        }
+        catch (HubException refused)
+        {
+            return SendReceipt.Refused(refused.Message);
+        }
+    }
+
+    // What becomes of a turn whose place on the topic's stream is held: started where it opened the stream, queued
+    // behind the turn running there, or refused, which nobody but its sender hears of. Not bound to the page that
+    // sent it, which may close or lose its connection meanwhile.
+    private async Task<SendReceipt> TakeAsync(ChannelSession session, HeldPlace place, TurnMessage turn)
+    {
+        var stream = place.Stream;
+        var sender = SenderOf(stream.TopicId, session);
+        Vouching vouching;
+        try
+        {
+            vouching = AdmissionRefusal(session, place, turn) is { } inadmissible
+                ? new NotVouched(inadmissible)
+                : await turns.VouchingAsync(sender.UserId, sender.SessionId, CancellationToken.None);
+        }
+        catch
+        {
+            streamService.Release(stream);
+            throw;
+        }
+
+        return vouching switch
+        {
+            Vouched vouched when place.Opened => await StartAsync(stream, new VouchedSender(sender, vouched.Account), turn),
+            Vouched => await QueueAsync(stream, sender, turn),
+            NotVouched refused => await RefuseAsync(stream, sender, refused.Refusal),
+            _ => throw new UnreachableException()
+        };
+    }
+
+    private async Task<SendReceipt> StartAsync(StreamKey stream, VouchedSender vouched, TurnMessage turn)
+    {
+        var sender = vouched.Sender;
+        switch (await streamService.StartSendAsync(stream, sender, turn, () => turns.SendIfHeard(vouched, turn)))
+        {
+            case SendStart.Unheard:
+                return await RefuseAsync(stream, sender, TopicRefusals.NotLive);
+            case SendStart.Returned:
+                await queueNews.TellReturnedOrLogAsync([(sender, turn.CorrelationId)]);
+                return new SendReceipt(SendOutcome.Queued, Stream: stream.Number);
+            case SendStart.Dropped when turn is { RerunOf: null, Continuation: false }:
+                return SendReceipt.Refused(TopicRefusals.NoSuchConversation);
+            case SendStart.Started:
+                await queueNews.TellStartedOrLogAsync(sender, stream);
+                break;
+        }
+
+        return new SendReceipt(SendOutcome.Started, Stream: stream.Number);
+    }
+
+    private async Task<SendReceipt> QueueAsync(StreamKey stream, SenderSnapshot sender, TurnMessage turn)
+    {
+        switch (streamService.Enqueue(stream, sender, turn))
+        {
+            case Queueing.NotRunning:
+                return SendReceipt.Refused(TopicRefusals.NoSuchConversation);
+            case Queueing.Returned:
+                await queueNews.TellReturnedOrLogAsync([(sender, turn.CorrelationId)]);
+                break;
+            case Queueing.Unshared:
+                await queueNews.TellUnsharedOrLogAsync([(sender, turn.CorrelationId)]);
+                break;
+            default:
+                await queueNews.TellOrLogAsync(sender);
+                break;
+        }
+
+        return new SendReceipt(SendOutcome.Queued, Stream: stream.Number);
+    }
+
+    private async Task<SendReceipt> RefuseAsync(StreamKey stream, SenderSnapshot sender, string refusal)
+    {
+        logger.LogWarning("Refusing a send in conversation {ConversationId} (topic {TopicId}): {Reason}",
+            sender.Conversation.ConversationId, stream.TopicId, refusal);
+        streamService.Release(stream);
+        if (refusal == TopicRefusals.SignedOut)
+        {
+            await ForgetIfNeverUsedAsync(sender);
+        }
+
+        return SendReceipt.Refused(refusal);
+    }
+
+    private const string NoSession = "Session not found. Please start a session first.";
+
+    // The four below are for installed pages from before SendTurn, which read a send's reply on the send itself.
     public IAsyncEnumerable<ChatStreamMessage> SendMessage(
         string topicId,
         string message,
@@ -100,10 +224,8 @@ public sealed partial class ChatHub
         AgentConfigPatch? configPatch,
         IReadOnlyList<AttachmentReference>? attachments,
         CancellationToken cancellationToken) =>
-        SendTurn(topicId, message, correlationId, configPatch, attachments, rerunOf: null, cancellationToken);
+        SendAndFollow(topicId, new TurnMessage(message, correlationId, configPatch, attachments), cancellationToken);
 
-    // A reroll of the line's last message (rerunOf, its entry id): answered again, not heard twice.
-    // Its own method because installed pages bind SendMessage.
     public IAsyncEnumerable<ChatStreamMessage> SendRerun(
         string topicId,
         string message,
@@ -112,19 +234,16 @@ public sealed partial class ChatHub
         IReadOnlyList<AttachmentReference>? attachments,
         string rerunOf,
         CancellationToken cancellationToken) =>
-        SendTurn(topicId, message, correlationId, configPatch, attachments, rerunOf, cancellationToken);
+        SendAndFollow(topicId, new TurnMessage(message, correlationId, configPatch, attachments, rerunOf), cancellationToken);
 
-    // A turn said aloud in voice mode: a turn like any typed one, marked so the agent answers it to be
-    // heard. Its own method because installed pages bind SendMessage.
     public IAsyncEnumerable<ChatStreamMessage> SendSpoken(
         string topicId,
         string message,
         string? correlationId,
         AgentConfigPatch? configPatch,
         CancellationToken cancellationToken) =>
-        SendTurn(topicId, message, correlationId, configPatch, null, rerunOf: null, cancellationToken, spoken: true);
+        SendAndFollow(topicId, new TurnMessage(message, correlationId, configPatch, null, Spoken: true), cancellationToken);
 
-    // Carries on a cut-off turn (stopped, or out of room) on a hidden ask (Continuation).
     public async IAsyncEnumerable<ChatStreamMessage> SendContinue(
         string topicId,
         string? correlationId,
@@ -133,133 +252,46 @@ public sealed partial class ChatHub
     {
         if (await SessionToContinueAsync(topicId) is { } session)
         {
-            var messages = await threadStore.GetMessagesAsync(new AgentKey(session.Identity.ConversationId, session.AgentId).ToString()) ?? [];
-            if (!Continuation.CanCarryOn(messages))
-            {
-                throw new HubException(TopicRefusals.NothingToContinue);
-            }
+            await RequireSomethingToContinueAsync(session);
         }
 
-        await foreach (var chunk in SendTurn(
-                           topicId, Continuation.Instruction, correlationId, configPatch, null, rerunOf: null, cancellationToken,
-                           continuation: true))
+        await foreach (var chunk in SendAndFollow(
+                           topicId, new TurnMessage(Continuation.Instruction, correlationId, configPatch, null, Continuation: true),
+                           cancellationToken))
         {
             yield return chunk;
         }
     }
 
-    private async IAsyncEnumerable<ChatStreamMessage> SendTurn(
-        string topicId,
-        string message,
-        string? correlationId,
-        AgentConfigPatch? configPatch,
-        IReadOnlyList<AttachmentReference>? attachments,
-        string? rerunOf,
-        [EnumeratorCancellation] CancellationToken cancellationToken,
-        bool continuation = false,
-        bool spoken = false)
+    private async IAsyncEnumerable<ChatStreamMessage> SendAndFollow(
+        string topicId, TurnMessage turn, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         if (await SessionToContinueAsync(topicId) is not { } session)
         {
+            yield return new ChatStreamMessage { Error = NoSession, IsComplete = true };
+            yield break;
+        }
+
+        // Joined before the turn is sent, so no early reply chunk is lost, and with what came before it where it is
+        // sent into another's stream.
+        var place = streamService.OpenOrHold(topicId, SignedIn.Account);
+        var joined = streamService.Join(topicId, StreamSeen.NothingOf(place.Stream.Number));
+        if ((await TakeAsync(session, place, turn)).Refusal is { } refusal)
+        {
+            // Only words of the person's are given back.
             yield return new ChatStreamMessage
             {
-                Error = "Session not found. Please start a session first.",
-                IsComplete = true
+                Error = refusal, IsComplete = place.Opened, RefusedSend = turn is { RerunOf: null, Continuation: false }
             };
+        }
+
+        if (joined is not var (subscription, carried))
+        {
             yield break;
         }
 
-        var userId = SignedIn.UserId;
-        var conversationId = session.Identity.ConversationId;
-
-        // What a joining page draws as the person's message; Continue's ask is hidden.
-        var (broadcastChannel, opened, stream) =
-            streamService.OpenOrHold(topicId, continuation ? "" : message, userId, SignedIn.Account);
-
-        // Subscribe before emitting so no early reply chunks are lost.
-        var (subscription, carried) = streamService.Join(topicId, broadcastChannel);
-
-        // A page that had not heard the stream start must not jump the queue: the wire follows the stream instead.
-        if (!opened && rerunOf is null && !continuation)
-        {
-            var (_, refusal) = await QueueAsync(
-                session, SenderOf(topicId, session), new TurnMessage(message, correlationId, configPatch, attachments, Spoken: spoken),
-                stream, cancellationToken);
-            if (refusal is not null)
-            {
-                yield return new ChatStreamMessage { Error = refusal, RefusedSend = true };
-            }
-
-            await foreach (var chunk in FollowAsync(topicId, carried, subscription, cancellationToken))
-            {
-                yield return chunk;
-            }
-
-            yield break;
-        }
-
-        // Answered on the stream, so every browser sees the same end.
-        if (AdmissionRefusal(session, attachments) is { } refused)
-        {
-            await AnswerRefusedAsync(topicId, conversationId, refused);
-            await foreach (var refusalChunk in
-                subscription.ReadAllAsync(cancellationToken).IgnoreCancellation(cancellationToken))
-            {
-                yield return refusalChunk;
-            }
-
-            yield break;
-        }
-
-        // An unvouched turn is refused here too: the agent would refuse it only after the page showed it sent.
-        var sender = SenderOf(topicId, session);
-        var turn = new TurnMessage(message, correlationId, configPatch, attachments, rerunOf, continuation, spoken);
-        if (await turns.VouchAsync(sender, cancellationToken) is not { } vouched)
-        {
-            await ForgetIfNeverUsedAsync(session.AgentId, session.Identity.ChatId, topicId);
-            await foreach (var unvouchedChunk in
-                subscription.ReadAllAsync(cancellationToken).IgnoreCancellation(cancellationToken))
-            {
-                yield return unvouchedChunk;
-            }
-
-            yield break;
-        }
-
-        // A stop during vouching hands the message back (StartSendAsync).
-        var started = await streamService.StartSendAsync(stream, sender, turn, async () =>
-        {
-            await turns.WriteMessageAsync(sender, turn);
-            await turns.EmitAsync(vouched, turn, cancellationToken);
-        });
-        if (started != SendStart.Started)
-        {
-            if (started == SendStart.Returned)
-            {
-                await queueNews.TellReturnedOrLogAsync([(sender, turn.CorrelationId)]);
-            }
-
-            yield break;
-        }
-
-        // Told only once started: a stop may have taken it back.
-        await hubSender.TellTurnStartedAsync(
-            threadStore, await threadStore.TopicOfAsync(session), topicId, sender.SpaceSlug);
-
-        await foreach (var chunk in FollowAsync(topicId, carried, subscription, cancellationToken))
-        {
-            yield return chunk;
-        }
-    }
-
-    // Ends when the channel completes (nothing pending or queued), never on an IsComplete message.
-    private async IAsyncEnumerable<ChatStreamMessage> FollowAsync(
-        string topicId,
-        IReadOnlyList<ChatStreamMessage> carried,
-        System.Threading.Channels.ChannelReader<ChatStreamMessage> subscription,
-        [EnumeratorCancellation] CancellationToken cancellationToken)
-    {
-        // An approval it carried is the other person's, shown to them where it was asked.
+        // An approval it carried is the other person's, shown to them where it was asked. It ends when the
+        // channel completes (nothing pending or queued), never on an IsComplete message.
         foreach (var earlier in carried.Where(m => m.ApprovalRequest is null))
         {
             yield return earlier;
@@ -272,27 +304,32 @@ public sealed partial class ChatHub
         }
     }
 
-    private async Task AnswerRefusedAsync(string topicId, string conversationId, string refusal)
+    // Continue carries on a cut-off turn (stopped, or out of room) on a hidden ask (Continuation).
+    private async Task RequireSomethingToContinueAsync(ChannelSession session)
     {
-        logger.LogInformation(
-            "Refusing a message with attachments for conversation {ConversationId} (topic {TopicId}): {Reason}",
-            conversationId, topicId, refusal);
-
-        await streamService.WriteReplyAsync(new SendReplyParams
+        var messages = await threadStore.GetMessagesAsync(new AgentKey(session.Identity.ConversationId, session.AgentId).ToString()) ?? [];
+        if (!Continuation.CanCarryOn(messages))
         {
-            ConversationId = conversationId,
-            Content = refusal,
-            ContentType = ReplyContentType.Error,
-            IsComplete = true
-        });
+            throw new HubException(TopicRefusals.NothingToContinue);
+        }
     }
 
-    // After a refused first message: not listed empty, and nobody is told, since nothing was said there.
-    private async Task ForgetIfNeverUsedAsync(string agentId, long chatId, string topicId)
+    // Asked before anything of a turn is written, queued or emitted. The message a reroll answers, and the reply a
+    // Continue carries on, are the conversation's last only while no other turn runs.
+    private string? AdmissionRefusal(ChannelSession session, HeldPlace place, TurnMessage turn) =>
+        !place.Opened && turn is not { RerunOf: null, Continuation: false } ? TopicRefusals.ReplyRunning
+        : NamesAnotherConversationsFile(session, turn.Attachments) ? TopicRefusals.NotYourFiles
+        : null;
+
+    // A conversation begun with a message its person was signed out of sending: they do not go on in it, so it is
+    // not left listed empty, and nobody is told, since nothing was said there. Refused for any other reason, they
+    // have their words back in it.
+    private async Task ForgetIfNeverUsedAsync(SenderSnapshot sender)
     {
-        if (await threadStore.GetTopicAsync(SignedIn.TenantId, agentId, chatId, topicId) is { MessageCount: 0 })
+        var (household, agentId, chatId) = (SignedIn.TenantId, sender.AgentId, sender.Conversation.ChatId);
+        if (await threadStore.GetTopicAsync(household, agentId, chatId, sender.TopicId) is { MessageCount: 0 })
         {
-            await threadStore.DeleteTopicAsync(SignedIn.TenantId, agentId, chatId, topicId);
+            await threadStore.DeleteTopicAsync(household, agentId, chatId, sender.TopicId);
         }
     }
 }

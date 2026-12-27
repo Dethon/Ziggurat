@@ -426,14 +426,10 @@ public sealed class ComposerAttachmentTests
     private static IReadOnlyList<ComposerAttachment> Attachments(ScriptedChatClient client) =>
         client.Composer.State.For("topic-1");
 
-    private static int SendCalls(ScriptedChatClient client) =>
-        client.Transport.Calls.Count(c => c.MethodName is "SendMessage" or "EnqueueMessage");
+    private static int SendCalls(ScriptedChatClient client) => client.Transport.Sends.Count;
 
     private static IReadOnlyList<AttachmentReference>? SentAttachments(ScriptedChatClient client) =>
-        client.Transport.Calls
-            .Where(c => c.MethodName is "SendMessage" or "EnqueueMessage")
-            .Select(c => c.Arguments[4] as IReadOnlyList<AttachmentReference> ?? [])
-            .LastOrDefault();
+        client.Transport.Sends.Select(turn => turn.Attachments ?? []).LastOrDefault();
 
     private static PickedFile Png(string name, long size = 12) =>
         new(name, "image/png", size, Open);

@@ -40,7 +40,7 @@ public sealed class ReconnectionEffectTests : IDisposable
         _mockTopicService = new Mock<ITopicService>();
 
         _mockStreamResumeService
-            .Setup(s => s.TryResumeStreamAsync(It.IsAny<StoredTopic>(), It.IsAny<bool>(), It.IsAny<bool>()))
+            .Setup(s => s.TryResumeStreamAsync(It.IsAny<StoredTopic>(), It.IsAny<bool>()))
             .Returns(Task.CompletedTask);
     }
 
@@ -99,7 +99,7 @@ public sealed class ReconnectionEffectTests : IDisposable
 
         await Eventually.Until(() => _mockStreamResumeService.Invocations.Count > 0, "the conversation to be asked about");
         _mockStreamResumeService.Verify(
-            s => s.TryResumeStreamAsync(It.Is<StoredTopic>(t => t.TopicId == "topic-1"), false, true), Times.Once);
+            s => s.TryResumeStreamAsync(It.Is<StoredTopic>(t => t.TopicId == "topic-1"), true), Times.Once);
         _mockTopicService.Verify(
             s => s.GetHistoryAsync(It.IsAny<string>(), It.IsAny<long>(), It.IsAny<long>()), Times.Never);
     }
@@ -159,7 +159,7 @@ public sealed class ReconnectionEffectTests : IDisposable
             s => s.StartSessionAsync(It.Is<StoredTopic>(t => t.TopicId == "topic-deep")),
             Times.Once);
         _mockStreamResumeService.Verify(
-            s => s.TryResumeStreamAsync(It.Is<StoredTopic>(t => t.TopicId == "topic-deep"), false, true), Times.Once);
+            s => s.TryResumeStreamAsync(It.Is<StoredTopic>(t => t.TopicId == "topic-deep"), true), Times.Once);
     }
 
     public void Dispose()

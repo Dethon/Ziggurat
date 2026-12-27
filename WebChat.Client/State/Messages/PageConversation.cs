@@ -101,11 +101,9 @@ public sealed partial record PageConversation
         ConversationRestored a => IsDrawn ? this : this with { From = Source.TheDevice, Messages = a.Messages },
         ReplyResumed a => this with { From = Source.TheHub, Messages = TakenUp(a).Messages, Revision = Revision + 1 },
         ReplyWritten a => Written(a),
-        ReplyMissed a => IsDrawn && a.Messages.Where(m => !Shows(m.MessageId)).ToList() is { Count: > 0 } missed
-            ? Showing([.. Messages, .. missed])
-            : this,
         PersonsMessageStreamed a => ShowsPersonsMessage(a.Message) ? this : Showing([.. Messages, a.Message]),
-        MessageSent a => Showing([.. Messages, a.Message]),
+        // The stream may have brought it first, to a page that named it queued and was answered that it started.
+        MessageSent a => Messages.Any(m => m.CorrelationId == a.SentAs) ? this : Showing([.. Messages, a.Message]),
         MessageQueued a => this with { Queued = new HashSet<string>(Queued) { a.SentAs } },
         ReplyFailed a => Failed(a),
         EntryIdsLearned a => IsDrawn ? Showing(Named(a)) : this,
@@ -134,10 +132,8 @@ public sealed partial record PageConversation
 
     // A reply's message is one bubble however often the stream comes back to it: a call's answer comes under
     // an id of its own between two of the model's messages, every round's under the same one, and a person's
-    // message drawn in the middle of a message closes its bubble off and not the message. What the wire says of
-    // a message from its first word is all of it, and so replaces what the page had of it from an earlier wire.
-    // One the history brought before its wire did is whole and named already, its calls among its steps: drawn
-    // over, it lost its actions until the history was read again.
+    // message drawn in the middle of a message closes its bubble off and not the message. One the history brought
+    // before its wire did is whole and named already, its calls among its steps: only a call it does not know is new.
     private PageConversation Written(ReplyWritten a)
     {
         var at = PlaceOf(Messages, a.Piece.MessageId);
@@ -147,30 +143,21 @@ public sealed partial record PageConversation
         }
 
         var shown = Messages[at];
-        var replaces = a.FromItsStart && !shown.IsKept;
-        var bubble = replaces ? a.Piece
-            : shown.Then(shown.IsKept ? KnownSteps.Of([shown]).Without(a.Piece) : a.Piece);
-        return replaces || bubble.SaysMoreThan(shown)
+        var bubble = shown.Then(shown.IsKept ? KnownSteps.Of([shown]).Without(a.Piece) : a.Piece);
+        return bubble.SaysMoreThan(shown)
             ? Showing([.. Messages.Take(at), bubble, .. Messages.Skip(at + 1)])
             : this;
     }
 
-    // Right under the send it answers, and at the end when it is no send's or the page shows none. Said once
-    // there: two readers of one topic can both carry the same answer.
-    private PageConversation Failed(ReplyFailed a)
-    {
-        var sent = a.SentAs is null ? -1 : Messages.ToList().FindLastIndex(m => m.CorrelationId == a.SentAs);
-        var at = sent < 0 ? Messages.Count : sent + 1;
-        var there = sent < 0 ? Messages.LastOrDefault() : Messages.ElementAtOrDefault(at);
-        return there is { IsError: true } && there.Content == a.Error
+    // At the end, and said once there.
+    private PageConversation Failed(ReplyFailed a) =>
+        Messages.LastOrDefault() is { IsError: true } last && last.Content == a.Error
             ? this
             : Showing(
             [
-                .. Messages.Take(at),
-                new ChatMessageModel { Role = "assistant", Content = a.Error, IsError = true, Timestamp = a.At },
-                .. Messages.Skip(at)
+                .. Messages,
+                new ChatMessageModel { Role = "assistant", Content = a.Error, IsError = true, Timestamp = a.At }
             ]);
-    }
 
     // The messages named that are still outlined; the conversation as it was when none of them changes, since
     // a group waiting for its steps asks at every draw.

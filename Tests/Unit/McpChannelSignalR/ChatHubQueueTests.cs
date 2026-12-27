@@ -23,6 +23,7 @@ namespace Tests.Unit.McpChannelSignalR;
 // running turn ends. The test plays the agent: it reads what the channel was sent and finishes each
 // turn the way send_reply does.
 //   ChatHubQueueTests.cs               running in order, admission, a refused turn's two replies
+//   ChatHubQueueTests.Sends.cs         the one send: started, queued or refused, and once for each id
 //   ChatHubQueueTests.Audience.cs      who is told the queue; sharing and unsharing
 //   ChatHubQueueTests.Stop.cs          a stop returns the queue
 //   ChatHubQueueTests.Withdrawal.cs    remove and take back, and their uploads
@@ -44,9 +45,11 @@ public sealed partial class ChatHubQueueTests : IAsyncLifetime
     private readonly ChannelNotificationEmitter _emitter;
     private readonly Mock<IThreadStateStore> _store = new();
     private readonly Mock<IHubNotificationSender> _sender = new();
+    private readonly Mock<IPushNotificationService> _phones = new();
     private readonly SwitchableAccounts _accounts = new();
     private readonly PersonTurns _turns;
     private readonly QueueNews _news;
+    private readonly RecentSends _recentSends = new(TimeProvider.System);
     private readonly QueueDispatcher _dispatcher;
     private readonly ApprovalService _approvals;
     private readonly MutableAgentCatalog _catalog = new();
@@ -62,7 +65,7 @@ public sealed partial class ChatHubQueueTests : IAsyncLifetime
     public ChatHubQueueTests()
     {
         _streamService = new StreamService(
-            _sessionService, _store.Object, new Mock<IPushNotificationService>().Object,
+            _sessionService, _store.Object, _phones.Object,
             TimeProvider.System,
             NullLogger<StreamService>.Instance);
         _inbox = new ChannelInbox(_inboxClock);
@@ -123,7 +126,7 @@ public sealed partial class ChatHubQueueTests : IAsyncLifetime
             _sessionService, _streamService, _approvals, _emitter, _catalog,
             _store.Object, pushSubscriptionStore: null!, _attachments, _sender.Object,
             new RetentionSettings(), new DictationSettings(), new VoiceModeSettings(), HubParts.Speech(),
-            _turns, _news, _households,
+            _turns, _news, _recentSends, _households,
             NullLogger<ChatHub>.Instance)
         {
             Context = caller

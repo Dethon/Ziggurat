@@ -72,7 +72,7 @@ public sealed class StreamServiceSteerCheckTests : IDisposable
     // hears it was sent.
     private QueuedMessage Steer()
     {
-        var held = _streams.Hold(Topic)!.Value;
+        var held = _streams.Hold(Topic)!.Stream;
         _streams.Enqueue(held, Sender(Topic, 7, 42), new TurnMessage("steer me", null, null, null));
         var queued = _streams.QueueOf(Topic).Messages.Single();
         var steer = _streams.Steer(Topic, queued.Id, _fran).ShouldBeOfType<Steered>().Message;
@@ -85,7 +85,7 @@ public sealed class StreamServiceSteerCheckTests : IDisposable
     private async Task ChunkIsWrittenWhileTheLockIsHeldAsync(string turnKey)
     {
         Open(Other);
-        var held = _streams.Hold(Other)!.Value;
+        var held = _streams.Hold(Other)!.Stream;
         _clock.Close();
         try
         {
@@ -108,7 +108,7 @@ public sealed class StreamServiceSteerCheckTests : IDisposable
 
     // A person's turn running on the topic, whose own it is.
     private void Open(string topic) =>
-        _streams.OpenOrHold(topic, "first", _fran.UserId, _fran);
+        _streams.OpenOrHold(topic, _fran);
 
     private static SenderSnapshot Sender(string topic, long chat, long thread) =>
         new(topic, "session-1", new Principal(ChannelIds.SignalR, _fran.UserId, _fran), "Fran",

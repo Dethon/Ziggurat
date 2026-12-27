@@ -76,7 +76,7 @@ public sealed class ChatHubTopicTests : IDisposable
             new RetentionSettings { PageSize = 2 },
             new DictationSettings(), new VoiceModeSettings(), HubParts.Speech(),
             HubParts.Turns(_streamService, new ChannelNotificationEmitter(new ChannelInbox(new FakeTimeProvider()), DeliveryPolicy.Broadcast), new VouchingAccounts()),
-            HubParts.News(_streamService, _store.Object, _hubSender.Object),
+            HubParts.News(_streamService, _store.Object, _hubSender.Object), new RecentSends(TimeProvider.System),
             _households,
             NullLogger<ChatHub>.Instance)
         {

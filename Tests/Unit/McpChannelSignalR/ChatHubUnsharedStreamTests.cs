@@ -54,7 +54,7 @@ public class ChatHubUnsharedStreamTests
             new Mock<IAgentCatalog>().Object, _store.Object, pushSubscriptionStore: null!, attachmentService: HubParts.NoUploads(),
             new Mock<IHubNotificationSender>().Object, new RetentionSettings(), new DictationSettings(), new VoiceModeSettings(), HubParts.Speech(),
             HubParts.Turns(_streams, new ChannelNotificationEmitter(new ChannelInbox(new FakeTimeProvider()), DeliveryPolicy.Broadcast), new VouchingAccounts()),
-            HubParts.News(_streams, _store.Object, new Mock<IHubNotificationSender>().Object),
+            HubParts.News(_streams, _store.Object, new Mock<IHubNotificationSender>().Object), new RecentSends(TimeProvider.System),
             new HouseholdSpacesAccounts(), NullLogger<ChatHub>.Instance)
         {
             Context = caller

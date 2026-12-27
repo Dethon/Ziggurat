@@ -26,24 +26,22 @@ public sealed record TopicStreamSnapshot(
 {
     public static TopicStreamSnapshot None { get; } = new(TopicStreamPhase.None, null, null, null, null);
 
-    // Which stream this was a snapshot of. A caller can do nothing with it but hand it back, so
-    // "end the stream I saw" stays a question TopicStreams answers rather than a comparison a
-    // caller writes.
-    internal StreamLease? Of { get; init; }
-
     public bool HasStream => Phase is not TopicStreamPhase.None;
 
     public bool IsResuming => Phase is TopicStreamPhase.Resuming;
 
     public bool IsStreaming => Phase is TopicStreamPhase.Streaming;
 
+    // The page shows a reply as running here. A resume that asks without having been told of one does not.
+    public bool IsShown { get; init; }
+
     // The reply's wire was lost and nothing reads it: still in flight, until a resume takes it up or
     // finds it over.
     public bool AwaitsItsWire { get; init; }
 }
 
-// A topic stream is a topic's one reply in flight, from the send or resume that opened it to
-// its single ending. This module holds one record per topic and is the only thing that moves a
+// A topic stream is a topic's one reply in flight, from the resume that took it up to its single
+// ending. This module holds one record per topic and is the only thing that moves a
 // topic between having no stream, resuming and streaming. It is also the only writer of the
 // streaming slice of state, which is the projection it publishes for rendering — see
 // docs/adr/0017.
@@ -56,44 +54,29 @@ public sealed record TopicStreamSnapshot(
 // reply goes on at the hub, and a page that drew it as over drew it live again a moment later. It stays
 // the topic's stream with nobody reading it — what it wrote kept as messages, the projection still
 // streaming — until a resume claims it, which either takes it up or, finding nothing, ends it. The stop
-// button, a delete and a send end it as they end any stream.
+// button and a delete end it as they end any stream.
 public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesStore)
 {
     private readonly Dictionary<string, TopicStream> _byTopic = [];
     private readonly Lock _lock = new();
 
-    // Null means the topic already has a stream. The caller then holds nothing, and holding
-    // nothing is the only way to be unable to open a second reply over a live one.
-    public StreamLease? TryOpen(string topicId, Func<StreamLease, Task> run)
-    {
-        StreamLease lease;
-        lock (_lock)
-        {
-            if (_byTopic.ContainsKey(topicId))
-            {
-                return null;
-            }
-
-            lease = new StreamLease(this, topicId);
-            _byTopic[topicId] = new TopicStream(lease)
-            {
-                Phase = TopicStreamPhase.Streaming,
-                Shown = true,
-                FromItsStart = true
-            };
-        }
-
-        // StreamStarted resets the buffer, so it goes out before the first chunk can arrive.
-        dispatcher.Dispatch(new StreamStarted(topicId));
-        Attach(lease, run);
-        return lease;
-    }
+    // The hub numbers a topic's streams, the later the greater. The latest this page has asked after, and one it was
+    // told of since, which it asks after once whoever holds the topic lets go.
+    private readonly Dictionary<string, long> _askedAfter = [];
+    private readonly Dictionary<string, long> _startedSince = [];
 
     // A resume claims the topic before it knows whether there is anything to resume, so two
-    // reconnects in a row cannot both decide to resume the same reply. A stream waiting for its wire is
-    // the one thing a resume claims from another: its lease is over, and the topic goes on being shown
-    // as streaming while the resume asks.
-    public StreamLease? TryBeginResume(string topicId)
+    // reconnects in a row cannot both decide to resume the same reply. Null means the topic already has a stream:
+    // the caller then holds nothing, and holding nothing is the only way to be unable to read a second reply over a
+    // live one. A stream waiting for its wire is the one thing a resume claims from another: its lease is over, and
+    // the topic goes on being shown as streaming while the resume asks.
+    public StreamLease? TryBeginResume(string topicId) => TryClaim(topicId, toldOfAStart: false, started: null);
+
+    // The same for a reply the hub said has started, which is shown as running from that word on: what it has
+    // written takes round trips to ask after, and the person may stop it meanwhile.
+    public StreamLease? TryBeginFollowing(string topicId, long? started) => TryClaim(topicId, toldOfAStart: true, started);
+
+    private StreamLease? TryClaim(string topicId, bool toldOfAStart, long? started)
     {
         TopicStream? waiting;
         StreamLease lease;
@@ -106,29 +89,69 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
             }
 
             lease = new StreamLease(this, topicId);
-            _byTopic[topicId] = new TopicStream(lease) { Phase = TopicStreamPhase.Resuming, Shown = waiting is not null };
+            _byTopic[topicId] = new TopicStream(lease)
+            {
+                Phase = TopicStreamPhase.Resuming,
+                Shown = toldOfAStart || waiting is not null
+            };
+
+            // The hub is asked from here on, so what it answers covers every start told of so far.
+            _startedSince.Remove(topicId, out var since);
+            AskedAfter(topicId, Math.Max(since, started ?? 0));
         }
 
         waiting?.Lease.MarkEnded();
+        if (toldOfAStart && waiting is null)
+        {
+            dispatcher.Dispatch(new StreamStarted(topicId));
+        }
+
         return lease;
     }
 
-    // A reply reported started on a topic a resume is still asking about. That resume may already hold
-    // the hub's answer from before the reply began, and nobody would ask again: the report is kept for
-    // it, and whoever ends the resume with nothing found is told so (Complete). False when no resume
-    // holds the topic, which leaves the report to its caller.
-    public bool ToldOfAStartWhileResuming(string topicId)
+    // Under _lock.
+    private void AskedAfter(string topicId, long stream) =>
+        _askedAfter[topicId] = Math.Max(_askedAfter.GetValueOrDefault(topicId), stream);
+
+    // The hub says a reply started on the topic: `started` numbers its stream, null from a hub that did not say. True
+    // when that is seen to: it is one this page has asked after already, or whoever holds the topic is told so and
+    // asks once it is done (Complete), since what it reads, or the answer it is waiting for, may be from before.
+    // False leaves it to the caller to follow.
+    public bool ToldOfAStart(string topicId, long? started)
     {
+        TopicStream? holder;
+        var nowShown = false;
         lock (_lock)
         {
-            if (_byTopic.GetValueOrDefault(topicId) is not { Phase: TopicStreamPhase.Resuming } stream)
+            holder = _byTopic.GetValueOrDefault(topicId);
+            if (holder is { AwaitsItsWireAs: not null })
             {
                 return false;
             }
 
-            stream.ToldOfAStart = true;
-            return true;
+            if (started is { } stream && stream <= _askedAfter.GetValueOrDefault(topicId))
+            {
+                return true;
+            }
+
+            if (holder is null)
+            {
+                return false;
+            }
+
+            _startedSince[topicId] = Math.Max(_startedSince.GetValueOrDefault(topicId), started ?? 0);
+            if (!holder.Shown)
+            {
+                holder.Shown = nowShown = true;
+            }
         }
+
+        if (nowShown)
+        {
+            dispatcher.Dispatch(new StreamStarted(topicId));
+        }
+
+        return true;
     }
 
     // A reply the device's copy of a conversation shows half-written: in flight as far as this page knows,
@@ -182,7 +205,17 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
 
             stream.Phase = TopicStreamPhase.Streaming;
             stream.Shown = true;
-            stream.ToldOfAStart = false;
+            if (resumed.State.Stream is { } followed)
+            {
+                AskedAfter(lease.TopicId, followed);
+            }
+
+            // Told of while the hub was being asked: the reply it answered with, unless a later one by number.
+            if (_startedSince.GetValueOrDefault(lease.TopicId) <= (resumed.State.Stream ?? long.MaxValue))
+            {
+                _startedSince.Remove(lease.TopicId);
+            }
+
             stream.Message = live;
             stream.CurrentMessageId = live.MessageId;
         }
@@ -219,7 +252,7 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
                     stream.Lease.Completion,
                     stream.Message,
                     stream.CurrentMessageId)
-                { Of = stream.Lease, AwaitsItsWire = stream.AwaitsItsWireAs is not null }
+                { IsShown = stream.Shown, AwaitsItsWire = stream.AwaitsItsWireAs is not null }
                 : TopicStreamSnapshot.None;
         }
     }
@@ -245,27 +278,6 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
         }
 
         MoveToThePage(written);
-    }
-
-    // Ends the stream a caller saw earlier, and only that one. A caller that has been away —
-    // the send, over its round trip — may come back to a topic claimed since by a resume, which
-    // takes no lock precisely so it can claim one; that reply is not this caller's to end.
-    // Nothing was seen means nothing to end.
-    public void EndIfUnchanged(string topicId, TopicStreamSnapshot seen)
-    {
-        TopicStream? stream;
-        lock (_lock)
-        {
-            stream = _byTopic.GetValueOrDefault(topicId);
-            if (stream is null || seen.Of is null || !ReferenceEquals(stream.Lease, seen.Of))
-            {
-                return;
-            }
-
-            _byTopic.Remove(topicId);
-        }
-
-        Close(stream);
     }
 
     public void End(string topicId)
@@ -308,7 +320,6 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
             {
                 finished = stream.TakeWritten();
                 stream.CurrentMessageId = null;
-                stream.FromItsStart = false;
             }
 
             stream.CurrentMessageId ??= piece.MessageId;
@@ -338,12 +349,14 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
         }
     }
 
-    // True when a reply was reported started while this lease was a resume still asking.
+    // True when the hub told of a later reply while this lease held the topic, which nobody has asked after.
     internal bool Complete(StreamLease lease)
     {
         TopicStream? stream;
+        bool startedSince;
         lock (_lock)
         {
+            startedSince = _startedSince.ContainsKey(lease.TopicId);
             stream = Held(lease);
             if (stream is not null)
             {
@@ -352,7 +365,7 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
         }
 
         Close(stream);
-        return stream is { ToldOfAStart: true };
+        return startedSince;
     }
 
     // The lease's wire was lost, or the resume holding it could not ask: the reply is not over. What it
@@ -477,17 +490,10 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
 
         public Task? Stream { get; set; }
 
-        // A reply was reported started while this was a resume still asking (ToldOfAStartWhileResuming).
-        public bool ToldOfAStart { get; set; }
-
         // What the reply has written of the message it is on, while the page has none for it.
         public ChatMessageModel Message { get; set; } = _unwritten;
 
         public string? CurrentMessageId { get; set; }
-
-        // The wire says the message it is on from its first word: the first message of a stream opened by a
-        // send. One a stream comes back to, or whose bubble was closed off, goes on from where it was.
-        public bool FromItsStart { get; set; }
 
         public ReplyWritten? TakeWritten()
         {
@@ -496,9 +502,8 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
                 return null;
             }
 
-            var written = new ReplyWritten(Lease.TopicId, Message, FromItsStart);
+            var written = new ReplyWritten(Lease.TopicId, Message);
             Message = _unwritten;
-            FromItsStart = false;
             return written;
         }
     }

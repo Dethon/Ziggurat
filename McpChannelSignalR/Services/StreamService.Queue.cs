@@ -7,14 +7,30 @@ namespace McpChannelSignalR.Services;
 
 public sealed partial class StreamService
 {
-    // A held place keeps the running stream from ending during admission; Enqueue or Release gives it up.
-    public (BroadcastChannel<ChatStreamMessage> Channel, bool Opened, StreamKey Stream) OpenOrHold(
-        string topicId, string prompt, string senderId, Account person)
+    // The stream a send is made behind, asked as it arrives.
+    public StreamKey? RunningNow(string topicId)
     {
         lock (_streamLock)
         {
-            var opened = !_streams.ContainsKey(topicId);
-            var channel = opened ? GetOrCreateStream(topicId, prompt, senderId) : _streams[topicId].Channel;
+            return RunningOf(topicId)?.Stream;
+        }
+    }
+
+    // A held place keeps the running stream from ending during admission; Enqueue, StartSendAsync or Release
+    // settles it. One opened says nothing of the send yet: refused, nobody but its sender hears of it.
+    // `sentBehind`: a stop of that stream meanwhile was pressed after the send, which has no place then but goes back
+    // with the rest of what the stop took (Enqueue).
+    public HeldPlace OpenOrHold(string topicId, Account person, StreamKey? sentBehind = null)
+    {
+        lock (_streamLock)
+        {
+            if (sentBehind is { } behind && _topics.GetValueOrDefault(topicId)?.LastStopped?.Stream == behind)
+            {
+                return new HeldPlace(behind, Opened: false);
+            }
+
+            var opened = !_streams.TryGetValue(topicId, out var stream);
+            stream ??= Open(topicId);
             var running = RunningOf(topicId)!;
             if (opened)
             {
@@ -22,11 +38,11 @@ public sealed partial class StreamService
             }
 
             running.AddPending();
-            return (channel, opened, running.Stream);
+            return new HeldPlace(running.Stream, opened);
         }
     }
 
-    public StreamKey? Hold(string topicId)
+    public HeldPlace? Hold(string topicId)
     {
         lock (_streamLock)
         {
@@ -36,7 +52,7 @@ public sealed partial class StreamService
             }
 
             running.AddPending();
-            return running.Stream;
+            return new HeldPlace(running.Stream, Opened: false);
         }
     }
 
@@ -181,23 +197,57 @@ public sealed partial class StreamService
         });
 
     // A stop during vouching hands the send back, never sends it behind the cancel with no stream to answer on.
-    public Task<SendStart> StartSendAsync(StreamKey opened, SenderSnapshot sender, TurnMessage turn, Func<Task> start) =>
-        InAgentOrderAsync(async () =>
+    // `send` answers whether the agent took it; on a no the place is still held, for its caller to release.
+    public Task<SendStart> StartSendAsync(StreamKey opened, SenderSnapshot sender, TurnMessage turn, Func<bool> send) =>
+        InAgentOrderAsync(() =>
         {
             lock (_streamLock)
             {
                 if (RunningOn(opened) is null)
                 {
-                    return turn.RerunOf is null && !turn.Continuation
-                           && HandBackIfStopped(opened, QueuedMessage.Of(sender, turn, time.GetUtcNow())) == Queueing.Returned
-                        ? SendStart.Returned
-                        : SendStart.Dropped;
+                    return Task.FromResult(
+                        turn.RerunOf is null && !turn.Continuation
+                        && HandBackIfStopped(opened, QueuedMessage.Of(sender, turn, time.GetUtcNow())) == Queueing.Returned
+                            ? SendStart.Returned
+                            : SendStart.Dropped);
                 }
+
+                // Before it is sent: an answer in milliseconds could end the stream, and take the prompt with it, first.
+                Prompted(sender.TopicId, turn.Continuation ? "" : turn.Content, sender.UserId, turn.Continuation ? null : turn.CorrelationId);
             }
 
-            await start();
-            return SendStart.Started;
+            if (DrawnOnceSent(sender, turn, send))
+            {
+                return Task.FromResult(SendStart.Started);
+            }
+
+            lock (_streamLock)
+            {
+                Unprompted(sender.TopicId);
+            }
+
+            return Task.FromResult(SendStart.Unheard);
         });
+
+    // One step for a writer: the message is drawn only once the agent has it, and before a word of its reply.
+    // Continue's ask is nobody's message to draw.
+    private bool DrawnOnceSent(SenderSnapshot sender, TurnMessage turn, Func<bool> send)
+    {
+        lock (_writeLock)
+        {
+            if (!send())
+            {
+                return false;
+            }
+
+            if (!turn.Continuation)
+            {
+                Write(sender.TopicId, PersonTurns.MessageOf(sender, turn, time.GetUtcNow()));
+            }
+
+            return true;
+        }
+    }
 
     private bool Start(QueuedTurn turn)
     {

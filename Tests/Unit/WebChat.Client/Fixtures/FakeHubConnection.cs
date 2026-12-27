@@ -27,6 +27,10 @@ public sealed class FakeHubConnection : IChatHubConnection
     public void Answer(string methodName, object? answer) => _answers[methodName] = _ => answer;
 
     public void Answer(string methodName, Func<object?[], object?> answer) => _answers[methodName] = answer;
+
+    // As scripted so far, for a test that puts something in front of it.
+    public Func<object?[], object?> AnswerTo(string methodName) => _answers[methodName];
+
     public HubConnectionState State { get; set; } = HubConnectionState.Disconnected;
     public Func<CancellationToken, Task> StartBehavior { get; set; } = _ => Task.CompletedTask;
     public Func<CancellationToken, Task<bool>> PingBehavior { get; set; } = _ => Task.FromResult(true);
@@ -100,10 +104,19 @@ public sealed class FakeHubConnection : IChatHubConnection
     public async Task<HubResult<IAsyncEnumerable<T>>> StreamAsync<T>(string methodName, params object?[] args)
     {
         Record(methodName, args);
-        var stream = _answers.TryGetValue(methodName, out var scripted)
-            ? (IAsyncEnumerable<T>)scripted(args)!
-            : EmptyStream<T>();
+        var stream = (_answers.TryGetValue(methodName, out var scripted) ? scripted(args) : null) switch
+        {
+            null => EmptyStream<T>(),
+            IAsyncEnumerable<T> items => items,
+            Task<T> onItsWay => StreamOf(onItsWay),
+            var one => StreamOf(Task.FromResult((T)one))
+        };
         return HubResult<IAsyncEnumerable<T>>.Answered(await HubStream.OpenAsync(stream));
+    }
+
+    private static async IAsyncEnumerable<T> StreamOf<T>(Task<T> one)
+    {
+        yield return await one;
     }
 
     private void Record(string methodName, object?[] args)

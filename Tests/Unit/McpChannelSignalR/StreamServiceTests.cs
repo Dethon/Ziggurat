@@ -5,6 +5,7 @@ using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
 using McpChannelSignalR.Services;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Shouldly;
 
@@ -37,6 +38,31 @@ public class StreamServiceTests : IDisposable
 
         var channel2 = _sut.GetOrCreateStream("topic1", "p2", "u1");
         channel1.ShouldBeSameAs(channel2);
+    }
+
+    // For a page between a stream's state and its wire, not a second history: a minute, and gone with its topic.
+    [Theory]
+    [InlineData(59, false, true)]
+    [InlineData(61, false, false)]
+    [InlineData(1, true, false)]
+    public async Task AStreamJustOver_IsKeptForAPageStillJoiningIt_AndNoLonger(int secondsAfter, bool deleted, bool kept)
+    {
+        var clock = new FakeTimeProvider();
+        using var streams = new StreamService(
+            _sessionService, _threadStore.Object, _pushNotification.Object, clock, _logger.Object);
+        streams.GetOrCreateStream("topic1", "prompt", "user1");
+        var seen = StreamSeen.Of(streams.GetStreamState("topic1")!);
+        await streams.WriteMessageAsync("topic1", new ChatStreamMessage { Content = "the end", MessageId = "m-1" });
+
+        streams.CancelStream("topic1");
+        if (deleted)
+        {
+            streams.Forget("topic1");
+        }
+
+        clock.Advance(TimeSpan.FromSeconds(secondsAfter));
+
+        streams.RestOf("topic1", seen).Select(m => m.Content).ShouldBe(kept ? ["the end"] : []);
     }
 
     // A tool call and its answer reach the page as steps of the message they were sent under.

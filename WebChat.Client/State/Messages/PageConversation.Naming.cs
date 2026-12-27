@@ -74,14 +74,13 @@ public sealed partial record PageConversation
         return history.LastOrDefault() is { NoReply: true } noReply ? [.. result, noReply.ToChatMessageModel()] : result;
     }
 
-    // The turns the history holds and the page never drew — another person's in a shared topic, begun
-    // and answered while this page's own send held the topic, which no wire brought here — put in where
+    // The turns the history holds and the page never drew, which no wire brought here, put in where
     // the history has them: each after the last message before it that the page shows. A person's
     // message the page does not show brings its turn in, with the replies after it that the page does
-    // not show either; under one the page shows (drawn from a resume's buffer whose wire opened after
-    // the reply ended), a reply comes in only by an id no bubble carries, never an error, which is never
-    // named. So a reply the page drew and could not name is never drawn twice, and nothing the page shows
-    // is taken away or moved.
+    // not show either; under one the page shows (this page's own send, or drawn from a resume's buffer, whose
+    // reply was over before its wire opened), a reply comes in only by an id no bubble carries, and an error,
+    // which is never named, only where the page has told none since. So a reply the page drew and could not
+    // name is never drawn twice, and nothing the page shows is taken away or moved.
     private static IReadOnlyList<ChatMessageModel> WithMissedTurns(
         IReadOnlyList<ChatMessageModel> messages, IReadOnlyList<ChatHistoryMessage> history)
     {
@@ -91,7 +90,8 @@ public sealed partial record PageConversation
             .Where(x => x.Entry is { NoReply: false, EntryId: { } id } && !shown.Contains(id)
                         && x.Turn is { EntryId: { } turn }
                         && (!shown.Contains(turn)
-                            || x.Entry is { Role: "assistant", IsError: false } && !AnswersShown(messages, turn)))
+                            || x.Entry.Role == "assistant" && !AnswersShown(messages, turn)
+                                                           && !(x.Entry.IsError && ToldAnErrorSince(messages, turn))))
             .Select(x => x.Entry)
             .ToHashSet();
         if (missed.Count == 0)
@@ -130,6 +130,10 @@ public sealed partial record PageConversation
         messages.SkipWhile(m => m.EntryId != turn).Skip(1)
             .TakeWhile(m => m.Role != "user")
             .Any(m => m.Role == "assistant" && !m.IsError && (m.EntryId is not null || !string.IsNullOrEmpty(m.Content)));
+
+    // Told at the end of the page as it came, which another person's message may stand between.
+    private static bool ToldAnErrorSince(IReadOnlyList<ChatMessageModel> messages, string turn) =>
+        messages.SkipWhile(m => m.EntryId != turn).Any(m => m.IsError);
 
     private static int PlaceIn(IReadOnlyList<ChatHistoryMessage> history, ChatMessageModel message, HashSet<int> used, int last)
     {

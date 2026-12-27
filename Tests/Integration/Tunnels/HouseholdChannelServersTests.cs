@@ -288,9 +288,9 @@ public class HouseholdChannelServersTests(RedisFixture redis) : IClassFixture<Re
         await Eventually.Until(() => voice.Replies.Any(r => r.Contains("Agents page")), "the satellite hears why nobody answers");
     }
 
-    // A channel that is not attach-only keeps refusing as it did: the turn is not answered.
+    // Left unanswered, the reply a page waits for never ends.
     [Fact]
-    public async Task ATurnForAnAgentTheHouseholdLacks_OnAChannelThatIsNotAttachOnly_IsRefusedAsBefore()
+    public async Task ATurnForAnAgentTheHouseholdLacks_OnAChannelThatIsNotAttachOnly_IsAnsweredWithTheRefusal()
     {
         var (casa, lucia) = await _accounts.SeedHouseholdAsync("Casa", "Lucía");
         await using var agent = await TunnelledAgent.StartAsync(_relay, TunnelledAgent.Endpoint("websearch"));
@@ -303,8 +303,7 @@ public class HouseholdChannelServersTests(RedisFixture redis) : IClassFixture<Re
         await Eventually.Until(
             () => agent.Metrics.Published.OfType<ErrorEvent>().Any(e => e.ErrorType == ChatMonitor.AgentNotFoundErrorType),
             "the refusal is reported");
-        await Eventually.Settle();
-        server.Replies.ShouldBeEmpty();
+        await Eventually.Until(() => server.Replies.Any(r => r.Contains(RefusalAnswers.NoAgent)), "the person hears why nobody answers");
     }
 
     // A household's watch, set by its person's turn through its own Home Assistant server, fires a turn

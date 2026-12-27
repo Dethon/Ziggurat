@@ -85,6 +85,10 @@ internal sealed partial class ConversationGroup(
         // A steer refused as it arrived, queued only so a turn gathering steers stops waiting for it. Never run.
         public bool Refused { get; init; }
 
+        // What it is told in place of running, where its household or its feature turned it down as it arrived. It is
+        // kept and told in its turn, as any answer is: behind the turn still running, and not once a stop handed it back.
+        public string? Refusal { get; init; }
+
         // Its place in the order the pump admitted the group's turns.
         public long Order { get; init; }
     }
@@ -252,6 +256,12 @@ internal sealed partial class ConversationGroup(
                     continue;
                 }
 
+                if (x.Refusal is { } refusal)
+                {
+                    await RefuseAsync([x], refusal);
+                    continue;
+                }
+
                 // Gathered before it is the running turn, so no message of the turn can cut the turn it is in.
                 var together = await SteeredWithAsync(x, pending.Reader);
                 if (_turnCt.IsCancellationRequested)
@@ -278,16 +288,14 @@ internal sealed partial class ConversationGroup(
                 catch (HouseholdWithoutKeyException ex)
                 {
                     // Ends as a failed setup, so the next message is built afresh once a key is set.
-                    await _refusals.RefuseWithoutKeyAsync(x.Channel, x.Message, ex.HouseholdId, _groupCt);
-                    await EndUnsetUpAsync(together, x.Message.Origin is null ? WithoutKeyAnswer : null);
+                    await RefuseAsync(together, _refusals.WithoutKey(x.Channel, x.Message, ex.HouseholdId));
                     await EndFailedSetupAsync();
                     break;
                 }
                 catch (AgentNotFoundException ex)
                 {
                     // Ends as a failed setup, so the agent answers once an owner adds it.
-                    await _refusals.RefuseWithoutAgentAsync(x.Channel, x.Message, ex, _groupCt);
-                    await EndUnsetUpAsync(together, TurnRefusals.WithoutAgentAnswer(x.Channel, x.Message, ex));
+                    await RefuseAsync(together, _refusals.WithoutAgent(x.Channel, x.Message, ex));
                     await EndFailedSetupAsync();
                     break;
                 }
@@ -298,12 +306,7 @@ internal sealed partial class ConversationGroup(
                     logger.LogError(ex,
                         "Turn setup failed for conversation {ConversationId} and agent {AgentId}; ending the group",
                         agentKey.ConversationId, agentKey.AgentId);
-                    if (x.Message.Origin is null)
-                    {
-                        await _refusals.AnswerRefusedAsync(x.Channel, x.Message, RefusalAnswers.SetupFailed, _groupCt);
-                    }
-
-                    await EndUnsetUpAsync(together, x.Message.Origin is null ? RefusalAnswers.SetupFailed : null);
+                    await RefuseAsync(together, RefusalAnswers.SetupFailed);
                     await EndFailedSetupAsync();
                     break;
                 }

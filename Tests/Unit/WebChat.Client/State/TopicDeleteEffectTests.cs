@@ -184,8 +184,7 @@ public sealed class TopicDeleteEffectTests : IDisposable
         Name = "Topic"
     };
 
-    private StreamLease GivenAReplyInFlight(string topicId) =>
-        _topicStreams.TryOpen(topicId, _ => _running.Task)!;
+    private StreamLease GivenAReplyInFlight(string topicId) => _topicStreams.TryBeginFollowing(topicId, started: 1)!;
 
     private void GivenTopicWithMessages(string topicId)
     {

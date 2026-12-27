@@ -64,7 +64,7 @@ public sealed class QueueEffect : IDisposable
         if (await WithdrawAsync(topicId, queuedId, () => _messagingService.TakeBackQueuedAsync(topicId, queuedId))
             is { } returned)
         {
-            _dispatcher.Dispatch(new ReturnToComposer(topicId, [returned]));
+            _dispatcher.Dispatch(new WordsGivenBack(topicId, [returned]));
         }
     }
 

@@ -8,10 +8,10 @@ using WebChat.Client.State.Topics;
 
 namespace Tests.Unit.WebChat.Client.Services;
 
-public sealed partial class StreamingServiceTests
+public sealed partial class FollowedReplyTests
 {
     [Fact]
-    public async Task SendMessageAsync_OnComplete_StopsStreamingAndMarksTheViewedTopicRead()
+    public async Task AReply_OnComplete_StopsStreamingAndMarksTheViewedTopicRead()
     {
         var topic = CreateTopic();
         _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
@@ -23,7 +23,7 @@ public sealed partial class StreamingServiceTests
             new ChatHistoryMessage(null, "user", "test", null, null, EntryId: "e1"),
             new ChatHistoryMessage("m1", "assistant", "Done", null, null, EntryId: "e2"));
 
-        await SendAndDrainAsync(topic);
+        await FollowAndDrainAsync(topic);
 
         _streamingStore.State.StreamingTopics.Contains(topic.TopicId).ShouldBeFalse();
         await Eventually.Until(() => _topicService.MarkedReadTopicIds.Count > 0, "the kept reply marked read");
@@ -34,7 +34,7 @@ public sealed partial class StreamingServiceTests
     // The conversation is open, on a page behind another app: the reply that ends there has been seen by
     // nobody, and read at the hub it lost its badge and its notification on the person's other devices.
     [Fact]
-    public async Task SendMessageAsync_OnComplete_OnAPageNobodyIsLookingAt_LeavesItUnread()
+    public async Task AReply_OnComplete_OnAPageNobodyIsLookingAt_LeavesItUnread()
     {
         var topic = CreateTopic();
         _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
@@ -49,7 +49,7 @@ public sealed partial class StreamingServiceTests
             new ChatHistoryMessage(null, "user", "test", null, null, EntryId: "e1"),
             new ChatHistoryMessage("m1", "assistant", "Done", null, null, EntryId: "e2"));
 
-        await SendAndDrainAsync(topic);
+        await FollowAndDrainAsync(topic);
 
         // The list is asked for again once the read has been decided.
         await Eventually.Until(() => Volatile.Read(ref settled) > 0, "the reply's end to settle");
@@ -57,13 +57,13 @@ public sealed partial class StreamingServiceTests
     }
 
     [Fact]
-    public async Task SendMessageAsync_OnComplete_ForATopicNobodyIsLookingAt_LeavesItUnread()
+    public async Task AReply_OnComplete_ForATopicNobodyIsLookingAt_LeavesItUnread()
     {
         var topic = CreateTopic();
         _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
         _messagingService.EnqueueContent("Done");
 
-        await SendAndDrainAsync(topic);
+        await FollowAndDrainAsync(topic);
 
         _topicService.MarkedReadTopicIds.ShouldBeEmpty();
     }
@@ -74,7 +74,7 @@ public sealed partial class StreamingServiceTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task SendMessageAsync_AChunkOfAKindThePageDoesNotKnow_DrawsNothingAndClosesNothing(bool underTheCurrentId)
+    public async Task AReply_AChunkOfAKindThePageDoesNotKnow_DrawsNothingAndClosesNothing(bool underTheCurrentId)
     {
         var topic = CreateTopic();
         _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
@@ -86,7 +86,7 @@ public sealed partial class StreamingServiceTests
             new ChatStreamMessage { Content = "Thanks.", MessageId = "m1" },
             new ChatStreamMessage { IsComplete = true, MessageId = "m1" });
 
-        await SendAndDrainAsync(topic);
+        await FollowAndDrainAsync(topic);
 
         var message = MessagesFor(topic.TopicId).ShouldHaveSingleItem();
         message.Content.ShouldBe("Let me ask. Thanks.");
@@ -96,7 +96,7 @@ public sealed partial class StreamingServiceTests
     // The model's question is a card beside the reply: it is shown, and the message being written
     // goes on as one bubble around it.
     [Fact]
-    public async Task SendMessageAsync_AQuestionOnTheStream_IsShownAsACard_AndIsNoPartOfTheReply()
+    public async Task AReply_AQuestionOnTheStream_IsShownAsACard_AndIsNoPartOfTheReply()
     {
         var topic = CreateTopic();
         using var questions = new QuestionStore(_dispatcher);
@@ -108,14 +108,14 @@ public sealed partial class StreamingServiceTests
             new ChatStreamMessage { Content = "Thanks.", MessageId = "m1" },
             new ChatStreamMessage { IsComplete = true, MessageId = "m1" });
 
-        await SendAndDrainAsync(topic);
+        await FollowAndDrainAsync(topic);
 
         questions.State.Pending.ShouldHaveSingleItem().ShouldBe(new PendingQuestion(topic.TopicId, asked));
         MessagesFor(topic.TopicId).ShouldHaveSingleItem().Content.ShouldBe("Let me ask. Thanks.");
     }
 
     [Fact]
-    public async Task SendMessageAsync_WithReasoning_AccumulatesCorrectly()
+    public async Task AReply_WithReasoning_AccumulatesCorrectly()
     {
         var topic = CreateTopic();
         _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
@@ -126,7 +126,7 @@ public sealed partial class StreamingServiceTests
             new ChatStreamMessage { IsComplete = true, MessageId = messageId }
         );
 
-        await SendAndDrainAsync(topic);
+        await FollowAndDrainAsync(topic);
 
         var messages = MessagesFor(topic.TopicId);
         messages.Count.ShouldBe(1);
@@ -135,7 +135,7 @@ public sealed partial class StreamingServiceTests
     }
 
     [Fact]
-    public async Task SendMessageAsync_AccumulatesToolCalls_FoldingEachAnswerIntoItsCall()
+    public async Task AReply_AccumulatesToolCalls_FoldingEachAnswerIntoItsCall()
     {
         var topic = CreateTopic();
         _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
@@ -148,7 +148,7 @@ public sealed partial class StreamingServiceTests
             new ChatStreamMessage { IsComplete = true, MessageId = messageId }
         );
 
-        await SendAndDrainAsync(topic);
+        await FollowAndDrainAsync(topic);
 
         var tools = MessagesFor(topic.TopicId)[0].Tools!;
         tools.Select(t => t.CallId).ShouldBe(["c1", "c2"]);
@@ -158,7 +158,7 @@ public sealed partial class StreamingServiceTests
 
     // The tool loop mints one answers id per turn.
     [Fact]
-    public async Task SendMessageAsync_EveryRoundsAnswersUnderOneId_AnswerEachCall()
+    public async Task AReply_EveryRoundsAnswersUnderOneId_AnswerEachCall()
     {
         var topic = CreateTopic();
         _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
@@ -174,7 +174,7 @@ public sealed partial class StreamingServiceTests
             new ChatStreamMessage { Content = "Done", MessageId = "gen-4" },
             new ChatStreamMessage { IsComplete = true, MessageId = "gen-4" });
 
-        await SendAndDrainAsync(topic);
+        await FollowAndDrainAsync(topic);
 
         var rows = global::WebChat.Client.Components.Chat.TurnLayout.Rows(MessagesFor(topic.TopicId));
         var calls = rows.Single(r => r.Role == "assistant").Activity!.Where(s => s.Tool is not null).Select(s => s.Tool!).ToList();
@@ -185,7 +185,7 @@ public sealed partial class StreamingServiceTests
     // answers id the stream last wrote: as the summary begins and again once it is written. The reply is
     // one row still, drawn as the work before the summary and the work since.
     [Fact]
-    public async Task SendMessageAsync_AConversationSummarisedBetweenTwoRounds_SplitsTheRepliesActivityThere()
+    public async Task AReply_AConversationSummarisedBetweenTwoRounds_SplitsTheRepliesActivityThere()
     {
         var topic = CreateTopic();
         _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
@@ -199,7 +199,7 @@ public sealed partial class StreamingServiceTests
             new ChatStreamMessage { Content = "Done", MessageId = "gen-3" },
             new ChatStreamMessage { IsComplete = true, MessageId = "gen-3" });
 
-        await SendAndDrainAsync(topic);
+        await FollowAndDrainAsync(topic);
 
         var reply = global::WebChat.Client.Components.Chat.TurnLayout.Rows(MessagesFor(topic.TopicId)).Single(r => r.Role == "assistant");
         var segments = global::WebChat.Client.Components.Chat.TurnLayout.Segments(reply.Activity!, "k", live: false, answered: true);
@@ -214,7 +214,7 @@ public sealed partial class StreamingServiceTests
     // the steer is a reply of its own: what was done before it with no answer, and what was done after it
     // with the answer.
     [Fact]
-    public async Task SendMessageAsync_AReplySteeredBetweenItsRounds_IsTwoReplies_EachWithItsOwnStepsInOrder()
+    public async Task AReply_AReplySteeredBetweenItsRounds_IsTwoReplies_EachWithItsOwnStepsInOrder()
     {
         var topic = CreateTopic();
         _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, [new ChatMessageModel { Role = "user", Content = "go" }]));
@@ -238,7 +238,7 @@ public sealed partial class StreamingServiceTests
             new ChatStreamMessage { Content = "Done", MessageId = "gen-7" },
             new ChatStreamMessage { IsComplete = true, MessageId = "gen-7" });
 
-        await SendAndDrainAsync(topic);
+        await FollowAndDrainAsync(topic);
 
         var rows = global::WebChat.Client.Components.Chat.TurnLayout.Rows(MessagesFor(topic.TopicId));
         rows.Select(r => (r.Role, r.Content, Did: string.Join(' ', (r.Activity ?? []).Select(s =>
@@ -255,7 +255,7 @@ public sealed partial class StreamingServiceTests
     // A page that picked the reply up mid-turn drew the answers message from the buffer: replacing it
     // would leave every earlier call unanswered.
     [Fact]
-    public async Task SendMessageAsync_AnAnswerUnderAnIdThePageDrewBeforeThisStream_AddsToIt()
+    public async Task AReply_AnAnswerUnderAnIdThePageDrewBeforeThisStream_AddsToIt()
     {
         var topic = CreateTopic();
         _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId,
@@ -270,7 +270,7 @@ public sealed partial class StreamingServiceTests
             new ChatStreamMessage { Content = "Done", MessageId = "gen-3" },
             new ChatStreamMessage { IsComplete = true, MessageId = "gen-3" });
 
-        await SendAndDrainAsync(topic);
+        await FollowAndDrainAsync(topic);
 
         var rows = global::WebChat.Client.Components.Chat.TurnLayout.Rows(MessagesFor(topic.TopicId));
         rows.Single(r => r.Role == "assistant").Activity!.Select(s => (s.Tool!.CallId, s.Tool.HasAnswered))
@@ -278,7 +278,7 @@ public sealed partial class StreamingServiceTests
     }
 
     [Fact]
-    public async Task SendMessageAsync_InterleavedMessageIds_PreservesAllContentPerMessage()
+    public async Task AReply_InterleavedMessageIds_PreservesAllContentPerMessage()
     {
         var topic = CreateTopic();
         _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
@@ -289,7 +289,7 @@ public sealed partial class StreamingServiceTests
             new ChatStreamMessage { Content = "msg2 text", MessageId = "msg-2" },
             new ChatStreamMessage { IsComplete = true, MessageId = "msg-2" });
 
-        await SendAndDrainAsync(topic);
+        await FollowAndDrainAsync(topic);
 
         var messages = MessagesFor(topic.TopicId);
         var msg1 = messages.FirstOrDefault(m => m.MessageId == "msg-1");
@@ -320,7 +320,7 @@ public sealed partial class StreamingServiceTests
 
     [Theory]
     [MemberData(nameof(TurnShapes))]
-    public async Task SendMessageAsync_FinalizesEachTurn(TurnShape shape)
+    public async Task AReply_FinalizesEachTurn(TurnShape shape)
     {
         var topic = CreateTopic();
         _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
@@ -350,7 +350,7 @@ public sealed partial class StreamingServiceTests
                 break;
         }
 
-        await SendAndDrainAsync(topic);
+        await FollowAndDrainAsync(topic);
 
         var messages = MessagesFor(topic.TopicId);
         switch (shape)
@@ -382,14 +382,14 @@ public sealed partial class StreamingServiceTests
     [InlineData(ExceptionKind.OperationCanceled, false, null)]
     [InlineData(ExceptionKind.InvalidOperation, true, "Something went wrong")]
     [InlineData(ExceptionKind.ContainsOperationCanceledText, true, null)]
-    public async Task SendMessageAsync_WithException_ClassifiesError(
+    public async Task AReply_WithException_ClassifiesError(
         ExceptionKind kind, bool expectErrorMessage, string? expectedContent)
     {
         var topic = CreateTopic();
         _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
         _messagingService.SetExceptionToThrow(ExceptionFor(kind));
 
-        await SendAndDrainAsync(topic);
+        await FollowAndDrainAsync(topic);
 
         var messages = MessagesFor(topic.TopicId);
         if (expectErrorMessage)
@@ -412,14 +412,14 @@ public sealed partial class StreamingServiceTests
     [Theory]
     [InlineData(ErrorChunkKind.OperationCanceledText, false, false, null)]
     [InlineData(ErrorChunkKind.NonTransient, true, true, "Connection reset by peer")]
-    public async Task SendMessageAsync_WithErrorChunk_ClassifiesErrorAndToast(
+    public async Task AReply_WithErrorChunk_ClassifiesErrorAndToast(
         ErrorChunkKind kind, bool expectErrorMessage, bool expectToast, string? expectedContent)
     {
         var topic = CreateTopic();
         _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
         _messagingService.EnqueueError(ErrorTextFor(kind));
 
-        await SendAndDrainAsync(topic);
+        await FollowAndDrainAsync(topic);
 
         var messages = MessagesFor(topic.TopicId);
         if (expectErrorMessage)
@@ -443,19 +443,19 @@ public sealed partial class StreamingServiceTests
     }
 
     [Fact]
-    public async Task SendMessageAsync_MessageIdCommittedByAnEarlierStream_UpdatesTheExistingMessage()
+    public async Task AReply_GoingOnWithAMessageFromAnEarlierWire_ExtendsIt()
     {
         var topic = CreateTopic();
         _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
         _messagingService.EnqueueMessages(
             new ChatStreamMessage { Content = "first", MessageId = "msg-1" },
             new ChatStreamMessage { IsComplete = true, MessageId = "msg-1" });
-        await SendAndDrainAsync(topic);
+        await FollowAndDrainAsync(topic);
 
         _messagingService.EnqueueMessages(
-            new ChatStreamMessage { Content = "first and more", MessageId = "msg-1" },
+            new ChatStreamMessage { Content = " and more", MessageId = "msg-1" },
             new ChatStreamMessage { IsComplete = true, MessageId = "msg-1" });
-        await SendAndDrainAsync(topic);
+        await FollowAndDrainAsync(topic);
 
         var messages = MessagesFor(topic.TopicId);
         messages.Count.ShouldBe(1);
@@ -463,17 +463,17 @@ public sealed partial class StreamingServiceTests
     }
 
     [Fact]
-    public async Task SendMessageAsync_MessageIdPresentFromHistory_UpdatesTheExistingMessage()
+    public async Task AReply_GoingOnWithAMessageThePageLoaded_ExtendsIt()
     {
         var topic = CreateTopic();
         _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, [
             new ChatMessageModel { Role = "assistant", Content = "partial", MessageId = "msg-1" }
         ]));
         _messagingService.EnqueueMessages(
-            new ChatStreamMessage { Content = "partial and the rest", MessageId = "msg-1" },
+            new ChatStreamMessage { Content = " and the rest", MessageId = "msg-1" },
             new ChatStreamMessage { IsComplete = true, MessageId = "msg-1" });
 
-        await SendAndDrainAsync(topic);
+        await FollowAndDrainAsync(topic);
 
         var messages = MessagesFor(topic.TopicId);
         messages.Count.ShouldBe(1);

@@ -29,7 +29,7 @@ public sealed class StreamLease
     // The bubble being written is closed off and the message is not over: more of it extends that bubble.
     public void CloseOffBubble() => _streams.CloseOffBubble(this);
 
-    // True when a reply was reported started while this lease was a resume still asking (TopicStreams).
+    // True when the hub told of a later reply while this lease held the topic, which is the holder's to ask after now.
     public bool Complete() => _streams.Complete(this);
 
     // The wire this lease read was lost, or could not be asked for: the reply is not over, and waits

@@ -79,7 +79,7 @@ public sealed class HubEventDispatcher(
     // that made one would depend on the services that reach back through the live connection.
     public void HandleStreamStarted(StreamStartedNotification notification)
     {
-        dispatcher.Dispatch(new RemoteStreamStarted(notification.TopicId));
+        dispatcher.Dispatch(new RemoteStreamStarted(notification.TopicId, notification.Stream));
 
         // A reply opening somewhere in the space is the one thing every client is told about a
         // conversation it may not be holding. It is what brings a row bumped from below the

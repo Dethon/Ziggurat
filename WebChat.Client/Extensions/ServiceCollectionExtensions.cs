@@ -1,5 +1,6 @@
 using WebChat.Client.Contracts;
 using WebChat.Client.Services;
+using WebChat.Client.Services.Streaming;
 using WebChat.Client.State;
 using WebChat.Client.State.Admin;
 using WebChat.Client.State.AgentActivity;
@@ -103,13 +104,25 @@ public static class ServiceCollectionExtensions
             return services;
         }
 
+        // Sending a turn and following a reply.
+        public IServiceCollection AddWebChatStreaming()
+        {
+            services.AddScoped<TopicStreams>();
+            services.AddScoped<StreamResumeService>();
+            services.AddScoped<IStreamResumeService>(sp => sp.GetRequiredService<StreamResumeService>());
+            services.AddScoped<SendHold>();
+            services.AddScoped<TurnSender>();
+
+            return services;
+        }
+
         public IServiceCollection AddWebChatEffects()
         {
             // Registration order sequences nothing here, and nothing needs it to. Effects are
             // constructed in the order Program.cs resolves them, each subscribes to the epoch
             // on its own, and recovery's own work is detached — so recovery and catch-up
             // overlap by design. No hub method catch-up calls requires the client to have
-            // registered first: only SendMessage, EnqueueMessage and the push verbs do, and
+            // registered first: only SendTurn and the push verbs do, and
             // those are user actions, not catch-up.
             services.AddScoped<SessionRecoveryEffect>();
             services.AddScoped<ReconnectionEffect>();

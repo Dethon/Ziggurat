@@ -97,8 +97,7 @@ public sealed partial class StreamService
             var sender = steer.Message.Sender;
             Write(topicId, PersonTurns.MessageOf(sender, steer.Message.Message, time.GetUtcNow()));
             steer.Held.ForEach(chunk => Write(topicId, chunk));
-            _currentPrompts[topicId] = steer.Message.Message.Content;
-            _currentSenderIds[topicId] = sender.UserId;
+            Prompted(topicId, steer.Message.Message.Content, sender.UserId, steer.Message.Message.CorrelationId);
             if (!steer.Answered)
             {
                 running.Runs(sender.Principal.Account!);
