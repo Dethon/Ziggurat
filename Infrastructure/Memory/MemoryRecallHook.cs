@@ -1,5 +1,6 @@
 using Domain.Agents;
 using Domain.Contracts;
+using Domain.Conversations;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Metrics;
@@ -352,7 +353,7 @@ public class MemoryRecallHook(
         }
 
         var lines = persisted
-            .Where(m => m.Role == ChatRole.User)
+            .Where(Transcript.StartsPersonsTurn)
             .TakeLast(windowUserTurns - 1)
             .Select(m => m.Text)
             .Append(currentText);
