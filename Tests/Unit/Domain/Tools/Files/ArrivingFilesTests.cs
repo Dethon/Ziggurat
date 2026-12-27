@@ -259,7 +259,7 @@ public sealed class ArrivingFilesTests : IDisposable
         var refused = (await TakeAsync(Part("file.txt", "two", offset, last: true))).ShouldNotBeNull();
 
         refused.ErrorCode.ShouldBe(ToolError.Codes.InvalidArgument);
-        refused.Hint.ShouldNotBeNull().ShouldContain("from its start");
+        refused.Hint.ShouldBe("Send the file again from its start: no part of it is kept any more.");
         (await File.ReadAllTextAsync(In("file.txt"))).ShouldBe("old");
         Kept.ShouldBeEmpty();
     }

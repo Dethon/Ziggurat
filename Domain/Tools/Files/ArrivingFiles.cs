@@ -122,8 +122,8 @@ public sealed partial class ArrivingFiles
         {
             return ToolError.Result(
                 ToolError.Codes.InvalidArgument,
-                $"offset {part.Offset} does not continue this transfer to {part.Path}, of which {length} bytes are kept.",
-                "Send the file again from its start: what nobody goes on with is dropped after an hour.");
+                $"offset {part.Offset} does not continue this transfer to {part.Path}, of which {length} bytes were kept.",
+                "Send the file again from its start: no part of it is kept any more.");
         }
 
         await using (var file = kept is null ? Begun(name) : new FileStream(kept, FileMode.Append, FileAccess.Write, FileShare.None))
