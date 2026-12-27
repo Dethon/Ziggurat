@@ -1,5 +1,6 @@
-# Opt-in: give the sandbox the AMD ROCm compute node, so a HIP/ROCm runtime the agent installs into
-# the sandbox home volume can see the GPU. The base file maps only /dev/dri, which is enough for
+# Opt-in, for a host with an AMD GPU: give the sandbox the ROCm compute node, so HIP can use the card —
+# Blender's Cycles, whose runtime and kernels the image carries, or a ROCm the agent installs into the
+# sandbox home volume. The base file maps only /dev/dri, which is enough for
 # Vulkan/OpenGL/VA-API but not for ROCm, and a host with no /dev/kfd would fail to start the sandbox
 # if the base file named it. Needs RENDER_GID in .env (/dev/kfd is root:render 0660 too). Mutually
 # exclusive with docker-compose.override.no-dri.yml:

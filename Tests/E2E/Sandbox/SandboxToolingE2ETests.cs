@@ -232,6 +232,36 @@ public partial class SandboxToolingE2ETests(SandboxE2EFixture fixture) : IAsyncL
             result.ToString());
     }
 
+    // Cycles on whatever AMD GPU the sandbox's host has: AMD's HIP runtime loads, and the kernels are
+    // where this Blender's own Cycles looks, one card of each generation named, because the kit runs on
+    // any machine. No suite's machine need have such a card, so the render itself is not here: this
+    // holds what the image carries, without which a host that has one renders on its CPU.
+    [SkippableFact]
+    public async Task CyclesOnAnAmdGpu_HasItsRuntimeAndItsKernels()
+    {
+        Skip.IfNot(fixture.Available, "Docker is not available");
+        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+        await using var client = await fixture.ConnectAsync(cts.Token);
+
+        var result = await ExecAsync(client, $$"""
+            set -e
+            mkdir -p {{InTheContainer}} && cd {{InTheContainer}}
+            cat > kernels.py <<'PY'
+            import ctypes, cycles, os
+            ctypes.CDLL('libamdhip64.so.7')
+            print('runtime loads')
+            for card in ('gfx1010', 'gfx1030', 'gfx1100', 'gfx1150', 'gfx1200'):
+                with open(os.path.join(os.path.dirname(cycles.__file__), 'lib', f'kernel_{card}.fatbin.zst'), 'rb') as kernel:
+                    print('kernel', card, len(kernel.read()) > 100_000)
+            PY
+            blender -b --factory-startup --python-exit-code 1 --python kernels.py 2>&1 | grep -E '^(runtime|kernel|OSError|FileNotFoundError)'
+            """, cts.Token);
+
+        Stdout(result).ShouldBe(
+            "runtime loads\nkernel gfx1010 True\nkernel gfx1030 True\nkernel gfx1100 True\nkernel gfx1150 True\nkernel gfx1200 True\n",
+            result.ToString());
+    }
+
     // What a program a command downloads loads at run time and no command can install: the shared
     // libraries a headless Chromium (Playwright's, the full build and the headless shell) names as
     // needed, and EGL, which Blender's other engines open. Loaded rather than listed, so one whose own

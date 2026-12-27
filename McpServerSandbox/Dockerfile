@@ -1,5 +1,12 @@
 # syntax=docker/dockerfile:1
 
+# The one Blender both the package and the kernels below are: a kernel reads the scene as the Cycles
+# it was compiled with lays it out. Ubuntu's release pocket keeps the version it was released with, so
+# the pin always installs. A bump changes the version, the package's suffix and the checksum, which is
+# blender.org's own for that release (blender-<version>.sha256).
+ARG BLENDER_VERSION=5.0.1
+ARG BLENDER_PACKAGE_SUFFIX=+dfsg-1ubuntu1
+
 # The root launcher and the per-exec FUSE daemon (sandbox-runtime/): the container's entrypoint,
 # which starts the server as a uid of its own and runs each command as PUID with the session's other
 # mounts at /vfs. Static, so nothing in the runtime image can break them.
@@ -11,6 +18,24 @@ RUN target="$(uname -m)-unknown-linux-musl" \
  && cargo build --release --locked --target "$target" \
  && mkdir -p /out \
   && cp "target/$target/release/sandbox-launcher" "target/$target/release/vfs-daemon" "target/$target/release/vfs-action" /out/
+
+# Cycles' kernels for AMD GPUs, every card Blender supports, since the sandbox runs on whatever
+# machine a household has. Ubuntu's Blender is built without them and would want a HIP compiler
+# (600 MB) beside it; blender.org's own build of the same version carries them compiled, 15 MB of a
+# 370 MB download, so only they leave this stage. They are the GPU's code, the same on arm64.
+FROM ubuntu:26.04 AS blender-kernels
+ARG BLENDER_VERSION
+ARG BLENDER_SHA256=8019580ee1b7262e505f4196a00237ccf743c88d205b38d34201510676e60b09
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl xz-utils \
+ && rm -rf /var/lib/apt/lists/* \
+ && curl -fsSL -o /tmp/blender.tar.xz \
+        "https://download.blender.org/release/Blender${BLENDER_VERSION%.*}/blender-${BLENDER_VERSION}-linux-x64.tar.xz" \
+ && echo "$BLENDER_SHA256  /tmp/blender.tar.xz" | sha256sum -c - \
+ && mkdir /out \
+ && tar -xJf /tmp/blender.tar.xz -C /out --no-same-owner --wildcards --transform 's|.*/||' \
+        '*/addons_core/cycles/lib/kernel_gfx*.fatbin.zst' \
+ && rm /tmp/blender.tar.xz
 
 FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS base
 
@@ -78,6 +103,10 @@ RUN apt-get update \
 # Graphviz for a drawn graph. For models, Blender — run with no display as `blender -b`; its Python is
 # the system's, so it imports the numpy pinned below, and there is no wheel of it for a command to
 # install — beside assimp, which converts between the formats, and gltfpack, which packs a glTF.
+# AMD's HIP runtime is what Cycles loads to render on an AMD GPU, where the host gives the sandbox its
+# compute node (TenantKit/docker-compose.override.rocm.yml); anywhere else nothing opens it.
+ARG BLENDER_VERSION
+ARG BLENDER_PACKAGE_SUFFIX
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
         librsvg2-bin \
@@ -91,10 +120,13 @@ RUN apt-get update \
         libvips-tools \
         potrace \
         graphviz \
-        blender \
+        "blender=${BLENDER_VERSION}${BLENDER_PACKAGE_SUFFIX}" \
+        "blender-data=${BLENDER_VERSION}${BLENDER_PACKAGE_SUFFIX}" \
+        libamdhip64-7 \
         assimp-utils \
         gltfpack \
  && rm -rf /var/lib/apt/lists/*
+COPY --from=blender-kernels /out/ /usr/lib/blender/scripts/addons_core/cycles/lib/
 
 # What a program a command downloads loads at run time. A browser is a download into the home
 # (`npx playwright install chromium`), but the shared libraries it names are the system's, and with

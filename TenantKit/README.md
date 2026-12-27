@@ -99,7 +99,7 @@ it is offline; nothing fails.
 
    Add `-f TenantKit/docker-compose.override.no-dri.yml` on a host with no `/dev/dri` (it strips the
    sandbox's and Plex's render node), or
-   `.rocm.yml` for ROCm in the sandbox. The sandbox needs the host's `ziggurat-sandbox` AppArmor
+   `.rocm.yml` on one with an AMD GPU the sandbox may compute on (Blender's Cycles, ROCm). The sandbox needs the host's `ziggurat-sandbox` AppArmor
    profile installed first (`DockerCompose/apparmor/`), as on the deployment.
 
 4. **Check** from the deployment: `docker exec agent dotnet Agent.dll list-household-servers
