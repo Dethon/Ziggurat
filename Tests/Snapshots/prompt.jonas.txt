@@ -20,12 +20,12 @@
   obsidian-vault           Skill                 107 / 120    body 1552 / 1800, served by mcp-vault
   sandbox                  Skill                 123 / 130    body 1743 / 1750, served by mcp-sandbox
   web-browsing             Skill                 121 / 130    body 2800 / 2800, served by mcp-websearch
-  home-watches             Skill                 115 / 120    body 1749 / 2200, served by mcp-homeassistant
-  home-assistant           Skill                 165 / 165    body 3644 / 3700, served by mcp-homeassistant
+  home-watches             Skill                 115 / 120    body 1757 / 2200, served by mcp-homeassistant
+  home-assistant           Skill                 165 / 165    body 3645 / 3700, served by mcp-homeassistant
   scheduling               Skill                 123 / 130    body 1109 / 1300, served by mcp-scheduling
   countdown-timers         Skill                 126 / 130    body 712 / 900, served by mcp-timers
   sugary-log               Skill                 146 / 150    body 1094 / 1100, served by mcp-sugary
-  glucose-watches          Skill                 127 / 130    body 1473 / 1600, served by mcp-sugary
+  glucose-watches          Skill                 127 / 130    body 1476 / 1600, served by mcp-sugary
 
 ================================================================================================
 
