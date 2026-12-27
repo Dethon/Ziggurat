@@ -64,7 +64,7 @@ public sealed class ApprovalCallbackRouter
         }
 
         var sent = await botClient.SendMessage(
-            privateChat, AlertLine(text, null), ParseMode.Html,
+            privateChat, $"\u23f0 <b>{HtmlEncode(text)}</b>", ParseMode.Html,
             replyMarkup: new InlineKeyboardMarkup(
                 [[InlineKeyboardButton.WithCallbackData("Dismiss", $"{DismissCallbackPrefix}{alertId}")]]),
             cancellationToken: CancellationToken.None);
@@ -82,13 +82,11 @@ public sealed class ApprovalCallbackRouter
         }
 
         waiter.SetResult(ChannelProtocol.NoAnswer);
-        await EditAllAsync(waiter, AlertLine(waiter.AlertText ?? "", dismissed ? "dismissed" : "stopped ringing"), cancellationToken);
+        await EditAllAsync(waiter, EndedAlertLine(waiter.AlertText ?? "", dismissed ? "dismissed" : "stopped ringing"), cancellationToken);
     }
 
-    private static string AlertLine(string text, string? outcome) =>
-        outcome is null
-            ? $"\u23f0 <b>{HtmlEncode(text)}</b>"
-            : $"\u23f0 {HtmlEncode(text)} \u2014 {outcome}";
+    // Plain text, as every edit is (EditAllAsync).
+    private static string EndedAlertLine(string text, string outcome) => $"\u23f0 {text} \u2014 {outcome}";
 
     private string Mint(ApprovalWaiter waiter)
     {
@@ -203,27 +201,26 @@ public sealed class ApprovalCallbackRouter
             return await ExpiredAsync(botClient, callbackQuery, cancellationToken);
         }
 
-        if (waiter.AlertText is { } alertText)
-        {
-            await botClient.AnswerCallbackQuery(callbackQuery.Id, "Dismissed", cancellationToken: cancellationToken);
-            await EditAllAsync(waiter, AlertLine(alertText, "dismissed"), cancellationToken);
-            return true;
-        }
-
-        var responseText = result == "denied" ? "Rejected" : "Approved";
-        var icon = result == "denied" ? "\u274c" : "\u2705";
-        await botClient.AnswerCallbackQuery(
-            callbackQuery.Id,
-            $"{icon} {responseText}",
-            cancellationToken: cancellationToken);
-
         if (callbackQuery.Message is not null)
         {
             waiter.Shown(new ShownMessage(botClient, callbackQuery.Message.Chat.Id, callbackQuery.Message.MessageId));
         }
 
-        // Every copy of the question — the group's and the asker's private chat's — says what it was.
-        await EditAllAsync(waiter, $"{icon} {responseText}", cancellationToken);
+        var answered = result == "denied" ? "\u274c Rejected" : "\u2705 Approved";
+        var (told, outcome) = waiter.AlertText is { } alertText
+            ? ("Dismissed", EndedAlertLine(alertText, "dismissed"))
+            : (answered, answered);
+        try
+        {
+            await botClient.AnswerCallbackQuery(callbackQuery.Id, told, cancellationToken: cancellationToken);
+        }
+        finally
+        {
+            // Every copy, the group's and the private chat's, says what it was, whatever became of the answer:
+            // Telegram takes none to a tap that waited too long, though the tap counted.
+            await EditAllAsync(waiter, outcome, cancellationToken);
+        }
+
         return true;
     }
 

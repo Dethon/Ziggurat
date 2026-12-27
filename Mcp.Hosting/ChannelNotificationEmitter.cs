@@ -37,8 +37,8 @@ public sealed class ChannelNotificationEmitter
         return Task.FromResult(Deliver(ChannelInboxItem.ForMessage(payload)));
     }
 
-    // Whatever the policy, to nobody but a subscriber live as it lands: for a caller that hands the message back
-    // to whoever wrote it on a no, where one left in a quiet subscriber's buffer would run after all. Not a
+    // Whatever the policy, to nobody but a subscriber live as it lands: for a caller that puts the message
+    // somewhere else on a no, where one left in a quiet subscriber's buffer would run after all. Not a
     // task, so a caller may hold a lock over it.
     public bool EmitIfLive(ChannelMessageNotification payload) => _inbox.EnqueueIfLive(ChannelInboxItem.ForMessage(payload));
 

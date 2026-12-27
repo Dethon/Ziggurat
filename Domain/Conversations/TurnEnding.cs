@@ -4,8 +4,8 @@ using Microsoft.Extensions.AI;
 namespace Domain.Conversations;
 
 // How a turn ended, told once, as one value, by whoever knows it: its run says whether it was answered, failed
-// or stopped (Of); its conversation group, which stopped ones it let go of (TurnSteering), and how the ones no
-// run took ended (ChatThreadResolver.KeepUnansweredAsync).
+// or stopped (Of); its conversation group, which stopped ones it let go of (TurnSteering); and whoever stopped or
+// refused it before a run took it, how it ended there (TurnKeeping.KeepUnansweredAsync).
 public abstract record TurnEnding
 {
     private TurnEnding()

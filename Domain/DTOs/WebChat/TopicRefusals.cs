@@ -39,8 +39,7 @@ public static class TopicRefusals
     // member's turn, nor a turn an agent started for a schedule or a watch.
     public const string NotYourTurn = "Only a reply to your own message can be steered. This message waits its turn.";
 
-    // Nothing answered the turn's emit. One sent just now was not taken; one that waited in the queue may still sit
-    // in a buffer for an agent that comes back, so this says only that it has not been answered.
+    // Nobody was listening as the turn left, so nobody has it: an agent that comes back does not run it.
     public const string NotLive = "No agent is connected right now, so this message has not been answered.";
 
     // The accounts service could not vouch for the person just now, so no turn could carry its word;
@@ -56,7 +55,6 @@ public static class TopicRefusals
     // proof the sender holds the file here.
     public const string NotYourFiles = "This message names a file that was not added to this conversation, so it was not sent.";
 
-    // A queued message whose sending failed after it was taken from the queue: said so its turn ends
-    // rather than hold the stream open for good.
+    // A queued message whose sender could not be asked after, for a fault that says nothing about them.
     public const string NotSent = "This message could not be sent.";
 }

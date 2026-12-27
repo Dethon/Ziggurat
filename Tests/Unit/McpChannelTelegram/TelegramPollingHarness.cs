@@ -37,6 +37,7 @@ internal sealed class TelegramPollingHarness : IDisposable
 
     private CancellationTokenSource _cts = new();
     private readonly ConcurrentQueue<SendMessageRequest> _sent = new();
+    private readonly ConcurrentQueue<int?> _offsets = new();
     private readonly ConcurrentDictionary<SendMessageRequest, int> _sentIds = new();
     private int _lastMessageId;
 
@@ -133,6 +134,12 @@ internal sealed class TelegramPollingHarness : IDisposable
     public BotRegistry BotRegistry { get; }
     public TelegramBotService Service { get; private set; }
 
+    // What the poller logged as an error.
+    public CapturingLoggerProvider Logs { get; } = new(LogLevel.Error);
+
+    // The offset of each poll, in order.
+    public IReadOnlyList<int?> Offsets => [.. _offsets];
+
     public IReadOnlyList<SendMessageRequest> Sent => [.. _sent];
 
     // The id Telegram gave a message the bot sent.
@@ -162,7 +169,7 @@ internal sealed class TelegramPollingHarness : IDisposable
         Households,
         Bots,
         Time,
-        new Mock<ILogger<TelegramBotService>>().Object);
+        LoggerFactory.Create(b => b.AddProvider(Logs)).CreateLogger<TelegramBotService>());
 
     private ITelegramBotClient Connect(string token) =>
         token is JackToken or SharedToken ? BotClient.Object : OtherBots.GetOrAdd(token, _ => new Mock<ITelegramBotClient>()).Object;
@@ -177,8 +184,9 @@ internal sealed class TelegramPollingHarness : IDisposable
         var callCount = 0;
         BotClient
             .Setup(b => b.SendRequest(It.IsAny<GetUpdatesRequest>(), It.IsAny<CancellationToken>()))
-            .Returns((GetUpdatesRequest _, CancellationToken ct) =>
+            .Returns((GetUpdatesRequest request, CancellationToken ct) =>
             {
+                _offsets.Enqueue(request.Offset);
                 var index = Interlocked.Increment(ref callCount) - 1;
                 if (index < batches.Length)
                 {
@@ -199,6 +207,8 @@ internal sealed class TelegramPollingHarness : IDisposable
     // Something that happens elsewhere between two polls — the accounts service coming back, a
     // person linked on another bot — before the batch at that index is answered.
     public void OnBatch(int index, Action before) => _beforeBatch[index] = before;
+
+    public void Stop() => _cts.Cancel();
 
     public async Task RunAsync()
     {

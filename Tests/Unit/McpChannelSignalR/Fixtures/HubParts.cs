@@ -1,5 +1,6 @@
 using Domain.Contracts;
 using Domain.DTOs;
+using Infrastructure.StateManagers;
 using Mcp.Hosting;
 using McpChannelSignalR.Attachments;
 using McpChannelSignalR.Services;
@@ -22,8 +23,8 @@ public static class HubParts
     }
 
     public static PersonTurns Turns(
-        StreamService streams, ChannelNotificationEmitter emitter, ISessionAccounts accounts, ILogger<PersonTurns>? logger = null) =>
-        new(streams, emitter, accounts, TimeProvider.System, logger ?? NullLogger<PersonTurns>.Instance);
+        StreamService streams, ChannelNotificationEmitter emitter, ISessionAccounts accounts, IThreadStateStore? threads = null) =>
+        new(streams, emitter, accounts, threads ?? new NullThreadStateStore(), TimeProvider.System, NullLogger<PersonTurns>.Instance);
 
     // An upload store holding nothing, at a directory nothing creates: every file a message names is one
     // it keeps for no conversation, so a hub that is not about files lets them through.

@@ -97,6 +97,23 @@ public class TelegramBotServiceRefusalTests : IDisposable
         _harness.Sent.ShouldHaveSingleItem();
     }
 
+    // Being told of the one bad file is worth less than the turn the rest of the message is.
+    [Fact]
+    public async Task ARefusalThatCannotBeSaid_CostsNoTurn()
+    {
+        var message = TelegramPollingHarness.MediaMessage(caption: "/ask can you read this");
+        message.Document = TelegramPollingHarness.Document(fileName: "sheet.xlsx", sizeBytes: OverTheLimit);
+        _harness.BotClient
+            .Setup(b => b.SendRequest(It.IsAny<SendMessageRequest>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new Telegram.Bot.Exceptions.ApiRequestException("Bad Request: message to be replied not found", 400));
+
+        await _harness.ReceiveAsync();
+        _harness.Enqueue(new Update { Id = 1, Message = message });
+        await _harness.RunAsync();
+
+        (await _harness.ReceiveAsync()).ShouldHaveSingleItem().Message!.Content.ShouldBe("/ask can you read this");
+    }
+
     // With nothing left to say, the reply is the whole response.
     [Fact]
     public async Task AMessageWhoseEveryFileIsRefusedAndHasNoCaption_RunsNoTurnAtAll()

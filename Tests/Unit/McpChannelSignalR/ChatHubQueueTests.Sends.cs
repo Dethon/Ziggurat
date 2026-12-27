@@ -86,6 +86,7 @@ public sealed partial class ChatHubQueueTests
         var receipt = await SendAsync(fran, "hola", "c-1");
 
         receipt.ShouldBe(new SendReceipt(SendOutcome.Refused, TopicRefusals.SignedOut));
+        _lines.Told.ShouldBeEmpty();
         _streamService.IsStreaming(TopicId).ShouldBeFalse();
         (await SentSoFarAsync()).ShouldBeEmpty();
         Snapshot(starts).ShouldBeEmpty();
@@ -121,6 +122,7 @@ public sealed partial class ChatHubQueueTests
         var receipt = await SendAsync(fran, "hola", "c-1");
 
         receipt.ShouldBe(new SendReceipt(SendOutcome.Refused, TopicRefusals.NotLive));
+        _lines.Told.ShouldBeEmpty();
         _streamService.IsStreaming(TopicId).ShouldBeFalse();
         (await SentSoFarAsync()).ShouldBeEmpty();
     }
@@ -343,7 +345,7 @@ public sealed partial class ChatHubQueueTests
     public async Task ASendWhoseCheckFaults_LeavesNoStreamBehind_AndCanBeAskedAgain()
     {
         var fran = HubFor(new SignedInCaller());
-        _accounts.FailNext();
+        _accounts.FailNext(new IOException("the answer could not be read"));
 
         await Should.ThrowAsync<IOException>(() => SendAsync(fran, "hola", "c-1").AsTask());
 

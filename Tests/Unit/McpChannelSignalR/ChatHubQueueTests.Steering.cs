@@ -188,7 +188,8 @@ public sealed partial class ChatHubQueueTests
         (await fran.GetQueue(TopicId)).Items.Select(i => i.Content).ShouldBe(["steer me", "older"]);
         _streamService.IsStreaming(TopicId).ShouldBeTrue();
         wire.Said().ShouldBe(["user: first"]);
-        SentAsSteers().ShouldBeEmpty();
+        // An agent that comes back runs it as the queue's, and must not find it waiting as a steer as well.
+        (await SentSoFarAsync()).ShouldBe(["first"]);
     }
 
     [Fact]
