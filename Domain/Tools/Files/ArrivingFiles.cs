@@ -44,12 +44,13 @@ public sealed partial class ArrivingFiles
     // A name of its own for one on its way from there into its place, in the directory that place is in.
     public static string Beside(string directory) => Path.Combine(directory, $"{Name}-{Guid.NewGuid():N}");
 
-    // Whether an entry of a directory is what files are kept in, or one on its way from there into its place.
-    public static bool IsOne(ReadOnlySpan<char> name) => name.StartsWith(Name, StringComparison.Ordinal);
+    // Whether an entry of a directory is what files are kept in, or one on its way from there into its place. In any case:
+    // some disks find it by each.
+    public static bool IsOne(ReadOnlySpan<char> name) => name.StartsWith(Name, StringComparison.OrdinalIgnoreCase);
 
     // Whether a path under a root goes through one.
     public static bool Holds(string relative) =>
-        IsOne(relative) || relative.Contains($"{Path.DirectorySeparatorChar}{Name}", StringComparison.Ordinal);
+        IsOne(relative) || relative.Contains($"{Path.DirectorySeparatorChar}{Name}", StringComparison.OrdinalIgnoreCase);
 
     public async Task<FsResult<FsBlobWriteResult>> TakeAsync(BlobPart part, IArrivalPlace place, CancellationToken ct)
     {

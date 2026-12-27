@@ -284,7 +284,8 @@ public sealed class ArrivingFilesTests : IDisposable
         new FileInfo(In("empty.txt")).Length.ShouldBe(0);
     }
 
-    // Kept in a directory of the mount's own: no path of the mount's leads to them, by any name.
+    // Kept in a directory of the mount's own: no path of the mount's leads to them, by any name, nor by another case of
+    // it, which some disks take for the same.
     [Fact]
     public async Task WhatIsKeptUnderTheRoot_HasNoPathOnTheMount()
     {
@@ -294,7 +295,7 @@ public sealed class ArrivingFilesTests : IDisposable
         (await disk.WriteBlobAsync(Part("file.txt", "one "), CancellationToken.None)).ShouldBeOk();
         var kept = Directory.GetFiles(In(ArrivingFiles.Name)).ShouldHaveSingleItem();
 
-        foreach (var name in new[] { ArrivingFiles.Name, "link" })
+        foreach (var name in new[] { ArrivingFiles.Name, ArrivingFiles.Name.ToUpperInvariant(), "link" })
         {
             var path = $"{name}/{Path.GetFileName(kept)}";
             Refused(await disk.InfoAsync(path, CancellationToken.None)).ShouldNotBeNull();
