@@ -79,9 +79,15 @@ public sealed class FakeApprovalService : IApprovalService
             ? HubResult<IReadOnlyList<QuestionAskedMessage>>.NotLive
             : HubResult<IReadOnlyList<QuestionAskedMessage>>.Answered([.. PendingQuestions.GetValueOrDefault(topicId, [])]));
 
+    // Topics deleted, or no longer this person's to see.
+    public HashSet<string> RefusedTopics { get; } = [];
+
     public Task<HubResult<IReadOnlyList<ToolApprovalRequestMessage>>> GetPendingApprovalsForTopicAsync(string topicId) =>
-        Task.FromResult(NotLive
-            ? HubResult<IReadOnlyList<ToolApprovalRequestMessage>>.NotLive
-            : HubResult<IReadOnlyList<ToolApprovalRequestMessage>>.Answered(
-                [.. _pendingApprovals.GetValueOrDefault(topicId, [])]));
+        RefusedTopics.Contains(topicId)
+            ? Task.FromException<HubResult<IReadOnlyList<ToolApprovalRequestMessage>>>(
+                new Microsoft.AspNetCore.SignalR.HubException(TopicRefusals.NoSuchConversation))
+            : Task.FromResult(NotLive
+                ? HubResult<IReadOnlyList<ToolApprovalRequestMessage>>.NotLive
+                : HubResult<IReadOnlyList<ToolApprovalRequestMessage>>.Answered(
+                    [.. _pendingApprovals.GetValueOrDefault(topicId, [])]));
 }

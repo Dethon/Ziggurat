@@ -34,7 +34,8 @@ public class UnansweredBrowseTests(IsolatedSessionBrowserFixture fixture)
                 .WaitAsync(TimeSpan.FromMinutes(1));
 
             result.Status.ShouldBe(BrowseStatus.Error, result.ErrorMessage);
-            result.ErrorMessage.ShouldBe("Request timed out");
+            result.Failure.ShouldBe(BrowseFailure.Unreachable);
+            result.ErrorMessage.ShouldNotBeNull().ShouldContain("did not respond in time");
         }
         finally
         {

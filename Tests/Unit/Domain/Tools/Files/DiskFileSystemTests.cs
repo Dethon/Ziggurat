@@ -23,11 +23,11 @@ public class DiskFileSystemTests : IDisposable
     }
 
     private DiskFileSystem PlainRoot() =>
-        new("media", "A plain disk root.", new LocalFileSystemClient(), new LibraryPathConfig(_root));
+        new("media", "A plain disk root.", new LocalFileSystemClient(), new LibraryPathConfig(_root), Arriving.Aside);
 
     private TextDiskFileSystem TextRoot() =>
         new("vault", "A text disk root.", new LocalFileSystemClient(), new LibraryPathConfig(_root),
-            [".md", ".txt"]);
+            [".md", ".txt"], Arriving.Aside);
 
     // A plain disk root has no text tooling, so read, create, edit and search are left unoverridden
     // and the base answers them. That is what keeps /media from advertising operations it never had.
@@ -103,7 +103,7 @@ public class DiskFileSystemTests : IDisposable
         var fs = PlainRoot();
         var bytes = Enumerable.Range(0, 300).Select(i => (byte)i).ToArray();
 
-        await fs.WriteBlobAsync("blob.bin", Convert.ToBase64String(bytes), 0, overwrite: true, createDirectories: true, CancellationToken.None);
+        await fs.WriteBlobAsync(new BlobPart("blob.bin", Convert.ToBase64String(bytes), Overwrite: true), CancellationToken.None);
 
         (await fs.BytesOfAsync("blob.bin")).ShouldBe(bytes);
     }
@@ -120,8 +120,7 @@ public class DiskFileSystemTests : IDisposable
         long offset = 0;
         foreach (var chunk in chunks)
         {
-            var write = await fs.WriteBlobAsync("blob.bin", Convert.ToBase64String(chunk), offset,
-                overwrite: offset == 0, createDirectories: true, CancellationToken.None);
+            var write = await fs.WriteBlobAsync(new BlobPart("blob.bin", Convert.ToBase64String(chunk), offset, offset == 0), CancellationToken.None);
 
             write.ShouldBeOfType<FsResult<FsBlobWriteResult>.Ok>();
             offset += chunk.Length;
@@ -141,8 +140,7 @@ public class DiskFileSystemTests : IDisposable
     {
         var fs = TextRoot();
 
-        var write = await fs.WriteBlobAsync("photo.png", Convert.ToBase64String([1, 2, 3]), 0,
-            overwrite: true, createDirectories: true, CancellationToken.None);
+        var write = await fs.WriteBlobAsync(new BlobPart("photo.png", Convert.ToBase64String([1, 2, 3]), Overwrite: true), CancellationToken.None);
 
         write.ShouldBeOfType<FsResult<FsBlobWriteResult>.Ok>();
         File.Exists(Path.Combine(_root, "photo.png")).ShouldBeTrue();

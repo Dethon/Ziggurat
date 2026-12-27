@@ -145,7 +145,7 @@ public partial class PlaywrightWebBrowser
         // After the scroll and the stability wait, so lazy-loaded images are measured and stamped.
         await ctx.StampAsync(start => MarkForReadingAsync(page, start));
 
-        html = await page.ContentAsync();
+        html = await PageCopy.OfAsync(page, request.Selector);
         var processed = await HtmlProcessor.ProcessAsync(request, html, ct, AddressOf(page));
 
         var status = loaded && !processed.IsPartial

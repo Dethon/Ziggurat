@@ -15,10 +15,11 @@ import {
   measurementRecord,
   penRecord,
   periodRecord,
+  putDoseBack,
   rangeRecord,
   recipeRecord,
 } from "./records";
-import type { Exercise, Food, GlucoseLink, Meal, MealItem, Recipe } from "./types";
+import type { Dose, Exercise, Food, GlucoseLink, Meal, MealItem, Recipe, SaveDose } from "./types";
 
 const t = translator("en");
 
@@ -197,7 +198,7 @@ const cases = [
 ];
 
 describe.each(cases)("%s on its sheet", (_, { record, opened, change, url, sends, now }) => {
-  const nothing = { saved: () => {}, elsewhere: () => {} };
+  const nothing = { saved: () => {}, elsewhere: () => {}, reread: () => {} };
 
   it("sends the field she changed and the rest exactly as recorded, beside what it opened with", async () => {
     const edit = openEdit(record, { record: opened }, t);
@@ -264,7 +265,7 @@ describe("a session's sheet", () => {
     const edit = openEdit(exerciseRecord, { record }, t);
     edit.set(change);
     answer = { status: 200, body: record };
-    await edit.save({ saved: () => {}, elsewhere: () => {} });
+    await edit.save({ saved: () => {}, elsewhere: () => {}, reread: () => {} });
     return asked!.body;
   };
 
@@ -291,7 +292,7 @@ describe("her range's form", () => {
     const edit = openEdit(rangeRecord, { record: link }, t);
     edit.set((draft) => retypeRange(draft, "low", "4.0"));
     answer = { status: 200, body: link };
-    await edit.save({ saved: () => {}, elsewhere: () => {} });
+    await edit.save({ saved: () => {}, elsewhere: () => {}, reread: () => {} });
     expect(asked!.body).toMatchObject({ unit: "mmol", targetLow: 72, targetHigh: 140 });
   });
 });
@@ -301,7 +302,7 @@ describe("a food's sheet", () => {
     const edit = openEdit(foodRecord, { record: food }, t);
     edit.set({ density: "70,5" });
     answer = { status: 200, body: food };
-    await edit.save({ saved: () => {}, elsewhere: () => {} });
+    await edit.save({ saved: () => {}, elsewhere: () => {}, reread: () => {} });
     expect(asked!.body).toMatchObject({ carbsPer100g: 70.5, source: "manual", portionGrams: 30 });
   });
 });
@@ -332,5 +333,44 @@ describe("a record deleted", () => {
     for (const remove of deletes) {
       await expect(remove("x1")).rejects.toBeInstanceOf(ApiError);
     }
+  });
+});
+
+// A dose she deleted and takes back. The meal it was for may have been deleted from her other phone since, and no
+// sheet is open to take it off: refused over that, the dose was gone from her log.
+describe("a dose put back", () => {
+  const dose: Dose = { id: "d1", takenAt: "2026-11-05T09:00:37+00:00", units: 6, kind: "rapid", note: "lunch", mealIds: ["m1", "m2", "m3"] };
+  // The server with these meals: it refuses a dose for any other, and keeps the rest.
+  function serverWith(...meals: string[]) {
+    const sent: { id: string | null; body: SaveDose }[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body)) as SaveDose;
+      sent.push({ id: new URL(url, "https://sugary").searchParams.get("id"), body });
+      const gone = body.mealIds.filter((id) => !meals.includes(id));
+      return gone.length > 0
+        ? Response.json({ detail: "Said in English", code: "meal-gone", mealIds: gone }, { status: 400 })
+        : Response.json({ id: "d2", ...body }, { status: 201 });
+    });
+    return sent;
+  }
+
+  it("has every value she recorded", async () => {
+    const sent = serverWith("m1", "m2", "m3");
+    expect(await putDoseBack(dose, "again")).toEqual({ ...dose, id: "d2" });
+    expect(sent.map((one) => one.id)).toEqual(["again"]);
+  });
+
+  it("goes back for the meals there still are", async () => {
+    serverWith("m2");
+    expect(await putDoseBack(dose, "again")).toEqual({ ...dose, id: "d2", mealIds: ["m2"] });
+    serverWith();
+    expect(await putDoseBack(dose, "again")).toEqual({ ...dose, id: "d2", mealIds: [] });
+  });
+
+  it("is refused for anything else as any dose is, asked once", async () => {
+    answer = { status: 400, body: { code: "in-future" } };
+    await expect(putDoseBack(dose, "again")).rejects.toMatchObject({ code: "in-future" });
+    answer = { status: 400, body: { code: "meal-gone", mealIds: [] } };
+    await expect(putDoseBack(dose, "again")).rejects.toMatchObject({ code: "meal-gone" });
   });
 });

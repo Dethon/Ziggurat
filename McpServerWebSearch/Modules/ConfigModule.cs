@@ -5,6 +5,7 @@ using Domain.DTOs.Tunnel;
 using Domain.Judgments;
 using Domain.Prompts;
 using Domain.Security.Sealing;
+using Domain.Tools.Files;
 using Domain.Tools.Web;
 using Domain.Tools.Web.Vfs;
 using Infrastructure.Clients;
@@ -67,6 +68,7 @@ public static class ConfigModule
                 .AddWebSearchClients(settings)
                 .AddSingleton(new WebFileAreas(settings.Files.Path, settings.Files.MaxAreaMegabytes * 1024L * 1024L))
                 .AddTransient<IFileSystemClient, LocalFileSystemClient>()
+                .AddSingleton(sp => new ArrivingFiles(settings.Files.Path, sp.GetRequiredService<TimeProvider>()))
                 .AddSingleton<WebFilesFileSystem>()
                 .AddHostedService(sp => new WebFileSweep(
                     sp.GetRequiredService<WebFileAreas>(),

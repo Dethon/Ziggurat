@@ -29,6 +29,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Tests.Integration.McpServers;
+using Tests.Unit.Domain.Alerts;
 
 namespace Tests.Integration.Fixtures;
 
@@ -172,7 +173,7 @@ public sealed class TextFileServer : IAsyncDisposable
 
             services
                 .AddSingleton(sp => new TextDiskFileSystem(
-                    name, $"The household's {name}.", sp.GetRequiredService<IFileSystemClient>(), new LibraryPathConfig(directory), extensions))
+                    name, $"The household's {name}.", sp.GetRequiredService<IFileSystemClient>(), new LibraryPathConfig(directory), extensions, Arriving.Aside))
                 .AddToolServer(new TextServerSettings(), ToolResponse.Create)
                 .AddFileSystemTools<TextDiskFileSystem>()
                 .AddFileSystemResource<TextDiskFileSystem>();
@@ -181,7 +182,7 @@ public sealed class TextFileServer : IAsyncDisposable
     }
 
     private sealed class ShellDisk(string name, IFileSystemClient client, LibraryPathConfig root, string[] extensions)
-        : TextDiskFileSystem(name, $"A shell's own {name}.", client, root, extensions)
+        : TextDiskFileSystem(name, $"A shell's own {name}.", client, root, extensions, Arriving.Aside)
     {
         public override ShellReach? ShellReach => global::Domain.DTOs.ShellReach.Contained;
     }
@@ -314,8 +315,8 @@ public sealed class TimersServer : IAsyncDisposable
 
     public string Endpoint => _server.Endpoint;
 
-    // Each ring on an owner's channels, in the order they rang.
-    public IReadOnlyList<ChannelAlertRequest> Rung => _channels.Rung;
+    // Each ring on its people's channels, in the order they rang.
+    public IReadOnlyList<ChannelAlertNotification> Rung => _channels.Rung;
 
     // Each ring on a satellite, with the household whose voice server it was sent to, in the order they rang.
     public IReadOnlyList<(string Household, AnnounceRequest Ring)> RungOnSatellites => _satellites.Rung;
@@ -328,12 +329,12 @@ public sealed class TimersServer : IAsyncDisposable
         var satellites = new KitchenSatellites();
         var server = await InMemoryMcpServer.StartAsync(services => services
             .AddSingleton(households)
-            .AddSingleton(new TimerFileSystem(store, clock, satellites, channels))
+            .AddSingleton(new TimerFileSystem(store, clock, satellites, new QuietChannels()))
             .AddToolServer(new TimersServerSettings())
             .AddFileSystemTools<TimerFileSystem>()
             .AddFileSystemResource<TimerFileSystem>());
         var ringing = new TimerFireService(
-            store, new AlertRinger(satellites, channels, NullLogger<AlertRinger>.Instance), clock, NullLogger<TimerFireService>.Instance);
+            store, new AlertRinger(satellites, channels, clock, NullLogger<AlertRinger>.Instance), clock, NullLogger<TimerFireService>.Instance);
         await ringing.StartAsync(CancellationToken.None);
         return new TimersServer(server, ringing, clock, channels, satellites);
     }
@@ -368,18 +369,15 @@ public sealed class TimersServer : IAsyncDisposable
 
     private sealed class RingingChannels : IChannelAlerts
     {
-        private readonly ConcurrentQueue<ChannelAlertRequest> _rung = new();
+        private readonly ConcurrentQueue<ChannelAlertNotification> _rung = new();
 
-        public IReadOnlyList<ChannelAlertRequest> Rung => [.. _rung];
+        public IReadOnlyList<ChannelAlertNotification> Rung => [.. _rung];
 
-        public Task<bool> RingAsync(ChannelAlertRequest alert, CancellationToken ct)
+        public Task<bool> RingAsync(ChannelAlertNotification alert, bool held, CancellationToken ct)
         {
             _rung.Enqueue(alert);
             return Task.FromResult(true);
         }
-
-        public Task<IReadOnlyList<DismissedAlert>> StopAllAsync(string tenantId, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<DismissedAlert>>([]);
     }
 
     // Every household's voice server, as the relay reaches it by naming the household: one satellite,

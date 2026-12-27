@@ -46,6 +46,7 @@ public sealed partial class StreamService
             return;
         }
 
+        message = message with { AgentInitiated = p.AgentInitiated == true };
         if (HeldForSteer(topicId, p.TurnKey, message, isComplete))
         {
             return;
@@ -63,9 +64,12 @@ public sealed partial class StreamService
             return;
         }
 
-        if (contentType is not (ReplyContentType.Error or ReplyContentType.StreamComplete))
+        if (contentType is not ReplyContentType.StreamComplete)
         {
-            await WriteMessageAsync(topicId, new ChatStreamMessage { IsComplete = true, MessageId = effectiveMessageId });
+            await WriteMessageAsync(topicId, new ChatStreamMessage
+            {
+                IsComplete = true, MessageId = effectiveMessageId, AgentInitiated = message.AgentInitiated
+            });
         }
 
         CompleteStream(topicId, agentStarted: p.AgentInitiated == true, p.TurnKey);

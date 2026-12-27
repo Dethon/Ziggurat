@@ -11,6 +11,9 @@ public sealed class FakePrinterClient : IPrinterClient
     public List<(string JobName, string ContentType, byte[] Document)> Submissions { get; } = new();
     public List<int> Canceled { get; } = new();
 
+    // Runs as the printer is asked to cancel a job.
+    public Action? Cancelling { get; set; }
+
     public Task<PrintJobHandle> SubmitAsync(string jobName, string contentType, ReadOnlyMemory<byte> document, CancellationToken ct)
     {
         var id = ++_nextId;
@@ -24,6 +27,7 @@ public sealed class FakePrinterClient : IPrinterClient
 
     public Task CancelAsync(int jobId, CancellationToken ct)
     {
+        Cancelling?.Invoke();
         Canceled.Add(jobId);
         _active.Remove(jobId);
         return Task.CompletedTask;

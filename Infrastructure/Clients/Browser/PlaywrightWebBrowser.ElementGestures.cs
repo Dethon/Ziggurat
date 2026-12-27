@@ -53,24 +53,37 @@ public partial class PlaywrightWebBrowser
         return (new Aim(target.Frame, () => DoToElementAsync(request, page, target, endTarget))
         {
             AroundAsync = () => Surroundings.OfAsync(target),
+            WhyUnfitAsync = async () =>
+                await GestureFit.MisfitAsync(await refNowAsync(), request) is { } unfit ? refused(unfit) : null,
             WhyBlockedAsync = async () =>
             {
-                var block = await GestureBlock.DescribeAsync(
-                    await AccessibilitySnapshotService.FindRefAsync(page, request.Ref!), request.Ref!);
-                return new WebActionResult(request.SessionId, block.Status, page.Url, false, null, block.Message)
-                {
-                    Hint = block.Hint,
-                    Dialogs = ctx.TakeDialogs()
-                };
+                var now = await refNowAsync();
+                return refused(await GestureFit.MisfitAsync(now, request) ?? await GestureBlock.DescribeAsync(now, request.Ref!));
             }
         }, null);
+
+        Task<AccessibilitySnapshotService.RefTarget> refNowAsync() => AccessibilitySnapshotService.FindRefAsync(page, request.Ref!);
+
+        WebActionResult refused(GestureBlock block) => Refused(request, page, block) with { Dialogs = ctx.TakeDialogs() };
     }
+
+    private static WebActionResult Refused(WebActionRequest request, BoundedPage page, GestureBlock block) =>
+        new(request.SessionId, block.Status, page.Url, false, null, block.Message) { Hint = block.Hint };
 
     // Does what the action names to its element, and answers a refusal where it can be done to none.
     private async Task<WebActionResult?> DoToElementAsync(
         WebActionRequest request, BoundedPage page,
         AccessibilitySnapshotService.RefTarget target, AccessibilitySnapshotService.RefTarget? endTarget)
     {
+        // A date or a number field takes what it cannot read as nothing, and the gesture answered that it was done.
+        var control = request.Action is WebActionType.Type or WebActionType.Fill
+            ? await GestureFit.ControlAsync(target, request)
+            : null;
+        if (GestureFit.Misfit(control, request) is { Status: WebActionStatus.InvalidRequest } unfit)
+        {
+            return Refused(request, page, unfit);
+        }
+
         var locator = target.Locator;
         switch (request.Action)
         {
@@ -85,13 +98,32 @@ public partial class PlaywrightWebBrowser
 
                 await locator.ClickAsync(new() { Delay = heldMs, Timeout = GestureTimeoutMs + heldMs });
                 break;
-            case WebActionType.Type:
+            case WebActionType.Type when control is not { IsSetWhole: true }:
                 await locator.ClearAsync(new() { Timeout = GestureTimeoutMs });
+                if (control is { IsInParts: true })
+                {
+                    // Left at its last part, it would be typed on from there.
+                    await locator.BlurAsync(new() { Timeout = GestureTimeoutMs });
+                }
+
                 var text = request.Value ?? "";
                 await locator.PressSequentiallyAsync(
                     text, new() { Delay = KeyDelayMs, Timeout = GestureTimeoutMs + (text.Length * SlowestKeyMs) });
+                if (control is { ReadsKeys: true }
+                    && await GestureFit.ControlAsync(target, request) is { } typed
+                    && GestureFit.Misread(typed, request) is { } misread)
+                {
+                    if (typed.Held == "")
+                    {
+                        // The part of it that it did read would stay in it.
+                        await locator.ClearAsync(new() { Timeout = GestureTimeoutMs });
+                    }
+
+                    return Refused(request, page, misread);
+                }
+
                 break;
-            case WebActionType.Fill:
+            case WebActionType.Type or WebActionType.Fill:
                 await locator.FillAsync(request.Value ?? "", new() { Timeout = GestureTimeoutMs });
                 break;
             case WebActionType.Select:

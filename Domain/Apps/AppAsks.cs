@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Domain.DTOs.Channel;
 using Domain.Exceptions;
+using Domain.Json;
 using Domain.Monitor;
 using Domain.Tools;
 
@@ -173,14 +174,12 @@ public static class AppAsks
 
     // What an ask with a schema is answered with: its reply's JSON, whole. Nothing checks it against the
     // schema (the provider was held to it, ADR 0044); prose around it, or a fence, is not what was asked for.
-    // Nor is JSON that could not be sent on: nested too deep to go inside an answer, or with half of a
-    // character (a string cut through an emoji), which reads and cannot be written.
+    // Nor is JSON that could not be sent on: nested too deep to go inside an answer, or with half of a character.
     public static AppAskReplyRead ReadReply(string reply)
     {
         try
         {
-            using var document = JsonDocument.Parse(reply, _replies);
-            JsonSerializer.SerializeToUtf8Bytes(document.RootElement);
+            using var document = WrittenJson.Document(reply, _replies);
             return new AppAskReplyRead.Parsed(document.RootElement.Clone());
         }
         catch (JsonException ex)

@@ -145,4 +145,29 @@ public class HaFileSystemSearchTests
             "freshstate", false, null, null, null, 50, 1, VfsTextSearchOutputMode.Content, CancellationToken.None);
         after.ShouldBeOfType<FsResult<FsSearchResult>.Ok>().Value.TotalMatches.ShouldBeGreaterThan(0);
     }
+
+    // What a search finds, a read opens: an entity the home hides, or one that came since the listing the paths
+    // resolve against, is not said to be there by the one and not to be by the other.
+    [Fact]
+    public async Task SearchAsync_FindsOnlyWhatTheTreeLists_WithItsLiveValues()
+    {
+        const string rooms = """{"areas":[{"id":"salon","name":"Salón","entities":["light.kitchen","button.tv_wake"]}],"hidden":["button.tv_wake"]}""";
+        var client = new FakeHaClient
+        {
+            States = { Entity("light.kitchen", "off"), Entity("button.tv_wake", "off") }, AreaTemplateJson = rooms
+        };
+        var fs = new HaFileSystem(new HaCatalogProvider(() => client, new FakeTimeProvider()), () => client);
+        await fs.GlobAsync("", "*", CancellationToken.None);
+        client = new FakeHaClient
+        {
+            States = { Entity("light.kitchen", "on"), Entity("button.tv_wake", "on"), Entity("light.new", "on") }, AreaTemplateJson = rooms
+        };
+
+        var found = (await fs.SearchAsync("\"on\"", false, null, null, null, 50, 0, VfsTextSearchOutputMode.Content, CancellationToken.None))
+            .ShouldBeOfType<FsResult<FsSearchResult>.Ok>().Value;
+
+        found.Results.Select(r => r.File).ShouldBe(["entities/light/kitchen/state.json"]);
+        found.FilesSearched.ShouldBe(1);
+        (await fs.ReadAsync(found.Results[0].File, null, null, CancellationToken.None)).ShouldBeOfType<FsResult<FsReadResult>.Ok>();
+    }
 }

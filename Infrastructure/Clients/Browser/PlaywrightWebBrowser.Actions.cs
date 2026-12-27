@@ -1,4 +1,5 @@
 using Domain.Contracts;
+using Infrastructure.HtmlProcessing;
 using Microsoft.Playwright;
 
 namespace Infrastructure.Clients.Browser;
@@ -142,12 +143,19 @@ public partial class PlaywrightWebBrowser
             ? answer with
             {
                 Look = landing.Wall is null ? await PageLooks.OfAsync(ctx.Page, captured.Snapshot) : null,
-                PageText = await PageOpenings.OfAsync(ctx.Page),
+                PageText = await OpeningOfAsync(ctx.Page),
                 HttpStatus = landing.HttpStatus,
                 Wall = landing.Wall
             }
             : answer;
     }
+
+    // How a page a gesture led to begins, read as a browse of it is, so reading it takes no second call. Null for one
+    // on its way somewhere else again: the snapshot and the address still answer.
+    private static async Task<PageOpening?> OpeningOfAsync(BoundedPage page) =>
+        await PageCopy.OfAsync(page).IfBetweenDocumentsAsync("") is { Length: > 0 } html
+            ? HtmlProcessor.OpeningOf(html, AddressOf(page))
+            : null;
 
     private async Task<WebActionResult> AnswerAsync(
         string sessionId, TabWorkContext ctx, Landing landing, string told) =>

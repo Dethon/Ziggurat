@@ -36,6 +36,7 @@ struct State {
     open_failure: Option<String>,
     inject_failure: Option<String>,
     sample_rate: u32,
+    silent: bool,
 }
 
 pub struct FakeHost {
@@ -60,6 +61,16 @@ impl FakeHost {
 
     pub fn will_say(&self, text: &str) -> &Self {
         self.will_answer(Ok(Transcript::words(text)))
+    }
+
+    /// Lemonade takes every request and answers none, until [`Self::answers_again`].
+    pub fn stops_answering(&self) {
+        self.state.lock().unwrap().silent = true;
+    }
+
+    pub fn answers_again(&self) {
+        self.state.lock().unwrap().silent = false;
+        self.changed.notify_waiters();
     }
 
     pub fn with_sample_rate(&self, rate: u32) -> &Self {
@@ -92,6 +103,13 @@ impl FakeHost {
     pub fn injected(&self) -> Vec<String> {
         self.each(|a| match a {
             Action::Injected { text, .. } => Some(text),
+            _ => None,
+        })
+    }
+
+    pub fn cues(&self) -> Vec<Cue> {
+        self.each(|a| match a {
+            Action::Cue(cue) => Some(cue),
             _ => None,
         })
     }
@@ -247,6 +265,13 @@ impl Host for FakeHost {
             state.answers.pop_front()
         };
         self.changed.notify_waiters();
+        loop {
+            let notified = self.changed.notified();
+            if !self.state.lock().unwrap().silent {
+                break;
+            }
+            notified.await;
+        }
         answer.unwrap_or_else(|| Ok(Transcript::words("")))
     }
 }

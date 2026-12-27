@@ -1,6 +1,7 @@
 using Domain.Agents;
 using Domain.Contracts;
 using Domain.Prompts;
+using Domain.Tools.Files;
 using Infrastructure.Clients.Accounts;
 using Infrastructure.Clients.Push;
 using Infrastructure.Metrics;
@@ -83,7 +84,10 @@ public static class ConfigModule
             .AddSingleton<StorageLimits>()
             .AddSingleton(sp => new AppsFileSystem(
                 sp.GetRequiredService<BuiltAppStore>(), sp.GetRequiredService<StorageLimits>(), sp.GetRequiredService<AppChecks>(),
-                sp.GetRequiredService<AskModels>(), sp.GetRequiredService<AppErrorLog>(), settings.AppsDomain, settings.Background.MaxScriptBytes))
+                sp.GetRequiredService<AskModels>(), sp.GetRequiredService<AppErrorLog>(),
+                // On the volume its files end on, among what is beside the households there.
+                new ArrivingFiles(settings.StoragePath, sp.GetRequiredService<TimeProvider>()),
+                settings.AppsDomain, settings.Background.MaxScriptBytes))
             // The calling household's agent names, asked with this server's own credential on the
             // call's token: only the household's own agents build apps. A save is heard on Redis when
             // the server has it; without, a renamed or added agent reaches it when its kept answer runs out.

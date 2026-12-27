@@ -1,5 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Domain.Alerts;
+using Domain.Json;
 
 namespace Domain.Tools.Watches;
 
@@ -16,9 +18,6 @@ public abstract record WatchSpec
         ["name", "triggers", "conditions", "effects", "once", "enabled", "deliverTo", "userId"];
 
     private static readonly JsonSerializerOptions _json = new() { WriteIndented = true };
-
-    // A field given twice is refused by name: whichever was meant, the other would be dropped unsaid.
-    private static readonly JsonDocumentOptions _once = new() { AllowDuplicateProperties = false };
 
     public required string Name { get; init; }
     public bool Once { get; init; }
@@ -50,6 +49,21 @@ public abstract record WatchSpec
         }.ToJsonString(_json);
     }
 
+    // Each effect's `insistent`, null where it has none, as a file is written. A keeper reads its kept watches without
+    // this: one written before still warns.
+    public static void CheckInsistent(IEnumerable<JsonObject?> ofEffects)
+    {
+        var refused = ofEffects
+            .Select((insistent, index) => insistent is null || WrittenInsistent.Refusal(insistent) is not { } refusal
+                ? null
+                : $"effects[{index}].{refusal}")
+            .FirstOrDefault(refusal => refusal is not null);
+        if (refused is not null)
+        {
+            throw new WatchSpecException(refused);
+        }
+    }
+
     // The text as `parse` reads it, or null where it is no watch.
     public static TSpec? OrNone<TSpec>(Func<string, TSpec> parse, string text) where TSpec : WatchSpec
     {
@@ -69,7 +83,7 @@ public abstract record WatchSpec
         JsonNode? root;
         try
         {
-            root = JsonNode.Parse(content, documentOptions: _once);
+            root = WrittenJson.Node(content, WrittenJson.EachFieldOnce);
         }
         catch (JsonException ex)
         {

@@ -33,7 +33,7 @@ public sealed class WebFileAreas(string root, long maxAreaBytes)
         }
 
         var stale = Directory.EnumerateDirectories(Root)
-            .Where(area => LastTouched(area) < now - keep)
+            .Where(area => !ArrivingFiles.IsOne(Path.GetFileName(area.AsSpan())) && LastTouched(area) < now - keep)
             .ToList();
         stale.ForEach(area => Directory.Delete(area, recursive: true));
         return stale.Count;

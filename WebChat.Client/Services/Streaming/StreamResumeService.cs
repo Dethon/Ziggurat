@@ -159,13 +159,20 @@ public sealed class StreamResumeService(
             return Resume.NotLive;
         }
 
-        // Asked whether or not a reply is in flight here: a question asked while no page had the
+        // Asked whether or not a reply is in flight here: a card asked for while no page had the
         // conversation open has no stream to arrive on, and one answered or ended while this page
-        // was away told it nothing. A read that could not be made says nothing either way.
+        // was away told it nothing. The hub's answer is the whole truth about the topic's cards, and a
+        // read that could not be made says nothing either way.
         var pendingQuestions = await asksForQuestions;
         if (pendingQuestions.IsLive)
         {
             dispatcher.Dispatch(new TopicQuestionsReconciled(topic.TopicId, pendingQuestions.Value ?? []));
+        }
+
+        var pendingApprovals = await asksForApprovals;
+        if (pendingApprovals.IsLive)
+        {
+            dispatcher.Dispatch(new TopicApprovalsReconciled(topic.TopicId, pendingApprovals.Value ?? []));
         }
 
         var state = streamState.Value;
@@ -196,15 +203,6 @@ public sealed class StreamResumeService(
             }
 
             return Resume.NothingToFollow;
-        }
-
-        // The server's answer is the whole truth for this conversation, so it both surfaces
-        // the prompts this client never saw and takes away those that were answered or timed out
-        // while it was disconnected. A read that could not be made says nothing either way.
-        var pendingApprovals = await asksForApprovals;
-        if (pendingApprovals.IsLive)
-        {
-            dispatcher.Dispatch(new TopicApprovalsReconciled(topic.TopicId, pendingApprovals.Value ?? []));
         }
 
         // What waits behind the reply is asked for too, which this page may have been away for. Not awaited: the

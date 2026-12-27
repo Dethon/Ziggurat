@@ -1,6 +1,7 @@
 using Domain.DTOs.Sugary;
 using Domain.Tools.Sugary;
 using McpServerSugary.Glucose;
+using McpServerSugary.Refusals;
 using McpServerSugary.Store;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -132,12 +133,12 @@ public static class GlucoseEndpoints
         var start = from ?? end.AddDays(-1);
         if (start >= end)
         {
-            return Refuse(StatusCodes.Status400BadRequest, "bad-window", "A window starts before it ends.");
+            return new Refusal(RefusalCode.BadWindow, "A window starts before it ends.").Answer();
         }
 
         if (end - start > GlucoseCurve.LongestWindow)
         {
-            return Refuse(StatusCodes.Status400BadRequest, "window-too-long", "A window is ninety days at most.");
+            return new Refusal(RefusalCode.WindowTooLong, "A window is ninety days at most.").Answer();
         }
 
         var bucket = GlucoseCurve.BucketFor(end - start);
@@ -157,7 +158,7 @@ public static class GlucoseEndpoints
         var period = days ?? 14;
         if (!_periods.Contains(period))
         {
-            return Refuse(StatusCodes.Status400BadRequest, "bad-period", "Figures are over 12 hours, or 1, 7, 14 or 90 days.");
+            return new Refusal(RefusalCode.BadPeriod, "Figures are over 12 hours, or 1, 7, 14 or 90 days.").Answer();
         }
 
         var to = clock.GetUtcNow();
@@ -210,7 +211,7 @@ public static class GlucoseEndpoints
     }
 
     private static IResult BadView() =>
-        Refuse(StatusCodes.Status400BadRequest, "bad-view", "A view is smoothed or raw.");
+        new Refusal(RefusalCode.BadView, "A view is smoothed or raw.").Answer();
 
     private static async Task<IResult> ReadAsync(
         SugaryDbContext db, Person person, GlucoseCredentials credentials, CancellationToken ct) =>
@@ -233,13 +234,13 @@ public static class GlucoseEndpoints
         var email = request.Email?.Trim();
         if (string.IsNullOrEmpty(email) || string.IsNullOrEmpty(request.Password))
         {
-            return Refuse(StatusCodes.Status400BadRequest, "missing-credentials", "Type the account's email and password.");
+            return new Refusal(RefusalCode.MissingCredentials, "Type the account's email and password.").Answer();
         }
 
         var region = LibreLinkUpRegions.Normalize(request.Region);
         if (region is null && !string.IsNullOrWhiteSpace(request.Region))
         {
-            return Refuse(StatusCodes.Status400BadRequest, "unknown-region", "A region is a code such as eu or us.");
+            return new Refusal(RefusalCode.UnknownRegion, "A region is a code such as eu or us.").Answer();
         }
 
         var answer = await libreLinkUp.ConnectionsAsync(new LibreLinkUpAccount(email, request.Password, region), ct);
@@ -251,8 +252,8 @@ public static class GlucoseEndpoints
         var found = (LibreLinkUpAnswer<IReadOnlyList<LibreLinkUpConnection>>.Ok)answer;
         if (found.Value.Count == 0)
         {
-            return Refuse(StatusCodes.Status400BadRequest, "no-connections",
-                "This account follows nobody. Follow her sensor from the LibreLinkUp app first.");
+            return new Refusal(RefusalCode.NoConnections,
+                "This account follows nobody. Follow her sensor from the LibreLinkUp app first.").Answer();
         }
 
         var offered = found.Value
@@ -295,8 +296,8 @@ public static class GlucoseEndpoints
 
         if (link.Connections.All(c => c.PatientId != request.PatientId))
         {
-            return Refuse(StatusCodes.Status400BadRequest, "unknown-connection",
-                "The account follows nobody by that id. Link it again to see who it follows now.");
+            return new Refusal(RefusalCode.UnknownConnection,
+                "The account follows nobody by that id. Link it again to see who it follows now.").Answer();
         }
 
         link.PatientId = request.PatientId;
@@ -326,13 +327,14 @@ public static class GlucoseEndpoints
 
         if (UnitOf(request.Unit) is not { } unit)
         {
-            return Refuse(StatusCodes.Status400BadRequest, "unknown-unit", "Glucose is read in mg/dL or mmol/L.");
+            return new Refusal(RefusalCode.UnknownUnit, "Glucose is read in mg/dL or mmol/L.").Answer();
         }
 
         if (!GlucoseRange.IsValid(request.TargetLow, request.TargetHigh))
         {
-            return Refuse(StatusCodes.Status400BadRequest, "bad-range",
-                $"A target range is from {GlucoseRange.Lowest} to {GlucoseRange.Highest} mg/dL, its low below its high.");
+            return new Refusal(RefusalCode.BadRange,
+                $"A target range is from {GlucoseRange.Lowest} to {GlucoseRange.Highest} mg/dL, its low below its high.",
+                ("low", GlucoseRange.Lowest), ("high", GlucoseRange.Highest), ("unit", "mg/dL")).Answer();
         }
 
         link.Unit = unit;
@@ -364,11 +366,11 @@ public static class GlucoseEndpoints
         switch (failure)
         {
             case LibreLinkUpFailure.CredentialsRefused:
-                return Refuse(StatusCodes.Status400BadRequest, "credentials-refused",
-                    "LibreLinkUp did not accept that email and password.");
+                return new Refusal(RefusalCode.CredentialsRefused,
+                    "LibreLinkUp did not accept that email and password.").Answer();
             case LibreLinkUpFailure.StepRequired step:
-                return Refuse(StatusCodes.Status400BadRequest, "step-required",
-                    "Open the LibreLinkUp app and accept what it asks first.", ("component", step.Component));
+                return new Refusal(RefusalCode.StepRequired,
+                    "Open the LibreLinkUp app and accept what it asks first.", ("component", step.Component)).Answer();
             case LibreLinkUpFailure.RateLimited limited:
                 var seconds = limited.RetryAfter is { } wait ? (int?)Math.Ceiling(wait.TotalSeconds) : null;
                 if (seconds is not null)
@@ -376,8 +378,9 @@ public static class GlucoseEndpoints
                     http.Response.Headers.RetryAfter = seconds.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 }
 
-                return Refuse(StatusCodes.Status429TooManyRequests, "rate-limited",
-                    "LibreLinkUp was asked too often. Try again later.", ("retryAfterSeconds", seconds));
+                return new Refusal(RefusalCode.RateLimited,
+                    "LibreLinkUp was asked too often. Try again later.", ("retryAfterSeconds", seconds))
+                        .Answer(StatusCodes.Status429TooManyRequests);
             case LibreLinkUpFailure.VersionTooOld old:
                 logger.LogWarning("LibreLinkUp no longer serves app version {Version}; it asks for {Minimum}",
                     LibreLinkUpClient.AppVersion, old.MinimumVersion);
@@ -391,19 +394,16 @@ public static class GlucoseEndpoints
     }
 
     private static IResult Unavailable() =>
-        Refuse(StatusCodes.Status502BadGateway, "unavailable", "LibreLinkUp could not be reached. Try again later.");
+        new Refusal(RefusalCode.Unavailable, "LibreLinkUp could not be reached. Try again later.")
+            .Answer(StatusCodes.Status502BadGateway);
 
     private static IResult NotLinked() =>
-        Refuse(StatusCodes.Status404NotFound, "not-linked", "No LibreLinkUp account is linked.");
+        new Refusal(RefusalCode.NotLinked, "No LibreLinkUp account is linked.").Answer(StatusCodes.Status404NotFound);
 
     private static IResult LinkingOff() =>
-        Refuse(StatusCodes.Status503ServiceUnavailable, "linking-off",
-            "Glucose can't be linked on this server: it has no sealing key.");
-
-    private static IResult Refuse(int status, string code, string detail, params (string Name, object? Value)[] more) =>
-        Results.Problem(detail, statusCode: status, extensions: more
-            .Prepend(("code", code))
-            .ToDictionary<(string Name, object? Value), string, object?>(field => field.Name, field => field.Value));
+        new Refusal(RefusalCode.LinkingOff,
+            "Glucose can't be linked on this server: it has no sealing key.")
+                .Answer(StatusCodes.Status503ServiceUnavailable);
 
     private static string NameOf(LibreLinkUpConnection connection) =>
         $"{connection.FirstName} {connection.LastName}".Trim() is { Length: > 0 } name ? name : connection.PatientId;

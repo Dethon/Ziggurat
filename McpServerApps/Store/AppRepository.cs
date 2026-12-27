@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.RegularExpressions;
+using Domain.Tools.Files;
 
 namespace McpServerApps.Store;
 
@@ -13,6 +14,10 @@ public sealed partial class AppRepository(string gitDirectory, string workTree)
     private const string Identity = "Ziggurat apps";
     private const string Email = "apps@ziggurat.invalid";
     private static readonly TimeSpan _deadline = TimeSpan.FromSeconds(30);
+
+    // Forced: a .gitignore in the tree (an npm project's names dist/) must not keep the build out of what is served. The
+    // tree holds nothing the agent did not mean to publish but a file still on its way into it.
+    private static readonly string[] _addAll = ["add", "--all", "--force", "--", ":/", $":(exclude,top,glob)**/{ArrivingFiles.Name}*"];
 
     public string GitDirectory => gitDirectory;
     public string WorkTree => workTree;
@@ -55,9 +60,7 @@ public sealed partial class AppRepository(string gitDirectory, string workTree)
         // by its size and times to the second, and a rewrite of the same length in the same second (or after the
         // clock stepped back) was left out of a publish that then said nothing had changed.
         await GitAsync(ct, "read-tree", "--empty");
-        // Forced: a .gitignore in the tree (an npm project's names dist/) must not keep the build out
-        // of what is served. The tree holds nothing the agent did not mean to publish.
-        await GitAsync(ct, "add", "--all", "--force");
+        await GitAsync(ct, _addAll);
         var staged = await RunAsync(ct, "diff", "--cached", "--quiet");
         var hasHead = (await RunAsync(ct, "rev-parse", "--verify", "--quiet", "HEAD")).ExitCode == 0;
         if (staged.ExitCode == 0 && hasHead)
@@ -153,7 +156,7 @@ public sealed partial class AppRepository(string gitDirectory, string workTree)
                 ["GIT_CONFIG_KEY_0"] = "core.looseCompression",
                 ["GIT_CONFIG_VALUE_0"] = "0"
             };
-            await GitAsync(apart, ct, "add", "--all", "--force");
+            await GitAsync(apart, ct, _addAll);
             return Files(await GitAsync(apart, ct, "ls-files", "--stage", "-z"), hash: 1);
         }
         finally

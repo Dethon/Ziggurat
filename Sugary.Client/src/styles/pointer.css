@@ -17,7 +17,7 @@
   }
 
   .chip:hover:not(.chip-on),
-  .tile:hover,
+  .tile:hover:not(:disabled),
   .row-button:hover {
     background-color: var(--color-sponge);
   }

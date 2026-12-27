@@ -2,12 +2,15 @@ using Domain.DTOs.Printing;
 
 namespace Domain.Contracts;
 
-// Disk-backed buffer for queued documents. Bytes accumulate via offset-based writes
-// (the fs_blob_write protocol has no EOF signal); metadata is tracked per filename.
+// Disk-backed buffer for queued documents; metadata is tracked per filename.
 public interface IPrintSpool
 {
     // Any write leaves the document unsubmitted: what the printer was given is no longer what it holds.
     Task WriteBytesAsync(string fileName, string contentType, ReadOnlyMemory<byte> bytes, long offset, CancellationToken ct);
+
+    // The same of a whole document that is a file on disk already, which is the spool's from here on. `ready` runs once
+    // nothing is left that can be cancelled or run out of room, and the document takes its place when it has.
+    Task PutAsync(string fileName, string contentType, string file, Func<Task> ready, CancellationToken ct);
 
     Task<(byte[] Bytes, bool Eof, long TotalBytes)> ReadBytesAsync(string fileName, long offset, int length, CancellationToken ct);
 

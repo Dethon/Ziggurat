@@ -53,6 +53,42 @@ public sealed class PrintSpool(string rootPath, TimeProvider clock) : IPrintSpoo
         }
     }
 
+    // Both halves are made beside their places first: the bytes of one document under another's entry would print as
+    // neither, or not at all where that one's job is over.
+    public async Task PutAsync(string fileName, string contentType, string file, Func<Task> ready, CancellationToken ct)
+    {
+        await _lock.WaitAsync(ct);
+        try
+        {
+            Directory.CreateDirectory(rootPath);
+            var bytes = Next(BlobPath(fileName));
+            try
+            {
+                File.Move(file, bytes, overwrite: true);
+                await WriteNextMetaAsync(
+                    new SpoolEntry
+                    {
+                        FileName = fileName,
+                        ContentType = contentType,
+                        SizeBytes = new FileInfo(bytes).Length,
+                        LastWriteAt = clock.GetUtcNow()
+                    }, ct);
+                await ready();
+                File.Move(bytes, BlobPath(fileName), overwrite: true);
+                File.Move(Next(MetaPath(fileName)), MetaPath(fileName), overwrite: true);
+            }
+            finally
+            {
+                File.Delete(bytes);
+                File.Delete(Next(MetaPath(fileName)));
+            }
+        }
+        finally
+        {
+            _lock.Release();
+        }
+    }
+
     public async Task<(byte[] Bytes, bool Eof, long TotalBytes)> ReadBytesAsync(string fileName, long offset, int length, CancellationToken ct)
     {
         var blobPath = BlobPath(fileName);
@@ -179,9 +215,16 @@ public sealed class PrintSpool(string rootPath, TimeProvider clock) : IPrintSpoo
     private async Task<SpoolEntry?> ReadMetaByEscapedAsync(string escapedName, CancellationToken ct)
         => await ReadMetaAsync(Uri.UnescapeDataString(escapedName), ct);
 
+    // Swapped in rather than written over: whoever lists the queue meanwhile has the old one open, and would keep the
+    // write out.
     private async Task WriteMetaAsync(SpoolEntry entry, CancellationToken ct)
     {
-        await using var stream = File.Create(MetaPath(entry.FileName));
-        await JsonSerializer.SerializeAsync(stream, entry, _json, ct);
+        await WriteNextMetaAsync(entry, ct);
+        File.Move(Next(MetaPath(entry.FileName)), MetaPath(entry.FileName), overwrite: true);
     }
+
+    private Task WriteNextMetaAsync(SpoolEntry entry, CancellationToken ct) =>
+        File.WriteAllBytesAsync(Next(MetaPath(entry.FileName)), JsonSerializer.SerializeToUtf8Bytes(entry, _json), ct);
+
+    private static string Next(string path) => $"{path}.next";
 }

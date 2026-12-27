@@ -53,15 +53,19 @@ public sealed partial class ApprovalService(
 
         try
         {
-            var approvalMessage = new ChatStreamMessage
+            var request = new ToolApprovalRequestMessage(approvalId, requests, asker?.UserId);
+            var isOnTheStream = await streamService.WriteMessageAsync(topicId, new ChatStreamMessage { ApprovalRequest = request });
+            if (sessionService.GetSessionByConversationId(p.ConversationId) is { } session)
             {
-                ApprovalRequest = new ToolApprovalRequestMessage(approvalId, requests, asker?.UserId)
-            };
+                if (!isOnTheStream)
+                {
+                    await TellAskedAsync(session, topicId, request);
+                }
 
-            await streamService.WriteMessageAsync(topicId, approvalMessage);
-            if (asker is not null && sessionService.GetSessionByConversationId(p.ConversationId) is { } session)
-            {
-                _ = PushAskedAsync(asker, session, topicId, requests, approvalId);
+                if (asker is not null)
+                {
+                    _ = PushAskedAsync(asker, session, topicId, requests, approvalId);
+                }
             }
 
             // What was let through, or turned down, the topic already shows: the call streamed as the model
@@ -148,6 +152,22 @@ public sealed partial class ApprovalService(
         approvalId is not null && Guid.TryParseExact(approvalId, "N", out _)
             ? approvalId
             : Guid.NewGuid().ToString("N");
+
+    // The card with no stream to come on, to whoever would have read it there and nobody else.
+    private async Task TellAskedAsync(ChannelSession session, string topicId, ToolApprovalRequestMessage request)
+    {
+        try
+        {
+            var spaceSlug = session.SpaceSlug ?? SpaceConfig.DefaultSlug;
+            await hubNotificationSender.SendToTopicAsync(
+                await threadStore.TopicOfAsync(session), spaceSlug, "OnApprovalAsked",
+                new ApprovalAskedNotification(topicId, request, spaceSlug));
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to tell topic {TopicId} of approval {ApprovalId}", topicId, request.ApprovalId);
+        }
+    }
 
     // The card renders on a page its asker may not be looking at — the app in their pocket — so their
     // devices are told, as a finished reply's are, and a tap opens the conversation holding it. The

@@ -2,6 +2,7 @@ using System.Globalization;
 using Domain.DTOs.Sugary;
 using Domain.Tools.Sugary;
 using McpServerSugary.Glucose;
+using McpServerSugary.Refusals;
 using McpServerSugary.Store;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -65,8 +66,7 @@ public static class WidgetEndpoints
     {
         if (person.SessionId is not { } session)
         {
-            return Results.Problem("This request names no session.", statusCode: StatusCodes.Status400BadRequest,
-                extensions: new Dictionary<string, object?> { ["code"] = "no-session" });
+            return new Refusal(RefusalCode.NoSession, "This request names no session.").Answer();
         }
 
         var token = WidgetAccess.NewToken();
@@ -203,6 +203,5 @@ public static class WidgetEndpoints
     private static string Css(Rgba colour) => $"#{colour.R:x2}{colour.G:x2}{colour.B:x2}";
 
     private static IResult BadCurve(string detail) =>
-        Results.Problem(detail, statusCode: StatusCodes.Status400BadRequest,
-            extensions: new Dictionary<string, object?> { ["code"] = "bad-widget-request" });
+        new Refusal(RefusalCode.BadWidgetRequest, detail).Answer();
 }

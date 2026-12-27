@@ -94,6 +94,20 @@ public class PathJailTests : IDisposable
         _jail.TryResolve("alias/note.md", out _).ShouldBeTrue();
     }
 
+    // What is moved or removed there is the link itself, which is outside whatever it leads to.
+    [Fact]
+    public void Contains_ALinkBackInFromOutside_IsOutside()
+    {
+        File.WriteAllText(Path.Combine(_root, "note.md"), "inside");
+        if (!TryCreateSymlink(Path.Combine(_root, "escape"), _outside, directory: true)
+            || !TryCreateSymlink(Path.Combine(_outside, "back.md"), Path.Combine(_root, "note.md"), directory: false))
+        {
+            return;
+        }
+
+        _jail.Contains(Path.Combine(_root, "escape", "back.md")).ShouldBeFalse();
+    }
+
     // A leaf that does not exist yet is judged by where its parent physically lives — writing
     // "escape/new.bin" would create the file outside.
     [Fact]
@@ -118,6 +132,36 @@ public class PathJailTests : IDisposable
         }
 
         _jail.Contains(Path.Combine(_root, "dangling.txt")).ShouldBeFalse();
+    }
+
+    // A link's own target is walked like any path: through the links on it, and back out of where they led.
+    [Theory]
+    [InlineData("escape/secret.txt", false)]
+    [InlineData("deep/../../secret.txt", true)]
+    [InlineData("deep/../../../secret.txt", false)]
+    public void Contains_ALinkWhoseTargetGoesThroughAnotherLink_IsWhereTheDiskFindsIt(string target, bool inside)
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "a", "b"));
+        if (!TryCreateSymlink(Path.Combine(_root, "escape"), _outside, directory: true)
+            || !TryCreateSymlink(Path.Combine(_root, "deep"), "a/b", directory: true)
+            || !TryCreateSymlink(Path.Combine(_root, "alias.txt"), target, directory: false))
+        {
+            return;
+        }
+
+        _jail.Contains(Path.Combine(_root, "alias.txt")).ShouldBe(inside);
+    }
+
+    [Fact]
+    public void Contains_ALinkToAPathThatNamesNoDrive_IsInside()
+    {
+        var kept = Directory.CreateDirectory(Path.Combine(_root, "kept")).FullName;
+        if (!TryCreateSymlink(Path.Combine(_root, "link"), kept[(Path.GetPathRoot(kept)!.Length - 1)..], directory: true))
+        {
+            return;
+        }
+
+        _jail.Contains(Path.Combine(_root, "link", "note.md")).ShouldBeTrue();
     }
 
     // A pair of symlinks pointing at each other has no final target, and asking for one throws.
@@ -160,6 +204,21 @@ public class PathJailTests : IDisposable
     public void Contains_TheRootItself_IsInside()
     {
         _jail.Contains(_jail.Root).ShouldBeTrue();
+    }
+
+    // Where the link itself is kept is outside; what it stands for is the root under whatever spelling.
+    [Theory]
+    [InlineData("")]
+    [InlineData("/")]
+    public void Contains_ARootThatIsALink_IsInside(string ending)
+    {
+        var link = Path.Combine(_outside, "root");
+        if (!TryCreateSymlink(link, _root, directory: true))
+        {
+            return;
+        }
+
+        new PathJail(link).Contains(link + ending).ShouldBeTrue();
     }
 
     // The hole this type closes: a prefix match without a separator let /library-backup pass as

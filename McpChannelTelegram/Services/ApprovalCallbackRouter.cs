@@ -4,13 +4,14 @@ using Domain.Channels;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Telegram.Bot;
+using Telegram.Bot.Exceptions;
 using Telegram.Bot.Types;
 using Telegram.Bot.Types.Enums;
 using Telegram.Bot.Types.ReplyMarkups;
 
 namespace McpChannelTelegram.Services;
 
-// Every keyboard a person answers by tapping: an approval's three buttons, and a ringing timer's one
+// Every keyboard a person answers by tapping: an approval's three buttons, and a ringing alert's one
 // Dismiss. Both are kept by their whole-GUID id with every copy shown, so an answer — here or on
 // another channel — edits them all.
 public sealed class ApprovalCallbackRouter
@@ -42,20 +43,31 @@ public sealed class ApprovalCallbackRouter
         return (id, resultTask);
     }
 
-    // A ringing timer, dismissed by its owner's tap alone and waiting for as long as it rings: the
-    // agent settles it or calls it off. Kept under the alert's own id, beside the approvals.
-    public (string AlertId, Task<string> ResultTask) RegisterAlert(
+    // A ringing alert's card for one of its people, dismissed by their tap alone and waiting for as long as it
+    // rings: the agent settles it or calls it off. Under an id of its own, beside the approvals: the alert has one
+    // for all its people, each with a card.
+    public (string CardId, Task<string> ResultTask) RegisterAlert(
         ApprovalAnswerer mayDismiss, string alertId, string text, CancellationToken cancellationToken)
     {
-        var waiter = new ApprovalWaiter(Timeout.InfiniteTimeSpan, mayDismiss, cancellationToken) { AlertText = text };
-        var id = Guid.TryParseExact(alertId, "N", out _) && _pending.TryAdd(alertId, waiter) ? alertId : Mint(waiter);
+        var waiter = new ApprovalWaiter(Timeout.InfiniteTimeSpan, mayDismiss, cancellationToken) { Alert = new RungAlert(alertId, text) };
+        var id = Mint(waiter);
         return (id, WaitAndCleanupAsync(id, waiter));
     }
 
-    // The alert in its owner's private chat with this bot, with its one button, kept with its copies.
-    // False for a person who linked no Telegram; a chat they never opened with this bot throws.
+    // One that reached nobody.
+    public void WithdrawAlert(string cardId)
+    {
+        if (_pending.TryRemove(cardId, out var waiter))
+        {
+            waiter.SetResult(ChannelProtocol.NoAnswer);
+        }
+    }
+
+    // The alert in its owner's private chat with this bot, with its one button, in place of the message that
+    // showed it before: only a new one sounds, and the chat holds one card. False for a person who linked no
+    // Telegram; a chat they never opened with this bot throws.
     public async Task<bool> ShowAlertInPrivateChatAsync(
-        string alertId, Account owner, string text, ITelegramBotClient botClient, TelegramAccess access,
+        string cardId, Account owner, string text, ITelegramBotClient botClient, TelegramAccess access,
         CancellationToken ct)
     {
         if (await access.PrivateChatOfAsync(owner, ct) is not { } privateChat)
@@ -63,30 +75,50 @@ public sealed class ApprovalCallbackRouter
             return false;
         }
 
+        if (!_pending.TryGetValue(cardId, out var card))
+        {
+            return true;
+        }
+
+        var before = card.ShownMessages;
         var sent = await botClient.SendMessage(
             privateChat, $"\u23f0 <b>{HtmlEncode(text)}</b>", ParseMode.Html,
             replyMarkup: new InlineKeyboardMarkup(
-                [[InlineKeyboardButton.WithCallbackData("Dismiss", $"{DismissCallbackPrefix}{alertId}")]]),
+                [[InlineKeyboardButton.WithCallbackData("Dismiss", $"{DismissCallbackPrefix}{cardId}")]]),
             cancellationToken: CancellationToken.None);
-        Shown(alertId, botClient, privateChat, sent.MessageId);
+        await ShownAsync(card, new ShownMessage(botClient, privateChat, sent.MessageId));
+        await Task.WhenAll(before.Select(message => TakeAwayAsync(card, message)));
         return true;
     }
 
-    // It ended elsewhere — dismissed on another channel or with ./dismiss, or rung out — so every copy
-    // says which and offers its button no more.
-    public async Task SettleAlertAsync(string alertId, bool dismissed, CancellationToken cancellationToken)
+    // One Telegram will not take away stays with the others, and says with them what became of the alert.
+    private static async Task TakeAwayAsync(ApprovalWaiter card, ShownMessage message)
     {
-        if (!_pending.TryRemove(alertId, out var waiter))
+        try
         {
-            return;
+            await message.BotClient.DeleteMessage(message.ChatId, message.MessageId, CancellationToken.None);
+            card.TakenAway(message);
         }
-
-        waiter.SetResult(ChannelProtocol.NoAnswer);
-        await EditAllAsync(waiter, EndedAlertLine(waiter.AlertText ?? "", dismissed ? "dismissed" : "stopped ringing"), cancellationToken);
+        catch (RequestException)
+        {
+        }
     }
 
+    // It ended elsewhere — dismissed on another channel, by another of its people or with ./dismiss, or rung out —
+    // so every copy of every card says which and offers its button no more.
+    public Task SettleAlertAsync(string alertId, bool dismissed, CancellationToken cancellationToken) =>
+        Task.WhenAll(_pending
+            .Where(entry => entry.Value.Alert?.AlertId == alertId)
+            .Where(entry => _pending.TryRemove(entry))
+            .Select(entry =>
+            {
+                entry.Value.SetResult(ChannelProtocol.NoAnswer);
+                return EditAllAsync(entry.Value, EndedAlertLine(entry.Value.Alert!, dismissed), cancellationToken);
+            }));
+
     // Plain text, as every edit is (EditAllAsync).
-    private static string EndedAlertLine(string text, string outcome) => $"\u23f0 {text} \u2014 {outcome}";
+    private static string EndedAlertLine(RungAlert alert, bool dismissed) =>
+        $"\u23f0 {alert.Text} \u2014 {(dismissed ? "dismissed" : "stopped ringing")}";
 
     private string Mint(ApprovalWaiter waiter)
     {
@@ -104,6 +136,14 @@ public sealed class ApprovalCallbackRouter
         }
     }
 
+    // A copy that was on its way as the others were told what became of it is told too, or it would keep a button
+    // nobody waits on.
+    private static Task ShownAsync(ApprovalWaiter waiter, ShownMessage message)
+    {
+        waiter.Shown(message);
+        return waiter.Outcome is { } outcome ? EditAsync(message, outcome, CancellationToken.None) : Task.CompletedTask;
+    }
+
     // The question put in its asker's private chat with the bot, whose id is their own Telegram id,
     // on the same keyboard, and kept with its other copies: where a group's question reaches its asker
     // alone, and where another channel's is offered to them. False for a person who linked no Telegram;
@@ -119,10 +159,15 @@ public sealed class ApprovalCallbackRouter
             return false;
         }
 
+        if (!_pending.TryGetValue(approvalId, out var waiter))
+        {
+            return true;
+        }
+
         var sent = await botClient.SendMessage(
             privateChat, FormatApprovalMessage(requests), ParseMode.Html,
             replyMarkup: CreateApprovalKeyboard(approvalId), cancellationToken: CancellationToken.None);
-        Shown(approvalId, botClient, privateChat, sent.MessageId);
+        await ShownAsync(waiter, new ShownMessage(botClient, privateChat, sent.MessageId));
         return true;
     }
 
@@ -188,7 +233,7 @@ public sealed class ApprovalCallbackRouter
         // the accounts service could not be asked about is neither, and is asked to come again.
         if (await waiter.MayAnswer.RefusalAsync(
                 callbackQuery.From.Id,
-                waiter.AlertText is null ? "This approval isn't yours" : "This alert isn't yours",
+                waiter.Alert is null ? "This approval isn't yours" : "This alert isn't yours",
                 cancellationToken) is { } refusal)
         {
             await botClient.AnswerCallbackQuery(callbackQuery.Id, refusal, cancellationToken: cancellationToken);
@@ -207,8 +252,8 @@ public sealed class ApprovalCallbackRouter
         }
 
         var answered = result == "denied" ? "\u274c Rejected" : "\u2705 Approved";
-        var (told, outcome) = waiter.AlertText is { } alertText
-            ? ("Dismissed", EndedAlertLine(alertText, "dismissed"))
+        var (told, outcome) = waiter.Alert is { } alert
+            ? ("Dismissed", EndedAlertLine(alert, dismissed: true))
             : (answered, answered);
         try
         {
@@ -232,19 +277,23 @@ public sealed class ApprovalCallbackRouter
         return true;
     }
 
-    private static Task EditAllAsync(ApprovalWaiter waiter, string text, CancellationToken cancellationToken) =>
-        Task.WhenAll(waiter.ShownMessages.Select(async shown =>
+    private static Task EditAllAsync(ApprovalWaiter waiter, string text, CancellationToken cancellationToken)
+    {
+        waiter.Outcome = text;
+        return Task.WhenAll(waiter.ShownMessages.Select(shown => EditAsync(shown, text, cancellationToken)));
+    }
+
+    private static async Task EditAsync(ShownMessage shown, string text, CancellationToken cancellationToken)
+    {
+        try
         {
-            try
-            {
-                await shown.BotClient.EditMessageText(
-                    shown.ChatId, shown.MessageId, text, cancellationToken: cancellationToken);
-            }
-            catch
-            {
-                // Best effort — message may have been deleted
-            }
-        }));
+            await shown.BotClient.EditMessageText(shown.ChatId, shown.MessageId, text, cancellationToken: cancellationToken);
+        }
+        catch
+        {
+            // Best effort — message may have been deleted
+        }
+    }
 
     // The question as both of its senders put it: the group or chat that asked, and a private chat it is
     // offered or copied to. A group's copy is read by everyone in it, so its reason speaks of the person
@@ -317,13 +366,13 @@ public sealed class ApprovalCallbackRouter
         catch (OperationCanceledException)
         {
             // Nobody answered: the copies must stop asking, or a keyboard that looks live stays in the
-            // chat and the person is told nothing. An alert is called off by its settle, which says so.
-            if (waiter.AlertText is null && _pending.TryRemove(approvalId, out _))
+            // chat and the person is told nothing.
+            if (_pending.TryRemove(approvalId, out _))
             {
                 await EditAllAsync(waiter,
-                    waiter.TimedOut
-                        ? "\u231b Not answered in time, so it was not run"
-                        : "This question is no longer asked",
+                    waiter.Alert is { } alert ? EndedAlertLine(alert, dismissed: false)
+                    : waiter.TimedOut ? "\u231b Not answered in time, so it was not run"
+                    : "This question is no longer asked",
                     CancellationToken.None);
             }
 
@@ -335,6 +384,8 @@ public sealed class ApprovalCallbackRouter
             waiter.Dispose();
         }
     }
+
+    private sealed record RungAlert(string AlertId, string Text);
 
     private sealed record ShownMessage(ITelegramBotClient BotClient, long ChatId, int MessageId);
 
@@ -358,16 +409,27 @@ public sealed class ApprovalCallbackRouter
 
         public bool TimedOut => _timeoutCts.IsCancellationRequested;
 
-        // What a ringing timer's message says, for its edits; null on an approval.
-        public string? AlertText { get; init; }
+        // The alert a card is of; null on an approval.
+        public RungAlert? Alert { get; init; }
 
         public Task<string> Task => _tcs.Task;
+
+        // What its copies were told became of it; null while it waits.
+        private volatile string? _outcome;
+
+        public string? Outcome
+        {
+            get => _outcome;
+            set => _outcome = value;
+        }
 
         private readonly ConcurrentDictionary<(long, int), ShownMessage> _shown = new();
 
         public IReadOnlyList<ShownMessage> ShownMessages => [.. _shown.Values];
 
         public void Shown(ShownMessage message) => _shown.TryAdd((message.ChatId, message.MessageId), message);
+
+        public void TakenAway(ShownMessage message) => _shown.TryRemove((message.ChatId, message.MessageId), out _);
 
         // False where it was settled, or ran out, before.
         public bool SetResult(string result) => _tcs.TrySetResult(result);

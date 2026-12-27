@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, countCycles, cycleStatus, dayAction, daysBetween, daysLate, forecast, history, localDay, MAX_PERIOD_DAYS, monthGrid, periodProblem, phaseShift, refusedBecause, shiftMonth, trends } from "./cycle";
+import { addDays, countCycles, cycleStatus, dayAction, daysBetween, daysLate, forecast, history, localDay, MAX_PERIOD_DAYS, monthGrid, periodProblem, phaseShift, shiftMonth, trends } from "./cycle";
 import cycleCases from "./cases/cycles.json";
 import forecastCases from "./cases/forecast.json";
 import type { Period } from "./types";
@@ -234,30 +234,6 @@ describe("monthGrid with a forecast", () => {
       Array.from({ length: 16 }, (_, n) => addDays("2026-10-14", n)),
     );
     expect(october.some((cell) => cell?.period && (cell.expected || cell.fertile))).toBe(false);
-  });
-});
-
-describe("a save the server refused", () => {
-  // Two of her phones tapping "my period started today": the page that lost read her log before the
-  // other's period was there, so its own check passed and the server's refusal read as a bad number.
-  it("is read again against her log as it is now, and says the clash", async () => {
-    const now = [period("2026-11-05", null, "other-phone")];
-
-    const refused = await refusedBecause({ start: "2026-11-05", end: null }, undefined, "2026-11-05", async () => now);
-
-    expect(refused).toEqual({ periods: now, problem: { key: "periodOverlaps", start: "2026-11-05" } });
-  });
-
-  it("says nothing of its own when her log as it is now has no clash", async () => {
-    const refused = await refusedBecause({ start: "2026-11-05", end: null }, undefined, "2026-11-05", async () => []);
-
-    expect(refused).toEqual({ periods: [], problem: null });
-  });
-
-  it("is null when her log cannot be read again", async () => {
-    const refused = await refusedBecause({ start: "2026-11-05", end: null }, undefined, "2026-11-05", () => Promise.reject(new Error("offline")));
-
-    expect(refused).toBeNull();
   });
 });
 

@@ -15,7 +15,8 @@ public class TextDiskFileSystem(
     string mountDescription,
     IFileSystemClient client,
     LibraryPathConfig root,
-    string[]? allowedExtensions) : DiskFileSystem(filesystemName, mountDescription, client, root)
+    string[]? allowedExtensions,
+    ArrivingFiles arriving) : DiskFileSystem(filesystemName, mountDescription, client, root, arriving)
 {
     private readonly TextReadTool _read = new(root.BaseLibraryPath, allowedExtensions);
     private readonly TextCreateTool _create = new(root.BaseLibraryPath, allowedExtensions);

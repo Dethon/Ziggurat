@@ -1,4 +1,4 @@
-# web-browsing — description 121 / 130 tokens, body 2800 / 2800 tokens, served by mcp-websearch
+# web-browsing — description 121 / 130 tokens, body 2833 / 2840 tokens, served by mcp-websearch
 
 ================================================================================================
 
@@ -41,7 +41,8 @@ for a clean article without ads and navigation, `scrollToLoad` for lazy-loaded c
 `offset` (the `nextOffset` the previous call returned) for the remainder. When the page you
 opened for an answer arrives truncated, read its remainder before opening a different
 page — the answer is usually in the tail you have not read, and another page's snippet is
-a promise, not the page.
+a promise, not the page. `[hidden: …]` is text the page holds but does not show now: a closed
+tab's can be answered from, a notice's ("Sold out") is not so.
 
 **Looking at a picture.** web_browse lists each image where it sits in the page text, as
 `[image i-1: what the page calls it]`. Pass those refs to view_image to see the pictures

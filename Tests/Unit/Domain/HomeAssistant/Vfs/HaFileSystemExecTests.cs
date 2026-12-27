@@ -49,6 +49,28 @@ public class HaFileSystemExecTests
         client.LastCall.ShouldBeNull();
     }
 
+    [Fact]
+    public async Task Exec_WhatAnActionChanged_NamesNothingTheHomeHides()
+    {
+        var client = new FakeHaClient
+        {
+            States = { Entity("light.kitchen", "off"), Entity("sensor.kitchen_relay", "off") },
+            Services = { Service("light", "turn_on", AnyEntityTarget()) },
+            AreaTemplateJson =
+                """{"areas":[{"id":"kitchen","name":"Kitchen","entities":["light.kitchen","sensor.kitchen_relay"]}],"hidden":["sensor.kitchen_relay"]}""",
+            CallHandler = (_, _, _, _) => new HaServiceCallResult
+            {
+                ChangedEntities = [Entity("light.kitchen", "on"), Entity("sensor.kitchen_relay", "on")]
+            }
+        };
+        var fs = new HaFileSystem(new HaCatalogProvider(() => client, new FakeTimeProvider()), () => client);
+
+        var result = await fs.ExecAsync("entities/light/kitchen", "./turn_on", null, CancellationToken.None);
+
+        var stdout = result.ShouldBeOfType<FsResult<FsExecResult>.Ok>().Value.Stdout;
+        JsonNode.Parse(stdout)!["changed"]!.AsArray().Select(line => line!.GetValue<string>()).ShouldBe(["light.kitchen → on"]);
+    }
+
     // The skill says every instant the mount shows is on the home's clock, and what a service answered
     // was the one that was not: an hourly forecast read two hours early in summer.
     [Fact]
@@ -123,6 +145,33 @@ public class HaFileSystemExecTests
         var fs = Build(out _);
         var result = await fs.ExecAsync("entities/light", "./turn_on", null, CancellationToken.None);
         result.ShouldBeOfType<FsResult<FsExecResult>.Ok>().Value.ExitCode.ShouldBe(127);
+    }
+
+    // The listing gives an action a path of its own, and a call that names it there runs it as from the entity's
+    // directory.
+    [Fact]
+    public async Task Exec_AtTheActionsOwnPath_RunsItAsFromTheEntitysDirectory()
+    {
+        var fs = Build(out var client);
+
+        var ran = await fs.ExecAsync("entities/light/kitchen/turn_on", "./turn_on --brightness_pct 60", null, CancellationToken.None);
+
+        ran.ShouldBeOfType<FsResult<FsExecResult>.Ok>().Value.ExitCode.ShouldBe(0);
+        client.LastCall!.Value.EntityId.ShouldBe("light.kitchen");
+        client.LastCall.Value.Data!["brightness_pct"]!.GetValue<int>().ShouldBe(60);
+    }
+
+    [Theory]
+    [InlineData("entities/light/kitchen/open_cover")]
+    [InlineData("entities/light/kitchen/state.json")]
+    public async Task Exec_AtALeafThatIsNoActionOfTheEntitys_Returns127_AndCallsNothing(string path)
+    {
+        var fs = Build(out var client);
+
+        var ran = await fs.ExecAsync(path, "./turn_on", null, CancellationToken.None);
+
+        ran.ShouldBeOfType<FsResult<FsExecResult>.Ok>().Value.ExitCode.ShouldBe(127);
+        client.LastCall.ShouldBeNull();
     }
 
     [Fact]

@@ -2,6 +2,7 @@ using System.Text;
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.FileSystem;
+using Domain.Tools.Files;
 using Domain.Tools.Printing;
 using Domain.Tools.Printing.Vfs;
 using Infrastructure.Printing;
@@ -20,13 +21,13 @@ public class PrinterQueueFileSystemTests : IDisposable
     private PrintQueueCoordinator _coordinator = null!;
     private readonly PrintQueueGate _gate = new();
 
-    private PrinterQueueFileSystem Build(TimeSpan? regexMatchTimeout = null)
+    private PrinterQueueFileSystem Build(TimeSpan? regexMatchTimeout = null, PrintSpool? spool = null)
     {
-        _spool = new PrintSpool(_root, _clock);
+        _spool = spool ?? new PrintSpool(_root, _clock);
         _coordinator = new PrintQueueCoordinator(_spool, _printer, _gate, _clock,
             TimeSpan.FromMilliseconds(500), TimeSpan.FromMilliseconds(500));
         return new PrinterQueueFileSystem(
-            _spool, _printer, _gate, "text,jpeg,pwg-raster,urf,pcl", regexMatchTimeout, _clock);
+            _spool, _printer, _gate, "text,jpeg,pwg-raster,urf,pcl", new ArrivingFiles(_root, _clock), regexMatchTimeout, _clock);
     }
 
     // status.json's submittedAt is read beside a turn prefix that speaks local time; a UTC stamp
@@ -194,6 +195,105 @@ public class PrinterQueueFileSystemTests : IDisposable
         Encoding.UTF8.GetString(_printer.Submissions[^1].Document).ShouldBe("first half, second half");
     }
 
+    // Either is whole and has its own job: the old one until nothing can stop the new one any more, and from then on that.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ADocumentCutOffAsItTakesAnothersPlace_LeavesOneOfTheTwoToPrint(bool beforeTheOldOneIsCancelled)
+    {
+        using var cut = new CancellationTokenSource();
+        var asked = new AskedClock();
+        var fs = Build(spool: new PrintSpool(_root, asked));
+        await fs.CreateAsync("note.txt", "old", overwrite: true, true, CancellationToken.None);
+        await _spool.MarkSubmittedAsync("note.txt", 7, _clock.GetUtcNow(), CancellationToken.None);
+        if (beforeTheOldOneIsCancelled)
+        {
+            asked.Asked = cut.Cancel;
+        }
+        else
+        {
+            _printer.Cancelling = cut.Cancel;
+        }
+
+        var sent = fs.WriteBlobAsync(
+            new BlobPart("note.txt", Convert.ToBase64String("new"u8), Overwrite: true) { Transfer = "one", Last = true }, cut.Token);
+
+        await Task.WhenAny(sent);
+        cut.IsCancellationRequested.ShouldBeTrue();
+        sent.IsCanceled.ShouldBe(beforeTheOldOneIsCancelled);
+        _printer.Canceled.ShouldBe(beforeTheOldOneIsCancelled ? [] : [7]);
+        (await _spool.ReadAllBytesAsync("note.txt", CancellationToken.None)).ShouldBe(beforeTheOldOneIsCancelled ? "old"u8.ToArray() : "new"u8.ToArray());
+        (await _spool.GetAsync("note.txt", CancellationToken.None))!.JobId.ShouldBe(beforeTheOldOneIsCancelled ? 7 : null);
+        Directory.GetFiles(_root).Length.ShouldBe(2);
+    }
+
+    // The printer has given the old one up by then, so the new one is all there is to print.
+    [Theory]
+    [InlineData("create")]
+    [InlineData("edit")]
+    [InlineData("copy")]
+    [InlineData("an older agent's part")]
+    [InlineData("remove")]
+    public async Task AWriteCutOffAsTheOldJobIsCancelled_GoesOnToItsEnd(string way)
+    {
+        using var cut = new CancellationTokenSource();
+        var fs = Build();
+        await fs.CreateAsync("other.txt", "new", overwrite: true, true, CancellationToken.None);
+        await fs.CreateAsync("note.txt", "old", overwrite: true, true, CancellationToken.None);
+        await _spool.MarkSubmittedAsync("note.txt", 7, _clock.GetUtcNow(), CancellationToken.None);
+        _printer.Cancelling = cut.Cancel;
+
+        await (way switch
+        {
+            "create" => (Task)fs.CreateAsync("note.txt", "new", overwrite: true, true, cut.Token),
+            "edit" => fs.EditAsync("note.txt", [new TextEdit("old", "new")], cut.Token),
+            "copy" => fs.CopyAsync("other.txt", "note.txt", overwrite: true, true, cut.Token),
+            "remove" => fs.DeleteAsync("note.txt", cut.Token),
+            _ => fs.WriteBlobAsync(new BlobPart("note.txt", Convert.ToBase64String("new"u8), Overwrite: true), cut.Token)
+        });
+
+        cut.IsCancellationRequested.ShouldBeTrue();
+        (await _spool.ReadAllBytesAsync("note.txt", CancellationToken.None)).ShouldBe(way == "remove" ? null : "new"u8.ToArray());
+        (await _spool.GetAsync("note.txt", CancellationToken.None))?.JobId.ShouldBeNull();
+    }
+
+    private sealed class AskedClock : FakeTimeProvider
+    {
+        public Action? Asked { get; set; }
+
+        public override DateTimeOffset GetUtcNow()
+        {
+            Asked?.Invoke();
+            return base.GetUtcNow();
+        }
+    }
+
+    // However long its parts are apart, it prints once and whole; the one it replaces goes on printing until then.
+    [Fact]
+    public async Task ADocumentCopiedIn_IsQueuedOnceAllOfItHasCome()
+    {
+        var fs = Build();
+        var jobId = await SubmittedAsync(fs, "note.txt", "the old one");
+
+        await fs.Held().WriteChunksAsync("note.txt", slowly(), overwrite: true, createDirectories: true, CancellationToken.None);
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        await _coordinator.TickAsync(CancellationToken.None);
+
+        _printer.Canceled.ShouldBe([jobId]);
+        _printer.Submissions.Select(job => Encoding.UTF8.GetString(job.Document)).ShouldBe(["the old one", "one, two, three"]);
+
+        async IAsyncEnumerable<ReadOnlyMemory<byte>> slowly()
+        {
+            foreach (var part in new[] { "one, ", "two, ", "three" })
+            {
+                yield return Encoding.UTF8.GetBytes(part);
+                _clock.Advance(TimeSpan.FromSeconds(1));
+                await _coordinator.TickAsync(CancellationToken.None);
+                _printer.Canceled.ShouldBeEmpty();
+            }
+        }
+    }
+
     // Taken off the queue, or printed and gone, while the rest of it was still being copied in: a later part
     // written on its own is a document of zeros up to where it starts, and it would print.
     [Fact]
@@ -282,7 +382,7 @@ public class PrinterQueueFileSystemTests : IDisposable
 
     private static Task<FsResult<FsBlobWriteResult>> WriteAsync(
         PrinterQueueFileSystem fs, string name, byte[] bytes, bool overwrite, long offset = 0) =>
-        fs.WriteBlobAsync(name, Convert.ToBase64String(bytes), offset, overwrite, true, CancellationToken.None);
+        fs.WriteBlobAsync(new BlobPart(name, Convert.ToBase64String(bytes), offset, overwrite), CancellationToken.None);
 
     private async Task<int> SubmittedAsync(PrinterQueueFileSystem fs, string name, string text)
     {

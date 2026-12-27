@@ -8,6 +8,7 @@ using Domain.DTOs.FileSystem;
 using Domain.DTOs.Printing;
 using Domain.Prompts;
 using Domain.Tools;
+using Domain.Tools.Files;
 using Domain.Tools.FileSystem;
 using Domain.Tools.Printing;
 using Domain.Tools.Text;
@@ -19,6 +20,7 @@ public sealed class PrinterQueueFileSystem(
     IPrinterClient printer,
     PrintQueueGate gate,
     string supportedFormats,
+    ArrivingFiles arriving,
     TimeSpan? regexMatchTimeout = null,
     TimeProvider? timeProvider = null) : FileSystemBackendBase
 {
@@ -66,8 +68,8 @@ public sealed class PrinterQueueFileSystem(
         "Read a chunk of a queued document's raw bytes as base64. Returns { contentBase64, eof, totalBytes }.";
 
     public override string DescribeBlobWrite =>
-        "Write a chunk of raw bytes (base64) to a queued document. offset=0 starts it; the document "
-        + "prints once writes go quiet.";
+        "Write a chunk of raw bytes (base64) of a document. offset=0 starts it; it is queued to print once the "
+        + "chunk with last=true of its `transfer` has come, or, where the chunks name none, once writes go quiet.";
 
     public override async Task<FsResult<FsBlobReadResult>> ReadBlobAsync(
         string path, long offset, int length, CancellationToken ct)
@@ -92,67 +94,18 @@ public sealed class PrinterQueueFileSystem(
         });
     }
 
-    public override async Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(
-        string path, string contentBase64, long offset, bool overwrite, bool createDirectories, CancellationToken ct)
+    public override async Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(BlobPart part, CancellationToken ct)
     {
-        var node = PrinterQueuePath.Parse(path);
+        var node = PrinterQueuePath.Parse(part.Path);
         if (node.Kind != PrinterNodeKind.DocumentFile)
         {
-            return Invalid<FsBlobWriteResult>($"Cannot write to '{path}'. Write documents to /print-queue/<filename>.");
+            return Invalid<FsBlobWriteResult>($"Cannot write to '{part.Path}'. Write documents to /print-queue/<filename>.");
         }
 
-        var fileName = node.FileName!;
-        byte[] bytes;
-        try
-        {
-            bytes = Convert.FromBase64String(contentBase64);
-        }
-        catch (FormatException ex)
-        {
-            return Invalid<FsBlobWriteResult>($"contentBase64 is not valid base64: {ex.Message}");
-        }
-
-        // The first chunk carries the file header; reject formats the printer cannot render before
-        // anything is spooled, so unsupported files fail the copy instead of printing as gibberish.
-        if (offset == 0)
-        {
-            var format = PrintableContent.DetectFormat(bytes);
-            if (!PrintableContent.IsSupported(format, supportedFormats))
-            {
-                return Fail<FsBlobWriteResult>(ToolError.Codes.UnsupportedOperation,
-                    $"'{fileName}' looks like '{format}', which this printer cannot render. Supported formats: {supportedFormats}.",
-                    hint: "Convert it to a supported format first (e.g. export an image as JPEG).");
-            }
-        }
-
-        using var _ = await gate.AcquireAsync(ct);
-        var queued = await spool.GetAsync(fileName, ct);
-        if (offset == 0 && !overwrite && queued is not null)
-        {
-            return AlreadyQueued<FsBlobWriteResult>(fileName);
-        }
-
-        // The queue is free between two parts of one document, so it may have been removed, or printed and
-        // gone, or replaced: a part written where nothing leads up to it would print.
-        if (offset != 0 && queued?.SizeBytes != offset)
-        {
-            return Invalid<FsBlobWriteResult>(
-                $"offset {offset} does not continue '{fileName}' ({(queued is null ? "no longer queued" : $"{queued.SizeBytes} bytes queued")}): "
-                + "copy the document in again from its start.");
-        }
-
-        // A later chunk too: writes that went quiet past the debounce had their first part submitted, and
-        // the document is printed whole or not at all.
-        await CancelIfSubmittedAsync(fileName, ct);
-        await spool.WriteBytesAsync(fileName, "application/octet-stream", bytes, offset, ct);
-        var entry = await spool.GetAsync(fileName, ct);
-        return new FsResult<FsBlobWriteResult>.Ok(new FsBlobWriteResult
-        {
-            Path = path,
-            BytesWritten = bytes.Length,
-            TotalBytes = entry?.SizeBytes ?? bytes.Length
-        });
+        return await arriving.TakeAsync(part, Place(node.FileName!), ct);
     }
+
+    private QueuedDocumentPlace Place(string fileName) => new(spool, printer, gate, supportedFormats, fileName);
 
     // Read by a model, not a browser: an offset's `+` is written as itself, not as `\u002B`.
     private static readonly JsonSerializerOptions _json = new()
@@ -250,9 +203,9 @@ public sealed class PrinterQueueFileSystem(
             return AlreadyQueued<FsCreateResult>(node.FileName!);
         }
 
-        await CancelIfSubmittedAsync(node.FileName!, ct);
+        await Place(node.FileName!).CancelIfSubmittedAsync();
         var bytes = Encoding.UTF8.GetBytes(content);
-        await spool.WriteBytesAsync(node.FileName!, "text/plain", bytes, 0, ct);
+        await spool.WriteBytesAsync(node.FileName!, "text/plain", bytes, 0, CancellationToken.None);
 
         return new FsResult<FsCreateResult>.Ok(new FsCreateResult
         {
@@ -310,8 +263,8 @@ public sealed class PrinterQueueFileSystem(
         }
 
         // Replacing the spooled bytes (offset 0) resets the lifecycle to unsubmitted; cancel any in-flight job first.
-        await CancelIfSubmittedAsync(node.FileName!, ct);
-        await spool.WriteBytesAsync(node.FileName!, "text/plain", Encoding.UTF8.GetBytes(text), 0, ct);
+        await Place(node.FileName!).CancelIfSubmittedAsync();
+        await spool.WriteBytesAsync(node.FileName!, "text/plain", Encoding.UTF8.GetBytes(text), 0, CancellationToken.None);
 
         return new FsResult<FsEditResult>.Ok(new FsEditResult
         {
@@ -407,8 +360,8 @@ public sealed class PrinterQueueFileSystem(
         }
 
         // The crux: cancelling before the printer finishes means it will not print.
-        await CancelIfSubmittedAsync(node.FileName!, ct);
-        await spool.RemoveAsync(node.FileName!, ct);
+        await Place(node.FileName!).CancelIfSubmittedAsync();
+        await spool.RemoveAsync(node.FileName!, CancellationToken.None);
 
         return new FsResult<FsRemoveResult>.Ok(new FsRemoveResult
         {
@@ -444,8 +397,8 @@ public sealed class PrinterQueueFileSystem(
         // No format check needed: the source is already a spooled document, so it passed the
         // format gate on the way in and cannot introduce an unsupported payload.
         var srcEntry = await spool.GetAsync(src.FileName!, ct);
-        await CancelIfSubmittedAsync(dst.FileName!, ct);
-        await spool.WriteBytesAsync(dst.FileName!, srcEntry!.ContentType, bytes, 0, ct);
+        await Place(dst.FileName!).CancelIfSubmittedAsync();
+        await spool.WriteBytesAsync(dst.FileName!, srcEntry!.ContentType, bytes, 0, CancellationToken.None);
 
         return new FsResult<FsCopyResult>.Ok(new FsCopyResult
         {
@@ -457,17 +410,7 @@ public sealed class PrinterQueueFileSystem(
     }
 
     private static FsResult<T> AlreadyQueued<T>(string fileName) where T : class =>
-        Fail<T>(ToolError.Codes.AlreadyExists,
-            $"A job named '{fileName}' is already queued. Pass overwrite=true to replace it.");
-
-    private async Task CancelIfSubmittedAsync(string fileName, CancellationToken ct)
-    {
-        var entry = await spool.GetAsync(fileName, ct);
-        if (entry is { IsSubmitted: true })
-        {
-            await printer.CancelAsync(entry.JobId!.Value, ct);
-        }
-    }
+        new FsResult<T>.Err(QueuedDocumentPlace.AlreadyQueued(fileName));
 
     private async Task<string> RenderStatusAsync(CancellationToken ct)
     {

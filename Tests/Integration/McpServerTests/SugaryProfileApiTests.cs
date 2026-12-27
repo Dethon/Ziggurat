@@ -47,9 +47,6 @@ public class SugaryProfileApiTests
 
     private static string? Text(JsonNode? node, string field) => node![field]?.GetValue<string>();
 
-    private static async Task<string> ProblemAsync(HttpResponseMessage response) =>
-        Text(await ReadAsync(response), "detail")!;
-
     [Fact]
     public async Task AProfile_IsSavedAndReadBack_AndIsHersAlone()
     {
@@ -85,18 +82,18 @@ public class SugaryProfileApiTests
     }
 
     [Theory]
-    [InlineData("other", "type1", "2015-03-02", "Sex is female or male.")]
+    [InlineData("other", "type1", "2015-03-02", "unknown-word", "Sex is female or male.")]
     [InlineData("female", "type7", "2015-03-02",
-        "A diabetes type is type1, type2, lada, mody, gestational or other.")]
-    public async Task AnUnknownWord_IsRefusedAndNothingIsSaved(string sex, string type, string diagnosed, string problem)
+        "unknown-word", "A diabetes type is type1, type2, lada, mody, gestational or other.")]
+    public async Task AnUnknownWord_IsRefusedAndNothingIsSaved(
+        string sex, string type, string diagnosed, string code, string problem)
     {
         await using var server = await SugaryServer.StartAsync();
         var client = await server.SignedInAsync();
 
         var refused = await client.PutAsJsonAsync("/api/profile", Profile(sex, type, diagnosed));
 
-        refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await ProblemAsync(refused)).ShouldBe(problem);
+        await refused.ShouldBeRefusedAsync(code, problem);
         (await ProfileOfAsync(client))["sex"].ShouldBeNull();
     }
 
@@ -109,8 +106,8 @@ public class SugaryProfileApiTests
         var unborn = await client.PutAsJsonAsync("/api/profile", Profile(bornOn: FromToday(2)));
         var early = await client.PutAsJsonAsync("/api/profile", Profile(diagnosedOn: "2008-01-01", bornOn: "2009-06-14"));
 
-        (await ProblemAsync(unborn)).ShouldBe("A birth date can't be after today.");
-        (await ProblemAsync(early)).ShouldBe("A diagnosis can't be before the birth date.");
+        await unborn.ShouldBeRefusedAsync("in-future", "A birth date can't be after today.");
+        await early.ShouldBeRefusedAsync("diagnosed-before-birth", "A diagnosis can't be before the birth date.");
         (await ProfileOfAsync(client))["bornOn"].ShouldBeNull();
     }
 
@@ -122,8 +119,7 @@ public class SugaryProfileApiTests
 
         var refused = await client.PutAsJsonAsync("/api/profile", Profile(diagnosedOn: FromToday(2)));
 
-        refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await ProblemAsync(refused)).ShouldBe("A diagnosis can't be after today.");
+        await refused.ShouldBeRefusedAsync("in-future", "A diagnosis can't be after today.");
     }
 
     // One person, two phones: one says when she was diagnosed while the other, open since before,
@@ -170,20 +166,19 @@ public class SugaryProfileApiTests
     }
 
     [Theory]
-    [InlineData("shoe", "2026-10-01", 40.0, "A measurement is height or weight.")]
-    [InlineData("weight", null, 58.0, "A measurement needs the day it was taken.")]
-    [InlineData("height", "2026-10-01", 20.0, "A height is between 30 and 250 cm.")]
-    [InlineData("weight", "2026-10-01", 580.0, "A weight is between 1 and 400 kg.")]
+    [InlineData("shoe", "2026-10-01", 40.0, "unknown-word", "A measurement is height or weight.")]
+    [InlineData("weight", null, 58.0, "no-day", "A measurement needs the day it was taken.")]
+    [InlineData("height", "2026-10-01", 20.0, "height-out-of-range", "A height is between 30 and 250 cm.")]
+    [InlineData("weight", "2026-10-01", 580.0, "weight-out-of-range", "A weight is between 1 and 400 kg.")]
     public async Task AMeasurementOutOfBounds_IsRefusedAndNothingIsSaved(
-        string kind, string? on, double value, string problem)
+        string kind, string? on, double value, string code, string problem)
     {
         await using var server = await SugaryServer.StartAsync();
         var client = await server.SignedInAsync();
 
         var refused = await client.PostAsJsonAsync("/api/measurements", Measurement(kind, on, value));
 
-        refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await ProblemAsync(refused)).ShouldBe(problem);
+        await refused.ShouldBeRefusedAsync(code, problem);
         (await MeasurementsAsync(client)).ShouldBeEmpty();
     }
 
@@ -195,7 +190,7 @@ public class SugaryProfileApiTests
 
         var refused = await client.PostAsJsonAsync("/api/measurements", Measurement(on: FromToday(2)));
 
-        (await ProblemAsync(refused)).ShouldBe("A measurement can't be taken after today.");
+        await refused.ShouldBeRefusedAsync("in-future", "A measurement can't be taken after today.");
     }
 
     // A day has one weight: a second is a correction of the first, made on that one.
@@ -208,8 +203,9 @@ public class SugaryProfileApiTests
 
         var refused = await client.PostAsJsonAsync("/api/measurements", Measurement(value: 59));
 
-        refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await ProblemAsync(refused)).ShouldBe("That day already has a weight: change that one.");
+        var problem = await refused.ShouldBeRefusedAsync("day-taken");
+        (Text(problem, "detail"), Text(problem, "kind"), Text(problem, "on"))
+            .ShouldBe(("That day already has a weight: change that one.", "weight", "2026-10-01"));
         (await client.PostAsJsonAsync("/api/measurements", Measurement("height", value: 160)))
             .StatusCode.ShouldBe(HttpStatusCode.Created);
     }

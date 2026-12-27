@@ -110,9 +110,7 @@ public class SugaryAppAccessTests
 
     private static async Task ShouldBeUnreadableAsync(HttpResponseMessage response)
     {
-        var body = await response.Content.ReadAsStringAsync();
-        response.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable, body);
-        JsonNode.Parse(body)!["code"]!.GetValue<string>().ShouldBe("accounts-unavailable");
+        await response.ShouldBeRefusedAsync("accounts-unavailable", HttpStatusCode.ServiceUnavailable);
     }
 
     // Who the request is from is what was signed; plain headers naming someone else change nothing.

@@ -1,5 +1,6 @@
 using Shouldly;
 using Tests.Unit.WebChat.Client.Fixtures;
+using WebChat.Client.Models;
 using WebChat.Client.State;
 using WebChat.Client.State.Streaming;
 
@@ -54,6 +55,43 @@ public class StreamingStoreTests : IDisposable
 
         _store.State.StreamingByTopic.ShouldNotContainKey("topic-1");
         _store.State.StreamingTopics.ShouldNotContain("topic-1");
+    }
+
+    [Fact]
+    public void TheTurnsOnAStream_AreAPersonsOneAtATime_AndTheServicesBesideIt()
+    {
+        _dispatcher.Dispatch(new StreamStarted("topic-1"));
+        turns().ShouldBe(new RunningTurns());
+
+        // Two messages answered together are one turn.
+        asked("c-1");
+        asked("c-2");
+        asked(null);
+        turns().ShouldBe(new RunningTurns(Persons: true, Services: 1));
+
+        _dispatcher.Dispatch(new TurnEnded("topic-1", AgentInitiated: false));
+        turns().ShouldBe(new RunningTurns(Services: 1));
+        turns().Any.ShouldBeTrue();
+
+        // One that began with no message announced ends all the same.
+        _dispatcher.Dispatch(new TurnEnded("topic-1", AgentInitiated: true));
+        _dispatcher.Dispatch(new TurnEnded("topic-1", AgentInitiated: true));
+        turns().Any.ShouldBeFalse();
+
+        // Told from its start again when it is taken up after an interruption.
+        asked("c-3");
+        asked(null);
+        _dispatcher.Dispatch(new StreamStarted("topic-1"));
+        turns().ShouldBe(new RunningTurns());
+
+        asked(null);
+        _dispatcher.Dispatch(new StreamCompleted("topic-1"));
+        _store.State.TurnsByTopic.ShouldNotContainKey("topic-1");
+
+        void asked(string? sentAs) => _dispatcher.Dispatch(new TurnAsked(
+            "topic-1", new ChatMessageModel { Role = "user", Content = "hello", CorrelationId = sentAs }));
+
+        RunningTurns turns() => _store.State.TurnsByTopic["topic-1"];
     }
 
     // A chunk for a topic with no reply in flight used to be dropped here, because six writers

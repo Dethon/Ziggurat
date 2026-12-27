@@ -6,6 +6,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Domain.DTOs.Metrics;
+using Domain.Json;
 using Domain.Tools;
 using McpServerApps.Settings;
 using Microsoft.Extensions.Logging;
@@ -336,15 +337,13 @@ internal abstract record ScriptMessage
 
     public sealed record End(string Outcome, ScriptError? Error, TimeSpan? Took = null) : ScriptMessage;
 
-    private static readonly JsonDocumentOptions _strict = new() { AllowDuplicateProperties = false };
-
     // Throws a JsonException for what is no JSON, the same key twice included, unless it is cut: replaced, two
     // keys may be one.
     public static ScriptMessage? Read(string said)
     {
         var whole = HalfCharacters.Replaced(said);
         var cut = whole != said;
-        using var document = JsonDocument.Parse(whole, cut ? default : _strict);
+        using var document = JsonDocument.Parse(whole, cut ? default : WrittenJson.EachFieldOnce);
         var message = document.RootElement;
         if (message.ValueKind != JsonValueKind.Object)
         {

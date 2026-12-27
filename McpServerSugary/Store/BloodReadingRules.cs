@@ -1,6 +1,8 @@
+using McpServerSugary.Refusals;
+
 namespace McpServerSugary.Store;
 
-// What makes a blood reading one the log keeps. Each answer is the sentence the refusal says, or null.
+// What makes a blood reading one the log keeps. Each answer is the refusal, or null.
 public static class BloodReadingRules
 {
     // A meter's own range: under it a meter shows LO and over it HI, neither a number to keep.
@@ -12,13 +14,17 @@ public static class BloodReadingRules
 
     private const int MaxNoteLength = 200;
 
-    public static string? Problem(double? mgPerDl, DateTimeOffset? measuredAt, string? note, DateTimeOffset now) =>
+    public static Refusal? Problem(double? mgPerDl, DateTimeOffset? measuredAt, string? note, DateTimeOffset now) =>
         (mgPerDl, measuredAt) switch
         {
-            (_, null) => "A blood reading needs the time it was taken.",
-            (not (>= Lowest and <= Highest), _) => $"A blood reading is between {Lowest:0} and {Highest:0} mg/dL.",
-            _ when Note(note)?.Length > MaxNoteLength => $"A note can be at most {MaxNoteLength} characters.",
-            (_, { } at) when at > now + FutureSlack => "A blood reading can't be in the future.",
+            (_, null) => new Refusal(RefusalCode.NoTime, "A blood reading needs the time it was taken."),
+            (not (>= Lowest and <= Highest), _) => new Refusal(
+                RefusalCode.BloodOutOfRange, $"A blood reading is between {Lowest:0} and {Highest:0} mg/dL.",
+                ("low", Lowest), ("high", Highest)),
+            _ when Note(note)?.Length > MaxNoteLength => new Refusal(
+                RefusalCode.NoteTooLong, $"A note can be at most {MaxNoteLength} characters.", ("max", MaxNoteLength)),
+            (_, { } at) when at > now + FutureSlack => new Refusal(
+                RefusalCode.InFuture, "A blood reading can't be in the future."),
             _ => null
         };
 

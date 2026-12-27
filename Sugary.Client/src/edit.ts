@@ -1,5 +1,5 @@
 import { ApiError } from "./api";
-import { errorMessage } from "./errors";
+import { errorMessage, logChanged } from "./errors";
 import type { Translate } from "./i18n";
 
 // One edit of a record of hers, from the sheet that opens on it to the server's answer. Somebody else,
@@ -24,22 +24,30 @@ export interface Editable<R, F extends object, B extends object> extends Saveabl
   read: (fields: F, record: R | null) => B;
 }
 
-// A record of hers, opened with a change already in it or as it is; or a new one, and how it is made.
+// A record of hers, opened with a change already in it or as it is; or a new one, and how it is made: under one
+// name for as long as the sheet is open, so one whose answer was lost is not made twice when she saves again.
 export type Opening<R, F extends object, B extends object> =
   | { record: R; over?: Partial<F> }
-  | { blank: F; create: (body: B) => Promise<R> };
+  | { blank: F; create: (body: B, id: string) => Promise<R> };
 
-// What the screen behind does once the server has answered.
-export interface After<R> {
-  saved: (record: R) => void;
-  // Somebody changed it elsewhere, or deleted it (null): the list behind shows it so too.
+// The screen behind an edit, whose list says what her log did meanwhile.
+export interface Behind<R> {
+  // Somebody changed the record elsewhere, or deleted it (null).
   elsewhere: (now: R | null, was: R) => void;
-  // Any other failure, in the sheet's own words, or null where the sheet already shows why. Without it,
-  // a save's.
-  said?: Said;
+  // Refused over something the list does not show yet: a walk already going, a meal deleted. It is read again, so
+  // what is in the way is there to see; she is told why without waiting for it.
+  reread: (refused: unknown) => void;
 }
 
-type Said = (failure: unknown) => string | null | Promise<string | null>;
+// What is done once the server has answered.
+export interface After<R> extends Behind<R> {
+  saved: (record: R) => void;
+  // Any other failure, in the sheet's own words. Without it, a save's.
+  said?: (failure: unknown) => string;
+}
+
+// The same for what is asked of no record: a food deleted, a walk started.
+export type Asked<T> = Pick<After<T>, "saved" | "said"> & Partial<Pick<After<T>, "reread">>;
 
 export interface EditState<R, F extends object> {
   // The record this edit is of: as it opened, or as the server last answered it. Null until a new one is saved.
@@ -61,7 +69,7 @@ export interface Edit<R, F extends object> {
   set: (change: Partial<F> | ((now: F) => Partial<F>)) => void;
   save: (after: After<R>) => Promise<void>;
   // Anything else the sheet asks of the server: waited for, and its failure said, as a save's is.
-  run: <T>(work: () => Promise<T>, done: (result: T) => void, said?: Said) => Promise<void>;
+  run: <T>(work: () => Promise<T>, after: Asked<T>) => Promise<void>;
   // The record read again under a sheet still open: shown, with no word said, if it says something else now.
   follow: (record: R) => void;
 }
@@ -74,9 +82,13 @@ export function openEdit<R, F extends object, B extends object>(
   t: Translate,
 ): Edit<R, F> {
   const listeners = new Set<() => void>();
+  const id = crypto.randomUUID();
   const opened = "record" in opening ? opening.record : null;
   // The fields before anything was changed in them.
   let shown = "record" in opening ? editable.shown(opening.record) : opening.blank;
+  // Whether what is said is of a log that had changed: about the fields as they were sent, and no longer once
+  // one of them is another.
+  let overLog = false;
   let state = stateOf({
     record: opened,
     fields: "record" in opening ? { ...shown, ...opening.over } : shown,
@@ -115,7 +127,20 @@ export function openEdit<R, F extends object, B extends object>(
     if (state.record !== null) {
       return editable.update(state.record, changedOver(state.record), editable.recorded(state.record));
     }
-    return (opening as { create: (body: B) => Promise<R> }).create(editable.read(state.fields, null));
+    return (opening as { create: (body: B, id: string) => Promise<R> }).create(editable.read(state.fields, null), id);
+  }
+
+  async function waitedFor<T>(sent: Promise<T>, was: T | null, after: After<T>) {
+    overLog = false;
+    put({ busy: true, error: null });
+    const error = await answered(sent, was, t, {
+      ...after,
+      reread: (refused) => {
+        after.reread(refused);
+        overLog = true;
+      },
+    });
+    put({ busy: false, error });
   }
 
   return {
@@ -124,14 +149,17 @@ export function openEdit<R, F extends object, B extends object>(
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    set: (change) => put({ fields: { ...state.fields, ...(typeof change === "function" ? change(state.fields) : change) } }),
+    set: (change) =>
+      put({
+        fields: { ...state.fields, ...(typeof change === "function" ? change(state.fields) : change) },
+        error: overLog ? null : state.error,
+      }),
     save: async (after) => {
       if (!state.canSave) {
         return;
       }
       const [was, sent] = [state.record, sending()];
-      put({ busy: true, error: null });
-      const error = await answered(sent, was, t, {
+      await waitedFor(sent, was, {
         ...after,
         saved: (record) => {
           take(record);
@@ -146,13 +174,8 @@ export function openEdit<R, F extends object, B extends object>(
           after.elsewhere(now, was);
         },
       });
-      put({ busy: false, error });
     },
-    run: async (work, done, said) => {
-      put({ busy: true, error: null });
-      const error = await answered(work(), null, t, { saved: done, elsewhere: () => {}, said });
-      put({ busy: false, error });
-    },
+    run: (work, after) => waitedFor(work(), null, ofNoRecord(after)),
     follow: (record) => {
       // A save on its way is answered with something newer than whatever was read beside it.
       if (state.record !== null && !state.busy && !same(editable.recorded(record), editable.recorded(state.record))) {
@@ -175,12 +198,20 @@ export function changeNow<R, B extends object>(
   return answered(saveable.update(record, { ...recorded, ...change }, recorded), record, t, after);
 }
 
+// Anything else asked with one tap and no sheet: a walk started, the next pen, a record put back. What to say
+// of it, or null once it is done.
+export function askNow<T>(sent: Promise<T>, t: Translate, after: Asked<T>): Promise<string | null> {
+  return answered(sent, null, t, ofNoRecord(after));
+}
+
+const ofNoRecord = <T>(after: Asked<T>): After<T> => ({ reread: () => {}, ...after, elsewhere: () => {} });
+
 // The one reading of what the server answers a save. `was` is the record it was over; null for a new one.
 async function answered<R>(
   sent: Promise<R>,
   was: R | null,
   t: Translate,
-  { saved, elsewhere, said = (failure) => errorMessage(failure, t, "save") }: After<R>,
+  { saved, elsewhere, reread, said = (failure) => errorMessage(failure, t, "save") }: After<R>,
 ): Promise<string | null> {
   let kept: R;
   try {
@@ -193,6 +224,9 @@ async function answered<R>(
     if (was !== null && failure instanceof ApiError && failure.status === 404) {
       elsewhere(null, was);
       return t("errorDeletedElsewhere");
+    }
+    if (logChanged(failure)) {
+      reread(failure);
     }
     return said(failure);
   }

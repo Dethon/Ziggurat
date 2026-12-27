@@ -86,7 +86,7 @@ public class BroughtUploadTests(IsolatedSessionBrowserFixture fixture)
             {
                 services.AddSingleton(new TextDiskFileSystem(
                     "vault", "Notes.", new LocalFileSystemClient(),
-                    new LibraryPathConfig(Path.Combine(root, "vault")), allowedExtensions: null));
+                    new LibraryPathConfig(Path.Combine(root, "vault")), allowedExtensions: null, Arriving.Aside));
                 services.AddToolServer(new VaultSettings("vault"))
                     .AddFileSystemTools<TextDiskFileSystem>()
                     .AddFileSystemResource<TextDiskFileSystem>();

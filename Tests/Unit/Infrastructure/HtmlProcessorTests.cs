@@ -342,6 +342,145 @@ public class HtmlProcessorTests
         listed.ShouldBe(1);
     }
 
+    // A window is read without the one before it: words of a hidden part read as shown wherever the part's mark was
+    // in another window, and a cut within the mark left half of one.
+    [Fact]
+    public async Task ProcessAsync_AHiddenPartCutByAWindow_IsMarkedInEachWindow_AndNothingIsSkippedOrRepeated()
+    {
+        var html = "<html><body>" + string.Concat(Enumerable.Range(1, 12).Select(i =>
+            $"<p>shown{i} word word word</p><div {PageMarks.Hidden}>hidden{i} {string.Join(" ", Enumerable.Repeat("lorem", i * 5))}</div>"))
+            + "</body></html>";
+        var whole = await readAsync(0, 100_000);
+
+        foreach (var maxLength in Enumerable.Range(100, 60))
+        {
+            var windows = new List<string>();
+            for (int? offset = 0; offset is { } from;)
+            {
+                var window = await readAsync(from, maxLength);
+                windows.Add(window.Content!.Replace("\n\n[Content truncated...]", ""));
+                (window.NextOffset ?? int.MaxValue).ShouldBeGreaterThan(from);
+                offset = window.NextOffset;
+            }
+
+            wordsOf(string.Concat(windows)).ShouldBe(wordsOf(whole.Content!), $"maxLength {maxLength}");
+            foreach (var window in windows)
+            {
+                var hidden = Regex.Matches(window, @"\[hidden: ([^\[\]]*)\]").Select(part => part.Groups[1].Value).ToList();
+                hidden.ShouldNotContain(part => part.Contains("shown"), window);
+                Regex.Replace(window, @"\[hidden: [^\[\]]*\]", "").ShouldNotMatch(@"lorem|hidden|[\[\]]", window);
+            }
+        }
+
+        Task<HtmlProcessingResult> readAsync(int offset, int maxLength) => HtmlProcessor.ProcessAsync(
+            new BrowseRequest("t", "http://example.com/", MaxLength: maxLength, Offset: offset) { Caller = JudgmentCaller.None },
+            html, CancellationToken.None);
+
+        static string wordsOf(string text) => Regex.Replace(text.Replace("[hidden: ", "").Replace("]", ""), @"\s", "");
+    }
+
+    // Each window reads the page again, and a carousel turns between two of them: what one hid the next shows.
+    [Theory]
+    [InlineData("<p>shown <span{0}>slide{1} lorem ipsum</span></p>")]
+    [InlineData("<ul><li{0}>slide{1} lorem</li></ul>")]
+    [InlineData("<b><li{0}>slide{1} lorem</li></b>")]
+    [InlineData("<p><i><b{0}>slide{1}</b> lorem</i></p>")]
+    [InlineData("<blockquote{0}><p{0}>slide{1}</p><p{0}>lorem</p></blockquote>")]
+    [InlineData("<table><tr{0}><td{0}>slide{1}</td><td{0}>lorem</td></tr></table>")]
+    [InlineData("<table><tr><td{0}>slide{1}</td><td>lorem</td></tr></table>")]
+    [InlineData("<a href='/{1}'>shown <span{0}>slide{1} lorem</span></a>")]
+    [InlineData("<p><code>shown<i{0}> slide{1} <a href='/{1}'{0}>lorem</a> ipsum</i></code></p>")]
+    [InlineData("<pre>shown <i{0}>slide{1}\n  lorem</i></pre>")]
+    [InlineData("<a href='/{1}'><pre>shown <i{0}> slide{1} </i></pre></a>")]
+    [InlineData("<table><tr><td><pre>shown <i{0}> slide{1} </i></pre></td></tr></table>")]
+    public async Task ProcessAsync_WhatIsHiddenInOneWindowAndShownInTheNext_MovesNothing(string slide)
+    {
+        var slides = Enumerable.Range(1, 12).ToList();
+        var all = await windowsAsync(_ => false);
+        var odd = await windowsAsync(i => i % 2 == 1);
+        var even = await windowsAsync(i => i % 2 == 0);
+
+        odd.ShouldBe(all);
+        even.ShouldBe(all);
+        all.Count.ShouldBeGreaterThan(3);
+
+        // Where each window begins, and what it holds without its marks.
+        async Task<List<(int From, string Read)>> windowsAsync(Func<int, bool> isHidden)
+        {
+            var html = "<html><body>" + string.Concat(slides.Select(i =>
+                string.Format(slide, isHidden(i) ? $" {PageMarks.Hidden}" : "", i))) + "</body></html>";
+            var windows = new List<(int From, string Read)>();
+            for (int? offset = 0; offset is { } from;)
+            {
+                var window = await HtmlProcessor.ProcessAsync(
+                    new BrowseRequest("t", "http://example.com/", MaxLength: 70, Offset: from) { Caller = JudgmentCaller.None },
+                    html, CancellationToken.None);
+                windows.Add((from, Regex.Replace(window.Content!, @"\[hidden: ((?:[^\[\]]|\[[^\[\]]*\])*)\]", "$1")));
+                offset = window.NextOffset;
+            }
+
+            return windows;
+        }
+    }
+
+    // However the page is read: whole, the part a selector names, or the article taken out of it.
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("article", false)]
+    [InlineData("article *", false)]
+    [InlineData(null, true)]
+    public async Task ProcessAsync_WhatThePageHidesAndSetsApart_IsToldInEveryReading(string? selector, bool readability)
+    {
+        var html = $"""
+            <html><body><nav><a href="/">Home</a></nav><article><h1>Coats</h1>
+            <p>{string.Join(" ", Enumerable.Repeat("A warm coat, for a cold month.", 40))}</p>
+            <p><span {PageMarks.Apart}="space">2</span><span {PageMarks.Apart}="space">450 €</span>
+            <span {PageMarks.Hidden} hidden>Sold out</span> Available</p>
+            <div {PageMarks.Hidden} style="color: red; display: none"><p {PageMarks.Hidden}>Only in the shop, which is closed on Sundays, and on Mondays too.</p></div>
+            </article></body></html>
+            """;
+        var request = new BrowseRequest("t", "http://example.com/", selector, MaxLength: 100_000, UseReadability: readability)
+        {
+            Caller = JudgmentCaller.None
+        };
+
+        var read = (await HtmlProcessor.ProcessAsync(request, html, CancellationToken.None)).Content.ShouldNotBeNull();
+
+        read.ShouldContain("2 450 €");
+        read.ShouldContain("[hidden: Sold out] Available");
+        read.ShouldContain("[hidden: Only in the shop, which is closed on Sundays, and on Mondays too.]");
+    }
+
+    // The page an action led to is told by its beginning, read as a browse of it would be: its own part, where it
+    // names one that says anything.
+    [Theory]
+    [InlineData("<nav>Sitemap</nav><main></main><main><h1>Thank you</h1><p>Order <a href='https://shop.test/o/4471?utm_source=x'>4471</a></p></main>", "# Thank you\n\nOrder [4471](/o/4471)")]
+    [InlineData("<nav>Sitemap</nav><main data-ziggurat-hidden>Loading</main><p>Thank you</p>", "Sitemap\n\n[hidden: Loading]\n\nThank you")]
+    public void OpeningOf_APage_IsReadAsABrowseReadsIt(string body, string read)
+    {
+        var opening = HtmlProcessor.OpeningOf($"<html><head><title>Shop</title></head><body>{body}</body></html>", new Uri("https://shop.test/placed"));
+
+        opening.Title.ShouldBe("Shop");
+        opening.Text.ShouldBe(read);
+        opening.Truncated.ShouldBeFalse();
+    }
+
+    // What came of the action is what the page shows: a closed menu before it would be all the opening held.
+    [Fact]
+    public void OpeningOf_ALongHiddenPart_IsToldByItsFirstWords()
+    {
+        var menu = string.Join(" ", Enumerable.Range(1, 900).Select(i => $"Brand{i}"));
+
+        var opening = HtmlProcessor.OpeningOf(
+            $"<html><body><div {PageMarks.Hidden}>{menu}</div><p>3 results</p><p>{string.Join(" ", Enumerable.Repeat("Coat", 900))}</p></body></html>", null);
+
+        opening.Text.ShouldStartWith("[hidden: Brand1 Brand2 ");
+        opening.Text.IndexOf("…]\n\n3 results", StringComparison.Ordinal).ShouldBeInRange(1, 200);
+        opening.Truncated.ShouldBeTrue();
+        opening.Text.Length.ShouldBeLessThanOrEqualTo(PageOpening.MaxLength);
+        opening.Text.ShouldEndWith("Coat");
+    }
+
     [Fact]
     public async Task ProcessAsync_APageThatFitsWhole_HasNoNextOffset()
     {

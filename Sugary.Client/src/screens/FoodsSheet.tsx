@@ -8,6 +8,7 @@ import { ProductFinder, type Found } from "../components/ProductFinder";
 import { ShareChips } from "../components/ShareChips";
 import { Sheet } from "../components/Sheet";
 import { SheetError } from "../components/SheetError";
+import type { Behind } from "../edit";
 import { useEdit } from "../editing";
 import { errorMessage } from "../errors";
 import { countedByPortion, fromEstimated, fromPack, search, type Origin } from "../foods";
@@ -69,7 +70,7 @@ export function FoodsSheet({
         usedBy={view.food ? usedIn(recipes ?? [], view.food.id).map((recipe) => recipe.name) : []}
         onOpen={(food) => setView({ kind: "edit", food, already: true })}
         onDone={backToList}
-        onElsewhere={() => void reload()}
+        behind={{ elsewhere: () => void reload(), reread: reload }}
         onClose={onClose}
         onBack={backToList}
       />
@@ -329,7 +330,7 @@ export function FoodSheet({
   usedBy = [],
   onOpen,
   onDone,
-  onElsewhere,
+  behind,
   onClose,
   onBack,
 }: {
@@ -342,8 +343,7 @@ export function FoodSheet({
   onOpen: (food: Food) => void;
   // With the food as saved, or nothing once it is deleted.
   onDone: (saved: Food | null) => void;
-  // One of hers was found changed, or deleted, from another phone.
-  onElsewhere: () => void;
+  behind: Behind<Food>;
   onClose: () => void;
   onBack?: () => void;
 }) {
@@ -374,10 +374,12 @@ export function FoodSheet({
   const fromFound = ({ food: pack, source, barcode }: Found) =>
     edit.run(
       async () => (pack.foodId ? (await api.foods()).find((f) => f.id === pack.foodId) : undefined),
-      (kept) => (kept ? onOpen(kept) : fill({ byWeight: true, ...fromPack(pack, source, barcode ?? null) }, pack.note)),
-      (failure) => {
-        setFilling(null);
-        return errorMessage(failure, t);
+      {
+        saved: (kept) => (kept ? onOpen(kept) : fill({ byWeight: true, ...fromPack(pack, source, barcode ?? null) }, pack.note)),
+        said: (failure) => {
+          setFilling(null);
+          return errorMessage(failure, t);
+        },
       },
     );
 
@@ -410,7 +412,7 @@ export function FoodSheet({
         onSubmit={(event) => {
           event.preventDefault();
           if (valid) {
-            void edit.save({ saved: onDone, elsewhere: onElsewhere });
+            void edit.save({ ...behind, saved: onDone });
           }
         }}
       >
@@ -514,11 +516,7 @@ export function FoodSheet({
             disabled={edit.busy || edit.gone || usedBy.length > 0}
             onClick={async () => {
               if (await confirm({ title: t("foodDeleteTitle"), body: t("foodDeleteBody"), confirm: t("foodDelete") })) {
-                void edit.run(
-                  () => api.deleteFood(food.id),
-                  () => onDone(null),
-                  (failure) => errorMessage(failure, t, "deleteFood"),
-                );
+                void edit.run(() => api.deleteFood(food.id), { saved: () => onDone(null), reread: behind.reread });
               }
             }}
           >

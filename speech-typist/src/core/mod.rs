@@ -230,11 +230,15 @@ impl Core {
     }
 
     fn on_down(&mut self, key: KeyCode, done: &mpsc::Sender<Done>) {
-        if self.live.is_some() {
-            // Latched, the same key pressed again is how the dictation ends. Any other binding is
-            // ignored either way: two languages must never interleave into the same window, and
-            // the first dictation carries on undisturbed.
-            if self.live.as_ref().is_some_and(|live| live.latched && live.key == key) {
+        if let Some(live) = &self.live {
+            if live.ended {
+                // Its last words are still being written, and the next dictation's would run into
+                // them: said aloud, as the person is about to speak to a closed microphone.
+                self.cue(Cue::NotTaken);
+            } else if live.latched && live.key == key {
+                // Latched, the same key pressed again is how the dictation ends. Any other binding
+                // is ignored either way: two languages must never interleave into the same window,
+                // and the first dictation carries on undisturbed.
                 self.stop_listening();
                 self.pump(done);
             }
@@ -254,9 +258,7 @@ impl Core {
             }
         };
         // After the device is open, so it means "speak now" rather than "key received".
-        if self.config.audio.cues.enabled {
-            self.host.play_cue(Cue::Start);
-        }
+        self.cue(Cue::Start);
 
         self.live = Some(Live {
             key,
@@ -275,6 +277,12 @@ impl Core {
             detector: Box::new(EnergyDetector::new(&self.config.detector, format.sample_rate)),
         });
         self.refresh_tray();
+    }
+
+    fn cue(&self, cue: Cue) {
+        if self.config.audio.cues.enabled {
+            self.host.play_cue(cue);
+        }
     }
 
     fn on_up(&mut self, key: KeyCode, done: &mpsc::Sender<Done>) {

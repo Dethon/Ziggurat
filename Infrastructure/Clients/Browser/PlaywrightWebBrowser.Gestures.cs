@@ -17,6 +17,9 @@ public partial class PlaywrightWebBrowser
         // What is drawn around it. Null for the page itself, which is around everything.
         public Func<Task<string>>? AroundAsync { get; init; }
 
+        // Why its element is none the gesture is done to, or null where it is one.
+        public Func<Task<WebActionResult?>>? WhyUnfitAsync { get; init; }
+
         // What stopped a gesture that ran out of time.
         public Func<Task<WebActionResult>>? WhyBlockedAsync { get; init; }
 
@@ -112,6 +115,10 @@ public partial class PlaywrightWebBrowser
         catch (TimeoutException) when (aim.WhyBlockedAsync is not null)
         {
             return (null, await aim.WhyBlockedAsync());
+        }
+        catch (PlaywrightException ex) when (!IsConnectionClosed(ex) && aim.WhyUnfitAsync is not null)
+        {
+            return (null, await aim.WhyUnfitAsync() ?? Failed(request, ctx.Page.Url, ex));
         }
 
         return (new Gestured(aim, before, await SettleAfterAsync(request.Action, aim, around, ctx, arrival, watch, ct)), null);

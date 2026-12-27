@@ -49,7 +49,7 @@ internal static class AgentPromptFixture
         new FileSystemMount(
             "laptop",
             OutpostMountPoint.For("laptop"),
-            new OutpostFileSystem("laptop", Mock.Of<IFileSystemClient>(), "/home/someone", [".md"]).DescribeMount)
+            new OutpostFileSystem("laptop", Mock.Of<IFileSystemClient>(), "/home/someone", [".md"], Arriving.Aside).DescribeMount)
     ]);
 
     private const string SampleUserContext =

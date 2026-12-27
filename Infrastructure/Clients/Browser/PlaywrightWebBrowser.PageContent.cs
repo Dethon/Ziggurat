@@ -4,22 +4,26 @@ using Microsoft.Playwright;
 
 namespace Infrastructure.Clients.Browser;
 
-// What a browse reads beside the text: images measured and stamped, the document marked as read, JSON-LD.
+// What a browse writes on the page as it reads it (images measured and stamped, the document marked as read), and the
+// JSON-LD beside the text.
 public partial class PlaywrightWebBrowser
 {
     // Writes on the live page only what a later call finds it by: each listed picture's ref and size, and the
-    // mark of the document read. What makes clean markdown (no styles, scripts, frames or drawings, no address
-    // on a picture too small to list, no tracking on a link) is done to the parsed copy (HtmlProcessor.StripNoise):
-    // done to the page itself, every snapshot, action and screenshot after a browse ran on a page with its inline
-    // styles, its icons and its embedded widgets gone, and a click followed a link the site had not written.
+    // mark of the document read. What its styles say is written on a copy (PageCopy), and what makes clean markdown
+    // (no styles, scripts, frames or drawings, no address on a picture too small to list, no tracking on a link) is
+    // done to the parsed one (HtmlProcessor.StripNoise): done to the page itself, every snapshot, action and
+    // screenshot after a browse ran on a page with its inline styles, its icons and its embedded widgets gone, and a
+    // click followed a link the site had not written.
     // Best-effort: the content can still be processed without it.
     private static Task<int> MarkForReadingAsync(BoundedPage page, int startImageNumber) =>
         page.EvaluateAsync<int>($$"""
                 (startNumber) => {
+                    {{RefScripts.Deep}}
                     const MIN_IMAGE_SIDE = {{PageImageEntry.MinRenderedSide}};
                     // Every box is read before any attribute is written: a write between reads forces a
                     // reflow per image.
-                    const images = Array.from(document.querySelectorAll('img'));
+                    const images = [];
+                    eachDeep(el => { if (el.localName === 'img') images.push(el); });
                     const boxes = images.map(img => {
                         const rect = img.getBoundingClientRect();
                         return {
@@ -28,7 +32,7 @@ public partial class PlaywrightWebBrowser
                         };
                     });
 
-                    // Survivors only, in document order, so the ref an entry writes is the one this page
+                    // Survivors only, in the order the page holds them, so the ref an entry writes is the one this page
                     // answers to; counted here, not in the extractor, as the fetch resolves against this DOM.
                     let stampedCount = 0;
 
@@ -44,25 +48,6 @@ public partial class PlaywrightWebBrowser
                         } else {
                             img.removeAttribute('data-img-ref');
                         }
-                    });
-
-                    // A frame a person can see is named for the text (HtmlProcessor.StripNoise): what the page
-                    // calls it, and the site whose document it shows.
-                    document.querySelectorAll('iframe').forEach(frame => {
-                        const box = frame.getBoundingClientRect();
-                        const style = getComputedStyle(frame);
-                        const shown = box.width >= 100 && box.height >= 50
-                            && style.visibility !== 'hidden' && style.display !== 'none';
-                        if (!shown) {
-                            frame.removeAttribute('{{HtmlProcessor.FrameMarkAttribute}}');
-                            return;
-                        }
-                        const name = (frame.getAttribute('title') || frame.getAttribute('aria-label')
-                            || frame.getAttribute('name') || '').trim().substring(0, 80);
-                        let host = '';
-                        try { host = new URL(frame.src, location.href).hostname; } catch { /* srcdoc, or no address */ }
-                        frame.setAttribute('{{HtmlProcessor.FrameMarkAttribute}}',
-                            [name && '"' + name + '"', host && 'from ' + host].filter(Boolean).join(' ') || 'unnamed');
                     });
 
                     // The document a browse read, and at which address: a later window reads this

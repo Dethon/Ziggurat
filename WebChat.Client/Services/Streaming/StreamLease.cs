@@ -26,6 +26,9 @@ public sealed class StreamLease
 
     public void Append(ChatStreamMessage chunk) => _streams.Append(this, chunk);
 
+    // A message was written on the stream, and what follows answers it.
+    public void Asked(ChatMessageModel message) => _streams.Asked(this, message);
+
     // The bubble being written is closed off and the message is not over: more of it extends that bubble.
     public void CloseOffBubble() => _streams.CloseOffBubble(this);
 

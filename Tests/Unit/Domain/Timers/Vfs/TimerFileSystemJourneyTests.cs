@@ -60,15 +60,36 @@ public class TimerFileSystemJourneyTests
                 : new HouseholdVoice(new NoAnnouncer(), FailingDismisser.Away(), FakeSatellites.Away());
     }
 
-    // What rings on people's channels, by household, as the timers server holds it.
-    private sealed class FakeChannelAlerts : IChannelAlerts
+    // What rings on people's channels, as the agent holds it.
+    private sealed class FakeChannels : IChannelAlertDismisser
     {
-        public Dictionary<string, List<DismissedAlert>> Ringing { get; } = [];
+        public List<ChannelAlertNotification> Ringing { get; } = [];
 
-        public Task<bool> RingAsync(ChannelAlertRequest alert, CancellationToken ct) => Task.FromResult(true);
+        public bool Away { get; set; }
 
-        public Task<IReadOnlyList<DismissedAlert>> StopAllAsync(string tenantId, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<DismissedAlert>>(Ringing.Remove(tenantId, out var ringing) ? ringing : []);
+        public void Ring(Account person, string text, AnnounceKind kind) => Ringing.Add(new ChannelAlertNotification
+        {
+            AlertId = ChannelAlertNotification.NewId(),
+            TenantId = person.TenantId,
+            People = [person],
+            Text = text,
+            Kind = kind,
+            EndsAt = DateTimeOffset.MaxValue,
+            ChannelsFrom = DateTimeOffset.MinValue
+        });
+
+        public Task<IReadOnlyList<DismissedAlert>?> DismissAsync(AlertDismissal asked, CancellationToken ct)
+        {
+            if (Away)
+            {
+                return Task.FromResult<IReadOnlyList<DismissedAlert>?>(null);
+            }
+
+            var stopped = Ringing.Where(asked.MayStop).ToList();
+            stopped.ForEach(alert => Ringing.Remove(alert));
+            return Task.FromResult<IReadOnlyList<DismissedAlert>?>(
+                [.. stopped.Select(alert => new DismissedAlert(alert.Text, alert.Kind))]);
+        }
     }
 
     private const string Home = "0a1b";
@@ -88,7 +109,7 @@ public class TimerFileSystemJourneyTests
             Identity: IdentityClaims.Guest(household, "voice")), null);
 
     private sealed record Mount(
-        TimerFileSystem Server, InMemoryTimerStore Store, FakeTimeProvider Time, FakeVoices Voices, FakeChannelAlerts Alerts)
+        TimerFileSystem Server, InMemoryTimerStore Store, FakeTimeProvider Time, FakeVoices Voices, FakeChannels Channels)
     {
         public TimerFileSystem As(FileSystemCaller caller) => (TimerFileSystem)Server.For(caller);
     }
@@ -101,8 +122,8 @@ public class TimerFileSystemJourneyTests
         var voices = new FakeVoices();
         voices.Households[Home] = (new FakeDismisser(), Kitchen());
         voices.Households[Neighbours] = (new FakeDismisser(), Kitchen());
-        var alerts = new FakeChannelAlerts();
-        return new Mount(new TimerFileSystem(store, time, voices, alerts), store, time, voices, alerts);
+        var channels = new FakeChannels();
+        return new Mount(new TimerFileSystem(store, time, voices, channels), store, time, voices, channels);
     }
 
     // Fran's view of the mount, which is what every journey below drives unless it says otherwise.
@@ -390,7 +411,7 @@ public class TimerFileSystemJourneyTests
         var neighboursRinging = (FakeDismisser)mount.Voices.Households[Neighbours].Dismisser;
         homeRinging.Ringing.Add(new DismissedAlert("pasta", AnnounceKind.Timer));
         neighboursRinging.Ringing.Add(new DismissedAlert("tea", AnnounceKind.Timer));
-        mount.Alerts.Ringing[Neighbours] = [new DismissedAlert("bread", AnnounceKind.Timer)];
+        mount.Channels.Ring(_ana, "bread", AnnounceKind.Timer);
 
         var result = (await mount.As(PersonOf(_fran)).ExecAsync("/", "./dismiss", null, CancellationToken.None))
             .ShouldBeOfType<FsResult<FsExecResult>.Ok>().Value;
@@ -399,54 +420,49 @@ public class TimerFileSystemJourneyTests
         result.Stdout.ShouldNotContain("tea");
         result.Stdout.ShouldNotContain("bread");
         neighboursRinging.Ringing.ShouldHaveSingleItem();
-        mount.Alerts.Ringing.ShouldContainKey(Neighbours);
+        mount.Channels.Ringing.ShouldHaveSingleItem();
     }
 
-    // What rings on a person's channels is stopped by the same ./dismiss as a satellite's ring: one
-    // call silences everything the household has ringing, wherever it rings.
+    // What rings on people's channels is stopped by the same ./dismiss as a satellite's ring: one call
+    // silences everything that is the caller's to stop, wherever it rings.
     [Fact]
-    public async Task Exec_Dismiss_StopsWhatTheHouseholdHasRingingOnChannels()
+    public async Task Exec_Dismiss_StopsWhatThePersonHasRingingOnChannels()
     {
         var mount = BuildMount();
-        mount.Alerts.Ringing[Home] = [new DismissedAlert("bread is ready", AnnounceKind.Timer)];
+        mount.Channels.Ring(_fran, "bread is ready", AnnounceKind.Timer);
 
         var result = (await mount.As(PersonOf(_fran)).ExecAsync("/", "./dismiss", null, CancellationToken.None))
             .ShouldBeOfType<FsResult<FsExecResult>.Ok>().Value;
 
         result.Stdout.ShouldContain("timer \"bread is ready\"");
-        mount.Alerts.Ringing.ShouldNotContainKey(Home);
+        mount.Channels.Ringing.ShouldBeEmpty();
     }
 
-    // A household with no voice server connected may still have timers ringing on its channels, and
-    // a dismiss that stopped them did its whole task.
-    [Fact]
-    public async Task Exec_Dismiss_WithTheVoiceServerOffline_StillStopsWhatRingsOnChannels()
+    // Stopped on the channels while the satellites could not be reached is half the task, and an alarm that never got
+    // past them may be ringing there: the answer says what was stopped, that they ring on, and what to do about it. A
+    // household with no voice server is answered the same, so it is told that it has nothing more to silence.
+    [Theory]
+    [InlineData(null, "voice hub is unreachable", "Run it again", "no satellites has nothing more to silence")]
+    [InlineData(500, "voice hub answered 500", "Run it again", "in a moment")]
+    [InlineData(401, "voice hub answered 401", "deployment's to fix", "refused until it is")]
+    public async Task Exec_Dismiss_WithTheSatellitesOutOfReach_SaysWhatItStoppedAndThatTheyRingOn(
+        int? status, string why, string advice, string more)
     {
         var mount = BuildMount();
-        mount.Voices.Households.Remove(Home);
-        mount.Alerts.Ringing[Home] = [new DismissedAlert("bread is ready", AnnounceKind.Timer)];
-
-        var result = (await mount.As(PersonOf(_fran)).ExecAsync("/", "./dismiss", null, CancellationToken.None))
-            .ShouldBeOfType<FsResult<FsExecResult>.Ok>().Value;
-
-        result.ExitCode.ShouldBe(0);
-        result.Stdout.ShouldContain("timer \"bread is ready\"");
-    }
-
-    // What the dismiss did stop is its answer though the voice server refused its part: an error alone would say
-    // nothing was silenced, and the alert that was is gone.
-    [Fact]
-    public async Task Exec_Dismiss_WithTheVoiceServerRefusing_StillSaysWhatItStoppedOnChannels()
-    {
-        var mount = BuildMount();
-        mount.Voices.Households[Home] = (FailingDismisser.Answering(401), Kitchen());
-        mount.Alerts.Ringing[Home] = [new DismissedAlert("bread is ready", AnnounceKind.Timer)];
+        mount.Voices.Households[Home] = (status is { } answered ? FailingDismisser.Answering(answered) : FailingDismisser.Away(), Kitchen());
+        mount.Channels.Ring(_fran, "Glucose is low", AnnounceKind.Alarm);
 
         var result = (await mount.As(PersonOf(_fran)).ExecAsync("/", "./dismiss", null, CancellationToken.None))
             .ShouldBeOfType<FsResult<FsExecResult>.Ok>().Value;
 
         result.ExitCode.ShouldBe(0);
-        result.Stdout.ShouldContain("timer \"bread is ready\"");
+        result.Stdout.ShouldContain("dismissed alarm \"Glucose is low\" on chat clients and Telegram");
+        result.Stdout.ShouldContain(why);
+        result.Stdout.ShouldContain("what rings on a satellite rings on");
+        result.Stdout.ShouldContain(advice);
+        result.Stdout.ShouldContain(more);
+        result.Stdout.ShouldNotContain("nothing further to do");
+        mount.Channels.Ringing.ShouldBeEmpty();
     }
 
     [Theory]
@@ -464,6 +480,73 @@ public class TimerFileSystemJourneyTests
         error.Message.ShouldContain(status.ToString());
         error.Message.ShouldContain("nothing ringing on a satellite was dismissed");
         error.Hint.ShouldNotBeNull().ShouldContain(advice);
+    }
+
+    // A timer is the household's wherever it rings: another at home stops it on its owner's channels, and so does
+    // whoever speaks at a satellite unknown.
+    [Fact]
+    public async Task Exec_Dismiss_ByAnybodyAtHome_StopsATimerOnItsOwnersChannels()
+    {
+        var mount = BuildMount();
+        var laura = PersonOf(new Account(Home, "l1"));
+
+        mount.Channels.Ring(_fran, "bread is ready", AnnounceKind.Timer);
+        (await DismissAsync(mount, laura)).ShouldContain("dismissed timer \"bread is ready\"");
+        mount.Channels.Ring(_fran, "tea is ready", AnnounceKind.Timer);
+        (await DismissAsync(mount, GuestOf(Home))).ShouldContain("dismissed timer \"tea is ready\"");
+
+        mount.Channels.Ringing.ShouldBeEmpty();
+    }
+
+    // An alarm on somebody's channels is theirs: nobody else at home stops it there, and none of them is told it
+    // rings. What they are told is the same whether one does or not.
+    [Fact]
+    public async Task Exec_Dismiss_BySomebodyElseAtHome_LeavesAPersonsAlarmAlone_AndTellsNothingOfIt()
+    {
+        var mount = BuildMount();
+        var laura = PersonOf(new Account(Home, "l1"));
+        var (quietForLaura, quietForAGuest) = (await DismissAsync(mount, laura), await DismissAsync(mount, GuestOf(Home)));
+        mount.Channels.Ring(_fran, "Glucose is low", AnnounceKind.Alarm);
+
+        (await DismissAsync(mount, laura)).ShouldBe(quietForLaura);
+        (await DismissAsync(mount, GuestOf(Home))).ShouldBe(quietForAGuest);
+
+        mount.Channels.Ringing.ShouldHaveSingleItem();
+        quietForLaura.ShouldContain("nothing is ringing on a satellite");
+        quietForLaura.ShouldContain("neither a timer of the household's nor an alarm of this person's is ringing on a chat client or Telegram");
+        quietForAGuest.ShouldContain("nothing is ringing on a satellite");
+        quietForAGuest.ShouldContain("no timer of the household's is ringing on a chat client or Telegram");
+        quietForAGuest.ShouldContain("an alarm there is its own person's to stop");
+    }
+
+    private static async Task<string> DismissAsync(Mount mount, FileSystemCaller caller) =>
+        (await mount.As(caller).ExecAsync("/", "./dismiss", null, CancellationToken.None))
+        .ShouldBeOfType<FsResult<FsExecResult>.Ok>().Value.Stdout;
+
+    // Not having been able to ask is not silence: the alarm may be ringing in the person's hand.
+    [Fact]
+    public async Task Exec_Dismiss_WithTheAgentAway_NeverSaysNothingRingsOnTheChannels()
+    {
+        var mount = BuildMount();
+        mount.Channels.Away = true;
+
+        var error = (await mount.As(PersonOf(_fran)).ExecAsync("/", "./dismiss", null, CancellationToken.None))
+            .ShouldBeOfType<FsResult<FsExecResult>.Err>().Error;
+        mount.Voices.Households.Remove(Home);
+        var neither = (await mount.As(PersonOf(_fran)).ExecAsync("/", "./dismiss", null, CancellationToken.None))
+            .ShouldBeOfType<FsResult<FsExecResult>.Err>().Error;
+        var dismisser = new FakeDismisser();
+        dismisser.Ringing.Add(new DismissedAlert("pasta", AnnounceKind.Timer));
+        mount.Voices.Households[Home] = (dismisser, Kitchen());
+        var dismissed = await DismissAsync(mount, PersonOf(_fran));
+
+        error.ErrorCode.ShouldBe(ToolError.Codes.TransientDependency);
+        error.Message.ShouldContain("could not be asked");
+        neither.Message.ShouldContain("could not be asked");
+        neither.Hint.ShouldNotBeNull().ShouldNotContain("nothing more to silence");
+        dismissed.ShouldContain("timer \"pasta\"");
+        dismissed.ShouldContain("could not be asked");
+        dismissed.ShouldNotContain("nothing further to do");
     }
 
     // Where a timer can ring is the household's own: the satellites its voice server answers for,

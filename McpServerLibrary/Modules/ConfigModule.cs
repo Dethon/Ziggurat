@@ -33,7 +33,9 @@ public static class ConfigModule
             .AddSingleton(sp => new MediaLibraryDiskFileSystem(
                 sp.GetRequiredService<IFileSystemClient>(),
                 new LibraryPathConfig(settings.BaseLibraryPath),
-                sp.GetRequiredService<DownloadsOverlay>()))
+                sp.GetRequiredService<DownloadsOverlay>(),
+                // In the library itself, whose disk has the room for a film.
+                new ArrivingFiles(settings.BaseLibraryPath, TimeProvider.System)))
             .AddHostedService<DownloadCompletionWatcher>()
             .AddToolServer(settings, ToolResponse.Create)
             .WithTools<McpFileSearchTool>()

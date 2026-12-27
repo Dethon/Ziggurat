@@ -1,5 +1,6 @@
 using Domain.DTOs.Sugary;
 using Domain.Tools.Sugary;
+using McpServerSugary.Refusals;
 using McpServerSugary.Store;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -11,7 +12,7 @@ namespace McpServerSugary.App;
 public record PenDto(
     Guid Id, DoseKind Kind, string Insulin, DateOnly OpenedOn, int Days, DateOnly ReplaceOn, DateOnly? ReplacedOn);
 
-// Kind is text and the rest nullable so a missing or unknown value is refused with a sentence rather
+// Kind is text and the rest nullable so a missing or unknown value is refused by a rule rather
 // than a bare 400 from a failed bind. Loaded is what the sheet opened with, on a change (StaleEdits).
 public record SavePenRequest(
     string? Kind, string? Insulin, DateOnly? OpenedOn, int? Days, SavePenRequest? Loaded = null);
@@ -20,10 +21,6 @@ public record SavePenRequest(
 // pen's own arithmetic; the reminders are PenReminders'.
 public static class PenEndpoints
 {
-    public const string UnknownKind = "A pen is rapid or basal.";
-    public const string OpenedBeforeCurrent = "A new pen is first used after the day the one it replaces was.";
-    public const string OpenedAfterReplaced = "A pen can't be first used after the day it was replaced.";
-
     public static void MapPenEndpoints(this IEndpointRouteBuilder api)
     {
         var pens = api.MapGroup("/pens");
@@ -42,18 +39,24 @@ public static class PenEndpoints
 
     // A new pen of a kind replaces the open one, on the day the new one was first used. Another the same day
     // is refused, which would keep a pen used for no days at all; the very pen that is open is the one started
-    // already, on her other phone or by a request whose answer was lost.
+    // already, on her other phone or with a tap whose answer was lost.
     private static async Task<IResult> CreateAsync(
-        SavePenRequest request, SugaryDbContext db, HomeCalendar calendar, CancellationToken ct)
+        SavePenRequest request, SugaryDbContext db, HomeCalendar calendar, HttpContext http, CancellationToken ct,
+        Guid? id = null)
     {
+        if (id is { } named && await db.Pens.IsKeptAsync(named, ct))
+        {
+            return await ReplaceAsync(named, request with { Loaded = null }, db, calendar, http, ct);
+        }
+
         if (DoseRules.Kind(request.Kind) is not { } kind)
         {
-            return Refuse(UnknownKind);
+            return PenRules.UnknownKind.Answer();
         }
 
         if (PenRules.Problem(request.Insulin, request.OpenedOn, request.Days, calendar.Today) is { } problem)
         {
-            return Refuse(problem);
+            return problem.Answer();
         }
 
         var openedOn = request.OpenedOn!.Value;
@@ -65,15 +68,15 @@ public static class PenEndpoints
             return Results.Ok(ToDto(started));
         }
 
-        if (open.Any(p => p.OpenedOn >= openedOn))
+        if (open.Select(p => (DateOnly?)p.OpenedOn).Max() is { } newest && newest >= openedOn)
         {
-            return Refuse(OpenedBeforeCurrent);
+            return PenRules.NotNewer(newest).Answer();
         }
 
         open.ForEach(p => p.ReplacedOn = openedOn);
         var pen = new Pen
         {
-            Id = Guid.NewGuid(), Kind = kind, Insulin = insulin, OpenedOn = openedOn, Days = days
+            Id = id ?? Guid.NewGuid(), Kind = kind, Insulin = insulin, OpenedOn = openedOn, Days = days
         };
         db.Pens.Add(pen);
         await db.SaveChangesAsync(ct);
@@ -103,14 +106,10 @@ public static class PenEndpoints
             request = value;
         }
 
-        if (PenRules.Problem(request.Insulin, request.OpenedOn, request.Days, calendar.Today) is { } problem)
+        if ((PenRules.Problem(request.Insulin, request.OpenedOn, request.Days, calendar.Today)
+                ?? PenRules.AfterReplacement(request.OpenedOn, pen.ReplacedOn)) is { } problem)
         {
-            return Refuse(problem);
-        }
-
-        if (request.OpenedOn > pen.ReplacedOn)
-        {
-            return Refuse(OpenedAfterReplaced);
+            return problem.Answer();
         }
 
         pen.Insulin = request.Insulin!.Trim();
@@ -141,9 +140,6 @@ public static class PenEndpoints
 
     private static SavePenRequest Compared(SavePenRequest request) =>
         request with { Insulin = request.Insulin?.Trim(), Loaded = null };
-
-    private static IResult Refuse(string problem) =>
-        Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest);
 
     private static PenDto ToDto(Pen pen) =>
         new(pen.Id, pen.Kind, pen.Insulin, pen.OpenedOn, pen.Days, pen.ReplaceOn, pen.ReplacedOn);

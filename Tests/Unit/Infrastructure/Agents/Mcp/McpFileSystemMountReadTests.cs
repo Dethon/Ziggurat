@@ -64,6 +64,13 @@ public class McpFileSystemMountReadTests
         McpFileSystemDiscovery.ReadMount(json, new HashSet<string> { "fs_read", "fs_blob_write" })
             .ShouldNotBeNull().Mount.TakesBytes.ShouldBe(expected);
 
+    // An outpost from before the claim writes a file as it comes, which is what an agent then says of one cut short.
+    [Theory]
+    [InlineData("""{"name":"box","mountPoint":"/box","description":"d","arrivesWhole":true}""", true)]
+    [InlineData("""{"name":"box","mountPoint":"/box","description":"d"}""", false)]
+    public void WhetherAFileArrivesWhole_IsWhatTheMountSays(string json, bool expected) =>
+        McpFileSystemDiscovery.ReadMount(json, _none).ShouldNotBeNull().ArrivesWhole.ShouldBe(expected);
+
     [Fact]
     public void ABodyWithNoName_IsNoMount()
     {

@@ -1,4 +1,5 @@
 using Domain.DTOs.Sugary;
+using McpServerSugary.Refusals;
 using McpServerSugary.Store;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -33,6 +34,8 @@ public record SaveFoodRequest(
 // The household's foods, ported from the standalone app as they were and shared by everyone in it.
 public static class FoodEndpoints
 {
+    private const int MaxName = 200;
+    private const double MaxDensity = 100;
     private const double MaxAmount = 5000;
     private const double MaxCarbs = 2000;
 
@@ -66,14 +69,20 @@ public static class FoodEndpoints
     }
 
     private static async Task<IResult> CreateAsync(
-        SaveFoodRequest request, SugaryDbContext db, TimeProvider clock, CancellationToken ct)
+        SaveFoodRequest request, SugaryDbContext db, TimeProvider clock, HttpContext http, CancellationToken ct,
+        Guid? id = null)
     {
-        if (Validate(request) is { } problem)
+        if (id is { } named && await db.Foods.IsKeptAsync(named, ct))
         {
-            return Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest);
+            return await UpdateAsync(named, request with { Loaded = null }, db, http, ct);
         }
 
-        var food = new Food { Id = Guid.NewGuid(), CreatedAt = clock.GetUtcNow() };
+        if (Validate(request) is { } problem)
+        {
+            return problem.Answer();
+        }
+
+        var food = new Food { Id = id ?? Guid.NewGuid(), CreatedAt = clock.GetUtcNow() };
         Apply(request, food);
         db.Foods.Add(food);
         await db.SaveChangesAsync(ct);
@@ -103,7 +112,7 @@ public static class FoodEndpoints
 
         if (Validate(request) is { } problem)
         {
-            return Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest);
+            return problem.Answer();
         }
 
         Apply(request, food);
@@ -118,7 +127,7 @@ public static class FoodEndpoints
     {
         if (await db.Recipes.AnyAsync(r => r.Ingredients.Any(i => i.FoodId == id), ct))
         {
-            return Results.Problem("A recipe uses this food.", statusCode: StatusCodes.Status409Conflict);
+            return new Refusal(RefusalCode.FoodInUse, "A recipe uses this food.").Answer(StatusCodes.Status409Conflict);
         }
 
         return await db.Foods.Where(f => f.Id == id).ExecuteDeleteAsync(ct) > 0 ? Results.NoContent() : Results.NotFound();
@@ -139,24 +148,31 @@ public static class FoodEndpoints
         food.Id, food.Name, food.CarbsPer100g, food.Unit, food.PortionGrams, food.PortionCarbs, food.Barcode,
         food.Source, uses, lastUsedAt);
 
-    private static string? Validate(SaveFoodRequest request) => request switch
+    private static Refusal? Validate(SaveFoodRequest request) => request switch
     {
-        _ when string.IsNullOrWhiteSpace(request.Name) || request.Name.Length > 200 =>
-            "A food needs a name of at most 200 characters.",
-        { CarbsPer100g: null, PortionCarbs: null } =>
-            "A food needs its carbs per 100, or the carbs of a usual portion.",
-        { CarbsPer100g: < 0 or > 100 } => "Carbs per 100 must be between 0 and 100.",
-        { PortionGrams: <= 0 or > MaxAmount } => $"A usual portion must be above 0 and at most {MaxAmount}.",
-        { PortionCarbs: < 0 or > MaxCarbs } => $"A portion's carbs must be between 0 and {MaxCarbs}.",
-        { Unit: not (null or "g" or "ml") } => "The unit must be g or ml.",
+        _ when string.IsNullOrWhiteSpace(request.Name) || request.Name.Length > MaxName => new Refusal(
+            RefusalCode.BadName, $"A food needs a name of at most {MaxName} characters.", ("max", MaxName)),
+        { CarbsPer100g: null, PortionCarbs: null } => new Refusal(
+            RefusalCode.FoodWithoutCarbs, "A food needs its carbs per 100, or the carbs of a usual portion."),
+        { CarbsPer100g: < 0 or > MaxDensity } => new Refusal(
+            RefusalCode.DensityOutOfRange, $"Carbs per 100 must be between 0 and {MaxDensity}.", ("max", MaxDensity)),
+        { PortionGrams: <= 0 or > MaxAmount } => new Refusal(
+            RefusalCode.PortionOutOfRange, $"A usual portion must be above 0 and at most {MaxAmount}.", ("max", MaxAmount)),
+        { PortionCarbs: < 0 or > MaxCarbs } => new Refusal(
+            RefusalCode.PortionCarbsOutOfRange, $"A portion's carbs must be between 0 and {MaxCarbs}.", ("max", MaxCarbs)),
+        { Unit: not (null or "g" or "ml") } => new Refusal(
+            RefusalCode.UnknownWord, "The unit must be g or ml.", ("field", "unit")),
         { Barcode: { } barcode } when !string.IsNullOrWhiteSpace(barcode) && !Barcodes.IsValid(barcode.Trim()) =>
-            "That is not a product barcode.",
-        _ when !Enum.IsDefined(request.Source) => "Unknown source.",
+            Barcodes.Bad,
+        _ when !Enum.IsDefined(request.Source) => new Refusal(
+            RefusalCode.UnknownWord, "Unknown source.", ("field", "source")),
         _ => null
     };
 }
 
 public static class Barcodes
 {
+    public static readonly Refusal Bad = new(RefusalCode.BadBarcode, "That is not a product barcode.");
+
     public static bool IsValid(string barcode) => barcode.Length is >= 8 and <= 14 && barcode.All(char.IsAsciiDigit);
 }

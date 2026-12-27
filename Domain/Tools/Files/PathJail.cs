@@ -15,6 +15,9 @@ public sealed class PathJail
 {
     private const StringComparison Comparison = StringComparison.Ordinal;
 
+    // As many as Linux itself follows on the way to one path.
+    private const int MostLinks = 40;
+
     private readonly string _rootWithSeparator;
     private readonly Lazy<(string Root, string WithSeparator)> _physicalRoot;
 
@@ -38,37 +41,52 @@ public sealed class PathJail
 
     public string DeniedMessage => $"Access denied: path must be within {Root}";
 
-    public bool Contains(string fullPath) =>
-        IsUnder(fullPath, Root, _rootWithSeparator) && PhysicallyContains(fullPath);
+    // What is still arriving is nobody's path yet, though it may be kept under the root.
+    public bool Contains(string fullPath) => Landing(Path.TrimEndingDirectorySeparator(fullPath)) is not null;
+
+    private string? Landing(string fullPath) =>
+        IsUnder(fullPath, Root, _rootWithSeparator)
+        && (fullPath.Equals(Root, Comparison) || HoldsEntry(fullPath))
+        && LandingOf(fullPath) is { } physical
+        && IsUnder(physical, _physicalRoot.Value.Root, _physicalRoot.Value.WithSeparator)
+        && !ArrivingFiles.Holds(Path.GetRelativePath(Root, fullPath))
+        && !ArrivingFiles.Holds(Path.GetRelativePath(_physicalRoot.Value.Root, physical))
+            ? physical
+            : null;
 
     // Where the path lands, whatever it is called: a link outside the root that points into it lands
     // inside. For a root that has to be kept from callers who reach it by another name.
     public bool PhysicallyContains(string fullPath) =>
-        TryResolvePhysical(Path.TrimEndingDirectorySeparator(fullPath), out var physical) &&
+        LandingOf(Path.TrimEndingDirectorySeparator(fullPath)) is { } physical &&
         IsUnder(physical, _physicalRoot.Value.Root, _physicalRoot.Value.WithSeparator);
+
+    // Whether the path's own entry is in here, a link's wherever that leads: the link is what a move or a removal takes.
+    public bool HoldsEntry(string fullPath) =>
+        EntryAt(Path.TrimEndingDirectorySeparator(fullPath)) is { } entry &&
+        IsUnder(entry, _physicalRoot.Value.Root, _physicalRoot.Value.WithSeparator);
 
     // Where a path's own entry is: its directory resolved, and the last name not followed when it is a link. Null
     // where that cannot be established.
     public static string? EntryAt(string fullPath) =>
         Path.GetDirectoryName(fullPath) is { Length: > 0 } parent
-            ? TryResolvePhysical(parent, out var physical) ? Path.Combine(physical, Path.GetFileName(fullPath)) : null
+            ? LandingOf(parent) is { } physical ? Path.Combine(physical, Path.GetFileName(fullPath)) : null
             : fullPath;
 
+    // Where what is at a path really is, or would be made, every link followed. Null where that cannot be established.
+    //
     // A path whose physical location cannot be established — a symlink cycle has no final target,
     // and resolving one throws — is not a path this jail can vouch for, so it is outside. Callers
     // ask this before every operation and already answer "denied"; an exception here would come out
     // of a tool instead of the envelope the prompt promises.
-    private static bool TryResolvePhysical(string fullPath, out string physical)
+    public static string? LandingOf(string fullPath)
     {
         try
         {
-            physical = ResolvePhysical(fullPath);
-            return true;
+            return ResolvePhysical(fullPath);
         }
         catch (IOException)
         {
-            physical = string.Empty;
-            return false;
+            return null;
         }
     }
 
@@ -78,24 +96,53 @@ public sealed class PathJail
     private static string WithSeparator(string root) =>
         root.EndsWith(Path.DirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
 
-    // The physical location of a path: every existing component resolved to its final link target,
-    // components that do not exist (yet) carried through unchanged.
+    // The physical location of a path, found the way the disk finds it: a name at a time, each in the directory the
+    // ones before it really led to, a link's own target walked the same way. Its `..` leaves the directory the link is
+    // kept in, which is not what taking a name off the path's spelling gives. Components that do not exist (yet) are
+    // carried through unchanged.
     private static string ResolvePhysical(string fullPath)
     {
-        var parent = Path.GetDirectoryName(fullPath);
-        if (string.IsNullOrEmpty(parent))
+        var at = Path.GetPathRoot(fullPath)!;
+        var ahead = new Stack<string>(NamesFromLast(fullPath));
+        for (var links = 0; ahead.TryPop(out var name);)
         {
-            return fullPath;
+            var entry = Path.Combine(at, name);
+            if (name is "..")
+            {
+                at = Path.GetDirectoryName(at) ?? at;
+            }
+            else if (new FileInfo(entry).LinkTarget is not { } target)
+            {
+                at = entry;
+            }
+            else if (++links > MostLinks)
+            {
+                throw new IOException($"Too many links on the way to '{fullPath}'.");
+            }
+            else
+            {
+                at = Path.IsPathRooted(target) ? Path.GetPathRoot(TargetFrom(at, target))! : at;
+                NamesFromLast(target).ForEach(ahead.Push);
+            }
         }
 
-        var combined = Path.Combine(ResolvePhysical(parent), Path.GetFileName(fullPath));
-        var info = Directory.Exists(combined)
-            ? (FileSystemInfo)new DirectoryInfo(combined)
-            : new FileInfo(combined);
-        return info.LinkTarget is null
-            ? combined
-            : info.ResolveLinkTarget(returnFinalTarget: true)!.FullName;
+        return at;
     }
+
+    // What a link kept in a directory leads to, its `..` left to whoever follows it. On Windows it may be rooted and name
+    // no drive, and is then on the link's.
+    public static string TargetFrom(string directory, string target) =>
+        Path.IsPathRooted(target) && !Path.IsPathFullyQualified(target)
+            ? Path.Join(Path.GetPathRoot(directory), target)
+            : Path.Combine(directory, target);
+
+    private static List<string> NamesFromLast(string path) =>
+    [
+        .. path[Path.GetPathRoot(path)!.Length..]
+            .Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries)
+            .Where(name => name is not ".")
+            .Reverse()
+    ];
 
     // The resolution the disk tools share: an absolute path is taken as given, a relative one is
     // combined with the root, and '/' separators are accepted on any platform.
@@ -114,4 +161,8 @@ public sealed class PathJail
         return fullPath is not null;
     }
 
+    // The place itself and not the way to it, for what is put there by more than one step: it is where the path was
+    // judged to lead, whatever becomes of the links on it.
+    public bool TryLand(string path, [NotNullWhen(true)] out string? landing) =>
+        (landing = Landing(Path.TrimEndingDirectorySeparator(Combine(path)))) is not null;
 }

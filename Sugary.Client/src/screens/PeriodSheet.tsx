@@ -3,20 +3,19 @@ import { api } from "../api";
 import { Icon } from "../components/Icon";
 import { Sheet } from "../components/Sheet";
 import { SheetError } from "../components/SheetError";
-import { MAX_PERIOD_DAYS, periodProblem, refusedBecause, type PeriodProblem } from "../cycle";
-import type { After } from "../edit";
+import { MAX_PERIOD_DAYS, periodProblem, type PeriodProblem } from "../cycle";
+import type { Behind } from "../edit";
 import { useEdit } from "../editing";
-import { errorMessage } from "../errors";
 import { formatDays } from "../format";
 import type { Language, Translate } from "../i18n";
 import { periodFields, periodRecord } from "../records";
 import { useSettings } from "../settings";
 import type { Period, SavePeriod } from "../types";
 
-export function problemText(problem: PeriodProblem, t: Translate, language: Language): string {
+function problemText(problem: PeriodProblem, t: Translate, language: Language): string {
   return typeof problem === "string"
     ? t(problem, { max: MAX_PERIOD_DAYS })
-    : t(problem.key, { date: formatDays(problem.start, problem.start, language) });
+    : t(problem.key, { start: formatDays(problem.start, problem.start, language) });
 }
 
 // A period started or ended on another day than today, or one she recorded opened to change or
@@ -29,8 +28,7 @@ export function PeriodSheet({
   today,
   onClose,
   onSaved,
-  onElsewhere,
-  onRead,
+  behind,
   onDelete,
 }: {
   period?: Period;
@@ -40,9 +38,7 @@ export function PeriodSheet({
   today: string;
   onClose: () => void;
   onSaved: (period: Period) => void;
-  onElsewhere: After<Period>["elsewhere"];
-  // Her periods read again, to say what a refused one clashes with.
-  onRead: (periods: Period[]) => void;
+  behind: Behind<Period>;
   onDelete?: (period: Period) => void;
 }) {
   const { t, language } = useSettings();
@@ -54,15 +50,6 @@ export function PeriodSheet({
   const others = periods.filter((other) => other.id !== period?.id);
   const problem = start ? periodProblem(start, values.end, today, others) : null;
   const ready = edit.canSave && start !== "" && (ongoing || end !== "") && problem === null;
-
-  // Refused over a period this page had not heard of: said under the days once it has.
-  async function said(failure: unknown) {
-    const refused = await refusedBecause(values, period?.id, today, api.periods);
-    if (refused) {
-      onRead(refused.periods);
-    }
-    return refused?.problem ? null : errorMessage(failure, t, "save");
-  }
 
   return (
     <Sheet
@@ -80,7 +67,7 @@ export function PeriodSheet({
         onSubmit={(event) => {
           event.preventDefault();
           if (ready) {
-            void edit.save({ saved: onSaved, elsewhere: onElsewhere, said });
+            void edit.save({ ...behind, saved: onSaved });
           }
         }}
       >
@@ -110,7 +97,8 @@ export function PeriodSheet({
             {problemText(problem, t, language)}
           </p>
         )}
-        <SheetError text={edit.error} />
+        {/* Her periods read again show the clash, which is then said above. */}
+        <SheetError text={problem ? null : edit.error} />
         {period && onDelete && (
           <button
             type="button"

@@ -98,6 +98,18 @@ public sealed class JailedOutpostTests : IDisposable
         entries.ShouldNotContain(Virtual(_elsewhere, "secrets.md"));
     }
 
+    [SkippableFact]
+    public async Task AnOutpostJailedToALinkedDirectory_GlobsItUnderItsOwnName()
+    {
+        Skip.If(OperatingSystem.IsWindows(), "Links need a permission");
+        Directory.Move(_workingDirectory, _workingDirectory + "-real");
+        Directory.CreateSymbolicLink(_workingDirectory, _workingDirectory + "-real");
+
+        var entries = await GlobAsync(jailed: true, scope: Virtual(_workingDirectory, ""));
+
+        entries.ShouldContain(Virtual(_workingDirectory, "notes.md"));
+    }
+
     // Scoped to this test's own directory rather than to the mount root, because the machine under
     // it is the real one: an unjailed glob from / is a walk of somebody's whole disk, and it hits
     // the two-hundred-match cap long before it reaches a temp directory. That is the cost the jail
@@ -154,6 +166,27 @@ public sealed class JailedOutpostTests : IDisposable
         allowed.ShouldBeOfType<FsResult<FsMoveOutCheckResult>.Ok>();
     }
 
+    // A link out of a directory that is itself reached through one: its `..` leaves where the link is kept, and what is
+    // written is what was judged, whether the parts name their transfer or not.
+    [Theory]
+    [InlineData("one")]
+    [InlineData(null)]
+    public async Task AFileSentThroughALinkInALinkedDirectory_LandsWhereTheJailJudgedIt(string? transfer)
+    {
+        Directory.CreateDirectory(Path.Combine(_workingDirectory, "x", "y", "z"));
+        Directory.CreateSymbolicLink(Path.Combine(_workingDirectory, "d"), "x/y/z");
+        File.CreateSymbolicLink(Path.Combine(_workingDirectory, "x", "y", "z", "link"), "../../secrets.md");
+        await File.WriteAllTextAsync(Path.Combine(_machine, "secrets.md"), "the person's own");
+
+        var sent = await Outpost(jailed: true).WriteBlobAsync(
+            new BlobPart(Path.Combine(_workingDirectory, "d", "link"), Convert.ToBase64String("sent"u8), Overwrite: true) { Transfer = transfer, Last = true },
+            TestCt);
+
+        sent.ShouldBeOfType<FsResult<FsBlobWriteResult>.Ok>();
+        (await File.ReadAllTextAsync(Path.Combine(_machine, "secrets.md"))).ShouldBe("the person's own");
+        (await File.ReadAllTextAsync(Path.Combine(_workingDirectory, "x", "secrets.md"))).ShouldBe("sent");
+    }
+
     private static CancellationToken TestCt => CancellationToken.None;
 
     private IEnumerable<string> Outside() =>
@@ -201,7 +234,7 @@ public sealed class JailedOutpostTests : IDisposable
         $"{Mount}{directory}/{relative}";
 
     private OutpostFileSystem Outpost(bool jailed) =>
-        new("laptop", new LocalFileSystemClient(), _workingDirectory, [".md"], jailed);
+        new("laptop", new LocalFileSystemClient(), _workingDirectory, [".md"], Arriving.Aside, jailed);
 
     private VirtualFileSystemRegistry Registry(bool jailed)
     {

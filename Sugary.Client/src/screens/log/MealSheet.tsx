@@ -7,7 +7,7 @@ import { ItemRow } from "../../components/ItemRow";
 import { PortionSheet } from "../../components/PortionSheet";
 import { Sheet } from "../../components/Sheet";
 import { SheetError } from "../../components/SheetError";
-import type { After } from "../../edit";
+import type { Behind } from "../../edit";
 import { useEdit } from "../../editing";
 import { OUTCOME_ICON } from "../../log";
 import { mealRecord } from "../../records";
@@ -31,10 +31,10 @@ export function MealSheet({
   meals,
   doses,
   onDoseSaved,
-  onDoseElsewhere,
+  doseBehind,
   onDoseDelete,
   onClose,
-  onElsewhere,
+  behind,
   onChanged,
 }: {
   // As the list behind the sheet has it, its doses among it.
@@ -44,10 +44,10 @@ export function MealSheet({
   meals: readonly Meal[];
   doses: readonly Dose[];
   onDoseSaved: (dose: Dose) => void;
-  onDoseElsewhere: After<Dose>["elsewhere"];
+  doseBehind: Behind<Dose>;
   onDoseDelete: (dose: Dose) => void;
   onClose: () => void;
-  onElsewhere: After<Meal>["elsewhere"];
+  behind: Behind<Meal>;
   onChanged: () => void;
 }) {
   const { t, language } = useSettings();
@@ -94,7 +94,7 @@ export function MealSheet({
           type="button"
           className="button button-primary button-big"
           disabled={!edit.canSave}
-          onClick={() => void edit.save({ saved, elsewhere: onElsewhere })}
+          onClick={() => void edit.save({ ...behind, saved })}
         >
           {t("saveChanges")}
         </button>
@@ -224,7 +224,7 @@ export function MealSheet({
           onClick={async () => {
             const body = meal.doses.length > 0 ? t("deleteBodyDoses") : t("deleteBody");
             if (await confirm({ title: t("deleteTitle"), body, confirm: t("deleteMeal") })) {
-              void edit.run(() => api.deleteMeal(meal.id), onChanged);
+              void edit.run(() => api.deleteMeal(meal.id), { saved: onChanged });
             }
           }}
         >
@@ -279,7 +279,7 @@ export function MealSheet({
             setDoseOpen(null);
             onDoseSaved(dose);
           }}
-          onElsewhere={onDoseElsewhere}
+          behind={doseBehind}
           onDelete={(dose) => {
             setDoseOpen(null);
             onDoseDelete(dose);

@@ -4,6 +4,7 @@ import { fromLogged, parseAmount, toMealItem } from "./carbs";
 import { kept } from "./days";
 import { readUnits, restored } from "./dose";
 import type { Editable, Saveable } from "./edit";
+import { factsOf } from "./errors";
 import { endFrom, readMinutes, restored as restoredSession, sessionMinutes } from "./exercise";
 import { originOf, sourceFor, type Origin } from "./foods";
 import { formatUnits, toLocalInput } from "./format";
@@ -105,6 +106,21 @@ export const doseRecord = (language: Language): Editable<Dose, DoseFields, SaveD
   }),
   update: (dose, body, loaded) => api.updateDose(dose.id, body, loaded),
 });
+
+// A dose deleted, saved again with every value she recorded. A meal it was for may be gone by now, deleted from
+// another phone: what she injected outlives it, so the dose goes back for the meals there still are.
+export async function putDoseBack(dose: Dose, id: string): Promise<Dose> {
+  try {
+    return await api.createDose(restored(dose), id);
+  } catch (failure) {
+    const gone = factsOf(failure, "meal-gone")?.mealIds ?? [];
+    const mealIds = dose.mealIds.filter((meal) => !gone.includes(meal));
+    if (mealIds.length === dose.mealIds.length) {
+      throw failure;
+    }
+    return putDoseBack({ ...dose, mealIds }, id);
+  }
+}
 
 export interface ExerciseFields {
   kind: ExerciseKind;

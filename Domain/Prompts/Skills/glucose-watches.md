@@ -71,15 +71,15 @@ the same watch, so a change replaces it in place. The example is a shape, not a 
   - `{"kind": "announce", "text": "…", "target": {"room": "…"}, "insistent": {}}` — a fixed sentence,
     said as written, rung as an alarm with no agent involved. `target` is `{"room": "…"}`,
     `{"satelliteId": "…"}`, `{"satelliteIds": [ … ]}` or `{"all": true}`, a room or id from
-    `/timers/satellites.json`. `insistent: {}` rings until it is stopped (the alarm's defaults, with
-    their wake-up ramp); left out, it rings like a timer, about two minutes. Add it only when the
-    request carries urgency — "wake me", "an alarm", "urgently" — in the room named, followed by a
-    `prompt` effect so the detail follows in writing. With no satellites, or "on my phone", leave
+    `/timers/satellites.json`. `insistent: {}` rings until it is stopped, for at most half an hour;
+    unstopped for three minutes, it rings on the person's chat and Telegram too. Add this effect only
+    when the request carries urgency — "wake me", "an alarm", "urgently" — in the room named, followed
+    by a `prompt` effect so the detail follows in writing. With no satellites, or "on my phone", leave
     `target` out: it rings as an alarm on the person's chat and Telegram, as one does whose satellites
     are all offline when it fires.
   - There is no `actions` effect: a glucose watch acts on nothing in the home.
-- A satellite's alarm is stopped on the satellite or with `./dismiss` in `/timers`; one ringing on chat
-  and Telegram is stopped by its own Dismiss button there.
+- An alarm is stopped on the satellite, with `./dismiss` in `/timers`, or by its Dismiss button on chat
+  and Telegram; stopped in one place, it stops everywhere.
 - `deliverTo` (prompt effects; `channelId[:address]`): omit it and the answer goes where the request
   came from. `userId`: omit it, it is the person asking.
 - `once: true` for "only the next time": it turns itself off after its first fire that reached

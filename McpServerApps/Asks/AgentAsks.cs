@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using Domain.Apps;
 using Domain.Contracts;
 using Domain.DTOs.Channel;
+using Domain.Json;
 using Domain.Security;
 using Domain.Tools;
 using Mcp.Hosting;

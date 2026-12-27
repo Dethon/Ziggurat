@@ -80,6 +80,22 @@ public class MockedWritesTests
         }
     }
 
+    // A mount runs an action named at its own path as from its directory, so the mock answers it as run, and the
+    // write said back is the action's one path.
+    [Fact]
+    public async Task AnActionRunAtItsOwnPath_IsMockedAsRunFromItsDirectory()
+    {
+        var home = new RecordingHome();
+        var mocked = new MockedWrites();
+        var exec = Feature(home).GetTools(new FeatureConfig()).Single(f => Leaf(f) == VfsExecTool.Name);
+
+        await exec.InvokeAsync(Arguments("""{"path":"/home/light/turn_on","command":"./turn_on brightness=50"}""", mocked));
+
+        JsonSerializer.Serialize(AppWriteEntry.Of(mocked.Drain().ShouldHaveSingleItem()), JsonSerializerOptions.Web)
+            .ShouldBe(_mocked[VfsExecTool.Name]);
+        home.Changes.ShouldBeEmpty();
+    }
+
     // A mount that publishes its operations and not the tool's is refused as the real call would be — by the
     // mount, which a mocked call never reaches — and nothing is said back as written.
     [Fact]
@@ -338,8 +354,7 @@ public class MockedWritesTests
                 Stdout = "", Stderr = "", ExitCode = 0, Truncated = false, TimedOut = false, DurationMs = 1, Cwd = path
             });
 
-        public override Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(
-            string path, string contentBase64, long offset, bool overwrite, bool createDirectories, CancellationToken ct) =>
-            Changed($"write {path}", new FsBlobWriteResult { Path = path, BytesWritten = 0, TotalBytes = 0 });
+        public override Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(BlobPart part, CancellationToken ct) =>
+            Changed($"write {part.Path}", new FsBlobWriteResult { Path = part.Path, BytesWritten = 0, TotalBytes = 0 });
     }
 }

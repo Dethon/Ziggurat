@@ -491,21 +491,21 @@ public static partial class AppOriginFiles
         icons = new[] { new { src = IconPath, sizes = "any", type = "image/svg+xml", purpose = "any" } }
     });
 
-    // The tags go first inside <head>, else right after <html>, else after the doctype, else first:
-    // early enough that the library exists before any of the app's scripts runs.
-    public static string Inject(string html)
-    {
-        var anchor = new[] { Head(), Html(), Doctype() }.Select(r => r.Match(html)).FirstOrDefault(m => m.Success);
-        var at = anchor is null ? 0 : anchor.Index + anchor.Length;
-        return html.Insert(at, Tags);
-    }
+    // The tags go first inside <head>, or where a page that opens none begins what is its own: early enough that the
+    // library exists before any of the app's scripts runs.
+    public static string Inject(string html) => html.Insert(Opening().Match(html).Length, Tags);
 
-    [GeneratedRegex(@"<head\b[^>]*>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex Head();
-
-    [GeneratedRegex(@"<html\b[^>]*>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex Html();
-
-    [GeneratedRegex(@"<!doctype\b[^>]*>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex Doctype();
+    // A page's opening: whitespace, comments, the doctype (an XML declaration is a comment to a browser), <html> and
+    // <head>. Read from its first character, as a <head> in a comment, a script or an attribute opens nothing.
+    [GeneratedRegex(
+        """
+        \A
+        (?> [\s\uFEFF]+
+          | <!-- (?: -?> | .*?--!?> )
+          | <(?!!--)[!?][^>]*>
+          | <html(?=[\s/>]) (?> =\s*"[^"]*" | =\s*'[^']*' | [^>] )* > )*
+        (?: <head(?=[\s/>]) (?> =\s*"[^"]*" | =\s*'[^']*' | [^>] )* > )?
+        """,
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline | RegexOptions.IgnorePatternWhitespace)]
+    private static partial Regex Opening();
 }

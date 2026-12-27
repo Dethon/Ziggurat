@@ -18,7 +18,12 @@ public sealed class HaWatchKeeper(HaWatches watches, HaCatalogProvider catalogPr
 
     public string Original => "the automation";
 
-    public HaWatchSpec Parse(string content) => HaWatchSpec.Parse(content);
+    public HaWatchSpec Parse(string content)
+    {
+        var spec = HaWatchSpec.Parse(content);
+        WatchSpec.CheckInsistent(spec.Effects.Select(e => (e as HaAnnounceEffect)?.Insistent));
+        return spec;
+    }
 
     // Read live from the home on every listing.
     public Task<FsResult<IReadOnlyList<string>>> ListAsync(FileSystemCaller caller, CancellationToken ct) =>

@@ -31,6 +31,22 @@ public class PrintSpoolTests : IDisposable
         (await spool.ReadAllBytesAsync("a.txt", CancellationToken.None)).ShouldBe(bytes);
     }
 
+    // The queue is listed while a document is on its way to the printer: a mark that failed over that would print it twice.
+    [Fact]
+    public async Task ADocumentBeingListed_IsMarkedAllTheSame()
+    {
+        var spool = Build();
+        await spool.WriteBytesAsync("a.txt", "text/plain", new byte[] { 1 }, 0, CancellationToken.None);
+
+        await using (File.OpenRead(Directory.GetFiles(_root, "*.meta.json").ShouldHaveSingleItem()))
+        {
+            await spool.MarkSubmittedAsync("a.txt", 7, _clock.GetUtcNow(), CancellationToken.None);
+        }
+
+        (await spool.GetAsync("a.txt", CancellationToken.None))!.JobId.ShouldBe(7);
+        Directory.GetFiles(_root).Length.ShouldBe(2);
+    }
+
     [Fact]
     public async Task Write_AppendsAtOffset()
     {

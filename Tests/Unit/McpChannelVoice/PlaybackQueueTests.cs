@@ -258,73 +258,40 @@ public class PlaybackQueueTests
         played.ShouldBe(["alarm-1", "alarm-2"]);
     }
 
+    // Whoever wakes a satellite to stop an alarm can do so between the ring loop queueing a round and this loop
+    // reaching it. That round is never heard, and the answer queued behind it is.
     [Fact]
-    public async Task PreemptCurrent_AnAcknowledgedRoundStillQueued_NeverRings()
+    public async Task CalledOff_ARoundStillQueued_NeverRings_AndWhatIsBehindItIsSaid()
     {
-        // The user acknowledges by waking a satellite, which can land between the ring loop
-        // enqueueing a round and the loop dequeueing it — or inside the dequeue->assign gap, where
-        // there is no current job to cancel at all. Cancelling _currentCts alone let that round ring
-        // in full after the alarm had been dismissed.
         var queue = new PlaybackQueue(prefetchBufferChunks: null);
         var played = new List<string>();
-
-        var round = new PlaybackJob(
+        using var dismissed = new CancellationTokenSource();
+        var round = queue.Enqueue(new PlaybackJob(
             Label: "alarm",
             Kind: PlaybackKind.Alarm,
             Priority: AnnouncePriority.High,
-            Audio: Audio("alarm", count: 1));
-
-        var ticket = queue.Enqueue(round);
-        queue.PreemptCurrent();
-
-        using var run = new CancellationTokenSource();
-        var pumpTask = queue.RunAsync(
-            (chunk, _) =>
-            {
-                played.Add(Encoding.UTF8.GetString(chunk.Data.Span));
-                return Task.CompletedTask;
-            },
-            CancellationToken.None);
-
-        played.ShouldBeEmpty();
-        (await ticket.Completed).Kind.ShouldBe(PlaybackOutcomeKind.Preempted);
-    }
-
-    [Fact]
-    public async Task PreemptCurrent_AnswerSegmentsQueuedWhileItRang_AreNotTheDismissalsToDrop()
-    {
-        // A dismissal says the ALERT is over, nothing more. The agent can be answering while a timer
-        // rings, and those sentences are queued behind the round: dropping them would swallow an
-        // answer the user is waiting for, which is the mirror of the bug above.
-        var queue = new PlaybackQueue(prefetchBufferChunks: null);
-        var played = new List<string>();
-
-        var round = new PlaybackJob(
-            Label: "alarm",
-            Kind: PlaybackKind.Alarm,
-            Priority: AnnouncePriority.High,
-            Audio: Audio("alarm", count: 1));
-        var sentence = new PlaybackJob(
+            Audio: Audio("alarm", count: 1),
+            CalledOff: dismissed.Token));
+        var reply = queue.Enqueue(new PlaybackJob(
             Label: "reply-1",
             Kind: PlaybackKind.Reply,
             Priority: AnnouncePriority.Normal,
-            Audio: Audio("s1", count: 1));
+            Audio: Audio("s1", count: 1)));
 
-        queue.Enqueue(round);
-        var reply = queue.Enqueue(sentence);
-        queue.PreemptCurrent();
-
+        await dismissed.CancelAsync();
         using var run = new CancellationTokenSource();
-        var pumpTask = queue.RunAsync(
+        var pump = queue.RunAsync(
             (chunk, _) =>
             {
                 played.Add(Encoding.UTF8.GetString(chunk.Data.Span));
                 return Task.CompletedTask;
             },
-            CancellationToken.None);
+            run.Token);
 
+        (await round.Completed.WaitAsync(TimeSpan.FromSeconds(30))).Kind.ShouldBe(PlaybackOutcomeKind.Preempted);
+        (await reply.Completed.WaitAsync(TimeSpan.FromSeconds(30))).Kind.ShouldBe(PlaybackOutcomeKind.Drained);
         played.ShouldBe(["s1"]);
-        (await reply.Completed).Kind.ShouldBe(PlaybackOutcomeKind.Drained);
+        await run.StopAsync(pump);
     }
 
     [Fact]

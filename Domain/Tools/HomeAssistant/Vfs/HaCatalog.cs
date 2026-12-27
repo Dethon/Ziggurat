@@ -19,6 +19,14 @@ public sealed record HaCatalog(
 
     public static HaCatalog Empty { get; } = new([], [], []);
 
+    // This catalog with its entities as `live` says they are now. One the catalog does not list (the home hides it, or
+    // it came since) stays out: no path opens it.
+    public HaCatalog WithLive(IReadOnlyList<HaEntityState> live)
+    {
+        var listed = Entities.Select(e => e.EntityId).ToHashSet(StringComparer.Ordinal);
+        return this with { Entities = [.. live.Where(e => listed.Contains(e.EntityId))] };
+    }
+
     // The attribute lists that ARE an action's argument: an app to open, a source, an option.
     // The setup index says them on the entity's line with the action that takes them, and the
     // provider keeps them for an entity that has gone unavailable (whose state is then a stub).

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Infrastructure.Agents.Mcp;
@@ -128,42 +129,49 @@ public sealed partial class McpChannelConnection
 
     // Signed for nobody: an alert is no turn, and whom it is for is named in the offer, as an approval's
     // asker is.
-    public async Task<bool> OfferAlertAsync(ChannelAlertNotification alert, CancellationToken ct)
+    public async Task<AlertAnswer> OfferAlertAsync(OfferAlertParams offer, CancellationToken ct)
     {
-        var client = Startable;
-        if (client is null || !await StartAsync(client, ChannelProtocol.OfferAlertTool, ct))
+        if (Startable is not { } client)
         {
-            return false;
+            return AlertAnswer.NotNow;
+        }
+
+        if (!await StartAsync(client, ChannelProtocol.OfferAlertTool, ct))
+        {
+            return IsConnected ? AlertAnswer.NotDismissed : AlertAnswer.NotNow;
         }
 
         var result = await client.CallToolAsync(
             ChannelProtocol.OfferAlertTool,
-            ChannelProtocol.ToArguments(new OfferAlertParams
-            {
-                AlertId = alert.AlertId,
-                Owner = alert.Owner,
-                Text = alert.Text,
-                Kind = alert.Kind,
-                AgentId = alert.AgentId
-            }),
+            ChannelProtocol.ToArguments(offer),
             cancellationToken: ct);
 
-        return result.IsError != true
-               && result.Content.OfType<TextContentBlock>().FirstOrDefault()?.Text == ChannelProtocol.AlertDismissed;
+        return result switch
+        {
+            { IsError: true } => AlertAnswer.NotNow,
+            _ when result.Content.OfType<TextContentBlock>().FirstOrDefault()?.Text == ChannelProtocol.AlertDismissed =>
+                AlertAnswer.Dismissed,
+            _ => AlertAnswer.NotDismissed
+        };
     }
 
-    public async Task SettleAlertAsync(string alertId, bool dismissed, CancellationToken ct)
+    public async Task<bool> SettleAlertAsync(string alertId, bool dismissed, CancellationToken ct)
     {
-        var client = _client;
-        if (client is null || !await OffersToolAsync(client, ChannelProtocol.SettleAlertTool, ct))
+        if (_client is not { } client)
         {
-            return;
+            return false;
         }
 
-        await client.CallToolAsync(
+        if (!await OffersToolAsync(client, ChannelProtocol.SettleAlertTool, ct))
+        {
+            return true;
+        }
+
+        var result = await client.CallToolAsync(
             ChannelProtocol.SettleAlertTool,
             ChannelProtocol.ToArguments(new SettleAlertParams { AlertId = alertId, Dismissed = dismissed }),
             cancellationToken: ct);
+        return result.IsError != true;
     }
 
     private static Dictionary<string, JsonElement> Arguments<T>(T value) =>

@@ -1,4 +1,5 @@
 using Domain.Contracts;
+using Infrastructure.Clients.Alerts;
 using Infrastructure.Clients.Voice;
 using Infrastructure.Timers;
 using McpServerTimers.Modules;
@@ -17,7 +18,8 @@ public class ConfigModuleTests
         services.ConfigureTimers(new TimerSettings
         {
             VoiceHub = new() { BaseUrl = "http://mcp-channel-voice:8080" },
-            Announce = new() { Token = "t" }
+            Announce = new() { Token = "t" },
+            Agent = new() { BaseUrl = "http://agent.test:8080" }
         });
         return services.BuildServiceProvider();
     }
@@ -33,6 +35,17 @@ public class ConfigModuleTests
 
         client.BaseAddress.ShouldBe(new Uri("http://mcp-channel-voice:8080"));
         client.Timeout.ShouldBe(TimeSpan.FromSeconds(15));
+    }
+
+    // Who rings on a person's channels is the agent's to say, on the credential it dials this server with.
+    [Fact]
+    public void ConfigureTimers_AsksTheAgentToStopWhatRingsOnAPersonsChannels()
+    {
+        using var sp = Build();
+
+        sp.GetRequiredService<IChannelAlertDismisser>().ShouldBeOfType<AgentAlertDismisser>();
+        sp.GetRequiredService<IHttpClientFactory>().CreateClient(AgentAlertDismisser.ClientName)
+            .BaseAddress.ShouldBe(new Uri("http://agent.test:8080"));
     }
 
     [Fact]

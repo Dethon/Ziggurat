@@ -1,3 +1,4 @@
+using McpServerSugary.Refusals;
 using McpServerSugary.Store;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -8,7 +9,7 @@ namespace McpServerSugary.App;
 
 public record PeriodDto(Guid Id, DateOnly Start, DateOnly? End);
 
-// The start is nullable so a missing one is refused with a sentence rather than stored as the first
+// The start is nullable so a missing one is refused by a rule rather than stored as the first
 // day of the calendar. Loaded is what the sheet opened with, on a change (StaleEdits).
 public record SavePeriodRequest(DateOnly? Start, DateOnly? End, SavePeriodRequest? Loaded = null);
 
@@ -32,14 +33,20 @@ public static class PeriodEndpoints
     }
 
     private static async Task<IResult> CreateAsync(
-        SavePeriodRequest request, SugaryDbContext db, HomeCalendar calendar, CancellationToken ct)
+        SavePeriodRequest request, SugaryDbContext db, HomeCalendar calendar, HttpContext http, CancellationToken ct,
+        Guid? id = null)
     {
-        if (await ValidateAsync(request, null, db, calendar, ct) is { } problem)
+        if (id is { } named && await db.Periods.IsKeptAsync(named, ct))
         {
-            return Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest);
+            return await ReplaceAsync(named, request with { Loaded = null }, db, calendar, http, ct);
         }
 
-        var period = new Period { Id = Guid.NewGuid(), Start = request.Start!.Value, End = request.End };
+        if (await ValidateAsync(request, null, db, calendar, ct) is { } problem)
+        {
+            return problem.Answer();
+        }
+
+        var period = new Period { Id = id ?? Guid.NewGuid(), Start = request.Start!.Value, End = request.End };
         db.Periods.Add(period);
         await db.SaveChangesAsync(ct);
         return Results.Created($"/api/periods/{period.Id}", ToDto(period));
@@ -68,7 +75,7 @@ public static class PeriodEndpoints
 
         if (await ValidateAsync(request, id, db, calendar, ct) is { } problem)
         {
-            return Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest);
+            return problem.Answer();
         }
 
         period.Start = request.Start!.Value;
@@ -80,7 +87,7 @@ public static class PeriodEndpoints
     private static async Task<IResult> DeleteAsync(Guid id, SugaryDbContext db, CancellationToken ct) =>
         await db.Periods.Where(p => p.Id == id).ExecuteDeleteAsync(ct) > 0 ? Results.NoContent() : Results.NotFound();
 
-    private static async Task<string?> ValidateAsync(
+    private static async Task<Refusal?> ValidateAsync(
         SavePeriodRequest request, Guid? self, SugaryDbContext db, HomeCalendar calendar, CancellationToken ct)
     {
         var others = await db.Periods.AsNoTracking().Where(p => p.Id != self).ToListAsync(ct);

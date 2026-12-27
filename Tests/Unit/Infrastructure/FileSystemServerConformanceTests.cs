@@ -287,6 +287,9 @@ public class FileSystemServerConformanceTests
         McpFileSystemDiscovery.ReadMount(FileSystemServerResource.Describe(configured), new HashSet<string>())!
             .Mount.EditMatching.ShouldBe(_editMatchings[name], serverId);
 
+        McpFileSystemDiscovery.ReadMount(FileSystemServerResource.Describe(configured), new HashSet<string>())!
+            .ArrivesWhole.ShouldBe(_advertised[name].Contains("fs_blob_write"), serverId);
+
         // What the server declares with its connection is what its resource publishes, and saying it
         // again says the same: it is worked out once, so nothing in it may change under a running server.
         var declared = provider.GetRequiredService<IOptions<McpServerOptions>>()
@@ -341,12 +344,12 @@ public class FileSystemServerConformanceTests
         {
             ["timers"] = new TimerFileSystem(
                 Mock.Of<ITimerStore>(), TimeProvider.System, Mock.Of<IHouseholdVoices>(),
-                Mock.Of<IChannelAlerts>()),
+                Mock.Of<IChannelAlertDismisser>()),
             ["schedules"] = new ScheduleFileSystem(
                 Mock.Of<IScheduleStore>(), Mock.Of<IAgentCatalog>(), Mock.Of<ICronValidator>(),
                 TimeProvider.System),
             ["print-queue"] = new PrinterQueueFileSystem(
-                Mock.Of<IPrintSpool>(), Mock.Of<IPrinterClient>(), new PrintQueueGate(), "text,jpeg"),
+                Mock.Of<IPrintSpool>(), Mock.Of<IPrinterClient>(), new PrintQueueGate(), "text,jpeg", Arriving.Aside),
             ["ha"] = new HaFileSystem(
                 new HaCatalogProvider(Mock.Of<IHomeAssistantClient>), Mock.Of<IHomeAssistantClient>),
             ["ha-watches"] = HaWatchMount.Over(Mock.Of<IHomeAssistantClient>),
@@ -354,22 +357,22 @@ public class FileSystemServerConformanceTests
                 Mock.Of<IFileSystemClient>(), new LibraryPathConfig("/media"),
                 new DownloadsOverlay(
                     Mock.Of<IDownloadClient>(), Mock.Of<IDownloadRoutingStore>(),
-                    Mock.Of<IFileSystemClient>(), new LibraryPathConfig("/media"))),
+                    Mock.Of<IFileSystemClient>(), new LibraryPathConfig("/media")), Arriving.Aside),
             ["vault"] = new TextDiskFileSystem(
                 "vault", "A personal vault.", Mock.Of<IFileSystemClient>(),
-                new LibraryPathConfig("/vault"), [".md"]),
+                new LibraryPathConfig("/vault"), [".md"], Arriving.Aside),
             ["sandbox"] = new SandboxFileSystem(
                 "sandbox", "A sandbox container.", Mock.Of<IFileSystemClient>(),
                 new LibraryPathConfig("/sandbox"), Mock.Of<ICommandRunner>(),
                 new SandboxDirectories(
-                    "/sandbox/home/sandbox_user", "/sandbox/workspace", "/sandbox/workspaces", "/sandbox/tmp", "/sandbox/tmps")),
+                    "/sandbox/home/sandbox_user", "/sandbox/workspace", "/sandbox/workspaces", "/sandbox/tmp", "/sandbox/tmps"), Arriving.Aside),
             ["outpost"] = new OutpostFileSystem(
-                "outpost", Mock.Of<IFileSystemClient>(), "/home/someone/project", [".py"]),
+                "outpost", Mock.Of<IFileSystemClient>(), "/home/someone/project", [".py"], Arriving.Aside),
             ["sugary"] = new SugaryFileSystem(Mock.Of<ISugaryLog>(), TimeZoneInfo.Utc, Mock.Of<ITableEngine>(), new ReadSnapshots(TimeProvider.System)),
             ["sugary-watches"] = new SugaryWatchFileSystem(new SugaryWatchKeeper(
                 Mock.Of<IGlucoseWatches>(), Mock.Of<IHouseholdVoices>(), TimeZoneInfo.Utc, TimeProvider.System)),
             ["apps"] = AppsMount(),
-            ["web"] = new WebFilesFileSystem(new WebFileAreas("/web-files", 1024), Mock.Of<IFileSystemClient>())
+            ["web"] = new WebFilesFileSystem(new WebFileAreas("/web-files", 1024), Mock.Of<IFileSystemClient>(), Arriving.Aside)
         };
 
     // As its own server registers it: its checks reach most of that server.
@@ -581,11 +584,9 @@ public class FileSystemServerConformanceTests
             Task.FromResult<FsResult<FsBlobReadResult>>(new FsResult<FsBlobReadResult>.Ok(
                 new FsBlobReadResult { ContentBase64 = "", Eof = true, TotalBytes = 0 }));
 
-        public override Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(
-            string path, string contentBase64, long offset, bool overwrite, bool createDirectories,
-            CancellationToken ct) =>
+        public override Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(BlobPart part, CancellationToken ct) =>
             Task.FromResult<FsResult<FsBlobWriteResult>>(new FsResult<FsBlobWriteResult>.Ok(
-                new FsBlobWriteResult { Path = path, BytesWritten = 0, TotalBytes = 0 }));
+                new FsBlobWriteResult { Path = part.Path, BytesWritten = 0, TotalBytes = 0 }));
     }
 
     private sealed class PickyBackend : FileSystemBackendBase

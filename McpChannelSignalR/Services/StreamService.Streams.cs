@@ -77,15 +77,12 @@ public sealed partial class StreamService
             ? seen.Since(over.Stream.Written.GetAll())
             : [];
 
-    public Task WriteMessageAsync(
+    // False where the topic has no stream to write it on.
+    public Task<bool> WriteMessageAsync(
         string topicId,
-        ChatStreamMessage message)
-    {
-        Write(topicId, message);
-        return Task.CompletedTask;
-    }
+        ChatStreamMessage message) => Task.FromResult(Write(topicId, message));
 
-    private void Write(string topicId, ChatStreamMessage message)
+    private bool Write(string topicId, ChatStreamMessage message)
     {
         lock (_writeLock)
         {
@@ -94,11 +91,12 @@ public sealed partial class StreamService
             {
                 // No stream: the same designed miss as WriteReplyAsync's.
                 logger.LogDebug("WriteMessage: no stream on topicId {TopicId}", topicId);
-                return;
+                return false;
             }
 
             stream.Written.Add(message);
             stream.Channel.Write(message);
+            return true;
         }
     }
 

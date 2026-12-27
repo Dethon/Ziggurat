@@ -1,6 +1,7 @@
 using System.Text.Json;
 using AngleSharp.Html.Parser;
 using Domain.Apps;
+using Domain.Json;
 
 namespace McpServerApps.Publishing;
 
@@ -78,7 +79,7 @@ public static class OutsideCodePinning
         JsonDocument map;
         try
         {
-            map = JsonDocument.Parse(json);
+            map = WrittenJson.Document(json);
         }
         catch (JsonException ex)
         {

@@ -142,10 +142,9 @@ public abstract class FileSystemBackendBase
             ToolError.Codes.UnsupportedOperation, UnsupportedMessage(FilesystemName, $"fs_{BlobReadOperation}")));
 
     // Offset 0 begins the file and each later call goes on where the one before ended. Every part is a call of
-    // its own: nothing holds the calls of one file together, says which is the last, or keeps anybody else from
-    // the file between two of them, so what must be true of a write is asked in each.
-    public virtual Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(
-        string path, string contentBase64, long offset, bool overwrite, bool createDirectories, CancellationToken ct) =>
+    // its own, and nothing keeps anybody else from the path between two of them, so what must be true of a write
+    // is asked in each. A mount hands them to its ArrivingFiles, which puts nothing at the path before the last.
+    public virtual Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(BlobPart part, CancellationToken ct) =>
         Task.FromResult(Fail<FsBlobWriteResult>(
             ToolError.Codes.UnsupportedOperation, UnsupportedMessage(FilesystemName, $"fs_{BlobWriteOperation}")));
 
@@ -191,7 +190,8 @@ public abstract class FileSystemBackendBase
         "Read a chunk of a file's raw bytes as base64. Returns { contentBase64, eof, totalBytes }.";
 
     public virtual string DescribeBlobWrite =>
-        "Write a chunk of raw bytes (base64) at the given offset. offset=0 creates or truncates.";
+        "Write a chunk of raw bytes (base64) at the given offset. offset=0 begins the file, and the chunks of one "
+        + "`transfer` are at its path once the one with last=true has come.";
 
     public virtual string DescribeMoveOutCheck =>
         "Ask whether a path may be moved off this filesystem, before a cross-filesystem move streams "

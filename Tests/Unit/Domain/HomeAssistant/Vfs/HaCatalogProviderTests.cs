@@ -323,6 +323,44 @@ public class HaCatalogProviderTests
             new HaCatalogProvider(() => refused, new FakeTimeProvider()).GetAsync(CancellationToken.None));
     }
 
+    // An HttpClient giving up is a cancellation nobody asked for, and of a read the catalog does without it is one more
+    // failure: the home answered for its entities.
+    [Theory]
+    [InlineData("zone")]
+    [InlineData("descriptions")]
+    [InlineData("registry")]
+    [InlineData("apps")]
+    public async Task GetAsync_ASideReadThatTimesOut_KeepsTheCatalog(string read)
+    {
+        var gaveUp = new TaskCanceledException("gave up", new TimeoutException("no answer in 30 s"));
+        var client = new FakeHaClient
+        {
+            States = { Entity("remote.tv", "unavailable") },
+            Registry = { ["remote.tv"] = AndroidTv("remote.tv", "entry-1") },
+            TimeZoneFailure = read == "zone" ? gaveUp : null,
+            ServiceTextsFailure = read == "descriptions" ? gaveUp : null,
+            RegistryFailure = read == "registry" ? gaveUp : null,
+            AndroidTvAppsFailure = read == "apps" ? gaveUp : null
+        };
+
+        var catalog = await new HaCatalogProvider(() => client, new FakeTimeProvider()).GetAsync(CancellationToken.None);
+
+        catalog.Entities.ShouldHaveSingleItem().EntityId.ShouldBe("remote.tv");
+    }
+
+    // The caller's own cancellation ends the build, and nothing is kept of it: it is not a home without a zone.
+    [Fact]
+    public async Task GetAsync_CancelledDuringASideRead_PropagatesAndKeepsNothing()
+    {
+        using var caller = new CancellationTokenSource();
+        var client = new CancelledInTheZoneRead(caller) { States = { Entity("light.kitchen", "off") }, TimeZone = "Europe/Madrid" };
+        var provider = new HaCatalogProvider(() => client, new FakeTimeProvider());
+
+        await Should.ThrowAsync<OperationCanceledException>(() => provider.GetAsync(caller.Token));
+
+        (await provider.GetAsync(CancellationToken.None)).HomeZone.ShouldNotBeNull();
+    }
+
     // An answer that cannot be read is a home that answered: told as away, a fault of ours would read as an outage.
     [Fact]
     public async Task GetAsync_AnsweredWithWhatCannotBeRead_IsNotAHomeThatIsAway()
@@ -370,6 +408,16 @@ public class HaCatalogProviderTests
         {
             StateCalls++;
             return Throw ? throw Failure : base.ListStatesAsync(ct);
+        }
+    }
+
+    private sealed class CancelledInTheZoneRead(CancellationTokenSource caller) : FakeHaClient
+    {
+        public override async Task<string?> GetTimeZoneAsync(CancellationToken ct = default)
+        {
+            await caller.CancelAsync();
+            ct.ThrowIfCancellationRequested();
+            return await base.GetTimeZoneAsync(ct);
         }
     }
 

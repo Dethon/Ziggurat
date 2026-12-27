@@ -1,4 +1,5 @@
 using Domain.DTOs.Sugary;
+using McpServerSugary.Refusals;
 using McpServerSugary.Store;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -84,44 +85,57 @@ public static class MealEndpoints
             doses[m.Id].ToList()))];
     }
 
-    private static async Task<IResult> CreateAsync(SaveMealRequest request, SugaryDbContext db, CancellationToken ct)
+    // One sent again after its answer was lost (SentAgain) is whole again, its photo, first estimate and insulin too.
+    private static async Task<IResult> CreateAsync(
+        SaveMealRequest request, SugaryDbContext db, CancellationToken ct, Guid? id = null)
     {
         // A refused dose refuses the whole save, so the meal is never kept without the dose she meant
         // to record with it.
         if ((Validate(request) ?? DoseProblem(request.Dose)) is { } problem)
         {
-            return Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest);
+            return problem.Answer();
         }
 
+        var kept = id is null ? null : await db.Meals.FindAsync([id], ct);
+        var meal = kept ?? db.Meals.Add(new Meal { Id = id ?? Guid.NewGuid() }).Entity;
+        meal.Photo = DecodePhoto(request.Photo);
         // The first estimate is a record of what happened, so it is set here and never edited.
-        var meal = new Meal
-        {
-            Id = Guid.NewGuid(),
-            Photo = DecodePhoto(request.Photo),
-            FirstEstimate = request.FirstEstimate
-        };
+        meal.FirstEstimate = request.FirstEstimate;
         Apply(request, meal);
-        db.Meals.Add(meal);
-        // Added before the one save, which is one transaction: both are kept or neither is.
-        var dose = request.Dose is { } taken
-            ? new Dose
-            {
-                Id = Guid.NewGuid(),
-                TakenAt = meal.EatenAt,
-                Units = taken.Units!.Value,
-                Kind = DoseKind.Rapid,
-                Note = DoseRules.Note(taken.Note),
-                MealIds = [meal.Id]
-            }
-            : null;
-        if (dose is not null)
+        // Beside the meal before the one save, which is one transaction: both are kept or neither is.
+        await NoteDoseAsync(request.Dose, meal, db, ct);
+        await db.SaveChangesAsync(ct);
+        return Results.Created($"/api/meals/{meal.Id}", await AsSavedAsync(meal, db, ct));
+    }
+
+    private static async Task NoteDoseAsync(MealDoseRequest? taken, Meal meal, SugaryDbContext db, CancellationToken ct)
+    {
+        var id = DoseOf(meal.Id);
+        var dose = await db.Doses.FindAsync([id], ct);
+        if (taken is null)
         {
-            db.Doses.Add(dose);
+            if (dose is not null)
+            {
+                db.Doses.Remove(dose);
+            }
+
+            return;
         }
 
-        await db.SaveChangesAsync(ct);
-        return Results.Created($"/api/meals/{meal.Id}",
-            ToDto(meal, dose is null ? [] : [new LinkedDose(dose.Id, dose.Units, dose.Kind)]));
+        dose ??= db.Doses.Add(new Dose { Id = id }).Entity;
+        dose.TakenAt = meal.EatenAt;
+        dose.Units = taken.Units!.Value;
+        dose.Kind = DoseKind.Rapid;
+        dose.Note = DoseRules.Note(taken.Note);
+        dose.MealIds = [meal.Id];
+    }
+
+    // The dose saved with a meal has an id read off the meal's, so the meal sent again finds it.
+    private static Guid DoseOf(Guid meal)
+    {
+        var bytes = meal.ToByteArray();
+        bytes[^1] ^= 1;
+        return new Guid(bytes);
     }
 
     private static async Task<IResult> UpdateAsync(
@@ -146,7 +160,7 @@ public static class MealEndpoints
 
         if (Validate(request) is { } problem)
         {
-            return Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest);
+            return problem.Answer();
         }
 
         Apply(request, meal);
@@ -192,7 +206,7 @@ public static class MealEndpoints
             .ToLookup(entry => entry.meal, entry => entry.linked);
     }
 
-    private static string? DoseProblem(MealDoseRequest? dose) =>
+    private static Refusal? DoseProblem(MealDoseRequest? dose) =>
         dose is null ? null : DoseRules.Problem(dose.Units, DoseKind.Rapid, dose.Note);
 
     private static async Task<IResult> PhotoAsync(Guid id, SugaryDbContext db, CancellationToken ct) =>
@@ -215,10 +229,10 @@ public static class MealEndpoints
 
     private static IReadOnlyList<MealItem> InOrder(IEnumerable<MealItem> items) => [.. items.OrderBy(i => i.Position)];
 
-    private static string? Validate(SaveMealRequest request) =>
+    private static Refusal? Validate(SaveMealRequest request) =>
         MealRules.MealProblem(request.Items, request.FirstEstimate, request.Notes, request.Outcome)
         ?? (request.Photo is not null && DecodePhoto(request.Photo) is null
-            ? "The photo must be a JPEG data URL under 400 KB."
+            ? new Refusal(RefusalCode.BadPhoto, "The photo must be a JPEG data URL under 400 KB.")
             : null);
 
     private static byte[]? DecodePhoto(string? dataUrl)

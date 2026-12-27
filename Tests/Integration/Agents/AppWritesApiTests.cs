@@ -317,7 +317,7 @@ public sealed class AppWritesApiTests
         listed["entries"]!.AsArray().Select(e => e!.GetValue<string>()).ShouldBe(["/timers/pasta/"]);
         await timers.AdvanceUntilRungAsync();
         var rung = timers.Rung.ShouldHaveSingleItem();
-        rung.Owner.ShouldBe(new Account(SugaryServer.Her.TenantId, SugaryServer.Her.UserId));
+        rung.People.ShouldHaveSingleItem().ShouldBe(new Account(SugaryServer.Her.TenantId, SugaryServer.Her.UserId));
         rung.Text.ShouldBe("pasta is ready");
     }
 

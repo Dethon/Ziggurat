@@ -3,8 +3,9 @@ import { api } from "../api";
 import { Icon } from "../components/Icon";
 import { Sheet } from "../components/Sheet";
 import { SheetError } from "../components/SheetError";
-import type { After } from "../edit";
+import type { Behind } from "../edit";
 import { useEdit } from "../editing";
+import { formatDays } from "../format";
 import { BOUNDS, dayTaken, measurementProblem } from "../profile";
 import { measurementRecord } from "../records";
 import { useSettings } from "../settings";
@@ -19,7 +20,7 @@ export function MeasurementSheet({
   today,
   onClose,
   onSaved,
-  onElsewhere,
+  behind,
   onDelete,
 }: {
   measurement?: Measurement;
@@ -28,7 +29,7 @@ export function MeasurementSheet({
   today: string;
   onClose: () => void;
   onSaved: () => void;
-  onElsewhere: After<Measurement>["elsewhere"];
+  behind: Behind<Measurement>;
   onDelete?: (measurement: Measurement) => void;
 }) {
   const { t, language } = useSettings();
@@ -58,7 +59,7 @@ export function MeasurementSheet({
         onSubmit={(event) => {
           event.preventDefault();
           if (ready) {
-            void edit.save({ saved: onSaved, elsewhere: onElsewhere });
+            void edit.save({ ...behind, saved: onSaved });
           }
         }}
       >
@@ -79,10 +80,11 @@ export function MeasurementSheet({
         </label>
         {problem && (value !== "" || measurement) && (
           <p className="field-problem" role="alert">
-            {t(problem, BOUNDS[kind])}
+            {t(problem, { ...BOUNDS[kind], on: formatDays(on, on, language, today.slice(0, 4)) })}
           </p>
         )}
-        <SheetError text={edit.error} />
+        {/* The list read again shows the day taken, which is then said above. */}
+        <SheetError text={problem ? null : edit.error} />
         {measurement && onDelete && (
           <button
             type="button"

@@ -1,4 +1,5 @@
 using Domain.DTOs;
+using McpServerSugary.Refusals;
 using McpServerSugary.Reminders;
 using McpServerSugary.Settings;
 using McpServerSugary.Store;
@@ -17,8 +18,6 @@ public record SavePushSubscriptionRequest(string? Endpoint, string? P256dh, stri
 // with, and null when the deployment has no keys: the app then offers no reminders.
 public static class PushEndpoints
 {
-    public const string BadSubscription = "That isn't a subscription a browser's push service makes.";
-
     public static void MapPushEndpoints(this IEndpointRouteBuilder api)
     {
         var push = api.MapGroup("/push");
@@ -42,7 +41,8 @@ public static class PushEndpoints
 
         if (!IsSubscription(request))
         {
-            return Results.Problem(BadSubscription, statusCode: StatusCodes.Status400BadRequest);
+            return new Refusal(
+                RefusalCode.BadSubscription, "That isn't a subscription a browser's push service makes.").Answer();
         }
 
         var subscription = await db.PushSubscriptions.IgnoreQueryFilters()

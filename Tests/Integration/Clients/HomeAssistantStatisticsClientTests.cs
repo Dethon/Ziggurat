@@ -78,6 +78,6 @@ public class HomeAssistantStatisticsClientTests
         var ex = await Should.ThrowAsync<HomeAssistantException>(
             () => Client(server).ListStatisticsAsync("sensor.temperature", "nonsense", "2026-09-04 00:00:00", "hour"));
 
-        ex.Message.ShouldContain("Invalid start_time");
+        ex.Message.ShouldBe("Home Assistant rejected recorder/statistics_during_period (invalid_start_time): Invalid start_time");
     }
 }

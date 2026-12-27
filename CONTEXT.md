@@ -542,11 +542,12 @@ model.
 _Avoid_: hybrid server, mixed server
 
 **Alert**:
-A timer that came due or an alarm, ringing until somebody dismisses it or its rounds run out.
+A timer that came due or an alarm, ringing until somebody dismisses it or its rounds run out: a
+timer's in two minutes, an alarm's in half an hour unless it was written shorter or longer.
 It rings on the satellites it names, and on its people's chat clients and Telegram where none
-of those can be heard or can say what it is about. Dismissed on a satellite, it ends everywhere;
-dismissed by one of its people on their channels, it ends there and on the satellites, and rings on
-for whoever else it is for.
+of those can be heard or can say what it is about, or where nobody stopped a glucose alarm on them
+for three minutes. Dismissed in one place it ends everywhere: on a satellite by anyone at home, on
+a channel by any one of its people, and a timer by anyone at home who asks the agent.
 _Avoid_: notification, announcement (that is said once and needs no dismissal), reminder
 
 **Outbound surface**:
@@ -589,6 +590,13 @@ one operation with one answer, and it is not a backend's native copy or move: th
 inside one mount, while a transfer may span two, recurse a directory and report what
 happened to each entry.
 _Avoid_: copy, move, cross-mount copy, file operation
+
+**Arriving file**:
+A file on its way to a mount from another, which comes in parts. Until the part that says it is the
+last it is no file of the mount's: nothing lists, reads or prints it, and what is at its path stays
+as it was. One nobody finishes is dropped an hour after its last part, or sooner for later ones to
+the same place.
+_Avoid_: partial file, temp file, upload, staged file
 
 **Workspace**:
 The one directory under a mount where a file put there stays there. It is a claim the mount
@@ -650,6 +658,12 @@ part of what an image is about, and it is what the model reads to decide whether
 picture is worth asking for. A picture too small to be about anything gets no entry
 and no ref.
 _Avoid_: image listing, image catalogue, thumbnail, image placeholder
+
+**Hidden part**:
+Text a page holds and does not show now: a closed menu or tab, a notice for another case. It is
+read in its place with the rest, and marked once, however much is in it. What is only out of view,
+below the fold or behind a cookie wall, is shown; so is what is written for a screen reader.
+_Avoid_: invisible text, collapsed content
 
 **Label**:
 The best name a page gives a picture: the words its image entry speaks, and the words
@@ -891,7 +905,8 @@ _Avoid_: action (that is the home-action kind), consequence, handler
 One change of a Sugary record, from the sheet that opens on it, or the tap that makes it, to the
 server's answer. It sends what was changed beside what it opened with; when somebody else changed the
 same thing meanwhile nothing is saved, and it goes on from the record as it is now, without what was
-typed.
+typed. Refused over something else in the log, such as a session already running or a meal deleted, it
+keeps what was typed, and the list behind it is read again.
 _Avoid_: form state, draft (that is a new meal not saved yet), stale save (for the edit itself)
 
 ## Home Assistant

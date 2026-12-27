@@ -107,7 +107,7 @@ public class FileSystemBackendBaseTests
     public async Task BlobOperations_NotOverridden_ReportUnsupported()
     {
         var read = ErrorOf(await _bare.ReadBlobAsync("/x", 0, 10, default)).ShouldNotBeNull();
-        var write = ErrorOf(await _bare.WriteBlobAsync("/x", "", 0, false, true, default)).ShouldNotBeNull();
+        var write = ErrorOf(await _bare.WriteBlobAsync(new BlobPart("/x", ""), default)).ShouldNotBeNull();
 
         read.ErrorCode.ShouldBe(ToolError.Codes.UnsupportedOperation);
         read.Message.ShouldBe("The bare filesystem does not support 'fs_blob_read'.");

@@ -119,6 +119,17 @@ public class UnionFileSystemTests
             .ErrorCode.ShouldBe(ToolError.Codes.InvalidArgument);
     }
 
+    // Half of a character is content that holds nothing: it goes to the fallback, whose file refuses it by name.
+    [Theory]
+    [InlineData("""{"triggers":[{"trigger":"\ud83d"}]}""")]
+    [InlineData("""{"\ud83d":1,"triggers":[{"trigger":"glucose"}]}""")]
+    public async Task ACreateHoldingHalfOfACharacter_GoesToTheFallback(string content)
+    {
+        Ok(await Union().CreateAsync("cut/watch.json", content, false, true, CancellationToken.None));
+
+        _home.Files.Keys.ShouldContain("cut/watch.json");
+    }
+
     [Fact]
     public async Task ACreateOfAnEntryAnotherMemberHolds_GoesToTheHolder()
     {

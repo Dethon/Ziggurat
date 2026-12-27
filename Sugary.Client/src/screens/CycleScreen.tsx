@@ -2,22 +2,24 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { CycleCalendar } from "../components/CycleCalendar";
 import { Icon } from "../components/Icon";
-import { cycleStatus, daysLate, forecast, history, localDay, periodProblem, refusedBecause, trends } from "../cycle";
+import { cycleStatus, daysLate, forecast, history, localDay, trends } from "../cycle";
 import { CycleTrends } from "../components/CycleTrends";
 import { CycleGlucose } from "../components/CycleGlucose";
 import { PeriodReminder } from "../components/PeriodReminder";
 import { Fold } from "../components/Fold";
 import { emptyDay, nothingSaid } from "../days";
-import { changeNow } from "../edit";
+import { askNow, changeNow, type Behind } from "../edit";
 import { errorMessage } from "../errors";
 import { formatDays } from "../format";
 import { useMinute } from "../clock";
 import { periodRecord } from "../records";
 import { useSettings } from "../settings";
+import { openReads } from "../reads";
 import { useToast } from "../toast";
+import { useTries } from "../trying";
 import type { CyclePhases, DayNote, Period, SavePeriod } from "../types";
 import { DaySheet } from "./DaySheet";
-import { PeriodSheet, problemText } from "./PeriodSheet";
+import { PeriodSheet } from "./PeriodSheet";
 
 // Past this day of a period, the status asks whether it is still going: an end she forgot to note
 // is the one thing an open period cannot say for itself.
@@ -33,9 +35,8 @@ export function CycleScreen({ readOnly = false }: { readOnly?: boolean }) {
   const { t, language } = useSettings();
   const toast = useToast();
   const [periods, setPeriods] = useState<Period[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, tap, say, unread } = useTries();
   const [sheet, setSheet] = useState<Opened | null>(null);
-  const [busy, setBusy] = useState(false);
   const [notes, setNotes] = useState<DayNote[]>([]);
   const [openDay, setOpenDay] = useState<string | null>(null);
   const [allPeriods, setAllPeriods] = useState(false);
@@ -47,17 +48,22 @@ export function CycleScreen({ readOnly = false }: { readOnly?: boolean }) {
 
   const loadPhases = useCallback(() => api.cyclePhases().then(setPhases, () => setPhases(null)), []);
 
-  const load = useCallback(async () => {
-    try {
-      const [recorded, written] = await Promise.all([api.periods(), api.dayNotes()]);
-      setPeriods(recorded);
-      setNotes(written);
-      setError(null);
-      void loadPhases();
-    } catch (failure) {
-      setError(errorMessage(failure, t));
-    }
-  }, [t, loadPhases]);
+  const [reads] = useState(openReads);
+
+  const load = useCallback(
+    () =>
+      reads.read(
+        () => Promise.all([api.periods(), api.dayNotes()]),
+        ([recorded, written]) => {
+          setPeriods(recorded);
+          setNotes(written);
+          unread(null);
+          void loadPhases();
+        },
+        (failure) => unread(errorMessage(failure, t)),
+      ),
+    [t, unread, loadPhases, reads],
+  );
 
   useEffect(() => {
     void load();
@@ -70,53 +76,32 @@ export function CycleScreen({ readOnly = false }: { readOnly?: boolean }) {
   const late = daysLate(expected, today);
   const cycles = trends(all);
 
-  // A day or a period as the server last answered it, saved here or changed from another phone: put in
-  // place rather than all read again, which would take away the page's word of a refusal.
-  const putDay = (day: DayNote) =>
+  // A day or a period as the server last answered it, saved here or changed from another phone: put in place, with
+  // nothing read again.
+  function putDay(day: DayNote) {
+    reads.changed();
     setNotes((current) => [...current.filter((note) => note.day !== day.day), ...(nothingSaid(day) ? [] : [day])]);
+  }
 
   function putPeriod(id: string, period: Period | null) {
+    reads.changed();
     setPeriods((current) => [...(current ?? []).filter((other) => other.id !== id), ...(period ? [period] : [])]);
     void loadPhases();
   }
-  const periodElsewhere = (now: Period | null, was: Period) => putPeriod(was.id, now);
+  const behind: Behind<Period> = { elsewhere: (now, was) => putPeriod(was.id, now), reread: load };
 
   function periodSaved(period: Period) {
     setSheet(null);
     setOpenDay(null);
-    setError(null);
+    say(null);
     putPeriod(period.id, period);
     toast({ text: t("periodSaved") });
   }
 
-  // One tap records today, or a day from its sheet; the rules are asked first so a clash is said in her
-  // language. What to say of it, or null once saved.
-  async function quick(values: SavePeriod, period?: Period): Promise<string | null> {
-    const problem = periodProblem(values.start, values.end, today, all.filter((other) => other.id !== period?.id));
-    if (problem) {
-      return problemText(problem, t, language);
-    }
-
-    async function said(failure: unknown) {
-      const refused = await refusedBecause(values, period?.id, today, api.periods);
-      if (refused) {
-        setPeriods(refused.periods);
-      }
-      return refused?.problem ? problemText(refused.problem, t, language) : errorMessage(failure, t, "save");
-    }
-
-    setBusy(true);
-    try {
-      if (period) {
-        return await changeNow(periodRecord(today), period, values, t, { saved: periodSaved, elsewhere: periodElsewhere, said });
-      }
-      periodSaved(await api.createPeriod(values));
-      return null;
-    } catch (failure) {
-      return await said(failure);
-    } finally {
-      setBusy(false);
-    }
+  // One tap records today, or a day from its sheet. What to say of it, or null once saved.
+  function quick(values: SavePeriod, period?: Period): Promise<string | null> {
+    const after = { ...behind, saved: periodSaved };
+    return period ? changeNow(periodRecord(today), period, values, t, after) : askNow(api.createPeriod(values), t, after);
   }
 
   // Gone at once; the toast offers it back with the days she recorded.
@@ -124,18 +109,19 @@ export function CycleScreen({ readOnly = false }: { readOnly?: boolean }) {
     try {
       await api.deletePeriod(period.id);
       setSheet(null);
+      say(null);
       await load();
       toast({
         text: t("periodDeleted"),
         action: {
           label: t("undo"),
-          run: () =>
-            void api.createPeriod({ start: period.start, end: period.end }).then(load, (failure) => setError(errorMessage(failure, t, "save"))),
+          run: async () =>
+            say(await askNow(api.createPeriod({ start: period.start, end: period.end }), t, { saved: load, reread: load })),
         },
       });
     } catch (failure) {
       setSheet(null);
-      setError(errorMessage(failure, t, "save"));
+      say(errorMessage(failure, t, "save"));
     }
   }
 
@@ -184,7 +170,7 @@ export function CycleScreen({ readOnly = false }: { readOnly?: boolean }) {
                     type="button"
                     className="button button-primary"
                     disabled={busy}
-                    onClick={async () => setError(await quick({ start: status.period.start, end: today }, status.period))}
+                    onClick={() => void tap(() => quick({ start: status.period.start, end: today }, status.period))}
                   >
                     {t("periodEndToday")}
                   </button>
@@ -199,7 +185,7 @@ export function CycleScreen({ readOnly = false }: { readOnly?: boolean }) {
               ) : (
                 status.kind !== "period" && (
                   <div className="cycle-actions">
-                    <button type="button" className="button button-primary" disabled={busy} onClick={async () => setError(await quick({ start: today, end: null }))}>
+                    <button type="button" className="button button-primary" disabled={busy} onClick={() => void tap(() => quick({ start: today, end: null }))}>
                       {t("periodStartToday")}
                     </button>
                     <button type="button" className="button button-quiet" onClick={() => setSheet({ initial: { start: today, end: null } })}>
@@ -341,9 +327,10 @@ export function CycleScreen({ readOnly = false }: { readOnly?: boolean }) {
           onClose={() => setOpenDay(null)}
           onSaved={(saved) => {
             putDay(saved);
+            say(null);
             toast({ text: t(nothingSaid(saved) ? "dayCleared" : "daySaved") });
           }}
-          onElsewhere={(now, was) => putDay(now ?? emptyDay(was.day))}
+          behind={{ elsewhere: (now, was) => putDay(now ?? emptyDay(was.day)), reread: load }}
           onPeriod={quick}
           onOpenPeriod={(period, initial) => {
             setOpenDay(null);
@@ -360,8 +347,7 @@ export function CycleScreen({ readOnly = false }: { readOnly?: boolean }) {
           today={today}
           onClose={() => setSheet(null)}
           onSaved={periodSaved}
-          onElsewhere={periodElsewhere}
-          onRead={setPeriods}
+          behind={behind}
           onDelete={(period) => void remove(period)}
         />
       )}

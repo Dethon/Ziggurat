@@ -81,19 +81,14 @@ internal class InProcessMount(FileSystemBackendBase served) : IFileSystemBackend
         string path, IAsyncEnumerable<ReadOnlyMemory<byte>> chunks, bool overwrite, bool createDirectories, CancellationToken ct)
     {
         Offers(nameof(served.WriteBlobAsync), FileSystemBackendBase.BlobWriteOperation);
-        long offset = 0;
-        await foreach (var chunk in chunks.WithCancellation(ct))
+        long written = 0;
+        await foreach (var part in BlobPart.OfAsync(path, chunks, overwrite, createDirectories, ct))
         {
-            Answered(await served.WriteBlobAsync(path, Convert.ToBase64String(chunk.Span), offset, overwrite, createDirectories, ct));
-            offset += chunk.Length;
+            Answered(await served.WriteBlobAsync(part, ct));
+            written = part.End;
         }
 
-        if (offset == 0)
-        {
-            Answered(await served.WriteBlobAsync(path, "", 0, overwrite, createDirectories, ct));
-        }
-
-        return offset;
+        return written;
     }
 
     // An operation the server never overrode is one it does not advertise, which the agent knows before asking.

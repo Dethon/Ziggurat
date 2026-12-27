@@ -32,6 +32,7 @@ namespace Tests.Unit.McpChannelSignalR;
 //   ChatHubQueueTests.Steering.cs      steer now: who may, and what pages are told
 //   ChatHubQueueTests.SteersDrawn.cs   how waiting steers are drawn at the running turn's end
 //   ChatHubQueueTests.SteeringStop.cs  a stop with steers waiting
+//   ChatHubQueueTests.TurnEnds.cs      where each turn on the stream ends, and whose end it is
 //   ChatHubQueueTests.Helpers.cs       playing the agent and reading what pages were told
 //   ChatHubQueueTests.Fakes.cs         the wire reader, inbox clock, closing caller and accounts
 public sealed partial class ChatHubQueueTests : IAsyncLifetime

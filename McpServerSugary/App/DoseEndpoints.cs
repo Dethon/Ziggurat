@@ -1,5 +1,6 @@
 using Domain.DTOs.Sugary;
 using Domain.Tools.Sugary;
+using McpServerSugary.Refusals;
 using McpServerSugary.Store;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -11,7 +12,7 @@ namespace McpServerSugary.App;
 public record DoseDto(
     Guid Id, DateTimeOffset TakenAt, double Units, DoseKind Kind, string? Note, IReadOnlyList<Guid> MealIds);
 
-// Kind is text rather than the enum so a kind the app does not know is refused with a sentence,
+// Kind is text rather than the enum so a kind the app does not know is refused by a rule,
 // where a failed bind would be a bare 400; the time and the units are nullable for the same reason,
 // and so a missing time is refused rather than stored as the first day of the calendar. MealId is
 // what an installed app from before a dose could be for several meals still sends, and is heard as
@@ -54,14 +55,20 @@ public static class DoseEndpoints
         return [.. rows.Select(ToDto)];
     }
 
-    private static async Task<IResult> CreateAsync(SaveDoseRequest request, SugaryDbContext db, CancellationToken ct)
+    private static async Task<IResult> CreateAsync(
+        SaveDoseRequest request, SugaryDbContext db, HttpContext http, CancellationToken ct, Guid? id = null)
     {
-        if (await ValidateAsync(request, db, ct) is { } problem)
+        if (id is { } named && await db.Doses.IsKeptAsync(named, ct))
         {
-            return Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest);
+            return await ReplaceAsync(named, request with { Loaded = null }, db, http, ct);
         }
 
-        var dose = new Dose { Id = Guid.NewGuid() };
+        if (await ValidateAsync(request, db, ct) is { } problem)
+        {
+            return problem.Answer();
+        }
+
+        var dose = new Dose { Id = id ?? Guid.NewGuid() };
         Apply(request, dose);
         db.Doses.Add(dose);
         await db.SaveChangesAsync(ct);
@@ -90,7 +97,7 @@ public static class DoseEndpoints
 
         if (await ValidateAsync(request, db, ct) is { } problem)
         {
-            return Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest);
+            return problem.Answer();
         }
 
         Apply(request, dose);
@@ -114,13 +121,16 @@ public static class DoseEndpoints
         dose.MealIds = [.. request.Meals];
     }
 
-    private static async Task<string?> ValidateAsync(SaveDoseRequest request, SugaryDbContext db, CancellationToken ct) =>
+    private static async Task<Refusal?> ValidateAsync(SaveDoseRequest request, SugaryDbContext db, CancellationToken ct) =>
         (request.TakenAt is null ? DoseRules.NoTime : null)
         ?? DoseRules.Problem(request.Units, DoseRules.Kind(request.Kind), request.Note)
-        ?? (await KnownMealsAsync(request.Meals, db, ct) ? null : DoseRules.UnknownMeal);
+        ?? DoseRules.Gone(await GoneAsync(request.Meals, db, ct));
 
-    private static async Task<bool> KnownMealsAsync(IReadOnlyList<Guid> meals, SugaryDbContext db, CancellationToken ct) =>
-        meals.Count == 0 || await db.Meals.CountAsync(m => meals.Contains(m.Id), ct) == meals.Count;
+    private static async Task<IReadOnlyList<Guid>> GoneAsync(
+        IReadOnlyList<Guid> meals, SugaryDbContext db, CancellationToken ct) =>
+        meals.Count == 0
+            ? []
+            : [.. meals.Except(await db.Meals.Where(m => meals.Contains(m.Id)).Select(m => m.Id).ToListAsync(ct))];
 
     public static DoseDto ToDto(Dose dose) =>
         new(dose.Id, dose.TakenAt, dose.Units, dose.Kind, dose.Note, dose.MealIds);

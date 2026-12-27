@@ -44,7 +44,8 @@ public class McpVaultServerFixture : IAsyncLifetime
                     "Personal Obsidian vault.",
                     sp.GetRequiredService<global::Domain.Contracts.IFileSystemClient>(),
                     new LibraryPathConfig(settings.VaultPath),
-                    settings.AllowedExtensions))
+                    settings.AllowedExtensions,
+                    Arriving.Aside))
                 .AddToolServer(settings, ToolResponse.Create)
                 .AddFileSystemTools<TextDiskFileSystem>()
                 .AddFileSystemResource<TextDiskFileSystem>();

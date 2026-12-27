@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Domain.Apps;
+using Domain.Json;
 using Domain.Tools;
 using Domain.Tools.FileSystem;
 using McpServerApps.Checks;
@@ -23,8 +24,6 @@ public sealed class HouseholdCalls(AgentCalls agent, AppsSettings settings, Time
     private static readonly OriginAnswer _malformed = OriginAnswer.Envelope(StatusCodes.Status400BadRequest,
         ToolError.Result(ToolError.Codes.InvalidArgument,
             $"A read's or a write's body is one JSON object of its arguments, at most {AppCalls.MaxArgumentBytes} bytes."));
-
-    private static readonly JsonDocumentOptions _strict = new() { AllowDuplicateProperties = false };
 
     // What a write is answered while the author's published origin is open on an approval not read.
     private static readonly OriginAnswer _approvalUnreadable = OriginAnswer.Envelope(StatusCodes.Status503ServiceUnavailable,
@@ -91,7 +90,7 @@ public sealed class HouseholdCalls(AgentCalls agent, AppsSettings settings, Time
     }
 
     // An argument named twice is refused here, not only when one is read.
-    private static JsonObject? Arguments(byte[] body) => body.Length == 0 ? [] : Parsed(body, _strict) as JsonObject;
+    private static JsonObject? Arguments(byte[] body) => body.Length == 0 ? [] : Parsed(body, WrittenJson.EachFieldOnce) as JsonObject;
 
     // By whichever of a read's arguments names it.
     private static string? PathOf(JsonObject? arguments) =>

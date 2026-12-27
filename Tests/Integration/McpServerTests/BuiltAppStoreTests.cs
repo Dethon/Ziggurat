@@ -34,6 +34,19 @@ public sealed class BuiltAppStoreTests : IDisposable
         async Task<string?> nameAsync(BuiltApp served) => (await store.PublishedManifestAsync(served, CancellationToken.None))?.Name;
     }
 
+    // A field given twice is refused as it is written: what is served already goes on being served, on the one it
+    // was published with.
+    [Fact]
+    public async Task PublishedManifest_GivingAFieldTwice_IsServedOnTheLast()
+    {
+        var store = new BuiltAppStore(new AppsSettings { StoragePath = _root.FullName, AppsDomain = "apps.test" }, TimeProvider.System);
+        var app = await store.CreateAsync("household", new Account("household", "ana"), "jack", "list",
+            """{"name":"List","accentColor":"#336699","description":"A list.","reads":["/sugary"],"reads":["/timers"]}""", CancellationToken.None);
+        var served = store.Serving(app, (await store.Repository(app).CommitAllAsync("one", CancellationToken.None)).ShouldNotBeNull());
+
+        (await store.PublishedManifestAsync(served, CancellationToken.None)).ShouldNotBeNull().Reads.ShouldBe(["/timers"]);
+    }
+
     private static string Manifest(string name) =>
         $$"""{"name":"{{name}}","accentColor":"#336699","description":"A list."}""";
 }

@@ -16,6 +16,10 @@ public sealed class ReplyExcerptTests
         """{"dish":"Paella","note":"About 64 g of carbs"}""".Excerpt(140).ShouldBe("Paella · About 64 g of carbs");
 
     [Fact]
+    public void AStructuredAnswerHoldingHalfOfACharacter_IsStillItsWords() =>
+        """{"dish":"Paella \ud83e","note":"About 64 g of carbs"}""".Excerpt(140).ShouldBe("Paella \uFFFD · About 64 g of carbs");
+
+    [Fact]
     public void ALongReply_IsCutAtAWord()
     {
         var excerpt = "The first flat is near the station and the second one has a terrace".Excerpt(30);

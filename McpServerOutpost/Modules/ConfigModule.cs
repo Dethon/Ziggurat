@@ -42,6 +42,7 @@ public static class ConfigModule
                 sp.GetRequiredService<IFileSystemClient>(),
                 settings.WorkingDirectory,
                 settings.AllowedExtensions(),
+                Arriving(),
                 settings.Jailed))
             .AddToolServer(settings, ToolResponse.Create)
             .AddFileSystemTools<OutpostFileSystem>()
@@ -71,6 +72,7 @@ public static class ConfigModule
                 sp.GetRequiredService<IFileSystemClient>(),
                 settings.WorkingDirectory,
                 settings.AllowedExtensions(),
+                Arriving(),
                 settings.Jailed,
                 sp.GetRequiredService<ICommandRunner>()))
             .AddToolServer(settings, ToolResponse.Create)
@@ -79,6 +81,11 @@ public static class ConfigModule
 
         return services;
     }
+
+    // Where a machine's programs keep what is nobody's document, and so in no directory it is asked to serve. Nowhere to
+    // be found for somebody with no home.
+    private static ArrivingFiles Arriving() =>
+        new(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) is { Length: > 0 } own ? own : null, TimeProvider.System);
 
     // A command runs in the environment its operator started the outpost with, less the tunnel credential, which is
     // there for the outpost alone. Told by its value: configuration reads it under more than one spelling.

@@ -36,7 +36,7 @@ public sealed class TimerFireServiceTests : IAsyncLifetime
     }
 
     private TimerFireService Service(IHouseholdVoices voices) => new(
-        _store, new AlertRinger(voices, _channels, NullLogger<AlertRinger>.Instance), _time, NullLogger<TimerFireService>.Instance);
+        _store, new AlertRinger(voices, _channels, _time, NullLogger<AlertRinger>.Instance), _time, NullLogger<TimerFireService>.Instance);
 
     private Task ArmAsync(string id, int seconds, string? room, string? text = null)
     {
@@ -81,7 +81,7 @@ public sealed class TimerFireServiceTests : IAsyncLifetime
         await Eventually.Until(() => _channels.Rung.Count == 1, "the timer to ring");
 
         var rung = _channels.Rung[0];
-        (rung.Owner, rung.Text, rung.Kind, rung.AgentId).ShouldBe((_nuria, "pasta timer", AnnounceKind.Timer, "jonas"));
+        (rung.People.ShouldHaveSingleItem(), rung.Text, rung.Kind, rung.AgentId).ShouldBe((_nuria, "pasta timer", AnnounceKind.Timer, "jonas"));
         _voices.Requests.ShouldBeEmpty();
     }
 

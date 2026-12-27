@@ -41,7 +41,7 @@ public sealed record ApprovalCard(ToolApprovalRequestMessage Request, ApprovalCa
             : new ApprovalCard(shown.Request, shown switch
             {
                 { AnsweredElsewhere: true } => ApprovalCardStatus.AnsweredElsewhere,
-                { Request.AskedBy: { } asker } when asker != viewerId => ApprovalCardStatus.NotYours,
+                { Request: var request } when request.IsSomebodyElses(viewerId) => ApprovalCardStatus.NotYours,
                 _ => ApprovalCardStatus.Answerable
             });
 }

@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Accounts.Configuration;
 using Domain.DTOs.Household;
+using Domain.Json;
 using Domain.Security.Sealing;
 
 namespace Accounts.Commands;
@@ -65,7 +66,7 @@ internal static class HouseholdConfigCommands
         try
         {
             var text = file == "-" ? await input.ReadToEndAsync(ct) : await File.ReadAllTextAsync(file, ct);
-            document = JsonNode.Parse(text) as JsonObject ?? throw new JsonException("not an object", null, 0, 0);
+            document = WrittenJson.Node(text) as JsonObject ?? throw new JsonException("not an object", null, 0, 0);
         }
         catch (JsonException ex)
         {

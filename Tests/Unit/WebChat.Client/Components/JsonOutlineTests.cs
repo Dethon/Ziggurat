@@ -19,6 +19,16 @@ public class JsonOutlineTests
         outline[1].Value.ShouldBe("yes");
     }
 
+    // The model wrote it, and may have cut a string through an emoji: the rest of the answer is still read.
+    [Fact]
+    public void HalfOfACharacter_IsDrawnAsOneThatCouldNotBeRead()
+    {
+        var outline = JsonOutline.Parse("""{"dish":"Paella \ud83e","\ude00":"x"}""");
+
+        outline.ShouldNotBeNull();
+        outline.Select(n => n.Value).ShouldBe(["Paella \uFFFD", "x"]);
+    }
+
     [Theory]
     [InlineData("Lisboa.")]
     [InlineData("{ not json")]

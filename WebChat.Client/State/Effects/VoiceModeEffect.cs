@@ -57,17 +57,28 @@ public sealed class VoiceModeEffect : IDisposable
     private DotNetObjectReference<VoiceModeEffect>? _self;
     private VoiceModeOptions? _options;
 
-    // What was last heard, the messages there were before it, and what of the reply to it was said.
+    // The message whose reply is said, by its words until the stream has named it, the messages there were before the
+    // first, and what of the replies was said. The narration is there from the words heard until the microphone opens
+    // again.
     private string _asked = "";
+    private string? _askedAs;
     private IReadOnlySet<string?> _before = new HashSet<string?>();
     private ReplyNarration? _narration;
     private bool _awaitingReply;
+
+    // The messages the stream has told since then, and the person's whose turn it is telling: taken up after an
+    // interruption it tells all of them again, and the turns before the awaited one are no news.
+    private readonly HashSet<string> _told = [];
+    private string? _telling;
     private string? _ticket;
     private string? _speechUrl;
     private bool _replyBegan;
 
     // The reply was over before this page could follow it, so it comes with the conversation, which is read next.
     private bool _overUnheard;
+
+    // The reply was said to its end and the topic's stream goes on, with nobody known to be answered there.
+    private bool _saidAndWaiting;
     private int _followUps;
 
     // The question this turn is stopped at, while it is being asked aloud, and how often it has been.
@@ -124,8 +135,8 @@ public sealed class VoiceModeEffect : IDisposable
             dispatcher.RegisterHandler<ToggleVoiceMode>(_ =>
                 (_store.State.IsOn ? EndAsync(done: true) : StartAsync()).LogFaults(_logger, nameof(ToggleVoiceMode))),
             dispatcher.RegisterHandler<ReplyGrew>(OnReplyGrew),
-            dispatcher.RegisterHandler<PersonsMessageStreamed>(streamed =>
-                OnPersonsMessageAsync(streamed).LogFaults(_logger, nameof(PersonsMessageStreamed))),
+            dispatcher.RegisterHandler<TurnAsked>(asked => OnTurnAskedAsync(asked).LogFaults(_logger, nameof(TurnAsked))),
+            dispatcher.RegisterHandler<TurnEnded>(ended => OnTurnEndedAsync(ended).LogFaults(_logger, nameof(TurnEnded))),
             dispatcher.RegisterHandler<StreamCompleted>(completed =>
                 OnCompletedAsync(completed.TopicId).LogFaults(_logger, nameof(StreamCompleted))),
             dispatcher.RegisterHandler<ReplySettled>(settled =>
@@ -139,11 +150,12 @@ public sealed class VoiceModeEffect : IDisposable
             // Settled on the card, by somebody else or by time: nobody is waiting on a spoken answer.
             dispatcher.RegisterHandler<ClearApproval>(cleared => OnApprovalGone(cleared.ApprovalId)),
             dispatcher.RegisterHandler<ApprovalResolved>(resolved => OnApprovalGone(resolved.ApprovalId)),
+            dispatcher.RegisterHandler<TopicApprovalsReconciled>(OnApprovalsReconciled),
 
             // Its reply failed with nothing said of it: there is nothing left to wait for.
             dispatcher.RegisterHandler<ReplyFailed>(failed =>
             {
-                if (_awaitingReply && !_replyBegan && failed.TopicId == TopicId)
+                if (Awaits(failed.TopicId) && !_replyBegan && !failed.AgentInitiated)
                 {
                     EndAsync(done: false).LogFaults(_logger, nameof(ReplyFailed));
                 }
@@ -268,10 +280,11 @@ public sealed class VoiceModeEffect : IDisposable
         Show(VoiceModePhase.Thinking);
         _narration = new ReplyNarration(_options.FirstSegmentMinChars, _options.SegmentMinChars);
         _asked = text;
+        _askedAs = _telling = null;
+        _told.Clear();
         _before = OnThePage().Select(message => message.MessageId).ToHashSet();
         _awaitingReply = true;
-        _replyBegan = false;
-        _overUnheard = false;
+        _replyBegan = _overUnheard = _saidAndWaiting = false;
 
         // Behind a reply somebody else's turn started, this one waits in the queue and that reply is
         // not its answer: the words still go, as typed ones would, and the conversation is not spoken.
@@ -331,7 +344,7 @@ public sealed class VoiceModeEffect : IDisposable
     private void OnApprovalAsked(ShowApproval asked)
     {
         var id = asked.Request.ApprovalId;
-        if (!_awaitingReply || asked.TopicId is null || asked.TopicId != TopicId
+        if (asked.TopicId is null || !Awaits(asked.TopicId) || asked.Request.IsSomebodyElses(Me)
             || _approval?.ApprovalId == id || _approvalsNext.Any(next => next.ApprovalId == id))
         {
             return;
@@ -398,6 +411,19 @@ public sealed class VoiceModeEffect : IDisposable
         await AskNextApprovalAsync();
     }
 
+    // Settled while this page was away, which told it nothing.
+    private void OnApprovalsReconciled(TopicApprovalsReconciled reconciled)
+    {
+        if (reconciled.TopicId == TopicId)
+        {
+            _approvalsNext.Prepend(_approval).OfType<ToolApprovalRequestMessage>()
+                .Select(asked => asked.ApprovalId)
+                .Except(reconciled.StillPending.Select(pending => pending.ApprovalId))
+                .ToList()
+                .ForEach(OnApprovalGone);
+        }
+    }
+
     private void OnApprovalGone(string approvalId)
     {
         _approvalsNext = _approvalsNext.RemoveAll(next => next.ApprovalId == approvalId);
@@ -416,9 +442,18 @@ public sealed class VoiceModeEffect : IDisposable
         AskNextApprovalAsync().LogFaults(_logger, nameof(OnApprovalGone));
     }
 
+    // The reply to what was heard is still to come or being written, as far as this page knows.
+    private bool Awaits(string topicId) => _awaitingReply && !_overUnheard && topicId == TopicId;
+
+    // What the stream tells now is of the awaited turn: no service's, beside it, nor one told again before it.
+    private bool IsOfTheAwaited(string topicId, bool agentInitiated) =>
+        Awaits(topicId) && !agentInitiated && _telling == _askedAs;
+
+    private string? Me => _identity.State.SignedIn?.UserId;
+
     private void OnReplyGrew(ReplyGrew grew)
     {
-        if (!_awaitingReply || grew.TopicId != TopicId || _narration is not { } narration)
+        if (!IsOfTheAwaited(grew.TopicId, grew.AgentInitiated) || _narration is not { } narration)
         {
             return;
         }
@@ -430,25 +465,85 @@ public sealed class VoiceModeEffect : IDisposable
     private static IReadOnlyList<string> Heard(ReplyNarration narration, ChatMessageModel message) =>
         narration.Heard(message.MessageId, message.Content, message.Tools is { Count: > 0 });
 
-    // Somebody else's queued message, drawn as its turn comes: what follows on the stream answers them, so the reply
-    // to what was heard is over with no end told. One's own typed meanwhile is part of one's own conversation, and a
-    // fire's prompt, which is nobody's send, is drawn in the middle of the reply it waits behind.
-    private async Task OnPersonsMessageAsync(PersonsMessageStreamed streamed)
+    // Whatever follows on the stream answers somebody else, or the person's own next message, which says so itself.
+    private async Task OnTurnEndedAsync(TurnEnded ended)
     {
-        if (_awaitingReply && _replyBegan && streamed.TopicId == TopicId && streamed.Message.CorrelationId is not null
-            && streamed.Message.SenderId != _identity.State.SignedIn?.UserId)
+        if (IsOfTheAwaited(ended.TopicId, ended.AgentInitiated))
         {
             await SayWhatIsLeftAsync();
         }
     }
 
-    private async Task OnCompletedAsync(string topicId)
+    // One's own typed meanwhile is part of one's own conversation, and its reply is said too. Any other person's says
+    // that the reply awaited is over, where its end was told while the wire was lost. A service's turn runs beside.
+    private async Task OnTurnAskedAsync(TurnAsked asked)
     {
-        if (!_awaitingReply || topicId != TopicId)
+        if (asked.TopicId != TopicId || _narration is null)
         {
             return;
         }
 
+        _telling = asked.IsSentHere ? asked.Name : _telling;
+        if (!_told.Add(asked.Name))
+        {
+            return;
+        }
+
+        if (asked.IsSentHere && asked.Message.SenderId == Me)
+        {
+            GoOnWith(asked.Name, asked.Message.Content);
+        }
+        else if (_saidAndWaiting)
+        {
+            await EndAsync(done: true);
+        }
+        else if (asked.IsSentHere && Awaits(asked.TopicId))
+        {
+            await ReplyOverAsync();
+        }
+    }
+
+    private void GoOnWith(string name, string words)
+    {
+        _overUnheard = false;
+        if (_awaitingReply && _askedAs is null && words == _asked)
+        {
+            _askedAs = name;
+            return;
+        }
+
+        if (_awaitingReply)
+        {
+            Say(WhatIsLeft());
+        }
+
+        // A microphone about to open for a follow-up stays closed.
+        _turn++;
+        (_asked, _askedAs) = (words, name);
+        _awaitingReply = _replyBegan = true;
+        _saidAndWaiting = false;
+    }
+
+    private async Task OnCompletedAsync(string topicId)
+    {
+        if (topicId != TopicId)
+        {
+            return;
+        }
+
+        if (_awaitingReply)
+        {
+            await ReplyOverAsync();
+        }
+        else if (_saidAndWaiting)
+        {
+            await FollowUpAsync();
+        }
+    }
+
+    // Its end was not told: none of it seen, it may be on the page only once the conversation is read again.
+    private async Task ReplyOverAsync()
+    {
         if (!_replyBegan && !ReplyOnThePage().Any())
         {
             _overUnheard = true;
@@ -469,11 +564,6 @@ public sealed class VoiceModeEffect : IDisposable
 
     private async Task SayWhatIsLeftAsync()
     {
-        if (_narration is not { } narration)
-        {
-            return;
-        }
-
         _awaitingReply = false;
 
         // A question the turn ended under (refused elsewhere, timed out) has no answer to wait for.
@@ -483,9 +573,13 @@ public sealed class VoiceModeEffect : IDisposable
             OnApprovalGone(unanswered.ApprovalId);
         }
 
-        Say([.. ReplyOnThePage().SelectMany(message => Heard(narration, message)), .. narration.Ended()]);
+        Say(WhatIsLeft());
         await _bridge.FinishSayingAsync();
     }
+
+    private IReadOnlyList<string> WhatIsLeft() => _narration is { } narration
+        ? [.. ReplyOnThePage().SelectMany(message => Heard(narration, message)), .. narration.Ended()]
+        : [];
 
     // The reply as the page shows it once it is over. One that ended while its wire was lost has an end nothing
     // told as it was written: the page read it with the conversation. A message without an id cannot be told
@@ -493,7 +587,8 @@ public sealed class VoiceModeEffect : IDisposable
     private IEnumerable<ChatMessageModel> ReplyOnThePage()
     {
         var page = OnThePage();
-        var asked = page.ToList().FindLastIndex(m => m.Role == "user" && m.Content == _asked);
+        var asked = page.ToList().FindLastIndex(m => m.Role == "user"
+            && (_askedAs is null || m.CorrelationId is null ? m.Content == _asked : m.CorrelationId == _askedAs));
         return asked < 0
             ? []
             : page.Skip(asked + 1).TakeWhile(m => m.Role != "user")
@@ -521,6 +616,14 @@ public sealed class VoiceModeEffect : IDisposable
             return;
         }
 
+        // The stream's end comes after the reply's, and the queue's next message later still.
+        _saidAndWaiting = TopicId is { } topicId && Streaming(topicId) && !_streamingStore.State.TurnsOn(topicId).Any;
+        if (_saidAndWaiting)
+        {
+            Show(VoiceModePhase.Thinking);
+            return;
+        }
+
         // A turn nothing was said to has no follow-up to wait for, a conversation has a last one, and words heard
         // while somebody else is being answered would wait behind that (StartAsync).
         if (_narration is not { SpokeAny: true } || Streaming(TopicId) || ++_followUps > _options.MaxTurns)
@@ -534,6 +637,7 @@ public sealed class VoiceModeEffect : IDisposable
         await Task.Delay(TimeSpan.FromMilliseconds(_options.PlaybackTailMs), _clock);
         if (turn == _turn && _store.State.IsOn)
         {
+            _narration = null;
             await ListenAsync(FollowUpCue);
         }
     }
@@ -561,7 +665,7 @@ public sealed class VoiceModeEffect : IDisposable
         }
 
         _turn++;
-        _awaitingReply = false;
+        _awaitingReply = _saidAndWaiting = false;
         _narration = null;
         _ticket = null;
         _approval = null;

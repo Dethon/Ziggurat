@@ -20,7 +20,7 @@ public interface IWatchKeeper<TSpec, TWatch>
     // What a watch is where it is kept, which both its files are rendered from: a refused write says so.
     string Original { get; }
 
-    // Throws WatchSpecException for text that is no watch of this keeper's.
+    // Reads a file as it is written. Throws WatchSpecException for text that is no watch of this keeper's.
     TSpec Parse(string content);
 
     // The ids of the watches the caller may see. A keeper that cannot tell fails: beside the other members of

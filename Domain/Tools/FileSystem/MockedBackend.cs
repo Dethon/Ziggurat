@@ -171,10 +171,11 @@ internal sealed class MockedBackend(IFileSystemBackend inner, FileSystemMount? m
 
     // One action file run by itself (BareAction.Parse) or nothing: behind the mock nothing may run for real, and a
     // command line can do anything a shell does. The action is judged as an app's run is — the mount offers exec,
-    // an action file is at `<path>/<name>` — and answered as the run would end: an action there as one that
+    // an action file is at `<path>/<name>`, or beside it where `path` is an action's own, which every mount runs as from
+    // its directory — and answered as the run would end: an action there as one that
     // printed nothing and ended well, one not there (no file, or a file that is no action) as a catalog answers an
     // action it does not have, exit 127 naming it and the directory's action files. Its words are the catalog's
-    // alone to judge.
+    // alone to judge. The answer's cwd is the directory, which a check's report names the action's path by.
     public async Task<FsResult<FsExecResult>> ExecAsync(string path, string command, int? timeoutSeconds, CancellationToken ct)
     {
         if (Unoffered<FsExecResult>(VfsExecTool.Name) is { } unoffered)
@@ -187,14 +188,21 @@ internal sealed class MockedBackend(IFileSystemBackend inner, FileSystemMount? m
             return new FsResult<FsExecResult>.Err(NoBareAction);
         }
 
-        if (!(await WhatIsAtAsync($"{path.TrimEnd('/')}/{action.Name}", ct)).TryGetValue(out var there, out var unreadable))
+        if (!(await WhatIsAtAsync(path, ct)).TryGetValue(out var named, out var unreadable))
+        {
+            return new FsResult<FsExecResult>.Err(unreadable);
+        }
+
+        var trimmed = path.TrimEnd('/');
+        var directory = named is { Exists: true, Executable: true } ? trimmed[..Math.Max(0, trimmed.LastIndexOf('/'))] : trimmed;
+        if (!(await WhatIsAtAsync($"{directory}/{action.Name}", ct)).TryGetValue(out var there, out unreadable))
         {
             return new FsResult<FsExecResult>.Err(unreadable);
         }
 
         return there is { Exists: true, Executable: true }
-            ? Judged(Ran(path, "", 0))
-            : Judged(Ran(path, BareAction.NotFound(action.Name, await ActionsAtAsync(path, ct)), BareAction.NotFoundExit));
+            ? Judged(Ran(directory, "", 0))
+            : Judged(Ran(directory, BareAction.NotFound(action.Name, await ActionsAtAsync(directory, ct)), BareAction.NotFoundExit));
     }
 
     private static FsExecResult Ran(string path, string stderr, int exitCode) => new()

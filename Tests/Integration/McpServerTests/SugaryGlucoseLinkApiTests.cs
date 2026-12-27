@@ -40,9 +40,6 @@ public class SugaryGlucoseLinkApiTests
     private static async Task<JsonNode> ReadAsync(HttpResponseMessage response) =>
         (await response.Content.ReadFromJsonAsync<JsonNode>(_json))!;
 
-    private static async Task<string?> CodeOf(HttpResponseMessage response) =>
-        (await ReadAsync(response))["code"]?.GetValue<string>();
-
     private static string? Text(JsonNode? node, string field) => node![field]?.GetValue<string>();
 
     private static async Task<GlucoseLink?> RowOf(SugaryServer server, global::Domain.DTOs.Channel.Account person)
@@ -130,8 +127,7 @@ public class SugaryGlucoseLinkApiTests
 
         var chosen = await client.PutAsJsonAsync("/api/glucose/link/connection", new JsonObject { ["patientId"] = "patient-9" });
 
-        chosen.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await CodeOf(chosen)).ShouldBe("unknown-connection");
+        await chosen.ShouldBeRefusedAsync("unknown-connection");
         (await RowOf(server, SugaryServer.Her))!.PatientId.ShouldBeNull();
     }
 
@@ -144,8 +140,7 @@ public class SugaryGlucoseLinkApiTests
         var chosen = await server.As(SugaryServer.Her)
             .PutAsJsonAsync("/api/glucose/link/connection", new JsonObject { ["patientId"] = "patient-1" });
 
-        chosen.StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        (await CodeOf(chosen)).ShouldBe("not-linked");
+        await chosen.ShouldBeRefusedAsync("not-linked", HttpStatusCode.NotFound);
     }
 
     [Fact]
@@ -158,12 +153,10 @@ public class SugaryGlucoseLinkApiTests
 
         var linked = await client.PutAsJsonAsync("/api/glucose/link", Credentials(password: "wrong"));
 
-        linked.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await CodeOf(linked)).ShouldBe("credentials-refused");
+        await linked.ShouldBeRefusedAsync("credentials-refused");
         (await RowOf(server, SugaryServer.Her)).ShouldBeNull();
         var read = await client.GetAsync("/api/glucose/link");
-        read.StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        (await CodeOf(read)).ShouldBe("not-linked");
+        await read.ShouldBeRefusedAsync("not-linked", HttpStatusCode.NotFound);
     }
 
     [Fact]
@@ -177,10 +170,7 @@ public class SugaryGlucoseLinkApiTests
 
         var linked = await server.As(SugaryServer.Her).PutAsJsonAsync("/api/glucose/link", Credentials());
 
-        linked.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        var problem = await ReadAsync(linked);
-        Text(problem, "code").ShouldBe("step-required");
-        Text(problem, "component").ShouldBe("tou");
+        Text(await linked.ShouldBeRefusedAsync("step-required"), "component").ShouldBe("tou");
         (await RowOf(server, SugaryServer.Her)).ShouldBeNull();
     }
 
@@ -193,8 +183,7 @@ public class SugaryGlucoseLinkApiTests
 
         var linked = await server.As(SugaryServer.Her).PutAsJsonAsync("/api/glucose/link", Credentials());
 
-        linked.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await CodeOf(linked)).ShouldBe("no-connections");
+        await linked.ShouldBeRefusedAsync("no-connections");
         (await RowOf(server, SugaryServer.Her)).ShouldBeNull();
     }
 
@@ -208,8 +197,7 @@ public class SugaryGlucoseLinkApiTests
 
         var linked = await server.As(SugaryServer.Her).PutAsJsonAsync("/api/glucose/link", Credentials());
 
-        linked.StatusCode.ShouldBe(HttpStatusCode.BadGateway);
-        (await CodeOf(linked)).ShouldBe("unavailable");
+        await linked.ShouldBeRefusedAsync("unavailable", HttpStatusCode.BadGateway);
         (await RowOf(server, SugaryServer.Her)).ShouldBeNull();
     }
 
@@ -223,8 +211,7 @@ public class SugaryGlucoseLinkApiTests
 
         var linked = await server.As(SugaryServer.Her).PutAsJsonAsync("/api/glucose/link", Credentials());
 
-        linked.StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
-        (await CodeOf(linked)).ShouldBe("rate-limited");
+        await linked.ShouldBeRefusedAsync("rate-limited", HttpStatusCode.TooManyRequests);
         linked.Headers.RetryAfter?.Delta.ShouldBe(TimeSpan.FromMinutes(2));
     }
 
@@ -239,8 +226,7 @@ public class SugaryGlucoseLinkApiTests
         var linked = await server.As(SugaryServer.Her).PutAsJsonAsync("/api/glucose/link",
             new JsonObject { ["email"] = email, ["password"] = password });
 
-        linked.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await CodeOf(linked)).ShouldBe("missing-credentials");
+        await linked.ShouldBeRefusedAsync("missing-credentials");
         fake.Requests.ShouldBeEmpty();
     }
 
@@ -253,8 +239,7 @@ public class SugaryGlucoseLinkApiTests
         var linked = await server.As(SugaryServer.Her)
             .PutAsJsonAsync("/api/glucose/link", Credentials(region: "evil.example.com/"));
 
-        linked.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await CodeOf(linked)).ShouldBe("unknown-region");
+        await linked.ShouldBeRefusedAsync("unknown-region");
         fake.Requests.ShouldBeEmpty();
     }
 
@@ -379,8 +364,7 @@ public class SugaryGlucoseLinkApiTests
         var saved = await client.PutAsJsonAsync("/api/glucose/settings",
             new JsonObject { ["unit"] = "mgdl", ["targetLow"] = low, ["targetHigh"] = high });
 
-        saved.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await CodeOf(saved)).ShouldBe("bad-range");
+        await saved.ShouldBeRefusedAsync("bad-range");
         (await RowOf(server, SugaryServer.Her))!.TargetLow.ShouldBe(70);
     }
 
@@ -396,8 +380,7 @@ public class SugaryGlucoseLinkApiTests
         var saved = await client.PutAsJsonAsync("/api/glucose/settings",
             new JsonObject { ["unit"] = "grains", ["targetLow"] = 70, ["targetHigh"] = 180 });
 
-        saved.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await CodeOf(saved)).ShouldBe("unknown-unit");
+        await saved.ShouldBeRefusedAsync("unknown-unit");
     }
 
     [Fact]
@@ -409,8 +392,7 @@ public class SugaryGlucoseLinkApiTests
         var saved = await server.As(SugaryServer.Her).PutAsJsonAsync("/api/glucose/settings",
             new JsonObject { ["unit"] = "mgdl", ["targetLow"] = 70, ["targetHigh"] = 180 });
 
-        saved.StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        (await CodeOf(saved)).ShouldBe("not-linked");
+        await saved.ShouldBeRefusedAsync("not-linked", HttpStatusCode.NotFound);
     }
 
     // Her other phone changed the unit while this one's sheet was open on the range: both stay.
@@ -505,10 +487,8 @@ public class SugaryGlucoseLinkApiTests
         var pen = await client.PostAsJsonAsync("/api/pens",
             new JsonObject { ["kind"] = "rapid", ["insulin"] = "Fiasp", ["openedOn"] = "2026-10-01", ["days"] = 28 });
 
-        linked.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
-        (await CodeOf(linked)).ShouldBe("linking-off");
-        read.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
-        (await CodeOf(read)).ShouldBe("linking-off");
+        await linked.ShouldBeRefusedAsync("linking-off", HttpStatusCode.ServiceUnavailable);
+        await read.ShouldBeRefusedAsync("linking-off", HttpStatusCode.ServiceUnavailable);
         fake.Requests.ShouldBeEmpty();
         pen.StatusCode.ShouldBe(HttpStatusCode.Created);
     }

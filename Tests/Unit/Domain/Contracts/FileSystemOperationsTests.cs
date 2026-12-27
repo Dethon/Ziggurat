@@ -116,8 +116,7 @@ public class FileSystemOperationsTests
             string path, long offset, int length, CancellationToken ct) =>
             base.ReadBlobAsync(path, offset, length, ct);
 
-        public override Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(string path, string contentBase64,
-            long offset, bool overwrite, bool createDirectories, CancellationToken ct) =>
-            base.WriteBlobAsync(path, contentBase64, offset, overwrite, createDirectories, ct);
+        public override Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(BlobPart part, CancellationToken ct) =>
+            base.WriteBlobAsync(part, ct);
     }
 }

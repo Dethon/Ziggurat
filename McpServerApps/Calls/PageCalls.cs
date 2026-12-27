@@ -1,5 +1,6 @@
 using System.Text;
 using Domain.Apps;
+using Domain.Json;
 using McpServerApps.Background;
 using McpServerApps.Checks;
 using McpServerApps.Serving;

@@ -5,9 +5,11 @@ namespace Domain.DTOs.WebChat;
 // finished in, so a tap opens it rather than whatever the app had open before. Reply says it tells of a
 // reply that finished: a phone takes that one away once its conversation is read on any device, where an
 // ask's waits for its answer. HeldFor says how long it is worth hearing: a phone that cannot be reached for
-// that long is never told. Null for news that keeps.
+// that long is never told. Null for news that keeps. AlertId is that of an alert ringing now, on every page of
+// WebChat whatever the space: a later push of the same one takes the place of the earlier, and sounds again.
 public sealed record PushNotice(
-    string Title, string Body, string Url, PushTopic? Topic = null, bool Reply = false, TimeSpan? HeldFor = null);
+    string Title, string Body, string Url, PushTopic? Topic = null, bool Reply = false, TimeSpan? HeldFor = null,
+    string? AlertId = null);
 
 // A topic is listed per agent, so the app needs both to find it.
 public sealed record PushTopic(string AgentId, string TopicId);

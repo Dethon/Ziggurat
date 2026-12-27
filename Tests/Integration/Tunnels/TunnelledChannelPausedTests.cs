@@ -7,6 +7,7 @@ using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Tunnel;
+using Domain.DTOs.Voice;
 using Infrastructure.Clients.Channels;
 using Infrastructure.Tunnels;
 using Microsoft.Extensions.DependencyInjection;
@@ -208,9 +209,9 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
         (await _server.Emitter.EmitAsync(Message("one"))).ShouldBeTrue();
         (await _server.Emitter.EmitAsync(Message("two"))).ShouldBeTrue();
         (await _server.Emitter.EmitCancelAsync(new ChannelCancelNotification { ConversationId = "conv-1" })).ShouldBeTrue();
-        (await _server.Emitter.EmitAlertAsync(Alert("pasta"))).ShouldBeTrue();
+        (await _server.Emitter.EmitAlertAsync(Raised("pasta"))).ShouldBeTrue();
         (await _server.Emitter.EmitAsync(Message("three"))).ShouldBeTrue();
-        (await _server.Emitter.EmitAlertAsync(Alert("rice"))).ShouldBeTrue();
+        (await _server.Emitter.EmitAlertAsync(Raised("rice"))).ShouldBeTrue();
         await Eventually.Settle();
         messages.ShouldBeEmpty();
         await CarryOnAsync(opening);
@@ -236,7 +237,7 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
         ((IChannelConnection)_connection).Link.ShouldNotBeNull().IsConnected.ShouldBeFalse();
         (await CreateAsync().WaitAsync(_atOnce)).ShouldBeNull();
         (await _connection.OfferApprovalAsync(Ask(), CancellationToken.None).WaitAsync(_atOnce)).ShouldBeNull();
-        (await _connection.OfferAlertAsync(Alert("pasta"), CancellationToken.None).WaitAsync(_atOnce)).ShouldBeFalse();
+        (await _connection.OfferAlertAsync(Alert("pasta"), CancellationToken.None).WaitAsync(_atOnce)).ShouldBe(AlertAnswer.NotNow);
         await CarryOnAsync(opening);
 
         _asked.Count(ChannelProtocol.CreateConversationTool).ShouldBe(1, "nothing of it arrives later");
@@ -244,7 +245,7 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
         _asked.Count(ChannelProtocol.OfferAlertTool).ShouldBe(0);
         (await CreateAsync().WaitAsync(_promptly)).ShouldNotBeNull();
         (await _connection.OfferApprovalAsync(Ask(), CancellationToken.None).WaitAsync(_promptly)).ShouldBe(ToolApprovalResult.Approved);
-        (await _connection.OfferAlertAsync(Alert("pasta"), CancellationToken.None).WaitAsync(_promptly)).ShouldBeTrue();
+        (await _connection.OfferAlertAsync(Alert("pasta"), CancellationToken.None).WaitAsync(_promptly)).ShouldBe(AlertAnswer.Dismissed);
     }
 
     // Others of the same fan-out wait for a conversation being made here, whenever its tunnel drops.
@@ -418,9 +419,24 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
         ConversationId = "conv-1", Sender = "fran", Content = content, AgentId = "jonas"
     };
 
-    private static ChannelAlertNotification Alert(string text) => new()
+    private static ChannelAlertNotification Raised(string text) => new()
     {
-        AlertId = Guid.NewGuid().ToString("N"), Owner = _fran, Text = text, AgentId = "jonas"
+        AlertId = ChannelAlertNotification.NewId(),
+        TenantId = _fran.TenantId,
+        People = [_fran],
+        Text = text,
+        Kind = AnnounceKind.Timer,
+        EndsAt = DateTimeOffset.UtcNow + TimeSpan.FromMinutes(2),
+        ChannelsFrom = DateTimeOffset.UtcNow
+    };
+
+    private static OfferAlertParams Alert(string text) => new()
+    {
+        AlertId = Guid.NewGuid().ToString("N"),
+        Owner = _fran,
+        Text = text,
+        AgentId = "jonas",
+        RingsFor = TimeSpan.FromMinutes(2)
     };
 
     // What the server was asked, a tool by its name, and the one thing it does not answer until it is let.

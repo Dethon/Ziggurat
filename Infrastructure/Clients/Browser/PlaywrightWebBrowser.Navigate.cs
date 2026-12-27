@@ -38,12 +38,11 @@ public partial class PlaywrightWebBrowser
         }
         catch (PlaywrightException ex)
         {
-            var failure = DescribeNavigationError(ex.Message);
-            return CreateErrorResult(request.SessionId, request.Url, failure.Message) with { Failure = failure.Kind };
+            return failed(DescribeNavigationError(ex.Message));
         }
         catch (TimeoutException)
         {
-            return CreateErrorResult(request.SessionId, request.Url, "Request timed out");
+            return failed(_silence);
         }
         catch (InvalidOperationException ex) when (ex.Message.Contains("Camoufox"))
         {
@@ -53,6 +52,9 @@ public partial class PlaywrightWebBrowser
         {
             return CreateErrorResult(request.SessionId, request.Url, $"Error: {ex.Message}");
         }
+
+        BrowseResult failed(NavigationFailure failure) =>
+            CreateErrorResult(request.SessionId, request.Url, failure.Message) with { Failure = failure.Kind };
     }
 
     private async Task<BrowseResult> NavigateOnceAsync(BrowseRequest request, CancellationToken ct)
@@ -98,7 +100,7 @@ public partial class PlaywrightWebBrowser
 
     // No navigation, overlay pass or restamp: a later window lists pictures by the refs the load stamped.
     private async Task<BrowseResult> ReadAsItStandsAsync(BrowseRequest request, TabWorkContext ctx, CancellationToken ct) =>
-        await ProcessAsItStandsAsync(request, ctx, await ctx.Page.ContentAsync(), ct);
+        await ProcessAsItStandsAsync(request, ctx, await PageCopy.OfAsync(ctx.Page, request.Selector), ct);
 
     private static async Task<BrowseResult> ProcessAsItStandsAsync(
         BrowseRequest request, TabWorkContext ctx, string html, CancellationToken ct)
@@ -138,7 +140,7 @@ public partial class PlaywrightWebBrowser
         var outcome = await _sessions.OnUrlAsync(request.SessionId, request.Url, context, StampPolicy.None,
             async ctx =>
             {
-                var html = await ctx.Page.ContentAsync();
+                var html = await PageCopy.OfAsync(ctx.Page, request.Selector);
                 return ReadMarkOf(html) == ctx.Page.Url ? await ProcessAsItStandsAsync(request, ctx, html, ct) : null;
             }, ct);
 
@@ -221,6 +223,11 @@ public partial class PlaywrightWebBrowser
 
     internal sealed record NavigationFailure(string Message, BrowseFailure? Kind);
 
+    // The browser gives up on a site that never answers, or the browse does first.
+    private static readonly NavigationFailure _silence = new(
+        "The server did not respond in time. It may be slow or temporarily down; trying again later may work.",
+        BrowseFailure.Unreachable);
+
     // Each Gecko code says whether a retry is worth it; the raw call log made the agent re-browse dead URLs.
     // Matched by what the code holds, in order: the first that fits is the answer.
     private static readonly IReadOnlyList<(string[] Codes, NavigationFailure Failure)> _navigationFailures =
@@ -239,9 +246,7 @@ public partial class PlaywrightWebBrowser
         (["NS_ERROR_CONNECTION_REFUSED"], new(
             "The server refused the connection, so it is down or not serving this port. "
             + "It may be worth trying again later.", BrowseFailure.Unreachable)),
-        (["NS_ERROR_NET_TIMEOUT"], new(
-            "The server did not respond in time. It may be slow or temporarily down; "
-            + "trying again later may work.", BrowseFailure.Unreachable)),
+        (["NS_ERROR_NET_TIMEOUT"], _silence),
         (["NS_ERROR_NET_RESET", "NS_ERROR_NET_INTERRUPT", "NS_ERROR_NET_PARTIAL_TRANSFER"], new(
             "The server dropped the connection before the page arrived. It may be overloaded or "
             + "turning the browser away; one more try is worth it.", BrowseFailure.Unreachable)),

@@ -1,6 +1,9 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
+using Domain.Alerts;
 using Domain.Contracts;
 using Domain.Exceptions;
+using Domain.Json;
 
 namespace Domain.Tools.HomeAssistant.Vfs;
 
@@ -45,13 +48,18 @@ internal static class HaCalendarEvents
         var summary = HaWindow.Text(data, "summary")
             ?? throw new ArgumentException("Missing required argument '--summary' (the event's title).");
         var (start, end) = Span(data);
+        var description = HaWindow.Text(data, "description");
+        if (Insistent(description) is { } insistent && WrittenInsistent.Refusal(insistent) is { } refusal)
+        {
+            throw new ArgumentException($"--description: {refusal}.");
+        }
 
         var draft = new HaCalendarEventDraft
         {
             Summary = summary,
             Start = start,
             End = end,
-            Description = HaWindow.Text(data, "description"),
+            Description = description,
             Location = HaWindow.Text(data, "location"),
             Rrule = HaWindow.Text(data, "rrule")
         };
@@ -63,6 +71,19 @@ internal static class HaCalendarEvents
             created["rrule"] = draft.Rrule;
         }
         return (0, new JsonObject { ["ok"] = true, ["created"] = created }.ToJsonString(), "");
+    }
+
+    // How the event rings if it is an alarm: any other's description is somebody's own words.
+    private static JsonNode? Insistent(string? description)
+    {
+        try
+        {
+            return description is null ? null : (WrittenJson.Node(description, WrittenJson.EachFieldOnce) as JsonObject)?["insistent"];
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     // A date-time start and a date start are two shapes of one event, never both; the end, when

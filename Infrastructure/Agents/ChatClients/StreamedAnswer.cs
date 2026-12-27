@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Domain.Extensions;
+using Domain.Json;
 using Microsoft.Extensions.AI;
 using OpenAI.Responses;
 
@@ -47,10 +49,26 @@ internal sealed class StreamedAnswer(bool answered)
             update.Contents = [.. update.Contents.Where(content => content is not ErrorContent)];
         }
 
+        MakeWhole(update.Contents.OfType<FunctionCallContent>());
+
         Usage = update.Contents.OfType<UsageContent>().FirstOrDefault() ?? Usage;
         Finish = update.FinishReason ?? Finish;
         Answered |= update.Contents.Any(c =>
             c is FunctionCallContent || c is TextContent { Text: var text } && !string.IsNullOrWhiteSpace(text));
+    }
+
+    // A call whose arguments spell half of a character is read and cannot be written, and a call is written down for
+    // the screen, the history and the next request: its turn would fail. So the half is replaced as the call comes.
+    private static void MakeWhole(IEnumerable<FunctionCallContent> calls)
+    {
+        var cut = calls.SelectMany(call => (call.Arguments ?? new Dictionary<string, object?>())
+                .Where(argument => argument.Value is JsonElement given && HalfCharacters.In(given.GetRawText()))
+                .Select(argument => (Of: call.Arguments!, argument.Key, Given: (JsonElement)argument.Value!)))
+            .ToList();
+        foreach (var argument in cut)
+        {
+            argument.Of[argument.Key] = JsonElement.Parse(HalfCharacters.Replaced(argument.Given.GetRawText()));
+        }
     }
 
     // What a stream said went wrong, under a 200: an `error` event is the adapter's error content, and a

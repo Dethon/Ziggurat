@@ -21,7 +21,23 @@ public record StreamChunk(
 // A message of a reply said more, whole as far as it has got and wherever it is drawn: the live buffer
 // (StreamChunk) holds one only while the page has none for it. TopicStreams tells it once each time, and again
 // for each message of a reply taken up after an interruption, for whoever follows a reply rather than draws it.
-public record ReplyGrew(string TopicId, ChatMessageModel Message) : IAction;
+// AgentInitiated: the reply is a service's turn's (a schedule's, a watch's), which may run beside a person's.
+public record ReplyGrew(string TopicId, ChatMessageModel Message, bool AgentInitiated) : IAction;
+
+// A message was written on the topic's stream, shown already or not, and what answers it follows: the next turn, or
+// one beside the turn that runs, where a service began it. Told with ReplyGrew and TurnEnded in the stream's order,
+// all of them again when it is taken up after an interruption.
+public record TurnAsked(string TopicId, ChatMessageModel Message) : IAction
+{
+    // A person's own send. A service's turn is announced, and a message from another channel is shown, under no send.
+    public bool IsSentHere => Message.CorrelationId is not null;
+
+    // The same each time the message is told: its send, or when it was written where no send names it.
+    public string Name => Message.CorrelationId ?? $"{Message.Timestamp:O}";
+}
+
+// One turn on the topic's stream ended, whatever follows it there. A stop ends the stream and tells no turn's end.
+public record TurnEnded(string TopicId, bool AgentInitiated) : IAction;
 
 public record StreamCompleted(string TopicId) : IAction;
 
@@ -75,13 +91,22 @@ public sealed class StreamingStore : IDisposable
         StreamStarted a => state with
         {
             StreamingTopics = state.StreamingTopics.Add(a.TopicId),
-            StreamingByTopic = state.StreamingByTopic.SetItem(a.TopicId, new StreamingContent())
+            StreamingByTopic = state.StreamingByTopic.SetItem(a.TopicId, new StreamingContent()),
+            TurnsByTopic = state.TurnsByTopic.SetItem(a.TopicId, new RunningTurns())
         },
 
         StreamChunk a => state with
         {
             StreamingByTopic = UpdateStreamingContent(state.StreamingByTopic, a)
         },
+
+        TurnAsked a => WithTurns(state, a.TopicId, turns => a.IsSentHere
+            ? turns with { Persons = true }
+            : turns with { Services = turns.Services + 1 }),
+
+        TurnEnded a => WithTurns(state, a.TopicId, turns => a.AgentInitiated
+            ? turns with { Services = Math.Max(0, turns.Services - 1) }
+            : turns with { Persons = false }),
 
         StreamCompleted a => RemoveStreaming(state, a.TopicId),
 
@@ -112,12 +137,16 @@ public sealed class StreamingStore : IDisposable
         return streamingByTopic.SetItem(chunk.TopicId, updated);
     }
 
+    private static StreamingState WithTurns(StreamingState state, string topicId, Func<RunningTurns, RunningTurns> change) =>
+        state with { TurnsByTopic = state.TurnsByTopic.SetItem(topicId, change(state.TurnsOn(topicId))) };
+
     private static StreamingState RemoveStreaming(StreamingState state, string topicId)
     {
         return state with
         {
             StreamingTopics = state.StreamingTopics.Remove(topicId),
-            StreamingByTopic = state.StreamingByTopic.Remove(topicId)
+            StreamingByTopic = state.StreamingByTopic.Remove(topicId),
+            TurnsByTopic = state.TurnsByTopic.Remove(topicId)
         };
     }
 }

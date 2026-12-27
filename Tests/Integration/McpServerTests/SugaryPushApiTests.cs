@@ -116,9 +116,7 @@ public class SugaryPushApiTests
 
         var refused = await client.PutAsJsonAsync("/api/push/subscription", Subscription(endpoint, language));
 
-        refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await refused.Content.ReadFromJsonAsync<JsonNode>())!["detail"]!.GetValue<string>()
-            .ShouldBe(PushEndpoints.BadSubscription);
+        await refused.ShouldBeRefusedAsync("bad-subscription");
         (await StoredAsync(server)).ShouldBeEmpty();
     }
 }

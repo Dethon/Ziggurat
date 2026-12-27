@@ -59,7 +59,8 @@ public class McpLibraryServerFixture : IAsyncLifetime
                 .AddSingleton(sp => new MediaLibraryDiskFileSystem(
                     sp.GetRequiredService<IFileSystemClient>(),
                     new LibraryPathConfig(LibraryPath),
-                    sp.GetRequiredService<DownloadsOverlay>()))
+                    sp.GetRequiredService<DownloadsOverlay>(),
+                    Arriving.Aside))
                 .AddToolServer(
                     new McpSettings
                     {

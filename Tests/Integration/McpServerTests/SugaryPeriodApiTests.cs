@@ -132,54 +132,53 @@ public class SugaryPeriodApiTests
         (await ListAsync(client)).Count.ShouldBe(3);
     }
 
-    public static TheoryData<string, JsonObject, string> Refusals => new()
+    public static TheoryData<string, JsonObject, string, string> Refusals => new()
     {
-        { "no start", Period(start: null), "A period needs the day it started." },
-        { "end before start", Period("2026-09-07", "2026-09-03"), "A period can't end before it starts." },
-        { "starts in the future", Period(FromToday(2), null), "A period can't start or end after today." },
-        { "ends in the future", Period(FromToday(-2), FromToday(2)), "A period can't start or end after today." },
-        { "too long", Period("2026-01-01", "2026-02-01"), "A period can be at most 31 days." }
+        { "no start", Period(start: null), "no-day", "A period needs the day it started." },
+        { "end before start", Period("2026-09-07", "2026-09-03"), "ends-before-start", "A period can't end before it starts." },
+        { "starts in the future", Period(FromToday(2), null), "in-future", "A period can't start or end after today." },
+        { "ends in the future", Period(FromToday(-2), FromToday(2)), "in-future", "A period can't start or end after today." },
+        { "too long", Period("2026-01-01", "2026-02-01"), "period-too-long", "A period can be at most 31 days." }
     };
 
     [Theory]
     [MemberData(nameof(Refusals))]
-    public async Task ARefusedPeriod_SaysWhyAndStoresNothing(string _, JsonObject period, string sentence)
+    public async Task ARefusedPeriod_SaysWhyAndStoresNothing(string _, JsonObject period, string code, string sentence)
     {
         await using var server = await SugaryServer.StartAsync();
         var client = await server.SignedInAsync();
 
         var response = await client.PostAsJsonAsync("/api/periods", period);
 
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await ReadAsync(response))["detail"]!.GetValue<string>().ShouldBe(sentence);
+        await response.ShouldBeRefusedAsync(code, sentence);
         (await ListAsync(client)).ShouldBeEmpty();
     }
 
     // No day is in two periods, and an ongoing period reaches every day after its start, so a
     // later one cannot begin until it has ended.
-    public static TheoryData<string, JsonObject, JsonObject, string> Overlaps => new()
+    public static TheoryData<string, JsonObject, JsonObject, string, string> Overlaps => new()
     {
         {
             "shares a day", Period("2026-09-03", "2026-09-07"), Period("2026-09-07", "2026-09-09"),
-            "It overlaps the period that started on 2026-09-03."
+            "period-overlaps", "It overlaps the period that started on 2026-09-03."
         },
         {
             "around another", Period("2026-09-03", "2026-09-07"), Period("2026-09-01", "2026-09-10"),
-            "It overlaps the period that started on 2026-09-03."
+            "period-overlaps", "It overlaps the period that started on 2026-09-03."
         },
         {
             "after an ongoing one", Period("2026-09-03", null), Period("2026-10-01", "2026-10-04"),
-            "The period that started on 2026-09-03 hasn't ended. End it first."
+            "period-still-open", "The period that started on 2026-09-03 hasn't ended. End it first."
         },
         {
             "ongoing over a later one", Period("2026-09-03", "2026-09-07"), Period("2026-08-30", null),
-            "It overlaps the period that started on 2026-09-03."
+            "period-overlaps", "It overlaps the period that started on 2026-09-03."
         }
     };
 
     [Theory]
     [MemberData(nameof(Overlaps))]
-    public async Task AnOverlappingPeriod_IsRefused(string _, JsonObject first, JsonObject second, string sentence)
+    public async Task AnOverlappingPeriod_IsRefused(string _, JsonObject first, JsonObject second, string code, string sentence)
     {
         await using var server = await SugaryServer.StartAsync();
         var client = await server.SignedInAsync();
@@ -187,8 +186,9 @@ public class SugaryPeriodApiTests
 
         var response = await client.PostAsJsonAsync("/api/periods", second);
 
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await ReadAsync(response))["detail"]!.GetValue<string>().ShouldBe(sentence);
+        var problem = await response.ShouldBeRefusedAsync(code);
+        problem["detail"]!.GetValue<string>().ShouldBe(sentence);
+        Day(problem, "start").ShouldBe("2026-09-03");
         (await ListAsync(client)).Count.ShouldBe(1);
     }
 
@@ -228,8 +228,7 @@ public class SugaryPeriodApiTests
 
         var response = await client.PutAsJsonAsync($"/api/periods/{id}", Period("2026-01-01", "2026-02-01"));
 
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await ReadAsync(response))["detail"]!.GetValue<string>().ShouldBe("A period can be at most 31 days.");
+        await response.ShouldBeRefusedAsync("period-too-long", "A period can be at most 31 days.");
         var kept = (await ListAsync(client)).Single();
         Day(kept, "start").ShouldBe("2026-09-03");
         Day(kept, "end").ShouldBe("2026-09-07");

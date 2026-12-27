@@ -179,16 +179,21 @@ export function MealScreen({
     }
     setSaving(true);
     setError(null);
+    const id = draft.id ?? crypto.randomUUID();
+    dispatch({ type: "sent", id });
     try {
-      await api.createMeal({
-        eatenAt: new Date().toISOString(),
-        notes: null,
-        outcome: "unknown",
-        photo: draft.thumbnail,
-        firstEstimate: draft.firstEstimate,
-        items: draft.items.map(toMealItem),
-        dose: insulin === null ? null : { units: insulin, note: null },
-      });
+      await api.createMeal(
+        {
+          eatenAt: new Date().toISOString(),
+          notes: null,
+          outcome: "unknown",
+          photo: draft.thumbnail,
+          firstEstimate: draft.firstEstimate,
+          items: draft.items.map(toMealItem),
+          dose: insulin === null ? null : { units: insulin, note: null },
+        },
+        id,
+      );
       startOver();
       // Her usuals follow what she uses: beside the log the meal never leaves the screen to read them again.
       api.foods().then(setFoods, () => {});

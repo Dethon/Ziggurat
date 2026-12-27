@@ -1,3 +1,4 @@
+using McpServerSugary.Refusals;
 using McpServerSugary.Store;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -43,14 +44,20 @@ public static class BloodReadingEndpoints
     }
 
     private static async Task<IResult> CreateAsync(
-        SaveBloodReadingRequest request, SugaryDbContext db, HomeCalendar calendar, CancellationToken ct)
+        SaveBloodReadingRequest request, SugaryDbContext db, HomeCalendar calendar, HttpContext http,
+        CancellationToken ct, Guid? id = null)
     {
-        if (BloodReadingRules.Problem(request.MgPerDl, request.MeasuredAt, request.Note, calendar.Now) is { } problem)
+        if (id is { } named && await db.BloodReadings.IsKeptAsync(named, ct))
         {
-            return Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest);
+            return await ReplaceAsync(named, request with { Loaded = null }, db, calendar, http, ct);
         }
 
-        var reading = new BloodReading { Id = Guid.NewGuid() };
+        if (BloodReadingRules.Problem(request.MgPerDl, request.MeasuredAt, request.Note, calendar.Now) is { } problem)
+        {
+            return problem.Answer();
+        }
+
+        var reading = new BloodReading { Id = id ?? Guid.NewGuid() };
         Apply(request, reading);
         db.BloodReadings.Add(reading);
         await db.SaveChangesAsync(ct);
@@ -80,7 +87,7 @@ public static class BloodReadingEndpoints
 
         if (BloodReadingRules.Problem(request.MgPerDl, request.MeasuredAt, request.Note, calendar.Now) is { } problem)
         {
-            return Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest);
+            return problem.Answer();
         }
 
         Apply(request, reading);

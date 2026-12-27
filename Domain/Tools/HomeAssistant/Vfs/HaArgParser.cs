@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Domain.Contracts;
+using Domain.Json;
 
 namespace Domain.Tools.HomeAssistant.Vfs;
 
@@ -107,7 +108,11 @@ public static class HaArgParser
             {
                 try
                 {
-                    return JsonNode.Parse(raw);
+                    return WrittenJson.Node(raw);
+                }
+                catch (JsonException ex) when (HalfCharacters.In(raw))
+                {
+                    throw new ArgumentException($"--{name}: {ex.Message}");
                 }
                 catch (JsonException)
                 {

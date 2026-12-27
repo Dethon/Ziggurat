@@ -100,7 +100,7 @@ internal static class McpFileSystemDiscovery
                 .OfType<DiscoveredMount>()
                 .Select(d => (
                     d.Mount,
-                    new McpFileSystemBackend(server.Client, d.Mount.Name, d.Operations, logger, localZone, server.Link)))
+                    new McpFileSystemBackend(server.Client, d.Mount.Name, d.Operations, logger, localZone, server.Link, d.ArrivesWhole)))
         ];
     }
 
@@ -236,10 +236,10 @@ internal static class McpFileSystemDiscovery
                 ? matching
                 : TextEditMatching.Unique,
             TakesBytes = operations.Contains($"fs_{FileSystemBackendBase.BlobWriteOperation}")
-        }, operations);
+        }, operations, metadata.ArrivesWhole);
     }
 
-    internal sealed record DiscoveredMount(FileSystemMount Mount, IReadOnlySet<string> Operations);
+    internal sealed record DiscoveredMount(FileSystemMount Mount, IReadOnlySet<string> Operations, bool ArrivesWhole);
 
     // A reach this agent does not know reads as none rather than refusing the mount: the mount
     // still works, and a screen that cannot place a shell does not pretend to.
@@ -251,7 +251,7 @@ internal static class McpFileSystemDiscovery
     private static readonly JsonSerializerOptions _metadataJson = new() { PropertyNameCaseInsensitive = true };
 
     // LandingTarget is not nullable: a server that predates the claim publishes no field, which
-    // binds to false, and false is what a mount that never said so must mean. ShellReach is read as
+    // binds to false, and false is what a mount that never said so must mean; ArrivesWhole is the same. ShellReach is read as
     // a string for the same reason in the other direction: absent, null and unknown all mean none.
     // Operations is null where the server published none, which is not the empty list a mount
     // serving nothing would publish.
@@ -261,7 +261,7 @@ internal static class McpFileSystemDiscovery
     private record FileSystemResourceMetadata(
         string Name, string MountPoint, string? Description, string? Workspace, bool LandingTarget,
         string? ShellReach, IReadOnlyList<string>? OccupiedNames, IReadOnlyList<string>? Operations,
-        UnionMetadata? Union, string? EditMatching);
+        UnionMetadata? Union, string? EditMatching, bool ArrivesWhole);
 
     private record UnionMetadata(string? RouteBy, IReadOnlyList<string>? Claims, bool Fallback);
 }

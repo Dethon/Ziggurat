@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text;
 using Domain.DTOs.Voice;
 using McpChannelVoice.Services;
@@ -37,5 +38,23 @@ public static class PlaybackFakes
 #pragma warning disable CS0162
         yield break;
 #pragma warning restore CS0162
+    }
+}
+
+// One chunk said, and the rest held back until the test lets it finish.
+public sealed class GatedAudio
+{
+    private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public Task Started => _started.Task;
+
+    public void Finish() => _finished.TrySetResult();
+
+    public async IAsyncEnumerable<AudioChunk> Play([EnumeratorCancellation] CancellationToken ct)
+    {
+        yield return PlaybackFakes.Chunk();
+        _started.TrySetResult();
+        await _finished.Task.WaitAsync(ct);
     }
 }

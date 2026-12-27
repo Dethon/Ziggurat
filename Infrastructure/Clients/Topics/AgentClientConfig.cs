@@ -3,14 +3,14 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Infrastructure.Clients.Topics;
 
-// Where a channel server finds the agent's internal routes. No credential: what the agent decides
-// there rests on the accounts service's assertion each request carries, never on who is asking.
+// Where a server of the deployment finds the agent's internal routes. No credential here: a mint rests on the
+// accounts service's assertion it carries, and a route that asks who is asking takes the server's own.
 public record AgentClientConfig
 {
     public string BaseUrl { get; init; } = "http://agent:8080";
 
-    // Bounds a mint: it is asked on the way to a conversation's first turn, and an agent that
-    // accepts connections but never answers must not hold the satellite waiting.
+    // An agent that accepts connections but never answers must not hold whoever waits on it: a mint is asked on
+    // the way to a conversation's first turn, at a satellite.
     public TimeSpan RequestTimeout { get; init; } = TimeSpan.FromSeconds(5);
 }
 

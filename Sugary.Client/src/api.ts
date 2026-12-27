@@ -43,10 +43,12 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
-    // The problem's own code, where the route words its refusals by one (the glucose link's).
+    // Why the server refused, by its own code (its RefusalCode).
     readonly code: string | null = null,
     // The record as it is now, on a save refused because it changed elsewhere (the server's StaleEdits).
     readonly current: unknown = null,
+    // The problem's own fields: a code's facts are among them.
+    readonly facts: Readonly<Record<string, unknown>> = {},
   ) {
     super(message);
   }
@@ -84,39 +86,62 @@ export function withPerson(address: string, person: string | null = viewing): st
     : `${address}${address.includes("?") ? "&" : "?"}person=${encodeURIComponent(person)}`;
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(withPerson(`/api${path}`), { credentials: "same-origin", ...init });
-  } catch {
-    throw new ApiError(0, "");
-  }
+// How long an answer about her records is waited for. A phone that changes network halfway can wait minutes for one
+// that is not coming, with a walk neither started nor stopped and nothing said.
+const ANSWER_MS = 20_000;
+// A meal takes its photo along, which a poor signal is slow to send.
+const PHOTO_MS = 60_000;
+// Answered by a model, the product database or LibreLinkUp: the server keeps its own limit on each, and says so.
+const AS_LONG_AS_IT_TAKES = null;
 
-  // The proxy answers a call whose session is gone 401, never a redirect, so the page can send the
-  // person to sign in (App).
-  if (response.status === 401) {
-    window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+// No connection, a connection that broke before the whole answer was here, and an answer that is not coming are one
+// thing to her: status 0. What she asked may have been done all the same.
+async function heard<T>(within: number | null, ask: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const limit = new AbortController();
+  const timer = within === null ? undefined : setTimeout(() => limit.abort(), within);
+  try {
+    return await ask(limit.signal);
+  } catch (failure) {
+    throw failure instanceof ApiError || failure instanceof SyntaxError ? failure : new ApiError(0, "");
+  } finally {
+    clearTimeout(timer);
   }
-  if (isSuspension(response)) {
-    window.dispatchEvent(new Event(SUSPENDED_EVENT));
-  }
-  if (!response.ok) {
-    const problem = await response.json().catch(() => null);
-    throw new ApiError(
-      response.status,
-      problem?.detail ?? problem?.title ?? "",
-      typeof problem?.code === "string" ? problem.code : null,
-      problem?.current ?? null,
-    );
-  }
-  return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
 }
+
+const request = <T>(path: string, init?: RequestInit, within: number | null = ANSWER_MS): Promise<T> =>
+  heard(within, async (signal) => {
+    const response = await fetch(withPerson(`/api${path}`), { credentials: "same-origin", signal, ...init });
+
+    // The proxy answers a call whose session is gone 401, never a redirect, so the page can send the
+    // person to sign in (App).
+    if (response.status === 401) {
+      window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+    }
+    if (isSuspension(response)) {
+      window.dispatchEvent(new Event(SUSPENDED_EVENT));
+    }
+    if (!response.ok) {
+      const problem = await response.json().catch(() => null);
+      throw new ApiError(
+        response.status,
+        problem?.detail ?? problem?.title ?? "",
+        typeof problem?.code === "string" ? problem.code : null,
+        problem?.current ?? null,
+        problem ?? {},
+      );
+    }
+    return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
+  });
 
 const json = (method: string, body: unknown): RequestInit => ({
   method,
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify(body),
 });
+
+// A new record under the name it is sent by, where it may be sent again: the answer to a save can be lost after the
+// server kept it, and by its name it is found there and saved as it now says, never made twice (SentAgain).
+const named = (path: string, id?: string) => (id ? `${path}?id=${id}` : path);
 
 // A record of hers deleted. One gone already, from another of her phones, is as deleted as she asked.
 const remove = (path: string) =>
@@ -189,13 +214,13 @@ export const api = {
   session: () => request<SessionState>("/session"),
 
   estimate: (input: EstimateInput, signal?: AbortSignal) =>
-    request<MealEstimate>("/estimates", { method: "POST", body: estimateForm(input), signal }),
+    request<MealEstimate>("/estimates", { method: "POST", body: estimateForm(input), signal }, AS_LONG_AS_IT_TAKES),
 
   readLabel(photo: Blob, language: string) {
     const form = new FormData();
     form.append("photo", photo, "label.jpg");
     form.append("language", language);
-    return request<PackagedFood>("/labels", { method: "POST", body: form });
+    return request<PackagedFood>("/labels", { method: "POST", body: form }, AS_LONG_AS_IT_TAKES);
   },
 
   // A food with no barcode, worked out by the model from her words, photos or a clip; never kept from here.
@@ -207,43 +232,44 @@ export const api = {
     }
     form.append("description", input.description);
     form.append("language", input.language);
-    return request<EstimatedFood>("/food-estimates", { method: "POST", body: form, signal });
+    return request<EstimatedFood>("/food-estimates", { method: "POST", body: form, signal }, AS_LONG_AS_IT_TAKES);
   },
 
-  product: (barcode: string) => request<PackagedFood>(`/products/${encodeURIComponent(barcode)}`),
+  product: (barcode: string) => request<PackagedFood>(`/products/${encodeURIComponent(barcode)}`, undefined, AS_LONG_AS_IT_TAKES),
 
   meals: (skip = 0, take = 50) => pageOf<Meal>("/meals", null, skip, take),
   allMeals: (from: string | null) => everyPage((skip) => pageOf<Meal>("/meals", from, skip, RECORD_PAGE)),
-  createMeal: (meal: SaveMeal) => request<Meal>("/meals", json("POST", meal)),
+  createMeal: (meal: SaveMeal, id?: string) => request<Meal>(named("/meals", id), json("POST", meal), PHOTO_MS),
   // `loaded` is what the sheet opened with: the server keeps whatever another phone changed since.
   updateMeal: (id: string, meal: SaveMeal, loaded: SaveMeal) =>
     request<Meal>(`/meals/${id}`, json("PUT", { ...meal, loaded })),
   deleteMeal: (id: string) => remove(`/meals/${id}`),
   photoUrl: (id: string) => withPerson(`/api/meals/${id}/photo`),
   // The photo kept with a meal, to send with a correction of it.
-  async mealPhoto(id: string): Promise<Blob> {
-    const response = await fetch(api.photoUrl(id), { credentials: "same-origin" });
-    if (!response.ok) {
-      throw new ApiError(response.status, "");
-    }
-    return response.blob();
-  },
+  mealPhoto: (id: string): Promise<Blob> =>
+    heard(PHOTO_MS, async (signal) => {
+      const response = await fetch(api.photoUrl(id), { credentials: "same-origin", signal });
+      if (!response.ok) {
+        throw new ApiError(response.status, "");
+      }
+      return response.blob();
+    }),
 
   allDoses: (from: string | null) => everyPage((skip) => pageOf<Dose>("/doses", from, skip, RECORD_PAGE)),
-  createDose: (dose: SaveDose) => request<Dose>("/doses", json("POST", dose)),
+  createDose: (dose: SaveDose, id?: string) => request<Dose>(named("/doses", id), json("POST", dose)),
   updateDose: (id: string, dose: SaveDose, loaded: SaveDose) =>
     request<Dose>(`/doses/${id}`, json("PUT", { ...dose, loaded })),
   deleteDose: (id: string) => remove(`/doses/${id}`),
 
   // By when each session started.
   allExercise: (from: string | null) => everyPage((skip) => pageOf<Exercise>("/exercise", from, skip, RECORD_PAGE)),
-  createExercise: (session: SaveExercise) => request<Exercise>("/exercise", json("POST", session)),
+  createExercise: (session: SaveExercise, id?: string) => request<Exercise>(named("/exercise", id), json("POST", session)),
   updateExercise: (id: string, session: SaveExercise, loaded: SaveExercise) =>
     request<Exercise>(`/exercise/${id}`, json("PUT", { ...session, loaded })),
   deleteExercise: (id: string) => remove(`/exercise/${id}`),
   allBloodReadings: (from: string | null) =>
     everyPage((skip) => pageOf<BloodReading>("/blood-readings", from, skip, RECORD_PAGE)),
-  createBloodReading: (reading: SaveBloodReading) => request<BloodReading>("/blood-readings", json("POST", reading)),
+  createBloodReading: (reading: SaveBloodReading, id?: string) => request<BloodReading>(named("/blood-readings", id), json("POST", reading)),
   updateBloodReading: (id: string, reading: SaveBloodReading, loaded: SaveBloodReading) =>
     request<BloodReading>(`/blood-readings/${id}`, json("PUT", { ...reading, loaded })),
   deleteBloodReading: (id: string) => remove(`/blood-readings/${id}`),
@@ -253,7 +279,7 @@ export const api = {
 
   // All of them, newest first: a few a year, and the forecast reads every one.
   pens: () => request<Pen[]>("/pens"),
-  createPen: (pen: SavePen) => request<Pen>("/pens", json("POST", pen)),
+  createPen: (pen: SavePen, id?: string) => request<Pen>(named("/pens", id), json("POST", pen)),
   updatePen: (id: string, pen: SavePen, loaded: SavePen) =>
     request<Pen>(`/pens/${id}`, json("PUT", { ...pen, loaded })),
   deletePen: (id: string) => remove(`/pens/${id}`),
@@ -265,12 +291,12 @@ export const api = {
   profile: () => request<Profile>("/profile"),
   saveProfile: (profile: Profile, loaded: Profile) => request<Profile>("/profile", json("PUT", { ...profile, loaded })),
   measurements: () => request<Measurement[]>("/measurements"),
-  createMeasurement: (measurement: SaveMeasurement) => request<Measurement>("/measurements", json("POST", measurement)),
+  createMeasurement: (measurement: SaveMeasurement, id?: string) => request<Measurement>(named("/measurements", id), json("POST", measurement)),
   updateMeasurement: (id: string, measurement: SaveMeasurement, loaded: SaveMeasurement) =>
     request<Measurement>(`/measurements/${id}`, json("PUT", { ...measurement, loaded })),
   deleteMeasurement: (id: string) => remove(`/measurements/${id}`),
   periods: () => request<Period[]>("/periods"),
-  createPeriod: (period: SavePeriod) => request<Period>("/periods", json("POST", period)),
+  createPeriod: (period: SavePeriod, id?: string) => request<Period>(named("/periods", id), json("POST", period)),
   updatePeriod: (id: string, period: SavePeriod, loaded: SavePeriod) =>
     request<Period>(`/periods/${id}`, json("PUT", { ...period, loaded })),
   deletePeriod: (id: string) => remove(`/periods/${id}`),
@@ -287,7 +313,7 @@ export const api = {
   cycleReminder: () => request<{ on: boolean }>("/cycle/reminder"),
   setCycleReminder: (on: boolean) => request<{ on: boolean }>("/cycle/reminder", json("PUT", { on })),
   // Logs in at LibreLinkUp before anything is kept, so it may take a while and is refused by code.
-  linkGlucose: (account: LinkGlucose) => request<GlucoseLink>("/glucose/link", json("PUT", account)),
+  linkGlucose: (account: LinkGlucose) => request<GlucoseLink>("/glucose/link", json("PUT", account), AS_LONG_AS_IT_TAKES),
   chooseGlucoseConnection: (patientId: string) =>
     request<GlucoseLink>("/glucose/link/connection", json("PUT", { patientId })),
   saveGlucoseSettings: (settings: GlucoseSettings, loaded: GlucoseSettings) =>
@@ -302,12 +328,12 @@ export const api = {
     ),
 
   foods: () => request<Food[]>("/foods"),
-  createFood: (food: SaveFood) => request<Food>("/foods", json("POST", food)),
+  createFood: (food: SaveFood, id?: string) => request<Food>(named("/foods", id), json("POST", food)),
   updateFood: (id: string, food: SaveFood, loaded: SaveFood) =>
     request<Food>(`/foods/${id}`, json("PUT", { ...food, loaded })),
   deleteFood: (id: string) => remove(`/foods/${id}`),
   recipes: () => request<Recipe[]>("/recipes"),
-  createRecipe: (recipe: SaveRecipe) => request<Recipe>("/recipes", json("POST", recipe)),
+  createRecipe: (recipe: SaveRecipe, id?: string) => request<Recipe>(named("/recipes", id), json("POST", recipe)),
   updateRecipe: (id: string, recipe: SaveRecipe, loaded: SaveRecipe) =>
     request<Recipe>(`/recipes/${id}`, json("PUT", { ...recipe, loaded })),
   deleteRecipe: (id: string) => remove(`/recipes/${id}`),

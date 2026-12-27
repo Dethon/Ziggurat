@@ -1,5 +1,6 @@
 using Domain.DTOs.Sugary;
 using Domain.Tools.Sugary;
+using McpServerSugary.Refusals;
 using McpServerSugary.Store;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -11,7 +12,7 @@ namespace McpServerSugary.App;
 public record ExerciseDto(
     Guid Id, ExerciseKind Kind, string? Name, DateTimeOffset StartedAt, DateTimeOffset? EndedAt, string? Note);
 
-// Kind is text rather than the enum so a kind the app does not know is refused with a sentence,
+// Kind is text rather than the enum so a kind the app does not know is refused by a rule,
 // where a failed bind would be a bare 400; the start is nullable so a missing one is refused rather
 // than stored as the first day of the calendar. No end is a session still running. Loaded is what
 // the sheet opened with, on a change (StaleEdits).
@@ -65,14 +66,20 @@ public static class ExerciseEndpoints
     }
 
     private static async Task<IResult> CreateAsync(
-        SaveExerciseRequest request, SugaryDbContext db, HomeCalendar calendar, CancellationToken ct)
+        SaveExerciseRequest request, SugaryDbContext db, HomeCalendar calendar, HttpContext http, CancellationToken ct,
+        Guid? id = null)
     {
-        if (await ValidateAsync(request, null, db, calendar, ct) is { } problem)
+        if (id is { } named && await db.ExerciseSessions.IsKeptAsync(named, ct))
         {
-            return Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest);
+            return await ReplaceAsync(named, request with { Loaded = null }, db, calendar, http, ct);
         }
 
-        var session = new ExerciseSession { Id = Guid.NewGuid() };
+        if (await ValidateAsync(request, null, db, calendar, ct) is { } problem)
+        {
+            return problem.Answer();
+        }
+
+        var session = new ExerciseSession { Id = id ?? Guid.NewGuid() };
         Apply(request, session);
         db.ExerciseSessions.Add(session);
         await db.SaveChangesAsync(ct);
@@ -103,7 +110,7 @@ public static class ExerciseEndpoints
 
         if (await ValidateAsync(request, id, db, calendar, ct) is { } problem)
         {
-            return Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest);
+            return problem.Answer();
         }
 
         Apply(request, session);
@@ -135,7 +142,7 @@ public static class ExerciseEndpoints
         session.Note = ExerciseRules.Note(request.Note);
     }
 
-    private static async Task<string?> ValidateAsync(
+    private static async Task<Refusal?> ValidateAsync(
         SaveExerciseRequest request, Guid? self, SugaryDbContext db, HomeCalendar calendar, CancellationToken ct)
     {
         if (ExerciseRules.Problem(ExerciseRules.Kind(request.Kind), request.Name, request.StartedAt, request.EndedAt,

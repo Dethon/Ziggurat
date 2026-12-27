@@ -1,61 +1,68 @@
 using System.Collections.Concurrent;
 using Domain.Contracts;
 using Domain.DTOs.Channel;
-using Domain.DTOs.Voice;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using ModelContextProtocol.Server;
 
 namespace Mcp.Hosting;
 
-// Alerts ringing on their owners' channels, raised by a server that holds no channel — the timers
+// Alerts ringing on their people's channels, raised by a server that holds no channel — the timers
 // server's timers, Sugary's glucose alarms. A ring goes into the server's inbox for the agent, which
-// offers it wherever the person is; what is kept here is which are still ringing, by household, so
-// the server's own stop finds them and reports them as it reports a satellite's. The agent settles
-// one here when it ended elsewhere — dismissed on a channel, or rung out — and an agent's restart
-// forgets nothing it needs: an alert it never took was never kept.
-public sealed class ChannelAlerts(ChannelNotificationEmitter emitter) : IChannelAlerts
+// offers it wherever they are and settles it here when it ended; one it never says that of is over once it
+// has rung its time.
+//
+// The agent keeps what it rings in memory, and may be away as an alert starts, so one that arrives is handed
+// what still rings. It may hold a copy already, which is the same alert (IRingingAlerts).
+public sealed class ChannelAlerts : IChannelAlerts
 {
-    private readonly ConcurrentDictionary<string, Ringing> _ringing = new();
+    private readonly ConcurrentDictionary<string, ChannelAlertNotification> _ringing = new();
+    private readonly ChannelNotificationEmitter _emitter;
+    private readonly TimeProvider _time;
 
-    public async Task<bool> RingAsync(ChannelAlertRequest request, CancellationToken ct)
+    public ChannelAlerts(ChannelNotificationEmitter emitter, TimeProvider time)
     {
-        ArgumentNullException.ThrowIfNull(request);
-        var alert = new ChannelAlertNotification
-        {
-            AlertId = request.AlertId,
-            Owner = request.Owner,
-            Text = request.Text,
-            Kind = request.Kind,
-            AgentId = request.AgentId
-        };
+        ArgumentNullException.ThrowIfNull(emitter);
+        _emitter = emitter;
+        _time = time;
+        emitter.AgentArrived += RaiseAgain;
+    }
 
-        // Held before it is raised, so a stop that lands while it is being taken still finds it.
-        _ringing[alert.AlertId] = new Ringing(request.TenantId, new DismissedAlert(alert.Text, alert.Kind));
-        if (await emitter.EmitAlertAsync(alert, ct))
+    public async Task<bool> RingAsync(ChannelAlertNotification alert, bool held, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(alert);
+        foreach (var (over, _) in _ringing.Where(entry => !StillRings(entry.Value)))
+        {
+            _ringing.TryRemove(over, out _);
+        }
+
+        // Held before it is raised, so a settle that lands while it is being taken still finds it.
+        _ringing[alert.AlertId] = alert;
+        if (await _emitter.EmitAlertAsync(alert, ct))
         {
             return true;
         }
 
-        _ringing.TryRemove(alert.AlertId, out _);
+        if (!held)
+        {
+            _ringing.TryRemove(alert.AlertId, out _);
+        }
+
         return false;
     }
 
-    public async Task<IReadOnlyList<DismissedAlert>> StopAllAsync(string tenantId, CancellationToken ct)
-    {
-        var stopped = _ringing
-            .Where(entry => entry.Value.TenantId == tenantId)
-            .Where(entry => _ringing.TryRemove(entry.Key, out _))
-            .ToList();
-
-        await Task.WhenAll(stopped.Select(entry =>
-            emitter.EmitAlertStoppedAsync(new ChannelAlertStoppedNotification { AlertId = entry.Key }, ct)));
-        return [.. stopped.Select(entry => entry.Value.Alert)];
-    }
-
-    // It ended on a channel, so nothing here holds it as ringing any more.
+    // It ended, so no other agent is handed it.
     public void Settle(string alertId) => _ringing.TryRemove(alertId, out _);
 
-    private sealed record Ringing(string TenantId, DismissedAlert Alert);
+    private bool StillRings(ChannelAlertNotification alert) => alert.EndsAt > _time.GetUtcNow();
+
+    private void RaiseAgain()
+    {
+        foreach (var alert in _ringing.Values.Where(StillRings))
+        {
+            _emitter.EmitAlertAsync(alert);
+        }
+    }
 }
 
 public static class ChannelAlertsExtensions
@@ -72,6 +79,7 @@ public static class ChannelAlertsExtensions
                 "AddChannelAlerts rings through this server's channel inbox: call AddChannelServer first.");
         }
 
+        builder.Services.TryAddSingleton(TimeProvider.System);
         builder.Services
             .AddSingleton<ChannelAlerts>()
             .AddSingleton<IChannelAlerts>(sp => sp.GetRequiredService<ChannelAlerts>());

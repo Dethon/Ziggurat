@@ -85,27 +85,26 @@ public class SugaryBloodReadingApiTests
         (await client.PostAsJsonAsync("/api/blood-readings", Reading(mgPerDl))).StatusCode.ShouldBe(HttpStatusCode.Created);
     }
 
-    public static TheoryData<string, JsonObject, string> Refusals => new()
+    public static TheoryData<string, JsonObject, string, string> Refusals => new()
     {
-        { "no time", Reading(measuredAt: null), "A blood reading needs the time it was taken." },
-        { "no value", Reading(mgPerDl: null), "A blood reading is between 20 and 600 mg/dL." },
-        { "under a meter's range", Reading(19.9), "A blood reading is between 20 and 600 mg/dL." },
-        { "over a meter's range", Reading(600.1), "A blood reading is between 20 and 600 mg/dL." },
-        { "a note too long", Reading(note: new string('a', 201)), "A note can be at most 200 characters." },
-        { "in the future", Reading(measuredAt: Ago(TimeSpan.FromHours(-1))), "A blood reading can't be in the future." }
+        { "no time", Reading(measuredAt: null), "no-time", "A blood reading needs the time it was taken." },
+        { "no value", Reading(mgPerDl: null), "blood-out-of-range", "A blood reading is between 20 and 600 mg/dL." },
+        { "under a meter's range", Reading(19.9), "blood-out-of-range", "A blood reading is between 20 and 600 mg/dL." },
+        { "over a meter's range", Reading(600.1), "blood-out-of-range", "A blood reading is between 20 and 600 mg/dL." },
+        { "a note too long", Reading(note: new string('a', 201)), "note-too-long", "A note can be at most 200 characters." },
+        { "in the future", Reading(measuredAt: Ago(TimeSpan.FromHours(-1))), "in-future", "A blood reading can't be in the future." }
     };
 
     [Theory]
     [MemberData(nameof(Refusals))]
-    public async Task ARefusedReading_SaysWhyAndStoresNothing(string _, JsonObject reading, string sentence)
+    public async Task ARefusedReading_SaysWhyAndStoresNothing(string _, JsonObject reading, string code, string sentence)
     {
         await using var server = await SugaryServer.StartAsync();
         var client = await server.SignedInAsync();
 
         var response = await client.PostAsJsonAsync("/api/blood-readings", reading);
 
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await ReadAsync(response))["detail"]!.GetValue<string>().ShouldBe(sentence);
+        await response.ShouldBeRefusedAsync(code, sentence);
         (await ListAsync(client)).ShouldBeEmpty();
     }
 
@@ -119,8 +118,7 @@ public class SugaryBloodReadingApiTests
 
         var response = await client.PutAsJsonAsync($"/api/blood-readings/{id}", Reading(600.1));
 
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await ReadAsync(response))["detail"]!.GetValue<string>().ShouldBe("A blood reading is between 20 and 600 mg/dL.");
+        await response.ShouldBeRefusedAsync("blood-out-of-range", "A blood reading is between 20 and 600 mg/dL.");
         (await ListAsync(client)).Single()!["mgPerDl"]!.GetValue<double>().ShouldBe(52);
     }
 

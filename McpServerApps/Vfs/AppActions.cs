@@ -375,8 +375,8 @@ public sealed class AppActions(
         var outcome = await checks.RunAsync(app, request, ct);
         return outcome switch
         {
-            CheckOutcome.Refused { Limit: var limit, Value: var value } => AppsFileSystem.Quota<FsExecResult>(limit, value,
-                "Other checks ran for the whole of this one's deadline, waiting for a slot; check again once they have finished."),
+            CheckOutcome.Refused { Limit: var limit, Value: var value } => new FsResult<FsExecResult>.Err(AppsFileSystem.Quota(limit, value,
+                "Other checks ran for the whole of this one's deadline, waiting for a slot; check again once they have finished.")),
             CheckOutcome.Ran { Report: var report } => Exec(cwd,
                 ranOf + CheckWords.Summary(app, report, request.Assertions.Count) + CheckWords.LeftUncaught(report) + await MetAsync(app, "the served version", ct),
                 report.Error ?? "", report.DeadlineHit || report.Error is not null || report.Viewports.Any(v => v.Error is not null || v.Assertions.Any(a => !a.Passed))

@@ -36,26 +36,8 @@ public class WebScreenshotTool(IWebBrowser browser)
 
         if (result is not { Status: ScreenshotStatus.Success, Bytes: { } bytes, MediaType: { } mediaType })
         {
-            return Refusal(sessionId, result.Status switch
-            {
-                ScreenshotStatus.SessionNotFound => ToolError.Create(
-                    ToolError.Codes.SessionNotFound,
-                    "No page is open in this conversation's browser.",
-                    "Call web_browse to open the page first."),
-                ScreenshotStatus.TabClosed => ToolError.Create(
-                    ToolError.Codes.NotFound,
-                    $"The page last in front, {result.Url}, has since been closed.",
-                    $"Browse {result.Url} again, then take the screenshot."),
-                ScreenshotStatus.Unresponsive => ToolError.Create(
-                    ToolError.Codes.UnsupportedOperation,
-                    result.ErrorMessage ?? "The page stopped responding.",
-                    WebBrowseTool.AnotherSource),
-                ScreenshotStatus.WithThePerson => ToolError.Create(
-                    ToolError.Codes.PermissionDenied, result.ErrorMessage ?? "The page is in the person's hands."),
-                _ => ToolError.Create(
-                    ToolError.Codes.InternalError,
-                    result.ErrorMessage ?? "The screenshot failed.")
-            });
+            var (code, message, hint) = WallOf(result);
+            return Refusal(sessionId, ToolError.Create(code, message, hint));
         }
 
         var envelope = new JsonObject
@@ -78,6 +60,26 @@ public class WebScreenshotTool(IWebBrowser browser)
 
         return new WebScreenshotToolResult(envelope, Picture(result, bytes, mediaType));
     }
+
+    // What stood in the way of a picture, said by every tool that takes one.
+    internal static (string Code, string Message, string? Hint) WallOf(ScreenshotResult result) => result.Status switch
+    {
+        ScreenshotStatus.SessionNotFound => (
+            ToolError.Codes.SessionNotFound,
+            "No page is open in this conversation's browser.",
+            "Call web_browse to open the page first."),
+        ScreenshotStatus.TabClosed => (
+            ToolError.Codes.NotFound,
+            $"The page last in front, {result.Url}, has since been closed.",
+            $"Browse {result.Url} again, then take the screenshot."),
+        ScreenshotStatus.Unresponsive => (
+            ToolError.Codes.UnsupportedOperation,
+            result.ErrorMessage ?? "The page stopped responding.",
+            WebBrowseTool.AnotherSource),
+        ScreenshotStatus.WithThePerson => (
+            ToolError.Codes.PermissionDenied, result.ErrorMessage ?? "The page is in the person's hands.", null),
+        _ => (ToolError.Codes.InternalError, result.ErrorMessage ?? "The screenshot failed.", null)
+    };
 
     // The picture as every tool hands one back, web_action's included.
     internal static ViewedImage Picture(ScreenshotResult result, byte[] bytes, string mediaType)

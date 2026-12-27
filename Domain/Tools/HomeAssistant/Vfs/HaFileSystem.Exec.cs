@@ -29,7 +29,7 @@ public sealed partial class HaFileSystem
         }
 
         var node = HaVfsPath.Parse(path);
-        if (node.Kind != HaVfsKind.EntityDir)
+        if (node.Kind is not (HaVfsKind.EntityDir or HaVfsKind.ActionFile))
         {
             return done(127, "", $"Not an entity directory: {path}. cd into /ha/entities/<class>/<id> first.");
         }
@@ -56,6 +56,12 @@ public sealed partial class HaFileSystem
         var classDomain = HaCatalog.ClassOf(entityId);
         var actions = HaActionResolver.ServicesFor(resolution.Entity, catalog.Services);
         var available = string.Join(", ", actions.Select(a => HaActionResolver.CommandName(a, classDomain)));
+
+        // An action's own path is run as from its directory; any other name there is no place to run one.
+        if (node.Kind == HaVfsKind.ActionFile && !actions.Any(a => HaActionResolver.CommandName(a, classDomain) == node.Service))
+        {
+            return done(127, "", $"No such action file: {path}. Available actions: {available}");
+        }
 
         if (tokens.Count == 0)
         {
@@ -134,7 +140,7 @@ public sealed partial class HaFileSystem
 
             IReadOnlyDictionary<string, JsonNode?> payload = data.ToDictionary(kvp => kvp.Key, kvp => kvp.Value?.DeepClone());
             var result = await clientFactory().CallServiceAsync(svc.Domain, svc.Service, entityId, payload, effectiveCt);
-            var changed = new JsonArray(result.ChangedEntities
+            var changed = new JsonArray(catalog.WithLive(result.ChangedEntities).Entities
                 .Select(e => (JsonNode?)$"{e.EntityId} → {e.State}").ToArray());
             var stdout = new JsonObject { ["ok"] = true, ["changed"] = changed };
             if (result.Response is not null)

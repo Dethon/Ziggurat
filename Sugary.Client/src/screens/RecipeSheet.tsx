@@ -5,7 +5,9 @@ import { useConfirm } from "../components/Confirm";
 import { Icon } from "../components/Icon";
 import { Sheet } from "../components/Sheet";
 import { SheetError } from "../components/SheetError";
+import type { Behind } from "../edit";
 import { useEdit } from "../editing";
+import { factsOf } from "../errors";
 import { asFood, carbsOf, ingredientUnit, perHelping, readDraft, recipeProblem, withIngredient } from "../recipes";
 import { blankRecipe, recipeRecord } from "../records";
 import { useSettings } from "../settings";
@@ -23,7 +25,7 @@ export function RecipeSheet({
   labels,
   estimates,
   onDone,
-  onElsewhere,
+  behind,
   onClose,
 }: {
   recipe: Recipe | null;
@@ -31,8 +33,7 @@ export function RecipeSheet({
   labels: boolean;
   estimates: boolean;
   onDone: () => void;
-  // One of hers was found changed, or deleted, from another phone.
-  onElsewhere: () => void;
+  behind: Behind<Recipe>;
   onClose: () => void;
 }) {
   const { t, language } = useSettings();
@@ -56,6 +57,13 @@ export function RecipeSheet({
     setMade((current) => [...current, food]);
     edit.set({ rows: withIngredient(rows, food) });
     setView({ kind: "edit" });
+  }
+
+  // A food made here and gone since is in no pantry read again: its row says it is missing, as any other's does.
+  function reread(refused: unknown) {
+    behind.reread(refused);
+    const gone = factsOf(refused, "ingredient-gone")?.foodIds ?? [];
+    setMade((current) => current.filter((food) => !gone.includes(food.id)));
   }
 
   async function close() {
@@ -92,8 +100,7 @@ export function RecipeSheet({
         estimates={estimates}
         onOpen={include}
         onDone={(saved) => (saved ? include(saved) : back())}
-        // A new one is nobody else's to change.
-        onElsewhere={() => {}}
+        behind={{ ...behind, elsewhere: () => {} }}
         onClose={back}
         onBack={back}
       />
@@ -121,7 +128,7 @@ export function RecipeSheet({
         onSubmit={(event) => {
           event.preventDefault();
           if (draft.valid) {
-            void edit.save({ saved: onDone, elsewhere: onElsewhere });
+            void edit.save({ ...behind, saved: onDone, reread });
           }
         }}
       >
@@ -224,7 +231,7 @@ export function RecipeSheet({
             disabled={edit.busy || edit.gone}
             onClick={async () => {
               if (await confirm({ title: t("recipeDeleteTitle"), body: t("recipeDeleteBody"), confirm: t("recipeDelete") })) {
-                void edit.run(() => api.deleteRecipe(recipe.id), onDone);
+                void edit.run(() => api.deleteRecipe(recipe.id), { saved: onDone });
               }
             }}
           >

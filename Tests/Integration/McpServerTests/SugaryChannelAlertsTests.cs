@@ -24,24 +24,25 @@ namespace Tests.Integration.McpServerTests;
 // A glucose alarm with no satellite to ring on rings on its person's channels as a timer's does:
 // Sugary raises it in its own channel's inbox, and the agent's connection to Sugary reads it apart
 // from turns, as an alert to ring wherever the person is. Sugary answers settle_alert, so an alert
-// that ended on a channel is no longer Sugary's to stop.
+// that ended is handed to no agent that comes later.
 public class SugaryChannelAlertsTests
 {
     [Fact]
-    public async Task AnAlertTheAgentSettled_IsNoLongerSugarysToStop()
+    public async Task AnAlertTheAgentSettled_IsHandedToNoLaterAgent()
     {
         await using var server = await SugaryServer.StartAsync();
         var agent = await server.AgentAsync();
         var alerts = Alerts(server);
-        await alerts.RingAsync(new ChannelAlertRequest(ChannelAlertRequest.NewId(), SugaryServer.Her, "Glucose is low", AnnounceKind.Alarm, null), CancellationToken.None);
-        await alerts.RingAsync(new ChannelAlertRequest(ChannelAlertRequest.NewId(), SugaryServer.Him, "Glucose is high", AnnounceKind.Alarm, null), CancellationToken.None);
+        await alerts.RingAsync(Alarm("Glucose is low", SugaryServer.Her), held: false, CancellationToken.None);
+        await alerts.RingAsync(Alarm("Glucose is high", SugaryServer.Him), held: false, CancellationToken.None);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var rung = await agent.Alerts.Take(2).Select(signal => ((AlertSignal.Ring)signal).Alert).ToListAsync(cts.Token);
 
         await agent.SettleAlertAsync(rung.Single(alert => alert.Text == "Glucose is low").AlertId, dismissed: true, CancellationToken.None);
 
-        (await alerts.StopAllAsync(SugaryServer.Her.TenantId, CancellationToken.None))
-            .ShouldBe([new DismissedAlert("Glucose is high", AnnounceKind.Alarm)]);
+        await agent.DisposeAsync();
+        await using var next = await server.AgentAsync();
+        (await next.Alerts.FirstAsync(cts.Token)).ShouldBeOfType<AlertSignal.Ring>().Alert.Text.ShouldBe("Glucose is high");
     }
 
     // A watch's alarm whose satellites are all off is heard nowhere there, so it rings on her chat
@@ -60,6 +61,7 @@ public class SugaryChannelAlertsTests
         offer.Text.ShouldBe("Glucose is low");
         offer.Kind.ShouldBe(AnnounceKind.Alarm);
         offer.AgentId.ShouldBe("jonas");
+        offer.RingsFor.ShouldBeInRange(TimeSpan.FromMinutes(29), TimeSpan.FromMinutes(30));
         ring.Telegram.Offers.ShouldHaveSingleItem().AlertId.ShouldBe(offer.AlertId);
         ring.WebChat.Dismiss(offer.AlertId);
 
@@ -67,8 +69,18 @@ public class SugaryChannelAlertsTests
             () => ring.Telegram.CalledOff.Contains(offer.AlertId) && ring.SugarySettled.Contains(offer.AlertId),
             "the Telegram offer to be called off and Sugary told");
         ring.Telegram.Settles.ShouldHaveSingleItem().ShouldBe((offer.AlertId, true));
-        (await Alerts(ring.Server).StopAllAsync(SugaryServer.Her.TenantId, CancellationToken.None)).ShouldBeEmpty();
     }
+
+    private static ChannelAlertNotification Alarm(string text, Account person) => new()
+    {
+        AlertId = ChannelAlertNotification.NewId(),
+        TenantId = person.TenantId,
+        People = [person],
+        Text = text,
+        Kind = AnnounceKind.Alarm,
+        EndsAt = DateTimeOffset.UtcNow + TimeSpan.FromMinutes(30),
+        ChannelsFrom = DateTimeOffset.UtcNow
+    };
 
     private static IChannelAlerts Alerts(SugaryServer server) => server.Services.GetRequiredService<IChannelAlerts>();
 
@@ -168,12 +180,15 @@ public class SugaryChannelAlertsTests
 
         public IAsyncEnumerable<AlertSignal> Alerts => inner.Alerts;
 
-        public Task<bool> OfferAlertAsync(ChannelAlertNotification alert, CancellationToken ct) => inner.OfferAlertAsync(alert, ct);
+        public Task NextConnection => inner.NextConnection;
 
-        public async Task SettleAlertAsync(string alertId, bool dismissed, CancellationToken ct)
+        public Task<AlertAnswer> OfferAlertAsync(OfferAlertParams offer, CancellationToken ct) => inner.OfferAlertAsync(offer, ct);
+
+        public async Task<bool> SettleAlertAsync(string alertId, bool dismissed, CancellationToken ct)
         {
-            await inner.SettleAlertAsync(alertId, dismissed, ct);
+            var told = await inner.SettleAlertAsync(alertId, dismissed, ct);
             settled.Enqueue(alertId);
+            return told;
         }
     }
 

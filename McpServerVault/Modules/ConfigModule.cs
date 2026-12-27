@@ -33,7 +33,9 @@ public static class ConfigModule
                 + "request is phrased.",
                 sp.GetRequiredService<IFileSystemClient>(),
                 new LibraryPathConfig(settings.VaultPath),
-                settings.AllowedExtensions))
+                settings.AllowedExtensions,
+                // Not beside the notes: whatever syncs the vault would carry the parts off to every device.
+                new ArrivingFiles(beside: null, TimeProvider.System)))
             .AddToolServer(settings, ToolResponse.Create)
             .AddFileSystemTools<TextDiskFileSystem>()
             .AddFileSystemResource<TextDiskFileSystem>()

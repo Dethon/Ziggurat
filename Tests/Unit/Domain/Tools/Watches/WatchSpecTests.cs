@@ -59,6 +59,9 @@ public class WatchSpecTests
     [InlineData("""{"name":"Low","triggers":[{"trigger":"glucose","below":70}]}""", "effects must be a non-empty list")]
     [InlineData("""{"name":"Low","name":"High","triggers":[{}],"effects":[{}]}""", "'name'")]
     [InlineData("""{"name":"Low","triggers":[{"trigger":"glucose","below":70,"below":60}],"effects":[{}]}""", "'below'")]
+    [InlineData("""{"name":"Low \ud83d","triggers":[{}],"effects":[{}]}""", "half of a character")]
+    [InlineData("""{"name":"Low","triggers":[{"trigger":"glucose","below":70}],"effects":[{"kind":"prompt","prompt":"\ude00"}]}""", "half of a character")]
+    [InlineData("""{"name":"Low","triggers":[{"\ud83d":1}],"effects":[{}]}""", "half of a character")]
     public void AFileThatIsNone_NamesWhatIsWrong_ForBothKeepers(string content, string says)
     {
         Should.Throw<WatchSpecException>(() => HaWatchSpec.Parse(content)).Message.ShouldContain(says);

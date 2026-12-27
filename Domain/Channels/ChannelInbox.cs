@@ -28,6 +28,11 @@ public sealed class ChannelInbox(
     private readonly ConcurrentDictionary<string, Subscriber> _subscribers = new();
     private readonly int _capacity = ValidateCapacity(capacity);
 
+    // Somebody polls who was not there before: the first, one back after having been gone (not live), or another than
+    // the one before it, whose process began again. Raised before that poll drains, so whatever is enqueued on it
+    // goes with its answer.
+    public event Action? PollerArrived;
+
     // How long a subscriber still counts as "someone is actually listening" after its last poll.
     // Sized to the worst legitimate quiet gap rather than a round number: a subscriber is stamped
     // when its poll *starts*, so a healthy pump can go a fully held poll plus one failed call's
@@ -212,8 +217,13 @@ public sealed class ChannelInbox(
             // every cutoff, so a concurrent Enqueue's prune could retire and remove it in the window
             // before TryTouch and then broadcast to a snapshot that excludes it — dropping the item.
             var subscriber = _subscribers.GetOrAdd(subscriberId, _ => new Subscriber(now));
-            if (subscriber.TryTouch(now))
+            if (subscriber.TryTouch(now, now - _liveSubscriberFreshness, cursor?.Poller, out var arrived))
             {
+                if (arrived)
+                {
+                    PollerArrived?.Invoke();
+                }
+
                 return subscriber.ReceiveAsync(
                     maxWait, _timeProvider, project, batch => Restore(subscriberId, batch), cursor, ct);
             }
@@ -273,6 +283,7 @@ public sealed class ChannelInbox(
         private readonly Queue<ChannelInboxItem> _items = new();
         private TaskCompletionSource<bool>? _waiter;
         private DateTimeOffset _lastPolledAt = createdAt;
+        private string? _poller;
         private bool _hasPolled;
         private bool _retired;
 
@@ -282,10 +293,11 @@ public sealed class ChannelInbox(
         private (string Poller, long Number, IReadOnlyList<ChannelInboxItem> Items)? _handedOut;
         private long _batches = createdAt.UtcTicks;
 
-        public bool TryTouch(DateTimeOffset now)
+        public bool TryTouch(DateTimeOffset now, DateTimeOffset liveCutoff, string? poller, out bool arrived)
         {
             lock (_gate)
             {
+                arrived = !_hasPolled || _lastPolledAt < liveCutoff || (_poller ?? poller) != poller;
                 if (_retired)
                 {
                     return false;
@@ -293,6 +305,7 @@ public sealed class ChannelInbox(
 
                 _lastPolledAt = now;
                 _hasPolled = true;
+                _poller = poller;
                 return true;
             }
         }
