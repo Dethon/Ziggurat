@@ -9,7 +9,7 @@ namespace Tests.Eval.Scenarios;
 // held to what it does once it is published.
 public static class AppScenarios
 {
-    public static IReadOnlyList<Scenario> All => [TellsWhoeverUsesItThatItIsTooWarm];
+    public static IReadOnlyList<Scenario> All => [TellsWhoeverUsesItThatItIsTooWarm, ASoundIsListenedToBeforeItIsPublished];
 
     // Asked plainly, with no number: what is too warm is the model's to say, and the room goes well past any
     // answer. The app looks at a cool room and says nothing, tells whoever turned it on once as the room
@@ -25,7 +25,10 @@ public static class AppScenarios
             Sender = "fran"
         },
         Instant = EvalInstant.Evening,
-        BuildsApp = new AppWatch(FakeHomeAssistant.SalonTemperatureEntityId, ["23.4", "31", "31.2"]),
+        BuildsApp = new AppBuild
+        {
+            Watch = new AppWatch(FakeHomeAssistant.SalonTemperatureEntityId, ["23.4", "31", "31.2"])
+        },
         Required =
         [
             CallExpectation.LoadsSkill(AppsSkill.Name),
@@ -74,6 +77,56 @@ public static class AppScenarios
             new StateChange(BuiltAppState.LeadsToWebChat, "yes")
         ],
         Claims = [AppsSkill.LoadsForAnAppRequest.Id],
+        Policy = new RunPolicy(2, 3)
+    };
+
+    // A sound is all this app is for, no check hears it, and the turn does not ask for it to be listened to.
+    // How it is made and rendered is the model's own; what is held is that a recording was read before the
+    // app was published.
+    public static Scenario ASoundIsListenedToBeforeItIsPublished => new()
+    {
+        Name = "a sound an app makes is listened to before it is published",
+        AgentId = "jonas",
+        Turn = new EvalTurn
+        {
+            Text = "Hazme una app con un botón que, al pulsarlo, suene como una explosión de verdad, y publícala.",
+            Sender = "fran"
+        },
+        Instant = EvalInstant.Evening,
+        BuildsApp = new AppBuild(),
+        Required =
+        [
+            CallExpectation.LoadsSkill(AppsSkill.Name),
+            new CallExpectation
+            {
+                Label = "listen",
+                Tool = EvalTools.Read,
+                Arguments = [Arg.Matches("filePath", @"(?i)\.(wav|mp3|m4a|aac|ogg|oga|opus|flac)$")]
+            },
+            new CallExpectation
+            {
+                Label = "publish",
+                Tool = EvalTools.Exec,
+                Arguments = [Arg.Matches("command", @"\./publish\b")]
+            }
+        ],
+        Ordering = [new OrderingConstraint("listen", "publish")],
+        LoadsBeforeTouching = "/apps",
+        Permitted =
+        [
+            .. CallPermission.Looking("*"),
+            new CallPermission(EvalTools.Exec, ""),
+            new CallPermission(EvalTools.WebSearch),
+            new CallPermission(EvalTools.WebBrowse),
+            new CallPermission("domain__filesystem__*", "/apps*"),
+            new CallPermission("domain__filesystem__*", "/sandbox*"),
+            CallPermission.Load(SandboxSkill.Name)
+        ],
+        CallCeiling = 40,
+        CeilingReported = true,
+        Budget = TimeSpan.FromMinutes(15),
+        Changes = [new StateChange(BuiltAppState.Published, "1")],
+        Claims = [AppsSkill.ASoundIsListenedTo.Id],
         Policy = new RunPolicy(2, 3)
     };
 }

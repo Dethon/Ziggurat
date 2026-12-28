@@ -107,9 +107,9 @@ public static class EvalRun
         recording.AttachmentsServed = stack.Attachments.Served;
         recording.StateAfter = await stack.SnapshotAsync();
         // After the home was read: what the app is held to is done to it.
-        if (stack.Apps is { } apps && scenario.BuildsApp is { } watch)
+        if (stack.Apps is { } apps && scenario.BuildsApp is { } build)
         {
-            var (built, files) = await apps.HoldAsync(watch, stack.Home);
+            var (built, files) = await apps.HoldAsync(build, stack.Home);
             recording.StateAfter = new Dictionary<string, string>([.. recording.StateAfter, .. built]);
             recording.BuiltFiles = files;
         }

@@ -56,6 +56,10 @@ public sealed class EvalAppsTests
             Main, checks: 0, told: "0,1,0", button: "yes");
         await holdsAsync("throw new Error('broken');", "document.title = 'Salón';", checks: 1, told: "threw,threw,threw", button: "no");
 
+        // A scenario about an app that tells nobody anything holds it to being published alone.
+        (await apps.HoldAsync(new AppBuild(), stack.Home)).State
+            .ShouldBe(new Dictionary<string, string> { [BuiltAppState.Published] = "1" });
+
         async Task holdsAsync(string script, string main, int checks, string told, string button)
         {
             await write("main.js", main);
