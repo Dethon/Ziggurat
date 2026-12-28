@@ -35,6 +35,23 @@ public sealed class FakeApprovalService : IApprovalService
         return Task.FromResult(HubResult<bool>.Answered(true));
     }
 
+    // The topics whose approvals were waived.
+    public HashSet<string> Waived { get; } = [];
+
+    public Task<HubResult<bool>> GetApprovalsWaivedAsync(string agentId, long chatId, string topicId) =>
+        Task.FromResult(NotLive ? HubResult<bool>.NotLive : HubResult<bool>.Answered(Waived.Contains(topicId)));
+
+    public Task<HubResult<Nothing>> SetApprovalsWaivedAsync(string agentId, long chatId, string topicId, bool waived)
+    {
+        if (NotLive)
+        {
+            return Task.FromResult(HubResult<Nothing>.NotLive);
+        }
+
+        _ = waived ? Waived.Add(topicId) : Waived.Remove(topicId);
+        return Task.FromResult(HubResult<Nothing>.Answered(default));
+    }
+
     public List<ToolApprovalRequestMessage> Offered { get; } = [];
 
     public Task<HubResult<IReadOnlyList<ToolApprovalRequestMessage>>> GetOfferedApprovalsAsync() =>

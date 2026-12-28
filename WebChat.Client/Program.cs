@@ -77,6 +77,7 @@ _ = app.Services.GetRequiredService<TopicPagingEffect>();
 _ = app.Services.GetRequiredService<TopicFilterEffect>();
 _ = app.Services.GetRequiredService<LastVisitEffect>();
 _ = app.Services.GetRequiredService<InitializationEffect>();
+_ = app.Services.GetRequiredService<ApprovalWaiverEffect>();
 _ = app.Services.GetRequiredService<WaitingApprovalsEffect>();
 _ = app.Services.GetRequiredService<WaitingQuestionsEffect>();
 _ = app.Services.GetRequiredService<RingingAlertsEffect>();

@@ -104,6 +104,9 @@ public sealed class HubEventDispatcher(
     public void HandleApprovalOffered(ApprovalOfferedNotification notification) =>
         dispatcher.Dispatch(new ShowApproval(null, notification.Request));
 
+    public void HandleApprovalsWaived(ApprovalsWaivedNotification notification) =>
+        dispatcher.Dispatch(new ApprovalsWaived(notification.TopicId, notification.Waived));
+
     // Told on whichever topic this page is: kept under its own topic, where it marks the row until the
     // topic is opened and it is drawn as a card. The same question off the topic's stream lands on itself.
     public void HandleQuestionAsked(QuestionWaitingNotification notification) =>

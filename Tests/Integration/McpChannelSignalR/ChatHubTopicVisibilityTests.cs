@@ -292,14 +292,14 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
             connection.On<ApprovalsWaivedNotification>("OnApprovalsWaived", said => told.Enqueue((page, said)));
         }
 
-        Task SetAsync(HubConnection by, bool waived) =>
+        Task set(HubConnection by, bool waived) =>
             by.InvokeAsync("SetApprovalsWaived", topic.AgentId, topic.ChatId, topic.TopicId, waived);
-        Task<bool> ReadAsync(HubConnection by) =>
+        Task<bool> read(HubConnection by) =>
             by.InvokeAsync<bool>("GetApprovalsWaived", topic.AgentId, topic.ChatId, topic.TopicId);
 
-        await SetAsync(fran, waived: true);
+        await set(fran, waived: true);
 
-        (await ReadAsync(fran), await ReadAsync(laura)).ShouldBe((true, false));
+        (await read(fran), await read(laura)).ShouldBe((true, false));
         await Eventually.Until(() => told.Count == 2, "Fran's pages to be told");
         await Eventually.Settle();
         told.ShouldBe(
@@ -308,10 +308,10 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
         var conversation = new ConversationIdentity(topic.ChatId, topic.ThreadId).ConversationId;
         (await _waivers.IsWaivedAsync(conversation, new Account(Home, Fran), default)).ShouldBeTrue();
 
-        await SetAsync(laura, waived: true);
-        await SetAsync(fran, waived: false);
+        await set(laura, waived: true);
+        await set(fran, waived: false);
 
-        (await ReadAsync(fran), await ReadAsync(laura)).ShouldBe((false, true));
+        (await read(fran), await read(laura)).ShouldBe((false, true));
     }
 
     // A conversation no topic of this chat holds — another channel's, say — is nobody's to read by

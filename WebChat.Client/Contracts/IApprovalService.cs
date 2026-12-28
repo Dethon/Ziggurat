@@ -9,6 +9,10 @@ public interface IApprovalService
     Task<HubResult<IReadOnlyList<ToolApprovalRequestMessage>>> GetPendingApprovalsForTopicAsync(string topicId);
     Task<HubResult<IReadOnlyList<ToolApprovalRequestMessage>>> GetOfferedApprovalsAsync();
 
+    // Whether this page's person waived a conversation's approvals, theirs alone in a shared one too.
+    Task<HubResult<bool>> GetApprovalsWaivedAsync(string agentId, long chatId, string topicId);
+    Task<HubResult<Nothing>> SetApprovalsWaivedAsync(string agentId, long chatId, string topicId, bool waived);
+
     // Every question waiting in a topic this page's person may see, whichever topic is open.
     Task<HubResult<IReadOnlyList<QuestionWaitingNotification>>> GetWaitingQuestionsAsync();
 

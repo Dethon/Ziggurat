@@ -213,6 +213,7 @@
     padding: 1.25rem 1.5rem;
     border-top: 1px solid var(--border-color);
     display: flex;
+    flex-wrap: wrap;
     gap: 0.75rem;
     justify-content: flex-end;
     background: var(--bg-tertiary);
@@ -280,6 +281,18 @@
 
 .btn-always:hover:not(:disabled) {
     background: var(--accent-subtle);
+}
+
+.approval-actions .btn-waive {
+    flex-basis: 100%;
+    background: transparent;
+    color: var(--text-secondary);
+    border: 1px solid var(--border-color);
+}
+
+.btn-waive:hover:not(:disabled) {
+    background: var(--bg-secondary);
+    color: var(--text-primary);
 }
 
 [data-theme="dark"] .btn-approve {

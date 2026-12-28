@@ -117,6 +117,15 @@
 .agent-config-item:hover { background: var(--bg-tertiary); }
 .agent-config-item.on { background: var(--accent-subtle); }
 .agent-config-item-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Approvals skipped: a mark on the trigger wherever it is drawn, since what it turns off is a warning. */
+.agent-config-waived { flex: 0 0 auto; color: var(--warning); }
+.agent-config-switch { display: flex; align-items: flex-start; gap: 0.5rem; cursor: pointer; }
+.agent-config-switch:not(:first-child) { padding-top: 0.6rem; border-top: 1px solid var(--border-color); }
+.agent-config-switch:has(input:disabled) { opacity: 0.6; cursor: default; }
+.agent-config-switch input { flex: 0 0 auto; width: 1rem; height: 1rem; margin: 0.1rem 0 0; accent-color: var(--accent); cursor: inherit; }
+.agent-config-switch-text { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
+.agent-config-switch-name { font-size: 0.8rem; font-weight: 600; color: var(--text-primary); }
+.agent-config-switch-note { font-size: 0.7rem; line-height: 1.4; color: var(--text-muted); }
 /* The lemon marks a model on the Lemonade chat host, in the list and on the gear summary. It is
    Lemonade's own mark and brings its own colours, so no theme rule paints it. */
 .model-lemon { flex: 0 0 auto; }

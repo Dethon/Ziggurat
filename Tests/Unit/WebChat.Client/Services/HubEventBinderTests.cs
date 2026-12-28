@@ -19,6 +19,7 @@ public sealed class HubEventBinderTests : IDisposable
         "OnApprovalAsked",
         "OnApprovalResolved",
         "OnApprovalOffered",
+        "OnApprovalsWaived",
         "OnQuestionAsked",
         "OnQuestionResolved",
         "OnAlertOffered",
