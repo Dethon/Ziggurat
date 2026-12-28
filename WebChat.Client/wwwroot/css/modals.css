@@ -285,14 +285,13 @@
 
 .approval-actions .btn-waive {
     flex-basis: 100%;
-    background: transparent;
+    background: var(--bg-secondary);
     color: var(--text-secondary);
-    border: 1px solid var(--border-color);
+    border: 1px solid var(--text-secondary);
 }
 
-.btn-waive:hover:not(:disabled) {
-    background: var(--bg-secondary);
-    color: var(--text-primary);
+.approval-actions .btn-waive:hover:not(:disabled) {
+    background: var(--accent-subtle);
 }
 
 [data-theme="dark"] .btn-approve {

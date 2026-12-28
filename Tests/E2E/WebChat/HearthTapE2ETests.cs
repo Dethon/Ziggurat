@@ -74,17 +74,21 @@ public sealed class HearthTapE2ETests(WebChatE2EFixture fixture) : HearthE2EBase
         await Assertions.Expect(menu).ToBeVisibleAsync();
 
         // At the full detent the menu opens downwards, over the list — a row beneath it is
-        // genuinely the menu's to receive. Aim at a row that is actually exposed, which is what
-        // a person tapping a conversation they can see is doing.
+        // genuinely the menu's to receive. Aim at a row where it is actually exposed, beside the
+        // menu if that covers its middle, which is what a person tapping a conversation they can
+        // see is doing.
         var aim = await page.EvaluateAsync<System.Text.Json.JsonElement>(
             """
             () => {
                 for (const row of document.querySelectorAll('.topic-item')) {
                     const r = row.getBoundingClientRect();
-                    const x = r.x + r.width / 2, y = r.y + r.height / 2;
-                    const hit = document.elementFromPoint(x, y);
-                    if (hit && row.contains(hit)) {
-                        return {x, y, name: row.querySelector('.topic-name').textContent};
+                    const y = r.y + r.height / 2;
+                    for (const across of [0.5, 0.25, 0.75, 0.1, 0.9]) {
+                        const x = r.x + r.width * across;
+                        const hit = document.elementFromPoint(x, y);
+                        if (hit && row.contains(hit) && !hit.closest('button')) {
+                            return {x, y, name: row.querySelector('.topic-name').textContent};
+                        }
                     }
                 }
                 return {x: -1, y: -1, name: ''};

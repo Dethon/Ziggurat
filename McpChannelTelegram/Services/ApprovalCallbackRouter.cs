@@ -188,7 +188,7 @@ public sealed class ApprovalCallbackRouter
         waiter.SetResult(ChannelProtocol.NoAnswer);
         await EditAllAsync(
             waiter,
-            result is ToolApprovalResult.AutoApproved ? "\u2705 Approved: you skip approvals in its conversation" : "Answered elsewhere",
+            result is ToolApprovalResult.AutoApproved ? "\u2705 Approved: approvals are skipped in the conversation that asked" : "Answered elsewhere",
             cancellationToken);
     }
 
@@ -268,7 +268,7 @@ public sealed class ApprovalCallbackRouter
         var answered = result switch
         {
             "denied" => "\u274c Rejected",
-            WaivedAnswer => "\u2705 Approved, and approvals are off in that conversation for whoever asked",
+            WaivedAnswer => "\u2705 Approved. Approvals are now skipped in the conversation that asked",
             _ => "\u2705 Approved"
         };
         var (told, outcome) = waiter.Alert is { } alert
