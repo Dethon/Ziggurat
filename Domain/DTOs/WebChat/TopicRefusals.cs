@@ -16,6 +16,9 @@ public static class TopicRefusals
     // The page acted on a conversation that moved on since it was drawn.
     public const string Changed = "This conversation changed since it was shown. Look again and retry.";
 
+    // A conversation was put after one the list no longer holds.
+    public const string ListChanged = "The list changed since it was shown, so the conversation was not moved. Try again.";
+
     // Only a person's own message is sent again: not a reply, not a turn a service started.
     public const string NotRerunnable = "Only a message somebody wrote can be run again.";
 

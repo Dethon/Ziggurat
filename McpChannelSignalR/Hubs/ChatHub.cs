@@ -20,7 +20,7 @@ namespace McpChannelSignalR.Hubs;
 //   ChatHub.Attachments.cs  composer limits, file tickets, and whose a named file is
 //   ChatHub.Send.cs         sending a turn, following and resuming its stream
 //   ChatHub.Queue.cs        the queue behind a running reply, steering and stop
-//   ChatHub.Topics.cs       the topic list and each topic's save, share, archive, read and delete
+//   ChatHub.Topics.cs       the topic list and each topic's save, move, share, archive, read and delete
 //   ChatHub.Rewrites.cs     in-place edits of a conversation's line, and forks
 //   ChatHub.Approvals.cs    approvals, the model's questions, alerts and push subscriptions
 public sealed partial class ChatHub(

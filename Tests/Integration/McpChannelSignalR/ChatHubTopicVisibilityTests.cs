@@ -897,6 +897,47 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
         (lauras.MessageCount - lauras.ReadPosition).ShouldBe(0);
     }
 
+    // Each person's list is in the order they put it in, whoever's the topics are: moving one tells their other
+    // pages where it now stands and changes nobody else's.
+    [Fact]
+    public async Task ATopicMoved_IsMovedOnEveryPageOfWhoeverMovedIt_AndInNobodyElsesList()
+    {
+        var phone = await ConnectAsync(Fran);
+        var desktop = await ConnectAsync(Fran);
+        var laura = await ConnectAsync(Laura);
+        var lauras = await StartTopicAsync(laura, "Laura's pear tart");
+        await laura.InvokeAsync("SetTopicShared", lauras.AgentId, lauras.ChatId, lauras.TopicId, true);
+        var frans = await StartTopicAsync(phone, "Fran's plum jam");
+        await phone.InvokeAsync("SetTopicShared", frans.AgentId, frans.ChatId, frans.TopicId, true);
+        var told = new ConcurrentQueue<TopicMetadata>();
+        desktop.On<TopicChangedNotification>("OnTopicChanged", n => told.Enqueue(n.Topic!));
+
+        await phone.InvokeAsync("MoveTopic", lauras.AgentId, lauras.ChatId, lauras.TopicId, (string?)null);
+
+        (await RankedAsync(phone)).ShouldBe([lauras.TopicId, frans.TopicId]);
+        (await RankedAsync(laura)).ShouldBe([frans.TopicId, lauras.TopicId]);
+        await Eventually.Until(() => told.Any(t => t.ReadFor(Fran).Rank is not null), "the desktop to hear where it stands");
+        var moved = told.Last(t => t.ReadFor(Fran).Rank is not null);
+        moved.ReadFor(Fran).Place.CompareTo(frans.Place).ShouldBeGreaterThan(0);
+        moved.ReadFor(Laura).Rank.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task ATopicSomebodyDoesNotSee_IsNotTheirsToMove_NorToMoveAnotherAfter()
+    {
+        var fran = await ConnectAsync(Fran);
+        var laura = await ConnectAsync(Laura);
+        var frans = await StartTopicAsync(fran, "Fran's plum jam");
+        var lauras = await StartTopicAsync(laura, "Laura's pear tart");
+
+        (await Should.ThrowAsync<HubException>(() =>
+                laura.InvokeAsync("MoveTopic", frans.AgentId, frans.ChatId, frans.TopicId, (string?)null)))
+            .Message.ShouldContain(TopicRefusals.NoSuchConversation);
+        (await Should.ThrowAsync<HubException>(() =>
+                laura.InvokeAsync("MoveTopic", lauras.AgentId, lauras.ChatId, lauras.TopicId, frans.TopicId)))
+            .Message.ShouldContain(TopicRefusals.ListChanged);
+    }
+
     // Someone who sees all reads their own list unless they ask for more: "mine" is what they would see
     // without the grant, one person's is that person's alone, and a page from a client from before the
     // filter still lists everything.
@@ -1131,6 +1172,10 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
 
     private async Task<IReadOnlyList<string>> ListAsync(HubConnection connection) =>
         (await connection.InvokeAsync<TopicPage>("GetTopicPage", _agent, "default", null, 50, false))
+        .Topics.Select(t => t.TopicId).ToList();
+
+    private async Task<IReadOnlyList<string>> RankedAsync(HubConnection connection) =>
+        (await connection.InvokeAsync<TopicPage>("GetRankedTopicPage", _agent, "default", null, TopicFilter.Everyone))
         .Topics.Select(t => t.TopicId).ToList();
 
     private async Task<IReadOnlyList<string>> SearchAsync(HubConnection connection, string query) =>

@@ -104,9 +104,33 @@ public sealed class ChatHubTopicTests : IDisposable
 
         await _hub.SaveTopic(topic);
 
-        var expected = topic with { OwnerId = "fran", TenantId = "home", Shared = false, OwnerName = "fran" };
-        _store.Verify(s => s.SaveTopicAsync(expected), Times.Once);
+        var saved = Saved();
+        saved.ShouldBe(topic with
+        {
+            OwnerId = "fran",
+            TenantId = "home",
+            Shared = false,
+            OwnerName = "fran",
+            CreatedAt = saved.CreatedAt
+        });
     }
+
+    // When a topic began is its place in every list until somebody moves it, and the browser's clock is not the
+    // server's: a slow one would open a conversation under older ones, a fast one keep it over newer ones.
+    [Fact]
+    public async Task SaveTopic_ANewTopic_BeganWhenTheHubSaysItDid()
+    {
+        var identity = ConversationIdGenerator.CreateFor("topic-1");
+        var before = DateTimeOffset.UtcNow;
+
+        await _hub.SaveTopic(new TopicMetadata(
+            "topic-1", identity.ChatId, identity.ThreadId, "jack", "Chat", before.AddHours(1), null));
+
+        Saved().CreatedAt.ShouldBeInRange(before, DateTimeOffset.UtcNow);
+    }
+
+    private TopicMetadata Saved() => (TopicMetadata)_store.Invocations
+        .Where(i => i.Method.Name == nameof(IThreadStateStore.SaveTopicAsync)).ShouldHaveSingleItem().Arguments[0];
 
     // A topic last driven by voice or a schedule has counters the browser never saw, so the
     // client's copy is stale by design. The hub reads the stored topic and takes only the name;
@@ -161,6 +185,20 @@ public sealed class ChatHubTopicTests : IDisposable
 
         var page = await _hub.GetTopicPage("jack", "kitchen");
 
+        page.LiveTopicIds.ShouldBe(["busy"]);
+    }
+
+    [Fact]
+    public async Task GetRankedTopicPage_IsTheConfiguredSize_AndSaysWhichOfItsTopicsHaveAReplyInFlight()
+    {
+        _store.Setup(s => s.GetRankedTopicPageAsync(
+                "jack", "kitchen", It.IsAny<TopicViewer>(), "7:a", 2, It.IsAny<IReadOnlyList<string>?>(), TopicFilter.Mine))
+            .ReturnsAsync(new TopicPage([Topic("busy"), Topic("quiet")], "8:b"));
+        _streamService.GetOrCreateStream("busy", "prompt", "fran");
+
+        var page = await _hub.GetRankedTopicPage("jack", "kitchen", "7:a", TopicFilter.Mine);
+
+        page.NextCursor.ShouldBe("8:b");
         page.LiveTopicIds.ShouldBe(["busy"]);
     }
 
