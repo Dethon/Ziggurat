@@ -56,6 +56,15 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
         apps.GetProperty("url").GetString().ShouldBe("https://freezer-abc123.apps.example/today");
     }
 
+    // The worker's own script as a document, for the cases that run its handlers with stand-ins: they ask
+    // nothing of the app.
+    private async Task<IPage> OnTheWorkersScriptAsync()
+    {
+        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
+        await page.GotoAsync(new Uri(new Uri(fixture.WebChatUrl!), "/push-handler.js").ToString());
+        return page;
+    }
+
     // A tap cannot be made here, so the worker's own handler is run with one: an app's opens a window of its
     // own and leaves WebChat's be, and WebChat's own still moves the window that is open. A login or a page handed
     // over, and an account's page, are windows on the same address that are no window of WebChat's: a handoff opens
@@ -64,8 +73,7 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
     public async Task ATap_OpensAnAppInAWindowOfItsOwn_AndMovesOnlyAWindowOfWebChats()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
+        var page = await OnTheWorkersScriptAsync();
 
         (await tapAsync(new { url = "https://freezer-abc123.apps.example/today", app = (string?)"abc123" }, "/"))
             .ShouldBe(["close", "open https://freezer-abc123.apps.example/today"]);
@@ -105,8 +113,7 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
     public async Task AnAlertsPush_IsOneNotificationThatSoundsAgain_AndNoneOnAnyPageOfWebChatsOnScreen()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
+        var page = await OnTheWorkersScriptAsync();
 
         (await pushedAsync("visible", "/garden")).ShouldBeEmpty();
         (await pushedAsync("hidden", "/garden")).ShouldBe(["Alarm: Glucose is low, alert:a1, again"]);
