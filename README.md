@@ -230,8 +230,11 @@ added or edited on the admin area's Agents page. A separate signed agent registr
   `run_subagent` call as they happen, and the parent can continue a run by the `runId` its result
   names. It reaches outposts only if both the parent and the worker allow it.
 - **Tool approval.** A tool call not covered by the agent's whitelist asks the person first. They can
-  approve once, always approve for this session, or reject. Whitelist patterns look like
-  `domain__filesystem*` or `mcp__websearch*`.
+  approve once, always approve for this session, approve everything in the conversation, or reject.
+  Skipping a conversation's approvals is also a switch in WebChat's conversation settings and
+  `/approvals off` on Telegram. It covers only the turns of whoever set it, and browsing a site
+  logged in as them still asks. Whitelist patterns look like `domain__filesystem*` or
+  `mcp__websearch*`.
 - **Prompt.** The system prompt is built from declared sections (`Domain/Prompts/Sections/`), with an
   order, budgets and conflict rules checked at assembly. Task-specific guidance lives in **skills**
   (`Domain/Prompts/Skills/`). Each skill is shipped by the server whose tools it explains and loaded
@@ -255,7 +258,7 @@ added or edited on the admin area's Agents page. A separate signed agent registr
 | Channel     | Server                 | Runs in    | What it carries                                                                                         |
 |-------------|------------------------|------------|---------------------------------------------------------------------------------------------------------|
 | `signalr`   | `mcp-channel-signalr`  | deployment | WebChat: topics, spaces, streams, queue and steering, attachments, dictation, voice mode, Web Push, approvals; holds review copies of other channels' conversations |
-| `telegram`  | `mcp-channel-telegram` | deployment | The shared bot and each household's own bots, attachments, voice notes, inline-keyboard approvals, `/agent` to switch agents per chat |
+| `telegram`  | `mcp-channel-telegram` | deployment | The shared bot and each household's own bots, attachments, voice notes, inline-keyboard approvals, `/approvals` to skip them, `/agent` to switch agents per chat |
 | `voice`     | `mcp-channel-voice`    | tenant kit | Wyoming hub for the satellites (see [Voice](#voice))                                                    |
 | `scheduling`| `mcp-scheduling`       | deployment | Fires due cron and one-shot schedules                                                                    |
 | `timers`    | `mcp-timers`           | deployment | Rings a timer on its owner's channels when no satellite can ring it                                      |
