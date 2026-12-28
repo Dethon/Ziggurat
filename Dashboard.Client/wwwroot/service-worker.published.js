@@ -14,13 +14,58 @@ const offlineAssetsExclude = [/^service-worker\.js$/];
 async function onInstall(event) {
     console.info('Service worker: Install');
 
-    const assetsRequests = self.assetsManifest.assets
+    await keepAll(self.assetsManifest.assets
         .filter(asset => offlineAssetsInclude.some(pattern => pattern.test(asset.url)))
-        .filter(asset => !offlineAssetsExclude.some(pattern => pattern.test(asset.url)))
-        .map(asset => new Request(asset.url, {integrity: asset.hash, cache: 'no-cache'}));
-    await caches.open(cacheName).then(cache => cache.addAll(assetsRequests));
+        .filter(asset => !offlineAssetsExclude.some(pattern => pattern.test(asset.url))));
 
     self.skipWaiting();
+}
+
+// A deploy changes a few of the files and the rest are the ones already here, kept by the worker this one
+// replaces: asked for again, every deploy downloaded the whole app, a minute of a slow line. A few at a time
+// and behind whatever the page asks for, since the page being used shares the line. Each is kept as it
+// comes, so an install the network cut short goes on from there at the next.
+async function keepAll(assets) {
+    const cache = await caches.open(cacheName);
+    const others = (await caches.keys()).filter(key => key.startsWith(cacheNamePrefix) && key !== cacheName);
+    const earlier = await Promise.all(others.map(key => caches.open(key)));
+    const left = [...assets];
+    await Promise.all(Array.from({ length: 6 }, async () => {
+        for (let asset = left.shift(); asset; asset = left.shift()) {
+            await keep(asset, cache, earlier);
+        }
+    }));
+}
+
+async function keep(asset, cache, earlier) {
+    if (await cache.match(asset.url)) {
+        return;
+    }
+
+    const held = await heldAs(asset, earlier);
+    if (held) {
+        await cache.put(asset.url, held);
+        return;
+    }
+
+    await cache.add(new Request(asset.url, { integrity: asset.hash, cache: 'no-cache', priority: 'low' }));
+}
+
+// By what it holds, never by its address: most of the client's files keep theirs whatever changes in them.
+async function heldAs(asset, earlier) {
+    for (const cache of earlier) {
+        const held = await cache.match(asset.url);
+        if (held && await hashOf(held.clone()) === asset.hash) {
+            return held;
+        }
+    }
+
+    return null;
+}
+
+async function hashOf(response) {
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await response.arrayBuffer()));
+    return `sha256-${btoa(String.fromCharCode(...digest))}`;
 }
 
 async function onActivate(event) {
