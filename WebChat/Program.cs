@@ -11,7 +11,6 @@ if (!builder.Environment.IsProduction())
 }
 
 var app = builder.Build();
-app.UseBlazorFrameworkFiles();
 
 // The household's spaces are the hub's to say, never this host's, which reads no header and knows
 // nobody: the page that learned its space names it here (manifestHelper), and what it names is held
@@ -59,14 +58,20 @@ app.MapGet(SpaceIcon.Path, (string? color, string? mark) =>
 app.MapGet(SpaceIcon.TabPath, (string? color, string? mark) =>
     Results.Text(SpaceIcon.Tab(color, SpaceIcon.MarkOf(mark)), "image/svg+xml"));
 
-app.UseStaticFiles();
+// The client's files as they were published: compressed, those named after what they hold kept for good, and
+// every other checked at each use. Without a word on that a browser keeps one for a tenth of its age, and a
+// deploy's new service worker was handed the file list of the deploy before.
+app.MapStaticAssets();
 
 // Who is signed in is the accounts service's to say, never this configuration's.
 app.MapGet("/api/config", (IConfiguration config) => new AppConfig(
     config["AgentUrl"] ?? throw new InvalidOperationException("AgentUrl is not configured"),
     config["WebPush:PublicKey"]));
 
-app.MapFallbackToFile("index.html");
+app.MapFallbackToFile("index.html", new StaticFileOptions
+{
+    OnPrepareResponse = served => served.Context.Response.Headers.CacheControl = "no-cache"
+});
 
 await app.RunAsync();
 
