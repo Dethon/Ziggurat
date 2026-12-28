@@ -21,4 +21,7 @@ public static class AppsSkill
 
     public static readonly PromptClaim LoadsForAnAppRequest =
         _document.Claim("apps.loads-for-an-app-request");
+
+    public static readonly PromptClaim ASoundIsListenedTo =
+        _document.Claim("apps.a-sound-is-listened-to");
 }

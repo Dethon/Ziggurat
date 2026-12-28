@@ -298,6 +298,15 @@ RUN ln -s / /sandbox
 COPY --chmod=0755 ["McpServerSandbox/app-run", "/usr/local/bin/app-run"]
 RUN ln -s app-run /usr/local/bin/app-build
 
+# What the blender-modeling skill looks at, measures and packs a model with: a command, and a module for
+# a script inside Blender, linked where Blender says its own are (blender.org's and Ubuntu's differ). Its
+# folder is one that exists: COPY makes a missing one with the file's mode, and no command could enter it.
+COPY --chmod=0755 ["McpServerSandbox/modelkit/modelkit", "/usr/local/bin/modelkit"]
+COPY --chmod=0644 ["McpServerSandbox/modelkit/modelkit.py", "/usr/local/share/modelkit.py"]
+RUN modules=$(blender -b --factory-startup --python-expr \
+        'import bpy; print("MODULES", bpy.utils.script_paths(subdir="modules")[0])' | sed -n 's/^MODULES //p') \
+ && ln -s /usr/local/share/modelkit.py "${modules:?}/modelkit.py"
+
 WORKDIR /app
 
 FROM base-sdk:latest AS dependencies

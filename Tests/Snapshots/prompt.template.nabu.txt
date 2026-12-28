@@ -19,8 +19,8 @@
   voice                    ChannelOverride       751 / 800    Every reply is spoken aloud, so it is one short sentence of plain words.
   language                 Language              190 / 300    The reply language, stated absolutely, against a request that is otherwise all English.
   obsidian-vault           Skill                 107 / 120    body 1552 / 1800, served by mcp-vault
-  sandbox                  Skill                 123 / 130    body 1743 / 1750, served by mcp-sandbox
-  blender-modeling         Skill                 123 / 125    body 1716 / 1750, served by mcp-sandbox
+  sandbox                  Skill                 123 / 130    body 1788 / 1800, served by mcp-sandbox
+  blender-modeling         Skill                 123 / 125    body 2007 / 2050, served by mcp-sandbox
   web-browsing             Skill                 121 / 130    body 2833 / 2840, served by mcp-websearch
   home-watches             Skill                 115 / 120    body 1757 / 2200, served by mcp-homeassistant
   home-assistant           Skill                 165 / 165    body 3645 / 3700, served by mcp-homeassistant

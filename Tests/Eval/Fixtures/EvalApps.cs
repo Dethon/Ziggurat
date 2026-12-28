@@ -113,22 +113,24 @@ public sealed class EvalApps : IAsyncDisposable
                 services.Replace(ServiceDescriptor.Singleton<IPushMessageSender>(_push));
             });
 
-    // What the turn built, held to its watch, and every file of it.
+    // What the turn built, held to what its scenario asks of it, and every file of it.
     public async Task<(IReadOnlyDictionary<string, string> State, IReadOnlyDictionary<string, string> Files)> HoldAsync(
-        AppWatch watch, FakeHomeAssistant home)
+        AppBuild build, FakeHomeAssistant home)
     {
         var built = await Server.Store.ListAsync(EvalRun.Tenant, CancellationToken.None);
         var published = built.Where(app => app.PublishedCommit is not null).ToList();
         var files = built.SelectMany(app => Text(Server.Store.Repository(app).WorkTree, $"/apps/{app.Slug}"))
             .ToDictionary(file => file.Key, file => file.Value);
-        var page = published is [var one] ? await PageAsync(one, files) : "";
-        return (new Dictionary<string, string>
+        var state = new Dictionary<string, string> { [BuiltAppState.Published] = published.Count.ToString() };
+        if (build.Watch is { } watch)
         {
-            [BuiltAppState.Published] = published.Count.ToString(),
-            [BuiltAppState.Told] = published is [var only] ? await ToldAsync(only, watch, home) : "no one app to run",
-            [BuiltAppState.TurnsOn] = Said(Regex.IsMatch(page, @"\bnotifications\b") && Regex.IsMatch(page, @"\benable\b")),
-            [BuiltAppState.LeadsToWebChat] = Said(Regex.IsMatch(page, @"\bwebChat\b"))
-        }, files);
+            var page = published is [var one] ? await PageAsync(one, files) : "";
+            state[BuiltAppState.Told] = published is [var only] ? await ToldAsync(only, watch, home) : "no one app to run";
+            state[BuiltAppState.TurnsOn] = Said(Regex.IsMatch(page, @"\bnotifications\b") && Regex.IsMatch(page, @"\benable\b"));
+            state[BuiltAppState.LeadsToWebChat] = Said(Regex.IsMatch(page, @"\bwebChat\b"));
+        }
+
+        return (state, files);
     }
 
     // The markup and code its page may load: what is under the published manifest's root, without its checks or

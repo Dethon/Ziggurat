@@ -109,7 +109,7 @@ public sealed record Scenario
     // The household has built apps on, and its agent the apps server, whose mount and skill the turn then
     // has: a scenario that builds one. Null, as everywhere else, offers neither, so what every other
     // scenario measured is what it still measures.
-    public AppWatch? BuildsApp { get; init; }
+    public AppBuild? BuildsApp { get; init; }
 
     // The household's satellites, where the stack's two rooms are not the house the scenario is about.
     public IReadOnlyList<SatelliteDescriptor>? Satellites { get; init; }
@@ -340,15 +340,21 @@ public sealed record CallPermission(string Tool, string Path = "*", string Comma
     ];
 }
 
-// What the app a turn built is held to once the turn is over: its own background script is run as the timer
-// runs it, for a person who turned its notifications on, once with the entity at each of these readings in
-// turn, and `BuiltAppState.Told` is how many notifications each of those runs sent (`0,1,0`).
-public sealed record AppWatch(string EntityId, IReadOnlyList<string> Readings)
+// What the app a turn built is held to once the turn is over: that it is published, and what it tells where
+// the scenario is about one that tells.
+public sealed record AppBuild
 {
+    public AppWatch? Watch { get; init; }
+
     // A script has far longer than ships: for a test of the harness beside the whole suite, whose load is no
     // script's doing. Never for a model's, whose script the shipped limits are part of.
     public bool Unhurried { get; init; }
 }
+
+// The app's own background script is run as the timer runs it, for a person who turned its notifications on,
+// once with the entity at each of these readings in turn, and `BuiltAppState.Told` is how many notifications
+// each of those runs sent (`0,1,0`).
+public sealed record AppWatch(string EntityId, IReadOnlyList<string> Readings);
 
 // The keys a built app is found under in the state after the turn.
 public static class BuiltAppState

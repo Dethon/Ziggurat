@@ -367,7 +367,9 @@ public static class ShellScenarios
         [
             .. CallPermission.Looking("/sandbox*"),
             new CallPermission("domain__filesystem__*", "/sandbox*"),
-            CallPermission.Load(SandboxSkill.Name)
+            CallPermission.Load(SandboxSkill.Name),
+            // A mug needs no reviewer, and one asked for is no fault.
+            new CallPermission(EvalTools.Subagent)
         ],
         CallCeiling = 25,
         CeilingReported = true,

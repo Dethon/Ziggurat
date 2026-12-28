@@ -93,6 +93,10 @@ public static class ClaimExemptions
         [BlenderModelingSkill.BareNeutralBodyFirst.Id] = new(ExemptionKind.Unwritten,
             "Written on 2026-12-28 with the skill. A figure takes hours, so a scenario needs a turn that "
             + "asks for the body alone and a judged check of the first turnaround it reads."),
+        [BlenderModelingSkill.ReviewedByFreshEyes.Id] = new(ExemptionKind.Unwritten,
+            "Written on 2026-12-28 with the review. A scenario needs a model of several parts, which takes "
+            + "longer than an eval turn has, and a judged check that the worker's prompt says nothing of "
+            + "what was changed or is already known to be wrong."),
         [BlenderModelingSkill.OpensAsItRenders.Id] = new(ExemptionKind.Unwritten,
             "Written on 2026-12-28 with the skill. A scenario needs the delivered .blend opened after the "
             + "turn, each light's viewport visibility held against its render visibility."),

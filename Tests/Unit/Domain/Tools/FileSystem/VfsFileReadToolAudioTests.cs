@@ -84,6 +84,37 @@ public class VfsFileReadToolAudioTests
         _written.ShouldBeEmpty();
     }
 
+    // What it wants to know goes with the recording. The one asked hears the stretch alone, so a time in its
+    // answer is the stretch's, which the note says where that is not the file's too.
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(600, true)]
+    public async Task WhatAModelThatDoesNotHearWantsToKnow_IsAskedOfTheOneThatDoes(int? offset, bool timesDiffer)
+    {
+        _listener.Answer = "[602] a bang\n\nIt has no pitch.";
+
+        var envelope = FsAudioReadResult.TryRead(
+            await Tool(hears: false, _listener).RunAsync(NotePath, offset, listenFor: " Is there a pitch? "))!;
+
+        _listener.Asked!.Value.Question.ShouldBe("Is there a pitch?");
+        envelope.Heard.ShouldBe("[602] a bang\n\nIt has no pitch.");
+        envelope.Note!.ShouldContain("listenFor");
+        envelope.Note!.Contains("counts from second 600").ShouldBe(timesDiffer);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(" ")]
+    public async Task ARecordingReadWithNoQuestion_IsWrittenDownWithNone(string? asked)
+    {
+        _listener.Answer = "[0] a bang";
+
+        var envelope = FsAudioReadResult.TryRead(await Tool(hears: false, _listener).RunAsync(NotePath, listenFor: asked))!;
+
+        _listener.Asked!.Value.Question.ShouldBeNull();
+        envelope.Note!.ShouldNotContain("listenFor");
+    }
+
     [Fact]
     public async Task ARecordingNobodyCouldWriteDown_IsToldSo()
     {
@@ -96,10 +127,13 @@ public class VfsFileReadToolAudioTests
     [Fact]
     public async Task AModelThatHears_IsPlayedTheRecording_AndNobodyElseIsAsked()
     {
-        var envelope = FsAudioReadResult.TryRead(await Tool(hears: true, _listener).RunAsync(NotePath))!;
+        var envelope = FsAudioReadResult.TryRead(
+            await Tool(hears: true, _listener).RunAsync(NotePath, listenFor: "Is there a pitch?"))!;
 
         envelope.Shown.ShouldBeTrue();
         _listener.Asked.ShouldBeNull();
+        // Which of the two it is, it cannot know beforehand: a question nobody was asked is its own to answer.
+        envelope.Note!.ShouldContain("listenFor went to nobody");
     }
 
     [Fact]

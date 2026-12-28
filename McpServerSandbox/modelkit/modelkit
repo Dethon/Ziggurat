@@ -1,0 +1,111 @@
+#!/usr/bin/python3
+"""Looks at, measures and packs a Blender model.
+
+The commands that read a model run modelkit.py inside Blender. Here is what needs no Blender: the
+arguments, so a wrong one or --help is answered at once, and `pack`, whose compressor is in this
+Python and not in Blender's.
+"""
+import argparse
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from compression import zstd
+
+KIT = "/usr/local/share/modelkit.py"
+ZSTD, GZIP = b"\x28\xb5\x2f\xfd", b"\x1f\x8b"
+
+
+def arguments():
+    parser = argparse.ArgumentParser(prog="modelkit", description="Looks at, measures and packs a Blender model. "
+                                     "No command changes the .blend it is given; inside Blender the same functions "
+                                     "are `import modelkit`.")
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    def command(name, says, only=True):
+        sub = commands.add_parser(name, help=says, description=says)
+        sub.add_argument("file", help="the .blend")
+        if only:
+            sub.add_argument("--only", nargs="+", metavar="NAME", default=[],
+                             help="objects or collections, * allowed; otherwise everything that renders")
+        return sub
+
+    sheet = command("sheet", "One picture of the model in clay: eight sides, above, below, and front and back under a "
+                    "low side light that shows ridges.")
+    sheet.add_argument("-o", "--out", required=True)
+    sheet.add_argument("--front", type=float, default=0, metavar="DEG",
+                       help="turn the first view: 0 looks at the side facing -Y, 90 at the one facing +X")
+    sheet.add_argument("--rest", action="store_true", help="with every armature in its rest pose")
+    sheet.add_argument("--size", type=int, default=460, metavar="PX", help="the longer side of each view (460)")
+
+    fit = command("fit", "The camera a picture was taken with, solved from marks and saved in a copy of the .blend.", only=False)
+    fit.add_argument("marks", help='JSON: {"left eye": {"at": [x, y, z], "px": [across, down]}, ...}; at in the model, '
+                     "px in the picture from its top left. Six or more, at different depths")
+    fit.add_argument("--photo", required=True)
+    fit.add_argument("--camera", required=True, help="its name in the .blend; one already there is replaced")
+    fit.add_argument("-o", "--out", required=True, help="the .blend to write")
+
+    compare = command("compare", "The picture, the picture with the model's outlines over it, and the model, through one camera.")
+    compare.add_argument("--photo", required=True)
+    compare.add_argument("--camera", required=True)
+    compare.add_argument("--before", metavar="OLD.blend", help="and an earlier version through the same camera")
+    compare.add_argument("-o", "--out", required=True)
+
+    check = command("check", "Holes, faces turned wrong, surfaces that cross, loose pieces, what the viewport hides from "
+                    "the render, and what changed.")
+    check.add_argument("--before", metavar="OLD.blend", help="also what differs from an earlier version")
+    check.add_argument("--mirror", metavar="NAME", help="also how far an object's two sides differ, about its own X")
+    check.add_argument("--all", action="store_true", help="name every object, however many there are")
+
+    pack = command("pack", "The same .blend, smaller than Blender's own compression makes it.", only=False)
+    pack.add_argument("-o", "--out", required=True)
+    return parser.parse_args()
+
+
+def pack(args):
+    with open(args.file, "rb") as file:
+        data = file.read()
+    size = len(data)
+    if data.startswith(ZSTD):
+        data = zstd.decompress(data)
+    elif data.startswith(GZIP):
+        import gzip
+        data = gzip.decompress(data)
+    if not data.startswith(b"BLENDER"):
+        sys.exit(f"modelkit: {args.file} is not a .blend")
+    packed = zstd.compress(data, level=19)
+    with open(args.out, "wb") as file:
+        file.write(packed)
+    print(f"{args.out}: {len(packed) / 2**20:.1f} MB, from {size / 2**20:.1f}")
+
+
+def in_blender(args):
+    for path in filter(None, (args.file, getattr(args, "photo", None), getattr(args, "marks", None), getattr(args, "before", None))):
+        if not os.path.isfile(path):
+            sys.exit(f"modelkit: there is no {path}")
+    with tempfile.TemporaryDirectory(prefix="modelkit-") as work:
+        report, log = os.path.join(work, "report"), os.path.join(work, "log")
+        with open(log, "wb") as output:
+            ended = subprocess.run(
+                ["blender", "-b", "--factory-startup", "--python-exit-code", "1", "-P", KIT, "--",
+                 json.dumps({**vars(args), "report": report})],
+                stdout=output, stderr=subprocess.STDOUT).returncode
+        if os.path.exists(report):
+            with open(report) as file:
+                said = json.load(file)
+            if said["done"]:
+                print(said["text"])
+                return
+            sys.exit(f"modelkit: {said['text']}")
+        with open(log, errors="replace") as file:
+            sys.stderr.write("".join(file.readlines()[-15:]))
+        if ended < 0:
+            print(f"modelkit: Blender was killed (signal {-ended}); 9 is usually the sandbox's memory running out", file=sys.stderr)
+            sys.exit(128 - ended)
+        sys.exit(ended or 1)
+
+
+if __name__ == "__main__":
+    asked = arguments()
+    pack(asked) if asked.command == "pack" else in_blender(asked)

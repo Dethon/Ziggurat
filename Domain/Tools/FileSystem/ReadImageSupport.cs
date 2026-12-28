@@ -44,6 +44,9 @@ public sealed record ReadImageSupport
     // Who writes sound down for a turn whose model is not played it; null where nobody may be asked.
     public Func<ISoundListener?> Listener { get; init; } = () => null;
 
+    // What this one read asks of whoever writes the sound down, beside what is in it: null for nothing.
+    public string? ListenFor { get; init; }
+
     // Whether the turn's model can be given a sound at all, played or written down.
     public bool GivesSound() => Inputs().Audio || Listener() is not null;
 
