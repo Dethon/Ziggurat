@@ -216,7 +216,7 @@ internal sealed class CamoufoxBackend
 
             _container = containerBuilder
                 .WithPortBinding(9377, true)
-                .WithResourceMapping(_device.Value, "/data/fingerprint.json")
+                .WithResourceMapping(_device.Value, FilePath.Of("/data/fingerprint.json"))
                 // Docker's default /dev/shm is 64MB, which is where a browser puts its shared
                 // graphics and IPC buffers — the documented cause of a browser dying under load in
                 // a container, and this suite drives parallel sessions through one. Every browser
