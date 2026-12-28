@@ -43,8 +43,8 @@ public sealed class RedisChatMessageStore(
     private readonly IMetricsPublisher _metricsPublisher = metricsPublisher ?? NoOpMetricsPublisher.Instance;
     private readonly TimeProvider _time = time ?? TimeProvider.System;
 
-    // The turn a session is running, from its history read to its end. Weakly keyed, so a turn whose run failed
-    // before it reached the model, which the framework never says ended, goes with its session.
+    // The turn a session is running, to its end. Weakly keyed, so one nobody says ended (stopped on its way to the
+    // model) goes with its session.
     private readonly ConditionalWeakTable<AgentSession, UnderWay> _underWay = [];
 
     private sealed class UnderWay(TurnSteering handle)
@@ -56,17 +56,54 @@ public sealed class RedisChatMessageStore(
 
     // A reply as it passes to its reader: what it streams is its turn's, so a turn that is stopped or fails keeps
     // what was said before that, of which the framework hands a history provider nothing. The handle is the
-    // conversation group's, told how the turn ended.
+    // conversation group's, told how the turn ended. The request is the reply's own, kept where the reply fails
+    // with the framework never having told how (Unended).
     public async IAsyncEnumerable<AgentResponseUpdate> Keeping(
-        AgentSession session, IAsyncEnumerable<AgentResponseUpdate> reply, TurnSteering? handle = null,
-        [EnumeratorCancellation] CancellationToken ct = default)
+        AgentSession session, IReadOnlyList<ChatMessage> request, IAsyncEnumerable<AgentResponseUpdate> reply,
+        TurnSteering? handle = null, [EnumeratorCancellation] CancellationToken ct = default)
     {
         var underWay = new UnderWay(handle ?? new TurnSteering());
         _underWay.AddOrUpdate(session, underWay);
-        await foreach (var update in reply.WithCancellation(ct))
+        await using var updates = reply.GetAsyncEnumerator(ct);
+        while (await NextAsync())
         {
-            underWay.Turn?.Stream(update);
-            yield return update;
+            underWay.Turn?.Stream(updates.Current);
+            yield return updates.Current;
+        }
+
+        async Task<bool> NextAsync()
+        {
+            try
+            {
+                return await updates.MoveNextAsync();
+            }
+            catch (Exception failure) when (!ct.IsCancellationRequested && Unended(session, underWay))
+            {
+                await KeepFailedAsync(session, request, underWay, failure);
+                throw;
+            }
+        }
+    }
+
+    // Failed on its way to the model: setting up its session or its model, before the history was read, or in another
+    // context provider after that, where the framework never tells a history provider that the turn ended.
+    private bool Unended(AgentSession session, UnderWay turn) =>
+        _underWay.TryGetValue(session, out var underWay) && ReferenceEquals(underWay, turn);
+
+    private async Task KeepFailedAsync(
+        AgentSession session, IReadOnlyList<ChatMessage> request, UnderWay underWay, Exception failure)
+    {
+        _underWay.Remove(session);
+        try
+        {
+            var turn = underWay.Turn
+                       ?? new TurnOnLine(await store.GetMessagesAsync(ResolveRedisKey(session)) ?? [], request);
+            await EndAsync(session, underWay.Handle, turn, TurnEnding.Of(reply: null, failure, stopped: false), []);
+        }
+        catch (Exception ex)
+        {
+            // The person is told what their turn failed of, not that it was not kept.
+            logger?.LogWarning(ex, "A turn of conversation {ConversationId} that failed was not kept", conversationId);
         }
     }
 
@@ -118,19 +155,25 @@ public sealed class RedisChatMessageStore(
         }
 
         _underWay.Remove(context.Session);
-        var ending = underWay.Handle.End(
-            TurnEnding.Of(context.ResponseMessages, context.InvokeException, cancellationToken.IsCancellationRequested));
-        var redisKey = ResolveRedisKey(context.Session);
-        try
-        {
-            using var latency = _metricsPublisher.MeasureLatency(LatencyStage.HistoryStore, conversationId);
 
-            // The request comes back with the history before it and what the context providers added after it.
-            await KeepAsync(redisKey, turn, ending,
+        // The request comes back with the history before it and what the context providers added after it.
+        await EndAsync(context.Session, underWay.Handle, turn,
+            TurnEnding.Of(context.ResponseMessages, context.InvokeException, cancellationToken.IsCancellationRequested),
             [
                 .. context.RequestMessages.Where(m =>
                     m.GetAgentRequestMessageSourceType() == AgentRequestMessageSourceType.AIContextProvider)
             ]);
+    }
+
+    private async Task EndAsync(
+        AgentSession session, TurnSteering handle, TurnOnLine turn, TurnEnding how, IReadOnlyList<ChatMessage> added)
+    {
+        var ending = handle.End(how);
+        var redisKey = ResolveRedisKey(session);
+        try
+        {
+            using var latency = _metricsPublisher.MeasureLatency(LatencyStage.HistoryStore, conversationId);
+            await KeepAsync(redisKey, turn, ending, added);
         }
         finally
         {

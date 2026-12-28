@@ -188,7 +188,7 @@ public partial class TurnsKeptInRedisTests(RedisFixture redis) : IClassFixture<R
         message.SetRetryOf(retryOf);
         try
         {
-            await foreach (var update in history.Keeping(session, agent.RunStreamingAsync([message], session, cancellationToken: stop.Token)))
+            await foreach (var update in history.Keeping(session, [message], agent.RunStreamingAsync([message], session, cancellationToken: stop.Token)))
             {
                 if (stopping is not null && !stop.IsCancellationRequested)
                 {

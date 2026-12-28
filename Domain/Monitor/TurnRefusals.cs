@@ -99,6 +99,22 @@ internal sealed class TurnRefusals(IMetricsPublisher metricsPublisher, ILogger l
             : RefusalAnswers.NoAgent;
     }
 
+    // Nobody's to fix from here: a store down, a setting that cannot be read. The person is told no more than that.
+    public string NotSetUp(IChannelConnection channel, ChannelMessage message, string? householdId, Exception failure)
+    {
+        logger.LogError(failure,
+            "Turn setup failed for conversation {ConversationId} and agent {AgentId}; ending the group",
+            message.ConversationId, message.AgentId);
+        metricsPublisher.ForHousehold(householdId).Publish(new ErrorEvent
+        {
+            Service = "agent",
+            ErrorType = failure.GetType().Name,
+            Message = $"A turn on {channel.ChannelId} for conversation {message.ConversationId} was refused. "
+                      + $"The turn could not be set up: {failure.Message}"
+        });
+        return RefusalAnswers.SetupFailed;
+    }
+
     public async Task AnswerAsync(
         IChannelConnection channel, ChannelMessage message, string answer, CancellationToken ct)
     {

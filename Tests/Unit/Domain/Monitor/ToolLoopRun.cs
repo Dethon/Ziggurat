@@ -86,7 +86,8 @@ internal sealed class ToolLoopRun : IAsyncDisposable
         [.. Channel.SentReplies.Where(r => r.TurnKey?.StartsWith(ProbePrefix, StringComparison.Ordinal) != true)];
 
     // A steer goes under the turn key the chat hub gives it, its queued id.
-    public void Send(string text, bool steer = false, Account? from = null, string? turnKey = null, string? retryOf = null)
+    public void Send(string text, bool steer = false, Account? from = null, string? turnKey = null, string? retryOf = null,
+        AgentConfigPatch? patch = null)
     {
         var person = from ?? Person;
         Channel.WriteMessage(new ChannelMessage
@@ -99,6 +100,7 @@ internal sealed class ToolLoopRun : IAsyncDisposable
             Principal = new Principal(ChatChannel, person.UserId, person),
             Steer = steer,
             RetryOf = retryOf,
+            ConfigPatch = patch,
             TurnKey = turnKey
         });
     }

@@ -92,10 +92,43 @@ public class ChatMonitorScheduleMetricsTests
         await monitor.Monitor(CancellationToken.None);
         await publisher.DisposeAsync();
 
-        sink.Events.OfType<ScheduleExecutionEvent>().ShouldHaveSingleItem()
-            .ScheduleId.ShouldBe("morning-news");
+        // Stopped, it did not do what it was written to do: no success, and no fault of anything's either.
+        var execution = sink.Events.OfType<ScheduleExecutionEvent>().ShouldHaveSingleItem();
+        execution.ScheduleId.ShouldBe("morning-news");
+        (execution.Success, execution.Error).ShouldBe((false, "Stopped"));
+        sink.Events.OfType<ErrorEvent>().ShouldBeEmpty();
         sink.Events.OfType<LatencyEvent>()
             .ShouldContain(e => e.Stage == LatencyStage.FirstReply);
+    }
+
+    // A fire has nobody waiting for it: one that never ran left the dashboard saying nothing at all.
+    [Theory]
+    [InlineData("setup", "The turn could not be set up: the thread store is down")]
+    [InlineData("agent", "agent jonas")]
+    [InlineData("key", "OpenRouter key")]
+    public async Task Monitor_ScheduledMessage_WhoseAgentCannotBeBuilt_IsRecordedAsFailed_AndOnTheErrorsFeed(string missing, string why)
+    {
+        var scheduling = MonitorTestMocks.CreateChannel("scheduling", ScheduledMessage() with { HouseholdId = "casa" });
+        var published = CapturePublishedMetrics(out var metricsPublisher);
+        var factory = MonitorTestMocks.CreateAgentFactory(MonitorTestMocks.CreateAgent());
+        factory.Refusal = missing switch
+        {
+            "agent" => new AgentNotFoundException("jonas", "casa"),
+            "key" => new HouseholdWithoutKeyException("casa"),
+            _ => new InvalidOperationException("the thread store is down")
+        };
+
+        await new ChatMonitor(
+            ConnectionSet.Of([scheduling]), factory, MonitorTestMocks.CreateThreadResolver(), metricsPublisher.Object, null,
+            new Mock<ILogger<ChatMonitor>>().Object, TestAssertions.Verifier(),
+            agentDefinitions: MonitorTestMocks.Households(suspended: "nobody")).Monitor(CancellationToken.None);
+
+        var error = published.OfType<ErrorEvent>().ShouldHaveSingleItem();
+        error.Message.ShouldContain(why);
+        error.TenantId.ShouldBe("casa");
+        var execution = published.OfType<ScheduleExecutionEvent>().ShouldHaveSingleItem();
+        (execution.ScheduleId, execution.Success, execution.TenantId, execution.Prompt).ShouldBe(("morning-news", false, "casa", ""));
+        execution.Error.ShouldNotBeNullOrEmpty();
     }
 
     private sealed class RecordingSink : IMetricSink

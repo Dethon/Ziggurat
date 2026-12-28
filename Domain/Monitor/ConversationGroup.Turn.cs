@@ -176,16 +176,10 @@ internal sealed partial class ConversationGroup
                     || pair.Item1.Contents.OfType<ErrorContent>().Any(error => TemporaryError.CallOf(error) is null),
                 onCompletion: async (faulted, _) =>
                 {
-                    var error = faulted ? "Agent run reported an error" : null;
-                    var evt = turn.Message.Origin is { Kind: MessageOriginKind.Schedule }
-                        ? ScheduleExecutionEvent.FromMessage(
-                            turn.Message, stopwatch.ElapsedMilliseconds, !faulted, error,
-                            withPrompt: await IsHomeAsync(state.TenantId))
-                        : null;
-                    if (evt is not null)
-                    {
-                        state.Metrics.Publish(evt);
-                    }
+                    // Stopped, it did not do what it was written to do, whatever it had said by then.
+                    await RecordFireAsync(
+                        turn.Message, state.TenantId, stopwatch.ElapsedMilliseconds,
+                        faulted ? "Agent run reported an error" : ct.IsCancellationRequested ? "Stopped" : null);
 
                     // Extracted only once the turn worked: a refused or failed turn's retry is extracted instead.
                     if (!faulted)
@@ -227,6 +221,17 @@ internal sealed partial class ConversationGroup
 
     private static IReadOnlyList<AppWriteEntry> Said(MockedWrites? mocked) =>
         mocked is null ? [] : [.. mocked.Drain().Select(AppWriteEntry.Of).OfType<AppWriteEntry>()];
+
+    // One run of a schedule, for the dashboard that lists them; nothing for any other turn.
+    private async Task RecordFireAsync(ChannelMessage message, string? tenantId, long durationMs, string? error)
+    {
+        if (message.Origin is { Kind: MessageOriginKind.Schedule }
+            && ScheduleExecutionEvent.FromMessage(
+                message, durationMs, success: error is null, error, withPrompt: await IsHomeAsync(tenantId)) is { } execution)
+        {
+            metricsPublisher.ForHousehold(tenantId).Publish(execution);
+        }
+    }
 
     // Whether the operator's dashboard may show this household's fire prompts; unreadable means no.
     private async Task<bool> IsHomeAsync(string? tenantId)

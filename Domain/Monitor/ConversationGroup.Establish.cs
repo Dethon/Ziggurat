@@ -24,11 +24,7 @@ internal sealed partial class ConversationGroup
             return _state;
         }
 
-        // A turn acting for nobody is still its channel's or fire's household: a download notice or a
-        // lapsed delegation's fire is answered by that household's agent, never the home's.
-        var tenantId = x.Identity is { TenantId.Length: > 0 } identity
-            ? identity.TenantId
-            : HouseholdChannels.HouseholdOfTurn(x.Message, x.Channel);
+        var tenantId = HouseholdOf(x);
         // Resolving a message delivered elsewhere mints a conversation there, so a removed agent is refused
         // first: its fire once left an empty 'Scheduled task' conversation.
         if (households is not null && x.Message.ReplyTo is { Count: > 0 }
@@ -58,6 +54,13 @@ internal sealed partial class ConversationGroup
             x.Message, targets, deliveryKey, agent, thread, warmup, metricsPublisher.ForHousehold(tenantId),
             approvals, tenantId, x.Channel.ChannelId, AsksItsPerson: !x.Channel.AttachOnly);
     }
+
+    // A turn acting for nobody is still its channel's or fire's household: a download notice or a
+    // lapsed delegation's fire is answered by that household's agent, never the home's.
+    private static string? HouseholdOf(AdmittedTurn x) =>
+        x.Identity is { TenantId.Length: > 0 } identity
+            ? identity.TenantId
+            : HouseholdChannels.HouseholdOfTurn(x.Message, x.Channel);
 
     // An agent outlives its first turn, so an owner's change (a feature off, instructions, name) would
     // reach only new conversations. A later turn asks first and rebuilds the way the first turn built it;

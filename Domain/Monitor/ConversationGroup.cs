@@ -292,30 +292,21 @@ internal sealed partial class ConversationGroup(
                 }
                 catch (HouseholdWithoutKeyException ex)
                 {
-                    // Ends as a failed setup, so the next message is built afresh once a key is set.
-                    await RefuseAsync(together, _refusals.WithoutKey(x.Channel, x.Message, ex.HouseholdId));
-                    await EndWhereShownAsync(x);
-                    await EndFailedSetupAsync();
+                    // The next message is built afresh, once a key is set.
+                    await EndNotSetUpAsync(x, together, _refusals.WithoutKey(x.Channel, x.Message, ex.HouseholdId));
                     break;
                 }
                 catch (AgentNotFoundException ex)
                 {
-                    // Ends as a failed setup, so the agent answers once an owner adds it.
-                    await RefuseAsync(together, _refusals.WithoutAgent(x.Channel, x.Message, ex));
-                    await EndWhereShownAsync(x);
-                    await EndFailedSetupAsync();
+                    // The agent answers once an owner adds it.
+                    await EndNotSetUpAsync(x, together, _refusals.WithoutAgent(x.Channel, x.Message, ex));
                     break;
                 }
                 catch (Exception ex)
                 {
                     // Thrown out of here it would be swallowed by the monitor's merge, leaving the group
                     // registered and unread until restart. The person is told, as a failed turn is.
-                    logger.LogError(ex,
-                        "Turn setup failed for conversation {ConversationId} and agent {AgentId}; ending the group",
-                        agentKey.ConversationId, agentKey.AgentId);
-                    await RefuseAsync(together, RefusalAnswers.SetupFailed);
-                    await EndWhereShownAsync(x);
-                    await EndFailedSetupAsync();
+                    await EndNotSetUpAsync(x, together, _refusals.NotSetUp(x.Channel, x.Message, HouseholdOf(x), ex));
                     break;
                 }
 

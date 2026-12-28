@@ -283,10 +283,11 @@ public class RedisThreadStateStoreRewriteTests(TopicSearchFixture redis) : IClas
 
         // Stopped once the second model call has begun: the first call's result is in, the second call is not.
         using var stop = new CancellationTokenSource();
+        var ask = new ChatMessage(ChatRole.User, "look it up");
         try
         {
-            await foreach (var update in history.Keeping(session, agent.RunStreamingAsync(
-                               [new ChatMessage(ChatRole.User, "look it up")], session, cancellationToken: stop.Token)))
+            await foreach (var update in history.Keeping(
+                               session, [ask], agent.RunStreamingAsync([ask], session, cancellationToken: stop.Token)))
             {
                 if (update.Contents.OfType<TextReasoningContent>().Any())
                 {

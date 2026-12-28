@@ -84,6 +84,16 @@ internal sealed partial class ConversationGroup
         PersonsMessage.OfNoRun(
             turn.Message, turn.Identity, HouseholdChannels.HouseholdOf(turn.Channel).HouseholdId, DateTimeOffset.UtcNow);
 
+    // A turn whose agent could not be set up ends its group. A fire has nobody waiting for it, so that it did not run
+    // is said where its runs are recorded.
+    private async Task EndNotSetUpAsync(AdmittedTurn x, IReadOnlyList<AdmittedTurn> together, string told)
+    {
+        await RefuseAsync(together, told);
+        await RecordFireAsync(x.Message, HouseholdOf(x), durationMs: 0, told);
+        await EndWhereShownAsync(x);
+        await EndFailedSetupAsync();
+    }
+
     // A failed setup ends the group, so the next message opens a fresh one.
     private async Task EndFailedSetupAsync()
     {
