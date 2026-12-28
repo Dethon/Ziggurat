@@ -486,6 +486,56 @@ public sealed class TurnSenderTests
         transport.Sends.Select(turn => turn.RetryOf).ShouldBe(["u1", null]);
     }
 
+    // A retry that came to nothing is in the composer, and still says the failed message again: sent as any words are,
+    // that one came back beside them once the page read the conversation again. Words changed there are others.
+    [Theory]
+    [InlineData("hello", "u1")]
+    [InlineData("hello again", null)]
+    public async Task ARetryGivenBack_StillNamesTheMessage_WhenItIsSentFromTheComposer(string words, string? named)
+    {
+        await using var client = new ScriptedChatClient();
+        var transport = await SeededAsync(client);
+        client.Dispatcher.Dispatch(new SelectTopic("topic-1"));
+        var starts = transport.AnswerTo("SendTurn");
+        transport.Answer("SendTurn", new SendReceipt(SendOutcome.Refused, Refusal: "Not now."));
+        (await client.Service<TurnSender>().SendAsync("topic-1", "hello", [_photo], retryOf: "u1")).ShouldBe(TurnOutcome.Refused);
+        client.Composer.State.Handed!.Text.ShouldBe("hello");
+        transport.Answer("SendTurn", starts);
+
+        (await SendAsync(client, words)).ShouldBe(TurnOutcome.Started);
+
+        transport.Sends[^1].RetryOf.ShouldBe(named);
+        transport.Sends[^1].Attachments.ShouldBe([_photo]);
+    }
+
+    // The hub had taken the send whose answer was lost, and its turn failed: a Retry of it is another send, where under
+    // the lost one's id the hub answered as it had then, and nothing ran.
+    [Fact]
+    public async Task ARetryOfASendWhoseAnswerWasLost_GoesUnderAnIdOfItsOwn()
+    {
+        await using var client = new ScriptedChatClient();
+        var lost = await SeededAsync(client);
+        var ordinary = client.Factory.CreateBehavior;
+        lost.Answer("SendTurn", _ =>
+        {
+            client.LoseTheServer();
+            throw new WebSocketException(WebSocketError.ConnectionClosedPrematurely);
+        });
+        var outcome = SendAsync(client, "hello", []);
+        await client.GiveUpHoldingAsync();
+        (await outcome).ShouldBe(TurnOutcome.NeverSent);
+        client.Factory.CreateBehavior = () =>
+        {
+            var back = ordinary();
+            back.Answer("GetTopicPageFiltered", new TopicPage([TestChat.Topic("topic-1")], null));
+            return back;
+        };
+
+        (await client.Service<TurnSender>().SendAsync("topic-1", "hello", [], retryOf: "e1")).ShouldBe(TurnOutcome.Started);
+
+        client.Transport.Sends.Single().SentAs.ShouldNotBe(lost.Sends[0].SentAs);
+    }
+
     // The connection went between the send and its answer, which says nothing of whether the hub took it: asked
     // again under the same id, the hub answers as it did.
     [Fact]

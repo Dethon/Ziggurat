@@ -70,9 +70,11 @@ public sealed class TurnSender(
         var topic = topicsStore.State.Find(topicId);
         using var place = topicId is null ? null : _order.Take(topicId);
         var files = attachments ?? TakenFromTheComposer(topicId);
+        // A Retry is of a message known to have failed, so never the one the hub may have.
+        var sentAs = retryOf is null ? UnansweredIdOf(topicId, words, files) : null;
         var turn = new TurnRequest(
-            topicId ?? NotStarted, UnansweredIdOf(topicId, words, files) ?? NewId(), words, Attachments: files, Spoken: spoken,
-            RetryOf: retryOf);
+            topicId ?? NotStarted, sentAs ?? NewId(), words, Attachments: files, Spoken: spoken,
+            RetryOf: retryOf ?? RetryGivenBack(topicId, words, files));
         try
         {
             if (topicId is not null && topic is null)
@@ -249,6 +251,13 @@ public sealed class TurnSender(
             ? sent.SentAs
             : null;
 
+    // The failed message a retry given back to the composer says again, sent from there as it stood.
+    private string? RetryGivenBack(string? topicId, string words, IReadOnlyList<AttachmentReference>? files) =>
+        topicId is not null && composerStore.State.RetriesByTopic.GetValueOrDefault(topicId) is { } retry
+        && retry.Content == words && IdsOf(retry.Attachments).SequenceEqual(IdsOf(files))
+            ? retry.RetryOf
+            : null;
+
     private void Follow(StoredTopic topic, SendReceipt receipt) =>
         replies.FollowAsync(topic, receipt.Stream).LogFaults(logger, "following a sent turn");
 
@@ -263,7 +272,7 @@ public sealed class TurnSender(
             dispatcher.Dispatch(new TakeOffSentMessages(turn.TopicId, [turn.SentAs]));
             dispatcher.Dispatch(new WordsGivenBack(
                 turn.TopicId,
-                [new ReturnedMessage(turn.SentAs, turn.Message, turn.Attachments ?? [], null, turn.SentAs)],
+                [new ReturnedMessage(turn.SentAs, turn.Message, turn.Attachments ?? [], null, turn.SentAs, turn.RetryOf)],
                 ConversationGone: turn.TopicId != NotStarted && refusal == TopicRefusals.NoSuchConversation));
         }
 

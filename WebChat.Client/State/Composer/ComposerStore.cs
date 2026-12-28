@@ -219,7 +219,10 @@ public sealed class ComposerStore : IDisposable
         return state with
         {
             AttachmentsByTopic = state.AttachmentsByTopic.With(returned.TopicId, files),
-            Handed = text.Length == 0 ? state.Handed : new HandedWords(text, Stamp(), TextPlacement.Before)
+            Handed = text.Length == 0 ? state.Handed : new HandedWords(text, Stamp(), TextPlacement.Before),
+            RetriesByTopic = returned.Messages.LastOrDefault(m => m.RetryOf is not null) is { } retry
+                ? state.RetriesByTopic.With(returned.TopicId, retry)
+                : state.RetriesByTopic
         };
     }
 
