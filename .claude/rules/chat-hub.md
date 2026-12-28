@@ -20,7 +20,7 @@ paths:
 
 # Chat hub
 
-**Installed pages outlive a deploy**: old hub methods, DTO fields and `push-handler.js`'s `title`/`body`/`url` stay, and a new reply kind or field must be harmless to a page that does not know it.
+**Installed pages outlive a deploy**: old hub methods, DTO fields and `push-handler.js`'s `title`/`body`/`url` stay, and a new reply kind or field must be harmless to a page that does not know it. The hub leaves out a field that is null, so a nullable member of what it sends is never `required` nor defaults to anything but null.
 
 ## Who sees what
 
@@ -55,4 +55,4 @@ paths:
 
 ## Spaces
 
-The household config's `spaces` section; the WebChat host keeps no list. App spaces never appear in `GetSpaces` (byte-stable for old clients) and are "No such space." to `JoinSpace`. A removed space's topics are listed in the default one, read-side only: nothing is moved.
+The household config's `spaces` section; the WebChat host keeps no list. App spaces never appear in `GetSpaces` (spelled out in a test, for old clients) and are "No such space." to `JoinSpace`. A removed space's topics are listed in the default one, read-side only: nothing is moved.

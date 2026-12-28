@@ -36,10 +36,18 @@ public sealed class SignalRHubConnectionFactory(
     private async ValueTask<WebSocket> OpenAsync(Uri socketAddress, string address, CancellationToken cancellationToken)
     {
         var socket = new ClientWebSocket();
+        var opening = socket.ConnectAsync(socketAddress, CancellationToken.None);
         try
         {
-            await socket.ConnectAsync(socketAddress, cancellationToken);
+            await opening.WaitAsync(cancellationToken);
             return socket;
+        }
+        catch (OperationCanceledException)
+        {
+            // Not cancelled itself: a browser's socket let go of while it opens opens all the same, and stayed
+            // so until the hub had waited fifteen seconds for its first word.
+            _ = CloseOnceOpenAsync(socket, opening);
+            throw;
         }
         catch (WebSocketException failed)
         {
@@ -52,10 +60,13 @@ public sealed class SignalRHubConnectionFactory(
 
             throw;
         }
-        catch
+    }
+
+    private static async Task CloseOnceOpenAsync(ClientWebSocket socket, Task opening)
+    {
+        using (socket)
         {
-            socket.Dispose();
-            throw;
+            await opening.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
     }
 }

@@ -19,6 +19,8 @@ public sealed class SignalRHubConnectionFactoryTests : IAsyncLifetime
     private readonly ConcurrentQueue<string> _asked = new();
     private readonly HttpClient _http = new();
     private volatile int _refusedWith;
+    private volatile int _over;
+    private TaskCompletionSource? _opening;
     private WebApplication _app = null!;
     private SignalRHubConnectionFactory _factory = null!;
 
@@ -29,16 +31,22 @@ public sealed class SignalRHubConnectionFactoryTests : IAsyncLifetime
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddSignalR();
         _app = builder.Build();
-        _app.Use((context, next) =>
+        _app.Use(async (context, next) =>
         {
             _asked.Enqueue($"{context.Request.Method} {context.Request.Path}");
+            if (_opening is not null)
+            {
+                await _opening.Task;
+            }
+
             if (_refusedWith == 0)
             {
-                return next(context);
+                await next(context);
+                Interlocked.Increment(ref _over);
+                return;
             }
 
             context.Response.StatusCode = _refusedWith;
-            return Task.CompletedTask;
         });
         _app.MapHub<PlainHub>("/hubs/chat");
         await _app.StartAsync();
@@ -81,6 +89,24 @@ public sealed class SignalRHubConnectionFactoryTests : IAsyncLifetime
 
         HubRefusal.Is(refused).ShouldBeTrue();
         HubRefusal.IsSignedOut(refused).ShouldBe(signedOut);
+    }
+
+    // One of several made beside each other, no longer wanted: it opens all the same, and is closed then rather
+    // than left for the hub to give up on.
+    [Fact]
+    public async Task AConnectionLetGoWhileItOpens_IsClosedOnceItHas()
+    {
+        _opening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var connection = await _factory.CreateAsync();
+        using var unwanted = new CancellationTokenSource();
+        var starting = connection.StartAsync(unwanted.Token);
+        await Tests.Eventually.Until(() => !_asked.IsEmpty, "the socket to be asked for");
+
+        await unwanted.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(() => starting);
+        _opening.SetResult();
+
+        await Tests.Eventually.Until(() => _over == 1, "the hub to see it closed");
     }
 
     // The hub restarting behind the proxy is one to wait for.
