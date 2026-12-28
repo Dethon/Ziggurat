@@ -105,9 +105,17 @@ public class WebChatE2EFixture : E2EFixtureBase
         return page;
     }
 
-    // A page the collection's tests hand on to each other (StandingPage): for a phone or not, whose it is,
-    // the agent it opened on, and the page of the person's other device, once a test asked for it.
-    internal sealed record Standing(IPage Page, bool HasTouch, bool IsMobile, string Person)
+    // What a page the collection's tests hand on to each other is: a member's chat, for a phone or not
+    // (StandingPage), or the admin area of an owner, of the home or of the second household (OwnersPage).
+    internal readonly record struct PageKind(bool HasTouch, bool IsMobile, bool IsOwners = false, bool IsElsewhere = false)
+    {
+        public static PageKind Owner => new(false, false, IsOwners: true);
+        public static PageKind OwnerElsewhere => Owner with { IsElsewhere = true };
+    }
+
+    // Such a page: whose it is, the agent it opened on, and the page of the person's other device, once a test
+    // asked for it.
+    internal sealed record Standing(IPage Page, PageKind Kind, string Person)
     {
         public string? AgentId { get; set; }
         public IPage? OtherDevice { get; set; }
@@ -117,9 +125,9 @@ public class WebChatE2EFixture : E2EFixtureBase
     private readonly List<Standing> _lent = [];
 
     // Taken, it is nobody's until it is kept again. Null where none of the kind is standing.
-    internal Standing? TakeStandingPage(bool hasTouch, bool isMobile)
+    internal Standing? TakeStandingPage(PageKind kind)
     {
-        var stood = _standing.LastOrDefault(page => page.HasTouch == hasTouch && page.IsMobile == isMobile);
+        var stood = _standing.LastOrDefault(page => page.Kind == kind);
         if (stood is not null)
         {
             _standing.Remove(stood);
@@ -130,14 +138,27 @@ public class WebChatE2EFixture : E2EFixtureBase
     }
 
     // Set aside: a test that makes a page of its own closes the fixture's others, and not these.
-    internal async Task<Standing> CreateStandingPageAsync(bool hasTouch, bool isMobile)
+    internal async Task<Standing> CreateStandingPageAsync(PageKind kind)
     {
-        var user = NextUserIndex();
-        var page = await CreateSignedInPageAsync(user, hasTouch, isMobile);
+        var (person, session) = kind.IsOwners ? await OwnerAsync(kind.IsElsewhere) : member();
+        var page = await CreatePageSignedInAsync(session, kind.HasTouch, kind.IsMobile);
         SetAside(page.Context);
-        var standing = new Standing(page, hasTouch, isMobile, NameOf(user));
+        var standing = new Standing(page, kind, person);
         _lent.Add(standing);
         return standing;
+
+        (string, string) member()
+        {
+            var user = NextUserIndex();
+            return (NameOf(user), Stack.SessionFor(user));
+        }
+    }
+
+    // The stack's people are members; an owner is made, as the operator's command makes one.
+    private async Task<(string Person, string Session)> OwnerAsync(bool elsewhere)
+    {
+        var name = $"Owner {Guid.NewGuid().ToString("N")[..6]}";
+        return (name, (await Stack.PersonAsync(name, "owner", elsewhere)).Session);
     }
 
     // Not opened yet the first time: the page is blank.
@@ -289,9 +310,6 @@ public class WebChatE2ESignInCollection : ICollectionFixture<WebChatE2EFixture>;
 
 // The admin pages and the people classes, each split once more by length: their classes make their
 // own owners and people and change only what they made, so neither half waits on the other.
-[CollectionDefinition(WebChatE2ECollections.AdminPages)]
-public class WebChatE2EAdminPagesCollection : ICollectionFixture<WebChatE2EFixture>;
-
 [CollectionDefinition(WebChatE2ECollections.Sharing)]
 public class WebChatE2ESharingCollection : ICollectionFixture<WebChatE2EFixture>;
 
@@ -350,7 +368,6 @@ public static class WebChatE2ECollections
     public const string People = "WebChatE2E.People";
     public const string Conversation = "WebChatE2E.Conversation";
     public const string SignIn = "WebChatE2E.SignIn";
-    public const string AdminPages = "WebChatE2E.AdminPages";
     public const string Sharing = "WebChatE2E.Sharing";
     public const string Members = "WebChatE2E.Members";
     public const string DictationStrip = "WebChatE2E.DictationStrip";

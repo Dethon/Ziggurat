@@ -86,7 +86,6 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         "WebChatE2E.Flick",
         "WebChatE2E.Rewrites",
         "WebChatE2E.Sharing",
-        "WebChatE2E.AdminPages",
         "WebChatE2E.SignIn",
         "WebChatE2E.DictationComposer",
         "WebChatE2E.People",

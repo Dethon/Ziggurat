@@ -58,8 +58,9 @@ internal static class StandingPage
         bool hasTouch = false, bool isMobile = false, bool spoilsIt = false)
     {
         var (width, height) = size ?? _desktop;
-        var stood = fixture.TakeStandingPage(hasTouch, isMobile);
-        var standing = stood ?? await fixture.CreateStandingPageAsync(hasTouch, isMobile);
+        var kind = new WebChatE2EFixture.PageKind(hasTouch, isMobile);
+        var stood = fixture.TakeStandingPage(kind);
+        var standing = stood ?? await fixture.CreateStandingPageAsync(kind);
         var page = standing.Page;
         var handedOn = false;
         try
