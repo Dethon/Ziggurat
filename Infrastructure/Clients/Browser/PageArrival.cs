@@ -112,7 +112,7 @@ internal sealed class PageArrival : IDisposable
             await StandStillAsync(ct);
         }
 
-        _httpStatus = await SettledStatusAsync(_tab.Page, Response, sentOn: _hops > 0);
+        _httpStatus = await SettledStatusAsync(_tab.Page, Response, sentOn: _hops > 0 || _watch.ArrivedAgain);
         return Landing;
     }
 

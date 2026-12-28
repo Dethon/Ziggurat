@@ -16,7 +16,7 @@ public class BackArrivalTests(IsolatedSessionBrowserFixture fixture)
     [SkippableFact]
     public Task Back_ArrivesAtAPageLikeAnyAction() => SideBySide.RunAsync(
         APageStillBeingDrawn_IsReadOnceItIs_ACheckThatClearsItselfWaitedOut_AndAWallToldWithTheServersRefusal,
-        APageThatReloadsItselfAtOnce_IsToldByItsSecondAnswer_AndOneThatSendsItselfOnIsFollowed,
+        APageThatReloadsItself_IsToldByItsSecondAnswer_AndOneThatSendsItselfOnIsFollowed,
         APageThatNeverAnswers_IsWaitedForOnce_AndThePageLeftStandingIsRead,
         ABackThatReplacesNoDocument_KeepsItsRefs);
 
@@ -80,17 +80,10 @@ public class BackArrivalTests(IsolatedSessionBrowserFixture fixture)
     ));
 
     // Followed as any page sent on, though to the address it had: the first answer is not the page's that stands.
-    private Task APageThatReloadsItselfAtOnce_IsToldByItsSecondAnswer_AndOneThatSendsItselfOnIsFollowed() => GoneBackAsync(null,
-        (cookie => cookie?.Contains("seen") is true
-            ? new(Lamps + OneLamp)
-            : new("<h1>One moment</h1><script>setTimeout(() => { document.cookie = 'seen=1; path=/'; location.reload(); })</script>", 403),
-        (site, back) =>
-        {
-            back.Url.ShouldBe($"{site}/shop");
-            back.PageText.ShouldNotBeNull().Text.ShouldContain("All our lamps are in stock.");
-            back.HttpStatus.ShouldBe(200);
-        }
-    ),
+    // Nor when it went and came back while it was being watched to keep still, and was never seen to leave.
+    private Task APageThatReloadsItself_IsToldByItsSecondAnswer_AndOneThatSendsItselfOnIsFollowed() => GoneBackAsync(null,
+        ReloadedAfter(0),
+        ReloadedAfter(200),
         (_ => new("<h1>One moment</h1><script>setTimeout(() => location.replace('/moved'))</script>"), (site, back) =>
         {
             back.Url.ShouldBe($"{site}/moved");
@@ -99,6 +92,18 @@ public class BackArrivalTests(IsolatedSessionBrowserFixture fixture)
             back.Snapshot.ShouldNotBeNull().ShouldContain("We have moved");
         }
     ));
+
+    private static (Func<string?, SteppedSite.Page?>, Action<string, WebActionResult>) ReloadedAfter(int ms) =>
+        (cookie => cookie?.Contains($"after{ms}=") is true
+            ? new(Lamps + OneLamp)
+            : new($"<h1>One moment</h1><script>setTimeout(() => {{ document.cookie = 'after{ms}=1; path=/'; location.reload(); }}, {ms})</script>", 403),
+        (site, back) =>
+        {
+            back.Url.ShouldBe($"{site}/shop");
+            back.PageText.ShouldNotBeNull().Text.ShouldContain("All our lamps are in stock.");
+            back.HttpStatus.ShouldBe(200, $"reloaded after {ms} ms");
+        }
+    );
 
     // Told as a click whose page never answers: the page left standing is read, and the answer says why.
     private async Task APageThatNeverAnswers_IsWaitedForOnce_AndThePageLeftStandingIsRead()
