@@ -71,7 +71,7 @@ public sealed class HouseholdMembersStore : IDisposable
 
     private static HouseholdMembersState Reduce(HouseholdMembersState state, IAction action) => action switch
     {
-        LoadHouseholdMembers => state with { Notice = null, Minted = null, GroupCode = null },
+        LoadHouseholdMembers => state with { Members = null, Notice = null, Minted = null, GroupCode = null },
         HouseholdMembersLoaded a => state with { Members = a.Members },
         InviteHouseholdMember or SaveHouseholdMember or DisableHouseholdMember or EnableHouseholdMember or MintMemberRecovery
             or MintTelegramGroupCode =>

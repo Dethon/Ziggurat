@@ -55,7 +55,7 @@ public sealed class HouseholdServersStore : IDisposable
 
     private static HouseholdServersState Reduce(HouseholdServersState state, IAction action) => action switch
     {
-        LoadHouseholdServers => state with { Notice = null, Minted = null },
+        LoadHouseholdServers => state with { Servers = null, Notice = null, Minted = null },
         HouseholdServersLoaded a => state with { Servers = a.Servers },
         AddHouseholdServer or RevokeServerCredential => state with { Saving = true, Notice = null, Minted = null },
         HouseholdServersSaved a => state with

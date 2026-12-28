@@ -48,7 +48,7 @@ public sealed class HouseholdAppAsksStore : IDisposable
 
     private static HouseholdAppAsksState Reduce(HouseholdAppAsksState state, IAction action) => action switch
     {
-        LoadHouseholdAppAsks => state with { Notice = null },
+        LoadHouseholdAppAsks => state with { AppAsks = null, Notice = null },
         HouseholdAppAsksLoaded a => state with { AppAsks = a.AppAsks },
         SaveHouseholdAppAsks => state with { Saving = true, Notice = null },
         HouseholdAppAsksSaved a => state with

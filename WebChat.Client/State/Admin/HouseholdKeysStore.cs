@@ -104,7 +104,7 @@ public sealed class HouseholdKeysStore : IDisposable
 
     private static HouseholdKeysState Reduce(HouseholdKeysState state, IAction action) => action switch
     {
-        LoadHouseholdKeys => state with { Notice = null, NoticeFor = null, ChatGptSignIn = null },
+        LoadHouseholdKeys => state with { Keys = null, Notice = null, NoticeFor = null, ChatGptSignIn = null },
         HouseholdKeysLoaded a => state with { Keys = a.Keys },
         SaveOpenRouterKey => Saving(state, KeyForm.OpenRouter),
         SaveIdealistaKeys => Saving(state, KeyForm.Idealista),

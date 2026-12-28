@@ -48,7 +48,7 @@ public sealed class HouseholdAppStorageStore : IDisposable
 
     private static HouseholdAppStorageState Reduce(HouseholdAppStorageState state, IAction action) => action switch
     {
-        LoadHouseholdAppStorage => state with { Notice = null },
+        LoadHouseholdAppStorage => state with { AppStorage = null, Notice = null },
         HouseholdAppStorageLoaded a => state with { AppStorage = a.AppStorage },
         SaveHouseholdAppStorage => state with { Saving = true, Notice = null },
         HouseholdAppStorageSaved a => state with
