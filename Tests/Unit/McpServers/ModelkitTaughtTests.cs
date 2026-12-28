@@ -2,10 +2,11 @@ using System.Text.RegularExpressions;
 using Domain.Prompts;
 using Shouldly;
 using Tests.E2E.Fixtures;
+using Tests.Unit.Domain.Prompts;
 
 namespace Tests.Unit.McpServers;
 
-// The skill names modelkit's commands and options, and the kit is what takes them: a model follows the
+// The skills name modelkit's commands and options, and the kit is what takes them: a model follows a
 // skill's word, so a command renamed in one and not in the other is a run that fails for everybody. What
 // the commands do is held in the real image (SandboxModelkitE2ETests).
 public partial class ModelkitTaughtTests
@@ -25,13 +26,27 @@ public partial class ModelkitTaughtTests
             .ShouldBeEmpty();
     }
 
+    // The modelling skill is not for a model somebody already made, and whether that one is sound is what
+    // the kit's check answers: the skill every command loads is where a request about it finds the kit.
     [Fact]
-    public void EveryCommandAndOptionTheSkillNames_IsOneTheKitTakes()
-    {
-        TaughtCommand().Matches(BlenderModelingSkill.Body).Select(m => m.Groups["name"].Value)
-            .Where(name => !_commands.Contains(name))
-            .ShouldBeEmpty();
+    public void TheSandboxSkill_NamesTheKit_ForAModelNobodyIsMaking() =>
+        AgentPromptFixture.ServedSkills[SandboxSkill.Name].Body.ShouldContain("`modelkit check`");
 
+    [Theory]
+    [InlineData(BlenderModelingSkill.Name)]
+    [InlineData(SandboxSkill.Name)]
+    public void EveryCommandASkillNames_IsOneTheKitTakes(string skill)
+    {
+        var named = TaughtCommand().Matches(AgentPromptFixture.ServedSkills[skill].Body)
+            .Select(m => m.Groups["name"].Value).ToList();
+
+        named.ShouldNotBeEmpty();
+        named.Where(name => !_commands.Contains(name)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void EveryOptionTheModellingSkillNames_IsOneTheKitTakes()
+    {
         var options = TaughtOption().Matches(BlenderModelingSkill.Body).Select(m => m.Groups["name"].Value).ToList();
         options.ShouldNotBeEmpty();
         options.Where(option => option != "--help" && !_kit.Contains($"\"{option}\"", StringComparison.Ordinal))
