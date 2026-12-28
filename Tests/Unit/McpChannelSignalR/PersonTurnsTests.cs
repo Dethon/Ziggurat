@@ -74,7 +74,7 @@ public sealed class PersonTurnsTests : IDisposable
             new Mock<IThreadStateStore>().Object, pushSubscriptionStore: null!, attachmentService: HubParts.NoUploads(),
             new Mock<IHubNotificationSender>().Object, new RetentionSettings(), new DictationSettings(), new VoiceModeSettings(), HubParts.Speech(),
             HubParts.Turns(_streamService, _emitter, _accounts),
-            HubParts.News(_streamService, new Mock<IThreadStateStore>().Object, new Mock<IHubNotificationSender>().Object), new RecentSends(TimeProvider.System),
+            HubParts.News(_streamService, new Mock<IThreadStateStore>().Object, new Mock<IHubNotificationSender>().Object), new RecentSends(TimeProvider.System), new TopicBeginnings(TimeProvider.System),
             households, NullLogger<ChatHub>.Instance)
         {
             Context = new SignedInCaller()

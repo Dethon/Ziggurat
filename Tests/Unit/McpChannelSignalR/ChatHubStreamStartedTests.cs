@@ -64,7 +64,7 @@ public class ChatHubStreamStartedTests
             new RetentionSettings(),
             new DictationSettings(), new VoiceModeSettings(), HubParts.Speech(),
             HubParts.Turns(streamService, new ChannelNotificationEmitter(_inbox, DeliveryPolicy.Broadcast), new VouchingAccounts()),
-            HubParts.News(streamService, _store.Object, _sender.Object), new RecentSends(TimeProvider.System),
+            HubParts.News(streamService, _store.Object, _sender.Object), new RecentSends(TimeProvider.System), new TopicBeginnings(TimeProvider.System),
             new HouseholdSpacesAccounts(),
             NullLogger<ChatHub>.Instance)
         {

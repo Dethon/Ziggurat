@@ -40,6 +40,7 @@ public sealed partial class ChatHub(
     PersonTurns turns,
     QueueNews queueNews,
     RecentSends recentSends,
+    TopicBeginnings beginnings,
     IHouseholdConfiguration households,
     ILogger<ChatHub> logger) : Hub
 {

@@ -59,7 +59,7 @@ public sealed class ChatHubHistoryEditTests : IDisposable
             new Mock<IAgentCatalog>().Object, _store.Object, new Mock<IPushSubscriptionStore>().Object, attachments,
             _hubSender.Object, new RetentionSettings(), new DictationSettings(), new VoiceModeSettings(), HubParts.Speech(),
             HubParts.Turns(_streamService, new ChannelNotificationEmitter(new ChannelInbox(new FakeTimeProvider()), DeliveryPolicy.Broadcast), new VouchingAccounts()),
-            HubParts.News(_streamService, _store.Object, _hubSender.Object), new RecentSends(TimeProvider.System),
+            HubParts.News(_streamService, _store.Object, _hubSender.Object), new RecentSends(TimeProvider.System), new TopicBeginnings(TimeProvider.System),
             new HouseholdSpacesAccounts(), NullLogger<ChatHub>.Instance)
         {
             Context = new SignedInCaller(),

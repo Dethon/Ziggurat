@@ -138,6 +138,7 @@ public static class ConfigModule
             .AddSingleton<QueueNews>()
             .AddSingleton<StopNews>()
             .AddSingleton<RecentSends>()
+            .AddSingleton<TopicBeginnings>()
             .AddSignalR(options =>
             {
                 options.ClientTimeoutInterval = _frozenPageTolerance;

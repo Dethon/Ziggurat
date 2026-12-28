@@ -132,7 +132,7 @@ public sealed partial class ChatHubQueueTests : IAsyncLifetime
             _sessionService, _streamService, _approvals, _emitter, _catalog,
             _store.Object, pushSubscriptionStore: null!, _attachments, _sender.Object,
             new RetentionSettings(), new DictationSettings(), new VoiceModeSettings(), HubParts.Speech(),
-            _turns, _news, _recentSends, _households,
+            _turns, _news, _recentSends, new TopicBeginnings(TimeProvider.System), _households,
             NullLogger<ChatHub>.Instance)
         {
             Context = caller
