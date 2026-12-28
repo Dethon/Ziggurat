@@ -380,10 +380,7 @@ public sealed class AppActions(
             CheckOutcome.Gone => FsError.NotFound<FsExecResult>(cwd),
             CheckOutcome.Ran { Report: var report } => Exec(cwd,
                 ranOf + CheckWords.Summary(app, report, request.Assertions.Count) + CheckWords.LeftUncaught(report) + await MetAsync(app, "the served version", ct),
-                report.Error ?? "", report.DeadlineHit || report.Error is not null || report.Viewports.Any(v => v.Error is not null || v.Assertions.Any(a => !a.Passed))
-                || report.Background is { Passed: false } || CheckWords.LeftUncaught(report).Length > 0
-                    ? 1
-                    : 0),
+                report.Error ?? "", report.Passed ? 0 : 1),
             _ => throw new InvalidOperationException("A check runs, is refused or finds no app.")
         };
     }

@@ -192,14 +192,13 @@ internal static class CheckWords
         return first.Length <= MaxDetailLength ? first : $"{first[..MaxDetailLength]}…";
     }
 
-    // What a check that refused its page's calls is for: an error or a rejection the page left unhandled is
-    // what a person would have met, so it fails the check, which a household that answers never does for it.
+    // Why a check that refused its page's calls failed though its assertions passed (CheckReport.Passed).
     public static string LeftUncaught(CheckReport report) =>
         report.Refused is null
-        || report.Viewports.Select(v => (v.Name, Left: v.Console.Count(c => c.Type == ConsoleEntry.Uncaught))).Where(v => v.Left > 0).ToList()
+        || report.Viewports.Where(v => v.LeftUncaught > 0).ToList()
             is not { Count: > 0 } left
             ? ""
-            : $"the page left {Listed([.. left.Select(v => $"{Count(v.Left, "error")} uncaught at {v.Name}")])}: "
+            : $"the page left {Listed([.. left.Select(v => $"{Count(v.LeftUncaught, "error")} uncaught at {v.Name}")])}: "
               + "catch what a refused call throws and say it in the page\n";
 
     public static string Listed(IReadOnlyList<string> words) =>
