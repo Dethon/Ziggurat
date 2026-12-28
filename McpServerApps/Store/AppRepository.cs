@@ -56,20 +56,35 @@ public sealed partial class AppRepository(string gitDirectory, string workTree)
     // commit holds (there is then nothing new to serve).
     public async Task<string?> CommitAllAsync(string message, CancellationToken ct)
     {
-        // The index starts empty, so every file is read for what it holds: kept, git would take one as unchanged
-        // by its size and times to the second, and a rewrite of the same length in the same second (or after the
-        // clock stepped back) was left out of a publish that then said nothing had changed.
-        await GitAsync(ct, "read-tree", "--empty");
-        await GitAsync(ct, _addAll);
-        var staged = await RunAsync(ct, "diff", "--cached", "--quiet");
-        var hasHead = (await RunAsync(ct, "rev-parse", "--verify", "--quiet", "HEAD")).ExitCode == 0;
-        if (staged.ExitCode == 0 && hasHead)
+        // Through an index of its own, gone after. It starts empty, so every file is read for what it holds: kept, git
+        // would take one as unchanged by its size and times to the second, and a rewrite of the same length in the same
+        // second (or after the clock stepped back) was left out of a publish that then said nothing had changed. And
+        // the lock git holds on it, which one killed midway never lets go of, is gone with it.
+        var scratch = Directory.CreateTempSubdirectory("app-commit-");
+        var apart = new Dictionary<string, string> { ["GIT_INDEX_FILE"] = Path.Combine(scratch.FullName, "index") };
+        try
         {
-            return null;
-        }
+            await GitAsync(apart, ct, _addAll);
+            var staged = await RunAsync(apart, ct, "diff", "--cached", "--quiet");
+            if (staged.ExitCode == 0 && await HeadAsync(ct) is not null)
+            {
+                return null;
+            }
 
-        await GitAsync(ct, "commit", "--quiet", "--allow-empty", "--no-verify", "-m", message);
-        return await HeadAsync(ct);
+            // To its end once begun: it holds the branch's own lock.
+            await GitAsync(apart, CancellationToken.None, "commit", "--quiet", "--allow-empty", "--no-verify", "-m", message);
+            return await HeadAsync(CancellationToken.None);
+        }
+        catch (OperationCanceledException)
+        {
+            // What was added and never committed counts as the app's (BuiltAppStore.SizeOf).
+            await RunAsync(CancellationToken.None, "prune", "--expire=now");
+            throw;
+        }
+        finally
+        {
+            scratch.Delete(recursive: true);
+        }
     }
 
     public async Task<string?> HeadAsync(CancellationToken ct)

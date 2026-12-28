@@ -324,18 +324,24 @@ public static partial class AppOriginFiles
           const post = (url, init, failedWith) =>
             fetch(url, { method: 'POST', credentials: 'same-origin', cache: 'no-store', ...init })
               .catch(error => { throw init.signal?.aborted ? error : failedWith(unreached); });
+          // An answer cut off on its way, which came of a call the server had answered: a write was most likely done.
+          const cutOff = write => ({ ok: false, errorCode: 'transient_dependency', retryable: !write,
+            message: 'The answer was cut off on its way.',
+            hint: write ? 'It may have been done all the same: look before doing it again.' : 'Try again in a moment.' });
+          const whole = (body, failedWith, { write = false, signal } = {}) =>
+            body.catch(() => { throw signal?.aborted ? signal.reason : failedWith(cutOff(write)); });
           const asJson = body => ({ headers: { 'Content-Type': 'application/json' }, body });
 
-          const send = async (operation, path, args) => {
+          const send = async (operation, path, args, read) => {
             const refusedWith = envelope => refused(operation, path, envelope, destinationOf(operation, args));
             const response = await post(`{{AppCalls.OriginPath}}/${operation}`, asJson(JSON.stringify(args)), refusedWith);
             if (response.ok) {
-              return response;
+              return whole(read(response), refusedWith, { write: isWrite(operation) });
             }
             const envelope = await response.json().catch(() => null);
             throw refusedWith(envelope?.ok === false ? envelope : unanswered(response.status));
           };
-          const json = async (operation, path, args) => (await send(operation, path, args)).json();
+          const json = (operation, path, args) => send(operation, path, args, response => response.json());
 
           const failed = envelope => {
             const error = new AskError(envelope);
@@ -369,7 +375,7 @@ public static partial class AppOriginFiles
             }
             const response = await post('{{AppAsks.OriginPath}}', { signal, ...(form ? { body: form } : asJson(json)) }, failed);
             if (response.ok) {
-              return response.json();
+              return whole(response.json(), failed, { signal });
             }
             const envelope = await response.json().catch(() => null);
             throw failed(envelope?.ok === false ? envelope : unasked(response.status));
@@ -429,7 +435,7 @@ public static partial class AppOriginFiles
 
           return Object.freeze({
         {{AppLibrary.Reads}}
-            blob: async path => (await send('blob', path, { path })).blob(),
+            blob: path => send('blob', path, { path }, response => response.blob()),
             create: (filePath, content, options = {}) =>
               json('{{AppCalls.Operations.Create}}', filePath, { ...options, filePath, content }),
             edit: (filePath, edits) => json('{{AppCalls.Operations.Edit}}', filePath, { filePath, edits }),

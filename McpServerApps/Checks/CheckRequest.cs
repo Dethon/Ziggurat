@@ -28,4 +28,7 @@ public abstract record CheckOutcome
     public sealed record Ran(CheckReport Report) : CheckOutcome;
 
     public sealed record Refused(string Limit, int Value) : CheckOutcome;
+
+    // Deleted while its check waited for a slot.
+    public sealed record Gone : CheckOutcome;
 }

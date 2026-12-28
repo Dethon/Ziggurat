@@ -81,6 +81,11 @@ public sealed partial class AppChecks(
 
         try
         {
+            if (store.IsRemoved(app.Id))
+            {
+                return new CheckOutcome.Gone();
+            }
+
             // A file that passed while the page's calls were refused has not passed as a suite runs it.
             var kept = request is { Refuse.Count: 0, Assertions.Count: > 0 };
             var before = kept ? await CodeAsync(app, ct) : null;

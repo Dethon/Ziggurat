@@ -14,7 +14,7 @@ public sealed class AppRepositoryTests : IDisposable
     // rewrite of the same length in the same second says the same, and only git's racy check catches it,
     // which reads the index's own time; WSL steps its clock back a second now and then, and a publish then
     // said nothing had changed (AppsPublishingTests' rollback case, in a full run). What stat cannot tell
-    // apart is made so here: the same times, git told not to read ctime, the index from later on.
+    // apart is made so here: the same times, git told not to read ctime.
     [Fact]
     public async Task CommitAll_CommitsARewriteStatCannotTellFromWhatWasThere()
     {
@@ -26,8 +26,6 @@ public sealed class AppRepositoryTests : IDisposable
         await File.WriteAllTextAsync(page, "<h1>One</h1>");
         File.SetLastWriteTimeUtc(page, written);
         var first = await repository.CommitAllAsync("one", CancellationToken.None);
-        File.SetLastWriteTimeUtc(Path.Combine(repository.GitDirectory, "index"), DateTime.UtcNow.AddMinutes(5));
-
         await File.WriteAllTextAsync(page, "<h1>Two</h1>");
         File.SetLastWriteTimeUtc(page, written);
         var second = await repository.CommitAllAsync("two", CancellationToken.None);
@@ -55,6 +53,26 @@ public sealed class AppRepositoryTests : IDisposable
         (await repository.FilesOfAsync(commit!, CancellationToken.None)).ShouldBe(tree, ignoreOrder: true);
         await File.WriteAllTextAsync(Path.Combine(repository.WorkTree, "index.html"), "<h1>Two</h1>");
         (await repository.TreeFilesAsync(CancellationToken.None))["index.html"].ShouldNotBe(tree["index.html"]);
+    }
+
+    // A publish stopped as git works kills it where it stands: the lock it held refused every publish after it, for good,
+    // and what it had half written counted as the app's.
+    [Fact]
+    public async Task APublishStoppedMidway_LeavesTheNextOneFree_AndNothingBehind()
+    {
+        var repository = await RepositoryAsync(("index.html", "<h1>One</h1>"));
+        (await repository.CommitAllAsync("one", CancellationToken.None)).ShouldNotBeNull();
+        await File.WriteAllTextAsync(Path.Combine(repository.WorkTree, "index.html"), "<h1>Two</h1>");
+        // What a killed git leaves, whenever it was killed.
+        await File.WriteAllTextAsync(Path.Combine(repository.GitDirectory, "index.lock"), "");
+        var half = Path.Combine(Directory.CreateDirectory(Path.Combine(repository.GitDirectory, "objects", "ab")).FullName, "tmp_obj_Killed");
+        await File.WriteAllTextAsync(half, "half a picture");
+
+        await Should.ThrowAsync<OperationCanceledException>(() => repository.CommitAllAsync("stopped", new CancellationToken(canceled: true)));
+        var next = await repository.CommitAllAsync("two", CancellationToken.None);
+
+        (await repository.EntryAsync(next.ShouldNotBeNull(), "index.html", CancellationToken.None)).ShouldBeOfType<CommittedEntry.File>();
+        File.Exists(half).ShouldBeFalse();
     }
 
     // A check runs beside a publish, and spends nothing of the app's quota: nothing is written in its repository.
