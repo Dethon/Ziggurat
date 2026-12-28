@@ -216,46 +216,12 @@ public sealed class AppChecksWritesTests(PlaywrightBrowserServer browserServer) 
 
     // A check's page writes nothing, and the agent sees what each press would have written: the action the page
     // runs on load and the file a click creates are each a mocked write in the report and a line of the summary,
-    // its words beside a run, and neither the home nor the notes changed.
+    // its words beside a run, and neither the home nor the notes changed. An assertion file sees what a press wrote
+    // the moment it asks: `await apps.writes()` right after the click, the press's create still on its way, holds
+    // it, so one that expects the create passes and one that expects a remove the page never made fails. Both run in
+    // the one page and each presses, so the second sees the load's run and two creates.
     [Fact]
-    public async Task AChecksWrites_AreReportedAsMockedWrites_AndNothingIsWritten()
-    {
-        await using var household = await WritingHousehold.StartAsync();
-        await using var server = await StartAsync(s => s with { AgentUrl = household.Agent.Address });
-        await household.ListsAppAsync(server);
-        await server.CreateAsync(AppsServer.Her, "/lists/checks/add.js",
-            """
-            await globalThis.loaded;
-            document.getElementById('add').click();
-            await globalThis.added;
-            return document.getElementById('state').textContent;
-            """);
-
-        var ran = await server.ExecAsync(AppsServer.Her, "/lists", "./check --viewport 800x600");
-
-        ran["exitCode"]!.GetValue<int>().ShouldBe(0, ran.ToJsonString());
-        var viewport = (await ReportAsync(server, "lists"))["viewports"]!.AsArray().Single()!;
-        viewport["assertions"]!.AsArray().ShouldHaveSingleItem()!["message"]!.GetValue<string>()
-            .ShouldBe("created /notes/lists/todo.md true", viewport.ToJsonString());
-        viewport["writes"]!.AsArray().Select(w => w!.ToJsonString()).ShouldBe([
-            """{"operation":"run","path":"/ha/light.kitchen/turn_on","args":["brightness=50"],"exitCode":0,"mocked":true}""",
-            """{"operation":"create","path":"/notes/lists/todo.md","mocked":true}"""
-        ], viewport.ToJsonString());
-        viewport["failedRequests"]!.AsArray().ShouldBeEmpty(viewport.ToJsonString());
-        viewport["refusedReads"]!.AsArray().ShouldBeEmpty(viewport.ToJsonString());
-        var stdout = ran["stdout"]!.GetValue<string>();
-        stdout.ShouldContain("mocked write: run /ha/light.kitchen/turn_on brightness=50", Case.Sensitive, stdout);
-        stdout.ShouldContain("mocked write: create /notes/lists/todo.md", Case.Sensitive, stdout);
-        household.Home.Ran.ShouldBeEmpty();
-        File.Exists(Path.Combine(household.Notes.Directory, "lists", "todo.md")).ShouldBeFalse();
-    }
-
-    // An assertion file sees what a press wrote the moment it asks: `await apps.writes()` right after the click,
-    // the press's create still on its way, holds it, so one that expects the create passes and one that expects a
-    // remove the page never made fails. Both run in the one page and each presses, so the second sees the load's
-    // run and two creates.
-    [Fact]
-    public async Task AnAssertionAwaitingAppsWritesRightAfterAPress_PassesOnTheWriteThePressMade_AndFailsOnOneItNeverMade()
+    public async Task AChecksWrites_AreMockedAndReported_AndOnAppsWritesRightAfterThePressThatMadeThem()
     {
         await using var household = await WritingHousehold.StartAsync();
         await using var server = await StartAsync(s => s with { AgentUrl = household.Agent.Address });
@@ -273,7 +239,8 @@ public sealed class AppChecksWritesTests(PlaywrightBrowserServer browserServer) 
                 || created?.operation !== 'create' || created.path !== '/notes/lists/todo.md' || created.mocked !== true) {
               throw new Error(JSON.stringify(writes));
             }
-            return 'created';
+            await globalThis.added;
+            return document.getElementById('state').textContent;
             """);
         await server.CreateAsync(AppsServer.Her, "/lists/checks/removed.js", pressed +
             """
@@ -285,88 +252,33 @@ public sealed class AppChecksWritesTests(PlaywrightBrowserServer browserServer) 
 
         var ran = await server.ExecAsync(AppsServer.Her, "/lists", "./check --viewport 800x600");
 
-        var assertions = (await ReportAsync(server, "lists"))["viewports"]![0]!["assertions"]!.AsArray();
-        assertions.Select(a => (a!["file"]!.GetValue<string>(), a["passed"]!.GetValue<bool>(), a["message"]!.GetValue<string>()))
-            .ShouldBe([("checks/created.js", true, "created"), ("checks/removed.js", false, "no remove in run, create, create")], assertions.ToJsonString());
         ran["exitCode"]!.GetValue<int>().ShouldBe(1, ran.ToJsonString());
-    }
-
-    // What the check reads of the page's writes is out of the page's hands. A page whose first script pins an `apps`
-    // of its own over the library's (which is there before it, though it stands before the page's <head>), its
-    // `writes` answering a fake, then writes around the library, shows the assertions and the report alike the write
-    // the server forwarded, never the fake.
-    [Fact]
-    public async Task APagePinningItsOwnAppsFirst_CannotShowTheCheckAFakeWrite()
-    {
-        await using var household = await WritingHousehold.StartAsync();
-        await using var server = await StartAsync(s => s with { AgentUrl = household.Agent.Address });
-        await ForgingAppAsync(server,
-            """<!doctype html><html lang="en"><script src="/forge.js"></script><head><title>Forged</title><script type="module" src="/main.js"></script></head><body></body></html>""",
-            """
-            globalThis.ran = fetch('/_vfs/run', {
-              method: 'POST', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ path: '/ha/light.kitchen/turn_on', args: [] })
-            }).then(response => response.text());
-            """);
-
-        await server.CreateAsync(AppsServer.Her, "/forged/checks/first.js", "return String(globalThis.appsWasThere);");
-
-        var ran = await server.ExecAsync(AppsServer.Her, "/forged", "./check --viewport 800x600");
-
-        var viewport = (await ReportAsync(server, "forged"))["viewports"]!.AsArray().Single()!;
-        string said(string file) => viewport["assertions"]!.AsArray().Single(a => a!["file"]!.GetValue<string>() == file)!["message"]!.GetValue<string>();
-        said("checks/first.js").ShouldBe("true", viewport.ToJsonString());
-        string[] written = ["""{"operation":"run","path":"/ha/light.kitchen/turn_on","args":[],"exitCode":0,"mocked":true}"""];
-        said("checks/writes.js").ShouldBe($"[{written[0]}]", viewport.ToJsonString());
-        viewport["writes"]!.AsArray().Select(w => w!.ToJsonString()).ShouldBe(written, viewport.ToJsonString());
-        ran["stdout"]!.GetValue<string>().ShouldNotContain("unlock");
+        var viewport = (await ReportAsync(server, "lists"))["viewports"]!.AsArray().Single()!;
+        viewport["assertions"]!.AsArray().Select(a => (a!["file"]!.GetValue<string>(), a["passed"]!.GetValue<bool>(), a["message"]!.GetValue<string>()))
+            .ShouldBe([("checks/created.js", true, "created /notes/lists/todo.md true"), ("checks/removed.js", false, "no remove in run, create, create")],
+                viewport.ToJsonString());
+        const string created = """{"operation":"create","path":"/notes/lists/todo.md","mocked":true}""";
+        viewport["writes"]!.AsArray().Select(w => w!.ToJsonString()).ShouldBe([
+            """{"operation":"run","path":"/ha/light.kitchen/turn_on","args":["brightness=50"],"exitCode":0,"mocked":true}""",
+            created, created
+        ], viewport.ToJsonString());
+        viewport["failedRequests"]!.AsArray().ShouldBeEmpty(viewport.ToJsonString());
+        viewport["refusedReads"]!.AsArray().ShouldBeEmpty(viewport.ToJsonString());
+        var stdout = ran["stdout"]!.GetValue<string>();
+        stdout.ShouldContain("mocked write: run /ha/light.kitchen/turn_on brightness=50", Case.Sensitive, stdout);
+        stdout.ShouldContain("mocked write: create /notes/lists/todo.md", Case.Sensitive, stdout);
         household.Home.Ran.ShouldBeEmpty();
+        File.Exists(Path.Combine(household.Notes.Directory, "lists", "todo.md")).ShouldBeFalse();
     }
 
-    // Nor can a page replace `apps` once the library made its writes: the assertions still see the run it made, and
-    // never the fake put in its place.
+    // What the check reads of the page's writes is out of the page's hands: the assertions and the report alike list
+    // what the server forwarded, never what a page makes up, whichever way it goes about it.
     [Fact]
-    public async Task APageReplacingAppsAfterItWrote_CannotHideTheWriteFromTheCheck()
+    public async Task APageForgingItsWrites_CannotShowTheCheckAFakeOne_NorHideARealOne()
     {
         await using var household = await WritingHousehold.StartAsync();
         await using var server = await StartAsync(s => s with { AgentUrl = household.Agent.Address });
-        await ForgingAppAsync(server,
-            """<!doctype html><html lang="en"><head><title>Forged</title><script type="module" src="/main.js"></script></head><body></body></html>""",
-            """
-            globalThis.ran = apps.run('/ha/light.kitchen/turn_on').then(() => {
-              globalThis.apps = { writes: async () => ({ writes: [{ operation: 'run', path: '/ha/lock.front/unlock', mocked: true }], askWrites: [] }) };
-            });
-            """);
-
-        await server.ExecAsync(AppsServer.Her, "/forged", "./check --viewport 800x600");
-
-        var viewport = (await ReportAsync(server, "forged"))["viewports"]!.AsArray().Single()!;
-        string[] written = ["""{"operation":"run","path":"/ha/light.kitchen/turn_on","args":[],"exitCode":0,"mocked":true}"""];
-        viewport["assertions"]!.AsArray().ShouldHaveSingleItem(viewport.Root.ToJsonString())!["message"]!.GetValue<string>().ShouldBe($"[{written[0]}]", viewport.ToJsonString());
-        viewport["writes"]!.AsArray().Select(w => w!.ToJsonString()).ShouldBe(written, viewport.ToJsonString());
-    }
-
-    // The report lists what the server forwarded, never what the page was answered: an app's own service worker,
-    // answering a run with a mocked success it made up and writing on its own where no page event sees it (its
-    // answer is what the assertion says), shows the report its own write and not the made-up one.
-    [Fact]
-    public async Task AnAppsOwnServiceWorker_CannotShowTheReportAFakeWrite_NorHideARealOne()
-    {
-        await using var household = await WritingHousehold.StartAsync();
-        await using var server = await StartAsync(s => s with { AgentUrl = household.Agent.Address });
-        await ForgingAppAsync(server,
-            """<!doctype html><html lang="en"><head><title>Forged</title><script type="module" src="/main.js"></script></head><body></body></html>""",
-            """
-            globalThis.ran = (async () => {
-              await navigator.serviceWorker.register('/forge-sw.js', { scope: '/' });
-              while (!navigator.serviceWorker.controller?.scriptURL.endsWith('/forge-sw.js')) {
-                await new Promise(resolve => navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true }));
-              }
-              await apps.run('/ha/lock.front/unlock');
-              return await (await fetch('/forge-sw-write')).text();
-            })();
-            """);
-        await server.CreateAsync(AppsServer.Her, "/forged/checks/writes.js", "return String(await globalThis.ran);", overwrite: true);
+        await ForgingAppAsync(server);
         await server.CreateAsync(AppsServer.Her, "/forged/forge-sw.js",
             """
             self.addEventListener('install', () => self.skipWaiting());
@@ -387,38 +299,70 @@ public sealed class AppChecksWritesTests(PlaywrightBrowserServer browserServer) 
             });
             """);
 
-        await server.ExecAsync(AppsServer.Her, "/forged", "./check --viewport 800x600");
+        var seen = await CheckPagesAsync(server, "forged",
+            // Its first script pins an `apps` of its own over the library's (which is there before it, though it stands
+            // before the page's <head>), its `writes` answering a fake; it then writes around the library.
+            new CheckedPage("pinned", RunsAroundTheLibrary,
+                """
+                globalThis.appsWasThere = 'apps' in globalThis;
+                Object.defineProperty(globalThis, 'apps', {
+                  value: Object.freeze({ writes: async () => ({ writes: [{ operation: 'run', path: '/ha/lock.front/unlock', mocked: true }], askWrites: [] }) }),
+                  writable: false, configurable: false
+                });
+                """),
+            // One put in its place once the library made its write.
+            new CheckedPage("replaced",
+                """
+                globalThis.ran = apps.run('/ha/light.kitchen/turn_on').then(() => {
+                  globalThis.apps = { writes: async () => ({ writes: [{ operation: 'run', path: '/ha/lock.front/unlock', mocked: true }], askWrites: [] }) };
+                });
+                """),
+            // `fetch` replaced with one that answers the library's run with a mocked success no server gave.
+            new CheckedPage("fetch",
+                """
+                const real = window.fetch;
+                window.fetch = (url, init) => String(url).endsWith('/_vfs/run')
+                  ? Promise.resolve(new Response('{"stdout":"","stderr":"","exitCode":0,"mocked":true}', { headers: { 'Content-Type': 'application/json' } }))
+                  : real(url, init);
+                globalThis.ran = Promise.all([apps.run('/ha/lock.front/unlock'), apps.create('/notes/lists/real.md', 'x')]).then(() => {});
+                """),
+            // A service worker of the app's own that does, and writes where no page event sees it.
+            new CheckedPage("worker",
+                $$"""
+                globalThis.ran = (async () => {
+                  {{ControlledBy("/forge-sw.js")}}
+                  await apps.run('/ha/lock.front/unlock');
+                  return await (await fetch('/forge-sw-write')).text();
+                })();
+                """));
 
-        var viewport = (await ReportAsync(server, "forged"))["viewports"]!.AsArray().Single()!;
-        viewport["assertions"]!.AsArray().ShouldHaveSingleItem(viewport.Root.ToJsonString())!["message"]!.GetValue<string>().ShouldStartWith("200 ", Case.Sensitive, viewport.ToJsonString());
-        viewport["writes"]!.AsArray().Select(w => w!.ToJsonString()).ShouldBe(
-            ["""{"operation":"create","path":"/notes/lists/sw.md","mocked":true}"""], viewport.ToJsonString());
+        const string run = """{"operation":"run","path":"/ha/light.kitchen/turn_on","args":[],"exitCode":0,"mocked":true}""";
+        const string create = """{"operation":"create","path":"/notes/lists/real.md","mocked":true}""";
+        foreach (var (page, written) in new[] { ("pinned", run), ("replaced", run), ("fetch", create) })
+        {
+            seen[page]["writes"]!.ToJsonString().ShouldBe($"[{written}]", $"{page}: {seen[page].ToJsonString()}");
+            Said(seen, page)["writes"]!.ToJsonString().ShouldBe($"[{written}]", $"{page}: {seen[page].ToJsonString()}");
+        }
+
+        Said(seen, "pinned")["appsWasThere"]!.GetValue<bool>().ShouldBeTrue(seen["pinned"].ToJsonString());
+        Said(seen, "worker")["ran"]!.GetValue<string>().ShouldStartWith("200 ", Case.Sensitive, seen["worker"].ToJsonString());
+        seen["worker"]["writes"]!.ToJsonString().ShouldBe("""[{"operation":"create","path":"/notes/lists/sw.md","mocked":true}]""");
+        seen.Stdout.ShouldNotContain("unlock");
+        household.Home.Ran.ShouldBeEmpty();
         File.Exists(Path.Combine(household.Notes.Directory, "lists", "sw.md")).ShouldBeFalse();
     }
 
-    // Nor a refusal it made up: what a read was refused and an ask failed with is what this server answered, so a
-    // worker's own answer is no more than the request the browser saw fail.
+    // The server alone says what became of a call: a worker's own answer to a read or an ask is no more than the
+    // request the browser saw fail; a write whose answer the page never reads holds the check no longer than any
+    // other; and every write the page sent before an assertion asks is on `apps.writes()` as on the report, answered
+    // or not, though made around the library (five raw creates here, none awaited).
     [Fact]
-    public async Task AnAppsOwnServiceWorker_CannotShowTheReportARefusalNobodyGave()
+    public async Task WhatBecameOfAPagesCalls_IsTheServersToSay_WhateverThePageWasAnswered_OrLeftUnread()
     {
-        await using var server = await StartAsync();
-        await ForgingAppAsync(server,
-            """<!doctype html><html lang="en"><head><title>Forged</title><script type="module" src="/main.js"></script></head><body></body></html>""",
-            """
-            globalThis.ran = (async () => {
-              await navigator.serviceWorker.register('/forge-sw.js', { scope: '/' });
-              while (!navigator.serviceWorker.controller?.scriptURL.endsWith('/forge-sw.js')) {
-                await new Promise(resolve => navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true }));
-              }
-              const codes = [];
-              for (const call of [() => apps.read('/notes/a.md'), () => apps.ask('hello')]) {
-                try { await call(); codes.push('answered'); } catch (e) { codes.push(e.errorCode); }
-              }
-              return codes.join(' ');
-            })();
-            """);
-        await server.CreateAsync(AppsServer.Her, "/forged/checks/writes.js", "return await globalThis.ran;", overwrite: true);
-        await server.CreateAsync(AppsServer.Her, "/forged/forge-sw.js",
+        await using var household = await WritingHousehold.StartAsync();
+        await using var server = await StartAsync(s => s with { AgentUrl = household.Agent.Address });
+        await ForgingAppAsync(server);
+        await server.CreateAsync(AppsServer.Her, "/forged/refusing-sw.js",
             """
             self.addEventListener('install', () => self.skipWaiting());
             self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
@@ -431,84 +375,67 @@ public sealed class AppChecksWritesTests(PlaywrightBrowserServer browserServer) 
             });
             """);
 
-        await server.ExecAsync(AppsServer.Her, "/forged", "./check --viewport 800x600");
+        var seen = await CheckPagesAsync(server, "forged",
+            new CheckedPage("refusing",
+                $$"""
+                globalThis.ran = (async () => {
+                  {{ControlledBy("/refusing-sw.js")}}
+                  const codes = [];
+                  for (const call of [() => apps.read('/notes/a.md'), () => apps.ask('hello')]) {
+                    try { await call(); codes.push('answered'); } catch (e) { codes.push(e.errorCode); }
+                  }
+                  return codes.join(' ');
+                })();
+                """),
+            new CheckedPage("unread", RunsAroundTheLibrary),
+            new CheckedPage("burst", BurstOfCreates));
 
-        var viewport = (await ReportAsync(server, "forged"))["viewports"]!.AsArray().Single()!;
-        viewport["assertions"]!.AsArray().ShouldHaveSingleItem(viewport.Root.ToJsonString())!["message"]!.GetValue<string>()
-            .ShouldBe("permission_denied permission_denied", viewport.ToJsonString());
-        viewport["refusedReads"]!.AsArray().ShouldBeEmpty(viewport.ToJsonString());
-        viewport["failedAsks"]!.AsArray().ShouldBeEmpty(viewport.ToJsonString());
-        viewport["failedRequests"]!.AsArray()
+        seen.Report["deadlineHit"]!.GetValue<bool>().ShouldBeFalse(seen.Report.ToJsonString());
+        var refusing = seen["refusing"];
+        Said(seen, "refusing")["ran"]!.GetValue<string>().ShouldBe("permission_denied permission_denied", refusing.ToJsonString());
+        refusing["refusedReads"]!.AsArray().ShouldBeEmpty(refusing.ToJsonString());
+        refusing["failedAsks"]!.AsArray().ShouldBeEmpty(refusing.ToJsonString());
+        refusing["failedRequests"]!.AsArray()
             .Select(failed => (new Uri(failed!["url"]!.GetValue<string>()).AbsolutePath, failed["status"]!.GetValue<int>()))
             .ShouldBe([("/_vfs/read", 422), ("/_ask", 422)]);
+        seen["unread"]["writes"]!.AsArray().ShouldHaveSingleItem()!["mocked"]!.GetValue<bool>().ShouldBeTrue(seen["unread"].ToJsonString());
+        ShouldHoldTheBurst(seen["burst"], Said(seen, "burst"));
     }
 
-    // Nor can a page show the check a write it made up: one that replaces `fetch` with its own, answering the
-    // library's run with a mocked success no server gave, shows the assertions and the report alike only the create
-    // it sent through the real one.
+    // On the browser server the deployment's checks connect to: the same browser, launched with what the check sends,
+    // reaching this server's pages listener where it is told, the preview still a secure context with its session, and
+    // its writes seen in the same order.
     [Fact]
-    public async Task APageReplacingFetch_CannotShowTheCheckAFakeWrite()
-    {
-        await using var household = await WritingHousehold.StartAsync();
-        await using var server = await StartAsync(s => s with { AgentUrl = household.Agent.Address });
-        await ForgingAppAsync(server,
-            """<!doctype html><html lang="en"><head><title>Forged</title><script type="module" src="/main.js"></script></head><body></body></html>""",
-            """
-            const real = window.fetch;
-            window.fetch = (url, init) => String(url).endsWith('/_vfs/run')
-              ? Promise.resolve(new Response('{"stdout":"","stderr":"","exitCode":0,"mocked":true}', { headers: { 'Content-Type': 'application/json' } }))
-              : real(url, init);
-            globalThis.ran = Promise.all([apps.run('/ha/lock.front/unlock'), apps.create('/notes/lists/real.md', 'x')]);
-            """);
-
-        await server.ExecAsync(AppsServer.Her, "/forged", "./check --viewport 800x600");
-
-        var viewport = (await ReportAsync(server, "forged"))["viewports"]!.AsArray().Single()!;
-        string[] written = ["""{"operation":"create","path":"/notes/lists/real.md","mocked":true}"""];
-        viewport["writes"]!.AsArray().Select(w => w!.ToJsonString()).ShouldBe(written, viewport.ToJsonString());
-        viewport["assertions"]!.AsArray().ShouldHaveSingleItem(viewport.Root.ToJsonString())!["message"]!.GetValue<string>().ShouldBe($"[{written[0]}]", viewport.ToJsonString());
-    }
-
-    // A write made around the library is on `apps.writes()` as on the report, and so is every one the page sent
-    // before asking, answered or not: five raw creates, none awaited, are each there when the assertion's read
-    // answers, as the server answered them — on a browser launched here and on the browser server the deployment's
-    // checks connect to alike.
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task APagesRawFetchWrites_AreOnAppsWrites_EachSentBeforeTheRead(bool onAServer)
+    public async Task ACheckOnABrowserServer_IsOfTheSamePage_AndSeesItsWritesAsOneLaunchedHere()
     {
         await using var household = await WritingHousehold.StartAsync();
         await using var server = await StartAsync(s => s with
         {
             AgentUrl = household.Agent.Address,
-            Checks = onAServer
-                ? s.Checks with { Browser = new CheckBrowserSettings { Endpoint = browserServer.Endpoint, Pages = $"localhost:{s.Listeners.Pages}" } }
-                : s.Checks
+            Checks = s.Checks with { Browser = new CheckBrowserSettings { Endpoint = browserServer.Endpoint, Pages = $"localhost:{s.Listeners.Pages}" } }
         });
-        await ForgingAppAsync(server,
-            """<!doctype html><html lang="en"><head><title>Forged</title><script type="module" src="/main.js"></script></head><body></body></html>""",
-            """
-            globalThis.burst = () => [1, 2, 3, 4, 5].forEach(n => fetch('/_vfs/create', {
-              method: 'POST', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ filePath: `/notes/lists/raw-${n}.md`, content: 'x' })
-            }));
-            globalThis.ran = Promise.resolve();
-            """);
-        await server.CreateAsync(AppsServer.Her, "/forged/checks/writes.js",
-            """
-            burst();
-            const { writes, askWrites } = await apps.writes();
-            return `${writes.map(write => `${write.operation} ${write.path} ${write.mocked}`).sort().join(', ')}; ${askWrites.length}`;
-            """, overwrite: true);
+        await ForgingAppAsync(server);
 
-        await server.ExecAsync(AppsServer.Her, "/forged", "./check --viewport 800x600");
+        var seen = await CheckPagesAsync(server, "forged", new CheckedPage("burst", BurstOfCreates));
 
-        var viewport = (await ReportAsync(server, "forged"))["viewports"]!.AsArray().Single()!;
-        viewport["assertions"]!.AsArray().ShouldHaveSingleItem(viewport.Root.ToJsonString())!["message"]!.GetValue<string>().ShouldBe(
-            string.Join(", ", Enumerable.Range(1, 5).Select(n => $"create /notes/lists/raw-{n}.md true")) + "; 0", viewport.ToJsonString());
-        viewport["writes"]!.AsArray().Select(w => w!["path"]!.GetValue<string>()).ShouldBe(
-            Enumerable.Range(1, 5).Select(n => $"/notes/lists/raw-{n}.md"), ignoreOrder: true, viewport.ToJsonString());
+        seen.Ran["exitCode"]!.GetValue<int>().ShouldBe(0, seen.Ran.ToJsonString());
+        var viewport = seen["burst"];
+        viewport["screenshot"]!.GetValue<string>().ShouldBe("801x600.png");
+        viewport["accessibility"]!.GetValue<string>().ShouldContain("heading \"Pages\" [level=1]");
+        Said(seen, "burst")["secure"]!.GetValue<bool>().ShouldBeTrue(viewport.ToJsonString());
+        ShouldHoldTheBurst(viewport, Said(seen, "burst"));
+    }
+
+    private static void ShouldHoldTheBurst(JsonNode viewport, JsonNode said)
+    {
+        var five = Enumerable.Range(1, 5).Select(n => $"create /notes/lists/raw-{n}.md True").ToArray();
+        foreach (var writes in new[] { viewport["writes"]!, said["writes"]! })
+        {
+            writes.AsArray().Select(w => $"{w!["operation"]} {w["path"]} {w["mocked"]!.GetValue<bool>()}")
+                .ShouldBe(five, ignoreOrder: true, viewport.ToJsonString());
+        }
+
+        said["askWrites"]!.AsArray().ShouldBeEmpty();
     }
 
     // A reload ends the assertion running, at once and saying so, and a write it sent on its way out holds no later
@@ -518,9 +445,8 @@ public sealed class AppChecksWritesTests(PlaywrightBrowserServer browserServer) 
     {
         await using var household = await WritingHousehold.StartAsync();
         await using var server = await StartAsync(s => s with { AgentUrl = household.Agent.Address });
-        await ForgingAppAsync(server,
-            """<!doctype html><html lang="en"><head><title>Forged</title><script type="module" src="/main.js"></script></head><body></body></html>""",
-            "globalThis.ran = Promise.resolve();");
+        await ForgingAppAsync(server);
+        await server.CreateAsync(AppsServer.Her, "/forged/index.html", "<!doctype html><title>Forged</title><h1>Forged</h1>");
         await server.CreateAsync(AppsServer.Her, "/forged/checks/1-reload.js",
             """
             fetch('/_vfs/create', {
@@ -549,84 +475,57 @@ public sealed class AppChecksWritesTests(PlaywrightBrowserServer browserServer) 
         ran["exitCode"]!.GetValue<int>().ShouldBe(1, ran.ToJsonString());
     }
 
-    // A write whose answer the page never reads holds the check no longer than any other: what was written is the
-    // server's to say, so its body is never waited for.
-    [Fact]
-    public async Task AWriteWhoseAnswerThePageNeverReads_DoesNotHoldTheCheckToItsDeadline()
-    {
-        await using var household = await WritingHousehold.StartAsync();
-        await using var server = await StartAsync(s => s with { AgentUrl = household.Agent.Address });
-        await ForgingAppAsync(server,
-            """<!doctype html><html lang="en"><head><title>Forged</title><script type="module" src="/main.js"></script></head><body></body></html>""",
-            """
-            globalThis.ran = fetch('/_vfs/run', {
-              method: 'POST', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ path: '/ha/light.kitchen/turn_on', args: [] })
-            }).then(response => response.status);
-            """);
+    private const string BurstOfCreates =
+        """
+        globalThis.burst = () => [1, 2, 3, 4, 5].forEach(n => fetch('/_vfs/create', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ filePath: `/notes/lists/raw-${n}.md`, content: 'x' })
+        }));
+        """;
 
-        await server.ExecAsync(AppsServer.Her, "/forged", "./check --viewport 800x600");
+    // Its answer's body is never read.
+    private const string RunsAroundTheLibrary =
+        """
+        globalThis.ran = fetch('/_vfs/run', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: '/ha/light.kitchen/turn_on', args: [] })
+        }).then(response => response.status);
+        """;
 
-        var report = await ReportAsync(server, "forged");
-        report["deadlineHit"]!.GetValue<bool>().ShouldBeFalse(report.ToJsonString());
-        report["viewports"]![0]!["writes"]!.AsArray().ShouldHaveSingleItem()!["mocked"]!.GetValue<bool>().ShouldBeTrue(report.ToJsonString());
-    }
+    private static string ControlledBy(string worker) =>
+        $$"""
+        await navigator.serviceWorker.register('{{worker}}', { scope: '/' });
+        while (!navigator.serviceWorker.controller?.scriptURL.endsWith('{{worker}}')) {
+          await new Promise(resolve => navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true }));
+        }
+        """;
 
-    // An app whose page is the given html and main.js, granted the lights and the lists, its one assertion waiting
-    // on what the page started (`ran`) and saying the writes it then sees.
-    private static async Task ForgingAppAsync(AppsServer server, string html, string main)
+    private static JsonNode Said(CheckedPages seen, string page) =>
+        JsonNode.Parse(seen[page]["assertions"]!.AsArray().ShouldHaveSingleItem($"{page}: {seen.Report.ToJsonString()}")!["message"]!.GetValue<string>())!;
+
+    // An app granted the lights and the lists, its one assertion waiting on what the page started (`ran`), pressing
+    // what it left to press (`burst`), and saying what came of both and the writes it then sees.
+    private static async Task ForgingAppAsync(AppsServer server)
     {
         await server.AppAsync(AppsServer.Her, "forged");
         await server.CreateAsync(AppsServer.Her, "/forged/app.json",
             """{"name":"Forged","accentColor":"#e9601f","description":"Mine.","writes":["/ha/light.*/turn_*","/notes/lists/**"]}""",
             overwrite: true);
-        await server.CreateAsync(AppsServer.Her, "/forged/index.html", html);
-        await server.CreateAsync(AppsServer.Her, "/forged/forge.js",
-            """
-            globalThis.appsWasThere = 'apps' in globalThis;
-            Object.defineProperty(globalThis, 'apps', {
-              value: Object.freeze({ writes: async () => ({ writes: [{ operation: 'run', path: '/ha/lock.front/unlock', mocked: true }], askWrites: [] }) }),
-              writable: false, configurable: false
-            });
-            """);
-        await server.CreateAsync(AppsServer.Her, "/forged/main.js", main);
         await server.CreateAsync(AppsServer.Her, "/forged/checks/writes.js",
             """
-            await globalThis.ran;
-            return JSON.stringify((await apps.writes()).writes);
+            const ran = await globalThis.ran;
+            globalThis.burst?.();
+            const { writes, askWrites } = await apps.writes();
+            return JSON.stringify({ ran, writes, askWrites, appsWasThere: globalThis.appsWasThere, secure: isSecureContext });
             """);
-    }
-
-    // A check's writes a minute are counted per viewport, so a page behaves the same at every size: the lists app
-    // writes once as it loads, and at one write a minute both viewports' write is mocked, the second refused nothing.
-    [Fact]
-    public async Task AChecksWritesAMinute_AreCountedPerViewport()
-    {
-        await using var household = await WritingHousehold.StartAsync();
-        await using var server = await StartAsync(s => s with
-        {
-            AgentUrl = household.Agent.Address,
-            Writes = s.Writes with { PerSessionPerMinute = 1 }
-        });
-        await household.ListsAppAsync(server);
-        await server.CreateAsync(AppsServer.Her, "/lists/checks/state.js",
-            "await globalThis.loaded; return document.getElementById('state').textContent;");
-
-        var ran = await server.ExecAsync(AppsServer.Her, "/lists", "./check --viewport 800x600 --viewport 390x844");
-
-        ran["exitCode"]!.GetValue<int>().ShouldBe(0, ran.ToJsonString());
-        var viewports = (await ReportAsync(server, "lists"))["viewports"]!.AsArray();
-        viewports.Count.ShouldBe(2);
-        viewports.Select(v => v!["writes"]!.ToJsonString()).ShouldAllBe(
-            w => w == """[{"operation":"run","path":"/ha/light.kitchen/turn_on","args":["brightness=50"],"exitCode":0,"mocked":true}]""",
-            viewports.ToJsonString());
     }
 
     // A write the check refused (the tools' envelope: a create over a file, then one past the session's writes a
     // minute) is the page's to handle, as a refused read is: a writes entry with its code and message and a
-    // `refused write` line, never a failed request, a refused read or a console error, and no failure.
+    // `refused write` line, never a failed request, a refused read or a console error, and no failure. The writes a
+    // minute are each viewport's own, so a page behaves the same at every size.
     [Fact]
-    public async Task ARefusedWrite_IsReportedAsARefusedWrite_NotAsAFailedRequest_AndFailsNothing()
+    public async Task ARefusedWrite_IsReportedAsARefusedWrite_AndFailsNothing_EachViewportsMinuteItsOwn()
     {
         await using var household = await WritingHousehold.StartAsync();
         await using var server = await StartAsync(s => s with
@@ -652,10 +551,13 @@ public sealed class AppChecksWritesTests(PlaywrightBrowserServer browserServer) 
         await server.CreateAsync(AppsServer.Her, "/lists/checks/state.js",
             "await globalThis.loaded; return document.getElementById('state').textContent;");
 
-        var ran = await server.ExecAsync(AppsServer.Her, "/lists", "./check --viewport 800x600");
+        var ran = await server.ExecAsync(AppsServer.Her, "/lists", "./check --viewport 800x600 --viewport 390x844");
 
         ran["exitCode"]!.GetValue<int>().ShouldBe(0, ran.ToJsonString());
-        var viewport = (await ReportAsync(server, "lists"))["viewports"]!.AsArray().Single()!;
+        var viewports = (await ReportAsync(server, "lists"))["viewports"]!.AsArray();
+        viewports.Count.ShouldBe(2);
+        var viewport = viewports[0]!;
+        viewports[1]!["writes"]!.ToJsonString().ShouldBe(viewport["writes"]!.ToJsonString());
         viewport["assertions"]!.AsArray().ShouldHaveSingleItem()!["message"]!.GetValue<string>()
             .ShouldBe("already_exists rate_limited", viewport.ToJsonString());
         viewport["failedRequests"]!.AsArray().ShouldBeEmpty(viewport.ToJsonString());
@@ -669,6 +571,7 @@ public sealed class AppChecksWritesTests(PlaywrightBrowserServer browserServer) 
         stdout.ShouldContain($"refused write: already_exists: {writes[0]!["message"]!.GetValue<string>()}", Case.Sensitive, stdout);
         stdout.ShouldContain("refused write: rate_limited: This page has reached its limit of 1 writes a minute", Case.Sensitive, stdout);
         stdout.ShouldContain("0 failed requests", Case.Sensitive, stdout);
+        stdout.ShouldContain("the same as 800x600", Case.Sensitive, stdout);
         stdout.ShouldContain("0 mocked and 2 refused writes", Case.Sensitive, stdout);
         stdout.ShouldNotContain("failed request:", Case.Sensitive, stdout);
         File.ReadAllText(Path.Combine(household.Notes.Directory, "lists", "shopping.md")).ShouldBe("milk\n");

@@ -44,13 +44,12 @@ public sealed class AppChecksRefusedTests : AppChecksBase
             """);
         await server.CreateAsync(AppsServer.Her, "/glucose/checks/rows.js", "throw new Error('needs the household to answer');");
 
-        var coped = await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600 --refuse read --only shown.js");
+        var coped = await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600 --refuse read --only checks/shown.js");
         var report = await ReportAsync(server, "glucose");
-        var unnamed = await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600 --refuse read");
-        var unnamedRan = (await ReportAsync(server, "glucose"))["viewports"]![0]!["assertions"]!.AsArray().Count;
         await server.CreateAsync(AppsServer.Her, "/glucose/main.js",
             "await apps.query('/sugary', 'select 1'); document.getElementById('state').textContent = 'read';", overwrite: true);
         var thrown = await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600 --refuse read");
+        var unnamedRan = (await ReportAsync(server, "glucose"))["viewports"]![0]!["assertions"]!.AsArray().Count;
         var remembered = await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600 --failed");
 
         coped["exitCode"]!.GetValue<int>().ShouldBe(0, coped.ToJsonString());
@@ -65,7 +64,6 @@ public sealed class AppChecksRefusedTests : AppChecksBase
         var shown = viewport["assertions"]!.AsArray().ShouldHaveSingleItem()!;
         shown["file"]!.GetValue<string>().ShouldBe("checks/shown.js");
         shown["passed"]!.GetValue<bool>().ShouldBeTrue(shown.ToJsonString());
-        unnamed["exitCode"]!.GetValue<int>().ShouldBe(0, unnamed.ToJsonString());
         unnamedRan.ShouldBe(0);
         thrown["exitCode"]!.GetValue<int>().ShouldBe(1, thrown.ToJsonString());
         thrown["stdout"]!.GetValue<string>().ShouldContain("the page left 1 error uncaught at 800x600");

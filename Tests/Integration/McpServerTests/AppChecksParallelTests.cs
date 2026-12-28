@@ -13,12 +13,15 @@ public sealed class AppChecksParallelTests : AppChecksBase
     private const string Reads = "await apps.read('/sugary/README.md'); return 'read';";
 
     // Both reads are held at once, so neither file waited for the other; each page is fresh, storage empty, and the
-    // report lists the files in their own order, whichever ended first.
+    // report lists the files in their own order, whichever ended first. Files run at once add up to more than the
+    // check took: the answer says their time is together, beside what the check took of its deadline, so a suite past
+    // five minutes of assertions does not read as one past its deadline.
     [Fact]
-    public async Task AParallelCheck_RunsItsAssertionsAtOnce_EachInAFreshPage_ReportedInOrder()
+    public async Task AParallelCheck_RunsItsAssertionsAtOnce_EachInAFreshPage_ReportedInOrder_AndSaysTheirTimeIsTogether()
     {
+        var clock = new SteppedWallClock();
         await using var agent = await HeldAgent.StartAsync();
-        await using var server = await StartAsync(s => s with { AgentUrl = agent.Address });
+        await using var server = await StartAsync(s => s with { AgentUrl = agent.Address }, HeldChecksOn(clock));
         await GlucoseAsync(server,
             ("a.js", $"localStorage.setItem('left', 'a'); globalThis.left = 'a'; {Reads}"),
             ("b.js", "if (globalThis.left || localStorage.getItem('left')) throw new Error('not a fresh page'); " + Reads),
@@ -26,11 +29,15 @@ public sealed class AppChecksParallelTests : AppChecksBase
 
         var running = server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600 --parallel 2");
         await Eventually.Until(() => agent.Held == 2, "both assertions are reading at once");
+        clock.Advance(TimeSpan.FromSeconds(42));
         agent.Release();
         var ran = await running;
 
         ran["exitCode"]!.GetValue<int>().ShouldBe(0, ran.ToJsonString());
+        ran["stdout"]!.GetValue<string>().ShouldStartWith("checked the preview of glucose at / in 42 s of its 2 min:");
         ran["stdout"]!.GetValue<string>().ShouldContain("assertions 3 passed and 0 failed");
+        ran["stdout"]!.GetValue<string>().ShouldContain(
+            "\n  assertions took 84 s together, up to 2 at a time, the slowest: checks/a.js 42 s, checks/b.js 42 s, checks/c.js 0 s\n");
         ran["stdout"]!.GetValue<string>().ShouldNotContain("-after.png");
         var viewport = (await ReportAsync(server, "glucose"))["viewports"]![0]!;
         viewport["assertions"]!.AsArray().Select(a => a!["file"]!.GetValue<string>())

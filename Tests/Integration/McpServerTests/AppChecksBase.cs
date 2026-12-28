@@ -161,6 +161,33 @@ public abstract class AppChecksBase
         }
     }
 
+    // What a page does, as its main.js or as a script ahead of everything else of the page.
+    private protected sealed record CheckedPage(string Name, string Main, string First = "");
+
+    private protected sealed record CheckedPages(JsonNode Ran, JsonNode Report, IReadOnlyDictionary<string, JsonNode> Pages)
+    {
+        public JsonNode this[string page] => Pages[page];
+        public string Stdout => Ran["stdout"]!.GetValue<string>();
+    }
+
+    // Every check opens a browser of its own, which is most of what a case costs, and gives each viewport a page with
+    // a session and storage of its own. So pages that ask nothing else of a check share one, each at a width of its
+    // own (AppChecks takes four at most), and each is read from its own viewport of the report.
+    private protected static async Task<CheckedPages> CheckPagesAsync(AppsServer server, string slug, params CheckedPage[] pages)
+    {
+        const string html =
+            """<!doctype html><html lang="en"><script src="/first.js"></script><head><title>Pages</title><script type="module" src="/main.js"></script></head><body><h1>Pages</h1></body></html>""";
+        string at(int page) => $"{801 + page}x600";
+        string script(Func<CheckedPage, string> of) =>
+            string.Join('\n', pages.Select((page, i) => $"if (innerWidth === {801 + i}) {{\n{of(page)}\n}}"));
+        await server.CreateAsync(AppsServer.Her, $"/{slug}/index.html", html, overwrite: true);
+        await server.CreateAsync(AppsServer.Her, $"/{slug}/first.js", script(page => page.First));
+        await server.CreateAsync(AppsServer.Her, $"/{slug}/main.js", script(page => page.Main));
+        var ran = await server.ExecAsync(AppsServer.Her, $"/{slug}", $"./check {string.Join(' ', pages.Select((_, i) => $"--viewport {at(i)}"))}");
+        var report = await ReportAsync(server, slug);
+        return new CheckedPages(ran, report, pages.Zip(report["viewports"]!.AsArray()).ToDictionary(p => p.First.Name, p => p.Second!));
+    }
+
     private protected static async Task<JsonNode> ReportAsync(AppsServer server, string slug, Account? person = null) =>
         JsonNode.Parse(await BytesAsync(server, $"/{slug}/.checks/latest/report.json", person))!;
 
