@@ -19,18 +19,14 @@ namespace Tests.Integration.Fixtures;
 // backend — a browser server per collection would cost more in start-up than the serialisation ever
 // cost in waiting.
 //
-// There are three of them rather than one. Two classes here time production code paths and assert
-// on the milliseconds: the modal dismisser must clear a page with no modals in under 800ms, and the
-// stability wait must return in under 550ms. A browser server handing out pages to three other
-// collections at the same time does not answer in those budgets, and the run where it was asked to
-// failed all three of those assertions — so the timing classes take a server nothing else is
-// driving. The rest are split again by whether they clear the shared context's cookies: the ones
-// that do stay on one server serialised together, and the ones that only drive their own GUID
-// sessions take the third, because serialising them behind that chain was the suite's last twenty
-// seconds. Which class belongs to which is held by PlaywrightCollectionLayoutTests.
+// Some classes here time production code paths and assert on the milliseconds: the modal dismisser
+// must clear a page with no modals in under 800ms, and the stability wait must return in under 550ms.
+// A browser server handing out pages to three other collections at the same time does not answer in
+// those budgets, and the run where it was asked to failed all three of those assertions — so the
+// timing classes take a server nothing else is driving. Which class belongs to which is held by
+// PlaywrightCollectionLayoutTests.
 internal sealed class CamoufoxBackend
 {
-    internal const string SharedPool = "shared";
     internal const string QuietPool = "quiet";
     internal const string IsolatedPool = "isolated";
 
@@ -111,7 +107,7 @@ internal sealed class CamoufoxBackend
 
         // Try local wsEndpoint first (faster if Camoufox is already running) — but never for the
         // quiet pool, whose whole point is a server nothing else is driving. A developer's local
-        // Camoufox is exactly the server the shared pool would also be handed, and the timing
+        // Camoufox is exactly the server the other pools would also be handed, and the timing
         // classes would then be measuring it under the other collections' load.
         var local = pool != QuietPool && await backend.TryInitializeLocalAsync();
         if (local || await backend.TryInitializeContainerAsync(ownDriver: pool == QuietPool))

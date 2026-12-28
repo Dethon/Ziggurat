@@ -9,15 +9,10 @@ namespace Tests.Integration.Clients;
 // A browse session over its life, and sessions browsing at once, on routed pages (HermeticPage): these
 // browsed example.com, Wikipedia and Reddit, which made a bare run lean on third parties for blank
 // pages and read a slow one as the browser failing.
-[Collection(PlaywrightCollections.SharedBrowser)]
-public class PlaywrightWebBrowserTests(PlaywrightWebBrowserFixture fixture) : IAsyncLifetime
+[Collection(PlaywrightCollections.IsolatedSessionsE)]
+public class PlaywrightWebBrowserTests(IsolatedSessionBrowserFixture fixture) : IAsyncLifetime
 {
-    public async Task InitializeAsync()
-    {
-        // Clear cookies between tests to ensure isolation
-        await fixture.ClearContextStateAsync();
-        await HermeticPage.EnsureRouteAsync(fixture.Browser);
-    }
+    public Task InitializeAsync() => HermeticPage.EnsureRouteAsync(fixture.Browser);
 
     public Task DisposeAsync() => Task.CompletedTask;
 

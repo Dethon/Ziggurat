@@ -19,14 +19,11 @@ namespace Tests.Integration.Clients;
 // input from plain Playwright actions. With that compensation gone, these tests pass only because
 // Camoufox does it natively — so if a future Camoufox regresses, they fail and tell us the
 // workaround needs to come back.
-[Collection(PlaywrightCollections.SharedBrowser)]
+[Collection(PlaywrightCollections.IsolatedSessionsA)]
 public class BrowserJQueryWidgetCompatTests(
-    PlaywrightWebBrowserFixture fixture,
-    ITestOutputHelper output) : IAsyncLifetime
+    IsolatedSessionBrowserFixture fixture,
+    ITestOutputHelper output)
 {
-    public async Task InitializeAsync() => await fixture.ClearContextStateAsync();
-    public Task DisposeAsync() => Task.CompletedTask;
-
     // A readonly input whose dropdown opens ONLY via a real jQuery focus handler — the
     // bootstrap-datepicker pattern. Real jQuery binds focus through addEventListener, so a genuine
     // click-driven focus must reach it.

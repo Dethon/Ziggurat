@@ -11,7 +11,7 @@ namespace Tests.Integration.Clients;
 
 // No file could be given to a page at all. One is now, where it is the conversation's own: copied to
 // /web by whoever means the page to have it.
-[Collection(PlaywrightCollections.IsolatedSessionsG)]
+[Collection(PlaywrightCollections.IsolatedSessionsB)]
 public class PageUploadTests(IsolatedSessionBrowserFixture fixture) : IAsyncLifetime
 {
     private const string Site = "https://page-uploads.test";
