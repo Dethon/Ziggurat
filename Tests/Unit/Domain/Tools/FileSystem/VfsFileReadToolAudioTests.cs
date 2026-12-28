@@ -132,6 +132,8 @@ public class VfsFileReadToolAudioTests
 
         envelope.Shown.ShouldBeTrue();
         _listener.Asked.ShouldBeNull();
+        // Which of the two it is, it cannot know beforehand: a question nobody was asked is its own to answer.
+        envelope.Note!.ShouldContain("listenFor went to nobody");
     }
 
     [Fact]

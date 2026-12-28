@@ -75,7 +75,7 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
         int? frameSize = null,
         [Description("For a video that does not come to you with its sound (shown as frames, as a clip you cannot hear, or not at all because you see no pictures): true to have what is heard in the stretch. It is not given unasked.")]
         bool sound = false,
-        [Description("What you want to know about the sound, answered by the model that writes it down where it is not played to you (e.g. \"how do the takes at 0 s and 5 s differ in onset and pitch?\"). Ask what is heard or how two sounds joined in one file differ, not for a mark: it finds most sounds good. Its seconds count from offset. Asks for a video's sound too.")]
+        [Description("What you want to know about the sound, answered by the model that writes it down where it is not played to you (e.g. \"how do the takes at 0 s and 5 s differ in onset and pitch?\"). Ask what is heard or how sounds differ, not for a mark: it finds most good. It hears one file at a time, so join those to compare into one first. Its seconds count from offset. Asks for a video's sound too.")]
         string? listenFor = null,
         AIFunctionArguments? arguments = null,
         CancellationToken cancellationToken = default)
@@ -410,6 +410,10 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
             : $"{WrittenDown} Its answer to listenFor comes after the lines"
               + (made.FromSeconds > 0 ? $"; a time in it that starts no line counts from second {Seconds(made.FromSeconds)} of the file." : ".");
 
+    // A model cannot know before it reads whether it is played the sound: that turns on what pays for the turn too.
+    private const string LeftToYouNote =
+        "What sound it has is played to you, so listenFor went to nobody: answer it from what you hear.";
+
     private const string SoundAloneNote =
         "Only the sound of this file was read: the model running this turn does not accept video or images, so its "
         + "picture was not shown. Don't describe what it might show.";
@@ -444,8 +448,10 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
                 new ReadImage { VirtualPath = filePath, MediaType = "image/jpeg", Bytes = still.Jpeg }, ct);
         }
 
+        var played = support.Inputs().Audio && (made.Clip is not null || sound?.PlayedBytes is not null);
         return FsResultContract.ToNode(kind.Envelope(new MediaEnvelope(
-            filePath, mediaType, stated, made.DurationSeconds, Shown: true, Joined(kind.Lead, sound?.Note, ReadOnNote(kind, made)),
+            filePath, mediaType, stated, made.DurationSeconds, Shown: true,
+            Joined(kind.Lead, sound?.Note, played && support.ListenFor is not null ? LeftToYouNote : null, ReadOnNote(kind, made)),
             made.FromSeconds, made.ToSeconds, made, sound?.Heard, sound?.PlayedBytes)));
     }
 

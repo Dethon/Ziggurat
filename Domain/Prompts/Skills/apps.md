@@ -89,11 +89,11 @@ description-budget: 130
 # eleven apps on prod reported was a refusal left unhandled or a null read where an answer was expected, first
 # seen on somebody's phone; with what runs under it and what fails it, or an agent runs a suite that fails
 # whole (measured 5,564 on 2026-12-20).
-# 5730 since a sound is listened to: no check hears one, and a model that can gave 410 attacks of a game new sounds and
+# 5750 since a sound is listened to: no check hears one, and a model that can gave 410 attacks of a game new sounds and
 # published them on their levels and passing tests, the person the first to listen. With how it is rendered, that the
 # two are joined and compared (whoever writes a sound down finds one alone good, the one the person refused too:
-# SoundListener), and that one not played to the model goes to the person (measured 5,729 on 2026-12-28).
-body-budget: 5730
+# SoundListener), and that one not played to the model goes to the person (measured 5,744 on 2026-12-28).
+body-budget: 5750
 served-by: mcp-apps
 claims:
 # The trigger claim: a request of this kind loads the skill (AppScenarios).
@@ -237,7 +237,7 @@ The dependencies, the build and what the app's `.gitignore` names stay in the co
 - A write's entry: `operation`, `path` (a move's source), `destination`, a run's `args` and `exitCode`, then `mocked` or a refusal's `errorCode` and `message`; the output prints a `mocked write:` or `refused write:` line each. An ask's in `askWrites`: `status`, `text` and its `writes`.
 - A failed ask's entry: `status`, `text`, `errorCode`, `message`, `hint`, and on the preview `reply` (a reply that was no JSON) or `failure` (the assistant's own words, such as a provider refusing the schema or model).
 
-No check hears the app. Listen to a sound you made or changed before publishing it, as you look at a page: in the sandbox, run the app's own audio code (an `OfflineAudioContext` in a browser), write what it plays to one WAV, before the change and then after, and `domain__filesystem__file_read` it with `listenFor` asking how the two differ (onset, pitch, what each resembles). Levels and passing assertions never say what it sounds like. One not played to you (written down by another model, or not at all) you have not heard: compare onset and spectrum too, tell the person so, and give them the recordings (`domain__filesystem__file_show`).
+No check hears the app. Listen to a sound you made or changed before publishing it, as you look at a page: in the sandbox, run the app's own audio code (an `OfflineAudioContext` in a browser), write what it plays to one WAV, before the change and then after, and `domain__filesystem__file_read` it with `listenFor` asking how the two differ (onset, pitch, what each resembles). Of a new sound, make two or three takes and compare those. Levels and passing assertions never say what it sounds like. One not played to you (written down by another model, or not at all) you have not heard: compare onset and spectrum too, tell the person so, and give them the recordings (`domain__filesystem__file_show`).
 
 Assertions are `checks/*.js` in the app, each the body of an async function run in the page: returning passes (the value is the message), throwing fails. Each viewport is a fresh browser, storage empty; its assertions run in order in one page, so one's state is the next's, and a reload ends the one running. Each sets the state it depends on and puts back what it changes: one leaving another mode on has every later file test that mode, and still pass.
 
