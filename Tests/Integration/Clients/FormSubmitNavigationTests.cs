@@ -23,13 +23,10 @@ public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
     [SkippableFact]
     public Task AnAction_IsAnsweredFromThePageItLeadsTo() => SideBySide.RunAsync(
         ASubmit_IsAnsweredOnceTheConfirmationIsThere_NotWhenItsPicturesLoad,
-        ASubmitTheServerIsSlowToAnswer_IsAnsweredFromThePageItLeadsTo,
-        AClickWhoseRequestSendsThePageOn_AtOnce_IsAnsweredFromWhereItArrived,
-        AClickWhoseRequestSendsThePageOn_AMomentLater_IsAnsweredFromWhereItArrived,
-        AClickWhoseRequestIsLate_AndSendsThePageOn_IsAnsweredFromWhereItArrived,
+        ASubmitTheServerIsSlowToAnswer_ThenAClickWhoseRequestSendsThePageOnAtOnce_AreAnsweredFromWhereEachArrived,
+        AClickWhoseRequestSendsThePageOnAMomentLater_ThenOneWhoseRequestIsLate_AreAnsweredFromWhereEachArrived,
         ASubmitAnsweredAtTheSameAddress_IsANewPage_WithRefsOfItsOwn,
-        AMoveWithinThePage_KeepsItsRefs,
-        AClickOnAPageStillWaitingOnARequestOfItsOwn_DoesNotWaitForIt);
+        AMoveWithinThePage_KeepsItsRefs_AndWaitsForNoRequestOfThePagesOwn);
 
     private const string Site = "https://slow-confirmation.test";
 
@@ -75,7 +72,12 @@ public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
                     await route.FulfillAsync(new RouteFulfillOptions
                     {
                         ContentType = "text/html",
-                        Body = "<!doctype html><html><body><h1>Recibido tarde</h1></body></html>"
+                        Body = """
+                            <!doctype html><html><body><h1>Recibido tarde</h1>
+                            <button onclick="fetch('/api').then(() => location.assign('/done'))">Pagar</button>
+                            <button onclick="setTimeout(() => fetch('/api').then(() => location.assign('/done')), 800)">Comprar</button>
+                            </body></html>
+                            """
                     });
                     break;
                 case "/asks-then-goes":
@@ -84,9 +86,7 @@ public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
                         ContentType = "text/html",
                         Body = """
                             <!doctype html><html><body>
-                            <button onclick="fetch('/api').then(() => location.assign('/done'))">Pagar</button>
                             <button onclick="fetch('/api').then(() => setTimeout(() => location.assign('/slow-done'), 150))">Reservar</button>
-                            <button onclick="setTimeout(() => fetch('/api').then(() => location.assign('/done')), 800)">Comprar</button>
                             </body></html>
                             """
                     });
@@ -118,6 +118,7 @@ public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
                     });
                     break;
                 case "/within":
+                    // With a request of its own that is never answered: nothing a click asked for.
                     await route.FulfillAsync(new RouteFulfillOptions
                     {
                         ContentType = "text/html",
@@ -126,19 +127,8 @@ public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
                             <a href="#abajo">Bajar</a>
                             <button onclick="history.pushState({}, '', '/within/otra'); this.textContent='Movido'">Mover</button>
                             <button id="abajo" onclick="this.textContent='Pulsado'">Pulsar</button>
-                            </body></html>
-                            """
-                    });
-                    break;
-                case "/waiting":
-                    // A page with a request of its own that is never answered: nothing the click asked for.
-                    await route.FulfillAsync(new RouteFulfillOptions
-                    {
-                        ContentType = "text/html",
-                        Body = """
-                            <!doctype html><html><body>
-                            <script>fetch('/slow.png');</script>
                             <button onclick="this.textContent='Hecho'">Marcar</button>
+                            <script>fetch('/slow.png');</script>
                             </body></html>
                             """
                     });
@@ -199,46 +189,32 @@ public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
         }
     }
 
-    private async Task ASubmitTheServerIsSlowToAnswer_IsAnsweredFromThePageItLeadsTo()
-    {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
-        await WithPageAsync("/slow-form", async (sessionId, snapshot) =>
-        {
-            var result = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, RefOf(snapshot, "Enviar")));
-
-            result.Status.ShouldBe(WebActionStatus.Success, result.ErrorMessage);
-            result.NavigationOccurred.ShouldBeTrue();
-            result.Url.ShouldBe($"{Site}/slow-done");
-            result.Snapshot.ShouldNotBeNull().ShouldContain("Recibido tarde");
-        });
-    }
-
     // The page goes on as its answer comes, or a moment after, as one does that shows its thanks first, or
     // whose script a loaded machine runs late: asked at once whether it was leaving that one said no, and the
     // answer was the page it left. Nor is the request always seen at once: the browser told of a site's first
     // over a second after the click on a loaded machine, and the click was answered as one that did nothing.
-    private Task AClickWhoseRequestSendsThePageOn_AtOnce_IsAnsweredFromWhereItArrived() =>
-        AClickWhoseRequestSendsThePageOn_IsAnsweredFromWhereItArrived("Pagar", "/done", "Recibido");
+    private Task ASubmitTheServerIsSlowToAnswer_ThenAClickWhoseRequestSendsThePageOnAtOnce_AreAnsweredFromWhereEachArrived() =>
+        EachIsAnsweredFromWhereItArrived("/slow-form", ("Enviar", "/slow-done", "Recibido tarde"), ("Pagar", "/done", "Recibido"));
 
-    private Task AClickWhoseRequestSendsThePageOn_AMomentLater_IsAnsweredFromWhereItArrived() =>
-        AClickWhoseRequestSendsThePageOn_IsAnsweredFromWhereItArrived("Reservar", "/slow-done", "Recibido tarde");
+    private Task AClickWhoseRequestSendsThePageOnAMomentLater_ThenOneWhoseRequestIsLate_AreAnsweredFromWhereEachArrived() =>
+        EachIsAnsweredFromWhereItArrived("/asks-then-goes", ("Reservar", "/slow-done", "Recibido tarde"), ("Comprar", "/done", "Recibido"));
 
-    private Task AClickWhoseRequestIsLate_AndSendsThePageOn_IsAnsweredFromWhereItArrived() =>
-        AClickWhoseRequestSendsThePageOn_IsAnsweredFromWhereItArrived("Comprar", "/done", "Recibido");
-
-    private async Task AClickWhoseRequestSendsThePageOn_IsAnsweredFromWhereItArrived(string button, string arrives, string says)
+    private async Task EachIsAnsweredFromWhereItArrived(string opens, params (string Button, string Arrives, string Says)[] clicks)
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
-        await WithPageAsync("/asks-then-goes", async (sessionId, snapshot) =>
+        await WithPageAsync(opens, async (sessionId, snapshot) =>
         {
-            var result = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, RefOf(snapshot, button)));
+            foreach (var (button, arrives, says) in clicks)
+            {
+                var result = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, RefOf(snapshot, button)));
 
-            result.Status.ShouldBe(WebActionStatus.Success, result.ErrorMessage);
-            result.NavigationOccurred.ShouldBeTrue();
-            result.Url.ShouldBe($"{Site}{arrives}");
-            result.Snapshot.ShouldNotBeNull().ShouldContain(says);
+                result.Status.ShouldBe(WebActionStatus.Success, $"{button}: {result.ErrorMessage}");
+                result.NavigationOccurred.ShouldBeTrue(button);
+                result.Url.ShouldBe($"{Site}{arrives}", button);
+                snapshot = result.Snapshot.ShouldNotBeNull(button);
+                snapshot.ShouldContain(says, customMessage: button);
+            }
         });
     }
 
@@ -270,13 +246,21 @@ public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
 
     // The address moved and the document did not: every element is where it was, so its ref is too.
     // A link to a part of the page once cost every ref on it.
-    private async Task AMoveWithinThePage_KeepsItsRefs()
+    private async Task AMoveWithinThePage_KeepsItsRefs_AndWaitsForNoRequestOfThePagesOwn()
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
         await WithPageAsync("/within", async (sessionId, snapshot) =>
         {
             var press = RefOf(snapshot, "Pulsar");
+
+            var watch = Stopwatch.StartNew();
+            var marked = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, RefOf(snapshot, "Marcar")));
+            watch.Stop();
+            marked.Status.ShouldBe(WebActionStatus.Success, marked.ErrorMessage);
+            marked.NavigationOccurred.ShouldBeFalse();
+            marked.Snapshot.ShouldNotBeNull().ShouldContain("Hecho");
+            watch.Elapsed.ShouldBeLessThan(_pictureDelay / 2);
 
             var jumped = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, RefOf(snapshot, "Bajar")));
             jumped.Status.ShouldBe(WebActionStatus.Success, jumped.ErrorMessage);
@@ -292,23 +276,6 @@ public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
             var pressed = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, press));
             pressed.Status.ShouldBe(WebActionStatus.Success, pressed.ErrorMessage);
             pressed.Snapshot.ShouldNotBeNull().ShouldContain("Pulsado");
-        });
-    }
-
-    private async Task AClickOnAPageStillWaitingOnARequestOfItsOwn_DoesNotWaitForIt()
-    {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
-        await WithPageAsync("/waiting", async (sessionId, snapshot) =>
-        {
-            var watch = Stopwatch.StartNew();
-            var result = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, RefOf(snapshot, "Marcar")));
-            watch.Stop();
-
-            result.Status.ShouldBe(WebActionStatus.Success, result.ErrorMessage);
-            result.NavigationOccurred.ShouldBeFalse();
-            result.Snapshot.ShouldNotBeNull().ShouldContain("Hecho");
-            watch.Elapsed.ShouldBeLessThan(_pictureDelay / 2);
         });
     }
 
@@ -329,5 +296,4 @@ public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
             await fixture.Browser.CloseSessionAsync(sessionId);
         }
     }
-
 }

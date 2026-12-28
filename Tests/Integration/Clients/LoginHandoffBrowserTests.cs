@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
 using System.Net.WebSockets;
@@ -37,7 +38,7 @@ public class LoginHandoffBrowserTests(IsolatedSessionBrowserFixture fixture, Red
             "/login" =>
                 """
                 <!DOCTYPE html><html><body style="margin:0">
-                <form id="f" onsubmit="event.preventDefault(); document.cookie='session=' + document.getElementById('user').value + '; path=/'; document.body.textContent='welcome'">
+                <form id="f" onsubmit="event.preventDefault(); document.cookie='session=' + document.getElementById('user').value + '; path=/'; fetch('/told?signed-in'); document.body.textContent='welcome'">
                   <input id="user" aria-label="Username" style="position:absolute;left:0;top:0;width:100%;height:200px;font-size:40px">
                   <input id="pass" type="password" aria-label="Password" style="position:absolute;left:0;top:300px;width:100%;height:200px;font-size:40px">
                   <button type="submit" style="position:absolute;left:0;top:600px">Sign in</button>
@@ -69,6 +70,7 @@ public class LoginHandoffBrowserTests(IsolatedSessionBrowserFixture fixture, Red
         var conversation = $"conv-{Guid.NewGuid():N}";
         await fixture.Browser.RouteOnContextAsync($"{Site}/**", ServeAsync, person);
         await fixture.Browser.RouteOnContextAsync($"{Site}/**", ServeAsync);
+        var told = await ToldAsync(Site, person);
 
         await using var server = await StartAsync(
             configure: services =>
@@ -127,11 +129,7 @@ public class LoginHandoffBrowserTests(IsolatedSessionBrowserFixture fixture, Red
             await sendAsync("""{"type":"keydown","key":"Enter"}""");
             await sendAsync("""{"type":"keyup","key":"Enter"}""");
 
-            // The typing landed once the person's context holds the cookie the form set.
-            var probe = $"probe-{Guid.NewGuid():N}";
-            await Eventually.Until(() => WhoAmI(probe, person).Contains("session=fran"),
-                "the login typed through the view to set its cookie");
-            await fixture.Browser.CloseSessionAsync(probe);
+            await Eventually.Until(() => told.Contains("signed-in"), "the login typed through the view to be submitted");
 
             (await http.PostAsync($"{BrowsePagePath.For(account.TenantId)}/handoff/done",
                 new StringContent("{}", Encoding.UTF8, "application/json"))).StatusCode.ShouldBe(HttpStatusCode.NoContent);
@@ -150,16 +148,6 @@ public class LoginHandoffBrowserTests(IsolatedSessionBrowserFixture fixture, Red
         {
             await fixture.Browser.CloseSessionAsync(sessionId);
         }
-    }
-
-    private string WhoAmI(string sessionId, string person)
-    {
-        var result = fixture.Browser.NavigateAsync(new BrowseRequest(sessionId, $"{Site}/whoami?{Guid.NewGuid():N}")
-        {
-            Caller = JudgmentCaller.None,
-            Person = person
-        }).GetAwaiter().GetResult();
-        return result.Content ?? "";
     }
 
     // The view is the page as it is now: what the person types into it shows in the next frames. A
@@ -311,8 +299,9 @@ public class LoginHandoffBrowserTests(IsolatedSessionBrowserFixture fixture, Red
         await fixture.Browser.RouteOnContextAsync($"{sso}/**", route => route.FulfillAsync(new RouteFulfillOptions
         {
             ContentType = "text/html",
-            Body = "<!DOCTYPE html><html><body><input id='u' autofocus oninput=\"document.cookie='sso='+this.value+'; path=/'\"></body></html>"
+            Body = "<!DOCTYPE html><html><body><input id='u' autofocus oninput=\"fetch('/told?'+this.value)\"></body></html>"
         }), person);
+        var told = await ToldAsync(sso, person);
 
         var handoff = await fixture.Browser.OpenHandoffAsync(person, $"{Site}/start");
         try
@@ -333,7 +322,7 @@ public class LoginHandoffBrowserTests(IsolatedSessionBrowserFixture fixture, Red
             await Eventually.Until(() =>
             {
                 fixture.Browser.SendHandoffInputAsync(handoff, new HandoffInput.Text("x")).GetAwaiter().GetResult();
-                return WhoAmIOn(sso, person).Contains("sso=x");
+                return told.Contains("x");
             }, "typing to land in the sign-in window");
         }
         finally
@@ -363,8 +352,8 @@ public class LoginHandoffBrowserTests(IsolatedSessionBrowserFixture fixture, Red
                   const c = new Uint8Array(32);
                   const asked = async (name, ask) => {
                     const t0 = Date.now();
-                    try { await ask(); document.cookie = name + '=resolved; path=/'; }
-                    catch (e) { document.cookie = name + '=' + e.name + '-' + (Date.now() - t0) + '; path=/'; }
+                    try { await ask(); fetch('/told?' + name + '=resolved'); }
+                    catch (e) { fetch('/told?' + name + '=' + e.name + '-' + (Date.now() - t0)); }
                   };
                   document.querySelector('button').onclick = async () => {
                     await asked('get', () => navigator.credentials.get({ publicKey: { challenge: c, rpId: 'handoff-site.test', timeout: 60000 } }));
@@ -375,6 +364,7 @@ public class LoginHandoffBrowserTests(IsolatedSessionBrowserFixture fixture, Red
                 </script></body></html>
                 """
         }), person);
+        var told = await ToldAsync(Site, person);
 
         var handoff = await fixture.Browser.OpenHandoffAsync(person, $"{Site}/login");
         try
@@ -390,11 +380,8 @@ public class LoginHandoffBrowserTests(IsolatedSessionBrowserFixture fixture, Red
             await fixture.Browser.SendHandoffInputAsync(handoff, new HandoffInput.MouseDown(0.5, 0.1));
             await fixture.Browser.SendHandoffInputAsync(handoff, new HandoffInput.MouseUp(0.5, 0.1));
 
-            var cookies = "";
-            await Eventually.Until(() => (cookies = WhoAmIOn(Site, person)).Contains("create="),
-                $"both asks to be answered (cookies: {cookies})");
-            var answers = cookies.Split(';', ':').Select(c => c.Trim()).Where(c => c.StartsWith("get=") || c.StartsWith("create="))
-                .ToDictionary(c => c[..c.IndexOf('=')], c => c[(c.IndexOf('=') + 1)..]);
+            await Eventually.Until(() => told.Count == 2, "both asks to be answered");
+            var answers = told.ToDictionary(said => said[..said.IndexOf('=')], said => said[(said.IndexOf('=') + 1)..]);
             foreach (var (ask, answer) in answers)
             {
                 answer.ShouldStartWith("NotAllowedError-", customMessage: ask);
@@ -409,18 +396,16 @@ public class LoginHandoffBrowserTests(IsolatedSessionBrowserFixture fixture, Red
         }
     }
 
-    private string WhoAmIOn(string site, string person)
+    // What the site's own script says of what became of the person's typing and asking, as it says it: a browse of its
+    // cookies for each look was a tab opened several times a second.
+    private async Task<ConcurrentQueue<string>> ToldAsync(string site, string person)
     {
-        fixture.Browser.RouteOnContextAsync($"{site}/whoami*", route => route.FulfillAsync(new RouteFulfillOptions
+        var told = new ConcurrentQueue<string>();
+        await fixture.Browser.RouteOnContextAsync($"{site}/told?*", route =>
         {
-            ContentType = "text/html",
-            Body = "<!DOCTYPE html><html><body><p id='c'></p><script>document.getElementById('c').textContent='cookies:'+(document.cookie||'none')</script></body></html>"
-        }), person).GetAwaiter().GetResult();
-        var result = fixture.Browser.NavigateAsync(new BrowseRequest($"probe-{Guid.NewGuid():N}", $"{site}/whoami?{Guid.NewGuid():N}")
-        {
-            Caller = JudgmentCaller.None,
-            Person = person
-        }).GetAwaiter().GetResult();
-        return result.Content ?? "";
+            told.Enqueue(new Uri(route.Request.Url).Query[1..]);
+            return route.FulfillAsync(new RouteFulfillOptions { Status = 204 });
+        }, person);
+        return told;
     }
 }

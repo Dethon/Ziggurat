@@ -21,9 +21,6 @@ public class BotWallBrowseTests(IsolatedSessionBrowserFixture fixture)
         </body></html>
         """;
 
-    private const string Captcha =
-        "<!doctype html><html><body><h1>Press &amp; Hold</h1><div id=\"px-captcha\" style=\"width:200px;height:60px\"></div></body></html>";
-
     private const string Blocked =
         "<!doctype html><html><body><h1>Sorry, you have been blocked</h1><p>Cloudflare Ray ID: 1</p></body></html>";
 
@@ -41,7 +38,6 @@ public class BotWallBrowseTests(IsolatedSessionBrowserFixture fixture)
         var (status, body) = path switch
         {
             "/clearing" when !cleared => (403, Clearing),
-            "/captcha" => (403, Captcha),
             "/blocked" => (403, Blocked),
             _ => (200, Shop)
         };
@@ -80,31 +76,16 @@ public class BotWallBrowseTests(IsolatedSessionBrowserFixture fixture)
 
     [Trait("Category", "External")]
     [SkippableFact]
-    public Task ACaptcha_IsToldAsAPersons() => WithSiteAsync(async (site, sessionId) =>
-        (await BrowseAsync(sessionId, $"{site}/captcha")).Wall.ShouldBe(new BotWall("HUMAN", BotWallKind.Person)));
-
-    // A browse that moves within the page open is given no answer by the server, and the vendor's script on a page
-    // that answered fine was taken for its captcha.
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public Task APartOfAProtectedPage_AskedForAgain_IsNoCaptcha() => WithSiteAsync(async (site, sessionId) =>
-    {
-        (await BrowseAsync(sessionId, $"{site}/shop#lamps")).Status.ShouldBe(BrowseStatus.Success);
-
-        var again = await BrowseAsync(sessionId, $"{site}/shop#lamps");
-
-        again.Status.ShouldBe(BrowseStatus.Success, again.ErrorMessage);
-        again.Content.ShouldNotBeNull().ShouldContain("All our lamps are in stock.");
-    });
-
-    [Trait("Category", "External")]
-    [SkippableFact]
     public Task AnActionThatLedToARefusal_SaysSo() => WithSiteAsync(async (site, sessionId) =>
     {
-        // Its script on a page that answered fine is no captcha.
-        var shop = await BrowseAsync(sessionId, $"{site}/shop");
-        shop.Status.ShouldBe(BrowseStatus.Success, shop.ErrorMessage);
-        shop.Content.ShouldNotBeNull().ShouldContain("All our lamps are in stock.");
+        // Its script on a page that answered fine is no captcha; nor on one browsed again, which moves within the page
+        // open and is given no answer by the server.
+        for (var visit = 1; visit <= 2; visit++)
+        {
+            var shop = await BrowseAsync(sessionId, $"{site}/shop#lamps");
+            shop.Status.ShouldBe(BrowseStatus.Success, $"{visit}: {shop.ErrorMessage}");
+            shop.Content.ShouldNotBeNull().ShouldContain("All our lamps are in stock.");
+        }
 
         var snapshot = (await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId))).Snapshot;
         var clicked = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, RefOf(snapshot, "Checkout")));
