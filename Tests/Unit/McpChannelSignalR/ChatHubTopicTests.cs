@@ -141,7 +141,7 @@ public sealed class ChatHubTopicTests : IDisposable
         await BeginAsync("topic-2");
 
         var begun = _store.Invocations.Where(i => i.Method.Name == nameof(IThreadStateStore.SaveTopicAsync))
-            .Select(i => (TopicMetadata)i.Arguments[0]).ToList();
+            .Select(i => (TopicMetadata)i.Arguments[0]!).ToList();
         begun.OrderByDescending(topic => topic.Place).Select(topic => topic.TopicId).ShouldBe(["topic-2", "topic-1"]);
     }
 
@@ -153,7 +153,7 @@ public sealed class ChatHubTopicTests : IDisposable
     }
 
     private TopicMetadata Saved() => (TopicMetadata)_store.Invocations
-        .Where(i => i.Method.Name == nameof(IThreadStateStore.SaveTopicAsync)).ShouldHaveSingleItem().Arguments[0];
+        .Where(i => i.Method.Name == nameof(IThreadStateStore.SaveTopicAsync)).ShouldHaveSingleItem().Arguments[0]!;
 
     // A topic last driven by voice or a schedule has counters the browser never saw, so the
     // client's copy is stale by design. The hub reads the stored topic and takes only the name;
