@@ -108,12 +108,12 @@ window.hearthSheet = {
         // After a real drag the trailing click is swallowed, or the handle's CycleDetent fires on top of
         // the committed detent. Below the tap slop it was a tap whose finger drifted: the click is meant.
         const TAP_SLOP = 24;                        // px
-        if (wasDrag && traveled >= TAP_SLOP) h._swallowTrailingClick();
+        if (wasDrag && traveled >= TAP_SLOP) h.swallowTrailingClick();
     },
 
     // A drag's own trailing click arrives with no pointerdown before it; a genuine follow-up tap starts
     // with one, so the first pointerdown disarms the swallow.
-    _swallowTrailingClick: function () {
+    swallowTrailingClick: function () {
         function cleanup() {
             document.removeEventListener('click', swallow, true);
             document.removeEventListener('pointerdown', cleanup, true);
@@ -187,7 +187,7 @@ window.hearthSheet = {
             h._axisLocked = 'y';
             h._settle();
             // Or the pull-to-collapse also selects a topic.
-            h._swallowTrailingClick();
+            h.swallowTrailingClick();
         }
         h._rowsMode = null;
     },

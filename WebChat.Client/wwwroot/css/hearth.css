@@ -30,7 +30,7 @@
     color: var(--text-primary); font-family: inherit; font-size: 0.85rem;
     text-overflow: ellipsis; white-space: nowrap; overflow: hidden; cursor: pointer;
 }
-.hearth-rows { flex: 1; overflow-y: auto; padding: 0 0.625rem 0.75rem; scroll-snap-type: y proximity;
+.hearth-rows { flex: 1; overflow-y: auto; position: relative; padding: 0 0.625rem 0.75rem; scroll-snap-type: y proximity;
     /* Contain overscroll so a downward pull at the top of the list doesn't chain into the
        browser's pull-to-refresh. The rest of the sheet is touch-action:none; the chat area
        (outside the drawer) keeps its default pull-to-refresh. */

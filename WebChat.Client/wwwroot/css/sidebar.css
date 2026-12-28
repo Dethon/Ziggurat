@@ -135,8 +135,29 @@
     position: relative;
 }
 
-.topic-item:hover {
-    background-color: var(--bg-tertiary);
+/* Only for a pointer that hovers: a touch screen leaves its last row lit, which reads as the one held. */
+@media (hover: hover) {
+    .topic-item:hover {
+        background-color: var(--bg-tertiary);
+    }
+}
+
+/* A row is dragged to another place in the list (js/topic-order.js), and on a phone by a long press, which
+   would otherwise select its words. */
+.topic-item {
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+}
+
+.hearth-rows[data-sorting] {
+    cursor: grabbing;
+    overflow-anchor: none;
+}
+
+/* No tooltip, and no other row lit, under the pointer that carries one. */
+.hearth-rows[data-sorting] .topic-item {
+    pointer-events: none;
 }
 
 .topic-item.selected,
@@ -295,6 +316,18 @@
 
 .topic-item.is-streaming:not(.selected) {
     background-color: var(--accent-subtle);
+}
+
+/* The row held. The others pass under it, so what it is drawn on is opaque: the open one's and a running
+   reply's own colour already is. */
+.topic-item[data-lifted] {
+    z-index: 1;
+    box-shadow: var(--shadow-lg);
+    transition: none;
+}
+
+.topic-item[data-lifted]:not(.selected, .is-streaming) {
+    background-color: var(--bg-tertiary);
 }
 
 .topic-actions-btn {

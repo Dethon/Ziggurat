@@ -39,7 +39,7 @@ public abstract class HearthE2EBase
 
         await Assertions.Expect(chatInput).ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 10_000 });
         // These rows exist to be tapped; nothing here reads the reply. Asking for a short one keeps
-        // the row from being reordered by a long answer nobody is waiting to see.
+        // the page from drawing a long answer nobody is waiting to see.
         await chatInput.FillAsync($"{message} — answer in one short sentence.");
         await WebChatE2ETests.SendAsync(chatInput);
         await page.Locator(".topic-item", new PageLocatorOptions { HasText = message[..16] })

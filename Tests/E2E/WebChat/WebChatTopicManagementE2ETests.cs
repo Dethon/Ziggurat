@@ -10,7 +10,7 @@ public class WebChatTopicManagementE2ETests(WebChatE2EFixture fixture)
 {
     // Two conversations, and what a person does with them from the sidebar and the address bar. The stack
     // serves one row a page, so after a reload the older is only reachable if the sidebar asks for the page
-    // below its cursor (real-browser scroll with rows reordering underneath is what a fake cannot
+    // below its cursor (real-browser scroll with rows changing underneath is what a fake cannot
     // reproduce). Selected, it loads its messages. A finished reply's notification, tapped, opens the app
     // at its space with the conversation in the address (push-handler.js): the window is made to forget the
     // conversation it had open, and the address names the other, so the one on screen after the load is the
@@ -43,8 +43,7 @@ public class WebChatTopicManagementE2ETests(WebChatE2EFixture fixture)
         await WebChatE2ETests.SendAsync(chatInput);
         await page.Locator(".message-content").First.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
 
-        // The rows reorder under every streamed chunk (LastMessageAt is their key), and a scroll or a
-        // click aimed at a moving list lands wherever the list happens to be.
+        // A scroll or a click aimed at a list still drawing lands wherever the list happens to be.
         await WebChatE2ETests.WaitForRowsToStopMovingAsync(page, tag);
 
         // The reload is the point: it is the only way to see what one page of the sidebar actually

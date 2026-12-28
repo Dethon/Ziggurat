@@ -76,12 +76,12 @@
             </button>
         </div>
 
-        <div class="hearth-rows">
+        <div class="hearth-rows" data-sortable="@_sortable" @ref="_rows">
             @{
                 // No filter over what is loaded: the list is already the server's answer, and
                 // past the first page a local filter could only ever find the rows this client
                 // happened to hold.
-                var rows = _topics.Where(t => t.AgentId == _selectedAgentId).ToList();
+                var rows = _listed.Where(t => t.AgentId == _selectedAgentId).ToList();
             }
             @if (_newConversationOpen)
             {
@@ -115,7 +115,8 @@
                     var streaming = IsTopicStreaming(topic.TopicId);
                     // On its own topic the question is a card above the composer; the mark is for every other.
                     var asking = topic.TopicId != _selectedTopicId && _askingTopics.Contains(topic.TopicId);
-                    <div class="topic-item @(_selectedTopicId == topic.TopicId ? "selected" : "") @(unread > 0 ? "has-unread" : "") @(streaming ? "is-streaming" : "")"
+                    <div @key="topic.TopicId" data-topic-id="@topic.TopicId"
+                         class="topic-item @(_selectedTopicId == topic.TopicId ? "selected" : "") @(unread > 0 ? "has-unread" : "") @(streaming ? "is-streaming" : "")"
                          @onclick="() => HandleTopicClick(topic)">
                         <div class="topic-content">
                             <div class="topic-name-row">
@@ -198,7 +199,11 @@
 @code {
     private enum Detent { Peek, Half, Full }
 
+    // Every topic held, for what waits unread or unanswered in one further down than the list was read; the
+    // rows are those listed.
     private IReadOnlyList<StoredTopic> _topics = [];
+    private IReadOnlyList<StoredTopic> _listed = [];
+    private bool _sortable;
     private string? _selectedTopicId;
     private bool _newConversationOpen;
     private IReadOnlyList<AgentCatalogEntry> _agents = [];
@@ -219,12 +224,15 @@
     private Detent _detent = Detent.Peek;
 
     private ElementReference _peekBar;
+    private ElementReference _rows;
     private ElementReference _searchInput;
     private DotNetObjectReference<TopicList>? _selfRef;
 
     protected override void OnInitialized()
     {
         Subscribe(TopicsStore.StateObservable, s => s.Topics, t => _topics = t);
+        Subscribe(TopicsStore.StateObservable, s => s.Paging.Listed, t => _listed = t);
+        Subscribe(TopicsStore.StateObservable, s => s.IsOrdinary, on => _sortable = on);
         Subscribe(TopicsStore.StateObservable, s => s.SelectedTopicId, id => _selectedTopicId = id);
         Subscribe(TopicsStore.StateObservable, s => s.NewConversationOpen, open => _newConversationOpen = open);
         Subscribe(TopicsStore.StateObservable, s => s.Agents, a => _agents = a);
@@ -259,6 +267,7 @@
                 _selfRef = DotNetObjectReference.Create(this);
                 await Js.InvokeVoidAsync("hearthSheet.register", _peekBar, _selfRef);
                 await Js.InvokeVoidAsync("hearthSheet.registerCommandKey", _selfRef);
+                await Js.InvokeVoidAsync("topicOrder.register", _rows, _selfRef);
             }
 
             // A list too short to scroll cannot reach its own bottom, so this is the only way a
@@ -282,6 +291,9 @@
     // Scrolling to the bottom is the ask; whether there is anything left to fetch is
     // TopicListReader's answer, so this says only that the list ran out under the person's thumb.
     [JSInvokable] public void ReachedEndOfList() => Dispatcher.Dispatch(new LoadMoreTopics());
+
+    [JSInvokable] public void PutTopicAfter(string topicId, string? afterTopicId) =>
+        Dispatcher.Dispatch(new MoveTopic(topicId, afterTopicId));
 
     [JSInvokable] public async Task OpenSearch()
     {

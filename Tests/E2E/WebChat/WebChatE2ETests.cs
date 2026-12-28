@@ -170,17 +170,17 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
         }
     }
 
-    // Rows are ordered by LastMessageAt desc and re-render while replies stream, so they reorder
-    // between an elementFromPoint aim and the tap that follows — the tap then lands on whichever
-    // conversation slid under the coordinate. Wait until the order stops moving before aiming at
-    // anything by coordinate, and keep rejecting approval prompts, because .approval-modal-overlay
-    // (z-index 1000) covers the whole viewport and swallows the gesture.
+    // Rows move between an elementFromPoint aim and the tap that follows — one is put above the others as its
+    // conversation begins, and grows as its reply lands — and the tap then lands on whichever slid under the
+    // coordinate. Wait until they stop moving before aiming at anything by coordinate, and keep rejecting
+    // approval prompts, because .approval-modal-overlay (z-index 1000) covers the whole viewport and swallows
+    // the gesture.
     //
     // The rule is unchanged — two readings a second apart that agree, with none of the caller's own
     // replies still streaming — but the wait now falls between them rather than before the first, so
     // a caller whose replies landed long ago is told so on its first look instead of after a second
-    // of sleeping. Requiring more than one agreeing pair was tried and reverted: rows that reorder
-    // while two replies stream rarely agree twice running, and the case that used to settle in five
+    // of sleeping. Requiring more than one agreeing pair was tried and reverted: rows
+    // rarely agree twice running while two replies stream, and the case that used to settle in five
     // seconds spent the whole cap.
     //
     // The caller's tag is what says which rows are its own; RowSettle holds why the question is

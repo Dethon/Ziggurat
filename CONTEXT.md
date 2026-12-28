@@ -185,11 +185,18 @@ _Avoid_: mirror, review topic, shadow conversation
 ## Topic lifecycle
 
 **Topic index**:
-The ordered record of a space's topics, most recently written first. It decides what the
-list shows, where a page ends and which topics are archived (those archived by hand are
-kept in an ordering of their own beside it), and it is the only way the
-list is ever read — a topic missing from it does not exist to anyone looking.
+The ordered record of a space's topics, most recently written first. It decides which
+topics the list shows and which are archived (those archived by hand are kept in an
+ordering of their own beside it), and it is the only way the list is ever read — a topic
+missing from it does not exist to anyone looking. Where a row stands in the ordinary list
+is its place, not the index's.
 _Avoid_: topic list, recency index, sorted set
+
+**Place**:
+Where a topic stands in one person's ordinary list. It is by when the topic began, newest
+first, until that person moves it, and nothing written to a topic changes it. The archive
+and a search have no places: they are by last write.
+_Avoid_: position, sort order, pin
 
 **Archived**:
 Out of the ordinary list, whole and readable. A topic is archived once its last write is
