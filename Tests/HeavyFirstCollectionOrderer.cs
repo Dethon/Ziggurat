@@ -53,6 +53,10 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         "PasskeyCeremoniesTests",
         "SugaryGlucosePollerTests",
         "ChatGptPlanTests",
+        // Two unit classes that wait out real time, ten seconds each: behind the integration classes they
+        // began at ninety-three seconds and the run ended on them.
+        "ChatGptPlanBillingTests",
+        "InsistentAnnouncementControllerTests",
         "KeysAdminTests",
         "McpSugaryServerTests",
         "SugaryGlucoseWatchEngineTests",
@@ -167,7 +171,6 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
     [
         "ChatHubSignedInTests",
         "WakeArbiterTests",
-        "InsistentAnnouncementControllerTests",
         "RequestApprovalToolTests",
         "FollowedReplyTests",
         "SatelliteConnectionTests",
