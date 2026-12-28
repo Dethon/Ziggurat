@@ -203,7 +203,9 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
         var reading = Task.WhenAll(
             ReadAsync(_connection.Messages, m => messages.Enqueue(m.Content), stopping.Token),
             ReadAsync(_connection.Alerts, a => alerts.Enqueue(((AlertSignal.Ring)a).Alert.Text), stopping.Token));
-        await Eventually.Until(() => _asked.Count(ChannelProtocol.ReceiveTool) > 0, "it polls");
+        // Asked to poll is not yet polled: the emitter has nobody to queue for until the channel has begun to.
+        await Eventually.Until(() => _server.Emitter.EmitIfLive(Message("before")), "it polls");
+        await Eventually.Until(() => messages.Contains("before"), "what is queued reaches it");
         await DropAsync(opening);
 
         (await _server.Emitter.EmitAsync(Message("one"))).ShouldBeTrue();
@@ -213,12 +215,12 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
         (await _server.Emitter.EmitAsync(Message("three"))).ShouldBeTrue();
         (await _server.Emitter.EmitAlertAsync(Raised("rice"))).ShouldBeTrue();
         await Eventually.Settle();
-        messages.ShouldBeEmpty();
+        messages.ShouldBe(["before"]);
         await CarryOnAsync(opening);
 
-        await Eventually.Until(() => messages.Count >= 4 && alerts.Count >= 2, "they arrive");
+        await Eventually.Until(() => messages.Count >= 5 && alerts.Count >= 2, "they arrive");
         await Eventually.Settle();
-        messages.ShouldBe(["one", "two", "/cancel", "three"]);
+        messages.ShouldBe(["before", "one", "two", "/cancel", "three"]);
         alerts.ShouldBe(["pasta", "rice"]);
         await stopping.CancelAsync();
         await Should.ThrowAsync<OperationCanceledException>(reading);
