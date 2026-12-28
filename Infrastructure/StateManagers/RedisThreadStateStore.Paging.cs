@@ -1,12 +1,81 @@
 using System.Globalization;
+using System.Text.Json;
 using Domain.DTOs.WebChat;
 using StackExchange.Redis;
 
 namespace Infrastructure.StateManagers;
 
-// Archived = the ordering below the cutoff plus the whole archived-by-hand ordering (ADR 0024).
+// Archived = the ordering below the cutoff plus the whole archived-by-hand ordering (ADR 0024). The index says
+// which topics are in the ordinary list; each person's own order of it is on the topics' records (TopicPlace).
 public sealed partial class RedisThreadStateStore
 {
+    // Read whole and ordered here: no two people's order is the same, so no index holds one. What bounds it is
+    // the archive horizon, in one round trip for the members and one for their records.
+    public async Task<TopicPage> GetRankedTopicPageAsync(
+        string agentId, string spaceSlug, TopicViewer viewer, string? cursor, int pageSize,
+        IReadOnlyList<string>? alsoSpaces = null, TopicFilter? filter = null)
+    {
+        IReadOnlyList<string> slugs = [spaceSlug, .. alsoSpaces ?? []];
+        await Task.WhenAll(slugs.Select(slug => TrimPurgedAsync(viewer.TenantId, agentId, slug)));
+
+        var listed = (await ReadRankedAsync(agentId, slugs, viewer)).Where(topic => viewer.Lists(topic, filter)).ToList();
+        var below = TopicPlace.Parse(cursor) is { } last
+            ? listed.Where(topic => topic.Place.CompareTo(last) < 0).ToList()
+            : listed;
+        if (below.Count <= pageSize)
+        {
+            return new TopicPage(below, null);
+        }
+
+        var rows = below.Take(pageSize).ToList();
+        var newest = cursor is null ? listed.OrderByDescending(topic => topic.LastWriteAt).Take(pageSize) : [];
+        return new TopicPage([.. rows.UnionBy(newest, topic => topic.TopicId)], rows[^1].Place.ToString());
+    }
+
+    public async Task<TopicMetadata?> MoveTopicAsync(
+        string agentId, string spaceSlug, TopicViewer viewer, long chatId, string topicId, string? afterTopicId,
+        IReadOnlyList<string>? alsoSpaces = null)
+    {
+        // Among everything the viewer sees, not what a filter leaves: straight after a row of the whole list is
+        // straight after it in every narrowing of it.
+        var others = (await ReadRankedAsync(agentId, [spaceSlug, .. alsoSpaces ?? []], viewer))
+            .Where(topic => topic.TopicId != topicId)
+            .Select(topic => topic.Place)
+            .ToList();
+        if (TopicPlace.RankStraightAfter(others, afterTopicId) is not { } rank)
+        {
+            return null;
+        }
+
+        var result = await _db.ScriptEvaluateAsync(
+            TopicRecordScripts.Rank, [TopicKey(viewer.TenantId, agentId, chatId, topicId)], [viewer.UserId, rank]);
+        return result.IsNull ? null : JsonSerializer.Deserialize<TopicMetadata>(result.ToString());
+    }
+
+    // The ordinary list as the viewer has ordered it.
+    private async Task<IReadOnlyList<TopicMetadata>> ReadRankedAsync(
+        string agentId, IReadOnlyList<string> slugs, TopicViewer viewer)
+    {
+        var members = await Task.WhenAll(slugs
+            .SelectMany(slug => Ranges(viewer.TenantId, agentId, slug, archived: false))
+            .Select(range => _db.SortedSetRangeByScoreAsync(range.Key, range.From, range.Until, Exclude.Stop)));
+        var records = await _db.StringGetAsync(
+        [
+            .. members.SelectMany(member => member)
+                .Select(member => IndexedTopicKey(viewer.TenantId, agentId, member.ToString()))
+                .OfType<string>()
+                .Select(key => (RedisKey)key)
+        ]);
+        return
+        [
+            .. records.Where(record => !record.IsNullOrEmpty)
+                .Select(record => JsonSerializer.Deserialize<TopicMetadata>(record.ToString())!)
+                .Where(viewer.Sees)
+                .Select(topic => topic.ReadFor(viewer.UserId))
+                .OrderByDescending(topic => topic.Place)
+        ];
+    }
+
     public async Task<TopicPage> GetTopicPageAsync(
         string agentId, string spaceSlug, TopicViewer viewer, string? cursor, int pageSize, bool archived = false,
         IReadOnlyList<string>? alsoSpaces = null, TopicFilter? filter = null)
@@ -210,11 +279,16 @@ public sealed partial class RedisThreadStateStore
             : null;
     }
 
-    private Task<TopicMetadata?> ReadIndexedTopicAsync(string household, string agentId, string member)
+    private Task<TopicMetadata?> ReadIndexedTopicAsync(string household, string agentId, string member) =>
+        IndexedTopicKey(household, agentId, member) is { } key
+            ? ReadTopicAsync(key)
+            : Task.FromResult<TopicMetadata?>(null);
+
+    private static string? IndexedTopicKey(string household, string agentId, string member)
     {
         var separator = member.IndexOf(':');
         return separator > 0 && long.TryParse(member[..separator], out var chatId)
-            ? ReadTopicAsync(TopicKey(household, agentId, chatId, member[(separator + 1)..]))
-            : Task.FromResult<TopicMetadata?>(null);
+            ? TopicKey(household, agentId, chatId, member[(separator + 1)..])
+            : null;
     }
 }

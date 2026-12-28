@@ -12,6 +12,7 @@ namespace Tests.Integration.StateManagers;
 
 //   RedisThreadStateStoreTests.cs              the message list, and the shared helpers
 //   RedisThreadStateStoreTests.Listing.cs      the topic index: households, spaces, viewers, paging
+//   RedisThreadStateStoreTests.Ranking.cs      each person's own order of the ordinary list
 //   RedisThreadStateStoreTests.History.cs      reading a conversation back for the page
 //   RedisThreadStateStoreTests.TopicRecord.cs  last write, snippet, counts and read positions on the record
 //   RedisThreadStateStoreTests.Lifetime.cs     archived by age and by hand, purge and expiry

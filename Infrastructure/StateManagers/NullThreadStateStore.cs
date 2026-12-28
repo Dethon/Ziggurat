@@ -64,6 +64,15 @@ public sealed class NullThreadStateStore : IThreadStateStore
 
     public Task MarkTopicReadAsync(string tenantId, string agentId, long chatId, string topicId, string userId) => Task.CompletedTask;
 
+    public Task<TopicPage> GetRankedTopicPageAsync(
+        string agentId, string spaceSlug, TopicViewer viewer, string? cursor, int pageSize,
+        IReadOnlyList<string>? alsoSpaces = null, TopicFilter? filter = null)
+        => Task.FromResult(new TopicPage([], null));
+
+    public Task<TopicMetadata?> MoveTopicAsync(
+        string agentId, string spaceSlug, TopicViewer viewer, long chatId, string topicId, string? afterTopicId,
+        IReadOnlyList<string>? alsoSpaces = null) => Task.FromResult<TopicMetadata?>(null);
+
     public Task<TopicPage> GetTopicPageAsync(
         string agentId, string spaceSlug, TopicViewer viewer, string? cursor, int pageSize, bool archived = false,
         IReadOnlyList<string>? alsoSpaces = null, TopicFilter? filter = null)

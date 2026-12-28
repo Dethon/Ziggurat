@@ -53,19 +53,33 @@ public record TopicMetadata(
 
     // The model and reasoning effort picked for this conversation, sent with each of its turns; null
     // or a half left null is the agent's own. Whoever may continue the topic may change it.
-    AgentConfigPatch? ConfigPatch = null)
+    AgentConfigPatch? ConfigPatch = null,
+
+    // Where each person put it in their own list, by account id (TopicPlace); nobody who never moved it is here.
+    // Rank is the reader's as handed to them (ReadFor), and never stored.
+    IReadOnlyDictionary<string, string>? RankBy = null,
+    string? Rank = null)
 {
-    // The topic as this person reads it: their own position, or the one from before for whoever has none.
+    // The topic as this person reads it: their own position, or the one from before for whoever has none, and
+    // where they put it.
     public TopicMetadata ReadFor(string? userId) =>
-        userId is not null && ReadBy is not null && ReadBy.TryGetValue(userId, out var own)
-            ? this with { ReadPosition = own }
-            : this;
+        userId is null
+            ? this
+            : this with
+            {
+                ReadPosition = ReadBy is not null && ReadBy.TryGetValue(userId, out var own) ? own : ReadPosition,
+                Rank = RankBy?.GetValueOrDefault(userId)
+            };
+
+    // Where it stands in its reader's list.
+    [JsonIgnore]
+    public TopicPlace Place => new(Rank ?? TopicPlace.RankOf(CreatedAt), TopicId);
 
     // Only its owner and whoever sees all of the household's conversations may know it exists.
     [JsonIgnore]
     public bool IsPrivate => OwnerId is not null && !Shared;
 
-    // When the conversation last moved. The one ordering every list of topics uses — the index's
-    // sort score, the search index's score and the row's timestamp all read this.
+    // When the conversation was last written to: the index's sort score, which is what archives it, the
+    // search index's score and the row's timestamp all read this. The ordinary list is in Place's order.
     public DateTimeOffset LastWriteAt => LastMessageAt ?? CreatedAt;
 }
