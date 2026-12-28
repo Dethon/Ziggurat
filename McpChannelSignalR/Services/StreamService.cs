@@ -27,11 +27,8 @@ public sealed partial class StreamService(
     // has since ended adds to what nobody reads any more, never to the topic.
     private sealed record LiveStream(long Number, BroadcastChannel<ChatStreamMessage> Channel, StreamBuffer Written)
     {
-        // The keys of the turns it has carried, and how many the agent announced that have said nothing yet, whose keys
-        // nobody has told the hub. Under _writeLock.
+        // The keys of the turns that are its own: each it has carried, and each announced on it. Under _writeLock.
         public HashSet<string> Turns { get; } = [];
-
-        public int Announced { get; set; }
 
         public static LiveStream Open(long number) => new(number, new BroadcastChannel<ChatStreamMessage>(), new StreamBuffer());
     }

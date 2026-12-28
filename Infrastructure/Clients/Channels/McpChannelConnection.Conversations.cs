@@ -19,6 +19,7 @@ public sealed partial class McpChannelConnection
         string? existingConversationId,
         Principal? principal,
         bool group,
+        string? turnKey,
         CancellationToken ct)
     {
         var client = Startable;
@@ -49,7 +50,8 @@ public sealed partial class McpChannelConnection
                     ["principal"] = principal is null
                         ? null
                         : JsonSerializer.SerializeToElement(principal, ChannelProtocol.SerializerOptions),
-                    ["group"] = group
+                    ["group"] = group,
+                    ["turnKey"] = turnKey
                 },
                 cancellationToken: starting).AsTask(), ct);
 

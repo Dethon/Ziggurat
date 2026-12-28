@@ -73,7 +73,7 @@ public record ChannelMessage
     // The turn this message opens, when the channel had one to mint. A channel that must know the
     // value before the reply comes back — voice, which dispatches a transcript and then has to
     // recognise the answer to it — mints it here; everyone else leaves it null and the conversation
-    // group mints one as it builds the turn.
+    // group mints one as it admits the message.
     public string? TurnKey { get; init; }
 
     // The id the sending page gave it (ChannelMessageNotification.SentAs).

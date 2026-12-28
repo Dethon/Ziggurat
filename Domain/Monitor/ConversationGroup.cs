@@ -82,6 +82,9 @@ internal sealed partial class ConversationGroup(
         // nobody vouched for or the guest.
         public Account? Person => Identity?.Account;
 
+        // Given as it was admitted, if it came without one (AdmitAsync).
+        public string Key => Message.TurnKey!;
+
         // A steer refused as it arrived, queued only so a turn gathering steers stops waiting for it. Never run.
         public bool Refused { get; init; }
 

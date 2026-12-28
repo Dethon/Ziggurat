@@ -145,7 +145,7 @@ public class DeliveryTargetResolver(
 
                     conversationId = await channel.CreateConversationAsync(
                         message.AgentId ?? "default", TopicName(message), message.Sender, message.Content,
-                        target.Address, shared, message.Principal, message.ReviewCopy?.Group ?? false, ct);
+                        target.Address, shared, message.Principal, message.ReviewCopy?.Group ?? false, message.TurnKey, ct);
                     wasMinted = true;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
@@ -203,6 +203,7 @@ public class DeliveryTargetResolver(
                     existingConversationId: target.ConversationId,
                     message.Principal,
                     message.ReviewCopy?.Group ?? false,
+                    message.TurnKey,
                     ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)

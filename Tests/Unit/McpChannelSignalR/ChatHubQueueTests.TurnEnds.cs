@@ -124,6 +124,26 @@ public sealed partial class ChatHubQueueTests
         asked.IsCompleted.ShouldBeFalse();
     }
 
+    // A stop reaches no fire's turn at the agent, so one cut before its first word says it later, while another's is
+    // awaited: the hub counted those announced, took it for that one's, and the one announced was the one refused.
+    [Fact]
+    public async Task AFireStoppedBeforeItsFirstWord_SaysNothing_InTheNextOnesPlace()
+    {
+        await FireAsync("water the plants", "stopped");
+        await HubFor(new SignedInCaller()).CancelTopic(TopicId);
+        await FireAsync("summarize my mail", "next");
+        var state = _streamService.GetStreamState(TopicId)!;
+        var page = Read(HubFor(new SignedInCaller()).ResumeStreamFrom(TopicId, StreamSeen.Of(state), CancellationToken.None));
+
+        await StreamAsync("the plants", "stopped", agentInitiated: true);
+        await EndAsync("stopped", agentInitiated: true);
+        await StreamAsync("no mail", "next", agentInitiated: true);
+        await EndAsync("next", agentInitiated: true);
+
+        await page.Ended;
+        Turns([.. state.BufferedMessages, .. page.Chunks()]).ShouldBe(["announced: summarize my mail", "fire agent: no mail", "fire end"]);
+    }
+
     // The end is in the state a page reads or on the wire it then opens, never in both and never in neither.
     [Theory]
     [InlineData("before the end")]
@@ -159,11 +179,11 @@ public sealed partial class ChatHubQueueTests
     }
 
     // As the agent announces a fire delivered into the conversation.
-    private async Task FireAsync(string prompt)
+    private async Task FireAsync(string prompt, string? turnKey = null)
     {
         await using var services = ToolServices();
         await CreateConversationTool.McpRun(
-            "jack", "", "scheduler", services, initialPrompt: prompt, existingConversationId: ConversationId);
+            "jack", "", "scheduler", services, initialPrompt: prompt, existingConversationId: ConversationId, turnKey: turnKey);
     }
 
     private Task EndAsync(string? turnKey = null, bool? agentInitiated = null) =>

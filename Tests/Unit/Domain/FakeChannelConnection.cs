@@ -75,6 +75,9 @@ internal sealed class FakeChannelConnection : IChannelConnection
 
     public List<bool> CreatedAsGroup { get; } = [];
 
+    // The key each was told its turn's replies carry.
+    public List<string?> AnnouncedKeys { get; } = [];
+
     public async Task<ReplyReceipt> SendReplyAsync(SendReplyParams reply, CancellationToken ct)
     {
         if (ReplyGate is not null)
@@ -238,11 +241,12 @@ internal sealed class FakeChannelConnection : IChannelConnection
         return Task.CompletedTask;
     }
 
-    public Task<string?> CreateConversationAsync(string agentId, string topicName, string sender, string? initialPrompt, string? address, string? existingConversationId, Principal? principal, bool group, CancellationToken ct)
+    public Task<string?> CreateConversationAsync(string agentId, string topicName, string sender, string? initialPrompt, string? address, string? existingConversationId, Principal? principal, bool group, string? turnKey, CancellationToken ct)
     {
         CreatedConversations.Add((agentId, topicName, sender, initialPrompt, existingConversationId));
         CreatedFor.Add(principal);
         CreatedAsGroup.Add(group);
+        AnnouncedKeys.Add(turnKey);
         return Task.FromResult(ConversationIdToReturn);
     }
 

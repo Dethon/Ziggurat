@@ -95,25 +95,14 @@ public sealed partial class StreamService
         }
     }
 
-    // A person's turn has no key the hub knows before its first word. A fire's has none either, but was announced.
+    // A person's turn has no key the hub knows before its first word; a fire's was named as it was announced.
     private bool IsCarried(string topicId, string key, bool aFires)
     {
-        if (_cutTurns.Contains(key))
-        {
-            return false;
-        }
-
         // ReSharper disable once InconsistentlySynchronizedField
         var stream = _streams.GetValueOrDefault(topicId);
-        if (aFires && stream?.Turns.Contains(key) != true)
+        if (_cutTurns.Contains(key) || (aFires && stream?.Turns.Contains(key) != true))
         {
-            if (stream is not { Announced: > 0 })
-            {
-                _cutTurns.Add(key);
-                return false;
-            }
-
-            stream.Announced--;
+            return false;
         }
 
         stream?.Turns.Add(key);

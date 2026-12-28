@@ -169,7 +169,7 @@ public sealed class ReplyThroughAReconnectTests : IAsyncLifetime
         CancellationToken.None);
 
     private Task<string?> CreateAsync() => _connection.CreateConversationAsync(
-        "jonas", "A topic", "fran", "hello", address: null, existingConversationId: null, principal: null, group: false,
+        "jonas", "A topic", "fran", "hello", address: null, existingConversationId: null, principal: null, group: false, turnKey: null,
         CancellationToken.None);
 
     private sealed record Settings : IMcpHostSettings

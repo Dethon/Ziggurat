@@ -34,10 +34,8 @@ internal sealed partial class ConversationGroup
         var firstReply = state.Metrics.MeasureLatency(
             LatencyStage.FirstReply,
             targets.Count > 0 ? targets[0].ConversationId : agentKey.ConversationId);
-        // A channel that must recognise its own answer (voice) mints the key before dispatch; every other
-        // turn gets one here.
         var turn = new Turn(
-            x.Message, targets, firstReply, x.Message.TurnKey ?? TurnKey.Mint(), state.Metrics, x.Identity,
+            x.Message, targets, firstReply, x.Key, state.Metrics, x.Identity,
             HouseholdChannels.HouseholdOf(x.Channel).HouseholdId);
         // An agent-initiated turn has no live stream on the receiving channel: announce it first.
         if (turn.Message.Origin is not null)
@@ -61,18 +59,17 @@ internal sealed partial class ConversationGroup
         // After the warmup, which builds the mounts. An agent with no sandbox keeps the attachment as context.
         foreach (var (message, (userMessage, _)) in messages.Zip(built))
         {
-            await LandAttachmentsAsync(message.Channel, message.Message, turn, state, userMessage);
+            await LandAttachmentsAsync(message, turn, state, userMessage);
         }
 
         return StreamAgentTurn(
             state, [.. built.Select(b => b.Message)], turn, [.. built.Select(b => b.Extraction).OfType<MemoryExtraction>()],
-            [.. messages.Skip(1).Select(m => m.Message.TurnKey).OfType<string>()], steering);
+            [.. messages.Skip(1).Select(m => m.Key)], steering);
     }
 
-    private async Task LandAttachmentsAsync(
-        IChannelConnection channel, ChannelMessage message, Turn turn, GroupState state, ChatMessage userMessage)
+    private async Task LandAttachmentsAsync(AdmittedTurn sent, Turn turn, GroupState state, ChatMessage userMessage)
     {
-        if (message.Attachments is not { Count: > 0 } attachments)
+        if (sent.Message.Attachments is not { Count: > 0 } attachments)
         {
             return;
         }
@@ -82,11 +79,11 @@ internal sealed partial class ConversationGroup
                 state.Agent.GetFileSystemRegistry(state.Thread),
                 attachments,
                 // Fetched as the turn's calls are signed, for the person it acts for.
-                (id, ct) => channel.FetchAttachmentAsync(id, userMessage.GetConversationContext(), ct),
+                (id, ct) => sent.Channel.FetchAttachmentAsync(id, userMessage.GetConversationContext(), ct),
                 userMessage.GetConversationContext(),
                 state.DeliveryKey.ConversationId,
                 // Each message's own key: steers in one turn may each send a file of the same name.
-                message.TurnKey ?? turn.TurnKey),
+                sent.Key),
             logger,
             _turnCt);
 

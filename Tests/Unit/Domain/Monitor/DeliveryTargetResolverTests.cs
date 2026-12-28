@@ -15,8 +15,8 @@ public class DeliveryTargetResolverTests
     {
         var m = new Mock<IChannelConnection>();
         m.SetupGet(c => c.ChannelId).Returns(id);
-        m.Setup(c => c.CreateConversationAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Principal?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string _, string _, string _, string? _, string? _, string? _, Principal? _, bool _, CancellationToken _) => $"minted-{id}");
+        m.Setup(c => c.CreateConversationAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Principal?>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, string _, string _, string? _, string? _, string? _, Principal? _, bool _, string? _, CancellationToken _) => $"minted-{id}");
         return m.Object;
     }
 
@@ -77,8 +77,8 @@ public class DeliveryTargetResolverTests
         captor.SetupGet(c => c.ChannelId).Returns("signalr");
         string? topic = null;
         captor.Setup(c => c.CreateConversationAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Principal?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .Callback((string _, string t, string _, string? _, string? _, string? _, Principal? _, bool _, CancellationToken _) => topic = t)
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Principal?>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Callback((string _, string t, string _, string? _, string? _, string? _, Principal? _, bool _, string? _, CancellationToken _) => topic = t)
             .ReturnsAsync("minted-signalr");
         var msg = new ChannelMessage
         {
@@ -103,7 +103,7 @@ public class DeliveryTargetResolverTests
         var failing = new Mock<IChannelConnection>();
         failing.SetupGet(c => c.ChannelId).Returns("signalr");
         failing.Setup(c => c.CreateConversationAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Principal?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Principal?>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new HttpRequestException("connection reset"));
         var channels = new[] { origin, failing.Object };
         var msg = new ChannelMessage
@@ -129,8 +129,8 @@ public class DeliveryTargetResolverTests
         notify.SetupGet(c => c.ChannelId).Returns("notify");
         notify.SetupGet(c => c.AttachOnly).Returns(true);
         notify.Setup(c => c.CreateConversationAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Principal?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string _, string _, string _, string? _, string? _, string? existing, Principal? _, bool _, CancellationToken _) => existing ?? "minted-notify");
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Principal?>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, string _, string _, string? _, string? _, string? existing, Principal? _, bool _, string? _, CancellationToken _) => existing ?? "minted-notify");
         var msg = new ChannelMessage
         {
             ConversationId = "fire-1", Content = "x", Sender = "s", ChannelId = "scheduling",
@@ -156,8 +156,8 @@ public class DeliveryTargetResolverTests
         voice.SetupGet(c => c.AttachOnly).Returns(true);
         voice.SetupGet(c => c.IsConnected).Returns(true);
         voice.Setup(c => c.CreateConversationAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Principal?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string _, string _, string _, string? _, string? _, string? existing, Principal? _, bool _, CancellationToken _) => existing);
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Principal?>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, string _, string _, string? _, string? _, string? existing, Principal? _, bool _, string? _, CancellationToken _) => existing);
         var topics = new Mock<IConversationFactory>();
         var fran = new Principal("scheduling", "u-fran", new Account("t-home", "u-fran"));
         topics.Setup(t => t.CreateAsync(It.IsAny<CreateConversationParams>(), It.IsAny<CancellationToken>()))
@@ -180,7 +180,7 @@ public class DeliveryTargetResolverTests
                 p.AgentId == "jonas" && p.TopicName == "Scheduled task" && p.Sender == "scheduler" && p.Principal == fran),
             It.IsAny<CancellationToken>()), Times.Once);
         voice.Verify(c => c.CreateConversationAsync(
-            "jonas", "Scheduled task", "scheduler", "riega las plantas", "kitchen-01", "7:9", fran, false,
+            "jonas", "Scheduled task", "scheduler", "riega las plantas", "kitchen-01", "7:9", fran, false, null,
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -289,7 +289,7 @@ public class DeliveryTargetResolverTests
         failing.SetupGet(c => c.ChannelId).Returns("signalr");
         failing.SetupGet(c => c.HostsReviewCopies).Returns(true);
         failing.Setup(c => c.CreateConversationAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Principal?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Principal?>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new HttpRequestException("connection reset"));
         var notConnected = new FakeChannelConnection { ChannelId = "signalr", HostsReviewCopies = true };
         var msg = new ChannelMessage
