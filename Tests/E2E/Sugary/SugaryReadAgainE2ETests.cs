@@ -70,6 +70,28 @@ public class SugaryReadAgainE2ETests(WebChatE2EFixture fixture)
         await Assertions.Expect(words).ToHaveValueAsync($"soup {tag}", new LocatorAssertionsToHaveValueOptions { Timeout = 30_000 });
     }
 
+    // The tab she was on is one the profile, once read, does not show: a man's has no Cycle, and the page was left blank.
+    [SkippableFact]
+    public async Task ATabTheProfileTakesAwayOnceItIsRead_GivesWayToTheFirstOne()
+    {
+        Skip.If(string.IsNullOrEmpty(fixture.SugaryUrl), "Sugary stack not available");
+
+        var dani = await fixture.AccountForAsync(fixture.NextUserIndex());
+        await using var phone = await PhoneAsync(dani);
+        var page = await phone.NewPageAsync();
+        var away = true;
+        await page.RouteAsync(url => new Uri(url).AbsolutePath is "/api/profile",
+            route => away ? route.AbortAsync() : JsonAsync(route, new JsonObject { ["sex"] = "male", ["measurements"] = new JsonArray() }));
+        await page.GotoAsync($"{fixture.SugaryUrl}/#cycle");
+        var on = page.Locator(".tabs .tab-on");
+        await Assertions.Expect(on).ToHaveTextAsync("Cycle", new LocatorAssertionsToHaveTextOptions { Timeout = 60_000 });
+
+        away = false;
+
+        await Assertions.Expect(on).ToHaveTextAsync("Meal", new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
+        await Assertions.Expect(page.GetByPlaceholder("Optional. For example", new PageGetByPlaceholderOptions { Exact = false })).ToBeVisibleAsync();
+    }
+
     // A period that could not be read left the last one's curve and figures under its name.
     [SkippableFact]
     public async Task APeriodThatCouldNotBeRead_ShowsNoOtherPeriodsFigures()

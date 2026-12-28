@@ -211,7 +211,9 @@ function Shell({
   const toast = useToast();
   const someoneElses = viewed !== null;
   const shown = visibleTabs(showsCycle(profile), someoneElses);
-  const [tab, setTab] = useState<Tab>(() => tabOf(window.location.hash, shown));
+  const [picked, setTab] = useState<Tab>(() => tabOf(window.location.hash, shown));
+  // The profile may be read after she picked one, and show fewer.
+  const tab = tabOf(hashOf(picked), shown);
   // A wide window sets the meal beside the log: one rail entry, both on screen together.
   const fused = fuses(shown, useWide());
   const workspace = fused && (tab === "meal" || tab === "log");

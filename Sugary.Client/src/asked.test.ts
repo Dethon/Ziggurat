@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "./api";
 import { AGAIN_MS, askUntilAnswered } from "./asked";
 
 beforeEach(() => {
@@ -22,6 +23,18 @@ describe("what the app opens on", () => {
 
     expect(answered.mock.calls).toEqual([["answer"]]);
     expect(ask).toHaveBeenCalledTimes(3);
+  });
+
+  // Each such answer sends the page to sign in, or to the notice: asked again, it set out anew before it had arrived.
+  it.each([401, 403])("is not asked for again once the person is told they may not (%i)", async (status) => {
+    const ask = vi.fn().mockRejectedValue(new ApiError(status, "no"));
+    const [answered, failed] = [vi.fn(), vi.fn()];
+    askUntilAnswered(ask, answered, failed);
+
+    await vi.advanceTimersByTimeAsync(AGAIN_MS * 10);
+
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(failed).toHaveBeenCalledTimes(1);
   });
 
   it("is not asked for again, nor shown, once it is no longer wanted", async () => {
