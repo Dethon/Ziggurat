@@ -1,3 +1,4 @@
+using System.Reactive.Linq;
 using Domain.DTOs.Channel;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
@@ -12,6 +13,8 @@ using WebChat.Client.State.Messages;
 using WebChat.Client.State.Space;
 using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Topics;
+using WebChat.Client.State.UserIdentity;
+using WebChat.Client.State.Visits;
 
 namespace Tests.Unit.WebChat.Client.State;
 
@@ -36,6 +39,8 @@ public sealed class InitializationEffectTests : IDisposable
     private readonly FakeLaunchLink _launch = new();
     private readonly RecordingLogger<InitializationEffect> _logger = new();
     private readonly TopicListReader _topicList;
+    private readonly FakeLastVisitStorage _storage = new();
+    private readonly LastVisitEffect _lastVisit;
     private readonly InitializationEffect _effect;
     private readonly ArmedClock _time = new();
 
@@ -54,6 +59,12 @@ public sealed class InitializationEffectTests : IDisposable
         _streamResumeService = new FakeStreamResumeService();
         _pushService = new FakePushSubscriptionService();
 
+        var messagesStore = new MessagesStore(_dispatcher);
+        var topicStreams = new TopicStreams(_dispatcher, messagesStore);
+        _lastVisit = new LastVisitEffect(
+            _dispatcher, _topicsStore, messagesStore, _streamingStore, topicStreams, _spaceStore,
+            new UserIdentityStore(_dispatcher), _connectionStore, _storage, new FakeOpenTopicMemory(), _launch, new FakePageReload(),
+            _time, new RecordingLogger<LastVisitEffect>());
         _topicList = new TopicListReader(
             _dispatcher, _topicsStore, _spaceStore, _topicService, _streamResumeService, _time,
             new RecordingLogger<TopicListReader>());
@@ -69,8 +80,9 @@ public sealed class InitializationEffectTests : IDisposable
             _pushService,
             _spaceStore,
             _topicList,
-            new TopicStreams(_dispatcher, new MessagesStore(_dispatcher)),
+            topicStreams,
             _launch,
+            _lastVisit,
             _logger,
             _time);
     }
@@ -130,6 +142,48 @@ public sealed class InitializationEffectTests : IDisposable
         await loading;
 
         _topicService.JoinedSpaces.ShouldBe(["default"]);
+        _topicsStore.State.SelectedAgentId.ShouldBe("agent-1");
+    }
+
+    // The connection is often made before the device's copy is read, and that is the hub answering nothing yet:
+    // the copy was thrown away for it, and the conversation the page was reloaded on gave way to a new one's
+    // greeting until the hub's list came.
+    [Fact]
+    public async Task HandleInitializeAsync_ConnectedBeforeTheDeviceIsRead_DrawsTheLastVisitAndThenAsksTheHub()
+    {
+        _topicService.WithSpace("default");
+        _agentService.Agents = [LastVisits.Agent];
+        _topicService.SeedTopic(TestChat.Topic("topic-1"));
+        _storage.Kept[LastVisit.KeyOf("default")] = LastVisitJson.Write(LastVisits.Of("topic-1", "topic-1"));
+        _storage.Kept[KeptConversation.KeyOf("topic-1")] = LastVisitJson.Write(LastVisits.Kept("topic-1", "where we left it"));
+        _storage.ReadGate = new TaskCompletionSource();
+        _calls.Reset();
+
+        var loading = _effect.HandleInitializeAsync();
+        _dispatcher.Dispatch(new ConnectionConnected());
+        await Tests.Eventually.Settle();
+        _calls.Calls.ShouldBe(["connect"]);
+        var shown = new List<string?>();
+        using var watching = _topicsStore.StateObservable.Skip(1).Subscribe(state => shown.Add(state.SelectedTopicId));
+        _storage.ReadGate.SetResult();
+        await loading;
+
+        shown.Distinct().ShouldBe(["topic-1"]);
+        _calls.Calls.Take(4).ShouldBe(["connect", "spaces", "join:default", "agents"]);
+    }
+
+    // A browser's storage has been known to hang as the app starts, and the hub alone can load the page.
+    [Fact]
+    public async Task HandleInitializeAsync_TheDeviceNeverRead_LoadsFromTheHubAllTheSame()
+    {
+        _topicService.WithSpace("default");
+        _agentService.Agents = [_agentOne];
+        _storage.ReadGate = new TaskCompletionSource();
+
+        var loading = _effect.HandleInitializeAsync();
+        await _time.AdvancePastAsync(InitializationEffect.LongestDraw);
+        await loading;
+
         _topicsStore.State.SelectedAgentId.ShouldBe("agent-1");
     }
 
@@ -543,6 +597,7 @@ public sealed class InitializationEffectTests : IDisposable
         _topicService.WithSpace("default");
         _agentService.Agents = [_agentOne];
         _effect.Dispose();
+        _lastVisit.Dispose();
 
         _dispatcher.Dispatch(new Initialize());
 

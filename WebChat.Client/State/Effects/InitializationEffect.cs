@@ -26,6 +26,7 @@ public sealed class InitializationEffect : IDisposable
     private readonly TopicListReader _topicList;
     private readonly TopicStreams _topicStreams;
     private readonly ILaunchLink _launch;
+    private readonly LastVisitEffect _lastVisit;
     private readonly ILogger<InitializationEffect> _logger;
     private readonly IDisposable _initializeRegistration;
     private readonly IDisposable _setAgentsRegistration;
@@ -33,6 +34,7 @@ public sealed class InitializationEffect : IDisposable
     private readonly IDisposable _becameLiveAgainSubscription;
     private readonly TimeProvider _timeProvider;
     private readonly CancellationTokenSource _disposal = new();
+    private Task _drawing = Task.CompletedTask;
     private int _awaitingAgentCatalog;
     private int _awaitingFirstConnect;
 
@@ -50,10 +52,12 @@ public sealed class InitializationEffect : IDisposable
         TopicListReader topicList,
         TopicStreams topicStreams,
         ILaunchLink launch,
+        LastVisitEffect lastVisit,
         ILogger<InitializationEffect> logger,
         TimeProvider timeProvider)
     {
         _launch = launch;
+        _lastVisit = lastVisit;
         _topicList = topicList;
         _topicStreams = topicStreams;
         _timeProvider = timeProvider;
@@ -83,8 +87,16 @@ public sealed class InitializationEffect : IDisposable
             _ => RetryAgentCatalogIfAwaitingAsync().LogFaults(_logger, nameof(ConnectionStore.BecameLiveAgain)));
     }
 
+    // How long the device is given to be read before the hub is asked without it: a browser's storage has been
+    // known to hang as the app starts, and the hub alone can load the page.
+    public static readonly TimeSpan LongestDraw = TimeSpan.FromSeconds(5);
+
     public async Task HandleInitializeAsync()
     {
+        // Read while the connection is made: neither waits for the other.
+        _drawing = _lastVisit.RestoreAsync();
+        _drawing.LogFaults(_logger, "the last visit");
+
         // Armed before the call: this connect's own inline steps below already do what session
         // recovery exists to do, so its epoch must not trigger recovery too. A connect that
         // never reaches Connected disarms it, so whichever epoch a later rebuild produces is
@@ -117,6 +129,12 @@ public sealed class InitializationEffect : IDisposable
     // no topic until a reload. Every step it repeats is one a load may do twice.
     private async Task InitializeConnectedAskingAgainAsync()
     {
+        // The last visit is drawn before the hub is asked anything: an answer ahead of it kept it from being
+        // drawn at all, and the conversation the page was reloaded on gave way to an empty screen until the
+        // hub's list came. What is drawn also names the space to join, which is then asked with the rest.
+        await _drawing.WaitAsync(LongestDraw, _timeProvider)
+            .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
+
         var delay = FirstRetryDelay;
         while (true)
         {

@@ -8,11 +8,19 @@ public sealed class FakeLastVisitStorage : ILastVisitStorage
 
     public int Clears { get; private set; }
 
-    public ValueTask<string?> ReadAsync(string key)
+    // Holds every read until it is set.
+    public TaskCompletionSource? ReadGate { get; set; }
+
+    public async ValueTask<string?> ReadAsync(string key)
     {
+        if (ReadGate is { } gate)
+        {
+            await gate.Task;
+        }
+
         lock (Kept)
         {
-            return ValueTask.FromResult(Kept.GetValueOrDefault(key));
+            return Kept.GetValueOrDefault(key);
         }
     }
 

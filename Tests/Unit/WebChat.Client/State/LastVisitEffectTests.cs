@@ -132,14 +132,18 @@ public sealed class LastVisitEffectTests : IDisposable
         _messages.State.MessagesByTopic.ShouldBeEmpty();
     }
 
+    // Reloaded a moment after it was opened, a conversation has no copy yet. It is still the one the page is on,
+    // and says nothing until the hub does.
     [Fact]
-    public async Task AConversationTheDeviceDidNotKeep_IsNotOpenedEmpty()
+    public async Task AConversationTheDeviceDidNotKeep_IsTheOneOpen_WithNothingDrawnOfIt()
     {
         Keep(LastVisits.Of("topic-2", "topic-1", "topic-2"));
 
         await _effect.RestoreAsync();
 
-        _topics.State.SelectedTopicId.ShouldBeNull();
+        _topics.State.SelectedTopicId.ShouldBe("topic-2");
+        _topics.State.SelectionRestored.ShouldBeTrue();
+        _messages.State.For("topic-2").IsDrawn.ShouldBeFalse();
     }
 
     [Fact]

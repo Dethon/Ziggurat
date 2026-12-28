@@ -174,12 +174,77 @@ public class WebChatLastVisitE2ETests(WebChatE2EFixture fixture)
                     """),
                 "the conversation to be kept", _budget, _poll);
             await KeepTheScreenAsync(page, $"three {tag}");
+            await page.AddInitScriptAsync(ConnectedBeforeTheDeviceIsReadScript);
             await page.ReloadAsync(new PageReloadOptions { WaitUntil = WaitUntilState.Commit });
             await QueueE2E.DrawnFromTheHubAsync(page);
             await Eventually.Settle();
             await ThePictureAndEveryFrameAfterAreTheSameAsync(page);
+
+            // Reloaded with no copy of it on the device, as a moment after it was opened: it is awaited, and
+            // the greeting of a new conversation is never on screen in its place.
+            await page.EvaluateAsync(
+                """
+                async () => {
+                    const database = await new Promise(resolve => { const open = indexedDB.open('webchat-last-visit'); open.onsuccess = () => resolve(open.result); });
+                    await new Promise(resolve => {
+                        const deleting = database.transaction('kept', 'readwrite');
+                        deleting.objectStore('kept').delete(IDBKeyRange.bound('conversation:', 'conversation;'));
+                        deleting.oncomplete = resolve;
+                    });
+                    database.close();
+                }
+                """);
+            await page.ReloadAsync(new PageReloadOptions { WaitUntil = WaitUntilState.Commit });
+            await QueueE2E.DrawnFromTheHubAsync(page);
+            var greeted = await page.EvaluateAsync<int>("() => window.__frames.filter(frame => frame.painted === null && frame.app && frame.app.split(' ')[1] !== '-').length");
+            greeted.ShouldBe(0, "frames that greeted a new conversation");
         }, isMobile: true, spoilsIt: true);
     }
+
+    // A good line's order of things, every time: the connection is up before the device's copy is read, and the
+    // hub's first answer comes after the picture has left. A live connection taken for the hub having answered
+    // left the copy undrawn, and an empty screen in between.
+    private const string ConnectedBeforeTheDeviceIsReadScript =
+        """
+        (() => {
+            const once = holds => new Promise(resolve => {
+                const look = () => holds() ? resolve() : setTimeout(look, 5);
+                look();
+            });
+            const connected = once(() => document.querySelector('#app [data-connection=connected]'));
+            const pictureLeft = once(() => document.querySelector('#app .main-layout') && !document.getElementById('last-screen'));
+
+            // The first message is the handshake's, which is what makes the connection live.
+            window.WebSocket = class extends WebSocket {
+                addEventListener(type, listener, options) {
+                    let handshake = true;
+                    super.addEventListener(type, type !== 'message' ? listener : event => {
+                        if (handshake) {
+                            handshake = false;
+                            listener(event);
+                        } else {
+                            pictureLeft.then(() => listener(event));
+                        }
+                    }, options);
+                }
+            };
+
+            let kept;
+            Object.defineProperty(window, 'lastVisit', {
+                get: () => kept,
+                set: storage => kept = {
+                    ...storage,
+                    read: async key => {
+                        if (key.startsWith('conversation:')) {
+                            await connected;
+                        }
+
+                        return await storage.read(key);
+                    }
+                }
+            });
+        })();
+        """;
 
     private sealed class Frame
     {
