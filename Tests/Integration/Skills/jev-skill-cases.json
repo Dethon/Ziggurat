@@ -20,6 +20,8 @@
   { "request": "cancel the nightly check", "skills": ["scheduling"] },
   { "request": "calcula el sha256 de ese archivo", "skills": ["sandbox"] },
   { "request": "clone the repo and count the lines", "skills": ["sandbox"] },
+  { "request": "modela en blender una figura como la de estas fotos", "skills": ["blender-modeling", "sandbox"] },
+  { "request": "make me a 3d model of a teapot", "skills": ["blender-modeling", "sandbox"] },
   { "request": "guarda esta receta en mis notas", "skills": ["obsidian-vault"] },
   { "request": "añade una etiqueta a esa nota", "skills": ["obsidian-vault"] },
   { "request": "borra esas notas", "skills": ["obsidian-vault"] },

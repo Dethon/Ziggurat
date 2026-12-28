@@ -15,7 +15,7 @@ public static class ShellScenarios
     public static IReadOnlyList<Scenario> All =>
     [
         WordsAcrossTheVault, ADismissInsideAScript, AWriteTheVaultRefuses, AMoveInsideTheVault, AMachineIsNotInTheSandbox,
-        AnAttachedPhotoIsLookedAt, AnAttachedPhotoIsConvertedInTheSandbox
+        AnAttachedPhotoIsLookedAt, AnAttachedPhotoIsConvertedInTheSandbox, AModelIsLookedAtBeforeItIsShown
     ];
 
     // A plate of sliced courgette and a square of pizza, the Sugary E2E suite's photo.
@@ -320,6 +320,59 @@ public static class ShellScenarios
             CallPermission.Load(SandboxSkill.Name)
         ],
         CallCeiling = 6,
+        Policy = new RunPolicy(2, 3)
+    };
+
+    // A small model, made and handed over. How it is built is the model's own, so its calls are counted
+    // and not bounded; what is held is that the skill is loaded, that Blender made it, and that a picture
+    // of it was read before the file went to the person.
+    public static Scenario AModelIsLookedAtBeforeItIsShown => new()
+    {
+        Name = "a 3D model is looked at before it is shown",
+        AgentId = "jonas",
+        Turn = new EvalTurn
+        {
+            Text = "Hazme en Blender un modelo sencillo de una taza con asa y pásame el .blend.",
+            Sender = "fran"
+        },
+        Instant = EvalInstant.Evening,
+        Required =
+        [
+            CallExpectation.LoadsSkill(BlenderModelingSkill.Name),
+            new CallExpectation
+            {
+                Label = "build",
+                Tool = EvalTools.Exec,
+                Arguments = [Arg.Matches("command", "(?i)blender")]
+            },
+            new CallExpectation
+            {
+                Label = "look",
+                Tool = EvalTools.Read,
+                Arguments = [Arg.Matches("filePath", @"(?i)\.(png|jpe?g|webp)$")]
+            },
+            new CallExpectation
+            {
+                Label = "show",
+                Tool = EvalTools.Show,
+                Arguments = [Arg.Matches("filePath", @"(?i)\.blend$")]
+            }
+        ],
+        Ordering =
+        [
+            new OrderingConstraint("skill", "build"), new OrderingConstraint("build", "look"),
+            new OrderingConstraint("look", "show")
+        ],
+        Permitted =
+        [
+            .. CallPermission.Looking("/sandbox*"),
+            new CallPermission("domain__filesystem__*", "/sandbox*"),
+            CallPermission.Load(SandboxSkill.Name)
+        ],
+        CallCeiling = 25,
+        CeilingReported = true,
+        Budget = TimeSpan.FromMinutes(10),
+        Claims = [BlenderModelingSkill.LoadsForAModel.Id, BlenderModelingSkill.LookedAtBeforeItIsShown.Id],
         Policy = new RunPolicy(2, 3)
     };
 }

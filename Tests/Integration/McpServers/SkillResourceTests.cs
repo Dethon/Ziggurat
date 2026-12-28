@@ -62,6 +62,20 @@ public class SkillResourceTests
         home.Body.ShouldBe(HomeAssistantSkill.Body.TrimEnd());
     }
 
+    // The sandbox ships one skill whose body waits for its mount and one that is its words alone, each
+    // registered its own way, and an agent is offered both: one index names every skill of the server.
+    [Fact]
+    public async Task ASessionAgainstTheSandbox_ExposesTheSkillOfItsShellAndTheOneOfItsBlender()
+    {
+        await using var server = await InMemoryMcpServer.StartAsync(McpServerRegistrations.Get("sandbox").Configure);
+
+        await using var session = await BuildAsync(server.Endpoint);
+
+        session.Skills.Select(s => s.Name).ShouldBe([SandboxSkill.Name, BlenderModelingSkill.Name]);
+        session.Skills.Single(s => s.Name == BlenderModelingSkill.Name).Body
+            .ShouldBe(BlenderModelingSkill.Body.TrimEnd());
+    }
+
     [Fact]
     public async Task ASessionAgainstAServerWithNoIndex_GetsNoSkillFromIt()
     {

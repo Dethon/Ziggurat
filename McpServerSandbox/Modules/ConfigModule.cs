@@ -61,6 +61,8 @@ public static class ConfigModule
                 var sandbox = sp.GetRequiredService<SandboxFileSystem>();
                 return SandboxSkill.Body(sandbox.MountPoint, sandbox.Workspace, sandbox.Shared, settings.ServesMounts);
             })
+            // Blender is in this server's image, so what a model is made by ships here too.
+            .AddSkills(BlenderModelingSkill.Text)
             .WithPrompts<McpSystemPrompt>();
 
         if (settings.Metrics.Url.Length > 0)

@@ -90,5 +90,11 @@ public static class ClaimExemptions
             "Checked negatively wherever a scenario names what the reply must not say — a diffuse "
             + "assertion no single scenario owns — but nothing checks the general rule: a scenario "
             + "about it needs a turn whose work is worth narrating."),
+        [BlenderModelingSkill.BareNeutralBodyFirst.Id] = new(ExemptionKind.Unwritten,
+            "Written on 2026-12-28 with the skill. A figure takes hours, so a scenario needs a turn that "
+            + "asks for the body alone and a judged check of the first turnaround it reads."),
+        [BlenderModelingSkill.OpensAsItRenders.Id] = new(ExemptionKind.Unwritten,
+            "Written on 2026-12-28 with the skill. A scenario needs the delivered .blend opened after the "
+            + "turn, each light's viewport visibility held against its render visibility."),
     };
 }

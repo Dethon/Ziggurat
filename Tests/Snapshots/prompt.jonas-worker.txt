@@ -1,4 +1,4 @@
-# jonas-worker — 6643 tokens across 15 sections and 10 skills
+# jonas-worker — 6766 tokens across 15 sections and 11 skills
 
   core_directive           CoreDirective         680 / 710    The agent assists rather than gatekeeps; it does not refuse or hedge a request the user owns, and it calls a tool only when it needs its answer.
   identity                 Identity               41 / 100    Which agent this is, before any tool or feature prompt is read.
@@ -22,6 +22,7 @@
   apps                     Skill                 130 / 130    body 5568 / 5570, served by mcp-apps
   obsidian-vault           Skill                 107 / 120    body 1552 / 1800, served by mcp-vault
   sandbox                  Skill                 123 / 130    body 1743 / 1750, served by mcp-sandbox
+  blender-modeling         Skill                 123 / 125    body 1716 / 1750, served by mcp-sandbox
   web-browsing             Skill                 121 / 130    body 2833 / 2840, served by mcp-websearch
   home-watches             Skill                 115 / 120    body 1757 / 2200, served by mcp-homeassistant
   home-assistant           Skill                 165 / 165    body 3645 / 3700, served by mcp-homeassistant
@@ -313,6 +314,10 @@ Proper nouns (people, places, titles of works) stay as they are -- do not transl
   <skill>
     <name>apps</name>
     <description>Built apps under `/apps` — a page or home-screen app showing the household&apos;s data (&quot;an app with my glucose today and what I ate&quot;), or telling whoever uses it when something changes (&quot;an app that notifies us when this page changes&quot;): making one, changing, checking, publishing, rolling back, renaming or deleting it, or finding why it broke. Not a request to be told or reminded that asks for no app. The app.json manifest, client library, background script, builds, ./check, ./publish, ./rollback and the errors file.</description>
+  </skill>
+  <skill>
+    <name>blender-modeling</name>
+    <description>Making or reworking a 3D model with Blender in the sandbox — a figure, a character, a prop, a machine, a whole scene — from pictures of it or from words, and every later correction of one (&quot;make a model in blender that looks like these photos&quot;, &quot;the hands look wrong&quot;, &quot;the back should be flatter&quot;). Not for converting, measuring or only rendering a model somebody already made. The order of work, bodies built bare and neutral first, the clay turnaround, the checks, handing over the .blend.</description>
   </skill>
   <skill>
     <name>countdown-timers</name>
