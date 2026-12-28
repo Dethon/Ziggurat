@@ -70,7 +70,7 @@ public sealed class MultiAgentFactorySoundTests
         _services.Setup(sp => sp.GetService(typeof(ModelTransport))).Returns(new ModelTransport(_wire));
         var spec = Spec(new ChatGptPlan("connection-1", [new("gpt-6.3-astra")])) with { OwnHistory = "agent-key:7:1" };
 
-        var heard = await Support(spec).Listener()!.WriteDownAsync([1, 2, 3], 0, default);
+        var heard = await Support(spec).Listener()!.WriteDownAsync([1, 2, 3], 0, null, default);
 
         heard.ShouldNotBeNullOrEmpty();
         var body = _wire.Bodies.ShouldHaveSingleItem();
@@ -98,7 +98,7 @@ public sealed class MultiAgentFactorySoundTests
         support.Inputs().Audio.ShouldBeFalse();
         support.Inputs().Video.ShouldBeFalse();
 
-        (await support.Listener()!.WriteDownAsync([1, 2, 3], 0, default)).ShouldNotBeNullOrEmpty();
+        (await support.Listener()!.WriteDownAsync([1, 2, 3], 0, null, default)).ShouldNotBeNullOrEmpty();
         _wire.Bodies.ShouldHaveSingleItem()["model"]!.GetValue<string>().ShouldBe("openai/hears");
     }
 
@@ -114,7 +114,7 @@ public sealed class MultiAgentFactorySoundTests
         asked.SetAppTurn(new AppTurn { AppId = "recorder", Instructions = "Answer the app." });
         var listener = Support(Spec(plan: null), publisher: publisher.Object).Listener;
 
-        await Turn.InAsync([asked], () => listener()!.WriteDownAsync([1, 2, 3], 0, default));
+        await Turn.InAsync([asked], () => listener()!.WriteDownAsync([1, 2, 3], 0, null, default));
 
         told.OfType<TokenUsageEvent>().ShouldHaveSingleItem().AppId.ShouldBe("recorder");
     }

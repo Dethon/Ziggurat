@@ -7,6 +7,8 @@ namespace Domain.Contracts;
 public interface ISoundListener
 {
     // A line an event, each starting with its second of the file, which the MP3 starts at `fromSeconds` of.
-    // Null where nothing could be written down: the model did not answer, or not in time.
-    Task<string?> WriteDownAsync(byte[] mp3, double fromSeconds, CancellationToken ct);
+    // Null where nothing could be written down: the model did not answer, or not in time. `question` is what the
+    // turn's model wants to know of the sound, null for nothing: its answer follows the lines, after a blank one,
+    // and counts any time in it from the start of the MP3.
+    Task<string?> WriteDownAsync(byte[] mp3, double fromSeconds, string? question, CancellationToken ct);
 }

@@ -217,6 +217,40 @@ public class VfsFileReadToolVideoTests
         _store.Written.ShouldAllBe(w => w.Image.MediaType == "image/jpeg");
     }
 
+    // Whoever asks about the sound wants it.
+    [Fact]
+    public async Task AQuestionAboutAVideosSound_AsksForTheSoundToo()
+    {
+        _reader.Answer = _withSound;
+        _listener.Answer = "[12] two beeps\n\nBoth of one pitch.";
+
+        var envelope = FsVideoReadResult.TryRead(
+            await Tool(acceptsVideo: false, hears: false, listener: _listener).RunAsync(VideoPath, listenFor: "Do they differ?"))!;
+
+        envelope.Heard.ShouldBe("[12] two beeps\n\nBoth of one pitch.");
+        envelope.Note!.ShouldContain("listenFor");
+        _listener.Asked!.Value.Question.ShouldBe("Do they differ?");
+    }
+
+    // Played to it in the clip or beside the frames, and neither where the stretch has none.
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(false, false, false)]
+    public async Task AQuestionFromAModelPlayedTheSound_IsLeftToIt(bool watches, bool soundApart, bool left)
+    {
+        if (!watches)
+        {
+            _reader.Answer = _withSound with { Sound = soundApart ? _withSound.Sound : null };
+        }
+
+        var envelope = FsVideoReadResult.TryRead(
+            await Tool(acceptsVideo: watches, listener: _listener).RunAsync(VideoPath, listenFor: "Do they differ?"))!;
+
+        _listener.Asked.ShouldBeNull();
+        (envelope.Note?.Contains("listenFor went to nobody") ?? false).ShouldBe(left);
+    }
+
     // One that watches video and hears has the sound in the clip. One that watches and does not hear has not.
     [Theory]
     [InlineData(true, false)]

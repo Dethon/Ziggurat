@@ -16,15 +16,32 @@ public sealed class SoundListenerTests
     {
         Answers("[0] Speaker 1: Hello.\n[4.5] two beeps");
 
-        (await Listener().WriteDownAsync([1, 2], 0, default)).ShouldBe("[0] Speaker 1: Hello.\n[4.5] two beeps");
+        (await Listener().WriteDownAsync([1, 2], 0, null, default)).ShouldBe("[0] Speaker 1: Hello.\n[4.5] two beeps");
 
         var parts = _asked.ShouldHaveSingleItem().Contents;
-        parts[0].ShouldBeOfType<TextContent>().Text.ShouldContain("Write down what is heard");
+        var ask = parts[0].ShouldBeOfType<TextContent>().Text;
+        ask.ShouldContain("Write down what is heard");
+        ask.ShouldEndWith("Never guess.");
         var sound = parts[1].ShouldBeOfType<DataContent>();
         (sound.MediaType, sound.Data.ToArray()).ShouldSatisfyAllConditions(
             x => x.MediaType.ShouldBe("audio/mpeg"), x => x.Item2.ShouldBe([1, 2]));
         _options!.MaxOutputTokens.ShouldBe(500);
         _client.Verify(c => c.Dispose());
+    }
+
+    // Never in place of the account: a model asked only what somebody expects to hear would hear it.
+    [Fact]
+    public async Task AQuestion_IsAskedAfterTheAccount_AndOnlyTheAccountsTimesAreTheFiles()
+    {
+        Answers("[1] a bang\n\nIt starts at 1 s and has no pitch.");
+
+        (await Listener().WriteDownAsync([1], 600, "Is there a pitch?", default))
+            .ShouldBe("[601] a bang\n\nIt starts at 1 s and has no pitch.");
+
+        var ask = _asked.ShouldHaveSingleItem().Contents[0].ShouldBeOfType<TextContent>().Text;
+        ask.ShouldStartWith("Write down what is heard");
+        ask.ShouldContain("something that is not there");
+        ask.ShouldEndWith("\nIs there a pitch?");
     }
 
     // The model hears the stretch alone, from its own nought: the seconds are the file's once it is answered.
@@ -44,7 +61,7 @@ public sealed class SoundListenerTests
     {
         Answers(answered);
 
-        (await Listener().WriteDownAsync([1], 600.2, default)).ShouldBe(expected);
+        (await Listener().WriteDownAsync([1], 600.2, null, default)).ShouldBe(expected);
     }
 
     [Fact]
@@ -52,18 +69,18 @@ public sealed class SoundListenerTests
     {
         Answers("[0] a", ChatFinishReason.Length);
 
-        (await Listener().WriteDownAsync([1], 0, default))!.ShouldContain("cut short");
+        (await Listener().WriteDownAsync([1], 0, null, default))!.ShouldContain("cut short");
     }
 
     [Fact]
     public async Task AFailureOrAnEmptyAnswer_IsNothingWrittenDown()
     {
         Answers(" ");
-        (await Listener().WriteDownAsync([1], 0, default)).ShouldBeNull();
+        (await Listener().WriteDownAsync([1], 0, null, default)).ShouldBeNull();
 
         _client.Setup(c => c.GetResponseAsync(It.IsAny<IEnumerable<ChatMessage>>(), It.IsAny<ChatOptions?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new HttpRequestException("no"));
-        (await Listener().WriteDownAsync([1], 0, default)).ShouldBeNull();
+        (await Listener().WriteDownAsync([1], 0, null, default)).ShouldBeNull();
     }
 
     // A read waits for it only so long, and a turn that is stopped stops it.
@@ -77,9 +94,9 @@ public sealed class SoundListenerTests
                 return new ChatResponse();
             });
 
-        (await Listener(seconds: 0.05).WriteDownAsync([1], 0, default)).ShouldBeNull();
+        (await Listener(seconds: 0.05).WriteDownAsync([1], 0, null, default)).ShouldBeNull();
         await Should.ThrowAsync<OperationCanceledException>(
-            () => Listener().WriteDownAsync([1], 0, new CancellationToken(canceled: true)));
+            () => Listener().WriteDownAsync([1], 0, null, new CancellationToken(canceled: true)));
     }
 
     private SoundListener Listener(double seconds = 60) =>
