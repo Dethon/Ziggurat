@@ -154,6 +154,25 @@ public sealed class SandboxWorkspaceTests : IDisposable
         (await File.ReadAllTextAsync(In("workspaces", Key("one"), "x", Key("two"), "notes.md"))).ShouldBe("mine");
     }
 
+    // However its name is spelled, what a move or a removal takes is the link, never what it leads to.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ALinkNamedWithATrailingSlash_IsItselfWhatIsMovedOrDeleted(bool moves)
+    {
+        var one = As("one");
+        await one.CreateAsync("home/real/notes.md", "kept", false, true, CancellationToken.None);
+        Directory.CreateSymbolicLink(In("home", "link"), In("home", "real"));
+
+        (moves
+            ? Refusal(await one.MoveAsync("home/link/", "home/moved", false, true, CancellationToken.None))
+            : Refusal(await one.DeleteAsync("home/link/", CancellationToken.None))).ShouldBeNull();
+
+        File.ReadAllText(In("home", "real", "notes.md")).ShouldBe("kept");
+        new DirectoryInfo(In("home", "link")).LinkTarget.ShouldBeNull();
+        (new DirectoryInfo(In("home", "moved")).LinkTarget is not null).ShouldBe(moves);
+    }
+
     // The deployment keeps everybody's /tmp beneath /run/sandbox, which is nobody's: taken whole, or written into, it
     // is every conversation's at once.
     [Theory]

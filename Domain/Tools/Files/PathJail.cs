@@ -63,15 +63,18 @@ public sealed class PathJail
 
     // Whether the path's own entry is in here, a link's wherever that leads: the link is what a move or a removal takes.
     public bool HoldsEntry(string fullPath) =>
-        EntryAt(Path.TrimEndingDirectorySeparator(fullPath)) is { } entry &&
+        EntryAt(fullPath) is { } entry &&
         IsUnder(entry, _physicalRoot.Value.Root, _physicalRoot.Value.WithSeparator);
 
-    // Where a path's own entry is: its directory resolved, and the last name not followed when it is a link. Null
-    // where that cannot be established.
-    public static string? EntryAt(string fullPath) =>
-        Path.GetDirectoryName(fullPath) is { Length: > 0 } parent
-            ? LandingOf(parent) is { } physical ? Path.Combine(physical, Path.GetFileName(fullPath)) : null
-            : fullPath;
+    // Where a path's own entry is: its directory resolved, and the last name not followed when it is a link, with a
+    // separator after it or not. Null where that cannot be established.
+    public static string? EntryAt(string fullPath)
+    {
+        var named = Path.TrimEndingDirectorySeparator(fullPath);
+        return Path.GetDirectoryName(named) is { Length: > 0 } parent
+            ? LandingOf(parent) is { } physical ? Path.Combine(physical, Path.GetFileName(named)) : null
+            : named;
+    }
 
     // Where what is at a path really is, or would be made, every link followed. Null where that cannot be established.
     //

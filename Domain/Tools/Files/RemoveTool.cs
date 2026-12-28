@@ -32,9 +32,11 @@ public class RemoveTool(IFileSystemClient client, LibraryPathConfig libraryPath,
 
         try
         {
+            // A link with a separator after its name is what it leads to, to the disk.
+            var entry = Path.TrimEndingDirectorySeparator(path);
             await (trashDirectory is null
-                ? client.MoveToTrash(path, cancellationToken)
-                : client.MoveToTrashIn(path, trashDirectory, cancellationToken));
+                ? client.MoveToTrash(entry, cancellationToken)
+                : client.MoveToTrashIn(entry, trashDirectory, cancellationToken));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
