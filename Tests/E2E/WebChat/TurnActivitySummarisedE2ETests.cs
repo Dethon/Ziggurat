@@ -12,7 +12,7 @@ namespace Tests.E2E.WebChat;
 // summary took, and then went on as one group. It is a line of its own now, between the group of what
 // the reply did before the summary and the group of what it has done since, while the reply streams
 // and when the conversation is read again.
-[Collection(WebChatE2ECollections.Approvals)]
+[Collection(WebChatE2ECollections.Chat)]
 [Trait("Category", "E2E")]
 public class TurnActivitySummarisedE2ETests(WebChatE2EFixture fixture)
 {

@@ -22,7 +22,7 @@ public class SugarySharedPhoneE2ETests(WebChatE2EFixture fixture)
         var tag = Guid.NewGuid().ToString("N")[..4];
         var eva = await fixture.AccountForAsync(fixture.NextUserIndex());
         var dani = await fixture.AccountForAsync(fixture.NextUserIndex());
-        var browser = (await fixture.CreatePageAsync()).Context.Browser!;
+        var browser = fixture.Browser;
         await using var phone = await browser.NewContextAsync(new BrowserNewContextOptions
         {
             ViewportSize = new ViewportSize { Width = 390, Height = 844 },

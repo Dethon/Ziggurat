@@ -32,7 +32,7 @@ public class SugaryViewingE2ETests(WebChatE2EFixture fixture)
         var reader = new Account(fixture.ElsewhereHousehold, readerId);
         var her = new Account(fixture.ElsewhereHousehold, herId);
 
-        var browser = (await fixture.CreatePageAsync()).Context.Browser!;
+        var browser = fixture.Browser;
         await using (var ownerContext = await browser.NewContextAsync(new BrowserNewContextOptions { IgnoreHTTPSErrors = true }))
         {
             await ownerContext.AddCookiesAsync(

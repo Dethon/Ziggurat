@@ -231,10 +231,17 @@ public sealed class SandboxE2EFixture : IAsyncLifetime
     }
 }
 
-// One container for every sandbox E2E class. A class fixture each would start a second container
-// for a subject that is per-image, not per-class.
+// Two containers for the sandbox E2E classes, which are one chain each: the apps' builds and what the image ships
+// in one, everything else in the other. A class fixture each would start a container a class for a subject that is
+// per-image.
 [CollectionDefinition(SandboxE2ECollection.Name)]
 public class SandboxE2ECollection : ICollectionFixture<SandboxE2EFixture>
 {
     public const string Name = "SandboxE2E";
+}
+
+[CollectionDefinition(SandboxE2EToolsCollection.Name)]
+public class SandboxE2EToolsCollection : ICollectionFixture<SandboxE2EFixture>
+{
+    public const string Name = "SandboxE2E.Tools";
 }

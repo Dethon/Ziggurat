@@ -15,7 +15,7 @@ namespace Tests.E2E.WebChat;
 // no apps. What a limit does to an ask is the origin's seam (AppAskCapsOverTheWireTests); the merge, bounds
 // and apps of the household the admin API's (HouseholdAppLimitsAdminTests). And the apps an agent built, as the
 // question before removing it names them, answered the same way.
-[Collection(WebChatE2ECollections.Hearth)]
+[Collection(WebChatE2ECollections.People)]
 [Trait("Category", "E2E")]
 public class HouseholdAppsE2ETests(WebChatE2EFixture fixture)
 {

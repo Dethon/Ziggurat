@@ -50,7 +50,7 @@ public class SugaryPantryE2ETests(WebChatE2EFixture fixture)
                 new JsonObject { ["foodId"] = sugar, ["amount"] = 150 })
         }));
 
-        var browser = (await fixture.CreatePageAsync()).Context.Browser!;
+        var browser = fixture.Browser;
         await using var anasPhone = await PhoneAsync(browser, ana);
         await using var danisPhone = await PhoneAsync(browser, dani);
         var anas = await RecipeSheetAsync(anasPhone, $"Bizcocho {tag}");

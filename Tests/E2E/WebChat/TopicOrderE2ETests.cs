@@ -8,7 +8,7 @@ namespace Tests.E2E.WebChat;
 // since, on every page of theirs. What only a browser can show is the gesture itself (js/topic-order.js) against
 // what else the same press means there: a click opens a conversation, a swipe scrolls the list, and a pull on a
 // short one moves the sheet.
-[Collection(WebChatE2ECollections.Topics)]
+[Collection(WebChatE2ECollections.Queue)]
 [Trait("Category", "E2E")]
 public sealed class TopicOrderE2ETests(WebChatE2EFixture fixture) : HearthE2EBase
 {

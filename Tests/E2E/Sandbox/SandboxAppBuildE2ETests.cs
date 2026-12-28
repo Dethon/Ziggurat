@@ -25,7 +25,7 @@ namespace Tests.E2E.Sandbox;
 // mechanism; what this holds is that the mount's declared operations, its refusals and its publish
 // carry a build's bytes, text and binary alike, unchanged from the home to what the app serves.
 [Trait("Category", "E2E")]
-[Collection(SandboxE2ECollection.Name)]
+[Collection(SandboxE2EToolsCollection.Name)]
 public class SandboxAppBuildE2ETests(SandboxE2EFixture fixture) : IAsyncLifetime
 {
     private const string Slug = "glucose";

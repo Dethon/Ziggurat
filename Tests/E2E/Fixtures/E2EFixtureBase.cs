@@ -19,6 +19,10 @@ public abstract class E2EFixtureBase : IAsyncLifetime
     private IBrowser? _ownBrowser;
     private readonly List<IBrowserContext> _mine = [];
 
+    // For a test whose pages are not the fixture's own: contexts it opens and closes itself, beside each other's.
+    public IBrowser Browser =>
+        _ownBrowser ?? _browser ?? throw new InvalidOperationException("Browser not initialized. Call InitializeAsync first.");
+
     // Flags a fixture's pages need that the shared browser cannot carry, since Chromium takes them per
     // process (a host-resolver rule naming a port the stack picked): such a fixture launches a browser of
     // its own, once its containers are up, with the shared one's flags and these.
@@ -120,11 +124,6 @@ public abstract class E2EFixtureBase : IAsyncLifetime
 
     private async Task<IPage> CreatePageCoreAsync(bool hasTouch, bool isMobile, bool withServiceWorker)
     {
-        if (_browser is null)
-        {
-            throw new InvalidOperationException("Browser not initialized. Call InitializeAsync first.");
-        }
-
         // This fixture's own contexts only. The browser is shared now, so closing everything on it
         // would shut a page a collection running beside this one is still driving.
         foreach (var ctx in _mine.ToList())
@@ -134,7 +133,7 @@ public abstract class E2EFixtureBase : IAsyncLifetime
             _mine.Remove(ctx);
         }
 
-        var context = await (_ownBrowser ?? _browser).NewContextAsync(new BrowserNewContextOptions
+        var context = await Browser.NewContextAsync(new BrowserNewContextOptions
         {
             IgnoreHTTPSErrors = true,
             HasTouch = hasTouch || isMobile,

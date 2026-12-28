@@ -13,7 +13,7 @@ namespace Tests.E2E.Sandbox;
 // cannot have at all — a command is unprivileged. Held as the command's user sees it, under the minimal PATH a command gets,
 // because a tool installed where only root's PATH finds it is a tool the agent installs again.
 [Trait("Category", "E2E")]
-[Collection(SandboxE2ECollection.Name)]
+[Collection(SandboxE2EToolsCollection.Name)]
 public partial class SandboxToolingE2ETests(SandboxE2EFixture fixture) : IAsyncLifetime
 {
     private readonly string _work = $"tooling-{Guid.NewGuid():N}";
