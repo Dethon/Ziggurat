@@ -65,13 +65,13 @@ public sealed class RedisChatMessageStore(
         var underWay = new UnderWay(handle ?? new TurnSteering());
         _underWay.AddOrUpdate(session, underWay);
         await using var updates = reply.GetAsyncEnumerator(ct);
-        while (await NextAsync())
+        while (await nextAsync())
         {
             underWay.Turn?.Stream(updates.Current);
             yield return updates.Current;
         }
 
-        async Task<bool> NextAsync()
+        async Task<bool> nextAsync()
         {
             try
             {
