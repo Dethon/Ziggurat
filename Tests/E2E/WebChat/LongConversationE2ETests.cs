@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 using Shouldly;
@@ -129,7 +130,7 @@ public class LongConversationE2ETests(WebChatE2EFixture fixture)
     private sealed class HubWire
     {
         private readonly List<string> _heard = [];
-        private IWebSocketRoute? _socket;
+        private readonly ConcurrentQueue<IWebSocketRoute> _sockets = new();
 
         public bool RefusesSteps { get; set; }
 
@@ -156,11 +157,11 @@ public class LongConversationE2ETests(WebChatE2EFixture fixture)
             }
         }
 
-        public Task CutAsync() => _socket!.CloseAsync(new WebSocketRouteCloseOptions { Code = 1011, Reason = "cut" });
+        public Task CutAsync() => QueueE2E.CutAsync(_sockets);
 
         private void Carry(IWebSocketRoute socket)
         {
-            _socket = socket;
+            _sockets.Enqueue(socket);
             var hub = socket.ConnectToServer();
             socket.OnMessage(frame =>
             {

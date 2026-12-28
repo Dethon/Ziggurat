@@ -20,6 +20,11 @@ public static class QueueE2E
         await WebChatE2ETests.SendAsync(input);
     }
 
+    // Every connection to the hub the page was seen to make: slow to connect, it makes another attempt beside the
+    // first, and the last one made is not always the one it kept.
+    public static Task CutAsync(IEnumerable<IWebSocketRoute> hubSockets) => Task.WhenAll(hubSockets.Select(
+        socket => socket.CloseAsync(new WebSocketRouteCloseOptions { Code = 1011, Reason = "cut" })));
+
     public static async Task HoldOnAnApprovalAsync(IPage page, string demand)
     {
         await SendAsync(page, demand);

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 using Shouldly;
@@ -258,14 +259,14 @@ public class TurnActivityE2ETests(WebChatE2EFixture fixture)
         }
     }
 
-    private async Task<(IPage Page, List<IWebSocketRoute> HubSockets)> PageWithCuttableHubAsync()
+    private async Task<(IPage Page, ConcurrentQueue<IWebSocketRoute> HubSockets)> PageWithCuttableHubAsync()
     {
         var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        var hubSockets = new List<IWebSocketRoute>();
+        var hubSockets = new ConcurrentQueue<IWebSocketRoute>();
         await page.RouteWebSocketAsync(new Regex("/hubs/chat"), socket =>
         {
             socket.ConnectToServer();
-            hubSockets.Add(socket);
+            hubSockets.Enqueue(socket);
         });
         await GotoWebChatAsync(page, fixture.WebChatUrl);
         await SelectAgentAsync(page);
@@ -274,7 +275,7 @@ public class TurnActivityE2ETests(WebChatE2EFixture fixture)
 
     // Watches what the page draws from before the cut, cuts the hub's socket, and waits for the page to be
     // live on one of its own making.
-    private static async Task CutAndComeBackAsync(IPage page, List<IWebSocketRoute> hubSockets)
+    private static async Task CutAndComeBackAsync(IPage page, ConcurrentQueue<IWebSocketRoute> hubSockets)
     {
         await page.EvaluateAsync(
             """
@@ -297,7 +298,7 @@ public class TurnActivityE2ETests(WebChatE2EFixture fixture)
             """);
 
         var open = hubSockets.Count;
-        await hubSockets[^1].CloseAsync(new WebSocketRouteCloseOptions { Code = 1011, Reason = "cut" });
+        await CutAsync(hubSockets);
         await Eventually.Until(() => hubSockets.Count > open, "the page opens a connection in place of the cut one");
         await Assertions.Expect(page.Locator(".header .connection-status[data-connection=connected]"))
             .ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });

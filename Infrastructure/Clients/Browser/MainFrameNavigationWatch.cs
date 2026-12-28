@@ -54,7 +54,7 @@ internal sealed class MainFrameNavigationWatch : IDisposable
             arrived = _arrived.Task;
         }
 
-        var first = await Task.WhenAny(arrived, Task.Delay(deadline, ct));
+        var first = await Task.WhenAny(arrived, Task.Delay(deadline, _page.Time, ct));
         ct.ThrowIfCancellationRequested();
         return ReferenceEquals(first, arrived);
     }

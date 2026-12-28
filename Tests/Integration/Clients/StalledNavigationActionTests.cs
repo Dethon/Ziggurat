@@ -1,4 +1,4 @@
-using System.Diagnostics;
+using System.Collections.Concurrent;
 using Domain.Contracts;
 using Domain.Judgments;
 using Infrastructure.Clients.Browser;
@@ -31,18 +31,31 @@ public class StalledNavigationActionTests(IsolatedSessionBrowserFixture fixture)
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
+        // Counted, not timed: beside a second suite the rest of a gesture took longer than the wait itself.
+        var waits = new CountedWaits();
         await StalledSite.WithPageAsync(fixture, () => { }, async (browser, sessionId, snapshot) =>
         {
-            var watch = Stopwatch.StartNew();
             var gone = await browser.ActionAsync(new WebActionRequest(sessionId, RefOf(snapshot, element), action, value));
-            watch.Stop();
 
             // The gesture landed: what did not answer is the page it asked for, and the answer says so.
             gone.Status.ShouldBe(WebActionStatus.Success, gone.ErrorMessage);
             gone.NavigationOccurred.ShouldBeFalse();
             gone.Note.ShouldNotBeNull().ShouldContain("has not answered");
-            watch.Elapsed.ShouldBeLessThan(StalledSite.Deadline * 2.5 + TimeSpan.FromSeconds(5));
-        });
+            waits.Of(StalledSite.Deadline).ShouldBe(1);
+        }, waits);
+    }
+
+    private sealed class CountedWaits : TimeProvider
+    {
+        private readonly ConcurrentQueue<TimeSpan> _spans = new();
+
+        public int Of(TimeSpan span) => _spans.Count(one => one == span);
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            _spans.Enqueue(dueTime);
+            return base.CreateTimer(callback, state, dueTime, period);
+        }
     }
 }
 
@@ -65,12 +78,14 @@ internal static class StalledSite
         """;
 
     public static async Task WithPageAsync(
-        IsolatedSessionBrowserFixture fixture, Action onExport, Func<PlaywrightWebBrowser, string, string, Task> test)
+        IsolatedSessionBrowserFixture fixture, Action onExport, Func<PlaywrightWebBrowser, string, string, Task> test,
+        TimeProvider? clock = null)
     {
         var site = $"https://stalled-{Guid.NewGuid():N}.test";
         var never = new TaskCompletionSource();
         await using var browser = new PlaywrightWebBrowser(
-            browserFactory: TestPlaywright.Camoufox(fixture.WsEndpoint!), gestureNavigationDeadline: Deadline);
+            browserFactory: TestPlaywright.Camoufox(fixture.WsEndpoint!), gestureNavigationDeadline: Deadline,
+            clock: clock);
         await browser.RouteOnContextAsync($"{site}/**", route => new Uri(route.Request.Url).AbsolutePath switch
         {
             "/never" => never.Task,
