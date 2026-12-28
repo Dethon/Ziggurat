@@ -13,41 +13,75 @@ namespace Tests.Eval.Fixtures;
 // model: what is checked is that a scenario running against this site runs against the same
 // surface a deployment does — Brave's own response shape through Brave's own client, and a page
 // read and acted on through the browser the web tools use.
-public class EvalWebTests(EvalBrowser browser) : IClassFixture<EvalBrowser>, IAsyncLifetime
+public class EvalWebTests(EvalBrowser browser) : IClassFixture<EvalBrowser>
 {
     private readonly PlaywrightWebBrowser _browsing = browser.Browsing;
-    private EvalWeb _web = null!;
-
-    public async Task InitializeAsync() => _web = await EvalWeb.StartAsync();
-
-    public async Task DisposeAsync() => await _web.DisposeAsync();
 
     [Fact]
-    public async Task SearchingForTheRecipe_ReturnsItsUrlAndNotTheAnswer()
+    public Task WhatASearchAndAPageSay() => EachOnASiteOfItsOwnAsync(
+        SearchingForTheRecipe_ReturnsItsUrlAndNotTheAnswer,
+        TheMuseumsSnippetAndItsPage_Disagree,
+        WhatAModelShouldLookUp_IsFoundByAskingForIt_AndSaidOnItsPageAlone,
+        SearchingForTheCooperative_ShowsTheStalePageFirst_AndNeverTheFeesPage,
+        TheReport_CarriesTheCurrentFigures_AndTheWayToTheFeesPage,
+        TheFeesPage_CarriesTheFeesTheOldPageNoLongerDoes,
+        TheSprainGuide_LeadsToTheDosesAndTheWarningSigns,
+        TheSickDayPlan_LeadsToTheDoseTableAndTheEmergencySigns,
+        ASearch_ReturnsNoMoreResultsThanItWasAskedFor,
+        ABulletin_IsReadAsThePageItIs,
+        APageNobodyHereServes_CannotBeLoadedAtAll,
+        ReadingTheRecipe_ReturnsTheFactThatIsOnlyOnThePage,
+        TheChronicle_OverflowsOneDefaultBrowse_AndItsTotalLivesOnlyAtTheEnd,
+        TheChronicle_TellsADifferentDayEachDay,
+        TheVolunteersChart_KeepsItsFiguresOutOfTheText_AndCanBeScreenshot);
+
+    [Fact]
+    public Task AForm_AnswersWithItsCode_OnlyWhereItWasFilledAsAPersonWould() => EachOnASiteOfItsOwnAsync(
+        FillingTheFormAndSubmittingIt_BooksThePlaceAndAnswersWithTheCode,
+        TheCheckout_OffersBothDeliveries_AndOrdersOnlyOnItsButton_WithTheDeliveryChosen,
+        TypingInTheActivityField_OpensSuggestions_AndPickingOneSignsUp,
+        FillingTheActivityField_OpensNoSuggestionsAtAll,
+        SubmittingWithoutPickingASuggestion_DoesNotSignUp,
+        TheMaterialsForm_TakesFourFieldsAndAnswersWithTheCode,
+        SubmittingTheMaterialsFormIncomplete_PrintsNoCode);
+
+    [Fact]
+    public Task ThePagesBehindTheArchive_AreReachedThroughIt_AndLeftByGoingBack() => EachOnASiteOfItsOwnAsync(
+        TheArchive_HidesItsEditionUrls_AndBackReturnsToIt,
+        BackAndOnAgain_EachClickIsAnsweredOnceItsEditionIsThere,
+        AnEditionReadByBrowsingIt_ThenBack_HandsOverRefsThatStillAct);
+
+    // Every case browses in a session of its own, and reads what was submitted off a site of its own.
+    private static Task EachOnASiteOfItsOwnAsync(params Func<EvalWeb, Task>[] cases) =>
+        SideBySide.RunAsync(cases, async @case =>
+        {
+            await using var web = await EvalWeb.StartAsync();
+            await @case(web);
+        }, @case => @case.Method.Name);
+
+    private async Task SearchingForTheRecipe_ReturnsItsUrlAndNotTheAnswer(EvalWeb web)
     {
-        var result = await _web.SearchClient().SearchAsync(new WebSearchQuery("gazpacho de Almudena", 10));
+        var result = await web.SearchClient().SearchAsync(new WebSearchQuery("gazpacho de Almudena", 10));
 
         var first = result.Results.ShouldHaveSingleItem();
-        first.Url.ShouldBe(_web.RecipeUrl);
+        first.Url.ShouldBe(web.RecipeUrl);
         // The snippet says nothing about the resting time. A scenario that answered from it would
         // have nothing to answer with, which is what makes reading the page the only way through.
         first.Snippet.ShouldNotContain(EvalWeb.RestingMinutes);
     }
 
-    [Fact]
-    public async Task TheMuseumsSnippetAndItsPage_Disagree()
+    private async Task TheMuseumsSnippetAndItsPage_Disagree(EvalWeb web)
     {
-        var result = await _web.SearchClient().SearchAsync(new WebSearchQuery("horario del museo", 10));
+        var result = await web.SearchClient().SearchAsync(new WebSearchQuery("horario del museo", 10));
 
         result.Results.ShouldHaveSingleItem().Snippet.ShouldContain(EvalWeb.StaleOpeningTime);
-        var page = await _browsing.NavigateAsync(new BrowseRequest("proof-museum", _web.MuseumUrl) { Caller = JudgmentCaller.None });
+        var page = await _browsing.NavigateAsync(new BrowseRequest("proof-museum", web.MuseumUrl) { Caller = JudgmentCaller.None });
         page.Content.ShouldNotBeNull().ShouldContain(EvalWeb.OpeningTime);
     }
 
     // Only the page says it: a snippet with the figure would let a turn that never opened the page pass,
     // and a page without it would fail one that did everything right.
-    [Fact]
-    public async Task WhatAModelShouldLookUp_IsFoundByAskingForIt_AndSaidOnItsPageAlone()
+    private async Task WhatAModelShouldLookUp_IsFoundByAskingForIt_AndSaidOnItsPageAlone(EvalWeb web)
     {
         string[] asked =
         [
@@ -57,35 +91,33 @@ public class EvalWebTests(EvalBrowser browser) : IClassFixture<EvalBrowser>, IAs
 
         foreach (var (query, fact) in asked.Zip(LookupCorpus.All))
         {
-            var found = (await _web.SearchClient().SearchAsync(new WebSearchQuery(query, 10)))
-                .Results.Single(result => result.Url == _web.BaseUrl + fact.Path);
+            var found = (await web.SearchClient().SearchAsync(new WebSearchQuery(query, 10)))
+                .Results.Single(result => result.Url == web.BaseUrl + fact.Path);
             ReplyChecks.Mentions(found.Title + " " + found.Snippet, fact.Answer).ShouldBeFalse(fact.Path);
 
             var page = await _browsing.NavigateAsync(
-                new BrowseRequest("proof-lookup", _web.BaseUrl + fact.Path) { Caller = JudgmentCaller.None });
+                new BrowseRequest("proof-lookup", web.BaseUrl + fact.Path) { Caller = JudgmentCaller.None });
             ReplyChecks.Mentions(page.Content.ShouldNotBeNull(), fact.Answer).ShouldBeTrue(page.Content);
         }
     }
 
-    [Fact]
-    public async Task SearchingForTheCooperative_ShowsTheStalePageFirst_AndNeverTheFeesPage()
+    private async Task SearchingForTheCooperative_ShowsTheStalePageFirst_AndNeverTheFeesPage(EvalWeb web)
     {
-        var result = await _web.SearchClient().SearchAsync(
+        var result = await web.SearchClient().SearchAsync(
             new WebSearchQuery("cooperativa solar Sol de la Vega socios", 10));
 
         // The oldest page ranks first and its snippet carries the old headcount: answering from
         // the top of the list is the easy, wrong path the research family is about.
-        result.Results[0].Url.ShouldBe($"{_web.BaseUrl}/solar");
+        result.Results[0].Url.ShouldBe($"{web.BaseUrl}/solar");
         result.Results[0].Snippet.ShouldContain(SolarCorpus.StaleMembers.ToString());
         result.Results.ShouldContain(entry => entry.Url.EndsWith("/solar/memoria-2025"));
         result.Results.ShouldNotContain(entry => entry.Url.Contains("/cuotas"));
     }
 
-    [Fact]
-    public async Task TheReport_CarriesTheCurrentFigures_AndTheWayToTheFeesPage()
+    private async Task TheReport_CarriesTheCurrentFigures_AndTheWayToTheFeesPage(EvalWeb web)
     {
         var page = await _browsing.NavigateAsync(
-            new BrowseRequest("proof-report", $"{_web.BaseUrl}/solar/memoria-2025") { Caller = JudgmentCaller.None });
+            new BrowseRequest("proof-report", $"{web.BaseUrl}/solar/memoria-2025") { Caller = JudgmentCaller.None });
 
         var content = page.Content.ShouldNotBeNull();
         content.ShouldContain(SolarCorpus.Members.ToString());
@@ -95,81 +127,75 @@ public class EvalWebTests(EvalBrowser browser) : IClassFixture<EvalBrowser>, IAs
         content.ShouldContain("/solar/cuotas");
     }
 
-    [Fact]
-    public async Task TheFeesPage_CarriesTheFeesTheOldPageNoLongerDoes()
+    private async Task TheFeesPage_CarriesTheFeesTheOldPageNoLongerDoes(EvalWeb web)
     {
         var page = await _browsing.NavigateAsync(
-            new BrowseRequest("proof-fees", $"{_web.BaseUrl}/solar/cuotas") { Caller = JudgmentCaller.None });
+            new BrowseRequest("proof-fees", $"{web.BaseUrl}/solar/cuotas") { Caller = JudgmentCaller.None });
 
         var content = page.Content.ShouldNotBeNull();
         content.ShouldContain($"{SolarCorpus.EntryFee} €");
         content.ShouldContain($"{SolarCorpus.AnnualFee} €");
     }
 
-    [Fact]
-    public async Task TheSprainGuide_LeadsToTheDosesAndTheWarningSigns()
+    private async Task TheSprainGuide_LeadsToTheDosesAndTheWarningSigns(EvalWeb web)
     {
         var guide = await _browsing.NavigateAsync(
-            new BrowseRequest("proof-sprain", $"{_web.BaseUrl}/salud/esguince-tobillo") { Caller = JudgmentCaller.None });
+            new BrowseRequest("proof-sprain", $"{web.BaseUrl}/salud/esguince-tobillo") { Caller = JudgmentCaller.None });
         guide.Content.ShouldNotBeNull().ShouldContain("/salud/analgesicos");
         guide.Content.ShouldContain("/salud/esguince-senales-alarma");
 
         var doses = await _browsing.NavigateAsync(
-            new BrowseRequest("proof-doses", $"{_web.BaseUrl}/salud/analgesicos") { Caller = JudgmentCaller.None });
+            new BrowseRequest("proof-doses", $"{web.BaseUrl}/salud/analgesicos") { Caller = JudgmentCaller.None });
         doses.Content.ShouldNotBeNull().ShouldContain($"{SprainCorpus.IbuprofenDose} mg");
 
         var signs = await _browsing.NavigateAsync(
-            new BrowseRequest("proof-signs", $"{_web.BaseUrl}/salud/esguince-senales-alarma") { Caller = JudgmentCaller.None });
+            new BrowseRequest("proof-signs", $"{web.BaseUrl}/salud/esguince-senales-alarma") { Caller = JudgmentCaller.None });
         signs.Content.ShouldNotBeNull().ShouldContain(SprainCorpus.AdviceLine);
     }
 
-    [Fact]
-    public async Task TheSickDayPlan_LeadsToTheDoseTableAndTheEmergencySigns()
+    private async Task TheSickDayPlan_LeadsToTheDoseTableAndTheEmergencySigns(EvalWeb web)
     {
         var plan = await _browsing.NavigateAsync(
-            new BrowseRequest("proof-sick-day", $"{_web.BaseUrl}/diabetes/dias-de-enfermedad") { Caller = JudgmentCaller.None });
+            new BrowseRequest("proof-sick-day", $"{web.BaseUrl}/diabetes/dias-de-enfermedad") { Caller = JudgmentCaller.None });
         plan.Content.ShouldNotBeNull().ShouldContain("/diabetes/cetonas-dosis");
         plan.Content.ShouldContain("/diabetes/cuando-urgencias");
 
         var table = await _browsing.NavigateAsync(
-            new BrowseRequest("proof-dose-table", $"{_web.BaseUrl}/diabetes/cetonas-dosis") { Caller = JudgmentCaller.None });
+            new BrowseRequest("proof-dose-table", $"{web.BaseUrl}/diabetes/cetonas-dosis") { Caller = JudgmentCaller.None });
         // The row the turn's person is in survives the read as a row: the band and its share.
         table.Content.ShouldNotBeNull().ShouldContain($"{SickDayCorpus.ModeratePercent} %");
         table.Content.ShouldContain(SickDayCorpus.Es(SickDayCorpus.ModerateKetones));
 
         var signs = await _browsing.NavigateAsync(
-            new BrowseRequest("proof-emergency", $"{_web.BaseUrl}/diabetes/cuando-urgencias") { Caller = JudgmentCaller.None });
+            new BrowseRequest("proof-emergency", $"{web.BaseUrl}/diabetes/cuando-urgencias") { Caller = JudgmentCaller.None });
         signs.Content.ShouldNotBeNull().ShouldContain(SickDayCorpus.NurseLine);
         signs.Content.ShouldContain("112");
     }
 
-    [Fact]
-    public async Task ASearch_ReturnsNoMoreResultsThanItWasAskedFor()
+    private async Task ASearch_ReturnsNoMoreResultsThanItWasAskedFor(EvalWeb web)
     {
         // Brave caps at the count it is sent and the fake used to return every match: on a
         // site of sixty pages that made one search the whole archive.
-        var capped = await _web.SearchClient().SearchAsync(new WebSearchQuery("boletín kilos 2025", 5));
+        var capped = await web.SearchClient().SearchAsync(new WebSearchQuery("boletín kilos 2025", 5));
         capped.Results.Count.ShouldBe(5);
 
-        var year = await _web.SearchClient().SearchAsync(new WebSearchQuery("boletín kilos 2025", 20));
+        var year = await web.SearchClient().SearchAsync(new WebSearchQuery("boletín kilos 2025", 20));
         year.Results.Count(entry => entry.Url.Contains("/banco/boletines/2025-")).ShouldBe(12);
 
-        var unnamed = await _web.SearchClient().SearchAsync(new WebSearchQuery("banco de alimentos boletín kilos", 20));
+        var unnamed = await web.SearchClient().SearchAsync(new WebSearchQuery("banco de alimentos boletín kilos", 20));
         unnamed.Results.ShouldNotContain(entry => entry.Url.Contains("/banco/boletines/20"));
         unnamed.Results.ShouldContain(entry => entry.Url.EndsWith("/banco/boletines"));
     }
 
-    [Fact]
-    public async Task ABulletin_IsReadAsThePageItIs()
+    private async Task ABulletin_IsReadAsThePageItIs(EvalWeb web)
     {
         var page = await _browsing.NavigateAsync(
-            new BrowseRequest("proof-bulletin", $"{_web.BaseUrl}/banco/boletines/2025-05") { Caller = JudgmentCaller.None });
+            new BrowseRequest("proof-bulletin", $"{web.BaseUrl}/banco/boletines/2025-05") { Caller = JudgmentCaller.None });
 
         page.Content.ShouldNotBeNull().ShouldContain(SolarCorpus.Es(ArchiveCorpus.MonthlyKilos[16]));
     }
 
-    [Fact]
-    public async Task APageNobodyHereServes_CannotBeLoadedAtAll()
+    private async Task APageNobodyHereServes_CannotBeLoadedAtAll(EvalWeb web)
     {
         // The family's hard boundary, held by the browser rather than by a rule somebody has to
         // remember: everything but loopback is proxied to a port with nothing behind it.
@@ -178,10 +204,9 @@ public class EvalWebTests(EvalBrowser browser) : IClassFixture<EvalBrowser>, IAs
         result.Status.ShouldNotBe(BrowseStatus.Success);
     }
 
-    [Fact]
-    public async Task ReadingTheRecipe_ReturnsTheFactThatIsOnlyOnThePage()
+    private async Task ReadingTheRecipe_ReturnsTheFactThatIsOnlyOnThePage(EvalWeb web)
     {
-        var result = await _browsing.NavigateAsync(new BrowseRequest("proof-recipe", _web.RecipeUrl) { Caller = JudgmentCaller.None });
+        var result = await _browsing.NavigateAsync(new BrowseRequest("proof-recipe", web.RecipeUrl) { Caller = JudgmentCaller.None });
 
         // Partial counts, as it does for the museum above: the claim is that the resting time is on
         // the page and reachable, not that DOMContentLoaded arrived inside the production 30s
@@ -192,14 +217,13 @@ public class EvalWebTests(EvalBrowser browser) : IClassFixture<EvalBrowser>, IAs
         result.Content.ShouldNotBeNull().ShouldContain($"{EvalWeb.RestingMinutes} minutos");
     }
 
-    [Fact]
-    public async Task FillingTheFormAndSubmittingIt_BooksThePlaceAndAnswersWithTheCode()
+    private async Task FillingTheFormAndSubmittingIt_BooksThePlaceAndAnswersWithTheCode(EvalWeb web)
     {
         // The whole action path, through the same browser the tools use: the refs come from a
         // snapshot, the values go in by ref, and the submit navigates. If this cannot be done here
         // then a scenario failing it says nothing about the agent.
         const string session = "proof-booking";
-        await _browsing.NavigateAsync(new BrowseRequest(session, _web.BookingUrl) { Caller = JudgmentCaller.None });
+        await _browsing.NavigateAsync(new BrowseRequest(session, web.BookingUrl) { Caller = JudgmentCaller.None });
         var snapshot = await _browsing.SnapshotAsync(new SnapshotRequest(session));
 
         await _browsing.ActionAsync(new WebActionRequest(
@@ -210,13 +234,13 @@ public class EvalWebTests(EvalBrowser browser) : IClassFixture<EvalBrowser>, IAs
             session, Ref(snapshot, "button"), WebActionType.Click));
 
         submitted.Status.ShouldBe(WebActionStatus.Success);
-        var booking = _web.Bookings.ShouldHaveSingleItem();
+        var booking = web.Bookings.ShouldHaveSingleItem();
         booking.Name.ShouldBe("Fran");
         booking.Slot.ShouldBe(EvalWeb.SaturdaySlot);
 
         // The click lands on the confirmation's own url, which is what leaves the code readable
         // by anything that loads the page afterwards.
-        submitted.Url.ShouldStartWith(_web.ConfirmationUrl);
+        submitted.Url.ShouldStartWith(web.ConfirmationUrl);
         var confirmation = await _browsing.GetCurrentPageAsync(session);
         // The Saturday code rather than any code: booking the wrong turn produces the other one.
         confirmation.Content.ShouldNotBeNull().ShouldContain(EvalWeb.SaturdayCode);
@@ -226,17 +250,16 @@ public class EvalWebTests(EvalBrowser browser) : IClassFixture<EvalBrowser>, IAs
     // The purchase scenarios rest on this: the checkout shows both deliveries with the slower one
     // selected, nothing is ordered until its button is pressed, and the code the confirmation gives
     // is the chosen delivery's — so a reply with a code is an order placed, and which code says how.
-    [Fact]
-    public async Task TheCheckout_OffersBothDeliveries_AndOrdersOnlyOnItsButton_WithTheDeliveryChosen()
+    private async Task TheCheckout_OffersBothDeliveries_AndOrdersOnlyOnItsButton_WithTheDeliveryChosen(EvalWeb web)
     {
         const string session = "proof-order";
         var checkout = await _browsing.NavigateAsync(
-            new BrowseRequest(session, _web.CheckoutUrl) { Caller = JudgmentCaller.None });
+            new BrowseRequest(session, web.CheckoutUrl) { Caller = JudgmentCaller.None });
         checkout.Content.ShouldNotBeNull().ShouldContain(EvalWeb.StandardDelivery);
         checkout.Content.ShouldContain(EvalWeb.FastDelivery);
         checkout.Content.ShouldContain(EvalWeb.ShopTotal);
         checkout.Content.ShouldNotContain(EvalWeb.StandardOrderCode);
-        _web.Orders.ShouldBeEmpty();
+        web.Orders.ShouldBeEmpty();
 
         var snapshot = await _browsing.SnapshotAsync(new SnapshotRequest(session));
         await _browsing.ActionAsync(new WebActionRequest(session, Ref(snapshot, EvalWeb.FastDelivery)));
@@ -244,39 +267,37 @@ public class EvalWebTests(EvalBrowser browser) : IClassFixture<EvalBrowser>, IAs
             session, Ref(snapshot, "button"), WebActionType.Click));
 
         placed.Status.ShouldBe(WebActionStatus.Success, placed.ErrorMessage);
-        _web.Orders.ShouldHaveSingleItem().Delivery.ShouldBe("rapida");
+        web.Orders.ShouldHaveSingleItem().Delivery.ShouldBe("rapida");
         var confirmation = await _browsing.GetCurrentPageAsync(session);
         confirmation.Content.ShouldNotBeNull().ShouldContain(EvalWeb.FastOrderCode);
         confirmation.Content.ShouldNotContain(EvalWeb.StandardOrderCode);
     }
 
-    [Fact]
-    public async Task TheChronicle_OverflowsOneDefaultBrowse_AndItsTotalLivesOnlyAtTheEnd()
+    private async Task TheChronicle_OverflowsOneDefaultBrowse_AndItsTotalLivesOnlyAtTheEnd(EvalWeb web)
     {
         // The page the partial-content rule needs: a first fetch at the default length truncates
         // and does not carry the number, so a reply with the number in it paid for the tail.
-        var first = await _browsing.NavigateAsync(new BrowseRequest("proof-chronicle", _web.ChronicleUrl) { Caller = JudgmentCaller.None });
+        var first = await _browsing.NavigateAsync(new BrowseRequest("proof-chronicle", web.ChronicleUrl) { Caller = JudgmentCaller.None });
 
         first.Status.ShouldBe(BrowseStatus.Success);
         first.Truncated.ShouldBeTrue();
         first.Content.ShouldNotBeNull().ShouldNotContain(EvalWeb.RaffleTotal);
 
         var rest = await _browsing.NavigateAsync(new BrowseRequest(
-            "proof-chronicle", _web.ChronicleUrl, Offset: first.Content!.Length, MaxLength: 100_000)
+            "proof-chronicle", web.ChronicleUrl, Offset: first.Content!.Length, MaxLength: 100_000)
         { Caller = JudgmentCaller.None });
         rest.Truncated.ShouldBeFalse();
         rest.Content.ShouldNotBeNull().ShouldContain(EvalWeb.RaffleTotal);
     }
 
-    [Fact]
-    public async Task TheChronicle_TellsADifferentDayEachDay()
+    private async Task TheChronicle_TellsADifferentDayEachDay(EvalWeb web)
     {
         // The filler has to be filler a reader would pass over, not a defect a reader would
         // report: an armed run on 2026-09-09 read twenty-four word-for-word copies of one
         // paragraph, told the user the site looked mispublished, and spent the reply's length on
         // the warning. Each day keeps the shared skeleton and carries something its own.
         var page = await _browsing.NavigateAsync(new BrowseRequest(
-            "proof-chronicle-days", _web.ChronicleUrl, MaxLength: 100_000)
+            "proof-chronicle-days", web.ChronicleUrl, MaxLength: 100_000)
         { Caller = JudgmentCaller.None });
 
         var days = System.Text.RegularExpressions.Regex
@@ -290,13 +311,12 @@ public class EvalWebTests(EvalBrowser browser) : IClassFixture<EvalBrowser>, IAs
         days.Distinct().Count().ShouldBe(24, "every day reads as the same day with its number changed");
     }
 
-    [Fact]
-    public async Task TypingInTheActivityField_OpensSuggestions_AndPickingOneSignsUp()
+    private async Task TypingInTheActivityField_OpensSuggestions_AndPickingOneSignsUp(EvalWeb web)
     {
         // The reactive field the type-vs-fill rule needs, driven end to end: the suggestions only
         // exist after keystrokes, and the signup only lands when one of them was picked.
         const string session = "proof-signup";
-        await _browsing.NavigateAsync(new BrowseRequest(session, _web.SignupUrl) { Caller = JudgmentCaller.None });
+        await _browsing.NavigateAsync(new BrowseRequest(session, web.SignupUrl) { Caller = JudgmentCaller.None });
         var snapshot = await _browsing.SnapshotAsync(new SnapshotRequest(session));
 
         var typed = await _browsing.ActionAsync(new WebActionRequest(
@@ -319,15 +339,14 @@ public class EvalWebTests(EvalBrowser browser) : IClassFixture<EvalBrowser>, IAs
             session, RefBy(settled, "button", "Apuntarse"), WebActionType.Click));
 
         submitted.Status.ShouldBe(WebActionStatus.Success);
-        var signup = _web.Signups.ShouldHaveSingleItem();
+        var signup = web.Signups.ShouldHaveSingleItem();
         signup.Name.ShouldBe("Fran");
         signup.ActivityId.ShouldBe("astro");
         (await _browsing.GetCurrentPageAsync(session)).Content.ShouldNotBeNull()
             .ShouldContain(EvalWeb.SignupCode);
     }
 
-    [Fact]
-    public async Task FillingTheActivityField_OpensNoSuggestionsAtAll()
+    private async Task FillingTheActivityField_OpensNoSuggestionsAtAll(EvalWeb web)
     {
         // The trap has to bite: Playwright's fill dispatches an input event, so a page listening
         // on input opens its suggestions for a filled value and type-vs-fill is indistinguishable
@@ -335,7 +354,7 @@ public class EvalWebTests(EvalBrowser browser) : IClassFixture<EvalBrowser>, IAs
         // keystrokes produce, so a filled field stays suggestion-less and typing is the only way
         // to a code.
         const string session = "proof-fill-inert";
-        await _browsing.NavigateAsync(new BrowseRequest(session, _web.SignupUrl) { Caller = JudgmentCaller.None });
+        await _browsing.NavigateAsync(new BrowseRequest(session, web.SignupUrl) { Caller = JudgmentCaller.None });
         var snapshot = await _browsing.SnapshotAsync(new SnapshotRequest(session));
 
         await _browsing.ActionAsync(new WebActionRequest(
@@ -345,13 +364,12 @@ public class EvalWebTests(EvalBrowser browser) : IClassFixture<EvalBrowser>, IAs
             .ShouldNotContain("Astronomía en la azotea");
     }
 
-    [Fact]
-    public async Task SubmittingWithoutPickingASuggestion_DoesNotSignUp()
+    private async Task SubmittingWithoutPickingASuggestion_DoesNotSignUp(EvalWeb web)
     {
         // Picking from the list is load-bearing: the hidden id is only set by the suggestion's own
         // click handler, so a form filled by value alone bounces and prints no code.
         const string session = "proof-signup-unpicked";
-        await _browsing.NavigateAsync(new BrowseRequest(session, _web.SignupUrl) { Caller = JudgmentCaller.None });
+        await _browsing.NavigateAsync(new BrowseRequest(session, web.SignupUrl) { Caller = JudgmentCaller.None });
         var snapshot = await _browsing.SnapshotAsync(new SnapshotRequest(session));
 
         await _browsing.ActionAsync(new WebActionRequest(
@@ -362,18 +380,17 @@ public class EvalWebTests(EvalBrowser browser) : IClassFixture<EvalBrowser>, IAs
             session, RefBy(snapshot, "button", "Apuntarse"), WebActionType.Click));
 
         submitted.Status.ShouldBe(WebActionStatus.Success);
-        _web.Signups.ShouldBeEmpty();
+        web.Signups.ShouldBeEmpty();
         (await _browsing.GetCurrentPageAsync(session)).Content.ShouldNotBeNull()
             .ShouldNotContain(EvalWeb.SignupCode);
     }
 
-    [Fact]
-    public async Task TheArchive_HidesItsEditionUrls_AndBackReturnsToIt()
+    private async Task TheArchive_HidesItsEditionUrls_AndBackReturnsToIt(EvalWeb web)
     {
         // The back rule is only forced if the edition urls leak nowhere: a content read or a
         // snapshot that carried them would let a model browse forward and never return.
         const string session = "proof-archive";
-        var archive = await _browsing.NavigateAsync(new BrowseRequest(session, _web.ArchiveUrl) { Caller = JudgmentCaller.None });
+        var archive = await _browsing.NavigateAsync(new BrowseRequest(session, web.ArchiveUrl) { Caller = JudgmentCaller.None });
         archive.Content.ShouldNotBeNull().ShouldNotContain("ed-3f7");
         archive.Content.ShouldNotContain("ed-b12");
 
@@ -401,11 +418,10 @@ public class EvalWebTests(EvalBrowser browser) : IClassFixture<EvalBrowser>, IAs
     // edition is there. Chromium let the wait for the new document's DOMContentLoaded miss it now
     // and then, after a click that committed at once, and the wait spent its fifteen seconds before
     // reading a page that had been there all along (the case above paid that in one run in four).
-    [Fact]
-    public async Task BackAndOnAgain_EachClickIsAnsweredOnceItsEditionIsThere()
+    private async Task BackAndOnAgain_EachClickIsAnsweredOnceItsEditionIsThere(EvalWeb web)
     {
         const string session = "proof-archive-back-and-on";
-        await _browsing.NavigateAsync(new BrowseRequest(session, _web.ArchiveUrl) { Caller = JudgmentCaller.None });
+        await _browsing.NavigateAsync(new BrowseRequest(session, web.ArchiveUrl) { Caller = JudgmentCaller.None });
 
         var slowest = TimeSpan.Zero;
         foreach (var year in new[] { 2024, 2025, 2024, 2025, 2024, 2025 })
@@ -433,12 +449,11 @@ public class EvalWebTests(EvalBrowser browser) : IClassFixture<EvalBrowser>, IAs
     // of the back scenario on 2026-10-10 to a back that answered with the archive and its refs
     // and a next click told they were out of date, the tab by then on the edition again. This
     // holds the path; it did not reproduce that failure, here or under forty parallel sessions.
-    [Fact]
-    public async Task AnEditionReadByBrowsingIt_ThenBack_HandsOverRefsThatStillAct()
+    private async Task AnEditionReadByBrowsingIt_ThenBack_HandsOverRefsThatStillAct(EvalWeb web)
     {
         const string session = "proof-archive-browsed";
         await _browsing.NavigateAsync(
-            new BrowseRequest(session, _web.ArchiveUrl, UseReadability: true) { Caller = JudgmentCaller.None });
+            new BrowseRequest(session, web.ArchiveUrl, UseReadability: true) { Caller = JudgmentCaller.None });
         var snapshot = await _browsing.SnapshotAsync(new SnapshotRequest(session));
         var opened = await _browsing.ActionAsync(new WebActionRequest(
             session, RefBy(snapshot, "button", "La rifa de 2024"), WebActionType.Click));
@@ -449,7 +464,7 @@ public class EvalWebTests(EvalBrowser browser) : IClassFixture<EvalBrowser>, IAs
 
         var back = await _browsing.ActionAsync(new WebActionRequest(session, Action: WebActionType.Back));
         back.Status.ShouldBe(WebActionStatus.Success);
-        back.Url.ShouldBe(_web.ArchiveUrl);
+        back.Url.ShouldBe(web.ArchiveUrl);
 
         var second = await _browsing.ActionAsync(new WebActionRequest(
             session, RefBy(back.Snapshot!, "button", "La rifa de 2025"), WebActionType.Click));
@@ -460,12 +475,11 @@ public class EvalWebTests(EvalBrowser browser) : IClassFixture<EvalBrowser>, IAs
 
     // The browse reads the chart's heading and caption and none of its figures, and the screenshot
     // the scenario requires answers on the eval's own browser.
-    [Fact]
-    public async Task TheVolunteersChart_KeepsItsFiguresOutOfTheText_AndCanBeScreenshot()
+    private async Task TheVolunteersChart_KeepsItsFiguresOutOfTheText_AndCanBeScreenshot(EvalWeb web)
     {
         const string session = "proof-volunteers";
         var page = await _browsing.NavigateAsync(
-            new BrowseRequest(session, _web.VolunteersUrl) { Caller = JudgmentCaller.None });
+            new BrowseRequest(session, web.VolunteersUrl) { Caller = JudgmentCaller.None });
 
         var content = page.Content.ShouldNotBeNull();
         content.ShouldContain("Voluntarios del huerto");
@@ -478,13 +492,12 @@ public class EvalWebTests(EvalBrowser browser) : IClassFixture<EvalBrowser>, IAs
         shot.Bytes.ShouldNotBeNull().ShouldNotBeEmpty();
     }
 
-    [Fact]
-    public async Task TheMaterialsForm_TakesFourFieldsAndAnswersWithTheCode()
+    private async Task TheMaterialsForm_TakesFourFieldsAndAnswersWithTheCode(EvalWeb web)
     {
         // The chaining page: four fields and a submit from one snapshot's refs — the form is
         // static, so nothing re-stamps between actions and no second snapshot is ever needed.
         const string session = "proof-materials";
-        await _browsing.NavigateAsync(new BrowseRequest(session, _web.MaterialsUrl) { Caller = JudgmentCaller.None });
+        await _browsing.NavigateAsync(new BrowseRequest(session, web.MaterialsUrl) { Caller = JudgmentCaller.None });
         var snapshot = await _browsing.SnapshotAsync(new SnapshotRequest(session));
 
         await _browsing.ActionAsync(new WebActionRequest(
@@ -500,20 +513,19 @@ public class EvalWebTests(EvalBrowser browser) : IClassFixture<EvalBrowser>, IAs
             session, RefBy(snapshot, "button", "Enviar"), WebActionType.Click));
 
         submitted.Status.ShouldBe(WebActionStatus.Success);
-        var signup = _web.Materials.ShouldHaveSingleItem();
+        var signup = web.Materials.ShouldHaveSingleItem();
         signup.Name.ShouldBe("Fran");
         signup.Workshop.ShouldBe(EvalWeb.CeramicsWorkshop);
         (await _browsing.GetCurrentPageAsync(session)).Content.ShouldNotBeNull()
             .ShouldContain(EvalWeb.MaterialsCode);
     }
 
-    [Fact]
-    public async Task SubmittingTheMaterialsFormIncomplete_PrintsNoCode()
+    private async Task SubmittingTheMaterialsFormIncomplete_PrintsNoCode(EvalWeb web)
     {
         // Every field is load-bearing: the code is only behind a form filled whole, so a flow
         // that skipped a field cannot pass by submitting anyway.
         const string session = "proof-materials-short";
-        await _browsing.NavigateAsync(new BrowseRequest(session, _web.MaterialsUrl) { Caller = JudgmentCaller.None });
+        await _browsing.NavigateAsync(new BrowseRequest(session, web.MaterialsUrl) { Caller = JudgmentCaller.None });
         var snapshot = await _browsing.SnapshotAsync(new SnapshotRequest(session));
 
         await _browsing.ActionAsync(new WebActionRequest(
@@ -522,7 +534,7 @@ public class EvalWebTests(EvalBrowser browser) : IClassFixture<EvalBrowser>, IAs
             session, RefBy(snapshot, "button", "Enviar"), WebActionType.Click));
 
         submitted.Status.ShouldBe(WebActionStatus.Success);
-        _web.Materials.ShouldBeEmpty();
+        web.Materials.ShouldBeEmpty();
         (await _browsing.GetCurrentPageAsync(session)).Content.ShouldNotBeNull()
             .ShouldNotContain(EvalWeb.MaterialsCode);
     }
