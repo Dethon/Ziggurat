@@ -21,11 +21,8 @@ public class RememberedLoginsBrowserTests(IsolatedSessionBrowserFixture fixture,
     [Trait("Category", "External")]
     [SkippableFact]
     public Task ALoginOutlivesTheBrowser_WhereItWasRememberedAndNowhereElse() => SideBySide.RunAsync(
-        ARememberedLogin_IsLoggedInAfterTheBrowserReconnects_StorageIncluded,
-        AnUntickedLogin_LastsUntilTheBrowserRestarts_AndNoSaveCarriesIt,
-        ACookieTheSiteRotatesWhileBrowsedAsThePerson_IsInTheNextRestore,
-        SavedLoginsUnderAnotherKey_RefuseTheBrowse_RatherThanBrowsingLoggedOut,
-        AForgottenSite_IsLoggedOutNowAndAfterTheBrowserReconnects_AndTheRestStays);
+        AnUntickedLogin_LastsUntilTheBrowserRestarts_AndATickedOneOutlivesIt_ForWhoHoldsTheKey,
+        AForgottenSite_IsLoggedOutNowAndAfterTheBrowserReconnects_AndTheRestStaysAsItsSiteLastSetIt);
 
     private static readonly TimeSpan _debounce = TimeSpan.FromSeconds(5);
 
@@ -94,26 +91,9 @@ public class RememberedLoginsBrowserTests(IsolatedSessionBrowserFixture fixture,
 
     private static string Site() => $"https://remembered-{Guid.NewGuid():N}.test";
 
-    private async Task ARememberedLogin_IsLoggedInAfterTheBrowserReconnects_StorageIncluded()
-    {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
-        var store = Store(RandomNumberGenerator.GetBytes(32));
-        var person = $"fran-{Guid.NewGuid():N}";
-        var site = Site();
-        await using (var first = NewBrowser(store))
-        {
-            await HandOffAsync(first, site, person, "fran", remember: true);
-        }
-
-        await using var second = NewBrowser(store);
-        var page = await WhoAmIAsync(second.Browser, site, person);
-
-        page.ShouldContain("session=fran");
-        page.ShouldContain("ls:kept");
-    }
-
-    private async Task AnUntickedLogin_LastsUntilTheBrowserRestarts_AndNoSaveCarriesIt()
+    // The ticked one with its storage; and a browser whose key does not open what was saved refuses the browse,
+    // rather than browsing logged out.
+    private async Task AnUntickedLogin_LastsUntilTheBrowserRestarts_AndATickedOneOutlivesIt_ForWhoHoldsTheKey()
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
@@ -134,54 +114,16 @@ public class RememberedLoginsBrowserTests(IsolatedSessionBrowserFixture fixture,
         record.StorageState.ShouldNotContain("secret");
         record.StorageState.ShouldContain(new Uri(ordinary).Host);
 
-        await using var second = NewBrowser(store);
-        (await WhoAmIAsync(second.Browser, sensitive, person)).ShouldNotContain("session=secret");
-        (await WhoAmIAsync(second.Browser, ordinary, person)).ShouldContain("session=fran");
-    }
-
-    private async Task ACookieTheSiteRotatesWhileBrowsedAsThePerson_IsInTheNextRestore()
-    {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
-        var store = Store(RandomNumberGenerator.GetBytes(32));
-        var person = $"fran-{Guid.NewGuid():N}";
-        var site = Site();
-        await using (var first = NewBrowser(store))
+        await using (var second = NewBrowser(store))
         {
-            await HandOffAsync(first, site, person, "fran", remember: true);
-            var rotated = await first.Browser.NavigateAsync(new BrowseRequest($"s-{Guid.NewGuid():N}", $"{site}/rotate")
-            {
-                Caller = JudgmentCaller.None,
-                Person = person
-            });
-            rotated.Status.ShouldBeOneOf(BrowseStatus.Success, BrowseStatus.Partial);
-
-            // The debounce is armed by the rotation's request finishing, which may land after the
-            // browse returned, so the clock is moved on until the save it schedules has run.
-            await Eventually.Until(() =>
-            {
-                first.Time.Advance(_debounce);
-                return store.LoadAsync(person).GetAwaiter().GetResult()!.StorageState.Contains("rotated");
-            }, "the rotated cookie to be saved");
+            (await WhoAmIAsync(second.Browser, sensitive, person)).ShouldNotContain("session=secret");
+            var remembered = await WhoAmIAsync(second.Browser, ordinary, person);
+            remembered.ShouldContain("session=fran");
+            remembered.ShouldContain("ls:kept");
         }
 
-        await using var second = NewBrowser(store);
-        (await WhoAmIAsync(second.Browser, site, person)).ShouldContain("session=rotated");
-    }
-
-    private async Task SavedLoginsUnderAnotherKey_RefuseTheBrowse_RatherThanBrowsingLoggedOut()
-    {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
-        var person = $"fran-{Guid.NewGuid():N}";
-        var site = Site();
-        await using (var first = NewBrowser(Store(RandomNumberGenerator.GetBytes(32))))
-        {
-            await HandOffAsync(first, site, person, "fran", remember: true);
-        }
-
-        await using var second = NewBrowser(Store(RandomNumberGenerator.GetBytes(32)));
-        var refused = await second.Browser.NavigateAsync(new BrowseRequest($"s-{Guid.NewGuid():N}", $"{site}/whoami")
+        await using var keyless = NewBrowser(Store(RandomNumberGenerator.GetBytes(32)));
+        var refused = await keyless.Browser.NavigateAsync(new BrowseRequest($"s-{Guid.NewGuid():N}", $"{ordinary}/whoami")
         {
             Caller = JudgmentCaller.None,
             Person = person
@@ -191,7 +133,7 @@ public class RememberedLoginsBrowserTests(IsolatedSessionBrowserFixture fixture,
         refused.ErrorMessage.ShouldNotBeNull().ShouldContain("does not open");
     }
 
-    private async Task AForgottenSite_IsLoggedOutNowAndAfterTheBrowserReconnects_AndTheRestStays()
+    private async Task AForgottenSite_IsLoggedOutNowAndAfterTheBrowserReconnects_AndTheRestStaysAsItsSiteLastSetIt()
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
@@ -209,10 +151,26 @@ public class RememberedLoginsBrowserTests(IsolatedSessionBrowserFixture fixture,
             (await WhoAmIAsync(first.Browser, forgotten, person)).ShouldNotContain("session=fran");
             (await WhoAmIAsync(first.Browser, kept, person)).ShouldContain("session=fran");
             (await first.Logins.LoginsAsync(person)).Select(login => login.Site).ShouldBe([new Uri(kept).Host]);
+
+            // A site changes its session's cookie as the person browses it, and the next restore has the new one.
+            var rotated = await first.Browser.NavigateAsync(new BrowseRequest($"s-{Guid.NewGuid():N}", $"{kept}/rotate")
+            {
+                Caller = JudgmentCaller.None,
+                Person = person
+            });
+            rotated.Status.ShouldBeOneOf(BrowseStatus.Success, BrowseStatus.Partial);
+
+            // The debounce is armed by the rotation's request finishing, which may land after the
+            // browse returned, so the clock is moved on until the save it schedules has run.
+            await Eventually.Until(() =>
+            {
+                first.Time.Advance(_debounce);
+                return store.LoadAsync(person).GetAwaiter().GetResult()!.StorageState.Contains("rotated");
+            }, "the rotated cookie to be saved");
         }
 
         await using var second = NewBrowser(store);
         (await WhoAmIAsync(second.Browser, forgotten, person)).ShouldNotContain("session=fran");
-        (await WhoAmIAsync(second.Browser, kept, person)).ShouldContain("session=fran");
+        (await WhoAmIAsync(second.Browser, kept, person)).ShouldContain("session=rotated");
     }
 }

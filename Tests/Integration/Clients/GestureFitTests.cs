@@ -85,15 +85,17 @@ public class GestureFitTests(IsolatedSessionBrowserFixture fixture)
         });
     }
 
-    // Each done as it was asked, by who writes a value as its own kind of control wants it.
-    // Several pages at once, and each case on its form as it came: a field that already holds the answer proves nothing.
+    // Each done as it was asked, by who writes a value as its own kind of control wants it; and what is not there to
+    // pick, or not to be written, said once it was waited for. Several pages at once, each with one wait, and each
+    // case on its form as it came: a field that already holds the answer proves nothing.
     [Trait("Category", "External")]
     [SkippableFact]
-    public Task AFieldIsKnownByWhatItIs_AndHoldsWhatItWasGiven() => SideBySide.RunAsync(
-        _held.Chunk(5),
-        given => HermeticPage.WithOwnPageAsync(fixture, Form, async (sessionId, _) =>
+    public Task AFieldIsKnownByWhatItIs_AndHoldsWhatItWasGiven_AndOneNotReadyIsSaidOnceWaitedFor() => SideBySide.RunAsync(
+        _waitedOn.Zip(_held.Chunk((_held.Count + _waitedOn.Count - 1) / _waitedOn.Count)),
+        page => HermeticPage.WithOwnPageAsync(fixture, Form, async (sessionId, first) =>
         {
-            foreach (var (control, action, value, held) in given)
+            await ShouldRefuseAsync(sessionId, first, page.First);
+            foreach (var (control, action, value, held) in page.Second)
             {
                 await HermeticPage.InjectAsync(fixture.Browser, sessionId, Form);
                 var snapshot = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId));
@@ -102,7 +104,7 @@ public class GestureFitTests(IsolatedSessionBrowserFixture fixture)
                 (await HeldAsync(sessionId, control)).ShouldBe(held, $"{control}, {action} \"{value}\"");
             }
         }),
-        given => string.Join(", ", given.Select(field => field.Control).Distinct()));
+        page => string.Join(", ", page.Second.Select(field => field.Control).Prepend(page.First.Control).Distinct()));
 
     private static readonly IReadOnlyList<(string Control, WebActionType Action, string Value, string Held)> _held =
     [
@@ -164,13 +166,6 @@ public class GestureFitTests(IsolatedSessionBrowserFixture fixture)
             (await HeldAsync(sessionId, "Arrival")).ShouldBe("2026-01-31");
         });
     }
-
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public Task AnOptionThatIsNotThere_AndAFieldThatIsReadOnly_AreSaidOnceWaitedFor() => SideBySide.RunAsync(
-        _waitedOn,
-        refused => HermeticPage.WithOwnPageAsync(
-            fixture, Form, (sessionId, snapshot) => ShouldRefuseAsync(sessionId, snapshot, refused)));
 
     private async Task ShouldRefuseAsync(string sessionId, string? snapshot, Misfit refused)
     {
