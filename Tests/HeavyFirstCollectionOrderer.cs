@@ -48,6 +48,14 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         // What boots nothing, eight to fourteen seconds a class: everything above waits ten seconds for its
         // containers and holds its thread meanwhile, so with chains alone in front two thirds of the machine
         // stood idle until they were up.
+        // The first of them mostly wait, ten to twenty seconds each, for calls to be given up and dials to run
+        // out: offered a thread at seventy seconds they only made the run's end longer.
+        "TunnelWithdrawnTests",
+        "McpChannelConnectionRunTests",
+        "ThreadSessionDialPolicyTests",
+        "BashRunnerTests",
+        "McpClientManagerDialTests",
+        "ChannelReceiveContractTests",
         "MultiAgentFactoryHouseholdTests",
         "ChatHubQueueTests",
         "PasskeyCeremoniesTests",
@@ -76,17 +84,16 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         "EvalAppsTests",
         // The shorter half of the WebChat lanes, which end half a minute before the run however late they begin
         // here: in front they only waited for the stack beside the longer ones.
+        "WebChatE2E.Flick",
+        "WebChatE2E.Rewrites",
         "WebChatE2E.Sharing",
         "WebChatE2E.AdminPages",
-        "WebChatE2E.HearthTap",
         "WebChatE2E.SignIn",
         "WebChatE2E.DictationComposer",
         "WebChatE2E.People",
         "WebChatE2E.Members",
         "WebChatE2E.Queue",
         "WebChatE2E.Chat",
-        "WebChatE2E.Rewrites",
-        "WebChatE2E.Flick",
         "WebChatE2E.AppSpaces",
         // Small image builds, one after another.
         "Images.CheckoutImagesTests",
@@ -127,8 +134,6 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         // of some forty seconds under the full run.
         "TunnelPausedTests",
         "TunnelPausedStepsTests",
-        // Calls given up while a tunnel is down, each with a server, a machine or a sandbox's port of its own.
-        "TunnelWithdrawnTests",
         "Lemonade",
         // An ffmpeg run a case and stills besides: fifteen seconds under the full run, and left unnamed it
         // began at eighty-five and ended two seconds after everything else had.
@@ -139,24 +144,19 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         "HouseholdConfigurationTests",
         "HouseholdSpacesAdminTests",
         "AppWritesApiTests",
-        "McpChannelConnectionRunTests",
-        "ThreadSessionDialPolicyTests",
         "ReadAheadTests",
         "SugaryEstimateApiTests",
         "HouseholdMembersAdminTests",
         "SugaryAppAccessTests",
         "HouseholdAgentsAdminTests",
         "AppsViewerSettingsCheckTests",
-        "ChannelReceiveContractTests",
         "TunnelResumeTests",
         "SugaryDoseApiTests",
         "WebLoginHandoffTests",
-        "BashRunnerTests",
         "HandoffViewTests",
-        // Each waits on Docker, for a container of the pool's or of its own, or waits a dial out.
+        // Each waits on Docker, for a container of the pool's or of its own.
         "RedisSharingTests",
         "HostMountDirectoryAsRootTests",
-        "McpClientManagerDialTests",
         "TunnelCredentialsTests",
         "AppReadsApiTests",
         "AppsServingTests",
@@ -171,6 +171,11 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
     [
         "ChatHubSignedInTests",
         "WakeArbiterTests",
+        "OpenRouterChatClientSilentHostTests",
+        "AlertRelayTests",
+        "LemonadeAnswerWaitTests",
+        "OpenRouterChatClientCompactionTests",
+        "TurnSenderTests",
         "RequestApprovalToolTests",
         "FollowedReplyTests",
         "SatelliteConnectionTests",
