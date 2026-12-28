@@ -23,108 +23,107 @@ public sealed class HearthTapE2ETests(WebChatE2EFixture fixture) : HearthE2EBase
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex(), isMobile: true);
-        await page.GotoAsync(fixture.WebChatUrl, new PageGotoOptions { WaitUntil = WaitUntilState.NetworkIdle });
-        await WebChatE2ETests.SelectAgentAsync(page);
-
-        // Conversations outlive the run that made them and the user index restarts every run, so
-        // an untagged name matches an earlier run's row as well as this one's — which makes the row
-        // this test aims at and the row it then reads back two different rows with one name. The
-        // tag leads because CreateTopicAsync matches on the first sixteen characters.
-        var tag = Guid.NewGuid().ToString("N")[..4];
-        await CreateTopicAsync(page, $"{tag} target menu tap");
-        await CreateTopicAsync(page, $"{tag} decoy menu tap");
-
-        // The aim below is a coordinate resolved in one round trip and tapped in the next, so the
-        // list must not be moving in between: a conversation begun puts its row above the others, which
-        // drops the tap on whichever slid under the point.
-        await WebChatE2ETests.WaitForRowsToStopMovingAsync(page, tag);
-
-        await TapHearthHandleAsync(page);
-        await TapHearthHandleAsync(page);
-        await Assertions.Expect(page.Locator(".hearth-search-input")).ToBeVisibleAsync();
-        await page.WaitForTimeoutAsync(800);
-
-        // The trigger is drawn only while the selected agent's catalogue entry offers models, and
-        // under the full suite's load it was missing for ten seconds now and then — the page between
-        // states this test is not about. It is a precondition, so it gets the time a busy machine
-        // takes, and a miss says what the page was showing.
-        var trigger = page.Locator(".hearth .agent-config-trigger:visible").First;
-        try
+        await StandingPage.RunAsync(fixture, async page =>
         {
-            await Assertions.Expect(trigger).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
-        }
-        catch (PlaywrightException)
-        {
-            var state = await page.EvaluateAsync<string>(
+            // Conversations outlive the run that made them and the user index restarts every run, so
+            // an untagged name matches an earlier run's row as well as this one's — which makes the row
+            // this test aims at and the row it then reads back two different rows with one name. The
+            // tag leads because CreateTopicAsync matches on the first sixteen characters.
+            var tag = Guid.NewGuid().ToString("N")[..4];
+            await CreateTopicAsync(page, $"{tag} target menu tap");
+            await CreateTopicAsync(page, $"{tag} decoy menu tap");
+
+            // The aim below is a coordinate resolved in one round trip and tapped in the next, so the
+            // list must not be moving in between: a conversation begun puts its row above the others, which
+            // drops the tap on whichever slid under the point.
+            await WebChatE2ETests.WaitForRowsToStopMovingAsync(page, tag);
+
+            await TapHearthHandleAsync(page);
+            await TapHearthHandleAsync(page);
+            await Assertions.Expect(page.Locator(".hearth-search-input")).ToBeVisibleAsync();
+            await page.WaitForTimeoutAsync(800);
+
+            // The trigger is drawn only while the selected agent's catalogue entry offers models, and
+            // under the full suite's load it was missing for ten seconds now and then — the page between
+            // states this test is not about. It is a precondition, so it gets the time a busy machine
+            // takes, and a miss says what the page was showing.
+            var trigger = page.Locator(".hearth .agent-config-trigger:visible").First;
+            try
+            {
+                await Assertions.Expect(trigger).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
+            }
+            catch (PlaywrightException)
+            {
+                var state = await page.EvaluateAsync<string>(
+                    """
+                    () => JSON.stringify({
+                        status: document.querySelector('.connection-status, .hearth-status')?.textContent?.trim() ?? null,
+                        agents: [...document.querySelectorAll('.agent-seg-name')].map(e => e.textContent.trim()),
+                        hearth: document.querySelector('.hearth')?.className ?? null,
+                        triggers: document.querySelectorAll('.agent-config-trigger').length,
+                        overlay: document.querySelectorAll('.approval-modal-overlay').length
+                    })
+                    """);
+                throw new TimeoutException($"No model menu trigger after 30 s; the page showed {state}");
+            }
+
+            await trigger.ClickAsync(new LocatorClickOptions { Timeout = 10_000 });
+            var menu = page.Locator(".agent-config-menu:visible");
+            await Assertions.Expect(menu).ToBeVisibleAsync();
+
+            // At the full detent the menu opens downwards, over the list — a row beneath it is
+            // genuinely the menu's to receive. Aim at a row where it is actually exposed, beside the
+            // menu if that covers its middle, which is what a person tapping a conversation they can
+            // see is doing.
+            var aim = await page.EvaluateAsync<System.Text.Json.JsonElement>(
                 """
-                () => JSON.stringify({
-                    status: document.querySelector('.connection-status, .hearth-status')?.textContent?.trim() ?? null,
-                    agents: [...document.querySelectorAll('.agent-seg-name')].map(e => e.textContent.trim()),
-                    hearth: document.querySelector('.hearth')?.className ?? null,
-                    triggers: document.querySelectorAll('.agent-config-trigger').length,
-                    overlay: document.querySelectorAll('.approval-modal-overlay').length
-                })
-                """);
-            throw new TimeoutException($"No model menu trigger after 30 s; the page showed {state}");
-        }
-
-        await trigger.ClickAsync(new LocatorClickOptions { Timeout = 10_000 });
-        var menu = page.Locator(".agent-config-menu:visible");
-        await Assertions.Expect(menu).ToBeVisibleAsync();
-
-        // At the full detent the menu opens downwards, over the list — a row beneath it is
-        // genuinely the menu's to receive. Aim at a row where it is actually exposed, beside the
-        // menu if that covers its middle, which is what a person tapping a conversation they can
-        // see is doing.
-        var aim = await page.EvaluateAsync<System.Text.Json.JsonElement>(
-            """
-            () => {
-                for (const row of document.querySelectorAll('.topic-item')) {
-                    const r = row.getBoundingClientRect();
-                    const y = r.y + r.height / 2;
-                    for (const across of [0.5, 0.25, 0.75, 0.1, 0.9]) {
-                        const x = r.x + r.width * across;
-                        const hit = document.elementFromPoint(x, y);
-                        if (hit && row.contains(hit) && !hit.closest('button')) {
-                            return {x, y, name: row.querySelector('.topic-name').textContent};
+                () => {
+                    for (const row of document.querySelectorAll('.topic-item')) {
+                        const r = row.getBoundingClientRect();
+                        const y = r.y + r.height / 2;
+                        for (const across of [0.5, 0.25, 0.75, 0.1, 0.9]) {
+                            const x = r.x + r.width * across;
+                            const hit = document.elementFromPoint(x, y);
+                            if (hit && row.contains(hit) && !hit.closest('button')) {
+                                return {x, y, name: row.querySelector('.topic-name').textContent};
+                            }
                         }
                     }
+                    return {x: -1, y: -1, name: ''};
                 }
-                return {x: -1, y: -1, name: ''};
-            }
-            """);
+                """);
 
-        var aimedAt = aim.GetProperty("name").GetString();
-        aimedAt.ShouldNotBeNullOrEmpty();
+            var aimedAt = aim.GetProperty("name").GetString();
+            aimedAt.ShouldNotBeNullOrEmpty();
 
-        // Assert against what elementFromPoint sees at touchstart, not against the row measured
-        // above: the aim is already one round trip old when the finger lands, and asserting on it
-        // would test the harness's timing rather than the app's behaviour.
-        await page.EvaluateAsync(
-            """
-            () => {
-                window.__under = null;
-                document.addEventListener('touchstart', e => {
-                    const t = e.touches[0];
-                    const hit = document.elementFromPoint(t.clientX, t.clientY);
-                    const row = hit ? hit.closest('.topic-item') : null;
-                    window.__under = row ? row.querySelector('.topic-name').textContent : null;
-                }, { capture: true, once: true });
-            }
-            """);
+            // Assert against what elementFromPoint sees at touchstart, not against the row measured
+            // above: the aim is already one round trip old when the finger lands, and asserting on it
+            // would test the harness's timing rather than the app's behaviour.
+            await page.EvaluateAsync(
+                """
+                () => {
+                    window.__under = null;
+                    document.addEventListener('touchstart', e => {
+                        const t = e.touches[0];
+                        const hit = document.elementFromPoint(t.clientX, t.clientY);
+                        const row = hit ? hit.closest('.topic-item') : null;
+                        window.__under = row ? row.querySelector('.topic-name').textContent : null;
+                    }, { capture: true, once: true });
+                }
+                """);
 
-        await page.Touchscreen.TapAsync(
-            (float)aim.GetProperty("x").GetDouble(), (float)aim.GetProperty("y").GetDouble());
+            await page.Touchscreen.TapAsync(
+                (float)aim.GetProperty("x").GetDouble(), (float)aim.GetProperty("y").GetDouble());
 
-        await Assertions.Expect(menu).Not.ToBeVisibleAsync();
+            await Assertions.Expect(menu).Not.ToBeVisibleAsync();
 
-        var under = await page.EvaluateAsync<string?>("() => window.__under");
-        under.ShouldNotBeNullOrEmpty($"the tap aimed at \"{aimedAt}\" landed on no conversation row at all");
+            var under = await page.EvaluateAsync<string?>("() => window.__under");
+            under.ShouldNotBeNullOrEmpty($"the tap aimed at \"{aimedAt}\" landed on no conversation row at all");
 
-        await Assertions.Expect(
-                page.Locator(".topic-item.selected .topic-name", new PageLocatorOptions { HasText = under }))
-            .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 10_000 });
+            await Assertions.Expect(
+                    page.Locator(".topic-item.selected .topic-name", new PageLocatorOptions { HasText = under }))
+                .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 10_000 });
+        }, isMobile: true);
     }
 
     // Dragging the sheet open arms a trailing-click swallow (hearth-sheet.js _onUp). A genuine tap that
@@ -137,50 +136,48 @@ public sealed class HearthTapE2ETests(WebChatE2EFixture fixture) : HearthE2EBase
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex(), hasTouch: true);
-        await page.SetViewportSizeAsync(390, 844);
-        await page.GotoAsync(fixture.WebChatUrl, new PageGotoOptions { WaitUntil = WaitUntilState.NetworkIdle });
-        await WebChatE2ETests.SelectAgentAsync(page);
+        await StandingPage.RunAsync(fixture, async page =>
+        {
+            var tag = Guid.NewGuid().ToString("N")[..4];
+            await CreateTopicAsync(page, $"{tag} target drag tap");
+            await CreateTopicAsync(page, $"{tag} decoy drag tap");
 
-        var tag = Guid.NewGuid().ToString("N")[..4];
-        await CreateTopicAsync(page, $"{tag} target drag tap");
-        await CreateTopicAsync(page, $"{tag} decoy drag tap");
+            // The row is named rather than found by a literal, so an earlier run's row with the same
+            // words cannot be the one this drags and taps.
+            var switched = await page.EvaluateAsync<bool>(
+                """
+                target => new Promise(resolve => {
+                    const peek = document.querySelector('.hearth-peek');
+                    const p = (y, id) => ({ bubbles: true, cancelable: true, pointerId: id, isPrimary: true, clientX: 195, clientY: y });
+                    peek.dispatchEvent(new PointerEvent('pointerdown', p(800, 1)));
+                    let y = 800;
+                    const step = () => {
+                        y -= 60;
+                        document.dispatchEvent(new PointerEvent('pointermove', p(y, 1)));
+                        if (y > 380) { requestAnimationFrame(step); return; }
+                        document.dispatchEvent(new PointerEvent('pointerup', p(y, 1)));
+                        setTimeout(tap, 120);
+                    };
+                    const tap = () => {
+                        const row = [...document.querySelectorAll('.topic-item')]
+                            .find(r => r.textContent.includes(target));
+                        row.dispatchEvent(new PointerEvent('pointerdown', p(300, 2)));
+                        row.dispatchEvent(new PointerEvent('pointerup', p(300, 2)));
+                        row.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+                        // Poll rather than a fixed delay: the class arrives on the next Blazor
+                        // render, which under full-suite load can take well over half a second.
+                        const deadline = performance.now() + 5000;
+                        const settled = () => row.classList.contains('selected') ? resolve(true)
+                            : performance.now() > deadline ? resolve(false)
+                            : setTimeout(settled, 100);
+                        settled();
+                    };
+                    requestAnimationFrame(step);
+                })
+                """, $"{tag} target drag tap");
 
-        // The row is named rather than found by a literal, so an earlier run's row with the same
-        // words cannot be the one this drags and taps.
-        var switched = await page.EvaluateAsync<bool>(
-            """
-            target => new Promise(resolve => {
-                const peek = document.querySelector('.hearth-peek');
-                const p = (y, id) => ({ bubbles: true, cancelable: true, pointerId: id, isPrimary: true, clientX: 195, clientY: y });
-                peek.dispatchEvent(new PointerEvent('pointerdown', p(800, 1)));
-                let y = 800;
-                const step = () => {
-                    y -= 60;
-                    document.dispatchEvent(new PointerEvent('pointermove', p(y, 1)));
-                    if (y > 380) { requestAnimationFrame(step); return; }
-                    document.dispatchEvent(new PointerEvent('pointerup', p(y, 1)));
-                    setTimeout(tap, 120);
-                };
-                const tap = () => {
-                    const row = [...document.querySelectorAll('.topic-item')]
-                        .find(r => r.textContent.includes(target));
-                    row.dispatchEvent(new PointerEvent('pointerdown', p(300, 2)));
-                    row.dispatchEvent(new PointerEvent('pointerup', p(300, 2)));
-                    row.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-                    // Poll rather than a fixed delay: the class arrives on the next Blazor
-                    // render, which under full-suite load can take well over half a second.
-                    const deadline = performance.now() + 5000;
-                    const settled = () => row.classList.contains('selected') ? resolve(true)
-                        : performance.now() > deadline ? resolve(false)
-                        : setTimeout(settled, 100);
-                    settled();
-                };
-                requestAnimationFrame(step);
-            })
-            """, $"{tag} target drag tap");
-
-        switched.ShouldBeTrue("the tap 120ms after the drag must select the topic, not be swallowed");
+            switched.ShouldBeTrue("the tap 120ms after the drag must select the topic, not be swallowed");
+        }, isMobile: true);
     }
 
     // The drawer's whole purpose: the conversation under the finger is the one that opens — and
@@ -198,6 +195,7 @@ public sealed class HearthTapE2ETests(WebChatE2EFixture fixture) : HearthE2EBase
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
+        // A page of its own: the point it aims at is clear of the list at rest only while the list is these three rows.
         var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex(), isMobile: true);
         await page.GotoAsync(fixture.WebChatUrl, new PageGotoOptions { WaitUntil = WaitUntilState.NetworkIdle });
         await WebChatE2ETests.SelectAgentAsync(page);

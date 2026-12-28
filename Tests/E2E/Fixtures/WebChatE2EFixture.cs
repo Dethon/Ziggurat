@@ -105,21 +105,39 @@ public class WebChatE2EFixture : E2EFixtureBase
         return page;
     }
 
-    // The page the collection's tests hand on to each other (StandingPage), of which kind of screen, and the
-    // agent it opened on: taken, it is nobody's until it is kept again, so a test that failed on it hands on
-    // nothing. A page made since closed it with the fixture's others.
-    internal sealed record Standing(string Kind, IPage Page, string? AgentId);
-
-    private Standing? _standing;
-
-    internal Standing? TakeStandingPage(string kind)
+    // A page the collection's tests hand on to each other (StandingPage): for a phone or not, whose it is, and
+    // the agent it opened on.
+    internal sealed record Standing(IPage Page, bool HasTouch, bool IsMobile, string Person)
     {
-        var stood = _standing is { Page.IsClosed: false } standing && standing.Kind == kind ? standing : null;
-        _standing = null;
+        public string? AgentId { get; set; }
+    }
+
+    private readonly List<Standing> _standing = [];
+
+    // Taken, it is nobody's until it is kept again. Null where none of the kind is standing.
+    internal Standing? TakeStandingPage(bool hasTouch, bool isMobile)
+    {
+        var stood = _standing.LastOrDefault(page => page.HasTouch == hasTouch && page.IsMobile == isMobile);
+        if (stood is not null)
+        {
+            _standing.Remove(stood);
+        }
+
         return stood;
     }
 
-    internal void KeepStandingPage(Standing standing) => _standing = standing;
+    // Set aside: a test that makes a page of its own closes the fixture's others, and not these.
+    internal async Task<Standing> CreateStandingPageAsync(bool hasTouch, bool isMobile)
+    {
+        var user = NextUserIndex();
+        var page = await CreateSignedInPageAsync(user, hasTouch, isMobile);
+        SetAside(page.Context);
+        return new Standing(page, hasTouch, isMobile, NameOf(user));
+    }
+
+    internal void KeepStandingPage(Standing standing) => _standing.Add(standing);
+
+    internal Task CloseStandingPageAsync(Standing standing) => CloseAsync(standing.Page.Context);
 
     public const string SessionCookieName = "ziggurat_session";
 
@@ -144,6 +162,10 @@ public class WebChatE2EFixture : E2EFixtureBase
         ]);
         return context;
     }
+
+    // The page's person on a device of theirs that kept nothing of it. The caller closes it.
+    public async Task<IBrowserContext> OtherDeviceOfAsync(IPage page) =>
+        await ContextOfAsync(page, (await page.Context.CookiesAsync()).Single(c => c.Name == SessionCookieName).Value);
 
     public static string NameOf(int userIndex) => WebChatStack.NameOf(userIndex);
 
@@ -181,9 +203,11 @@ public class WebChatE2EFixture : E2EFixtureBase
 // chat classes, the gesture suites and the dictation cases — so shortening any one of them alone
 // moved nothing.
 //
-// What used to make a split expensive was a browser per collection; the base class shares one now,
-// so a collection costs its contexts and nothing else. What used to make the dictation cases
-// unsplittable was the stub's single transcript, which is now kept per space.
+// What used to make a split expensive was a browser per collection; the base class shares one now. What
+// used to make the dictation cases unsplittable was the stub's single transcript, which is now kept per
+// space. What a split still costs is an app start: a collection's tests hand one page on (StandingPage),
+// so the tests of a phone sit together, those of two people sit together, and a class joins the collection
+// whose pages it can take.
 [CollectionDefinition(WebChatE2ECollections.Chat)]
 public class WebChatE2EChatCollection : ICollectionFixture<WebChatE2EFixture>;
 
@@ -220,9 +244,7 @@ public class WebChatE2ESugaryCollection : ICollectionFixture<WebChatE2EFixture>;
 [CollectionDefinition(WebChatE2ECollections.Admin)]
 public class WebChatE2EAdminCollection : ICollectionFixture<WebChatE2EFixture>;
 
-// Two or more people of their own each, in a topic of their own: shared topics, a sees-all grant
-// withdrawn, a session ended elsewhere. Steering a queued message into a held reply runs here too,
-// rather than behind the queue's own cases, whose chain it made the run's longest.
+// Steering a queued message into a held reply, a reply rolled again, and the household's apps.
 [CollectionDefinition(WebChatE2ECollections.People)]
 public class WebChatE2EPeopleCollection : ICollectionFixture<WebChatE2EFixture>;
 
@@ -260,11 +282,11 @@ public class WebChatE2EListScrollCollection : ICollectionFixture<WebChatE2EFixtu
 [CollectionDefinition(WebChatE2ECollections.DictationLong)]
 public class WebChatE2EDictationLongCollection : ICollectionFixture<WebChatE2EFixture>;
 
-// Rewriting a conversation, out of Conversation.
+// Rewriting a conversation, and the short cases of a turn that waits on an approval, out of Approvals.
 [CollectionDefinition(WebChatE2ECollections.Rewrites)]
 public class WebChatE2ERewritesCollection : ICollectionFixture<WebChatE2EFixture>;
 
-// Messages queued behind a running reply, and stopped there: several turns in one case, so a chain of its own. The twenty-fourth, which fills the slices the stack has
+// The app opened again, its second half. The twenty-fourth, which fills the slices the stack has
 // (WebChatCollectionSliceTests): a further collection needs a space name and CollectionSlices raised.
 [CollectionDefinition(WebChatE2ECollections.Queue)]
 public class WebChatE2EQueueCollection : ICollectionFixture<WebChatE2EFixture>;

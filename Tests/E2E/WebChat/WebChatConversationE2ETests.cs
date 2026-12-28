@@ -23,36 +23,36 @@ public class WebChatConversationE2ETests(WebChatE2EFixture fixture)
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var tag = Guid.NewGuid().ToString("N")[..6];
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
-        await SelectAgentAsync(page);
 
-        var chatInput = page.Locator("textarea.chat-input");
-        await chatInput.FillAsync(
-            $"markup {tag} <img src=\"x\" onerror=\"document.body.dataset.xss='ran'\"> [pulsa](javascript:document.body.dataset.xss='ran') "
-            + "Reply with one word. Do not call any tools.");
-        await chatInput.PressAsync("Enter");
+        await StandingPage.RunAsync(fixture, async page =>
+        {
+            var chatInput = page.Locator("textarea.chat-input");
+            await chatInput.FillAsync(
+                $"markup {tag} <img src=\"x\" onerror=\"document.body.dataset.xss='ran'\"> [pulsa](javascript:document.body.dataset.xss='ran') "
+                + "Reply with one word. Do not call any tools.");
+            await chatInput.PressAsync("Enter");
 
-        var bubble = page.Locator(".message-content", new PageLocatorOptions { HasText = $"markup {tag} <img" }).First;
-        await bubble.WaitForAsync(new LocatorWaitForOptions { Timeout = 10_000 });
-        (await bubble.Locator("a").CountAsync()).ShouldBe(0);
-        (await page.EvaluateAsync<string?>("() => document.body.dataset.xss ?? null")).ShouldBeNull();
-        (await bubble.Locator("img").CountAsync()).ShouldBe(0);
+            var bubble = page.Locator(".message-content", new PageLocatorOptions { HasText = $"markup {tag} <img" }).First;
+            await bubble.WaitForAsync(new LocatorWaitForOptions { Timeout = 10_000 });
+            (await bubble.Locator("a").CountAsync()).ShouldBe(0);
+            (await page.EvaluateAsync<string?>("() => document.body.dataset.xss ?? null")).ShouldBeNull();
+            (await bubble.Locator("img").CountAsync()).ShouldBe(0);
 
-        // The turn's end is the proof its record was written; reloading before it races the history
-        // read against the agent's own persistence. Its end, not its text: a message this odd is
-        // sometimes answered with a tool call, and turning that down ends the turn with no text at
-        // all, which a wait for text sat out for three minutes.
-        await WaitForTurnKeptAsync(page, page.Locator(".chat-message.user", new PageLocatorOptions { HasText = $"markup {tag}" }));
-        await WebChatE2ETests.ReloadWebChatAsync(page);
-        var row = page.Locator(".topic-item", new PageLocatorOptions { HasText = $"markup {tag}" }).First;
-        await row.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
-        await ClickThroughApprovalsAsync(page, row);
-        await QueueE2E.DrawnFromTheHubAsync(page);
-        var kept = page.Locator(".message-content", new PageLocatorOptions { HasText = $"markup {tag} <img" }).First;
-        await kept.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
-        (await page.EvaluateAsync<string?>("() => document.body.dataset.xss ?? null")).ShouldBeNull();
-        (await kept.Locator("img").CountAsync()).ShouldBe(0);
+            // The turn's end is the proof its record was written; reloading before it races the history
+            // read against the agent's own persistence. Its end, not its text: a message this odd is
+            // sometimes answered with a tool call, and turning that down ends the turn with no text at
+            // all, which a wait for text sat out for three minutes.
+            await WaitForTurnKeptAsync(page, page.Locator(".chat-message.user", new PageLocatorOptions { HasText = $"markup {tag}" }));
+            await WebChatE2ETests.ReloadWebChatAsync(page);
+            var row = page.Locator(".topic-item", new PageLocatorOptions { HasText = $"markup {tag}" }).First;
+            await row.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+            await ClickThroughApprovalsAsync(page, row);
+            await QueueE2E.DrawnFromTheHubAsync(page);
+            var kept = page.Locator(".message-content", new PageLocatorOptions { HasText = $"markup {tag} <img" }).First;
+            await kept.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+            (await page.EvaluateAsync<string?>("() => document.body.dataset.xss ?? null")).ShouldBeNull();
+            (await kept.Locator("img").CountAsync()).ShouldBe(0);
+        });
     }
 
     // Returns the moment text appears. An approval holds the turn until it is answered, so one is

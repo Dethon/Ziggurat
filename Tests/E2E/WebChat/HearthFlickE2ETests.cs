@@ -20,7 +20,7 @@ namespace Tests.E2E.WebChat;
 // `new PointerEvent(...)` inside the page — untrusted events that call the app's handlers but
 // never enter the input pipeline, so they can neither produce a fling nor a compatibility click.
 // That is why four fixes went green while the phone kept failing.
-[Collection(WebChatE2ECollections.Flick)]
+[Collection(WebChatE2ECollections.HearthTap)]
 [Trait("Category", "E2E")]
 public sealed class HearthFlickE2ETests(WebChatE2EFixture fixture, ITestOutputHelper output)
 {
@@ -42,24 +42,30 @@ public sealed class HearthFlickE2ETests(WebChatE2EFixture fixture, ITestOutputHe
     public async Task MobileViewport_FlickingTheSheetOpenThenTappingARow_SelectsThatRow_AsSlidingItOpenSlowlyDoes_AndTheOpenSheetsListStillScrolls()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-        var sheet = await OpenSheetAsync();
 
-        var flick = await GestureThenTapAsync(sheet, fast: true);
+        // isMobile is not a synonym for hasTouch: it turns on Chromium's mobile emulation
+        // (390x844, DSF 3, hasTouch) and with it the tap heuristics a phone is judged by.
+        await StandingPage.RunAsync(fixture, async page =>
+        {
+            var sheet = await OpenSheetAsync(page);
 
-        // The gesture must genuinely be a flick by the app's own measure, or this test has
-        // measured nothing at all.
-        flick.Vy.ShouldBeLessThan(FlickThreshold, flick.Report);
-        flick.DetentAfterGesture.Contains("detent-full").ShouldBeTrue(flick.Report);
-        flick.SelectedAfterTap.ShouldBe(flick.AimedRow, flick.Report);
+            var flick = await GestureThenTapAsync(sheet, fast: true);
 
-        var slide = await GestureThenTapAsync(sheet, fast: false);
+            // The gesture must genuinely be a flick by the app's own measure, or this test has
+            // measured nothing at all.
+            flick.Vy.ShouldBeLessThan(FlickThreshold, flick.Report);
+            flick.DetentAfterGesture.Contains("detent-full").ShouldBeTrue(flick.Report);
+            flick.SelectedAfterTap.ShouldBe(flick.AimedRow, flick.Report);
 
-        // Deliberately NOT a flick: the position-ratio branch of _settle commits Full instead.
-        slide.Vy.ShouldBeGreaterThan(FlickThreshold, slide.Report);
-        slide.DetentAfterGesture.Contains("detent-full").ShouldBeTrue(slide.Report);
-        slide.SelectedAfterTap.ShouldBe(slide.AimedRow, slide.Report);
+            var slide = await GestureThenTapAsync(sheet, fast: false);
 
-        await TheOpenSheetsListStillScrollsAsync(sheet);
+            // Deliberately NOT a flick: the position-ratio branch of _settle commits Full instead.
+            slide.Vy.ShouldBeGreaterThan(FlickThreshold, slide.Report);
+            slide.DetentAfterGesture.Contains("detent-full").ShouldBeTrue(slide.Report);
+            slide.SelectedAfterTap.ShouldBe(slide.AimedRow, slide.Report);
+
+            await TheOpenSheetsListStillScrollsAsync(sheet);
+        }, isMobile: true);
     }
 
     // The cure for the flick is a non-passive `touchmove` listener on the whole sheet, so the one
@@ -116,14 +122,8 @@ public sealed class HearthFlickE2ETests(WebChatE2EFixture fixture, ITestOutputHe
 
     private sealed record Sheet(IPage Page, ICDPSession Cdp, string Tag, string RowsAtRest);
 
-    private async Task<Sheet> OpenSheetAsync()
+    private static async Task<Sheet> OpenSheetAsync(IPage page)
     {
-        // isMobile is not a synonym for hasTouch: it turns on Chromium's mobile emulation
-        // (390x844, DSF 3, hasTouch) and with it the tap heuristics a phone is judged by.
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex(), hasTouch: true, isMobile: true);
-        await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
-        await WebChatE2ETests.SelectAgentAsync(page);
-
         // Topics from earlier runs survive in the stack, so unique names keep "the row I aimed at"
         // and "the row that got selected" from being two different rows with the same text.
         var tag = Guid.NewGuid().ToString("N")[..4];

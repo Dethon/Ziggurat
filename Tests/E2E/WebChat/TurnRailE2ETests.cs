@@ -19,108 +19,110 @@ public sealed class TurnRailE2ETests(WebChatE2EFixture fixture)
     public async Task OnADesktop_TheRailJumpsToATurn_PreviewsIt_ThePillComesBackToTheEnd_AndWhileAReplyStreamsAJumpStaysWhereItLanded()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await page.SetViewportSizeAsync(1280, 640);
-        var words = await ThreeTurnsAsync(page);
-        await TraceFollowingAsync(page);
 
-        var track = page.Locator(".turn-rail-track");
-        await Assertions.Expect(page.Locator(".turn-rail-mark")).ToHaveCountAsync(3);
-        await Assertions.Expect(page.Locator(".scroll-to-end")).ToBeHiddenAsync();
-
-        // A streamed chunk's render queues a snap to the end while the end is followed; a jump in that
-        // same frame is still where the reader asked to go.
-        await page.EvaluateAsync(
-            "() => { const a = document.querySelector('.messages-area'); chatScroll.scrollToBottomIfSticky(a); chatScroll.scrollToTurn(0); }");
-        await WaitForQuestionAtTheTopAsync(page, words[0]);
-
-        // Pointing at the middle of the rail previews the second turn: what was asked and its answer.
-        var rail = (await track.BoundingBoxAsync())!;
-        await track.HoverAsync(new LocatorHoverOptions { Position = new Position { X = 6, Y = rail.Height / 2 } });
-        await Assertions.Expect(page.Locator(".turn-rail-preview .asked")).ToContainTextAsync(words[1]);
-        await Assertions.Expect(page.Locator(".turn-rail-preview .answered")).ToContainTextAsync(words[1]);
-
-        await track.ClickAsync(new LocatorClickOptions { Position = new Position { X = 6, Y = 1 } });
-        await WaitForQuestionAtTheTopAsync(page, words[0]);
-        await WaitForLitAsync(page, [true, false, false]);
-        await Assertions.Expect(page.Locator(".scroll-to-end")).ToBeVisibleAsync();
-
-        // Next turn steps from the turn being read to the one after it.
-        await page.Locator(".turn-rail-nav.next").ClickAsync();
-        await WaitForQuestionAtTheTopAsync(page, words[1]);
-
-        await page.Locator(".scroll-to-end").ClickAsync();
-        await WaitForTheEndAsync(page);
-        await Assertions.Expect(page.Locator(".scroll-to-end")).ToBeHiddenAsync();
-        await WaitForLitAsync(page, [false, false, true]);
-
-        // A row at the end growing with nothing rendered (a picture loading) is followed too, even with a scroll
-        // in the same frame read before the growth is followed: the last step of a smooth scroll, which once in a
-        // loaded run took the distance the row grew by for the reader leaving the end.
-        await page.WaitForFunctionAsync("() => !window.chatScroll._glide");
-        await page.EvaluateAsync(
-            """
-            () => {
-                const grow = document.createElement('style');
-                grow.textContent = '.messages-area > *:last-child { min-height: 900px; }';
-                document.head.appendChild(grow);
-                document.querySelector('.messages-area').dispatchEvent(new Event('scroll'));
-            }
-            """);
-        await WaitForTheEndAsync(page);
-
-        // And a reader leaving the end slowly — a scrollbar dragged, a finger eased up, a pixel a frame — has left
-        // it: following is left by moving up, however small each step. Ten pixels past the zone counted as the
-        // end (chat-scroll.js _followZone).
-        await page.EvaluateAsync(
-            """
-            () => new Promise(done => {
-                const area = document.querySelector('.messages-area');
-                let frames = 60;
-                const step = () => {
-                    area.scrollTop -= 1;
-                    if (--frames > 0) requestAnimationFrame(step); else requestAnimationFrame(() => done());
-                };
-                requestAnimationFrame(step);
-            })
-            """);
-        await page.WaitForFunctionAsync("() => !window.chatScroll._stickyState");
-        await Assertions.Expect(page.Locator(".scroll-to-end")).ToBeVisibleAsync();
-        await page.Locator(".scroll-to-end").ClickAsync();
-        await WaitForTheEndAsync(page);
-
-        // Every row but the last is tall, so the reply streaming into the last one still grows the
-        // conversation.
-        await page.AddStyleTagAsync(new PageAddStyleTagOptions { Content = ".messages-area > *:last-child { min-height: 0; }" });
-        await SendAsync(page, "Write a very long and detailed story about a lighthouse keeper. Do not call any tools.");
-        var stop = page.Locator("[data-testid=composer-cancel]");
-        await stop.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
-        await Assertions.Expect(page.Locator(".turn-activity.live .activity-writing")).ToHaveCountAsync(1,
-            new LocatorAssertionsToHaveCountOptions { Timeout = 120_000 });
-
-        try
+        await StandingPage.RunAsync(fixture, async page =>
         {
-            await Assertions.Expect(page.Locator(".turn-rail-mark")).ToHaveCountAsync(4);
+            var words = await ThreeTurnsAsync(page);
+            await TraceFollowingAsync(page);
+
+            var track = page.Locator(".turn-rail-track");
+            await Assertions.Expect(page.Locator(".turn-rail-mark")).ToHaveCountAsync(3);
+            await Assertions.Expect(page.Locator(".scroll-to-end")).ToBeHiddenAsync();
+
+            // A streamed chunk's render queues a snap to the end while the end is followed; a jump in that
+            // same frame is still where the reader asked to go.
+            await page.EvaluateAsync(
+                "() => { const a = document.querySelector('.messages-area'); chatScroll.scrollToBottomIfSticky(a); chatScroll.scrollToTurn(0); }");
+            await WaitForQuestionAtTheTopAsync(page, words[0]);
+
+            // Pointing at the middle of the rail previews the second turn: what was asked and its answer.
+            var rail = (await track.BoundingBoxAsync())!;
+            await track.HoverAsync(new LocatorHoverOptions { Position = new Position { X = 6, Y = rail.Height / 2 } });
+            await Assertions.Expect(page.Locator(".turn-rail-preview .asked")).ToContainTextAsync(words[1]);
+            await Assertions.Expect(page.Locator(".turn-rail-preview .answered")).ToContainTextAsync(words[1]);
+
             await track.ClickAsync(new LocatorClickOptions { Position = new Position { X = 6, Y = 1 } });
             await WaitForQuestionAtTheTopAsync(page, words[0]);
-            await WaitForGrowthAsync(page);
-            await WaitForQuestionAtTheTopAsync(page, words[0]);
+            await WaitForLitAsync(page, [true, false, false]);
+            await Assertions.Expect(page.Locator(".scroll-to-end")).ToBeVisibleAsync();
+
+            // Next turn steps from the turn being read to the one after it.
+            await page.Locator(".turn-rail-nav.next").ClickAsync();
+            await WaitForQuestionAtTheTopAsync(page, words[1]);
 
             await page.Locator(".scroll-to-end").ClickAsync();
             await WaitForTheEndAsync(page);
-            await WaitForGrowthAsync(page);
+            await Assertions.Expect(page.Locator(".scroll-to-end")).ToBeHiddenAsync();
+            await WaitForLitAsync(page, [false, false, true]);
+
+            // A row at the end growing with nothing rendered (a picture loading) is followed too, even with a scroll
+            // in the same frame read before the growth is followed: the last step of a smooth scroll, which once in a
+            // loaded run took the distance the row grew by for the reader leaving the end.
+            await page.WaitForFunctionAsync("() => !window.chatScroll._glide");
+            await page.EvaluateAsync(
+                """
+                () => {
+                    const grow = document.createElement('style');
+                    grow.textContent = '.messages-area > *:last-child { min-height: 900px; }';
+                    document.head.appendChild(grow);
+                    document.querySelector('.messages-area').dispatchEvent(new Event('scroll'));
+                }
+                """);
             await WaitForTheEndAsync(page);
-        }
-        catch (Exception ex) when (ex is TimeoutException or PlaywrightException)
-        {
-            // Once in a loaded run the end stopped being followed after the pill was pressed mid-reply.
-            throw new TimeoutException($"{ex.Message}\nFollowing: {await FollowingTraceAsync(page)}", ex);
-        }
-        finally
-        {
-            await ClickThroughApprovalsAsync(page, stop);
-            await IdleAsync(page);
-        }
+
+            // And a reader leaving the end slowly — a scrollbar dragged, a finger eased up, a pixel a frame — has left
+            // it: following is left by moving up, however small each step. Ten pixels past the zone counted as the
+            // end (chat-scroll.js _followZone).
+            await page.EvaluateAsync(
+                """
+                () => new Promise(done => {
+                    const area = document.querySelector('.messages-area');
+                    let frames = 60;
+                    const step = () => {
+                        area.scrollTop -= 1;
+                        if (--frames > 0) requestAnimationFrame(step); else requestAnimationFrame(() => done());
+                    };
+                    requestAnimationFrame(step);
+                })
+                """);
+            await page.WaitForFunctionAsync("() => !window.chatScroll._stickyState");
+            await Assertions.Expect(page.Locator(".scroll-to-end")).ToBeVisibleAsync();
+            await page.Locator(".scroll-to-end").ClickAsync();
+            await WaitForTheEndAsync(page);
+
+            // Every row but the last is tall, so the reply streaming into the last one still grows the
+            // conversation.
+            await page.AddStyleTagAsync(new PageAddStyleTagOptions { Content = ".messages-area > *:last-child { min-height: 0; }" });
+            await SendAsync(page, "Write a very long and detailed story about a lighthouse keeper. Do not call any tools.");
+            var stop = page.Locator("[data-testid=composer-cancel]");
+            await stop.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
+            await Assertions.Expect(page.Locator(".turn-activity.live .activity-writing")).ToHaveCountAsync(1,
+                new LocatorAssertionsToHaveCountOptions { Timeout = 120_000 });
+
+            try
+            {
+                await Assertions.Expect(page.Locator(".turn-rail-mark")).ToHaveCountAsync(4);
+                await track.ClickAsync(new LocatorClickOptions { Position = new Position { X = 6, Y = 1 } });
+                await WaitForQuestionAtTheTopAsync(page, words[0]);
+                await WaitForGrowthAsync(page);
+                await WaitForQuestionAtTheTopAsync(page, words[0]);
+
+                await page.Locator(".scroll-to-end").ClickAsync();
+                await WaitForTheEndAsync(page);
+                await WaitForGrowthAsync(page);
+                await WaitForTheEndAsync(page);
+            }
+            catch (Exception ex) when (ex is TimeoutException or PlaywrightException)
+            {
+                // Once in a loaded run the end stopped being followed after the pill was pressed mid-reply.
+                throw new TimeoutException($"{ex.Message}\nFollowing: {await FollowingTraceAsync(page)}", ex);
+            }
+            finally
+            {
+                await ClickThroughApprovalsAsync(page, stop);
+                await IdleAsync(page);
+            }
+        }, (1280, 640));
     }
 
     // A phone has no pointer to hover with: the rail is a thin one at the edge, a tap on a strip jumps to
@@ -133,12 +135,11 @@ public sealed class TurnRailE2ETests(WebChatE2EFixture fixture)
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var signedIn = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        using var playwright = await Playwright.CreateAsync();
 
         // Blink's own words for it (third_party/blink/public/mojom/webpreferences): hover none 1 and
         // hover 2, pointer coarse 2 and fine 4; the main one of each, then all there are. Chromium takes
         // them per process, and touch emulation says there is no mouse at all.
-        await using var browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions
+        await using var browser = await fixture.Browser.BrowserType.LaunchAsync(new BrowserTypeLaunchOptions
         {
             Headless = Environment.GetEnvironmentVariable("PLAYWRIGHT_HEADLESS") != "false",
             Args =
@@ -158,10 +159,11 @@ public sealed class TurnRailE2ETests(WebChatE2EFixture fixture)
             HttpOnly = c.HttpOnly, Secure = c.Secure, SameSite = c.SameSite
         }));
         var page = await context.NewPageAsync();
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
         (await page.EvaluateAsync<string>(
                 "() => [matchMedia('(hover: hover)').matches, matchMedia('(pointer: fine)').matches, matchMedia('(any-hover: hover)').matches, matchMedia('(any-pointer: fine)').matches].join()"))
             .ShouldBe("false,false,true,true", "the browser is not one whose main way in is a finger beside a mouse");
+        await GotoWebChatAsync(page, fixture.WebChatUrl);
+        await SelectAgentAsync(page);
         var words = await ThreeTurnsAsync(page);
 
         var track = page.Locator(".turn-rail-track");
@@ -177,28 +179,28 @@ public sealed class TurnRailE2ETests(WebChatE2EFixture fixture)
     public async Task OnAPhone_TappingAStripJumpsToItsTurn()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex(), hasTouch: true, isMobile: true);
-        var words = await ThreeTurnsAsync(page);
 
-        var rail = (await page.Locator(".turn-rail-track").BoundingBoxAsync())!;
-        await page.Touchscreen.TapAsync(rail.X + rail.Width / 2, rail.Y + 1);
+        await StandingPage.RunAsync(fixture, async page =>
+        {
+            var words = await ThreeTurnsAsync(page);
 
-        await WaitForQuestionAtTheTopAsync(page, words[0]);
-        await WaitForLitAsync(page, [true, false, false]);
-        await Assertions.Expect(page.Locator(".turn-rail-preview")).ToBeHiddenAsync();
+            var rail = (await page.Locator(".turn-rail-track").BoundingBoxAsync())!;
+            await page.Touchscreen.TapAsync(rail.X + rail.Width / 2, rail.Y + 1);
 
-        var pill = (await page.Locator(".scroll-to-end").BoundingBoxAsync())!;
-        await page.Touchscreen.TapAsync(pill.X + pill.Width / 2, pill.Y + pill.Height / 2);
-        await WaitForTheEndAsync(page);
+            await WaitForQuestionAtTheTopAsync(page, words[0]);
+            await WaitForLitAsync(page, [true, false, false]);
+            await Assertions.Expect(page.Locator(".turn-rail-preview")).ToBeHiddenAsync();
+
+            var pill = (await page.Locator(".scroll-to-end").BoundingBoxAsync())!;
+            await page.Touchscreen.TapAsync(pill.X + pill.Width / 2, pill.Y + pill.Height / 2);
+            await WaitForTheEndAsync(page);
+        }, isMobile: true);
     }
 
     // Three answered turns, each row made tall so the conversation overflows whatever the viewport: the
     // claims are about which turns are on screen, and three short replies fit on any of them.
-    private async Task<string[]> ThreeTurnsAsync(IPage page)
+    private static async Task<string[]> ThreeTurnsAsync(IPage page)
     {
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
-        await SelectAgentAsync(page);
-
         var tag = Guid.NewGuid().ToString("N")[..4];
         string[] words = [$"Rail{tag}One", $"Rail{tag}Two", $"Rail{tag}Three"];
         foreach (var word in words)

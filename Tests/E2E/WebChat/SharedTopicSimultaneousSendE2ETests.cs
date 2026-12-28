@@ -20,55 +20,51 @@ public partial class SharedTopicSimultaneousSendE2ETests(WebChatE2EFixture fixtu
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
         var tag = Guid.NewGuid().ToString("N")[..4];
-        var ana = await fixture.CreatePageSignedInAsync((await PersonAsync($"Ana {tag}")).Session);
-        await using var carlosContext = await fixture.ContextOfAsync(ana, (await PersonAsync($"Carlos {tag}")).Session);
 
-        await WebChatE2ETests.GotoWebChatAsync(ana, fixture.WebChatUrl);
-        await WebChatE2ETests.SelectAgentAsync(ana);
-        await SendAsync(ana, $"Plan {tag}: answer only OK.");
-        var topic = $"Plan {tag}";
-        await ana.Locator(".topic-item", new PageLocatorOptions { HasText = topic })
-            .WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
-        await IdleAsync(ana);
-        await ana.Locator("[title*='tap to share'], [aria-label*='tap to share']").First
-            .ClickAsync(new LocatorClickOptions { Timeout = 30_000 });
-
-        var carlos = await carlosContext.NewPageAsync();
-        await WebChatE2ETests.GotoWebChatAsync(carlos, fixture.WebChatUrl);
-        await WebChatE2ETests.SelectAgentAsync(carlos);
-        await carlos.Locator(".topic-item", new PageLocatorOptions { HasText = topic })
-            .ClickAsync(new LocatorClickOptions { Timeout = 60_000 });
-        await Assertions.Expect(Shown(carlos, $"Plan {tag}: answer only OK."))
-            .ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
-
-        foreach (var round in Enumerable.Range(1, 3))
+        await StandingPage.RunForTwoAsync(fixture, async (ana, carlos) =>
         {
-            var fromAna = $"Ana {tag} round {round}: answer only OK.";
-            var fromCarlos = $"Carlos {tag} round {round}: answer only OK.";
-            await Task.WhenAll(round % 2 == 1
-                ? [SendAsync(ana, fromAna), SendAsync(carlos, fromCarlos)]
-                : [SendAsync(carlos, fromCarlos), SendAsync(ana, fromAna)]);
+            await SendAsync(ana, $"Plan {tag}: answer only OK.");
+            var topic = $"Plan {tag}";
+            await ana.Locator(".topic-item", new PageLocatorOptions { HasText = topic })
+                .WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+            await IdleAsync(ana);
+            await ana.Locator("[title*='tap to share'], [aria-label*='tap to share']").First
+                .ClickAsync(new LocatorClickOptions { Timeout = 30_000 });
 
-            foreach (var (who, page) in new[] { ("Ana", ana), ("Carlos", carlos) })
+            await carlos.Locator(".topic-item", new PageLocatorOptions { HasText = topic })
+                .ClickAsync(new LocatorClickOptions { Timeout = 60_000 });
+            await Assertions.Expect(Shown(carlos, $"Plan {tag}: answer only OK."))
+                .ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
+
+            foreach (var round in Enumerable.Range(1, 3))
             {
-                foreach (var words in new[] { fromAna, fromCarlos })
+                var fromAna = $"Ana {tag} round {round}: answer only OK.";
+                var fromCarlos = $"Carlos {tag} round {round}: answer only OK.";
+                await Task.WhenAll(round % 2 == 1
+                    ? [SendAsync(ana, fromAna), SendAsync(carlos, fromCarlos)]
+                    : [SendAsync(carlos, fromCarlos), SendAsync(ana, fromAna)]);
+
+                foreach (var (who, page) in new[] { ("Ana", ana), ("Carlos", carlos) })
                 {
-                    try
+                    foreach (var words in new[] { fromAna, fromCarlos })
                     {
-                        await Assertions.Expect(Shown(page, words))
-                            .ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 90_000 });
-                    }
-                    catch (PlaywrightException missing)
-                    {
-                        throw new ShouldAssertException(
-                            $"{who}'s page does not show \"{words}\" once. It shows:\n"
-                            + string.Join("\n", await QueueE2E.Conversation(page)), missing);
+                        try
+                        {
+                            await Assertions.Expect(Shown(page, words))
+                                .ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 90_000 });
+                        }
+                        catch (PlaywrightException missing)
+                        {
+                            throw new ShouldAssertException(
+                                $"{who}'s page does not show \"{words}\" once. It shows:\n"
+                                + string.Join("\n", await QueueE2E.Conversation(page)), missing);
+                        }
                     }
                 }
-            }
 
-            await Task.WhenAll(IdleAsync(ana), IdleAsync(carlos));
-        }
+                await Task.WhenAll(IdleAsync(ana), IdleAsync(carlos));
+            }
+        });
     }
 
     private static ILocator Shown(IPage page, string words) =>
@@ -85,10 +81,5 @@ public partial class SharedTopicSimultaneousSendE2ETests(WebChatE2EFixture fixtu
     private static Task IdleAsync(IPage page) =>
         Assertions.Expect(page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Stop the reply" }))
             .ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 120_000 });
-
-    private async Task<(string User, string Session)> PersonAsync(string name)
-    {
-        return await fixture.PersonAsync(name, "member");
-    }
 
 }

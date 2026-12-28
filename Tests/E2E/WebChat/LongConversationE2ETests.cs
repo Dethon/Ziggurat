@@ -61,67 +61,68 @@ public class LongConversationE2ETests(WebChatE2EFixture fixture)
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var topic = $"Long{Guid.NewGuid().ToString("N")[..4]}";
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        var hub = await HubWire.OnAsync(page);
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
-        await SelectAgentAsync(page);
-        await SendAsync(page, $"{topic}. Reply with one word. Do not call any tools.");
-        await WaitForTurnKeptAsync(page, UserMessage(page, topic));
-        (await fixture.RedisAsync("EVAL", SeedLine, "0", topic, $"{Turns}", $"{Calls}")).ShouldStartWith("agent-key:");
 
-        hub.Forget();
-        hub.RefusesSteps = true;
-        await ReloadWebChatAsync(page);
-        await OpenTopicPastTheOverlayAsync(page, topic);
+        await StandingPage.RunAsync(fixture, async page =>
+        {
+            var hub = await HubWire.OnAsync(page);
+            await SendAsync(page, $"{topic}. Reply with one word. Do not call any tools.");
+            await WaitForTurnKeptAsync(page, UserMessage(page, topic));
+            (await fixture.RedisAsync("EVAL", SeedLine, "0", topic, $"{Turns}", $"{Calls}")).ShouldStartWith("agent-key:");
 
-        var groups = page.Locator("#app .turn-activity");
-        await Assertions.Expect(page.Locator("#app .chat-message.assistant").Last).ToContainTextAsync($"{topic} answer {Turns}");
-        await Assertions.Expect(groups.Locator(".activity-title")).ToHaveTextAsync(Enumerable.Repeat($"Used {Calls} tools", Turns));
-        hub.Heard().ShouldContain($"{topic} answer 2");
-        hub.Heard().ShouldNotContain("out 2.");
-        hub.Heard().ShouldNotContain("echo 2.");
-        hub.Heard().ShouldNotContain("Thought 2.");
+            hub.Forget();
+            hub.RefusesSteps = true;
+            await ReloadWebChatAsync(page);
+            await OpenTopicPastTheOverlayAsync(page, topic);
 
-        var group = groups.Nth(1);
-        await group.Locator(".activity-header").ClickAsync();
-        await Assertions.Expect(group.Locator(".activity-unread")).ToContainTextAsync("could not be loaded");
-        await Assertions.Expect(group.Locator(".activity-step")).ToHaveCountAsync(0);
+            var groups = page.Locator("#app .turn-activity");
+            await Assertions.Expect(page.Locator("#app .chat-message.assistant").Last).ToContainTextAsync($"{topic} answer {Turns}");
+            await Assertions.Expect(groups.Locator(".activity-title")).ToHaveTextAsync(Enumerable.Repeat($"Used {Calls} tools", Turns));
+            hub.Heard().ShouldContain($"{topic} answer 2");
+            hub.Heard().ShouldNotContain("out 2.");
+            hub.Heard().ShouldNotContain("echo 2.");
+            hub.Heard().ShouldNotContain("Thought 2.");
 
-        hub.RefusesSteps = false;
-        await group.GetByText("Try again").ClickAsync();
-        await Assertions.Expect(group.Locator(".activity-step")).ToHaveCountAsync(Calls * 2);
-        await Assertions.Expect(group.Locator(".activity-unread")).ToHaveCountAsync(0);
-        await Assertions.Expect(group.Locator(".reasoning-text").First).ToHaveTextAsync("Thought 2.1");
-        var call = group.Locator(".tool-call").First;
-        await Assertions.Expect(call.Locator(".tool-call-summary")).ToContainTextAsync("echo 2.1 ");
-        await call.Locator(".tool-call-header").ClickAsync();
-        await Assertions.Expect(call.Locator(".terminal-out")).ToContainTextAsync("out 2.1 ");
-        hub.Heard().ShouldNotContain("out 1.");
-        hub.Heard().ShouldNotContain("out 3.");
+            var group = groups.Nth(1);
+            await group.Locator(".activity-header").ClickAsync();
+            await Assertions.Expect(group.Locator(".activity-unread")).ToContainTextAsync("could not be loaded");
+            await Assertions.Expect(group.Locator(".activity-step")).ToHaveCountAsync(0);
 
-        await page.EvaluateAsync(
-            """
-            () => {
-                const group = document.querySelectorAll('#app .turn-activity')[1];
-                window.emptied = false;
-                new MutationObserver(() => window.emptied ||= group.querySelectorAll('.activity-step').length === 0)
-                    .observe(document.querySelector('.messages-area'), { childList: true, subtree: true });
-            }
-            """);
-        hub.Forget();
-        hub.RefusesSteps = true;
-        await hub.CutAsync();
-        await Assertions.Expect(group.Locator(".activity-unread")).ToContainTextAsync("could not be loaded");
-        await Assertions.Expect(group.Locator(".activity-step")).ToHaveCountAsync(Calls * 2);
+            hub.RefusesSteps = false;
+            await group.GetByText("Try again").ClickAsync();
+            await Assertions.Expect(group.Locator(".activity-step")).ToHaveCountAsync(Calls * 2);
+            await Assertions.Expect(group.Locator(".activity-unread")).ToHaveCountAsync(0);
+            await Assertions.Expect(group.Locator(".reasoning-text").First).ToHaveTextAsync("Thought 2.1");
+            var call = group.Locator(".tool-call").First;
+            await Assertions.Expect(call.Locator(".tool-call-summary")).ToContainTextAsync("echo 2.1 ");
+            await call.Locator(".tool-call-header").ClickAsync();
+            await Assertions.Expect(call.Locator(".terminal-out")).ToContainTextAsync("out 2.1 ");
+            hub.Heard().ShouldNotContain("out 1.");
+            hub.Heard().ShouldNotContain("out 3.");
 
-        hub.RefusesSteps = false;
-        await group.GetByText("Try again").ClickAsync();
-        await Assertions.Expect(group.Locator(".activity-unread")).ToHaveCountAsync(0);
-        await Eventually.Until(() => hub.Heard().Contains("out 2."), "the opened group's steps to be read again");
-        await Assertions.Expect(group.Locator(".activity-step")).ToHaveCountAsync(Calls * 2);
-        await Assertions.Expect(call.Locator(".terminal-out")).ToContainTextAsync("out 2.1 ");
-        (await page.EvaluateAsync<bool>("() => window.emptied")).ShouldBeFalse();
-        hub.Heard().ShouldNotContain("out 1.");
+            await page.EvaluateAsync(
+                """
+                () => {
+                    const group = document.querySelectorAll('#app .turn-activity')[1];
+                    window.emptied = false;
+                    new MutationObserver(() => window.emptied ||= group.querySelectorAll('.activity-step').length === 0)
+                        .observe(document.querySelector('.messages-area'), { childList: true, subtree: true });
+                }
+                """);
+            hub.Forget();
+            hub.RefusesSteps = true;
+            await hub.CutAsync();
+            await Assertions.Expect(group.Locator(".activity-unread")).ToContainTextAsync("could not be loaded");
+            await Assertions.Expect(group.Locator(".activity-step")).ToHaveCountAsync(Calls * 2);
+
+            hub.RefusesSteps = false;
+            await group.GetByText("Try again").ClickAsync();
+            await Assertions.Expect(group.Locator(".activity-unread")).ToHaveCountAsync(0);
+            await Eventually.Until(() => hub.Heard().Contains("out 2."), "the opened group's steps to be read again");
+            await Assertions.Expect(group.Locator(".activity-step")).ToHaveCountAsync(Calls * 2);
+            await Assertions.Expect(call.Locator(".terminal-out")).ToContainTextAsync("out 2.1 ");
+            (await page.EvaluateAsync<bool>("() => window.emptied")).ShouldBeFalse();
+            hub.Heard().ShouldNotContain("out 1.");
+        }, spoilsIt: true);
     }
 
     // The page's connection to the hub: what it was sent, and a hand in what it is answered.

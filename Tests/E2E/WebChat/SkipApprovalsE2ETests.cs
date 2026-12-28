@@ -6,7 +6,7 @@ namespace Tests.E2E.WebChat;
 
 // A conversation whose approvals its person skips: the test agent's whitelist lets nothing through, so a turn
 // that calls a tool and ends unanswered was let through by the switch alone.
-[Collection(WebChatE2ECollections.Approvals)]
+[Collection(WebChatE2ECollections.Rewrites)]
 [Trait("Category", "E2E")]
 public class SkipApprovalsE2ETests(WebChatE2EFixture fixture)
 {

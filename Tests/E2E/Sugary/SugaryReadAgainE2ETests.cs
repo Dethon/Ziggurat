@@ -11,7 +11,7 @@ using Tests.E2E.Fixtures;
 namespace Tests.E2E.Sugary;
 
 // What a phone shows of her log is read again when it may be old, or was never read. No model is asked.
-[Collection(WebChatE2ECollections.Sugary)]
+[Collection(WebChatE2ECollections.Dictation)]
 [Trait("Category", "E2E")]
 public class SugaryReadAgainE2ETests(WebChatE2EFixture fixture)
 {

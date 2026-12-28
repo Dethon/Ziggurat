@@ -21,88 +21,90 @@ public class ChatEditsE2ETests(WebChatE2EFixture fixture)
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var tag = Guid.NewGuid().ToString("N")[..4];
-        var page = await OpenAsync();
 
-        await SendAsync(page, $"Edit {tag}: answer only OK. Do not call any tools.");
-        await RepliesAsync(page, 1);
-
-        await ChooseAsync(page.Locator(".chat-message.user").Last, "Edit");
-        await page.Locator(".message-editor-text").FillAsync($"Edited {tag}: answer only YES. Do not call any tools.");
-        await page.Locator(".message-editor-button.primary").ClickAsync();
-        if (await page.Locator(".message-editor-warning").IsVisibleAsync())
+        await StandingPage.RunAsync(fixture, async page =>
         {
+            await SendAsync(page, $"Edit {tag}: answer only OK. Do not call any tools.");
+            await RepliesAsync(page, 1);
+
+            await ChooseAsync(page.Locator(".chat-message.user").Last, "Edit");
+            await page.Locator(".message-editor-text").FillAsync($"Edited {tag}: answer only YES. Do not call any tools.");
             await page.Locator(".message-editor-button.primary").ClickAsync();
-        }
+            if (await page.Locator(".message-editor-warning").IsVisibleAsync())
+            {
+                await page.Locator(".message-editor-button.primary").ClickAsync();
+            }
 
-        var edited = page.Locator(".chat-message.user", new PageLocatorOptions { HasText = $"Edited {tag}" });
-        await Assertions.Expect(edited.Locator(".version-position"))
-            .ToHaveTextAsync("2/2", new LocatorAssertionsToHaveTextOptions { Timeout = 180_000 });
-        await RepliesAsync(page, 1);
+            var edited = page.Locator(".chat-message.user", new PageLocatorOptions { HasText = $"Edited {tag}" });
+            await Assertions.Expect(edited.Locator(".version-position"))
+                .ToHaveTextAsync("2/2", new LocatorAssertionsToHaveTextOptions { Timeout = 180_000 });
+            await RepliesAsync(page, 1);
 
-        await SendAsync(page, "Write a very long and detailed story about a lighthouse keeper. Do not call any tools.");
-        var stop = page.Locator("[data-testid=composer-cancel]");
-        await stop.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
-        // Stop sits beside Send while the reply runs, and with the composer emptied by the send there
-        // is nothing for Send to send.
-        await Assertions.Expect(page.Locator("[data-testid=composer-send]"))
-            .ToBeHiddenAsync(new LocatorAssertionsToBeHiddenOptions { Timeout = 5_000 });
-        // Stopped once the reply is under way: a turn stopped before the agent began it keeps nothing.
-        // Its words are its group's while it writes them, and a bubble only once it ends with them.
-        await Assertions.Expect(page.Locator(".turn-activity.live .activity-writing")).ToHaveCountAsync(1,
-            new LocatorAssertionsToHaveCountOptions { Timeout = 120_000 });
-        await Assertions.Expect(Replies(page)).ToHaveCountAsync(1);
-        await ClickThroughApprovalsAsync(page, stop);
-        await IdleAsync(page);
-        // The composer is empty once the message has gone, so the control that comes back when the
-        // stream ends is the microphone rather than Send: one control in that spot, always the one the
-        // person is about to use.
-        await Assertions.Expect(stop).ToBeHiddenAsync(new LocatorAssertionsToBeHiddenOptions { Timeout = 10_000 });
-        await Assertions.Expect(page.Locator("[data-testid=dictation-mic]"))
-            .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 10_000 });
+            await SendAsync(page, "Write a very long and detailed story about a lighthouse keeper. Do not call any tools.");
+            var stop = page.Locator("[data-testid=composer-cancel]");
+            await stop.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
+            // Stop sits beside Send while the reply runs, and with the composer emptied by the send there
+            // is nothing for Send to send.
+            await Assertions.Expect(page.Locator("[data-testid=composer-send]"))
+                .ToBeHiddenAsync(new LocatorAssertionsToBeHiddenOptions { Timeout = 5_000 });
+            // Stopped once the reply is under way: a turn stopped before the agent began it keeps nothing.
+            // Its words are its group's while it writes them, and a bubble only once it ends with them.
+            await Assertions.Expect(page.Locator(".turn-activity.live .activity-writing")).ToHaveCountAsync(1,
+                new LocatorAssertionsToHaveCountOptions { Timeout = 120_000 });
+            await Assertions.Expect(Replies(page)).ToHaveCountAsync(1);
+            await ClickThroughApprovalsAsync(page, stop);
+            await IdleAsync(page);
+            // The composer is empty once the message has gone, so the control that comes back when the
+            // stream ends is the microphone rather than Send: one control in that spot, always the one the
+            // person is about to use.
+            await Assertions.Expect(stop).ToBeHiddenAsync(new LocatorAssertionsToBeHiddenOptions { Timeout = 10_000 });
+            await Assertions.Expect(page.Locator("[data-testid=dictation-mic]"))
+                .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 10_000 });
 
-        var reply = Replies(page).Last;
-        await Assertions.Expect(reply.Locator(".message-interrupted")).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
-        var before = (await reply.Locator(".message-content").InnerTextAsync()).Length;
+            var reply = Replies(page).Last;
+            await Assertions.Expect(reply.Locator(".message-interrupted")).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
+            var before = (await reply.Locator(".message-content").InnerTextAsync()).Length;
 
-        await ChooseAsync(reply, "Continue");
-        await Assertions.Expect(stop).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 60_000 });
+            await ChooseAsync(reply, "Continue");
+            await Assertions.Expect(stop).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 60_000 });
 
-        // Grown past what was kept is the claim; the rest of a very long story is half a minute the test
-        // does not need, so the continuation is stopped once it is writing on. Seen in the reply's group:
-        // its bubble has none of the new words until the reply ends.
-        await WritesOnAsync(page);
-        await ClickThroughApprovalsAsync(page, stop);
-        await IdleAsync(page);
+            // Grown past what was kept is the claim; the rest of a very long story is half a minute the test
+            // does not need, so the continuation is stopped once it is writing on. Seen in the reply's group:
+            // its bubble has none of the new words until the reply ends.
+            await WritesOnAsync(page);
+            await ClickThroughApprovalsAsync(page, stop);
+            await IdleAsync(page);
 
-        await Assertions.Expect(Replies(page)).ToHaveCountAsync(2, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
-        await Assertions.Expect(page.Locator(".chat-message.user")).ToHaveCountAsync(2);
-        var after = (await Replies(page).Last.Locator(".message-content").InnerTextAsync()).Length;
-        after.ShouldBeGreaterThan(before);
+            await Assertions.Expect(Replies(page)).ToHaveCountAsync(2, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
+            await Assertions.Expect(page.Locator(".chat-message.user")).ToHaveCountAsync(2);
+            var after = (await Replies(page).Last.Locator(".message-content").InnerTextAsync()).Length;
+            after.ShouldBeGreaterThan(before);
 
-        // The agent keeps the stopped turn after the stop ended its stream; once its message is named,
-        // the turn is kept and over.
-        var stopped = page.Locator(".chat-message.user", new PageLocatorOptions { HasText = "lighthouse" });
-        await Assertions.Expect(stopped.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Message actions" }))
-            .ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
+            // The agent keeps the stopped turn after the stop ended its stream; once its message is named,
+            // the turn is kept and over.
+            var stopped = page.Locator(".chat-message.user", new PageLocatorOptions { HasText = "lighthouse" });
+            await Assertions.Expect(stopped.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Message actions" }))
+                .ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
 
-        // The same person's other page on the topic, to be told of the delete as this one is: a second
-        // page of this context, since a context of its own was a sign-in and a first boot for one glance.
-        var other = await page.Context.NewPageAsync();
-        await GotoWebChatAsync(other, fixture.WebChatUrl);
-        await AppOnScreenAsync(other);
-        await ClickThroughApprovalsAsync(other, other.Locator(".topic-item", new PageLocatorOptions { HasText = $"{tag}:" }).First);
-        var stoppedElsewhere = other.Locator(".chat-message.user", new PageLocatorOptions { HasText = "lighthouse" });
-        await Assertions.Expect(stoppedElsewhere).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
-        await Assertions.Expect(Replies(other)).ToHaveCountAsync(2, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
+            // The same person's other page on the topic, to be told of the delete as this one is: a second
+            // page of this context, since a context of its own was a sign-in and a first boot for one glance.
+            var other = await page.Context.NewPageAsync();
+            await GotoWebChatAsync(other, fixture.WebChatUrl);
+            await AppOnScreenAsync(other);
+            await ClickThroughApprovalsAsync(other, other.Locator(".topic-item", new PageLocatorOptions { HasText = $"{tag}:" }).First);
+            var stoppedElsewhere = other.Locator(".chat-message.user", new PageLocatorOptions { HasText = "lighthouse" });
+            await Assertions.Expect(stoppedElsewhere).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
+            await Assertions.Expect(Replies(other)).ToHaveCountAsync(2, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
 
-        await ChooseAsync(stopped, "Delete from here", confirm: "Delete");
+            await ChooseAsync(stopped, "Delete from here", confirm: "Delete");
 
-        await Assertions.Expect(stopped).ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
-        await Assertions.Expect(Replies(page)).ToHaveCountAsync(1);
-        await Assertions.Expect(page.Locator(".toast", new PageLocatorOptions { HasText = "still being written" })).ToHaveCountAsync(0);
-        await Assertions.Expect(stoppedElsewhere).ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
-        await Assertions.Expect(Replies(other)).ToHaveCountAsync(1);
-        await Assertions.Expect(other.Locator(".chat-message.user", new PageLocatorOptions { HasText = $"Edited {tag}" })).ToHaveCountAsync(1);
+            await Assertions.Expect(stopped).ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
+            await Assertions.Expect(Replies(page)).ToHaveCountAsync(1);
+            await Assertions.Expect(page.Locator(".toast", new PageLocatorOptions { HasText = "still being written" })).ToHaveCountAsync(0);
+            await Assertions.Expect(stoppedElsewhere).ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
+            await Assertions.Expect(Replies(other)).ToHaveCountAsync(1);
+            await Assertions.Expect(other.Locator(".chat-message.user", new PageLocatorOptions { HasText = $"Edited {tag}" })).ToHaveCountAsync(1);
+        });
     }
 
     // The live reply's words, once there, have grown: more of it came than what the group began with.
@@ -113,16 +115,6 @@ public class ChatEditsE2ETests(WebChatE2EFixture fixture)
         await page.WaitForFunctionAsync($"() => {written} > 0", null, limit);
         var length = await page.EvaluateAsync<int>($"() => {written}");
         await page.WaitForFunctionAsync($"length => {written} > length", length, limit);
-    }
-
-    private Task<IPage> OpenAsync() => OpenAsync(fixture);
-
-    internal static async Task<IPage> OpenAsync(WebChatE2EFixture fixture)
-    {
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
-        await SelectAgentAsync(page);
-        return page;
     }
 
     internal static ILocator Replies(IPage page) =>

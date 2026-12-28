@@ -10,7 +10,7 @@ namespace Tests.E2E.WebChat;
 
 // A call held on its approval, out of TurnActivityE2ETests: three held turns in one case, half a minute
 // under the full run, which made its class's chain the longest the stack had.
-[Collection(WebChatE2ECollections.DictationLong)]
+[Collection(WebChatE2ECollections.Sharing)]
 [Trait("Category", "E2E")]
 public class TurnActivityHeldCallE2ETests(WebChatE2EFixture fixture)
 {

@@ -11,7 +11,7 @@ namespace Tests.E2E.WebChat;
 // had cost. A pill over the conversation's corner now says what it reads as, as the agent counted it
 // with each request, and opens what it has cost in all; a conversation opened again shows it at once,
 // since it is the hub's to say and not what a page happened to watch.
-[Collection(WebChatE2ECollections.Approvals)]
+[Collection(WebChatE2ECollections.Rewrites)]
 [Trait("Category", "E2E")]
 public class ContextMeterE2ETests(WebChatE2EFixture fixture)
 {

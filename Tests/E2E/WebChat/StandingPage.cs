@@ -5,14 +5,14 @@ using static Tests.E2E.WebChat.WebChatE2ETests;
 
 namespace Tests.E2E.WebChat;
 
-// The page a collection's tests hand on to each other while they pass. Booting the app is two seconds of a
+// The pages a collection's tests hand on to each other while they pass. Booting the app is three seconds of a
 // core and, in a full run, several of the clock, and most cases want no more of it than a conversation of
 // their own: a test here is given a signed-in page of the size it asks for, on a new conversation of the
-// agent the page opened on, with nothing written in its composer.
+// agent the page opened on, with nothing written in its composer. A test about two people takes two of them.
 //
 // Its person is the page's, so the list holds the conversations of the tests before it: a row is found by
-// the test's own tag, and nothing may count them. A test that needs the page's own boot, a socket routed
-// under it or a person nobody else was asks the fixture for a page of its own instead.
+// the test's own tag, and nothing may count them. A test that needs the page's own boot, a person nobody
+// else was or a role no member has asks the fixture for a page of its own instead.
 //
 // A failed test hands on nothing. Neither does one that left the device remembering a model, an effort, a
 // filter or a look it did not have, or the composer saying why a dictation came to nothing, which stands
@@ -22,47 +22,73 @@ internal static class StandingPage
 {
     private static readonly (int Width, int Height) _desktop = (1280, 720);
 
-    internal static async Task RunAsync(
+    internal static Task RunAsync(
         WebChatE2EFixture fixture, Func<IPage, Task> test, (int Width, int Height)? size = null,
+        bool hasTouch = false, bool isMobile = false, bool spoilsIt = false) =>
+        RunAsync(fixture, (page, _) => test(page), size, hasTouch, isMobile, spoilsIt);
+
+    // Two members of the household, each on a page of their own.
+    internal static Task RunForTwoAsync(WebChatE2EFixture fixture, Func<IPage, IPage, Task> test) =>
+        RunAsync(fixture, one => RunAsync(fixture, other => test(one, other)));
+
+    // The test is told whose page it is, by the name the household knows them under.
+    internal static async Task RunAsync(
+        WebChatE2EFixture fixture, Func<IPage, string, Task> test, (int Width, int Height)? size = null,
         bool hasTouch = false, bool isMobile = false, bool spoilsIt = false)
     {
         var (width, height) = size ?? _desktop;
-        var kind = $"{hasTouch}/{isMobile}";
-        var stood = fixture.TakeStandingPage(kind);
-        var page = stood?.Page ?? await fixture.CreateSignedInPageAsync(fixture.NextUserIndex(), hasTouch, isMobile);
-        if (!isMobile)
-        {
-            await page.SetViewportSizeAsync(width, height);
-        }
-
-        if (stood is null)
-        {
-            await GotoWebChatAsync(page, fixture.WebChatUrl);
-            await SelectAgentAsync(page);
-        }
-        else
-        {
-            await StartAfreshAsync(page, stood.AgentId);
-        }
-
-        stood ??= new WebChatE2EFixture.Standing(kind, page, await AgentAsync(page));
-
-        var left = await LeftOnItAsync(page);
+        var stood = fixture.TakeStandingPage(hasTouch, isMobile);
+        var standing = stood ?? await fixture.CreateStandingPageAsync(hasTouch, isMobile);
+        var page = standing.Page;
+        var handedOn = false;
         try
         {
-            await test(page);
+            if (!isMobile)
+            {
+                await page.SetViewportSizeAsync(width, height);
+            }
+
+            if (stood is null)
+            {
+                await GotoWebChatAsync(page, fixture.WebChatUrl);
+                await SelectAgentAsync(page);
+                standing.AgentId = await AgentAsync(page);
+            }
+            else
+            {
+                await StartAfreshAsync(page, standing.AgentId);
+            }
+
+            var left = await LeftOnItAsync(page);
+            try
+            {
+                await test(page, standing.Person);
+            }
+            finally
+            {
+                if (!page.IsClosed)
+                {
+                    await DrainPendingApprovalsAsync(page);
+                }
+            }
+
+            foreach (var beside in page.Context.Pages.Where(other => other != page))
+            {
+                await beside.CloseAsync();
+            }
+
+            handedOn = !spoilsIt && !page.IsClosed && await LeftOnItAsync(page) == left;
         }
         finally
         {
-            if (!page.IsClosed)
+            if (handedOn)
             {
-                await DrainPendingApprovalsAsync(page);
+                fixture.KeepStandingPage(standing);
             }
-        }
-
-        if (!spoilsIt && !page.IsClosed && await LeftOnItAsync(page) == left)
-        {
-            fixture.KeepStandingPage(stood);
+            else
+            {
+                await fixture.CloseStandingPageAsync(standing);
+            }
         }
     }
 
@@ -70,8 +96,16 @@ internal static class StandingPage
     {
         await page.UnrouteAllAsync();
 
-        // A microphone and a wake lock are patched over the browser's own, which are then back under them.
-        await page.EvaluateAsync("() => { delete navigator.mediaDevices.getUserMedia; delete navigator.wakeLock; }");
+        // A microphone and a wake lock are patched over the browser's own, which are then back under them. The
+        // page has no style element of its own: what is there is a test's (AddStyleTagAsync).
+        await page.EvaluateAsync(
+            """
+            () => {
+                delete navigator.mediaDevices.getUserMedia;
+                delete navigator.wakeLock;
+                document.querySelectorAll('style').forEach(added => added.remove());
+            }
+            """);
         await DismissApprovalOverlayAsync(page);
         await ClickThroughApprovalsAsync(page, page.Locator("button[aria-label='New chat']:visible").First);
         await Assertions.Expect(page.Locator("#app .chat-message, #app .turn-activity")).ToHaveCountAsync(0);

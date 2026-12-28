@@ -16,7 +16,7 @@ namespace Tests.E2E.Sugary;
 // change, and the household's pantry as open as ever. Its people are the
 // stack's second household's (PersonElsewhereAsync): a grant has every open page of a household renew
 // its connection. No model is asked.
-[Collection(WebChatE2ECollections.Sugary)]
+[Collection(WebChatE2ECollections.Queue)]
 [Trait("Category", "E2E")]
 public class SugaryViewingE2ETests(WebChatE2EFixture fixture)
 {
