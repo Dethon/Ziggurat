@@ -156,10 +156,12 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
         FunctionInvocationContext context, WrittenOrder.Place place, CancellationToken cancellationToken)
     {
         var toolName = context.Function.Name;
-        var request = new ToolApprovalRequest(
-            context.Messages.LastOrDefault()?.MessageId,
-            toolName,
-            ToReadOnlyDictionary(context.CallContent.Arguments));
+        var arguments = ToReadOnlyDictionary(context.CallContent.Arguments);
+        var asPerson = AsPersonSubject.Of(toolName, arguments);
+        var request = new ToolApprovalRequest(context.Messages.LastOrDefault()?.MessageId, toolName, arguments)
+        {
+            Screen = asPerson is null ? null : [ExecScreenCodes.AsPerson]
+        };
 
         // A turn that asks nobody leaves nothing a later turn acts on, whatever the whitelist says: what it
         // wrote would run later as a full turn of the person, outside every bound this one has. Refused as a
@@ -172,14 +174,12 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
         // A call acting as the person is asked about by its site, whatever the whitelist or a
         // remembered tool says: the flag is the model's to set, and a page's own text can ask it
         // to, so nothing but the person's own yes for that site lets it run.
-        if (AsPersonSubject.Of(toolName, request.Arguments) is { } subject && !IsUnpromptedFire(context.Options))
+        if (asPerson is { } subject && !IsUnpromptedFire(context.Options))
         {
-            var asked = request with { Screen = [ExecScreenCodes.AsPerson] };
-
             // A call with no site has nothing to scope the yes to, so it is asked every time.
             if (subject.Site is null)
             {
-                return await AskAsync(context, asked, place, cancellationToken, remember: () => { });
+                return await AskAsync(context, request, place, cancellationToken, remember: () => { });
             }
 
             if (_approvedSubjects.ContainsKey(subject))
@@ -193,7 +193,7 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
             if (answer != mine)
             {
                 var given = await answer.Task.WaitAsync(cancellationToken);
-                return given is ToolApprovalResult.Approved or ToolApprovalResult.ApprovedAndRemember or ToolApprovalResult.AutoApproved
+                return given.LetsThrough()
                     ? await InvokeInTurnAsync(context, toolName, place, cancellationToken)
                     : Rejected(context, toolName);
             }
@@ -201,7 +201,7 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
             ToolApprovalResult result;
             try
             {
-                result = await RequestAsync(context, asked, cancellationToken);
+                result = await RequestAsync(context, request, cancellationToken);
             }
             catch (Exception ex)
             {
@@ -216,6 +216,13 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
             mine.TrySetResult(result);
             return await AnsweredAsync(
                 context, toolName, result, place, cancellationToken, remember: () => _approvedSubjects.TryAdd(subject, 0));
+        }
+
+        // Before the whitelist and the screen alike: a waived conversation asks nothing, so there is nothing
+        // for the judge to decide.
+        if (asPerson is null && await IsWaivedAsync(context.Options, cancellationToken))
+        {
+            return await InvokeInTurnAsync(context, toolName, place, cancellationToken);
         }
 
         if (RunsUnasked(toolName))
@@ -268,6 +275,13 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
                 ApprovalAsk.For(_conversationId, [request], ConversationContextMeta.TryRead(context.Options)),
                 cancellationToken);
 
+    // Read at each call, so a waiver given or taken back mid-turn counts from the next one. A turn that asks
+    // nobody is an app's own code asking, which the person waived nothing for.
+    private async Task<bool> IsWaivedAsync(ChatOptions? options, CancellationToken cancellationToken) =>
+        !AsksNobody(options)
+        && await _approvalHandler.AreApprovalsWaivedAsync(
+            _conversationId, ConversationContextMeta.TryRead(options), cancellationToken);
+
     private PersonQuestions QuestionsOf(ChatOptions? options) =>
         AsksNobody(options) || IsUnpromptedFire(options)
             ? PersonQuestions.Nobody
@@ -285,20 +299,17 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
         CancellationToken cancellationToken,
         Action? remember)
     {
-        switch (result)
+        if (!result.LetsThrough())
         {
-            case ToolApprovalResult.ApprovedAndRemember:
-                (remember ?? (() => _dynamicallyApproved.TryAdd(toolName, 0)))();
-                return await InvokeInTurnAsync(context, toolName, place, cancellationToken);
-
-            case ToolApprovalResult.Approved:
-            case ToolApprovalResult.AutoApproved:
-                return await InvokeInTurnAsync(context, toolName, place, cancellationToken);
-
-            case ToolApprovalResult.Rejected:
-            default:
-                return Rejected(context, toolName);
+            return Rejected(context, toolName);
         }
+
+        if (result is ToolApprovalResult.ApprovedAndRemember)
+        {
+            (remember ?? (() => _dynamicallyApproved.TryAdd(toolName, 0)))();
+        }
+
+        return await InvokeInTurnAsync(context, toolName, place, cancellationToken);
     }
 
     // A person who said no ends the turn on it. A turn that asks nobody goes on, the refusal its tool's
@@ -497,9 +508,11 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
 
         // On the call's own arguments, so a tool acting for this conversation without a model call
         // of its own — the exec bridge — asks exactly what this client would decide, at the moment
-        // it asks: an approval remembered mid-command counts from then on.
+        // it asks: an approval remembered mid-command counts from then on. A waiver is read as the call
+        // starts and holds for its length.
+        var waived = await IsWaivedAsync(context.Options, cancellationToken);
         context.Arguments.Context ??= new Dictionary<object, object?>();
-        context.Arguments.Context[ToolPermission.ContextKey] = new ToolPermission(RunsUnasked);
+        context.Arguments.Context[ToolPermission.ContextKey] = new ToolPermission(name => waived || RunsUnasked(name));
         // And the conversation the call serves, for the same tools: what they do outside the turn
         // still has to say who is calling.
         var turn = ConversationContextMeta.TryRead(context.Options);
