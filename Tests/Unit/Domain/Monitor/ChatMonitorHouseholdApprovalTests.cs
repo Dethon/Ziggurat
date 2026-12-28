@@ -79,6 +79,31 @@ public class ChatMonitorHouseholdApprovalTests
         answer.ShouldBe(ToolApprovalResult.Rejected);
     }
 
+    // What the monitor was given of who waived what is what a turn's own calls are decided by.
+    [Fact]
+    public async Task ATurnsApprovals_AreWaivedByWhoeverWaivedThem()
+    {
+        var webchat = new FakeChannelConnection { ChannelId = "signalr" };
+        webchat.WriteMessage(MonitorTestMocks.CreateChannelMessage(channelId: "signalr", agentId: "jonas") with
+        {
+            Principal = new Principal("signalr", _lucia.UserId, _lucia)
+        });
+        webchat.Complete();
+        var waivers = new Mock<IApprovalWaivers>();
+        waivers.Setup(w => w.IsWaivedAsync("conv-1", _lucia, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        var factory = MonitorTestMocks.CreateAgentFactory(MonitorTestMocks.CreateAgent());
+        await new ChatMonitor(
+            [webchat], factory, MonitorTestMocks.CreateThreadResolver(),
+            new Mock<IMetricsPublisher>().Object, null, NullLogger<ChatMonitor>.Instance,
+            TestAssertions.Verifier(), waivers: waivers.Object).Monitor(CancellationToken.None);
+
+        var turn = new ConversationContext("jonas", "conv-1", _lucia.UserId, new ReplyTarget("signalr", "conv-1"),
+            Principal: new Principal("signalr", _lucia.UserId, _lucia));
+        (await factory.Created.ShouldHaveSingleItem().ApprovalHandler.AreApprovalsWaivedAsync(
+            "conv-1", turn, CancellationToken.None)).ShouldBeTrue();
+    }
+
     private sealed class SwitchableStanding : IAccountStanding
     {
         public AccountStanding Now { get; set; } = AccountStanding.Active;

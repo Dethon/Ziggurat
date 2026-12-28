@@ -39,7 +39,7 @@ internal sealed partial class ConversationGroup
             : (x.Channel, agentKey);
         var approvals = new ApprovalRelay(
             approvalChannel, channels.Serving(HouseholdChannels.HouseholdOfTurn(x.Message, x.Channel)), logger,
-            TimeProvider.System, standing);
+            TimeProvider.System, standing, waivers);
         // Built for the opening turn's channel, whose rules it keeps for the group's life.
         var agent = _agent = await agentFactory.CreateAsync(
             deliveryKey, x.Message.Sender, x.Message.AgentId, approvals, x.Message.Principal?.Account, tenantId, _groupCt,

@@ -42,7 +42,9 @@ internal sealed partial class ConversationGroup(
     // warmup. None means every first turn waits.
     ISkillsOffered? skillsOffered = null,
     // A built app's check's call token, believed on an app turn alone. None believes no check.
-    CheckCallVerifier? checks = null) : IAsyncDisposable
+    CheckCallVerifier? checks = null,
+    // Who waived a conversation's approvals. None waives nothing.
+    IApprovalWaivers? waivers = null) : IAsyncDisposable
 {
     internal const string SuspendedAnswer = RefusalAnswers.Suspended;
     internal const string RefusedTurnAnswer = RefusalAnswers.NotVerified;

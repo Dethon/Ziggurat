@@ -428,6 +428,8 @@ public static class InjectorModule
                 // store keeps all three.
                 .AddSingleton<IConversationCompactions>(sp => sp.GetRequiredService<RedisThreadStateStore>())
                 .AddSingleton<IConversationUsages>(sp => sp.GetRequiredService<RedisThreadStateStore>())
+                .AddSingleton<IApprovalWaivers>(sp => new RedisApprovalWaivers(
+                    sp.GetRequiredService<IConnectionMultiplexer>(), retention))
                 // The topics the agent mints itself: a voice conversation's (TopicMintingApi), and a
                 // fire's that only an attach-only channel delivers, which nothing else anchors.
                 .AddSingleton<IConversationFactory>(sp => new ConversationFactory(
