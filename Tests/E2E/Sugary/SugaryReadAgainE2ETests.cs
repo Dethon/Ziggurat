@@ -31,7 +31,7 @@ public class SugaryReadAgainE2ETests(WebChatE2EFixture fixture)
     private async Task ALogLeftOpen_IsReadAgain_WhenThePhoneComesBackToIt()
     {
         var tag = Guid.NewGuid().ToString("N")[..4];
-        var eva = await fixture.AccountForAsync(fixture.NextUserIndex());
+        var eva = fixture.AccountFor(fixture.NextUserIndex());
         using var api = ApiOf(eva);
         var deleted = await MealAsync(api, $"soup {tag}");
         await using var phone = await PhoneAsync(eva);
@@ -52,7 +52,7 @@ public class SugaryReadAgainE2ETests(WebChatE2EFixture fixture)
     private async Task AnAppThatOpenedWithNoAnswer_AsksAgain_AndIsThenAsItWouldHaveOpened()
     {
         var tag = Guid.NewGuid().ToString("N")[..4];
-        var eva = await fixture.AccountForAsync(fixture.NextUserIndex());
+        var eva = fixture.AccountFor(fixture.NextUserIndex());
         await using var phone = await PhoneAsync(eva);
         var page = await phone.NewPageAsync();
         await page.GotoAsync(fixture.SugaryUrl);
@@ -79,7 +79,7 @@ public class SugaryReadAgainE2ETests(WebChatE2EFixture fixture)
     // The tab she was on is one the profile, once read, does not show: a man's has no Cycle, and the page was left blank.
     private async Task ATabTheProfileTakesAwayOnceItIsRead_GivesWayToTheFirstOne()
     {
-        var dani = await fixture.AccountForAsync(fixture.NextUserIndex());
+        var dani = fixture.AccountFor(fixture.NextUserIndex());
         await using var phone = await PhoneAsync(dani);
         var page = await phone.NewPageAsync();
         var away = true;
@@ -98,7 +98,7 @@ public class SugaryReadAgainE2ETests(WebChatE2EFixture fixture)
     // A period that could not be read left the last one's curve and figures under its name.
     private async Task APeriodThatCouldNotBeRead_ShowsNoOtherPeriodsFigures()
     {
-        var eva = await fixture.AccountForAsync(fixture.NextUserIndex());
+        var eva = fixture.AccountFor(fixture.NextUserIndex());
         await using var phone = await PhoneAsync(eva);
         var page = await phone.NewPageAsync();
         await page.RouteAsync("**/api/glucose/**", route => route.Request.Url switch

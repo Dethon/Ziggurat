@@ -23,8 +23,8 @@ public class SugaryPantryE2ETests(WebChatE2EFixture fixture)
         Skip.If(string.IsNullOrEmpty(fixture.SugaryUrl), "Sugary stack not available");
 
         var tag = Guid.NewGuid().ToString("N")[..4];
-        var ana = await fixture.AccountForAsync(fixture.NextUserIndex());
-        var dani = await fixture.AccountForAsync(fixture.NextUserIndex());
+        var ana = fixture.AccountFor(fixture.NextUserIndex());
+        var dani = fixture.AccountFor(fixture.NextUserIndex());
         ana.TenantId.ShouldBe(dani.TenantId, "the pantry is the household's, so both must be of one");
 
         using var api = new HttpClient { BaseAddress = new Uri(fixture.SugaryUrl) };

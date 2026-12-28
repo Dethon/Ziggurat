@@ -23,7 +23,7 @@ public class SugaryDesktopE2ETests(WebChatE2EFixture fixture)
     {
         Skip.If(string.IsNullOrEmpty(fixture.SugaryUrl), "Sugary stack not available");
 
-        var person = await fixture.AccountForAsync(fixture.NextUserIndex());
+        var person = fixture.AccountFor(fixture.NextUserIndex());
         var browser = fixture.Browser;
         await using var desktop = await browser.NewContextAsync(new BrowserNewContextOptions
         {
@@ -88,7 +88,7 @@ public class SugaryDesktopE2ETests(WebChatE2EFixture fixture)
     {
         Skip.If(string.IsNullOrEmpty(fixture.SugaryUrl), "Sugary stack not available");
 
-        var person = await fixture.AccountForAsync(fixture.NextUserIndex());
+        var person = fixture.AccountFor(fixture.NextUserIndex());
         var browser = fixture.Browser;
         await using var wide = await browser.NewContextAsync(new BrowserNewContextOptions
         {

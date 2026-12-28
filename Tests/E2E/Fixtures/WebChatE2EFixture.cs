@@ -34,7 +34,7 @@ public class WebChatE2EFixture : E2EFixtureBase
 
     // The account a user index signs in as, which a test reaching the Sugary server past the proxy
     // names in the session check's headers.
-    public Task<Account> AccountForAsync(int userIndex) => Stack.AccountForAsync(userIndex);
+    public Account AccountFor(int userIndex) => Stack.AccountFor(userIndex);
 
     public Task<string> RedisAsync(params string[] command) => Stack.RedisAsync(command);
 
@@ -63,30 +63,27 @@ public class WebChatE2EFixture : E2EFixtureBase
 
     public TimeSpan RecordingCap => Stack.RecordingCap;
 
-    // Walks this collection's own block of user identities, one per test and never back. The
-    // modulo is a backstop for a collection that outgrows its block, not the intended path — see
+    // Walks this collection's own block of user identities, one per test and never back: see
     // WebChatStack for what a reused identity costs.
     private int _userIndex = -1;
     private int _userBlock;
     private string _space = "";
 
-    // Asking for one makes the next one in the background, so a collection's tests find their user
-    // already made.
     public int NextUserIndex()
     {
         var next = Interlocked.Increment(ref _userIndex);
-        Stack.Prefetch(IndexAt(next + 1));
-        return IndexAt(next);
+        return next < WebChatStack.UsersPerCollection
+            ? _userBlock + next
+            : throw new InvalidOperationException(
+                $"this collection has handed out its {WebChatStack.UsersPerCollection} users: raise {nameof(WebChatStack.UsersPerCollection)}");
     }
-
-    private int IndexAt(int position) => _userBlock + (int)((uint)position % WebChatStack.UsersPerCollection);
 
     // Every page of the chat client is behind the session check, so a test's page carries its
     // user's session before it opens anything: the account for that index, made on first asking,
     // signed in by a minted session rather than a passkey ceremony.
     public async Task<IPage> CreateSignedInPageAsync(
         int userIndex, bool hasTouch = false, bool isMobile = false, bool withServiceWorker = false) =>
-        await CreatePageSignedInAsync(await Stack.SessionForAsync(userIndex), hasTouch, isMobile, withServiceWorker);
+        await CreatePageSignedInAsync(Stack.SessionFor(userIndex), hasTouch, isMobile, withServiceWorker);
 
     // A page signed in by a session the test minted itself, for a person the stack's users are not —
     // an owner, say, since every one of them is a member.
@@ -171,7 +168,6 @@ public class WebChatE2EFixture : E2EFixtureBase
     {
         _stack = await WebChatStack.AcquireAsync(ct);
         (_userBlock, _space) = _stack.ReserveSlice();
-        _stack.Prefetch(IndexAt(0));
     }
 
     protected override Task StopContainersAsync() => WebChatStack.ReleaseAsync();

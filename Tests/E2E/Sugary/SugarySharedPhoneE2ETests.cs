@@ -20,8 +20,8 @@ public class SugarySharedPhoneE2ETests(WebChatE2EFixture fixture)
         Skip.If(string.IsNullOrEmpty(fixture.SugaryUrl), "Sugary stack not available");
 
         var tag = Guid.NewGuid().ToString("N")[..4];
-        var eva = await fixture.AccountForAsync(fixture.NextUserIndex());
-        var dani = await fixture.AccountForAsync(fixture.NextUserIndex());
+        var eva = fixture.AccountFor(fixture.NextUserIndex());
+        var dani = fixture.AccountFor(fixture.NextUserIndex());
         var browser = fixture.Browser;
         await using var phone = await browser.NewContextAsync(new BrowserNewContextOptions
         {

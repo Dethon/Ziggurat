@@ -80,7 +80,7 @@ public class SugaryFailedSaveE2ETests(WebChatE2EFixture fixture)
 
     private async Task<IBrowserContext> PhoneAsync()
     {
-        var person = await fixture.AccountForAsync(fixture.NextUserIndex());
+        var person = fixture.AccountFor(fixture.NextUserIndex());
         var browser = fixture.Browser;
         return await browser.NewContextAsync(new BrowserNewContextOptions
         {
