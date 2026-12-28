@@ -25,6 +25,9 @@ public static class BlenderModelingSkill
     public static readonly PromptClaim BareNeutralBodyFirst =
         _document.Claim("blender-modeling.bare-neutral-body-first");
 
+    public static readonly PromptClaim ReviewedByFreshEyes =
+        _document.Claim("blender-modeling.reviewed-by-fresh-eyes");
+
     public static readonly PromptClaim OpensAsItRenders =
         _document.Claim("blender-modeling.opens-as-it-renders");
 }
