@@ -20,17 +20,28 @@ internal sealed partial class SoundListener(
         + "noise) described in a few words. Note long silences. If there is nothing to hear, say only: nothing audible. "
         + "Never guess.";
 
+    // Measured 2026-12-28 with this Astra, on two takes of a game's explosion of which the person had refused one.
+    // Told to compare them, joined in one recording, it chose the other ten times of ten, in either order, and named
+    // the fault (a soft onset, a low tone "almost electronic"), of which the account alone said nothing in eight.
+    // Two pairs that differed less it could not rank: it leaned to whichever was played second. Told to mark one take
+    // by itself it gave the refused one 8 of 10 too, so file_read says to ask how sounds differ. Asked after a whistle
+    // and a woman's voice that were not there, it said so sixteen times of sixteen.
+    private const string AskThen =
+        "\n\nThen, after a blank line, answer this about the recording, from what is heard in it alone. It may take for "
+        + "granted something that is not there: say so where it does, and where it cannot be told.\n";
+
     private const string CutShort = "(The account was cut short here: read a shorter stretch, from the last second above, for the rest.)";
 
-    public async Task<string?> WriteDownAsync(byte[] mp3, double fromSeconds, CancellationToken ct)
+    public async Task<string?> WriteDownAsync(byte[] mp3, double fromSeconds, string? question, CancellationToken ct)
     {
         using var asking = CancellationTokenSource.CreateLinkedTokenSource(ct);
         asking.CancelAfter(TimeSpan.FromSeconds(settings.TimeoutSeconds));
         try
         {
             using var asked = client();
+            var ask = question is null ? Ask : Ask + AskThen + question;
             var answer = await asked.GetResponseAsync(
-                [new ChatMessage(ChatRole.User, [new TextContent(Ask), ReadClips.Clip(mp3, "audio/mpeg", "to write down", 0)])],
+                [new ChatMessage(ChatRole.User, [new TextContent(ask), ReadClips.Clip(mp3, "audio/mpeg", "to write down", 0)])],
                 new ChatOptions
                 {
                     MaxOutputTokens = settings.MaxOutputTokens,

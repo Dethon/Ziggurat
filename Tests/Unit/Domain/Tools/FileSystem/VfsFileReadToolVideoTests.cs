@@ -217,6 +217,21 @@ public class VfsFileReadToolVideoTests
         _store.Written.ShouldAllBe(w => w.Image.MediaType == "image/jpeg");
     }
 
+    // Whoever asks about the sound wants it.
+    [Fact]
+    public async Task AQuestionAboutAVideosSound_AsksForTheSoundToo()
+    {
+        _reader.Answer = _withSound;
+        _listener.Answer = "[12] two beeps\n\nBoth of one pitch.";
+
+        var envelope = FsVideoReadResult.TryRead(
+            await Tool(acceptsVideo: false, hears: false, listener: _listener).RunAsync(VideoPath, listenFor: "Do they differ?"))!;
+
+        envelope.Heard.ShouldBe("[12] two beeps\n\nBoth of one pitch.");
+        envelope.Note!.ShouldContain("listenFor");
+        _listener.Asked!.Value.Question.ShouldBe("Do they differ?");
+    }
+
     // One that watches video and hears has the sound in the clip. One that watches and does not hear has not.
     [Theory]
     [InlineData(true, false)]
