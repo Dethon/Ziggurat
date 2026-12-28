@@ -68,19 +68,18 @@ public abstract record HistoryRewrite(string? LastSeen)
             ? HistoryEntries.IdAt(messages, at.Index)
             : null;
 
-    // A failed turn is the line's last: the person's words and what they were told instead of an answer,
-    // which a retry replaces. A mark a rewrite left anywhere else — under a reply a version brought back,
-    // or on words whose error was deleted — would hide a message from the model that no retry can reach,
-    // so it comes off; the words are then a message like any other.
+    // A failed turn is the person's words and what they were told instead of an answer, neither of them the
+    // model's to read. A mark a rewrite left on words without that end — under a reply a version brought back,
+    // or with their error deleted — would hide a message from the model that no retry can reach, so it comes
+    // off; the words are then a message like any other.
     private static ConversationHistory FailedTurnsWhole(ConversationHistory history)
     {
         var messages = history.Messages;
-        var tail = FailedTurns.CountAtTheEndOf(messages);
-        var keepTail = tail > 0 && messages[^1].Role == ChatRole.Assistant;
-        var kept = keepTail ? messages.Count - tail : messages.Count;
-        return messages.Take(kept).Any(m => m.IsFailedTurn())
-            ? history with { Messages = [.. messages.Index().Select(x => x.Index < kept && x.Item.IsFailedTurn() ? FailedTurns.Answered(x.Item) : x.Item)] }
-            : history;
+        return history with
+        {
+            Messages = [.. messages.Index().Select(x =>
+                x.Item.IsFailedTurn() && !FailedTurns.IsWhole(messages, x.Index) ? FailedTurns.Answered(x.Item) : x.Item)]
+        };
     }
 
     // Where on the line the rewrite acts, as an index, before anything is stamped: a legacy name is a

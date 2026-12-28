@@ -260,6 +260,23 @@ public class HistoryRewriteTests
         after.Messages.Select(m => (m.Text, m.IsFailedTurn())).ShouldBe([("u1", false), ("corrected", false), ("e1", true)]);
     }
 
+    // The person went on without retrying: what they were told then is still no word of the assistant's, whatever is
+    // rewritten on the line, nor are the words it answered ones the model was given.
+    [Theory]
+    [InlineData("a1", "u1 corrected e1! u2! e2! u3 a3")]
+    [InlineData("a3", "u1 a1 e1! u2! e2! u3 corrected")]
+    public void EditInPlace_AfterTheLineWentOnFromAFailedTurn_LeavesItFailed(string edited, string line)
+    {
+        var history = Of(
+            Message("u1", "user"), Message("a1", "assistant"), Message("e1", "assistant"), Message("u2", "user"), Message("e2", "assistant"),
+            Message("u3", "user"), Message("a3", "assistant"));
+        new[] { 2, 3, 4 }.ToList().ForEach(at => history.Messages[at].MarkFailedTurn());
+
+        var after = Apply(history, new EditInPlace(edited, "corrected", "a3"));
+
+        string.Join(' ', after.Messages.Select(m => m.Text + (m.IsFailedTurn() ? "!" : ""))).ShouldBe(line);
+    }
+
     // Gone on from an earlier step, the reply ends on that step's results, cut off there as a stopped one is, so a
     // Continue picks it up. A round is one step of the model's: its other calls and their results stay with it.
     [Theory]

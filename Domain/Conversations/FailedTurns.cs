@@ -17,6 +17,11 @@ public static class FailedTurns
     public static int CountAtTheEndOf(IReadOnlyList<ChatMessage> line) =>
         line.Reverse().TakeWhile(m => m.IsFailedTurn()).Count();
 
+    // Whether the failed message there is of a turn that ends on what its person was told, wherever the line has gone
+    // on since. One that is not lost that end to a rewrite.
+    public static bool IsWhole(IReadOnlyList<ChatMessage> line, int at) =>
+        line.Skip(at).TakeWhile(m => m.IsFailedTurn()).Any(IsWhatWasTold);
+
     // What a request retries: the failed turn the line ends on, where it names the last message of it (a page retries
     // a turn of several by its last), or is a Continue after one that failed or after a turn whose error alone did.
     // The same words are no sign of it: they may be somebody else's, or said a second time.
