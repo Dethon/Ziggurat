@@ -6,6 +6,7 @@ using Moq;
 using Shouldly;
 using Telegram.Bot.Exceptions;
 using Telegram.Bot.Requests;
+using Telegram.Bot.Types.ReplyMarkups;
 
 namespace Tests.Unit.McpChannelTelegram;
 
@@ -181,6 +182,40 @@ public class TelegramApprovalOfferTests : IDisposable
                                                && r.ChatId.Identifier == TelegramPollingHarness.AliceId),
             It.IsAny<CancellationToken>()), Times.Once);
     }
+
+    // Let through by the asker's own waiver, given on another channel or in the chat: nobody answered it.
+    [Fact]
+    public async Task AnApprovalLetThroughByAWaiver_SaysItWasApproved()
+    {
+        var approvalId = Guid.NewGuid().ToString("N");
+        var approval = RequestApprovalTool.RunAsync(Group, _buy, TurnIn(Group, _alice), _services, approvalId);
+        await Eventually.Until(() => _harness.Sent.Count(s => s.ReplyMarkup is not null) == 2, "both keyboards to be sent");
+
+        await SettleApprovalTool.RunAsync(approvalId, ToolApprovalResult.AutoApproved, _services, CancellationToken.None);
+
+        (await approval.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe(ChannelProtocol.NoAnswer);
+        _harness.BotClient.Verify(b => b.SendRequest(
+            It.Is<EditMessageTextRequest>(r => (r.Text ?? "").Contains("Approved")), It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    // The one button that answers for more than its question names the conversation it answers for: this one in the
+    // chat that asked, that one in a private chat shown a copy or an offer.
+    [Fact]
+    public async Task TheWaivingButton_SaysWhichConversationItIsFor_AndAnswersAsAWaiver()
+    {
+        var approval = RequestApprovalTool.RunAsync(Group, _buy, TurnIn(Group, _alice), _services);
+
+        await Eventually.Until(() => _harness.Sent.Count(s => s.ReplyMarkup is not null) == 2, "both keyboards to be sent");
+        WaivingButtonIn(TelegramPollingHarness.FamilyGroup).ShouldContain("this conversation");
+        WaivingButtonIn(TelegramPollingHarness.AliceId).ShouldContain("that conversation");
+        await _harness.TapAsync(TelegramPollingHarness.AliceId, "tool_waive");
+        ChannelProtocol.ParseApprovalAnswer(await approval.WaitAsync(TimeSpan.FromSeconds(5)))
+            .ShouldBe(ToolApprovalResult.ApprovedForConversation);
+    }
+
+    private string WaivingButtonIn(long chatId) =>
+        _harness.Sent.Single(s => s.ChatId.Identifier == chatId).ReplyMarkup.ShouldBeOfType<InlineKeyboardMarkup>()
+            .InlineKeyboard.SelectMany(row => row).Single(b => b.CallbackData!.StartsWith("tool_waive:")).Text;
 
     public void Dispose() => _harness.Dispose();
 }

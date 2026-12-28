@@ -18,6 +18,7 @@ using Telegram.Bot.Requests.Abstractions;
 using Telegram.Bot.Types;
 using Telegram.Bot.Types.Enums;
 using Telegram.Bot.Types.ReplyMarkups;
+using Tests.Unit.Domain;
 
 namespace Tests.Unit.McpChannelTelegram;
 
@@ -117,6 +118,7 @@ internal sealed class TelegramPollingHarness : IDisposable
     public FakeTelegramAccounts Accounts { get; } = new();
     public FakeTelegramHouseholds Households { get; } = new();
     public InMemoryChatAgentChoices Choices { get; } = new();
+    public InMemoryApprovalWaivers Waivers { get; } = new();
     public BotSettings Bots { get; } = new();
     public TelegramAccess Access { get; }
     public FakeTranscriber Transcriber { get; } = new();
@@ -166,6 +168,7 @@ internal sealed class TelegramPollingHarness : IDisposable
             Transcriber, Dictation, Metrics, new Mock<ILogger<VoiceNoteDictation>>().Object),
         new TelegramGate(Access, _telegramAccounts, new Mock<ILogger<TelegramGate>>().Object),
         new ChatAgents(Choices, Households, new Mock<ILogger<ChatAgents>>().Object),
+        new ChatApprovals(Waivers, new Mock<ILogger<ChatApprovals>>().Object),
         Households,
         Bots,
         Time,
@@ -260,7 +263,7 @@ internal sealed class TelegramPollingHarness : IDisposable
     {
         await Eventually.Until(() => LastKeyboard is not null, "the approval keyboard to be sent");
 
-        var data = LastKeyboard!.InlineKeyboard.First()
+        var data = LastKeyboard!.InlineKeyboard.SelectMany(row => row)
             .Single(b => b.CallbackData!.StartsWith(button + ":", StringComparison.Ordinal)).CallbackData;
         await CallbackRouter.HandleCallbackQueryAsync(BotClient.Object, new CallbackQuery
         {

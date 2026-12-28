@@ -46,7 +46,7 @@ public sealed class OfferApprovalTool
         if (!await ShownAsync(approvalId, p, bots, router, access, cancellationToken))
         {
             // A question that reached nobody is withdrawn as one answered elsewhere would be.
-            await router.SettleAsync(approvalId, CancellationToken.None);
+            await router.SettleAsync(approvalId, ToolApprovalResult.Rejected, CancellationToken.None);
             return ChannelProtocol.NoAnswer;
         }
 

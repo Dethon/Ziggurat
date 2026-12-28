@@ -1,3 +1,4 @@
+using Domain.DTOs;
 using Domain.Security;
 using Infrastructure.Clients.Accounts;
 using Infrastructure.Clients.Transcription;
@@ -21,9 +22,13 @@ public record ChannelSettings : IMcpHostSettings
 
     public QuestionSettings Questions { get; init; } = new();
 
-    // Metrics only: this channel keeps no state of its own (a Telegram file id is the store), so
-    // Redis is here for the same reason the voice hub has it — the metric sink.
+    // The metric sink, which agent each chat picked, and who waived the approvals of which conversation. No file
+    // is kept: a Telegram file id is the store.
     public string RedisConnectionString { get; init; } = "redis:6379";
+
+    // The deployment's retention policy, read from Domain's retention.json like every host's: a waiver lives as
+    // long as its conversation would.
+    public RetentionSettings Retention { get; init; } = new();
     public DictationSettings Dictation { get; init; } = new();
 
     // Where a voice note is read: its sender's household's voice server.

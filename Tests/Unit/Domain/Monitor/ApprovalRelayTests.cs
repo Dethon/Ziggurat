@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
@@ -437,7 +436,7 @@ public class ApprovalRelayTests
     {
         var webchat = new ApprovalChannel("signalr");
         var telegram = new ApprovalChannel("telegram");
-        var waivers = new Waivers();
+        var waivers = new InMemoryApprovalWaivers();
         var ask = Ask(PersonsTurn("signalr", _fran));
         var relay = Waiving(waivers, webchat, telegram);
 
@@ -459,7 +458,7 @@ public class ApprovalRelayTests
     public async Task AWaiverFromAnAskerDisabledSince_IsRefused_AndNotKept()
     {
         var webchat = new ApprovalChannel("signalr");
-        var waivers = new Waivers();
+        var waivers = new InMemoryApprovalWaivers();
         var standing = new Standing();
 
         var answered = Waiving(waivers, standing, webchat)
@@ -477,7 +476,7 @@ public class ApprovalRelayTests
     public async Task WithTheWaiversAway_TheCallIsStillApproved_AndTheNextIsAsked()
     {
         var webchat = new ApprovalChannel("signalr");
-        var waivers = new Waivers { Away = true };
+        var waivers = new InMemoryApprovalWaivers { Away = true };
         var relay = Waiving(waivers, webchat);
 
         var answered = relay.RequestApprovalAsync(Ask(PersonsTurn("signalr", _fran)), CancellationToken.None);
@@ -494,7 +493,7 @@ public class ApprovalRelayTests
     {
         var webchat = new ApprovalChannel("signalr");
         var telegram = new ApprovalChannel("telegram");
-        var waivers = new Waivers { Away = true };
+        var waivers = new InMemoryApprovalWaivers { Away = true };
         var ask = Ask(PersonsTurn("signalr", _fran));
 
         var answered = Waiving(waivers, webchat, telegram).RequestApprovalAsync(ask, CancellationToken.None);
@@ -518,7 +517,7 @@ public class ApprovalRelayTests
     public async Task AWaiver_NeverAnswersACallAsThePerson()
     {
         var webchat = new ApprovalChannel("signalr");
-        var waivers = new Waivers();
+        var waivers = new InMemoryApprovalWaivers();
         await waivers.SetAsync("1:2", _fran, waived: true, CancellationToken.None);
         var asPerson = ApprovalAsk.For(
             "1:2", [_buy[0] with { Screen = [ExecScreenCodes.AsPerson] }], PersonsTurn("signalr", _fran));
@@ -533,36 +532,11 @@ public class ApprovalRelayTests
         (await answered).ShouldBe(ToolApprovalResult.Approved);
     }
 
-    private ApprovalRelay Waiving(Waivers waivers, ApprovalChannel anchor, params ApprovalChannel[] others) =>
+    private ApprovalRelay Waiving(InMemoryApprovalWaivers waivers, ApprovalChannel anchor, params ApprovalChannel[] others) =>
         new(anchor, [anchor, .. others], NullLogger.Instance, _clock, waivers: waivers);
 
-    private ApprovalRelay Waiving(Waivers waivers, Standing standing, ApprovalChannel anchor) =>
+    private ApprovalRelay Waiving(InMemoryApprovalWaivers waivers, Standing standing, ApprovalChannel anchor) =>
         new(anchor, [anchor], NullLogger.Instance, _clock, standing, waivers);
-
-    private sealed class Waivers : IApprovalWaivers
-    {
-        private readonly ConcurrentDictionary<(string, Account), byte> _kept = new();
-
-        public bool Away { get; set; }
-
-        public IReadOnlyList<(string ConversationId, Account Person)> Kept => [.. _kept.Keys];
-
-        public Task<bool> IsWaivedAsync(string conversationId, Account person, CancellationToken ct) =>
-            Away
-                ? Task.FromException<bool>(new TimeoutException("the store is away"))
-                : Task.FromResult(_kept.ContainsKey((conversationId, person)));
-
-        public Task SetAsync(string conversationId, Account person, bool waived, CancellationToken ct)
-        {
-            if (Away)
-            {
-                return Task.FromException(new TimeoutException("the store is away"));
-            }
-
-            _ = waived ? _kept.TryAdd((conversationId, person), 0) : _kept.TryRemove((conversationId, person), out _);
-            return Task.CompletedTask;
-        }
-    }
 
     private ApprovalRelay Watched(Standing standing, ApprovalChannel anchor, params ApprovalChannel[] others) =>
         new(anchor, [anchor, .. others], NullLogger.Instance, _clock, standing);

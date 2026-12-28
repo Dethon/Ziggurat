@@ -11,15 +11,18 @@ using Telegram.Bot.Types.ReplyMarkups;
 
 namespace McpChannelTelegram.Services;
 
-// Every keyboard a person answers by tapping: an approval's three buttons, and a ringing alert's one
+// Every keyboard a person answers by tapping: an approval's buttons, and a ringing alert's one
 // Dismiss. Both are kept by their whole-GUID id with every copy shown, so an answer — here or on
 // another channel — edits them all.
 public sealed class ApprovalCallbackRouter
 {
     private const string ApproveCallbackPrefix = "tool_approve:";
     private const string AlwaysCallbackPrefix = "tool_always:";
+    private const string WaiveCallbackPrefix = "tool_waive:";
     private const string RejectCallbackPrefix = "tool_reject:";
     private const string DismissCallbackPrefix = "alert_dismiss:";
+
+    private const string WaivedAnswer = "approved_for_conversation";
 
     private readonly ConcurrentDictionary<string, ApprovalWaiter> _pending = new();
 
@@ -166,14 +169,16 @@ public sealed class ApprovalCallbackRouter
 
         var sent = await botClient.SendMessage(
             privateChat, FormatApprovalMessage(requests), ParseMode.Html,
-            replyMarkup: CreateApprovalKeyboard(approvalId), cancellationToken: CancellationToken.None);
+            replyMarkup: CreateApprovalKeyboard(approvalId, asker, requests, askedHere: false),
+            cancellationToken: CancellationToken.None);
         await ShownAsync(waiter, new ShownMessage(botClient, privateChat, sent.MessageId));
         return true;
     }
 
     // Answered on another of the asker's channels: every copy says so and asks nothing more, and the
-    // question here is no answer. What the answer was is the other channel's to show.
-    public async Task SettleAsync(string approvalId, CancellationToken cancellationToken)
+    // question here is no answer. What the answer was is the other channel's to show, except where nobody gave
+    // one: the asker's waiver let it through.
+    public async Task SettleAsync(string approvalId, ToolApprovalResult result, CancellationToken cancellationToken)
     {
         if (!_pending.TryRemove(approvalId, out var waiter))
         {
@@ -181,7 +186,10 @@ public sealed class ApprovalCallbackRouter
         }
 
         waiter.SetResult(ChannelProtocol.NoAnswer);
-        await EditAllAsync(waiter, "Answered elsewhere", cancellationToken);
+        await EditAllAsync(
+            waiter,
+            result is ToolApprovalResult.AutoApproved ? "\u2705 Approved: you skip approvals in its conversation" : "Answered elsewhere",
+            cancellationToken);
     }
 
     public async Task<bool> HandleCallbackQueryAsync(
@@ -207,6 +215,11 @@ public sealed class ApprovalCallbackRouter
         {
             approvalId = data[AlwaysCallbackPrefix.Length..];
             result = "approved_and_remember";
+        }
+        else if (data.StartsWith(WaiveCallbackPrefix, StringComparison.Ordinal))
+        {
+            approvalId = data[WaiveCallbackPrefix.Length..];
+            result = WaivedAnswer;
         }
         else if (data.StartsWith(RejectCallbackPrefix, StringComparison.Ordinal))
         {
@@ -251,7 +264,13 @@ public sealed class ApprovalCallbackRouter
             waiter.Shown(new ShownMessage(botClient, callbackQuery.Message.Chat.Id, callbackQuery.Message.MessageId));
         }
 
-        var answered = result == "denied" ? "\u274c Rejected" : "\u2705 Approved";
+        // Said alike in every copy, one of which may be in another chat than the conversation's.
+        var answered = result switch
+        {
+            "denied" => "\u274c Rejected",
+            WaivedAnswer => "\u2705 Approved, and approvals are off in that conversation for whoever asked",
+            _ => "\u2705 Approved"
+        };
         var (told, outcome) = waiter.Alert is { } alert
             ? ("Dismissed", EndedAlertLine(alert, dismissed: true))
             : (answered, answered);
@@ -347,15 +366,29 @@ public sealed class ApprovalCallbackRouter
             .Replace(">", "&gt;");
     }
 
-    public static InlineKeyboardMarkup CreateApprovalKeyboard(string approvalId)
+    // askedHere: whether the chat it is shown in is the conversation that asked, or its asker's private chat shown a
+    // copy or an offer. The last button answers for more than the question, so it has a row of its own; it is there
+    // for a waiver's question alone, since one is somebody's and never covers a call as them on a site.
+    public static InlineKeyboardMarkup CreateApprovalKeyboard(
+        string approvalId, Account? asker, IReadOnlyList<ToolApprovalRequest> requests, bool askedHere)
     {
+        IReadOnlyList<InlineKeyboardButton[]> waives = asker is null || requests.Any(r => r.ActsAsPerson)
+            ? []
+            :
+            [
+                [
+                    InlineKeyboardButton.WithCallbackData(
+                        $"\u23e9 Everything in {(askedHere ? "this" : "that")} conversation", $"{WaiveCallbackPrefix}{approvalId}")
+                ]
+            ];
         return new InlineKeyboardMarkup(
         [
             [
                 InlineKeyboardButton.WithCallbackData("\u2705 Approve", $"{ApproveCallbackPrefix}{approvalId}"),
                 InlineKeyboardButton.WithCallbackData("\ud83d\udd01 Always", $"{AlwaysCallbackPrefix}{approvalId}"),
                 InlineKeyboardButton.WithCallbackData("\u274c Reject", $"{RejectCallbackPrefix}{approvalId}")
-            ]
+            ],
+            .. waives
         ]);
     }
 

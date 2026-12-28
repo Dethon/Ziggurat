@@ -5,6 +5,7 @@ using Domain.DTOs.Metrics;
 using Infrastructure.Clients.Accounts;
 using Infrastructure.Clients.Voice;
 using Infrastructure.Metrics;
+using Infrastructure.StateManagers;
 using Mcp.Hosting;
 using McpChannelTelegram.McpTools;
 using McpChannelTelegram.Services;
@@ -44,6 +45,9 @@ public static class ConfigModule
             .AddHouseholdConfiguration(settings.Accounts, settings.Mcp.SharedSecret)
             .AddSingleton<IChatAgentChoices, RedisChatAgentChoices>()
             .AddSingleton<ChatAgents>()
+            .AddSingleton(settings.Retention)
+            .AddSingleton<IApprovalWaivers, RedisApprovalWaivers>()
+            .AddSingleton<ChatApprovals>()
             // The catalogue exists so the attachment capability resolution has something to ask.
             // Nothing else on this channel consumes it.
             .AddSingleton<MutableAgentCatalog>()
