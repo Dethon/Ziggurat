@@ -214,7 +214,7 @@ public class TelegramApprovalOfferTests : IDisposable
     }
 
     private string WaivingButtonIn(long chatId) =>
-        _harness.Sent.Single(s => s.ChatId.Identifier == chatId).ReplyMarkup.ShouldBeOfType<InlineKeyboardMarkup>()
+        _harness.Sent.Single(s => s.ChatId?.Identifier == chatId).ReplyMarkup.ShouldBeOfType<InlineKeyboardMarkup>()
             .InlineKeyboard.SelectMany(row => row).Single(b => b.CallbackData!.StartsWith("tool_waive:")).Text;
 
     public void Dispose() => _harness.Dispose();
