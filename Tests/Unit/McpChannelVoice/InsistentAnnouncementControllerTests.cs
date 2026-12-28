@@ -308,6 +308,7 @@ public class InsistentAnnouncementControllerTests
     [InlineData(0)]
     public async Task Start_WithNoCountToGoBy_RingsForHalfAnHour(int? repeats)
     {
+        var gap = TimeSpan.FromMinutes(5);
         var time = new ArmedClock();
         var h = BuildHarness(time, online: true, satelliteIds: "kitchen-01");
         var (pump, plays, run) = PumpPlays(h.Sessions.Get("kitchen-01")!, time);
@@ -317,14 +318,25 @@ public class InsistentAnnouncementControllerTests
             {
                 Target = new() { SatelliteId = "kitchen-01" },
                 Text = "wake up",
-                Insistent = new() { GapSeconds = 300, MaxRepeats = repeats }
+                Insistent = new() { GapSeconds = (int)gap.TotalSeconds, MaxRepeats = repeats }
             },
             CancellationToken.None);
-        await AdvanceUntilAsync(
-            time, () => h.Publisher.Events.Any(e => e.Metric == VoiceMetric.AlarmUnacknowledged), TimeSpan.FromSeconds(60),
-            step: TimeSpan.FromSeconds(30));
+        // Each round heard, tone and words, before its gap is passed: a clock moved on meanwhile left a busy
+        // machine's last round behind, given up a minute after it was due.
+        const int rounds = 6;
+        foreach (var round in Enumerable.Range(1, rounds))
+        {
+            await Eventually.Until(() => plays() == 2 * round, $"round {round} to be played");
+            if (round < rounds)
+            {
+                await time.AdvancePastLiveAsync(gap, gap);
+            }
+        }
 
-        plays().ShouldBe(2 * 6);
+        await AdvanceUntilAsync(
+            time, () => h.Publisher.Events.Any(e => e.Metric == VoiceMetric.AlarmUnacknowledged), TimeSpan.FromSeconds(60));
+
+        plays().ShouldBe(2 * rounds);
         await DrainPumpAsync(pump, time, run);
     }
 

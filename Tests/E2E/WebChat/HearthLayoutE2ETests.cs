@@ -99,15 +99,18 @@ public sealed class HearthLayoutE2ETests(WebChatE2EFixture fixture) : HearthE2EB
                 .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
             await Assertions.Expect(page.Locator(".hearth-archive-toggle")).ToBeVisibleAsync();
 
+            // The toggle's own: the sheet slides under the pointer the last tap left, and what comes to lie there may
+            // be named by a tooltip too.
             await page.EvaluateAsync(
                 """
                 () => {
                     const tip = document.getElementById('tooltip');
+                    const named = document.querySelector('.hearth-archive-toggle').dataset.tooltip;
                     window.__tooltipShown = null;
                     window.__entered = [];
                     document.addEventListener('mouseenter', e => window.__entered.push(e.target.className ?? e.target.nodeName), true);
                     new MutationObserver(() => {
-                        if (tip.classList.contains('visible')) {
+                        if (tip.classList.contains('visible') && tip.textContent === named) {
                             const r = tip.getBoundingClientRect();
                             window.__tooltipShown = { left: r.left, right: r.right, top: r.top, bottom: r.bottom,
                                                       width: window.innerWidth, height: window.innerHeight };
