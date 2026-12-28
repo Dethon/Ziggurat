@@ -1,5 +1,5 @@
 using System.Text.Json;
-using System.Text.RegularExpressions;
+using Domain.DTOs.Admin;
 using Microsoft.Playwright;
 using Shouldly;
 using Tests.E2E.Fixtures;
@@ -12,7 +12,7 @@ namespace Tests.E2E.WebChat;
 // the household; the tooltip's reader changes nobody and is one of the home's.
 [Collection(WebChatE2ECollections.HearthTap)]
 [Trait("Category", "E2E")]
-public sealed partial class HearthLayoutE2ETests(WebChatE2EFixture fixture) : HearthE2EBase
+public sealed class HearthLayoutE2ETests(WebChatE2EFixture fixture) : HearthE2EBase
 {
     // The search row holds the search, the household filter of someone who sees every topic and the
     // archive toggle, and keeps them inside the 320 px rail. The model chip shared it once, and an
@@ -25,16 +25,10 @@ public sealed partial class HearthLayoutE2ETests(WebChatE2EFixture fixture) : He
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
         var tag = Guid.NewGuid().ToString("N")[..4];
-        var name = $"Owner {tag}";
-        var page = await fixture.CreatePageSignedInAsync((await fixture.PersonElsewhereAsync(name, "owner")).Session);
+        var (ownerId, session) = await fixture.PersonElsewhereAsync($"Owner {tag}", "owner");
+        await fixture.EditElsewhereAsync(session, ownerId, new MemberEdit(SeesAll: true));
+        var page = await fixture.CreatePageSignedInAsync(session);
         await page.SetViewportSizeAsync(1280, 800);
-
-        await page.GotoAsync(fixture.DefaultSpaceUrl + "admin/members");
-        await Assertions.Expect(page).ToHaveURLAsync(MembersPage(), new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
-        var row = page.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = name });
-        await row.GetByLabel("Sees all conversations").SetCheckedAsync(true, new LocatorSetCheckedOptions { Timeout = 60_000 });
-        await row.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Save" }).ClickAsync();
-        await Assertions.Expect(page.GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
 
         await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
         await WebChatE2ETests.SelectAgentAsync(page);
@@ -164,7 +158,4 @@ public sealed partial class HearthLayoutE2ETests(WebChatE2EFixture fixture) : He
         var box = (await page.Locator(selector).First.BoundingBoxAsync())!;
         return (box.X, box.X + box.Width);
     }
-
-    [GeneratedRegex("/admin/members$")]
-    private static partial Regex MembersPage();
 }

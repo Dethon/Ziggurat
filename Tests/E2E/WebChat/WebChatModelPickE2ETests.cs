@@ -7,7 +7,7 @@ namespace Tests.E2E.WebChat;
 
 // The model chip is the open conversation's, on the desktop top bar's line under its name: a pick made in one stays with it, through opening another
 // and onto the person's other device, while a new conversation is begun on the last pick.
-[Collection(WebChatE2ECollections.Topics)]
+[Collection(WebChatE2ECollections.Rewrites)]
 [Trait("Category", "E2E")]
 public class WebChatModelPickE2ETests(WebChatE2EFixture fixture)
 {
@@ -62,11 +62,7 @@ public class WebChatModelPickE2ETests(WebChatE2EFixture fixture)
             await Assertions.Expect(summary).ToHaveTextAsync(agentsOwn, new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
 
             // Held by the conversation, not the page: a device that kept nothing of it opens it on its pick.
-            await using var elsewhere = await fixture.OtherDeviceOfAsync(page);
-            var other = await elsewhere.NewPageAsync();
-            await WebChatE2ETests.GotoWebChatAsync(other, fixture.WebChatUrl);
-            await WebChatE2ETests.SelectAgentAsync(other);
-            await QueueE2E.OpenTopicPastTheOverlayAsync(other, $"Archive {tag}");
+            var other = await StandingPage.OnTheirOtherDeviceAsync(fixture, page, $"Archive {tag}");
             await Assertions.Expect(other.Locator(Chip).Locator(".agent-config-summary")).ToContainTextAsync(picked, _contains);
         }, (1280, 800));
     }

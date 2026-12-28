@@ -175,31 +175,9 @@ public sealed class TurnRailE2ETests(WebChatE2EFixture fixture)
         await Assertions.Expect(page.Locator(".turn-rail-nav.next")).ToBeVisibleAsync();
     }
 
-    [SkippableFact]
-    public async Task OnAPhone_TappingAStripJumpsToItsTurn()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-
-        await StandingPage.RunAsync(fixture, async page =>
-        {
-            var words = await ThreeTurnsAsync(page);
-
-            var rail = (await page.Locator(".turn-rail-track").BoundingBoxAsync())!;
-            await page.Touchscreen.TapAsync(rail.X + rail.Width / 2, rail.Y + 1);
-
-            await WaitForQuestionAtTheTopAsync(page, words[0]);
-            await WaitForLitAsync(page, [true, false, false]);
-            await Assertions.Expect(page.Locator(".turn-rail-preview")).ToBeHiddenAsync();
-
-            var pill = (await page.Locator(".scroll-to-end").BoundingBoxAsync())!;
-            await page.Touchscreen.TapAsync(pill.X + pill.Width / 2, pill.Y + pill.Height / 2);
-            await WaitForTheEndAsync(page);
-        }, isMobile: true);
-    }
-
     // Three answered turns, each row made tall so the conversation overflows whatever the viewport: the
     // claims are about which turns are on screen, and three short replies fit on any of them.
-    private static async Task<string[]> ThreeTurnsAsync(IPage page)
+    internal static async Task<string[]> ThreeTurnsAsync(IPage page)
     {
         var tag = Guid.NewGuid().ToString("N")[..4];
         string[] words = [$"Rail{tag}One", $"Rail{tag}Two", $"Rail{tag}Three"];
@@ -222,7 +200,7 @@ public sealed class TurnRailE2ETests(WebChatE2EFixture fixture)
 
     // The turn's first row, not its bubble: the rows are stretched, and a person's bubble sits at the foot
     // of its row.
-    private static Task WaitForQuestionAtTheTopAsync(IPage page, string word) =>
+    internal static Task WaitForQuestionAtTheTopAsync(IPage page, string word) =>
         page.WaitForFunctionAsync(
             """
             word => {
@@ -289,7 +267,7 @@ public sealed class TurnRailE2ETests(WebChatE2EFixture fixture)
 
     // Says, if the end is never reached, how following went (once in a loaded run a row grown at the end was
     // not followed).
-    private static async Task WaitForTheEndAsync(IPage page)
+    internal static async Task WaitForTheEndAsync(IPage page)
     {
         try
         {
@@ -304,7 +282,7 @@ public sealed class TurnRailE2ETests(WebChatE2EFixture fixture)
         }
     }
 
-    private static Task WaitForLitAsync(IPage page, bool[] lit) =>
+    internal static Task WaitForLitAsync(IPage page, bool[] lit) =>
         page.WaitForFunctionAsync(
             """
             lit => {

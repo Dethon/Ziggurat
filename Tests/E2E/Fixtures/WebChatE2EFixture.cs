@@ -1,3 +1,5 @@
+using System.Net.Http.Json;
+using Domain.DTOs.Admin;
 using Domain.DTOs.Channel;
 using Microsoft.Playwright;
 
@@ -230,6 +232,27 @@ public class WebChatE2EFixture : E2EFixtureBase
     // made where no other collection has a page open.
     public Task<(string UserId, string Session)> PersonElsewhereAsync(string name, string role) =>
         Stack.PersonAsync(name, role, elsewhere: true);
+
+    // What one of that household's owners changes of a member of it, for a test about what the change does: the
+    // page it is changed on is HouseholdMembersE2ETests'.
+    public async Task EditElsewhereAsync(string ownersSession, string memberId, MemberEdit edit)
+    {
+        using var client = new HttpClient(new HttpClientHandler
+        {
+            ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator,
+            UseCookies = false
+        })
+        { BaseAddress = new Uri(DefaultSpaceUrl) };
+        using var request = new HttpRequestMessage(HttpMethod.Put, AdminProtocol.Member(memberId));
+        request.Content = JsonContent.Create(edit);
+        request.Headers.Add(AdminProtocol.RequestHeader, AdminProtocol.RequestHeaderValue);
+        request.Headers.Add("Cookie", $"{SessionCookieName}={ownersSession}");
+        using var answer = await client.SendAsync(request);
+        if (!answer.IsSuccessStatusCode)
+        {
+            throw new InvalidOperationException($"The member was not changed: {answer.StatusCode} {await answer.Content.ReadAsStringAsync()}");
+        }
+    }
 
     public string ElsewhereHousehold => Stack.ElsewhereHousehold;
 

@@ -38,6 +38,16 @@ internal static class StandingPage
     // app, the conversation opened by itself) is WebChatLastVisitE2ETests'.
     internal static async Task<IPage> OnTheirOtherDeviceAsync(WebChatE2EFixture fixture, IPage page, string topic)
     {
+        var other = await TheirOtherDeviceAsync(fixture, page);
+        await QueueE2E.OpenTopicPastTheOverlayAsync(other, topic);
+        await QueueE2E.UserMessage(other, topic).First.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+        return other;
+    }
+
+    // That device as its last test left it, on the agent this page is on: none of this test's conversations is
+    // opened there.
+    internal static async Task<IPage> TheirOtherDeviceAsync(WebChatE2EFixture fixture, IPage page)
+    {
         var other = await fixture.OtherDeviceStandingByAsync(page);
         await other.SetViewportSizeAsync(page.ViewportSize!.Width, page.ViewportSize.Height);
         if (other.Url == "about:blank")
@@ -47,8 +57,6 @@ internal static class StandingPage
         }
 
         await PickAgentAsync(other, await AgentAsync(page));
-        await QueueE2E.OpenTopicPastTheOverlayAsync(other, topic);
-        await QueueE2E.UserMessage(other, topic).First.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
         return other;
     }
 

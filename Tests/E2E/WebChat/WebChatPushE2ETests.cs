@@ -22,7 +22,7 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
     // the same, as the server titled and tagged it, so a later one of its subject replaces it alone and a
     // conversation's stays. It leads to the app.
     [SkippableFact]
-    public async Task AFinishedRepliesPush_ShowsWhatItSaid_OnePerConversation_NoneForTheSpaceOnScreen_AndAnAppsBesideIt()
+    public async Task AFinishedRepliesPush_ShowsWhatItSaid_OnePerConversation_NoneForTheSpaceOnScreen_AnAppsBesideIt_AndGoesOnceItsConversationIsRead()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         await using var app = await PushedApp.OpenAsync(fixture);
@@ -54,6 +54,8 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
         apps.GetProperty("title").GetString().ShouldBe("App · Freezer: Cold again");
         apps.GetProperty("body").GetString().ShouldBe("It is at -4 °C");
         apps.GetProperty("url").GetString().ShouldBe("https://freezer-abc123.apps.example/today");
+
+        await ANotificationGoesOnceItsConversationIsReadAsync(app);
     }
 
     // The worker's own script as a document, for the cases that run its handlers with stand-ins: they ask
@@ -144,11 +146,8 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
     // opening it; an ask's waits for its answer through that, and goes like any when its conversation is
     // on screen, opened or come back to. One of a conversation this page holds nothing of stays
     // throughout, and a page nobody is looking at takes none.
-    [SkippableFact]
-    public async Task ANotification_GoesOnceItsConversationIsRead_AnAsksOnlyWhenItIsOnScreen_AndNoneFromAHiddenPage()
+    private static async Task ANotificationGoesOnceItsConversationIsReadAsync(PushedApp app)
     {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-        await using var app = await PushedApp.OpenAsync(fixture);
         var page = app.Page;
         var tag = Guid.NewGuid().ToString("N")[..4];
 

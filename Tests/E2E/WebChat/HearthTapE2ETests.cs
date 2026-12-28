@@ -195,138 +195,143 @@ public sealed class HearthTapE2ETests(WebChatE2EFixture fixture) : HearthE2EBase
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
-        // A page of its own: the point it aims at is clear of the list at rest only while the list is these three rows.
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex(), isMobile: true);
-        await page.GotoAsync(fixture.WebChatUrl, new PageGotoOptions { WaitUntil = WaitUntilState.NetworkIdle });
-        await WebChatE2ETests.SelectAgentAsync(page);
-
-        var tag = Guid.NewGuid().ToString("N")[..4];
-        await CreateTopicAsync(page, $"{tag} alpha settle tap");
-        await CreateTopicAsync(page, $"{tag} bravo settle tap");
-        await CreateTopicAsync(page, $"{tag} delta settle tap");
-
-        // The tap point below is measured in one round trip and tapped in a later one, so a row put above
-        // the others in between would drop the finger on whichever conversation slid under it.
-        await WebChatE2ETests.WaitForRowsToStopMovingAsync(page, tag);
-
-        // Peek → Half at the sheet's own speed, and settled before anything is measured: the half
-        // detent is the resting geometry the tap point is derived from.
-        await TapHearthHandleAsync(page);
-        await WaitForSheetToSettleAsync(page, "detent-half");
-
-        // Stretch the Half → Full travel and make it linear. Stretching alone was not enough: the
-        // real cubic-bezier(.2,.8,.2,1) is front-loaded, so even over three seconds a row crossed
-        // any fixed point in about a tenth of one — shorter than the round trips that open the wait
-        // below, which is how a run reached the full detent before the first poll and then spent
-        // its whole timeout on a sheet that had stopped. Linear travel spends the same distance at
-        // one speed, so the rows sweep the point over seconds instead of a flicker.
-        //
-        // Sixteen seconds rather than eight because the slack this buys is the only thing standing
-        // between the wait below and the tap that follows it: the sheet keeps moving during that
-        // round trip, and at eight seconds a row cleared the point in about a second and a half —
-        // which a loaded machine can spend on one round trip, and a run did, landing the finger
-        // between two rows. Halving the speed doubles the slack and costs only the time the rows
-        // take to reach the point, which is waited for rather than slept through.
-        await page.AddStyleTagAsync(new PageAddStyleTagOptions
+        await StandingPage.RunAsync(fixture, async page =>
         {
-            Content = ".hearth { transition-duration: 16s !important; transition-timing-function: linear !important; }"
-        });
+            var tag = Guid.NewGuid().ToString("N")[..4];
+            await CreateTopicAsync(page, $"{tag} alpha settle tap");
+            await CreateTopicAsync(page, $"{tag} bravo settle tap");
+            await CreateTopicAsync(page, $"{tag} delta settle tap");
 
-        // Aim between the list's two resting places: below where the rows sit at Full, above where
-        // they sit at Half. A stationary sheet covers this point at neither detent, so the wait can
-        // only be satisfied by rows in motion — a run whose travel is already over fails on the
-        // wait rather than tapping a parked row and calling it a settling one.
-        var band = await page.EvaluateAsync<System.Text.Json.JsonElement>(
-            """
-            () => {
-                const sheet = document.querySelector('.hearth');
-                const t = getComputedStyle(sheet).transform;
-                const travel = t === 'none' ? 0 : new DOMMatrix(t).m42;   // distance left to the full detent
-                const boxes = [...document.querySelectorAll('.topic-item')].map(r => r.getBoundingClientRect());
-                if (boxes.length === 0) return { rows: 0, travel, low: 0, high: 0 };
-                return {
-                    rows: boxes.length,
-                    travel,
-                    low: Math.max(...boxes.map(b => b.bottom)) - travel,  // list's bottom edge at Full
-                    high: Math.min(...boxes.map(b => b.top))              // list's top edge at Half
-                };
-            }
-            """);
+            // The point it aims at is clear of the list at rest only while the list is these three rows: the
+            // conversations of the tests before are under them, and put out of the way.
+            await page.AddStyleTagAsync(new PageAddStyleTagOptions
+            {
+                Content = ".topic-item ~ .topic-item ~ .topic-item ~ .topic-item { display: none !important; }"
+            });
 
-        band.GetProperty("rows").GetInt32().ShouldBeGreaterThanOrEqualTo(3, $"the conversation list is missing rows: {band}");
-        var low = band.GetProperty("low").GetDouble();
-        var high = band.GetProperty("high").GetDouble();
-        high.ShouldBeGreaterThan(
-            low + 40, "the conversation list is taller than the sheet's travel, so no point is clear of it at rest");
-        var aimY = (int)Math.Round((low + high) / 2);
+            // The tap point below is measured in one round trip and tapped in a later one, so a row put above
+            // the others in between would drop the finger on whichever conversation slid under it.
+            await WebChatE2ETests.WaitForRowsToStopMovingAsync(page, tag);
 
-        // Half → Full: the travel the finger arrives during.
-        await TapHearthHandleAsync(page);
+            // Peek → Half at the sheet's own speed, and settled before anything is measured: the half
+            // detent is the resting geometry the tap point is derived from.
+            await TapHearthHandleAsync(page);
+            await WaitForSheetToSettleAsync(page, "detent-half");
 
-        await page.EvaluateAsync(
-            """
-            () => {
-                window.__under = null;
-                window.__travelLeft = null;
-                document.addEventListener('touchstart', e => {
-                    const t = e.touches[0];
-                    const hit = document.elementFromPoint(t.clientX, t.clientY);
+            // Stretch the Half → Full travel and make it linear. Stretching alone was not enough: the
+            // real cubic-bezier(.2,.8,.2,1) is front-loaded, so even over three seconds a row crossed
+            // any fixed point in about a tenth of one — shorter than the round trips that open the wait
+            // below, which is how a run reached the full detent before the first poll and then spent
+            // its whole timeout on a sheet that had stopped. Linear travel spends the same distance at
+            // one speed, so the rows sweep the point over seconds instead of a flicker.
+            //
+            // Sixteen seconds rather than eight because the slack this buys is the only thing standing
+            // between the wait below and the tap that follows it: the sheet keeps moving during that
+            // round trip, and at eight seconds a row cleared the point in about a second and a half —
+            // which a loaded machine can spend on one round trip, and a run did, landing the finger
+            // between two rows. Halving the speed doubles the slack and costs only the time the rows
+            // take to reach the point, which is waited for rather than slept through.
+            await page.AddStyleTagAsync(new PageAddStyleTagOptions
+            {
+                Content = ".hearth { transition-duration: 16s !important; transition-timing-function: linear !important; }"
+            });
+
+            // Aim between the list's two resting places: below where the rows sit at Full, above where
+            // they sit at Half. A stationary sheet covers this point at neither detent, so the wait can
+            // only be satisfied by rows in motion — a run whose travel is already over fails on the
+            // wait rather than tapping a parked row and calling it a settling one.
+            var band = await page.EvaluateAsync<System.Text.Json.JsonElement>(
+                """
+                () => {
+                    const sheet = document.querySelector('.hearth');
+                    const t = getComputedStyle(sheet).transform;
+                    const travel = t === 'none' ? 0 : new DOMMatrix(t).m42;   // distance left to the full detent
+                    const boxes = [...document.querySelectorAll('.topic-item')].filter(r => r.getClientRects().length).map(r => r.getBoundingClientRect());
+                    if (boxes.length === 0) return { rows: 0, travel, low: 0, high: 0 };
+                    return {
+                        rows: boxes.length,
+                        travel,
+                        low: Math.max(...boxes.map(b => b.bottom)) - travel,  // list's bottom edge at Full
+                        high: Math.min(...boxes.map(b => b.top))              // list's top edge at Half
+                    };
+                }
+                """);
+
+            band.GetProperty("rows").GetInt32().ShouldBeGreaterThanOrEqualTo(3, $"the conversation list is missing rows: {band}");
+            var low = band.GetProperty("low").GetDouble();
+            var high = band.GetProperty("high").GetDouble();
+            high.ShouldBeGreaterThan(
+                low + 40, "the conversation list is taller than the sheet's travel, so no point is clear of it at rest");
+            var aimY = (int)Math.Round((low + high) / 2);
+
+            // Half → Full: the travel the finger arrives during.
+            await TapHearthHandleAsync(page);
+
+            await page.EvaluateAsync(
+                """
+                () => {
+                    window.__under = null;
+                    window.__travelLeft = null;
+                    document.addEventListener('touchstart', e => {
+                        const t = e.touches[0];
+                        const hit = document.elementFromPoint(t.clientX, t.clientY);
+                        const row = hit ? hit.closest('.topic-item') : null;
+                        window.__under = row ? row.querySelector('.topic-name').textContent : null;
+                        const m = getComputedStyle(document.querySelector('.hearth')).transform;
+                        window.__travelLeft = m === 'none' ? 0 : new DOMMatrix(m).m42;
+                    }, { capture: true, once: true });
+                }
+                """);
+
+            // What this waits for is a position, not a duration: the finger must come down on a row,
+            // with the sheet still moving under it. The row has to be comfortably over the point rather
+            // than merely touching it — the sheet keeps travelling during the round trip that sends the
+            // tap, and a margin means that drift leaves the row still covering the point. At the linear
+            // speed above, 30px of margin is well over a second of slack on either side.
+            await page.WaitForFunctionAsync(
+                // The point is baked into the expression: Playwright's .NET argument serializer hands a
+                // number to the predicate as an object, and elementFromPoint then rejects it as
+                // non-finite.
+                $$"""
+                () => {
+                    const y = {{aimY}};
+                    const hit = document.elementFromPoint(195, y);
                     const row = hit ? hit.closest('.topic-item') : null;
-                    window.__under = row ? row.querySelector('.topic-name').textContent : null;
-                    const m = getComputedStyle(document.querySelector('.hearth')).transform;
-                    window.__travelLeft = m === 'none' ? 0 : new DOMMatrix(m).m42;
-                }, { capture: true, once: true });
-            }
-            """);
+                    if (!row) return false;
+                    const box = row.getBoundingClientRect();
+                    return y - box.top >= 30 && box.bottom - y >= 30;
+                }
+                """,
+                null,
+                new PageWaitForFunctionOptions { Timeout = 25_000, PollingInterval = 16 });
+            await page.Touchscreen.TapAsync(195, aimY);
 
-        // What this waits for is a position, not a duration: the finger must come down on a row,
-        // with the sheet still moving under it. The row has to be comfortably over the point rather
-        // than merely touching it — the sheet keeps travelling during the round trip that sends the
-        // tap, and a margin means that drift leaves the row still covering the point. At the linear
-        // speed above, 30px of margin is well over a second of slack on either side.
-        await page.WaitForFunctionAsync(
-            // The point is baked into the expression: Playwright's .NET argument serializer hands a
-            // number to the predicate as an object, and elementFromPoint then rejects it as
-            // non-finite.
-            $$"""
-            () => {
-                const y = {{aimY}};
-                const hit = document.elementFromPoint(195, y);
-                const row = hit ? hit.closest('.topic-item') : null;
-                if (!row) return false;
-                const box = row.getBoundingClientRect();
-                return y - box.top >= 30 && box.bottom - y >= 30;
-            }
-            """,
-            null,
-            new PageWaitForFunctionOptions { Timeout = 25_000, PollingInterval = 16 });
-        await page.Touchscreen.TapAsync(195, aimY);
+            // Give the click, and the render it causes, room to land before reading the outcome.
+            await page.WaitForTimeoutAsync(1_500);
 
-        // Give the click, and the render it causes, room to land before reading the outcome.
-        await page.WaitForTimeoutAsync(1_500);
+            var outcome = await page.EvaluateAsync<System.Text.Json.JsonElement>(
+                """
+                () => {
+                    const selected = document.querySelector('.topic-item.selected .topic-name');
+                    return {
+                        under: window.__under ?? '<no row under the finger>',
+                        selected: selected ? selected.textContent : '<nothing selected>',
+                        travelLeft: window.__travelLeft ?? -1
+                    };
+                }
+                """);
 
-        var outcome = await page.EvaluateAsync<System.Text.Json.JsonElement>(
-            """
-            () => {
-                const selected = document.querySelector('.topic-item.selected .topic-name');
-                return {
-                    under: window.__under ?? '<no row under the finger>',
-                    selected: selected ? selected.textContent : '<nothing selected>',
-                    travelLeft: window.__travelLeft ?? -1
-                };
-            }
-            """);
+            var under = outcome.GetProperty("under").GetString();
+            var selected = outcome.GetProperty("selected").GetString();
+            var travelLeft = outcome.GetProperty("travelLeft").GetDouble();
 
-        var under = outcome.GetProperty("under").GetString();
-        var selected = outcome.GetProperty("selected").GetString();
-        var travelLeft = outcome.GetProperty("travelLeft").GetDouble();
-
-        // This run's rows, not an earlier run's: the assertion below compares two names, and two
-        // rows sharing one name would let it pass while the finger and the selection disagreed.
-        under.ShouldStartWith(tag);
-        travelLeft.ShouldBeGreaterThan(
-            24, $"the sheet had all but arrived when the finger landed on \"{under}\", so this proves nothing");
-        selected.ShouldBe(under, $"tapped \"{under}\" with {travelLeft:F0}px of travel left");
+            // This run's rows, not an earlier run's: the assertion below compares two names, and two
+            // rows sharing one name would let it pass while the finger and the selection disagreed.
+            under.ShouldStartWith(tag);
+            travelLeft.ShouldBeGreaterThan(
+                24, $"the sheet had all but arrived when the finger landed on \"{under}\", so this proves nothing");
+            selected.ShouldBe(under, $"tapped \"{under}\" with {travelLeft:F0}px of travel left");
+        }, isMobile: true);
     }
 
     // The detent class arrives on a Blazor render and the transform then travels to it, so a

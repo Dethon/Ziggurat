@@ -56,6 +56,7 @@ public partial class HouseholdMembersE2ETests(WebChatE2EFixture fixture)
             await Assertions.Expect(page.Locator(".admin-lede").First).ToContainTextAsync("a one-time schedule of theirs due meanwhile never runs");
 
             await row.GetByLabel("Sees all conversations").CheckAsync();
+            await row.GetByLabel("Reads everyone's Sugary log").CheckAsync();
             await row.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Save" }).ClickAsync();
             await Assertions.Expect(page.GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
 
@@ -78,6 +79,7 @@ public partial class HouseholdMembersE2ETests(WebChatE2EFixture fixture)
             await OwnersPage.OpenAsync(fixture, page, "Members");
             row = page.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = name });
             await Assertions.Expect(row.GetByLabel("Sees all conversations")).ToBeCheckedAsync(new LocatorAssertionsToBeCheckedOptions { Timeout = 30_000 });
+            await Assertions.Expect(row.GetByLabel("Reads everyone's Sugary log")).ToBeCheckedAsync();
             await Assertions.Expect(page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "Invite someone" })).ToBeVisibleAsync();
             await Assertions.Expect(page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "Telegram groups" })).ToBeVisibleAsync();
             await Assertions.Expect(minted).ToHaveCountAsync(0);

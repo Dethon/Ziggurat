@@ -7,7 +7,7 @@ namespace Tests.E2E.WebChat;
 
 // Archiving from the sidebar, out of WebChatTopicManagementE2ETests, whose three cases were a chain of
 // over a minute under the full run.
-[Collection(WebChatE2ECollections.DictationMicrophone)]
+[Collection(WebChatE2ECollections.Attachments)]
 [Trait("Category", "E2E")]
 public class WebChatTopicArchiveE2ETests(WebChatE2EFixture fixture)
 {
@@ -27,10 +27,7 @@ public class WebChatTopicArchiveE2ETests(WebChatE2EFixture fixture)
             var said = page.Locator(".message-content", new PageLocatorOptions { HasText = $"Archive {tag} for E2E" }).First;
             var toggle = page.GetByLabel("Show archived conversations");
 
-            await using var elsewhere = await fixture.OtherDeviceOfAsync(page);
-            var other = await elsewhere.NewPageAsync();
-            await WebChatE2ETests.GotoWebChatAsync(other, fixture.WebChatUrl);
-            await WebChatE2ETests.SelectAgentAsync(other);
+            var other = await StandingPage.TheirOtherDeviceAsync(fixture, page);
             var otherRow = other.Locator(".topic-item", new PageLocatorOptions { HasText = $"Archive {tag}" });
             await Assertions.Expect(otherRow).ToBeVisibleAsync(_shown);
 

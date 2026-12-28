@@ -86,12 +86,8 @@ public class ChatEditsE2ETests(WebChatE2EFixture fixture)
             await Assertions.Expect(stopped.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Message actions" }))
                 .ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
 
-            // The same person's other page on the topic, to be told of the delete as this one is: a second
-            // page of this context, since a context of its own was a sign-in and a first boot for one glance.
-            var other = await page.Context.NewPageAsync();
-            await GotoWebChatAsync(other, fixture.WebChatUrl);
-            await AppOnScreenAsync(other);
-            await ClickThroughApprovalsAsync(other, other.Locator(".topic-item", new PageLocatorOptions { HasText = $"{tag}:" }).First);
+            // The same person's other page on the topic, to be told of the delete as this one is.
+            var other = await StandingPage.OnTheirOtherDeviceAsync(fixture, page, $"{tag}:");
             var stoppedElsewhere = other.Locator(".chat-message.user", new PageLocatorOptions { HasText = "lighthouse" });
             await Assertions.Expect(stoppedElsewhere).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
             await Assertions.Expect(Replies(other)).ToHaveCountAsync(2, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
