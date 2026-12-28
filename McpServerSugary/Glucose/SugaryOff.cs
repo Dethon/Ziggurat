@@ -6,9 +6,9 @@ using Microsoft.Extensions.Logging;
 namespace McpServerSugary.Glucose;
 
 // Whom Sugary's own work leaves alone, as the work that wakes for no request asks it: a Sugary-off household's
-// watches judge and fire nothing (the feature takes
-// Sugary from its agents, never the app, so its links are still polled); a person Sugary is off for has
-// no log at all, so their link is not polled, their watches judge nothing and their pens remind nobody.
+// watches judge and fire nothing (the feature takes Sugary from its agents, never the app, so its links are still
+// polled); a person Sugary is off for has no log at all, so their link is not polled, their watches judge nothing
+// and their pens remind nobody.
 // Nothing runs either for a person an owner disabled or of a suspended household, and a watch they wrote over
 // somebody else's glucose stops with them.
 // None of it holds proof of a household: it reads the accounts service's view across households

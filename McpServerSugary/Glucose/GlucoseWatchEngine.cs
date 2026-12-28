@@ -18,8 +18,9 @@ namespace McpServerSugary.Glucose;
 // rewritten or removed meanwhile is never given back what was judged of the old one.
 //
 // A household whose features turn Sugary off, or a person it is off for, has nothing judged and nothing
-// fired (SugaryOff), nor has a watch whose writer was disabled, and what was judged of those watches is forgotten, so once it is back on they are judged as if just
-// written: nothing that happened while off fires late, a low still going when it came back on included.
+// fired (SugaryOff), nor has a watch whose writer was disabled, and what was judged of those watches is
+// forgotten, so once it is back on they are judged as if just written: nothing that happened while off fires
+// late, a low still going when it came back on included.
 //
 // Every watch's subject is somebody's, and the engine wakes for nobody's request, so the factory's
 // context is used and every query says IgnoreQueryFilters with the owner spelled out.
