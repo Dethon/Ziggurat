@@ -65,7 +65,8 @@ public class SugaryPeriodReminderTests
         var clock = new FakeTimeProvider();
         var sessions = new Mock<ISessionAccounts>();
         sessions.Setup(s => s.SessionAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string user, string _, CancellationToken _) => new ResolvedAccount(new Account("household-home", user), "Ana", "assertion"));
+            .ReturnsAsync((string user, string _, CancellationToken _) =>
+                new SessionStanding.Live(new ResolvedAccount(new Account("household-home", user), "Ana", "assertion")));
         var server = await SugaryServer.StartAsync(
             configure: s => s with { WebPush = SugaryPushApiTests.Keys, PenReminderHour = 9 },
             services: services => services

@@ -89,7 +89,7 @@ public class SugaryGlucoseWatchEngineTests
 
         public async Task WatchAsync(
             string id, string triggers, string extra = "", Account? subject = null, bool enabled = true, bool spent = false,
-            bool delegated = false)
+            bool delegated = false, Account? writer = null)
         {
             var spec = GlucoseWatchSpec.Parse(
                 $$"""{"name":"{{id}}","triggers":[{{triggers}}],"effects":[{"kind":"prompt","prompt":"Tell her"}]{{extra}}}""");
@@ -98,7 +98,7 @@ public class SugaryGlucoseWatchEngineTests
             {
                 Id = id,
                 SubjectUserId = person.UserId,
-                WriterUserId = person.UserId,
+                WriterUserId = (writer ?? person).UserId,
                 AgentId = "jonas",
                 Spec = spec.ToJson(),
                 Enabled = enabled,
@@ -587,11 +587,13 @@ public class SugaryGlucoseWatchEngineTests
     }
 
     // A household that turned Sugary off has no glucose watches judged: no fire however low she goes, on a
-    // poll or on the clock. Nor does a person an owner never turned Sugary on for, or took it from.
+    // poll or on the clock. Nor does a person an owner never turned Sugary on for, or took it from, nor one
+    // disabled or of a suspended household.
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task WhileSugaryIsOff_NothingIsJudgedOrFired(bool forHerAlone)
+    [InlineData("household")]
+    [InlineData("her alone")]
+    [InlineData("stopped")]
+    public async Task WhileSugaryIsOff_NothingIsJudgedOrFired(string off)
     {
         await using var harness = await StartAsync();
         await harness.WatchAsync("low", """{"trigger":"glucose","below":70}""");
@@ -607,13 +609,17 @@ public class SugaryGlucoseWatchEngineTests
         }
 
         await harness.PollAsync(100);
-        if (forHerAlone)
+        switch (off)
         {
-            harness.Server.SugaryOff.PersonOff(SugaryServer.Her);
-        }
-        else
-        {
-            harness.Server.SugaryOff.Off(SugaryServer.Her.TenantId);
+            case "household":
+                harness.Server.SugaryOff.Off(SugaryServer.Her.TenantId);
+                break;
+            case "her alone":
+                harness.Server.SugaryOff.PersonOff(SugaryServer.Her);
+                break;
+            default:
+                harness.Server.SugaryOff.Stopped(SugaryServer.Her);
+                break;
         }
 
         harness.Clock.Advance(TimeSpan.FromMinutes(1));
@@ -674,6 +680,37 @@ public class SugaryGlucoseWatchEngineTests
         await harness.PollAsync(60);
 
         harness.Effects.Fires.ShouldBeEmpty();
+    }
+
+    // A watch over her glucose is its writer's: disabled, theirs falls silent and her own does not. Sugary
+    // merely off for them is no reason, since a parent who keeps no log may watch a child's.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AWatchSomebodyElseWrote_FallsSilentOnlyWhenNothingRunsForThem(bool stopped)
+    {
+        await using var harness = await StartAsync();
+        await harness.WatchAsync("hers", """{"trigger":"glucose","below":70}""");
+        await harness.WatchAsync("his", """{"trigger":"glucose","below":70}""", writer: SugaryServer.Him);
+        await harness.PollAsync(100);
+        if (stopped)
+        {
+            harness.Server.SugaryOff.Stopped(SugaryServer.Him);
+        }
+        else
+        {
+            harness.Server.SugaryOff.PersonOff(SugaryServer.Him);
+        }
+
+        harness.Clock.Advance(TimeSpan.FromMinutes(1));
+        await harness.PollAsync(60);
+        harness.Effects.FiredIds.ShouldBe(stopped ? ["hers"] : ["hers", "his"], ignoreOrder: true);
+
+        // Enabled again, it is judged as if just written: a low still going fires nothing late.
+        harness.Server.SugaryOff.Stopped(SugaryServer.Him, stopped: false);
+        harness.Clock.Advance(TimeSpan.FromMinutes(1));
+        await harness.PollAsync(60);
+        harness.Effects.Fires.Count.ShouldBe(stopped ? 1 : 2);
     }
 
     // Another household turning Sugary off changes nothing for hers.

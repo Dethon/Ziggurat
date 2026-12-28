@@ -38,10 +38,10 @@ public class AccountsResolverClientTests
         claims.ChannelId.ShouldBe("voice");
     }
 
-    // The chat hub's turns: the person a live session is, signed afresh, and nobody once it is
+    // The chat hub's turns: the person a live session is, signed afresh, and ended once it is
     // revoked — a revocation the hub must tell apart from an outage, which throws.
     [Fact]
-    public async Task ALiveSession_IsItsPerson_AndARevokedOneIsNobody()
+    public async Task ALiveSession_IsItsPerson_AndARevokedOneHasEnded()
     {
         await using var server = await StartAsync();
         var fran = await server.MintOperatorAsync("Fran");
@@ -53,10 +53,11 @@ public class AccountsResolverClientTests
         await sessions.RevokeAsync(fran.UserId, phone.Id, CancellationToken.None);
         var revoked = await client.SessionAsync(fran.UserId, phone.Id, CancellationToken.None);
 
-        live.ShouldNotBeNull().Account.ShouldBe(new Account(fran.TenantId, fran.UserId));
-        live.DisplayName.ShouldBe("Fran");
-        (await server.VerifyAssertionAsync(live.Assertion)).Claims.ShouldNotBeNull().SessionId.ShouldBe(phone.Id);
-        revoked.ShouldBeNull();
+        var person = live.ShouldBeOfType<SessionStanding.Live>().Person;
+        person.Account.ShouldBe(new Account(fran.TenantId, fran.UserId));
+        person.DisplayName.ShouldBe("Fran");
+        (await server.VerifyAssertionAsync(person.Assertion)).Claims.ShouldNotBeNull().SessionId.ShouldBe(phone.Id);
+        revoked.ShouldBeOfType<SessionStanding.Ended>();
         await Should.ThrowAsync<AccountsUnavailableException>(
             () => ClientFor(server, "wrong").SessionAsync(fran.UserId, phone.Id, CancellationToken.None));
     }
@@ -75,9 +76,9 @@ public class AccountsResolverClientTests
             .SessionAsync(laura, phone.Id, CancellationToken.None);
         var hubs = await ClientFor(server, Credential).SessionAsync(laura, phone.Id, CancellationToken.None);
 
-        (await server.VerifyAssertionAsync(sugarys.ShouldNotBeNull().Assertion)).Claims.ShouldNotBeNull()
+        (await server.VerifyAssertionAsync(sugarys.ShouldBeOfType<SessionStanding.Live>().Person.Assertion)).Claims.ShouldNotBeNull()
             .ChannelId.ShouldBe(ChannelIds.Sugary);
-        hubs.ShouldBeNull();
+        hubs.ShouldBeOfType<SessionStanding.Ended>();
     }
 
     // The session lookup still answers for a suspended household (the agent words that refusal), so
@@ -99,8 +100,8 @@ public class AccountsResolverClientTests
 
         var suspended = await client.SessionAsync(fran.UserId, phone.Id, CancellationToken.None);
 
-        running.ShouldNotBeNull().HouseholdSuspended.ShouldBeFalse();
-        suspended.ShouldNotBeNull().HouseholdSuspended.ShouldBeTrue();
+        running.ShouldBeOfType<SessionStanding.Live>();
+        suspended.ShouldBeOfType<SessionStanding.Suspended>().Person.Account.ShouldBe(new Account(fran.TenantId, fran.UserId));
     }
 
     // A satellite's speaker nobody recognised is still somebody: the household's guest, signed.
@@ -298,9 +299,9 @@ public class AccountsResolverClientTests
         claims.ChannelId.ShouldBe(AppChannels.Apps);
         claims.SessionId.ShouldBe(phone.Id);
         again.ShouldBeNull();
-        (await server.VerifyAssertionAsync(renewed.ShouldNotBeNull().Assertion)).Claims.ShouldNotBeNull().ChannelId
+        (await server.VerifyAssertionAsync(renewed.ShouldBeOfType<SessionStanding.Live>().Person.Assertion)).Claims.ShouldNotBeNull().ChannelId
             .ShouldBe(AppChannels.Apps);
-        revoked.ShouldBeNull();
+        revoked.ShouldBeOfType<SessionStanding.Ended>();
         await Should.ThrowAsync<AccountsUnavailableException>(() => ClientFor(server, "wrong").RedeemAsync(code, origin, CancellationToken.None));
         await Should.ThrowAsync<AccountsUnavailableException>(() => ClientFor(server, "wrong").RenewAsync(fran.UserId, phone.Id, CancellationToken.None));
     }

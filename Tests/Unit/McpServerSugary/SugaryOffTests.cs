@@ -39,17 +39,17 @@ public class SugaryOffTests
     {
         var households = Households();
 
-        (await households.IsOffAsync(_personOff, CancellationToken.None)).ShouldBeFalse();
+        (await households.OffAsync(CancellationToken.None)).WatchesOff(_personOff).ShouldBeFalse();
         _clock.Advance(SugaryOff.AfterFailure - TimeSpan.FromSeconds(1));
-        (await households.IsOffAsync(new Account("household-off", "user-any"), CancellationToken.None)).ShouldBeFalse();
+        (await households.OffAsync(CancellationToken.None)).WatchesOff(new Account("household-off", "user-any")).ShouldBeFalse();
         _asked.ShouldBe(1);
 
         _failure = null;
         _clock.Advance(TimeSpan.FromSeconds(1));
 
-        (await households.IsOffAsync(new Account("household-off", "user-any"), CancellationToken.None)).ShouldBeTrue();
-        (await households.IsOffAsync(_personOff, CancellationToken.None)).ShouldBeTrue();
-        (await households.IsOffAsync(new Account("household-on", "user-on"), CancellationToken.None)).ShouldBeFalse();
+        (await households.OffAsync(CancellationToken.None)).WatchesOff(new Account("household-off", "user-any")).ShouldBeTrue();
+        (await households.OffAsync(CancellationToken.None)).WatchesOff(_personOff).ShouldBeTrue();
+        (await households.OffAsync(CancellationToken.None)).WatchesOff(new Account("household-on", "user-on")).ShouldBeFalse();
         _asked.ShouldBe(4, "an answer is asked each time; the reader is what keeps it");
     }
 

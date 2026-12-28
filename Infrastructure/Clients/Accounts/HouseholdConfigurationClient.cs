@@ -281,8 +281,9 @@ public sealed class HouseholdConfigurationClient(
 
         Drop(saved.HouseholdId);
         // The views across households: the bots are in the keys, which households turn Sugary off in the
-        // features, whom it is off for in the people.
-        if (saved.Section is HouseholdSections.Keys or HouseholdSections.Features or HouseholdConfigProtocol.PeopleChanged)
+        // features, whom it is off for in the people, and whom nothing runs for in those and the suspensions.
+        if (saved.Section is HouseholdSections.Keys or HouseholdSections.Features
+            or HouseholdConfigProtocol.PeopleChanged or HouseholdConfigProtocol.SuspensionChanged)
         {
             Drop(EveryHousehold);
         }

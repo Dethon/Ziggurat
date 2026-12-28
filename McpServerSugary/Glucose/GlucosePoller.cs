@@ -18,8 +18,8 @@ namespace McpServerSugary.Glucose;
 // minute is what gets an account locked), a rate limit waits what the service said, and anything else
 // is asked about less and less often while it lasts. A household whose features turn Sugary off is
 // polled as any: the feature takes Sugary from its agents, not its app, whose Glucose tab reads these
-// readings; its watches are the engine's to keep silent. A person an owner has not turned Sugary on for
-// has no log at all, so their link is not asked until it is on (SugaryOff).
+// readings; its watches are the engine's to keep silent. A person Sugary is off for, or nothing runs for, is not
+// asked about until that is over (SugaryOff).
 //
 // Every owner's links and readings are read here, so the factory's context is used and every query
 // says IgnoreQueryFilters with the owner spelled out.

@@ -546,32 +546,32 @@ public sealed class ChatHubSignedInTests : IAsyncLifetime
             }
         }
 
-        public async Task<ResolvedAccount?> SessionAsync(string userId, string sessionId, CancellationToken ct)
+        public async Task<SessionStanding> SessionAsync(string userId, string sessionId, CancellationToken ct)
         {
             await Meanwhile();
             return await AnswerAsync(userId, sessionId);
         }
 
-        private Task<ResolvedAccount?> AnswerAsync(string userId, string sessionId)
+        private Task<SessionStanding> AnswerAsync(string userId, string sessionId)
         {
             lock (_lock)
             {
                 _asked.Add((userId, sessionId));
                 if (Fails)
                 {
-                    return Task.FromException<ResolvedAccount?>(AccountsAway.Failure());
+                    return Task.FromException<SessionStanding>(AccountsAway.Failure());
                 }
 
                 if (Revoked.Contains(sessionId))
                 {
-                    return Task.FromResult<ResolvedAccount?>(null);
+                    return Task.FromResult<SessionStanding>(new SessionStanding.Ended());
                 }
 
                 var account = new Account(Home, userId);
                 var assertion = TestAssertions.Of(account, ChannelIds.SignalR, [.. Roles], sessionId: sessionId);
                 _issued.Add(assertion);
-                return Task.FromResult<ResolvedAccount?>(
-                    new ResolvedAccount(account, Names.GetValueOrDefault(userId, userId), assertion));
+                return Task.FromResult<SessionStanding>(
+                    new SessionStanding.Live(new ResolvedAccount(account, Names.GetValueOrDefault(userId, userId), assertion)));
             }
         }
     }

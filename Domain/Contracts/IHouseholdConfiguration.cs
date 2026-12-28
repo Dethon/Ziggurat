@@ -56,9 +56,9 @@ public interface IHouseholdConfiguration
     Task<HouseholdMemberNames> MemberNamesAsync(string householdId, HouseholdProof proof, CancellationToken ct) =>
         Task.FromResult(new HouseholdMemberNames([]));
 
-    // The households whose features turn Sugary off and the people it is off for: Sugary's alone, for its
-    // glucose poller, watch engine and pen reminders, which wake for nobody's request and so hold no
-    // proof. A reader that is not Sugary's has none.
+    // The households whose features turn Sugary off, the people it is off for and those nothing runs for:
+    // Sugary's alone, for its glucose poller, watch engine and reminders, which wake for nobody's request
+    // and so hold no proof. A reader that is not Sugary's has none.
     Task<HouseholdsWithSugaryOff> SugaryOffAsync(CancellationToken ct) =>
         Task.FromResult(new HouseholdsWithSugaryOff([], []));
 

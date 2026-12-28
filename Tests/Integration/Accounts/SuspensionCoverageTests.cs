@@ -63,6 +63,13 @@ public sealed class SuspensionCoverageTests
             "exempt: dreaming's walk, which reads Suspended off each household's agent view",
         ["/accounts/internal/household-config"] =
             "exempt: a shared server's own section, read for a call the agent made, and the agent runs no suspended household's turn",
+        // Asked with no household, on a clock and not for a call, so no refused turn stands in front of these.
+        ["/accounts/internal/household-config/sugary-off"] =
+            "says it: names everyone of a suspended household among those nothing runs for, whom Sugary's poller, watches and reminders leave alone",
+        ["/accounts/internal/household-config/lemonade-boxes"] =
+            "exempt: only the names of a box's models are discovered with it, and the turns that would run on them are refused",
+        ["/accounts/internal/household-config/telegram-bots"] =
+            "exempt: the bots are polled, and whoever writes to one is resolved on every message, which is refused",
         ["/accounts/internal/household-config-seed"] = "exempt: the household migration's, run by the operator",
         ["/accounts/internal/household-import"] = "exempt: the household migration's, run by the operator"
     };

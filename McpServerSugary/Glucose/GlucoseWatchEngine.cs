@@ -18,7 +18,7 @@ namespace McpServerSugary.Glucose;
 // rewritten or removed meanwhile is never given back what was judged of the old one.
 //
 // A household whose features turn Sugary off, or a person it is off for, has nothing judged and nothing
-// fired (SugaryOff), and what was judged of those watches is forgotten, so once it is back on they are judged as if just
+// fired (SugaryOff), nor has a watch whose writer was disabled, and what was judged of those watches is forgotten, so once it is back on they are judged as if just
 // written: nothing that happened while off fires late, a low still going when it came back on included.
 //
 // Every watch's subject is somebody's, and the engine wakes for nobody's request, so the factory's
@@ -75,16 +75,26 @@ public sealed class GlucoseWatchEngine(
         {
             var now = clock.GetUtcNow();
             await using var db = await contexts.CreateDbContextAsync(ct);
-            if (await sugaryOff.IsOffAsync(person, ct))
+            var off = await sugaryOff.OffAsync(ct);
+            if (off.WatchesOff(person))
             {
                 await ForgetAsync(db, person, ct);
                 return;
             }
 
-            var watches = await db.GlucoseWatches.IgnoreQueryFilters().AsNoTracking()
+            var armed = await db.GlucoseWatches.IgnoreQueryFilters().AsNoTracking()
                 .Where(w => w.TenantId == person.TenantId && w.SubjectUserId == person.UserId && w.Enabled && !w.Spent)
                 .OrderBy(w => w.Id)
                 .ToListAsync(ct);
+            var stopped = armed.Where(w => off.IsStopped(new Account(w.TenantId, w.WriterUserId))).Select(w => w.Id).ToList();
+            if (stopped.Count > 0)
+            {
+                await db.GlucoseWatchStates.IgnoreQueryFilters()
+                    .Where(s => s.TenantId == person.TenantId && stopped.Contains(s.WatchId))
+                    .ExecuteDeleteAsync(ct);
+            }
+
+            var watches = armed.Where(w => !stopped.Contains(w.Id)).ToList();
             if (watches.Count == 0)
             {
                 return;

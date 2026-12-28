@@ -59,8 +59,9 @@ public static class HouseholdConfigProtocol
     public const string SugaryPeopleView = "sugary-people";
 
     // Sugary's, asked naming no household and proving none: its glucose poller and watch engine wake for
-    // nobody's request, and must leave alone every household whose features turn Sugary off. Answers
-    // those households' ids and nothing else.
+    // nobody's request, so nothing refuses them somebody they may not work for. Answers the ids of the
+    // households whose features turn Sugary off, of the people it is off for, and of those nothing runs
+    // for (disabled, or suspended with their household), and nothing else.
     public const string SugaryOffView = "sugary-off";
 
     // The chat hub's, on its connection's assertion: the household's people by name, for whoever sees
@@ -183,8 +184,10 @@ public sealed record HouseholdTelegramBots(IReadOnlyList<HouseholdTelegramBot> B
 
 // The households whose features turn Sugary off, and the people an owner has not turned Sugary on for
 // (the members page's "Uses Sugary"); every other household, one that never saved its features
-// included, and everyone else has it on. People is null in an answer from before it was asked.
-public sealed record HouseholdsWithSugaryOff(IReadOnlyList<string> Households, IReadOnlyList<Account>? People);
+// included, and everyone else has it on. Stopped is the people nothing runs for at all: disabled by an
+// owner, or of a household the operator suspended. Either is null in an answer from before it was asked.
+public sealed record HouseholdsWithSugaryOff(
+    IReadOnlyList<string> Households, IReadOnlyList<Account>? People, IReadOnlyList<Account>? Stopped = null);
 
 [PublicAPI]
 public sealed record HouseholdTelegramBot(string HouseholdId, string AgentId, string Token);

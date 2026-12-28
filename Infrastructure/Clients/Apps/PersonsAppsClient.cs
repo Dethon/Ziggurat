@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using System.Text.Json;
 using Domain.Apps;
 using Domain.Contracts;
+using Domain.DTOs.Channel;
 using Domain.Exceptions;
 using Domain.Security;
 using Infrastructure.Clients.Accounts;
@@ -17,7 +18,7 @@ namespace Infrastructure.Clients.Apps;
 // its MCP listener. The credential is the accounts service's signature, which the apps server already
 // verifies its viewers' assertions against, so no secret exists for this.
 //
-// Null is "not asked": no apps server configured (appsUrl empty), the session gone, the accounts service
+// Null is "not asked": no apps server configured (appsUrl empty), the session gone or its household suspended, the accounts service
 // or the apps server unreachable, refusing or slower than the timeout. The switcher then lists the chat
 // spaces alone; nothing of the chat waits on the apps server.
 public sealed class PersonsAppsClient(
@@ -38,7 +39,8 @@ public sealed class PersonsAppsClient(
         asking.CancelAfter(timeout);
         try
         {
-            if (await accounts.SessionOnAsync(userId, sessionId, AppChannels.PersonsApps, asking.Token) is not { } person)
+            if (await accounts.SessionOnAsync(userId, sessionId, AppChannels.PersonsApps, asking.Token)
+                is not SessionStanding.Live { Person: var person })
             {
                 return null;
             }

@@ -124,20 +124,23 @@ public sealed class WebPushNotificationServiceTests
 
     // A phone is subscribed by a signed-in session, and hears nothing once that session ends — signed
     // out from the account page (a lost phone), or its person disabled: it is dropped. One whose
-    // session could not be asked about just now is told nothing either, and kept.
+    // session could not be asked about just now is told nothing either, and kept, as is one of a suspended household.
     [Fact]
-    public async Task APhoneWhoseSessionEnded_IsDropped_AndOneThatCouldNotBeAskedIsSkipped()
+    public async Task APhoneWhoseSessionEnded_IsDropped_AndOneThatCouldNotBeAskedOrIsSuspended_IsSkipped()
     {
         _store.Setup(s => s.GetBySpaceAsync("home", "default", It.IsAny<CancellationToken>()))
             .ReturnsAsync([
                 ("fran", new PushSubscriptionDto("https://push.example/fran-phone", "k", "a") { SessionId = "lost" }),
                 ("fran", new PushSubscriptionDto("https://push.example/fran-laptop", "k", "a") { SessionId = "live" }),
-                ("laura", new PushSubscriptionDto("https://push.example/laura-phone", "k", "a") { SessionId = "unknown" })
+                ("laura", new PushSubscriptionDto("https://push.example/laura-phone", "k", "a") { SessionId = "unknown" }),
+                ("marta", new PushSubscriptionDto("https://push.example/marta-phone", "k", "a") { SessionId = "suspended" })
             ]);
         var sessions = new Mock<ISessionAccounts>();
-        sessions.Setup(s => s.SessionAsync("fran", "lost", It.IsAny<CancellationToken>())).ReturnsAsync((ResolvedAccount?)null);
+        sessions.Setup(s => s.SessionAsync("fran", "lost", It.IsAny<CancellationToken>())).ReturnsAsync(new SessionStanding.Ended());
         sessions.Setup(s => s.SessionAsync("fran", "live", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ResolvedAccount(new Account("home", "fran"), "Fran", "assertion"));
+            .ReturnsAsync(new SessionStanding.Live(new ResolvedAccount(new Account("home", "fran"), "Fran", "assertion")));
+        sessions.Setup(s => s.SessionAsync("marta", "suspended", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SessionStanding.Suspended(new ResolvedAccount(new Account("home", "marta"), "Marta", "assertion")));
         sessions.Setup(s => s.SessionAsync("laura", "unknown", It.IsAny<CancellationToken>()))
             .ThrowsAsync(AccountsAway.Failure());
         var sender = new Mock<IPushMessageSender>();
@@ -156,6 +159,6 @@ public sealed class WebPushNotificationServiceTests
             "fran", new PushSubscriptionDto("https://push.example/fran-phone", "k", "a") { SessionId = "lost" },
             It.IsAny<CancellationToken>()), Times.Once);
         _store.Verify(s => s.RemoveUnchangedAsync(
-            "laura", It.IsAny<PushSubscriptionDto>(), It.IsAny<CancellationToken>()), Times.Never);
+            It.IsIn("laura", "marta"), It.IsAny<PushSubscriptionDto>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

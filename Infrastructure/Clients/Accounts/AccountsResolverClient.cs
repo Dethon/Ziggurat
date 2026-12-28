@@ -49,32 +49,33 @@ public sealed class AccountsResolverClient(HttpClient http, string credential, s
             throw new WebChatOffException();
         }
 
-        var answer = await AccountsWire.ReadAsync<Answer>(response, ct);
-        return new ResolvedAccount(new Account(answer.TenantId, answer.UserId), answer.DisplayName, answer.Assertion);
+        return PersonOf(await AccountsWire.ReadAsync<Answer>(response, ct));
     }
 
-    public async Task<ResolvedAccount?> SessionAsync(string userId, string sessionId, CancellationToken ct)
+    public async Task<SessionStanding> SessionAsync(string userId, string sessionId, CancellationToken ct)
     {
         using var response = await _accounts.PostAsync(SessionPath, new SessionQuery(userId, sessionId, sessionChannel), ct);
-        return await PersonOrNobodyAsync(response, ct);
+        return await StandingAsync(response, ct);
     }
 
     public async Task<ResolvedAccount?> RedeemAsync(string code, string origin, CancellationToken ct)
     {
         using var response = await _accounts.PostAsync(AppSignInPath, new AppSignInQuery(code, origin), ct);
-        return await PersonOrNobodyAsync(response, ct);
+        return response.StatusCode == HttpStatusCode.NotFound
+            ? null
+            : PersonOf(await AccountsWire.ReadAsync<Answer>(response, ct));
     }
 
     // Named `apps`, since the credential asking may be several callers' at once (a host run's).
-    public Task<ResolvedAccount?> RenewAsync(string userId, string sessionId, CancellationToken ct) =>
+    public Task<SessionStanding> RenewAsync(string userId, string sessionId, CancellationToken ct) =>
         SessionOnAsync(userId, sessionId, AppChannels.Apps, ct);
 
     // A session's person on another channel the caller may ask about: the chat hub's on persons-apps, for
     // the apps server's listing of their apps (PersonsAppsClient).
-    public async Task<ResolvedAccount?> SessionOnAsync(string userId, string sessionId, string channel, CancellationToken ct)
+    public async Task<SessionStanding> SessionOnAsync(string userId, string sessionId, string channel, CancellationToken ct)
     {
         using var response = await _accounts.PostAsync(SessionPath, new SessionQuery(userId, sessionId, channel), ct);
-        return await PersonOrNobodyAsync(response, ct);
+        return await StandingAsync(response, ct);
     }
 
     public async Task<ResolvedGuest> GuestAsync(string channel, CancellationToken ct)
@@ -152,17 +153,21 @@ public sealed class AccountsResolverClient(HttpClient http, string credential, s
             : (await AccountsWire.ReadAsync<OfAccount>(response, ct)).TelegramId;
     }
 
-    private static async Task<ResolvedAccount?> PersonOrNobodyAsync(HttpResponseMessage response, CancellationToken ct)
+    private static async Task<SessionStanding> StandingAsync(HttpResponseMessage response, CancellationToken ct)
     {
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
-            return null;
+            return new SessionStanding.Ended();
         }
 
         var answer = await AccountsWire.ReadAsync<Answer>(response, ct);
-        return new ResolvedAccount(
-            new Account(answer.TenantId, answer.UserId), answer.DisplayName, answer.Assertion, answer.HouseholdSuspended);
+        return answer.HouseholdSuspended
+            ? new SessionStanding.Suspended(PersonOf(answer))
+            : new SessionStanding.Live(PersonOf(answer));
     }
+
+    private static ResolvedAccount PersonOf(Answer answer) =>
+        new(new Account(answer.TenantId, answer.UserId), answer.DisplayName, answer.Assertion);
 
     // An answer, and not a stranger's: the household is let in nowhere until it is resumed.
     private static void ThrowIfSuspended(HttpResponseMessage response)

@@ -123,9 +123,13 @@ public sealed class PersonTurns(
 
         try
         {
-            return await sessions.SessionAsync(userId, sessionId, ct) is { } vouched
-                ? new Vouched(vouched)
-                : new NotVouched(TopicRefusals.SignedOut);
+            return await sessions.SessionAsync(userId, sessionId, ct) switch
+            {
+                SessionStanding.Live live => new Vouched(live.Person),
+                // Sent, for the agent to refuse as suspended: here it would read as signed out.
+                SessionStanding.Suspended suspended => new Vouched(suspended.Person),
+                _ => new NotVouched(TopicRefusals.SignedOut)
+            };
         }
         catch (AccountsUnavailableException ex)
         {

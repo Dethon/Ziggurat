@@ -24,7 +24,7 @@ public class SugaryPenReminderTests
     private sealed class Harness(SugaryServer server, RecordingPushSender push, FakeTimeProvider clock, HashSet<string> live)
         : IAsyncDisposable
     {
-        // The sessions the accounts service still vouches for; any other has ended.
+        // The sessions the accounts service still vouches for; any other but Suspended has ended.
         public HashSet<string> LiveSessions => live;
 
         public SugaryServer Server => server;
@@ -67,6 +67,9 @@ public class SugaryPenReminderTests
         public ValueTask DisposeAsync() => server.DisposeAsync();
     }
 
+    // A session of a household the operator suspended.
+    private const string Suspended = "suspended";
+
     private static async Task<Harness> StartAsync(IReadOnlyDictionary<string, string>? householdZones = null)
     {
         var push = new RecordingPushSender();
@@ -75,7 +78,11 @@ public class SugaryPenReminderTests
         var sessions = new Mock<ISessionAccounts>();
         sessions.Setup(s => s.SessionAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string user, string session, CancellationToken _) =>
-                live.Contains(session) ? new ResolvedAccount(new Account("household-home", user), "Ana", "assertion") : null);
+                live.Contains(session)
+                    ? new SessionStanding.Live(new ResolvedAccount(new Account("household-home", user), "Ana", "assertion"))
+                    : session == Suspended
+                        ? new SessionStanding.Suspended(new ResolvedAccount(new Account("household-home", user), "Ana", "assertion"))
+                        : new SessionStanding.Ended());
         var server = await SugaryServer.StartAsync(
             householdZones: householdZones,
             configure: s => s with { WebPush = SugaryPushApiTests.Keys, PenReminderHour = 9 },
@@ -110,23 +117,53 @@ public class SugaryPenReminderTests
         payload["tag"]!.GetValue<string>().ShouldBe("pen-rapid");
     }
 
-    // Sugary off for her, her pens remind nobody; on again, they do.
-    [Fact]
-    public async Task APersonSugaryIsOffFor_IsRemindedOfNothing()
+    // Sugary off for her, or nothing run for her at all, her pens remind nobody; on again, they do.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task APersonSugaryIsOffFor_IsRemindedOfNothing(bool stopped)
     {
         await using var harness = await StartAsync();
         await harness.SubscribeAsync();
         await harness.PenAsync();
-        harness.Server.SugaryOff.PersonOff(SugaryServer.Her);
+        Off(true);
 
         harness.At(28, 9);
         await harness.Reminders.RemindAsync(CancellationToken.None);
         harness.Push.Sent.ShouldBeEmpty();
 
-        harness.Server.SugaryOff.PersonOff(SugaryServer.Her, off: false);
+        Off(false);
         harness.At(28, 10);
         await harness.Reminders.RemindAsync(CancellationToken.None);
         harness.Push.Sent.ShouldHaveSingleItem();
+
+        void Off(bool off)
+        {
+            if (stopped)
+            {
+                harness.Server.SugaryOff.Stopped(SugaryServer.Her, off);
+            }
+            else
+            {
+                harness.Server.SugaryOff.PersonOff(SugaryServer.Her, off);
+            }
+        }
+    }
+
+    // Suspended since the list of whom to leave alone was read: her phone is told nothing and is still hers when the
+    // household is resumed.
+    [Fact]
+    public async Task APhoneOfASuspendedHousehold_IsToldNothing_AndKept()
+    {
+        await using var harness = await StartAsync();
+        await harness.SubscribeAsync(session: Suspended);
+        await harness.PenAsync();
+
+        harness.At(28, 9);
+        await harness.Reminders.RemindAsync(CancellationToken.None);
+
+        harness.Push.Sent.ShouldBeEmpty();
+        (await harness.EndpointsAsync()).ShouldHaveSingleItem();
     }
 
     // A household keeps its own clock, and so do its pens: the neighbour's household is in New York, so

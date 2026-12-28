@@ -8,10 +8,10 @@ namespace Tests.Unit.McpChannelSignalR.Fixtures;
 // test key, so a turn the hub sends carries one the agent would believe.
 public sealed class VouchingAccounts(string tenantId = "home") : ISessionAccounts
 {
-    public Task<ResolvedAccount?> SessionAsync(string userId, string sessionId, CancellationToken ct)
+    public Task<SessionStanding> SessionAsync(string userId, string sessionId, CancellationToken ct)
     {
         var account = new Account(tenantId, userId);
-        return Task.FromResult<ResolvedAccount?>(
-            new ResolvedAccount(account, userId, TestAssertions.Of(account, ChannelIds.SignalR, sessionId: sessionId)));
+        return Task.FromResult<SessionStanding>(
+            new SessionStanding.Live(new ResolvedAccount(account, userId, TestAssertions.Of(account, ChannelIds.SignalR, sessionId: sessionId))));
     }
 }

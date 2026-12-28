@@ -42,7 +42,7 @@ public sealed class StandInSignIns(TimeProvider clock) : IAppSignIns
     public Task<ResolvedAccount?> RedeemAsync(string code, string origin, CancellationToken ct) =>
         Task.FromResult<ResolvedAccount?>(null);
 
-    public async Task<ResolvedAccount?> RenewAsync(string userId, string sessionId, CancellationToken ct)
+    public async Task<SessionStanding> RenewAsync(string userId, string sessionId, CancellationToken ct)
     {
         _renewed.Enqueue((userId, sessionId));
         await (Renewing?.Invoke() ?? Task.CompletedTask);
@@ -52,9 +52,13 @@ public sealed class StandInSignIns(TimeProvider clock) : IAppSignIns
         }
 
         var person = Names ?? _given.GetValueOrDefault(sessionId) ?? _people.Single(p => p.UserId == userId);
-        return _ended.ContainsKey(sessionId)
-            ? null
-            : new ResolvedAccount(person, "Someone",
-                TestAssertions.Of(person, AppChannels.Apps, now: clock.GetUtcNow(), sessionId: sessionId), Suspended);
+        if (_ended.ContainsKey(sessionId))
+        {
+            return new SessionStanding.Ended();
+        }
+
+        var vouched = new ResolvedAccount(person, "Someone",
+            TestAssertions.Of(person, AppChannels.Apps, now: clock.GetUtcNow(), sessionId: sessionId));
+        return Suspended ? new SessionStanding.Suspended(vouched) : new SessionStanding.Live(vouched);
     }
 }

@@ -52,7 +52,7 @@ public sealed class SessionConnections(ISessionAccounts sessions, ILogger<Sessio
     {
         try
         {
-            return await sessions.SessionAsync(userId, sessionId, ct) is null;
+            return await sessions.SessionAsync(userId, sessionId, ct) is SessionStanding.Ended;
         }
         catch (AccountsUnavailableException ex)
         {

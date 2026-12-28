@@ -10,7 +10,7 @@ namespace McpServerSugary.Reminders;
 // Tells each open pen that is due to its owner's subscribed phones, once per reminder. A pen is one
 // person's and so is a phone that subscribed, so a reminder reaches nobody else in the household;
 // a pen nobody owns yet (from before the log was per person) reaches nobody, nor does the pen of a person
-// an owner has not turned Sugary on for (SugaryOff) until it is on. A reminder no phone
+// Sugary's own work leaves alone (SugaryOff) until it does not. A reminder no phone
 // accepted is not marked sent, so it waits for a phone rather than being spent on none.
 //
 // The one reader of every person's pens at once, so it opens the factory's context, which owns
