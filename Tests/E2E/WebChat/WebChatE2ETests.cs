@@ -466,6 +466,8 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
         // A boot like the first, said why when it does not come: it once stayed away a whole wait
         // under the full suite and left nothing to read, and was not seen again in ninety tries.
         await PageHistory.ExplainingAsync(page, () => page.WaitForFunctionAsync(accentApplied, kitchen.AccentColor));
+        // The last screen's picture has a mark too, until the app takes over from it.
+        await AppOnScreenAsync(page);
         await Assertions.Expect(mark).ToHaveAttributeAsync("src", cat, new LocatorAssertionsToHaveAttributeOptions { Timeout = 60_000 });
         await page.WaitForFunctionAsync("name => document.title.endsWith(name)", kitchen.Name);
         var hrefs = await page.EvaluateAsync<string[]>("() => window.__manifestHrefs");
