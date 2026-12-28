@@ -406,7 +406,7 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
     }
 
     private Task<string?> CreateAsync() => _connection.CreateConversationAsync(
-        "jonas", "A topic", "fran", "hello", address: null, existingConversationId: null, principal: null, group: false,
+        "jonas", "A topic", "fran", "hello", address: null, existingConversationId: null, principal: null, group: false, turnKey: null,
         CancellationToken.None);
 
     private static ApprovalAsk Ask() => ApprovalAsk.For(

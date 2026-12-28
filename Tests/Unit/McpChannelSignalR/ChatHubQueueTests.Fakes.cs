@@ -130,7 +130,7 @@ public sealed partial class ChatHubQueueTests
             }
         }
 
-        public async Task<ResolvedAccount?> SessionAsync(string userId, string sessionId, CancellationToken ct)
+        public async Task<SessionStanding> SessionAsync(string userId, string sessionId, CancellationToken ct)
         {
             if (Interlocked.Exchange(ref _next, null) is { } failure)
             {
@@ -153,8 +153,9 @@ public sealed partial class ChatHubQueueTests
             {
                 var account = new Account("home", userId);
                 return _signedOut.Contains(sessionId)
-                    ? null
-                    : new ResolvedAccount(account, userId, TestAssertions.Of(account, ChannelIds.SignalR, sessionId: sessionId));
+                    ? new SessionStanding.Ended()
+                    : new SessionStanding.Live(new ResolvedAccount(
+                        account, userId, TestAssertions.Of(account, ChannelIds.SignalR, sessionId: sessionId)));
             }
         }
     }

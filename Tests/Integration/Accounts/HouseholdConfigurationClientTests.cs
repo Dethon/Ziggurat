@@ -1,9 +1,11 @@
 using System.Collections.Concurrent;
+using Accounts.Announcements;
 using Accounts.ChatGpt;
 using Accounts.Commands;
 using Accounts.Configuration;
 using Accounts.Store;
 using Domain.Contracts;
+using Domain.DTOs.Channel;
 using Domain.DTOs.Household;
 using Domain.Security;
 using Domain.Security.Signing;
@@ -250,6 +252,27 @@ public class HouseholdConfigurationClientTests(RedisFixture redis) : IClassFixtu
             clock.Advance(_lifetime + TimeSpan.FromSeconds(1));
             (await client.SugaryOffAsync(CancellationToken.None)).Households.ShouldBe([casa, other], ignoreOrder: true);
         }
+    }
+
+    // A household's suspension says who nothing runs for, as its people do: what Sugary keeps of everyone is dropped by it.
+    [Theory]
+    [InlineData(HouseholdConfigProtocol.PeopleChanged)]
+    [InlineData(HouseholdConfigProtocol.SuspensionChanged)]
+    public async Task Sugary_IsToldWhomNothingRunsFor_AsSoonAsItChanges(string changed)
+    {
+        await using var server = await StartAsync();
+        var (casa, ana) = await server.SeedHouseholdAsync("Casa", "Ana");
+        await using var client = Client(server, Sugary, clock: new FakeTimeProvider(DateTimeOffset.UtcNow), listening: true);
+        (await client.SugaryOffAsync(CancellationToken.None)).Stopped.ShouldBe([]);
+
+        await server.ChangeAsync(async db =>
+            (await db.Tenants.SingleAsync(t => t.Id == casa)).SuspendedAt = server.Clock.GetUtcNow());
+        await server.Service<RedisAnnouncer>().AnnounceAsync(
+            HouseholdConfigProtocol.SavedChannel, new HouseholdConfigSaved(casa, changed), CancellationToken.None);
+
+        await Eventually.Until(
+            async () => (await client.SugaryOffAsync(CancellationToken.None)).Stopped!.Contains(new Account(casa, ana)),
+            "the announcement to drop what was kept");
     }
 
     // Dreaming's walk: every household and its people, asked with the agent's own token.

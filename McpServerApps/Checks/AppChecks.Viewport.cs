@@ -189,7 +189,10 @@ public sealed partial class AppChecks
     {
         if (!opened.OnPreview)
         {
-            seen.Error = $"{LeftThePreview}; nothing it showed after that is kept";
+            // At no address of the web's it never opened, and the browser said why.
+            seen.Error = seen.Error is { } why && OriginOf(opened.Page.Url).Length == 0
+                ? $"the page could not be opened: {why.Split('\n')[0]}"
+                : $"{LeftThePreview}; nothing it showed after that is kept";
         }
 
         seen.Finished = true;

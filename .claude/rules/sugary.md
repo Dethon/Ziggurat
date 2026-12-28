@@ -25,6 +25,7 @@ paths:
 ## Who has it
 
 - **On for a person once an owner says so** (`usesSugary`; user's decision, 2026-11-19), read as **on** when the view omits it. Off: the app and their mount log are refused, and nobody sees them under `people/`.
+- **Nothing runs for a disabled member or a suspended household**: not polled, not watched, not reminded, and a watch they wrote over somebody else stops too. Sugary merely off for a watch's writer does not stop it: a parent who keeps no log may watch a child's.
 - **Everyone's log is for a reader an owner granted it** (`readsSugaryLogs`; user's decision, 2026-11-12), never a role; the owner is never parsed from a path. The app shows it read only (2026-11-19): `?person=` on GET/HEAD alone.
 
 ## Glucose

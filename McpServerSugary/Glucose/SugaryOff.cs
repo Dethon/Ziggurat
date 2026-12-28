@@ -5,10 +5,12 @@ using Microsoft.Extensions.Logging;
 
 namespace McpServerSugary.Glucose;
 
-// Which households turn Sugary off, and whom an owner has not turned it on for, as the work that wakes
-// for no request asks it: a Sugary-off household's watches judge and fire nothing (the feature takes
-// Sugary from its agents, never the app, so its links are still polled); a person Sugary is off for has
-// no log at all, so their link is not polled, their watches judge nothing and their pens remind nobody.
+// Whom Sugary's own work leaves alone, as the work that wakes for no request asks it: a Sugary-off household's
+// watches judge and fire nothing (the feature takes Sugary from its agents, never the app, so its links are still
+// polled); a person Sugary is off for has no log at all, so their link is not polled, their watches judge nothing
+// and their pens remind nobody.
+// Nothing runs either for a person an owner disabled or of a suspended household, and a watch they wrote over
+// somebody else's glucose stops with them.
 // None of it holds proof of a household: it reads the accounts service's view across households
 // (`sugary-off`) on Sugary's own credential, which the reader keeps a minute.
 //
@@ -21,15 +23,20 @@ public sealed class SugaryOff(
 {
     public static readonly TimeSpan AfterFailure = TimeSpan.FromMinutes(1);
 
-    private static readonly Now _none = new(new HashSet<string>(), new HashSet<Account>());
+    private static readonly Now _none = new(new HashSet<string>(), new HashSet<Account>(), new HashSet<Account>());
 
-    // One answer: the households turning Sugary off and the people it is off for.
-    public sealed record Now(IReadOnlySet<string> Households, IReadOnlySet<Account> People)
+    // One answer: the households turning Sugary off, the people it is off for, and those nothing runs for.
+    public sealed record Now(IReadOnlySet<string> Households, IReadOnlySet<Account> People, IReadOnlySet<Account> Stopped)
     {
         public bool HouseholdOff(string household) => Households.Contains(household);
 
-        // No log for them: an owner has not turned Sugary on for them.
-        public bool PersonOff(Account person) => People.Contains(person);
+        // Nothing is done with their log: an owner has not turned Sugary on for them, or nothing runs for them.
+        public bool PersonOff(Account person) => People.Contains(person) || IsStopped(person);
+
+        public bool IsStopped(Account person) => Stopped.Contains(person);
+
+        // Whether the watches over their glucose are judged at all.
+        public bool WatchesOff(Account subject) => HouseholdOff(subject.TenantId) || PersonOff(subject);
     }
 
     private readonly Lock _gate = new();
@@ -54,7 +61,8 @@ public sealed class SugaryOff(
                 logger.LogInformation("The accounts service says again whom Sugary is off for");
             }
 
-            return new Now(off.Households.ToHashSet(StringComparer.Ordinal), (off.People ?? []).ToHashSet());
+            return new Now(
+                off.Households.ToHashSet(StringComparer.Ordinal), (off.People ?? []).ToHashSet(), (off.Stopped ?? []).ToHashSet());
         }
         catch (AccountsUnansweredException ex)
         {
@@ -67,11 +75,6 @@ public sealed class SugaryOff(
             return _none;
         }
     }
-
-    // Whether their glucose watches are judged: not in a household turning Sugary off, nor for a person
-    // it is off for.
-    public async Task<bool> IsOffAsync(Account person, CancellationToken ct) =>
-        await OffAsync(ct) is var off && (off.HouseholdOff(person.TenantId) || off.PersonOff(person));
 
     private bool Recovered()
     {

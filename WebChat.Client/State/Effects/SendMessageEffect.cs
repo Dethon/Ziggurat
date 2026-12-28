@@ -42,7 +42,8 @@ public sealed class SendMessageEffect : IDisposable
         _registrations =
         [
             dispatcher.RegisterHandler<SendMessage>(action =>
-                turns.SendAsync(action.TopicId, action.Message, action.Attachments).LogFaults(logger, nameof(SendMessage))),
+                turns.SendAsync(action.TopicId, action.Message, action.Attachments, retryOf: action.RetryOf)
+                    .LogFaults(logger, nameof(SendMessage))),
             dispatcher.RegisterHandler<SendRerun>(action =>
                 turns.RerunAsync(action.TopicId, action.Message, action.RerunOf, action.ConfigPatch, action.Attachments)
                     .LogFaults(logger, nameof(SendRerun))),
@@ -122,7 +123,8 @@ public sealed class SendMessageEffect : IDisposable
             // text alone would ask the model about a picture it was never given. None is still its
             // own, never "whatever the composer holds": the composer's files wait for its own send.
             _dispatcher.Dispatch(new SendMessage(
-                action.TopicId, lastUserMessage.Content, lastUserMessage.Attachments ?? []));
+                action.TopicId, lastUserMessage.Content, lastUserMessage.Attachments ?? [],
+                RetryOf: lastUserMessage.EntryId ?? lastUserMessage.CorrelationId));
         }
     }
 

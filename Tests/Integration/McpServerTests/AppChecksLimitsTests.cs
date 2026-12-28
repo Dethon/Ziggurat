@@ -8,6 +8,7 @@ using Domain.Tools;
 using McpServerApps.Checks;
 using McpServerApps.Serving;
 using McpServerApps.Settings;
+using McpServerApps.Store;
 using McpServerSugary.Store;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -98,6 +99,25 @@ public sealed class AppChecksLimitsTests(PlaywrightBrowserServer browserServer) 
         (await server.GlobAsync(AppsServer.Her, "*", "/glucose/.checks/latest")).ShouldBe(
             ["/glucose/.checks/latest/icon-512.png", "/glucose/.checks/latest/icon-64.png", "/glucose/.checks/latest/report.json"],
             ignoreOrder: true);
+    }
+
+    // A page the browser would not open was called one that left the preview, and what the browser said of it was lost.
+    [Fact]
+    public async Task ACheckOfWhatTheBrowserCannotOpen_SaysWhatTheBrowserSaid()
+    {
+        await using var server = await StartAsync();
+        await server.AppAsync(AppsServer.Her, "glucose");
+        await server.CreateAsync(AppsServer.Her, "/glucose/index.html", "<!doctype html><title>Glucose</title><h1>Glucose</h1>");
+        await server.CreateAsync(AppsServer.Her, "/glucose/readings.zip", "not shown, downloaded");
+        await server.CreateAsync(AppsServer.Her, "/glucose/checks/title.js", "return document.title;");
+
+        var checkedApp = await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600 --path /readings.zip");
+
+        checkedApp["exitCode"]!.GetValue<int>().ShouldBe(1);
+        var said = checkedApp["stdout"]!.GetValue<string>();
+        said.ShouldContain("  failed: the page could not be opened: ");
+        said.ShouldContain("Download is starting");
+        said.ShouldNotContain("left the preview");
     }
 
     // The first load is interrupted, which the browser calls an error, and what the check shows is still the app's.
@@ -241,6 +261,34 @@ public sealed class AppChecksLimitsTests(PlaywrightBrowserServer browserServer) 
         ran["exitCode"]!.GetValue<int>().ShouldBe(0, ran.ToJsonString());
         ran["stdout"]!.GetValue<string>().ShouldContain("waited 2 s for another check to finish");
         ran["stdout"]!.GetValue<string>().ShouldNotContain("stopped at its deadline");
+    }
+
+    // An app deleted while its check waited for a slot is gone: the check made its directory again, with nothing in it
+    // but the check's own, and nobody could delete that.
+    [Fact]
+    public async Task ACheckWhoseAppWasDeletedAsItWaited_FindsNoApp_AndLeavesNothingOfIt()
+    {
+        await using var agent = await HeldAgent.StartAsync();
+        await using var server = await StartAsync(s => s with
+        {
+            AgentUrl = agent.Address,
+            Checks = s.Checks with { PerHousehold = 1 }
+        }, HeldChecksOn(TimeProvider.System));
+        await HoldingAppAsync(server, AppsServer.Her);
+        await server.AppAsync(AppsServer.Her, "recipes");
+        var store = server.Services.GetRequiredService<BuiltAppStore>();
+        var recipes = (await store.ListAsync(AppsServer.Her.TenantId, CancellationToken.None)).Single(app => app.Slug == "recipes");
+
+        var running = server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600");
+        await Eventually.Until(() => agent.Held == 1, "the first check's page is reading");
+        var waiting = server.ExecAsync(AppsServer.Her, "/recipes", "./check --viewport 800x600");
+        await Eventually.Until(() => server.Services.GetRequiredService<AppChecks>().Waiting == 1, "the other app's check waits for the slot");
+        await server.CallAsync("fs_delete", new Dictionary<string, object?> { ["path"] = "/recipes" }, AppsServer.TurnOf(AppsServer.Her));
+        agent.Release();
+        await running;
+
+        (await waiting)["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.NotFound, (await waiting).ToJsonString());
+        Directory.Exists(Path.GetDirectoryName(store.ChecksDirectory(recipes))).ShouldBeFalse();
     }
 
     // A page that never finishes is stopped at the check's deadline, its browser closed, and the report

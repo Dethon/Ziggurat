@@ -274,7 +274,7 @@ public class AppsSignInTests(RedisFixture redis) : IClassFixture<RedisFixture>
             public Task<ResolvedAccount?> RedeemAsync(string code, string origin, CancellationToken ct) =>
                 outage.Down ? throw AccountsAway.Failure() : inner.RedeemAsync(code, origin, ct);
 
-            public Task<ResolvedAccount?> RenewAsync(string userId, string sessionId, CancellationToken ct) =>
+            public Task<SessionStanding> RenewAsync(string userId, string sessionId, CancellationToken ct) =>
                 outage.Down ? throw AccountsAway.Failure() : inner.RenewAsync(userId, sessionId, ct);
         }
     }

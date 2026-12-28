@@ -18,8 +18,9 @@ namespace McpServerSugary.Glucose;
 // rewritten or removed meanwhile is never given back what was judged of the old one.
 //
 // A household whose features turn Sugary off, or a person it is off for, has nothing judged and nothing
-// fired (SugaryOff), and what was judged of those watches is forgotten, so once it is back on they are judged as if just
-// written: nothing that happened while off fires late, a low still going when it came back on included.
+// fired (SugaryOff), nor has a watch whose writer was disabled, and what was judged of those watches is
+// forgotten, so once it is back on they are judged as if just written: nothing that happened while off fires
+// late, a low still going when it came back on included.
 //
 // Every watch's subject is somebody's, and the engine wakes for nobody's request, so the factory's
 // context is used and every query says IgnoreQueryFilters with the owner spelled out.
@@ -75,16 +76,26 @@ public sealed class GlucoseWatchEngine(
         {
             var now = clock.GetUtcNow();
             await using var db = await contexts.CreateDbContextAsync(ct);
-            if (await sugaryOff.IsOffAsync(person, ct))
+            var off = await sugaryOff.OffAsync(ct);
+            if (off.WatchesOff(person))
             {
                 await ForgetAsync(db, person, ct);
                 return;
             }
 
-            var watches = await db.GlucoseWatches.IgnoreQueryFilters().AsNoTracking()
+            var armed = await db.GlucoseWatches.IgnoreQueryFilters().AsNoTracking()
                 .Where(w => w.TenantId == person.TenantId && w.SubjectUserId == person.UserId && w.Enabled && !w.Spent)
                 .OrderBy(w => w.Id)
                 .ToListAsync(ct);
+            var stopped = armed.Where(w => off.IsStopped(new Account(w.TenantId, w.WriterUserId))).Select(w => w.Id).ToList();
+            if (stopped.Count > 0)
+            {
+                await db.GlucoseWatchStates.IgnoreQueryFilters()
+                    .Where(s => s.TenantId == person.TenantId && stopped.Contains(s.WatchId))
+                    .ExecuteDeleteAsync(ct);
+            }
+
+            var watches = armed.Where(w => !stopped.Contains(w.Id)).ToList();
             if (watches.Count == 0)
             {
                 return;
@@ -96,7 +107,8 @@ public sealed class GlucoseWatchEngine(
                     .ToListAsync(ct))
                 .ToLookup(s => s.WatchId);
             var facts = await FactsAsync(
-                db, person, poll, now, await ZoneAsync(db, person, [.. watches.Select(w => w.Delegation).OfType<string>()], ct), ct);
+                db, person, poll, now, states.SelectMany(rows => rows).Min(s => s.HoldingSince),
+                await ZoneAsync(db, person, [.. watches.Select(w => w.Delegation).OfType<string>()], ct), ct);
             // What a fire tells the agent is in the unit she reads, her link's; mg/dL without one.
             var unit = await db.GlucoseLinks.IgnoreQueryFilters().AsNoTracking()
                 .Where(l => l.UserId == person.UserId && l.TenantId == person.TenantId)
@@ -135,7 +147,8 @@ public sealed class GlucoseWatchEngine(
     // Her own readings only: an imported one is history brought in, and can be minutes old when Home
     // Assistant's history reaches now.
     private async Task<GlucoseTriggerFacts> FactsAsync(
-        SugaryDbContext db, Account person, GlucosePoll? poll, DateTimeOffset now, TimeZoneInfo zone, CancellationToken ct)
+        SugaryDbContext db, Account person, GlucosePoll? poll, DateTimeOffset now, DateTimeOffset? holdingSince,
+        TimeZoneInfo zone, CancellationToken ct)
     {
         var hers = db.GlucoseReadings.IgnoreQueryFilters().AsNoTracking()
             .Where(r => r.UserId == person.UserId && r.TenantId == person.TenantId
@@ -144,6 +157,12 @@ public sealed class GlucoseWatchEngine(
         var recent = (await hers.Where(r => r.At >= since).OrderBy(r => r.At).ToListAsync(ct))
             .Select(r => new SensorReading(r.At, r.MgPerDl, r.Trend))
             .ToList();
+        // The poller keeps a curve point only where no poll brought a reading near it.
+        var curve = poll is null || holdingSince is null
+            ? []
+            : (await hers.Where(r => r.Source == GlucoseSource.Graph && r.At > holdingSince).OrderBy(r => r.At).ToListAsync(ct))
+                .Select(r => new SensorReading(r.At, r.MgPerDl, r.Trend))
+                .ToList();
         var stored = await hers.OrderByDescending(r => r.At).FirstOrDefaultAsync(ct);
         var newest = new[] { poll?.Newest, stored is null ? null : new SensorReading(stored.At, stored.MgPerDl, stored.Trend) }
             .OfType<SensorReading>()
@@ -171,6 +190,7 @@ public sealed class GlucoseWatchEngine(
             Occasion = poll is null ? GlucoseOccasion.Clock : GlucoseOccasion.Poll,
             Recent = recent,
             Newest = newest,
+            Curve = curve,
             Link = link,
             SensorActivatedAt = worn?.ActivatedAt
         };

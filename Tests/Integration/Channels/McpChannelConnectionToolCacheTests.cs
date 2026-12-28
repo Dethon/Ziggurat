@@ -230,7 +230,7 @@ public class McpChannelConnectionToolCacheTests
     private static Task<string?> CreateAsync(McpChannelConnection connection) =>
         connection.CreateConversationAsync(
             "agent-1", "topic", "sender", initialPrompt: null, address: null,
-            existingConversationId: null, principal: null, group: false, CancellationToken.None);
+            existingConversationId: null, principal: null, group: false, turnKey: null, CancellationToken.None);
 
     private static Task<RunningServer> StartServerAsync() => InMemoryMcpServer.StartAsync(services => services
         .AddMcpServer()

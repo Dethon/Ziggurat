@@ -75,7 +75,7 @@ public sealed class WebPushNotificationService(
 
     // A phone hears only while the session that subscribed it lives: one signed out from the account
     // page, or whose person was disabled, is dropped, unless it was signed in on again meanwhile; one
-    // that could not be asked about just now is told nothing this time and kept.
+    // that could not be asked about just now, or whose household is suspended, is told nothing this time and kept.
     private async Task<bool> SessionLivesAsync(string userId, PushSubscriptionDto subscription, CancellationToken ct)
     {
         if (sessions is null || subscription.SessionId is not { } session)
@@ -85,13 +85,13 @@ public sealed class WebPushNotificationService(
 
         try
         {
-            if (await sessions.SessionAsync(userId, session, ct) is not null)
+            var standing = await sessions.SessionAsync(userId, session, ct);
+            if (standing is SessionStanding.Ended)
             {
-                return true;
+                await store.RemoveUnchangedAsync(userId, subscription, ct);
             }
 
-            await store.RemoveUnchangedAsync(userId, subscription, ct);
-            return false;
+            return standing is SessionStanding.Live;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

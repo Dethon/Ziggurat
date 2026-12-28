@@ -46,7 +46,7 @@ public sealed class McpChannelConnectionCreateConversationTests
         await using var connection = await ConnectAsync(server.Endpoint);
 
         var id = await connection.CreateConversationAsync(
-            "sugary", "Meal: toast", "Fran", "two slices of toast", null, "11:22", _fran, group: false, CancellationToken.None);
+            "sugary", "Meal: toast", "Fran", "two slices of toast", null, "11:22", _fran, group: false, turnKey: null, CancellationToken.None);
 
         id.ShouldBe("11:22");
         var topic = _saved.ShouldHaveSingleItem();
@@ -61,7 +61,7 @@ public sealed class McpChannelConnectionCreateConversationTests
 
         await connection.CreateConversationAsync(
             "sugary", "Meal: toast", "kitchen", "two slices of toast", null, "11:22",
-            new Principal("voice", "household"), group: false, CancellationToken.None);
+            new Principal("voice", "household"), group: false, turnKey: null, CancellationToken.None);
 
         var topic = _saved.ShouldHaveSingleItem();
         (topic.OwnerId, topic.Shared).ShouldBe(((string?)null, true));
@@ -77,7 +77,7 @@ public sealed class McpChannelConnectionCreateConversationTests
 
         await connection.CreateConversationAsync(
             "jack", "Telegram: Family", "bob", "what's on today", null, "-100200:-100200", _bob,
-            group: true, CancellationToken.None);
+            group: true, turnKey: null, CancellationToken.None);
 
         var topic = _saved.ShouldHaveSingleItem();
         (topic.OwnerId, topic.TenantId, topic.Shared, topic.OwnerName)
@@ -93,9 +93,9 @@ public sealed class McpChannelConnectionCreateConversationTests
         await using var connection = await ConnectAsync(server.Endpoint);
 
         var attached = await connection.CreateConversationAsync(
-            "nabu", "Scheduled task", "scheduler", "the bins go out tonight", null, "11:22", _fran, group: false, CancellationToken.None);
+            "nabu", "Scheduled task", "scheduler", "the bins go out tonight", null, "11:22", _fran, group: false, turnKey: null, CancellationToken.None);
         var unanchored = await connection.CreateConversationAsync(
-            "nabu", "Scheduled task", "scheduler", "the bins go out tonight", null, null, _fran, group: false, CancellationToken.None);
+            "nabu", "Scheduled task", "scheduler", "the bins go out tonight", null, null, _fran, group: false, turnKey: null, CancellationToken.None);
 
         (attached, unanchored).ShouldBe(("11:22", (string?)null));
         _saved.ShouldBeEmpty();

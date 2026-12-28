@@ -3,7 +3,7 @@ import { api } from "../api";
 import { GlucoseChart } from "../components/GlucoseChart";
 import { Icon } from "../components/Icon";
 import { LoggedList } from "../components/LoggedList";
-import { useMinute } from "../clock";
+import { MINUTE, useMinute } from "../clock";
 import { MAX_HOURS } from "../exercise";
 import {
   formatGlucose,
@@ -15,6 +15,7 @@ import {
   UNIT_LABEL,
   windowOf,
   type GlucoseLook,
+  type Period,
   type Shows,
 } from "../glucose";
 import { errorMessage } from "../errors";
@@ -28,6 +29,13 @@ import { useSettings } from "../settings";
 import { useToast } from "../toast";
 import type { GlucoseCurve, GlucoseNow, GlucoseStatistics, GlucoseView } from "../types";
 
+interface Read {
+  period: Period;
+  view: GlucoseView;
+  curve: GlucoseCurve;
+  statistics: GlucoseStatistics;
+}
+
 // Her glucose: where she is now, how her days went, what a clinic would read off them, and the
 // LibreLinkUp account it all comes from. `readOnly` is somebody else's: her readings and figures, but
 // never her account, which is hers to link, change or unlink.
@@ -38,8 +46,12 @@ export function GlucoseScreen({ readOnly = false }: { readOnly?: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [look, setLook] = useState(rememberedLook);
   const { period, view, shows } = look;
-  const [curve, setCurve] = useState<GlucoseCurve | null>(null);
-  const [statistics, setStatistics] = useState<GlucoseStatistics | null>(null);
+  // Her curve and figures, and the period and view they are of.
+  const [read, setRead] = useState<Read | null>(null);
+  const { curve = null, statistics = null } = read ?? {};
+  // Apart from the reading's own, which is read again meanwhile and would take it off the screen.
+  const [unread, setUnread] = useState<string | null>(null);
+  const [tries, setTries] = useState(0);
   // What she logged since `from`, and whether the last reading of it failed.
   const [log, setLog] = useState<{ from: string; entries: Entry[] } | null>(null);
   const [logUnreadable, setLogUnreadable] = useState(false);
@@ -70,26 +82,35 @@ export function GlucoseScreen({ readOnly = false }: { readOnly?: boolean }) {
   }, [load, minute]);
 
   const newest = state?.now.reading?.at ?? null;
-  // The curve and the figures move only when a reading arrives, or she picks another period or view.
+  // The curve and the figures move only when a reading arrives, or she picks another period or view. What could not be
+  // read is asked for again a minute later, and shown meanwhile as it last was, never as another period's.
   useEffect(() => {
     if (newest === null) {
       return;
     }
-    const window = windowOf(period, Date.now());
+    const { from, to } = windowOf(period, Date.now());
     let current = true;
-    Promise.all([api.glucoseCurve(window.from, window.to, view), api.glucoseStatistics(period, view)]).then(
-      ([points, figures]) => {
+    let again: number | undefined;
+    Promise.all([api.glucoseCurve(from, to, view), api.glucoseStatistics(period, view)]).then(
+      ([curve, statistics]) => {
         if (current) {
-          setCurve(points);
-          setStatistics(figures);
+          setRead({ period, view, curve, statistics });
+          setUnread(null);
         }
       },
-      (failure) => current && setError(errorMessage(failure, t)),
+      (failure) => {
+        if (current) {
+          setRead((held) => (held?.period === period && held.view === view ? held : null));
+          setUnread(errorMessage(failure, t));
+          again = window.setTimeout(() => setTries((tries) => tries + 1), MINUTE);
+        }
+      },
     );
     return () => {
       current = false;
+      window.clearTimeout(again);
     };
-  }, [newest, period, view, t]);
+  }, [newest, period, view, t, tries]);
 
   // Read apart from the curve, which never waits on it nor fails with it.
   useEffect(() => {
@@ -133,9 +154,9 @@ export function GlucoseScreen({ readOnly = false }: { readOnly?: boolean }) {
         <Icon name="curve" size={28} />
         {t("tabGlucose")}
       </h1>
-      {error && (
+      {(error ?? unread) && (
         <p className="notice notice-error" role="alert">
-          <Icon name="alert" size={18} /> <span>{error}</span>
+          <Icon name="alert" size={18} /> <span>{error ?? unread}</span>
         </p>
       )}
 

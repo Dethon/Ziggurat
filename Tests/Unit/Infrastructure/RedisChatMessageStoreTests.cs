@@ -5,6 +5,7 @@ using Domain.Contracts;
 using Domain.Conversations;
 using Domain.DTOs.Metrics;
 using Domain.DTOs.Metrics.Enums;
+using Domain.Extensions;
 using Infrastructure.Agents.ChatClients;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
@@ -19,6 +20,8 @@ namespace Tests.Unit.Infrastructure;
 public class RedisChatMessageStoreTests
 {
     private const string Key = "conversation-key";
+
+    private static ChatMessage Hola => new(ChatRole.User, "hola");
 
     private readonly List<string> _calls = [];
     private readonly List<ChatMessage> _kept = [];
@@ -84,7 +87,7 @@ public class RedisChatMessageStoreTests
         try
         {
             await foreach (var _ in history.Keeping(
-                               session, agent.RunStreamingAsync([new ChatMessage(ChatRole.User, "hola")], session, cancellationToken: stop.Token)))
+                               session, [Hola], agent.RunStreamingAsync([Hola], session, cancellationToken: stop.Token)))
             {
                 if (ends == Ends.Stopped)
                 {
@@ -101,6 +104,33 @@ public class RedisChatMessageStoreTests
         _kept.Select(m => m.Text).ShouldBe(["hola", .. said.Split('|')]);
     }
 
+    // A turn that failed on its way to the model: the framework tells a history provider of none of it, so the words
+    // were nowhere once the page was loaded again, and the conversation stayed marked as answering for hours.
+    [Fact]
+    public async Task ATurnThatFailsBetweenItsHistoryAndItsModel_IsKept_AndLeavesTheConversationFree()
+    {
+        var history = new RedisChatMessageStore(_store.Object);
+        var agent = new TwoWords(null).AsAIAgent(new ChatClientAgentOptions
+        {
+            ChatHistoryProvider = history, AIContextProviders = [new Failing()]
+        });
+        var session = await agent.CreateSessionAsync();
+        session.StateBag.SetValue(RedisChatMessageStore.StateKey, Key);
+
+        var failure = await Should.ThrowAsync<InvalidOperationException>(() =>
+            history.Keeping(session, [Hola], agent.RunStreamingAsync([Hola], session)).ToListAsync().AsTask());
+
+        failure.Message.ShouldBe("no skills");
+        _calls.ShouldBe(["mark", "read", "append", "clear"]);
+        _kept.Select(m => (m.Text, m.IsFailedTurn())).ShouldBe([("hola", true), ("An error occurred: no skills", true)]);
+    }
+
+    private sealed class Failing : AIContextProvider
+    {
+        protected override ValueTask<AIContext> ProvideAIContextAsync(InvokingContext context, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("no skills");
+    }
+
     // The person sees their stopped words vanish from the conversation, so why is said, which nothing else does.
     [Fact]
     public async Task AStoppedTurnNotKept_IsSaidWhy_AndLeavesTheConversationFree()
@@ -115,7 +145,7 @@ public class RedisChatMessageStoreTests
         await Should.ThrowAsync<OperationCanceledException>(async () =>
         {
             await foreach (var _ in history.Keeping(
-                               session, agent.RunStreamingAsync([new ChatMessage(ChatRole.User, "hola")], session, cancellationToken: stop.Token),
+                               session, [Hola], agent.RunStreamingAsync([Hola], session, cancellationToken: stop.Token),
                                new TurnSteering(() => new TurnEnding.HandedBack())))
             {
                 await stop.CancelAsync();
@@ -175,13 +205,13 @@ public class RedisChatMessageStoreTests
     {
         ChatMessage refused = FailedTurns.Failed(new ChatMessage(ChatRole.Assistant, "refused"));
         _store.Setup(s => s.GetMessagesAsync(Key))
-            .ReturnsAsync([FailedTurns.Failed(new ChatMessage(ChatRole.User, "Hi")), refused]);
+            .ReturnsAsync([FailedTurns.Failed(Said("Hi", name: "u1")), refused]);
         _store.SetupSequence(s => s.GetMessagesFromAsync(Key, 1))
             .ReturnsAsync([refused])
             .ReturnsAsync([refused, new ChatMessage(ChatRole.Assistant, "Time to stretch")]);
         _store.Setup(s => s.DropTailAsync(Key, 2, 2)).ReturnsAsync(false);
 
-        await EndAsync(new RedisChatMessageStore(_store.Object), [new ChatMessage(ChatRole.Assistant, "Hello")]);
+        await EndAsync(new RedisChatMessageStore(_store.Object), [new ChatMessage(ChatRole.Assistant, "Hello")], retryOf: "u1");
 
         _kept.Select(m => m.Text).ShouldBe(["Hi", "Hello"]);
         _store.Verify(s => s.GetMessagesFromAsync(Key, 1), Times.Exactly(2));
@@ -190,13 +220,25 @@ public class RedisChatMessageStoreTests
 
     // A turn as the framework tells the store of it: its history asked for, then its end.
     private static async Task EndAsync(
-        RedisChatMessageStore store, IEnumerable<ChatMessage> reply, CancellationToken ct = default)
+        RedisChatMessageStore store, IEnumerable<ChatMessage> reply, CancellationToken ct = default, string? retryOf = null)
     {
         var agent = new Mock<AIAgent>().Object;
         var session = CreateSessionWithKey(Key);
-        IReadOnlyList<ChatMessage> request = [new(ChatRole.User, "Hi")];
+        IReadOnlyList<ChatMessage> request = [Said("Hi", retryOf: retryOf)];
         await store.InvokingAsync(new ChatHistoryProvider.InvokingContext(agent, session, request), CancellationToken.None);
         await store.InvokedAsync(new ChatHistoryProvider.InvokedContext(agent, session, request, reply), ct);
+    }
+
+    private static ChatMessage Said(string text, string? name = null, string? retryOf = null)
+    {
+        var message = new ChatMessage(ChatRole.User, text);
+        message.SetRetryOf(retryOf);
+        if (name is not null)
+        {
+            message.SetEntryId(name);
+        }
+
+        return message;
     }
 
     private static AgentSession CreateSessionWithKey(string key)

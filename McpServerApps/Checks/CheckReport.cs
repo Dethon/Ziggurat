@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Domain.Apps;
 using McpServerApps.Background;
 
@@ -33,10 +34,21 @@ public sealed record CheckReport
 
     // None without a script.
     public CheckScript? Background { get; init; }
+
+    // Said by the check's exit code. What the page left uncaught fails it only where the check refused its calls, which
+    // is what such a check is for: a household that answers never does.
+    [JsonIgnore]
+    public bool Passed =>
+        !DeadlineHit && Error is null && Background is not { Passed: false }
+        && Viewports.All(v => v.Error is null && v.Assertions.All(a => a.Passed) && (Refused is null || v.LeftUncaught == 0));
 }
 
 public sealed record ViewportReport
 {
+    // The errors and rejections the page left unhandled, which a person would have met.
+    [JsonIgnore]
+    public int LeftUncaught => Console.Count(c => c.Type == ConsoleEntry.Uncaught);
+
     public required string Name { get; init; }
     public required int Width { get; init; }
     public required int Height { get; init; }

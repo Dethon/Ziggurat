@@ -134,7 +134,7 @@ public class SandboxFileSystem(
 
     private ToolErrorResult AnothersWorkspace => ToolError.Result(
         ToolError.Codes.InvalidArgument,
-        $"This path leads into another conversation's own files. Yours are in {MountPoint}/{_workspace}; what "
+        $"This path leads into another conversation's own files, or holds them. Yours are in {MountPoint}/{_workspace}; what "
         + $"conversations share is in {MountPoint}/{_shared}.");
 
     private readonly PathJail _jail = new(root.BaseLibraryPath);
@@ -262,20 +262,42 @@ public class SandboxFileSystem(
         _own!.Holding(from) is not null ? _ => true : found => !_own.IsHidden(found);
 
     public override Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, bool overwrite, bool createDirectories, CancellationToken ct) =>
-        Within([sourcePath, destinationPath], async on => Wrote(await base.MoveAsync(on[0], on[1], overwrite, createDirectories, ct), on[1]),
+        Within([sourcePath, destinationPath],
+            on => Task.FromResult(Transfer(on, PathJail.EntryAt, (from, to) => DiskTransfer.Move(from, to, overwrite, createDirectories))),
             (own, r) => r with { Source = own.Spelled(r.Source), Destination = own.Spelled(r.Destination) });
 
     // What a conversation removes from its workspace stays in it: the home's trash is everybody's.
     public override Task<FsResult<FsRemoveResult>> DeleteAsync(string path, CancellationToken ct) =>
         Within([path],
-            on => _own!.Holding(on[0]) is { } mine ? new RemoveTool(_client, _root, mine.Trash).Run(on[0], ct) : base.DeleteAsync(on[0], ct),
+            on => PathJail.EntryAt(_jail.Combine(on[0])) is { } entry && !_own!.AdmitsWhole(entry)
+                ? Task.FromResult<FsResult<FsRemoveResult>>(new FsResult<FsRemoveResult>.Err(AnothersWorkspace))
+                : _own!.Holding(on[0]) is { } mine
+                    ? new RemoveTool(_client, _root, mine.Trash).Run(on[0], ct)
+                    : base.DeleteAsync(on[0], ct),
             (own, r) => r with { OriginalPath = own.Spelled(r.OriginalPath) });
 
     public override Task<FsResult<FsCopyResult>> CopyAsync(string sourcePath, string destinationPath,
         bool overwrite, bool createDirectories, CancellationToken ct) =>
         Within([sourcePath, destinationPath],
-            async on => Wrote(await base.CopyAsync(on[0], on[1], overwrite, createDirectories, ct), on[1]),
+            on => Task.FromResult(Transfer(on, PathJail.LandingOf, (from, to) => DiskTransfer.Copy(from, to, overwrite, createDirectories))),
             (own, r) => r with { Source = own.Spelled(r.Source), Destination = own.Spelled(r.Destination) });
+
+    // Both ends judged as the places they are and handed on as those, not as the ways to them: a command can point a
+    // link elsewhere at any moment, and a tool follows it again as it opens the path. What is copied is what a link leads
+    // to, what is moved the link itself; a directory a link leads to is merged into, and any other link replaced.
+    private FsResult<T> Transfer<T>(string[] on, Func<string, string?> source, Func<DiskEnd, DiskEnd, FsResult<T>> transfer) where T : class
+    {
+        if (!_jail.TryResolve(on[0], out var from) || !_jail.TryResolve(on[1], out var to)
+            || source(from) is not { } taken
+            || (Directory.Exists(to) ? PathJail.LandingOf(to) : PathJail.EntryAt(to)) is not { } place)
+        {
+            return FsError.Invalid<T>(PathJail.DeniedMessage);
+        }
+
+        return _own!.AdmitsWhole(taken) && _own.AdmitsWhole(place)
+            ? Wrote(transfer(new DiskEnd(taken, on[0]), new DiskEnd(place, on[1])), place)
+            : new FsResult<T>.Err(AnothersWorkspace);
+    }
 
     public override Task<FsResult<FsBlobReadResult>> ReadBlobAsync(string path, long offset, int length, CancellationToken ct) =>
         Within([path], on => base.ReadBlobAsync(on[0], offset, length, ct), (_, r) => r);

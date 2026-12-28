@@ -183,8 +183,13 @@ public sealed class SendMessageEffectTests : IDisposable
 
     // Two messages steered into one reply that failed: Retry sends the last of them again, in its place, and
     // leaves the first drawn above it, as the agent keeps the turn it retries, both messages then one answer.
-    [Fact]
-    public void RetryLastMessage_AfterAFailedTurnOfTwoMessages_SendsTheLast_AndKeepsTheFirstAboveIt()
+    // It is named, so the agent takes nobody else's words for it: by its name in the conversation, or before the
+    // page read that, by the id it went under.
+    [Theory]
+    [InlineData("u2", "u2")]
+    [InlineData(null, "c-1")]
+    public void RetryLastMessage_AfterAFailedTurnOfTwoMessages_SendsTheLastByName_AndKeepsTheFirstAboveIt(
+        string? entryId, string named)
     {
         var topic = new StoredTopic
         { TopicId = "topic-1", AgentId = "agent-1", ChatId = 1, ThreadId = 1, Name = "Test" };
@@ -193,7 +198,7 @@ public sealed class SendMessageEffectTests : IDisposable
         _dispatcher.Dispatch(new MessagesLoaded("topic-1",
         [
             new ChatMessageModel { Role = "user", Content = "no, the other one" },
-            new ChatMessageModel { Role = "user", Content = "and in red" },
+            new ChatMessageModel { Role = "user", Content = "and in red", EntryId = entryId, CorrelationId = "c-1" },
             new ChatMessageModel { Role = "assistant", Content = "failed", IsError = true }
         ]));
         SendMessage? sent = null;
@@ -202,6 +207,7 @@ public sealed class SendMessageEffectTests : IDisposable
         _dispatcher.Dispatch(new RetryLastMessage("topic-1"));
 
         sent.ShouldNotBeNull().Message.ShouldBe("and in red");
+        sent.RetryOf.ShouldBe(named);
         _messagesStore.State.MessagesByTopic["topic-1"].Select(m => m.Content)
             .ShouldBe(["no, the other one", "and in red"]);
     }

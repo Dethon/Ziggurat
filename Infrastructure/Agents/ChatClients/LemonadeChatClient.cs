@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using Domain.Agents;
 using Domain.Contracts;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Logging;
 
 namespace Infrastructure.Agents.ChatClients;
 
@@ -43,7 +44,8 @@ public sealed class LemonadeChatClient : IChatClient
         Func<string, int?>? contextWindowFor = null,
         TimeZoneInfo? turnZone = null,
         TimeSpan? answerWithin = null,
-        ConversationCount? counted = null)
+        ConversationCount? counted = null,
+        ILogger? logger = null)
     {
         _address = host.Address;
         var hasKey = !string.IsNullOrWhiteSpace(host.ApiKey);
@@ -72,7 +74,8 @@ public sealed class LemonadeChatClient : IChatClient
             maxRetries: 0,
             turnZone: turnZone,
             answerWithin: answerWithin ?? DefaultAnswerWithin,
-            counted: counted);
+            counted: counted,
+            logger: logger);
     }
 
     public async Task<ChatResponse> GetResponseAsync(

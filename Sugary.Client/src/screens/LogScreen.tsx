@@ -11,7 +11,7 @@ import { canStopNow, duration, restored as restoredSession, running, sessionMinu
 import { errorMessage } from "../errors";
 import { byDay, matches, pendingOutcomes, timeline, withDose, withoutDose } from "../log";
 import { readAgain, readOlder, type Held, type Logged } from "../logged";
-import { useMinute } from "../clock";
+import { useMinute, useReturn } from "../clock";
 import { openReads } from "../reads";
 import { exerciseRecord, mealRecord, putDoseBack } from "../records";
 import { useSettings } from "../settings";
@@ -83,11 +83,13 @@ export function LogScreen({
     [t, unread, reads],
   );
 
-  useEffect(() => {
+  const load = useCallback(() => {
     void read(readAgain);
     api.periods().then(setPeriods, () => {});
     api.glucoseNow().then((now) => setUnit(now.unit), () => {});
   }, [read]);
+  useEffect(load, [load]);
+  useReturn(load);
 
   // A dose saved or deleted moves on or off the meal it is linked to, so the meal's insulin shows
   // without a reload.

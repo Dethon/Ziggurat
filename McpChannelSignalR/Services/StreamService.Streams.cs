@@ -143,8 +143,9 @@ public sealed partial class StreamService
     }
 
     // A turn the agent announces, a fire's, counted as a turn of the topic's stream. Opening the stream it
-    // is the running turn, its person's to steer (`actsFor`: none for a fire nobody vouched for).
-    public StreamKey AttachTurn(string topicId, string prompt, string? sender, Account? actsFor)
+    // is the running turn, its person's to steer (`actsFor`: none for a fire nobody vouched for). A fire's words are
+    // the stream's only under the key it is announced with.
+    public StreamKey AttachTurn(string topicId, string prompt, string? sender, Account? actsFor, string? turnKey)
     {
         lock (_streamLock)
         {
@@ -157,9 +158,9 @@ public sealed partial class StreamService
             }
 
             running.AddPending();
-            lock (_writeLock)
+            if (turnKey is not null)
             {
-                _streams[topicId].Announced++;
+                Carries(topicId, turnKey);
             }
 
             return running.Stream;

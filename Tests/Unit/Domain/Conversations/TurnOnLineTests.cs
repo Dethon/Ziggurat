@@ -135,7 +135,7 @@ public partial class TurnOnLineTests
             [("earlier", false), ("old", false), ("hola", true), (Refusal, true)]);
         _line[2].GetEntryId().ShouldBe("u1");
 
-        Take(Answered("answer"), Said("hola"));
+        Take(Answered("answer"), Again("hola"));
 
         _line.Select(m => (m.Text, m.IsFailedTurn())).ShouldBe(
             [("earlier", false), ("old", false), ("hola", false), ("answer", false)]);

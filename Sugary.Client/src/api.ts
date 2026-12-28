@@ -194,9 +194,11 @@ export function estimateForm(input: EstimateInput): FormData {
 // The most the server answers in one page of meals, doses or sessions.
 const RECORD_PAGE = 200;
 
-// A page of a list, newest first, bounded to what happened since `from` where one is given.
-const pageOf = <T>(path: string, from: string | null, skip: number, take: number) =>
-  request<T[]>(`${path}?skip=${skip}&take=${take}${from ? `&from=${encodeURIComponent(from)}` : ""}`);
+// A page of a list, newest first, bounded to what happened since `from` and before `to` where they are given.
+const pageOf = <T>(path: string, from: string | null, skip: number, take: number, to: string | null = null) =>
+  request<T[]>(
+    `${path}?skip=${skip}&take=${take}${from ? `&from=${encodeURIComponent(from)}` : ""}${to ? `&to=${encodeURIComponent(to)}` : ""}`,
+  );
 
 // All of a list since `from` (the whole of it, with none), newest first, a page at a time.
 async function everyPage<T>(page: (skip: number) => Promise<T[]>): Promise<T[]> {
@@ -238,6 +240,7 @@ export const api = {
   product: (barcode: string) => request<PackagedFood>(`/products/${encodeURIComponent(barcode)}`, undefined, AS_LONG_AS_IT_TAKES),
 
   meals: (skip = 0, take = 50) => pageOf<Meal>("/meals", null, skip, take),
+  mealsBefore: (to: string, take: number) => pageOf<Meal>("/meals", null, 0, take, to),
   allMeals: (from: string | null) => everyPage((skip) => pageOf<Meal>("/meals", from, skip, RECORD_PAGE)),
   createMeal: (meal: SaveMeal, id?: string) => request<Meal>(named("/meals", id), json("POST", meal), PHOTO_MS),
   // `loaded` is what the sheet opened with: the server keeps whatever another phone changed since.

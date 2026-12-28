@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useState } from "react";
 import { api } from "../api";
-import { useMinute } from "../clock";
+import { useMinute, useReturn } from "../clock";
 import { useConfirm } from "../components/Confirm";
 import { Icon } from "../components/Icon";
 import { localDay } from "../cycle";
@@ -28,7 +28,8 @@ export function ProfileCard({
   onChange,
   readOnly = false,
 }: {
-  profile: Profile;
+  // Null while it could not be read, which is not to say it was never filled in.
+  profile: Profile | null;
   onChange: (profile: Profile) => void;
   // Somebody else's profile: shown, every field and entry closed to change.
   readOnly?: boolean;
@@ -63,6 +64,7 @@ export function ProfileCard({
   useEffect(() => {
     void load();
   }, [load]);
+  useReturn(load);
 
   // A history emptied by its last delete closes, rather than waiting to reopen on the next add.
   useEffect(() => {
@@ -71,7 +73,7 @@ export function ProfileCard({
     }
   }, [viewing, measurements]);
 
-  async function save(change: Partial<Profile>) {
+  async function save(profile: Profile, change: Partial<Profile>) {
     await ask(() =>
       changeNow(profileRecord, profile, change, t, {
         saved: (saved) => {
@@ -107,60 +109,13 @@ export function ProfileCard({
         </p>
       )}
 
-      <div className="field">
-        <span className="field-label" id={`${id}-sex`}>
-          {t("sex")}
-        </span>
-        <div className="segmented" role="group" aria-labelledby={`${id}-sex`}>
-          {SEXES.map((sex) => (
-            <button
-              key={sex}
-              type="button"
-              className={profile.sex === sex ? "segment segment-on" : "segment"}
-              aria-pressed={profile.sex === sex}
-              disabled={readOnly}
-              onClick={() => void save({ sex: profile.sex === sex ? null : sex })}
-            >
-              {t(`sex_${sex}`)}
-            </button>
-          ))}
-        </div>
-        <span className="muted small">{t("sexHint")}</span>
-      </div>
-
-      <label className="field" htmlFor={`${id}-type`}>
-        <span className="field-label">{t("diabetesType")}</span>
-        <select
-          id={`${id}-type`}
-          value={profile.diabetesType ?? ""}
-          disabled={readOnly}
-          onChange={(event) => void save({ diabetesType: (event.target.value || null) as DiabetesType | null })}
-        >
-          <option value="">{t("diabetesTypeUnsaid")}</option>
-          {DIABETES_TYPES.map((type) => (
-            <option key={type} value={type}>
-              {t(`diabetes_${type}`)}
-            </option>
-          ))}
-        </select>
-      </label>
-
-      <DayField
-        label={t("bornOn")}
-        saved={profile.bornOn}
-        min="1900-01-01"
-        max={today}
-        readOnly={readOnly}
-        onSave={(bornOn) => void save({ bornOn })}
-      />
-      <DayField
-        label={t("diagnosedOn")}
-        saved={profile.diagnosedOn}
-        min={profile.bornOn ?? "1900-01-01"}
-        max={today}
-        readOnly={readOnly}
-        onSave={(diagnosedOn) => void save({ diagnosedOn })}
-      />
+      {profile ? (
+        <ProfileFields id={id} profile={profile} today={today} readOnly={readOnly} onSave={(change) => void save(profile, change)} />
+      ) : (
+        <p className="notice" role="status">
+          <Icon name="info" size={18} /> <span>{t("profileUnread")}</span>
+        </p>
+      )}
 
       {measurements && (
         <div className="rows">
@@ -249,6 +204,80 @@ export function ProfileCard({
       )}
       {confirming}
     </section>
+  );
+}
+
+function ProfileFields({
+  id,
+  profile,
+  today,
+  readOnly,
+  onSave,
+}: {
+  id: string;
+  profile: Profile;
+  today: string;
+  readOnly: boolean;
+  onSave: (change: Partial<Profile>) => void;
+}) {
+  const { t } = useSettings();
+  return (
+    <>
+      <div className="field">
+        <span className="field-label" id={`${id}-sex`}>
+          {t("sex")}
+        </span>
+        <div className="segmented" role="group" aria-labelledby={`${id}-sex`}>
+          {SEXES.map((sex) => (
+            <button
+              key={sex}
+              type="button"
+              className={profile.sex === sex ? "segment segment-on" : "segment"}
+              aria-pressed={profile.sex === sex}
+              disabled={readOnly}
+              onClick={() => onSave({ sex: profile.sex === sex ? null : sex })}
+            >
+              {t(`sex_${sex}`)}
+            </button>
+          ))}
+        </div>
+        <span className="muted small">{t("sexHint")}</span>
+      </div>
+
+      <label className="field" htmlFor={`${id}-type`}>
+        <span className="field-label">{t("diabetesType")}</span>
+        <select
+          id={`${id}-type`}
+          value={profile.diabetesType ?? ""}
+          disabled={readOnly}
+          onChange={(event) => onSave({ diabetesType: (event.target.value || null) as DiabetesType | null })}
+        >
+          <option value="">{t("diabetesTypeUnsaid")}</option>
+          {DIABETES_TYPES.map((type) => (
+            <option key={type} value={type}>
+              {t(`diabetes_${type}`)}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <DayField
+        label={t("bornOn")}
+        saved={profile.bornOn}
+        min="1900-01-01"
+        max={today}
+        readOnly={readOnly}
+        onSave={(bornOn) => onSave({ bornOn })}
+      />
+      <DayField
+        label={t("diagnosedOn")}
+        saved={profile.diagnosedOn}
+        min={profile.bornOn ?? "1900-01-01"}
+        max={today}
+        readOnly={readOnly}
+        onSave={(diagnosedOn) => onSave({ diagnosedOn })}
+      />
+    </>
   );
 }
 

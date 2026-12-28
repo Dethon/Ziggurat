@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Domain.Contracts;
+using Domain.DTOs.Channel;
 using Domain.Exceptions;
 using Infrastructure.Clients.Push;
 using McpServerSugary.Store;
@@ -11,8 +12,8 @@ namespace McpServerSugary.Reminders;
 
 // Her phones, and telling them: what every reminder that wakes for no request shares (pens, periods).
 // A phone is one person's, so a reminder reaches its owner's alone. A phone hears only while the session
-// that subscribed it lives: one that ended is removed; one that could not be asked about just now is
-// told nothing this time and kept. One the push service says is gone is forgotten.
+// that subscribed it lives: one that ended is removed; one that could not be asked about just now, or whose
+// household is suspended, is told nothing this time and kept. One the push service says is gone is forgotten.
 public sealed class ReminderPhones(IPushMessageSender push, ILogger<ReminderPhones> logger, ISessionAccounts? sessions = null)
 {
     private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web);
@@ -90,13 +91,13 @@ public sealed class ReminderPhones(IPushMessageSender push, ILogger<ReminderPhon
 
         try
         {
-            if (await sessions.SessionAsync(phone.UserId, session, ct) is not null)
+            var standing = await sessions.SessionAsync(phone.UserId, session, ct);
+            if (standing is SessionStanding.Ended)
             {
-                return true;
+                db.PushSubscriptions.Remove(phone);
             }
 
-            db.PushSubscriptions.Remove(phone);
-            return false;
+            return standing is SessionStanding.Live;
         }
         catch (AccountsUnavailableException ex)
         {

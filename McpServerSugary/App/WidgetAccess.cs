@@ -44,20 +44,18 @@ internal static class WidgetAccess
             return Results.NotFound();
         }
 
-        var session = await services.GetRequiredService<ISessionAccounts>().SessionAsync(row.UserId, row.SessionId, ct);
-        if (session is null || session.Account != new Account(row.TenantId, row.UserId))
+        var maker = new Account(row.TenantId, row.UserId);
+        switch (await services.GetRequiredService<ISessionAccounts>().SessionAsync(row.UserId, row.SessionId, ct))
         {
-            await db.WidgetTokens.IgnoreQueryFilters().Where(t => t.Hash == hash).ExecuteDeleteAsync(ct);
-            return Results.NotFound();
+            case SessionStanding.Live { Person: var live } when live.Account == maker:
+                var person = new Person(live.Account, live.Assertion) { SessionId = row.SessionId };
+                return await SugaryAccess.AdmitAsync(http, person, row.LogUserId, ct);
+            case SessionStanding.Suspended { Person: var suspended } when suspended.Account == maker:
+                return new Refusal(RefusalCode.HouseholdSuspended, "This household is suspended.")
+                    .Answer(StatusCodes.Status403Forbidden);
+            default:
+                await db.WidgetTokens.IgnoreQueryFilters().Where(t => t.Hash == hash).ExecuteDeleteAsync(ct);
+                return Results.NotFound();
         }
-
-        if (session.HouseholdSuspended)
-        {
-            return new Refusal(RefusalCode.HouseholdSuspended, "This household is suspended.")
-                .Answer(StatusCodes.Status403Forbidden);
-        }
-
-        var person = new Person(session.Account, session.Assertion) { SessionId = row.SessionId };
-        return await SugaryAccess.AdmitAsync(http, person, row.LogUserId, ct);
     }
 }

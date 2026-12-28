@@ -24,7 +24,8 @@ export function SettingsScreen({
   onProfile,
   readOnly = false,
 }: {
-  profile: Profile;
+  // Null while it could not be read.
+  profile: Profile | null;
   onProfile: (profile: Profile) => void;
   readOnly?: boolean;
 }) {

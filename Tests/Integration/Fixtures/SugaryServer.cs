@@ -53,7 +53,24 @@ public sealed class SugaryServer : IAsyncDisposable
         private readonly Lock _gate = new();
         private readonly HashSet<string> _off = new(StringComparer.Ordinal);
         private readonly HashSet<Account> _people = [];
+        private readonly HashSet<Account> _stopped = [];
         private bool _unreadable;
+
+        // Disabled by an owner, or of a suspended household; or back.
+        public void Stopped(Account person, bool stopped = true)
+        {
+            lock (_gate)
+            {
+                if (stopped)
+                {
+                    _stopped.Add(person);
+                }
+                else
+                {
+                    _stopped.Remove(person);
+                }
+            }
+        }
 
         // An owner turned Sugary off for one person (the members page's "Uses Sugary"), or on again.
         public void PersonOff(Account person, bool off = true)
@@ -100,7 +117,7 @@ public sealed class SugaryServer : IAsyncDisposable
             {
                 return _unreadable
                     ? throw AccountsAway.Failure()
-                    : new HouseholdsWithSugaryOff([.. _off], [.. _people]);
+                    : new HouseholdsWithSugaryOff([.. _off], [.. _people], [.. _stopped]);
             }
         }
     }

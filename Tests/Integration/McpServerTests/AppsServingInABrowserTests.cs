@@ -498,6 +498,54 @@ public class AppsServingInABrowserTests
         ]);
     }
 
+    // A connection that goes while an answer is on its way fails the call as one that never got there does, with what a
+    // page can tell of it. A write, an ask or a notification may have been done by then, which is what its hint says.
+    [Fact]
+    public async Task AnAnswerCutOffOnItsWay_FailsTheCallAsTheOthersFail()
+    {
+        await using var server = await AppsServer.StartAsync(s => s with { AppsDomain = LocalAppsDomain });
+        var id = AppsServer.IdIn(await server.AppAsync(AppsServer.Her, "glucose"));
+        await server.CreateAsync(AppsServer.Her, "/glucose/index.html", "<!doctype html><title>Glucose</title><h1>Glucose</h1>");
+        await server.ExecAsync(AppsServer.Her, "/glucose", "./publish");
+        var host = server.Published("glucose", id);
+        var origin = $"http://{host}:{server.Settings.Listeners.Pages}";
+        await using var browser = await SharedChromium.LeaseAsync();
+        var page = await (await browser.NewContextAsync()).NewPageAsync();
+        await SetAppCookieAsync(page, origin, server.SessionFor(AppsServer.Her, host));
+        await page.AddInitScriptAsync(
+            """
+            const cut = signal => new ReadableStream({
+              start: body => {
+                body.enqueue(new TextEncoder().encode('{"ok":tr'));
+                if (signal) signal.addEventListener('abort', () => body.error(new DOMException('stopped', 'AbortError')));
+                else setTimeout(() => body.error(new TypeError('network error')));
+              }
+            });
+            globalThis.fetch = async (url, init) => new Response(cut(init.signal), { status: 200 });
+            """);
+        await page.GotoAsync(origin + "/");
+
+        var failures = await page.EvaluateAsync<string[]>(
+            """
+            async () => {
+              const told = call => call.then(() => 'answered', e => `${e.name} ${e.errorCode} ${e.retryable} ${/may have been done/.test(e.hint)}`);
+              const stop = new AbortController();
+              const stopped = apps.ask('hello', { signal: stop.signal });
+              setTimeout(() => stop.abort());
+              return Promise.all([
+                told(apps.read('/vault/a.md')), told(apps.blob('/vault/a.png')), told(apps.create('/vault/a.md', 'x')),
+                told(apps.ask('hello')), told(apps.notify({ title: 'x' })), told(stopped)
+              ]);
+            }
+            """);
+
+        failures.ShouldBe(
+        [
+            "ReadError transient_dependency true false", "ReadError transient_dependency true false", "ReadError transient_dependency false true",
+            "AskError transient_dependency false true", "NotificationError transient_dependency false true", "AbortError undefined undefined false"
+        ]);
+    }
+
     // What was checked is what runs: a published page loads from a CDN only the packages, at the versions,
     // that ./publish found pinned on it — a pinned script and a file of its own package's version (a bundle's
     // chunk, an esm.sh stub's build) load, while a module's import of another package, or of the same package

@@ -134,7 +134,7 @@ public sealed partial class ChatHub
                 streamService.OpenOrHold(request.TopicId, SignedIn.Account, sentBehind),
                 new TurnMessage(
                     request.Continuation ? Continuation.Instruction : request.Message, request.SentAs, request.ConfigPatch,
-                    request.Attachments, request.RerunOf, request.Continuation, request.Spoken));
+                    request.Attachments, request.RerunOf, request.Continuation, request.Spoken, request.RetryOf));
         }
         catch (HubException refused)
         {

@@ -17,12 +17,14 @@ public class ChatMonitorKeptBeforeToldTests
     private const string FailsAfterACall = "fails after a call";
     private const string TakesSteers = "takes steers";
     private const string FollowsAnother = "follows another";
+    private const string NamesAModelThatIsAway = "names a model that is away";
 
     [Theory]
     [InlineData(Answers, "user: hi", "assistant: Hello")]
     [InlineData(CallsATool, "user: hi", "assistant: call look_up#call-1", "tool: result call-1 = 42", "assistant: Hello")]
     [InlineData(Fails, "user: hi", "assistant: An error occurred: the provider failed")]
     [InlineData(FailsAfterACall, "user: hi", "assistant: call look_up#call-1", "tool: result call-1 = 42", "assistant: An error occurred: the provider failed")]
+    [InlineData(NamesAModelThatIsAway, "user: hi", "assistant: An error occurred: No Lemonade box serves this household now, so 'llama' was not run: pick another model in the menu.")]
     [InlineData(TakesSteers, "user: hi", "assistant: call look_up#call-1", "tool: result call-1 = 42", "user: this", "user: and that", "assistant: Hello")]
     [InlineData(FollowsAnother, "user: hi", "assistant: Hello", "user: again", "assistant: Done")]
     public async Task ATurn_IsKept_BeforeItsEndIsTold(string turn, params string[] kept)
@@ -52,7 +54,7 @@ public class ChatMonitorKeptBeforeToldTests
                 : ReplyReceipt.None;
         });
 
-        run.Send("hi");
+        run.Send("hi", patch: turn is NamesAModelThatIsAway ? new AgentConfigPatch { Model = "lemonade/llama" } : null);
         if (turn is TakesSteers)
         {
             await lookUp.Started;

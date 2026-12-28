@@ -13,14 +13,12 @@ public sealed record TurnKept(int Drop, IReadOnlyList<ChatMessage> Append) : Tur
 public sealed record TurnNotKept(string Why) : TurnOutcome;
 
 // One turn against its conversation's line: opened on the line as read and the request it was read for, fed what
-// its reply streams, and told how it ended. The request may be the retry of the failed turn the line
-// ends on (FailedTurns.RetriedBy), or a reroll: the message the line ends on, carried again under its name.
+// its reply streams, and told how it ended. The request may say that it retries the failed turn the line
+// ends on (FailedTurns.RetriedBy), or be a reroll: the message the line ends on, carried again under its name.
 // It works on copies: the framework writes into the messages it is handed.
-//
-// retries: false for a request known to say something of its own, whatever the failed turn before it said.
-public sealed class TurnOnLine(IReadOnlyList<ChatMessage> line, IReadOnlyList<ChatMessage> request, bool retries = true)
+public sealed class TurnOnLine(IReadOnlyList<ChatMessage> line, IReadOnlyList<ChatMessage> request)
 {
-    private readonly FailedRetry? _retry = retries ? FailedTurns.RetriedBy(request, line) : null;
+    private readonly FailedRetry? _retry = FailedTurns.RetriedBy(request, line);
 
     // The name of the person's message a reroll answers again. Never a reply's, which would hide nothing.
     private readonly string? _again =
@@ -99,18 +97,22 @@ public sealed class TurnOnLine(IReadOnlyList<ChatMessage> line, IReadOnlyList<Ch
     }
 
     // Every message kept has a name of its own on the line. A name the line still holds elsewhere is not this
-    // message's, and a legacy one is nobody's. A retry keeps the names of the messages it replaces, so whatever
-    // was kept under them (the versions of a reroll that failed) is still found by them.
+    // message's, and a legacy one is nobody's. A retry keeps the name of the message it replaces, so whatever
+    // was kept under it (the versions of a reroll that failed) is still found by it.
     private IReadOnlyList<ChatMessage> Named(IReadOnlyList<ChatMessage> kept, int drop)
     {
         var held = line.SkipLast(drop).Select(m => m.GetEntryId()).ToHashSet();
-        var replaced = new Queue<string>(drop > 0 ? _retry?.Names ?? [] : []);
         foreach (var message in kept.Where(
                      m => m.GetEntryId() is not { } name || HistoryEntries.IsLegacy(name) || held.Contains(name)))
         {
-            message.SetEntryId(message.Role == ChatRole.User && replaced.TryDequeue(out var name)
-                ? name
+            message.SetEntryId(drop > 0 && _retry?.Again is { } failed && FailedTurns.IsAgain(message, failed)
+                ? failed.GetEntryId() ?? Guid.NewGuid().ToString("N")
                 : Guid.NewGuid().ToString("N"));
+        }
+
+        foreach (var message in kept)
+        {
+            message.SetRetryOf(null);
         }
 
         return kept;

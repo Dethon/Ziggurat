@@ -396,7 +396,8 @@ public sealed class MultiAgentFactory(
             contextWindowFor: model => OpenRouterConfig.Smaller(effectiveContext, lemonade.ModelOf(model)?.ContextWindow),
             turnZone: turnZone,
             answerWithin: openRouterConfig.LemonadeAnswerTimeout,
-            counted: counted);
+            counted: counted,
+            logger: loggerFactory?.CreateLogger<OpenRouterChatClient>());
 
         return new HostRoutingChatClient(openRouter, onTheBox);
     }

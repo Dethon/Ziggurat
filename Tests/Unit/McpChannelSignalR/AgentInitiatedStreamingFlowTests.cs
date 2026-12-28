@@ -85,7 +85,7 @@ public class AgentInitiatedStreamingFlowTests
         sessionService.StartSession("topic-1", "jack", 7, 42, "default", "Downloads");
         await CreateConversationTool.McpRun(
             "jack", string.Empty, "fran", services,
-            initialPrompt: "[download-complete] film.mkv", address: null, existingConversationId: "7:42");
+            initialPrompt: "[download-complete] film.mkv", address: null, existingConversationId: "7:42", turnKey: "k1");
         if (stopped)
         {
             await streamService.StopAsync("topic-1", _ => Task.CompletedTask);
@@ -124,7 +124,7 @@ public class AgentInitiatedStreamingFlowTests
         sessionService.StartSession("topic-1", "jack", 7, 42, "default", "Downloads");
         await CreateConversationTool.McpRun(
             "jack", string.Empty, "fran", services,
-            initialPrompt: "[download-complete] film.mkv", address: null, existingConversationId: "7:42");
+            initialPrompt: "[download-complete] film.mkv", address: null, existingConversationId: "7:42", turnKey: "fire");
         if (saidSomething)
         {
             await SendReplyTool.McpRun("7:42", "Your download", ReplyContentType.Text, false, "m1", services, "fire", true);

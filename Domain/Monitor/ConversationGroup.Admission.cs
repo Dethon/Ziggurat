@@ -19,7 +19,10 @@ internal sealed partial class ConversationGroup
 {
     private async Task<AdmittedTurn?> AdmitAsync((IChannelConnection Channel, ChannelMessage Message) arrived)
     {
-        var x = arrived with { Message = AppTurns.Believed(arrived.Channel, arrived.Message, logger) };
+        var believed = AppTurns.Believed(arrived.Channel, arrived.Message, logger);
+        // From here every turn has its key, so what announces it, answers it and ends it all name the one. A channel
+        // that must recognise its own answer (voice) minted its own before it sent the message.
+        var x = arrived with { Message = believed with { TurnKey = believed.TurnKey ?? TurnKey.Mint() } };
         // Before the fire path: a fire sent on the apps channel would otherwise run with the agent's
         // persona, tools and memory.
         if (AppTurns.IsAppsEndpoint(x.Channel) && x.Message.AppTurn is null)

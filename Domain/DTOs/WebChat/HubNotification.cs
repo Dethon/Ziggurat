@@ -116,13 +116,15 @@ public record QueuedMessageItem(
 
 // A queued message handed back to its sender — taken back to be edited — as they queued it: its words,
 // its files as the upload store holds them, and the model and effort it was sent with.
-// CorrelationId is the sending page's own id for it, so a page that drew it as sent takes it off again.
+// CorrelationId is the sending page's own id for it, so a page that drew it as sent takes it off again. RetryOf is the
+// failed message it says again (TurnRequest.RetryOf), which it still does from the composer.
 public record ReturnedMessage(
     string Id,
     string Content,
     IReadOnlyList<AttachmentReference> Attachments,
     AgentConfigPatch? ConfigPatch,
-    string? CorrelationId = null);
+    string? CorrelationId = null,
+    string? RetryOf = null);
 
 // A topic's queue changed. The whole queue, in the order it will run, so a page replaces what it
 // showed; Revision orders two pushes sent close together, since they may arrive the other way round.

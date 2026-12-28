@@ -7,6 +7,7 @@ using Domain.DTOs.Channel;
 using Domain.DTOs.Household;
 using Domain.Prompts;
 using Domain.Security;
+using Microsoft.EntityFrameworkCore;
 using Shouldly;
 using StackExchange.Redis;
 
@@ -253,6 +254,11 @@ public partial class HouseholdConfigurationTests
         await SetAsync(server, off, HouseholdSections.Features, """{ "sugary": false }""");
         await SetAsync(server, on, HouseholdSections.Features, """{ "memory": false }""");
         await SetAsync(server, off, HouseholdSections.Keys, _keys);
+        var cruz = await server.SeedPersonAsync(on, "Cruz");
+        await server.Service<MemberStore>().DisableAsync(on, cruz, CancellationToken.None);
+        var (suspended, dani) = await server.SeedHouseholdAsync("Suspended", "Dani");
+        await server.ChangeAsync(async db =>
+            (await db.Tenants.SingleAsync(t => t.Id == suspended)).SuspendedAt = server.Clock.GetUtcNow());
 
         var body = await RawAsync(server, Sugary, HouseholdConfigProtocol.SugaryOffView, new HouseholdConfigQuery());
         var answer = JsonSerializer.Deserialize<HouseholdsWithSugaryOff>(body, JsonSerializerOptions.Web)!;
@@ -261,6 +267,7 @@ public partial class HouseholdConfigurationTests
         answer.Households.ShouldNotContain(never);
         answer.People!.ShouldContain(new Account(on, ana));
         answer.People!.ShouldNotContain(new Account(on, bea));
+        answer.Stopped!.ShouldBe([new Account(on, cruz), new Account(suspended, dani)], ignoreOrder: true);
         foreach (var secret in new[] { OpenRouterKey, IdealistaKey, JackToken, "Off", "Ana" })
         {
             body.ShouldNotContain(secret);

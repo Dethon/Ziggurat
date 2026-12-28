@@ -1139,9 +1139,9 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
     // for as the service would.
     private sealed class NamedAccounts : ISessionAccounts
     {
-        public Task<ResolvedAccount?> SessionAsync(string userId, string sessionId, CancellationToken ct) =>
-            Task.FromResult<ResolvedAccount?>(new ResolvedAccount(
+        public Task<SessionStanding> SessionAsync(string userId, string sessionId, CancellationToken ct) =>
+            Task.FromResult<SessionStanding>(new SessionStanding.Live(new ResolvedAccount(
                 new Account(Home, userId), char.ToUpperInvariant(userId[0]) + userId[1..],
-                TestAssertions.Of(new Account(Home, userId), ChannelIds.SignalR, sessionId: sessionId)));
+                TestAssertions.Of(new Account(Home, userId), ChannelIds.SignalR, sessionId: sessionId))));
     }
 }

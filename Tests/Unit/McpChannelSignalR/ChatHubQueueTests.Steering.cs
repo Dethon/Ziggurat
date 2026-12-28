@@ -54,7 +54,7 @@ public sealed partial class ChatHubQueueTests
     public async Task ASteer_IntoAFireActingForItsSender_IsSent_AndWrittenWhereTheFireEnds()
     {
         var fran = HubFor(new SignedInCaller());
-        _streamService.AttachTurn(TopicId, "[Login handoff finished]", "login", new Account("home", "fran"));
+        _streamService.AttachTurn(TopicId, "[Login handoff finished]", "login", new Account("home", "fran"), "fire");
         (await fran.GetQueue(TopicId)).RunningFor.ShouldBe("fran");
         (await fran.EnqueueMessage(TopicId, "steer me", "c-1", null)).ShouldBeTrue();
 
@@ -68,7 +68,7 @@ public sealed partial class ChatHubQueueTests
         await _streamService.WriteReplyAsync(new SendReplyParams
         {
             ConversationId = ConversationId, Content = "cut short", ContentType = ReplyContentType.Text,
-            IsComplete = true, MessageId = "fire", TurnKey = TurnKey.Mint(), AgentInitiated = true
+            IsComplete = true, MessageId = "fire", TurnKey = "fire", AgentInitiated = true
         });
         await Eventually.Until(() => Drawn().Contains("steer me"), "the steer is written once the fire ends");
         (await fran.GetQueue(TopicId)).Steering.ShouldBeEmpty();
@@ -98,10 +98,10 @@ public sealed partial class ChatHubQueueTests
                 break;
             case "nobody's fire":
                 // As create_conversation announces a schedule's turn in the topic.
-                _streamService.AttachTurn(TopicId, "summarize my mail", "scheduler", actsFor: null);
+                _streamService.AttachTurn(TopicId, "summarize my mail", "scheduler", actsFor: null, "fire");
                 break;
             case "another member's fire":
-                _streamService.AttachTurn(TopicId, "summarize my mail", "scheduler", new Account("home", "marta"));
+                _streamService.AttachTurn(TopicId, "summarize my mail", "scheduler", new Account("home", "marta"), "fire");
                 break;
             default:
                 opened = fran.SendMessage(TopicId, "first", "c-1", null, null, CancellationToken.None);
@@ -203,11 +203,11 @@ public sealed partial class ChatHubQueueTests
         await AgentWasSentAsync("steer me");
 
         // As create_conversation announces a schedule's turn in the topic, and send_reply ends it.
-        _streamService.AttachTurn(TopicId, "summarize my mail", "scheduler", new Account("home", "fran"));
+        _streamService.AttachTurn(TopicId, "summarize my mail", "scheduler", new Account("home", "fran"), "fire");
         await _streamService.WriteReplyAsync(new SendReplyParams
         {
             ConversationId = ConversationId, Content = "your mail", ContentType = ReplyContentType.Text,
-            IsComplete = true, MessageId = "fire", TurnKey = TurnKey.Mint(), AgentInitiated = true
+            IsComplete = true, MessageId = "fire", TurnKey = "fire", AgentInitiated = true
         });
         await Eventually.Settle();
 

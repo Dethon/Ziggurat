@@ -19,11 +19,12 @@ beforeEach(() => {
   doses = meals.map((_, i) => dose(`d${i}`, i * 8));
   vi.stubGlobal("fetch", async (url: string) => {
     const { pathname, searchParams } = new URL(url, "https://sugary");
-    const [skip, take, from] = [Number(searchParams.get("skip")), Number(searchParams.get("take")), searchParams.get("from")];
-    const since = from ? Date.parse(from) : 0;
+    const [skip, take] = [Number(searchParams.get("skip")), Number(searchParams.get("take"))];
+    const [from, to] = [searchParams.get("from"), searchParams.get("to")];
+    const asked = (at: string) => (!from || Date.parse(at) >= Date.parse(from)) && (!to || Date.parse(at) < Date.parse(to));
     const all: Record<string, { id: string }[]> = {
-      "/api/meals": meals.filter((m) => Date.parse(m.eatenAt) >= since),
-      "/api/doses": doses.filter((d) => Date.parse(d.takenAt) >= since),
+      "/api/meals": meals.filter((m) => asked(m.eatenAt)),
+      "/api/doses": doses.filter((d) => asked(d.takenAt)),
       "/api/exercise": [],
       "/api/blood-readings": [],
     };
@@ -64,18 +65,17 @@ describe("her log a page at a time", () => {
     expect(all.doses).toHaveLength(260);
   });
 
-  // One noted on another phone moves every older one a place down, the first of the page among those here already.
-  it("shows no meal twice when one was noted elsewhere meanwhile", async () => {
+  // One noted on another phone moves every older one a place down, and one deleted there a place up: paged by how many
+  // were shown, the first came twice, and the second took the next one with it, a meal nobody was then shown.
+  it("shows every meal once when one was noted and others deleted elsewhere meanwhile", async () => {
     const log = await pages(1);
-    meals.unshift(meal("new", -1));
-    expect(ids((await readOlder({ current: log })).meals)).toEqual(range("m", 0, 99));
+    meals = [meal("new", -1), ...meals.filter((m) => !["m7", "m8", "m49"].includes(m.id))];
+    expect(ids((await readOlder({ current: log })).meals)).toEqual(["new", "m0", ...range("m", 1, 7), ...range("m", 9, 49), ...range("m", 50, 100)]);
   });
 
-  it("goes on from the meals as they are when the page arrives", async () => {
-    const held = { current: await pages(1) };
-    const next = readOlder(held);
-    held.current = { ...held.current, meals: held.current.meals.map((m) => ({ ...m, outcome: "high" as const })) };
-    expect((await next).meals[0].outcome).toBe("high");
+  it("shows two eaten at the same moment, one on each side of the page's end", async () => {
+    meals.splice(50, 0, { ...meal("twin", 0), eatenAt: meals[49].eatenAt });
+    expect(ids((await pages(2)).meals)).toEqual([...range("m", 0, 50), "twin", ...range("m", 50, 100)]);
   });
 });
 

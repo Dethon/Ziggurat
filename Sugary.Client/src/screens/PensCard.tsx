@@ -6,7 +6,7 @@ import { localDay } from "../cycle";
 import { DOSE_ICON } from "../dose";
 import { askNow, type Opening } from "../edit";
 import { errorMessage } from "../errors";
-import { useMinute } from "../clock";
+import { useMinute, useReturn } from "../clock";
 import { formatDays } from "../format";
 import type { Translate } from "../i18n";
 import { canStartNext, DEFAULT_PEN_DAYS, nextPen, openPens, PEN_KINDS, penStatus, replacedPens, type PenStatus } from "../pens";
@@ -77,6 +77,7 @@ export function PensCard({ readOnly = false }: { readOnly?: boolean }) {
       () => setReminders("unavailable"),
     );
   }, [load, readOnly]);
+  useReturn(load);
 
   async function startNext(pen: Pen) {
     if (!(await confirm({ title: t("penNewTitle", { insulin: pen.insulin }), body: t("penNewBody"), confirm: t("penNew") }))) {

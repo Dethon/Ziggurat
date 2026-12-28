@@ -32,6 +32,10 @@ public sealed record GlucoseTriggerFacts
     // The newest reading she has, however old: on a poll, the one LibreLinkUp just gave.
     public SensorReading? Newest { get; init; }
 
+    // What LibreLinkUp's curve filled in of the time no poll brought a reading (her phone out of reach), oldest
+    // first, back to the start of the oldest episode still going.
+    public IReadOnlyList<SensorReading> Curve { get; init; } = [];
+
     // Null without a link.
     public GlucoseLinkHealth? Link { get; init; }
 
@@ -63,7 +67,9 @@ public sealed record GlucoseJudgement(IReadOnlyList<GlucoseTriggerCondition> Sta
 // for a rate, no link, no sensor) keeps whatever was judged before — and, judged never, no state at all —
 // since recording "not holding" for it would make the next judgement look like a crossing. Time
 // conditions decide whether a fire may happen now, not whether the condition holds: a low that began
-// before its window opened fires when the window opens, if the low has not ended.
+// before its window opened fires when the window opens, if the low has not ended. What the curve filled in
+// of a time no poll saw never fires, but ends a condition it shows to have left, and says since when the one
+// after it has held: without it, a second low after hours out of reach was taken for the first and rang nobody.
 public static class GlucoseTriggers
 {
     // A reading older than this says nothing about her glucose now.
@@ -74,6 +80,11 @@ public static class GlucoseTriggers
 
     public static readonly TimeSpan ForecastWindow = TimeSpan.FromMinutes(20);
     public const int ForecastReadings = 4;
+
+    // The curve has a point every five to fifteen minutes, one often a minute late: too few in a window for the
+    // polls' rule, where two as far apart as this say her rate as well.
+    private static readonly TimeSpan _curveWindow = TimeSpan.FromMinutes(20);
+    private static readonly TimeSpan _curveApart = TimeSpan.FromMinutes(10);
 
     // How far back a caller needs her readings: the longest window, from a newest reading as old as Fresh.
     public static readonly TimeSpan Lookback = ForecastWindow + Fresh;
@@ -114,6 +125,11 @@ public static class GlucoseTriggers
             return (new GlucoseTriggerCondition(index, false, null, false), null);
         }
 
+        if (before is { Holding: true, HoldingSince: { } began } && LeftUnseen(trigger, facts, began) is { } left)
+        {
+            before = new GlucoseTriggerCondition(index, true, left.AgainSince ?? verdict.Since, false);
+        }
+
         var since = before is { Holding: true } ? before.HoldingSince : verdict.Since;
         if (before is null)
         {
@@ -130,21 +146,43 @@ public static class GlucoseTriggers
             new GlucoseTriggerFire(index, trigger, verdict.At, facts.Newest, verdict.Rate, verdict.Forecast, since, verdict.EndsAt));
     }
 
+    // AgainSince: the first point of the curve at which it held again for good; null where none did before her
+    // reading now.
+    private sealed record Left(DateTimeOffset? AgainSince);
+
+    // What the curve shows of an episode's condition having left since it began, each point judged as the poll that
+    // never came would have judged it; null where it shows no such thing.
+    private static Left? LeftUnseen(GlucoseTrigger trigger, GlucoseTriggerFacts facts, DateTimeOffset began)
+    {
+        if (trigger is SensorTrigger)
+        {
+            return null;
+        }
+
+        var unseen = facts.Curve
+            .Where(point => point.At > began && point.At < facts.Newest!.At)
+            .Select(point => Of(trigger, facts with { Now = point.At, Newest = point, Recent = facts.Curve }, onCurve: true))
+            .OfType<Verdict>()
+            .ToList();
+        var last = unseen.FindLastIndex(verdict => !verdict.Holds);
+        return last < 0 ? null : new Left(unseen.ElementAtOrDefault(last + 1)?.At);
+    }
+
     // Whether the trigger's condition holds now, or null when nothing can be said.
-    private static Verdict? Of(GlucoseTrigger trigger, GlucoseTriggerFacts facts) => trigger switch
+    private static Verdict? Of(GlucoseTrigger trigger, GlucoseTriggerFacts facts, bool onCurve = false) => trigger switch
     {
         SensorTrigger sensor => OfSensor(sensor, facts),
         _ when facts.Occasion != GlucoseOccasion.Poll => null,
         _ when facts.Newest is not { } newest || facts.Now - newest.At >= Fresh => null,
         GlucoseLevelTrigger level => new Verdict(Beyond(level.Bound, facts.Newest.MgPerDl, level.MgPerDl), facts.Newest.At, facts.Newest.At),
-        GlucoseTrendTrigger trend => Fit(facts, TrendWindow, TrendReadings) is { } fit
+        GlucoseTrendTrigger trend => Fit(facts, TrendWindow, TrendReadings, onCurve) is { } fit
             ? new Verdict(
                 trend.Direction == GlucoseTrendDirection.Falling
                     ? fit.Slope <= -trend.MgPerDlPerMinute
                     : fit.Slope >= trend.MgPerDlPerMinute,
                 facts.Newest.At, facts.Newest.At, fit.Slope)
             : null,
-        GlucoseForecastTrigger forecast => Fit(facts, ForecastWindow, ForecastReadings) is { } fit
+        GlucoseForecastTrigger forecast => Fit(facts, ForecastWindow, ForecastReadings, onCurve) is { } fit
             ? new Verdict(
                 Beyond(forecast.Bound, fit.At(forecast.Within), forecast.MgPerDl),
                 facts.Newest.At, facts.Newest.At, fit.Slope, fit.At(forecast.Within))
@@ -183,17 +221,17 @@ public static class GlucoseTriggers
         public double At(TimeSpan ahead) => AtNewest + Slope * ahead.TotalMinutes;
     }
 
-    private static Line? Fit(GlucoseTriggerFacts facts, TimeSpan window, int atLeast)
+    private static Line? Fit(GlucoseTriggerFacts facts, TimeSpan window, int atLeast, bool onCurve)
     {
         var newest = facts.Newest!;
-        var points = facts.Recent.Append(newest)
-            .DistinctBy(r => r.At)
-            .Where(r => r.At >= newest.At - window && r.At <= newest.At)
-            .Select(r => (X: (r.At - newest.At).TotalMinutes, Y: r.MgPerDl))
-            .ToList();
+        var points = within(window);
         if (points.Count < atLeast)
         {
-            return null;
+            points = onCurve ? within(_curveWindow) : [];
+            if (points.All(p => -p.X < _curveApart.TotalMinutes))
+            {
+                return null;
+            }
         }
 
         var meanX = points.Average(p => p.X);
@@ -206,6 +244,14 @@ public static class GlucoseTriggers
 
         var slope = points.Sum(p => (p.X - meanX) * (p.Y - meanY)) / spread;
         return new Line(slope, meanY + slope * (0 - meanX));
+
+        List<(double X, double Y)> within(TimeSpan span) =>
+        [
+            .. facts.Recent.Append(newest)
+                .DistinctBy(r => r.At)
+                .Where(r => r.At >= newest.At - span && r.At <= newest.At)
+                .Select(r => ((r.At - newest.At).TotalMinutes, r.MgPerDl))
+        ];
     }
 
     // Home Assistant's time condition: after inclusive, before exclusive, an after later than the before

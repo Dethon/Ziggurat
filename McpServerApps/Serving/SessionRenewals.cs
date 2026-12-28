@@ -15,10 +15,10 @@ public sealed class SessionRenewals(IAppSignIns accounts, AssertionVerifier veri
 {
     public async Task<SessionRenewal> RenewAsync(Account person, string sessionId, CancellationToken ct)
     {
-        ResolvedAccount? renewed;
+        SessionStanding standing;
         try
         {
-            renewed = await accounts.RenewAsync(person.UserId, sessionId, ct);
+            standing = await accounts.RenewAsync(person.UserId, sessionId, ct);
         }
         catch (AccountsUnavailableException ex)
         {
@@ -26,18 +26,18 @@ public sealed class SessionRenewals(IAppSignIns accounts, AssertionVerifier veri
             return new SessionRenewal.Unchecked();
         }
 
-        if (renewed is null)
+        return standing switch
         {
-            return new SessionRenewal.Ended();
-        }
+            SessionStanding.Live { Person.Assertion: var assertion } => await ProvenAsync(person, sessionId, assertion, ct),
+            SessionStanding.Suspended => new SessionRenewal.Suspended(),
+            _ => new SessionRenewal.Ended()
+        };
+    }
 
-        if (renewed.HouseholdSuspended)
-        {
-            return new SessionRenewal.Suspended();
-        }
-
+    private async Task<SessionRenewal> ProvenAsync(Account person, string sessionId, string assertion, CancellationToken ct)
+    {
         // Refused here is a forgery, a clock or keys that cannot be fetched: nothing to end the session over.
-        if (await verifier.VerifyAsync(renewed.Assertion, AppChannels.Apps, ct) is not { } named)
+        if (await verifier.VerifyAsync(assertion, AppChannels.Apps, ct) is not { } named)
         {
             return new SessionRenewal.Unchecked();
         }
@@ -48,7 +48,7 @@ public sealed class SessionRenewals(IAppSignIns accounts, AssertionVerifier veri
             return new SessionRenewal.SomebodyElses();
         }
 
-        return new SessionRenewal.Live(renewed.Assertion);
+        return new SessionRenewal.Live(assertion);
     }
 }
 

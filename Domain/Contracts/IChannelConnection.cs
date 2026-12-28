@@ -102,7 +102,8 @@ public interface IChannelConnection : IHouseholdChannel
 
     // The principal is the turn's, so a channel that keeps topics can say whose a minted one is —
     // the review host decides that from the turn, never the channel that asked (ADR 0046). `group`
-    // says the conversation is several people's (ReviewCopy.Group), which the host decides from too.
+    // says the conversation is several people's (ReviewCopy.Group), which the host decides from too. `turnKey` is what
+    // the turn's replies will carry, for a channel that tells one turn's words from another's.
     Task<string?> CreateConversationAsync(
         string agentId,
         string topicName,
@@ -112,5 +113,6 @@ public interface IChannelConnection : IHouseholdChannel
         string? existingConversationId,
         Principal? principal,
         bool group,
+        string? turnKey,
         CancellationToken ct);
 }

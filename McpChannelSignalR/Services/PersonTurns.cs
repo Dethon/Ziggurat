@@ -42,7 +42,8 @@ public sealed record TurnMessage(
     string? RerunOf = null,
     bool Continuation = false,
     // Said aloud in voice mode: answered under the voice rules and read back.
-    bool Spoken = false)
+    bool Spoken = false,
+    string? RetryOf = null)
 {
     // Words of theirs, which can wait, be handed back and be sent again: a reroll and a Continue are asked of the
     // reply that is there.
@@ -84,8 +85,7 @@ public sealed class PersonTurns(
     }
 
     // Kept first, as the failed turn it is, so whoever looks once it was told finds it. One that could not be kept
-    // is told all the same, or its turn would hold the stream open for good. It waited behind another turn, so it is
-    // no retry of the one refused before it, whose words may be the same.
+    // is told all the same, or its turn would hold the stream open for good.
     public async Task RefuseAsync(QueuedTurn turn, DateTimeOffset drawnAt, string refusal)
     {
         var (queued, stream) = turn;
@@ -99,7 +99,7 @@ public sealed class PersonTurns(
             await threads.KeepUnansweredAsync(
                 new AgentKey(sender.Conversation.ConversationId, sender.AgentId),
                 [PersonsMessage.OfNoRun(message, identity: null, channelHouseholdId: null, drawnAt)],
-                new TurnEnding.Failed(refusal), time.GetUtcNow(), retries: false);
+                new TurnEnding.Failed(refusal), time.GetUtcNow());
         }
         catch (Exception ex)
         {
@@ -123,9 +123,13 @@ public sealed class PersonTurns(
 
         try
         {
-            return await sessions.SessionAsync(userId, sessionId, ct) is { } vouched
-                ? new Vouched(vouched)
-                : new NotVouched(TopicRefusals.SignedOut);
+            return await sessions.SessionAsync(userId, sessionId, ct) switch
+            {
+                SessionStanding.Live live => new Vouched(live.Person),
+                // Sent, for the agent to refuse as suspended: here it would read as signed out.
+                SessionStanding.Suspended suspended => new Vouched(suspended.Person),
+                _ => new NotVouched(TopicRefusals.SignedOut)
+            };
         }
         catch (AccountsUnavailableException ex)
         {
@@ -168,6 +172,7 @@ public sealed class PersonTurns(
         AgentId = sender.AgentId,
         ConfigPatch = message.ConfigPatch,
         RerunOf = message.RerunOf,
+        RetryOf = message.RetryOf,
         Continuation = message.Continuation,
         Spoken = message.Spoken,
         Attachments = message.Attachments,

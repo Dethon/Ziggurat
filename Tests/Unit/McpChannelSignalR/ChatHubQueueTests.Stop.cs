@@ -32,6 +32,21 @@ public sealed partial class ChatHubQueueTests
         (await marta.TakeReturned(TopicId)).Select(m => m.Content).ShouldBe(["marta one", "marta two"]);
     }
 
+    // A retry that waited says the failed message again from the composer too.
+    [Fact]
+    public async Task ARetryHandedBack_StillNamesTheMessageItSaysAgain()
+    {
+        var fran = HubFor(new SignedInCaller());
+        var wire = Read(fran.SendMessage(TopicId, "first", "c-1", null, null, CancellationToken.None));
+        await AgentWasSentAsync("first");
+        (await SendAsync(fran, new TurnRequest(TopicId, "c-2", "again", RetryOf: "u1"))).Outcome.ShouldBe(SendOutcome.Queued);
+
+        await fran.CancelTopic(TopicId);
+        await wire.Ended;
+
+        (await fran.TakeReturned(TopicId)).Select(m => m.RetryOf).ShouldBe(["u1"]);
+    }
+
     [Fact]
     public async Task EachSenderIsToldTheirMessagesWait_AndATakeHandsThemOverOnce_WhicheverDeviceAsks()
     {

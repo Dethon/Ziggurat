@@ -38,7 +38,7 @@ public class SugaryWidgetApiTests
         public bool Down { get; set; }
         public bool Suspended { get; set; }
 
-        public Task<ResolvedAccount?> SessionAsync(string userId, string sessionId, CancellationToken ct)
+        public Task<SessionStanding> SessionAsync(string userId, string sessionId, CancellationToken ct)
         {
             // The real client's word of one that takes too long.
             if (Down)
@@ -48,12 +48,14 @@ public class SugaryWidgetApiTests
 
             if (Ended)
             {
-                return Task.FromResult<ResolvedAccount?>(null);
+                return Task.FromResult<SessionStanding>(new SessionStanding.Ended());
             }
 
             var account = new Account("household-home", userId);
-            return Task.FromResult<ResolvedAccount?>(new ResolvedAccount(
-                account, "Somebody", TestAssertions.Of(account, SugaryChannel.ChannelId, ["member"], sessionId: sessionId), Suspended));
+            var somebody = new ResolvedAccount(
+                account, "Somebody", TestAssertions.Of(account, SugaryChannel.ChannelId, ["member"], sessionId: sessionId));
+            return Task.FromResult<SessionStanding>(
+                Suspended ? new SessionStanding.Suspended(somebody) : new SessionStanding.Live(somebody));
         }
     }
 

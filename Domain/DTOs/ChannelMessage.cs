@@ -49,6 +49,9 @@ public record ChannelMessage
     // The entry id of the message the conversation ends on, when this turn answers it again (a reroll).
     public string? RerunOf { get; init; }
 
+    // The failed message this one says again (ChannelMessageNotification.RetryOf).
+    public string? RetryOf { get; init; }
+
     // Continue's hidden ask (Domain.Conversations.Continuation).
     public bool Continuation { get; init; }
 
@@ -70,7 +73,7 @@ public record ChannelMessage
     // The turn this message opens, when the channel had one to mint. A channel that must know the
     // value before the reply comes back — voice, which dispatches a transcript and then has to
     // recognise the answer to it — mints it here; everyone else leaves it null and the conversation
-    // group mints one as it builds the turn.
+    // group mints one as it admits the message.
     public string? TurnKey { get; init; }
 
     // The id the sending page gave it (ChannelMessageNotification.SentAs).
@@ -107,6 +110,7 @@ public record ChannelMessage
         DismissedAlert = notification.DismissedAlert,
         ConfigPatch = notification.ConfigPatch,
         RerunOf = notification.RerunOf,
+        RetryOf = notification.RetryOf,
         Continuation = notification.Continuation,
         Spoken = notification.Spoken,
         Steer = notification.Steer,

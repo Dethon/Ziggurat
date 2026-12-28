@@ -49,11 +49,12 @@ public record ReplySettled(string TopicId) : IAction;
 
 // Attachments are normally read from the composer at send time; they ride the action only when
 // the caller already knows them and the composer no longer does — a retry of a message that was
-// sent, and cleared, before it failed.
+// sent, and cleared, before it failed. RetryOf names that message, whose place this one takes (TurnRequest.RetryOf).
 public record SendMessage(
     string? TopicId,
     string Message,
-    IReadOnlyList<AttachmentReference>? Attachments = null) : IAction;
+    IReadOnlyList<AttachmentReference>? Attachments = null,
+    string? RetryOf = null) : IAction;
 
 // A reroll's turn: the message the conversation ends on (rerunOf, its entry id) answered again, with its
 // own files, on the model asked for (none: the topic's own).

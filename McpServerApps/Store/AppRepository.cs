@@ -19,6 +19,8 @@ public sealed partial class AppRepository(string gitDirectory, string workTree)
     // tree holds nothing the agent did not mean to publish but a file still on its way into it.
     private static readonly string[] _addAll = ["add", "--all", "--force", "--", ":/", $":(exclude,top,glob)**/{ArrivingFiles.Name}*"];
 
+    private static readonly string[] _branchLocks = ["HEAD.lock", Path.Combine("refs", "heads", "main.lock")];
+
     public string GitDirectory => gitDirectory;
     public string WorkTree => workTree;
 
@@ -53,23 +55,41 @@ public sealed partial class AppRepository(string gitDirectory, string workTree)
     }
 
     // Commits whatever the working tree holds now, or answers null when it holds what the last
-    // commit holds (there is then nothing new to serve).
+    // commit holds (there is then nothing new to serve). One at a time: the caller holds the app.
     public async Task<string?> CommitAllAsync(string message, CancellationToken ct)
     {
-        // The index starts empty, so every file is read for what it holds: kept, git would take one as unchanged
-        // by its size and times to the second, and a rewrite of the same length in the same second (or after the
-        // clock stepped back) was left out of a publish that then said nothing had changed.
-        await GitAsync(ct, "read-tree", "--empty");
-        await GitAsync(ct, _addAll);
-        var staged = await RunAsync(ct, "diff", "--cached", "--quiet");
-        var hasHead = (await RunAsync(ct, "rev-parse", "--verify", "--quiet", "HEAD")).ExitCode == 0;
-        if (staged.ExitCode == 0 && hasHead)
-        {
-            return null;
-        }
+        // Nothing else commits here, so a lock on the branch was left by one killed as it committed.
+        _branchLocks.Select(name => Path.Combine(gitDirectory, name)).ToList().ForEach(File.Delete);
 
-        await GitAsync(ct, "commit", "--quiet", "--allow-empty", "--no-verify", "-m", message);
-        return await HeadAsync(ct);
+        // Through an index of its own, gone after. It starts empty, so every file is read for what it holds: kept, git
+        // would take one as unchanged by its size and times to the second, and a rewrite of the same length in the same
+        // second (or after the clock stepped back) was left out of a publish that then said nothing had changed. And
+        // the lock git holds on it, which one killed midway never lets go of, is gone with it.
+        var scratch = Directory.CreateTempSubdirectory("app-commit-");
+        var apart = new Dictionary<string, string> { ["GIT_INDEX_FILE"] = Path.Combine(scratch.FullName, "index") };
+        try
+        {
+            await GitAsync(apart, ct, _addAll);
+            var staged = await RunAsync(apart, ct, "diff", "--cached", "--quiet");
+            if (staged.ExitCode == 0 && await HeadAsync(ct) is not null)
+            {
+                return null;
+            }
+
+            // To its end once begun: it holds the branch's own lock.
+            await GitAsync(apart, CancellationToken.None, "commit", "--quiet", "--allow-empty", "--no-verify", "-m", message);
+            return await HeadAsync(CancellationToken.None);
+        }
+        catch (OperationCanceledException)
+        {
+            // What was added and never committed counts as the app's (BuiltAppStore.SizeOf).
+            await RunAsync(CancellationToken.None, "prune", "--expire=now");
+            throw;
+        }
+        finally
+        {
+            scratch.Delete(recursive: true);
+        }
     }
 
     public async Task<string?> HeadAsync(CancellationToken ct)

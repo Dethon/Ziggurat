@@ -11,7 +11,7 @@ import { emptyDay, nothingSaid } from "../days";
 import { askNow, changeNow, type Behind } from "../edit";
 import { errorMessage } from "../errors";
 import { formatDays } from "../format";
-import { useMinute } from "../clock";
+import { useMinute, useReturn } from "../clock";
 import { periodRecord } from "../records";
 import { useSettings } from "../settings";
 import { openReads } from "../reads";
@@ -68,6 +68,7 @@ export function CycleScreen({ readOnly = false }: { readOnly?: boolean }) {
   useEffect(() => {
     void load();
   }, [load]);
+  useReturn(load);
 
   const all = periods ?? [];
   const status = cycleStatus(all, today);

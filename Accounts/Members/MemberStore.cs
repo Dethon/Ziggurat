@@ -103,6 +103,19 @@ public sealed class MemberStore(IDbContextFactory<AccountsDbContext> contexts, A
             .ToList();
     }
 
+    // Everyone nothing runs for, whatever is on for them: disabled, or of a suspended household. For the same work,
+    // which no refusal meets on its way.
+    public async Task<IReadOnlyList<(string TenantId, string UserId)>> StoppedAsync(CancellationToken ct)
+    {
+        await using var db = await contexts.CreateDbContextAsync(ct);
+        return (await db.Users
+                .Where(u => u.DisabledAt != null || db.Tenants.Any(t => t.Id == u.TenantId && t.SuspendedAt != null))
+                .Select(u => new { u.TenantId, u.Id })
+                .ToListAsync(ct))
+            .Select(u => (u.TenantId, u.Id))
+            .ToList();
+    }
+
     public async Task<bool> SetUsesSugaryAsync(string tenantId, string userId, bool on, CancellationToken ct)
     {
         await using var db = await contexts.CreateDbContextAsync(ct);

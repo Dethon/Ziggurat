@@ -128,8 +128,11 @@ public sealed class PersonTurnsTests : IDisposable
     }
 
     [Fact]
-    public async Task ASnapshot_CarriesARerunAndAContinueAsTheLiveSendsDo()
+    public async Task ASnapshot_CarriesARerunARetryAndAContinueAsTheLiveSendsDo()
     {
+        var (retry, _) = await SnapshotSentAsync(new TurnMessage("hola", "c-2", null, null, RetryOf: "c-1"));
+        retry.RetryOf.ShouldBe("c-1");
+
         var (rerun, _) = await SnapshotSentAsync(new TurnMessage("hola", null, null, null, RerunOf: "u1"));
         var (continued, _) = await SnapshotSentAsync(
             new TurnMessage(Continuation.Instruction, null, null, null, Continuation: true));
@@ -206,7 +209,7 @@ public sealed class PersonTurnsTests : IDisposable
     {
         public bool Fails { get; set; }
 
-        public Task<ResolvedAccount?> SessionAsync(string userId, string sessionId, CancellationToken ct)
+        public Task<SessionStanding> SessionAsync(string userId, string sessionId, CancellationToken ct)
         {
             if (Fails)
             {
@@ -214,8 +217,8 @@ public sealed class PersonTurnsTests : IDisposable
             }
 
             var account = new Account("home", userId);
-            return Task.FromResult<ResolvedAccount?>(
-                new ResolvedAccount(account, userId, TestAssertions.Of(account, ChannelIds.SignalR, sessionId: sessionId)));
+            return Task.FromResult<SessionStanding>(
+                new SessionStanding.Live(new ResolvedAccount(account, userId, TestAssertions.Of(account, ChannelIds.SignalR, sessionId: sessionId))));
         }
     }
 }

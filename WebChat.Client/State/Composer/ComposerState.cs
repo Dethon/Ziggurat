@@ -60,6 +60,9 @@ public sealed record ComposerState
     // is theirs alone.
     public HandedWords? Handed { get; init; }
 
+    // By topic, the retry that landed in its composer last: sent as it stands, it still says the failed message again.
+    public IReadOnlyDictionary<string, ReturnedMessage> RetriesByTopic { get; init; } = new Dictionary<string, ReturnedMessage>();
+
     // The words of a send waiting for the connection to come back, shown as waiting; null when
     // nothing is. One at a time: the composer takes no second send until this one has gone or come back.
     public string? HeldSend { get; init; }

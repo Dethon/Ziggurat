@@ -245,6 +245,32 @@ public class ChatMonitorDeliveryIdentityTests
         webchat.SentReplies.ShouldAllBe(r => r.AgentInitiated == true);
     }
 
+    // Told which words are its own as it is announced, a channel tells them from those of one stopped before its first.
+    [Theory]
+    [InlineData(null)]
+    [InlineData("7:42")]
+    public async Task Monitor_AnAgentInitiatedTurn_IsAnnouncedUnderTheKeyItsRepliesCarry(string? conversationId)
+    {
+        var fire = new ChannelMessage
+        {
+            ConversationId = "sched-morning-news-12345",
+            Content = "do the thing",
+            Sender = "scheduler",
+            ChannelId = "scheduling",
+            AgentId = "jonas",
+            Origin = new MessageOrigin(MessageOriginKind.Schedule, "morning-news"),
+            ReplyTo = [new ReplyTarget("webchat", conversationId)]
+        };
+        var webchat = new FakeChannelConnection { ChannelId = "webchat", ConversationIdToReturn = _mintedKey.ConversationId };
+        webchat.Complete();
+
+        await RunAsync([MonitorTestMocks.CreateChannel("scheduling", fire), webchat]);
+
+        webchat.AnnouncedKeys.ShouldHaveSingleItem().ShouldNotBeNullOrEmpty();
+        webchat.SentReplies.ShouldNotBeEmpty();
+        webchat.SentReplies.ShouldAllBe(r => r.TurnKey == webchat.AnnouncedKeys[0]);
+    }
+
     private static Task RunAsync(IReadOnlyList<IChannelConnection> channels) =>
         new ChatMonitor(
             ConnectionSet.Of(channels),

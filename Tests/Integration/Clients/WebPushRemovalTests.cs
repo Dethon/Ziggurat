@@ -45,15 +45,15 @@ public sealed class WebPushRemovalTests(RedisFixture fixture) : IClassFixture<Re
     {
         var sessions = new Mock<ISessionAccounts>();
         sessions.Setup(s => s.SessionAsync(_her.UserId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Returns(async () =>
+            .Returns(async Task<SessionStanding> () =>
             {
                 if (gone)
                 {
-                    return new ResolvedAccount(_her, "Her", "assertion");
+                    return new SessionStanding.Live(new ResolvedAccount(_her, "Her", "assertion"));
                 }
 
                 await meanwhile();
-                return null;
+                return new SessionStanding.Ended();
             });
         var sender = new Mock<IPushMessageSender>();
         sender.Setup(s => s.SendAsync(

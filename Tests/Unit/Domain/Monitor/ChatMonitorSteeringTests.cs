@@ -598,7 +598,7 @@ public class ChatMonitorSteeringTests
         failedShown.Select(m => m.Role == ChatRole.Assistant && m.IsFailedTurn()).ShouldBe([false, false, true]);
         var names = run.Line().Skip(3).Take(2).Select(m => m.GetEntryId()).ToList();
 
-        run.Send("and in red");
+        run.Send("and in red", retryOf: names[^1]);
         await run.FinishAsync();
 
         run.StoredLine().Skip(3).ShouldBe(["user: no, the other one", "user: and in red", "assistant: Both answered"]);

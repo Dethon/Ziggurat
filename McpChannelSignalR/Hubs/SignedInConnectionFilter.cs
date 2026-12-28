@@ -51,7 +51,12 @@ internal sealed class SignedInConnectionFilter(
         // (a member whose WebChat was just turned off stayed in the chat). Joined first, a change is either
         // announced to it or already in this answer.
         var session = await SessionOfAsync(account, context.Context.ConnectionAborted);
-        context.Context.Items[ChatHub.DisplayNameItem] = session.Answer?.DisplayName;
+        context.Context.Items[ChatHub.DisplayNameItem] = session switch
+        {
+            SessionStanding.Live live => live.Person.DisplayName,
+            SessionStanding.Suspended suspended => suspended.Person.DisplayName,
+            _ => null
+        };
         await next(context);
         connections.Opened(account.UserId);
         sessionConnections.Opened(context.Context, account);
@@ -69,23 +74,14 @@ internal sealed class SignedInConnectionFilter(
     // connection, which the session check signs as things are or refuses. A session that could not be
     // read decides nothing: an outage is not a change, and a page told so on every connection would renew
     // for as long as it lasted.
-    private async Task<bool> IsOutOfDateAsync(ForwardedAccount account, SessionRead session, CancellationToken ct)
+    private async Task<bool> IsOutOfDateAsync(ForwardedAccount account, SessionStanding? session, CancellationToken ct) => session switch
     {
-        if (!session.WasRead)
-        {
-            return false;
-        }
-
-        if (session.Answer is not { HouseholdSuspended: false } answer)
-        {
-            return true;
-        }
-
-        return await assertions.VerifyAsync(answer.Assertion, ChannelIds.SignalR, ct) is { } now
-               && !now.Roles.ToHashSet().SetEquals(account.Roles);
-    }
-
-    private readonly record struct SessionRead(bool WasRead, ResolvedAccount? Answer);
+        null => false,
+        SessionStanding.Live { Person.Assertion: var assertion } =>
+            await assertions.VerifyAsync(assertion, ChannelIds.SignalR, ct) is { } now
+            && !now.Roles.ToHashSet().SetEquals(account.Roles),
+        _ => true
+    };
 
     public Task OnDisconnectedAsync(
         HubLifetimeContext context, Exception? exception, Func<HubLifetimeContext, Exception?, Task> next)
@@ -110,22 +106,23 @@ internal sealed class SignedInConnectionFilter(
     // mid-connection often enough to ask on every message — of the session the assertion named, the
     // one way the accounts service answers the chat hub's person. The assertion already said who this
     // is, so a name the service could not give is never a reason to refuse the person: their turns go
-    // out under the account's id instead (and a session gone by now refuses each turn anyway).
-    private async Task<SessionRead> SessionOfAsync(ForwardedAccount account, CancellationToken ct)
+    // out under the account's id instead (and a session gone by now refuses each turn anyway). Null when it
+    // could not be read.
+    private async Task<SessionStanding?> SessionOfAsync(ForwardedAccount account, CancellationToken ct)
     {
         if (account.SessionId is not { } sessionId)
         {
-            return default;
+            return null;
         }
 
         try
         {
-            return new SessionRead(true, await sessions.SessionAsync(account.UserId, sessionId, ct));
+            return await sessions.SessionAsync(account.UserId, sessionId, ct);
         }
         catch (AccountsUnavailableException ex)
         {
             logger.LogWarning(ex, "Could not read the session of account {UserId}; its turns carry the id", account.UserId);
-            return default;
+            return null;
         }
     }
 }

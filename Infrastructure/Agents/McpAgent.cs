@@ -266,6 +266,32 @@ public sealed class McpAgent : DisposableAgent
         AgentRunOptions? options,
         [EnumeratorCancellation] CancellationToken ct)
     {
+        ObjectDisposedException.ThrowIf(_isDisposed == 1, this);
+        var session = thread ?? await CreateSessionAsync(ct);
+
+        // What this turn's workers do is said in its reply while the call that runs them is still out,
+        // and that its conversation is being summarised while the request that will read the summary waits.
+        // Kept as the reply passes, all of it from the first thing that can fail, and what is said beside it is
+        // read in after: that is no part of the reply, and kept, the model would read a worker's steps as its own.
+        var beside = new BesideReply();
+        var reply = beside.Read(
+            read => _history.Keeping(
+                session, messageList, ReplyAsync(messageList, session, options, beside, read),
+                (options as TurnRunOptions)?.Steering, read),
+            ct);
+        await foreach (var update in reply.WithCancellation(ct))
+        {
+            yield return update;
+        }
+    }
+
+    private async IAsyncEnumerable<AgentResponseUpdate> ReplyAsync(
+        IReadOnlyList<ChatMessage> messageList,
+        AgentSession thread,
+        AgentRunOptions? options,
+        BesideReply beside,
+        [EnumeratorCancellation] CancellationToken ct)
+    {
         var turnConfig = _turnConfigs.Resolve(messageList, options);
         var effectiveModel = turnConfig.ModelOverride ?? _model;
 
@@ -279,7 +305,7 @@ public sealed class McpAgent : DisposableAgent
             asked.SetModel(effectiveModel);
             asked.SetExactEffort(turnConfig.Effort?.OpenRouterName);
         }
-        var source = RunCoreStreamingInnerAsync(messageList, thread, options, turnConfig, ct);
+        var source = RunInSessionAsync(messageList, thread, options, turnConfig, beside, ct);
 
         using var total = _metricsPublisher.MeasureLatency(
             LatencyStage.LlmTotal, _conversationId, model: effectiveModel);
@@ -296,15 +322,14 @@ public sealed class McpAgent : DisposableAgent
         }
     }
 
-    private async IAsyncEnumerable<AgentResponseUpdate> RunCoreStreamingInnerAsync(
+    private async IAsyncEnumerable<AgentResponseUpdate> RunInSessionAsync(
         IReadOnlyList<ChatMessage> messageList,
-        AgentSession? thread,
+        AgentSession thread,
         AgentRunOptions? options,
         TurnConfig turnConfig,
+        BesideReply beside,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_isDisposed == 1, this);
-        thread ??= await CreateSessionAsync(cancellationToken);
         var reconciled = turnConfig.App is { } app
             ? await AppSessionAsync(thread, app, cancellationToken)
             : await GetOrCreateSessionAsync(thread, _reach, _domainTools, cancellationToken);
@@ -321,19 +346,11 @@ public sealed class McpAgent : DisposableAgent
 
         var steering = (options as TurnRunOptions)?.Steering;
         var mocked = (options as TurnRunOptions)?.MockedWrites;
-        // What this turn's workers do is said in its reply while the call that runs them is still out,
-        // and that its conversation is being summarised while the request that will read the summary waits.
-        var beside = new BesideReply();
         options = TurnConfigResolver.AreTheAgentsToBuild(options)
             ? _turnOptions.Build(Surface(reconciled, turnConfig), conversationContext, turnConfig, steering, mocked, beside.Say)
             : options;
 
-        // Kept as it passes, and what is said beside it is read in after: that is no part of the reply, and
-        // kept, the model would read a worker's steps as its own.
-        var reply = beside.Read(
-            ct => _history.Keeping(thread, _innerAgent.RunStreamingAsync(messageList, thread, options, ct), steering, ct),
-            cancellationToken);
-        await foreach (var update in reply.WithCancellation(cancellationToken))
+        await foreach (var update in _innerAgent.RunStreamingAsync(messageList, thread, options, cancellationToken))
         {
             yield return update;
         }
