@@ -6,6 +6,7 @@ using WebChat.Client.Models;
 using WebChat.Client.Services.Streaming;
 using WebChat.Client.State;
 using WebChat.Client.State.AgentSettings;
+using WebChat.Client.State.Approval;
 using WebChat.Client.State.Composer;
 using WebChat.Client.State.Connection;
 using WebChat.Client.State.Effects;
@@ -56,7 +57,8 @@ public sealed class SendMessageEffectTests : IDisposable
         var agentSettings = new AgentSettingsStore(_dispatcher);
         var streams = new TopicStreams(_dispatcher, _messagesStore);
         var newConversation = new NewConversation(
-            _dispatcher, _topicsStore, open, agentSettings, _sessionService, _topicService, _liveConnection, _time);
+            _dispatcher, _topicsStore, open, agentSettings, new ApprovalWaiverStore(_dispatcher), _sessionService,
+            _topicService, new FakeApprovalService(), _liveConnection, _time);
         _effect = new SendMessageEffect(
             _dispatcher,
             _topicsStore,

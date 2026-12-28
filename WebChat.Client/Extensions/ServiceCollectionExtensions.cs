@@ -39,6 +39,7 @@ public static class ServiceCollectionExtensions
             services.AddScoped<ConnectionStore>();
             services.AddScoped<ShownConnection>();
             services.AddScoped<ApprovalStore>();
+            services.AddScoped<ApprovalWaiverStore>();
             services.AddScoped<QuestionStore>();
             services.AddScoped<WebChat.Client.Components.Chat.ImageViewer>();
             services.AddScoped<AlertStore>();
@@ -150,6 +151,7 @@ public static class ServiceCollectionExtensions
             services.AddScoped<TopicShareEffect>();
             services.AddScoped<TopicArchiveEffect>();
             services.AddScoped<TopicConfigEffect>();
+            services.AddScoped<ApprovalWaiverEffect>();
             services.AddScoped<WaitingApprovalsEffect>();
             services.AddScoped<WaitingQuestionsEffect>();
             services.AddScoped<RingingAlertsEffect>();

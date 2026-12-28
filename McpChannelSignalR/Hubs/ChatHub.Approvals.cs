@@ -1,3 +1,5 @@
+using Domain.Contracts;
+using Domain.Conversations;
 using Domain.DTOs;
 using Domain.DTOs.WebChat;
 using McpChannelSignalR.Internal;
@@ -65,6 +67,33 @@ public sealed partial class ChatHub
         _ = approvalService.RespondToApprovalAsync(approvalId, result.ToString());
         return true;
     }
+
+    // Whether the caller waived this conversation's approvals: their own, whoever else is in it.
+    public async Task<bool> GetApprovalsWaived(
+        string agentId, long chatId, string topicId, [FromServices] IApprovalWaivers waivers)
+    {
+        var stored = await StoredTopicAsync(agentId, chatId, topicId);
+        RequireSees(stored);
+        return await waivers.IsWaivedAsync(ConversationOf(stored), SignedIn.Account, Context.ConnectionAborted);
+    }
+
+    // It covers the turns acting for the caller alone, so whoever may take one here may waive for their own.
+    public async Task SetApprovalsWaived(
+        string agentId, long chatId, string topicId, bool waived, [FromServices] IApprovalWaivers waivers)
+    {
+        var stored = await StoredTopicAsync(agentId, chatId, topicId);
+        RequireMayContinue(stored);
+        await waivers.SetAsync(ConversationOf(stored), SignedIn.Account, waived, CancellationToken.None);
+        await hubSender.SendToGroupAsync(
+            TopicAudience.Account(SignedIn.UserId), "OnApprovalsWaived", new ApprovalsWaivedNotification(topicId, waived));
+    }
+
+    private async Task<TopicMetadata> StoredTopicAsync(string agentId, long chatId, string topicId) =>
+        await threadStore.GetTopicAsync(SignedIn.TenantId, agentId, chatId, topicId)
+        ?? throw new HubException(NoSuchConversation);
+
+    private static string ConversationOf(TopicMetadata topic) =>
+        new ConversationIdentity(topic.ChatId, topic.ThreadId).ConversationId;
 
     // For a page that was not open when another channel asked.
     public IReadOnlyList<ToolApprovalRequestMessage> GetOfferedApprovals() =>

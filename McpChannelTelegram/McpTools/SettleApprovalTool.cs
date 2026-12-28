@@ -21,7 +21,7 @@ public sealed class SettleApprovalTool
     public static async Task<string> RunAsync(
         string approvalId, ToolApprovalResult result, IServiceProvider services, CancellationToken cancellationToken)
     {
-        await services.GetRequiredService<ApprovalCallbackRouter>().SettleAsync(approvalId, cancellationToken);
+        await services.GetRequiredService<ApprovalCallbackRouter>().SettleAsync(approvalId, result, cancellationToken);
         return "settled";
     }
 }

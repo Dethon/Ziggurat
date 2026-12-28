@@ -129,6 +129,9 @@ public static class Icons
         "M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2Zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4a1.5 1.5 0 0 0-3 0v.68C7.63 "
         + "5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2Z");
 
+    // Approvals skipped: on without stopping, beside the menu's gear.
+    public static readonly IconGlyph SkipAhead = Filled("M4 18l8.5-6L4 6Zm9-12v12l8.5-6Z");
+
     public static readonly IconGlyph Ring = Filled(
         "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16Z");
 

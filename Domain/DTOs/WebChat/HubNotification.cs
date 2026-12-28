@@ -61,6 +61,10 @@ public record ApprovalResolvedNotification(
     string? SpaceSlug = null,
     bool AnsweredElsewhere = false);
 
+// This person waived the conversation's approvals, or took it back (IApprovalWaivers): told to every page they have
+// open and to nobody else's, since it is theirs alone in a shared conversation too.
+public record ApprovalsWaivedNotification(string TopicId, bool Waived);
+
 // The model's question waits in a topic: told to whoever may see the topic, on its page or not, so the
 // topic's row is marked while they are in another one. A page asks for every one still waiting as it
 // connects (GetWaitingQuestions), since one asked while it was away told it nothing.

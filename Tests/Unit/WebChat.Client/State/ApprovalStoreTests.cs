@@ -111,7 +111,7 @@ public sealed class ApprovalStoreTests : IDisposable
         _dispatcher.Dispatch(new ApprovalResolved("approval-1", AnsweredElsewhere: true));
 
         ApprovalCard.Of(_store.State, "fran")
-            .ShouldBe(new ApprovalCard(Approval("approval-1"), ApprovalCardStatus.AnsweredElsewhere));
+            .ShouldBe(new ApprovalCard(Approval("approval-1"), ApprovalCardStatus.AnsweredElsewhere, "topic-1"));
         _dispatcher.Dispatch(new ClearApproval("approval-1"));
         _store.State.CurrentRequest.ShouldBeNull();
     }

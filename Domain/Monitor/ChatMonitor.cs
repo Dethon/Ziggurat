@@ -54,7 +54,10 @@ public class ChatMonitor(
     CheckCallVerifier? checks = null,
     // Where the pictures a tool showed the model rest, copied to a channel that draws tool calls.
     // Optional: with none, a call names no pictures.
-    IReadImageStore? readImages = null)
+    IReadImageStore? readImages = null,
+    // Who waived the approvals of which conversation. Optional because its absence is safe: with none,
+    // everybody is asked.
+    IApprovalWaivers? waivers = null)
 {
     // Whether a built app's check may ask at all: a host that registered no verifier refuses every one.
     internal bool BelievesChecks => checks is not null;
@@ -198,7 +201,7 @@ public class ChatMonitor(
     {
         await using var conversation = new ConversationGroup(
             agentKey, channels, agentFactory, _targetResolver, threadResolver, metricsPublisher, memoryRecallHook,
-            skillPreloader, assertions, delegations, standing, agentDefinitions, logger, skillsOffered, checks);
+            skillPreloader, assertions, delegations, standing, agentDefinitions, logger, skillsOffered, checks, waivers);
 
         await foreach (var turnUpdate in conversation.RunAsync(group, group.Complete, ct).WithCancellation(ct))
         {

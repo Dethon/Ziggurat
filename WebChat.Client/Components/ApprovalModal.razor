@@ -4,6 +4,7 @@
 @inherits StoreSubscriberComponent
 @inject ApprovalStore ApprovalStore
 @inject UserIdentityStore IdentityStore
+@inject TopicsStore TopicsStore
 @inject ApprovalResponder ApprovalResponder
 @inject IDispatcher Dispatcher
 
@@ -60,6 +61,13 @@
                     <button class="btn btn-approve" @onclick="HandleApprove" disabled="@_isResponding">
                         Approve
                     </button>
+                    @* A line of its own: it answers more than this question. *@
+                    @if (_card.MayWaive)
+                    {
+                        <button class="btn btn-waive" @onclick="HandleWaive" disabled="@_isResponding">
+                            Approve everything in @(_card.TopicId == _openTopicId ? "this" : "that") conversation
+                        </button>
+                    }
                 }
                 else
                 {
@@ -79,6 +87,7 @@
 
 @code {
     private ApprovalCard? _card;
+    private string? _openTopicId;
     private bool _isResponding;
 
     protected override void OnInitialized()
@@ -90,6 +99,7 @@
         Subscribe(IdentityStore.StateObservable,
             identity => ApprovalCard.Of(ApprovalStore.State, identity.SignedIn?.UserId),
             card => _card = card);
+        Subscribe(TopicsStore.StateObservable, s => s.SelectedTopicId, topicId => _openTopicId = topicId);
     }
 
     // Closing a card someone else answers, or one already answered, answers nothing.
@@ -104,6 +114,8 @@
     private async Task HandleApprove() => await RespondAsync(ToolApprovalResult.Approved);
 
     private async Task HandleAlways() => await RespondAsync(ToolApprovalResult.ApprovedAndRemember);
+
+    private async Task HandleWaive() => await RespondAsync(ToolApprovalResult.ApprovedForConversation);
 
     private async Task HandleReject() => await RespondAsync(ToolApprovalResult.Rejected);
 

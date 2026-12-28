@@ -28,12 +28,18 @@ public sealed class ApprovalRelay(
     IEnumerable<IChannelConnection> channels,
     ILogger logger,
     TimeProvider time,
-    IAccountStanding? standing = null) : IToolApprovalHandler
+    IAccountStanding? standing = null,
+    // Optional as the standing is: with none, nothing is ever waived.
+    IApprovalWaivers? waivers = null) : IToolApprovalHandler
 {
     // How often a waiting question asks whether its asker is still somebody the agent acts for. The
     // standing is the household view's, kept a minute and dropped on the announcement, so this is the
     // grain a disabling reaches a question at, not a cost.
     public static readonly TimeSpan StandingCheck = TimeSpan.FromSeconds(15);
+
+    // How soon a question already waiting notices its asker waived the conversation's approvals: from the menu,
+    // from another channel, or on another question of the same message.
+    public static readonly TimeSpan WaiverCheck = TimeSpan.FromSeconds(1);
 
     // As long as Telegram has always waited for a tap: long enough to reach a phone, short enough
     // that a turn nobody could be asked in does not hold its conversation.
@@ -61,13 +67,16 @@ public sealed class ApprovalRelay(
         var disabled = standing is null
             ? Task.Delay(Timeout.InfiniteTimeSpan, asking.Token)
             : DisabledAsync(asker, asking.Token);
+        var waived = waivers is null || !ask.Waivable
+            ? Task.Delay(Timeout.InfiniteTimeSpan, asking.Token)
+            : WaivedAsync(ask, asking.Token);
         Exception? anchorFailure = null;
 
         try
         {
             while (waiting.Count > 0)
             {
-                var done = await Task.WhenAny(waiting.Select(w => w.Task).Append(window).Append(disabled));
+                var done = await Task.WhenAny(waiting.Select(w => w.Task).Append(window).Append(disabled).Append(waived));
                 ct.ThrowIfCancellationRequested();
                 if (done == window)
                 {
@@ -83,6 +92,13 @@ public sealed class ApprovalRelay(
                     return ToolApprovalResult.Rejected;
                 }
 
+                if (done == waived)
+                {
+                    var released = await StillTheAskersAsync(ask, ToolApprovalResult.AutoApproved, ct);
+                    _ = SettleAsync(ask, winner: null, released, asking);
+                    return released;
+                }
+
                 // By position, never by task alone: an offer answered before it awaited anything is
                 // the runtime's one cached task for its answer, so two channels that could not show
                 // the question hand back the same task.
@@ -93,6 +109,11 @@ public sealed class ApprovalRelay(
                 if (answer is { } given)
                 {
                     var result = await StillTheAskersAsync(ask, given, ct);
+                    if (result is ToolApprovalResult.ApprovedForConversation)
+                    {
+                        await WaiveAsync(ask, asker, ct);
+                    }
+
                     _ = SettleAsync(ask, channel, result, asking);
                     return result;
                 }
@@ -122,6 +143,50 @@ public sealed class ApprovalRelay(
             asking.Dispose();
             throw;
         }
+    }
+
+    public Task<bool> AreApprovalsWaivedAsync(
+        string conversationId, ConversationContext? turn, CancellationToken cancellationToken) =>
+        Principal.Of(turn)?.Account is { } person
+            ? IsWaivedAsync(conversationId, person, cancellationToken)
+            : Task.FromResult(false);
+
+    // A waiver that cannot be read is none: its person is asked, as they were before they gave it.
+    private async Task<bool> IsWaivedAsync(string conversationId, Account person, CancellationToken ct)
+    {
+        try
+        {
+            return waivers is not null && await waivers.IsWaivedAsync(conversationId, person, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Whether {UserId} waived the approvals of {ConversationId} could not be read",
+                person.UserId, conversationId);
+            return false;
+        }
+    }
+
+    // Before the turn goes on, so its very next call finds it. One that cannot be kept costs the waiver and not
+    // the yes it came with: the person is asked again.
+    private async Task WaiveAsync(ApprovalAsk ask, Account asker, CancellationToken ct)
+    {
+        try
+        {
+            await (waivers?.SetAsync(ask.ConversationId, asker, waived: true, ct) ?? Task.CompletedTask);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "The approvals {UserId} waived in {ConversationId} could not be kept as waived",
+                asker.UserId, ask.ConversationId);
+        }
+    }
+
+    private async Task WaivedAsync(ApprovalAsk ask, CancellationToken ct)
+    {
+        do
+        {
+            await Task.Delay(WaiverCheck, time, ct);
+        } while (!await IsWaivedAsync(ask.ConversationId, ask.Asker!, ct));
     }
 
     // Asked where the turn asked alone: a question belongs to the work in front of the person, and
@@ -242,7 +307,7 @@ public sealed class ApprovalRelay(
     private async Task<ToolApprovalResult> StillTheAskersAsync(ApprovalAsk ask, ToolApprovalResult given, CancellationToken ct)
     {
         if (standing is null || ask.Asker is not { } asker
-            || given is not (ToolApprovalResult.Approved or ToolApprovalResult.ApprovedAndRemember))
+            || !given.LetsThrough())
         {
             return given;
         }
@@ -268,7 +333,7 @@ public sealed class ApprovalRelay(
     // Off the turn: the answer is in, and telling the others is no reason to make the tool wait.
     // Settled before being called off, so a channel still showing the question says who answered it
     // rather than only taking it down.
-    // With no winner — refused for a disabling — every channel is told, the one the turn asked in too.
+    // With no winner — refused for a disabling, let through by a waiver — every channel is told, the one the turn asked in too.
     private async Task SettleAsync(
         ApprovalAsk ask, IChannelConnection? winner, ToolApprovalResult result, CancellationTokenSource asking)
     {

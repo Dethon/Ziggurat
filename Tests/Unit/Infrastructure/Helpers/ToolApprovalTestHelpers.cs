@@ -12,6 +12,21 @@ internal sealed class TestApprovalHandler(ToolApprovalResult result) : IToolAppr
     public List<string> ConversationIds { get; } = [];
     public List<ApprovalAsk> Asks { get; } = [];
 
+    // Whether the turn's person waived the conversation's approvals, and what each read of it named.
+    public bool Waived { get; set; }
+    public List<(string ConversationId, ConversationContext? Turn)> WaiversRead { get; } = [];
+
+    public Task<bool> AreApprovalsWaivedAsync(
+        string conversationId, ConversationContext? turn, CancellationToken cancellationToken)
+    {
+        lock (RequestedApprovals)
+        {
+            WaiversRead.Add((conversationId, turn));
+        }
+
+        return Task.FromResult(Waived);
+    }
+
     public Task<ToolApprovalResult> RequestApprovalAsync(ApprovalAsk ask, CancellationToken cancellationToken)
     {
         // Locked: concurrent invocation can ask about two calls of one iteration at once.

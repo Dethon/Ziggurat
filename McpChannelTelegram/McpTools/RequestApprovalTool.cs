@@ -53,6 +53,7 @@ public sealed class RequestApprovalTool
         var botClient = registry.GetBotForChat(chatId)
                         ?? throw new InvalidOperationException($"No bot registered for chat {chatId}");
 
+        var asker = Principal.Of(turn)?.Account;
         var access = services.GetRequiredService<TelegramAccess>();
         var answerers = await Answerers.OfTurnAsync(turn, chatId, access);
         var (id, resultTask) = router.RegisterApproval(_approvalTimeout, answerers, cancellationToken, p.ApprovalId);
@@ -61,14 +62,14 @@ public sealed class RequestApprovalTool
             chatId,
             ApprovalCallbackRouter.FormatApprovalMessage(p.Requests, group: chatId < 0),
             ParseMode.Html,
-            replyMarkup: ApprovalCallbackRouter.CreateApprovalKeyboard(id),
+            replyMarkup: ApprovalCallbackRouter.CreateApprovalKeyboard(id, asker, p.Requests, askedHere: true),
             messageThreadId: threadId,
             cancellationToken: CancellationToken.None);
         router.Shown(id, botClient, chatId, sent.MessageId);
 
         // Asked in a group, the question is also put in its asker's private chat with the bot, where
         // a phone shows it to them alone; the same keyboard answers it from either.
-        if (chatId < 0 && Principal.Of(turn)?.Account is { } asker)
+        if (chatId < 0 && asker is not null)
         {
             try
             {

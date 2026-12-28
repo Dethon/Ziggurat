@@ -430,6 +430,114 @@ public class ApprovalRelayTests
         (await answered).ShouldBe(ToolApprovalResult.Rejected);
     }
 
+    // The yes that waives: kept for its asker before the turn goes on, so the turn's next call is not asked.
+    [Fact]
+    public async Task ApprovingForTheConversation_WaivesItForItsAskerAlone()
+    {
+        var webchat = new ApprovalChannel("signalr");
+        var telegram = new ApprovalChannel("telegram");
+        var waivers = new InMemoryApprovalWaivers();
+        var ask = Ask(PersonsTurn("signalr", _fran));
+        var relay = Waiving(waivers, webchat, telegram);
+
+        var answered = relay.RequestApprovalAsync(ask, CancellationToken.None);
+        telegram.Answer(ToolApprovalResult.ApprovedForConversation);
+
+        (await answered).ShouldBe(ToolApprovalResult.ApprovedForConversation);
+        waivers.Kept.ShouldBe([("1:2", _fran)]);
+        (await relay.AreApprovalsWaivedAsync("1:2", PersonsTurn("signalr", _fran), CancellationToken.None)).ShouldBeTrue();
+        (await relay.AreApprovalsWaivedAsync("1:2", PersonsTurn("signalr", new Account("home", "laura")), CancellationToken.None))
+            .ShouldBeFalse();
+        (await relay.AreApprovalsWaivedAsync("1:2", PersonsTurn("signalr", null), CancellationToken.None)).ShouldBeFalse();
+        await Eventually.Until(() => webchat.Settled.Count == 1, "the anchor to be told");
+        webchat.Settled.ShouldHaveSingleItem().ShouldBe((ask.ApprovalId, ToolApprovalResult.ApprovedForConversation));
+    }
+
+    // A waiver is let through as any yes is: only from somebody the agent still acts for.
+    [Fact]
+    public async Task AWaiverFromAnAskerDisabledSince_IsRefused_AndNotKept()
+    {
+        var webchat = new ApprovalChannel("signalr");
+        var waivers = new InMemoryApprovalWaivers();
+        var standing = new Standing();
+
+        var answered = Waiving(waivers, standing, webchat)
+            .RequestApprovalAsync(Ask(PersonsTurn("signalr", _fran)), CancellationToken.None);
+        standing.Now = AccountStanding.Disabled;
+        webchat.Answer(ToolApprovalResult.ApprovedForConversation);
+
+        (await answered).ShouldBe(ToolApprovalResult.Rejected);
+        waivers.Kept.ShouldBeEmpty();
+    }
+
+    // The store being away costs the waiver, never the yes it came with; and a waiver that cannot be read is
+    // none, so the person is asked.
+    [Fact]
+    public async Task WithTheWaiversAway_TheCallIsStillApproved_AndTheNextIsAsked()
+    {
+        var webchat = new ApprovalChannel("signalr");
+        var waivers = new InMemoryApprovalWaivers { Away = true };
+        var relay = Waiving(waivers, webchat);
+
+        var answered = relay.RequestApprovalAsync(Ask(PersonsTurn("signalr", _fran)), CancellationToken.None);
+        webchat.Answer(ToolApprovalResult.ApprovedForConversation);
+
+        (await answered).ShouldBe(ToolApprovalResult.ApprovedForConversation);
+        (await relay.AreApprovalsWaivedAsync("1:2", PersonsTurn("signalr", _fran), CancellationToken.None)).ShouldBeFalse();
+    }
+
+    // Waived from the menu, from Telegram, or on another card of the same message: a question already waiting
+    // is let through and taken down everywhere, rather than asked of somebody who said not to ask.
+    [Fact]
+    public async Task AWaiverGivenWhileAQuestionWaits_LetsItThrough_AndTakesItDownEverywhere()
+    {
+        var webchat = new ApprovalChannel("signalr");
+        var telegram = new ApprovalChannel("telegram");
+        var waivers = new InMemoryApprovalWaivers { Away = true };
+        var ask = Ask(PersonsTurn("signalr", _fran));
+
+        var answered = Waiving(waivers, webchat, telegram).RequestApprovalAsync(ask, CancellationToken.None);
+        // A read that fails while it waits says nothing: the question stays.
+        await _clock.AdvancePastAsync(ApprovalRelay.WaiverCheck);
+        await _clock.WaitForLiveAsync(ApprovalRelay.WaiverCheck);
+        answered.IsCompleted.ShouldBeFalse();
+        waivers.Away = false;
+        await waivers.SetAsync("1:2", _fran, waived: true, CancellationToken.None);
+        await _clock.AdvancePastLiveAsync(ApprovalRelay.WaiverCheck, ApprovalRelay.WaiverCheck);
+
+        (await answered).ShouldBe(ToolApprovalResult.AutoApproved);
+        await Eventually.Until(() => webchat.Settled.Count == 1 && telegram.Settled.Count == 1, "every channel to be told");
+        webchat.Settled.ShouldHaveSingleItem().ShouldBe((ask.ApprovalId, ToolApprovalResult.AutoApproved));
+        telegram.Settled.ShouldHaveSingleItem().ShouldBe((ask.ApprovalId, ToolApprovalResult.AutoApproved));
+    }
+
+    // Acting as the person on a site is asked about whatever they waived (user's decision, 2026-12-28), and a
+    // turn acting for nobody has nobody whose waiver it could be.
+    [Fact]
+    public async Task AWaiver_NeverAnswersACallAsThePerson()
+    {
+        var webchat = new ApprovalChannel("signalr");
+        var waivers = new InMemoryApprovalWaivers();
+        await waivers.SetAsync("1:2", _fran, waived: true, CancellationToken.None);
+        var asPerson = ApprovalAsk.For(
+            "1:2", [_buy[0] with { Screen = [ExecScreenCodes.AsPerson] }], PersonsTurn("signalr", _fran));
+
+        var answered = Waiving(waivers, webchat).RequestApprovalAsync(asPerson, CancellationToken.None);
+        await Eventually.Until(() => webchat.Asked.Count == 1, "the anchor to be asked");
+        await Eventually.Settle();
+
+        _clock.IsLive(ApprovalRelay.WaiverCheck).ShouldBeFalse();
+        answered.IsCompleted.ShouldBeFalse();
+        webchat.Answer(ToolApprovalResult.Approved);
+        (await answered).ShouldBe(ToolApprovalResult.Approved);
+    }
+
+    private ApprovalRelay Waiving(InMemoryApprovalWaivers waivers, ApprovalChannel anchor, params ApprovalChannel[] others) =>
+        new(anchor, [anchor, .. others], NullLogger.Instance, _clock, waivers: waivers);
+
+    private ApprovalRelay Waiving(InMemoryApprovalWaivers waivers, Standing standing, ApprovalChannel anchor) =>
+        new(anchor, [anchor], NullLogger.Instance, _clock, standing, waivers);
+
     private ApprovalRelay Watched(Standing standing, ApprovalChannel anchor, params ApprovalChannel[] others) =>
         new(anchor, [anchor, .. others], NullLogger.Instance, _clock, standing);
 

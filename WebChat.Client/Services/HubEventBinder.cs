@@ -24,6 +24,8 @@ public sealed class HubEventBinder(IHubEventDispatcher hubEventDispatcher) : IHu
                 "OnApprovalResolved", hubEventDispatcher.HandleApprovalResolved),
             connection.On<ApprovalOfferedNotification>(
                 "OnApprovalOffered", hubEventDispatcher.HandleApprovalOffered),
+            connection.On<ApprovalsWaivedNotification>(
+                "OnApprovalsWaived", hubEventDispatcher.HandleApprovalsWaived),
             connection.On<QuestionWaitingNotification>(
                 "OnQuestionAsked", hubEventDispatcher.HandleQuestionAsked),
             connection.On<QuestionResolvedNotification>(

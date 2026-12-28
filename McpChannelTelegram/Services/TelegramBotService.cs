@@ -31,6 +31,7 @@ public sealed class TelegramBotService : BackgroundService
     private readonly VoiceNoteDictation _dictation;
     private readonly TelegramGate _gate;
     private readonly ChatAgents _chatAgents;
+    private readonly ChatApprovals _chatApprovals;
     private readonly IHouseholdConfiguration _households;
     private readonly BotSettings _settings;
     private readonly TimeProvider _time;
@@ -50,6 +51,7 @@ public sealed class TelegramBotService : BackgroundService
         VoiceNoteDictation dictation,
         TelegramGate gate,
         ChatAgents chatAgents,
+        ChatApprovals chatApprovals,
         IHouseholdConfiguration households,
         BotSettings settings,
         TimeProvider timeProvider,
@@ -62,6 +64,7 @@ public sealed class TelegramBotService : BackgroundService
         _dictation = dictation;
         _gate = gate;
         _chatAgents = chatAgents;
+        _chatApprovals = chatApprovals;
         _households = households;
         _settings = settings;
         _time = timeProvider;
@@ -358,12 +361,18 @@ public sealed class TelegramBotService : BackgroundService
             return;
         }
 
-        // Who answers here, asked by somebody let in: a stranger is only ever shown the ways in.
-        if (TelegramCommand.Of(content) is (ChatAgents.Command, var argument))
+        // Who answers here and whether they ask, asked by somebody let in: a stranger is only ever shown the ways in.
+        var said = TelegramCommand.Of(content) switch
+        {
+            (ChatAgents.Command, var argument) => await _chatAgents.AnswerAsync(bot, chatId, person, argument, cancellationToken),
+            (ChatApprovals.Command, var argument) =>
+                await _chatApprovals.AnswerAsync(conversationId, person.Account, argument, cancellationToken),
+            _ => null
+        };
+        if (said is not null)
         {
             await botClient.SendMessage(
-                chatId, await _chatAgents.AnswerAsync(bot, chatId, person, argument, cancellationToken),
-                replyParameters: first.MessageId, cancellationToken: cancellationToken);
+                chatId, said, replyParameters: first.MessageId, cancellationToken: cancellationToken);
             return;
         }
 

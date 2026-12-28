@@ -15,6 +15,12 @@ public sealed class ApprovalService(IChatLiveConnection liveConnection) : IAppro
     public Task<HubResult<IReadOnlyList<ToolApprovalRequestMessage>>> GetOfferedApprovalsAsync() =>
         liveConnection.InvokeAsync<IReadOnlyList<ToolApprovalRequestMessage>>("GetOfferedApprovals");
 
+    public Task<HubResult<bool>> GetApprovalsWaivedAsync(string agentId, long chatId, string topicId) =>
+        liveConnection.InvokeAsync<bool>("GetApprovalsWaived", agentId, chatId, topicId);
+
+    public Task<HubResult<Nothing>> SetApprovalsWaivedAsync(string agentId, long chatId, string topicId, bool waived) =>
+        liveConnection.InvokeAsync("SetApprovalsWaived", agentId, chatId, topicId, waived);
+
     public Task<HubResult<bool>> AnswerQuestionAsync(string questionId, string answer) =>
         liveConnection.InvokeAsync<bool>("AnswerQuestion", questionId, answer);
 

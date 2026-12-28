@@ -1,5 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using Domain.DTOs;
+using Domain.DTOs.Channel;
 using McpChannelTelegram.Services;
 using Moq;
 using Shouldly;
@@ -19,6 +21,7 @@ public class ApprovalCallbackRouterTests
     [Theory]
     [InlineData("tool_approve", "approved")]
     [InlineData("tool_always", "approved_and_remember")]
+    [InlineData("tool_waive", "approved_for_conversation")]
     [InlineData("tool_reject", "denied")]
     public async Task RegisterApproval_ThenCallback_ReturnsExpectedResult(string callbackPrefix, string expectedResult)
     {
@@ -167,10 +170,32 @@ public class ApprovalCallbackRouterTests
     {
         var (approvalId, _) = _sut.RegisterApproval(TimeSpan.FromSeconds(10), _asker, CancellationToken.None);
 
-        var buttons = ApprovalCallbackRouter.CreateApprovalKeyboard(approvalId).InlineKeyboard.First().ToList();
+        var buttons = ApprovalCallbackRouter
+            .CreateApprovalKeyboard(approvalId, new Account("home", "fran"), [], askedHere: true)
+            .InlineKeyboard.SelectMany(row => row).ToList();
 
+        buttons.Count.ShouldBe(4);
         buttons.ShouldAllBe(b => Regex.IsMatch(b.CallbackData!, "^tool_[a-z]+:[0-9a-f]{32}$"));
         buttons.ShouldAllBe(b => Encoding.UTF8.GetByteCount(b.CallbackData!) <= 64);
+    }
+
+    // A waiver is somebody's, and never answers a call as them on a site: without either the keyboard offers none.
+    [Theory]
+    [InlineData(true, null, true)]
+    [InlineData(true, ExecScreenCodes.Destructive, true)]
+    [InlineData(true, ExecScreenCodes.AsPerson, false)]
+    [InlineData(false, null, false)]
+    public void CreateApprovalKeyboard_OffersToWaive_OnlyWhatAWaiverAnswers(bool hasAsker, string? screen, bool offers)
+    {
+        var request = new ToolApprovalRequest(null, "mcp__shop__buy", new Dictionary<string, object?>())
+        {
+            Screen = screen is null ? null : [screen]
+        };
+
+        ApprovalCallbackRouter
+            .CreateApprovalKeyboard(Guid.NewGuid().ToString("N"), hasAsker ? new Account("home", "fran") : null, [request], askedHere: true)
+            .InlineKeyboard.SelectMany(row => row).Any(b => b.CallbackData!.StartsWith("tool_waive:"))
+            .ShouldBe(offers);
     }
 
     [Fact]

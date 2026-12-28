@@ -216,7 +216,9 @@ public sealed partial class ApprovalService(
             return;
         }
 
-        await NotifyResolvedAsync(context, approvalId, answeredElsewhere: true);
+        // Its asker's waiver let it through: nobody answered it anywhere.
+        await NotifyResolvedAsync(context, approvalId, answeredElsewhere: result is not ToolApprovalResult.AutoApproved);
+        await TellWaivedAsync(context, result);
         context.TrySetResult(result, elsewhere: true);
     }
 
@@ -231,8 +233,19 @@ public sealed partial class ApprovalService(
         var approvalResult = Enum.Parse<ToolApprovalResult>(result, ignoreCase: true);
 
         await NotifyResolvedAsync(context, approvalId, answeredElsewhere: false);
+        await TellWaivedAsync(context, approvalResult);
 
         context.TrySetResult(approvalResult);
+    }
+
+    // The agent keeps the waiver once it has the answer; the asker's pages are told of it here, with the card.
+    private async Task TellWaivedAsync(ApprovalContext context, ToolApprovalResult result)
+    {
+        if (result is ToolApprovalResult.ApprovedForConversation && context is { TopicId: { } topicId, Asker: { } asker })
+        {
+            await hubNotificationSender.SendToGroupAsync(
+                TopicAudience.Account(asker.UserId), "OnApprovalsWaived", new ApprovalsWaivedNotification(topicId, Waived: true));
+        }
     }
 
     // Taking the prompt off every browser showing it is the whole of this push, so it goes to the

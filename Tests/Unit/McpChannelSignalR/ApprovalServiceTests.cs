@@ -191,6 +191,52 @@ public class ApprovalServiceTests : IDisposable
             Times.Once);
     }
 
+    // Let through by its asker's own waiver, nobody answered it anywhere: the card goes, saying nothing.
+    [Fact]
+    public async Task SettleApprovalAsync_LetThroughByAWaiver_TakesTheCardDown()
+    {
+        _sessionService.StartSession("topic1", "agent1", 100, 200);
+        var approvalId = Guid.NewGuid().ToString("N");
+        _ = _sut.RequestApprovalAsync(
+            new RequestApprovalParams { ConversationId = "100:200", Requests = Buy(), ApprovalId = approvalId }, _fran);
+
+        await _sut.SettleApprovalAsync(approvalId, ToolApprovalResult.AutoApproved);
+
+        _hubSender.Verify(sender => sender.SendAsync(
+                "OnApprovalResolved", new ApprovalResolvedNotification("topic1", approvalId), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    // The yes that waives, from this card or another channel's: every page of its asker shows the conversation's
+    // switch on. An offer about a conversation this server holds no topic of has no switch to show.
+    [Theory]
+    [InlineData(false, false, "topic1")]
+    [InlineData(false, true, "topic1")]
+    [InlineData(true, false, "topic1")]
+    [InlineData(true, false, null)]
+    public async Task AWaivingAnswer_IsToldToItsAskersPages(bool offered, bool elsewhere, string? topicId)
+    {
+        _connections.Opened("fran");
+        if (topicId is not null)
+        {
+            _sessionService.StartSession(topicId, "agent1", 100, 200);
+        }
+
+        var approvalId = Guid.NewGuid().ToString("N");
+        var asked = offered
+            ? _sut.OfferApprovalAsync(Offer(approvalId) with { ConversationId = "100:200" })
+            : _sut.RequestApprovalAsync(
+                new RequestApprovalParams { ConversationId = "100:200", Requests = Buy(), ApprovalId = approvalId }, _fran);
+
+        await (elsewhere
+            ? _sut.SettleApprovalAsync(approvalId, ToolApprovalResult.ApprovedForConversation)
+            : _sut.RespondToApprovalAsync(approvalId, nameof(ToolApprovalResult.ApprovedForConversation)));
+
+        ChannelProtocol.ParseApprovalAnswer(await asked).ShouldBe(ToolApprovalResult.ApprovedForConversation);
+        _hubSender.Invocations.Where(i => "OnApprovalsWaived".Equals(i.Arguments[1])).Select(i => (i.Arguments[0], i.Arguments[2]))
+            .ShouldBe(topicId is null ? [] : [("account:fran", (object)new ApprovalsWaivedNotification(topicId, true))]);
+    }
+
     // Called off — answered elsewhere before the settle could name it, or the turn stopped — the
     // card is taken down like an answered one, and nothing is left pending.
     [Fact]

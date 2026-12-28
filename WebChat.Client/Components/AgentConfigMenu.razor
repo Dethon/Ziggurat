@@ -4,25 +4,31 @@
 @inherits StoreSubscriberComponent
 @inject TopicsStore TopicsStore
 @inject AgentSettingsStore SettingsStore
+@inject ApprovalWaiverStore WaiverStore
 @inject IDispatcher Dispatcher
 @inject IJSRuntime Js
 
-@if (SelectedAgent is { PatchableModels.Count: > 0 } agent)
+@if (SelectedAgent is { } agent)
 {
     @* What the open conversation runs on, or with none open the last pick a new one is begun on. A
        patch exists only while that differs from the agent's defaults, so the trigger always labels an
        override, which persists and would otherwise be invisible; with NamesDefault it labels the
        defaults too. The label names both halves in effect; only an override carries the accent. *@
     var inEffect = InEffect(agent);
+    var offersModels = agent.PatchableModels is { Count: > 0 };
     var patch = AgentSettingsSelectors.PatchOf(inEffect, agent);
-    var summary = patch is not null || NamesDefault ? AgentSettingsSelectors.Summary(inEffect, agent) : null;
+    var summary = offersModels && (patch is not null || NamesDefault) ? AgentSettingsSelectors.Summary(inEffect, agent) : null;
 
     <div class="agent-config @(_open ? "open" : "")" @ref="_root">
         <button class="agent-config-trigger @(patch is null ? "" : "overridden")"
                 @onclick="Toggle" @onclick:stopPropagation="true"
                 aria-haspopup="dialog" aria-expanded="@_open"
-                title="@TriggerTitle(agent)">
+                title="@TriggerTitle(agent, offersModels)">
             <Icon Glyph="Icons.Gear" Size="16" Class="agent-config-gear" />
+            @if (IsWaived(agent))
+            {
+                <Icon Glyph="Icons.SkipAhead" Size="16" Class="agent-config-waived" />
+            }
             @if (summary is not null)
             {
                 @if (AgentSettingsSelectors.IsLemonadeModel(CurrentModel(agent)))
@@ -35,66 +41,78 @@
 
         @if (_open)
         {
-            <div class="agent-config-menu" role="dialog" aria-label="Agent model and reasoning effort">
-                @* A listbox rather than a native select, on the agent combo's pattern beside it: a
-                   native option cannot hold an icon, and an entry here may need one. *@
-                <div class="agent-config-row">
-                    <span class="agent-config-label" id="agent-config-model-label">Model</span>
-                    <div class="agent-config-combo @(_modelOpen ? "open" : "")">
-                        <button type="button" class="agent-config-combo-trigger" disabled="@(!MayPick(agent))"
-                                @onclick="ToggleModels" @onclick:stopPropagation="true"
-                                @onkeydown="OnModelKeyDown"
-                                aria-haspopup="listbox" aria-expanded="@_modelOpen"
-                                aria-labelledby="agent-config-model-label">
-                            @if (AgentSettingsSelectors.IsLemonadeModel(CurrentModel(agent)))
-                            {
-                                <Icon Glyph="Icons.Lemon" Size="14" Class="model-lemon" />
-                            }
-                            <span class="agent-config-combo-name">@(ModelNameFor(agent, CurrentModel(agent)) ?? "default")</span>
-                            <Icon Glyph="Icons.CaretDown" Size="12" Class="agent-config-combo-caret" />
-                        </button>
-                        @if (_modelOpen)
-                        {
-                            <div class="agent-config-combo-menu" role="listbox" aria-labelledby="agent-config-model-label">
-                                @* Grouped by creator so a long list is scanned by who made what. The
-                                   creator is named once, beside the group's first model: a heading
-                                   row to each group doubled a list most of whose groups hold one. *@
-                                @foreach (var group in AgentSettingsSelectors.ModelGroups(agent.PatchableModels!))
+            <div class="agent-config-menu" role="dialog" aria-label="Conversation settings">
+                @if (offersModels)
+                {
+                    @* A listbox rather than a native select, on the agent combo's pattern beside it: a
+                       native option cannot hold an icon, and an entry here may need one. *@
+                    <div class="agent-config-row">
+                        <span class="agent-config-label" id="agent-config-model-label">Model</span>
+                        <div class="agent-config-combo @(_modelOpen ? "open" : "")">
+                            <button type="button" class="agent-config-combo-trigger" disabled="@(!MayPick(agent))"
+                                    @onclick="ToggleModels" @onclick:stopPropagation="true"
+                                    @onkeydown="OnModelKeyDown"
+                                    aria-haspopup="listbox" aria-expanded="@_modelOpen"
+                                    aria-labelledby="agent-config-model-label">
+                                @if (AgentSettingsSelectors.IsLemonadeModel(CurrentModel(agent)))
                                 {
-                                    <div class="agent-config-group" role="group" aria-label="@group.Creator">
-                                        @foreach (var model in group.Models)
-                                        {
-                                            var selected = string.Equals(model.Id, CurrentModel(agent), StringComparison.OrdinalIgnoreCase);
-                                            <button type="button" class="agent-config-item @(selected ? "on" : "")"
-                                                    role="option" aria-selected="@selected"
-                                                    @onclick="() => SetModel(agent, model.Id)" @onclick:stopPropagation="true"
-                                                    @onkeydown="OnModelKeyDown">
-                                                @if (AgentSettingsSelectors.IsLemonadeModel(model.Id))
-                                                {
-                                                    <Icon Glyph="Icons.Lemon" Size="14" Class="model-lemon" />
-                                                }
-                                                <span class="agent-config-item-name">@model.Name</span>
-                                                @if (ReferenceEquals(model, group.Models[0]))
-                                                {
-                                                    <span class="agent-config-item-creator" aria-hidden="true">@group.Creator</span>
-                                                }
-                                            </button>
-                                        }
-                                    </div>
+                                    <Icon Glyph="Icons.Lemon" Size="14" Class="model-lemon" />
                                 }
-                            </div>
-                        }
+                                <span class="agent-config-combo-name">@(ModelNameFor(agent, CurrentModel(agent)) ?? "default")</span>
+                                <Icon Glyph="Icons.CaretDown" Size="12" Class="agent-config-combo-caret" />
+                            </button>
+                            @if (_modelOpen)
+                            {
+                                <div class="agent-config-combo-menu" role="listbox" aria-labelledby="agent-config-model-label">
+                                    @* Grouped by creator so a long list is scanned by who made what. The
+                                       creator is named once, beside the group's first model: a heading
+                                       row to each group doubled a list most of whose groups hold one. *@
+                                    @foreach (var group in AgentSettingsSelectors.ModelGroups(agent.PatchableModels!))
+                                    {
+                                        <div class="agent-config-group" role="group" aria-label="@group.Creator">
+                                            @foreach (var model in group.Models)
+                                            {
+                                                var selected = string.Equals(model.Id, CurrentModel(agent), StringComparison.OrdinalIgnoreCase);
+                                                <button type="button" class="agent-config-item @(selected ? "on" : "")"
+                                                        role="option" aria-selected="@selected"
+                                                        @onclick="() => SetModel(agent, model.Id)" @onclick:stopPropagation="true"
+                                                        @onkeydown="OnModelKeyDown">
+                                                    @if (AgentSettingsSelectors.IsLemonadeModel(model.Id))
+                                                    {
+                                                        <Icon Glyph="Icons.Lemon" Size="14" Class="model-lemon" />
+                                                    }
+                                                    <span class="agent-config-item-name">@model.Name</span>
+                                                    @if (ReferenceEquals(model, group.Models[0]))
+                                                    {
+                                                        <span class="agent-config-item-creator" aria-hidden="true">@group.Creator</span>
+                                                    }
+                                                </button>
+                                            }
+                                        </div>
+                                    }
+                                </div>
+                            }
+                        </div>
                     </div>
-                </div>
-                <label class="agent-config-row">
-                    <span class="agent-config-label">Reasoning effort</span>
-                    <select class="agent-config-select" disabled="@(!MayPick(agent))"
-                            value="@CurrentEffort(agent)" @onchange="e => SetEffort(agent, e)">
-                        @foreach (var effort in AgentSettingsSelectors.EffortsFor(agent, CurrentModel(agent)))
-                        {
-                            <option value="@effort">@effort</option>
-                        }
-                    </select>
+                    <label class="agent-config-row">
+                        <span class="agent-config-label">Reasoning effort</span>
+                        <select class="agent-config-select" disabled="@(!MayPick(agent))"
+                                value="@CurrentEffort(agent)" @onchange="e => SetEffort(agent, e)">
+                            @foreach (var effort in AgentSettingsSelectors.EffortsFor(agent, CurrentModel(agent)))
+                            {
+                                <option value="@effort">@effort</option>
+                            }
+                        </select>
+                    </label>
+                }
+                @* The person's own, in this conversation alone: a shared one still asks everybody else. *@
+                <label class="agent-config-switch">
+                    <input type="checkbox" role="switch" disabled="@(!MayPick(agent))"
+                           checked="@IsWaived(agent)" @onchange="e => SetWaived(agent, e.Value is true)" />
+                    <span class="agent-config-switch-text">
+                        <span class="agent-config-switch-name">Skip approvals</span>
+                        <span class="agent-config-switch-note">Nothing here asks you first, except browsing a site logged in as you.</span>
+                    </span>
                 </label>
             </div>
         }
@@ -111,6 +129,7 @@
     private StoredTopic? _openTopic;
     private string? _viewerId;
     private AgentSettingsState _settings = AgentSettingsState.Initial;
+    private ApprovalWaiverState _waivers = ApprovalWaiverState.Initial;
     private bool _open;
     private bool _modelOpen;
     private ElementReference _root;
@@ -133,6 +152,7 @@
         Subscribe(TopicsStore.StateObservable, s => s.Find(s.SelectedTopicId), topic => _openTopic = topic);
         Subscribe(TopicsStore.StateObservable, s => s.Viewer?.UserId, id => _viewerId = id);
         Subscribe(SettingsStore.StateObservable, s => s, s => _settings = s);
+        Subscribe(WaiverStore.StateObservable, s => s, s => _waivers = s);
     }
 
     private void Toggle()
@@ -171,9 +191,19 @@
     private AgentModelSettings InEffect(AgentCatalogEntry agent) =>
         AgentSettingsSelectors.InEffect(_settings, OpenTopicOf(agent), agent);
 
-    private string TriggerTitle(AgentCatalogEntry agent) =>
-        $"Model: {ModelNameFor(agent, CurrentModel(agent)) ?? "default"} · " +
-        $"Reasoning effort: {CurrentEffort(agent) ?? "default"}";
+    private string TriggerTitle(AgentCatalogEntry agent, bool offersModels) =>
+        string.Join(" · ",
+        [
+            .. offersModels
+                ? [$"Model: {ModelNameFor(agent, CurrentModel(agent)) ?? "default"}", $"Reasoning effort: {CurrentEffort(agent) ?? "default"}"]
+                : Array.Empty<string>(),
+            IsWaived(agent) ? "Approvals skipped" : "Asks for approvals"
+        ]);
+
+    private bool IsWaived(AgentCatalogEntry agent) => _waivers.Of(OpenTopicOf(agent)?.TopicId);
+
+    private void SetWaived(AgentCatalogEntry agent, bool waived) =>
+        Dispatcher.Dispatch(new WaiveApprovals(OpenTopicOf(agent)?.TopicId, waived));
 
     private static string? ModelNameFor(AgentCatalogEntry agent, string? modelId) =>
         AgentSettingsSelectors.ModelNameFor(agent, modelId);

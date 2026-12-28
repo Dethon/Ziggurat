@@ -9,6 +9,7 @@ public interface IHubEventDispatcher
     void HandleApprovalAsked(ApprovalAskedNotification notification);
     void HandleApprovalResolved(ApprovalResolvedNotification notification);
     void HandleApprovalOffered(ApprovalOfferedNotification notification);
+    void HandleApprovalsWaived(ApprovalsWaivedNotification notification);
     void HandleQuestionAsked(QuestionWaitingNotification notification);
     void HandleQuestionResolved(QuestionResolvedNotification notification);
     void HandleAlertOffered(AlertOfferedNotification notification);
