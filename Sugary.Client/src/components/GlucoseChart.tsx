@@ -74,9 +74,10 @@ export function GlucoseChart({
       high: chartTop(
         curve.points,
         blood.flatMap((entry) => (entry.type === "blood" ? [entry.reading.mgPerDl] : [])),
+        targetHigh,
       ),
     }),
-    [from, to, plotWidth, plotHeight, curve, blood],
+    [from, to, plotWidth, plotHeight, curve, blood, targetHigh],
   );
   const pearls = useMemo(() => pearlsOf(blood, frame), [blood, frame]);
   // What a touch reads beside the curve: everything she logged, or her blood readings alone.

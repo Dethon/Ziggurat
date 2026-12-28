@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { askUntilAnswered } from "./asked";
 import { api, ApiError, setViewing, SUSPENDED_EVENT, UNAUTHORIZED_EVENT } from "./api";
 import { Icon, type IconName } from "./components/Icon";
 import { SliceMark, Wordmark } from "./components/Wordmark";
@@ -12,7 +13,7 @@ import { GlucoseScreen } from "./screens/GlucoseScreen";
 import { LogScreen } from "./screens/LogScreen";
 import { MealScreen } from "./screens/MealScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
-import { showsCycle, UNSAID } from "./profile";
+import { showsCycle } from "./profile";
 import { useSettings } from "./settings";
 import { accountUrl, goNotice, goSignIn } from "./signin";
 import { fuses, hashOf, openedTab, railTab, railTabs, type Tab, tabOf, visibleTabs } from "./tabs";
@@ -43,60 +44,67 @@ export function App() {
   // Whose log is open: null is her own; a user id is somebody else's, read only, for a reader an owner
   // let read everyone's.
   const [viewed, setViewed] = useState<string | null>(null);
-  // Who the open log's person is decides which tabs she sees, so it is asked before the first paint.
-  // Unknown (offline, or a failure) shows every tab, as the app did before anyone said.
-  const [profile, setProfile] = useState<Profile | null>(null);
-  // The latest profile asked for: a pick made while an earlier one was loading wins.
-  const asked = useRef(0);
+  // Who the open log's person is decides which tabs she sees, so it is asked before the first paint: null until
+  // then. One that could not be read (offline, or a failure) shows every tab, as the app did before anyone said.
+  const [profile, setProfile] = useState<{ read: Profile | null } | null>(null);
   // Mounted for the whole app.
   useTypingMark();
 
   useEffect(() => {
     window.addEventListener(UNAUTHORIZED_EVENT, goSignIn);
     window.addEventListener(SUSPENDED_EVENT, goNotice);
-    void Promise.all([
-      api
-        .session()
-        .then(sessionOf)
+    let opened = false;
+    const stop = askUntilAnswered(
+      () => api.session().then(sessionOf, (failure: unknown) => (isNotYours(failure) ? null : Promise.reject(failure))),
+      (session) => {
+        if (session === null || hasNoLog(session)) {
+          setNotOn(true);
+          return;
+        }
+        // A reader keeping no log of her own opens on the first person she may look at. An app already open on her
+        // own stays there: she may have begun a meal.
+        const first = opened && session.usesSugary ? null : firstViewed(session, rememberedViewed(session.person ?? null));
+        if (first !== null) {
+          open(first);
+        }
+        setSession(session);
+      },
+      () => {
         // Offline at launch: show the app rather than a dead screen; calls will report it.
-        .catch((failure: unknown) => (isNotYours(failure) ? null : sessionOf({ estimates: false, labels: false }))),
-      api.profile().catch(() => UNSAID),
-    ]).then(async ([session, own]) => {
-      if (session === null || hasNoLog(session)) {
-        setNotOn(true);
-        return;
-      }
-      // A reader keeping no log of her own opens on the first person she may look at.
-      const first = firstViewed(session, rememberedViewed(session.person ?? null));
-      setViewing(first);
-      const profile = first === null ? own : await api.profile().catch(() => UNSAID);
-      setViewed(first);
-      setProfile(profile);
-      setSession(session);
-    });
+        opened = true;
+        setSession((held) => held ?? sessionOf({ estimates: false, labels: false }));
+      },
+    );
     return () => {
+      stop();
       window.removeEventListener(UNAUTHORIZED_EVENT, goSignIn);
       window.removeEventListener(SUSPENDED_EVENT, goNotice);
     };
   }, []);
 
+  // Asked beside the session as the app opens, and again for whoever's log is opened after.
+  useEffect(() => {
+    if (!notOn) {
+      return askUntilAnswered(
+        api.profile,
+        (read) => setProfile({ read }),
+        () => setProfile({ read: null }),
+      );
+    }
+  }, [viewed, notOn]);
+
   // Another person's log: every address names them from now on, and nothing of the last log stays
   // on screen while theirs is read — its rows under another name would be a false health record.
+  function open(person: string | null) {
+    setViewing(person);
+    setViewed(person);
+    setProfile(null);
+  }
+
   function look(userId: string) {
     const next = userId === session?.person ? null : userId;
     rememberViewed(session?.person ?? null, next);
-    setViewing(next);
-    setViewed(next);
-    setProfile(null);
-    const ask = ++asked.current;
-    void api
-      .profile()
-      .catch(() => UNSAID)
-      .then((read) => {
-        if (asked.current === ask) {
-          setProfile(read);
-        }
-      });
+    open(next);
   }
 
   if (notOn) {
@@ -111,8 +119,8 @@ export function App() {
       <Shell
         key={viewed ?? ""}
         session={session}
-        profile={profile}
-        onProfile={setProfile}
+        profile={profile.read}
+        onProfile={(read) => setProfile({ read })}
         viewed={viewed}
         people={showsPicker(session) ? offered(session) : []}
         onLook={look}
@@ -190,7 +198,8 @@ function Shell({
   onLook,
 }: {
   session: SessionState;
-  profile: Profile;
+  // Null while it could not be read.
+  profile: Profile | null;
   onProfile: (profile: Profile) => void;
   // Somebody else's log, read only, or null for her own.
   viewed: string | null;

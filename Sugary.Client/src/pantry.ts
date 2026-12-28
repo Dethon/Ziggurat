@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
+import { useReturn } from "./clock";
 import { errorMessage } from "./errors";
 import type { Translate } from "./i18n";
 import { openReads } from "./reads";
@@ -31,6 +32,7 @@ export function usePantry(t: Translate) {
   useEffect(() => {
     void reload();
   }, [reload]);
+  useReturn(reload);
 
   return { foods, recipes, error, reload };
 }

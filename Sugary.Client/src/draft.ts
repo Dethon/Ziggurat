@@ -1,4 +1,4 @@
-import { useEffect, useReducer } from "react";
+import { useEffect, useReducer, useRef } from "react";
 import { formatGrams, fromEstimate, isRange } from "./carbs";
 import { load, store } from "./settings";
 import type { DraftItem, Interval, MealEstimate, Question } from "./types";
@@ -54,6 +54,7 @@ export type DraftAction =
   | { type: "remove"; id: string }
   | { type: "insulin"; text: string }
   | { type: "sent"; id: string }
+  | { type: "kept"; draft: Draft }
   | { type: "reset" };
 
 export function reduce(draft: Draft, action: DraftAction): Draft {
@@ -94,6 +95,8 @@ export function reduce(draft: Draft, action: DraftAction): Draft {
       return { ...draft, insulin: action.text };
     case "sent":
       return { ...draft, id: draft.id ?? action.id };
+    case "kept":
+      return action.draft;
     case "reset":
       return emptyDraft;
   }
@@ -149,19 +152,37 @@ export function draftFor(kept: unknown, person: string | null): Draft {
   return person !== null && own?.person === person && own.draft ? { ...emptyDraft, ...own.draft } : emptyDraft;
 }
 
+// Who is signed in, answered after the app had opened without knowing: her meal is back, unless she has begun
+// another by then, which is the one she sees.
+export const draftOnceKnown = (kept: unknown, person: string, onScreen: Draft): Draft =>
+  JSON.stringify(onScreen) === JSON.stringify(emptyDraft) ? draftFor(kept, person) : onScreen;
+
+function readKept(person: string | null): unknown {
+  const kept = load<Record<string, unknown>>(STORAGE_KEY, {});
+  // Somebody else's is taken off the phone rather than left beside hers.
+  if (person !== null && kept.person !== person) {
+    store(STORAGE_KEY, {});
+  }
+  return kept;
+}
+
 export function useDraft(person: string | null) {
-  const [draft, dispatch] = useReducer(reduce, person, (who) => {
-    const kept = load<Record<string, unknown>>(STORAGE_KEY, {});
-    // Somebody else's is taken off the phone rather than left beside hers.
-    if (who !== null && kept.person !== who) {
-      store(STORAGE_KEY, {});
-    }
-    return draftFor(kept, who);
-  });
+  const [draft, dispatch] = useReducer(reduce, person, (who) => draftFor(readKept(who), who));
+  const known = useRef(person);
   useEffect(() => {
-    if (person !== null) {
-      store(STORAGE_KEY, keptDraft(person, draft));
+    if (person === null) {
+      return;
     }
+    if (known.current === null) {
+      known.current = person;
+      const hers = draftOnceKnown(readKept(person), person, draft);
+      if (hers !== draft) {
+        // Kept again once it is the one on screen, never the empty one in its place.
+        dispatch({ type: "kept", draft: hers });
+        return;
+      }
+    }
+    store(STORAGE_KEY, keptDraft(person, draft));
   }, [draft, person]);
   return [draft, dispatch] as const;
 }

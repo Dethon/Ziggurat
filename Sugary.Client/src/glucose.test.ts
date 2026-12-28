@@ -293,6 +293,12 @@ describe("the curve", () => {
     expect(chartTop([{ at: at(0), mgPerDl: 120 }], [262])).toBe(300);
     expect(chartTop([{ at: at(0), mgPerDl: 120 }], [580])).toBe(HIGHEST);
   });
+
+  // Set above 250, its line was drawn off the top of a chart of ordinary readings.
+  it("reaches as high as the top of her range", () => {
+    expect(chartTop([{ at: at(0), mgPerDl: 120 }], [], 180)).toBe(250);
+    expect(chartTop([{ at: at(0), mgPerDl: 120 }], [], 280)).toBe(300);
+  });
 });
 
 // Every refusal of the link is said in her language, with what to do; the server's English never

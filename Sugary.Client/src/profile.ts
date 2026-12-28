@@ -13,8 +13,6 @@ export const BOUNDS: Record<MeasurementKind, { min: number; max: number }> = {
 
 export const UNIT: Record<MeasurementKind, "cm" | "kg"> = { height: "cm", weight: "kg" };
 
-export const UNSAID: Profile = { sex: null, diabetesType: null, diagnosedOn: null, bornOn: null };
-
 // Only a man who said so is not shown the Cycle tab: before anyone had said, everybody had it, and a
 // woman already logging her periods must not lose it to a field she never filled in.
 export function showsCycle(profile: Profile | null): boolean {

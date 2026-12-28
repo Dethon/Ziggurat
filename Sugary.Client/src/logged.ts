@@ -34,13 +34,14 @@ async function withTheRest(meals: readonly Meal[], more: boolean, oldest = meals
   return { meals, doses, sessions, readings, more };
 }
 
-// A page more of it, older than what is shown.
+// A page more of it, older than what is shown, and what is shown as it is now: by when they were eaten, as a count of
+// them says nothing of where they end once one was noted or deleted elsewhere.
 export async function readOlder(held: Held): Promise<Logged> {
-  const page = await api.meals(held.current.meals.length, PAGE);
-  // A meal noted elsewhere meanwhile moves the older ones down, onto the next page.
-  const shown = held.current.meals;
-  const here = new Set(shown.map((meal) => meal.id));
-  return withTheRest([...shown, ...page.filter((meal) => !here.has(meal.id))], page.length === PAGE);
+  const oldest = held.current.meals.at(-1);
+  const [shown, page] = oldest
+    ? await Promise.all([api.allMeals(oldest.eatenAt), api.mealsBefore(oldest.eatenAt, PAGE)])
+    : [[], await api.meals(0, PAGE)];
+  return withTheRest([...shown, ...page], page.length === PAGE);
 }
 
 // As much of it as is shown, as it is now; or its first page. Never less, which would take away the place she is at.

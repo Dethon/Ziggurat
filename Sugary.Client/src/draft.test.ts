@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fromEstimate, manualItem, scaled, withGrams } from "./carbs";
-import { clarifications, counted, draftFor, editFact, emptyDraft, keptDraft, reduce, type Draft } from "./draft";
+import { clarifications, counted, draftFor, draftOnceKnown, editFact, emptyDraft, keptDraft, reduce, type Draft } from "./draft";
 import type { MealEstimate } from "./types";
 
 const estimate = (names: string[], questions: string[] = []): MealEstimate => ({
@@ -149,5 +149,12 @@ describe("a draft left on the phone", () => {
   // Offline at launch nobody is known: nothing is shown, and what is kept stays for its person.
   it("is shown to nobody while who is signed in is unknown", () => {
     expect(draftFor(keptDraft("eva", evas), null)).toEqual(emptyDraft);
+  });
+
+  it("comes back once she is known, unless she has begun another by then", () => {
+    expect(draftOnceKnown(keptDraft("eva", evas), "eva", { ...emptyDraft })).toEqual(evas);
+    expect(draftOnceKnown(keptDraft("eva", evas), "dani", { ...emptyDraft })).toEqual(emptyDraft);
+    const begun = reduce(emptyDraft, { type: "describe", description: "Eva: sopa" });
+    expect(draftOnceKnown(keptDraft("eva", evas), "eva", begun)).toEqual(begun);
   });
 });
