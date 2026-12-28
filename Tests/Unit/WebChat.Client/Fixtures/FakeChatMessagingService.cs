@@ -139,11 +139,19 @@ public sealed class FakeChatMessagingService : IChatMessagingService
         }
     }
 
-    public Task<HubResult<StreamState>> GetStreamStateAsync(string topicId)
+    // Holds the answer about where a reply is open, so a test can see what is asked without waiting for it.
+    public TaskCompletionSource? StreamStateGate { get; set; }
+
+    public async Task<HubResult<StreamState>> GetStreamStateAsync(string topicId)
     {
-        return Task.FromResult(NotLive
+        if (StreamStateGate is not null)
+        {
+            await StreamStateGate.Task;
+        }
+
+        return NotLive
             ? HubResult<StreamState>.NotLive
-            : HubResult<StreamState>.Answered(_streamStates.GetValueOrDefault(topicId)));
+            : HubResult<StreamState>.Answered(_streamStates.GetValueOrDefault(topicId));
     }
 
     public Task<HubResult<Nothing>> CancelTopicAsync(string topicId)

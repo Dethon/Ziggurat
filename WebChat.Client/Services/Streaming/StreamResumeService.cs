@@ -145,6 +145,8 @@ public sealed class StreamResumeService(
         var asksForState = messagingService.GetStreamStateAsync(topic.TopicId);
         var asksForQuestions = AskedAlongsideAsync(() => approvalService.GetPendingQuestionsForTopicAsync(topic.TopicId));
         var asksForApprovals = AskedAlongsideAsync(() => approvalService.GetPendingApprovalsForTopicAsync(topic.TopicId));
+        // Last, so the history is read after the hub has said where the reply is: one kept in between is in it.
+        var asksForHistory = showsAnOldOne() ? reads.ForAResumeAsync(topic) : null;
         var streamState = await asksForState;
 
         // A null answer already means something real — there is no stream in progress —
@@ -180,7 +182,7 @@ public sealed class StreamResumeService(
         IReadOnlyList<ChatHistoryMessage>? history = null;
         if (showsAnOldOne() || !messagesStore.State.For(topic.TopicId).IsHeld)
         {
-            history = await reads.ForAResumeAsync(topic);
+            history = await (asksForHistory ?? reads.ForAResumeAsync(topic));
             if (history is null)
             {
                 return Resume.NotLive;

@@ -91,7 +91,7 @@ public sealed class WebChatLiveConnectionRegistrationTests
         services.AddScoped<IAgentService, AgentService>();
         services.AddScoped<IApprovalService, ApprovalService>();
         services.AddScoped<IAlertService, AlertService>();
-        services.AddScoped<AttachmentEndpointResolver>();
+        services.AddScoped<ChannelEndpointResolver>();
         services.AddScoped<IAttachmentService, AttachmentService>();
         services.AddScoped<IAttachmentUploader, HttpAttachmentUploader>();
         services.AddScoped<IDictationService, DictationService>();

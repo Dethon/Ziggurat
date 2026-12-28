@@ -106,6 +106,50 @@ public sealed class InitializationEffectTests : IDisposable
         ]);
     }
 
+    // On a line where every answer is a second away, asked one after another they were most of what an open
+    // took. A page drawn from its last visit knows the space it is in, and asks to join it with the rest.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HandleInitializeAsync_WhatWaitsForNoAnswer_IsAskedAtOnce(bool drawnFromItsLastVisit)
+    {
+        _topicService.WithSpace("default");
+        _topicService.SpacesGate = new TaskCompletionSource();
+        _agentService.Agents = [_agentOne];
+        if (drawnFromItsLastVisit)
+        {
+            _dispatcher.Dispatch(new SpaceValidated("default", "Home", "#aa5500"));
+        }
+
+        _calls.Reset();
+
+        var loading = _effect.HandleInitializeAsync();
+        _calls.Calls.ShouldBe(
+            drawnFromItsLastVisit ? ["connect", "spaces", "join:default", "agents"] : ["connect", "spaces", "agents"]);
+        _topicService.SpacesGate.SetResult();
+        await loading;
+
+        _topicService.JoinedSpaces.ShouldBe(["default"]);
+        _topicsStore.State.SelectedAgentId.ShouldBe("agent-1");
+    }
+
+    // The space it was in is gone since: joined on the last visit's word, it is refused, and the page opens on
+    // the household's first as it always did.
+    [Fact]
+    public async Task HandleInitializeAsync_TheLastVisitsSpaceIsGone_OpensTheHouseholdsFirst()
+    {
+        _topicService.WithSpace("default");
+        _topicService.RefusedSpaces.Add("garden");
+        _agentService.Agents = [_agentOne];
+        _dispatcher.Dispatch(new SpaceValidated("garden", "Garden", "#aa5500"));
+
+        await _effect.HandleInitializeAsync();
+
+        _topicService.JoinedSpaces.ShouldBe(["default"]);
+        _spaceStore.State.CurrentSlug.ShouldBe("default");
+        _topicsStore.State.SelectedAgentId.ShouldBe("agent-1");
+    }
+
     // A page drawn from the device's copy can be turned to another list before the hub has answered anything,
     // and the ordinary one landed under its heading.
     [Fact]

@@ -10,11 +10,17 @@ public static class PageSpace
 {
     public static async Task JoinAsync(ITopicService topics, SpaceStore page, IDispatcher dispatcher)
     {
-        var spaces = await topics.GetSpacesAsync();
+        // The space the page was last named is nearly always still the one it is in, so it is joined without
+        // waiting for the list to say so. A household it has since left refuses that, which nobody hears of:
+        // the list names the space to join instead.
+        var asking = topics.GetSpacesAsync();
+        var named = page.State.Named ? page.State.CurrentSlug : null;
+        var joining = named is null ? null : topics.JoinSpaceAsync(named);
+        var spaces = await asking;
         if (spaces is { IsLive: true, Value: { } household }
             && (household.FirstOrDefault(s => s.Slug == page.State.CurrentSlug) ?? household.FirstOrDefault()) is { } space)
         {
-            await topics.JoinSpaceAsync(space.Slug);
+            await (joining is not null && space.Slug == named ? joining : topics.JoinSpaceAsync(space.Slug));
             var rejoined = page.State.Named && page.State.CurrentSlug == space.Slug;
             dispatcher.Dispatch(new SpaceValidated(space.Slug, space.Name, space.AccentColor, space.DefaultAgent, rejoined));
         }

@@ -2,6 +2,7 @@ using System.Globalization;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Household;
 using Domain.DTOs.WebChat;
+using Microsoft.AspNetCore.SignalR;
 using WebChat.Client.Contracts;
 
 namespace Tests.Unit.WebChat.Client.Fixtures;
@@ -27,6 +28,12 @@ public sealed class FakeTopicService(CallRecorder? recorder = null) : ITopicServ
     }
 
     public Exception? ThrowOnGetSpaces { get; set; }
+
+    // Holds the answer about the spaces open, so a test can see what is asked without waiting for it.
+    public TaskCompletionSource? SpacesGate { get; set; }
+
+    // Spaces the household no longer has, as the hub answers a page that asks for one.
+    public HashSet<string> RefusedSpaces { get; } = [];
 
     // What the hub tells the space switcher: every place the person may go.
     public IReadOnlyList<SwitcherEntry> SwitcherEntries { get; set; } = [];
@@ -358,18 +365,23 @@ public sealed class FakeTopicService(CallRecorder? recorder = null) : ITopicServ
             : HubResult<IReadOnlyList<SwitcherEntry>>.Answered(SwitcherEntries));
     }
 
-    public Task<HubResult<IReadOnlyList<HouseholdSpace>>> GetSpacesAsync()
+    public async Task<HubResult<IReadOnlyList<HouseholdSpace>>> GetSpacesAsync()
     {
         recorder?.Record("spaces");
 
-        if (ThrowOnGetSpaces is not null)
+        if (SpacesGate is not null)
         {
-            return Task.FromException<HubResult<IReadOnlyList<HouseholdSpace>>>(ThrowOnGetSpaces);
+            await SpacesGate.Task;
         }
 
-        return Task.FromResult(NotLive
+        if (ThrowOnGetSpaces is not null)
+        {
+            throw ThrowOnGetSpaces;
+        }
+
+        return NotLive
             ? HubResult<IReadOnlyList<HouseholdSpace>>.NotLive
-            : HubResult<IReadOnlyList<HouseholdSpace>>.Answered(_spaces.ToList()));
+            : HubResult<IReadOnlyList<HouseholdSpace>>.Answered(_spaces.ToList());
     }
 
     public Task<HubResult<Nothing>> JoinSpaceAsync(string spaceSlug)
@@ -379,6 +391,11 @@ public sealed class FakeTopicService(CallRecorder? recorder = null) : ITopicServ
         if (NotLive)
         {
             return Task.FromResult(HubResult<Nothing>.NotLive);
+        }
+
+        if (RefusedSpaces.Contains(spaceSlug))
+        {
+            return Task.FromException<HubResult<Nothing>>(new HubException("No such space"));
         }
 
         _joinedSpaces.Add(spaceSlug);

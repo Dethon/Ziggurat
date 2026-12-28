@@ -8,10 +8,18 @@ public sealed class FakeChatSessionService(CallRecorder? recorder = null) : ICha
     // Set to answer not live for every call, the way a transport between connections does.
     public bool NotLive { get; set; }
 
-    public Task<SessionStart> StartSessionAsync(StoredTopic topic)
+    // Holds the answer open, so a test can see what is asked without waiting for it.
+    public TaskCompletionSource? Gate { get; set; }
+
+    public async Task<SessionStart> StartSessionAsync(StoredTopic topic)
     {
         recorder?.Record($"start-session:{topic.TopicId}");
-        return Task.FromResult(NotLive ? SessionStart.NotLive : SessionStart.Started);
+        if (Gate is not null)
+        {
+            await Gate.Task;
+        }
+
+        return NotLive ? SessionStart.NotLive : SessionStart.Started;
     }
 
     // Which session is current is ChatSessionService's to know (ChatSessionServiceTests).

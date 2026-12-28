@@ -5,7 +5,7 @@ namespace WebChat.Client.Services;
 
 public sealed class AttachmentService(
     IChatLiveConnection liveConnection,
-    AttachmentEndpointResolver endpoints) : IAttachmentService
+    ChannelEndpointResolver endpoints) : IAttachmentService
 {
     public Task<HubResult<AttachmentLimits>> GetLimitsAsync() =>
         liveConnection.InvokeAsync<AttachmentLimits>("GetAttachmentLimits");

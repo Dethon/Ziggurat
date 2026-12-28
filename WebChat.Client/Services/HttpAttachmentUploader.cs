@@ -17,7 +17,7 @@ namespace WebChat.Client.Services;
 // its own: same origin behind the reverse proxy, the configured agent URL otherwise.
 public sealed class HttpAttachmentUploader(
     HttpClient httpClient,
-    AttachmentEndpointResolver endpoints,
+    ChannelEndpointResolver endpoints,
     ILogger<HttpAttachmentUploader> logger) : IAttachmentUploader
 {
     public async Task<UploadOutcome> UploadAsync(

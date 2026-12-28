@@ -144,8 +144,11 @@ public sealed class InitializationEffect : IDisposable
 
         // Validate and join space (must happen before push subscribe so space context is set). The
         // household's spaces are the hub's to say; a slug that is none of them opens the household's
-        // first space instead.
-        await PageSpace.JoinAsync(_topicService, _spaceStore, _dispatcher);
+        // first space instead. The agents are the household's whichever space it is, so they are asked for
+        // with it.
+        var joining = PageSpace.JoinAsync(_topicService, _spaceStore, _dispatcher);
+        var asking = _agentService.GetAgentsAsync();
+        await Task.WhenAll(joining, asking);
 
         // Best-effort, network/browser-dependent — must not gate the rest of init
         // (agent list, topics). Push subscription still runs after space join so the
@@ -153,7 +156,7 @@ public sealed class InitializationEffect : IDisposable
         // previously stalled the agent list ~30s by being awaited here.
         SubscribePushAsync().LogFaults(_logger, "push subscription");
 
-        var catalog = await _agentService.GetAgentsAsync();
+        var catalog = await asking;
         if (!catalog.IsLive)
         {
             // Nothing else retries this fetch on its own: an AgentsUpdated push (the agent

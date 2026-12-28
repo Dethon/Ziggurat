@@ -91,10 +91,10 @@ public sealed class TopicSelectionEffect : IDisposable
 
             // Tapped while the connection is being made or rebuilt, the conversation waits that out
             // once rather than being refused for an interruption about to end.
-            var session = await _sessionService.StartSessionAsync(topic);
+            var session = await OpenAsync(topic);
             if (session == SessionStart.NotLive && await _liveConnection.EnsureLiveAsync())
             {
-                session = await _sessionService.StartSessionAsync(topic);
+                session = await OpenAsync(topic);
             }
 
             // The user tapped this conversation, so a session that could not be started says so
@@ -111,15 +111,6 @@ public sealed class TopicSelectionEffect : IDisposable
 
                 return;
             }
-
-            // With nothing on screen the history is drawn as soon as it is read. The device's copy stays
-            // where it is instead, for the resume below to replace once with the conversation and the
-            // reply it is running: the history holds nothing of a turn still running, and drawn alone it
-            // took the question and the reply off the page until the resume had asked what was in flight.
-            if (!IsTheKeptCopy(topicId))
-            {
-                await _reads.OpenedAsync(topic);
-            }
         }
 
         // Detached on purpose: a resumed stream is long-lived, so awaiting it would mean awaiting the
@@ -127,6 +118,26 @@ public sealed class TopicSelectionEffect : IDisposable
         _streamResumeService.TryResumeStreamAsync(topic).LogFaults(_logger, "stream resume");
 
         await MarkTopicAsReadAsync(topic);
+    }
+
+    // The history is asked for with the session, which the hub, answering a connection's calls in turn, has
+    // started by the time it reads it.
+    //
+    // With nothing on screen the history is drawn as soon as it is read. The device's copy stays where it is
+    // instead, for the resume that follows to replace once with the conversation and the reply it is running:
+    // the history holds nothing of a turn still running, and drawn alone it took the question and the reply
+    // off the page until the resume had asked what was in flight.
+    private async Task<SessionStart> OpenAsync(StoredTopic topic)
+    {
+        var starting = _sessionService.StartSessionAsync(topic);
+        var reading = IsTheKeptCopy(topic.TopicId) ? Task.CompletedTask : _reads.OpenedAsync(topic);
+        var session = await starting;
+        if (session != SessionStart.NotLive)
+        {
+            await reading;
+        }
+
+        return session;
     }
 
     private bool IsTheKeptCopy(string topicId) => _messagesStore.State.For(topicId).IsTheDevicesCopy;
