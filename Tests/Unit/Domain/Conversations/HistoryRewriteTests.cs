@@ -247,6 +247,19 @@ public class HistoryRewriteTests
         after.Versions["u1"].Inactive.Single().Messages.Count.ShouldBe(4);
     }
 
+    // The error a reply ended on is no word of it: the person corrected what they read above it, and the model never
+    // reads the error, so a correction written into it was lost to both.
+    [Fact]
+    public void EditInPlace_AReplyThatFailedHalfway_CorrectsItsWords_AndLeavesTheErrorAfterThem()
+    {
+        var error = Message("e1", "assistant");
+        error.MarkFailedTurn();
+
+        var after = Apply(Of(Message("u1", "user"), Message("a1", "assistant"), error), new EditInPlace("a1", "corrected", "e1"));
+
+        after.Messages.Select(m => (m.Text, m.IsFailedTurn())).ShouldBe([("u1", false), ("corrected", false), ("e1", true)]);
+    }
+
     // Gone on from an earlier step, the reply ends on that step's results, cut off there as a stopped one is, so a
     // Continue picks it up. A round is one step of the model's: its other calls and their results stay with it.
     [Theory]

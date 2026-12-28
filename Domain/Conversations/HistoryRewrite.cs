@@ -239,10 +239,11 @@ public sealed record EditInPlace(string EntryId, string Text, string? LastSeen) 
 
     private IReadOnlyList<ChatMessage> Reply(IReadOnlyList<ChatMessage> turn)
     {
-        // Continue's asks go with the words they asked for: the corrected reply is one reply.
+        // Continue's asks go with the words they asked for: the corrected reply is one reply. The error it failed on
+        // stays as it is, after it.
         turn = [.. turn.Where(m => !m.IsContinuation())];
-        var last = turn.Index().LastOrDefault(x => x.Item.Role == ChatRole.Assistant).Index;
-        var copies = turn.Index().Select(x => x.Item.Role != ChatRole.Assistant
+        var last = turn.Index().LastOrDefault(x => x.Item.Role == ChatRole.Assistant && !x.Item.IsFailedTurn()).Index;
+        var copies = turn.Index().Select(x => x.Item.Role != ChatRole.Assistant || x.Item.IsFailedTurn()
             ? WithEntryId(x.Item)
             : x.Index == last
                 ? WithEntryId(x.Item, Replaced(x.Item.Contents))
