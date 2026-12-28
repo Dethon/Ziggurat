@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using Docker.DotNet;
 using Docker.DotNet.Models;
 using Domain.Contracts;
@@ -35,10 +36,19 @@ internal sealed class CamoufoxBackend
 
     private const string CamoufoxImageName = "camoufox:latest";
 
-    // The launcher asks the browser what it draws with before it serves, and exits when the answer takes over
-    // 30 s: as the suite started all its containers at once it did in all four browsers, and every test of
-    // theirs failed. Compose starts one again; here it is waited for, within the time a start has.
-    internal static readonly (string Name, string Seconds) _gpuProbePatience = ("CAMOUCAT_GPU_PROBE_TIMEOUT_S", "100");
+    // The saved device the image's own build is checked against, for every browser here. Left to draw one, each
+    // container was another machine every run, and one drawn as Linux had the launcher start the browser twice:
+    // once only to ask it what it draws with. CamoufoxFingerprintPinTests is where a device is drawn.
+    private static readonly Lazy<byte[]> _device = new(() =>
+    {
+        using var saved = new GZipStream(
+            File.OpenRead(Path.Combine(
+                E2E.Fixtures.TestHelpers.FindSolutionRoot(), "DockerCompose", "camoufox", "fingerprint-fixture.json.gz")),
+            CompressionMode.Decompress);
+        using var device = new MemoryStream();
+        saved.CopyTo(device);
+        return device.ToArray();
+    });
 
     private static readonly Lock _gate = new();
     private static readonly Dictionary<string, (Task<CamoufoxBackend> Started, int Refs)> _pools = [];
@@ -206,7 +216,7 @@ internal sealed class CamoufoxBackend
 
             _container = containerBuilder
                 .WithPortBinding(9377, true)
-                .WithEnvironment(_gpuProbePatience.Name, _gpuProbePatience.Seconds)
+                .WithResourceMapping(_device.Value, "/data/fingerprint.json")
                 // Docker's default /dev/shm is 64MB, which is where a browser puts its shared
                 // graphics and IPC buffers — the documented cause of a browser dying under load in
                 // a container, and this suite drives parallel sessions through one. Every browser
