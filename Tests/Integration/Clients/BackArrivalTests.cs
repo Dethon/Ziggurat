@@ -18,6 +18,7 @@ public class BackArrivalTests(IsolatedSessionBrowserFixture fixture)
         APageThatSendsItselfOn_IsFollowed,
         APageStillBeingDrawn_IsReadOnceItIs,
         ACheckThatClearsItself_IsWaitedOut,
+        APageThatReloadsItselfAtOnce_IsToldByItsSecondAnswer,
         AWallAndTheServersRefusal_AreTold,
         APageThatNeverAnswers_IsWaitedForOnce_AndThePageLeftStandingIsRead,
         ABackThatReplacesNoDocument_KeepsItsRefs);
@@ -77,6 +78,19 @@ public class BackArrivalTests(IsolatedSessionBrowserFixture fixture)
             back.Wall.ShouldBeNull();
             back.HttpStatus.ShouldBe(200);
             back.PageText.ShouldNotBeNull().Text.ShouldContain("All our lamps are in stock.");
+            return Task.CompletedTask;
+        });
+
+    // Followed as any page sent on, though to the address it had: the first answer is not the page's that stands.
+    private Task APageThatReloadsItselfAtOnce_IsToldByItsSecondAnswer() => GoneBackAsync(
+        cookie => cookie?.Contains("seen") is true
+            ? new(Lamps)
+            : new("<h1>One moment</h1><script>setTimeout(() => { document.cookie = 'seen=1; path=/'; location.reload(); })</script>", 403),
+        (site, back) =>
+        {
+            back.Url.ShouldBe($"{site}/shop");
+            back.PageText.ShouldNotBeNull().Text.ShouldContain("All our lamps are in stock.");
+            back.HttpStatus.ShouldBe(200);
             return Task.CompletedTask;
         });
 
