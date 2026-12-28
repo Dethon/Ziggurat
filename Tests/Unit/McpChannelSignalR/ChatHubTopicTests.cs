@@ -15,6 +15,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Shouldly;
+using Tests.Integration.Fixtures;
 using Tests.Unit.McpChannelSignalR.Fixtures;
 
 namespace Tests.Unit.McpChannelSignalR;
@@ -29,6 +30,7 @@ public sealed class ChatHubTopicTests : IDisposable
     private readonly Mock<IThreadStateStore> _store = new();
     private readonly Mock<IHubNotificationSender> _hubSender = new();
     private readonly string _root = Path.Combine(Path.GetTempPath(), $"attachments-{Guid.NewGuid():N}");
+    private readonly SteppedWallClock _wall = new();
     private readonly ChatHub _hub;
 
     // The kitchen is a space of the caller's household, so joining it is joining it.
@@ -76,7 +78,7 @@ public sealed class ChatHubTopicTests : IDisposable
             new RetentionSettings { PageSize = 2 },
             new DictationSettings(), new VoiceModeSettings(), HubParts.Speech(),
             HubParts.Turns(_streamService, new ChannelNotificationEmitter(new ChannelInbox(new FakeTimeProvider()), DeliveryPolicy.Broadcast), new VouchingAccounts()),
-            HubParts.News(_streamService, _store.Object, _hubSender.Object), new RecentSends(TimeProvider.System),
+            HubParts.News(_streamService, _store.Object, _hubSender.Object), new RecentSends(TimeProvider.System), new TopicBeginnings(_wall),
             _households,
             NullLogger<ChatHub>.Instance)
         {
@@ -121,16 +123,37 @@ public sealed class ChatHubTopicTests : IDisposable
     public async Task SaveTopic_ANewTopic_BeganWhenTheHubSaysItDid()
     {
         var identity = ConversationIdGenerator.CreateFor("topic-1");
-        var before = DateTimeOffset.UtcNow;
+        var now = _wall.GetUtcNow();
 
         await _hub.SaveTopic(new TopicMetadata(
-            "topic-1", identity.ChatId, identity.ThreadId, "jack", "Chat", before.AddHours(1), null));
+            "topic-1", identity.ChatId, identity.ThreadId, "jack", "Chat", now.AddHours(1), null));
 
-        Saved().CreatedAt.ShouldBeInRange(before, DateTimeOffset.UtcNow);
+        Saved().CreatedAt.ShouldBe(now);
+    }
+
+    // A machine's clock is set back now and then, and a conversation begun just after would open under the one
+    // begun just before, for good.
+    [Fact]
+    public async Task SaveTopic_OneBegunAfterTheClockWasSetBack_StandsOverTheOneBegunBefore()
+    {
+        await BeginAsync("topic-1");
+        _wall.StepWall(TimeSpan.FromSeconds(-1));
+        await BeginAsync("topic-2");
+
+        var begun = _store.Invocations.Where(i => i.Method.Name == nameof(IThreadStateStore.SaveTopicAsync))
+            .Select(i => (TopicMetadata)i.Arguments[0]!).ToList();
+        begun.OrderByDescending(topic => topic.Place).Select(topic => topic.TopicId).ShouldBe(["topic-2", "topic-1"]);
+    }
+
+    private Task BeginAsync(string topicId)
+    {
+        var identity = ConversationIdGenerator.CreateFor(topicId);
+        return _hub.SaveTopic(new TopicMetadata(
+            topicId, identity.ChatId, identity.ThreadId, "jack", "Chat", DateTimeOffset.UnixEpoch, null));
     }
 
     private TopicMetadata Saved() => (TopicMetadata)_store.Invocations
-        .Where(i => i.Method.Name == nameof(IThreadStateStore.SaveTopicAsync)).ShouldHaveSingleItem().Arguments[0];
+        .Where(i => i.Method.Name == nameof(IThreadStateStore.SaveTopicAsync)).ShouldHaveSingleItem().Arguments[0]!;
 
     // A topic last driven by voice or a schedule has counters the browser never saw, so the
     // client's copy is stale by design. The hub reads the stored topic and takes only the name;

@@ -65,7 +65,7 @@ public sealed partial class ChatHub
         var identity = ConversationIdGenerator.CreateFor(forkId);
         var to = new AgentKey(identity.ConversationId, agentId);
         var topic = new TopicMetadata(
-            forkId, identity.ChatId, identity.ThreadId, agentId, $"{source.Name} (fork)", DateTimeOffset.UtcNow, null,
+            forkId, identity.ChatId, identity.ThreadId, agentId, $"{source.Name} (fork)", beginnings.Next(), null,
             source.SpaceSlug, OwnerId: SignedIn.UserId, TenantId: SignedIn.TenantId, Shared: false, OwnerName: TurnSender,
             ConfigPatch: source.ConfigPatch);
         await threadStore.SaveTopicAsync(topic);

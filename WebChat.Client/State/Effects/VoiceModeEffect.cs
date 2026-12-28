@@ -46,7 +46,7 @@ public sealed class VoiceModeEffect : IDisposable
     private readonly IDictationService _tickets;
     private readonly IVoiceModeService _voiceMode;
     private readonly TurnSender _turns;
-    private readonly AttachmentEndpointResolver _endpoints;
+    private readonly ChannelEndpointResolver _endpoints;
     private readonly IVoiceModeBridge _bridge;
     private readonly ApprovalResponder _approvals;
     private readonly AskAcrossRenewal _hub;
@@ -106,7 +106,7 @@ public sealed class VoiceModeEffect : IDisposable
         IDictationService tickets,
         IVoiceModeService voiceMode,
         TurnSender turns,
-        AttachmentEndpointResolver endpoints,
+        ChannelEndpointResolver endpoints,
         IVoiceModeBridge bridge,
         ApprovalResponder approvals,
         AskAcrossRenewal hub,

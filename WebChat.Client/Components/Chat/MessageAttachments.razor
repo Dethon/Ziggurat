@@ -22,19 +22,8 @@
         return RefreshPreviewsAsync();
     }
 
-    private async Task RefreshPreviewsAsync()
-    {
-        var stale = _previews.Stale(AttachmentDisplay.Previewed(_shown));
-        foreach (var attachmentId in stale)
-        {
-            var download = await AttachmentService.CreateDownloadAsync(attachmentId);
-            if (download is { IsLive: true, Value: not null })
-            {
-                _previews.Hold(attachmentId, download.Value);
-                StateHasChanged();
-            }
-        }
-    }
+    private Task RefreshPreviewsAsync() =>
+        _previews.RefreshAsync(AttachmentDisplay.Previewed(_shown), AttachmentService.CreateDownloadAsync, StateHasChanged);
 
     // The ticket can be gone before its time — a server restart while the app was in the
     // background prunes every one it held — and the image or clip failing to load is the only

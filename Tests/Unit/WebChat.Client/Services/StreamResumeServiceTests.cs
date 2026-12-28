@@ -76,6 +76,26 @@ public sealed class StreamResumeServiceTests : IDisposable
         return topic;
     }
 
+    // A page that has been away reads the conversation again whatever the hub says of its reply, so it is asked
+    // for with the rest and not a round trip later.
+    [Fact]
+    public async Task TryResumeStreamAsync_HavingBeenAway_AsksForTheConversationWithWhereItsReplyIs()
+    {
+        var topic = CreateTopic(topicId: "topic-1");
+        _dispatcher.Dispatch(new MessagesLoaded("topic-1", [new ChatMessageModel { Role = "user", Content = "Existing" }]));
+        _topicService.SetHistory(topic.ChatId, topic.ThreadId,
+            new ChatHistoryMessage("1", "user", "Existing", null, null), new ChatHistoryMessage("2", "assistant", "Said since", null, null));
+        _messagingService.StreamStateGate = new TaskCompletionSource();
+
+        var resuming = _resumeService.TryResumeStreamAsync(topic, wasAway: true);
+        _topicService.HistoryReads.ShouldBe(1);
+        _messagingService.StreamStateGate.SetResult();
+        await resuming;
+
+        _topicService.HistoryReads.ShouldBe(1);
+        _messagesStore.State.MessagesByTopic["topic-1"].Select(m => m.Content).ShouldBe(["Existing", "Said since"]);
+    }
+
     #region Resume Guard Tests
 
     // The topic's own stream owns it: the buffer a resume would rebuild from is not laid over it.

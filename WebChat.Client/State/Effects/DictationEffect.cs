@@ -27,7 +27,7 @@ public sealed class DictationEffect : IDisposable
     private readonly SpaceStore _spaceStore;
     private readonly IDictationService _dictationService;
     private readonly IAttachmentService _attachmentService;
-    private readonly AttachmentEndpointResolver _endpoints;
+    private readonly ChannelEndpointResolver _endpoints;
     private readonly IDictationBridge _bridge;
     private readonly AskAcrossRenewal _hub;
     private readonly ILogger<DictationEffect> _logger;
@@ -47,7 +47,7 @@ public sealed class DictationEffect : IDisposable
         SpaceStore spaceStore,
         IDictationService dictationService,
         IAttachmentService attachmentService,
-        AttachmentEndpointResolver endpoints,
+        ChannelEndpointResolver endpoints,
         IDictationBridge bridge,
         ConnectionStore connectionStore,
         AskAcrossRenewal hub,

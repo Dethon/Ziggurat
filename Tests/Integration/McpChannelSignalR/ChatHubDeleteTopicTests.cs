@@ -79,7 +79,7 @@ public sealed class ChatHubDeleteTopicTests : IClassFixture<RedisFixture>, IDisp
             new RetentionSettings(),
             new DictationSettings(), new VoiceModeSettings(), HubParts.Speech(),
             HubParts.Turns(_streamService, new ChannelNotificationEmitter(new ChannelInbox(_time), DeliveryPolicy.Broadcast), new VouchingAccounts()),
-            HubParts.News(_streamService, _threads, new Mock<IHubNotificationSender>().Object), new RecentSends(TimeProvider.System),
+            HubParts.News(_streamService, _threads, new Mock<IHubNotificationSender>().Object), new RecentSends(TimeProvider.System), new TopicBeginnings(TimeProvider.System),
             new HouseholdSpacesAccounts(),
             NullLogger<ChatHub>.Instance)
         {

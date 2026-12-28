@@ -215,7 +215,7 @@ public sealed class ScriptedChatClient : IAsyncDisposable
         services.AddScoped<ITopicService, TopicService>();
         services.AddScoped<IAgentService, AgentService>();
         services.AddScoped<IApprovalService, ApprovalService>();
-        services.AddScoped<AttachmentEndpointResolver>();
+        services.AddScoped<ChannelEndpointResolver>();
         services.AddScoped<IAttachmentService, AttachmentService>();
         services.AddScoped<IDictationService, DictationService>();
         services.AddScoped<IVoiceModeService, VoiceModeService>();

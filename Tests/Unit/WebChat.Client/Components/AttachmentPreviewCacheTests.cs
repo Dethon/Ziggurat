@@ -2,6 +2,7 @@ using Domain.DTOs.WebChat;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using WebChat.Client.Components.Chat;
+using WebChat.Client.Contracts;
 
 namespace Tests.Unit.WebChat.Client.Components;
 
@@ -106,5 +107,26 @@ public sealed class AttachmentPreviewCacheTests
         _clock.Advance(TimeSpan.FromMinutes(1));
 
         _sut.Stale(["fresh", "old", "never"]).ShouldBe(["old", "never"]);
+    }
+
+    // One after another, a message's last picture waited out a round trip for each before it.
+    [Fact]
+    public async Task RefreshAsync_AsksForEveryStaleOneAtOnce_AndTellsOfEachAsItComes()
+    {
+        var download = new AttachmentDownload("https://x/dl/1", _start.AddMinutes(15));
+        _sut.Hold("held", download);
+        var asked = new Dictionary<string, TaskCompletionSource<HubResult<AttachmentDownload>>>();
+        var told = 0;
+
+        var refreshing = _sut.RefreshAsync(
+            ["held", "first", "second"], id => (asked[id] = new TaskCompletionSource<HubResult<AttachmentDownload>>()).Task, () => told++);
+        asked.Keys.ShouldBe(["first", "second"], ignoreOrder: true);
+        asked["second"].SetResult(HubResult<AttachmentDownload>.Answered(download));
+        await Eventually.Until(() => _sut.TryGetUrl("second", out _), "the second to be held without the first");
+        asked["first"].SetResult(HubResult<AttachmentDownload>.NotLive);
+        await refreshing;
+
+        _sut.TryGetUrl("first", out _).ShouldBeFalse();
+        told.ShouldBe(1);
     }
 }

@@ -1,32 +1,73 @@
-using Microsoft.AspNetCore.Components;
+using System.Net;
+using System.Net.WebSockets;
+using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.SignalR.Client;
 using WebChat.Client.Contracts;
 
 namespace WebChat.Client.Services;
 
 public sealed class SignalRHubConnectionFactory(
-    IConfigService configService,
-    NavigationManager navigationManager) : IHubConnectionFactory
+    ChannelEndpointResolver endpoints, HttpClient httpClient) : IHubConnectionFactory
 {
     public async Task<IChatHubConnection> CreateAsync()
     {
-        var config = await configService.GetConfigAsync();
-        var isHttps = navigationManager.BaseUri.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+        var address = await endpoints.ResolveAsync("/hubs/chat");
 
-        // When on HTTPS (through reverse proxy), use same origin to go through the proxy
-        // This avoids mixed content issues and allows the proxy to route SignalR properly
-        var hubUrl = string.IsNullOrEmpty(config.AgentUrl) || isHttps
-            ? navigationManager.ToAbsoluteUri("/hubs/chat").ToString()
-            : $"{config.AgentUrl.TrimEnd('/')}/hubs/chat";
-
+        // Straight to the socket: asking the hub first how it may be reached was a round trip in front of
+        // every connection, and the answer is always this.
         var connection = new HubConnectionBuilder()
-            .WithUrl(hubUrl)
+            .WithUrl(address, options =>
+            {
+                options.Transports = HttpTransportType.WebSockets;
+                options.SkipNegotiation = true;
+                options.WebSocketFactory = (context, cancellationToken) => OpenAsync(context.Uri, address, cancellationToken);
+            })
             .WithAutomaticReconnect(new AggressiveRetryPolicy())
             .WithServerTimeout(TimeSpan.FromMinutes(6))
             .WithKeepAliveInterval(TimeSpan.FromSeconds(10))
             .Build();
 
         return new SignalRHubConnection(connection);
+    }
+
+    // A browser says of a socket that did not open only that it did not, and whether the session check
+    // refused it is what the page most needs to know (HubRefusal). The same address asked for as a page would
+    // is answered by the same check, which says so.
+    private async ValueTask<WebSocket> OpenAsync(Uri socketAddress, string address, CancellationToken cancellationToken)
+    {
+        var socket = new ClientWebSocket();
+        var opening = socket.ConnectAsync(socketAddress, CancellationToken.None);
+        try
+        {
+            await opening.WaitAsync(cancellationToken);
+            return socket;
+        }
+        catch (OperationCanceledException)
+        {
+            // Not cancelled itself: a browser's socket let go of while it opens opens all the same, and stayed
+            // so until the hub had waited fifteen seconds for its first word.
+            _ = CloseOnceOpenAsync(socket, opening);
+            throw;
+        }
+        catch (WebSocketException failed)
+        {
+            socket.Dispose();
+            using var answer = await httpClient.GetAsync(address, cancellationToken);
+            if (answer.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+            {
+                throw new HttpRequestException("The session check refused the connection", failed, answer.StatusCode);
+            }
+
+            throw;
+        }
+    }
+
+    private static async Task CloseOnceOpenAsync(ClientWebSocket socket, Task opening)
+    {
+        using (socket)
+        {
+            await opening.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
     }
 }
 

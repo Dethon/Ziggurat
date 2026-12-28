@@ -74,6 +74,25 @@ public sealed class TopicSelectionEffectTests : IDisposable
         _streamResumeService.ResumedTopicIds.ShouldBe(["topic-1"]);
     }
 
+    // The hub answers a connection's calls in turn, so the history needs no word of the session first: waited
+    // for, a tapped conversation took one more round trip to show anything.
+    [Fact]
+    public async Task HandleSelectTopicAsync_TheHistoryIsAskedForWithTheSession()
+    {
+        GivenTopic("topic-1");
+        _topicService.SetHistory(10, 20, TestChat.HistoryMessage("m-1", "hello"));
+        _sessionService.Gate = new TaskCompletionSource();
+        _calls.Reset();
+
+        var opening = _effect.HandleSelectTopicAsync("topic-1");
+        _calls.Calls.ShouldBe(["start-session:topic-1", "history:10:20"]);
+        _sessionService.Gate.SetResult();
+        await opening;
+
+        _messagesStore.State.MessagesByTopic["topic-1"].Single().Content.ShouldBe("hello");
+        _streamResumeService.ResumedTopicIds.ShouldBe(["topic-1"]);
+    }
+
     [Fact]
     public async Task HandleSelectTopicAsync_TopicAlreadyHasMessages_DoesNotReloadHistory()
     {
@@ -227,6 +246,7 @@ public sealed class TopicSelectionEffectTests : IDisposable
         GivenTopic("topic-1");
         _topicService.SetHistory(10, 20, TestChat.HistoryMessage("m-1", "hello"));
         _sessionService.NotLive = true;
+        _topicService.NotLive = true;
 
         await _effect.HandleSelectTopicAsync("topic-1");
 
@@ -242,9 +262,11 @@ public sealed class TopicSelectionEffectTests : IDisposable
         GivenTopic("topic-1");
         _topicService.SetHistory(10, 20, TestChat.HistoryMessage("m-1", "hello"));
         _sessionService.NotLive = true;
+        _topicService.NotLive = true;
         _liveConnection.EnsureLive = () =>
         {
             _sessionService.NotLive = false;
+            _topicService.NotLive = false;
             return Task.FromResult(true);
         };
 

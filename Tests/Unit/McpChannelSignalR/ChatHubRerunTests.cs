@@ -59,7 +59,7 @@ public sealed class ChatHubRerunTests : IDisposable
             _store.Object, pushSubscriptionStore: null!, attachmentService: HubParts.NoUploads(),
             new Mock<IHubNotificationSender>().Object, new RetentionSettings(), new DictationSettings(), new VoiceModeSettings(), HubParts.Speech(),
             HubParts.Turns(_streamService, new ChannelNotificationEmitter(_inbox, DeliveryPolicy.Broadcast), new VouchingAccounts()),
-            HubParts.News(_streamService, _store.Object, new Mock<IHubNotificationSender>().Object), new RecentSends(TimeProvider.System),
+            HubParts.News(_streamService, _store.Object, new Mock<IHubNotificationSender>().Object), new RecentSends(TimeProvider.System), new TopicBeginnings(TimeProvider.System),
             households, NullLogger<ChatHub>.Instance)
         {
             Context = new SignedInCaller()

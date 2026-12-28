@@ -6,13 +6,11 @@ namespace WebChat.Client.Services;
 
 public sealed class HubEventBinder(IHubEventDispatcher hubEventDispatcher) : IHubEventBinder
 {
-    private readonly List<IDisposable> _registrations = [];
-
-    public void Bind(IChatHubConnection connection)
+    public IDisposable Bind(IChatHubConnection connection)
     {
         ArgumentNullException.ThrowIfNull(connection);
 
-        _registrations.AddRange(
+        return new Registrations(
         [
             connection.On<TopicChangedNotification>(
                 "OnTopicChanged", hubEventDispatcher.HandleTopicChanged),
@@ -49,9 +47,8 @@ public sealed class HubEventBinder(IHubEventDispatcher hubEventDispatcher) : IHu
         ]);
     }
 
-    public void Unbind()
+    private sealed class Registrations(IReadOnlyList<IDisposable> registrations) : IDisposable
     {
-        _registrations.ForEach(registration => registration.Dispose());
-        _registrations.Clear();
+        public void Dispose() => registrations.ToList().ForEach(registration => registration.Dispose());
     }
 }

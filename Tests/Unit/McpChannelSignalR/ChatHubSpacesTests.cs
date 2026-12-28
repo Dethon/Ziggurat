@@ -324,9 +324,10 @@ public sealed class ChatHubSpacesTests : IAsyncLifetime
 
         var spaces = await connection.InvokeAsync<System.Text.Json.JsonElement>("GetSpaces");
 
-        // Spelled out, so a field the space or the switcher gains shows here as a change of this answer.
+        // Spelled out, so a field the space or the switcher gains shows here as a change of this answer. One
+        // with nothing in it is left out, which such a client binds as the nothing it always read.
         spaces.GetRawText().ShouldBe(
-            """[{"slug":"default","name":"The default","accentColor":"#123456","defaultAgent":null,"order":0,"appId":null,"approved":null}]""");
+            """[{"slug":"default","name":"The default","accentColor":"#123456","order":0}]""");
     }
 
     private static HouseholdSpace AppSpace(string slug, int order) => new()

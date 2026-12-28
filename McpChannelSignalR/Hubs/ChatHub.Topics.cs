@@ -70,7 +70,7 @@ public sealed partial class ChatHub
             OwnerName = TurnSender,
 
             // Its place in every list until somebody moves it, so no browser's clock decides it.
-            CreatedAt = DateTimeOffset.UtcNow
+            CreatedAt = beginnings.Next()
         });
     }
 

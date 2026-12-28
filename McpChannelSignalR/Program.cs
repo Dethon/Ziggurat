@@ -16,7 +16,7 @@ var app = builder.Build();
 app.UseCors();
 // Voice mode's listen is a WebSocket of its own beside the hub's.
 app.UseWebSockets();
-app.MapHub<ChatHub>("/hubs/chat");
+app.MapChatHub();
 AttachmentEndpoints.Map(app);
 DictationEndpoints.Map(app);
 VoiceModeEndpoints.Map(app);

@@ -49,7 +49,7 @@ public class ChatHubTopicConfigTests
             new RetentionSettings(),
             new DictationSettings(), new VoiceModeSettings(), HubParts.Speech(),
             HubParts.Turns(_streams, emitter, new VouchingAccounts()),
-            HubParts.News(_streams, _store.Object, _sender.Object), new RecentSends(TimeProvider.System),
+            HubParts.News(_streams, _store.Object, _sender.Object), new RecentSends(TimeProvider.System), new TopicBeginnings(TimeProvider.System),
             new HouseholdSpacesAccounts(),
             NullLogger<ChatHub>.Instance)
         {

@@ -53,7 +53,7 @@ public class ChatHubInstantReplyTests
             new RetentionSettings(),
             new DictationSettings(), new VoiceModeSettings(), HubParts.Speech(),
             HubParts.Turns(streamService, emitter, new VouchingAccounts()),
-            HubParts.News(streamService, _store.Object, _sender.Object), new RecentSends(TimeProvider.System),
+            HubParts.News(streamService, _store.Object, _sender.Object), new RecentSends(TimeProvider.System), new TopicBeginnings(TimeProvider.System),
             new HouseholdSpacesAccounts(),
             NullLogger<ChatHub>.Instance)
         {

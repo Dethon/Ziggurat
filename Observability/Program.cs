@@ -34,12 +34,16 @@ var app = builder.Build();
 
 app.UseOperatorGate();
 app.UseRouting();
-app.UseBlazorFrameworkFiles();
-app.UseStaticFiles();
+// As WebChat's host serves its client's: compressed, and a file whose name says nothing of its content
+// checked at each use.
+app.MapStaticAssets();
 
 app.MapHub<MetricsHub>("/hubs/metrics");
 app.MapMetricsApi();
 
-app.MapFallbackToFile("index.html");
+app.MapFallbackToFile("index.html", new StaticFileOptions
+{
+    OnPrepareResponse = served => served.Context.Response.Headers.CacheControl = "no-cache"
+});
 
 app.Run();

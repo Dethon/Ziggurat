@@ -1,7 +1,6 @@
 using System.Net;
 using Domain.DTOs.WebChat;
 using Microsoft.AspNetCore.SignalR.Client;
-using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Tests.Unit.WebChat.Client.Fixtures;
 using WebChat.Client.Contracts;
@@ -16,7 +15,7 @@ namespace Tests.Unit.WebChat.Client.Services;
 
 public sealed class ChatLiveConnectionTests : IDisposable
 {
-    private readonly FakeTimeProvider _timeProvider = new();
+    private readonly ArmedClock _timeProvider = new();
     private readonly FakeHubConnectionFactory _factory = new();
     private readonly Dispatcher _dispatcher = new();
     private readonly ConnectionStore _connectionStore;
@@ -180,27 +179,116 @@ public sealed class ChatLiveConnectionTests : IDisposable
         statuses.ShouldNotContain(ConnectionStatus.Disconnected);
     }
 
+    // Six round trips make a connection, so on a slow line one takes longer than a hung one is worth
+    // waiting for, and nothing tells the two apart. Dropping the first to try again dropped every attempt
+    // of a slow line before it could end: the page never came back. The first is left to end beside the next.
     [Fact]
-    public async Task ReconnectIfNeededAsync_HungConnectAttempt_IsCancelledAtAttemptTimeoutAndRetried()
+    public async Task ReconnectIfNeededAsync_AnAttemptSlowerThanTheWaitForTheNext_IsLeftRunning_AndIsTheOneKept()
     {
         await _liveConnection.ConnectAsync();
         _factory.Created.Single().State = HubConnectionState.Reconnecting;
-        var hung = new FakeHubConnection { StartBehavior = ct => Task.Delay(Timeout.InfiniteTimeSpan, ct) };
+        var arriving = new TaskCompletionSource();
+        var slow = new FakeHubConnection { StartBehavior = arriving.Task.WaitAsync };
+        var beside = Hung();
+        _factory.Enqueue(slow);
+        _factory.Enqueue(beside);
+
+        var reconnect = _liveConnection.ReconnectIfNeededAsync();
+        await _timeProvider.AdvancePastAsync(_firstWait);
+        await Tests.Eventually.Until(() => _factory.Created.Count == 3, "another attempt beside the slow one");
+        slow.Disposed.ShouldBeFalse();
+        arriving.SetResult();
+        await reconnect;
+
+        slow.State.ShouldBe(HubConnectionState.Connected);
+        await Tests.Eventually.Until(() => beside.Disposed, "the attempt no longer needed to be let go");
+        slow.Disposed.ShouldBeFalse();
+        _connectionStore.State.Status.ShouldBe(ConnectionStatus.Connected);
+        _connectionStore.State.Epoch.ShouldBe(2);
+        slow.Raise("OnTopicChanged", TopicCreated("topic-1"));
+        _topicsStore.State.Topics.ShouldContain(topic => topic.TopicId == "topic-1");
+    }
+
+    // Right after a phone's resume the radio may not be up yet, and an attempt made then can hang on a dead
+    // handshake for minutes: another is made without waiting for it to say so.
+    [Fact]
+    public async Task ReconnectIfNeededAsync_AHungAttempt_IsOvertakenByTheNext_AndLetGo()
+    {
+        await _liveConnection.ConnectAsync();
+        _factory.Created.Single().State = HubConnectionState.Reconnecting;
+        var hung = Hung();
         _factory.Enqueue(hung);
 
         var reconnect = _liveConnection.ReconnectIfNeededAsync();
+        await _timeProvider.AdvancePastAsync(_firstWait);
+        await reconnect;
 
-        // Just short of the 2.5s per-attempt timeout the hung attempt must still be running.
-        _timeProvider.Advance(TimeSpan.FromSeconds(2.4));
-        await SettleAsync();
-        reconnect.IsCompleted.ShouldBeFalse();
-        _factory.Created.Count.ShouldBe(2);
-
-        await AdvanceUntilCompleteAsync(reconnect);
-
-        hung.Disposed.ShouldBeTrue();
         _factory.Created.Count.ShouldBe(3);
+        await Tests.Eventually.Until(() => hung.Disposed, "the hung attempt to be let go");
         _connectionStore.State.Status.ShouldBe(ConnectionStatus.Connected);
+    }
+
+    [Fact]
+    public async Task ReconnectIfNeededAsync_EveryAttemptHangs_LetsThemAllGo_AndKeepsTryingByItself()
+    {
+        await _liveConnection.ConnectAsync();
+        _factory.Created.Single().State = HubConnectionState.Reconnecting;
+        var hung = Enumerable.Range(0, 4).Select(_ => Hung()).ToList();
+        hung.ForEach(_factory.Enqueue);
+
+        var reconnect = _liveConnection.ReconnectIfNeededAsync();
+        foreach (var number in Enumerable.Range(0, 4))
+        {
+            await _timeProvider.AdvancePastAsync(_firstWait * Math.Pow(2, number));
+        }
+
+        await reconnect;
+        _connectionStore.State.Status.ShouldBe(ConnectionStatus.Disconnected);
+        await Tests.Eventually.Until(() => hung.All(attempt => attempt.Disposed), "every attempt to be let go");
+
+        await _timeProvider.AdvancePastAsync(TimeSpan.FromSeconds(1));
+        await Tests.Eventually.Until(
+            () => _connectionStore.State.Status == ConnectionStatus.Connected, "the page to come back by itself");
+        _factory.Created.Count.ShouldBe(6);
+    }
+
+    // Its close was told before anybody listened, so no other word of it would come: announced as live, the
+    // page sat Connected over nothing.
+    [Fact]
+    public async Task ReconnectIfNeededAsync_AConnectionLostAsItStarts_IsNotAnnouncedAsLive_AndAnotherIsMade()
+    {
+        await _liveConnection.ConnectAsync();
+        _factory.Created.Single().State = HubConnectionState.Reconnecting;
+        var lost = new FakeHubConnection { LostAsItStarts = true };
+        _factory.Enqueue(lost);
+
+        await _liveConnection.ReconnectIfNeededAsync();
+        lost.Disposed.ShouldBeTrue();
+        _connectionStore.State.Status.ShouldBe(ConnectionStatus.Disconnected);
+        _connectionStore.State.Epoch.ShouldBe(1);
+        await _timeProvider.AdvancePastAsync(TimeSpan.FromSeconds(1));
+
+        await Tests.Eventually.Until(
+            () => _connectionStore.State.Status == ConnectionStatus.Connected, "another connection to be made");
+        _factory.Created.Count.ShouldBe(3);
+    }
+
+    // The page was closed while its attempts were still under way: none is left running for nobody.
+    [Fact]
+    public async Task DisposeAsync_WhileAttemptsAreUnderWay_LetsThemGo()
+    {
+        await _liveConnection.ConnectAsync();
+        _factory.Created.Single().State = HubConnectionState.Reconnecting;
+        var hung = Hung();
+        _factory.Enqueue(hung);
+        var reconnect = _liveConnection.ReconnectIfNeededAsync();
+        await Tests.Eventually.Until(() => _factory.Created.Count == 2, "the attempt to be started");
+
+        await _liveConnection.DisposeAsync();
+
+        await Tests.Eventually.Until(() => reconnect.IsCompletedSuccessfully, "the reconnect to be over");
+        await Tests.Eventually.Until(() => hung.Disposed, "the attempt to be let go");
+        _factory.Created.Count.ShouldBe(2);
     }
 
     // A first connect that never reaches Connected used to leave the failed connection in
@@ -221,6 +309,23 @@ public sealed class ChatLiveConnectionTests : IDisposable
 
         _factory.Created.Count.ShouldBe(2);
         _connectionStore.State.Status.ShouldBe(ConnectionStatus.Connected);
+    }
+
+    // A page thawed in the middle of its first connect, or opened where the radio is not up yet, waited on
+    // that one attempt for as long as the browser did, and every trigger meanwhile left it to it.
+    [Fact]
+    public async Task ConnectAsync_TheFirstAttemptHangs_IsOvertakenByAnotherBesideIt()
+    {
+        var hung = Hung();
+        _factory.Enqueue(hung);
+
+        var connecting = _liveConnection.ConnectAsync();
+        await _timeProvider.AdvancePastAsync(_firstWait);
+        await connecting;
+
+        _connectionStore.State.Status.ShouldBe(ConnectionStatus.Connected);
+        _connectionStore.State.Epoch.ShouldBe(1);
+        await Tests.Eventually.Until(() => hung.Disposed, "the hung attempt to be let go");
     }
 
     // Nothing else retries a first connect: the visibility and online triggers fire only when the
@@ -331,6 +436,58 @@ public sealed class ChatLiveConnectionTests : IDisposable
         _connectionStore.State.Status.ShouldBe(ConnectionStatus.Connected);
     }
 
+    // A slow line answers late, and so does a hub still busy with what the page asked before: torn down for
+    // it, a healthy connection was lost at every return to the app.
+    [Fact]
+    public async Task ReconnectIfNeededAsync_ConnectedAndPingIsSlow_KeepsTheConnection_AndLetsTheOneBegunBesideItGo()
+    {
+        await _liveConnection.ConnectAsync();
+        var live = _factory.Created.Single();
+        var answering = new TaskCompletionSource<bool>();
+        live.PingBehavior = _ => answering.Task;
+        var beside = Hung();
+        _factory.Enqueue(beside);
+
+        var reconnect = _liveConnection.ReconnectIfNeededAsync();
+        await _timeProvider.AdvancePastAsync(_probeWait);
+        await Tests.Eventually.Until(() => _factory.Created.Count == 2, "another connection to be begun beside it");
+        live.Disposed.ShouldBeFalse();
+        _connectionStore.State.Status.ShouldBe(ConnectionStatus.Connected);
+        answering.SetResult(true);
+        await reconnect;
+
+        live.Disposed.ShouldBeFalse();
+        await Tests.Eventually.Until(() => beside.Disposed, "the connection no longer needed to be let go");
+        _connectionStore.State.Status.ShouldBe(ConnectionStatus.Connected);
+        _connectionStore.State.Epoch.ShouldBe(1);
+        live.Raise("OnTopicChanged", TopicCreated("topic-1"));
+        _topicsStore.State.Topics.ShouldContain(topic => topic.TopicId == "topic-1");
+    }
+
+    // Dead over a socket no close was ever told of, it answers nothing at all: the one begun beside it takes
+    // its place as soon as it is live.
+    [Fact]
+    public async Task ReconnectIfNeededAsync_ConnectedAndPingIsNeverAnswered_IsReplacedByTheOneBegunBesideIt()
+    {
+        await _liveConnection.ConnectAsync();
+        var zombie = _factory.Created.Single();
+        zombie.PingBehavior = ct => Task.Delay(Timeout.InfiniteTimeSpan, ct).ContinueWith(_ => false, ct);
+        var statuses = new List<ConnectionStatus>();
+        using var subscription = _connectionStore.StateObservable.Subscribe(state => statuses.Add(state.Status));
+
+        var reconnect = _liveConnection.ReconnectIfNeededAsync();
+        await _timeProvider.AdvancePastAsync(_probeWait);
+        await reconnect;
+        zombie.Raise("OnTopicChanged", TopicCreated("topic-1"));
+
+        zombie.Disposed.ShouldBeTrue();
+        _factory.Created.Count.ShouldBe(2);
+        _connectionStore.State.Status.ShouldBe(ConnectionStatus.Connected);
+        _connectionStore.State.Epoch.ShouldBe(2);
+        statuses.ShouldNotContain(ConnectionStatus.Disconnected);
+        _topicsStore.State.Topics.ShouldBeEmpty();
+    }
+
     // The hub's session check answering the connection — signed out (401), or let in no longer
     // (403: a suspended household) — is not a network to wait out. Retried, a signed-out page asked
     // the accounts service once a second for as long as it stayed open, and the person sat on
@@ -384,6 +541,14 @@ public sealed class ChatLiveConnectionTests : IDisposable
 
         (delay is not null).ShouldBe(retries);
     }
+
+    // Before another attempt is made beside one that has not ended (each later wait is twice the last), and
+    // before one is made beside a connection that has not answered.
+    private static readonly TimeSpan _firstWait = TimeSpan.FromSeconds(2.5);
+    private static readonly TimeSpan _probeWait = TimeSpan.FromSeconds(1.5);
+
+    private static FakeHubConnection Hung() =>
+        new() { StartBehavior = ct => Task.Delay(Timeout.InfiniteTimeSpan, ct) };
 
     private static HttpRequestException Refusal(HttpStatusCode status) =>
         new($"Response status code does not indicate success: {(int)status}.", null, status);

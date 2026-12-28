@@ -36,6 +36,9 @@ public sealed class FakeHubConnection : IChatHubConnection
     public Func<CancellationToken, Task<bool>> PingBehavior { get; set; } = _ => Task.FromResult(true);
     public bool Disposed { get; private set; }
 
+    // The transport drops as the start ends, before whoever started it has heard so.
+    public bool LostAsItStarts { get; init; }
+
     public IReadOnlyCollection<string> BoundWireNames => _handlers
         .Where(pair => pair.Value.Count > 0)
         .Select(pair => pair.Key)
@@ -78,7 +81,7 @@ public sealed class FakeHubConnection : IChatHubConnection
             throw;
         }
 
-        State = HubConnectionState.Connected;
+        State = LostAsItStarts ? HubConnectionState.Disconnected : HubConnectionState.Connected;
     }
 
     public Task<bool> PingAsync(CancellationToken cancellationToken) => PingBehavior(cancellationToken);

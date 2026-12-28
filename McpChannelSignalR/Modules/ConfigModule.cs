@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Domain.Agents;
 using Domain.Contracts;
 using Domain.DTOs.Metrics;
@@ -137,11 +138,16 @@ public static class ConfigModule
             .AddSingleton<QueueNews>()
             .AddSingleton<StopNews>()
             .AddSingleton<RecentSends>()
+            .AddSingleton<TopicBeginnings>()
             .AddSignalR(options =>
             {
                 options.ClientTimeoutInterval = _frozenPageTolerance;
                 options.MaximumReceiveMessageSize = MaxReceiveBytes;
             })
             .AddHubOptions<ChatHub>(options => options.AddFilter<SignedInConnectionFilter>())
+            // A field with nothing in it is left out, which every page reads as that same nothing: a piece of a
+            // reply is a few words among a dozen such fields.
+            .AddJsonProtocol(json =>
+                json.PayloadSerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)
             .Services;
 }
