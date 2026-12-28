@@ -7,8 +7,9 @@ description-budget: 130
 # beside a workspace that is now one conversation's own. From 1,560 for the picture and model tools
 # and a browser's libraries, which the image carries and a command cannot install. From 1,660 for the
 # renderer that has the GPU: told of Cycles alone, an agent renders everything on the CPU. From 1,680
-# for Cycles on an AMD GPU, which nothing chooses by itself, and for what Blender's own Python has.
-body-budget: 1750
+# for Cycles on an AMD GPU, which nothing chooses by itself, and for what Blender's own Python has. From
+# 1,750 for modelkit: the skill that teaches it is not for a model somebody already made.
+body-budget: 1800
 served-by: mcp-sandbox
 # Built from the values the mount declares about itself, as the prompt is, so a rename of the
 # mount point cannot leave the prose quietly wrong: the mount point, the workspace and the shared
@@ -39,7 +40,7 @@ claims:
 - **Command execution.** Commands run via `bash -lc` inside the container. Each call is a fresh shell — environment variables and `cd` do **not** persist between calls; files written to the workspace or the shared home do. `path` is the working directory as a virtual path (`{{mount_point}}` is the container root; name `{{workspace}}` to work in the workspace), and `timeoutSeconds` is clamped to the backend's maximum.
 - **Preinstalled tooling — use it before installing anything.** `bash`, `python3` + `pip` + `venv` + `uv`, `git`, `curl`, `jq`, `rg`, `sqlite3`, `zip`/`unzip`/`7z`, `gcc`/`make`, plus the standard coreutils. `node` (LTS) with `npm`, `npx` and `corepack`.
   - **Media:** `ffmpeg`, ImageMagick (SVG, HEIC and AVIF too), `rsvg-convert`, `vips`, `cwebp`, `pngquant`, `optipng`, `gifsicle`, `jpegoptim`, `potrace`, `dot`, `exiftool`; in Python Pillow (HEIC with `pillow_heif`), OpenCV, scikit-image, `yt-dlp` and `faster_whisper` (speech to text; its model downloads on first use).
-  - **3D:** `blender -b` (no display: give absolute output paths; a script in it has numpy, scipy, Pillow and trimesh; where `{{mount_point}}/dev/dri` exists EEVEE renders on the GPU and is the fast engine; Cycles renders on the CPU; where `{{mount_point}}/dev/kfd` exists, ending the command `-- --cycles-device HIP` moves it to the AMD GPU: an integrated one can be slower, so time a few samples on each before a long render, and leave it off if it finds no device), `assimp` (converts formats), `gltfpack`; in Python trimesh and pygltflib.
+  - **3D:** `blender -b` (no display: give absolute output paths; a script in it has numpy, scipy, Pillow and trimesh; where `{{mount_point}}/dev/dri` exists EEVEE renders on the GPU and is the fast engine; Cycles renders on the CPU; where `{{mount_point}}/dev/kfd` exists, ending the command `-- --cycles-device HIP` moves it to the AMD GPU: an integrated one can be slower, so time a few samples on each before a long render, and leave it off if it finds no device), `modelkit` (reads a .blend, so import any other format first: `modelkit check` for holes, crossings and what does not render, `modelkit sheet` for a picture of it from every side), `assimp` (converts formats), `gltfpack`; in Python trimesh and pygltflib.
   - **Documents:** `pdftotext`/`pdftoppm`, `qpdf`, `gs`, `pandoc`, `tesseract` (OCR: `eng`, `spa`), and `soffice --headless --convert-to` for Office files and for writing a PDF (there is no LaTeX); in Python PyMuPDF, pdfplumber, pypdf, pytesseract, openpyxl, python-docx, python-pptx.
   - **Data:** the `duckdb` CLI for tables (Parquet, CSV); in Python `duckdb`, `polars`, numpy, scipy, pandas, matplotlib, requests, BeautifulSoup, lxml, PyYAML.
   - **Browser:** its libraries are here, it is not: `npx playwright install chromium`, launched with `--no-sandbox` (`--enable-unsafe-swiftshader` for WebGL).
