@@ -89,7 +89,6 @@ public sealed class LastVisitEffect : IDisposable
 
         _registrations =
         [
-            dispatcher.RegisterHandler<Initialize>(_ => RestoreAsync().LogFaults(logger, nameof(Initialize))),
             dispatcher.RegisterHandler<SignedIn>(action => SettleOwnerAsync(action.Person).LogFaults(logger, nameof(SignedIn))),
             dispatcher.RegisterHandler<HubSessionRefused>(
                 _ => _storage.ClearAsync().AsTask().LogFaults(logger, nameof(HubSessionRefused))),
@@ -108,6 +107,7 @@ public sealed class LastVisitEffect : IDisposable
         ];
     }
 
+    // The first load's to call, which asks the hub nothing until this is over (InitializationEffect).
     public async Task RestoreAsync()
     {
         try
@@ -134,20 +134,22 @@ public sealed class LastVisitEffect : IDisposable
         var openTopicId = _launch.Topic is not null
             ? null
             : await _memory.RecallAsync(slug) ?? visit.OpenTopicId;
-        var open = openTopicId is not null && visit.Topics.Any(t => t.TopicId == openTopicId)
-            ? LastVisitJson.ReadConversation(await _storage.ReadAsync(KeptConversation.KeyOf(openTopicId)))
-            : null;
+        // One the device holds no copy of (the page was reloaded a moment after opening it) is still the one open.
+        var shown = visit.Topics.FirstOrDefault(t => t.TopicId == openTopicId)?.TopicId;
+        var open = shown is null
+            ? null
+            : LastVisitJson.ReadConversation(await _storage.ReadAsync(KeptConversation.KeyOf(shown)));
 
-        // The reads above took a moment, and the hub may have answered in it; or the accounts service
-        // named somebody else.
-        if (_connection.State.Epoch > 0 || _topics.State.Agents.Count > 0
+        // The reads above took a moment, and may have taken longer than the first load waits for them: the hub
+        // has answered since, or the accounts service named somebody else.
+        if (_topics.State.Agents.Count > 0
             || _identity.State.SignedIn is { } live && !SamePerson(live, visit.Person))
         {
             return;
         }
 
         _restoredFor = visit.Person;
-        _dispatcher.Dispatch(new LastVisitRestored(visit with { OpenTopicId = open is null ? null : openTopicId }, open));
+        _dispatcher.Dispatch(new LastVisitRestored(visit with { OpenTopicId = shown }, open));
 
         // A reply left half-written is drawn in flight, not as one that ended there: whether it still runs
         // is the hub's to say, and until it does the page shows what the person left.

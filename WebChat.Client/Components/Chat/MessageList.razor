@@ -126,6 +126,9 @@
     private bool IsLive(int index) =>
         _isStreaming && index == _messages.Count - 1 && _messages[index] is { Role: "assistant", IsError: false, NoReply: false };
 
+    // A conversation is open and nothing of it has been read yet.
+    private bool Awaited => !_isStreaming && _topicId is not null && !MessagesStore.State.For(_topicId).IsDrawn;
+
     private bool AwaitsFirstWord =>
         _isStreaming && (_messages.Count == 0 || !IsLive(_messages.Count - 1));
 
@@ -349,7 +352,11 @@
 
 <div class="messages-viewport" data-from="@_from" data-already-shown="@(_messages.Count <= _alreadyShown)">
     <div class="messages-area" @ref="_messagesArea">
-        @if (_messages.Count == 0 && !_isStreaming)
+        @if (Awaited)
+        {
+            @* Nothing, until what was said in it is here: the greeting is a new conversation's. *@
+        }
+        else if (_messages.Count == 0 && !_isStreaming)
         {
             <EmptyState SelectedAgent="_selectedAgent" RemovedAgentName="@_removedAgentName" OnSuggestionClicked="HandleSuggestionClicked"/>
         }
