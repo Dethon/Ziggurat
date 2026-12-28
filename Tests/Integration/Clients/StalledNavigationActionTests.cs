@@ -17,12 +17,17 @@ public class StalledNavigationActionTests(IsolatedSessionBrowserFixture fixture)
 {
     // Whichever gesture asked for the page: each of them waits for what it set going.
     [Trait("Category", "External")]
-    [SkippableTheory]
-    [InlineData("Go nowhere", WebActionType.Click, null)]
-    [InlineData("Go nowhere", WebActionType.Hold, "1")]
-    [InlineData("Go nowhere", WebActionType.Press, "Enter")]
-    [InlineData("Where to", WebActionType.Select, "nowhere")]
-    public async Task ANavigationThatNeverAnswers_IsWaitedForOnce(string element, WebActionType action, string? value)
+    [SkippableFact]
+    public Task ANavigationThatNeverAnswers_IsWaitedForOnce() => SideBySide.RunAsync<(string, WebActionType, string?)>(
+        [
+            ("Go nowhere", WebActionType.Click, null),
+            ("Go nowhere", WebActionType.Hold, "1"),
+            ("Go nowhere", WebActionType.Press, "Enter"),
+            ("Where to", WebActionType.Select, "nowhere")
+        ],
+        gesture => IsWaitedForOnceAsync(gesture.Item1, gesture.Item2, gesture.Item3));
+
+    private async Task IsWaitedForOnceAsync(string element, WebActionType action, string? value)
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 

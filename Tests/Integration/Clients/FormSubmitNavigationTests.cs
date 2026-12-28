@@ -19,6 +19,18 @@ namespace Tests.Integration.Clients;
 [Collection(PlaywrightCollections.IsolatedSessionsG)]
 public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
 {
+    [Trait("Category", "External")]
+    [SkippableFact]
+    public Task AnAction_IsAnsweredFromThePageItLeadsTo() => SideBySide.RunAsync(
+        ASubmit_IsAnsweredOnceTheConfirmationIsThere_NotWhenItsPicturesLoad,
+        ASubmitTheServerIsSlowToAnswer_IsAnsweredFromThePageItLeadsTo,
+        AClickWhoseRequestSendsThePageOn_AtOnce_IsAnsweredFromWhereItArrived,
+        AClickWhoseRequestSendsThePageOn_AMomentLater_IsAnsweredFromWhereItArrived,
+        AClickWhoseRequestIsLate_AndSendsThePageOn_IsAnsweredFromWhereItArrived,
+        ASubmitAnsweredAtTheSameAddress_IsANewPage_WithRefsOfItsOwn,
+        AMoveWithinThePage_KeepsItsRefs,
+        AClickOnAPageStillWaitingOnARequestOfItsOwn_DoesNotWaitForIt);
+
     private const string Site = "https://slow-confirmation.test";
 
     private static readonly TimeSpan _pictureDelay = TimeSpan.FromSeconds(20);
@@ -155,9 +167,7 @@ public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
         }
     }
 
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task ASubmit_IsAnsweredOnceTheConfirmationIsThere_NotWhenItsPicturesLoad()
+    private async Task ASubmit_IsAnsweredOnceTheConfirmationIsThere_NotWhenItsPicturesLoad()
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
@@ -189,9 +199,7 @@ public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
         }
     }
 
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task ASubmitTheServerIsSlowToAnswer_IsAnsweredFromThePageItLeadsTo()
+    private async Task ASubmitTheServerIsSlowToAnswer_IsAnsweredFromThePageItLeadsTo()
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
@@ -210,12 +218,16 @@ public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
     // whose script a loaded machine runs late: asked at once whether it was leaving that one said no, and the
     // answer was the page it left. Nor is the request always seen at once: the browser told of a site's first
     // over a second after the click on a loaded machine, and the click was answered as one that did nothing.
-    [Trait("Category", "External")]
-    [SkippableTheory]
-    [InlineData("Pagar", "/done", "Recibido")]
-    [InlineData("Reservar", "/slow-done", "Recibido tarde")]
-    [InlineData("Comprar", "/done", "Recibido")]
-    public async Task AClickWhoseRequestSendsThePageOn_IsAnsweredFromWhereItArrived(string button, string arrives, string says)
+    private Task AClickWhoseRequestSendsThePageOn_AtOnce_IsAnsweredFromWhereItArrived() =>
+        AClickWhoseRequestSendsThePageOn_IsAnsweredFromWhereItArrived("Pagar", "/done", "Recibido");
+
+    private Task AClickWhoseRequestSendsThePageOn_AMomentLater_IsAnsweredFromWhereItArrived() =>
+        AClickWhoseRequestSendsThePageOn_IsAnsweredFromWhereItArrived("Reservar", "/slow-done", "Recibido tarde");
+
+    private Task AClickWhoseRequestIsLate_AndSendsThePageOn_IsAnsweredFromWhereItArrived() =>
+        AClickWhoseRequestSendsThePageOn_IsAnsweredFromWhereItArrived("Comprar", "/done", "Recibido");
+
+    private async Task AClickWhoseRequestSendsThePageOn_IsAnsweredFromWhereItArrived(string button, string arrives, string says)
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
@@ -233,9 +245,7 @@ public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
     // A form that posts to its own address is answered by a new document under the old url. Read as
     // "nothing navigated", the answer was a diff whose unchanged lines kept refs the new page never
     // stamped.
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task ASubmitAnsweredAtTheSameAddress_IsANewPage_WithRefsOfItsOwn()
+    private async Task ASubmitAnsweredAtTheSameAddress_IsANewPage_WithRefsOfItsOwn()
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
@@ -260,9 +270,7 @@ public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
 
     // The address moved and the document did not: every element is where it was, so its ref is too.
     // A link to a part of the page once cost every ref on it.
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task AMoveWithinThePage_KeepsItsRefs()
+    private async Task AMoveWithinThePage_KeepsItsRefs()
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
@@ -287,9 +295,7 @@ public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
         });
     }
 
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task AClickOnAPageStillWaitingOnARequestOfItsOwn_DoesNotWaitForIt()
+    private async Task AClickOnAPageStillWaitingOnARequestOfItsOwn_DoesNotWaitForIt()
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 

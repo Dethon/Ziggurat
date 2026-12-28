@@ -18,6 +18,15 @@ namespace Tests.Integration.Clients;
 public class RememberedLoginsBrowserTests(IsolatedSessionBrowserFixture fixture, RedisFixture redis)
     : IClassFixture<RedisFixture>
 {
+    [Trait("Category", "External")]
+    [SkippableFact]
+    public Task ALoginOutlivesTheBrowser_WhereItWasRememberedAndNowhereElse() => SideBySide.RunAsync(
+        ARememberedLogin_IsLoggedInAfterTheBrowserReconnects_StorageIncluded,
+        AnUntickedLogin_LastsUntilTheBrowserRestarts_AndNoSaveCarriesIt,
+        ACookieTheSiteRotatesWhileBrowsedAsThePerson_IsInTheNextRestore,
+        SavedLoginsUnderAnotherKey_RefuseTheBrowse_RatherThanBrowsingLoggedOut,
+        AForgottenSite_IsLoggedOutNowAndAfterTheBrowserReconnects_AndTheRestStays);
+
     private static readonly TimeSpan _debounce = TimeSpan.FromSeconds(5);
 
     // /login?as=<name> logs in by script, as a site's own sign-in leaves its cookie; /rotate
@@ -85,9 +94,7 @@ public class RememberedLoginsBrowserTests(IsolatedSessionBrowserFixture fixture,
 
     private static string Site() => $"https://remembered-{Guid.NewGuid():N}.test";
 
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task ARememberedLogin_IsLoggedInAfterTheBrowserReconnects_StorageIncluded()
+    private async Task ARememberedLogin_IsLoggedInAfterTheBrowserReconnects_StorageIncluded()
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
@@ -106,9 +113,7 @@ public class RememberedLoginsBrowserTests(IsolatedSessionBrowserFixture fixture,
         page.ShouldContain("ls:kept");
     }
 
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task AnUntickedLogin_LastsUntilTheBrowserRestarts_AndNoSaveCarriesIt()
+    private async Task AnUntickedLogin_LastsUntilTheBrowserRestarts_AndNoSaveCarriesIt()
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
@@ -134,9 +139,7 @@ public class RememberedLoginsBrowserTests(IsolatedSessionBrowserFixture fixture,
         (await WhoAmIAsync(second.Browser, ordinary, person)).ShouldContain("session=fran");
     }
 
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task ACookieTheSiteRotatesWhileBrowsedAsThePerson_IsInTheNextRestore()
+    private async Task ACookieTheSiteRotatesWhileBrowsedAsThePerson_IsInTheNextRestore()
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
@@ -166,9 +169,7 @@ public class RememberedLoginsBrowserTests(IsolatedSessionBrowserFixture fixture,
         (await WhoAmIAsync(second.Browser, site, person)).ShouldContain("session=rotated");
     }
 
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task SavedLoginsUnderAnotherKey_RefuseTheBrowse_RatherThanBrowsingLoggedOut()
+    private async Task SavedLoginsUnderAnotherKey_RefuseTheBrowse_RatherThanBrowsingLoggedOut()
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
@@ -190,9 +191,7 @@ public class RememberedLoginsBrowserTests(IsolatedSessionBrowserFixture fixture,
         refused.ErrorMessage.ShouldNotBeNull().ShouldContain("does not open");
     }
 
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task AForgottenSite_IsLoggedOutNowAndAfterTheBrowserReconnects_AndTheRestStays()
+    private async Task AForgottenSite_IsLoggedOutNowAndAfterTheBrowserReconnects_AndTheRestStays()
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 

@@ -10,6 +10,15 @@ namespace Tests.Integration.Clients;
 [Collection(PlaywrightCollections.IsolatedSessionsF)]
 public class PopupArrivalTests(IsolatedSessionBrowserFixture fixture)
 {
+    [Trait("Category", "External")]
+    [SkippableFact]
+    public Task AWindowAClickOpened_IsArrivedAtLikeAnyPage() => SideBySide.RunAsync(
+        AWindowThatSendsItselfOn_IsFollowed_AndReadOnceItIsDrawn,
+        AWindowWhoseNextPageNeverAnswers_IsReadAsItStands_AndSaysSo,
+        AWindowSlowToAnswer_IsWaitedFor,
+        AWindowThatNeverAnswers_LeavesThePageThatOpenedIt_AndSaysSo,
+        AWindowThatComesToNothing_IsNoStalledOne);
+
     private Task OpenedAsync(SteppedSite.Serve window, Action<string, WebActionResult> check, TimeSpan? patience = null) =>
         SteppedSite.WithAsync(fixture, new()
         {
@@ -26,9 +35,7 @@ public class PopupArrivalTests(IsolatedSessionBrowserFixture fixture)
             check(site, opened);
         }, "/shop", patience);
 
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public Task AWindowThatSendsItselfOn_IsFollowed_AndReadOnceItIsDrawn() => OpenedAsync(
+    private Task AWindowThatSendsItselfOn_IsFollowed_AndReadOnceItIsDrawn() => OpenedAsync(
         (_, _) => new("<h1>Taking you to your bank</h1><script>setTimeout(() => location.replace('/bank'))</script>"),
         (site, opened) =>
         {
@@ -38,9 +45,7 @@ public class PopupArrivalTests(IsolatedSessionBrowserFixture fixture)
             RefOf(opened.Snapshot, "Confirm").ShouldNotBeNull();
         });
 
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public Task AWindowWhoseNextPageNeverAnswers_IsReadAsItStands_AndSaysSo() => OpenedAsync(
+    private Task AWindowWhoseNextPageNeverAnswers_IsReadAsItStands_AndSaysSo() => OpenedAsync(
         (_, _) => new("<h1>Taking you to your bank</h1><script>setTimeout(() => { location.href = '/never'; })</script>"),
         (site, opened) =>
         {
@@ -52,9 +57,7 @@ public class PopupArrivalTests(IsolatedSessionBrowserFixture fixture)
 
     // The browser tells of a window only once its first page answers: until then the click looked like one that
     // did nothing, and was answered so a second and a half on.
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public Task AWindowSlowToAnswer_IsWaitedFor() => OpenedAsync(
+    private Task AWindowSlowToAnswer_IsWaitedFor() => OpenedAsync(
         (_, _) => new("<h1>Your bank</h1>", After: TimeSpan.FromSeconds(4)),
         (site, opened) =>
         {
@@ -63,9 +66,7 @@ public class PopupArrivalTests(IsolatedSessionBrowserFixture fixture)
             opened.Note.ShouldBeNull();
         });
 
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public Task AWindowThatNeverAnswers_LeavesThePageThatOpenedIt_AndSaysSo() => OpenedAsync(
+    private Task AWindowThatNeverAnswers_LeavesThePageThatOpenedIt_AndSaysSo() => OpenedAsync(
         (_, _) => null,
         (site, opened) =>
         {
@@ -76,9 +77,7 @@ public class PopupArrivalTests(IsolatedSessionBrowserFixture fixture)
         }, StalledSite.Deadline);
 
     // A server with nothing to show: the browser drops the window, and nobody is still to answer.
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public Task AWindowThatComesToNothing_IsNoStalledOne() => OpenedAsync(
+    private Task AWindowThatComesToNothing_IsNoStalledOne() => OpenedAsync(
         (_, _) => new("", 204),
         (site, opened) =>
         {

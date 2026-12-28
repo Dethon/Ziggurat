@@ -12,6 +12,16 @@ namespace Tests.Integration.Clients;
 [Collection(PlaywrightCollections.IsolatedSessionsH)]
 public class BackArrivalTests(IsolatedSessionBrowserFixture fixture)
 {
+    [Trait("Category", "External")]
+    [SkippableFact]
+    public Task Back_ArrivesAtAPageLikeAnyAction() => SideBySide.RunAsync(
+        APageThatSendsItselfOn_IsFollowed,
+        APageStillBeingDrawn_IsReadOnceItIs,
+        ACheckThatClearsItself_IsWaitedOut,
+        AWallAndTheServersRefusal_AreTold,
+        APageThatNeverAnswers_IsWaitedForOnce_AndThePageLeftStandingIsRead,
+        ABackThatReplacesNoDocument_KeepsItsRefs);
+
     private const string Lamps = "<main><h1>Lamps</h1><p>All our lamps are in stock.</p></main>";
 
     // What the page gone back to is the second time: the first, it is a plain page that leads on.
@@ -33,9 +43,7 @@ public class BackArrivalTests(IsolatedSessionBrowserFixture fixture)
             await check(site, back);
         }, "/shop", patience);
 
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public Task APageThatSendsItselfOn_IsFollowed() => GoneBackAsync(
+    private Task APageThatSendsItselfOn_IsFollowed() => GoneBackAsync(
         _ => new("<h1>One moment</h1><script>setTimeout(() => location.replace('/moved'))</script>"),
         (site, back) =>
         {
@@ -46,9 +54,7 @@ public class BackArrivalTests(IsolatedSessionBrowserFixture fixture)
             return Task.CompletedTask;
         });
 
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public Task APageStillBeingDrawn_IsReadOnceItIs() => GoneBackAsync(
+    private Task APageStillBeingDrawn_IsReadOnceItIs() => GoneBackAsync(
         _ => new(SteppedSite.DrawnInSteps("<button>Desk lamp</button>")),
         (_, back) =>
         {
@@ -57,9 +63,7 @@ public class BackArrivalTests(IsolatedSessionBrowserFixture fixture)
             return Task.CompletedTask;
         });
 
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public Task ACheckThatClearsItself_IsWaitedOut() => GoneBackAsync(
+    private Task ACheckThatClearsItself_IsWaitedOut() => GoneBackAsync(
         cookie => cookie?.Contains("cf_clearance") is true
             ? new(Lamps)
             : new(
@@ -76,9 +80,7 @@ public class BackArrivalTests(IsolatedSessionBrowserFixture fixture)
             return Task.CompletedTask;
         });
 
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public Task AWallAndTheServersRefusal_AreTold() => GoneBackAsync(
+    private Task AWallAndTheServersRefusal_AreTold() => GoneBackAsync(
         _ => new("<h1>Press &amp; Hold</h1><div id=\"px-captcha\" style=\"width:200px;height:60px\"></div>", 403),
         (_, back) =>
         {
@@ -88,9 +90,7 @@ public class BackArrivalTests(IsolatedSessionBrowserFixture fixture)
         });
 
     // Told as a click whose page never answers: the page left standing is read, and the answer says why.
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task APageThatNeverAnswers_IsWaitedForOnce_AndThePageLeftStandingIsRead()
+    private async Task APageThatNeverAnswers_IsWaitedForOnce_AndThePageLeftStandingIsRead()
     {
         var watch = Stopwatch.StartNew();
         await GoneBackAsync(
@@ -109,9 +109,7 @@ public class BackArrivalTests(IsolatedSessionBrowserFixture fixture)
     }
 
     // Nothing to go back to, or a step within one document: no new page, so what was numbered stays so.
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public Task ABackThatReplacesNoDocument_KeepsItsRefs() => SteppedSite.WithAsync(fixture, new()
+    private Task ABackThatReplacesNoDocument_KeepsItsRefs() => SteppedSite.WithAsync(fixture, new()
     {
         ["/app"] = (_, _) => new(
             """

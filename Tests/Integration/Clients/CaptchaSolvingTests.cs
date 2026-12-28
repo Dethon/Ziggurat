@@ -11,7 +11,7 @@ namespace Tests.Integration.Clients;
 
 // The paid solver is asked for what it can answer and nobody else will: a captcha of DataDome's in the place of
 // a page that may be asked for again. A check that clears itself, a ban, and a page of the site's own are none.
-[Collection(PlaywrightCollections.IsolatedSessionsC)]
+[Collection(PlaywrightCollections.IsolatedSessionsB)]
 public class CaptchaSolvingTests(IsolatedSessionBrowserFixture fixture) : IAsyncLifetime
 {
     private const string Vendor = "https://geo.captcha-delivery.com";

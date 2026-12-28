@@ -157,7 +157,7 @@ public class PlaywrightTimingCollection : ICollectionFixture<QuietBrowserFixture
 // suite's tail. They mostly wait rather than work, so a lane costs its container's start (some four
 // seconds of a core) and little else. Classes are spread by their measured length, and no lane is to hold
 // much over forty seconds when these run alone, which is about a minute under the full run: past that,
-// one more lane (PlaywrightCollections.IsolatedSessionLanes).
+// one more lane (PlaywrightCollections.IsolatedSessionLanes), or its waiting cases SideBySide.
 [CollectionDefinition(PlaywrightCollections.IsolatedSessionsA)]
 public class PlaywrightIsolatedSessionsACollection : ICollectionFixture<IsolatedSessionBrowserFixture>;
 

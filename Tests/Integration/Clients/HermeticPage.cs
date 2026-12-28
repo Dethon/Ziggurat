@@ -61,6 +61,24 @@ internal static class HermeticPage
         await test(sessionId, snapshot.Snapshot.ShouldNotBeNull(snapshot.ErrorMessage));
     }
 
+    // For cases run beside each other, or whose claim is of a session's own: a page opened for the case and closed after.
+    public static async Task WithOwnPageAsync(
+        PlaywrightWebBrowserFixture fixture, string markup, Func<string, string, Task> test)
+    {
+        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
+        var sessionId = $"test-{Guid.NewGuid():N}";
+        try
+        {
+            await PrepareAsync(fixture.Browser, sessionId, markup);
+            var snapshot = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId));
+            await test(sessionId, snapshot.Snapshot.ShouldNotBeNull(snapshot.ErrorMessage));
+        }
+        finally
+        {
+            await fixture.Browser.CloseSessionAsync(sessionId);
+        }
+    }
+
     public static async Task PrepareAsync(PlaywrightWebBrowser browser, string sessionId, string markup)
     {
         await EnsureRouteAsync(browser);

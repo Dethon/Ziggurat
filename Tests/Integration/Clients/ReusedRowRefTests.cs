@@ -11,6 +11,17 @@ namespace Tests.Integration.Clients;
 [Collection(PlaywrightCollections.IsolatedSessionsH)]
 public class ReusedRowRefTests(IsolatedSessionBrowserFixture fixture)
 {
+    [Trait("Category", "External")]
+    [SkippableFact]
+    public Task ARef_NamesItsOwnItem_HoweverItsRowIsDrawn() => SideBySide.RunAsync(
+        ARowReusedForAnotherItem_TakesANewNumber_AndTheOldOneDeletesNothing,
+        ARowThePageReusedOnItsOwn_RefusesTheRefItHad,
+        RowsThatNowHoldItemsNeverSeen_RefuseTheRefsTheyHad,
+        ALinkThatNowNamesTheNextItem_TakesANewNumber,
+        ARowThatStaysItsItems_KeepsItsRefs,
+        ARefWhoseElementIsGone_IsAnsweredWithWhatThePageDrewSince,
+        AControlDrawnAnewUnderTheSameWords_IsToldWithItsNewNumber);
+
     // Rows of one control each, drawn by index; `press` is what the control does to its item.
     private static string DrawnByIndex(string row, string press) =>
         $$"""
@@ -43,7 +54,7 @@ public class ReusedRowRefTests(IsolatedSessionBrowserFixture fixture)
         [.. Regex.Matches(snapshot ?? "", $@"{line} \[ref=(e-\d+)\]").Select(match => match.Groups[1].Value)];
 
     private Task WithRowsAsync(string script, Func<string, string, Task> act) =>
-        HermeticPage.WithMarkupAsync(fixture, "<div id=\"main\"></div><button>Save</button>", async (sessionId, _) =>
+        HermeticPage.WithOwnPageAsync(fixture, "<div id=\"main\"></div><button>Save</button>", async (sessionId, _) =>
         {
             await fixture.Browser.EvaluateOnSessionAsync<int>(sessionId, script);
             await act(sessionId, await SnapshotAsync(sessionId));
@@ -58,9 +69,7 @@ public class ReusedRowRefTests(IsolatedSessionBrowserFixture fixture)
     private Task<string> SaidAsync(string sessionId) =>
         fixture.Browser.EvaluateOnSessionAsync<string>(sessionId, "() => said.join(',')");
 
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public Task ARowReusedForAnotherItem_TakesANewNumber_AndTheOldOneDeletesNothing() =>
+    private Task ARowReusedForAnotherItem_TakesANewNumber_AndTheOldOneDeletesNothing() =>
         WithRowsAsync(DrawnByIndex(DeleteRow, DeleteItem), async (sessionId, snapshot) =>
         {
             var deletes = RefsOf(snapshot, "button \"Delete\"");
@@ -82,9 +91,7 @@ public class ReusedRowRefTests(IsolatedSessionBrowserFixture fixture)
             (await SaidAsync(sessionId)).ShouldBe("Alice,Bruno");
         });
 
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public Task ARowThePageReusedOnItsOwn_RefusesTheRefItHad() =>
+    private Task ARowThePageReusedOnItsOwn_RefusesTheRefItHad() =>
         WithRowsAsync(DrawnByIndex(DeleteRow, DeleteItem), async (sessionId, snapshot) =>
         {
             var deletes = RefsOf(snapshot, "button \"Delete\"");
@@ -105,9 +112,7 @@ public class ReusedRowRefTests(IsolatedSessionBrowserFixture fixture)
         });
 
     // A long list draws only the rows on screen, and a scroll writes items never seen into them.
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public Task RowsThatNowHoldItemsNeverSeen_RefuseTheRefsTheyHad() =>
+    private Task RowsThatNowHoldItemsNeverSeen_RefuseTheRefsTheyHad() =>
         WithRowsAsync(DrawnByIndex(DeleteRow, DeleteItem), async (sessionId, snapshot) =>
         {
             await fixture.Browser.EvaluateOnSessionAsync<int>(
@@ -119,9 +124,7 @@ public class ReusedRowRefTests(IsolatedSessionBrowserFixture fixture)
         });
 
     // The control's own words are the item's: no lookalikes, and the diff listed only the name that went.
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public Task ALinkThatNowNamesTheNextItem_TakesANewNumber() =>
+    private Task ALinkThatNowNamesTheNextItem_TakesANewNumber() =>
         WithRowsAsync(DrawnByIndex(LinkRow, DeleteItem), async (sessionId, snapshot) =>
         {
             var bruno = RefOf(snapshot, "Bruno");
@@ -134,9 +137,7 @@ public class ReusedRowRefTests(IsolatedSessionBrowserFixture fixture)
 
     // What changes inside a row that stays its item's leaves its refs alone: words beside the control, the
     // control's own words, and two controls that trade theirs.
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public Task ARowThatStaysItsItems_KeepsItsRefs() =>
+    private Task ARowThatStaysItsItems_KeepsItsRefs() =>
         WithRowsAsync(
             """
             () => {
@@ -169,9 +170,7 @@ public class ReusedRowRefTests(IsolatedSessionBrowserFixture fixture)
             });
 
     // Drawn anew by the page itself, between two calls: the old ref names nothing, and the answer says what does.
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public Task ARefWhoseElementIsGone_IsAnsweredWithWhatThePageDrewSince() =>
+    private Task ARefWhoseElementIsGone_IsAnsweredWithWhatThePageDrewSince() =>
         WithRowsAsync(
             """
             () => {
@@ -199,9 +198,7 @@ public class ReusedRowRefTests(IsolatedSessionBrowserFixture fixture)
             });
 
     // A form drawn anew by its framework reads as it did, and every ref on it is gone.
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public Task AControlDrawnAnewUnderTheSameWords_IsToldWithItsNewNumber() =>
+    private Task AControlDrawnAnewUnderTheSameWords_IsToldWithItsNewNumber() =>
         WithRowsAsync(
             """
             () => {

@@ -11,13 +11,21 @@ namespace Tests.Integration.Clients;
 [Collection(PlaywrightCollections.IsolatedSessionsD)]
 public class BlockedClickTests(IsolatedSessionBrowserFixture fixture)
 {
+    // Each waits out the time a gesture is given.
     [Trait("Category", "External")]
-    [SkippableTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ACoveredElement_NamesItsCover_AndTheRefsOnIt(bool drawnByAComponent)
+    [SkippableFact]
+    public Task AClickThatCannotLand_SaysWhatStoppedIt() => SideBySide.RunAsync(
+        ACoveredElement_NamesItsCover_AndTheRefsOnIt,
+        AnElementAComponentDrewOver_NamesItsCover_AndTheRefsOnIt,
+        AnElementInAShutSection_IsToldAsNotShown);
+
+    private Task ACoveredElement_NamesItsCover_AndTheRefsOnIt() => CoveredAsync(drawnByAComponent: false);
+
+    private Task AnElementAComponentDrewOver_NamesItsCover_AndTheRefsOnIt() => CoveredAsync(drawnByAComponent: true);
+
+    private async Task CoveredAsync(bool drawnByAComponent)
     {
-        await HermeticPage.WithMarkupAsync(fixture,
+        await HermeticPage.WithOwnPageAsync(fixture,
                 """
                 <button>Buy</button>
                 <div id="veil" class="cookie-wall" style="position:fixed;inset:0;background:#0008">
@@ -51,11 +59,9 @@ public class BlockedClickTests(IsolatedSessionBrowserFixture fixture)
     }
 
     // Whatever lies where a shut section would be is no cover to close.
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task AnElementInAShutSection_IsToldAsNotShown()
+    private async Task AnElementInAShutSection_IsToldAsNotShown()
     {
-        await HermeticPage.WithMarkupAsync(fixture,
+        await HermeticPage.WithOwnPageAsync(fixture,
             "<div style='height:0;overflow:hidden'><button>Buy</button></div><p>We value your privacy</p>",
             async (sessionId, snapshot) =>
         {
