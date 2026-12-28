@@ -30,6 +30,9 @@ public class GlucoseTriggersTests
         public IReadOnlyList<GlucoseTriggerCondition> States { get; private set; } = [];
         public GlucoseLinkHealth? Link { get; set; }
         public DateTimeOffset? SensorActivatedAt { get; set; }
+
+        // What LibreLinkUp's curve filled in of the time no poll brought a reading.
+        public List<SensorReading> Curve { get; } = [];
         public IReadOnlyList<int> Fired => _fired;
         public IReadOnlyList<GlucoseTriggerFire> LastFires { get; private set; } = [];
 
@@ -51,14 +54,25 @@ public class GlucoseTriggersTests
                 Now = Now,
                 Zone = _madrid,
                 Occasion = occasion,
-                Recent = [.. _readings.Where(r => r.At >= Now - GlucoseTriggers.Lookback)],
+                Recent = [.. _readings.Concat(Curve).Where(r => r.At >= Now - GlucoseTriggers.Lookback).OrderBy(r => r.At)],
                 Newest = newest ?? _readings.LastOrDefault(),
+                Curve = Curve,
                 Link = Link,
                 SensorActivatedAt = SensorActivatedAt
             });
             States = judgement.States;
             LastFires = judgement.Fired;
             _fired.AddRange(judgement.Fired.Select(_ => _readings.Count - 1));
+        }
+
+        // Her phone out of reach for these readings, five minutes apart: nothing is judged, and the curve holds them.
+        public void OutOfReach(string values)
+        {
+            foreach (var value in values.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            {
+                Curve.Add(new SensorReading(Now, double.Parse(value, CultureInfo.InvariantCulture), GlucoseTrend.Unknown));
+                Clock.Advance(TimeSpan.FromMinutes(5));
+            }
         }
 
         public void Run(int stepMinutes, string values)
@@ -116,6 +130,33 @@ public class GlucoseTriggersTests
         var series = new Series(Watch(trigger));
 
         series.Run(5, values);
+
+        series.Fired.ShouldBe(Indices(fires));
+    }
+
+    // Her phone lost contact while the condition held, and the curve says what she did meanwhile. A
+    // condition that left ends its episode, so the next one fires as a new one, and one that held on is still the same one.
+    [Theory]
+    [InlineData("""{"trigger":"glucose","below":70}""", "100 65", "66 90 110 110 90 68", "60", "1 2")]
+    [InlineData("""{"trigger":"glucose","below":70}""", "100 65", "66 64 62 60 61", "60", "1")]
+    [InlineData("""{"trigger":"glucose","below":70}""", "100 65", "", "60", "1")]
+    // The curve shows a low nobody judged: it fires on her next reading only if she is still low.
+    [InlineData("""{"trigger":"glucose","below":70}""", "100 65", "90 110 60 60 90", "100", "1")]
+    // Waiting out its `for` when contact was lost: the wait starts again at the return.
+    [InlineData("""{"trigger":"glucose","below":70,"for":{"minutes":20}}""", "100 65", "90 110 110 110 90", "60 60 60 60 60 60", "6")]
+    [InlineData("""{"trigger":"glucose","below":70,"for":{"minutes":20}}""", "100 65", "66 64 62 60 61", "60", "2")]
+    [InlineData("""{"trigger":"glucose_trend","falling":1.5}""", "100 100 100 100 90 80 70",
+        "70 70 70 70 70 120 120 120 120 120", "110 100 90 80", "6 9")]
+    [InlineData("""{"trigger":"glucose_forecast","below":70,"within":{"minutes":20}}""",
+        "120 120 120 120 120 110 100 90", "90 100 110 120 120 120 120 120", "110 100 90 80", "7 10")]
+    public void WhatTheCurveFilledIn_EndsAnEpisodeItShowsOver(
+        string trigger, string before, string outOfReach, string after, string fires)
+    {
+        var series = new Series(Watch(trigger));
+
+        series.Run(5, before);
+        series.OutOfReach(outOfReach);
+        series.Run(5, after);
 
         series.Fired.ShouldBe(Indices(fires));
     }

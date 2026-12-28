@@ -96,7 +96,8 @@ public sealed class GlucoseWatchEngine(
                     .ToListAsync(ct))
                 .ToLookup(s => s.WatchId);
             var facts = await FactsAsync(
-                db, person, poll, now, await ZoneAsync(db, person, [.. watches.Select(w => w.Delegation).OfType<string>()], ct), ct);
+                db, person, poll, now, states.SelectMany(rows => rows).Min(s => s.HoldingSince),
+                await ZoneAsync(db, person, [.. watches.Select(w => w.Delegation).OfType<string>()], ct), ct);
             // What a fire tells the agent is in the unit she reads, her link's; mg/dL without one.
             var unit = await db.GlucoseLinks.IgnoreQueryFilters().AsNoTracking()
                 .Where(l => l.UserId == person.UserId && l.TenantId == person.TenantId)
@@ -135,7 +136,8 @@ public sealed class GlucoseWatchEngine(
     // Her own readings only: an imported one is history brought in, and can be minutes old when Home
     // Assistant's history reaches now.
     private async Task<GlucoseTriggerFacts> FactsAsync(
-        SugaryDbContext db, Account person, GlucosePoll? poll, DateTimeOffset now, TimeZoneInfo zone, CancellationToken ct)
+        SugaryDbContext db, Account person, GlucosePoll? poll, DateTimeOffset now, DateTimeOffset? holdingSince,
+        TimeZoneInfo zone, CancellationToken ct)
     {
         var hers = db.GlucoseReadings.IgnoreQueryFilters().AsNoTracking()
             .Where(r => r.UserId == person.UserId && r.TenantId == person.TenantId
@@ -144,6 +146,12 @@ public sealed class GlucoseWatchEngine(
         var recent = (await hers.Where(r => r.At >= since).OrderBy(r => r.At).ToListAsync(ct))
             .Select(r => new SensorReading(r.At, r.MgPerDl, r.Trend))
             .ToList();
+        // The poller keeps a curve point only where no poll brought a reading near it.
+        var curve = poll is null || holdingSince is null
+            ? []
+            : (await hers.Where(r => r.Source == GlucoseSource.Graph && r.At > holdingSince).OrderBy(r => r.At).ToListAsync(ct))
+                .Select(r => new SensorReading(r.At, r.MgPerDl, r.Trend))
+                .ToList();
         var stored = await hers.OrderByDescending(r => r.At).FirstOrDefaultAsync(ct);
         var newest = new[] { poll?.Newest, stored is null ? null : new SensorReading(stored.At, stored.MgPerDl, stored.Trend) }
             .OfType<SensorReading>()
@@ -171,6 +179,7 @@ public sealed class GlucoseWatchEngine(
             Occasion = poll is null ? GlucoseOccasion.Clock : GlucoseOccasion.Poll,
             Recent = recent,
             Newest = newest,
+            Curve = curve,
             Link = link,
             SensorActivatedAt = worn?.ActivatedAt
         };

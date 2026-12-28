@@ -300,6 +300,26 @@ public class SugaryGlucoseWatchEngineTests
         (await harness.StatesAsync("low")).ShouldBe([new GlucoseTriggerCondition(0, false, null, false)]);
     }
 
+    // Her phone out of reach from one low to the next: only the curve LibreLinkUp gives on its return says that
+    // she came out of the first. An import between them says nothing: it may be somebody's edited history.
+    [Theory]
+    [InlineData(GlucoseSource.Graph, 2)]
+    [InlineData(GlucoseSource.Import, 1)]
+    public async Task ALow_AfterARecoveryNoPollSaw_FiresAgain_WhereTheCurveShowsIt(GlucoseSource recovery, int fires)
+    {
+        await using var harness = await StartAsync();
+        await harness.WatchAsync("low", """{"trigger":"glucose","below":70}""");
+        await harness.PollAsync(100);
+        harness.Clock.Advance(TimeSpan.FromMinutes(1));
+        await harness.PollAsync(65);
+        harness.Clock.Advance(TimeSpan.FromHours(3));
+        await harness.KeepAsync(SugaryServer.Her, harness.Now - TimeSpan.FromHours(1), 110, recovery);
+
+        await harness.PollAsync(60);
+
+        harness.Effects.Fires.Count.ShouldBe(fires);
+    }
+
     [Fact]
     public async Task NoReadings_CountsHerLastOwnReading_NotAnImportedOne()
     {

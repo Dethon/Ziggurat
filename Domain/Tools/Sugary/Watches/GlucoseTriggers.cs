@@ -32,6 +32,10 @@ public sealed record GlucoseTriggerFacts
     // The newest reading she has, however old: on a poll, the one LibreLinkUp just gave.
     public SensorReading? Newest { get; init; }
 
+    // What LibreLinkUp's curve filled in of the time no poll brought a reading (her phone out of reach), oldest
+    // first, back to the start of the oldest episode still going.
+    public IReadOnlyList<SensorReading> Curve { get; init; } = [];
+
     // Null without a link.
     public GlucoseLinkHealth? Link { get; init; }
 
@@ -63,7 +67,9 @@ public sealed record GlucoseJudgement(IReadOnlyList<GlucoseTriggerCondition> Sta
 // for a rate, no link, no sensor) keeps whatever was judged before — and, judged never, no state at all —
 // since recording "not holding" for it would make the next judgement look like a crossing. Time
 // conditions decide whether a fire may happen now, not whether the condition holds: a low that began
-// before its window opened fires when the window opens, if the low has not ended.
+// before its window opened fires when the window opens, if the low has not ended. What the curve filled in
+// of a time no poll saw never fires and never starts a condition, but ends one it shows to have left:
+// without it, a second low after hours out of reach was taken for the first and rang nobody.
 public static class GlucoseTriggers
 {
     // A reading older than this says nothing about her glucose now.
@@ -114,6 +120,11 @@ public static class GlucoseTriggers
             return (new GlucoseTriggerCondition(index, false, null, false), null);
         }
 
+        if (before is { Holding: true, HoldingSince: { } began } && LeftUnseen(trigger, facts, began))
+        {
+            before = new GlucoseTriggerCondition(index, false, null, false);
+        }
+
         var since = before is { Holding: true } ? before.HoldingSince : verdict.Since;
         if (before is null)
         {
@@ -129,6 +140,14 @@ public static class GlucoseTriggers
         return (new GlucoseTriggerCondition(index, true, since, true),
             new GlucoseTriggerFire(index, trigger, verdict.At, facts.Newest, verdict.Rate, verdict.Forecast, since, verdict.EndsAt));
     }
+
+    // Whether a point of the curve since the episode began shows that its condition had left, each point judged
+    // as the poll that never came would have judged it.
+    private static bool LeftUnseen(GlucoseTrigger trigger, GlucoseTriggerFacts facts, DateTimeOffset began) =>
+        trigger is not SensorTrigger
+        && facts.Curve
+            .Where(point => point.At > began && point.At < facts.Newest!.At)
+            .Any(point => Of(trigger, facts with { Now = point.At, Newest = point, Recent = facts.Curve }) is { Holds: false });
 
     // Whether the trigger's condition holds now, or null when nothing can be said.
     private static Verdict? Of(GlucoseTrigger trigger, GlucoseTriggerFacts facts) => trigger switch
