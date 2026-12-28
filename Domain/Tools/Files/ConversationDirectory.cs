@@ -37,6 +37,9 @@ public sealed class ConversationDirectories
 
     public bool Admits(string onDisk) => _all.All(own => own.Admits(onDisk));
 
+    // Whether all that is at a place, what is beneath it too, is this conversation's to take or to write into.
+    public bool AdmitsWhole(string place) => Admits(place) && !_all.Any(own => own.IsKeptBeneath(place));
+
     // Which of the conversation's own directories the path is in, if any.
     public ConversationDirectory? Holding(string onDisk) => _all.FirstOrDefault(own => own.Owns(onDisk));
 
@@ -109,6 +112,9 @@ public sealed class ConversationDirectory
                && (!_store.HoldsEntry(full) || _own.HoldsEntry(full));
     }
 
+    // Whether a place, as the disk has it, holds everybody's directories of this kind.
+    public bool IsKeptBeneath(string place) => PathJail.LandingOf(_store.Root) is { } store && IsUnder(store, place);
+
     public bool Owns(string onDisk) => _own.Contains(_root.Combine(onDisk));
 
     // Whether a walk's hit, relative to the mount root, sits among the kept directories.
@@ -127,5 +133,6 @@ public sealed class ConversationDirectory
 
     private static bool IsUnder(string full, string directory) =>
         full.Equals(directory, StringComparison.Ordinal)
-        || full.StartsWith(directory + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+        || full.StartsWith(
+            Path.EndsInDirectorySeparator(directory) ? directory : directory + Path.DirectorySeparatorChar, StringComparison.Ordinal);
 }

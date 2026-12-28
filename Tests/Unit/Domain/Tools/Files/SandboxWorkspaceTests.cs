@@ -27,13 +27,22 @@ public sealed class SandboxWorkspaceTests : IDisposable
     private readonly List<CommandSession?> _sessions = [];
     private readonly SandboxFileSystem _sandbox;
 
-    public SandboxWorkspaceTests()
+    // Between a path's judgment and what is done there: the caller's first call makes its directory in between.
+    private Action? _onWrote;
+
+    public SandboxWorkspaceTests() => _sandbox = Over(In("tmps"));
+
+    private SandboxFileSystem Over(string tmps)
     {
-        var places = new SandboxDirectories(In("home"), In("workspace"), In("workspaces"), In("tmp"), In("tmps"));
+        var places = new SandboxDirectories(In("home"), In("workspace"), In("workspaces"), In("tmp"), tmps);
         new[] { places.Home, places.Workspace, places.Workspaces, places.Tmp, places.Tmps }.ToList()
             .ForEach(d => Directory.CreateDirectory(d));
         var runner = new Mock<ICommandRunner>();
-        runner.Setup(r => r.Wrote(It.IsAny<string>())).Callback<string>(_wrote.Add);
+        runner.Setup(r => r.Wrote(It.IsAny<string>())).Callback<string>(path =>
+        {
+            _wrote.Add(path);
+            _onWrote?.Invoke();
+        });
         runner.Setup(r => r.RunAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int?>(), It.IsAny<CommandSession?>(),
                 It.IsAny<VfsBridgeGrant?>(), It.IsAny<CancellationToken>()))
             .Callback((string path, string _, int? _, CommandSession? session, VfsBridgeGrant? _, CancellationToken _) =>
@@ -42,7 +51,7 @@ public sealed class SandboxWorkspaceTests : IDisposable
                 _sessions.Add(session);
             })
             .ReturnsAsync(FsError.NotFound<FsExecResult>("nothing ran"));
-        _sandbox = new SandboxFileSystem("sandbox", "a sandbox", new HomedClient(In("home")),
+        return new SandboxFileSystem("sandbox", "a sandbox", new HomedClient(In("home")),
             new LibraryPathConfig(_root), runner.Object, places, Arriving.Aside);
     }
 
@@ -50,8 +59,8 @@ public sealed class SandboxWorkspaceTests : IDisposable
 
     private string In(params string[] segments) => Path.Combine([_root, .. segments]);
 
-    private FileSystemBackendBase As(string conversation) =>
-        _sandbox.For(new FileSystemCaller(TestTurns.Of(conversation), null));
+    private FileSystemBackendBase As(string conversation, SandboxFileSystem? sandbox = null) =>
+        (sandbox ?? _sandbox).For(new FileSystemCaller(TestTurns.Of(conversation), null));
 
     private static string Key(string conversation) => ConversationKey.TryOf("jonas", conversation)!.Segment;
 
@@ -143,6 +152,73 @@ public sealed class SandboxWorkspaceTests : IDisposable
 
         (await File.ReadAllTextAsync(In("workspaces", Key("two"), "notes.md"))).ShouldBe("theirs");
         (await File.ReadAllTextAsync(In("workspaces", Key("one"), "x", Key("two"), "notes.md"))).ShouldBe("mine");
+    }
+
+    // The deployment keeps everybody's /tmp beneath /run/sandbox, which is nobody's: taken whole, or written into, it
+    // is every conversation's at once.
+    [Theory]
+    [InlineData("run")]
+    [InlineData("run/sandbox")]
+    [InlineData("home/door")]
+    public async Task ADirectoryThatHoldsEverybodysTmp_IsNeitherTakenWholeNorWrittenInto(string holds)
+    {
+        var sandbox = Over(In("run", "sandbox", "tmp"));
+        var (one, two) = (As("one", sandbox), As("two", sandbox));
+        await two.CreateAsync("tmp/secret.md", "theirs", false, true, CancellationToken.None);
+        await one.CreateAsync($"home/mine/{Path.GetRelativePath(holds is "run" ? "run" : "run/sandbox", "run/sandbox/tmp")}/{Key("two")}/secret.md",
+            "mine", false, true, CancellationToken.None);
+        Directory.CreateSymbolicLink(In("home", "door"), In("run", "sandbox"));
+
+        ToolErrorResult?[] refused =
+        [
+            Refusal(await one.CopyAsync(holds, "home/all", false, true, CancellationToken.None)),
+            Refusal(await one.CopyAsync("home/mine", holds, true, true, CancellationToken.None)),
+            Refusal(await one.MoveAsync("home/mine", holds, true, true, CancellationToken.None)),
+            .. holds is "home/door" ? [] : new[]
+            {
+                Refusal(await one.MoveAsync(holds, "home/all", false, true, CancellationToken.None)),
+                Refusal(await one.DeleteAsync(holds, CancellationToken.None))
+            }
+        ];
+
+        refused.ShouldAllBe(r => r != null && r.Message.Contains("another conversation's own files"));
+        Directory.Exists(In("home", "all")).ShouldBeFalse();
+        File.ReadAllText(In("run", "sandbox", "tmp", Key("two"), "secret.md")).ShouldBe("theirs");
+    }
+
+    // A command can point a link elsewhere once the path through it was judged: what is copied or moved is what was
+    // judged, or nothing.
+    [Theory]
+    [InlineData("home/x", false)]
+    [InlineData("home/d/secret.md", false)]
+    [InlineData("home/d/secret.md", true)]
+    public async Task ALinkPointedAtAnothersWorkspaceAfterItWasJudged_IsNotFollowed(string from, bool moves)
+    {
+        await As("two").CreateAsync("workspace/secret.md", "theirs", false, true, CancellationToken.None);
+        Directory.CreateDirectory(In("home", "ours"));
+        File.WriteAllText(In("home", "ours", "secret.md"), "ours");
+        link("x", In("home", "ours", "secret.md"));
+        link("d", In("home", "ours"));
+        _onWrote = () =>
+        {
+            _onWrote = null;
+            link("x", In("workspaces", Key("two"), "secret.md"));
+            link("d", In("workspaces", Key("two")));
+        };
+
+        await (moves
+            ? As("one").MoveAsync(from, "workspace/y", false, true, CancellationToken.None)
+            : (Task)As("one").CopyAsync(from, "workspace/y", false, true, CancellationToken.None));
+
+        _onWrote.ShouldBeNull();
+        File.ReadAllText(In("workspaces", Key("two"), "secret.md")).ShouldBe("theirs");
+        File.Exists(In("workspaces", Key("one"), "y")).ShouldBeFalse();
+
+        void link(string name, string target)
+        {
+            File.Delete(In("home", name));
+            File.CreateSymbolicLink(In("home", name), target);
+        }
     }
 
     // A schedule's or watch's fire is a conversation of its own, and works where the conversation
