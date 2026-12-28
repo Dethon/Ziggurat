@@ -65,13 +65,13 @@ public class GlucoseTriggersTests
             _fired.AddRange(judgement.Fired.Select(_ => _readings.Count - 1));
         }
 
-        // Her phone out of reach for these readings, five minutes apart: nothing is judged, and the curve holds them.
-        public void OutOfReach(string values)
+        // Her phone out of reach for these readings: nothing is judged, and the curve holds them.
+        public void OutOfReach(string values, int stepMinutes = 5)
         {
             foreach (var value in values.Split(' ', StringSplitOptions.RemoveEmptyEntries))
             {
                 Curve.Add(new SensorReading(Now, double.Parse(value, CultureInfo.InvariantCulture), GlucoseTrend.Unknown));
-                Clock.Advance(TimeSpan.FromMinutes(5));
+                Clock.Advance(TimeSpan.FromMinutes(stepMinutes));
             }
         }
 
@@ -142,8 +142,11 @@ public class GlucoseTriggersTests
     [InlineData("""{"trigger":"glucose","below":70}""", "100 65", "", "60", "1")]
     // The curve shows a low nobody judged: it fires on her next reading only if she is still low.
     [InlineData("""{"trigger":"glucose","below":70}""", "100 65", "90 110 60 60 90", "100", "1")]
-    // Waiting out its `for` when contact was lost: the wait starts again at the return.
+    // Waiting out its `for` when contact was lost: the wait starts again where the curve shows her low again, and she
+    // was low that long already where it shows it for longer.
     [InlineData("""{"trigger":"glucose","below":70,"for":{"minutes":20}}""", "100 65", "90 110 110 110 90", "60 60 60 60 60 60", "6")]
+    [InlineData("""{"trigger":"glucose","below":70,"for":{"minutes":20}}""", "100 65", "75 60 60 60 60 60 60", "60 60", "2")]
+    [InlineData("""{"trigger":"glucose","below":70,"for":{"minutes":20}}""", "100 65", "75 60 60 72 60 60", "60 60 60 60", "4")]
     [InlineData("""{"trigger":"glucose","below":70,"for":{"minutes":20}}""", "100 65", "66 64 62 60 61", "60", "2")]
     [InlineData("""{"trigger":"glucose_trend","falling":1.5}""", "100 100 100 100 90 80 70",
         "70 70 70 70 70 120 120 120 120 120", "110 100 90 80", "6 9")]
@@ -157,6 +160,24 @@ public class GlucoseTriggersTests
         series.Run(5, before);
         series.OutOfReach(outOfReach);
         series.Run(5, after);
+
+        series.Fired.ShouldBe(Indices(fires));
+    }
+
+    // The curve mostly has a point every fifteen minutes, one often a minute late: too few in a window for the polls'
+    // rule, and the fall she came out of hours ago was taken for the one she is in.
+    [Theory]
+    [InlineData("""{"trigger":"glucose_trend","falling":1.5}""", 15, "6 9")]
+    [InlineData("""{"trigger":"glucose_trend","falling":1.5}""", 16, "6 9")]
+    [InlineData("""{"trigger":"glucose_forecast","below":70,"within":{"minutes":20}}""", 15, "6 10")]
+    [InlineData("""{"trigger":"glucose_forecast","below":70,"within":{"minutes":20}}""", 16, "6 10")]
+    public void AFallLeftWhileOutOfReach_IsSeenOver_OnASparseCurve(string trigger, int stepMinutes, string fires)
+    {
+        var series = new Series(Watch(trigger));
+
+        series.Run(5, "120 120 120 120 110 100 90");
+        series.OutOfReach("110 120 120 120 120 120", stepMinutes);
+        series.Run(5, "120 110 100 90");
 
         series.Fired.ShouldBe(Indices(fires));
     }
