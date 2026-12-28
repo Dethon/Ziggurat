@@ -17,8 +17,7 @@ namespace Tests;
 public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
 {
     // Longest first. Everything else keeps discovery order, which is what xUnit would have done with all of
-    // them, but for the unit tests, which come last: nine thousand quick cases fill whatever threads the long
-    // classes let go, and an integration class of five seconds offered its thread behind them ended the run.
+    // them, with the unit classes among the integration ones (OrderTestCollections).
     private static readonly string[] _bootsSomething =
     [
         // The canary waits on a real provider: its time costs the machine nothing, so it is offered
@@ -161,6 +160,20 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         "AppReadsApiTests",
         "AppsServingTests",
         "TunnelFlowTests",
+        // Three to nine seconds each.
+        "AccountsAwayTests",
+        "ChatGptPlanSocketTests",
+        "ReplyThroughAReconnectTests",
+        "ServiceWorkerInstallTests",
+        "McpWebSearchHouseholdKeyTests",
+        "AppPageCallsTests",
+        "SugaryWidgetApiTests",
+        "CallHouseholdTests",
+        "McpAppsServerTests",
+        "SugaryProfileApiTests",
+        "AppsPublishingTests",
+        "FfmpegAudioReaderTests",
+        "HouseholdSpeechRelayTests",
         // The last class in discovery order, three seconds behind a container of its own: unnamed it
         // began once everything else had ended, and the run waited for it alone.
         "McpLibraryServerTests",
@@ -195,8 +208,28 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         "ReturnedMessagesTests",
     ];
 
-    public IEnumerable<ITestCollection> OrderTestCollections(IEnumerable<ITestCollection> testCollections) =>
-        testCollections.OrderBy(c => Rank(c.DisplayName));
+    // The unit classes mostly wait on each other: all 48 threads of them use two fifths of the machine, and
+    // offered theirs last they left the run's end half idle. They are dealt out evenly among the integration
+    // classes the list above does not name.
+    public IEnumerable<ITestCollection> OrderTestCollections(IEnumerable<ITestCollection> testCollections)
+    {
+        var byRank = testCollections.ToLookup(c => Rank(c.DisplayName));
+        var named = Enumerable.Range(0, _bootsSomething.Length).SelectMany(rank => byRank[rank]);
+        var others = byRank[Others].ToList();
+        var units = byRank[Units].ToList();
+        return
+        [
+            .. named, .. byRank[Waits],
+            .. Spread(others).Concat(Spread(units)).OrderBy(placed => placed.At).Select(placed => placed.Collection)
+        ];
+    }
+
+    private static IEnumerable<(ITestCollection Collection, double At)> Spread(List<ITestCollection> collections) =>
+        collections.Select((collection, i) => (collection, (i + 0.5) / collections.Count));
+
+    private static int Others => _bootsSomething.Length;
+    private static int Waits => _bootsSomething.Length + 1;
+    private static int Units => _bootsSomething.Length + 2;
 
     private static int Rank(string displayName)
     {
@@ -204,8 +237,8 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         var name = _bootsSomething.Where(part => displayName.Contains(part, StringComparison.Ordinal)).MaxBy(part => part.Length);
         var index = Array.IndexOf(_bootsSomething, name);
         return index >= 0 ? index
-            : !displayName.Contains("Tests.Unit.", StringComparison.Ordinal) ? _bootsSomething.Length
-            : _waits.Any(wait => displayName.EndsWith(wait, StringComparison.Ordinal)) ? _bootsSomething.Length + 1
-            : _bootsSomething.Length + 2;
+            : !displayName.Contains("Tests.Unit.", StringComparison.Ordinal) ? Others
+            : _waits.Any(wait => displayName.EndsWith(wait, StringComparison.Ordinal)) ? Waits
+            : Units;
     }
 }
