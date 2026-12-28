@@ -499,7 +499,7 @@ public class AppsServingInABrowserTests
     }
 
     // A connection that goes while an answer is on its way fails the call as one that never got there does, with what a
-    // page can tell of it. A write may have been done by then, which is what its hint says.
+    // page can tell of it. A write, an ask or a notification may have been done by then, which is what its hint says.
     [Fact]
     public async Task AnAnswerCutOffOnItsWay_FailsTheCallAsTheOthersFail()
     {
@@ -542,7 +542,7 @@ public class AppsServingInABrowserTests
         failures.ShouldBe(
         [
             "ReadError transient_dependency true false", "ReadError transient_dependency true false", "ReadError transient_dependency false true",
-            "AskError transient_dependency true false", "NotificationError transient_dependency true false", "AbortError undefined undefined false"
+            "AskError transient_dependency false true", "NotificationError transient_dependency false true", "AbortError undefined undefined false"
         ]);
     }
 

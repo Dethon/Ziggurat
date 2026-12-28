@@ -75,6 +75,20 @@ public sealed class AppRepositoryTests : IDisposable
         File.Exists(half).ShouldBeFalse();
     }
 
+    // One killed as it committed, at its deadline or with the server, holds the branch's own lock too.
+    [Theory]
+    [InlineData("HEAD.lock")]
+    [InlineData("refs/heads/main.lock")]
+    public async Task ALockLeftByAPublishKilledAsItCommitted_DoesNotStopTheNext(string leftover)
+    {
+        var repository = await RepositoryAsync(("index.html", "<h1>One</h1>"));
+        (await repository.CommitAllAsync("one", CancellationToken.None)).ShouldNotBeNull();
+        await File.WriteAllTextAsync(Path.Combine(repository.WorkTree, "index.html"), "<h1>Two</h1>");
+        await File.WriteAllTextAsync(Path.Combine(repository.GitDirectory, leftover), "");
+
+        (await repository.CommitAllAsync("two", CancellationToken.None)).ShouldNotBeNull();
+    }
+
     // A check runs beside a publish, and spends nothing of the app's quota: nothing is written in its repository.
     [Fact]
     public async Task ReadingTheFilesOfTheWorkingTree_WritesNothingInTheRepository()

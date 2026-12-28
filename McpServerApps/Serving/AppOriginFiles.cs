@@ -324,7 +324,8 @@ public static partial class AppOriginFiles
           const post = (url, init, failedWith) =>
             fetch(url, { method: 'POST', credentials: 'same-origin', cache: 'no-store', ...init })
               .catch(error => { throw init.signal?.aborted ? error : failedWith(unreached); });
-          // An answer cut off on its way, which came of a call the server had answered: a write was most likely done.
+          // An answer cut off on its way, which came of a call the server had answered: a write was most likely done, as
+          // was all an ask did.
           const cutOff = write => ({ ok: false, errorCode: 'transient_dependency', retryable: !write,
             message: 'The answer was cut off on its way.',
             hint: write ? 'It may have been done all the same: look before doing it again.' : 'Try again in a moment.' });
@@ -375,7 +376,7 @@ public static partial class AppOriginFiles
             }
             const response = await post('{{AppAsks.OriginPath}}', { signal, ...(form ? { body: form } : asJson(json)) }, failed);
             if (response.ok) {
-              return whole(response.json(), failed, { signal });
+              return whole(response.json(), failed, { write: true, signal });
             }
             const envelope = await response.json().catch(() => null);
             throw failed(envelope?.ok === false ? envelope : unasked(response.status));
@@ -402,10 +403,10 @@ public static partial class AppOriginFiles
 
           const about = async (operation, body = {}) => {
             const response = await post(`{{AppNotifications.OriginPath}}/${operation}`, asJson(JSON.stringify(body)), unnotified);
-            const answer = await response.json().catch(() => null);
-            if (response.ok && answer) {
-              return answer;
+            if (response.ok) {
+              return whole(response.json(), unnotified, { write: operation === '{{AppNotifications.Operations.Notify}}' });
             }
+            const answer = await response.json().catch(() => null);
             throw unnotified(answer?.ok === false ? answer : untold(response.status));
           };
 
@@ -424,10 +425,10 @@ public static partial class AppOriginFiles
           const picked = async (operation, json) => {
             const unsettledWith = envelope => unsettled(`settings.${operation}`, envelope);
             const response = await post(`{{AppViewerSettings.OriginPath}}/${operation}`, asJson(json ?? ''), unsettledWith);
-            const answer = await response.json().catch(() => null);
-            if (response.ok && answer) {
-              return answer;
+            if (response.ok) {
+              return whole(response.json(), unsettledWith);
             }
+            const answer = await response.json().catch(() => null);
             throw unsettledWith(answer?.ok === false ? answer : untold(response.status));
           };
 
