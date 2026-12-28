@@ -28,21 +28,9 @@ public static class SkillServerResources
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(skills);
 
-        var index = Index(skills);
-        RegisterIndex(builder, index);
-
         foreach (var skill in skills)
         {
-            var body = Body(skill);
-            builder.Services.AddSingleton(McpServerResource.Create(
-                () => body,
-                new McpServerResourceCreateOptions
-                {
-                    UriTemplate = BodyAddress(skill.Name),
-                    Name = skill.Name,
-                    Description = skill.Description,
-                    MimeType = BodyMimeType
-                }));
+            builder.AddSkill(skill.Name, skill.Description, _ => skill.Body);
         }
 
         return builder;
@@ -57,8 +45,7 @@ public static class SkillServerResources
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(body);
 
-        var index = Index([new SkillText(name, description, string.Empty)]);
-        RegisterIndex(builder, index);
+        AddToIndex(builder.Services, new SkillText(name, description, string.Empty));
         builder.Services.AddSingleton(sp => McpServerResource.Create(
             () => Body(new SkillText(name, description, body(sp))),
             new McpServerResourceCreateOptions
@@ -74,17 +61,31 @@ public static class SkillServerResources
 
     public static string BodyAddress(string skillName) => $"{Scheme}{skillName}/SKILL.md";
 
-    // One index per server: a server calls one of the two registrations, never both.
-    private static void RegisterIndex(IMcpServerBuilder builder, string index) =>
-        builder.Services.AddSingleton(McpServerResource.Create(
-            () => index,
-            new McpServerResourceCreateOptions
+    // One index per server, however many registrations its skills came by: the first brings the index,
+    // and the index names every skill registered by the time the server is built.
+    private static void AddToIndex(IServiceCollection services, SkillText skill)
+    {
+        if (services.All(service => service.ServiceType != typeof(IndexedSkill)))
+        {
+            services.AddSingleton(sp =>
             {
-                UriTemplate = IndexAddress,
-                Name = "skills",
-                Description = "The skills this server ships: name, description and where each body is.",
-                MimeType = IndexMimeType
-            }));
+                var index = Index(sp.GetServices<IndexedSkill>().Select(indexed => indexed.Skill));
+                return McpServerResource.Create(
+                    () => index,
+                    new McpServerResourceCreateOptions
+                    {
+                        UriTemplate = IndexAddress,
+                        Name = "skills",
+                        Description = "The skills this server ships: name, description and where each body is.",
+                        MimeType = IndexMimeType
+                    });
+            });
+        }
+
+        services.AddSingleton(new IndexedSkill(skill));
+    }
+
+    private sealed record IndexedSkill(SkillText Skill);
 
     // What the index says about each skill: enough to advertise it and to fetch it, nothing of the
     // body. `type` names the shape of what the location holds, so a later kind of skill can sit in

@@ -219,8 +219,8 @@ public class McpServerContractTests
             .Select(resource => resource.ProtocolResourceTemplate.UriTemplate)
             .ToList();
 
-        addresses.ShouldContain(SkillServerResources.IndexAddress,
-            $"{declaration.ServedBy} must publish the skills index");
+        addresses.Count(address => address == SkillServerResources.IndexAddress).ShouldBe(1,
+            $"{declaration.ServedBy} must publish one skills index: a reader takes one, and never sees what a second names");
         addresses.ShouldContain(SkillServerResources.BodyAddress(skillName),
             $"{declaration.ServedBy} must publish the body of '{skillName}'");
     }
