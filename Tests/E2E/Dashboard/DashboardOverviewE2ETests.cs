@@ -90,11 +90,10 @@ public class DashboardOverviewE2ETests(DashboardE2EFixture fixture)
                 subscriber.PublishAsync(channel, JsonSerializer.Serialize(evt, _jsonOptions))));
             await Task.Delay(500);
             return await inputTokens.TextContentAsync() != before && await service.CountAsync() > 0
-                && await FigureAsync(page, "Median voice latency") > 0;
+                && await FigureAsync(page, "Median voice latency") > 0 && await FigureAsync(page, "Errors") > 0;
         }, "the published figures and heartbeat to reach the page");
 
-        // As the Errors and Voice pages count them: an error no tool made, and the wait without the speaking.
-        (await FigureAsync(page, "Errors")).ShouldBeGreaterThan(0);
+        // As the Voice page counts it, the wait without the speaking; the error waited for above is no tool's.
         (await FigureAsync(page, "Median voice latency")).ShouldBe(1234);
 
         // The sidebar comes from MainLayout, there since the overview was drawn.

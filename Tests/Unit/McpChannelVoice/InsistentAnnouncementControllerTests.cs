@@ -230,8 +230,10 @@ public class InsistentAnnouncementControllerTests
         session.Playback.CompleteAndDiscardQueued();
         session.Playback.DiscardUnplayed();
 
-        await Eventually.Until(() => h.Alerts.CountFor("kitchen-01") == 0, "the alert to be over");
-        h.Publisher.Events.ShouldContain(e => e.Metric == VoiceMetric.AlarmUnacknowledged);
+        // Published once the alert is out of the registry, which is the moment before.
+        await Eventually.Until(
+            () => h.Publisher.Events.Any(e => e.Metric == VoiceMetric.AlarmUnacknowledged), "the alert to end unacknowledged");
+        h.Alerts.CountFor("kitchen-01").ShouldBe(0);
     }
 
     // One that is connected and takes nothing it is sent never says its round. The other has said its own, and
@@ -865,12 +867,14 @@ public class InsistentAnnouncementControllerTests
         var began = time.GetUtcNow();
 
         await h.Controller.StartAsync(Alarm("Take out the trash", gapSeconds: 60, repeats: 6), CancellationToken.None);
-        await AdvanceUntilAsync(time, () => http.Requests.Count == 1, TimeSpan.FromSeconds(60));
+        // Five seconds at a time: seven minutes of ringing, stepped by the second, was seven seconds of the run.
+        var step = TimeSpan.FromSeconds(5);
+        await AdvanceUntilAsync(time, () => http.Requests.Count == 1, TimeSpan.FromSeconds(60), step);
 
         (time.GetUtcNow() - began).ShouldBeInRange(Alert.UnansweredAfter, Alert.UnansweredAfter + TimeSpan.FromSeconds(30));
         h.Alerts.CountFor("kitchen-01").ShouldBe(1);
         await AdvanceUntilAsync(
-            time, () => h.Publisher.Events.Any(e => e.Metric == VoiceMetric.AlarmUnacknowledged), TimeSpan.FromSeconds(60));
+            time, () => h.Publisher.Events.Any(e => e.Metric == VoiceMetric.AlarmUnacknowledged), TimeSpan.FromSeconds(60), step);
         await Eventually.Settle();
         http.Requests.Count.ShouldBe(1);
         await DrainPumpAsync(pump, time, run);

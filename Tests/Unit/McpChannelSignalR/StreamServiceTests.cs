@@ -165,7 +165,7 @@ public class StreamServiceTests : IDisposable
         const int tries = 20_000;
         var written = 0;
         List<string> left = [];
-        foreach (var topics in Enumerable.Range(0, tries).Select(i => $"topic-{i}").Chunk(500))
+        foreach (var topics in Enumerable.Range(0, tries).Select(i => $"topic-{i}").Chunk(50))
         {
             using var streams = new StreamService(
                 _sessionService, _threadStore.Object, _pushNotification.Object, TimeProvider.System, _logger.Object);
