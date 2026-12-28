@@ -16,11 +16,8 @@ public class SameOriginSvgFetchTests(IsolatedSessionBrowserFixture fixture)
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
-        var sessionId = $"test-{Guid.NewGuid():N}";
-        try
+        await HermeticPage.WithMarkupAsync(fixture, "", async (sessionId, _) =>
         {
-            await HermeticPage.PrepareAsync(fixture.Browser, sessionId, "<p>anchor</p>");
-
             // A blob URL carries the page's own origin, so the fetch takes the same-origin
             // branch — the exact path that leaked SVG bytes through. Route-fulfilled anchor,
             // blob-served bytes: this is the hermetic twin of the vector rule, no third party
@@ -56,10 +53,6 @@ public class SameOriginSvgFetchTests(IsolatedSessionBrowserFixture fixture)
             image.Status.ShouldBe(ImageFetchStatus.Success);
             image.MediaType.ShouldBe("image/png");
             image.Bytes!.Length.ShouldBeGreaterThan(0);
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
+        });
     }
 }

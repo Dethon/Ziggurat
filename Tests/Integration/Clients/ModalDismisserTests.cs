@@ -17,26 +17,8 @@ namespace Tests.Integration.Clients;
 // integration test suite alike. These tests pin the fast path AND prove real modals still dismiss,
 // using hermetic SetContentAsync pages (no network) against the shared Camoufox backend.
 [Collection(PlaywrightCollections.Timing)]
-public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
+public class ModalDismisserTests(QuietBrowserFixture fixture)
 {
-    private IBrowserContext? _context;
-
-    public async Task InitializeAsync()
-    {
-        if (fixture.Connection is { } browser)
-        {
-            _context = await browser.NewContextAsync();
-        }
-    }
-
-    public async Task DisposeAsync()
-    {
-        if (_context != null)
-        {
-            await _context.CloseAsync();
-        }
-    }
-
     [Trait("Category", "External")]
     [SkippableFact]
     public async Task DismissModalsAsync_NoModalPage_CompletesQuickly()
@@ -45,7 +27,7 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
 
         var fastest = await LatencyBudget.FastestAsync(async () =>
         {
-            var page = await _context!.NewPageAsync();
+            var page = await fixture.BlankPageAsync();
             await page.SetContentAsync(
                 "<!doctype html><html><body><h1>Hello</h1><p>Plain page with no modals.</p></body></html>");
 
@@ -55,7 +37,6 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
             sw.Stop();
 
             result.ShouldBeEmpty();
-            await page.CloseAsync();
             return sw.ElapsedMilliseconds;
         }, budget: 800);
 
@@ -75,7 +56,7 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
 
         var caught = await LatencyBudget.HoldsOnceAsync(async () =>
         {
-            var page = await _context!.NewPageAsync();
+            var page = await fixture.BlankPageAsync();
             await page.SetContentAsync("<!doctype html><html><body><p>content</p></body></html>");
             await page.EvaluateAsync(
                 """
@@ -98,10 +79,8 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
 
             var dismisser = new ModalDismisser();
             var result = await dismisser.DismissModalsAsync(new(page, TimeProvider.System), JudgmentCaller.None, CancellationToken.None);
-            var dismissed = result.Any(r => r.Type == ModalType.CookieConsent)
+            return result.Any(r => r.Type == ModalType.CookieConsent)
                 && !await page.Locator("#late-banner").IsVisibleAsync();
-            await page.CloseAsync();
-            return dismissed;
         });
 
         caught.ShouldBeTrue("an overlay injected 120 ms after load was left standing on every attempt");
@@ -125,7 +104,7 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
 
         var fastest = await LatencyBudget.FastestAsync(async () =>
         {
-            var page = await _context!.NewPageAsync();
+            var page = await fixture.BlankPageAsync();
             await page.SetContentAsync("<!doctype html><html><body>" + bulk + "</body></html>");
 
             var dismisser = new ModalDismisser();
@@ -134,7 +113,6 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
             sw.Stop();
 
             result.ShouldBeEmpty();
-            await page.CloseAsync();
             return sw.ElapsedMilliseconds;
         }, budget: 800);
 
@@ -155,7 +133,7 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
         // latency budget is, the best of a few attempts.
         var dismissed = await LatencyBudget.HoldsOnceAsync(async () =>
         {
-            var page = await _context!.NewPageAsync();
+            var page = await fixture.BlankPageAsync();
             await page.SetContentAsync(
                 "<!doctype html><html><body>" +
                 "<div id='signup' class='newsletter-wall' " +
@@ -167,9 +145,7 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
 
             var dismisser = new ModalDismisser();
             var result = await dismisser.DismissModalsAsync(new(page, TimeProvider.System), JudgmentCaller.None, CancellationToken.None);
-            var gone = result.Any(r => r.Type == ModalType.Newsletter) && !await page.Locator("#signup").IsVisibleAsync();
-            await page.CloseAsync();
-            return gone;
+            return result.Any(r => r.Type == ModalType.Newsletter) && !await page.Locator("#signup").IsVisibleAsync();
         });
 
         dismissed.ShouldBeTrue("the overlay was left standing on every attempt");
@@ -188,7 +164,7 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
         // Inside the dismisser's 1 s click: read as a latency budget is, the best of a few attempts.
         var dismissed = await LatencyBudget.HoldsOnceAsync(async () =>
         {
-            var page = await _context!.NewPageAsync();
+            var page = await fixture.BlankPageAsync();
             await page.SetContentAsync(
                 "<!doctype html><html><body>" +
                 "<div id='signup' class='newsletter-wall' " +
@@ -200,9 +176,7 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
 
             var result = await new ModalDismisser().DismissModalsAsync(new(page, TimeProvider.System), JudgmentCaller.None, CancellationToken.None);
 
-            var held = result.Any(r => r.Type == ModalType.Newsletter) && !await page.Locator("#signup").IsVisibleAsync();
-            await page.CloseAsync();
-            return held;
+            return result.Any(r => r.Type == ModalType.Newsletter) && !await page.Locator("#signup").IsVisibleAsync();
         });
 
         dismissed.ShouldBeTrue("the wall was closed, and never counted as dismissed");
@@ -221,7 +195,7 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
         // each of which must not count the wall twice.
         var dismissedOnce = await LatencyBudget.HoldsOnceAsync(async () =>
         {
-            var page = await _context!.NewPageAsync();
+            var page = await fixture.BlankPageAsync();
             await page.SetContentAsync(
                 "<!doctype html><html><body>" +
                 "<div id='wall' class='modal cookie-banner' " +
@@ -234,9 +208,7 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
             var result = await new ModalDismisser().DismissModalsAsync(new(page, TimeProvider.System), JudgmentCaller.None, CancellationToken.None);
 
             result.Count.ShouldBeLessThanOrEqualTo(1, string.Join(", ", result.Select(r => $"{r.Type} by {r.Selector}")));
-            var held = result.Count == 1 && !await page.Locator("#wall").IsVisibleAsync();
-            await page.CloseAsync();
-            return held;
+            return result.Count == 1 && !await page.Locator("#wall").IsVisibleAsync();
         });
 
         dismissedOnce.ShouldBeTrue("the wall was never dismissed inside the dismisser's windows");
@@ -257,7 +229,7 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
         // latency budget is, the best of a few attempts.
         var dismissed = await LatencyBudget.HoldsOnceAsync(async () =>
         {
-            var page = await _context!.NewPageAsync();
+            var page = await fixture.BlankPageAsync();
             await page.SetContentAsync(
                 "<!doctype html><html><body>" +
                 "<div id='signup' class='newsletter-wall' " +
@@ -269,9 +241,7 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
 
             var dismisser = new ModalDismisser();
             var result = await dismisser.DismissModalsAsync(new(page, TimeProvider.System), JudgmentCaller.None, CancellationToken.None);
-            var gone = result.Any(r => r.Type == ModalType.Newsletter) && !await page.Locator("#signup").IsVisibleAsync();
-            await page.CloseAsync();
-            return gone;
+            return result.Any(r => r.Type == ModalType.Newsletter) && !await page.Locator("#signup").IsVisibleAsync();
         });
 
         dismissed.ShouldBeTrue("the overlay was left standing on every attempt");
@@ -291,7 +261,7 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
             $"<span class='close-icon'>row {i}</span></div>"));
         var caught = await LatencyBudget.HoldsOnceAsync(async () =>
         {
-            var page = await _context!.NewPageAsync();
+            var page = await fixture.BlankPageAsync();
             await page.SetContentAsync(
                 "<!doctype html><html><body>" + bulk +
                 "<div id='cookie-banner' class='cookie-consent' " +
@@ -303,10 +273,8 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
 
             var dismisser = new ModalDismisser();
             var result = await dismisser.DismissModalsAsync(new(page, TimeProvider.System), JudgmentCaller.None, CancellationToken.None);
-            var dismissed = result.Any(r => r.Type == ModalType.CookieConsent)
+            return result.Any(r => r.Type == ModalType.CookieConsent)
                 && !await page.Locator("#cookie-banner").IsVisibleAsync();
-            await page.CloseAsync();
-            return dismissed;
         });
 
         caught.ShouldBeTrue("the consent banner buried in a large page was left standing on every attempt");
@@ -325,7 +293,7 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
         // latency budget is, the best of a few attempts.
         var dismissed = await LatencyBudget.HoldsOnceAsync(async () =>
         {
-            var page = await _context!.NewPageAsync();
+            var page = await fixture.BlankPageAsync();
             await page.SetContentAsync(
                 "<!doctype html><html><body>" +
                 "<div id='cmp-wall' class='cookie-consent' " +
@@ -339,9 +307,7 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
 
             var dismisser = new ModalDismisser();
             var result = await dismisser.DismissModalsAsync(new(page, TimeProvider.System), JudgmentCaller.None, CancellationToken.None);
-            var gone = result.Any(r => r.Type == ModalType.CookieConsent) && !await page.Locator("#cmp-wall").IsVisibleAsync();
-            await page.CloseAsync();
-            return gone;
+            return result.Any(r => r.Type == ModalType.CookieConsent) && !await page.Locator("#cmp-wall").IsVisibleAsync();
         });
 
         dismissed.ShouldBeTrue("the overlay was left standing on every attempt");
@@ -357,7 +323,7 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
         // latency budget is, the best of a few attempts.
         var dismissed = await LatencyBudget.HoldsOnceAsync(async () =>
         {
-            var page = await _context!.NewPageAsync();
+            var page = await fixture.BlankPageAsync();
             await page.SetContentAsync(
                 "<!doctype html><html><body>" +
                 "<div id='signup' class='newsletter-wall' " +
@@ -371,9 +337,7 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
 
             var dismisser = new ModalDismisser();
             var result = await dismisser.DismissModalsAsync(new(page, TimeProvider.System), JudgmentCaller.None, CancellationToken.None);
-            var gone = result.Any(r => r.Type == ModalType.Newsletter) && !await page.Locator("#signup").IsVisibleAsync();
-            await page.CloseAsync();
-            return gone;
+            return result.Any(r => r.Type == ModalType.Newsletter) && !await page.Locator("#signup").IsVisibleAsync();
         });
 
         dismissed.ShouldBeTrue("the overlay was left standing on every attempt");
@@ -393,7 +357,7 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
         // latency budget is, the best of a few attempts.
         var dismissed = await LatencyBudget.HoldsOnceAsync(async () =>
         {
-            var page = await _context!.NewPageAsync();
+            var page = await fixture.BlankPageAsync();
             await page.SetContentAsync(
                 "<!doctype html><html><body><div id='cmp-host'></div><p>Main content</p></body></html>");
             await page.EvaluateAsync(
@@ -418,9 +382,7 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
             var dismisser = new ModalDismisser();
             var result = await dismisser.DismissModalsAsync(new(page, TimeProvider.System), JudgmentCaller.None, CancellationToken.None);
             var stillThere = await page.EvaluateAsync<bool>("() => !!document.getElementById('cmp-host').shadowRoot.getElementById('shadow-wall')");
-            var gone = result.Any(r => r.Type == ModalType.CookieConsent) && !stillThere;
-            await page.CloseAsync();
-            return gone;
+            return result.Any(r => r.Type == ModalType.CookieConsent) && !stillThere;
         });
 
         dismissed.ShouldBeTrue("the overlay was left standing on every attempt");
@@ -441,7 +403,7 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
         // stopped at — the cap is what used to hide this, and removing it was still right.
         var bulk = string.Concat(Enumerable.Range(0, 15).Select(i =>
             $"<div class='page-body image-{i}'>row {i}</div>"));
-        var page = await _context!.NewPageAsync();
+        var page = await fixture.BlankPageAsync();
         await page.SetContentAsync(
             "<!doctype html><html><body>" + bulk +
             // Small, absolutely positioned, no stacking context, and only incidentally matching

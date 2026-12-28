@@ -149,40 +149,42 @@ public partial class SessionUniqueRefTests(IsolatedSessionBrowserFixture fixture
     [SkippableFact]
     public async Task ASecondImageStamping_NumbersItsRefsAboveTheFirst()
     {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
-        var sessionId = $"test-{Guid.NewGuid():N}";
-        try
+        // The picture must actually load. An address that 404s renders at its declared size
+        // only until the request fails; once it does, Firefox stops honouring the CSS box and
+        // the element collapses to its alt text — under a hundred pixels, so the second pass
+        // filters it out as furniture and erases the ref the first pass stamped. That made
+        // this test fail on whether the 404 had come back yet. A data URI decodes instantly
+        // and cannot fail.
+        await HermeticPage.WithMarkupAsync(
+            fixture,
+            $"""<img id="pic" src="{OnePixelPngDataUri}" style="width:300px;height:300px" alt="A chart">""",
+            async (sessionId, _) =>
         {
-            // The picture must actually load. An address that 404s renders at its declared size
-            // only until the request fails; once it does, Firefox stops honouring the CSS box and
-            // the element collapses to its alt text — under a hundred pixels, so the second pass
-            // filters it out as furniture and erases the ref the first pass stamped. That made
-            // this test fail on whether the 404 had come back yet. A data URI decodes instantly
-            // and cannot fail.
-            await HermeticPage.PrepareAsync(fixture.Browser, sessionId,
-                $"""<img id="pic" src="{OnePixelPngDataUri}" style="width:300px;height:300px" alt="A chart">""");
             await WaitForImageToLoadAsync(sessionId, "pic");
 
-            await fixture.Browser.AnnotateImagesOnSessionAsync(sessionId);
-            await fixture.Browser.AnnotateImagesOnSessionAsync(sessionId);
+            var first = await StampAsync(sessionId);
+            var second = await StampAsync(sessionId);
 
-            // A fresh session's first pass stamps i-1; a second pass over the same one-picture
-            // page must number above it, never reissue it. Observed through the contract: the
-            // first number answers the superseded wall (renumbered, not reused) and the second
-            // answers the picture.
+            // A second pass over the same one-picture page must number above the first, never reissue it: the
+            // first number answers the superseded wall (renumbered, not reused) and the second the picture.
+            second.ShouldBeGreaterThan(first);
             var fetched = await fixture.Browser.FetchImagesAsync(
-                new ImageFetchRequest(sessionId, ["i-1", "i-2"]));
+                new ImageFetchRequest(sessionId, [$"i-{first}", $"i-{second}"]));
 
             fetched.Images.Count.ShouldBe(2);
             fetched.Images[0].Status.ShouldBe(ImageFetchStatus.RefSuperseded);
             fetched.Images[1].Status.ShouldBe(ImageFetchStatus.Success);
             fetched.Images[1].Label.ShouldBe("A chart");
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
+        });
+    }
+
+    private async Task<int> StampAsync(string sessionId)
+    {
+        await fixture.Browser.AnnotateImagesOnSessionAsync(sessionId);
+        var stamped = await fixture.Browser.EvaluateOnSessionAsync<string>(
+            sessionId, "() => document.getElementById('pic').getAttribute('data-img-ref') ?? ''");
+        stamped.ShouldStartWith("i-");
+        return int.Parse(stamped[2..]);
     }
 
     // A one-pixel PNG, stretched by CSS to clear the size filter. Inline so the picture is present

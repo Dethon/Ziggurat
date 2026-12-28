@@ -14,13 +14,26 @@ public class ReusedRowRefTests(IsolatedSessionBrowserFixture fixture)
     [Trait("Category", "External")]
     [SkippableFact]
     public Task ARef_NamesItsOwnItem_HoweverItsRowIsDrawn() => SideBySide.RunAsync(
-        ARowReusedForAnotherItem_TakesANewNumber_AndTheOldOneDeletesNothing,
-        ARowThePageReusedOnItsOwn_RefusesTheRefItHad,
-        RowsThatNowHoldItemsNeverSeen_RefuseTheRefsTheyHad,
-        ALinkThatNowNamesTheNextItem_TakesANewNumber,
-        ARowThatStaysItsItems_KeepsItsRefs,
-        ARefWhoseElementIsGone_IsAnsweredWithWhatThePageDrewSince,
-        AControlDrawnAnewUnderTheSameWords_IsToldWithItsNewNumber);
+        (IReadOnlyList<Func<string, Task>>[])
+        [
+            [
+                ARowReusedForAnotherItem_TakesANewNumber_AndTheOldOneDeletesNothing,
+                ARowThePageReusedOnItsOwn_RefusesTheRefItHad, RowsThatNowHoldItemsNeverSeen_RefuseTheRefsTheyHad,
+                ALinkThatNowNamesTheNextItem_TakesANewNumber
+            ],
+            [
+                ARowThatStaysItsItems_KeepsItsRefs, ARefWhoseElementIsGone_IsAnsweredWithWhatThePageDrewSince,
+                AControlDrawnAnewUnderTheSameWords_IsToldWithItsNewNumber
+            ]
+        ],
+        cases => HermeticPage.WithOwnPageAsync(fixture, "", async (sessionId, _) =>
+        {
+            foreach (var drawn in cases)
+            {
+                await drawn(sessionId);
+            }
+        }),
+        cases => string.Join(", ", cases.Select(drawn => drawn.Method.Name)));
 
     // Rows of one control each, drawn by index; `press` is what the control does to its item.
     private static string DrawnByIndex(string row, string press) =>
@@ -53,12 +66,12 @@ public class ReusedRowRefTests(IsolatedSessionBrowserFixture fixture)
     private static IReadOnlyList<string> RefsOf(string? snapshot, string line) =>
         [.. Regex.Matches(snapshot ?? "", $@"{line} \[ref=(e-\d+)\]").Select(match => match.Groups[1].Value)];
 
-    private Task WithRowsAsync(string script, Func<string, string, Task> act) =>
-        HermeticPage.WithOwnPageAsync(fixture, "<div id=\"main\"></div><button>Save</button>", async (sessionId, _) =>
-        {
-            await fixture.Browser.EvaluateOnSessionAsync<int>(sessionId, script);
-            await act(sessionId, await SnapshotAsync(sessionId));
-        });
+    private async Task WithRowsAsync(string sessionId, string script, Func<string, Task> act)
+    {
+        await HermeticPage.InjectAsync(fixture.Browser, sessionId, "<div id=\"main\"></div><button>Save</button>");
+        await fixture.Browser.EvaluateOnSessionAsync<int>(sessionId, script);
+        await act(await SnapshotAsync(sessionId));
+    }
 
     private async Task<string> SnapshotAsync(string sessionId) =>
         (await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId))).Snapshot.ShouldNotBeNull();
@@ -69,8 +82,8 @@ public class ReusedRowRefTests(IsolatedSessionBrowserFixture fixture)
     private Task<string> SaidAsync(string sessionId) =>
         fixture.Browser.EvaluateOnSessionAsync<string>(sessionId, "() => said.join(',')");
 
-    private Task ARowReusedForAnotherItem_TakesANewNumber_AndTheOldOneDeletesNothing() =>
-        WithRowsAsync(DrawnByIndex(DeleteRow, DeleteItem), async (sessionId, snapshot) =>
+    private Task ARowReusedForAnotherItem_TakesANewNumber_AndTheOldOneDeletesNothing(string sessionId) =>
+        WithRowsAsync(sessionId, DrawnByIndex(DeleteRow, DeleteItem), async snapshot =>
         {
             var deletes = RefsOf(snapshot, "button \"Delete\"");
             deletes.Count.ShouldBe(3, snapshot);
@@ -91,8 +104,8 @@ public class ReusedRowRefTests(IsolatedSessionBrowserFixture fixture)
             (await SaidAsync(sessionId)).ShouldBe("Alice,Bruno");
         });
 
-    private Task ARowThePageReusedOnItsOwn_RefusesTheRefItHad() =>
-        WithRowsAsync(DrawnByIndex(DeleteRow, DeleteItem), async (sessionId, snapshot) =>
+    private Task ARowThePageReusedOnItsOwn_RefusesTheRefItHad(string sessionId) =>
+        WithRowsAsync(sessionId, DrawnByIndex(DeleteRow, DeleteItem), async snapshot =>
         {
             var deletes = RefsOf(snapshot, "button \"Delete\"");
             await fixture.Browser.EvaluateOnSessionAsync<int>(
@@ -112,8 +125,8 @@ public class ReusedRowRefTests(IsolatedSessionBrowserFixture fixture)
         });
 
     // A long list draws only the rows on screen, and a scroll writes items never seen into them.
-    private Task RowsThatNowHoldItemsNeverSeen_RefuseTheRefsTheyHad() =>
-        WithRowsAsync(DrawnByIndex(DeleteRow, DeleteItem), async (sessionId, snapshot) =>
+    private Task RowsThatNowHoldItemsNeverSeen_RefuseTheRefsTheyHad(string sessionId) =>
+        WithRowsAsync(sessionId, DrawnByIndex(DeleteRow, DeleteItem), async snapshot =>
         {
             await fixture.Browser.EvaluateOnSessionAsync<int>(
                 sessionId, "() => { items = ['Diego', 'Elena', 'Felix']; draw(); return document.body.offsetHeight; }");
@@ -124,8 +137,8 @@ public class ReusedRowRefTests(IsolatedSessionBrowserFixture fixture)
         });
 
     // The control's own words are the item's: no lookalikes, and the diff listed only the name that went.
-    private Task ALinkThatNowNamesTheNextItem_TakesANewNumber() =>
-        WithRowsAsync(DrawnByIndex(LinkRow, DeleteItem), async (sessionId, snapshot) =>
+    private Task ALinkThatNowNamesTheNextItem_TakesANewNumber(string sessionId) =>
+        WithRowsAsync(sessionId, DrawnByIndex(LinkRow, DeleteItem), async snapshot =>
         {
             var bruno = RefOf(snapshot, "Bruno");
             var first = await ClickAsync(sessionId, RefOf(snapshot, "Alice"));
@@ -137,8 +150,9 @@ public class ReusedRowRefTests(IsolatedSessionBrowserFixture fixture)
 
     // What changes inside a row that stays its item's leaves its refs alone: words beside the control, the
     // control's own words, and two controls that trade theirs.
-    private Task ARowThatStaysItsItems_KeepsItsRefs() =>
+    private Task ARowThatStaysItsItems_KeepsItsRefs(string sessionId) =>
         WithRowsAsync(
+            sessionId,
             """
             () => {
                 document.getElementById('main').innerHTML = `
@@ -158,7 +172,7 @@ public class ReusedRowRefTests(IsolatedSessionBrowserFixture fixture)
                 return document.body.offsetHeight;
             }
             """,
-            async (sessionId, snapshot) =>
+            async snapshot =>
             {
                 var before = RefsOf(snapshot, "button \"[A-Za-z]+\"");
                 before.Count.ShouldBe(7, snapshot);
@@ -170,15 +184,16 @@ public class ReusedRowRefTests(IsolatedSessionBrowserFixture fixture)
             });
 
     // Drawn anew by the page itself, between two calls: the old ref names nothing, and the answer says what does.
-    private Task ARefWhoseElementIsGone_IsAnsweredWithWhatThePageDrewSince() =>
+    private Task ARefWhoseElementIsGone_IsAnsweredWithWhatThePageDrewSince(string sessionId) =>
         WithRowsAsync(
+            sessionId,
             """
             () => {
                 document.getElementById('main').innerHTML = '<form><button type="button">Check</button></form>';
                 return document.body.offsetHeight;
             }
             """,
-            async (sessionId, snapshot) =>
+            async snapshot =>
             {
                 await fixture.Browser.EvaluateOnSessionAsync<int>(sessionId,
                     "() => { document.querySelector('form').innerHTML = '<button type=button>Check again</button>'; return document.body.offsetHeight; }");
@@ -198,8 +213,9 @@ public class ReusedRowRefTests(IsolatedSessionBrowserFixture fixture)
             });
 
     // A form drawn anew by its framework reads as it did, and every ref on it is gone.
-    private Task AControlDrawnAnewUnderTheSameWords_IsToldWithItsNewNumber() =>
+    private Task AControlDrawnAnewUnderTheSameWords_IsToldWithItsNewNumber(string sessionId) =>
         WithRowsAsync(
+            sessionId,
             """
             () => {
                 window.said = [];
@@ -212,7 +228,7 @@ public class ReusedRowRefTests(IsolatedSessionBrowserFixture fixture)
                 return document.body.offsetHeight;
             }
             """,
-            async (sessionId, snapshot) =>
+            async snapshot =>
             {
                 var clicked = await ClickAsync(sessionId, RefOf(snapshot, "Check"));
 

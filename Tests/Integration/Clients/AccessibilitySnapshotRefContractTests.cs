@@ -52,19 +52,21 @@ public class AccessibilitySnapshotRefContractTests(IsolatedSessionBrowserFixture
     }
 
     [Trait("Category", "External")]
-    [SkippableTheory]
-    [InlineData("width:120px;height:0", "zero height")]
-    [InlineData("width:0;height:32px", "zero width")]
-    [InlineData("position:fixed;width:0;height:0", "zero-size fixed")]
-    public async Task CaptureAsync_ElementPlaywrightWillNotSeeAsVisible_IsNotGivenARef(
-        string style, string description)
+    [SkippableFact]
+    public async Task CaptureAsync_ElementPlaywrightWillNotSeeAsVisible_IsNotGivenARef()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WsEndpoint), "Camoufox WebSocket endpoint unknown.");
+        (string Id, string Style)[] unreachable =
+        [
+            ("zero-height", "width:120px;height:0"), ("zero-width", "width:0;height:32px"),
+            ("zero-size-fixed", "position:fixed;width:0;height:0")
+        ];
 
         var page = await _context!.NewPageAsync();
         await page.SetContentAsync(
             "<!doctype html><html><body>" +
-            $"<button id='unreachable' style='{style};overflow:hidden;padding:0;border:0'>Hidden action</button>" +
+            string.Concat(unreachable.Select(button =>
+                $"<button id='{button.Id}' style='{button.Style};overflow:hidden;padding:0;border:0'>Hidden action</button>")) +
             "<button id='real'>Real action</button>" +
             "</body></html>");
 
@@ -72,13 +74,14 @@ public class AccessibilitySnapshotRefContractTests(IsolatedSessionBrowserFixture
         var result = await service.CaptureAsync(new(page, TimeProvider.System));
 
         // Whatever the snapshot advertises, Playwright must agree it is visible.
-        var unreachableIsVisibleToPlaywright =
-            await page.Locator("#unreachable").IsVisibleAsync();
-        unreachableIsVisibleToPlaywright.ShouldBeFalse(
-            $"precondition: Playwright must consider the {description} element invisible");
+        foreach (var (id, _) in unreachable)
+        {
+            (await page.Locator($"#{id}").IsVisibleAsync()).ShouldBeFalse(
+                $"precondition: Playwright must consider the {id} element invisible");
+            (await page.Locator($"#{id}[data-ref]").CountAsync()).ShouldBe(
+                0, $"a {id} element must not be advertised as an actionable ref");
+        }
 
-        (await page.Locator("#unreachable[data-ref]").CountAsync()).ShouldBe(
-            0, $"a {description} element must not be advertised as an actionable ref");
         (await page.Locator("#real[data-ref]").CountAsync()).ShouldBe(
             1, "a normally sized button must still get a ref");
         result.Snapshot.RefCount.ShouldBe(1);

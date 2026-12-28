@@ -61,7 +61,7 @@ public class BlockedClickTests(IsolatedSessionBrowserFixture fixture)
     // Whatever lies where a shut section would be is no cover to close.
     private async Task AnElementInAShutSection_IsToldAsNotShown()
     {
-        await HermeticPage.WithOwnPageAsync(fixture,
+        await HermeticPage.WithMarkupAsync(fixture,
             "<div style='height:0;overflow:hidden'><button>Buy</button></div><p>We value your privacy</p>",
             async (sessionId, snapshot) =>
         {

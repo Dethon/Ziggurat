@@ -82,11 +82,22 @@ public sealed class QuietBrowserFixture : PlaywrightWebBrowserFixture
 
     protected override string Pool => CamoufoxBackend.QuietPool;
 
-    // A raw connection to that browser server for the classes that time a call on a page of their own,
-    // each in a context it opens and closes. Its driver is this fixture's and not the run's shared one
+    private IPage? _page;
+
+    // A raw connection to that browser server for the classes that time a call on a page they fill
+    // themselves (BlankPageAsync). Its driver is this fixture's and not the run's shared one
     // (TestPlaywright), whose one Node loop every other lane is talking through; and it is one for the
     // collection, where a driver started for every case was a Node process each.
     public IBrowser? Connection { get; private set; }
+
+    // The lane's one page, empty. Loaded blank and not only filled again: what a page's own scripts left
+    // running outlives SetContentAsync.
+    public async Task<IPage> BlankPageAsync()
+    {
+        _page ??= await Connection!.NewPageAsync();
+        await _page.GotoAsync("about:blank");
+        return _page;
+    }
 
     public override async Task InitializeAsync()
     {
