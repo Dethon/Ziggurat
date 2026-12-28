@@ -255,7 +255,8 @@ public class WebChatLastVisitE2ETests(WebChatE2EFixture fixture)
     }
 
     // Each frame as it is drawn: where the last message, the greeting and its suggestions are and how
-    // opaque, in the picture while there is one and in the app.
+    // opaque, in the picture while there is one and in the app. Not those with the line of a connection that takes
+    // longer than it is given: that is news, and has room of its own.
     private const string FramesScript =
         """
         (() => {
@@ -273,8 +274,11 @@ public class WebChatLastVisitE2ETests(WebChatE2EFixture fixture)
             // conversation following its end as a row grows), and would read what is never shown.
             const afterTheFrame = new MessageChannel();
             afterTheFrame.port1.onmessage = () => {
-                const painted = document.getElementById('last-screen') ? drawn('#last-screen') ?? '' : null;
-                frames.push({ painted, app: drawn('#app') });
+                if (!document.querySelector('#app .chat-container > .connection-status')) {
+                    const painted = document.getElementById('last-screen') ? drawn('#last-screen') ?? '' : null;
+                    frames.push({ painted, app: drawn('#app') });
+                }
+
                 requestAnimationFrame(frame);
             };
             const frame = () => afterTheFrame.port2.postMessage(null);
