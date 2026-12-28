@@ -876,17 +876,21 @@ public class InsistentAnnouncementControllerTests
         var http = new RecordingHandler();
         var h = BuildHarness(time, online: true, SettingsWithEscalation(), http, "kitchen-01");
         var (pump, _, run) = PumpPlays(h.Sessions.Get("kitchen-01")!, time);
-        var began = time.GetUtcNow();
 
         await h.Controller.StartAsync(Alarm("Take out the trash", gapSeconds: 60, repeats: 6), CancellationToken.None);
-        // Five seconds at a time: seven minutes of ringing, stepped by the second, was seven seconds of the run.
-        var step = TimeSpan.FromSeconds(5);
-        await AdvanceUntilAsync(time, () => http.Requests.Count == 1, TimeSpan.FromSeconds(60), step);
+        var lastSecond = TimeSpan.FromSeconds(1);
+        await time.AdvancePastLiveAsync(Alert.UnansweredAfter, by: Alert.UnansweredAfter - lastSecond);
+        await Eventually.Settle();
+        http.Requests.ShouldBeEmpty();
 
-        (time.GetUtcNow() - began).ShouldBeInRange(Alert.UnansweredAfter, Alert.UnansweredAfter + TimeSpan.FromSeconds(30));
+        time.Advance(lastSecond);
+        await Eventually.Until(() => http.Requests.Count == 1, "the webhook to be told");
         h.Alerts.CountFor("kitchen-01").ShouldBe(1);
+
+        // Five seconds at a time: minutes of ringing, stepped by the second, were seconds of the run.
         await AdvanceUntilAsync(
-            time, () => h.Publisher.Events.Any(e => e.Metric == VoiceMetric.AlarmUnacknowledged), TimeSpan.FromSeconds(60), step);
+            time, () => h.Publisher.Events.Any(e => e.Metric == VoiceMetric.AlarmUnacknowledged), TimeSpan.FromSeconds(60),
+            TimeSpan.FromSeconds(5));
         await Eventually.Settle();
         http.Requests.Count.ShouldBe(1);
         await DrainPumpAsync(pump, time, run);

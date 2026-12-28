@@ -39,9 +39,6 @@ public sealed class AppScheduleAgentFireTests(McpSchedulingServerFixture schedul
 
     private static readonly Account _viewer = new(SugaryServer.Her.TenantId, SugaryServer.Her.UserId);
 
-    // A conversation no fire ever has, for the probe that waits for the agent to be polling.
-    private const string ProbeConversation = "probe";
-
     private FakeOpenRouter _model = null!;
 
     public async Task InitializeAsync() => _model = await FakeOpenRouter.StartAsync();
@@ -98,22 +95,16 @@ public sealed class AppScheduleAgentFireTests(McpSchedulingServerFixture schedul
     }
 
     // The scheduling server's own dispatcher at the schedule's next run, on a clock standing there, and the
-    // fire the agent's connection to its channel reads for it. Gate-on-live delivers only to an agent that has
-    // polled, so the server is asked until the agent is listening, with a cancel nobody has, read off first.
+    // fire the agent's connection to its channel reads for it.
     private async Task<ChannelMessage> FireAsync(string id)
     {
         var schedule = (await Store.GetAsync(_viewer.TenantId, id, CancellationToken.None)).ShouldNotBeNull();
         var due = new DateTimeOffset(DateTime.SpecifyKind(schedule.NextRunAt.ShouldNotBeNull(), DateTimeKind.Utc)) + TimeSpan.FromSeconds(1);
         await using var agent = new McpChannelConnection("scheduling", mcpSecret: McpTestSecret.Value, callTokens: McpTestSecret.CallTokens);
-        await agent.ConnectAsync(scheduling.McpEndpoint, CancellationToken.None);
         var emitter = scheduling.Services.GetRequiredService<ChannelNotificationEmitter>();
-        await Eventually.Until(
-            async ValueTask<bool> () => await emitter.EmitCancelAsync(new ChannelCancelNotification { ConversationId = ProbeConversation }),
-            "the agent to be polling");
+        await agent.ConnectAndPollAsync(scheduling.McpEndpoint, emitter);
         using var wait = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await using var messages = agent.Messages.GetAsyncEnumerator(wait.Token);
-        (await messages.MoveNextAsync()).ShouldBeTrue();
-        messages.Current.ConversationId.ShouldBe(ProbeConversation);
 
         var dispatcher = new ScheduleDispatcherService(
             Store, scheduling.Services.GetRequiredService<ICronValidator>(), emitter,

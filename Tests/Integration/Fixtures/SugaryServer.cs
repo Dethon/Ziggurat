@@ -151,9 +151,6 @@ public sealed class SugaryServer : IAsyncDisposable
     // Where an agent dials it, as a definition names an endpoint.
     public string Endpoint => _server.Endpoint;
 
-    // A conversation no estimate ever has, for the probe AgentAsync sends.
-    private const string ProbeConversation = "probe";
-
     // Open Food Facts is never called from a test: a lookup goes wherever `openFoodFacts` points, a
     // stub, and with none it goes to an address that refuses it at once (DeadEnd). A test that waits out a turn
     // hands its clock to the one service that waits on the agent, and to nothing else: the channel
@@ -305,23 +302,12 @@ public sealed class SugaryServer : IAsyncDisposable
 
     // The agent as the app reaches it: the agent host's own channel connection for `sugary`,
     // dialled at this server, so a test receives each turn and sends each reply chunk exactly as the
-    // agent does. Gate-on-live delivers only to an agent that has polled, and the connection's first
-    // poll lands on its own schedule, so the server is asked until it says the agent is listening —
-    // with a cancel for a conversation nobody has, which reaches the agent as one message and is read
-    // off here so the first thing a test receives is its own turn.
+    // agent does. Gate-on-live delivers only to an agent that has polled, so it is handed over polling.
     public async Task<McpChannelConnection> AgentAsync()
     {
         var agent = new McpChannelConnection("sugary", mcpSecret: McpTestSecret.Value, callTokens: McpTestSecret.CallTokens);
         _agents.Add(agent);
-        await agent.ConnectAsync(_server.Endpoint, CancellationToken.None);
-
-        var emitter = _server.App.Services.GetRequiredService<ChannelNotificationEmitter>();
-        await Eventually.Until(
-            async ValueTask<bool> () => await emitter.EmitCancelAsync(
-                new ChannelCancelNotification { ConversationId = ProbeConversation }),
-            "the agent to be polling");
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        (await agent.Messages.FirstAsync(cts.Token)).ConversationId.ShouldBe(ProbeConversation);
+        await agent.ConnectAndPollAsync(_server.Endpoint, _server.App.Services.GetRequiredService<ChannelNotificationEmitter>());
         return agent;
     }
 

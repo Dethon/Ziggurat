@@ -356,24 +356,13 @@ public sealed class AppsServer : IAsyncDisposable
         return PostAsync(host, AppAsks.OriginPath, form, session, ct: ct);
     }
 
-    // A conversation no ask ever has, for the probe AgentAsync sends.
-    private const string ProbeConversation = "probe";
-
     // The agent as it dials this server's channel (`apps`), polling: what an ask sends arrives on its
     // Messages, and what it replies goes back on the wire.
     public async Task<McpChannelConnection> AgentAsync()
     {
         var agent = new McpChannelConnection(AppChannels.Apps, mcpSecret: McpTestSecret.Value, callTokens: McpTestSecret.CallTokens);
         _agents.Add(agent);
-        await agent.ConnectAsync(Endpoint, CancellationToken.None);
-
-        var emitter = _app.Services.GetRequiredService<Mcp.Hosting.ChannelNotificationEmitter>();
-        await Eventually.Until(
-            async ValueTask<bool> () => await emitter.EmitCancelAsync(
-                new ChannelCancelNotification { ConversationId = ProbeConversation }),
-            "the agent to be polling");
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        (await agent.Messages.FirstAsync(cts.Token)).ConversationId.ShouldBe(ProbeConversation);
+        await agent.ConnectAndPollAsync(Endpoint, _app.Services.GetRequiredService<Mcp.Hosting.ChannelNotificationEmitter>());
         return agent;
     }
 

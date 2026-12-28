@@ -65,6 +65,8 @@ public sealed class WebChatVoiceModeE2ETests(WebChatE2EFixture fixture) : Dictat
                         const strip = document.querySelector('[data-testid=voice-strip]');
                         const phase = strip ? strip.dataset.phase : 'off';
                         const seen = window.__voice.phases;
+                        // From the strip's first: the page may draw something else before it.
+                        if (!strip && seen.length === 0) return;
                         if (seen[seen.length - 1] !== phase) seen.push(phase);
                     }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-phase'] });
                 }
