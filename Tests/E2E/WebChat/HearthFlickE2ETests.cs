@@ -91,7 +91,10 @@ public sealed class HearthFlickE2ETests(WebChatE2EFixture fixture, ITestOutputHe
         await page.EvaluateAsync("() => document.querySelector('.hearth-rows').scrollTop = 0");
 
         var (x, y) = await CentreOfAsync(page, ".hearth-rows");
-        await DragAsync(cdp, x, y + 40, y - 40, 16, 12, frameMs: 28);
+
+        // Its first move is past what a long press may drift: a finger still within that for 400 ms picks its row
+        // up instead (js/topic-order.js), and in small steps a busy machine took that long to get out of it.
+        await DragAsync(cdp, x, y + 40, y - 40, 5, 12, frameMs: 90);
 
         // The scroll, not half a second of hoping for it. A flick keeps moving after the finger
         // leaves, so how long it takes to leave zero belongs to the machine: half a second is
