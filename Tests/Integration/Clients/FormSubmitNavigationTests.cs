@@ -30,7 +30,9 @@ public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
 
     private const string Site = "https://slow-confirmation.test";
 
-    private static readonly TimeSpan _pictureDelay = TimeSpan.FromSeconds(20);
+    // Short of the thirty seconds that waiting for a load event which does not come was, and no closer to what an
+    // answer takes: over twelve, with two suites at once.
+    private static readonly TimeSpan _wellBeforeGivingUp = TimeSpan.FromSeconds(25);
 
     // Past the two seconds an action watches the page around its element for.
     private static readonly TimeSpan _slowAnswer = TimeSpan.FromSeconds(3);
@@ -145,15 +147,13 @@ public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
                     });
                     break;
                 default:
-                    // The picture that holds the load event back long after the document is there.
-                    await Task.Delay(_pictureDelay);
-                    await route.FulfillAsync(new RouteFulfillOptions { Status = 404 });
+                    // The picture, never answered: it holds the load event back for good.
                     break;
             }
         }
         catch (PlaywrightException)
         {
-            // The session closed before the picture was answered.
+            // The session closed before a late answer was given.
         }
     }
 
@@ -181,7 +181,7 @@ public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
             result.NavigationOccurred.ShouldBeTrue();
             result.Url.ShouldBe($"{Site}/done");
             result.Snapshot.ShouldNotBeNull().ShouldContain("Recibido");
-            watch.Elapsed.ShouldBeLessThan(_pictureDelay / 2);
+            watch.Elapsed.ShouldBeLessThan(_wellBeforeGivingUp);
         }
         finally
         {
@@ -260,7 +260,7 @@ public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
             marked.Status.ShouldBe(WebActionStatus.Success, marked.ErrorMessage);
             marked.NavigationOccurred.ShouldBeFalse();
             marked.Snapshot.ShouldNotBeNull().ShouldContain("Hecho");
-            watch.Elapsed.ShouldBeLessThan(_pictureDelay / 2);
+            watch.Elapsed.ShouldBeLessThan(_wellBeforeGivingUp);
 
             var jumped = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, RefOf(snapshot, "Bajar")));
             jumped.Status.ShouldBe(WebActionStatus.Success, jumped.ErrorMessage);

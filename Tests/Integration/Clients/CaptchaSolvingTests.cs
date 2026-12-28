@@ -49,7 +49,8 @@ public class CaptchaSolvingTests(IsolatedSessionBrowserFixture fixture) : IAsync
             return;
         }
 
-        _browser = new PlaywrightWebBrowser(_solver, browserFactory: TestPlaywright.Camoufox(fixture.WsEndpoint));
+        _browser = new PlaywrightWebBrowser(_solver, browserFactory: TestPlaywright.Camoufox(fixture.WsEndpoint),
+            gestureDeadline: CamoufoxBackend.Patience);
         await _browser.EnsureInitializedAsync();
         await _browser.RouteOnContextAsync("https://*.captcha-delivery.com/**", route => AnswerAsync(route, 200, ""));
         await _browser.RouteOnContextAsync("https://js.datadome.co/**", route => AnswerAsync(route, 200, ""));

@@ -36,6 +36,7 @@ public partial class PlaywrightWebBrowser(
     TimeSpan? connectDeadline = null,
     TimeSpan? navigationDeadline = null,
     TimeSpan? gestureNavigationDeadline = null,
+    TimeSpan? gestureDeadline = null,
     TimeProvider? clock = null,
     string? timeZone = null,
     WebFileAreas? files = null,

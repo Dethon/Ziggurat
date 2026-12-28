@@ -52,7 +52,17 @@ internal sealed class CamoufoxBackend
     private IContainer? _container;
     private string? _initializationError;
 
+    // For a gesture that is expected to land. The five seconds a person is made to wait ran out on ones that did,
+    // with two suites at once and every file read off the disk again.
+    public static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
+
     public PlaywrightWebBrowser Browser { get; private set; } = null!;
+
+    // The same server, for a gesture that never lands and is waited out. Connected at its first use.
+    public PlaywrightWebBrowser Impatient => _impatient ??= new PlaywrightWebBrowser(
+        browserFactory: TestPlaywright.Camoufox(WsEndpoint!), gestureDeadline: TimeSpan.FromSeconds(1));
+
+    private PlaywrightWebBrowser? _impatient;
 
     public string? WsEndpoint { get; private set; }
 
@@ -129,7 +139,8 @@ internal sealed class CamoufoxBackend
 
         try
         {
-            Browser = new PlaywrightWebBrowser(browserFactory: TestPlaywright.Camoufox(localWsEndpoint));
+            Browser = new PlaywrightWebBrowser(
+                browserFactory: TestPlaywright.Camoufox(localWsEndpoint), gestureDeadline: Patience);
             // Warmed on a routed page: a third party's answering is no part of the browser being ready.
             await HermeticPage.EnsureRouteAsync(Browser);
             WsEndpoint = localWsEndpoint;
@@ -239,7 +250,7 @@ internal sealed class CamoufoxBackend
             WsEndpoint = $"ws://{host}:{port}/browser";
             Browser = ownDriver
                 ? new PlaywrightWebBrowser(wsEndpoint: WsEndpoint)
-                : new PlaywrightWebBrowser(browserFactory: TestPlaywright.Camoufox(WsEndpoint));
+                : new PlaywrightWebBrowser(browserFactory: TestPlaywright.Camoufox(WsEndpoint), gestureDeadline: Patience);
             // Warmed on a routed page: a third party's answering is no part of the browser being ready.
             await HermeticPage.EnsureRouteAsync(Browser);
 
@@ -269,6 +280,11 @@ internal sealed class CamoufoxBackend
 
     private async Task StopAsync()
     {
+        if (_impatient is not null)
+        {
+            await _impatient.DisposeAsync();
+        }
+
         await Browser.DisposeAsync();
         if (_container != null)
         {

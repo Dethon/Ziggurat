@@ -9,7 +9,7 @@ public partial class PlaywrightWebBrowser
     // How long a gesture waits for its element to be ready (shown, enabled, still, uncovered). A cover that
     // has not lifted by then is not a page still loading, and what blocks it is said rather than waited on:
     // the context's 15 s was all dead wait before "Operation timed out."
-    internal const float GestureTimeoutMs = 5_000;
+    private readonly float _gestureTimeoutMs = (float)(gestureDeadline ?? TimeSpan.FromSeconds(5)).TotalMilliseconds;
 
     // Between two keys typed one by one, and what a key may take in all on a page that answers each.
     private const float KeyDelayMs = 50;
@@ -88,7 +88,7 @@ public partial class PlaywrightWebBrowser
         switch (request.Action)
         {
             case WebActionType.Click:
-                await locator.ClickAsync(new() { Force = request.Force, Timeout = GestureTimeoutMs });
+                await locator.ClickAsync(new() { Force = request.Force, Timeout = _gestureTimeoutMs });
                 break;
             case WebActionType.Hold:
                 if (GestureValues.HoldMs(request.Value) is not { } heldMs)
@@ -96,19 +96,19 @@ public partial class PlaywrightWebBrowser
                     return GestureValues.NotAHold(request, page);
                 }
 
-                await locator.ClickAsync(new() { Delay = heldMs, Timeout = GestureTimeoutMs + heldMs });
+                await locator.ClickAsync(new() { Delay = heldMs, Timeout = _gestureTimeoutMs + heldMs });
                 break;
             case WebActionType.Type when control is not { IsSetWhole: true }:
-                await locator.ClearAsync(new() { Timeout = GestureTimeoutMs });
+                await locator.ClearAsync(new() { Timeout = _gestureTimeoutMs });
                 if (control is { IsInParts: true })
                 {
                     // Left at its last part, it would be typed on from there.
-                    await locator.BlurAsync(new() { Timeout = GestureTimeoutMs });
+                    await locator.BlurAsync(new() { Timeout = _gestureTimeoutMs });
                 }
 
                 var text = request.Value ?? "";
                 await locator.PressSequentiallyAsync(
-                    text, new() { Delay = KeyDelayMs, Timeout = GestureTimeoutMs + (text.Length * SlowestKeyMs) });
+                    text, new() { Delay = KeyDelayMs, Timeout = _gestureTimeoutMs + (text.Length * SlowestKeyMs) });
                 if (control is { ReadsKeys: true }
                     && await GestureFit.ControlAsync(target, request) is { } typed
                     && GestureFit.Misread(typed, request) is { } misread)
@@ -116,7 +116,7 @@ public partial class PlaywrightWebBrowser
                     if (typed.Held == "")
                     {
                         // The part of it that it did read would stay in it.
-                        await locator.ClearAsync(new() { Timeout = GestureTimeoutMs });
+                        await locator.ClearAsync(new() { Timeout = _gestureTimeoutMs });
                     }
 
                     return Refused(request, page, misread);
@@ -124,15 +124,15 @@ public partial class PlaywrightWebBrowser
 
                 break;
             case WebActionType.Type or WebActionType.Fill:
-                await locator.FillAsync(request.Value ?? "", new() { Timeout = GestureTimeoutMs });
+                await locator.FillAsync(request.Value ?? "", new() { Timeout = _gestureTimeoutMs });
                 break;
             case WebActionType.Select:
-                await locator.SelectOptionAsync(request.Value ?? "", new() { Timeout = GestureTimeoutMs });
+                await locator.SelectOptionAsync(request.Value ?? "", new() { Timeout = _gestureTimeoutMs });
                 break;
             case WebActionType.Press:
                 try
                 {
-                    await locator.PressAsync(request.Value ?? "Enter", new() { Timeout = GestureTimeoutMs });
+                    await locator.PressAsync(request.Value ?? "Enter", new() { Timeout = _gestureTimeoutMs });
                 }
                 catch (PlaywrightException ex) when (GestureValues.IsNotAKey(ex))
                 {
@@ -141,16 +141,16 @@ public partial class PlaywrightWebBrowser
 
                 break;
             case WebActionType.Clear:
-                await locator.ClearAsync(new() { Timeout = GestureTimeoutMs });
+                await locator.ClearAsync(new() { Timeout = _gestureTimeoutMs });
                 break;
             case WebActionType.Hover:
-                await locator.HoverAsync(new() { Timeout = GestureTimeoutMs });
+                await locator.HoverAsync(new() { Timeout = _gestureTimeoutMs });
                 break;
             case WebActionType.Focus:
-                await locator.FocusAsync(new() { Timeout = GestureTimeoutMs });
+                await locator.FocusAsync(new() { Timeout = _gestureTimeoutMs });
                 break;
             case WebActionType.Scroll:
-                await locator.ScrollIntoViewIfNeededAsync(new() { Timeout = GestureTimeoutMs });
+                await locator.ScrollIntoViewIfNeededAsync(new() { Timeout = _gestureTimeoutMs });
                 if (string.IsNullOrWhiteSpace(request.Value))
                 {
                     break;
@@ -165,11 +165,12 @@ public partial class PlaywrightWebBrowser
                 }
 
                 // The wheel turns whatever scrolls under the pointer, which is the pane the element is in.
-                await locator.HoverAsync(new() { Timeout = GestureTimeoutMs });
+                await locator.HoverAsync(new() { Timeout = _gestureTimeoutMs });
                 await page.MouseAsync(mouse => mouse.WheelAsync(0, turn * PageScroll.PaneWheelPx));
                 break;
             case WebActionType.Upload:
-                if (await PageUploads.GiveAsync(request, page, target, _sessions.Files.AreaOf(request.SessionId)) is { } refusal)
+                if (await PageUploads.GiveAsync(
+                        request, page, target, _sessions.Files.AreaOf(request.SessionId), _gestureTimeoutMs) is { } refusal)
                 {
                     return refusal;
                 }
@@ -189,7 +190,7 @@ public partial class PlaywrightWebBrowser
                         + "point: scroll to it, then take a screenshot and read the point off that.");
                 }
 
-                await locator.HoverAsync(new() { Timeout = GestureTimeoutMs });
+                await locator.HoverAsync(new() { Timeout = _gestureTimeoutMs });
                 await page.MouseAsync(mouse => ScreenPoints.DragFromHereAsync(mouse, end));
                 break;
             case WebActionType.Drag:
@@ -202,7 +203,7 @@ public partial class PlaywrightWebBrowser
 
                 await locator.DragToAsync(
                     endTarget.Locator,
-                    new() { Timeout = GestureTimeoutMs });
+                    new() { Timeout = _gestureTimeoutMs });
                 break;
             default:
                 return new WebActionResult(

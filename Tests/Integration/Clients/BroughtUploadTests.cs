@@ -66,7 +66,8 @@ public class BroughtUploadTests(IsolatedSessionBrowserFixture fixture)
         var files = Path.Combine(root, "web");
         var areas = new WebFileAreas(files, 1024 * 1024);
         await using var browser = new PlaywrightWebBrowser(
-            browserFactory: TestPlaywright.Camoufox(fixture.WsEndpoint!), files: areas);
+            browserFactory: TestPlaywright.Camoufox(fixture.WsEndpoint!), files: areas,
+            gestureDeadline: CamoufoxBackend.Patience);
         try
         {
             await using var webServer = await InMemoryMcpServer.StartAsync(services =>

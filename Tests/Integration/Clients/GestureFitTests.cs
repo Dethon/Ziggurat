@@ -1,4 +1,5 @@
 using Domain.Contracts;
+using Infrastructure.Clients.Browser;
 using Shouldly;
 using Tests.Integration.Fixtures;
 using static Tests.Integration.Clients.SnapshotRefs;
@@ -85,17 +86,22 @@ public class GestureFitTests(IsolatedSessionBrowserFixture fixture)
         });
     }
 
-    // Each done as it was asked, by who writes a value as its own kind of control wants it; and what is not there to
-    // pick, or not to be written, said once it was waited for. Several pages at once, each with one wait, and each
-    // case on its form as it came: a field that already holds the answer proves nothing.
     [Trait("Category", "External")]
     [SkippableFact]
-    public Task AFieldIsKnownByWhatItIs_AndHoldsWhatItWasGiven_AndOneNotReadyIsSaidOnceWaitedFor() => SideBySide.RunAsync(
-        _waitedOn.Zip(_held.Chunk((_held.Count + _waitedOn.Count - 1) / _waitedOn.Count)),
-        page => HermeticPage.WithOwnPageAsync(fixture, Form, async (sessionId, first) =>
+    public Task WhatIsNotThereToPick_OrNotToBeWritten_IsSaidOnceWaitedFor() => SideBySide.RunAsync(
+        _waitedOn,
+        waitedOn => HermeticPage.WithOwnPageAsync(
+            fixture.Impatient, Form, (sessionId, snapshot) => ShouldRefuseAsync(sessionId, snapshot, waitedOn, fixture.Impatient)));
+
+    // Each done as it was asked, by who writes a value as its own kind of control wants it. Several pages at once,
+    // and each case on its form as it came: a field that already holds the answer proves nothing.
+    [Trait("Category", "External")]
+    [SkippableFact]
+    public Task AFieldIsKnownByWhatItIs_AndHoldsWhatItWasGiven() => SideBySide.RunAsync(
+        _held.Chunk(7),
+        fields => HermeticPage.WithOwnPageAsync(fixture, Form, async (sessionId, _) =>
         {
-            await ShouldRefuseAsync(sessionId, first, page.First);
-            foreach (var (control, action, value, held) in page.Second)
+            foreach (var (control, action, value, held) in fields)
             {
                 await HermeticPage.InjectAsync(fixture.Browser, sessionId, Form);
                 var snapshot = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId));
@@ -104,7 +110,7 @@ public class GestureFitTests(IsolatedSessionBrowserFixture fixture)
                 (await HeldAsync(sessionId, control)).ShouldBe(held, $"{control}, {action} \"{value}\"");
             }
         }),
-        page => string.Join(", ", page.Second.Select(field => field.Control).Prepend(page.First.Control).Distinct()));
+        fields => string.Join(", ", fields.Select(field => field.Control).Distinct()));
 
     private static readonly IReadOnlyList<(string Control, WebActionType Action, string Value, string Held)> _held =
     [
@@ -167,9 +173,9 @@ public class GestureFitTests(IsolatedSessionBrowserFixture fixture)
         });
     }
 
-    private async Task ShouldRefuseAsync(string sessionId, string? snapshot, Misfit refused)
+    private async Task ShouldRefuseAsync(string sessionId, string? snapshot, Misfit refused, PlaywrightWebBrowser? by = null)
     {
-        var answer = await ActAsync(sessionId, snapshot, refused.Control, refused.Action, refused.Value);
+        var answer = await ActAsync(sessionId, snapshot, refused.Control, refused.Action, refused.Value, by);
 
         answer.Status.ShouldBe(refused.Status, $"{refused}: {answer.ErrorMessage}");
         answer.ErrorMessage.ShouldNotBeNull().ShouldContain(refused.Said, Case.Sensitive, refused.ToString());
@@ -179,6 +185,7 @@ public class GestureFitTests(IsolatedSessionBrowserFixture fixture)
     private Task<string> HeldAsync(string sessionId, string control) => fixture.Browser.EvaluateOnSessionAsync<string>(sessionId,
         $$"""() => { const el = document.querySelector('[aria-label="{{control}}"]'); return el.value ?? el.textContent; }""");
 
-    private Task<WebActionResult> ActAsync(string sessionId, string? snapshot, string control, WebActionType action, string? value) =>
-        fixture.Browser.ActionAsync(new WebActionRequest(sessionId, RefOf(snapshot, control), action, value));
+    private Task<WebActionResult> ActAsync(
+        string sessionId, string? snapshot, string control, WebActionType action, string? value, PlaywrightWebBrowser? by = null) =>
+        (by ?? fixture.Browser).ActionAsync(new WebActionRequest(sessionId, RefOf(snapshot, control), action, value));
 }

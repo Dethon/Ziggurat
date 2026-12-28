@@ -18,6 +18,7 @@ public abstract class PlaywrightWebBrowserFixture : IAsyncLifetime
         _backend ?? throw new InvalidOperationException("Backend not acquired. Call InitializeAsync first.");
 
     public PlaywrightWebBrowser Browser => Backend.Browser;
+    public PlaywrightWebBrowser Impatient => Backend.Impatient;
     public bool IsAvailable => true;
     public string? InitializationError => null;
 

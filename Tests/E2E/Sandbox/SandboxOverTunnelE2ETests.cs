@@ -12,6 +12,7 @@ using DotNet.Testcontainers.Configurations;
 using DotNet.Testcontainers.Containers;
 using Infrastructure.Agents;
 using Infrastructure.Agents.Mcp;
+using Infrastructure.Tunnels;
 using Microsoft.Extensions.Logging.Abstractions;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
@@ -30,112 +31,19 @@ namespace Tests.E2E.Sandbox;
 // daemon reaches the agent's bridge back through the same tunnel, so a command reads and writes the
 // session's other mounts exactly as it does on the deployment's network.
 [Trait("Category", "E2E")]
-public class SandboxOverTunnelE2ETests(RedisFixture redis) : IClassFixture<RedisFixture>, IAsyncLifetime
+public class SandboxOverTunnelE2ETests(TunnelledSandbox stack) : IClassFixture<TunnelledSandbox>
 {
-    private const string AgentCredential = "agent-credential";
-
-    // Inside the container, where nothing else listens.
-    private const int BridgeBackCall = 7801;
-
-    private readonly string _keyDirectory = Path.Combine(Path.GetTempPath(), "tunnel-tests", Guid.NewGuid().ToString("N"));
-    private readonly HostMountDirectory _mount = HostMountDirectory.Claim("mcp-sandbox-home");
-    private AccountsServer? _accounts;
-    private RelayHost? _relay;
-    private CuttableLink? _link;
-    private SigningKeyStore _keys = null!;
-    private IContainer? _sandbox;
-    private string _household = "";
-
-    public async Task InitializeAsync()
-    {
-        if (!OperatingSystem.IsLinux() || SandboxE2EFixture.Uid == 0 || !await DockerAsync())
-        {
-            return;
-        }
-
-        var root = TestHelpers.FindSolutionRoot();
-        using var building = new CancellationTokenSource(TimeSpan.FromMinutes(20));
-        await CheckoutImages.EnsureAsync(root, E2EImages.McpSandbox, building.Token);
-
-        _accounts = await AccountsServer.StartAsync(s => s with
-        {
-            Callers = new Dictionary<string, string> { ["agent"] = AgentCredential },
-            Redis = new() { ConnectionString = redis.ConnectionString }
-        });
-        _household = (await _accounts.MintOperatorAsync("Fran")).TenantId;
-        var credential = await _accounts.MintTunnelCredentialAsync(_household, HouseholdServerNames.Sandbox);
-        _keys = SigningKeyStore.Open(new SigningKeySettings { KeyDirectory = _keyDirectory });
-        _relay = await RelayHost.StartAsync(
-            _accounts, AgentCredential, redis.ConnectionString, _keys, new RecordingMetricsPublisher(), on: IPAddress.Any,
-            // Longer than a killed command takes to be gone, which its own timeout and its daemon's wait for
-            // the bridge both add to: the tunnel is down for all of it.
-            tunnel: new TunnelSettings { ResumeWait = TimeSpan.FromMinutes(3) });
-        _link = new CuttableLink(_relay.Port, IPAddress.Any);
-
-        _sandbox = TestContainers.Container(E2EImages.McpSandbox.ImageName, "mcp-sandbox-tunnelled")
-            .WithBindMount(_mount.Path, SandboxE2EFixture.ContainerWorkspace, AccessMode.ReadWrite)
-            .AsCompose()
-            .WithExtraHost("host.docker.internal", "host-gateway")
-            .WithEnvironment("MCP__TUNNEL__HUB", _link.HubFromContainers)
-            .WithEnvironment("MCP__TUNNEL__CREDENTIAL", credential.Credential)
-            .WithEnvironment("MCP__TUNNEL__SERVERNAME", HouseholdServerNames.Sandbox)
-            .WithEnvironment("MCP__TUNNEL__BACKCALLS__vfs-bridge", BridgeBackCall.ToString())
-            .WithEnvironment("VFSBRIDGEURL", $"http://127.0.0.1:{BridgeBackCall}{BackCallTargetsRoute}")
-            .Build();
-        using var starting = new CancellationTokenSource(TimeSpan.FromMinutes(5));
-        await _sandbox.StartPatientlyAsync(starting.Token);
-    }
-
-    public async Task DisposeAsync()
-    {
-        if (_sandbox is not null)
-        {
-            await _sandbox.DisposeAsync();
-        }
-
-        if (_link is not null)
-        {
-            await _link.DisposeAsync();
-        }
-
-        if (_relay is not null)
-        {
-            await _relay.DisposeAsync();
-        }
-
-        if (_accounts is not null)
-        {
-            await _accounts.DisposeAsync();
-        }
-
-        _mount.Dispose();
-        foreach (var directory in new[] { _keyDirectory }.Where(Directory.Exists))
-        {
-            try
-            {
-                Directory.Delete(directory, recursive: true);
-            }
-            catch (IOException)
-            {
-                // A leftover temp directory is not a failing test.
-            }
-            catch (UnauthorizedAccessException)
-            {
-            }
-        }
-    }
-
     [SkippableFact]
     public async Task ACommand_ReadsAndWritesAnotherMountThroughTheBridgeOverItsTunnel()
     {
-        Skip.If(_relay is null, "Docker is not available");
+        Skip.If(stack.Relay is null, "Docker is not available");
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
-        await Eventually.Until(() => _relay.Registry.Find(_household, HouseholdServerNames.Sandbox) is not null, "the sandbox's tunnel opens");
+        await stack.TunnelAsync();
         var notes = new MemoryDisk("notes", new Dictionary<string, string> { ["todo.md"] = "milk\n" });
-        var call = _relay.Bridge.Mint(BridgeFixtures.Registry((notes, "/notes", null)), BridgeFixtures.Everything, null, null);
+        var call = stack.Relay.Bridge.Mint(BridgeFixtures.Registry((notes, "/notes", null)), BridgeFixtures.Everything, null, null);
         await using var agent = await McpClientManager.CreateAsync(
-            "jonas", "fran", "test", [_relay.OwnServers.Resolve(_household, HouseholdServerNames.Sandbox)!], new McpClientHandlers(),
-            callTokens: new CallTokens(_keys, TimeProvider.System), ct: cts.Token);
+            "jonas", "fran", "test", [stack.Relay.OwnServers.Resolve(stack.Household, HouseholdServerNames.Sandbox)!], new McpClientHandlers(),
+            callTokens: new CallTokens(stack.Keys, TimeProvider.System), ct: cts.Token);
 
         var result = await agent.Clients.Single().CallToolAsync(new CallToolRequestParams
         {
@@ -174,35 +82,36 @@ public class SandboxOverTunnelE2ETests(RedisFixture redis) : IClassFixture<Redis
     [InlineData(Ending.Stopped)]
     public async Task ACommandsChangesWhileItsTunnelIsDown_AreMadeUnlessItIsKilled(Ending ending)
     {
-        Skip.If(_relay is null, "Docker is not available");
-        await Eventually.Until(() => _relay.Registry.Find(_household, HouseholdServerNames.Sandbox) is not null, "the sandbox's tunnel opens");
-        var opening = _relay.Registry.Find(_household, HouseholdServerNames.Sandbox)!;
+        Skip.If(stack.Relay is null, "Docker is not available");
+        var opening = await stack.TunnelAsync();
         await using var agent = await McpClientManager.CreateAsync(
             "jonas", "fran", "test", [opening.Endpoint], new McpClientHandlers(),
-            callTokens: new CallTokens(_keys, TimeProvider.System));
+            callTokens: new CallTokens(stack.Keys, TimeProvider.System));
 
         using var stop = new CancellationTokenSource();
 
         // All at once, each a command of its own with its own daemon, so one pause is enough for them all.
         var commands = new[]
             {
-                (Name: "write", Change: "echo late > /notes/late.md"),
-                (Name: "rename", Change: "mv /notes/todo.md /notes/done.md"),
-                (Name: "delete", Change: "rm /notes/todo.md"),
-                (Name: "action", Change: "/notes/act")
+                (Kind: "write", Change: "echo late > /notes/late.md"),
+                (Kind: "rename", Change: "mv /notes/todo.md /notes/done.md"),
+                (Kind: "delete", Change: "rm /notes/todo.md"),
+                (Kind: "action", Change: "/notes/act")
             }
             .Select(command =>
             {
+                // The home is one for every case.
+                var name = $"{ending}-{command.Kind}";
                 var disk = new ActingDisk();
                 var registry = new VirtualFileSystemRegistry();
                 McpFileSystemDiscovery.Mount(agent.DialledServers, registry, NullLogger.Instance);
                 registry.Mount(new FileSystemMount("notes", "/notes", "The notes."), disk.Held());
-                var running = new VfsExecTool(registry, _relay.Bridge).RunAsync(
+                var running = new VfsExecTool(registry, stack.Relay.Bridge).RunAsync(
                     "/sandbox",
-                    $"cd {SandboxE2EFixture.ContainerWorkspace} && touch {command.Name}-ready && until [ -e {command.Name}-go ]; do sleep 0.1; done; "
-                    + $"touch {command.Name}-asking; {command.Change}",
+                    $"cd {SandboxE2EFixture.ContainerWorkspace} && touch {name}-ready && until [ -e {name}-go ]; do sleep 0.1; done; "
+                    + $"touch {name}-asking; {command.Change}",
                     ending == Ending.TimedOut ? 10 : 120, BridgeFixtures.WhitelistedIn(TestTurns.Of("over-the-tunnel")), stop.Token);
-                return (command.Name, Disk: disk, Running: running);
+                return (Name: name, Disk: disk, Running: running);
             })
             .ToList();
         foreach (var (name, _, running) in commands)
@@ -210,12 +119,12 @@ public class SandboxOverTunnelE2ETests(RedisFixture redis) : IClassFixture<Redis
             await WrittenAsync($"{name}-ready", running);
         }
 
-        _link!.Down = true;
-        _link.Cut();
+        stack.Link.Down = true;
+        stack.Link.Cut();
         await Eventually.Until(() => opening.IsPaused, "the relay notices");
         foreach (var (name, _, running) in commands)
         {
-            await File.WriteAllTextAsync(Path.Combine(_mount.Path, $"{name}-go"), "");
+            await File.WriteAllTextAsync(Path.Combine(stack.Home.Path, $"{name}-go"), "");
             await WrittenAsync($"{name}-asking", running);
         }
 
@@ -241,7 +150,7 @@ public class SandboxOverTunnelE2ETests(RedisFixture redis) : IClassFixture<Redis
         }
 
         var before = opening.Resumes;
-        _link.Down = false;
+        stack.Link.Down = false;
         await Eventually.Until(() => opening.Resumes > before, "the tunnel is carried on");
 
         // Finished or timed out, each is answered; stopped, its daemon goes once its server hears of it.
@@ -269,7 +178,7 @@ public class SandboxOverTunnelE2ETests(RedisFixture redis) : IClassFixture<Redis
     private async Task WrittenAsync(string file, Task<JsonNode> running)
     {
         await Eventually.Until(
-            () => running.IsCompleted || File.Exists(Path.Combine(_mount.Path, file)), $"the command writes {file}");
+            () => running.IsCompleted || File.Exists(Path.Combine(stack.Home.Path, file)), $"the command writes {file}");
         running.IsCompleted.ShouldBeFalse(running.IsCompletedSuccessfully ? running.Result.ToJsonString() : running.Exception?.Message);
     }
 
@@ -277,12 +186,110 @@ public class SandboxOverTunnelE2ETests(RedisFixture redis) : IClassFixture<Redis
     private Task GoneAsync() => Eventually.Until(
         async () =>
         {
-            var daemons = await _sandbox!.ExecAsync(["sh", "-c", "cat /proc/[0-9]*/comm 2>/dev/null | grep -cx vfs-daemon"]);
+            var daemons = await stack.Sandbox.ExecAsync(["sh", "-c", "cat /proc/[0-9]*/comm 2>/dev/null | grep -cx vfs-daemon"]);
             return daemons.Stdout.Trim() == "0";
         },
         "the command and its daemon are gone", TimeSpan.FromMinutes(1), TimeSpan.FromMilliseconds(500));
+}
 
-    private const string BackCallTargetsRoute = Infrastructure.Tunnels.BackCallTargets.BridgeRoute;
+// What the class's cases share: the hub's side, the link between, and the sandbox at the end of it, up once.
+public sealed class TunnelledSandbox : IAsyncLifetime
+{
+    private const string AgentCredential = "agent-credential";
+
+    // Inside the container, where nothing else listens.
+    private const int BridgeBackCall = 7801;
+
+    private readonly RedisFixture _redis = new();
+    private readonly string _keyDirectory = Path.Combine(Path.GetTempPath(), "tunnel-tests", Guid.NewGuid().ToString("N"));
+    private AccountsServer? _accounts;
+
+    // None where Docker is not available, or root would run the commands.
+    internal RelayHost? Relay { get; private set; }
+
+    internal CuttableLink Link { get; private set; } = null!;
+
+    internal SigningKeyStore Keys { get; private set; } = null!;
+
+    internal IContainer Sandbox { get; private set; } = null!;
+
+    internal string Household { get; private set; } = "";
+
+    // The home of the sandbox's commands, as this machine sees it.
+    internal HostMountDirectory Home { get; } = HostMountDirectory.Claim("mcp-sandbox-home");
+
+    public async Task InitializeAsync()
+    {
+        if (!OperatingSystem.IsLinux() || SandboxE2EFixture.Uid == 0 || !await DockerAsync())
+        {
+            return;
+        }
+
+        await _redis.InitializeAsync();
+        var root = TestHelpers.FindSolutionRoot();
+        using var building = new CancellationTokenSource(TimeSpan.FromMinutes(20));
+        await CheckoutImages.EnsureAsync(root, E2EImages.McpSandbox, building.Token);
+
+        _accounts = await AccountsServer.StartAsync(s => s with
+        {
+            Callers = new Dictionary<string, string> { ["agent"] = AgentCredential },
+            Redis = new() { ConnectionString = _redis.ConnectionString }
+        });
+        Household = (await _accounts.MintOperatorAsync("Fran")).TenantId;
+        var credential = await _accounts.MintTunnelCredentialAsync(Household, HouseholdServerNames.Sandbox);
+        Keys = SigningKeyStore.Open(new SigningKeySettings { KeyDirectory = _keyDirectory });
+        Relay = await RelayHost.StartAsync(
+            _accounts, AgentCredential, _redis.ConnectionString, Keys, new RecordingMetricsPublisher(), on: IPAddress.Any,
+            // Longer than a killed command takes to be gone, which its own timeout and its daemon's wait for
+            // the bridge both add to: the tunnel is down for all of it.
+            tunnel: new TunnelSettings { ResumeWait = TimeSpan.FromMinutes(3) });
+        Link = new CuttableLink(Relay.Port, IPAddress.Any);
+
+        Sandbox = TestContainers.Container(E2EImages.McpSandbox.ImageName, "mcp-sandbox-tunnelled")
+            .WithBindMount(Home.Path, SandboxE2EFixture.ContainerWorkspace, AccessMode.ReadWrite)
+            .AsCompose()
+            .WithExtraHost("host.docker.internal", "host-gateway")
+            .WithEnvironment("MCP__TUNNEL__HUB", Link.HubFromContainers)
+            .WithEnvironment("MCP__TUNNEL__CREDENTIAL", credential.Credential)
+            .WithEnvironment("MCP__TUNNEL__SERVERNAME", HouseholdServerNames.Sandbox)
+            .WithEnvironment("MCP__TUNNEL__BACKCALLS__vfs-bridge", BridgeBackCall.ToString())
+            .WithEnvironment("VFSBRIDGEURL", $"http://127.0.0.1:{BridgeBackCall}{BackCallTargetsRoute}")
+            .Build();
+        using var starting = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        await Sandbox.StartPatientlyAsync(starting.Token);
+    }
+
+    // The sandbox's tunnel, once it is open.
+    internal async Task<OpenTunnel> TunnelAsync()
+    {
+        await Eventually.Until(() => Find() is not null, "the sandbox's tunnel opens");
+        return Find()!;
+
+        OpenTunnel? Find() => Relay!.Registry.Find(Household, HouseholdServerNames.Sandbox);
+    }
+
+    public async Task DisposeAsync()
+    {
+        // As far as it got: a start that failed left the rest null.
+        IAsyncDisposable?[] started = [Sandbox, Link, Relay, _accounts];
+        foreach (var one in started.OfType<IAsyncDisposable>())
+        {
+            await one.DisposeAsync();
+        }
+
+        if (_redis.Connection is not null)
+        {
+            await _redis.DisposeAsync();
+        }
+
+        Home.Dispose();
+        if (Directory.Exists(_keyDirectory))
+        {
+            Directory.Delete(_keyDirectory, recursive: true);
+        }
+    }
+
+    private const string BackCallTargetsRoute = BackCallTargets.BridgeRoute;
 
     private static async Task<bool> DockerAsync()
     {

@@ -95,7 +95,8 @@ public class PageDownloadTests(IsolatedSessionBrowserFixture fixture) : IAsyncLi
     private async Task<(PlaywrightWebBrowser Browser, WebFileArea Area, string Snapshot)> OpenAsync(long maxAreaBytes)
     {
         var areas = new WebFileAreas(_root, maxAreaBytes);
-        _browser = new PlaywrightWebBrowser(browserFactory: TestPlaywright.Camoufox(fixture.WsEndpoint!), files: areas);
+        _browser = new PlaywrightWebBrowser(
+            browserFactory: TestPlaywright.Camoufox(fixture.WsEndpoint!), files: areas, gestureDeadline: CamoufoxBackend.Patience);
         await _browser.RouteOnContextAsync($"{Site}/**", ServeAsync);
         var nav = await _browser.NavigateAsync(new BrowseRequest(_sessionId, $"{Site}/") { Caller = JudgmentCaller.None });
         nav.Status.ShouldBe(BrowseStatus.Success, nav.ErrorMessage);

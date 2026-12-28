@@ -59,7 +59,9 @@ public class RememberedLoginsBrowserTests(IsolatedSessionBrowserFixture fixture,
 
     private Rig NewBrowser(IPersonStateStore store)
     {
-        var browser = new PlaywrightWebBrowser(browserFactory: TestPlaywright.Camoufox(fixture.WsEndpoint), personStates: store);
+        var browser = new PlaywrightWebBrowser(
+            browserFactory: TestPlaywright.Camoufox(fixture.WsEndpoint), personStates: store,
+            gestureDeadline: CamoufoxBackend.Patience);
         var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
         return new Rig(browser, new PersonLogins(browser, store, time, _debounce, 8 * 1024 * 1024, NullLogger<PersonLogins>.Instance), time);
     }
