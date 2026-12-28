@@ -14,7 +14,7 @@ public static class LastVisits
     public static LastVisit Of(string? openTopicId, params string[] topicIds) => new(
         LastVisit.CurrentVersion, Olga, SpaceConfig.DefaultSlug, "Home", "#aa5500", null,
         [], [Agent], Agent.Id, TopicFilter.Everyone,
-        [.. topicIds.Select(Topic)],
+        [.. topicIds.Select((id, i) => Topic(id) with { CreatedAt = DateTimeOffset.UnixEpoch.AddDays(-i) })],
         openTopicId);
 
     public static LastVisitRestored Restored(string? openTopicId, params string[] topicIds) => new(

@@ -51,7 +51,7 @@ public sealed class TopicListReaderTests : IDisposable
 
         await _list.ReadFromTopAsync();
         await _list.ReadFurtherAsync();
-        await _list.RefreshTopAsync();
+        await _list.RefreshNewestAsync();
 
         loaded.ShouldBe(0);
         _calls.Calls.ShouldBeEmpty();
@@ -189,22 +189,62 @@ public sealed class TopicListReaderTests : IDisposable
         _calls.Calls.ShouldBe(["search:Topic 0"]);
     }
 
-    // New activity arrives as a push and inserts at the top. Merged rather than replacing, so the
-    // pages someone has scrolled through survive a reply landing.
+    // New activity is merged in rather than replacing, so the pages someone has scrolled through survive a
+    // reply landing, and the row it is in stays where the person has it.
     [Fact]
-    public async Task RefreshingTheTop_MovesABumpedRowUpWithoutCollapsingTheLoadedPages()
+    public async Task ReadingWhatWasLastWrittenTo_FreshensItsRow_WhereItStands()
     {
         await GivenAListOf(4);
         await _list.ReadFurtherAsync();
         _topicsStore.State.Topics.Count.ShouldBe(4);
 
-        // The oldest conversation gains a message, which on the server moves it to the top.
         _topicService.SeedTopic(Seeded(0) with { LastMessageAt = _start.AddHours(1), MessageCount = 3 });
 
-        await _list.RefreshTopAsync();
+        await _list.RefreshNewestAsync();
 
-        ListShown.ShouldBe(["topic-0", "topic-3", "topic-2", "topic-1"]);
-        _topicsStore.State.Topics[0].MessageCount.ShouldBe(3);
+        ListShown.ShouldBe(["topic-3", "topic-2", "topic-1", "topic-0"]);
+        _topicsStore.State.Find("topic-0")!.MessageCount.ShouldBe(3);
+    }
+
+    // A conversation written to while the page was away may stand far down the list. It is held from the first
+    // page on, or no badge would tell of it; its row is drawn only once the list has been read that far, or the
+    // rows between would seem not to exist.
+    [Fact]
+    public async Task ATopicWrittenToFurtherDownThanTheListWasRead_IsHeld_AndListedOnlyOnceItIsReached()
+    {
+        SeedTopics(6);
+        _topicService.SeedTopic(Seeded(0) with { LastMessageAt = _start.AddHours(1), MessageCount = 3 });
+        _dispatcher.Dispatch(new SelectAgent("agent-1"));
+
+        await _list.ReadFromTopAsync();
+
+        ListShown.ShouldBe(["topic-5", "topic-4"]);
+        UnreadSelectors.ComputeUnreadCounts(_topicsStore.State).ShouldBe(new Dictionary<string, int> { ["topic-0"] = 3 });
+
+        await _list.ReadFurtherAsync();
+        ListShown.ShouldBe(["topic-5", "topic-4", "topic-3", "topic-2"]);
+        await _list.ReadFurtherAsync();
+        ListShown.ShouldBe(["topic-5", "topic-4", "topic-3", "topic-2", "topic-1", "topic-0"]);
+    }
+
+    // The archive and a search answer a question, by last write; a place given by hand is the ordinary list's.
+    [Fact]
+    public async Task TheOrdinaryList_IsInThePersonsOrder_AndASearchIsNot()
+    {
+        SeedTopics(3);
+        _topicService.SeedTopic(Seeded(0) with
+        {
+            RankBy = new Dictionary<string, string> { ["me"] = TopicPlace.RankOf(_start.AddDays(1)) }
+        });
+        _topicService.PageSize = 100;
+        _dispatcher.Dispatch(new SelectAgent("agent-1"));
+
+        await _list.ReadFromTopAsync();
+        ListShown.ShouldBe(["topic-0", "topic-2", "topic-1"]);
+
+        _dispatcher.Dispatch(new SearchTopics("Topic"));
+        await _list.ReadFromTopAsync();
+        ListShown.ShouldBe(["topic-2", "topic-1", "topic-0"]);
     }
 
     // A search and the archive are answers to a question the person asked; rows arriving into
@@ -212,13 +252,13 @@ public sealed class TopicListReaderTests : IDisposable
     [Theory]
     [InlineData("archive")]
     [InlineData("search")]
-    public async Task RefreshingTheTop_OfAnythingButTheOrdinaryList_AsksForNothing(string shown)
+    public async Task ReadingWhatWasLastWrittenTo_OfAnythingButTheOrdinaryList_AsksForNothing(string shown)
     {
         await GivenAListOf(4);
         _dispatcher.Dispatch<IAction>(shown == "archive" ? new ShowArchivedTopics(true) : new SearchTopics("Topic 0"));
         _calls.Reset();
 
-        await _list.RefreshTopAsync();
+        await _list.RefreshNewestAsync();
 
         ListShown.ShouldBeEmpty();
         _calls.Calls.ShouldBeEmpty();
@@ -244,7 +284,7 @@ public sealed class TopicListReaderTests : IDisposable
     [Theory]
     [InlineData(Read.FromTop)]
     [InlineData(Read.Further)]
-    [InlineData(Read.TopInPlace)]
+    [InlineData(Read.Newest)]
     public async Task APageThatCouldNotBeFetched_LeavesTheListAndItsCursorAsTheyWere(Read read)
     {
         await GivenAListOf(4);
@@ -261,7 +301,7 @@ public sealed class TopicListReaderTests : IDisposable
     [Theory]
     [InlineData(Read.FromTop)]
     [InlineData(Read.Further)]
-    [InlineData(Read.TopInPlace)]
+    [InlineData(Read.Newest)]
     public async Task APageOnItsWayWhenTheAgentChanges_IsDropped(Read read)
     {
         await GivenAListOf(4);
@@ -281,7 +321,7 @@ public sealed class TopicListReaderTests : IDisposable
     [Theory]
     [InlineData(Read.FromTop)]
     [InlineData(Read.Further)]
-    [InlineData(Read.TopInPlace)]
+    [InlineData(Read.Newest)]
     public async Task AnOrdinaryPageOnItsWayWhenTheArchiveOpens_IsDropped(Read read)
     {
         _topicService.ArchivedTopicIds.Add("topic-0");
@@ -441,10 +481,10 @@ public sealed class TopicListReaderTests : IDisposable
     [Theory]
     [InlineData(Read.FromTop, "deleted")]
     [InlineData(Read.Further, "deleted")]
-    [InlineData(Read.TopInPlace, "deleted")]
+    [InlineData(Read.Newest, "deleted")]
     [InlineData(Read.FromTop, "archived")]
     [InlineData(Read.Further, "archived")]
-    [InlineData(Read.TopInPlace, "archived")]
+    [InlineData(Read.Newest, "archived")]
     public async Task APageOnItsWayWhenATopicLeavesTheList_LandsWithoutIt(Read read, string left)
     {
         await GivenAListOf(4);
@@ -484,7 +524,7 @@ public sealed class TopicListReaderTests : IDisposable
         _dispatcher.Dispatch(new UpdateTopic(StoredTopic.FromMetadata(Seeded(1) with { ArchivedByHand = true })));
         ListShown.ShouldBe(["topic-0"]);
 
-        await _list.RefreshTopAsync();
+        await _list.RefreshNewestAsync();
 
         ListShown.ShouldBe(["topic-1", "topic-0"]);
     }
@@ -508,10 +548,10 @@ public sealed class TopicListReaderTests : IDisposable
     {
         FromTop,
         Further,
-        TopInPlace
+        Newest
     }
 
-    private IEnumerable<string> ListShown => _topicsStore.State.Topics.Select(t => t.TopicId);
+    private IEnumerable<string> ListShown => _topicsStore.State.Paging.Listed.Select(t => t.TopicId);
 
     private int PagesAsked => _calls.Calls.Count(call => call.StartsWith("topics:"));
 
@@ -519,7 +559,7 @@ public sealed class TopicListReaderTests : IDisposable
     {
         Read.FromTop => _list.ReadFromTopAsync(),
         Read.Further => _list.ReadFurtherAsync(),
-        _ => _list.RefreshTopAsync()
+        _ => _list.RefreshNewestAsync()
     };
 
     private async Task GivenAListOf(int count)
@@ -555,7 +595,7 @@ public sealed class TopicListReaderTests : IDisposable
         Enumerable.Range(0, count).ToList().ForEach(i => _topicService.SeedTopic(Seeded(i)));
 
     private static TopicMetadata Seeded(int i) =>
-        new($"topic-{i}", 100 + i, 0, "agent-1", $"Topic {i}", _start, _start.AddMinutes(i));
+        new($"topic-{i}", 100 + i, 0, "agent-1", $"Topic {i}", _start.AddMinutes(i), _start.AddMinutes(i));
 
     public void Dispose()
     {

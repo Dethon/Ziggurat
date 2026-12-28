@@ -85,8 +85,7 @@ public sealed class HubEventDispatcher(
         dispatcher.Dispatch(new RemoteStreamStarted(notification.TopicId, notification.Stream));
 
         // A reply opening somewhere in the space is the one thing every client is told about a
-        // conversation it may not be holding. It is what brings a row bumped from below the
-        // cursor to the top of a list that would otherwise never page back to it.
+        // conversation it may not be holding, further down the list than it has read.
         dispatcher.Dispatch(new RefreshTopicList());
     }
 

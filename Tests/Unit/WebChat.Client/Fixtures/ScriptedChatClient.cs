@@ -69,7 +69,7 @@ public sealed class ScriptedChatClient : IAsyncDisposable
             typeof(AgentSelectionEffect), typeof(UserIdentityEffect), typeof(SpaceEffect),
             typeof(AgentActivityEffect), typeof(AgentSettingsEffect), typeof(StreamResumeEffect),
             typeof(AttachmentEffect), typeof(DictationEffect), typeof(VoiceModeEffect), typeof(TopicRenameEffect),
-            typeof(TopicShareEffect), typeof(TopicArchiveEffect), typeof(TopicConfigEffect), typeof(QueueEffect), typeof(ReturnedMessagesEffect),
+            typeof(TopicShareEffect), typeof(TopicArchiveEffect), typeof(TopicMoveEffect), typeof(TopicConfigEffect), typeof(QueueEffect), typeof(ReturnedMessagesEffect),
             typeof(UsageStore), typeof(ConversationUsageEffect), typeof(ReplyStepsEffect),
             typeof(ApprovalWaiverStore), typeof(ApprovalWaiverEffect), typeof(LastVisitEffect)
         }.ToList().ForEach(type => Services.GetRequiredService(type));
@@ -249,6 +249,7 @@ public sealed class ScriptedChatClient : IAsyncDisposable
     // one call fails inside an unrelated one. These are the empty-but-live answers.
     private static void ApplyDefaultAnswers(FakeHubConnection connection)
     {
+        connection.Answer("GetRankedTopicPage", new TopicPage([], null));
         connection.Answer("GetTopicPageFiltered", new TopicPage([], null));
         connection.Answer("GetHistoryOutline", (IReadOnlyList<ChatHistoryMessage>)[]);
         connection.Answer("GetAgents", (IReadOnlyList<AgentCatalogEntry>)[]);

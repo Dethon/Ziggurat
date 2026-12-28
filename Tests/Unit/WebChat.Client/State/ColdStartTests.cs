@@ -228,7 +228,7 @@ public sealed class ColdStartTests
         var connecting = new TaskCompletionSource();
         ScriptTheHub(client, connecting.Task, transport =>
         {
-            transport.Answer("GetTopicPageFiltered", new TopicPage([LastVisits.Topic("topic-3")], null));
+            transport.Answer("GetRankedTopicPage", new TopicPage([LastVisits.Topic("topic-3")], null));
             transport.Answer("GetStreamState", _ => throw new HubException(TopicRefusals.NoSuchConversation));
         });
         LeaveMidReply(client);
@@ -298,7 +298,7 @@ public sealed class ColdStartTests
 
     private static void ScriptARunningReply(FakeHubConnection transport, bool theListNamesIt)
     {
-        transport.Answer("GetTopicPageFiltered", new TopicPage(
+        transport.Answer("GetRankedTopicPage", new TopicPage(
             [LastVisits.Topic("topic-3"), LastVisits.Topic("topic-2")], null, theListNamesIt ? ["topic-2"] : []));
         transport.Answer("GetStreamState", new StreamState(
             true,
@@ -319,7 +319,7 @@ public sealed class ColdStartTests
             var connection = answers();
             connection.StartBehavior = _ => connecting;
             connection.Answer("GetAgents", (IReadOnlyList<AgentCatalogEntry>)[LastVisits.Agent]);
-            connection.Answer("GetTopicPageFiltered",
+            connection.Answer("GetRankedTopicPage",
                 new TopicPage([LastVisits.Topic("topic-3"), LastVisits.Topic("topic-2")], null));
             connection.Answer("GetHistoryOutline",
                 (IReadOnlyList<ChatHistoryMessage>)[TestChat.HistoryMessage("m-9", "as the hub has it")]);

@@ -67,10 +67,13 @@ public sealed record TopicsState
 
     private bool IsSearch => !string.IsNullOrWhiteSpace(SearchQuery);
 
+    // The list a person keeps in their own order: neither the archive nor a search.
+    public bool IsOrdinary => !ShowingArchived && !IsSearch;
+
     // Whether the list being read cannot hold this topic, whatever a page asked for earlier says: the
     // person's filter leaves it out, or somebody archived it out of the ordinary list.
     public bool Excludes(StoredTopic topic) =>
-        !Lists(topic) || topic.ArchivedByHand && !ShowingArchived && !IsSearch;
+        !Lists(topic) || topic.ArchivedByHand && IsOrdinary;
 
     // Whether news of a topic has a row in the list being read. A search is of every list, but its rows
     // are what it found, so news only changes one it holds. The archive takes a topic archived by hand;

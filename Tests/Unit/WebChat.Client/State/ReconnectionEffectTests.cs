@@ -65,7 +65,7 @@ public sealed class ReconnectionEffectTests : IDisposable
     {
         _dispatcher.Dispatch(new SelectAgent("agent-1"));
         _mockTopicService
-            .Setup(s => s.GetTopicPageAsync("agent-1", "default", null, false, TopicFilter.Everyone))
+            .Setup(s => s.GetRankedTopicPageAsync("agent-1", "default", null, TopicFilter.Everyone))
             .ThrowsAsync(new InvalidOperationException("catch-up failed"));
 
         CreateEffect();
@@ -89,7 +89,7 @@ public sealed class ReconnectionEffectTests : IDisposable
         _dispatcher.Dispatch(new SelectTopic(topic.TopicId));
         var listed = new TaskCompletionSource<HubResult<TopicPage>>();
         _mockTopicService
-            .Setup(s => s.GetTopicPageAsync("agent-1", "default", null, false, TopicFilter.Everyone))
+            .Setup(s => s.GetRankedTopicPageAsync("agent-1", "default", null, TopicFilter.Everyone))
             .Returns(listed.Task);
 
         CreateEffect();
@@ -105,14 +105,14 @@ public sealed class ReconnectionEffectTests : IDisposable
     }
 
     // What changed while the page was not live is only learnt by reading the list again, from the top: paging
-    // fetches backwards, so nothing else would show what moved above the cursor meanwhile.
+    // fetches backwards, so nothing else would show what is new above the cursor meanwhile.
     [Fact]
     public async Task WhenConnectionReconnected_TheListIsReadAgainFromTheTop()
     {
         _dispatcher.Dispatch(new SelectAgent("agent-1"));
         _dispatcher.Dispatch(new TopicsLoaded([new StoredTopic { TopicId = "topic-old", AgentId = "agent-1" }], "cursor-old"));
         _mockTopicService
-            .Setup(s => s.GetTopicPageAsync("agent-1", "default", null, false, TopicFilter.Everyone))
+            .Setup(s => s.GetRankedTopicPageAsync("agent-1", "default", null, TopicFilter.Everyone))
             .ReturnsAsync(HubResult<TopicPage>.Answered(new TopicPage([TestChat.Topic("topic-1")], null)));
 
         CreateEffect();
@@ -139,7 +139,7 @@ public sealed class ReconnectionEffectTests : IDisposable
 
         var now = DateTimeOffset.UtcNow;
         _mockTopicService
-            .Setup(s => s.GetTopicPageAsync("agent-1", "default", null, false, TopicFilter.Everyone))
+            .Setup(s => s.GetRankedTopicPageAsync("agent-1", "default", null, TopicFilter.Everyone))
             .ReturnsAsync(HubResult<TopicPage>.Answered(new TopicPage(
                 [new TopicMetadata("topic-top", 9, 9, "agent-1", "Top", now, null)], null)));
         _mockSessionService

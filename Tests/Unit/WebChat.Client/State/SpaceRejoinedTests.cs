@@ -39,7 +39,7 @@ public sealed class SpaceRejoinedTests
         await ComeBackAsync(client);
 
         await Tests.Eventually.Until(
-            () => client.Transport.Calls.SkipWhile(c => c.MethodName != "JoinSpace").Any(c => c.MethodName == "GetTopicPageFiltered"),
+            () => client.Transport.Calls.SkipWhile(c => c.MethodName != "JoinSpace").Any(c => c.MethodName == "GetRankedTopicPage"),
             "the list to be read once more");
     }
 
@@ -97,15 +97,10 @@ public sealed class SpaceRejoinedTests
                 new AgentCatalogEntry("agent-1", "Agent One", null) { IsHouseholdDefault = true },
                 new AgentCatalogEntry("agent-2", "Agent Two", null)
             ]);
+            connection.Answer("GetRankedTopicPage", (object?[] args) => new TopicPage(
+                [args[0] is "agent-2" ? TestChat.Topic("topic-9", 19, 29, "agent-2") : TestChat.Topic("topic-1")], null));
             connection.Answer("GetTopicPageFiltered", (object?[] args) => new TopicPage(
-            [
-                (args[0], args[4]) switch
-                {
-                    ("agent-2", _) => TestChat.Topic("topic-9", 19, 29, "agent-2"),
-                    (_, true) => TestChat.Topic("topic-archived"),
-                    _ => TestChat.Topic("topic-1")
-                }
-            ], null));
+                args[4] is true ? [TestChat.Topic("topic-archived")] : [], null));
             return connection;
         };
         client.Accounts.SignedIn = LastVisits.Olga;

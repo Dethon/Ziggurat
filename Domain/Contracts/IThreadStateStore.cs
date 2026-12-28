@@ -56,9 +56,24 @@ public interface IThreadStateStore
     Task MarkTurnInFlightAsync(string key, TimeSpan expiry);
     Task ClearTurnInFlightAsync(string key);
 
-    // One page of the ordinary list, most recently written first. There is no call that returns
-    // every topic: the list is read one way only, so a new caller cannot reintroduce a fetch
-    // whose cost grows with everything the space has ever had. The cursor is where the last page
+    // One page of the ordinary list in the viewer's own order (TopicPlace), which nothing written to a topic
+    // changes. Sees, filters and spaces are GetTopicPageAsync's. The first page carries beside its rows the
+    // topics last written to, wherever they stand: a badge, a running reply and a waiting question are drawn
+    // off the topics a page holds, and those are the ones that have any. A row past the cursor is one of them.
+    Task<TopicPage> GetRankedTopicPageAsync(
+        string agentId, string spaceSlug, TopicViewer viewer, string? cursor, int pageSize,
+        IReadOnlyList<string>? alsoSpaces = null, TopicFilter? filter = null);
+
+    // Puts a topic straight after another in the viewer's own order, or at its head after none. Nobody else's
+    // order changes, and it is no write to the conversation. Answers the topic as it now stands, null where it
+    // is gone or the list no longer holds the one named.
+    Task<TopicMetadata?> MoveTopicAsync(
+        string agentId, string spaceSlug, TopicViewer viewer, long chatId, string topicId, string? afterTopicId,
+        IReadOnlyList<string>? alsoSpaces = null);
+
+    // One page of the topics by last write, most recent first. There is no call that returns
+    // every topic, so a new caller cannot reintroduce a fetch whose cost grows with everything
+    // the space has ever had. The cursor is where the last page
     // ended, so reaching an old conversation costs what reaching a recent one costs.
     // Archived reads the same index below the archive cutoff, which nothing marks a topic for, and with
     // it those archived by hand (SetTopicArchivedAsync), as one list by last write — see ADR 0024. A

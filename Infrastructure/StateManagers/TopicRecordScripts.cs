@@ -82,6 +82,19 @@ internal static class TopicRecordScripts
         redis.call('SET', KEYS[1], updated, 'KEEPTTL')
         """;
 
+    // KEEPTTL as MarkRead's: putting a topic elsewhere in a list moves no purge date.
+    public static readonly string Rank =
+        $$"""
+        local json = redis.call('GET', KEYS[1])
+        if not json then return nil end
+        local topic = cjson.decode(json)
+        if type(topic['RankBy']) ~= 'table' then topic['RankBy'] = {} end
+        topic['RankBy'][ARGV[1]] = ARGV[2]
+        {{KeepWideIds}}
+        redis.call('SET', KEYS[1], updated, 'KEEPTTL')
+        return updated
+        """;
+
     // One field a person sets: KEEPTTL, since it moves no purge date. The value comes as JSON and is decoded here, so
     // the record keeps it as what it is; an empty one removes the field.
     public static readonly string Set =

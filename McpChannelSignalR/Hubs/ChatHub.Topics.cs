@@ -25,6 +25,12 @@ public sealed partial class ChatHub
             agentId, spaceSlug, Viewer, cursor, pageSize ?? retention.PageSize, archived, ListedWith(spaceSlug), filter));
     }
 
+    // The ordinary list in the person's own order (TopicPlace); GetTopicPageFiltered is by last write, which the
+    // archive is read by and what is newest is asked by.
+    public async Task<TopicPage> GetRankedTopicPage(string agentId, string spaceSlug, string? cursor, TopicFilter? filter) =>
+        WithLiveStreams(await threadStore.GetRankedTopicPageAsync(
+            agentId, spaceSlug, Viewer, cursor, retention.PageSize, ListedWith(spaceSlug), filter));
+
     // Searches too: in-flight replies are this process's state, not the store's.
     private TopicPage WithLiveStreams(TopicPage page) => page with
     {
@@ -61,8 +67,27 @@ public sealed partial class ChatHub
             OwnerId = SignedIn.UserId,
             TenantId = SignedIn.TenantId,
             Shared = false,
-            OwnerName = TurnSender
+            OwnerName = TurnSender,
+
+            // Its place in every list until somebody moves it, so no browser's clock decides it.
+            CreatedAt = DateTimeOffset.UtcNow
         });
+    }
+
+    // Gated on seeing: the order is the mover's own. Everyone who sees the topic is told, as of a read, and each
+    // page takes its own person's place from it (ReadFor).
+    public async Task MoveTopic(string agentId, long chatId, string topicId, string? afterTopicId)
+    {
+        var stored = await threadStore.GetTopicAsync(SignedIn.TenantId, agentId, chatId, topicId)
+                     ?? throw new HubException(NoSuchConversation);
+        RequireSees(stored);
+
+        var heardIn = HeardIn(stored.SpaceSlug);
+        var moved = await threadStore.MoveTopicAsync(
+                        agentId, heardIn, Viewer, chatId, topicId, afterTopicId, ListedWith(heardIn))
+                    ?? throw new HubException(TopicRefusals.ListChanged);
+        await hubSender.SendToTopicAsync(moved, heardIn, "OnTopicChanged",
+            new TopicChangedNotification(TopicChangeType.Updated, topicId, moved, heardIn));
     }
 
     // The whole space is told: each page applies TopicViewer to the changed topic.

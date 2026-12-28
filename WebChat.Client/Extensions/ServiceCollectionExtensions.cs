@@ -150,6 +150,7 @@ public static class ServiceCollectionExtensions
             services.AddScoped<TopicRenameEffect>();
             services.AddScoped<TopicShareEffect>();
             services.AddScoped<TopicArchiveEffect>();
+            services.AddScoped<TopicMoveEffect>();
             services.AddScoped<TopicConfigEffect>();
             services.AddScoped<ApprovalWaiverEffect>();
             services.AddScoped<WaitingApprovalsEffect>();

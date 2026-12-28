@@ -37,10 +37,9 @@ public record HouseholdPeopleLoaded(IReadOnlyList<HouseholdMemberName> People) :
 // which past the first page could only ever find what the client happened to have.
 public record SearchTopics(string Query) : IAction;
 
-// The command: something was written to a conversation in this space, so re-read the top of the
-// list. What comes back is merged in rather than replacing what is held, which is what moves a
-// bumped row to the top without collapsing the pages someone has scrolled through — and what
-// delivers a topic bumped from below the cursor, the row paging backwards will never reach.
+// The command: something was written to a conversation in this space, so read again the topics last
+// written to. What comes back is merged in rather than replacing what is held: the rows keep their
+// places and the pages someone has scrolled through, and a topic no page has reached is held for its badge.
 public record RefreshTopicList : IAction;
 
 // Begun: the topic just made of the new conversation on screen, by its first words or a file.
@@ -56,6 +55,9 @@ public record RenameTopic(string TopicId, string Name) : IAction;
 
 // The command: share a topic with the household, or stop. The row says so once the server took it.
 public record ShareTopic(string TopicId, bool Shared) : IAction;
+
+// The command: put a topic straight after another in the person's own order, or at the head of the list.
+public record MoveTopic(string TopicId, string? AfterTopicId) : IAction;
 
 // The command: archive a topic before its age would, or take it back. The row moves on the hub's news.
 public record ArchiveTopic(string TopicId, bool Archived) : IAction;
@@ -123,7 +125,7 @@ public sealed class TopicsStore : IDisposable
     {
         TopicsLoaded a => state with
         {
-            Paging = TopicPaging.FirstPage(a.Topics, a.NextCursor),
+            Paging = TopicPaging.FirstPage(a.Topics, a.NextCursor, state.IsOrdinary),
             IsLoading = false
         },
 
