@@ -17,6 +17,7 @@ public static class ChatMessageExtensions
     private const string LocationKey = "Location";
     private const string SatelliteIdKey = "SatelliteId";
     private const string SentAsKey = "SentAs";
+    private const string RetryOfKey = "RetryOf";
     private const string DismissedAlertKey = "DismissedAlert";
     private const string ConversationContextKey = "ConversationContext";
     private const string ConfigPatchKey = "ConfigPatch";
@@ -326,6 +327,22 @@ public static class ChatMessageExtensions
 
             message.AdditionalProperties ??= [];
             message.AdditionalProperties[SentAsKey] = sentAs;
+        }
+
+        // The failed message this one says again, by its entry id or the id it was sent under. The request's alone:
+        // the message kept on the line has taken that one's place and says nothing of it (TurnOnLine).
+        public string? GetRetryOf() => message.AdditionalProperties?.GetValueOrDefault(RetryOfKey) as string;
+
+        public void SetRetryOf(string? retryOf)
+        {
+            if (string.IsNullOrWhiteSpace(retryOf))
+            {
+                message.AdditionalProperties?.Remove(RetryOfKey);
+                return;
+            }
+
+            message.AdditionalProperties ??= [];
+            message.AdditionalProperties[RetryOfKey] = retryOf;
         }
 
         public string? GetSatelliteId()

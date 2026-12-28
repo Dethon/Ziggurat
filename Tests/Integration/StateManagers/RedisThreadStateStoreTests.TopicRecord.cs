@@ -1,6 +1,7 @@
 using Domain.Agents;
 using Domain.Conversations;
 using Domain.DTOs.WebChat;
+using Domain.Extensions;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
@@ -96,8 +97,8 @@ public partial class RedisThreadStateStoreTests
         await store.MarkTopicReadAsync("home", "agent-refused", 595, "t-refused", _anyone.UserId);
         clock.Advance(TimeSpan.FromMinutes(1));
 
-        await refuse("Signed out");
-        await refuse("Not live");
+        await refuse("Signed out", "c-1");
+        await refuse("Not live", "c-2", retryOf: "c-1");
 
         (await store.GetMessagesAsync(key.ToString()))!.Select(m => m.Text)
             .ShouldBe(["one", "two", "Hola", "Not live"]);
@@ -107,8 +108,13 @@ public partial class RedisThreadStateStoreTests
         topic.LastMessageSnippet.ShouldBe("Not live");
         topic.LastMessageAt.ShouldBe(clock.GetUtcNow());
 
-        Task refuse(string why) => store.KeepUnansweredAsync(
-            key, [new ChatMessage(ChatRole.User, "Hola")], new TurnEnding.Failed(why), clock.GetUtcNow());
+        Task refuse(string why, string sentAs, string? retryOf = null)
+        {
+            var message = new ChatMessage(ChatRole.User, "Hola");
+            message.SetSentAs(sentAs);
+            message.SetRetryOf(retryOf);
+            return store.KeepUnansweredAsync(key, [message], new TurnEnding.Failed(why), clock.GetUtcNow());
+        }
     }
 
     // Between a retry's last look at the line and its trim a schedule can deliver into the conversation, and

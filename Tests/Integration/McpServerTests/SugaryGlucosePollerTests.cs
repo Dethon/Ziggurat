@@ -193,17 +193,17 @@ public class SugaryGlucosePollerTests
         await using var harness = await StartAsync();
         Wear(harness.Fake.AddAccount("ana@example.com", "pw").Follow("patient-1", "Ana", "García"), harness.Clock.GetUtcNow());
         await harness.LinkAsync(SugaryServer.Her, "ana@example.com", "pw", "patient-1");
-        Off(true);
+        setOff(true);
 
         await harness.NextPeriodAsync(3);
         harness.GraphCalls("patient-1").ShouldBe(0);
 
         // Seen again as a link seen for the first time: polled at its own moment of the next period.
-        Off(false);
+        setOff(false);
         await harness.NextPeriodAsync(2);
         harness.GraphCalls("patient-1").ShouldBe(1);
 
-        void Off(bool off)
+        void setOff(bool off)
         {
             if (stopped)
             {

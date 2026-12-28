@@ -126,18 +126,18 @@ public class SugaryPenReminderTests
         await using var harness = await StartAsync();
         await harness.SubscribeAsync();
         await harness.PenAsync();
-        Off(true);
+        setOff(true);
 
         harness.At(28, 9);
         await harness.Reminders.RemindAsync(CancellationToken.None);
         harness.Push.Sent.ShouldBeEmpty();
 
-        Off(false);
+        setOff(false);
         harness.At(28, 10);
         await harness.Reminders.RemindAsync(CancellationToken.None);
         harness.Push.Sent.ShouldHaveSingleItem();
 
-        void Off(bool off)
+        void setOff(bool off)
         {
             if (stopped)
             {

@@ -56,7 +56,7 @@ public class ChatMonitorRefusedTurnKeptTests
         await RunAsync("no key", Hello());
         var name = _lines.Line(new AgentKey(Conversation, "jonas").ToString())[0].GetEntryId();
 
-        await RunAsync("suspended", Hello());
+        await RunAsync("suspended", Hello() with { RetryOf = name });
 
         _lines.Told.ShouldBe(["failed user: hola", $"failed assistant: {RefusalAnswers.Suspended}"]);
         _lines.Line(new AgentKey(Conversation, "jonas").ToString())[0].GetEntryId().ShouldBe(name.ShouldNotBeNull());

@@ -65,7 +65,7 @@ public class McpChannelConnectionParsingTests
         conn.HandleChannelMessageNotification(Json("""
         {"conversationId":"conv-1","sender":"fran","content":"hi","location":"the office","satelliteId":"kitchen-01",
          "assertion":"header.payload.signature","checkCallToken":"call.token.signature",
-         "householdId":"fedcba9876543210fedcba9876543210","rerunOf":"entry-7","continuation":true,"steer":true,
+         "householdId":"fedcba9876543210fedcba9876543210","rerunOf":"entry-7","retryOf":"entry-8","continuation":true,"steer":true,
          "configPatch":{"model":"z-ai/glm-5.2","reasoningEffort":"low"},"reviewCopy":{"title":"Meal estimate"}}
         """));
 
@@ -78,6 +78,7 @@ public class McpChannelConnectionParsingTests
             msg.CheckCallToken.ShouldBe("call.token.signature");
             msg.HouseholdId.ShouldBe("fedcba9876543210fedcba9876543210");
             msg.RerunOf.ShouldBe("entry-7");
+            msg.RetryOf.ShouldBe("entry-8");
             msg.Continuation.ShouldBeTrue();
             msg.Steer.ShouldBeTrue();
             msg.ConfigPatch.ShouldNotBeNull().Model.ShouldBe("z-ai/glm-5.2");

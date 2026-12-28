@@ -128,8 +128,11 @@ public sealed class PersonTurnsTests : IDisposable
     }
 
     [Fact]
-    public async Task ASnapshot_CarriesARerunAndAContinueAsTheLiveSendsDo()
+    public async Task ASnapshot_CarriesARerunARetryAndAContinueAsTheLiveSendsDo()
     {
+        var (retry, _) = await SnapshotSentAsync(new TurnMessage("hola", "c-2", null, null, RetryOf: "c-1"));
+        retry.RetryOf.ShouldBe("c-1");
+
         var (rerun, _) = await SnapshotSentAsync(new TurnMessage("hola", null, null, null, RerunOf: "u1"));
         var (continued, _) = await SnapshotSentAsync(
             new TurnMessage(Continuation.Instruction, null, null, null, Continuation: true));

@@ -57,7 +57,7 @@ public partial class TurnsKeptInRedisTests(RedisFixture redis) : IClassFixture<R
             [new TextReasoningContent("hm"), new FunctionCallContent("c2", "lookup", new Dictionary<string, object?> { ["q"] = "b" })],
             [new TextContent("Found it.")]);
 
-        await RunAsync(model, "Otra", new PreloadedSkill());
+        await RunAsync(model, "Otra", stopping: null, retryOf: "kept-name", new PreloadedSkill());
 
         model.Asked[0].Select(m => m.Text).ShouldBe(["Hola", "", "", "Once upon", "Otra", "", ""]);
         var line = (await Db.ListRangeAsync(Key)).Select(raw => raw.ToString()).ToList();
@@ -83,7 +83,7 @@ public partial class TurnsKeptInRedisTests(RedisFixture redis) : IClassFixture<R
             [earlier, Failed(ChatRole.User, "and in red", "u2"), Failed(ChatRole.Assistant, "An error occurred: down", "e1")]);
         var model = new Model([new TextContent("Both it is.")]);
 
-        await RunAsync(model, "and in red");
+        await RunAsync(model, "and in red", stopping: null, retryOf: "u2");
 
         model.Asked[0].Select(m => m.Text).ShouldBe(["in blue", "and in red"]);
         var line = await LineAsync();
@@ -168,10 +168,10 @@ public partial class TurnsKeptInRedisTests(RedisFixture redis) : IClassFixture<R
         return message;
     }
 
-    private Task RunAsync(Model model, string text, params AIContextProvider[] beside) => RunAsync(model, text, null, beside);
+    private Task RunAsync(Model model, string text) => RunAsync(model, text, stopping: null);
 
     // Stopped, where `stopping` is given, once the model said its first words, with what it does done by then.
-    private async Task RunAsync(Model model, string text, Func<Task>? stopping, params AIContextProvider[] beside)
+    private async Task RunAsync(Model model, string text, Func<Task>? stopping, string? retryOf = null, params AIContextProvider[] beside)
     {
         using var stop = new CancellationTokenSource();
         var history = new RedisChatMessageStore(NewStore());
@@ -185,6 +185,7 @@ public partial class TurnsKeptInRedisTests(RedisFixture redis) : IClassFixture<R
         var message = new ChatMessage(ChatRole.User, text);
         message.SetSenderId("sender-1");
         message.SetModel("the/model");
+        message.SetRetryOf(retryOf);
         try
         {
             await foreach (var update in history.Keeping(session, agent.RunStreamingAsync([message], session, cancellationToken: stop.Token)))

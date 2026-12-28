@@ -42,7 +42,8 @@ public sealed record TurnMessage(
     string? RerunOf = null,
     bool Continuation = false,
     // Said aloud in voice mode: answered under the voice rules and read back.
-    bool Spoken = false)
+    bool Spoken = false,
+    string? RetryOf = null)
 {
     // Words of theirs, which can wait, be handed back and be sent again: a reroll and a Continue are asked of the
     // reply that is there.
@@ -99,7 +100,7 @@ public sealed class PersonTurns(
             await threads.KeepUnansweredAsync(
                 new AgentKey(sender.Conversation.ConversationId, sender.AgentId),
                 [PersonsMessage.OfNoRun(message, identity: null, channelHouseholdId: null, drawnAt)],
-                new TurnEnding.Failed(refusal), time.GetUtcNow(), retries: false);
+                new TurnEnding.Failed(refusal), time.GetUtcNow());
         }
         catch (Exception ex)
         {
@@ -172,6 +173,7 @@ public sealed class PersonTurns(
         AgentId = sender.AgentId,
         ConfigPatch = message.ConfigPatch,
         RerunOf = message.RerunOf,
+        RetryOf = message.RetryOf,
         Continuation = message.Continuation,
         Spoken = message.Spoken,
         Attachments = message.Attachments,

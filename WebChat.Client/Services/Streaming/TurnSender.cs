@@ -61,16 +61,18 @@ public sealed class TurnSender(
 
     // topicId: null for words that start a conversation, with the agent and in the space shown now. attachments: null
     // for what the composer holds, which leaves it with the words; a retry brings its own, and the composer's then wait
-    // for their own send.
+    // for their own send. retryOf: the failed message they are said again for (TurnRequest.RetryOf).
     public async Task<TurnOutcome> SendAsync(
-        string? topicId, string words, IReadOnlyList<AttachmentReference>? attachments = null, bool spoken = false)
+        string? topicId, string words, IReadOnlyList<AttachmentReference>? attachments = null, bool spoken = false,
+        string? retryOf = null)
     {
         var shown = openConversation.Shown;
         var topic = topicsStore.State.Find(topicId);
         using var place = topicId is null ? null : _order.Take(topicId);
         var files = attachments ?? TakenFromTheComposer(topicId);
         var turn = new TurnRequest(
-            topicId ?? NotStarted, UnansweredIdOf(topicId, words, files) ?? NewId(), words, Attachments: files, Spoken: spoken);
+            topicId ?? NotStarted, UnansweredIdOf(topicId, words, files) ?? NewId(), words, Attachments: files, Spoken: spoken,
+            RetryOf: retryOf);
         try
         {
             if (topicId is not null && topic is null)

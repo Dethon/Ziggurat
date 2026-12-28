@@ -37,31 +37,53 @@ public partial class TurnOnLineTests
         Take(new TurnEnding.Failed(Refusal), Said("Hola"));
         var failed = _line[0].GetEntryId();
 
-        Take(Answered("answer"), Said("Hola"));
+        Take(Answered("answer"), Again("Hola"));
 
         _line.Select(m => (m.Text, m.IsFailedTurn())).ShouldBe([("Hola", false), ("answer", false)]);
         _line[0].GetEntryId().ShouldBe(failed);
+        _line[0].GetRetryOf().ShouldBeNull();
     }
 
-    // Photos sent without a word say the same words; another photo is another message.
+    // A page that never read the failed message back knows it by the id it sent it under.
     [Fact]
-    public void AnotherPhotoSentAfterAFailedOne_IsNoRetryOfIt()
+    public void ARetry_MayNameTheMessageByTheIdItWasSentUnder()
     {
-        Take(new TurnEnding.Failed(Refusal), Photo("cat"));
+        var first = Said("Hola");
+        first.SetSentAs("c-1");
+        Take(new TurnEnding.Failed(Refusal), first);
+        var again = Said("Hola");
+        again.SetSentAs("c-2");
+        again.SetRetryOf("c-1");
 
-        Take(Answered("A dog."), Photo("dog"));
-        _line.Select(m => (m.GetAttachments()?.Single().Id, m.IsFailedTurn()))
-            .ShouldBe([("cat", true), (null, true), ("dog", false), (null, false)]);
+        Take(Answered("answer"), again);
 
-        Take(new TurnEnding.Failed(Refusal), Photo("cow"));
-        Take(Answered("A cow."), Photo("cow"));
-        _line.Count(m => m.GetAttachments()?.Single().Id == "cow").ShouldBe(1);
+        _line.Select(m => m.Text).ShouldBe(["Hola", "answer"]);
     }
 
-    private static ChatMessage Photo(string id)
+    // The same words are no retry: another person's "ok", or the same one's a second time. Nor is a retry of a
+    // message the line does not end on any more.
+    [Theory]
+    [InlineData(null)]
+    [InlineData("another")]
+    public void WordsThatDoNotNameTheFailedMessage_LeaveItWhereItIs(string? retryOf)
     {
-        var message = Said("");
-        message.SetAttachments([new AttachmentReference { Id = id, FileName = $"{id}.png", MediaType = "image/png", SizeBytes = 4 }]);
+        Take(new TurnEnding.Failed(Refusal), Said("ok"));
+        var ok = Said("ok");
+        ok.SetRetryOf(retryOf);
+
+        var read = Take(Answered("answer"), ok);
+
+        read.Select(m => m.Text).ShouldBe(["ok"]);
+        _line.Select(m => (m.Text, m.IsFailedTurn())).ShouldBe(
+            [("ok", true), (Refusal, true), ("ok", false), ("answer", false)]);
+        _line.ShouldAllBe(m => m.GetRetryOf() == null);
+    }
+
+    // As a page says it: the words, naming the message that failed last.
+    private ChatMessage Again(string words)
+    {
+        var message = Said(words);
+        message.SetRetryOf(_line.Last(m => m.Role == ChatRole.User && m.IsFailedTurn()).GetEntryId());
         return message;
     }
 
@@ -74,7 +96,7 @@ public partial class TurnOnLineTests
         Take(new TurnEnding.Failed(Refusal), Said("Hola"));
         Take(new TurnEnding.Failed(Refusal), Said("Otra cosa"));
 
-        var read = Take(Answered("answer"), Said("Otra cosa"));
+        var read = Take(Answered("answer"), Again("Otra cosa"));
 
         read.Select(m => m.Text).ShouldBe(["Otra cosa"]);
         _dropped.ShouldBe([2]);
@@ -90,7 +112,7 @@ public partial class TurnOnLineTests
         Take(new TurnEnding.Failed(Refusal), [Said("in blue"), Said("and in red")]);
         var names = _line.Take(2).Select(m => m.GetEntryId()).ToList();
 
-        var read = Take(Answered("Both it is."), Said("and in red"));
+        var read = Take(Answered("Both it is."), Again("and in red"));
 
         read.Select(m => (m.Text, m.IsFailedTurn())).ShouldBe([("in blue", false), ("and in red", false)]);
         _line.Select(m => (m.Text, m.IsFailedTurn())).ShouldBe(
@@ -103,7 +125,7 @@ public partial class TurnOnLineTests
     public void TheEarlierWordsOfARetriedTurn_AreHandedOutAsCopies()
     {
         Take(new TurnEnding.Failed(Refusal), [Said("in blue"), Said("and in red")]);
-        var turn = new TurnOnLine([.. _line], [Said("and in red")]);
+        var turn = new TurnOnLine([.. _line], [Again("and in red")]);
 
         turn.AsRead()[0].AdditionalProperties!["_attribution"] = "history";
 
@@ -230,7 +252,7 @@ public partial class TurnOnLineTests
     {
         Take(new TurnEnding.Failed(Refusal), [Said("Hola")], added: SkillLoad());
 
-        Take(Answered("answer"), [Said("Hola")], added: SkillLoad());
+        Take(Answered("answer"), [Again("Hola")], added: SkillLoad());
 
         _dropped.ShouldBe([4]);
         _line.Select(m => (m.Role.Value, m.Text, m.IsFailedTurn())).ShouldBe(
@@ -245,7 +267,7 @@ public partial class TurnOnLineTests
     {
         Take(new TurnEnding.Failed(Refusal), [Said("in blue"), Said("and in red")]);
 
-        Take(Answered("Both it is."), [Said("and in red")], meanwhile: AnotherAdds);
+        Take(Answered("Both it is."), [Again("and in red")], meanwhile: AnotherAdds);
 
         _dropped.ShouldBeEmpty();
         _line.Select(m => (m.Text, m.IsFailedTurn())).ShouldBe(

@@ -29,6 +29,8 @@ public static class PersonsMessage
             userMessage.SetEntryId(rerun);
         }
 
+        userMessage.SetRetryOf(message.RetryOf);
+
         // Continue's ask is hidden: never drawn, counted or remembered.
         if (message.Continuation)
         {

@@ -23,13 +23,11 @@ public static class TurnKeeping
 
     // A person's messages no run took, stopped before their turn started or refused one: on the line as a turn that
     // ended so is. No agent is asked, since none may be there to ask. One deleted meanwhile is the store's to refuse.
-    // retries: TurnOnLine's.
     public static async Task KeepUnansweredAsync(
-        this IThreadStateStore store, AgentKey key, IReadOnlyList<ChatMessage> messages, TurnEnding ending, DateTimeOffset at,
-        bool retries = true)
+        this IThreadStateStore store, AgentKey key, IReadOnlyList<ChatMessage> messages, TurnEnding ending, DateTimeOffset at)
     {
         var line = key.ToString();
-        var turn = new TurnOnLine(await store.GetMessagesAsync(line) ?? [], messages, retries);
+        var turn = new TurnOnLine(await store.GetMessagesAsync(line) ?? [], messages);
         await store.KeepTurnAsync(line, turn, ending, [], at);
     }
 

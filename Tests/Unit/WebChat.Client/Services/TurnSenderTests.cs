@@ -472,6 +472,20 @@ public sealed class TurnSenderTests
         Shown(client).ShouldBe(["user: hello"]);
     }
 
+    // A retry goes as any words do, naming the message whose place it takes.
+    [Fact]
+    public async Task ARetry_NamesTheMessageItSaysAgain()
+    {
+        await using var client = new ScriptedChatClient();
+        var transport = await SeededAsync(client);
+
+        (await client.Service<TurnSender>().SendAsync("topic-1", "hello", [], retryOf: "u1")).ShouldBe(TurnOutcome.Started);
+        await IsIdleAsync(client);
+        (await client.Service<TurnSender>().SendAsync("topic-1", "hello", [])).ShouldBe(TurnOutcome.Started);
+
+        transport.Sends.Select(turn => turn.RetryOf).ShouldBe(["u1", null]);
+    }
+
     // The connection went between the send and its answer, which says nothing of whether the hub took it: asked
     // again under the same id, the hub answers as it did.
     [Fact]

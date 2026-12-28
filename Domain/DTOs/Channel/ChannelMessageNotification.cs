@@ -62,6 +62,9 @@ public record ChannelMessageNotification
     // A reroll: the entry id of the person's message the conversation already ends on, which this turn
     // answers again. Populated by the SignalR channel alone.
     public string? RerunOf { get; init; }
+    // Said again after it failed: the failed message's entry id, or the id it was sent under (SentAs) where the
+    // page never read it back. Populated by the SignalR channel alone; any other's words are always new ones.
+    public string? RetryOf { get; init; }
     // Continue: the turn asks the model to carry on a reply that was cut off, its message hidden.
     public bool Continuation { get; init; }
     // The person said this turn aloud and its answer is read aloud to them: the agent answers it
