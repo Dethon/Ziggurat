@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Domain.Agents;
 using Domain.Channels;
 using Domain.Contracts;
@@ -57,12 +58,14 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
     private readonly List<HubConnection> _connections = [];
     private StreamService _streams = null!;
     private RedisThreadStateStore _store = null!;
+    private RedisApprovalWaivers _waivers = null!;
     private WebApplication _app = null!;
 
     public async Task InitializeAsync()
     {
         _store = new RedisThreadStateStore(
             redis.Connection, new RetentionSettings { PurgeHorizon = TimeSpan.FromDays(365) }, TimeProvider.System);
+        _waivers = new RedisApprovalWaivers(redis.Connection, new RetentionSettings());
         _streams = new StreamService(
             _sessions, _store, new Mock<IPushNotificationService>().Object, TimeProvider.System, NullLogger<StreamService>.Instance);
         var attachmentSettings = new AttachmentSettings { StoragePath = _root };
@@ -95,6 +98,7 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
             })
             .AddSingleton(catalog.Object)
             .AddSingleton<IThreadStateStore>(_store)
+            .AddSingleton<IApprovalWaivers>(_waivers)
             .AddSingleton<IConversationFactory>(new ConversationFactory(_store, TimeProvider.System))
             .AddSingleton(new Mock<IPushSubscriptionStore>().Object)
             .AddSingleton(new Mock<IPushNotificationService>().Object)
@@ -182,6 +186,7 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
     public static TheoryData<string> CallsByName =>
     [
         "GetHistory", "GetHistoryOutline", "GetSteps", "GetConversationUsage", "MarkTopicRead", "SaveTopic", "DeleteTopic", "SetTopicShared", "SetTopicArchived", "SetTopicConfig",
+        "GetApprovalsWaived", "SetApprovalsWaived",
         "CancelTopic", "SendTurn", "SendMessage", "EnqueueMessage", "ResumeStream", "ResumeStreamFrom", "GetStreamState", "IsProcessing",
         "CreateUploadTicket", "GetPendingApprovalForTopic", "GetPendingApprovalsForTopic", "GetPendingQuestionsForTopic"
     ];
@@ -203,6 +208,10 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
         "SetTopicArchived" => connection.InvokeAsync("SetTopicArchived", topic.AgentId, topic.ChatId, topic.TopicId, true),
         "SetTopicConfig" => connection.InvokeAsync("SetTopicConfig", topic.AgentId, topic.ChatId, topic.TopicId,
             new AgentConfigPatch { Model = "laura/pick" }),
+        "GetApprovalsWaived" => connection.InvokeAsync<bool>(
+            "GetApprovalsWaived", topic.AgentId, topic.ChatId, topic.TopicId),
+        "SetApprovalsWaived" => connection.InvokeAsync(
+            "SetApprovalsWaived", topic.AgentId, topic.ChatId, topic.TopicId, true),
         "CancelTopic" => connection.InvokeAsync("CancelTopic", topic.TopicId),
         "SendTurn" => TakenAsync(connection.StreamAsync<SendReceipt>("SendTurn", new TurnRequest(topic.TopicId, "c-1", "let me in"))),
         "SendMessage" => ReadAllAsync(connection.StreamAsync<ChatStreamMessage>(
@@ -265,6 +274,44 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
         await fran.InvokeAsync("SetTopicShared", topic.AgentId, topic.ChatId, topic.TopicId, true);
         (await laura.InvokeAsync<ConversationUsage?>("GetConversationUsage", topic.AgentId, topic.ChatId, topic.ThreadId))
             .ShouldBe(counted);
+    }
+
+    // A waiver is its giver's alone, in a conversation the household shares too, and each of their pages is told,
+    // whichever space it is in. The agent reads it by the conversation's id.
+    [Fact]
+    public async Task WaivingAConversationsApprovals_IsEachPersonsOwn_AndToldToTheirPagesAlone()
+    {
+        var fran = await ConnectAsync(Fran);
+        var elsewhere = await ConnectInSpaceAsync(Fran, "garden");
+        var laura = await ConnectAsync(Laura);
+        var topic = await StartTopicAsync(fran, "Fran's plum jam");
+        await fran.InvokeAsync("SetTopicShared", topic.AgentId, topic.ChatId, topic.TopicId, true);
+        var told = new ConcurrentQueue<(string Page, ApprovalsWaivedNotification Said)>();
+        foreach (var (page, connection) in new[] { ("fran", fran), ("elsewhere", elsewhere), ("laura", laura) })
+        {
+            connection.On<ApprovalsWaivedNotification>("OnApprovalsWaived", said => told.Enqueue((page, said)));
+        }
+
+        Task SetAsync(HubConnection by, bool waived) =>
+            by.InvokeAsync("SetApprovalsWaived", topic.AgentId, topic.ChatId, topic.TopicId, waived);
+        Task<bool> ReadAsync(HubConnection by) =>
+            by.InvokeAsync<bool>("GetApprovalsWaived", topic.AgentId, topic.ChatId, topic.TopicId);
+
+        await SetAsync(fran, waived: true);
+
+        (await ReadAsync(fran), await ReadAsync(laura)).ShouldBe((true, false));
+        await Eventually.Until(() => told.Count == 2, "Fran's pages to be told");
+        await Eventually.Settle();
+        told.ShouldBe(
+            [("fran", new ApprovalsWaivedNotification(topic.TopicId, true)), ("elsewhere", new ApprovalsWaivedNotification(topic.TopicId, true))],
+            ignoreOrder: true);
+        var conversation = new ConversationIdentity(topic.ChatId, topic.ThreadId).ConversationId;
+        (await _waivers.IsWaivedAsync(conversation, new Account(Home, Fran), default)).ShouldBeTrue();
+
+        await SetAsync(laura, waived: true);
+        await SetAsync(fran, waived: false);
+
+        (await ReadAsync(fran), await ReadAsync(laura)).ShouldBe((false, true));
     }
 
     // A conversation no topic of this chat holds — another channel's, say — is nobody's to read by
@@ -506,8 +553,8 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
 
     public static TheoryData<string> ChangesByName =>
     [
-        "SaveTopic", "DeleteTopic", "SetTopicShared", "SetTopicArchived", "SetTopicConfig", "CancelTopic", "SendTurn",
-        "SendMessage", "EnqueueMessage", "CreateUploadTicket"
+        "SaveTopic", "DeleteTopic", "SetTopicShared", "SetTopicArchived", "SetTopicConfig",
+        "SetApprovalsWaived", "CancelTopic", "SendTurn", "SendMessage", "EnqueueMessage", "CreateUploadTicket"
     ];
 
     // How far a topic was read is each person's: someone who sees all reads another person's private

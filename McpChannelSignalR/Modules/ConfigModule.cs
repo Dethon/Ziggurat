@@ -37,6 +37,7 @@ public static class ConfigModule
                     sp.GetRequiredService<IConnectionMultiplexer>(),
                     settings.Retention,
                     sp.GetRequiredService<TimeProvider>()))
+            .AddSingleton<IApprovalWaivers, RedisApprovalWaivers>()
             .AddSingleton<IConversationFactory, ConversationFactory>()
             .AddSingleton<StreamService>()
             .AddSingleton<IStreamService>(sp => sp.GetRequiredService<StreamService>())
