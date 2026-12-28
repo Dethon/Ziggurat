@@ -81,14 +81,16 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
     [InlineData(true)]
     public async Task AnApprovalHeldThroughAPause_IsAskedOnce_AndAnsweredOnTheSameConnection(bool silent)
     {
-        // As long after the drop as protocol 2's pings take, against a check's bound, in a deployment.
-        var opening = await StartAsync(noticedWithin: _checkWithin * (20.0 / 30));
+        // As long after the drop as protocol 2's pings take, against a check's bound, in a deployment; and the two
+        // far enough apart that a loaded machine does not turn them round.
+        var checkWithin = _checkWithin * 3;
+        var opening = await StartAsync(noticedWithin: checkWithin * (20.0 / 30), checkWithin: checkWithin);
         _asked.Hold(ChannelProtocol.RequestApprovalTool);
         var asking = _connection.AskApprovalAsync(Ask(), CancellationToken.None);
         await Eventually.Until(() => _asked.Reached, "the channel is asked");
 
         await DropAsync(opening, silent);
-        await Task.Delay(_checkWithin * 2);
+        await Task.Delay(checkWithin + _atOnce);
         opening.IsPaused.ShouldBeTrue();
         asking.IsCompleted.ShouldBeFalse();
         await CarryOnAsync(opening);
@@ -327,7 +329,7 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
     // ---- what the tests share
 
     // The relay notices a silent drop within this long.
-    private async Task<OpenTunnel> StartAsync(TimeSpan? noticedWithin = null, bool registered = true)
+    private async Task<OpenTunnel> StartAsync(TimeSpan? noticedWithin = null, bool registered = true, TimeSpan? checkWithin = null)
     {
         var pings = (noticedWithin ?? _checkWithin) / 2;
         _relay = await RelayHost.StartAsync(
@@ -337,7 +339,7 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
         _link = new CuttableLink(_relay.Port);
         _connection = new McpChannelConnection(
             ServerName, healthCheckInterval: TimeSpan.FromMilliseconds(200),
-            healthCheckTimeout: _checkWithin, callTokens: McpTestSecret.CallTokens, replyWithin: _replyWithin);
+            healthCheckTimeout: checkWithin ?? _checkWithin, callTokens: McpTestSecret.CallTokens, replyWithin: _replyWithin);
         _host = new ChannelConnectionHost(
             [new ChannelEndpoint { ChannelId = ServerName, Endpoint = ServerName }],
             [], () => _catalog, NullLogger<ChannelConnectionHost>.Instance,

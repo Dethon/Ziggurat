@@ -42,8 +42,11 @@ public class BackArrivalTests(IsolatedSessionBrowserFixture fixture)
                 on.Url.ShouldBe($"{site}/lamp", on.ErrorMessage);
                 now = then;
 
+                var watch = Stopwatch.StartNew();
                 var back = await browser.ActionAsync(new WebActionRequest(sessionId, Action: WebActionType.Back));
 
+                // Playwright's own thirty seconds for a step back would pass it.
+                watch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(25));
                 back.Status.ShouldBe(WebActionStatus.Success, back.ErrorMessage);
                 check(site, back);
                 snapshot = back.Snapshot.ShouldNotBeNull();
@@ -106,21 +109,15 @@ public class BackArrivalTests(IsolatedSessionBrowserFixture fixture)
     );
 
     // Told as a click whose page never answers: the page left standing is read, and the answer says why.
-    private async Task APageThatNeverAnswers_IsWaitedForOnce_AndThePageLeftStandingIsRead()
-    {
-        var watch = Stopwatch.StartNew();
-        await GoneBackAsync(StalledSite.Deadline, (_ => null, (site, back) =>
+    private Task APageThatNeverAnswers_IsWaitedForOnce_AndThePageLeftStandingIsRead() =>
+        GoneBackAsync(StalledSite.Deadline, (_ => null, (site, back) =>
         {
             back.Url.ShouldBe($"{site}/lamp");
             back.NavigationOccurred.ShouldBeFalse();
             back.Note.ShouldNotBeNull().ShouldContain("has not answered");
             back.Snapshot.ShouldNotBeNull().ShouldContain("One lamp");
         }
-        ));
-
-        // Playwright's own thirty seconds for a step back would pass it.
-        watch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(25));
-    }
+    ));
 
     // Nothing to go back to, or a step within one document: no new page, so what was numbered stays so.
     private Task ABackThatReplacesNoDocument_KeepsItsRefs() => SteppedSite.WithAsync(fixture, new()

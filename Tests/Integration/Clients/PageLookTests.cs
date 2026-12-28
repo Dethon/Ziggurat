@@ -72,10 +72,14 @@ public class PageLookTests(IsolatedSessionBrowserFixture fixture)
         await WithPageAsync(markup, async sessionId =>
         {
             var snapshot = (await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId))).Snapshot!;
-            async Task<PageLookReason?> actAsync(string name, WebActionType action = WebActionType.Click) =>
-                (await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, RefOf(snapshot, name), action))).Look?.Reason;
+            WebActionResult? last = null;
+            async Task<PageLookReason?> actAsync(string name, WebActionType action = WebActionType.Click)
+            {
+                last = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, RefOf(snapshot, name), action));
+                return last.Look?.Reason;
+            }
 
-            (await actAsync("Dead")).ShouldBe(PageLookReason.NothingChanged);
+            (await actAsync("Dead")).ShouldBe(PageLookReason.NothingChanged, last?.ToString());
             (await actAsync("Live")).ShouldBeNull();
             // The keyboard went to the field, which is what clicking a field is for.
             (await actAsync("Name")).ShouldBeNull();

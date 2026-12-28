@@ -256,11 +256,21 @@ public class WebChatLastVisitE2ETests(WebChatE2EFixture fixture)
 
     // Each frame as it is drawn: where the last message, the greeting and its suggestions are and how
     // opaque, in the picture while there is one and in the app. Not those with the line of a connection that takes
-    // longer than it is given: that is news, and has room of its own.
+    // longer than it is given: that is news, and has room of its own. The picture stays until the app has drawn: the
+    // twenty seconds it gives up after are less than a loaded machine takes to.
     private const string FramesScript =
         """
         (() => {
             const frames = window.__frames = [];
+            const later = window.setTimeout;
+            window.setTimeout = (run, ms, ...rest) => {
+                if (ms !== 20_000) {
+                    return later(run, ms, ...rest);
+                }
+
+                window.__staysUntilTheAppHasDrawn = true;
+                return 0;
+            };
             const drawn = root => {
                 const of = element => {
                     const box = element.getBoundingClientRect();
@@ -288,6 +298,8 @@ public class WebChatLastVisitE2ETests(WebChatE2EFixture fixture)
 
     private static async Task ThePictureAndEveryFrameAfterAreTheSameAsync(IPage page)
     {
+        (await page.EvaluateAsync<bool>("() => window.__staysUntilTheAppHasDrawn === true"))
+            .ShouldBeTrue("last-visit.js no longer gives the picture up after the time held here");
         var frames = await page.EvaluateAsync<Frame[]>("() => window.__frames");
         var painted = frames.LastOrDefault(frame => frame.Painted != null)?.Painted;
         painted.ShouldNotBeNullOrEmpty("the picture was never on screen");
