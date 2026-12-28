@@ -1,4 +1,5 @@
 using Domain.DTOs.WebChat;
+using WebChat.Client.Contracts;
 
 namespace WebChat.Client.Components.Chat;
 
@@ -19,6 +20,18 @@ public sealed class AttachmentPreviewCache(TimeProvider clock)
 
     public IReadOnlyList<string> Stale(IEnumerable<string> attachmentIds) =>
         attachmentIds.Where(id => !_givenUp.Contains(id) && !IsFresh(id)).ToList();
+
+    // Asked for together, and each shown as it comes. One that cannot be asked for now is still stale.
+    public Task RefreshAsync(
+        IEnumerable<string> attachmentIds, Func<string, Task<HubResult<AttachmentDownload>>> mint, Action held) =>
+        Task.WhenAll(Stale(attachmentIds).Select(async id =>
+        {
+            if (await mint(id) is { IsLive: true, Value: { } download })
+            {
+                Hold(id, download);
+                held();
+            }
+        }));
 
     public bool TryGetUrl(string attachmentId, out string url)
     {
