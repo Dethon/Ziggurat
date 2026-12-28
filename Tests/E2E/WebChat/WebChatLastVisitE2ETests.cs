@@ -152,8 +152,9 @@ public class WebChatLastVisitE2ETests(WebChatE2EFixture fixture)
             }
 
             await page.Locator("#app .messages-area").EvaluateAsync("area => area.scrollTop = area.scrollHeight - area.clientHeight - 30");
-            // Kept whole, down to the last reply: the page writes while a turn runs too, and a copy that ends
-            // at the question is drawn shorter than the picture until the hub's is drawn over it.
+            // Kept whole, down to the last reply, and over: the page writes while a turn runs too, and a copy that
+            // ends at the question, or holds the reply as one still being written, is drawn shorter than the picture
+            // until the hub's is drawn over it.
             await Eventually.Until(
                 async () => await page.EvaluateAsync<bool>(
                     """
@@ -167,8 +168,9 @@ public class WebChatLastVisitE2ETests(WebChatE2EFixture fixture)
                                 return false;
                             }
 
-                            const last = JSON.parse(entry.json).messages?.at(-1);
-                            return last?.role !== 'user' && !!last?.content?.trim() && shown.includes(last.content.trim());
+                            const copy = JSON.parse(entry.json);
+                            const last = copy.messages?.at(-1);
+                            return !copy.running && last?.role !== 'user' && !!last?.content?.trim() && shown.includes(last.content.trim());
                         });
                     }
                     """),
