@@ -31,6 +31,27 @@ internal static class StandingPage
     internal static Task RunForTwoAsync(WebChatE2EFixture fixture, Func<IPage, IPage, Task> test) =>
         RunAsync(fixture, one => RunAsync(fixture, other => test(one, other)));
 
+    // The conversation as the page's person reads it on their other device: from what the hub kept, which is
+    // all a page that never held it has, as one loaded again reads it. That device's page stands by as this one
+    // does, so it costs no app start past the lane's first, and a test that asks for it asks once a
+    // conversation: opened there, it is held there too. What only a load does (the screen painted before the
+    // app, the conversation opened by itself) is WebChatLastVisitE2ETests'.
+    internal static async Task<IPage> OnTheirOtherDeviceAsync(WebChatE2EFixture fixture, IPage page, string topic)
+    {
+        var other = await fixture.OtherDeviceStandingByAsync(page);
+        await other.SetViewportSizeAsync(page.ViewportSize!.Width, page.ViewportSize.Height);
+        if (other.Url == "about:blank")
+        {
+            await GotoWebChatAsync(other, fixture.WebChatUrl);
+            await AppOnScreenAsync(other);
+        }
+
+        await PickAgentAsync(other, await AgentAsync(page));
+        await QueueE2E.OpenTopicPastTheOverlayAsync(other, topic);
+        await QueueE2E.UserMessage(other, topic).First.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+        return other;
+    }
+
     // The test is told whose page it is, by the name the household knows them under.
     internal static async Task RunAsync(
         WebChatE2EFixture fixture, Func<IPage, string, Task> test, (int Width, int Height)? size = null,
@@ -110,17 +131,24 @@ internal static class StandingPage
         await ClickThroughApprovalsAsync(page, page.Locator("button[aria-label='New chat']:visible").First);
         await Assertions.Expect(page.Locator("#app .chat-message, #app .turn-activity")).ToHaveCountAsync(0);
 
-        if (await AgentAsync(page) != agentId)
-        {
-            // Dispatched: on a phone the agents are in a sheet that is closed.
-            var agent = page.Locator($".agent-seg[data-agent-id='{agentId}']");
-            await agent.DispatchEventAsync("click");
-            await Assertions.Expect(agent).ToHaveClassAsync(new Regex(@"\bon\b"));
-        }
+        await PickAgentAsync(page, agentId);
 
         var composer = page.Locator("textarea.chat-input");
         await Assertions.Expect(composer).ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 60_000 });
         await composer.FillAsync("");
+    }
+
+    private static async Task PickAgentAsync(IPage page, string? agentId)
+    {
+        if (await AgentAsync(page) == agentId)
+        {
+            return;
+        }
+
+        // Dispatched: on a phone the agents are in a sheet that is closed.
+        var agent = page.Locator($".agent-seg[data-agent-id='{agentId}']");
+        await agent.DispatchEventAsync("click");
+        await Assertions.Expect(agent).ToHaveClassAsync(new Regex(@"\bon\b"));
     }
 
     private static Task<string?> AgentAsync(IPage page) =>

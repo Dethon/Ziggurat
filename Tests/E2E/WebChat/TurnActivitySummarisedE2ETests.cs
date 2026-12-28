@@ -12,7 +12,7 @@ namespace Tests.E2E.WebChat;
 // summary took, and then went on as one group. It is a line of its own now, between the group of what
 // the reply did before the summary and the group of what it has done since, while the reply streams
 // and when the conversation is read again.
-[Collection(WebChatE2ECollections.Chat)]
+[Collection(WebChatE2ECollections.Approvals)]
 [Trait("Category", "E2E")]
 public class TurnActivitySummarisedE2ETests(WebChatE2EFixture fixture)
 {
@@ -70,13 +70,9 @@ public class TurnActivitySummarisedE2ETests(WebChatE2EFixture fixture)
             string[] kept = ["activity: Used 1 tool", "summarised", "activity: Used 1 tool", "assistant: Done"];
             (await DrawnAfterAsync(page, topic)).ShouldBe(kept);
 
-            await ReloadWebChatAsync(page);
-            await DismissApprovalOverlayAsync(page);
-            await OpenTopicPastTheOverlayAsync(page, topic);
-            await UserMessage(page, topic).First.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
-
-            (await DrawnAfterAsync(page, topic)).ShouldBe(kept);
-            await Assertions.Expect(line.Locator(".compaction-tokens")).ToHaveTextAsync(new Regex(@"^\S+ → \S+ tokens$"));
+            var other = await StandingPage.OnTheirOtherDeviceAsync(fixture, page, topic);
+            (await DrawnAfterAsync(other, topic)).ShouldBe(kept);
+            await Assertions.Expect(other.Locator(".compaction-divider .compaction-tokens")).ToHaveTextAsync(new Regex(@"^\S+ → \S+ tokens$"));
         }, (1280, 900));
     }
 

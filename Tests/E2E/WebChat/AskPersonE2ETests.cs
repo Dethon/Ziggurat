@@ -46,17 +46,19 @@ public class AskPersonE2ETests(WebChatE2EFixture fixture)
             await Assertions.Expect(card.Locator("[data-testid=question-card-text]"))
                 .ToHaveTextAsync($"How many jars {tag}?", new LocatorAssertionsToHaveTextOptions { Timeout = 90_000 });
 
-            // Loaded again while it waits: the card is drawn from what the topic still waits on.
-            await WebChatE2ETests.ReloadWebChatAsync(page);
-            await OpenTopicPastTheOverlayAsync(page, topic);
-            await Assertions.Expect(card.Locator("[data-testid=question-card-text]"))
+            // Opened on the person's other device while it waits: the card is drawn from what the topic still
+            // waits on, and answered there it is gone from both.
+            var other = await StandingPage.OnTheirOtherDeviceAsync(fixture, page, topic);
+            var there = other.Locator("[data-testid=question-card]");
+            await Assertions.Expect(there.Locator("[data-testid=question-card-text]"))
                 .ToHaveTextAsync($"How many jars {tag}?", new LocatorAssertionsToHaveTextOptions { Timeout = 60_000 });
 
-            var own = card.Locator("[data-testid=question-card-input]");
+            var own = there.Locator("[data-testid=question-card-input]");
             await own.FillAsync($"Nine of them {tag}");
             await Assertions.Expect(own).ToHaveValueAsync($"Nine of them {tag}");
-            await ClickThroughApprovalsAsync(page, card.Locator("[data-testid=question-card-send]"));
+            await ClickThroughApprovalsAsync(other, there.Locator("[data-testid=question-card-send]"));
 
+            await Assertions.Expect(there).ToHaveCountAsync(0);
             await Assertions.Expect(card).ToHaveCountAsync(0);
             await Assertions.Expect(page.Locator(".chat-message.assistant .message-content").Last)
                 .ToContainTextAsync($"You answered: Nine of them {tag}", new LocatorAssertionsToContainTextOptions { Timeout = 90_000 });

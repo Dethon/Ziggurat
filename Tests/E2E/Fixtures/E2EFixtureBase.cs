@@ -165,14 +165,12 @@ public abstract class E2EFixtureBase : IAsyncLifetime
         return await context.NewPageAsync();
     }
 
-    // A context the fixture made that its next page does not close: open until whoever set it aside closes it,
-    // or the fixture ends.
+    // A context the fixture's next page does not close: open until whoever set it aside closes it, or the
+    // fixture ends.
     protected void SetAside(IBrowserContext context)
     {
-        if (_mine.Remove(context))
-        {
-            _aside.Add(context);
-        }
+        _mine.Remove(context);
+        _aside.Add(context);
     }
 
     protected async Task CloseAsync(IBrowserContext context)

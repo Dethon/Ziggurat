@@ -105,14 +105,16 @@ public class WebChatE2EFixture : E2EFixtureBase
         return page;
     }
 
-    // A page the collection's tests hand on to each other (StandingPage): for a phone or not, whose it is, and
-    // the agent it opened on.
+    // A page the collection's tests hand on to each other (StandingPage): for a phone or not, whose it is,
+    // the agent it opened on, and the page of the person's other device, once a test asked for it.
     internal sealed record Standing(IPage Page, bool HasTouch, bool IsMobile, string Person)
     {
         public string? AgentId { get; set; }
+        public IPage? OtherDevice { get; set; }
     }
 
     private readonly List<Standing> _standing = [];
+    private readonly List<Standing> _lent = [];
 
     // Taken, it is nobody's until it is kept again. Null where none of the kind is standing.
     internal Standing? TakeStandingPage(bool hasTouch, bool isMobile)
@@ -121,6 +123,7 @@ public class WebChatE2EFixture : E2EFixtureBase
         if (stood is not null)
         {
             _standing.Remove(stood);
+            _lent.Add(stood);
         }
 
         return stood;
@@ -132,12 +135,40 @@ public class WebChatE2EFixture : E2EFixtureBase
         var user = NextUserIndex();
         var page = await CreateSignedInPageAsync(user, hasTouch, isMobile);
         SetAside(page.Context);
-        return new Standing(page, hasTouch, isMobile, NameOf(user));
+        var standing = new Standing(page, hasTouch, isMobile, NameOf(user));
+        _lent.Add(standing);
+        return standing;
     }
 
-    internal void KeepStandingPage(Standing standing) => _standing.Add(standing);
+    // Not opened yet the first time: the page is blank.
+    internal async Task<IPage> OtherDeviceStandingByAsync(IPage page)
+    {
+        var standing = _lent.Single(lent => lent.Page == page);
+        if (standing.OtherDevice is null)
+        {
+            var context = await OtherDeviceOfAsync(page);
+            SetAside(context);
+            standing.OtherDevice = await context.NewPageAsync();
+        }
 
-    internal Task CloseStandingPageAsync(Standing standing) => CloseAsync(standing.Page.Context);
+        return standing.OtherDevice;
+    }
+
+    internal void KeepStandingPage(Standing standing)
+    {
+        _lent.Remove(standing);
+        _standing.Add(standing);
+    }
+
+    internal async Task CloseStandingPageAsync(Standing standing)
+    {
+        _lent.Remove(standing);
+        await CloseAsync(standing.Page.Context);
+        if (standing.OtherDevice is { } other)
+        {
+            await CloseAsync(other.Context);
+        }
+    }
 
     public const string SessionCookieName = "ziggurat_session";
 

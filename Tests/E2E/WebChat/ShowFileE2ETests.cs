@@ -7,7 +7,7 @@ namespace Tests.E2E.WebChat;
 
 // A file the model shows the person (file_show), through the real stack: the agent reads it off the
 // vault, hands the chat client's channel a copy as the call's answer goes out, and the reply draws it
-// under its line without anything being opened, live and again after a reload.
+// under its line without anything being opened, live and read again.
 [Collection(WebChatE2ECollections.Attachments)]
 [Trait("Category", "E2E")]
 public class ShowFileE2ETests(WebChatE2EFixture fixture)
@@ -17,7 +17,7 @@ public class ShowFileE2ETests(WebChatE2EFixture fixture)
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
 
     [SkippableFact]
-    public async Task AFileTheModelShows_IsDrawnInTheReply_AsAFileOrAPicture_LiveAndAfterAReload()
+    public async Task AFileTheModelShows_IsDrawnInTheReply_AsAFileOrAPicture_LiveAndReadAgain()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var tag = Guid.NewGuid().ToString("N")[..4];
@@ -42,13 +42,9 @@ public class ShowFileE2ETests(WebChatE2EFixture fixture)
                 await IsShownAsync(page, file.File, file.Shown);
             }
 
-            await WebChatE2ETests.ReloadWebChatAsync(page);
             foreach (var file in files)
             {
-                await DismissApprovalOverlayAsync(page);
-                await OpenTopicPastTheOverlayAsync(page, file.Topic);
-                await UserMessage(page, file.Topic).First.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
-                await IsShownAsync(page, file.File, file.Shown);
+                await IsShownAsync(await StandingPage.OnTheirOtherDeviceAsync(fixture, page, file.Topic), file.File, file.Shown);
             }
         }, (1280, 900));
     }

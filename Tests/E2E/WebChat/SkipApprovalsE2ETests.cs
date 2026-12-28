@@ -28,9 +28,8 @@ public class SkipApprovalsE2ETests(WebChatE2EFixture fixture)
             await RunsUnaskedAsync(page, $"Skipping {tag}: {ToolDemand}", turn: 1);
 
             // Kept by the hub for the conversation, not by the page.
-            await WebChatE2ETests.ReloadWebChatAsync(page);
-            await OpenTopicPastTheOverlayAsync(page, $"Skipping {tag}");
-            await Assertions.Expect(page.Locator(Mark)).ToHaveCountAsync(1, _soon);
+            var other = await StandingPage.OnTheirOtherDeviceAsync(fixture, page, $"Skipping {tag}");
+            await Assertions.Expect(other.Locator(Mark)).ToHaveCountAsync(1, _soon);
 
             await FlipAsync(page);
             await Assertions.Expect(page.Locator(Mark)).ToHaveCountAsync(0, _soon);

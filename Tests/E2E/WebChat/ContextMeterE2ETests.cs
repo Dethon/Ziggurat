@@ -53,9 +53,9 @@ public class ContextMeterE2ETests(WebChatE2EFixture fixture)
                 "HSET", await UsageKeyAsync(topic),
                 "input", "2481300", "output", "31250", "cached", "2084292", "requests", "37",
                 "context", "182349", "summarisedAt", "500000", "window", "1000000");
-            await ReloadWebChatAsync(page);
-            await DismissApprovalOverlayAsync(page);
-            await OpenTopicPastTheOverlayAsync(page, topic);
+            page = await StandingPage.OnTheirOtherDeviceAsync(fixture, page, topic);
+            pill = page.Locator(".context-meter-pill");
+            panel = page.Locator(".context-meter-panel");
 
             await Assertions.Expect(pill.Locator(".context-meter-count"))
                 .ToHaveTextAsync("182k", new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
